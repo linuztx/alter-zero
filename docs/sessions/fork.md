@@ -95,7 +95,9 @@ would take the `/f` + Enter that toggles `/fast`.
       (`docs/slash-commands/goal.md`). `/fork` keeps the goal's state as
       it is, since the conversation goes on here; only a fork of a
       read-only session pauses it (below). Editing or clearing the copy
-      leaves the original alone. The thread title comes along, and the
+      leaves the original alone. The background shells that have ended come
+      along too, and stay on the ↓ manager's list
+      (`docs/tools/background.md`). The thread title comes along, and the
       fork's file names it last, after the history it copies, where the
       `/resume` listing reads it (`docs/screen/thread-title.md`).
    5. It **syncs again**, which writes the fork's whole file now rather than
@@ -177,7 +179,8 @@ rollouts.
   conversation no fork made carries none.
 - `src/tui/recorder.rs`: the original left whole and let go, the fork's file
   written at once with the checkpoints and without the usage, naming the
-  original, the pictures parted, and a kept model record carried over;
+  original, the pictures parted, and a kept model record and the finished
+  background shells carried over;
   `start_fork` names the original and the `/clear` after it names nothing.
 - Smoke phase `181-fork.sh`: a `/fork` in the offline demo leaves two
   rollouts with the same transcript, the fork's meta naming the original,

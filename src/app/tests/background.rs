@@ -328,6 +328,52 @@ fn finished_shells_are_listed_newest_first_after_the_running_ones() {
 }
 
 #[test]
+fn a_loaded_conversation_lists_the_shells_it_was_recorded_with() {
+    // The rollout has them in the order they ended
+    // (docs/sessions/rollout-records.md).
+    let mut app = app_with_shells(&["a", "b", "c"]);
+    app.bg_output("bash_1", "built\n");
+    app.bg_exited("bash_1", Some(0), false);
+    app.bg_exited("bash_2", Some(1), false);
+    let recorded: Vec<BackgroundShell> = app.finished_shells().iter().rev().cloned().collect();
+
+    let mut resumed = App::new();
+    resumed.load_session(Vec::new());
+    resumed.restore_finished_shells(recorded);
+    assert_eq!(resumed.finished_shells(), app.finished_shells());
+    assert!(resumed.background().is_empty(), "nothing is running");
+    // The footer counts them, so ↓ and Enter get there.
+    resumed.on_key(key(KeyCode::Down));
+    resumed.on_key(key(KeyCode::Enter));
+    assert_eq!(
+        resumed.background_view,
+        Some(BackgroundView::List { selected: 0 })
+    );
+}
+
+#[test]
+fn a_quit_lists_the_shells_it_stops() {
+    // No loop is left to hear them end, and which server was running is what
+    // a resume is most likely to be asked.
+    let mut app = app_with_shells(&["server", "watch"]);
+    app.set_unix_clock(|| 1_766_677_000);
+    app.set_background_runtime("bash_1", Duration::from_secs(90));
+    app.stop_background_shells();
+    assert!(app.background().is_empty());
+    let stopped: Vec<(&str, u64, Option<ShellEnd>)> = app
+        .finished_shells()
+        .iter()
+        .map(|shell| (shell.id.as_str(), shell.runtime.as_secs(), shell.ended))
+        .collect();
+    let end = Some(ShellEnd {
+        code: None,
+        killed: true,
+        at: Some(1_766_677_000),
+    });
+    assert_eq!(stopped, [("bash_2", 0, end), ("bash_1", 90, end)]);
+}
+
+#[test]
 fn a_finished_shell_changes_no_more() {
     // An event racing the exit: the page tells how the shell ended.
     let mut app = app_with_shells(&["cmd"]);

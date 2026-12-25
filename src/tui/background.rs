@@ -107,6 +107,29 @@ impl Session<'_> {
         }
     }
 
+    /// Give each running shell its runtime, off the clock its start handed
+    /// over: the pure core reads none.
+    pub(crate) fn read_bg_clocks(&mut self) {
+        for (id, started) in &self.bg_clocks {
+            self.app.set_background_runtime(id, started.elapsed());
+        }
+    }
+
+    /// The quit stops the shells still running, and no loop is left to hear
+    /// them end: record each as stopped, so a resume lists it with the rest
+    /// (`docs/tools/background.md` *Finished shells*). That is no use of the
+    /// conversation, whose file keeps its time.
+    pub(crate) fn record_stopped_shells(&mut self) {
+        if self.app.background().is_empty() {
+            return;
+        }
+        self.read_bg_clocks();
+        self.app.stop_background_shells();
+        self.recorder.set_shells(self.app.finished_shells());
+        self.recorder
+            .sync_unasked(&self.app.history, self.app.history_generation());
+    }
+
     /// Tell the model what a background shell did — it exited, or stopped to
     /// ask for input — and hold its notice until the model reads it.
     fn report_bg_completion(&mut self, completion: BgCompletion) {

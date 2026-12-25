@@ -61,7 +61,9 @@ release heading when a version is cut.
   `✘ exit 101` or `✘ stopped`. **Enter** on one shows when that was and the
   last lines it printed, and a page you have open as its shell ends stays
   open. Once none is running the footer counts them, as in
-  `· 3 shells finished`, and **↓** still opens the list.
+  `· 3 shells finished`, and **↓** still opens the list. It is saved with the
+  conversation: resume it and they are listed again, along with any shell that
+  was still running when you quit, as `✘ stopped`.
   [Run things in the background](docs/guides/everyday-use.md#run-things-in-the-background)
 
 ### Removed

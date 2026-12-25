@@ -193,7 +193,7 @@ impl BackgroundShell {
     /// Bring [`most_lines`](Self::most_lines) up to date with a changed
     /// `output`. Read from the end, so a flood of output costs a few lines an
     /// event rather than the whole tail.
-    fn count_lines(&mut self) {
+    pub(crate) fn count_lines(&mut self) {
         let lines = self.output_lines().rev().take(BG_OUTPUT_LINES).count();
         self.most_lines = self.most_lines.max(lines);
     }
@@ -231,7 +231,7 @@ const BG_TAIL_MAX_BYTES: usize = 16 * 1024;
 /// How many finished shells the ↓ manager lists, the newest. Each holds at
 /// most [`BG_TAIL_MAX_BYTES`] of output, so an app that runs shells all day
 /// keeps a bounded amount of them (`docs/performance/memory.md`).
-const BG_FINISHED_MAX: usize = 64;
+pub(crate) const BG_FINISHED_MAX: usize = 64;
 
 /// How much of a finished shell's tail rides its completion notice into the
 /// model's context — enough to summarise from without bloating every later
@@ -551,6 +551,32 @@ impl App {
             _ => {}
         }
         Some(completion)
+    }
+
+    /// List the finished shells a conversation was recorded with, in the
+    /// order they ended (`session::Rollout::shells`): for a resume, a fork or
+    /// a `/worktree` switch, once the load has cleared the list. Their ends
+    /// are old news, so no notice is owed for them.
+    pub fn restore_finished_shells(&mut self, recorded: Vec<BackgroundShell>) {
+        let newest = recorded.into_iter().rev().take(BG_FINISHED_MAX);
+        self.finished_shells = newest.collect();
+    }
+
+    /// The app is closing, which stops the shells still running: list them
+    /// as stopped, since no event loop is left to hear them end
+    /// ([`bg_exited`](App::bg_exited)). They are what a resume is most likely
+    /// to be asked for, the dev server among them.
+    pub fn stop_background_shells(&mut self) {
+        let end = ShellEnd {
+            code: None,
+            killed: true,
+            at: self.unix_clock.map(|clock| clock()),
+        };
+        for mut shell in std::mem::take(&mut self.background) {
+            shell.finish(end);
+            self.finished_shells.push_front(shell);
+        }
+        self.finished_shells.truncate(BG_FINISHED_MAX);
     }
 
     /// A background session stopped to ask for input nobody saw (the

@@ -162,7 +162,9 @@ overlay machinery.
   starts). A `"goal"` holds the conversation's objective, status, counters,
   optional timestamps and optional budget (`docs/slash-commands/goal.md`). The last valid
   snapshot wins. A `"goal_cleared"` removes it. Old files start with no
-  goal, and a malformed record leaves the previous state intact.
+  goal, and a malformed record leaves the previous state intact. A
+  `"background_shell"` is a background shell that ended, for the ↓ manager's
+  list (`docs/sessions/rollout-records.md`); a load keeps the newest 64.
 - The meta's `git` record is `{branch, repo}`, read from the checkout's own
   files when the recorder creates the file (`src/tui/git_info.rs`, never by
   running `git`): the nearest ancestor-or-self holding a `.git` entry, the

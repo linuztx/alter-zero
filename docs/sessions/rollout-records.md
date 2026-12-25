@@ -192,10 +192,11 @@ calls are guaranteed to sit between their own request and the next.
 
 ### Recording it
 
-A `usage` line is a **sidecar**, like `checkpoint`, `model`, `goal` and `thread_title`
-(`docs/sessions/resume.md`). It is not a history item: the transcript, the context the
-model reads, `/resume`'s history and the Ctrl+O view are untouched, and a
-build from before it skips the unknown record type.
+A `usage` line is a **sidecar**, like `checkpoint`, `model`, `goal`,
+`thread_title` and `background_shell` (`docs/sessions/resume.md`). It is not a
+history item: the transcript, the context the model reads, `/resume`'s history
+and the Ctrl+O view are untouched, and a build from before it skips the unknown
+record type.
 
 The recorder (`tui::recorder::SessionRecorder`) holds each request's usage
 the way it holds checkpoints. `record_usage` notes it against the history
@@ -258,6 +259,42 @@ keeps the creation time. A replacement starts a new objective.
 A missing or malformed payload on a `goal` leaves the last state intact.
 Neither record contributes a history item or shifts a request's position.
 
+## Finished background shells
+
+A background shell that ended leaves a `background_shell` line, which is what
+the ↓ manager lists it from after a resume (`docs/tools/background.md`
+*Finished shells*):
+
+```jsonl
+{"timestamp":"…","type":"background_shell","payload":{"id":"bvyo7tkbe","command":"cargo test --lib","description":"Run the unit tests","from_model":true,"exit_code":101,"duration_ms":90250,"finished_at":1780000041,"output":"running 3 tests\n…","truncated":true}}
+```
+
+- `id` is the registry's, the one a `background` line names. `command` is what
+  ran, whole, and `description` what the model said it was for.
+- `from_model` is written when the model started it rather than a `!` command,
+  and `agent` with `agent_type` when a subagent did, by the id its
+  `agent_group` entry carries.
+- `exit_code` is left out when a signal ended the shell, and `killed` is
+  written when it was stopped: by the user, the model or a quit.
+- `duration_ms` is how long it ran, and `finished_at` when it ended, in Unix
+  seconds.
+- `output` is the last lines it printed, ten at most, those its page shows.
+  `truncated` says there were more, and `screen` that they are a terminal
+  session's screen. Stored secrets are masked in all of it, as in a `tool`
+  line's output.
+
+The `background` line is something else: the notice in the transcript, worded
+for the model, which an end the model read for itself doesn't leave.
+
+A shell is written once, by the sync after it ends. A rewrite writes those
+still listed, a cut turn's included, since a shell ran whatever is rewound. A
+fork's file and a `/worktree` copy's start with them. A resume reads back the
+newest 64, as many as the manager lists.
+
+A quit stops the shells still running and records them first, as `killed`.
+That is no use of the conversation, so the file keeps its modification time,
+which `--continue` and `/resume` go by. A crash records none of them.
+
 ## Compatibility
 
 - **Old files read as before.** Every new field is `serde(default)`ed, and an
@@ -266,7 +303,8 @@ Neither record contributes a history item or shifts a request's position.
 - **Old builds read new files.** Unknown fields are ignored and unknown record
   types skipped (the forward-compatibility contract in `docs/sessions/resume.md`). An
   older build that rewrites the file (after a backtrack, say) drops the
-  `usage` lines it never knew, as such a rewrite drops any line it skipped.
+  `usage` and `background_shell` lines it never knew, as such a rewrite drops
+  any line it skipped.
 - Nothing about the **summary** changed: its per-turn sums stay as they were,
   so a reader of them is unaffected.
 
@@ -311,3 +349,8 @@ jq -c 'select(.type=="usage") | .payload' rollout.jsonl
   exit code and a time on each, `tool_error` on `exit 3`, and an Esc'd
   `sleep 9` recorded `interrupted` with the second-plus it ran and no exit
   code.
+- The finished shells: `session`'s tests pin the line, what it leaves out and
+  the newest 64 a load keeps, `src/tui/recorder.rs`'s that each is written
+  once, rewritten with the list, carried by a fork and never by a `/clear`.
+  Phase 207 quits with a server still running, checks both records and the
+  file's time, and finds the shells on the list after `--continue`.

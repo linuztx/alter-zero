@@ -241,7 +241,9 @@ footer counts it as `· 1 shell`.
   `● Background command "Run the dev server" completed (exit code 0)` says so,
   and the agent is told.
 - **Ctrl+B** also sends a running group of subagents to the background.
-- Background shells end when you quit or run `/clear`.
+- Background shells end when you quit or run `/clear`. The list is saved with
+  the conversation, so resuming it brings the finished ones back, with any
+  that were still running when you quit as `✘ stopped`.
 
 ## Answer the agent's questions
 

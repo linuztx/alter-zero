@@ -279,10 +279,11 @@ the wire, Ctrl+D and the next turn's request *after* that call's result (the
 unfixed build fails all three).
 
 - `TurnSummary::shells` snapshots the running count at `end_turn`, rendering
-  `✻ Done for Ns · 11:14 PM · N shells still running` (not persisted — a resumed session's
-  shells are gone).
+  `✻ Done for Ns · 11:14 PM · N shells still running` (not persisted — none
+  still runs in a resumed session).
 - `/clear` kills everything (the conversation reset is a hard reset);
-  quitting kills everything (no orphan pings).
+  quitting kills everything (no orphan pings), once each is recorded as
+  stopped (*Finished shells*).
 
 ### The footer's shell indicator, and ↓ focusing it (`App::background_focus`)
 
@@ -555,8 +556,16 @@ keeps the finished ones too.
   (`BackgroundShell::finish`), not the 16 KiB a running one may hold. The
   completion notice takes its 30 lines first. The page of a shell pushed off
   the end goes back to the list.
-- They belong to the conversation. `/clear` and `/resume` leave them behind
-  with it; `/fork` carries on the same screen, so they stay.
+- **They belong to the conversation**, whose file records each as it ends (a
+  `background_shell` line, `docs/sessions/rollout-records.md`). Resume it, or
+  carry it on with `/fork` or `/worktree`, and they are listed again; a
+  `/clear`'s new conversation has none.
+- **A shell the quit stops is listed too**, as `✘ stopped`: which server was up
+  and what it last said is what the next session is most likely to ask. No
+  loop is left to hear it end, so `Session::record_stopped_shells` records it
+  just before the sweep. Only a quit does this: a shell that `/clear` or
+  `/archive` stops, or that a `/resume` to another conversation leaves
+  running, is on no list.
 
 ### Ctrl+B
 
@@ -639,6 +648,8 @@ exit*).
   parse unchanged) mapping to `ToolStatus::Backgrounded`.
 - A new `background` line record round-trips `BackgroundNotice`. Old builds
   skip unknown record types (the forward-compatibility contract).
+- A `background_shell` line round-trips a finished `BackgroundShell`, for the
+  manager's list alone (*Finished shells*).
 
 ## Invariant notes
 
