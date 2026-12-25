@@ -106,17 +106,17 @@ if [ "$(braille_cells "$spin_wave_preview")" -ne 8 ] ||
 	[ "$(printf '%s' "$spin_wave_preview" | grep -oF "⣀" | wc -l)" -gt 3 ]; then
 	fail "the preview does not wear the wave after ↑: '$spin_wave_preview'"
 fi
-# The page is LIVE with no turn running: the preview line must have moved
-# between two captures 0.3 s apart. Measured on the wave, which steps on one
-# dot column every 112 ms and comes round in 1.8 s — so two captures that far
-# apart can never show the same frame (the ball can, at the instants its
-# ping-pong mirrors).
-spin_preview_a="$(printf '%s\n' "$spin_wave" | grep -F "${VERB_TURN1}…")"
+# The page is LIVE with no turn running: the preview's spinner must have moved
+# between two captures 0.3 s apart. The spinner alone, since a list row and a
+# clock share its line and move whether it does or not. Measured on the wave,
+# which steps on one dot column every 112 ms and comes round in 1.8 s — so two
+# captures that far apart can never show the same frame (the ball can, at the
+# instants its ping-pong mirrors).
 sleep 0.3
-spin_preview_b="$(tmux capture-pane -t "$S110" -p | grep -F "${VERB_TURN1}…")"
-echo "==== Phase 110: the preview line 0.3 s apart ===="
-printf '%s\n%s\n' "$spin_preview_a" "$spin_preview_b"
-if [ "$spin_preview_a" = "$spin_preview_b" ]; then
+spin_wave_later="$(preview_spinner "$(tmux capture-pane -t "$S110" -p)")"
+echo "==== Phase 110: the preview's spinner 0.3 s apart ===="
+printf '%s\n%s\n' "$spin_wave_preview" "$spin_wave_later"
+if [ "$spin_wave_preview" = "$spin_wave_later" ]; then
 	fail "the preview did not animate with no turn running"
 fi
 # Type-to-search matches descriptions too, which name a style's pace: `fast`
