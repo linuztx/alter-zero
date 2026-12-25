@@ -651,8 +651,9 @@ a terminal and a master at once is a **relay** (`script`, `sudo`'s own
 terminal — a master alone is a wait on the program behind it, like a pipe);
 one on no terminal waits **elsewhere**; and one the probe cannot read — an
 address no longer mapped, a descriptor closed since, more than
-`WAIT_LIST_MAX` (1024) descriptors — stays a may. A **read** of the terminal a
-relay runs its program in is a read of what is typed here: the relay's master names
+`WAIT_LIST_MAX` (1024) descriptors, an io_uring, whose requests are in memory
+it shares with the kernel — stays a may. A **read** of the terminal a relay
+runs its program in is a read of what is typed here: the relay's master names
 that terminal (`tty-index` in its fdinfo, since Linux 4.14), so `sudo cat` run
 as root, or `read x` under `script`, is known as exactly as without one, where
 it once came back `Running` ten seconds later. A read of a terminal nothing in

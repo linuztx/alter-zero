@@ -144,7 +144,7 @@ impl Arch {
     /// What `call` waits on, when it is a wait the probe knows: `read`,
     /// `readv` or `pread64`; `splice`; `poll` or `ppoll`; `select` or `pselect6`;
     /// `epoll_wait` or a `pwait` sibling; `accept` or `accept4`; `futex` or a
-    /// sibling.
+    /// sibling; `io_uring_enter`.
     #[must_use]
     pub fn wait(self, call: Syscall) -> Option<Wait> {
         let [first, second, _, fourth, ..] = call.args;
@@ -175,6 +175,7 @@ impl Arch {
             // `futex`, `futex_waitv`, `futex_wait`.
             (Self::X86_64, 202 | 449 | 455) | (Self::Aarch64, 98 | 449 | 455) => Some(Wait::Futex),
             (Self::X86_64, 43 | 288) | (Self::Aarch64, 202 | 242) => Some(Wait::Accept),
+            (Self::X86_64 | Self::Aarch64, 426) => Some(Wait::Ring),
             _ => None,
         }
     }
@@ -201,6 +202,8 @@ pub enum Wait {
     Futex,
     /// An `accept` or `accept4`: a server waiting for someone to connect.
     Accept,
+    /// An `io_uring_enter`: until something it asked for is done.
+    Ring,
 }
 
 /// A file as the kernel knows it: its inode and its filesystem's device —
@@ -487,6 +490,9 @@ pub fn classify(arch: Arch, line: &str, fds: &impl Descriptors, terminal: &Termi
             epoll_watch(fds, terminal, epfd, EPOLL_MAX_DEPTH).thread()
         }
         Some(Wait::Accept) => Thread::Elsewhere,
+        // Asked for in memory it shares with the kernel: it may be a read of
+        // the terminal.
+        Some(Wait::Ring) => Thread::Maybe,
         Some(Wait::Futex) => Thread::Busy,
     }
 }
@@ -2480,6 +2486,18 @@ mod tests {
             ),
             Thread::Elsewhere
         );
+    }
+
+    #[test]
+    fn a_wait_on_a_ring_may_be_on_the_terminal() {
+        // `io_uring_enter` until a completion comes, seen live: what it was
+        // asked for is in memory shared with the kernel, a read of the
+        // terminal perhaps.
+        let ring = process().fd(3, "anon_inode:[io_uring]", ANON);
+        let line = "426 0x3 0x0 0x1 0x1 0x0 0x0 0x7faf 0x7faf";
+        for arch in [Arch::X86_64, Arch::Aarch64] {
+            assert_eq!(classify(arch, line, &ring, &terminal()), Thread::Maybe);
+        }
     }
 
     #[test]
