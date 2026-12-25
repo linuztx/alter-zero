@@ -757,8 +757,8 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
   leave the flow waiting five minutes for a code that would never come.
 
   **The callback server** is `llm::loopback`, the one every browser
-  sign-in shares — this flow, ChatGPT's and the Anthropic Console's, which
-  carried the same hand-rolled loop and the same weaknesses
+  sign-in shares, including ChatGPT, Anthropic Console, Claude Pro/Max
+  and Google Antigravity
   (`CallbackServer::bind` over a list of ports, `0` for an ephemeral one,
   and a path, `wait_for_code` over the flow's `Expected` state and issuer,
   its `Pages` wording and an optional paste channel). It listens on

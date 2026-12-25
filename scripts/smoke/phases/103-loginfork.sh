@@ -37,13 +37,12 @@ sleep 0.4
 login_subs="$(tmux capture-pane -t "$S103" -p)"
 echo "==== Phase 103: the subscription list ===="
 printf '%s\n' "$login_subs"
-# The rows are names and their ✓, not sentences: the one-line descriptions
-# used to trail each name and were dropped so the three lists read as one
-# shape. What the list must still show is every subscription, by name.
-for want in "Anthropic Console" "GitHub Copilot" "ChatGPT Codex" "Meta Muse" "xAI Grok" "enter sign in"; do
+# The highlighted account's description belongs under the counter. Each
+# row itself still carries just a name and status.
+for want in "Anthropic Console" "Claude Pro/Max" "GitHub Copilot" "ChatGPT Codex" "Meta Muse" "xAI Grok" "enter sign in"; do
 	expect_has "$login_subs" -F "$want" "the subscription list did not show \"$want\""
 done
-expect_lacks "$login_subs" -F "Sign in with your" "a row still trails its description"
+expect_lacks "$login_subs" -E 'configured +[^ ]' "a row still trails its description"
 # Every row says whether it is reachable. The suite scrubs the key store, so
 # each one must read as unconfigured — and say so, rather than leaving the
 # reader to notice a missing mark.
@@ -51,6 +50,23 @@ expect_has "$login_subs" -F "◯ unconfigured" "a subscription row does not repo
 # …and the list opens straight onto its filter: the heading that used to
 # repeat the row that opened it is gone.
 expect_lacks "$login_subs" -F "Sign in with an account" "the subscription list still carries a heading"
+
+# Claude Pro/Max only opens a loopback listener. Check the warning before
+# approval and cancel without opening the link or contacting Anthropic.
+type_text "$S103" "pro/max"
+if claude_row="$(wait_pane 5 "$S103" -F "→ Claude Pro/Max · ◯ unconfigured")"; then
+	expect_has "$claude_row" -F "Unofficial" "the Claude account did not warn about unofficial access"
+	expect_has "$claude_row" -F "extra usage" "the Claude account did not warn about extra usage"
+	keys "$S103" Enter
+	claude_browser="$(wait_pane 5 "$S103" -F "Waiting for the browser")"
+	for want in "Sign in to Claude Pro/Max" "https://claude.ai/oauth/authorize?" "outside plan limits" "c copy link"; do
+		expect_has "$claude_browser" -F "$want" "Claude browser sign-in did not show \"$want\""
+	done
+	keys "$S103" Escape
+	wait_for 5 "$S103" -F "Anthropic Console" || fail "Esc did not return to the account list"
+else
+	fail "Claude Pro/Max was not selectable in the account list"
+fi
 
 # Esc steps BACK to the root, not out of the flow.
 tmux send-keys -t "$S103" Escape
@@ -75,6 +91,7 @@ for want in "Agent Zero API" "Venice" "Meta · ◯ unconfigured" "OpenRouter" "K
 	expect_has "$login_keys" -F "$want" "the API-key list did not show \"$want\""
 done
 expect_lacks "$login_keys" -F "GitHub Copilot" "a subscription provider was offered a key field"
+expect_lacks "$login_keys" -F "Claude Pro/Max" "the Claude subscription was offered a key field"
 expect_lacks "$login_keys" -F "Meta Muse" "the Muse subscription was offered a key field"
 # Nor does a row trail its env var. The step's own hint names the file every
 # key lands in, and the save toast names the variable — on the row it only

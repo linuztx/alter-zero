@@ -199,7 +199,9 @@ pub(crate) fn spawn_signin(
             spawn_chatgpt_device_login(cancel, tx)
         }
         (AuthScheme::ChatGptCodex, SigninKind::BrowserLink) => spawn_chatgpt_login(cancel, tx),
-        (AuthScheme::AnthropicConsole, _) => spawn_claude_login(cancel, tx),
+        (AuthScheme::AnthropicConsole | AuthScheme::ClaudeProMax, _) => {
+            spawn_claude_login(auth, cancel, tx)
+        }
         (AuthScheme::ClineAccount, _) => spawn_cline_login(cancel, tx),
         (AuthScheme::XaiGrok | AuthScheme::MetaMuse, _) => spawn_device_grant(auth, cancel, tx),
         (AuthScheme::GoogleAntigravity, _) => spawn_antigravity_login(base, cancel, tx),
@@ -338,11 +340,20 @@ fn spawn_device_grant(
     });
 }
 
-/// Run Anthropic's Console PKCE flow: bind the callback port, publish the URL
+/// Run the selected Anthropic PKCE flow: bind the callback port, publish the URL
 /// to open, then block until the browser comes back. See `docs/providers/claude.md`.
-fn spawn_claude_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSender<DeviceEvent>) {
+fn spawn_claude_login(
+    auth: AuthScheme,
+    cancel: CancelToken,
+    tx: tokio::sync::mpsc::UnboundedSender<DeviceEvent>,
+) {
     std::thread::spawn(move || {
-        let signin = match llm::claude::begin_signin() {
+        let begin = if auth == AuthScheme::ClaudeProMax {
+            llm::claude::begin_pro_max_signin
+        } else {
+            llm::claude::begin_signin
+        };
+        let signin = match begin() {
             Ok(signin) => signin,
             Err(e) => {
                 let _ = tx.send(DeviceEvent::Done(Err(e.to_string())));
@@ -354,7 +365,8 @@ fn spawn_claude_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSende
         // to take. Say so rather than showing a link that leads nowhere.
         if !signin.is_loopback() {
             let _ = tx.send(DeviceEvent::Done(Err(
-                "no local port was free for the sign-in to come back on —                  close whatever is holding one and try again."
+                "no local port was free for the sign-in to come back on — \
+                 close whatever is holding one and try again."
                     .to_string(),
             )));
             return;
@@ -370,11 +382,15 @@ fn spawn_claude_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSende
             return;
         }
         let result = llm::claude::await_callback(&signin, &cancel)
-            // The organisation rides back with the token, as the plan does
-            // for the other two: which account the usage bills to is the
-            // question this sign-in leaves open, and a user with several
-            // orgs has just picked one in a browser.
-            .map(|(refresh, access)| (refresh, llm::claude::plan_label(&access)))
+            // The organization identifies a Console bill, never a Claude plan.
+            .map(|(refresh, access)| {
+                let plan = if auth == AuthScheme::AnthropicConsole {
+                    llm::claude::plan_label(&access)
+                } else {
+                    None
+                };
+                (refresh, plan)
+            })
             .map_err(|e| e.to_string());
         if !cancel.is_cancelled() {
             let _ = tx.send(DeviceEvent::Done(result));

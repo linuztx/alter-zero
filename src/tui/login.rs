@@ -163,6 +163,9 @@ impl Session<'_> {
     pub(crate) fn cancel_device_login(&mut self) {
         if let Some(cancel) = self.device_cancel.take() {
             cancel.cancel();
+            // A verdict queued just before Esc belongs to the old provider.
+            // Retire the channel too so a new login cannot save its token.
+            (self.device_tx, self.device_rx) = tokio::sync::mpsc::unbounded_channel();
         }
         self.device_expires = None;
     }
@@ -225,10 +228,13 @@ impl Session<'_> {
         // Signing in again with the same account is how a user recovers from a
         // credential the provider has stopped honouring, so drop the cached one
         // rather than handing the next request the exact token they just
-        // re-authenticated to replace. Meta's sign-in just minted and
-        // cached a fresh key, which the first request should keep.
+        // re-authenticated to replace. Meta and Claude Pro/Max just cached
+        // fresh credentials, which the first request should keep.
         if let Some(auth) = self.models.subscription_auth(&id)
-            && auth != llm::AuthScheme::MetaMuse
+            && !matches!(
+                auth,
+                llm::AuthScheme::MetaMuse | llm::AuthScheme::ClaudeProMax
+            )
         {
             llm::auth::forget(auth, token);
         }

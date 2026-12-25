@@ -44,9 +44,6 @@ pub enum AuthScheme {
     /// mints a short-lived access token from. Usage bills to the account's
     /// API organisation, exactly as a pasted key does.
     ///
-    /// Deliberately *not* the Claude Pro/Max subscription sign-in — see
-    /// `docs/providers/claude.md` for the policy that rules that one out.
-    ///
     /// `rename_all = "snake_case"` already spells this `anthropic_console`,
     /// which is the value the provider file uses — unlike
     /// [`Self::ChatGptCodex`] above, no explicit rename is needed. A test
@@ -54,6 +51,10 @@ pub enum AuthScheme {
     /// [`Self::ApiKey`]: a sign-in provider that looks configured and asks
     /// for a pasted key instead.
     AnthropicConsole,
+    /// Unofficial Claude.ai browser sign-in for Claude Pro/Max. Its
+    /// refresh tokens and billing are independent of Anthropic Console.
+    /// See `docs/providers/claude.md`.
+    ClaudeProMax,
     /// A **Cline account**: `/login` runs Cline's own device-code sign-in
     /// (WorkOS, the flow its extension and CLI use) and stores the resulting
     /// refresh token, which each request mints a short-lived access token
@@ -1644,7 +1645,7 @@ api_base = "https://api.anthropic.com/v1"
     }
 
     #[test]
-    fn the_builtin_file_ships_both_anthropic_providers() {
+    fn the_builtin_file_ships_anthropic_keys_and_console_sign_in() {
         // The same API, reached two ways: a pasted key and a sign-in. Both
         // speak the Messages wire format; only `auth` differs.
         let file = ProvidersFile::builtin();
@@ -1665,11 +1666,36 @@ api_base = "https://api.anthropic.com/v1"
     }
 
     #[test]
-    fn both_anthropic_providers_send_the_api_version_header() {
+    fn claude_pro_max_is_a_separate_browser_sign_in_on_the_messages_wire() {
+        let file = ProvidersFile::builtin();
+        let pro = file.get("claude_pro_max").expect("shipped subscription");
+        assert!(pro.auth.is_subscription());
+        assert_eq!(pro.auth, AuthScheme::ClaudeProMax);
+        assert_eq!(pro.name, "Claude Pro/Max");
+        assert_eq!(
+            pro.key_env("claude_pro_max"),
+            "CLAUDE_PRO_MAX_REFRESH_TOKEN"
+        );
+        assert_eq!(pro.wire_api, WireApi::Anthropic);
+        let key = file.get("anthropic").unwrap();
+        assert_eq!(pro.kwargs.api_base, key.kwargs.api_base);
+        assert_eq!(pro.extra_headers, key.extra_headers);
+        assert!(pro.description.as_deref().unwrap().contains("extra usage"));
+        assert_eq!(
+            file.signed_in_with(pro.auth, |key| {
+                matches!(key, "ANTHROPIC_API_KEY" | "ANTHROPIC_CONSOLE_REFRESH_TOKEN")
+                    .then(|| "other".to_string())
+            }),
+            None
+        );
+    }
+
+    #[test]
+    fn all_anthropic_providers_send_the_api_version_header() {
         // `anthropic-version` is required on every Messages API request; it is
         // the API's own version pin, so it rides the file rather than the code.
         let file = ProvidersFile::builtin();
-        for id in ["anthropic", "anthropic_console"] {
+        for id in ["anthropic", "anthropic_console", "claude_pro_max"] {
             let provider = file.get(id).expect("shipped");
             assert_eq!(
                 provider

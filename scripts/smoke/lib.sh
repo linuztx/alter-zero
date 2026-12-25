@@ -118,6 +118,8 @@ smoke_sanitize_env() {
 	# refresh token turns on the `imagegen` tool and its built-in skill for
 	# every phase (docs/tools/imagegen.md); Phase 168 signs in against its own stub.
 	unset CHATGPT_CODEX_REFRESH_TOKEN OPENAI_CHATGPT_REFRESH_TOKEN
+	# Keep the two Anthropic account sign-ins out of /model and /usage.
+	unset CLAUDE_PRO_MAX_REFRESH_TOKEN ANTHROPIC_CONSOLE_REFRESH_TOKEN
 	# …and a developer's xAI Grok sign-in (docs/providers/xai.md), whose refresh token
 	# would mark that subscription configured and send every /model open to
 	# xAI; Phase 174 signs in against its own stub.

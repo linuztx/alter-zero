@@ -134,8 +134,18 @@ The browser has to reach a port on the machine running Alter Zero. Use the
 device-code option where there is one: GitHub Copilot, ClinePass, Meta Muse, xAI Grok,
 and **Device code login (headless)** for ChatGPT Codex. Otherwise forward the
 port in your SSH session: `ssh -L 1455:127.0.0.1:1455` for ChatGPT Codex,
-`ssh -L 51121:127.0.0.1:51121` for Google Antigravity. For Anthropic, an API
-key avoids the browser altogether.
+`ssh -L 51121:127.0.0.1:51121` for Google Antigravity, or
+`ssh -L 53692:127.0.0.1:53692` for Claude Pro/Max. If that port is busy,
+Claude Pro/Max chooses another. Check the port in the sign-in link’s
+`redirect_uri` and forward that port.
+
+### Claude Pro/Max refuses a request or shows extra usage
+
+Check [Claude usage settings](https://claude.ai/settings/usage) for extra
+usage and spending limits. [Claude Pro/Max](connecting-models.md#claude-promax)
+is an unofficial sign-in. Anthropic may block third-party access or bill
+requests per token outside the included allowance. If your sign-in expired,
+run `/login` again. If Anthropic blocks access, switch providers in `/model`.
 
 ### Messages from a provider
 

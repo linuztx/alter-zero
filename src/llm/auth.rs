@@ -33,6 +33,7 @@ pub fn forget(scheme: AuthScheme, token: &str) {
         AuthScheme::GithubCopilot => copilot::forget(token),
         AuthScheme::ChatGptCodex => chatgpt::forget(token),
         AuthScheme::AnthropicConsole => claude::forget(token),
+        AuthScheme::ClaudeProMax => claude::PRO_MAX_TOKENS.forget(token),
         AuthScheme::ClineAccount => cline::forget(token),
         AuthScheme::GoogleAntigravity => antigravity::forget(token),
         AuthScheme::XaiGrok => xai::forget(token),
@@ -58,6 +59,7 @@ fn same_sign_in(scheme: AuthScheme, a: &str, b: &str) -> bool {
     match scheme {
         AuthScheme::ChatGptCodex => chatgpt::same_chain(a, b),
         AuthScheme::AnthropicConsole => claude::same_chain(a, b),
+        AuthScheme::ClaudeProMax => claude::PRO_MAX_TOKENS.same_chain(a, b),
         AuthScheme::ClineAccount => cline::same_chain(a, b),
         AuthScheme::GoogleAntigravity => antigravity::same_chain(a, b),
         AuthScheme::XaiGrok => xai::same_chain(a, b),
@@ -90,6 +92,16 @@ pub struct RequestAuth {
 }
 
 impl RequestAuth {
+    /// Retire a rejected subscription bearer without losing the latest
+    /// rotated refresh token needed for the next request.
+    pub(super) fn reject_bearer(&self, cfg: &ModelConfig) {
+        if cfg.auth == AuthScheme::ClaudeProMax
+            && let (Some(token), Some(bearer)) = (&cfg.api_key, &self.bearer)
+        {
+            claude::PRO_MAX_TOKENS.reject_access(token, bearer);
+        }
+    }
+
     /// The plain case: a stored key, the configured base, nothing implied.
     fn key(api_key: Option<String>) -> Self {
         Self {
@@ -138,6 +150,8 @@ pub(crate) const NOT_SIGNED_IN: &str =
 /// - **[`AuthScheme::AnthropicConsole`]** → an access token minted from the
 ///   stored refresh token, plus the `anthropic-beta` an OAuth bearer must
 ///   carry on the Messages API (`docs/providers/claude.md`).
+/// - **[`AuthScheme::ClaudeProMax`]** → a Claude.ai bearer and its
+///   subscription-only client headers (`docs/providers/claude.md`).
 /// - **[`AuthScheme::ClineAccount`]** → an access token minted from the
 ///   stored refresh token, spelled `workos:<jwt>` because that is the form
 ///   Cline's API takes (`docs/providers/cline.md`).
@@ -185,6 +199,28 @@ pub(crate) fn request_auth(cfg: &ModelConfig) -> Result<RequestAuth> {
                 // credential, which is why it is here and not in the file.
                 headers: vec![("anthropic-beta".to_string(), claude::OAUTH_BETA.to_string())],
                 project: None,
+            })
+        }
+        AuthScheme::ClaudeProMax => {
+            let Some(refresh) = stored else {
+                return Ok(RequestAuth::default());
+            };
+            let access = claude::authorize_pro_max(refresh, &cfg.api_key_env)?;
+            Ok(RequestAuth {
+                bearer: Some(access.bearer),
+                headers: vec![
+                    (
+                        "anthropic-beta".into(),
+                        format!("claude-code-20250219,{}", claude::OAUTH_BETA),
+                    ),
+                    ("user-agent".into(), "claude-cli/2.1.322".into()),
+                    ("x-app".into(), "cli".into()),
+                    (
+                        "anthropic-dangerous-direct-browser-access".into(),
+                        "true".into(),
+                    ),
+                ],
+                ..RequestAuth::default()
             })
         }
         AuthScheme::ClineAccount => {
@@ -347,6 +383,7 @@ mod tests {
             AuthScheme::GithubCopilot,
             AuthScheme::ChatGptCodex,
             AuthScheme::AnthropicConsole,
+            AuthScheme::ClaudeProMax,
             AuthScheme::ClineAccount,
             AuthScheme::GoogleAntigravity,
             AuthScheme::XaiGrok,

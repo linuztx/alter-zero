@@ -157,16 +157,27 @@ pub(crate) fn resolve_env(env_file: &EnvFile, name: &str) -> Option<String> {
         })
 }
 
+/// Never send an unrelated shared key to the Claude.ai token endpoint.
+/// Use the same rule for credential lookup and shared-key logout.
+pub(crate) fn accepts_shared_key(providers: &ProvidersFile, provider: &str) -> bool {
+    providers
+        .get(provider)
+        .is_none_or(|p| p.auth != AuthScheme::ClaudeProMax)
+}
+
 /// Resolve a provider's API key: its own env var (process env then `.env`),
 /// else the name that variable had before a rename (a token stored under
 /// `OPENAI_CHATGPT_REFRESH_TOKEN` still signs in — `docs/providers/chatgpt.md`), else
-/// the generic `ALTER_ZERO_API_KEY`. Empty values count as unset.
+/// the generic `ALTER_ZERO_API_KEY` when allowed. Empty values count as unset.
 pub(crate) fn resolve_api_key(
     providers: &ProvidersFile,
     env_file: &EnvFile,
     provider: &str,
 ) -> Option<String> {
     let key_env = key_env_name(providers, provider);
+    if !accepts_shared_key(providers, provider) {
+        return resolve_env(env_file, &key_env);
+    }
     resolve_env(env_file, &key_env)
         .or_else(|| {
             alter_zero::llm::chatgpt::legacy_key_env(&key_env)
@@ -412,7 +423,7 @@ fn signin_kinds(auth: AuthScheme) -> Vec<SigninKind> {
         AuthScheme::ChatGptCodex => vec![SigninKind::BrowserLink, SigninKind::DeviceCode],
         // A browser page with a link and a wait (`docs/providers/claude.md`,
         // `docs/providers/antigravity.md`).
-        AuthScheme::AnthropicConsole | AuthScheme::GoogleAntigravity => {
+        AuthScheme::AnthropicConsole | AuthScheme::ClaudeProMax | AuthScheme::GoogleAntigravity => {
             vec![SigninKind::BrowserLink]
         }
         // One flow each, a device code: GitHub's own for Copilot, Cline's
@@ -1782,6 +1793,29 @@ mod tests {
     };
     use alter_zero::llm::model_cache::CachedListing;
     use alter_zero::llm::{ModelEntry, ProvidersFile};
+
+    #[test]
+    fn claude_pro_max_requires_its_own_credential_before_contacting_claude() {
+        // An explicit variable keeps this independent of the user's environment.
+        let providers = ProvidersFile::parse(
+            r#"
+[providers.claude_pro_max]
+name = "Claude Pro/Max"
+auth = "claude_pro_max"
+api_key_env = "TEST_PRIVATE_CLAUDE_ACCOUNT"
+[providers.claude_pro_max.kwargs]
+api_base = "https://api.anthropic.com/v1"
+"#,
+        )
+        .unwrap();
+        let file = alter_zero::llm::EnvFile::parse(
+            "ALTER_ZERO_API_KEY=unrelated\nANTHROPIC_CONSOLE_REFRESH_TOKEN=console\n",
+        );
+        assert_eq!(
+            super::resolve_api_key(&providers, &file, "claude_pro_max"),
+            None
+        );
+    }
 
     #[test]
     fn a_saved_variable_names_every_provider_it_configures() {

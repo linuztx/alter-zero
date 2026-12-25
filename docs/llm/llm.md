@@ -160,7 +160,8 @@ takes are two questions. A third optional key, `api_base_env`, names an
 environment variable that replaces the base (Ollama's `OLLAMA_HOST`). The
 table is the shipped providers (`a0_venice` — the Agent Zero/Venice proxy —
 and `venice`, Venice's own API behind it, `docs/providers/venice.md`; `openrouter`;
-`github_copilot`; `chatgpt_codex`; `anthropic` and `anthropic_console`;
+`github_copilot`; `chatgpt_codex`; `anthropic`, `anthropic_console` and
+`claude_pro_max` (`docs/providers/claude.md`);
 `cline` and `cline_pass` (`docs/providers/cline.md`); `antigravity`
 (`docs/providers/antigravity.md`); `xai_grok` (`docs/providers/xai.md`),
 `meta` and `meta_muse` (`docs/providers/meta.md`), `ollama` and
@@ -245,7 +246,9 @@ never mutates the process environment. Instead the `.env` file is loaded once at
 startup into an in-memory `llm::keystore::EnvFile` map. Key resolution
 (`tui::config::resolve_api_key`) checks the **real process env first** (dotenv
 precedence — an exported `OPENROUTER_API_KEY` still wins) and falls back to the
-`.env` map, so a key set either way is found.
+`.env` map, so a key set either way is found. Claude Pro/Max requires its
+configured refresh-token variable and ignores the shared fallback
+`ALTER_ZERO_API_KEY` to avoid sending unrelated credentials to Claude.ai.
 
 `EnvFile` is a small **pure, tested** `.env` reader/writer: `parse` reads
 `KEY=VALUE` pairs (comments, blanks, `export ` prefix, and quotes handled), and
@@ -577,15 +580,15 @@ local half — a server's address, **tested before it is saved** — is
   (`docs/providers/xai.md`, `docs/providers/meta.md`), ChatGPT Codex's browser PKCE **or** its device code for
   a headless machine (`docs/providers/chatgpt.md` — Enter on that row opens a titled
   two-row choice, `Browser login (default)` / `Device code login (headless)`,
-  before any page), or Anthropic's Console PKCE (`docs/providers/claude.md`), the row's
-  `SubscriptionChoice::kinds` (the first the default) naming which
+  before any page), or the browser flows for Anthropic Console and
+  Claude Pro/Max (`docs/providers/claude.md`). The row's
+  `SubscriptionChoice::kinds` (the first the default) names which
   `SigninKind` pages it can open. All of them end in the same `.env` store,
   under the provider's own `api_key_env`, which is what makes the fork cheap:
   `/model`, the ✓ marks, the capability probe and the next launch need no
-  second mechanism. The two browser flows are the *same page* — a link and a
-  wait — so they share `SigninKind::BrowserLink` and differ only in their
-  constants; and ChatGPT's device code lands on the very page Copilot's and
-  Cline's do.
+  second mechanism. Browser flows share `SigninKind::BrowserLink` and
+  repeat the selected provider's description next to the link. ChatGPT's
+  device code uses the same page as Copilot's and Cline's.
 - **Key step**: printable keys and Backspace edit the key, a **bracketed paste**
   (`App::paste_into_key_onboarding`) appends it with whitespace/newlines stripped
   (API keys are always pasted), `Enter` saves a non-empty key

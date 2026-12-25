@@ -2,7 +2,7 @@
 
 Every browser sign-in comes back through one loopback callback
 (`llm::loopback`, whose server `docs/extensions/mcp.md` describes): an MCP server's OAuth
-flow, ChatGPT's (`docs/providers/chatgpt.md`), the Anthropic Console's
+flow, ChatGPT's (`docs/providers/chatgpt.md`), Anthropic Console and Claude Pro/Max
 (`docs/providers/claude.md`) and Google Antigravity's (`docs/providers/antigravity.md`). The page
 the browser lands on there is the last thing the user sees of a sign-in
 before going back to the terminal. It used to be a bare `<h3>` and one

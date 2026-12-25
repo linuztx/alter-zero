@@ -12,6 +12,15 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **Claude Pro/Max sign-in.** Choose **Sign in with an account** → **Claude
+  Pro/Max** in `/login`, then select a model in `/model`. The new provider
+  shares Anthropic’s model context windows, image input, thinking controls
+  and prompt caching. This sign-in is unofficial. Anthropic may restrict
+  access and bill extra usage per token outside plan limits.
+  [Connect a Claude account](docs/guides/connecting-models.md#claude-promax)
+
 ### Changed
 
 - **Spinners that move like what they draw.** The styles in `/spinner` all

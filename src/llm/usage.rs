@@ -1122,8 +1122,11 @@ pub fn xai_report() -> UsageReport {
 }
 
 // ---------------------------------------------------------------------------
-// Anthropic Console (pure)
+// Anthropic Console and Claude Pro/Max (pure)
 // ---------------------------------------------------------------------------
+
+/// Where a Claude.ai subscriber can check extra usage and spending limits.
+const CLAUDE_DASHBOARD: &str = "https://claude.ai/settings/usage";
 
 /// Where a Console organisation's usage and spend are shown.
 pub const CONSOLE_DASHBOARD: &str = "https://platform.claude.com/usage";
@@ -1222,6 +1225,7 @@ pub fn dashboard_url(auth: AuthScheme) -> Option<&'static str> {
         AuthScheme::GithubCopilot => Some(COPILOT_DASHBOARD),
         AuthScheme::ClineAccount => Some(CLINEPASS_DASHBOARD),
         AuthScheme::AnthropicConsole => Some(CONSOLE_DASHBOARD),
+        AuthScheme::ClaudeProMax => Some(CLAUDE_DASHBOARD),
         AuthScheme::XaiGrok => Some(XAI_DASHBOARD),
         // Google publishes no page of Antigravity quotas; the app shows them
         // in its own settings, which no link can open.
@@ -1462,6 +1466,15 @@ pub fn fetch_usage(cfg: &ModelConfig, cancel: &CancelToken) -> Result<UsageRepor
         }
         // Nothing to read: a Console sign-in has no plan (`console_report`).
         AuthScheme::AnthropicConsole => console_report(),
+        // The subscription's included allowance cannot tell us the cost of
+        // requests from third-party clients. Leave the rotating token alone.
+        AuthScheme::ClaudeProMax => UsageReport {
+            notes: vec![UsageNote::new(
+                NoteTone::Info,
+                "Anthropic may bill these requests per token as extra usage outside your plan limits.",
+            )],
+            ..UsageReport::default()
+        },
         // Nothing to read: xAI publishes no usage endpoint (`xai_report`).
         AuthScheme::XaiGrok => xai_report(),
         // The Model API reports tokens per response, without plan limits.
@@ -1737,6 +1750,28 @@ mod tests {
             fetch_usage(&cfg, &CancelToken::new()).unwrap(),
             console_report()
         );
+    }
+
+    #[test]
+    fn claude_pro_max_explains_extra_usage_without_refreshing_or_reporting_a_plan_balance() {
+        let providers = crate::llm::ProvidersFile::builtin();
+        let cfg = ModelConfig {
+            auth: providers.get("claude_pro_max").expect("shipped").auth,
+            api_key: None,
+            ..ModelConfig::default()
+        };
+        assert_eq!(
+            dashboard_url(cfg.auth),
+            Some("https://claude.ai/settings/usage")
+        );
+        let report = fetch_usage(&cfg, &CancelToken::new()).unwrap();
+        assert_eq!(report.plan, None);
+        assert!(report.meters.is_empty());
+        assert_eq!(report.notes.len(), 1);
+        let text = &report.notes[0].text;
+        assert!(text.contains("extra usage"), "{text}");
+        assert!(text.contains("per token"), "{text}");
+        assert!(text.contains("outside"), "{text}");
     }
 
     #[test]

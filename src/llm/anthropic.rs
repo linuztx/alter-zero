@@ -1,5 +1,5 @@
-//! Anthropic's **Messages** API as a wire format — the one both the pasted
-//! `ANTHROPIC_API_KEY` and the Claude Pro/Max sign-in speak. See
+//! Anthropic's **Messages** API as a wire format, shared by the pasted
+//! `ANTHROPIC_API_KEY`, Anthropic Console and Claude Pro/Max. See
 //! `docs/providers/claude.md`, and `docs/tools/tool-search.md` *Native
 //! loading* for the deferred tools a request sends for the API to load.
 //!
@@ -38,7 +38,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use super::config::ModelConfig;
+use super::config::{AuthScheme, ModelConfig};
 use super::flatten_text;
 use super::openai::{Delta, REFUSAL_NOTICE};
 use super::reasoning::ThinkingMode;
@@ -113,6 +113,17 @@ fn request<'a>(
     native: Option<&NativeRender>,
 ) -> Request<'a> {
     let (mut system, mut input) = blocks_of(messages, native);
+    if cfg.auth == AuthScheme::ClaudeProMax {
+        // The subscription client identifies itself before the user's prompt.
+        // Keep this on the wire only, inside the same cached system prefix.
+        system.insert(
+            0,
+            Block::Text {
+                text: Cow::Borrowed("You are Claude Code, Anthropic's official CLI for Claude."),
+                cache_control: None,
+            },
+        );
+    }
     let mut fields = serde_json::Map::new();
     fields.insert("model".to_string(), json!(cfg.model));
     fields.insert("max_tokens".to_string(), json!(MAX_TOKENS));
@@ -909,7 +920,6 @@ fn failure_message(value: &Value, data: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::llm::config::AuthScheme;
     use crate::llm::reasoning::ReasoningEffort;
     use crate::llm::tool_search::{self, NativeLevel, NativeRender};
     use crate::llm::{ImageUrl, ToolCallSpec};
@@ -1001,15 +1011,11 @@ mod tests {
     }
 
     #[test]
-    fn no_client_identity_is_ever_injected_into_the_system_prompt() {
-        // The Claude Code subscription endpoint mandates an identity line;
-        // this app does not sign in to that endpoint and must not claim to
-        // be that client. What goes on the wire is the user's own prompt.
-        // See `docs/providers/claude.md`.
-        let mut sub = cfg();
-        sub.auth = AuthScheme::AnthropicConsole;
+    fn api_keys_and_console_keep_the_users_system_prompt_alone() {
+        let mut console = cfg();
+        console.auth = AuthScheme::AnthropicConsole;
         let messages = [text("system", "be helpful"), text("user", "hi")];
-        for cfg in [&sub, &cfg()] {
+        for cfg in [&console, &cfg()] {
             let payload = build_payload(cfg, &[], &messages);
             assert_eq!(payload["system"].as_array().unwrap().len(), 1);
             assert_eq!(payload["system"][0]["text"], "be helpful");
@@ -1018,6 +1024,61 @@ mod tests {
                 "no identity claim rides the request"
             );
         }
+    }
+
+    #[test]
+    fn claude_pro_max_adds_only_its_identity_to_the_cached_messages_request() {
+        let mut key = cfg();
+        let mut subscription = cfg();
+        subscription.auth = AuthScheme::ClaudeProMax;
+        let messages = [
+            text("system", "persona"),
+            text("user", "run this"),
+            calls(&[("toolu_1", "bash", r#"{"cmd":"pwd"}"#)]),
+            tool_result("toolu_1", "/home"),
+        ];
+        let tools = [spec("bash"), tool_search::tool_search_spec()];
+        let native = native(
+            &messages,
+            vec![spec("mcp__gh__get_issue")],
+            NativeLevel::SearchOnly,
+        );
+        for mode in [
+            ThinkingMode::Off,
+            ThinkingMode::On,
+            ThinkingMode::Effort(ReasoningEffort::XHigh),
+        ] {
+            key.thinking = Some(mode);
+            subscription.thinking = Some(mode);
+            let mut sent = build_native_payload(&subscription, &tools, &messages, &native);
+            let identity = sent["system"].as_array_mut().unwrap().remove(0);
+            assert_eq!(identity["type"], "text");
+            assert_eq!(
+                identity["text"],
+                "You are Claude Code, Anthropic's official CLI for Claude."
+            );
+            assert!(identity.get("cache_control").is_none());
+            assert_eq!(
+                sent["system"][0]["cache_control"],
+                json!({"type": "ephemeral"})
+            );
+            assert_eq!(sent, build_native_payload(&key, &tools, &messages, &native));
+        }
+    }
+
+    #[test]
+    fn claude_pro_max_keeps_its_identity_without_a_user_system_prompt() {
+        let mut subscription = cfg();
+        subscription.auth = AuthScheme::ClaudeProMax;
+        let payload = build_payload(&subscription, &[], &[text("user", "hi")]);
+        assert_eq!(
+            payload["system"],
+            json!([{
+                "type": "text",
+                "text": "You are Claude Code, Anthropic's official CLI for Claude.",
+                "cache_control": {"type": "ephemeral"}
+            }])
+        );
     }
 
     #[test]

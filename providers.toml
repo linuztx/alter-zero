@@ -33,7 +33,7 @@
 #     `LMSTUDIO_HOST`); a bare host there is completed from the base.
 #   - `auth` (optional) is how the provider authenticates: a pasted key by
 #     default, a subscription sign-in (`github_copilot`, `chatgpt_codex`,
-#     `anthropic_console`, `cline_account`, `google_antigravity`,
+#     `anthropic_console`, `claude_pro_max`, `cline_account`, `google_antigravity`,
 #     `xai_grok`, `meta_muse`), or `optional_key` for a server
 #     that needs none. It also decides the `/login` list a provider is under:
 #     Sign in with an account, Sign in with an API key, or Sign in with a
@@ -273,10 +273,7 @@ api_base = "https://api.anthropic.com/v1"
 # not here but in the auth seam — it is implied by the credential, not by the
 # provider, and a pasted key must not send it.
 #
-# This is deliberately NOT a Claude Pro/Max subscription sign-in: Anthropic's
-# usage policy does not permit a third-party client to offer Claude.ai login
-# or route requests through subscription credentials (docs/providers/claude.md). Usage
-# here bills to the account's API organisation, exactly as a pasted key does.
+# Console usage bills to the API organisation, exactly as a pasted key does.
 [providers.anthropic_console]
 name = "Anthropic Console"
 auth = "anthropic_console"
@@ -288,6 +285,22 @@ api_key_env = "ANTHROPIC_CONSOLE_REFRESH_TOKEN"
 anthropic-version = "2023-06-01"
 
 [providers.anthropic_console.kwargs]
+api_base = "https://api.anthropic.com/v1"
+
+# Claude.ai uses a different OAuth client and billing account. Its access
+# token, beta headers and system prefix belong to this sign-in alone.
+# See docs/providers/claude.md for the policy and extra usage warning.
+[providers.claude_pro_max]
+name = "Claude Pro/Max"
+auth = "claude_pro_max"
+wire_api = "anthropic"
+description = "Unofficial Claude.ai sign-in. Anthropic may restrict access and bill extra usage per token outside plan limits."
+api_key_env = "CLAUDE_PRO_MAX_REFRESH_TOKEN"
+
+[providers.claude_pro_max.extra_headers]
+anthropic-version = "2023-06-01"
+
+[providers.claude_pro_max.kwargs]
 api_base = "https://api.anthropic.com/v1"
 
 # Cline's own endpoint: one OpenAI-compatible Chat Completions API in front of

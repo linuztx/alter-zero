@@ -224,11 +224,11 @@ zone.
 
 Every read runs on a worker thread of its own (`tui::workers::spawn_usage_fetch`
 → `llm::usage::fetch_usage`), one per subscription, so a slow provider never
-holds the others back. Each one reuses the credential seam its chat requests
-use (`llm::auth::request_auth`): the stored token minted and cached the same
-way, a rotated refresh token written back to the `.env` store the same way
-(`docs/providers/chatgpt.md`, `docs/providers/cline.md`). Each section's link is the provider's
-own usage page (`llm::usage::dashboard_url`, by sign-in scheme).
+holds the others back. ChatGPT and ClinePass use the same credentials as
+chat requests (`llm::auth::request_auth`), including the same token cache
+and refresh-token rotation in `.env` (`docs/providers/chatgpt.md`,
+`docs/providers/cline.md`). Each section links to its provider's usage page
+when one is available (`llm::usage::dashboard_url`, by sign-in scheme).
 
 ### ChatGPT
 
@@ -329,14 +329,20 @@ links grok.com's own usage page (`https://grok.com/?_s=usage`), where both
 reference clients send a user to see what a plan has left. Minting a token for
 nothing would spend a single-use refresh token besides.
 
-### Console sign-in
+### Claude Pro/Max
 
-A Console sign-in bills per token to the account's API organisation — there
-is no plan and no window (`docs/providers/claude.md` says why this is deliberately not a
-subscription sign-in). The section asks **nobody**: it says `Pay as you go`,
-that the organisation is billed per token with no plan limits, and links the
-Console's usage page. Minting a token only to name the organisation would
-rotate the sign-in's refresh token for a fact the page doesn't need.
+The [Claude.ai sign-in](../providers/claude.md#claude-promax) has its own
+section linking to [Claude usage settings](https://claude.ai/settings/usage).
+The section explains that third-party requests can incur per-token extra
+usage outside plan limits. It does not infer a balance from the conversation's
+token counts or refresh the credential to show this note.
+
+### Anthropic Console
+
+The Console section says `Pay as you go`, explains that the API organisation
+is billed per token, and links to the Console's usage page. There is no plan
+window to measure. Looking up the organisation name alone would rotate the
+sign-in's refresh token, so the section makes no request.
 
 ### Failures
 

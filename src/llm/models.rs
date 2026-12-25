@@ -910,20 +910,28 @@ const DEFAULT_EFFECTIVE_CONTEXT_PERCENT: u64 = 95;
 /// per-record client-version gate has moved past what
 /// [`chatgpt::CLIENT_VERSION`] claims. Both are actionable, and both used to
 /// arrive as a provider that simply contributed no rows to the `/model`
-/// picker — a silence that reads like the fetch never happened. An xAI
-/// sign-in's empty listing is the same silence, about its Grok plan.
+/// picker — a silence that reads like the fetch never happened. Claude
+/// Pro/Max and xAI sign-ins have the same problem.
 ///
 /// [`chatgpt::CLIENT_VERSION`]: super::chatgpt::CLIENT_VERSION
 ///
 /// # Errors
-/// An empty ChatGPT or xAI sign-in catalog becomes an [`LlmError`] naming
-/// the likely cause.
+/// An empty ChatGPT, Claude Pro/Max or xAI sign-in catalog becomes an
+/// [`LlmError`] naming the likely cause.
 fn catalog_or_error(models: Vec<ModelEntry>, auth: super::AuthScheme) -> Result<Vec<ModelEntry>> {
     if models.is_empty() && auth == super::AuthScheme::ChatGptCodex {
         return Err(LlmError::Api {
             status: 200,
             body: "the account listed no models — its ChatGPT plan may not include Codex, \
                    or this client is too old for the models it serves"
+                .to_string(),
+        });
+    }
+    if models.is_empty() && auth == super::AuthScheme::ClaudeProMax {
+        return Err(LlmError::Api {
+            status: 200,
+            body: "Claude Pro/Max listed no models — check your account's access or switch \
+                   provider with /model"
                 .to_string(),
         });
     }
@@ -1053,7 +1061,11 @@ pub fn fetch_models(cfg: &ModelConfig, cancel: &CancelToken) -> Result<Vec<Model
             let _ = (&mut resp)
                 .take(MODELS_BODY_MAX_BYTES)
                 .read_to_string(&mut body);
+            if status == 401 {
+                auth.reject_bearer(cfg);
+            }
             let advice = match cfg.auth {
+                super::AuthScheme::ClaudeProMax => super::claude::pro_max_advice(status, &body),
                 super::AuthScheme::MetaMuse => {
                     super::meta::advise(status, &body, cfg.api_key.as_deref())
                 }
@@ -1503,6 +1515,70 @@ mod tests {
                 "max_input_tokens":1000000,"max_tokens":128000,
                 "capabilities":{{{extra}}}}}]}}"#
         )
+    }
+
+    #[test]
+    fn claude_pro_max_explains_a_refused_listing_without_console_advice() {
+        let (port, _) = serve(|_| ("403 Forbidden", r#"{"error":{"type":"permission_error"}}"#));
+        // No credential to exchange. Both possible URLs lead to the stub.
+        let cfg = ModelConfig {
+            auth: crate::llm::AuthScheme::ClaudeProMax,
+            wire_api: crate::llm::WireApi::Anthropic,
+            api_base: format!("http://127.0.0.1:{port}/v1"),
+            api_model_base: format!("http://127.0.0.1:{port}/v1"),
+            api_key: None,
+            ..ModelConfig::fallback()
+        };
+        let error = fetch_models(&cfg, &CancelToken::new())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("Claude Pro/Max"), "{error}");
+        assert!(!error.contains("Console"), "{error}");
+        assert!(!error.contains("permission_error"), "{error}");
+    }
+
+    #[test]
+    fn claude_pro_max_explains_an_empty_listing_without_changing_the_console_or_key() {
+        use crate::llm::AuthScheme;
+        let error = catalog_or_error(Vec::new(), AuthScheme::ClaudeProMax)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("Claude Pro/Max"), "{error}");
+        assert!(error.contains("no models"), "{error}");
+        for auth in [AuthScheme::ApiKey, AuthScheme::AnthropicConsole] {
+            assert!(catalog_or_error(Vec::new(), auth).unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn claude_pro_max_lists_the_same_model_capabilities_as_an_api_key() {
+        let cfg = crate::llm::ProvidersFile::builtin()
+            .model_config(&crate::llm::Selection {
+                provider_id: "claude_pro_max".to_string(),
+                ..Default::default()
+            })
+            .expect("shipped Claude subscription provider");
+        assert_eq!(
+            models_endpoint(&cfg),
+            "https://api.anthropic.com/v1/models?limit=1000"
+        );
+        let body = anthropic_record(
+            r#""image_input":{"supported":true},
+               "thinking":{"supported":true,"types":{"disabled":{"supported":false}}},
+               "effort":{"supported":true,"high":{"supported":true},"max":{"supported":true}}"#,
+        );
+        let mut key = parse_models(&body, "anthropic").unwrap();
+        key[0].provider = cfg.provider_id.clone();
+        let models = parse_models(&body, &cfg.provider_id).unwrap();
+        assert_eq!(models, key);
+        assert_eq!(models[0].context, Some(1_000_000));
+        assert_eq!(models[0].vision, Some(true));
+        let reasoning = models[0].reasoning.as_ref().unwrap();
+        assert!(!reasoning.can_disable);
+        assert_eq!(
+            reasoning.efforts,
+            [ReasoningEffort::High, ReasoningEffort::Max]
+        );
     }
 
     #[test]

@@ -825,6 +825,9 @@ impl OpenAiClient {
                 }
                 super::WireApi::Chat => drain_stream(&rx, cancel, &mut on_delta),
             };
+            if matches!(outcome, Err(LlmError::Api { status: 401, .. })) {
+                auth.reject_bearer(&self.cfg);
+            }
             match (outcome, kept) {
                 (Err(LlmError::Api { status, body }), Some(kept))
                     if self.native_wire.is_some_and(|wire| {
@@ -954,6 +957,7 @@ impl OpenAiClient {
             // several and need different answers — an expired sign-in, a
             // scope, a spend cap (`docs/providers/claude.md`).
             super::AuthScheme::AnthropicConsole => super::claude::auth_advice(*status, body),
+            super::AuthScheme::ClaudeProMax => super::claude::pro_max_advice(*status, body),
             // Cline's API documents its 401/402/403 meanings, and each wants
             // a different sentence (`docs/providers/cline.md`).
             super::AuthScheme::ClineAccount => super::cline::auth_advice(*status, body),
@@ -2688,6 +2692,35 @@ mod tests {
                 assert_eq!(host, format!("127.0.0.1:{port}"));
             }
             other => panic!("expected Unreachable, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn claude_pro_max_failures_point_to_the_subscription_instead_of_console_billing() {
+        let cfg = ModelConfig {
+            auth: super::super::AuthScheme::ClaudeProMax,
+            wire_api: super::super::WireApi::Anthropic,
+            ..ModelConfig::fallback()
+        };
+        let client = OpenAiClient::new(cfg);
+        for (status, body, advice) in [
+            (401, "invalid_token", "/login"),
+            (403, "permission_error", "Claude Pro/Max"),
+            (400, "enforced_spend_limit_reached", "extra usage"),
+            (
+                401,
+                "OAuth authentication is currently not supported",
+                "API key",
+            ),
+        ] {
+            let message = client
+                .explain(LlmError::Api {
+                    status,
+                    body: body.to_string(),
+                })
+                .to_string();
+            assert!(message.contains(advice), "{message}");
+            assert!(!message.contains("Console"), "{message}");
         }
     }
 

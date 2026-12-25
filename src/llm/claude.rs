@@ -1,46 +1,13 @@
-//! The Anthropic **Console sign-in**: Anthropic's OAuth PKCE flow, the
-//! refresh-token store it fills, and the short-lived access token every
-//! request is minted with. See `docs/providers/claude.md`.
-//!
-//! The third sign-in, after GitHub Copilot's device flow (`docs/providers/copilot.md`)
-//! and OpenAI's browser loopback (`docs/providers/chatgpt.md`), and it keeps their
-//! two-layer split exactly: a long-lived token in the `.env` key store,
-//! exchanged (and cached in memory, never written) for the short-lived
-//! credential the API actually takes.
-//!
-//! # Which Anthropic sign-in this is — and which it deliberately is not
-//!
-//! There are two Anthropic OAuth clients, and conflating them is the whole
-//! trap. This is the **Console** one: the flow Anthropic's own `ant` CLI
-//! runs, whose tokens are documented as valid on `/v1/messages` and whose
-//! usage bills to the account's API organisation, exactly as a pasted key
-//! does. Every constant below was read from that CLI's published source.
-//!
-//! It is **not** the Claude Pro/Max subscription sign-in. Anthropic's usage
-//! policy is explicit that third-party clients may not offer Claude.ai login
-//! or route requests through subscription credentials, and that flow
-//! additionally requires impersonating Claude Code's client id, user agent
-//! and system prompt. `docs/providers/claude.md` carries the quote and the reasoning.
-//!
-//! # Where it differs from the OpenAI flow next door
-//!
-//! Every difference is a place a copied flow breaks:
-//!
-//! - The two grants **disagree about everything**: the code exchange is
-//!   form-encoded and sends *no* beta header, while the refresh is JSON and
-//!   *requires* one. Anthropic's CLI carries a comment on each; swap either
-//!   and the endpoint routes the request to a handler that refuses it.
-//! - The hosted callback URI carries a **query string** (`?app=…`) that is
-//!   part of the registered redirect verbatim — dropping it fails the
-//!   authorize step, not the exchange.
-//! - The loopback port is **ephemeral**. There is no allow-listed pair to
-//!   bind, so a port is essentially always available and the hosted
-//!   paste-a-code page is a fallback rather than a failure.
+//! Two OAuth clients for Anthropic Messages. Console bills an API organisation.
+//! Claude Pro/Max uses the unofficial Claude.ai browser flow documented in
+//! `docs/providers/claude.md`. The clients share PKCE, the callback listener,
+//! response validation and rotation logic. Their grants, token caches and
+//! saved credentials remain separate even for identical token strings.
 
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -56,12 +23,29 @@ use crate::stream::CancelToken;
 /// `docs/providers/chatgpt.md` documents for Codex's client id.
 pub const CLIENT_ID: &str = "41077d10-94b8-4194-be48-d251e9eb21b4";
 
-/// The Console host the sign-in is approved on.
-const CONSOLE: &str = "https://platform.claude.com";
+/// The two clients have different token hosts and grant encodings. Carry the
+/// choice from the initial browser URL all the way to the code exchange.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Client {
+    Console,
+    ProMax,
+}
 
-/// Where both grants post. **The API host, not the Console one** — the two
-/// halves of this flow live on different hosts.
-const TOKEN_URL: &str = "https://api.anthropic.com/v1/oauth/token";
+impl Client {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Console => CLIENT_ID,
+            Self::ProMax => "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
+        }
+    }
+
+    fn token_url(self) -> &'static str {
+        match self {
+            Self::Console => "https://api.anthropic.com/v1/oauth/token",
+            Self::ProMax => "https://platform.claude.com/v1/oauth/token",
+        }
+    }
+}
 
 /// Anthropic's hosted callback page, which displays a code to paste. Used as
 /// the `redirect_uri` when no loopback port can be bound.
@@ -76,9 +60,11 @@ pub const HOSTED_REDIRECT_URI: &str =
 /// what lets the resulting token call `/v1/messages` at all.
 const SCOPES: &str = "user:profile user:inference user:developer";
 
-/// The `anthropic-beta` value an OAuth bearer must ride with on every API
-/// request — and on the **refresh** grant, though not on the code exchange.
-/// A pasted API key must never send it.
+/// Pi's Claude.ai grant. Approval is on Claude.ai and never creates a key.
+const PRO_MAX_SCOPES: &str = "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload";
+
+/// Both OAuth clients send this beta on API requests. Only Console
+/// sends it on refresh. A pasted API key must never send it.
 pub const OAUTH_BETA: &str = "oauth-2025-04-20";
 
 /// The scopes that let a token call the inference API. A token without one of
@@ -109,7 +95,7 @@ const REFRESH_SKEW: Duration = Duration::from_secs(300);
 /// short lifetime always wins: caching past it would keep sending a dead bearer.
 const MIN_CACHE: Duration = Duration::from_secs(60);
 
-/// The environment variable the refresh token lives under — the same name
+/// The environment variable the Console refresh token lives under — the same name
 /// `providers.toml` gives the provider's `api_key_env`, pinned here because
 /// the rotation write-back cannot ask the provider file.
 pub const REFRESH_ENV_VAR: &str = "ANTHROPIC_CONSOLE_REFRESH_TOKEN";
@@ -127,22 +113,35 @@ pub fn redirect_uri(port: u16) -> String {
     format!("http://localhost:{port}{CALLBACK_PATH}")
 }
 
-/// The authorize URL to send the user to.
+/// The authorize URL for an Anthropic Console sign-in.
 #[must_use]
 pub fn authorize_url(challenge: &str, state: &str, redirect_uri: &str) -> String {
-    let query = form_encode(&[
-        ("client_id".to_string(), CLIENT_ID.to_string()),
-        ("response_type".to_string(), "code".to_string()),
-        ("redirect_uri".to_string(), redirect_uri.to_string()),
-        ("scope".to_string(), SCOPES.to_string()),
-        ("code_challenge".to_string(), challenge.to_string()),
-        ("code_challenge_method".to_string(), "S256".to_string()),
-        ("state".to_string(), state.to_string()),
-    ]);
-    format!("{CONSOLE}/oauth/authorize?{query}")
+    Client::Console.authorize_url(challenge, state, redirect_uri)
 }
 
-/// The authorization-code grant's body — **form-encoded**, and sent with no
+impl Client {
+    fn authorize_url(self, challenge: &str, state: &str, redirect_uri: &str) -> String {
+        let (host, scopes) = match self {
+            Self::Console => ("https://platform.claude.com", SCOPES),
+            Self::ProMax => ("https://claude.ai", PRO_MAX_SCOPES),
+        };
+        let mut params = vec![
+            ("client_id".to_string(), self.id().to_string()),
+            ("response_type".to_string(), "code".to_string()),
+            ("redirect_uri".to_string(), redirect_uri.to_string()),
+            ("scope".to_string(), scopes.to_string()),
+            ("code_challenge".to_string(), challenge.to_string()),
+            ("code_challenge_method".to_string(), "S256".to_string()),
+            ("state".to_string(), state.to_string()),
+        ];
+        if self == Self::ProMax {
+            params.push(("code".into(), "true".into()));
+        }
+        format!("{host}/oauth/authorize?{}", form_encode(&params))
+    }
+}
+
+/// The Console authorization-code grant's body — **form-encoded**, and sent with no
 /// `anthropic-beta` header at all.
 ///
 /// The pairing is load-bearing and inverted from the refresh grant below: a
@@ -160,16 +159,71 @@ pub fn code_exchange_body(code: &str, verifier: &str, state: &str, redirect_uri:
     ])
 }
 
-/// The refresh grant's body — **JSON**, and sent *with* the
+/// The Console refresh grant's body — **JSON**, and sent *with* the
 /// [`OAUTH_BETA`] header. See [`code_exchange_body`] for why the two grants
 /// disagree.
 #[must_use]
 pub fn refresh_body(refresh_token: &str) -> serde_json::Value {
-    serde_json::json!({
-        "grant_type": "refresh_token",
-        "refresh_token": refresh_token,
-        "client_id": CLIENT_ID,
-    })
+    Client::Console.refresh_body(refresh_token)
+}
+
+impl Client {
+    fn refresh_body(self, refresh_token: &str) -> serde_json::Value {
+        serde_json::json!({
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token,
+            "client_id": self.id(),
+        })
+    }
+
+    fn token_request(self) -> Result<reqwest::blocking::RequestBuilder> {
+        Ok(
+            super::cached_client(OP_TIMEOUT, super::ClientKind::DirectAuth)?
+                .post(self.token_url())
+                .header("accept", "application/json"),
+        )
+    }
+
+    fn code_request(
+        self,
+        code: &str,
+        verifier: &str,
+        state: &str,
+        redirect_uri: &str,
+    ) -> Result<reqwest::blocking::RequestBuilder> {
+        let request = self.token_request()?;
+        Ok(match self {
+            Self::Console => request
+                .header("content-type", "application/x-www-form-urlencoded")
+                .body(code_exchange_body(code, verifier, state, redirect_uri)),
+            Self::ProMax => request.json(&serde_json::json!({
+                "grant_type": "authorization_code",
+                "client_id": self.id(),
+                "code": code,
+                "code_verifier": verifier,
+                "redirect_uri": redirect_uri,
+                "state": state,
+            })),
+        })
+    }
+
+    fn refresh_request(self, presented: &str) -> Result<reqwest::blocking::RequestBuilder> {
+        let request = self.token_request()?.json(&self.refresh_body(presented));
+        Ok(match self {
+            Self::Console => request.header("anthropic-beta", OAUTH_BETA),
+            Self::ProMax => request,
+        })
+    }
+
+    fn exchange(self, request: reqwest::blocking::RequestBuilder) -> Result<TokenSet> {
+        let resp = request.send().map_err(|e| LlmError::transport(&e))?;
+        let status = resp.status().as_u16();
+        let text = read_body(resp);
+        if !(200..300).contains(&status) {
+            return Err(self.token_failure(status, &text));
+        }
+        TokenSet::parse(&text)
+    }
 }
 
 /// What the user pasted, split into its code and the `state` that came with
@@ -242,8 +296,9 @@ impl TokenSet {
     /// A body that isn't an object, or that carries no access token, is a
     /// decode error — there is nothing to authenticate with either way.
     pub fn parse(body: &str) -> Result<Self> {
-        let parsed: Self =
-            serde_json::from_str(body).map_err(|e| LlmError::Decode(e.to_string()))?;
+        // A type mismatch can quote the private value in serde's error.
+        let parsed: Self = serde_json::from_str(body)
+            .map_err(|_| LlmError::Decode("Anthropic returned an invalid token response".into()))?;
         if parsed.access_token.as_ref().is_none_or(|t| t.is_empty()) {
             return Err(LlmError::Decode(
                 "Anthropic returned no access token".to_string(),
@@ -297,55 +352,94 @@ pub fn cache_lifetime(expires_in: Option<u64>) -> Duration {
 /// different answer.
 #[must_use]
 pub fn auth_advice(status: u16, body: &str) -> Option<String> {
-    let lower = body.to_ascii_lowercase();
-    // The policy block, not a token problem: retrying and signing in again
-    // cannot fix it, so say the one thing that can.
-    if lower.contains("oauth authentication is currently not supported")
-        || lower.contains("oauth authentication is currently not allowed")
-    {
-        return Some(
-            "Anthropic refused this OAuth credential — sign in again with /login, or use an \
-             Anthropic API key instead (/login → Sign in with an API key)."
-                .to_string(),
-        );
+    Client::Console.advice(status, body)
+}
+
+/// Explain a refusal without directing a subscriber to Console billing.
+pub(super) fn pro_max_advice(status: u16, body: &str) -> Option<String> {
+    Client::ProMax.advice(status, body)
+}
+
+/// OAuth error bodies use a string, while Messages nests the type or code.
+/// Ignore the rest of the response, including any echoed request data.
+fn error_code(body: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Response {
+        error: Error,
     }
-    if lower.contains("enforced_spend_limit_reached") {
-        return Some(
-            "this account has reached its Anthropic spend limit — raise it in the Console, \
-             or switch provider with /model."
-                .to_string(),
-        );
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Error {
+        Name(String),
+        Detail {
+            r#type: Option<String>,
+            code: Option<String>,
+        },
     }
-    let code = serde_json::from_str::<serde_json::Value>(body)
-        .ok()
-        .and_then(|v| {
-            v.get("error").and_then(|e| {
-                e.as_str().map(str::to_string).or_else(|| {
-                    e.get("type")
-                        .or_else(|| e.get("code"))
-                        .and_then(|t| t.as_str())
-                        .map(str::to_string)
-                })
-            })
-        })
-        .unwrap_or_default();
-    match (status, code.as_str()) {
-        (401, _) | (_, "invalid_grant" | "invalid_token" | "authentication_error") => Some(
-            "your Anthropic sign-in is no longer valid — run /login and sign in again.".to_string(),
-        ),
-        // A valid credential without the reach: a scope problem, not an
-        // expiry, so "sign in again" would be the wrong advice.
-        (403, _) | (_, "permission_error") => Some(
-            "this Anthropic credential isn't allowed to make that request — check the \
-             account's API access in the Console."
+    match serde_json::from_str::<Response>(body).ok()?.error {
+        Error::Name(name) => Some(name),
+        Error::Detail { r#type, code } => r#type.or(code),
+    }
+}
+
+impl Client {
+    fn advice(self, status: u16, body: &str) -> Option<String> {
+        let lower = body.to_ascii_lowercase();
+        if lower.contains("oauth authentication is currently not supported")
+            || lower.contains("oauth authentication is currently not allowed")
+        {
+            return Some(
+                match self {
+                    Self::ProMax => {
+                        "Anthropic refused third-party Claude Pro/Max access — switch \
+                    providers with /model or choose an API key in /login."
+                    }
+                    Self::Console => {
+                        "Anthropic refused this OAuth credential — sign in again with \
+                    /login, or use an Anthropic API key instead (/login → Sign in with an API key)."
+                    }
+                }
                 .to_string(),
-        ),
-        (429, _) => Some(
-            "Anthropic is rate-limiting this account — wait for the limit to reset, \
-             or switch provider with /model."
+            );
+        }
+        if lower.contains("enforced_spend_limit_reached")
+            || (self == Self::ProMax && (status == 402 || lower.contains("extra usage")))
+        {
+            return Some(
+                match self {
+                    Self::ProMax => {
+                        "check Claude Pro/Max extra usage and spending limits in /usage, \
+                    or switch provider with /model."
+                    }
+                    Self::Console => {
+                        "this account has reached its Anthropic spend limit — raise it \
+                    in the Console, or switch provider with /model."
+                    }
+                }
                 .to_string(),
-        ),
-        _ => None,
+            );
+        }
+        let advice = match (status, error_code(body).as_deref()) {
+            (401, _) | (_, Some("invalid_grant" | "invalid_token" | "authentication_error")) => {
+                "your Anthropic sign-in is no longer valid — run /login and sign in again."
+            }
+            (403, _) | (_, Some("permission_error")) => match self {
+                Self::ProMax => {
+                    "Claude Pro/Max access was refused — check your Claude \
+                    account or switch provider with /model."
+                }
+                Self::Console => {
+                    "this Anthropic credential isn't allowed to make that \
+                    request — check the account's API access in the Console."
+                }
+            },
+            (429, _) => {
+                "Anthropic is rate-limiting this account — wait for the limit to \
+                reset, or switch provider with /model."
+            }
+            _ => return None,
+        };
+        Some(advice.to_string())
     }
 }
 
@@ -371,104 +465,118 @@ struct Cached {
     until: Instant,
 }
 
-/// Access tokens keyed by the **refresh token they were minted from**. A
-/// turn's rounds, the `/model` fetch and every subagent thread want the same
-/// bearer, and re-minting per request would spend a round trip each time
-/// against an endpoint that rotates its input.
-fn cache() -> &'static Mutex<HashMap<String, Cached>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Cached>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+/// Each client owns its cache, including the lock that serializes requests
+/// using a potentially single-use refresh token. Cache hits and logout never
+/// wait on the network.
+#[derive(Default)]
+pub(super) struct TokenCache {
+    gate: Mutex<()>,
+    state: Mutex<TokenState>,
 }
 
-/// Serialize cache misses through refresh, rotation, and persistence. A
-/// refresh token can be single-use, so locking only the map lookup is unsafe.
-/// Warm hits remain independent of an unrelated account's slow refresh.
-fn refresh_gate() -> &'static Mutex<()> {
-    static GATE: Mutex<()> = Mutex::new(());
-    &GATE
+static CONSOLE_TOKENS: LazyLock<TokenCache> = LazyLock::new(TokenCache::default);
+pub(super) static PRO_MAX_TOKENS: LazyLock<TokenCache> = LazyLock::new(TokenCache::default);
+
+#[derive(Default)]
+struct TokenState {
+    access: HashMap<String, Cached>,
+    rotations: HashMap<String, String>,
+    /// Only one exchange can hold the gate. A sign-in or logout can retire
+    /// that exchange by clearing this slot while its request is out.
+    refreshing: Option<String>,
 }
 
-/// The refresh tokens [`forget`] dropped since a refresh last settled. A
-/// refresh drains it under the cache lock before keeping what it minted,
-/// and a name from its own chain there means a sign-in replaced the
-/// credential while the request was out: the bearer is not cached, and the
-/// next request refreshes afresh. This is what lets `forget` skip the gate
-/// — it runs on the TUI loop when a sign-in lands, and a refresh in flight
-/// can hold the gate for the whole request timeout — without a sign-in on
-/// one account costing another account's refresh its bearer. Draining the
-/// whole list is safe: the gate serializes refreshes, so the one settling
-/// is the only one that was in flight, and a refresh still waiting on the
-/// gate re-reads the cleared cache before it starts.
-fn forgotten() -> &'static Mutex<Vec<String>> {
-    static FORGOTTEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
-    &FORGOTTEN
-}
+impl TokenState {
+    fn live<'a>(&'a self, stored: &'a str) -> &'a str {
+        self.rotations.get(stored).map_or(stored, String::as_str)
+    }
 
-/// Resolve aliases before the lookup: another config may have refreshed the
-/// same account while this config still holds an older refresh token.
-fn cached_access(refresh_token: &str) -> Option<Access> {
-    let presented = live_refresh_token(refresh_token);
-    let map = cache().lock().ok()?;
-    let entry = map.get(&presented)?;
-    (entry.until > Instant::now()).then(|| entry.access.clone())
-}
-
-/// The **freshest** refresh token for one the session is still holding.
-///
-/// Rotation is not only a disk concern: the live `ModelConfig` carries the
-/// token the session started with and nothing reloads it mid-run, so once
-/// Anthropic retires that token the *next* refresh would present a dead one.
-/// This map remembers what each retired token became — the in-memory half of
-/// the fix [`persist_refresh`] makes on disk.
-fn rotations() -> &'static Mutex<HashMap<String, String>> {
-    static ROTATIONS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    ROTATIONS.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-/// The token to actually present for `stored` — itself, or whatever it has
-/// since been rotated into.
-fn live_refresh_token(stored: &str) -> String {
-    rotations()
-        .lock()
-        .ok()
-        .and_then(|map| map.get(stored).cloned())
-        .unwrap_or_else(|| stored.to_string())
-}
-
-/// Whether `a` and `b` are one sign-in in this process: the same token, or
-/// two that rotated into the same one. One lock covers both reads, so a
-/// rotation landing between them cannot split the chain
-/// (`docs/providers/logout.md`).
-pub(super) fn same_chain(a: &str, b: &str) -> bool {
-    a == b
-        || rotations().lock().is_ok_and(|map| {
-            map.get(a).map_or(a, String::as_str) == map.get(b).map_or(b, String::as_str)
-        })
-}
-
-/// Note that `stored` (and the token actually presented, when they differ)
-/// has been superseded by `rotated`.
-fn note_rotation(stored: &str, presented: &str, rotated: &str) {
-    if let Ok(mut map) = rotations().lock() {
-        // A rebuilt config may present a newer alias than the original
-        // config. Repoint every alias, keeping the map one hop deep.
-        for target in map.values_mut() {
+    fn note_rotation(&mut self, stored: &str, presented: &str, rotated: &str) {
+        // Repoint every retired alias so old and rebuilt configs both reach
+        // the newest refresh token in a single lookup.
+        for target in self.rotations.values_mut() {
             if target == presented {
                 *target = rotated.to_string();
             }
         }
-        map.insert(stored.to_string(), rotated.to_string());
+        self.rotations
+            .insert(stored.to_string(), rotated.to_string());
         if presented != stored {
-            map.insert(presented.to_string(), rotated.to_string());
+            self.rotations
+                .insert(presented.to_string(), rotated.to_string());
         }
     }
+
+    fn remember(&mut self, key: String, access: &Access, start: Instant, lifetime: Duration) {
+        let now = Instant::now();
+        self.access.retain(|_, entry| entry.until > now);
+        if let Some(until) = start.checked_add(lifetime)
+            && until > now
+        {
+            self.access.insert(
+                key,
+                Cached {
+                    access: access.clone(),
+                    until,
+                },
+            );
+        }
+    }
+
+    fn forget(&mut self, token: &str) {
+        let current = self.live(token).to_owned();
+        if self.refreshing.as_ref() == Some(&current) {
+            self.refreshing = None;
+        }
+        self.rotations.retain(|_, target| target != &current);
+        self.access.remove(&current);
+    }
+}
+
+impl TokenCache {
+    fn state(&self) -> std::sync::MutexGuard<'_, TokenState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn cached_access(&self, key: &str) -> Option<Access> {
+        let state = self.state();
+        let entry = state.access.get(state.live(key))?;
+        (entry.until > Instant::now()).then(|| entry.access.clone())
+    }
+
+    /// A late 401 for a catalog lookup can arrive after another request
+    /// refreshed. Only drop the bearer that was actually rejected.
+    pub(super) fn reject_access(&self, token: &str, bearer: &str) {
+        let mut state = self.state();
+        let current = state.live(token).to_owned();
+        if state
+            .access
+            .get(&current)
+            .is_some_and(|c| c.access.bearer == bearer)
+        {
+            state.access.remove(&current);
+        }
+    }
+
+    pub(super) fn same_chain(&self, a: &str, b: &str) -> bool {
+        let state = self.state();
+        state.live(a) == state.live(b)
+    }
+
+    pub(super) fn forget(&self, token: &str) {
+        self.state().forget(token);
+    }
+}
+
+pub(super) fn same_chain(a: &str, b: &str) -> bool {
+    CONSOLE_TOKENS.same_chain(a, b)
 }
 
 /// Where a rotated refresh token is written back. Set once at the boundary
 /// (`tui::models`), because the rotation happens deep on a backend thread.
 fn store_path() -> &'static Mutex<Option<PathBuf>> {
-    static PATH: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
-    PATH.get_or_init(|| Mutex::new(None))
+    static PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
+    &PATH
 }
 
 /// Tell this module where the `.env` key store lives, so a rotated refresh
@@ -483,58 +591,30 @@ pub fn set_store_path(path: impl Into<PathBuf>) {
 /// is how a user recovers from a token the server has stopped honouring, so
 /// the cached one must not outlive the sign-in that replaced it.
 pub fn forget(refresh_token: &str) {
-    // Never behind the gate — a refresh in flight holds it for as long as
-    // its request takes.
-    let current = live_refresh_token(refresh_token);
-    let mut aliases = vec![refresh_token.to_string(), current.clone()];
-    if let Ok(mut map) = rotations().lock() {
-        map.retain(|alias, target| {
-            if alias == refresh_token || target == &current {
-                aliases.push(alias.clone());
-                false
-            } else {
-                true
-            }
-        });
-    }
-    // On record *before* the clear: a refresh that inserts between the two
-    // finds its chain named under the cache lock and drops its bearer
-    // instead, so nothing minted before this sign-in survives under the
-    // forgotten key.
-    if let Ok(mut list) = forgotten().lock() {
-        list.extend(aliases.iter().cloned());
-    }
-    if let Ok(mut map) = cache().lock() {
-        for alias in aliases {
-            map.remove(&alias);
-        }
-    }
+    CONSOLE_TOKENS.forget(refresh_token);
 }
 
 // ---------------------------------------------------------------------------
 // The sign-in flow and the token mint (boundary — real HTTP and a listener)
 // ---------------------------------------------------------------------------
 
-/// Read a response body, bounded, and trim it to something showable.
+/// Bound the token response before parsing it.
 fn read_body(resp: reqwest::blocking::Response) -> String {
     let mut body = String::new();
     let _ = resp.take(BODY_MAX_BYTES).read_to_string(&mut body);
     body
 }
 
-/// Turn a non-2xx token response into the error the page shows.
-fn token_failure(status: u16, body: &str) -> LlmError {
-    let explained = auth_advice(status, body).unwrap_or_else(|| {
-        let trimmed = body.trim();
-        if trimmed.is_empty() {
-            format!("Anthropic answered {status}")
-        } else {
-            format!("Anthropic answered {status}: {trimmed}")
+impl Client {
+    /// A token endpoint can echo a code or credential in its error text.
+    /// Report only recognized advice and the status.
+    fn token_failure(self, status: u16, body: &str) -> LlmError {
+        LlmError::Api {
+            status,
+            body: self.advice(status, body).unwrap_or_else(|| {
+                "Anthropic could not complete sign-in — try /login again.".into()
+            }),
         }
-    });
-    LlmError::Api {
-        status,
-        body: explained,
     }
 }
 
@@ -546,6 +626,7 @@ const PAGES: Pages = Pages {
 
 /// The sign-in page's live state, reported as the flow runs.
 pub struct Signin {
+    client: Client,
     /// The URL to open — shown on the page and copyable.
     pub url: String,
     /// The callback the browser comes back to, when a port was free. Without
@@ -583,14 +664,33 @@ impl Signin {
 /// The system's random source failing — the PKCE verifier and the state are
 /// never made from anything weaker.
 pub fn begin_signin() -> Result<Signin> {
+    begin(Client::Console)
+}
+
+/// Start the unofficial Claude.ai browser flow for Pro/Max subscribers.
+/// Port 53692 is preferred for SSH forwarding. Another free port works too.
+///
+/// # Errors
+/// Returns an error if secure randomness or a loopback listener is unavailable.
+pub fn begin_pro_max_signin() -> Result<Signin> {
+    begin(Client::ProMax)
+}
+
+fn begin(client: Client) -> Result<Signin> {
     let (verifier, challenge, state) = pkce_and_state().map_err(LlmError::Http)?;
-    let callback = CallbackServer::bind(&[0, 0, 0], CALLBACK_PATH).ok();
+    let callback = match client {
+        Client::Console => CallbackServer::bind(&[0, 0, 0], CALLBACK_PATH).ok(),
+        Client::ProMax => Some(CallbackServer::bind(&[53692, 0, 0], CALLBACK_PATH).map_err(
+            |e| LlmError::Http(format!("couldn't start the Claude sign-in callback — {e}")),
+        )?),
+    };
     let redirect_uri = callback.as_ref().map_or_else(
         || HOSTED_REDIRECT_URI.to_string(),
         |callback| redirect_uri(callback.port),
     );
     Ok(Signin {
-        url: authorize_url(&challenge, &state, &redirect_uri),
+        client,
+        url: client.authorize_url(&challenge, &state, &redirect_uri),
         callback,
         verifier,
         state,
@@ -611,10 +711,13 @@ pub fn await_callback(signin: &Signin, cancel: &CancelToken) -> Result<(String, 
         ));
     };
     let code = wait_for_code(callback, &signin.state, cancel)?;
-    redeem(&code, &signin.verifier, &signin.state, &signin.redirect_uri)
+    // The listener has already validated the state and decoded the code.
+    signin
+        .client
+        .exchange_code(&code, &signin.verifier, &signin.state, &signin.redirect_uri)
 }
 
-/// Redeem an authorization code for tokens.
+/// Redeem a Console authorization code for tokens.
 ///
 /// # Errors
 /// A mismatched `state`, a refusal from the token endpoint, or a token whose
@@ -634,31 +737,44 @@ pub fn redeem(
             "the callback's state doesn't match — start the sign-in again".to_string(),
         ));
     }
-    let client = super::http_client(OP_TIMEOUT)?;
-    let resp = client
-        .post(TOKEN_URL)
-        .header("content-type", "application/x-www-form-urlencoded")
-        .header("accept", "application/json")
-        // Deliberately no `anthropic-beta` here — see `code_exchange_body`.
-        .body(code_exchange_body(&code, verifier, state, redirect_uri))
-        .send()
-        .map_err(|e| LlmError::transport(&e))?;
-    let status = resp.status().as_u16();
-    let text = read_body(resp);
-    if !(200..300).contains(&status) {
-        return Err(token_failure(status, &text));
+    Client::Console.exchange_code(&code, verifier, state, redirect_uri)
+}
+
+impl Client {
+    fn exchange_code(
+        self,
+        code: &str,
+        verifier: &str,
+        state: &str,
+        redirect_uri: &str,
+    ) -> Result<(String, Access)> {
+        let start = Instant::now();
+        let tokens = self.exchange(self.code_request(code, verifier, state, redirect_uri)?)?;
+        self.signed_in(tokens, start)
     }
-    let tokens = TokenSet::parse(&text)?;
-    let access = access_from(&tokens)?;
-    let refresh = tokens
-        .refresh_token
-        .filter(|t| !t.is_empty())
-        .ok_or_else(|| {
-            // Without one the session dies at the first token expiry with no
-            // way back but another sign-in — better said now.
-            LlmError::Decode("Anthropic returned no refresh token — sign in again".to_string())
-        })?;
-    Ok((refresh, access))
+
+    fn signed_in(self, tokens: TokenSet, start: Instant) -> Result<(String, Access)> {
+        let access = access_from(&tokens)?;
+        let refresh = tokens
+            .refresh_token
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| {
+                // Without one the session dies at the first token expiry with no
+                // way back but another sign-in — better said now.
+                LlmError::Decode("Anthropic returned no refresh token — sign in again".to_string())
+            })?;
+        if self == Self::ProMax {
+            let mut state = PRO_MAX_TOKENS.state();
+            state.forget(&refresh);
+            state.remember(
+                refresh.clone(),
+                &access,
+                start,
+                cache_lifetime(tokens.expires_in),
+            );
+        }
+        Ok((refresh, access))
+    }
 }
 
 /// Block until this sign-in's callback arrives, answering the browser either
@@ -707,7 +823,7 @@ fn access_from(tokens: &TokenSet) -> Result<Access> {
     })
 }
 
-/// The access token to authenticate with, minted from `refresh_token` and
+/// The Console access token to authenticate with, minted from `refresh_token` and
 /// cached until shortly before its own expiry. Boundary code — one HTTP round
 /// trip on a cache miss, none on a hit.
 ///
@@ -718,91 +834,64 @@ fn access_from(tokens: &TokenSet) -> Result<Access> {
 /// # Errors
 /// A refresh Anthropic refused, or a transport failure.
 pub fn authorize(refresh_token: &str) -> Result<Access> {
-    authorize_with(refresh_token, exchange_refresh)
+    CONSOLE_TOKENS.authorize_with(refresh_token, REFRESH_ENV_VAR, |token| {
+        Client::Console.exchange(Client::Console.refresh_request(token)?)
+    })
 }
 
-/// Keep the refresh transport replaceable so concurrent cache misses can be
-/// exercised deterministically without a live account.
-fn authorize_with(
-    refresh_token: &str,
-    refresh: impl FnOnce(&str) -> Result<TokenSet>,
-) -> Result<Access> {
-    if let Some(access) = cached_access(refresh_token) {
-        return Ok(access);
-    }
-    let _refresh = refresh_gate().lock().unwrap_or_else(|e| e.into_inner());
-    // A worker that was already refreshing may have filled this cache while
-    // we waited. Never present its now-retired refresh token a second time.
-    if let Some(access) = cached_access(refresh_token) {
-        return Ok(access);
-    }
-    // What to actually present: the stored token, or whatever a previous
-    // rotation turned it into. The config still holds the original.
-    let presented = live_refresh_token(refresh_token);
-    let refresh_started = Instant::now();
-    let tokens = refresh(&presented)?;
-    let access = access_from(&tokens)?;
-    let lifetime = cache_lifetime(tokens.expires_in);
-    // The alias map keeps old configs working; only the current alias needs
-    // a bearer entry. Keeping one under every retired token leaks old JWTs.
-    let cache_key = if let Some(rotated) = tokens
-        .refresh_token
-        .filter(|t| !t.is_empty() && *t != presented)
-    {
-        persist_refresh(&rotated, &[refresh_token, &presented]);
-        note_rotation(refresh_token, &presented, &rotated);
-        rotated
-    } else {
-        presented.clone()
-    };
-    if let Ok(mut map) = cache().lock() {
-        map.remove(&presented);
-        let now = Instant::now();
-        map.retain(|_, entry| entry.until > now);
-        // A `forget` of this chain while the refresh was out: a sign-in has
-        // replaced the credential, so the bearer is not kept (the rotation
-        // above stands — the token presented is retired either way, and an
-        // old config must still find its way to the live one).
-        let forgotten = forgotten()
-            .lock()
-            .map(|mut list| std::mem::take(&mut *list))
-            .unwrap_or_default();
-        let replaced = forgotten
-            .iter()
-            .any(|token| token == refresh_token || *token == presented || *token == cache_key);
-        if !replaced
-            && let Some(until) = refresh_started.checked_add(lifetime)
-            && until > now
-        {
-            map.insert(
-                cache_key,
-                Cached {
-                    access: access.clone(),
-                    until,
-                },
-            );
+pub(super) fn authorize_pro_max(refresh_token: &str, key: &str) -> Result<Access> {
+    PRO_MAX_TOKENS.authorize_with(refresh_token, key, |token| {
+        Client::ProMax.exchange(Client::ProMax.refresh_request(token)?)
+    })
+}
+
+impl TokenCache {
+    /// Keep the transport replaceable for offline rotation and concurrency tests.
+    fn authorize_with(
+        &self,
+        refresh_token: &str,
+        key: &str,
+        refresh: impl FnOnce(&str) -> Result<TokenSet>,
+    ) -> Result<Access> {
+        if let Some(access) = self.cached_access(refresh_token) {
+            return Ok(access);
         }
+        let _refresh = self.gate.lock().unwrap_or_else(|e| e.into_inner());
+        // A worker holding the gate before us may already have rotated.
+        if let Some(access) = self.cached_access(refresh_token) {
+            return Ok(access);
+        }
+        let presented = {
+            let mut state = self.state();
+            let token = state.live(refresh_token).to_owned();
+            state.refreshing = Some(token.clone());
+            token
+        };
+        let start = Instant::now();
+        let result = refresh(&presented).and_then(|tokens| {
+            let access = access_from(&tokens)?;
+            let rotated = tokens
+                .refresh_token
+                .filter(|t| !t.is_empty() && *t != presented);
+            if let Some(new) = &rotated {
+                persist_refresh(key, new, &[refresh_token, &presented]);
+            }
+            Ok((access, rotated, cache_lifetime(tokens.expires_in)))
+        });
+        let mut state = self.state();
+        let replaced = state.refreshing.take().is_none();
+        let (access, rotated, lifetime) = result?;
+        // An active config can still hold a retired token. Keep the chain,
+        // even when a new login or logout invalidated the in-flight bearer.
+        if let Some(new) = &rotated {
+            state.note_rotation(refresh_token, &presented, new);
+        }
+        if !replaced {
+            state.access.remove(&presented);
+            state.remember(rotated.unwrap_or(presented), &access, start, lifetime);
+        }
+        Ok(access)
     }
-    Ok(access)
-}
-
-fn exchange_refresh(presented: &str) -> Result<TokenSet> {
-    let client = super::http_client(OP_TIMEOUT)?;
-    let resp = client
-        .post(TOKEN_URL)
-        .header("content-type", "application/json")
-        .header("accept", "application/json")
-        // Required on *this* grant, and only this one — see `refresh_body`.
-        .header("anthropic-beta", OAUTH_BETA)
-        .json(&refresh_body(presented))
-        .send()
-        .map_err(|e| LlmError::transport(&e))?;
-    let status = resp.status().as_u16();
-    let text = read_body(resp);
-    if !(200..300).contains(&status) {
-        return Err(token_failure(status, &text));
-    }
-    TokenSet::parse(&text)
 }
 
 /// Write a rotated refresh token back into the `.env` key store, in place
@@ -810,19 +899,19 @@ fn exchange_refresh(presented: &str) -> Result<TokenSet> {
 /// store we cannot write still leaves a working session, and the failure
 /// surfaces as a re-login at the next launch rather than a mid-turn error
 /// the user can do nothing about.
-fn persist_refresh(rotated: &str, chain: &[&str]) {
+fn persist_refresh(key: &str, rotated: &str, chain: &[&str]) {
     let Some(path) = store_path().lock().ok().and_then(|p| p.clone()) else {
         return;
     };
-    persist_refresh_to(&path, rotated, chain);
+    persist_refresh_to(&path, key, rotated, chain);
 }
 
 /// Keep a rotation only while its source still resolves. A later sign-in
 /// or logout wins (`docs/providers/logout.md`).
-fn persist_refresh_to(path: &std::path::Path, rotated: &str, chain: &[&str]) -> bool {
+fn persist_refresh_to(path: &std::path::Path, key: &str, rotated: &str, chain: &[&str]) -> bool {
     super::EnvFile::rotate(
         path,
-        REFRESH_ENV_VAR,
+        key,
         rotated,
         |held| chain.contains(&held),
         |name| std::env::var(name).ok(),
@@ -907,6 +996,247 @@ mod tests {
     }
 
     #[test]
+    fn claude_pro_max_browser_uses_claude_ai_with_a_private_verifier() {
+        let signin = begin_pro_max_signin().unwrap();
+        let url = reqwest::Url::parse(&signin.url).unwrap();
+        assert_eq!(url.origin().ascii_serialization(), "https://claude.ai");
+        assert_eq!(url.path(), "/oauth/authorize");
+        let query: HashMap<_, _> = url.query_pairs().collect();
+        assert_eq!(query["client_id"], "9d1c250a-e61b-44d9-88ed-5944d1962f5e");
+        assert_eq!(query["code"], "true");
+        assert_eq!(query["response_type"], "code");
+        assert_eq!(query["code_challenge_method"], "S256");
+        assert!(!query["code_challenge"].is_empty());
+        assert_eq!(query["state"], signin.state);
+        assert!(!signin.url.contains(&signin.verifier));
+        assert_eq!(
+            query["redirect_uri"],
+            redirect_uri(signin.callback.as_ref().unwrap().port)
+        );
+        let scopes: Vec<_> = query["scope"].split_whitespace().collect();
+        assert!(scopes.contains(&"user:inference"));
+        assert!(scopes.contains(&"user:sessions:claude_code"));
+        assert!(!scopes.contains(&"user:developer"));
+    }
+
+    #[test]
+    fn claude_pro_max_exchanges_the_code_and_refreshes_with_json() {
+        let uri = "http://localhost:53692/callback";
+        let client_id = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
+        let read_grant = |request: reqwest::blocking::RequestBuilder| {
+            let request = request.build().unwrap();
+            assert_eq!(request.method(), "POST");
+            assert_eq!(
+                request.url().as_str(),
+                "https://platform.claude.com/v1/oauth/token"
+            );
+            assert_eq!(request.headers()["content-type"], "application/json");
+            assert!(!request.headers().contains_key("anthropic-beta"));
+            serde_json::from_slice::<serde_json::Value>(request.body().unwrap().as_bytes().unwrap())
+                .expect("JSON grant")
+        };
+        let grant = read_grant(
+            Client::ProMax
+                .code_request("CODE", "VER", "STATE", uri)
+                .unwrap(),
+        );
+        assert_eq!(
+            grant,
+            serde_json::json!({
+                "grant_type": "authorization_code", "code": "CODE", "code_verifier": "VER",
+                "client_id": client_id, "redirect_uri": uri, "state": "STATE"
+            })
+        );
+        assert_eq!(
+            read_grant(Client::ProMax.refresh_request("RT").unwrap()),
+            serde_json::json!({
+                "grant_type": "refresh_token", "client_id": client_id, "refresh_token": "RT"
+            })
+        );
+    }
+
+    #[test]
+    fn claude_pro_max_never_uses_the_console_bearer_or_its_rotation_chain() {
+        let original = "two-clients-same-refresh";
+        authorize_with(original, |_| Ok(cache_test_tokens("console-next"))).unwrap();
+        let subscription = PRO_MAX_TOKENS
+            .authorize_with(original, "CLAUDE_PRO_MAX_REFRESH_TOKEN", |presented| {
+                assert_eq!(presented, original);
+                Ok(cache_test_tokens("subscription-next"))
+            })
+            .unwrap();
+        assert_eq!(subscription.bearer, "access-for-subscription-next");
+        use crate::llm::{AuthScheme, auth};
+        auth::forget_removed(
+            AuthScheme::ClaudeProMax,
+            "subscription-next",
+            Some(original),
+        );
+        assert!(PRO_MAX_TOKENS.cached_access(original).is_some());
+        auth::forget_removed(AuthScheme::ClaudeProMax, "subscription-next", None);
+        assert!(PRO_MAX_TOKENS.cached_access(original).is_none());
+        assert_eq!(CONSOLE_TOKENS.state().live(original), "console-next");
+        assert!(CONSOLE_TOKENS.cached_access(original).is_some());
+        forget(original);
+    }
+
+    #[test]
+    fn claude_pro_max_uses_the_login_bearer_and_subscription_headers_for_requests() {
+        use crate::llm::{ModelConfig, WireApi, auth};
+        let key = "claude-pro-max-redeemed";
+        let cfg = ModelConfig {
+            api_key: Some(key.to_string()),
+            auth: crate::llm::AuthScheme::ClaudeProMax,
+            wire_api: WireApi::Anthropic,
+            ..ModelConfig::fallback()
+        };
+        Client::ProMax
+            .signed_in(cache_test_tokens(key), Instant::now())
+            .unwrap();
+        assert!(PRO_MAX_TOKENS.cached_access(key).is_some());
+        let auth = auth::request_auth(&cfg).unwrap();
+        assert_eq!(
+            auth.bearer.as_deref(),
+            Some("access-for-claude-pro-max-redeemed")
+        );
+        let headers: HashMap<_, _> = auth.headers.into_iter().collect();
+        assert_eq!(
+            headers["anthropic-beta"],
+            "claude-code-20250219,oauth-2025-04-20"
+        );
+        assert!(headers["user-agent"].starts_with("claude-cli/"));
+        assert_eq!(headers["x-app"], "cli");
+        assert!(!headers.contains_key("x-api-key"));
+        auth::forget(cfg.auth, key);
+        assert!(PRO_MAX_TOKENS.cached_access(key).is_none());
+    }
+
+    #[test]
+    fn claude_pro_max_rotation_writes_only_the_subscriptions_variable() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".env");
+        let key = "CLAUDE_PRO_MAX_REFRESH_TOKEN";
+        std::fs::write(
+            &path,
+            format!("{REFRESH_ENV_VAR}=console-token\n{key}=original\n"),
+        )
+        .unwrap();
+        assert!(persist_refresh_to(&path, key, "new", &["original"]));
+        let saved = crate::llm::EnvFile::parse(&std::fs::read_to_string(&path).unwrap());
+        assert_eq!(saved.get(key), Some("new"));
+        assert_eq!(saved.get(REFRESH_ENV_VAR), Some("console-token"));
+        assert!(!persist_refresh_to(&path, key, "late", &["original"]));
+    }
+
+    #[test]
+    fn claude_pro_max_rejected_bearer_is_evicted_but_the_latest_refresh_token_survives() {
+        let key = "pro-max-expired";
+        PRO_MAX_TOKENS
+            .authorize_with(key, "CLAUDE_PRO_MAX_REFRESH_TOKEN", |_| {
+                Ok(cache_test_tokens("pro-max-newest"))
+            })
+            .unwrap();
+        PRO_MAX_TOKENS.reject_access(key, "access-for-pro-max-newest");
+        assert!(PRO_MAX_TOKENS.cached_access(key).is_none());
+        assert_eq!(PRO_MAX_TOKENS.state().live(key), "pro-max-newest");
+        PRO_MAX_TOKENS.forget(key);
+    }
+
+    #[test]
+    fn claude_pro_max_token_failures_do_not_echo_credentials_or_codes() {
+        let error = Client::ProMax.token_failure(400, r#"{"message":"token=private-value"}"#);
+        assert!(!error.to_string().contains("private-value"));
+    }
+
+    #[test]
+    fn claude_pro_max_malformed_tokens_do_not_echo_private_fields() {
+        let error = TokenSet::parse(r#"{"access_token":"bearer","expires_in":"private-value"}"#)
+            .unwrap_err();
+        assert!(!error.to_string().contains("private-value"), "{error}");
+    }
+
+    /// A loopback HTTP response that can change the cached credential
+    /// after a request has left, before its answer comes back.
+    fn answer_once(reply: impl FnOnce(String) -> String + Send + 'static) -> String {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(&mut stream);
+            let mut request = String::new();
+            while !request.ends_with("\r\n\r\n") {
+                assert_ne!(reader.read_line(&mut request).unwrap(), 0);
+            }
+            let size = request
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length: "))
+                .map_or(0, |size| size.parse().unwrap());
+            reader.read_exact(&mut vec![0; size]).unwrap();
+            let response = reply(request);
+            write!(
+                stream,
+                "HTTP/1.1 {response}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+        });
+        url
+    }
+
+    #[test]
+    fn claude_pro_max_token_requests_do_not_follow_redirects() {
+        let (client, request) = Client::ProMax
+            .refresh_request("refresh")
+            .unwrap()
+            .build_split();
+        let mut request = request.unwrap();
+        let url = answer_once(|_| "307 Temporary Redirect\r\nLocation: /elsewhere".into());
+        *request.url_mut() = url.parse().unwrap();
+        let response = client
+            .execute(request)
+            .expect("return the redirect to the caller");
+        assert_eq!(response.status(), 307);
+    }
+
+    #[test]
+    fn claude_pro_max_late_401_cannot_retire_a_new_bearer() {
+        use crate::llm::{AuthScheme, ModelConfig, WireApi, models::fetch_models};
+        let key = "pro-max-before-concurrent-login";
+        Client::ProMax
+            .signed_in(cache_test_tokens(key), Instant::now())
+            .unwrap();
+        let url = answer_once(move |headers| {
+            assert!(headers.contains("Bearer access-for-pro-max-before-concurrent-login"));
+            let tokens = TokenSet {
+                access_token: Some("fresh".into()),
+                ..cache_test_tokens(key)
+            };
+            Client::ProMax.signed_in(tokens, Instant::now()).unwrap();
+            "401 Unauthorized".into()
+        });
+        let cfg = ModelConfig {
+            auth: AuthScheme::ClaudeProMax,
+            wire_api: WireApi::Anthropic,
+            api_base: url.clone(),
+            api_model_base: url,
+            api_key: Some(key.into()),
+            ..ModelConfig::fallback()
+        };
+        assert!(matches!(
+            fetch_models(&cfg, &CancelToken::new()),
+            Err(LlmError::Api { status: 401, .. })
+        ));
+        assert_eq!(
+            PRO_MAX_TOKENS
+                .cached_access(key)
+                .map(|a| a.bearer)
+                .as_deref(),
+            Some("fresh")
+        );
+        PRO_MAX_TOKENS.forget(key);
+    }
+
+    #[test]
     fn the_authorize_url_is_the_console_flow_with_pkce() {
         let url = authorize_url("CHAL", "STATE", "http://localhost:5000/callback");
         assert!(
@@ -942,6 +1272,33 @@ mod tests {
         assert!(HOSTED_REDIRECT_URI.contains("?app="));
         let url = authorize_url("c", "s", HOSTED_REDIRECT_URI);
         assert!(url.contains("%3Fapp%3D"), "{url}");
+    }
+
+    #[test]
+    fn console_keeps_its_own_token_endpoint_and_grant_headers() {
+        let code = Client::Console
+            .code_request("CODE", "VER", "STATE", "redirect")
+            .unwrap()
+            .build()
+            .unwrap();
+        let refresh = Client::Console
+            .refresh_request("RT")
+            .unwrap()
+            .build()
+            .unwrap();
+        for request in [&code, &refresh] {
+            assert_eq!(
+                request.url().as_str(),
+                "https://api.anthropic.com/v1/oauth/token"
+            );
+        }
+        assert_eq!(
+            code.headers()["content-type"],
+            "application/x-www-form-urlencoded"
+        );
+        assert!(!code.headers().contains_key("anthropic-beta"));
+        assert_eq!(refresh.headers()["content-type"], "application/json");
+        assert_eq!(refresh.headers()["anthropic-beta"], OAUTH_BETA);
     }
 
     #[test]
@@ -1040,6 +1397,10 @@ mod tests {
         assert_eq!(access_from(&tokens).unwrap().organization, None);
     }
 
+    fn authorize_with(key: &str, mint: impl FnOnce(&str) -> Result<TokenSet>) -> Result<Access> {
+        CONSOLE_TOKENS.authorize_with(key, REFRESH_ENV_VAR, mint)
+    }
+
     fn cache_test_tokens(rotated: &str) -> TokenSet {
         TokenSet {
             access_token: Some(format!("access-for-{rotated}")),
@@ -1111,6 +1472,7 @@ mod tests {
         std::fs::write(&path, format!("{REFRESH_ENV_VAR}=original\nOTHER=keep\n")).unwrap();
         assert!(persist_refresh_to(
             &path,
+            REFRESH_ENV_VAR,
             "rotated-1",
             &["original", "original"]
         ));
@@ -1118,6 +1480,7 @@ mod tests {
         // The next refresh presented the rotated token, and the store holds it.
         assert!(persist_refresh_to(
             &path,
+            REFRESH_ENV_VAR,
             "rotated-2",
             &["original", "rotated-1"]
         ));
@@ -1126,13 +1489,19 @@ mod tests {
         std::fs::write(&path, format!("{REFRESH_ENV_VAR}=newer-sign-in\n")).unwrap();
         assert!(!persist_refresh_to(
             &path,
+            REFRESH_ENV_VAR,
             "rotated-3",
             &["original", "rotated-2"]
         ));
         assert_eq!(stored(&path).as_deref(), Some("newer-sign-in"));
         // A logout also wins. EnvFile tests cover first writes from an exported token.
         std::fs::write(&path, "OTHER=keep\n").unwrap();
-        assert!(!persist_refresh_to(&path, "late", &["original"]));
+        assert!(!persist_refresh_to(
+            &path,
+            REFRESH_ENV_VAR,
+            "late",
+            &["original"]
+        ));
     }
 
     #[test]
@@ -1177,7 +1546,7 @@ mod tests {
         let second = "claude-expiry-second";
         let third = "claude-expiry-third";
         authorize_with(original, |_| Ok(cache_test_tokens(second))).unwrap();
-        cache().lock().unwrap().get_mut(second).unwrap().until = Instant::now();
+        CONSOLE_TOKENS.state().access.get_mut(second).unwrap().until = Instant::now();
         let refreshed = authorize_with(second, |presented| {
             assert_eq!(presented, second);
             Ok(cache_test_tokens(third))
@@ -1188,7 +1557,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(from_original.bearer, refreshed.bearer);
-        assert_eq!(live_refresh_token(original), third);
+        assert_eq!(CONSOLE_TOKENS.state().live(original), third);
         forget(original);
         forget(second);
         forget(third);
@@ -1200,12 +1569,12 @@ mod tests {
         let second = "claude-forget-second";
         let third = "claude-forget-third";
         authorize_with(original, |_| Ok(cache_test_tokens(second))).unwrap();
-        cache().lock().unwrap().get_mut(second).unwrap().until = Instant::now();
+        CONSOLE_TOKENS.state().access.get_mut(second).unwrap().until = Instant::now();
         authorize_with(second, |_| Ok(cache_test_tokens(third))).unwrap();
         forget(original);
         for key in [original, second, third] {
-            assert_eq!(live_refresh_token(key), key);
-            assert!(!cache().lock().unwrap().contains_key(key));
+            assert_eq!(CONSOLE_TOKENS.state().live(key), key);
+            assert!(!CONSOLE_TOKENS.state().access.contains_key(key));
         }
     }
 
@@ -1217,10 +1586,10 @@ mod tests {
         let saved = "claude-shell-saved";
         authorize_with(exported, |_| Ok(cache_test_tokens(saved))).unwrap();
         auth::forget_removed(AuthScheme::AnthropicConsole, saved, Some(exported));
-        assert_eq!(live_refresh_token(exported), saved);
-        assert!(cache().lock().unwrap().contains_key(saved));
+        assert_eq!(CONSOLE_TOKENS.state().live(exported), saved);
+        assert!(CONSOLE_TOKENS.state().access.contains_key(saved));
         auth::forget_removed(AuthScheme::AnthropicConsole, saved, None);
-        assert_eq!(live_refresh_token(exported), exported);
+        assert_eq!(CONSOLE_TOKENS.state().live(exported), exported);
     }
 
     #[test]
@@ -1246,8 +1615,8 @@ mod tests {
     fn auth_cache_regression_rotations_do_not_retain_obsolete_bearers() {
         let original = "claude-bounded-original";
         for index in 0..64 {
-            let current = live_refresh_token(original);
-            if let Some(entry) = cache().lock().unwrap().get_mut(&current) {
+            let current = CONSOLE_TOKENS.state().live(original).to_owned();
+            if let Some(entry) = CONSOLE_TOKENS.state().access.get_mut(&current) {
                 entry.until = Instant::now();
             }
             authorize_with(original, |_| {
@@ -1255,9 +1624,9 @@ mod tests {
             })
             .unwrap();
         }
-        let entries = cache()
-            .lock()
-            .unwrap()
+        let entries = CONSOLE_TOKENS
+            .state()
+            .access
             .keys()
             .filter(|key| key.starts_with("claude-bounded-"))
             .count();
@@ -1270,9 +1639,11 @@ mod tests {
         let original = "claude-reloaded-original";
         let second = "claude-reloaded-second";
         let third = "claude-reloaded-third";
-        note_rotation(original, original, second);
-        note_rotation(second, second, third);
-        assert_eq!(live_refresh_token(original), third);
+        CONSOLE_TOKENS
+            .state()
+            .note_rotation(original, original, second);
+        CONSOLE_TOKENS.state().note_rotation(second, second, third);
+        assert_eq!(CONSOLE_TOKENS.state().live(original), third);
         forget(original);
         forget(second);
     }

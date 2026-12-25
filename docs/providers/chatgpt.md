@@ -258,7 +258,8 @@ for, less the blank rows that once hugged its rules (`docs/architecture/view-flo
 Which rows a subscription offers is the provider file's `auth` scheme's to
 say (`tui::config::signin_kinds` → `SubscriptionChoice::kinds`, the first
 being the default): `chatgpt_codex` lists both, `github_copilot` its device
-code, `anthropic_console` its browser. A row listing one kind opens its page
+code, and `anthropic_console` and `claude_pro_max` each list their browser flow.
+A row listing one kind opens its page
 at once, exactly as before; `Action::StartDeviceLogin { provider, kind }`
 carries the pick to the worker, since the two ChatGPT flows open the *same*
 page and only the row knows which flow to run behind it.

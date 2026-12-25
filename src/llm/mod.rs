@@ -542,9 +542,10 @@ enum ClientKind {
     McpServer,
     /// An MCP sign-in's: named, and any redirect.
     McpAuth,
-    /// Muse device login and key exchange require a named client and
-    /// direct replies from the API (`docs/providers/meta.md`).
-    MetaAuth,
+    /// Muse and Anthropic token exchanges require direct replies. A 307
+    /// or 308 must never replay a secret grant at a different endpoint.
+    /// See `docs/providers/meta.md` and `docs/providers/claude.md`.
+    DirectAuth,
 }
 
 fn cached_client(op_timeout: Duration, kind: ClientKind) -> Result<reqwest::blocking::Client> {
@@ -566,7 +567,7 @@ fn cached_client(op_timeout: Duration, kind: ClientKind) -> Result<reqwest::bloc
     if kind != ClientKind::Provider {
         builder = builder.user_agent(crate::mcp::user_agent());
     }
-    if kind == ClientKind::MetaAuth {
+    if kind == ClientKind::DirectAuth {
         builder = builder.redirect(reqwest::redirect::Policy::none());
     } else if kind == ClientKind::McpServer {
         builder = builder.redirect(reqwest::redirect::Policy::custom(|attempt| {

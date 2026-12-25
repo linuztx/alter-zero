@@ -11,6 +11,7 @@ step that asks the prior question first, and a second half behind it.
   ├─ Sign in with an account ──► GitHub Copilot ──► device code ──► (approved)
   │                         ├──► ChatGPT Codex ──► browser | device code ──► (approved)   docs/providers/chatgpt.md
   │                         ├──► Meta Muse ──► device code ──► (approved)                 docs/providers/meta.md
+  │                         ├──► Claude Pro/Max ──► browser ──► (approved)                 docs/providers/claude.md
   │                         └──► Anthropic Console ──► browser ──► (approved)              docs/providers/claude.md
   ├─ Sign in with an API key ──► Agent Zero API / Meta / Venice / OpenRouter / … ──► paste the key
   └─ Sign in with a local model ──► LM Studio / Ollama / … ──► an address, tested       docs/providers/local-models.md
@@ -428,9 +429,9 @@ messages on its own `select!` branch — the code, then the verdict — and
   /model to use it`;
 - a **failure** leaves the page up wearing the reason.
 
-Esc, Ctrl+C and quit all reap the worker. A poll that finds its page gone
-delivers nothing — there is nothing to attach the token to, and guessing a
-provider would key the wrong one.
+Esc, Ctrl+C and quit all reap the worker. Each login attempt has its own
+reply channel. Closing it discards any queued verdict and prevents a late
+callback from saving its token under the next provider.
 
 The poll's cadence is GitHub's own `interval`, slept in 200 ms naps so an Esc is
 honoured about as fast as one mid-turn rather than at the end of a five-second

@@ -1927,8 +1927,9 @@ impl ModelSession {
                 .filter(|id| {
                     let key = self.key_env(id);
                     key == choice.env_var
-                        || !LogoutChoice::variables(&key)
-                            .any(|var| config::resolve_env(&self.env_file, var).is_some())
+                        || (config::accepts_shared_key(&self.providers, id)
+                            && !LogoutChoice::variables(&key)
+                                .any(|var| config::resolve_env(&self.env_file, var).is_some()))
                 })
                 .collect()
         } else {

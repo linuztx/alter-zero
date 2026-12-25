@@ -224,7 +224,7 @@ there when `/worktree` moves the session to another checkout.
 | Variable | What it sets |
 | --- | --- |
 | `ALTER_ZERO_PROVIDER`, `ALTER_ZERO_MODEL` | The provider and model ([Connect a model](connecting-models.md#connect-with-environment-variables)) |
-| `ALTER_ZERO_API_KEY` | A key tried for any provider that has none of its own |
+| `ALTER_ZERO_API_KEY` | A fallback for providers with no key of their own. Claude Pro/Max always requires its own credential. |
 | `ALTER_ZERO_META_ISSUER` | Local integration tests only. Routes Meta device login and key exchange to an IPv4 loopback server. Leave unset for real accounts. |
 | `ALTER_ZERO_CONTEXT_WINDOW` | The model's context window, in tokens, when the provider doesn't report it |
 | `ALTER_ZERO_TEMPERATURE` | The sampling temperature |

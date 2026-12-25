@@ -25,7 +25,8 @@ request is sent to revoke a key or account.
 
 The boundary marks `in use` from the same providers the sign-out retires
 (`ModelSession::signed_in_by`: every provider reading the variable, or for
-the shared key those without one of their own). The row, the warning and
+the shared key those that accept it and lack their own). Claude Pro/Max
+requires its own refresh token. The row, the warning and
 the switch therefore never disagree.
 
 ## What changes

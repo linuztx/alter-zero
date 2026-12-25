@@ -9,7 +9,7 @@ key store. The backend these feed is in [llm/](../llm/).
 | [copilot.md](copilot.md) | The `/login` fork (account, API key, local model) and GitHub Copilot's device sign-in | `src/llm/copilot.rs`, `src/llm/auth.rs`, `src/app/login.rs`, `src/ui/login_view.rs`, `src/tui/login.rs` |
 | [logout.md](logout.md) | `/logout` removes saved provider credentials | `src/app/login.rs`, `src/ui/login_view.rs`, `src/tui/login.rs`, `src/tui/models.rs`, `src/llm/keystore.rs` |
 | [chatgpt.md](chatgpt.md) | ChatGPT Codex: browser PKCE or device-code sign-in, rotating refresh tokens, the Responses wire format | `src/llm/chatgpt.rs`, `src/llm/responses.rs` |
-| [claude.md](claude.md) | Anthropic with a Console key or an account sign-in, over the Messages wire | `src/llm/anthropic.rs`, `src/llm/claude.rs` |
+| [claude.md](claude.md) | Anthropic Messages with a Console key, Console sign-in or Claude Pro/Max | `src/llm/anthropic.rs`, `src/llm/claude.rs` |
 | [cline.md](cline.md) | Cline with an API key or a ClinePass sign-in | `src/llm/cline.rs` |
 | [antigravity.md](antigravity.md) | Google Antigravity: Google sign-in, project onboarding, the Cloud Code wire | `src/llm/antigravity.rs`, `src/llm/cloud_code.rs` |
 | [meta.md](meta.md) | Meta Model API keys, Muse subscription sign-in and model limits | `src/llm/meta.rs`, `src/llm/models.rs`, `src/llm/responses.rs` |

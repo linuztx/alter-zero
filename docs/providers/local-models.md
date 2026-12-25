@@ -25,7 +25,7 @@ own key for how a provider authenticates (`docs/llm/llm.md`):
 
 | `auth` | list | the row asks for |
 | --- | --- | --- |
-| `github_copilot`, `chatgpt_codex`, `anthropic_console`, `cline_account` | Sign in with an account | a sign-in (`docs/providers/copilot.md` and siblings) |
+| `github_copilot`, `chatgpt_codex`, `anthropic_console`, `claude_pro_max`, `cline_account` | Sign in with an account | a sign-in (`docs/providers/copilot.md` and siblings) |
 | `api_key` (the default) | Sign in with an API key | a key, masked |
 | `optional_key` | Sign in with a local model | an address, tested |
 

@@ -13,7 +13,7 @@ with. For more than a line about one, read the guide `SKILL.md` names.
 | `/init` | Create an `AGENTS.md` contributor guide for the project |
 | `/compact` | Summarize the conversation to free up context |
 | `/context` | Show what fills the context window, and the cache hit rate |
-| `/usage` | Show the subscriptions' usage limits and when they reset |
+| `/usage` | Show subscription limits and resets where available. For the unofficial Claude Pro/Max sign-in (`claude_pro_max`), check https://claude.ai/settings/usage for extra usage billed per token outside plan limits |
 | `/archive` | Archive the conversation and start a new one |
 | `/resume` | Resume a saved conversation |
 | `/recap` | Tell where the work stands and what to do next, in a few sentences. With the user away for half an hour, the app does it by itself (**Auto recap** in `/settings`) |

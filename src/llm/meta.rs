@@ -124,8 +124,11 @@ fn device_page_error(status: u16, body: &str) -> Option<&'static str> {
 /// Returns an error if the request fails or has no usable approval page.
 pub fn request_device_code() -> Result<DeviceCode> {
     let url = endpoint(AUTH, "/oidc/device/authorization/");
-    let (status, body) =
-        device::post_form(ClientKind::MetaAuth, &url, format!("client_id={CLIENT_ID}"))?;
+    let (status, body) = device::post_form(
+        ClientKind::DirectAuth,
+        &url,
+        format!("client_id={CLIENT_ID}"),
+    )?;
     if let Some(message) = device_page_error(status, &body) {
         return Err(LlmError::Api {
             status,
@@ -156,7 +159,7 @@ fn poll_verdict(status: u16, body: &str) -> device::Poll {
 pub fn await_approval(device: &DeviceCode, cancel: &CancelToken) -> Result<String> {
     let url = endpoint(AUTH, "/oidc/device/token/");
     let identity = device::await_token(
-        ClientKind::MetaAuth,
+        ClientKind::DirectAuth,
         device,
         cancel,
         CLIENT_ID,
@@ -175,7 +178,7 @@ pub fn await_approval(device: &DeviceCode, cancel: &CancelToken) -> Result<Strin
 }
 
 fn mint(identity: &str) -> Result<String> {
-    let response = super::cached_client(device::OP_TIMEOUT, ClientKind::MetaAuth)?
+    let response = super::cached_client(device::OP_TIMEOUT, ClientKind::DirectAuth)?
         .post(endpoint(API, "/muse-code/key"))
         .bearer_auth(identity)
         .header("accept", "application/json")

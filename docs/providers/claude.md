@@ -1,57 +1,50 @@
 # Anthropic as a provider
 
-Talk to Claude directly — `/login` → **Sign in with an API key** → **Anthropic**, or
-`/login` → **Sign in with an account** → **Anthropic Console**.
+Choose the credential in `/login`. Each provider has its own entry in
+`/model` and `/logout`. All three use the same Messages API, model catalog
+parser, streaming tools, vision, thinking modes and prompt cache.
 
-Two providers ship, and they are the *same API* reached two ways:
-
-| provider id | how you authenticate | what is stored |
+| Provider | Login route | Stored credential |
 | --- | --- | --- |
-| `anthropic` | a key pasted from the Console | the key, verbatim |
-| `anthropic_console` | a browser sign-in (OAuth PKCE) | a **refresh** token |
+| `anthropic` | Sign in with an API key → Anthropic | Console API key |
+| `anthropic_console` | Sign in with an account → Anthropic Console | Console refresh token |
+| `claude_pro_max` | Sign in with an account → Claude Pro/Max | Claude.ai refresh token |
 
-Both speak the **Messages** API (`wire_api = "anthropic"`), the third wire
-format after Chat Completions and Responses (`docs/providers/chatgpt.md`).
+## Claude Pro/Max
 
-## What this is not: the Claude Pro/Max sign-in
+**This integration is unofficial.** Anthropic's [authentication and credential
+policy](https://code.claude.com/docs/en/legal-and-compliance) disallows
+third-party Claude.ai sign-in. Anthropic may deny access or restrict the
+account. [Pi's billing warning](https://github.com/earendil-works/pi/blob/af101c22c96c41e673428eeed7bb6e101bf0c227/packages/coding-agent/src/modes/interactive/interactive-mode.ts#L351-L352)
+says that third-party use is billed per token as extra usage outside plan
+limits. Check [Claude usage settings](https://claude.ai/settings/usage)
+before connecting. Signing in with a subscription does not guarantee that
+requests count against its included allowance.
 
-There are two Anthropic OAuth clients, and conflating them is the whole trap.
-This feature implements the **Console** one — the flow Anthropic's own `ant`
-CLI runs, whose tokens are documented as valid on `/v1/messages`, and whose
-usage bills to the account's API organisation exactly as a pasted key does.
+The design follows [Pi's browser flow](https://github.com/earendil-works/pi/blob/af101c22c96c41e673428eeed7bb6e101bf0c227/packages/ai/src/auth/oauth/anthropic.ts).
+The subscription has a separate OAuth client. Only its rotating refresh
+token goes into the key store under `CLAUDE_PRO_MAX_REFRESH_TOKEN`. The
+browser opens `https://claude.ai/oauth/authorize` with an independent random
+state and an S256 PKCE challenge. The shared loopback listener prefers port
+53692 for port forwarding and falls back to a free port. The browser must
+reach that port. Both grants use JSON at
+`https://platform.claude.com/v1/oauth/token`. Only the subscription path
+uses [Pi's Claude Code request identity](https://github.com/earendil-works/pi/blob/af101c22c96c41e673428eeed7bb6e101bf0c227/packages/ai/src/api/anthropic-messages.ts),
+including its leading system block. The user's system prompt follows it.
+A failed sign-in or request never switches to a paid Console credential.
+This flow also ignores the shared `ALTER_ZERO_API_KEY` fallback.
 
-It deliberately does **not** implement signing in with a Claude Pro/Max
-subscription. Anthropic's usage policy is explicit
-([code.claude.com/docs/en/legal-and-compliance](https://code.claude.com/docs/en/legal-and-compliance),
-*Usage policy → Authentication and credential use*):
+Review the permissions before approving. Pi's grant requests
+`org:create_api_key`, `user:profile`, `user:inference`,
+`user:sessions:claude_code`, `user:mcp_servers` and `user:file_upload`.
+Alter Zero does not create an API key. It uses the OAuth bearer directly
+for model discovery and Messages.
 
-> **OAuth authentication** is intended exclusively for purchasers of Claude
-> Free, Pro, Max, Team, and Enterprise subscription plans and is designed to
-> support ordinary use of Claude Code and other native Anthropic
-> applications.
->
-> **Developers** building products or services that interact with Claude's
-> capabilities … should use API key authentication through Claude Console or
-> a supported cloud provider. Anthropic does not permit third-party developers
-> to offer Claude.ai login into their own applications, or to route requests
-> through Free, Pro, or Max plan credentials on behalf of their users.
-> Moreover, developers may not collect, store, or intermediate Claude.ai
-> credentials or session tokens — sign-in to a Claude account must complete
-> through Anthropic's own flow.
-
-It is also enforced server-side (a subscription token presented by anything
-but Claude Code earns `401 OAuth authentication is currently not supported`),
-and making it work at all would mean impersonating Claude Code: its client id,
-its `User-Agent`, and a mandated first system block reading *"You are Claude
-Code, Anthropic's official CLI for Claude."* That last one is why
-`src/llm/anthropic.rs` carries a test named
-`no_client_identity_is_ever_injected_into_the_system_prompt` — the system
-array this app sends is the user's own prompt and nothing else.
-
-Where the other two subscriptions (`docs/providers/copilot.md`, `docs/providers/chatgpt.md`) sit
-on the "a client signing a user in to their own seat" side of that line, this
-one would not, so it is not built. The Console sign-in gives the same
-one-keystroke `/login` experience without it.
+Using the existing Messages implementation keeps model capabilities and
+cache behavior in sync with API keys. Delegating to a local Claude Code
+process would give that process control of the prompt, tools and cache.
+Extending the Console credential in place would conflate two billing paths
+and risk overwriting a working sign-in.
 
 ## What a provider file says
 
@@ -79,6 +72,19 @@ anthropic-version = "2023-06-01"
 
 [providers.anthropic_console.kwargs]
 api_base = "https://api.anthropic.com/v1"
+
+[providers.claude_pro_max]
+name = "Claude Pro/Max"
+auth = "claude_pro_max"
+wire_api = "anthropic"
+description = "Unofficial Claude.ai sign-in. Anthropic may restrict access and bill extra usage per token outside plan limits."
+api_key_env = "CLAUDE_PRO_MAX_REFRESH_TOKEN"
+
+[providers.claude_pro_max.extra_headers]
+anthropic-version = "2023-06-01"
+
+[providers.claude_pro_max.kwargs]
+api_base = "https://api.anthropic.com/v1"
 ```
 
 `anthropic-version` is the API's own version pin and rides the *file*. The
@@ -93,7 +99,8 @@ This is the one wire format whose API key is not a bearer:
 | | header |
 | --- | --- |
 | pasted key | `x-api-key: sk-ant-…` |
-| OAuth bearer | `Authorization: Bearer …` + `anthropic-beta: oauth-2025-04-20` |
+| Console | `Authorization: Bearer …` + `anthropic-beta: oauth-2025-04-20` |
+| Claude Pro/Max | `Authorization: Bearer …` + `anthropic-beta: claude-code-20250219,oauth-2025-04-20`, `x-app: cli` and the CLI user agent |
 
 Sending both is refused outright, so they are alternatives rather than a
 fallback pair. `auth::request_auth` decides from the **(scheme, wire format)
@@ -102,12 +109,9 @@ is still a bearer, and an OpenAI key never becomes an `x-api-key`. The
 `RequestAuth::headers` field already existed for exactly this shape of answer,
 so no new plumbing was needed.
 
-## The sign-in flow
+## The Console sign-in
 
-`src/llm/claude.rs`, the third sign-in after Copilot's device flow and
-OpenAI's loopback, keeping their two-layer split exactly: a long-lived token
-in the `.env` key store, exchanged (and cached in memory, never written) for
-the short-lived credential the API takes.
+The Console client has its own approval host, grant encoding and scopes.
 
 | | value |
 | --- | --- |
@@ -146,6 +150,16 @@ Four details are load-bearing and none of them is guessable:
 4. **`state` is a value of its own**, not the verifier. (Some community
    write-ups of the *other* flow reuse the verifier as `state`; doing that
    here would publish in the URL the one secret the challenge exists to keep.)
+
+## Token lifetime and rotation
+
+Each OAuth client has an independent access-token cache and rotation map.
+Pro/Max keeps the first bearer from the code exchange in memory, so opening
+`/model` after approval avoids an immediate refresh. A 401 discards the
+rejected bearer and keeps the latest refresh token. If the other request
+already replaced that bearer, the newer one stays cached. Both token
+endpoints refuse redirects so a 307 or 308 cannot forward a grant. Decode
+errors and token failures never quote the response body.
 
 **Refresh tokens rotate.** The same fix `docs/providers/chatgpt.md` describes applies:
 `claude::persist_refresh` writes the new value straight back into the `.env`
@@ -237,7 +251,10 @@ needs no model-id sniff (`docs/llm/prompt-caching.md`). `apply_cache_breakpoints
 places at most three of the four allowed `cache_control` breakpoints, on the
 same rule `llm::cache` uses for the chat-completions shape: the last **system**
 block, the **frontier** (the last content block of the last message), and the
-last block of the **user message before it**.
+last block of the **user message before it**. The Pro/Max identity block
+is part of the stable prefix. It takes the system breakpoint only when no
+other system block follows it. Tool names and tool results keep the same
+spelling and grouping for all three providers.
 
 ### The stream
 
@@ -272,8 +289,11 @@ Three things it gets right that are easy to get wrong:
 
 ## Model metadata
 
-The listing answers all three capability questions natively — no hardcoded
-table:
+Each provider fetches its own listing with its own credential. A refused
+or empty Pro/Max catalog produces an account-specific error. The picker
+can still show previously cached rows for that provider
+(`docs/llm/model-cache.md`). The listing answers three capability questions
+without a hardcoded table.
 
 | `ModelEntry` field | `/v1/models` record |
 | --- | --- |
@@ -331,12 +351,19 @@ The pasted-key provider gets the same mapping, minus the sign-in-shaped
 advice, since the module tells the cases apart by status and code rather than
 by which provider asked.
 
+For Pro/Max the model picker and the chat client both direct permission
+and spending errors to the Claude account. The `/usage` page links to
+Claude usage settings without inferring a plan balance from API tokens.
+
 ## Environment
 
 | variable | effect |
 | --- | --- |
 | `ANTHROPIC_API_KEY` | the pasted key (also read from the `.env` store) |
-| `ANTHROPIC_CONSOLE_REFRESH_TOKEN` | the sign-in's refresh token |
+| `ANTHROPIC_CONSOLE_REFRESH_TOKEN` | Console refresh token |
+| `CLAUDE_PRO_MAX_REFRESH_TOKEN` | Claude.ai refresh token |
 
-Both resolve the ordinary way (`docs/llm/llm.md`): a real process environment
-variable wins over the `.env` store.
+All three resolve the ordinary way (`docs/llm/llm.md`): a real process environment
+variable wins over the `.env` store. Claude Pro/Max requires its own
+refresh-token variable. A generic `ALTER_ZERO_API_KEY` cannot opt the user
+into this sign-in or its extra charges.

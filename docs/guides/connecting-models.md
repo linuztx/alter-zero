@@ -16,6 +16,7 @@ shows `dummy_model_name`.
 | --- | --- | --- |
 | Anthropic Console | Sign in with an account | An Anthropic Console account; usage is billed to your API organisation |
 | ChatGPT Codex | Sign in with an account | A ChatGPT plan that includes Codex, such as Plus or Pro |
+| [Claude Pro/Max](#claude-promax) | Sign in with an account | A Claude Pro or Max subscription (unofficial, extra charges may apply) |
 | ClinePass | Sign in with an account | A ClinePass subscription on a personal Cline account |
 | GitHub Copilot | Sign in with an account | A Copilot plan, including Copilot Free once it is enabled on your account |
 | Google Antigravity | Sign in with an account | A Google account with Antigravity quota (unofficial, see below) |
@@ -59,11 +60,29 @@ the reason replaces the waiting line in red.
 | --- | --- | --- |
 | GitHub Copilot | Device code | Copilot Free must be enabled at [github.com/settings/copilot](https://github.com/settings/copilot). A Business or Enterprise seat may need your admin to allow third-party editors. Model details, such as the context window and vision, come from Copilot. |
 | ChatGPT Codex | Browser login, or Device code login on a machine without a browser | You choose between the two first. It also brings speed tiers (`/fast`) and image generation. |
-| Anthropic Console | Browser | Billed to your API organisation exactly like an API key. It is not a sign-in for a Claude Pro or Max subscription. |
+| Anthropic Console | Browser | Billed to your API organisation exactly like an API key. |
+| [Claude Pro/Max](#claude-promax) | Browser | Sign in with Claude.ai. Anthropic may restrict access and bill extra usage per token outside plan limits. |
 | ClinePass | Device code | $9.99 a month for 2–5× usage on Cline's curated open coding models (`cline-pass/…` in `/model`). Personal accounts only. |
 | Google Antigravity | Browser | Gemini, Claude and GPT-OSS on your Antigravity quota. Unofficial: Google may restrict accounts used outside Antigravity ([details](../providers/antigravity.md)). |
 | Meta Muse | Device code | Approve in your browser. The [unofficial Muse sign-in](../providers/meta.md#muse-subscription) checks Model API access and renews temporary keys automatically. If Meta rejects the account token, sign in again. |
 | xAI Grok | Device code; the link already carries the code, which you confirm | Grok models with their context windows and reasoning levels. Unofficial: xAI doesn't document this sign-in for other apps ([details](../providers/xai.md)). |
+
+### Claude Pro/Max
+
+**Check [Claude usage settings](https://claude.ai/settings/usage) before
+signing in.** This integration is unofficial.
+[Anthropic's policy](https://code.claude.com/docs/en/legal-and-compliance)
+disallows third-party Claude.ai sign-in. Anthropic may restrict access and
+bill extra usage per token outside your plan limits.
+
+In `/login`, choose **Sign in with an account** → **Claude Pro/Max** and
+approve the link in your browser. Open `/model` and filter by `claude_pro_max`
+to see models for this account. Anthropic Console and API keys keep their own
+credentials and model lists.
+
+The model picker shows the context window, image support and thinking levels
+that Anthropic reports for each model. Use **Ctrl+T** or `/effort` to adjust
+thinking. Prompt caching is automatic. See `/context` for the cache hit rate.
 
 ### Signing in on a remote machine
 
@@ -77,11 +96,13 @@ session you start Alter Zero from, and open the link in your local browser:
 
 ```bash
 ssh -L 1455:127.0.0.1:1455 you@server     # ChatGPT Codex (browser login)
+ssh -L 53692:127.0.0.1:53692 you@server   # Claude Pro/Max
 ssh -L 51121:127.0.0.1:51121 you@server   # Google Antigravity
 ```
 
-For Anthropic on a remote machine, an API key avoids the browser round trip
-altogether.
+If port 53692 is busy, Claude Pro/Max picks a free port. Forward the port in
+the sign-in link’s `redirect_uri` instead. For Anthropic Console, an API key
+avoids the browser round trip altogether.
 
 ## Add an API key
 
@@ -193,8 +214,10 @@ while it's on. It uses more of your plan, so it stays off until you turn it on.
 `/usage` shows the limits of each subscription you've signed in to: how much of
 each window you've used and when it resets. The one in use is listed first.
 **r** refreshes, **c** copies the link to the provider's own usage page, and
-**Esc** closes it. Meta Muse reports token counts on each turn but has no
-plan figures here. API keys don't appear here, since they're billed per token.
+**Esc** closes it. Claude Pro/Max links to the account's usage settings
+without showing a balance. Meta Muse reports token counts on each turn but
+has no plan figures here. API keys don't appear here, since they're billed
+per token.
 
 ## Add your own provider
 
@@ -253,6 +276,7 @@ alter-zero
 | Anthropic | `anthropic` | `ANTHROPIC_API_KEY` |
 | Anthropic Console | `anthropic_console` | `ANTHROPIC_CONSOLE_REFRESH_TOKEN` |
 | ChatGPT Codex | `chatgpt_codex` | `CHATGPT_CODEX_REFRESH_TOKEN` |
+| Claude Pro/Max | `claude_pro_max` | `CLAUDE_PRO_MAX_REFRESH_TOKEN` |
 | Cline | `cline` | `CLINE_API_KEY` |
 | ClinePass | `cline_pass` | `CLINE_ACCOUNT_REFRESH_TOKEN` |
 | GitHub Copilot | `github_copilot` | `GITHUB_COPILOT_TOKEN` |
@@ -296,6 +320,7 @@ authorities to the ones built in.
   same key appear together. A local server keeps its address. If you use
   `ALTER_ZERO_API_KEY`, it appears once as **Shared API key** and remains
   available to providers without their own key until you remove it too.
+  Claude Pro/Max never uses this fallback.
 - The key your session is using is marked **in use**, and its
   confirmation warns before you remove it. If the active model loses its
   key, the conversation stays open in the offline demo. Use `/model` to
