@@ -1,7 +1,10 @@
 //! The ↓ background-shell manager band (`docs/tools/background.md`).
 
+use std::time::Duration;
+
 use super::*;
 use crate::ui::theme::{tool_fail_color, tool_ok_color};
+use crate::ui::wrap::cols;
 
 #[test]
 fn background_notice_lines_render_the_headline_with_outcome_colours() {
@@ -52,90 +55,705 @@ fn a_waiting_notice_wears_the_caution_amber() {
     );
 }
 
+// ===== the page's fixtures =====
+
+/// Taller than either page, so nothing is shed.
+const TALL: u16 = 60;
+
+/// A running shell: its command, the model's description of it, the type of
+/// the subagent that launched it, and its runtime in seconds.
+type Shell<'a> = (&'a str, Option<&'a str>, Option<&'a str>, u64);
+
+/// The manager open on its list over `shells`, `bash_1` first.
+fn list_of(shells: &[Shell<'_>]) -> App {
+    let mut app = App::new();
+    for (i, (command, description, agent, runtime)) in shells.iter().enumerate() {
+        let id = format!("bash_{}", i + 1);
+        let origin = agent.map(|agent_type| crate::background::BgOrigin {
+            agent_id: "a1".into(),
+            agent_type: agent_type.into(),
+        });
+        app.bg_started(&id, command, description.map(str::to_string), true, origin);
+        app.set_background_runtime(&id, Duration::from_secs(*runtime));
+    }
+    app.open_background_view();
+    app
+}
+
+/// A bare command, as a `!` run moved to the background is.
+fn bare(command: &str) -> Shell<'_> {
+    (command, None, None, 0)
+}
+
+/// The page's rows with the list's `selected` one highlighted.
+fn highlighting(app: &mut App, selected: usize) -> Vec<String> {
+    app.background_view = Some(BackgroundView::List { selected });
+    texts(app, 74)
+}
+
+/// The manager open on the details page of one shell that has printed
+/// `output`.
+fn details_of(shell: Shell<'_>, output: &str) -> App {
+    let mut app = list_of(&[shell]);
+    app.bg_output("bash_1", output);
+    app.background_view = Some(BackgroundView::Details {
+        id: "bash_1".to_string(),
+    });
+    app
+}
+
+fn texts_at(app: &App, width: u16, height: u16) -> Vec<String> {
+    background_view_lines(app, width, height)
+        .iter()
+        .map(|line| plain(line).trim_end().to_string())
+        .collect()
+}
+
+fn texts(app: &App, width: u16) -> Vec<String> {
+    texts_at(app, width, TALL)
+}
+
+/// What the output box holds, its borders and padding taken off.
+fn boxed(rows: &[String]) -> Vec<String> {
+    rows.iter()
+        .filter_map(|row| row.strip_prefix("  │ "))
+        .map(|row| {
+            row.strip_suffix('│')
+                .expect("the row is closed")
+                .trim_end()
+                .to_string()
+        })
+        .collect()
+}
+
+/// The span of `line` whose text contains `needle`.
+#[track_caller]
+fn span_with<'a>(line: &'a Line<'static>, needle: &str) -> &'a Span<'static> {
+    line.spans
+        .iter()
+        .find(|span| span.content.contains(needle))
+        .unwrap_or_else(|| panic!("a span with {needle:?} in {line:?}"))
+}
+
+fn bold(span: &Span<'_>) -> bool {
+    span.style.add_modifier.contains(Modifier::BOLD)
+}
+
+// ===== the list =====
+
+#[test]
+fn the_list_shows_what_each_shell_is_and_how_long_it_has_run() {
+    let mut app = list_of(&[
+        ("ping -c 50 google.com", None, None, 26),
+        (
+            "npm run dev",
+            Some("Start the dev server"),
+            Some("explore"),
+            125,
+        ),
+        ("cargo watch -x test", None, None, 4320),
+    ]);
+    assert_eq!(
+        highlighting(&mut app, 1),
+        [
+            "─".repeat(74).as_str(),
+            "  Background shells",
+            "  3 running",
+            "",
+            "    ping -c 50 google.com   26s",
+            "  ❯ npm run dev             2m 5s",
+            "    cargo watch -x test     1h 12m",
+            "",
+            "    Start the dev server · from the explore agent",
+            "",
+            "  ↑/↓ to navigate · Enter to view · x to stop · Esc to close",
+            "─".repeat(74).as_str(),
+        ]
+    );
+    // The height helper reserves exactly the painted rows.
+    assert_eq!(background_view_height(&app, 74, 40), Some(12));
+}
+
+#[test]
+fn a_shell_with_nothing_more_to_say_takes_no_detail_row() {
+    // A `!` command moved to the background has neither a description nor a
+    // subagent behind it.
+    let mut app = list_of(&[
+        bare("ping x.com"),
+        ("npm run dev", Some("Start the dev server"), None, 0),
+        ("sleep 60", None, Some("general-purpose"), 0),
+        ("sleep 90", Some("  \n "), None, 0),
+    ]);
+    let quiet = highlighting(&mut app, 0);
+    assert_eq!(quiet[4], "  ❯ ping x.com    0s");
+    assert_eq!(quiet[8], "");
+    assert!(quiet[9].starts_with("  ↑/↓ to navigate"), "{quiet:#?}");
+    assert_eq!(highlighting(&mut app, 1)[9], "    Start the dev server");
+    assert_eq!(
+        highlighting(&mut app, 2)[9],
+        "    From the general-purpose agent"
+    );
+    let blank = highlighting(&mut app, 3);
+    assert_eq!(blank.len(), quiet.len(), "a blank one is none: {blank:#?}");
+}
+
+#[test]
+fn a_long_description_wraps_under_the_names() {
+    let app = list_of(&[(
+        "npm run dev",
+        Some("Start the dev server for the marketing site and keep it running"),
+        Some("explore"),
+        0,
+    )]);
+    let rows = texts(&app, 40);
+    assert_eq!(rows[6], "    Start the dev server for the");
+    assert_eq!(rows[7], "    marketing site and keep it running ·");
+    assert_eq!(rows[8], "    from the explore agent");
+    assert_eq!(rows[9], "", "one blank row before the hint: {rows:#?}");
+}
+
+#[test]
+fn the_highlighted_row_is_one_accent_and_the_runtimes_stay_dim() {
+    // The page's rule for a list (`docs/architecture/tui-design.md` *Pages*):
+    // marker and label in the accent, the label bold, the other rows in the
+    // muted ink, what trails a label dim on every row.
+    use crate::ui::theme::{model_id_color, model_meta_color, model_selected_color};
+    let app = list_of(&[
+        ("npm run dev", None, None, 125),
+        ("ping x.com", None, None, 26),
+    ]);
+    let lines = background_view_lines(&app, 74, TALL);
+    let (selected, other) = (&lines[4], &lines[5]);
+    assert_eq!(
+        span_with(selected, "❯").style.fg,
+        Some(model_selected_color())
+    );
+    let label = span_with(selected, "npm run dev");
+    assert_eq!(label.style.fg, Some(model_selected_color()));
+    assert!(bold(label), "the highlighted label is bold: {label:?}");
+    let label = span_with(other, "ping x.com");
+    assert_eq!(label.style.fg, Some(model_id_color()));
+    assert!(!bold(label));
+    for (line, runtime) in [(selected, "2m 5s"), (other, "26s")] {
+        let runtime = span_with(line, runtime);
+        assert_eq!(runtime.style.fg, Some(model_meta_color()));
+        assert!(!bold(runtime), "a runtime is a fact: {runtime:?}");
+    }
+    assert_eq!(
+        span_with(&lines[2], "2 running").style.fg,
+        Some(model_meta_color())
+    );
+}
+
+#[test]
+fn a_long_command_gives_way_to_its_runtime() {
+    // The old row cut the command where the terminal ended and said nothing.
+    let long = "ping -c 50 a-host-with-a-very-long-name.internal.example.com";
+    let app = list_of(&[(long, None, None, 26), ("npm run dev", None, None, 3599)]);
+    let rows = texts(&app, 50);
+    assert_eq!(rows[4], "  ❯ ping -c 50 a-host-with-a-very-long-…   26s");
+    assert_eq!(rows[5], format!("    {:<36}   59m 59s", "npm run dev"));
+    assert_eq!(cols(&rows[5]), 50, "the widest runtime just fits");
+    // Past its hundredth hour a runtime takes a column more, never a cut.
+    let app = list_of(&[(long, None, None, 403_140)]);
+    let row = texts(&app, 50)[4].clone();
+    assert!(row.ends_with("…   111h 59m"), "{row:?}");
+    assert_eq!(cols(&row), 50);
+}
+
+#[test]
+fn the_runtimes_hold_their_column_and_their_cuts_as_the_clocks_tick() {
+    let long = "ping -c 50 a-host-with-a-very-long-name.internal.example.com";
+    let mut app = list_of(&[bare(long), bare("npm run dev")]);
+    let head = |app: &App, width: u16| -> Vec<String> {
+        texts(app, width)[4..6]
+            .iter()
+            .map(|row| row.rsplit_once("   ").expect("the gap").0.to_string())
+            .collect()
+    };
+    for width in [50, 90] {
+        app.set_background_runtime("bash_1", Duration::ZERO);
+        app.set_background_runtime("bash_2", Duration::ZERO);
+        let first = head(&app, width);
+        for secs in [9, 59, 60, 3599, 3600, 86_340, 345_540] {
+            app.set_background_runtime("bash_1", Duration::from_secs(secs));
+            assert_eq!(head(&app, width), first, "{width} columns, {secs}s");
+            for row in texts(&app, width) {
+                assert!(cols(&row) <= usize::from(width), "{row:?} fits {width}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_command_of_several_lines_reads_as_one_row() {
+    // A heredoc or a pasted loop: the newlines painted as nothing, so its
+    // lines ran together (`cd web` + `npm run dev` read `cd webnpm run dev`).
+    let app = list_of(&[bare("cd web\n  npm run dev\t-- --host")]);
+    assert_eq!(texts(&app, 74)[4], "  ❯ cd web npm run dev -- --host   0s");
+}
+
+#[test]
+fn a_long_list_windows_on_the_highlight_and_counts_what_it_hides() {
+    let commands: Vec<String> = (1..=8).map(|i| format!("sleep {i}00")).collect();
+    let shells: Vec<Shell<'_>> = commands.iter().map(|command| bare(command)).collect();
+    let mut app = list_of(&shells);
+    let top = highlighting(&mut app, 0);
+    assert_eq!(top[2], "  8 running");
+    assert_eq!(top[3], "", "nothing above: {top:#?}");
+    assert_eq!(top[4], "  ❯ sleep 100   0s");
+    assert_eq!(top[8], "    sleep 500   0s");
+    assert_eq!(top[9], "  ↓ 3 more below");
+    assert!(top[10].starts_with("  ↑/↓ to navigate"), "{top:#?}");
+
+    let middle = highlighting(&mut app, 4);
+    assert_eq!(middle[3], "  ↑ 2 more above");
+    assert_eq!(middle[6], "  ❯ sleep 500   0s", "centred: {middle:#?}");
+    assert_eq!(middle[9], "  ↓ 1 more below");
+
+    let end = highlighting(&mut app, 7);
+    assert_eq!(end[3], "  ↑ 3 more above");
+    assert_eq!(end[8], "  ❯ sleep 800   0s");
+    assert_eq!(end[9], "", "nothing below: {end:#?}");
+    assert_eq!(top.len(), middle.len(), "scrolling never moves the hint");
+    assert_eq!(top.len(), end.len());
+}
+
+#[test]
+fn a_short_terminal_sheds_the_lists_rows_and_never_flows() {
+    // The `/worktree` page's ladder: the detail goes first, then the count,
+    // then rows of the window, down to the title. A list that ticks must not
+    // have rows in scrollback to go stale.
+    let shells: Vec<Shell<'_>> = (0..8)
+        .map(|_| ("npm run dev", Some("Start the dev server"), None, 5))
+        .collect();
+    let mut app = list_of(&shells);
+    highlighting(&mut app, 4);
+    let whole = texts(&app, 74).len();
+    assert_eq!(whole, 14);
+    let mut last = 0;
+    for height in 1..=20_u16 {
+        let rows = texts_at(&app, 74, height);
+        assert!(rows.len() <= usize::from(height), "{height}: {rows:#?}");
+        assert!(rows.len() >= last, "more room never shows less: {rows:#?}");
+        last = rows.len();
+        assert!(
+            rows.iter().any(|row| row == "  Background shells"),
+            "{height} rows: the title stays: {rows:#?}"
+        );
+        assert_eq!(
+            rows.iter().any(|row| row.contains("❯ npm run dev")),
+            height >= 2,
+            "{height} rows: the highlighted shell stays: {rows:#?}"
+        );
+        assert_eq!(
+            rows.iter().any(|row| row.contains("Esc to close")),
+            height >= 3,
+            "{height} rows: the hint stays: {rows:#?}"
+        );
+        assert_eq!(
+            rows.iter().any(|row| row.contains("Start the dev server")),
+            usize::from(height) >= whole,
+            "{height} rows: the detail is the first to go: {rows:#?}"
+        );
+        // Every reader builds the same page from the height it reserved.
+        let reserved = u16::try_from(rows.len()).unwrap();
+        assert_eq!(texts_at(&app, 74, reserved), rows, "{height} rows");
+    }
+}
+
+#[test]
+fn the_lists_hint_names_only_what_a_key_does_now() {
+    // One shell: ↑/↓ have nowhere to go.
+    let one = list_of(&[bare("ping x.com")]);
+    let rows = texts(&one, 74);
+    assert_eq!(
+        rows[rows.len() - 2],
+        "  Enter to view · x to stop · Esc to close"
+    );
+    // A narrow terminal drops whole clauses, and keeps the key that closes.
+    let two = list_of(&[bare("ping x.com"), bare("sleep 5")]);
+    let hint = |width: u16| {
+        let rows = texts(&two, width);
+        rows[rows.len() - 2].clone()
+    };
+    assert_eq!(
+        hint(60),
+        "  ↑/↓ to navigate · Enter to view · x to stop · Esc to close"
+    );
+    assert_eq!(hint(59), "  Enter to view · x to stop · Esc to close");
+    assert_eq!(hint(40), "  x to stop · Esc to close");
+    assert_eq!(hint(20), "  Esc to close");
+}
+
 /// The empty page is the renderer's defensive fallback, not a page the app
 /// walks to: a live band closes with its last shell (`App::bg_exited`), and
 /// the footer indicator that opens one needs a shell to light. Only the
 /// public `open_background_view` can reach it — so that is how it is driven
 /// here.
 #[test]
-fn the_manager_empty_state_says_no_tasks_running() {
-    let mut app = App::new();
-    app.bg_started("bash_1", "ping x.com", None, true, None);
+fn the_empty_list_says_so_and_offers_only_the_way_out() {
+    let mut app = list_of(&[bare("ping x.com")]);
     app.bg_exited("bash_1", Some(0), false);
     app.open_background_view();
-    let texts: Vec<String> = background_view_lines(&app, 60)
-        .iter()
-        .map(|l| plain(l).trim_end().to_string())
-        .collect();
-    assert_eq!(texts[1], "  Background");
-    assert_eq!(texts[3], "  No tasks currently running");
-    assert_eq!(texts[5], "  ↑/↓ to select · Enter to view · Esc to close");
-    assert!(
-        !texts.iter().any(|l| l.contains("x to stop")),
-        "nothing to stop in the empty state: {texts:?}"
+    assert_eq!(
+        texts(&app, 60),
+        [
+            "─".repeat(60).as_str(),
+            "  Background shells",
+            "",
+            "  No shells running",
+            "",
+            "  Esc to close",
+            "─".repeat(60).as_str(),
+        ]
     );
 }
 
 #[test]
-fn both_pages_hug_their_frame() {
-    // The title straight under the opening rule, the key hints straight
-    // over the closing one — on the list, its empty state, and a shell's
-    // details.
-    let mut list = App::new();
-    list.bg_started("bash_1", "ping x.com", None, true, None);
-    list.open_background_view();
-    let mut details = App::new();
-    details.bg_started("bash_1", "ping x.com", None, true, None);
-    details.bg_output("bash_1", "64 bytes from x.com\n");
-    details.open_background_view();
-    details.background_view = Some(BackgroundView::Details {
-        id: "bash_1".to_string(),
+fn details_of_a_vanished_shell_fall_back_to_the_list() {
+    // A Details view pointing at an unknown id renders the list instead
+    // (bg_exited retargets, so this is the defensive path).
+    let mut app = list_of(&[bare("ping x.com")]);
+    app.background_view = Some(BackgroundView::Details {
+        id: "ghost".to_string(),
     });
-    let mut empty = App::new();
-    empty.bg_started("bash_1", "ping x.com", None, true, None);
-    empty.bg_exited("bash_1", Some(0), false);
-    empty.open_background_view();
-    for (what, app) in [
-        ("the shell list", list),
-        ("a shell's details", details),
-        ("the empty list", empty),
-    ] {
-        assert_frame_hugs_content(what, &background_view_lines(&app, 60));
+    let rows = texts(&app, 60);
+    assert_eq!(rows[1], "  Background shells");
+    assert_eq!(rows[4], "  ❯ ping x.com   0s");
+}
+
+// ===== the details page =====
+
+#[test]
+fn the_details_page_leads_with_the_command_over_its_live_output() {
+    let app = details_of(
+        (
+            "npm run dev",
+            Some("Start the dev server"),
+            Some("explore"),
+            125,
+        ),
+        "VITE v7.1.2  ready in 412 ms\n\n->  Local:   http://localhost:5173/\n",
+    );
+    let border = "─".repeat(70 - 2 - 9);
+    assert_eq!(
+        texts(&app, 74),
+        [
+            "─".repeat(74),
+            "  Shell details".to_string(),
+            "  Running for 2m 5s · from the explore agent".to_string(),
+            String::new(),
+            "  npm run dev".to_string(),
+            "  Start the dev server".to_string(),
+            String::new(),
+            format!("  ╭─ Output {border}╮"),
+            format!("  │ {:<66} │", "VITE v7.1.2  ready in 412 ms"),
+            format!("  │ {:<66} │", ""),
+            format!("  │ {:<66} │", "->  Local:   http://localhost:5173/"),
+            format!("  ╰{}╯", "─".repeat(68)),
+            String::new(),
+            "  x to stop · ← to go back · Esc to close".to_string(),
+            "─".repeat(74),
+        ]
+    );
+    assert_eq!(background_view_height(&app, 74, 40), Some(15));
+}
+
+#[test]
+fn a_user_run_shells_page_has_neither_a_description_nor_an_agent() {
+    let rows = texts(&details_of(("ping x.com", None, None, 3), "PONG\n"), 74);
+    assert_eq!(rows[2], "  Running for 3s");
+    assert_eq!(rows[4], "  ping x.com");
+    assert_eq!(rows[5], "", "nothing to add under it: {rows:#?}");
+    assert!(rows[6].starts_with("  ╭─ Output ─"), "{rows:#?}");
+}
+
+#[test]
+fn a_long_command_wraps_whole_with_its_own_spacing() {
+    let command = "for i in $(seq 1 100); do echo tick $i; sleep 1; done \
+                   && echo all done at the end";
+    let rows = texts(&details_of((command, None, None, 123), ""), 60);
+    assert_eq!(rows[2], "  Running for 2m 3s");
+    assert_eq!(
+        rows[4],
+        "  for i in $(seq 1 100); do echo tick $i; sleep 1; done &&"
+    );
+    assert_eq!(rows[5], "  echo all done at the end");
+    // A script keeps its lines and its indent, a tab's included.
+    let script = "while true; do\n\tcurl -s localhost\ndone";
+    let rows = texts(&details_of(bare(script), ""), 60);
+    assert_eq!(rows[4], "  while true; do");
+    assert_eq!(rows[5], "      curl -s localhost");
+    assert_eq!(rows[6], "  done");
+}
+
+#[test]
+fn a_line_wider_than_the_box_wraps_instead_of_losing_its_end() {
+    // The report's own screen: every row of a ping was cut at the border
+    // with no `…`, losing the time, the one part worth reading.
+    let line = "64 bytes from ncmnlh-ak-in-x0e.1e100.net (2404:6800:4017:809::200e): \
+                icmp_seq=27 ttl=117 time=36.7 ms";
+    let rows = boxed(&texts(&details_of(bare("ping google.com"), line), 90));
+    assert_eq!(
+        rows,
+        [
+            "64 bytes from ncmnlh-ak-in-x0e.1e100.net (2404:6800:4017:809::200e): icmp_seq=27",
+            "ttl=117 time=36.7 ms",
+        ]
+    );
+}
+
+#[test]
+fn the_box_holds_the_newest_rows_of_a_long_output() {
+    let output: String = (1..=12)
+        .map(|i| format!("64 bytes from x.com seq={i}\n"))
+        .collect();
+    let rows = boxed(&texts(&details_of(bare("ping x.com"), &output), 74));
+    assert_eq!(rows.len(), 10, "{rows:#?}");
+    assert_eq!(rows[0], "64 bytes from x.com seq=3");
+    assert_eq!(rows[9], "64 bytes from x.com seq=12");
+    // The rows are display rows: a wrapped line's own tail counts as one.
+    let long = format!("first\n{}", "word ".repeat(200));
+    let rows = boxed(&texts(&details_of(bare("cat"), &long), 74));
+    assert_eq!(rows.len(), 10);
+    assert!(rows.iter().all(|row| row.starts_with("word")), "{rows:#?}");
+}
+
+#[test]
+fn the_box_is_as_tall_as_its_output() {
+    // A quiet shell used to sit over nine blank rows and `Showing 1 line`.
+    let one = boxed(&texts(&details_of(bare("cmd"), "listening on :8080\n"), 74));
+    assert_eq!(one, ["listening on :8080"]);
+    // Blank rows around the output say nothing; the ones inside it do.
+    let spaced = boxed(&texts(&details_of(bare("cmd"), "\n\na\n\nb\n\n"), 74));
+    assert_eq!(spaced, ["a", "", "b"]);
+}
+
+#[test]
+fn a_silent_shell_says_it_has_printed_nothing() {
+    use crate::ui::theme::model_meta_color;
+    for output in ["", "\n", "\n\n"] {
+        let app = details_of(bare("sleep 60"), output);
+        assert_eq!(boxed(&texts(&app, 74)), ["No output yet"], "{output:?}");
+        let lines = background_view_lines(&app, 74, TALL);
+        let placeholder = lines
+            .iter()
+            .find(|line| plain(line).contains("No output yet"))
+            .expect("the placeholder");
+        assert_eq!(
+            span_with(placeholder, "No output yet").style.fg,
+            Some(model_meta_color()),
+            "dim: it is the page's word, not the shell's"
+        );
     }
 }
 
 #[test]
-fn details_of_a_vanished_shell_fall_back_to_the_list() {
-    let mut app = App::new();
-    app.bg_started("bash_1", "ping x.com", None, true, None);
-    // A Details view pointing at an unknown id renders the list instead
-    // (bg_exited retargets, so this is the defensive path).
-    app.background_view = Some(BackgroundView::Details {
-        id: "ghost".to_string(),
-    });
-    let texts: Vec<String> = background_view_lines(&app, 60).iter().map(plain).collect();
-    assert!(texts.iter().any(|l| l.contains("Background")));
-    assert!(!texts.iter().any(|l| l.contains("Shell details")));
+fn tabs_in_the_output_keep_their_columns() {
+    // A tab is zero display columns, so `ps`'s and `docker`'s tab-separated
+    // columns ran together in the box.
+    let rows = boxed(&texts(&details_of(bare("cmd"), "PID\tNAME\n\tnode\n"), 74));
+    assert_eq!(rows, ["PID    NAME", "    node"]);
+}
+
+#[test]
+fn a_cleared_screen_never_shrinks_the_box() {
+    // A TTY session's output is a screen, not a log, and a program may clear
+    // and redraw it for as long as it runs. The box keeps the rows of the
+    // tallest screen it has shown, or each pass would move the hint under it.
+    let mut app = details_of(bare("top"), "");
+    app.bg_screen("bash_1", "one\ntwo\nthree\nfour");
+    let full = texts(&app, 74);
+    assert_eq!(boxed(&full), ["one", "two", "three", "four"]);
+    for screen in ["", "one", "one\ntwo\nthree\nfour"] {
+        app.bg_screen("bash_1", screen);
+        let rows = texts(&app, 74);
+        assert_eq!(rows.len(), full.len(), "after {screen:?}: {rows:#?}");
+        assert_eq!(boxed(&rows).len(), 4);
+    }
+    app.bg_screen("bash_1", "");
+    assert_eq!(
+        boxed(&texts(&app, 74)),
+        ["", "", "", ""],
+        "a cleared screen is blank, not a shell that never printed"
+    );
+    // …in display rows, so a screen whose lines wrap keeps them too.
+    let wide = "one two three four five six seven eight nine ten\n".repeat(3);
+    let mut app = details_of(bare("top"), "");
+    app.bg_screen("bash_1", wide.trim_end());
+    let full = boxed(&texts(&app, 40)).len();
+    assert_eq!(full, 6, "each line takes two rows here");
+    app.bg_screen("bash_1", "");
+    assert_eq!(boxed(&texts(&app, 40)).len(), full);
+    // A screen taller than the box takes the whole box, and still keeps it.
+    let tall: Vec<String> = (1..=24).map(|i| format!("row {i}")).collect();
+    app.bg_screen("bash_1", &tall.join("\n"));
+    assert_eq!(boxed(&texts(&app, 74)).len(), 10);
+    app.bg_screen("bash_1", "one");
+    assert_eq!(boxed(&texts(&app, 74)).len(), 10);
+}
+
+#[test]
+fn a_short_terminal_takes_rows_from_the_box_before_the_page_flows() {
+    // Title, state and command stay beside the latest output; the box gives
+    // up its older rows first, down to three.
+    let output: String = (1..=30).map(|i| format!("line {i}\n")).collect();
+    let app = details_of(("npm run dev", Some("Dev server"), None, 5), &output);
+    let whole = texts(&app, 74).len();
+    assert_eq!(whole, 22);
+    for height in 1..=40_u16 {
+        let rows = texts_at(&app, 74, height);
+        let shown = boxed(&rows);
+        assert!((3..=10).contains(&shown.len()), "{height} rows: {rows:#?}");
+        assert_eq!(shown.last().map(String::as_str), Some("line 30"));
+        if usize::from(height) >= whole - 7 {
+            assert_eq!(
+                rows.len(),
+                whole.min(usize::from(height)),
+                "{height} rows: the page fills what it is given and no more"
+            );
+        } else {
+            assert_eq!(rows.len(), whole - 7, "{height} rows: it flows from here");
+        }
+        // Every reader of the page builds the same one, whether it passes
+        // the terminal's height or the region already reserved for the page.
+        let reserved = u16::try_from(rows.len()).unwrap().min(height);
+        assert_eq!(texts_at(&app, 74, reserved), rows, "{height} rows");
+    }
+}
+
+#[test]
+fn the_details_hint_leads_with_the_act_and_keeps_the_way_out() {
+    let app = details_of(bare("ping x.com"), "PONG\n");
+    let hint = |width: u16| {
+        let rows = texts(&app, width);
+        rows[rows.len() - 2].clone()
+    };
+    assert_eq!(hint(74), "  x to stop · ← to go back · Esc to close");
+    assert_eq!(hint(40), "  x to stop · Esc to close");
+    assert_eq!(hint(20), "  Esc to close");
+}
+
+#[test]
+fn the_details_pages_parts_wear_their_roles() {
+    use crate::ui::theme::{ai_color, border_color, model_meta_color, tool_output_color};
+    let app = details_of(
+        ("npm run dev", Some("Dev server"), Some("explore"), 5),
+        "ready\n",
+    );
+    let lines = background_view_lines(&app, 74, TALL);
+    let ink = |needle: &str| {
+        let line = lines
+            .iter()
+            .find(|line| plain(line).contains(needle))
+            .unwrap_or_else(|| panic!("a row with {needle:?}"));
+        span_with(line, needle).style.fg
+    };
+    assert_eq!(ink("Running for 5s"), Some(model_meta_color()));
+    assert_eq!(ink("npm run dev"), Some(ai_color()));
+    assert_eq!(ink("Dev server"), Some(model_meta_color()));
+    assert_eq!(ink("Output"), Some(model_meta_color()));
+    assert_eq!(ink("╭"), Some(border_color()));
+    assert_eq!(ink("ready"), Some(tool_output_color()));
+    assert_eq!(ink("╰"), Some(border_color()));
+}
+
+// ===== both pages =====
+
+#[test]
+fn both_pages_hug_their_frame() {
+    // The title straight under the opening rule, the key hints straight
+    // over the closing one, on every state of either page.
+    let shells = [
+        (
+            "npm run dev",
+            Some("Start the dev server"),
+            Some("explore"),
+            5,
+        ),
+        bare("ping x.com"),
+    ];
+    let mut empty = list_of(&[bare("ping x.com")]);
+    empty.bg_exited("bash_1", Some(0), false);
+    empty.open_background_view();
+    let mut quiet = list_of(&shells);
+    highlighting(&mut quiet, 1);
+    for (what, app) in [
+        ("the list", list_of(&shells)),
+        ("a quiet row", quiet),
+        ("the empty list", empty),
+        ("a shell's details", details_of(shells[0], "ready\n")),
+        ("a silent shell's details", details_of(shells[1], "")),
+    ] {
+        for width in [24, 60, 100] {
+            for height in [6, 14, TALL] {
+                assert_frame_hugs_content(what, &background_view_lines(&app, width, height));
+            }
+        }
+    }
+}
+
+#[test]
+fn every_row_fits_its_width() {
+    let long = "x".repeat(300);
+    let shells = [
+        (long.as_str(), Some(long.as_str()), Some("explore"), 359_999),
+        ("世界你好 世界你好 世界你好", None, None, 5),
+    ];
+    let mut second = list_of(&shells);
+    highlighting(&mut second, 1);
+    let pages = [
+        list_of(&shells),
+        second,
+        details_of(shells[0], &long),
+        details_of(shells[1], "世界你好 世界你好 世界你好\n"),
+    ];
+    for width in 1..=100_u16 {
+        for app in &pages {
+            for line in background_view_lines(app, width, TALL) {
+                // Below a dozen columns the family's own inset and borders
+                // are wider than the terminal; painting clips them.
+                assert!(
+                    width < 12 || line.width() <= usize::from(width),
+                    "{width} columns: {:?}",
+                    plain(&line)
+                );
+            }
+        }
+    }
 }
 
 #[test]
 fn both_page_titles_wear_the_menus_title_dress() {
     // The band is a walk like `/hooks` and `/mcp`, whose every level
     // headlines in the pages' one title dress — the row that answers "where
-    // am I?". `Background` and `Shell details` are this walk's two levels.
-    let mut app = App::new();
-    app.bg_started("bash_1", "ping x.com", None, true, None);
-    app.open_background_view();
-    let list = background_view_lines(&app, 60);
-    app.background_view = Some(BackgroundView::Details {
-        id: "bash_1".to_string(),
-    });
-    let details = background_view_lines(&app, 60);
-    for (lines, title) in [(&list, "Background"), (&details, "Shell details")] {
+    // am I?". `Background shells` and `Shell details` are this walk's two
+    // levels.
+    let list = background_view_lines(&list_of(&[bare("ping x.com")]), 60, TALL);
+    let details = background_view_lines(&details_of(bare("ping x.com"), ""), 60, TALL);
+    for (lines, title) in [(&list, "Background shells"), (&details, "Shell details")] {
         assert_eq!(plain(&lines[1]).trim(), title);
         assert!(
             wears_the_title_dress(&lines[1]),
             "{title} wears the title dress the other menus' titles do"
         );
     }
+}
+
+#[test]
+fn the_hidden_cursor_rests_on_the_highlighted_row() {
+    // Its siblings' seat, so the caret has a short way to travel when the
+    // band closes; it used to park in the band's far corner.
+    let mut app = list_of(&[bare("ping x.com"), bare("sleep 5")]);
+    highlighting(&mut app, 1);
+    let height = background_view_height(&app, 74, 40).unwrap();
+    let area = Rect::new(0, 0, 74, height);
+    assert_eq!(cursor_position(area, &app), (2, 5));
+    // The details page highlights nothing: the seat is just past its hint.
+    let app = details_of(bare("ping x.com"), "PONG\n");
+    let height = background_view_height(&app, 74, 40).unwrap();
+    let area = Rect::new(0, 0, 74, height);
+    let hint = u16::try_from(cols("  x to stop · ← to go back · Esc to close")).unwrap();
+    assert_eq!(cursor_position(area, &app), (hint, height - 2));
 }

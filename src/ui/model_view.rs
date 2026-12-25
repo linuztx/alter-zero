@@ -708,6 +708,71 @@ fn inset_wrapped_rows(indent: &str, text: &str, color: Color, width: u16) -> Vec
         .collect()
 }
 
+/// The columns inside a [`titled_box`] on a page `width` columns wide: what
+/// its rows are wrapped to.
+pub(super) fn titled_box_cols(width: u16) -> u16 {
+    let walls = 2 * (cols(DEVICE_BOX_VERTICAL) + 1);
+    let taken = u16::try_from(2 * cols(MODEL_INDENT) + walls).unwrap_or(u16::MAX);
+    width.saturating_sub(taken).max(1)
+}
+
+/// `rows` in a rounded box across the page, a command or its output set apart
+/// from the page's own words: `label` dim in the top border, where a notice
+/// card has its heading ([`notice_card_lines`](super::header::notice_card_lines)),
+/// and one column of padding inside each wall. The rows come wrapped to
+/// [`titled_box_cols`], in `style`. A box too narrow for its label goes
+/// without. The `/hooks` detail page's command and the ↓ manager's output.
+pub(super) fn titled_box(
+    label: &str,
+    rows: Vec<String>,
+    style: Style,
+    width: u16,
+) -> Vec<Line<'static>> {
+    let border = Style::new().fg(border_color());
+    let inner = usize::from(titled_box_cols(width));
+    let bar = |columns: usize| DEVICE_BOX_HORIZONTAL.repeat(columns);
+    // Between the corners: the rows and the padding either side of them.
+    let between = inner + 2;
+    let label = format!(" {label} ");
+    let mut top = vec![Span::raw(MODEL_INDENT)];
+    match between.checked_sub(cols(&label) + 1) {
+        Some(rest) if rest > 0 => top.extend([
+            Span::styled(format!("{DEVICE_BOX_TOP_LEFT}{}", bar(1)), border),
+            Span::styled(label, Style::new().fg(model_meta_color())),
+            Span::styled(format!("{}{DEVICE_BOX_TOP_RIGHT}", bar(rest)), border),
+        ]),
+        _ => top.push(Span::styled(
+            format!(
+                "{DEVICE_BOX_TOP_LEFT}{}{DEVICE_BOX_TOP_RIGHT}",
+                bar(between)
+            ),
+            border,
+        )),
+    }
+    let mut lines = vec![Line::from(top)];
+    lines.extend(rows.into_iter().map(|row| {
+        let pad = " ".repeat(inner.saturating_sub(cols(&row)));
+        Line::from(vec![
+            Span::raw(MODEL_INDENT),
+            Span::styled(format!("{DEVICE_BOX_VERTICAL} "), border),
+            Span::styled(row, style),
+            Span::raw(pad),
+            Span::styled(format!(" {DEVICE_BOX_VERTICAL}"), border),
+        ])
+    }));
+    lines.push(Line::from(vec![
+        Span::raw(MODEL_INDENT),
+        Span::styled(
+            format!(
+                "{DEVICE_BOX_BOTTOM_LEFT}{}{DEVICE_BOX_BOTTOM_RIGHT}",
+                bar(between)
+            ),
+            border,
+        ),
+    ]));
+    lines
+}
+
 /// [`model_wrapped_rows`] with every bare URL in `text` made **clickable**
 /// (`docs/rendering/links.md`).
 ///

@@ -49,18 +49,19 @@ Two rules, both pure policy in `ui`, acted on by the boundary:
 What the signature is computed from is the one per-view choice
 (`ui::view_flow`'s `FlowSign`). A page that changes only on a **keystroke**
 signs its **rows** — any edit to them re-signs, and the rebuild re-flows the
-new ones. That is every page but the two that move on their own: the
-**streaming strip** (`docs/architecture/strip-flow.md`) and the ↓ manager's **details** page
-live-tails a running shell, so its runtime, its output box and its `Showing N
-lines` caption all move between keystrokes — a frame a second for the
-runtime, one for each piece of output (`ui::animation_frame_in`) — and the
-strip moves at a turn's 32 ms cadence. Signing such rows would purge-rebuild
+new ones. That is every page but the two that move on their own. The ↓
+manager's **details** page live-tails a running shell, so its runtime and its
+output box move between keystrokes — a frame a second for the runtime, one for
+each piece of output (`ui::animation_frame_in`) — and the **streaming strip**
+(`docs/architecture/strip-flow.md`) moves at a turn's 32 ms cadence. Signing such rows would purge-rebuild
 the whole screen on every one of those frames, so each signs **what it is of**
 (`FlowSign::Frozen`) — the shell the page describes, the call the strip shows —
 and the flowed top **freezes**
 where it was committed — a resize, a walk back to the list or a different
 shell still re-signs it, because the row count and the width are hashed in
-both regimes. Frozen text is what scrollback holds for everything else on the
+both regimes. A frozen page must therefore keep its **height** while it flows:
+the details page's output box, which grows with what a shell prints, stands at
+its three-row minimum there. Frozen text is what scrollback holds for everything else on the
 screen, and it is what the reported bug asked for: *"if it's not shown in the
 terminal window just freeze it instead of removing the detail."*
 
@@ -296,7 +297,10 @@ page (`docs/sessions/worktree.md`) sheds as well, tested in
 `ui::tests::worktree_view` rather than that phase: its list of checkouts drops
 the highlighted one's details, then windows round the highlight down to the
 compact pages' ladder, and a checkout's actions drop their description, then
-their facts.
+their facts. The ↓ manager's list (`docs/tools/background.md`) sheds the same
+way, the highlighted shell's detail first, and is tested in
+`ui::tests::background_view`. Its runtimes tick, so a row of it left in
+scrollback would go stale or cost a rebuild a second.
 
 ## Scope — which views flow
 
@@ -366,23 +370,22 @@ their facts.
   actually gets — building the flowed context without the budget is what
   keeps the page independent of `term_height` there — so
   `permission_height` and `render_permission` can never disagree.
-- **Flow (frozen) + bottom anchor**: the ↓ background manager
-  (`docs/tools/background.md`). Anchoring alone was the reported bug: on a terminal
-  a couple of rows shorter than the details page, the top rule, the `Shell
-  details` title and the status/runtime fields were skipped into **no buffer
+- **Flow (frozen) + bottom anchor**: the ↓ background manager's **details**
+  page (`docs/tools/background.md`). Anchoring alone was the reported bug: on a terminal
+  a couple of rows shorter than the page, the top rule, the `Shell
+  details` title and the state under it were skipped into **no buffer
   at all**, so scrolling the terminal up ran the conversation straight into a
   headless box. They flow now like every other page — the difference is only
-  what the flow is signed on. Its **list** page changes on a keystroke, so it
-  signs its rows like the menus. Its **details** page ticks, so it signs the
+  what the flow is signed on. The page ticks, so it signs the
   shell's id and the flowed rows freeze (above). A runtime that flowed reads
   the value it had when the page was committed until something re-signs the
   flow — stale, where it used to be *nowhere* — while the page still on
-  screen keeps tailing, unchanged, exactly as it was. Which rows those are is
-  a matter of how short the terminal is: the page is 24 rows, so 23 rows
-  flows the top rule alone and 18 flows the whole field block; the output box
-  only starts flowing at 15. A details view whose shell has gone renders
-  the *list* (`background_view_lines`' defensive fallback), so it signs like
-  one.
+  screen keeps tailing. Its output box gives up rows first, from ten down to
+  three, so a one-line command's page fits a 14-row terminal whole: 12 rows
+  flow the top rule and the title, 10 the whole header. The band's **list**
+  page sheds rows instead (above) and never flows, and a details view whose
+  shell has gone renders that list (`background_view_lines`' defensive
+  fallback).
 - **Flow (frozen) + bottom anchor**: the **streaming strip** itself
   (`docs/architecture/strip-flow.md`) — the running tool cell, the `● Thinking…` block, the
   live agent tree, the spinner status line, the queued messages, the toast. It
@@ -426,14 +429,19 @@ their facts.
   path means no new viewport machinery — `write_above` already seats the
   region below an arbitrarily long tail.
 - **…letting the ↓ manager's details page sign its rows like the rest?** It
-  ticks at 31 fps, so every frame would re-sign the flow and answer with a
-  purge rebuild — the whole screen wiped and rewritten thirty times a second,
+  ticks once a second, and again for each piece of output, so every one of
+  those frames would re-sign the flow and answer with a
+  purge rebuild — the whole screen wiped and rewritten,
   which loses the user's scroll position and flickers. Freezing the flowed
   top is the trade: those rows go stale rather than missing.
-- **…shrinking the page (fewer `BG_OUTPUT_ROWS`) so it always fits?** That
-  changes the details view itself on exactly the terminals where its output
-  box is worth the most, to solve a problem the flow already solves. The
-  band's own TUI is untouched by this fix.
+- **…keeping the ↓ manager's output box at ten rows on every terminal?** It
+  used to stand there, and the page flowed from 23 rows down. That spent a
+  short terminal on older output and pushed off it the rows that say which
+  shell this is and how long it has run. The box is now as tall as what the
+  shell printed, too, so while the page flowed each of a server's first lines
+  would have changed its height and rebuilt the screen. Giving up the box's
+  rows before the page flows, and holding it at three once it does, keeps the
+  header on screen and the flow still.
 - **…the permission prompt's cap-and-pad (`… +N lines`)?** It keeps the
   options on screen but hides the middle of the content — the exact complaint
   here. It stays right for the *prompt*, whose context rows tick (a live agent

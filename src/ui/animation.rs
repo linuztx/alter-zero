@@ -36,7 +36,7 @@ use crate::app::elapsed_change_in;
 ///   line is on screen, and for the `/spinner` picker's preview of it.
 /// - **Otherwise the soonest change on screen**: the next blink of a bullet,
 ///   the next turn of a running command's `(Ns)`, of a running agent's roster
-///   counter or of the watched shell's runtime, the moment the Ctrl+B hint
+///   counter or of a runtime the ↓ manager shows, the moment the Ctrl+B hint
 ///   joins a running command, and the second an open `/model` picker's lists
 ///   read older (`updated 2h ago`).
 #[must_use]
@@ -145,9 +145,10 @@ fn roster_tick_in(app: &App) -> Option<Duration> {
         .min()
 }
 
-/// The next turn of the Runtime the ↓ manager's details page shows for the
-/// shell it watches (`docs/tools/background.md`). The list page is still.
+/// The next turn of a runtime the ↓ manager shows: its details page's one, or
+/// the first of the rows' in the list's window (`docs/tools/background.md`).
 fn shell_tick_in(app: &App) -> Option<Duration> {
-    app.watched_background_shell()
-        .map(|shell| elapsed_change_in(shell.runtime))
+    super::background_view::shown_runtimes(app)
+        .map(elapsed_change_in)
+        .min()
 }

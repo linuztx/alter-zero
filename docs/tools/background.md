@@ -351,50 +351,118 @@ inside the band.
   manager with nothing left to manage is a dead end — every key it owns
   (`↑/↓`, `Enter`, `x`) has nothing to act on, so the page's only remaining
   purpose is to be dismissed. The renderer keeps a
-  `No tasks currently running` page as the defensive fallback for a band
+  `No shells running` page as the defensive fallback for a band
   opened with no shells behind it (`App::open_background_view` is public; the
   app's own entry gate, `background_focusable`, can't reach it).
-- Both pages open on a title in the dress every walked menu headlines its
-  levels with — the palette accent (cyan by default), bold, as `/hooks` and
-  `/mcp` do — since it is the row that answers "where am I?".
-- List: `Background` title, `{n} active shells`, `❯`-marked selectable rows
-  (`{command} (running)`), hints
-  `↑/↓ to select · Enter to view · x to stop · Esc to close`.
-- Details: `Shell details`, `Status:/Runtime:/Command:` fields — the Runtime
-  humanized (`format_elapsed`: `2m 3s`, never a bare `123s`), a `From:
-  {type} agent` field when a subagent launched the shell, and the Command
-  **word-wrapped** across rows under the value column (`wrap_output`, spaces
-  preserved) so a long command line is never truncated away
-  (`background_view_height` therefore takes the real width — the band's
-  height is width-dependent now) — an `Output:`
-  box (rounded `╭─╮` border) tailing the last rows of the live output,
-  `Showing N lines`, hints `← to go back · Esc/Enter/Space to close · x to
-  stop`. The loop keeps receiving every shell's log or screen, but only
-  output for the visible details page schedules a frame
-  (`App::bg_output_shown`: the page is open and no overlay or modal covers
-  it). Opening the page shows the latest output immediately. The draw tick
-  also books a frame for each second `Runtime` turns, for the shell
-  `App::watched_background_shell` names
-  (`ui::animation_frame_in`, `docs/performance/idle-cpu.md`).
-- **A page taller than the terminal flows its top into real scrollback**
-  (`docs/architecture/view-flow.md`). The band is bottom-anchored like every framed view,
-  so its interactive tail — the hints, the closing rule — always stays on
-  screen; the rows the anchor skips used to be dropped into **no buffer at
-  all**, which on a 24-row terminal ate the details page's top rule and left
-  the conversation running straight into a headless box (the reported bug:
-  *"it removes the line texts when I scroll up"*). They are committed above
-  the live region now, so the terminal's own scrolling reads the page whole.
-  The details page is the one page in the TUI that changes **between**
-  keystrokes — `Runtime` ticks, the output box fills — so its flow is signed
-  on the shell's id (`ui::view_flow`'s `FlowSign::Frozen`) rather than on its
-  rows: the flowed top **freezes** in scrollback where it was committed,
-  instead of re-signing the flow and purge-rebuilding the screen on every
-  frame that moves it — one a second for `Runtime`, one for each piece of
-  output (`ui::animation_frame_in`, `docs/performance/idle-cpu.md`). A resize, `←` back to the list, or a different shell
-  re-signs it and the rebuild re-flows the page. Nothing about what the band
-  *draws* changes — the anchor, the fields, the box and the hints are exactly
-  as they were; the fix is only where the skipped rows go. The list page
-  changes on a keystroke, so it signs its rows like the menus do.
+- Both pages are the menu family's frame (`docs/architecture/tui-design.md`):
+  a title in the pages' title dress over one dim line saying how things
+  stand, blocks one blank row apart, the spoken hint last. Neither says
+  `running` beside a shell: only running shells are listed, so the word told
+  the reader nothing, and how long one has run says the same and more.
+
+**The list** says which shells run and for how long:
+
+```
+  Background shells
+  3 running
+
+    ping -c 50 google.com   26s
+  ❯ npm run dev             2m 5s
+    cargo watch -x test     1h 12m
+
+    Start the dev server · from the explore agent
+
+  ↑/↓ to navigate · Enter to view · x to stop · Esc to close
+```
+
+- A row is the command on one line, its line breaks read as spaces, and its
+  runtime (`format_elapsed`). The runtimes share a column `BG_RUNTIME_GAP`
+  past the longest command, the hidden rows' included, and a command too long
+  for the row gives way to it with a `…`. Room is kept for the widest reading
+  a runtime has in its first four days (`59m 59s`, `BG_RUNTIME_COLS`), so
+  neither the column nor a cut moves as the clocks tick.
+- Under the list, the highlighted shell's detail: the model's description of
+  it and the subagent that launched it. A `!` command has neither, and takes
+  no row.
+- Five rows show at once (`HOOKS_MENU_MAX_ROWS`). The blank rows around the
+  list say how many it hides, `↑ 2 more above` and `↓ 1 more below`
+  (`model_view::model_compact_list`), so scrolling it never changes the
+  page's height.
+- On a short terminal the page gives up rows as `/worktree`'s list does: the
+  detail first, then the count and rows of the window, down to the title
+  (`model_view::compact_page`). It never flows. The clocks tick on every row,
+  so rows left in scrollback would go stale there or cost a rebuild a second.
+- The hint names what a key does now: a lone shell's list has nowhere to move
+  to and leaves `↑/↓` out, and a narrow terminal drops whole clauses
+  (`model_view::fitted_hint`).
+- It shows no output. Choosing a shell is its job, the page behind Enter
+  shows what one printed, and a list that followed it would redraw for every
+  line of it.
+
+**The details page** is about one shell:
+
+```
+  Shell details
+  Running for 2m 5s · from the explore agent
+
+  cd web && npm run dev -- --host 0.0.0.0
+  Start the dev server
+
+  ╭─ Output ─────────────────────────────────╮
+  │ VITE v7.1.2  ready in 412 ms             │
+  │                                          │
+  │ ->  Local:   http://localhost:5173/      │
+  ╰──────────────────────────────────────────╯
+
+  x to stop · ← to go back · Esc to close
+```
+
+- The command stands over its description with no labels, as the permission
+  prompt shows the same two. It is never cut: it **wraps** with its own
+  spacing (`wrap_output`), so the page's height depends on the width.
+- The output box holds the newest `BG_OUTPUT_ROWS` rows. They are display
+  rows: a line longer than the box **wraps** instead of losing its end, which
+  is often the part worth reading (a ping's `time=36.7 ms`), and tabs are
+  expanded (`expand_code_tabs`), since a tab paints as nothing. It is the box
+  `/hooks` draws a command in (`model_view::titled_box`), its label set in
+  the top border.
+- The box is as tall as its output, so a server that printed three lines gets
+  three rows, and one that printed nothing gets the one that says
+  `No output yet`. It never gets shorter while the shell runs: a pipe's output
+  only grows, and for a terminal session, whose program may clear its screen
+  and draw it again, `BackgroundShell::tallest_screen` keeps the tallest
+  screen so far and the box keeps its rows. Without that, a `watch` or a
+  `tsc --watch` would move the hint up and down with every pass.
+- On a short terminal the box gives up rows first, down to
+  `BG_OUTPUT_MIN_ROWS`, so the title, the state and the command stay on screen
+  beside the latest output. A page still too tall flows (below), and its box
+  then stands at those three rows whatever has been printed.
+- The loop keeps receiving every shell's log or screen, but only output for
+  the visible details page schedules a frame (`App::bg_output_shown`: the page
+  is open and no overlay or modal covers it). Opening the page shows the
+  latest output immediately.
+
+Both pages show a clock, so the draw tick books a frame for when it next
+turns: the watched shell's on the details page, the first of the visible rows'
+on the list (`ui::animation_frame_in`, `docs/performance/idle-cpu.md`).
+
+- **A details page taller than the terminal flows its top into real
+  scrollback** (`docs/architecture/view-flow.md`). The band is bottom-anchored
+  like every framed view, so its interactive tail — the hint, the closing
+  rule — always stays on screen; the rows the anchor skips used to be dropped
+  into **no buffer at all**, which on a 24-row terminal ate the page's top
+  rule and left the conversation running straight into a headless box (the
+  reported bug: *"it removes the line texts when I scroll up"*). They are
+  committed above the live region now, so the terminal's own scrolling reads
+  the page whole. The page changes **between** keystrokes, its runtime once a
+  second and its box with each piece of output, so its flow is signed on the
+  shell's id (`ui::view_flow`'s `FlowSign::Frozen`) rather than on its rows:
+  the flowed top **freezes** in scrollback where it was committed, instead of
+  re-signing the flow and purge-rebuilding the screen on every frame that
+  moves it. A flow's row count is signed as well, which is why the box of a
+  page that flows holds its height: a server's first lines would otherwise
+  rebuild the screen one after another. A resize, `←` back to the list, or a
+  different shell re-signs it and the rebuild re-flows the page.
 - `x` returns `Action::KillBackground(id)`; the loop kills via the registry
   and the resulting `Exited` event removes the row (details falls back to the
   list; stopping the last shell closes the band — see above).

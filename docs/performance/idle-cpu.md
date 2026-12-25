@@ -166,8 +166,8 @@ how long until the live region next changes with the clock alone.
   A search with no matching spinners has no preview to animate.
 - **Otherwise the soonest change on screen**: a bullet's next blink edge
   (`tool_pulse_edge_in`, every half period), the next turn of a running
-  command's `(Ns)`, of a running agent's roster counter or of the watched
-  shell's `Runtime` (`app::elapsed_change_in` — the next whole second, the
+  command's `(Ns)`, of a running agent's roster counter or of a runtime the ↓
+  manager shows (`app::elapsed_change_in` — the next whole second, the
   next minute past an hour), the moment the Ctrl+B hint joins a running
   command, the open group's `⎿` row stepping on through the calls it holds
   (`App::group_hint_step_in`), and the second an open `/model` picker's
@@ -176,7 +176,7 @@ how long until the live region next changes with the clock alone.
   hour under a day, by the day after; it kept a frame every ten seconds of
   its own, `docs/llm/model-cache.md`).
 - **None for a still screen**: a permission prompt over still cells, a
-  finished agent's view, the manager's list, a picker whose lists are not
+  finished agent's view, a picker whose lists are not
   dated, nothing at all. The question modal books none either: its countdown
   books its own frame a second (`docs/tools/ask.md`).
 
@@ -269,9 +269,11 @@ counted from the close, so an exit right behind it is still seen within
 The loop applies every `BgEvent::Output` and `BgEvent::Screen` so the
 details page and exit notice see current output. Only the visible details
 page for that shell needs a frame: `App::bg_output_shown` says when that
-is (the page open, no overlay or modal over it), and the page's `Runtime`
-clock watches the shell `App::watched_background_shell` names, so the
-two cannot disagree. A line arriving behind the composer
+is (the page open, no overlay or modal over it), and the page's runtime
+follows the shell `App::watched_background_shell` names, so the
+two cannot disagree. The manager's list shows no output, so none redraws it:
+it books a frame for the first of its visible runtimes to turn, once a second
+until every shell on it has run for an hour, then once a minute. A line arriving behind the composer
 used to send a cursor hide, move and show even though no cell changed.
 Phase 179 measures the still composer over a running log, then opens the
 details to check that the log arrived. Phase 42 checks it keeps advancing.

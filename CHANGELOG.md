@@ -29,6 +29,15 @@ release heading when a version is cut.
   `Thought for 3s`), so the end of a turn was easy to scroll past.
   [Follow its progress](docs/guides/everyday-use.md#follow-its-progress)
 
+- **Background shells say more.** The list behind **↓** shows how long each
+  shell has been running, and under it what the highlighted one is for and
+  which subagent started it. A shell's own page leads with its command, and a
+  long line of output wraps instead of losing its end. The box around the
+  output is as tall as what the shell has printed, and on a short terminal it
+  gives up rows so the command stays in view. A hook's command in `/hooks` is
+  drawn in the same box, its label in the border.
+  [Run things in the background](docs/guides/everyday-use.md#run-things-in-the-background)
+
 ### Removed
 
 - **The `wave`, `dots`, `blocks`, `pulse` and `line` spinners.** If you had

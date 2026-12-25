@@ -8,11 +8,12 @@ smoke_begin
 # moved to the background with Ctrl+B: its cell resolves to the fixed
 # `⎿ Running in the background (↓ to manage)` row, the footer counts
 # `· 1 shell`, ↓ LIGHTS THAT COUNT on cyan (the rest of the footer intact, no
-# band yet) and Enter opens the manager band (the list page, then Enter opens
-# the details page whose output box tails the STILL-STREAMING live output),
+# band yet) and Enter opens the manager band (the list page, its runtime
+# ticking, then Enter opens the details page whose output box tails the
+# STILL-STREAMING live output),
 # `x` stops the shell — committing the red `was stopped by the user` notice —
 # and, that being the last shell, the manager CLOSES itself: the composer and
-# the shell-less footer come back with no empty `No tasks currently running`
+# the shell-less footer come back with no empty `No shells running`
 # page left asking to be dismissed (docs/tools/background.md).
 S42="${S}_background"
 # A short command line (the notice headline must fit one row at 80 cols), with
@@ -69,10 +70,17 @@ echo "==== Phase 42: ↓ lights the footer's shell indicator (no band yet) ===="
 printf '%s\n' "$bg_focus_pane"
 # Enter steps into the manager band on the list page.
 tmux send-keys -t "$S42" Enter
-sleep 0.3
-bg_list_pane="$(tmux capture-pane -t "$S42" -p)"
+bg_list_pane="$(wait_pane 5 "$S42" -F "Enter to view")"
 echo "==== Phase 42: the ↓ manager list ===="
 printf '%s\n' "$bg_list_pane"
+# The row's runtime ticks with no key pressed and no output on the page.
+bg_row="$(printf '%s\n' "$bg_list_pane" | grep -F "❯ sh ")"
+bg_ticked() {
+	local row
+	row="$(tmux capture-pane -t "$S42" -p | grep -F "❯ sh ")"
+	[ -n "$row" ] && [ "$row" != "$bg_row" ]
+}
+poll 5 bg_ticked || fail "the list's runtime never moved (stuck at '$bg_row')"
 # Enter opens the details page; its output box tails the live output.
 tmux send-keys -t "$S42" Enter
 bg_details_pane=""
@@ -129,28 +137,21 @@ expect_has "$bg_cell_pane" -F "· 1 shell" "the footer never counted the running
 # survives (model · 1 shell), the count is painted on the cyan background,
 # and the manager's list is nowhere on screen yet.
 expect_has "$bg_focus_pane" -E '^  ◆ dummy_model_name · 1 shell' "↓ did not keep the whole model row (model · 1 shell) while highlighting the indicator"
-expect_lacks "$bg_focus_pane" -F "1 active shell" "↓ opened the manager band outright (it must light the footer indicator and wait for Enter)"
+expect_lacks "$bg_focus_pane" -F "Background shells" "↓ opened the manager band outright (it must light the footer indicator and wait for Enter)"
 expect_has "$bg_focus_ansi" '48;2;137;220;235' "the focused shell indicator is not painted on the cyan background"
-if ! printf '%s' "$bg_list_pane" | grep -qF "Background" \
-	|| ! printf '%s' "$bg_list_pane" | grep -qF "1 active shell" \
-	|| ! printf '%s' "$bg_list_pane" | grep -qF "(running)" \
-	|| ! printf '%s' "$bg_list_pane" | grep -qF "↑/↓ to select · Enter to view · x to stop · Esc to close"; then
-	fail "Enter on the lit indicator did not open the manager list (title/count/row/hints)"
-fi
-if ! printf '%s' "$bg_details_pane" | grep -qF "Shell details" \
-	|| ! printf '%s' "$bg_details_pane" | grep -qF "Status:   running" \
-	|| ! printf '%s' "$bg_details_pane" | grep -qF "Runtime:" \
-	|| ! printf '%s' "$bg_details_pane" | grep -qF "Showing"; then
-	fail "the details page is missing its fields/output box"
-fi
+for expect in "Background shells" "1 running" "Enter to view · x to stop · Esc to close"; do
+	expect_has "$bg_list_pane" -F "$expect" "Enter on the lit indicator did not open the manager list (no '$expect')"
+done
+expect_has "$bg_row" -E '  ❯ sh .*bg\.sh   [0-9]+s' "the list's row does not say what runs and for how long"
+for expect in "Shell details" "Running for " "sh $BG_SCRIPT" "╭─ Output ─" "x to stop · ← to go back · Esc to close"; do
+	expect_has "$bg_details_pane" -F "$expect" "the details page is missing '$expect'"
+done
 if [ -z "$bg_seq_after" ] || [ "$bg_seq_after" = "$bg_seq_before" ]; then
 	fail "the details output box did not stream (stuck at ${bg_seq_before:-nothing})"
 fi
 expect_has "$bg_stopped_pane" -F "was stopped by the user" "stopping the shell committed no notice"
-if printf '%s' "$bg_closed_pane" | grep -qF "No tasks currently running" \
-	|| printf '%s' "$bg_closed_pane" | grep -qF "Shell details" \
-	|| printf '%s' "$bg_closed_pane" | grep -qF "active shell"; then
-	fail "stopping the last shell left the manager band open (it must close itself, not sit on an empty page)"
-fi
+for gone in "No shells running" "Shell details" "Background shells"; do
+	expect_lacks "$bg_closed_pane" -F "$gone" "stopping the last shell left the manager band open (it must close itself, not sit on an empty page)"
+done
 expect_has "$bg_closed_pane" -E "$FOOTER_RE" "the composer/footer did not come back after the band closed"
 expect_lacks "$bg_closed_pane" -F "· 1 shell" "the footer still counts a shell after the stop"

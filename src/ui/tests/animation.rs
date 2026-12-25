@@ -376,15 +376,45 @@ fn a_finished_agents_session_view_books_only_its_siblings_counters() {
 }
 
 #[test]
-fn the_shell_managers_list_books_no_frame() {
+fn the_shell_managers_list_books_the_first_runtime_to_turn() {
+    // Every row shows how long its shell has run, so the page moves when the
+    // first of them does: a young shell's second, an old one's minute.
     let mut app = App::new();
     app.bg_started("b1", "npm run dev", None, false, None);
+    app.bg_started("b2", "cargo watch", None, false, None);
     app.open_background_view();
     let clocks = Clocks {
-        shells: vec![("b1", ms(2250))],
+        shells: vec![("b1", ms(2250)), ("b2", ms(4400))],
         ..Clocks::pulse(ms(1234))
     };
-    assert_eq!(booked(&mut app, &clocks), None);
+    assert_eq!(booked(&mut app, &clocks), Some(ms(600)));
+    let clocks = Clocks {
+        shells: vec![("b1", ms(3_600_250)), ("b2", ms(7_259_000))],
+        ..Clocks::pulse(ms(1234))
+    };
+    assert_eq!(booked(&mut app, &clocks), Some(ms(1000)));
+}
+
+#[test]
+fn a_shell_the_lists_window_hides_books_no_frame() {
+    // Seven old shells and a young one five rows down: its seconds are not
+    // on screen until the highlight reaches it.
+    let ids = ["b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8"];
+    let mut app = App::new();
+    for id in ids {
+        app.bg_started(id, "sleep 9000", None, false, None);
+    }
+    app.open_background_view();
+    let clocks = Clocks {
+        shells: ids
+            .iter()
+            .map(|&id| (id, ms(if id == "b8" { 2250 } else { 3_600_000 })))
+            .collect(),
+        ..Clocks::pulse(ms(1234))
+    };
+    assert_eq!(booked(&mut app, &clocks), Some(ms(60_000)));
+    app.background_view = Some(BackgroundView::List { selected: 7 });
+    assert_eq!(booked(&mut app, &clocks), Some(ms(750)));
 }
 
 #[test]

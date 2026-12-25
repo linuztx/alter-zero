@@ -42,8 +42,8 @@ use crate::wake::{Armed, Wakes};
 /// Where a background shell was launched from, when not the main
 /// conversation: the launching **subagent**'s registry id (so the boundary
 /// can route the completion note back into that agent's running loop) and
-/// its type label (for display — the manager's `From:` field and the notice
-/// cell's ` · from the {type} agent` suffix). `None` everywhere = the main
+/// its type label (for display — the `from the {type} agent` both the
+/// manager and the notice cell say). `None` everywhere = the main
 /// conversation, the pre-feature shape. See `docs/tools/background.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BgOrigin {

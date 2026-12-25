@@ -226,9 +226,12 @@ hint is hidden. The command keeps running, the agent carries on, and the
 footer counts it as `· 1 shell`.
 
 - **↓** on an empty composer highlights that count, and **Enter** opens the
-  list. Pick a shell to see its latest output as it arrives. Close the
-  details to keep typing without each new line redrawing the prompt.
-  Press **x** in the list or details to stop the shell.
+  list: each shell's command and how long it has been running, with what the
+  highlighted one is for and which subagent started it underneath.
+- **Enter** on a shell shows its whole command and its latest output as it
+  arrives. **←** goes back to the list, and **Esc** closes it so you can keep
+  typing.
+- Press **x** in the list or on a shell's page to stop the shell.
 - When it finishes, a line such as
   `● Background command "Run the dev server" completed (exit code 0)` says so,
   and the agent is told.

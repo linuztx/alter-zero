@@ -253,6 +253,7 @@ page — is drawn in the composer's place.
 | a preview beside the list | `model_view::PreviewLayout`, `model_view::caption_lines` |
 | a window with no search line | `menu::centered_window` |
 | numbered rows over boxed values | `donate_view::boxed_list_page`, `donate_view::value_box` |
+| a command or its output in a labelled box | `model_view::titled_box` |
 | a two-answer confirmation | `archive_view::confirmation_lines` |
 | painting a framed page, its flow | `view_flow::render_framed_tail`, `view_flow::view_body_skip` |
 | the cursor's seat | `model_view::view_prompt_row`, `layout::menu_marker_seat`, `layout::glyph_seat` |
@@ -315,14 +316,16 @@ page — is drawn in the composer's place.
   page flows, commits wait (AGENTS.md invariant 4).
 - A page **sheds rows before it would flow** where its family does
   (`model_view::first_page_that_fits`): the pickers, the boxed and info
-  pages, `/secrets`, `/worktree`, the startup review and the open-elsewhere
+  pages, `/secrets`, `/worktree`, the ↓ manager's list, the startup review
+  and the open-elsewhere
   notice. A picker's descriptions go to one row, then description, preview
   and counter go and the list becomes `COMPACT_LIST_ROWS` between `↑`/`↓`
   overflow slots (`model_view::compact_page_with_header`), then the header,
   then the `compact_page` ladder (`COMPACT_RUNGS`) down to the search line
   alone — or, on a page with no search line, its title in that seat.
-  `/hooks`, `/mcp`, `/export`, `/archive`, goal replacement and the ↓ manager
-  flow without shedding.
+  `/hooks`, `/mcp`, `/export`, `/archive` and goal replacement
+  flow without shedding; the ↓ manager's details shrink their output box
+  first, and a page that ticks holds its height while it flows.
 - A page that opens on the first frame (the startup review, the
   open-elsewhere notice, the goal resume prompt) never flows — a purge
   rebuild then would wipe the terminal's own scrollback — so it sheds.
@@ -578,28 +581,26 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   capitalised keys; the permission prompt (`ctrl+e` after `Esc` and `Tab`)
   and the open-elsewhere notice (`r to retry` beside `r retry`) mix two
   spellings; `MCP_SERVER_HINT` reads `Esc to back`; `/diff` paints its keys
-  in `ai_color()`; ↑/↓'s verb varies (`navigate`, `select`, `move`); the ↓
-  manager's empty list offers keys it doesn't take (`BG_EMPTY_HINTS`).
+  in `ai_color()`; ↑/↓'s verb varies (`navigate`, `select`, `move`).
 - Respelled consts that should alias: `WORKTREE_MENU_HINT` repeats
   `EXPORT_HINT`, `WORKTREE_ACTIONS_HINT` repeats
   `LOGIN_PROVIDER_HINT`, `WORKTREE_READING_HINT` repeats `USAGE_HINT_CLOSE`.
 - `/skills`, `/plugins` and `/worktree` paint page errors in
   `toast_error_color()`; the modals use `Color::Reset` for text.
-- The ↓ manager and `/mcp`'s actions don't bold the selected label, and the ↓
-  manager seats its cursor in the far corner.
+- `/mcp`'s actions don't bold the selected label.
 - `/plugins`' removals open on the action, not the safe answer (as codex's
   do; `docs/extensions/plugins.md`).
 - Literals that belong in `theme.rs`: words in `/worktree`, `/resume`, the
   ask modal, `/diff`, `/plugins`' confirm page, `/hooks`' field labels and
-  the permission mode toasts (`src/tui/permission.rs`); box corners in
-  `hooks_view` and `background_view`. Colour outside the palette:
+  the permission mode toasts (`src/tui/permission.rs`). Colour outside the
+  palette:
   `wrap::legible_on` walks to `Color::Rgb` white or black, and
   `OPEN_ELSEWHERE_MARK` is a colour emoji no theme colours.
 - Pastes reach the hidden draft under `/skills`, `/hooks`, the startup
   review and the ↓ manager, which have no `Session::on_paste` arm; `/resume`
   gives Ctrl+O (density) and Ctrl+T (a preview) meanings of its own.
-- Silent `truncate_cols` cuts in the modals, `ui::menu` and
-  `background_view`; `wrap::ellipsize` keeps a space before its `…`
+- Silent `truncate_cols` cuts in the modals and
+  `ui::menu`; `wrap::ellipsize` keeps a space before its `…`
   (`live::composer_rule_label` trims it); `+1 lines` and `1 tokens` are
   reachable.
 - Eight copies of the frame's block-join loop wait for
@@ -610,9 +611,8 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   period.
 - `/diff` marks its selected file with the quote's `▎` (`DIFF_SELECTED`),
   where a highlighted row takes `❯` or `→`.
-- Comments that lag: `ToolStatus::Running` says blue, `BG_MARKER` calls
-  itself the resume picker's `❯`, and the `/login` code says `✓` where the
-  row shows `✔`.
+- Comments that lag: `ToolStatus::Running` says blue, and the `/login` code
+  says `✓` where the row shows `✔`.
 
 ## Keeping this page true
 

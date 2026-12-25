@@ -130,8 +130,8 @@ pub struct BackgroundShell {
     /// follow-up turn; a user-launched (`!` + Ctrl+B) shell only commits the
     /// notice.
     pub from_model: bool,
-    /// The launching **subagent** (id + type), when one launched it — shown
-    /// as the details page's `From:` field and used to route the completion
+    /// The launching **subagent** (id + type), when one launched it — named on
+    /// both of the ↓ manager's pages and used to route the completion
     /// note back into that agent's loop (`docs/agents/agent-tool.md`). `None` = the
     /// main conversation.
     pub origin: Option<crate::background::BgOrigin>,
@@ -140,6 +140,11 @@ pub struct BackgroundShell {
     /// completion notice snapshots. The full output is teed to the task's
     /// interim-output file at the boundary.
     pub output: String,
+    /// The tallest screen a terminal session has shown — the one with the
+    /// most lines, the longest of those — or nothing for a pipe, whose output
+    /// only grows. The details page's output box keeps its rows, so a program
+    /// that clears its screen to draw it again doesn't move the page.
+    pub tallest_screen: String,
     /// How long the shell has been running — boundary-injected before each
     /// draw ([`App::set_background_runtime`], the `set_status_times` pattern).
     pub runtime: Duration,
@@ -248,17 +253,17 @@ pub struct Held<T> {
 /// `docs/tools/background.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BackgroundView {
-    /// The shell list (`Background` / `{n} active shells` / selectable rows).
-    /// Always over at least one running shell in the app: the band opens from
-    /// the footer indicator (which needs one) and closes with the last one
-    /// ([`bg_exited`](App::bg_exited)) — the renderer's
-    /// `No tasks currently running` page is the defensive fallback for a band
+    /// The shell list: how many run, and a selectable row for each with its
+    /// runtime. Always over at least one running shell in the app: the band
+    /// opens from the footer indicator (which needs one) and closes with the
+    /// last one ([`bg_exited`](App::bg_exited)) — the renderer's
+    /// `No shells running` page is the defensive fallback for a band
     /// opened with an empty list.
     List {
         /// The highlighted row (clamped as shells exit).
         selected: usize,
     },
-    /// One shell's details: status/runtime/command fields over a live output
+    /// One shell's details: its runtime and command over a live output
     /// box. Keyed by id so a *different* shell exiting never retargets the
     /// view; when this shell exits the view falls back to the list — or, when
     /// it was the last one, the band closes.
@@ -296,7 +301,7 @@ impl App {
     }
 
     /// The shell the ↓ manager's details page is watching, if that page is
-    /// open: the one place a shell's output and runtime are drawn
+    /// open: the one place a shell's output is drawn
     /// ([`ui::background_view_lines`](crate::ui::background_view_lines)).
     #[must_use]
     pub fn watched_background_shell(&self) -> Option<&BackgroundShell> {
@@ -352,6 +357,7 @@ impl App {
             from_model,
             origin,
             output: String::new(),
+            tallest_screen: String::new(),
             runtime: Duration::ZERO,
         });
     }
@@ -381,6 +387,10 @@ impl App {
         if let Some(shell) = self.background.iter_mut().find(|shell| shell.id == id) {
             shell.output.clear();
             shell.output.push_str(text);
+            let size = |screen: &str| (screen.lines().count(), screen.len());
+            if size(text) > size(&shell.tallest_screen) {
+                shell.tallest_screen = text.to_string();
+            }
         }
     }
 

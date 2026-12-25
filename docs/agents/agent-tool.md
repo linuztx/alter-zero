@@ -63,8 +63,8 @@ subagent's `bash` can run in the background like the main turn's (`wait: 0`,
 or a `wait` that passes — `docs/tools/bash-tools.md`) — the shell
 joins the same list (stacking into the footer's `· N shells` count in every
 session view) attributed to its launcher via `BgOrigin { agent_id,
-agent_type }`: the ↓ manager's details page gains a `From: {type} agent`
-field, the completion notice reads `· from the {type} agent`, and the context
+agent_type }`: the ↓ manager says `from the {type} agent` on both its
+pages, the completion notice reads `· from the {type} agent`, and the context
 note says `launched by the {type} agent`. Only the **Ctrl+B latch** stays
 main-only — a subagent's executor neither clears nor consumes it, so the
 handoff always belongs to the main turn's foreground command. A completion

@@ -1050,7 +1050,7 @@ impl Session<'_> {
         }
         self.update_status_times();
         // Inject each background shell's runtime (the boundary owns the started
-        // clocks — docs/tools/background.md), so the manager's details view ticks.
+        // clocks — docs/tools/background.md), so the manager's pages tick.
         for (id, started) in &self.bg_clocks {
             self.app.set_background_runtime(id, started.elapsed());
         }

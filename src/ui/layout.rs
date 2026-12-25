@@ -543,13 +543,14 @@ pub fn permission_height(app: &App, width: u16, term_height: u16) -> Option<u16>
 /// line, the queued messages, the toast) keeps its rows **above** the band,
 /// so opening the manager mid-turn never hides what is executing (the
 /// user-reported fix, `docs/tools/background.md`). The band's own height is the
-/// built line count ([`background_view_lines`]) **at the terminal's real
-/// width** — the details page's Command field wraps, so the count is
-/// width-dependent — the sum clamped to the terminal.
+/// built line count ([`background_view_lines`]) at the terminal's own size —
+/// the details page wraps its command and its output box fits the height — the
+/// sum clamped to the terminal.
 #[must_use]
 pub fn background_view_height(app: &App, width: u16, term_height: u16) -> Option<u16> {
     app.background_view.as_ref()?;
-    let band = u16::try_from(background_view_lines(app, width).len()).unwrap_or(u16::MAX);
+    let band =
+        u16::try_from(background_view_lines(app, width, term_height).len()).unwrap_or(u16::MAX);
     Some(view_height(app, width, band, term_height))
 }
 
@@ -1329,13 +1330,12 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
         let row = anchored_view_row(rows, body, u16::try_from(row).unwrap_or(u16::MAX));
         return (x, view_cursor_y(area, body, row));
     }
-    // The ↓ background manager band has no text entry at all — park the
-    // (shown-once-per-frame) cursor in the band's far corner where it reads
-    // as chrome, not input.
+    // The ↓ background manager: the hidden cursor on its list's highlighted
+    // `❯`, or just past the hint of a shell's details
+    // (docs/tools/background.md).
     if app.background_view.is_some() {
-        let x = area.x + area.width.saturating_sub(1);
-        let y = area.y + area.height.saturating_sub(1);
-        return (x, y);
+        let lines = background_view_lines(app, area.width, area.height);
+        return menu_marker_seat(&lines, area);
     }
     // The inline `/login` flow parks the cursor at the end of its active `❯`
     // line — a list's filter, the masked key field, a server's address — or,

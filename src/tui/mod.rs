@@ -187,7 +187,7 @@ pub(crate) struct Session<'t> {
     /// questions unanswered on [`Self::ask`] when it runs out — on this
     /// thread, so an answer and the expiry can never race.
     ask_timer: alter_zero::ask::AskTimer,
-    /// When each background shell started, so the manager's Runtime ticks
+    /// When each background shell started, so the manager's runtimes tick
     /// (`docs/tools/background.md`).
     bg_clocks: HashMap<String, Instant>,
     /// When each running subagent started, so the roster's elapsed ticks.
