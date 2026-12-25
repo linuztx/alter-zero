@@ -10,7 +10,7 @@ smoke_begin
 # `· 1 shell`, ↓ LIGHTS THAT COUNT on cyan (the rest of the footer intact, no
 # band yet) and Enter opens the manager band (the list page, its runtime
 # ticking, then Enter opens the details page whose output box tails the
-# STILL-STREAMING live output),
+# STILL-STREAMING live output), a paste over it goes nowhere,
 # `x` stops the shell — committing the red `was stopped by the user` notice —
 # and, that being the last shell, the manager CLOSES itself: the composer and
 # the shell-less footer come back with no empty `No shells running`
@@ -81,6 +81,10 @@ bg_ticked() {
 	[ -n "$row" ] && [ "$row" != "$bg_row" ]
 }
 poll 5 bg_ticked || fail "the list's runtime never moved (stuck at '$bg_row')"
+# A paste has no field to land in; the hidden draft is checked once the band
+# has closed.
+tmux set-buffer -- "pasted over the manager"
+tmux paste-buffer -p -t "$S42"
 # Enter opens the details page; its output box tails the live output.
 tmux send-keys -t "$S42" Enter
 bg_details_pane=""
@@ -153,5 +157,6 @@ expect_has "$bg_stopped_pane" -F "was stopped by the user" "stopping the shell c
 for gone in "No shells running" "Shell details" "Background shells"; do
 	expect_lacks "$bg_closed_pane" -F "$gone" "stopping the last shell left the manager band open (it must close itself, not sit on an empty page)"
 done
+expect_lacks "$bg_closed_pane" -F "pasted over the manager" "a paste over the manager landed in the draft hidden under it"
 expect_has "$bg_closed_pane" -E "$FOOTER_RE" "the composer/footer did not come back after the band closed"
 expect_lacks "$bg_closed_pane" -F "· 1 shell" "the footer still counts a shell after the stop"

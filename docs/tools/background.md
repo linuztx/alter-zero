@@ -463,6 +463,8 @@ on the list (`ui::animation_frame_in`, `docs/performance/idle-cpu.md`).
   page that flows holds its height: a server's first lines would otherwise
   rebuild the screen one after another. A resize, `←` back to the list, or a
   different shell re-signs it and the rebuild re-flows the page.
+- A paste is swallowed: neither page has a field, and the draft it used to
+  land in is out of sight under them (`Session::on_paste`).
 - `x` returns `Action::KillBackground(id)`; the loop kills via the registry
   and the resulting `Exited` event removes the row (details falls back to the
   list; stopping the last shell closes the band — see above).

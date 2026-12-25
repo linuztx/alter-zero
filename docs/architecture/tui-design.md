@@ -596,8 +596,8 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   palette:
   `wrap::legible_on` walks to `Color::Rgb` white or black, and
   `OPEN_ELSEWHERE_MARK` is a colour emoji no theme colours.
-- Pastes reach the hidden draft under `/skills`, `/hooks`, the startup
-  review and the ↓ manager, which have no `Session::on_paste` arm; `/resume`
+- Pastes reach the hidden draft under `/skills`, `/hooks` and the startup
+  review, which have no `Session::on_paste` arm; `/resume`
   gives Ctrl+O (density) and Ctrl+T (a preview) meanings of its own.
 - Silent `truncate_cols` cuts in the modals and
   `ui::menu`; `wrap::ellipsize` keeps a space before its `…`
