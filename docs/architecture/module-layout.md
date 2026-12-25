@@ -131,7 +131,8 @@ widened for the split.
 | `tool_group.rs` | The collapsed group's two looks — the live `● Reading 2 files…` cell (or a described command's own description) with its `⎿` hint (a path, a command, a session step, an MCP call as its prompt names it) and its tail, and the settled dim `Ran 1 shell command, called Deepwiki, read 2 files` line a closed group commits (`docs/tools/tool-groups.md`). |
 | `inline_diff.rs` | Character-level refinement of a diff cell's `-`/`+` pairs — which bytes of a line actually changed (`docs/rendering/inline-diff.md`). |
 | `image.rs` | The rows a picture reserves under a cell — the pure half of the inline images (`docs/rendering/images.md`). |
-| `status.rs` | The status line (spinner, shimmer, tally) and the `Done for Ns` summary — the amber `Waiting for internet…` verb and `offline for` clause included (`docs/llm/offline.md`). |
+| `status.rs` | The status line (the spinner in front, the shimmering verb, the tally) and the `Done for Ns` summary — the amber `Waiting for internet…` verb and `offline for` clause included (`docs/llm/offline.md`). |
+| `spinner.rs` | The status line's spinner styles as they are drawn: the braille track and the block bars they share, the one rule of light, a function a style (`docs/screen/spinner.md`). |
 | `offline.rs` | The lost-connection row under the status line — the ripple, the host, the attempt count (`docs/llm/offline.md`); `layout.rs`'s `hang_rows` sums it with the checklist's and the tip's. |
 | `tips.rs` | The spinner tip's `⎿  Tip: …` row under the status line (`docs/screen/tips.md`); `layout.rs`'s `hang_rows` sums it with the checklist's. |
 | `tasks.rs` | The task tools' live checklist — hanging off the status line in a turn, above the composer at rest (`docs/tools/task-tools.md`). |

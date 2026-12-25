@@ -15,9 +15,9 @@
 //! two looks share.
 //!
 //! The catalog here is **identity only** — a name, a description, an order.
-//! What each style *looks* like (its frames, cadence and colours) is styling,
-//! and styling lives with every other styling decision in `ui::theme`
-//! (`spinner_spans` maps a [`Spinner`] to its frames there).
+//! What each style *looks* like (its glyphs, times and colours) is styling,
+//! and styling lives with every other styling decision in `ui::theme`, which
+//! `ui::spinner` draws each [`Spinner`] from.
 
 use super::views::TOOL_VIEW_PAGE;
 use super::*;
@@ -26,82 +26,92 @@ use super::*;
 const SPINNER_PAGE: usize = TOOL_VIEW_PAGE;
 
 /// One of the status line's spinner styles — the animation that opens the
-/// `{spinner} {verb}… ({elapsed} · …)` line while a turn is in flight. The
-/// catalog is fixed; [`Spinner::ALL`] lists it in picker order.
+/// `{spinner} {verb}… ({elapsed} · …)` line while a turn is in flight. Each
+/// is a small picture of one thing that really moves, at the pace it really
+/// moves at. The catalog is fixed; [`Spinner::ALL`] lists it in picker
+/// order, from the calmest style to the quickest.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Spinner {
-    /// The comet — a Larson-scanner sweep between two dim walls. The status
-    /// line's look before there was a catalog, and the list still opens with
-    /// it; the default moved to [`Gravity`](Self::Gravity).
-    Comet,
-    /// A ball hopping along a braille track and bouncing off both walls —
-    /// the comet's footprint with four dot rows of real vertical motion. The
+    /// A swell rolling along a row of block bars.
+    Tide,
+    /// An orb of dots filling and letting go.
+    Breath,
+    /// Two strands of dots turning round each other.
+    Helix,
+    /// A drop landing on still water, its ring running out to both walls.
+    Ripple,
+    /// A ball hopping along a braille track and bouncing off both walls. The
     /// default: what a session with no `spinner.json` entry opens with.
     #[default]
     Gravity,
-    /// A wave rolling down the same braille track and reflecting off the
-    /// walls.
-    Wave,
-    /// A spark blooming into a star and back, in the banner's gradient.
-    Sparkle,
-    /// The classic braille dots.
-    Dots,
-    /// The mascots' own quadrant block glyphs, turning in the banner's
-    /// gradient.
-    Blocks,
-    /// One dot breathing dim → bright — the running tool bullet's pulse.
-    Pulse,
-    /// A bar rising and falling like a level meter.
-    Bars,
-    /// The classic ASCII line, for a font with none of the glyphs above.
-    Line,
+    /// A moon going round a still planet, lingering far out and whipping
+    /// past close in.
+    Orbit,
+    /// Newton's cradle: three balls, the two at the ends swinging in turn.
+    Cradle,
+    /// A pulse traced across a monitor, the trace burning down behind the
+    /// pen.
+    Heartbeat,
+    /// An arc chasing its own tail round a ring two cells wide.
+    Whirl,
+    /// Five block bars bouncing like a level meter's, each on its own beat.
+    Tempo,
+    /// A meteor streaking across, its embers burning out behind it.
+    Meteor,
 }
 
 impl Spinner {
     /// Every style, in the order the `/spinner` picker lists them.
-    pub const ALL: [Self; 9] = [
-        Self::Comet,
+    pub const ALL: [Self; 11] = [
+        Self::Tide,
+        Self::Breath,
+        Self::Helix,
+        Self::Ripple,
         Self::Gravity,
-        Self::Wave,
-        Self::Sparkle,
-        Self::Dots,
-        Self::Blocks,
-        Self::Pulse,
-        Self::Bars,
-        Self::Line,
+        Self::Orbit,
+        Self::Cradle,
+        Self::Heartbeat,
+        Self::Whirl,
+        Self::Tempo,
+        Self::Meteor,
     ];
 
     /// The lowercase name the picker lists and `spinner.json` records.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Comet => "comet",
+            Self::Tide => "tide",
+            Self::Breath => "breath",
+            Self::Helix => "helix",
+            Self::Ripple => "ripple",
             Self::Gravity => "gravity",
-            Self::Wave => "wave",
-            Self::Sparkle => "sparkle",
-            Self::Dots => "dots",
-            Self::Blocks => "blocks",
-            Self::Pulse => "pulse",
-            Self::Bars => "bars",
-            Self::Line => "line",
+            Self::Orbit => "orbit",
+            Self::Cradle => "cradle",
+            Self::Heartbeat => "heartbeat",
+            Self::Whirl => "whirl",
+            Self::Tempo => "tempo",
+            Self::Meteor => "meteor",
         }
     }
 
     /// The one-line description the picker's preview caption shows under
     /// the style's name — short enough to read whole in the preview column
-    /// of a standard 80-column terminal.
+    /// of a standard 80-column terminal, and naming the style's pace (slow,
+    /// steady or fast), so searching for one lists the styles that keep it.
     #[must_use]
     pub const fn description(self) -> &'static str {
         match self {
-            Self::Comet => "A comet sweeping between two dim walls",
-            Self::Gravity => "A ball hopping along the track, wall to wall",
-            Self::Wave => "A wave rolling down the track and back again",
-            Self::Sparkle => "A spark blooming into a star in the banner's cyan",
-            Self::Dots => "The classic braille dots, circling",
-            Self::Blocks => "The mascot's block glyphs, turning in its gradient",
-            Self::Pulse => "One dot breathing dim to bright, like a running tool",
-            Self::Bars => "A bar rising and falling like a level meter",
-            Self::Line => "The classic spinning line, in any font",
+            Self::Tide => "A slow swell rolling through, crest after crest",
+            Self::Breath => "An orb filling and letting go, slow as sleep",
+            Self::Helix => "Two strands in a slow twist round each other",
+            Self::Ripple => "A drop on still water, its rings slow to fade",
+            Self::Gravity => "A ball hopping wall to wall at a steady pace",
+            Self::Orbit => "A moon on a steady orbit, quickest up close",
+            Self::Cradle => "Newton's cradle, clicking at a steady beat",
+            Self::Heartbeat => "A steady pulse traced across a monitor",
+            Self::Whirl => "A tiny ring chasing its own tail, fast",
+            Self::Tempo => "Five bars bouncing to a fast beat",
+            Self::Meteor => "A fast streak, its tail burning out behind it",
         }
     }
 

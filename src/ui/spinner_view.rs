@@ -14,8 +14,8 @@
 //! shows can never disagree. Once the terminal has room for the list, a gap
 //! and the sample, the preview sits **beside** the list; a narrower terminal
 //! stacks it under the list ([`PreviewLayout`]). The page height never
-//! depends on the clock or the selection — the comet is eight cells wide and
-//! the rest one, but every style is exactly one row — and the list column is
+//! depends on the clock or the selection — the styles run from two cells
+//! wide to eight, but every one is exactly one row — and the list column is
 //! sized off the whole catalog, so the frame holds still while it animates.
 
 use super::model_view::{
@@ -23,7 +23,8 @@ use super::model_view::{
     first_page_that_fits, list_counter_line, list_window, marked_row_head, model_placeholder_row,
     picker_header, picker_page, placeholder_window, search_line,
 };
-use super::status::{spinner_spans, styled_status_line};
+use super::spinner::spinner_spans;
+use super::status::styled_status_line;
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, spans_cols};
 use super::*;
@@ -37,8 +38,8 @@ use crate::app::{Spinner, SpinnerRow, StatusVerb};
 /// when the page appears and counts up while the user browses, moving on to
 /// the next verb every
 /// [`VERB_ROTATION`](crate::app::VERB_ROTATION) as a real turn's line does.
-/// The comet's sweep and the verb's shimmer take their phase from the same
-/// value, exactly as a real turn's do.
+/// The spinner and the verb's shimmer take their phase from the same value,
+/// exactly as a real turn's do.
 fn sample_status(first_verb: usize, elapsed: Duration) -> TurnStatus {
     let verb = StatusVerb::at(StatusVerb::rotated(first_verb, elapsed));
     TurnStatus {
@@ -118,8 +119,8 @@ fn spinner_window(
 }
 
 /// The list column's width: the widest row the catalog can paint (a
-/// selected row wearing the ✓ — the comet and the two tracks are eight
-/// cells wide). A constant of the catalog, so the preview beside it starts
+/// selected row wearing the ✓, past the longest name and the widest
+/// spinner). A constant of the catalog, so the preview beside it starts
 /// on one column whatever is selected, searched or ticking.
 fn list_cols() -> usize {
     Spinner::ALL

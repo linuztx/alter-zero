@@ -6,7 +6,7 @@ smoke_begin
 
 # finishing a turn *while the Ctrl+O overlay is open*, then quitting
 # with Ctrl+C, must leave the RESTORED screen showing the committed "Hatched for Ns"
-# summary — not the stale live "( ● ) {verb}… (… tokens)" status strip. Commits
+# summary — not the stale live "{spinner} {verb}… (… tokens)" status strip. Commits
 # made under the overlay queue on the viewport (invariant 4) and a normal Ctrl+O
 # return flushes them, but the quit path used to skip that and exit_overlay
 # straight onto the stale strip. Run the binary *inside a shell* so the pane

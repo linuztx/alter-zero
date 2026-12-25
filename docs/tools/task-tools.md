@@ -7,7 +7,7 @@ tasks, marks them `in_progress`/`completed` as it goes, and the user watches a
 bullets.
 
 ```
-(  ●•· ) Setting up project structure… (25s · ↓ 1.2k tokens · esc to interrupt)
+⣀⣘⣃⣀⣀⣀⣀⣀ Setting up project structure… (25s · ↓ 1.2k tokens · esc to interrupt)
   ⎿  ◼ Set up project structure
      ◻ Write core logic › blocked by #1
      ◻ Add tests › blocked by #2

@@ -35,19 +35,19 @@ survives only as the verb old rollouts recorded.
 ## What shows, and when
 
 The live line is
-`(●•·   ) {verb}… ({elapsed}[ · {arrow} {n} tokens][ · retrying {a}/{max} | · offline for {d}][ · Thinking for {m}] · esc to interrupt)`
+`{spinner} {verb}… ({elapsed}[ · {arrow} {n} tokens][ · retrying {a}/{max} | · offline for {d}][ · Thinking for {m}] · esc to interrupt)`
 — `{elapsed}` and `{m}` are **humanized** by `ui::format_elapsed` (see *Elapsed*
 below), so a short turn reads `3s` and a long one `1m 30s` / `1h 5m`:
 
 | phase                | line                                                                          |
 |----------------------|-------------------------------------------------------------------------------|
-| pre-stream pause     | `(●•·   ) Hatching… (1s · ↑ 7 tokens · esc to interrupt)`                      |
-| streaming text       | `(•●    ) Hatching… (3s · ↓ 100 tokens · esc to interrupt)`                    |
-| streaming + thinking | `(·•●   ) Hatching… (3s · ↓ 150 tokens · Thinking for 0s · esc to interrupt)`  |
-| generating a tool call | `( ·•●  ) Hatching… (3s · ↓ 170 tokens · esc to interrupt)` (count ticks as the call streams) |
-| after a tool result  | `( ·•●  ) Hatching… (4s · ↑ 200 tokens · esc to interrupt)`                    |
-| retrying a failure   | `( ·•●  ) Hatching… (5s · ↑ 42 tokens · retrying 2/3 · esc to interrupt)`      |
-| waiting for the network | `( ·•●  ) Waiting for internet… (2m 3s · ↑ 42 tokens · offline for 1m 10s · esc to interrupt)` — verb and clause amber, over a `⎿ ((·)) No connection to {host} — trying again · N attempts` row (`docs/llm/offline.md`) |
+| pre-stream pause     | `⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (1s · ↑ 7 tokens · esc to interrupt)`                      |
+| streaming text       | `⣀⣘⣃⣀⣀⣀⣀⣀ Hatching… (3s · ↓ 100 tokens · esc to interrupt)`                    |
+| streaming + thinking | `⣀⣀⣛⣀⣀⣀⣀⣀ Hatching… (3s · ↓ 150 tokens · Thinking for 0s · esc to interrupt)`  |
+| generating a tool call | `⣀⣀⣀⣠⣄⣀⣀⣀ Hatching… (3s · ↓ 170 tokens · esc to interrupt)` (count ticks as the call streams) |
+| after a tool result  | `⣀⣀⣀⣀⣛⣀⣀⣀ Hatching… (4s · ↑ 200 tokens · esc to interrupt)`                    |
+| retrying a failure   | `⣀⣀⣀⣀⣀⣛⣀⣀ Hatching… (5s · ↑ 42 tokens · retrying 2/3 · esc to interrupt)`      |
+| waiting for the network | `⣀⣀⣀⣀⣀⣀⣀⣤ Waiting for internet… (2m 3s · ↑ 42 tokens · offline for 1m 10s · esc to interrupt)` — verb and clause amber, over a `⎿ ((·)) No connection to {host} — trying again · N attempts` row (`docs/llm/offline.md`) |
 | finished (committed) | `Hatched for 20s` — the past tense of the verb the line wore last               |
 | interrupted (Esc)    | the red `Conversation interrupted` notice, then the same summary over the tally the line last showed — `Hatched for 8s · ≈24.3k tokens`, `≈` marking the share no usage frame reported (see `docs/input/interrupt.md`) |
 
@@ -62,16 +62,10 @@ real backend's own latency plays the same role.
 
 - **spinner** — the line opens with the session's **spinner style**
   (`docs/screen/spinner.md`); the default is `gravity`, a ball hopping along a
-  braille track. This section describes the **comet**, the style the line
-  wore before there was a catalog and the shape the `SPINNER_*` frames and
-  every `(●•·   )` sketch below still refer to — a Larson-scanner sweep: a
-  white bold head dragging a two-cell fading tail between dim parenthesis
-  walls, one frame per 80 ms (`(●•·   )` → `(•●    )` → … → `(   ·•●)` (right
-  wall) → `(    ●•)` (the tail whips around at the bounce) → back across to
-  `(●•·   )` (left wall, flush against `(` — the leftmost cell is used, not
-  wasted); all **ten** fixed-width frames, so nothing after it jitters). Like
-  the shimmer, `ui::spinner_spans` is pure — the frame index derives from the
-  boundary-supplied `elapsed`.
+  braille track, and `/spinner` picks among eleven. Every frame of a style is
+  one width, so nothing after it jitters. Like the shimmer,
+  `ui::spinner::spinner_spans` is pure: the frame derives from the
+  boundary-supplied `elapsed`. See *The spinner* below.
 - **verb** — a whimsical word (`Hatching`, `Spelunking`, …) from
   `STATUS_VERBS`, where each entry is one verb in both its forms (`StatusVerb {
   working, done }` — `Hatching`/`Hatched`, `Brewing`/`Brewed`); which words,
@@ -581,35 +575,21 @@ metric and wrong for a header. Either way the spans are **live-only**: each
 carries a colour sampled from one frame, so committing them to scrollback would
 freeze the sweep mid-stride forever.
 
-## The comet spinner
+## The spinner
 
-The line's opening `(●•·   )` is a **comet** — a Larson-scanner sweep (codex
-has no equivalent — it shimmers a static `•`): **ten** fixed-width frames
-(`SPINNER_FRAMES`), the bright head (`●`) stepping one cell per
-`SPINNER_INTERVAL` (80 ms) out to the right wall (`(   ·•●)`) and back across
-to the left wall (`(●•·   )`, flush against `(`), looping every 800 ms. A
-two-cell tail fades behind the head — `•` mid grey, `·` down at the dim
-detail grey — whipping around behind it at each bounce (`(   ·•●)` →
-`(    ●•)`); a tail cell the head overlaps is hidden under it.
-`ui::spinner_spans` styles each frame as one span per cell — the white
-**bold** head, the mid-grey `•`, everything else (the faint `·`, walls, empty
-track) dim, the right wall carrying the separator space — and, like the
-shimmer, derives the frame index purely from `TurnStatus::elapsed`; the same
-32 ms draw re-arm animates it. Fixed-width frames mean the verb after the
-spinner never shifts as the comet moves.
+The line opens with a **spinner** (codex has no equivalent — it shimmers a
+static `•`): the frame `ui::spinner::spinner_spans` draws for the session's
+style at `TurnStatus::elapsed`, the same phase the shimmer reads, on the same
+32 ms draw re-arm. It ends in the separator space before the verb and keeps
+one width across its frames, so the verb never shifts as it moves.
 
-**The comet is one of nine styles, and no longer the default.** `/spinner`
-(`docs/screen/spinner.md`) picks among them — the braille-track `gravity` ball
-(**the default**) and `wave`, then `sparkle`,
-`dots`, `blocks`, `pulse`, `bars`, `line` — from a picker whose rows and
-preview animate live, and persists it in `spinner.json`. The strip builds its status row through
+`/spinner` (`docs/screen/spinner.md`) picks the style among eleven, from a
+picker whose rows and preview animate live, and persists it in
+`spinner.json`. The strip builds its status row through
 `ui::styled_status_line(status, verb, spinner, width)` for `App::spinner()`
 (main turn and agent session view alike); `status_line` /
-`status_line_with_verb` are its **default** case, which is what a session
-with no saved choice opens with. Every style keeps the comet's two rules — fixed
-width across its frames, single-width glyphs — and the one-cell styles end
-their single span in the same separator space, so the verb's shimmer starts
-one column after the spinner whatever its width.
+`status_line_with_verb` are its **default** case, the `gravity` ball, which is
+what a session with no saved choice opens with.
 
 ## The pre-stream pause (dummy backend)
 
@@ -685,9 +665,9 @@ ahead of the round's batch.
   no preview row and `render_live` draws the status as the strip's top row (with
   `↑` tokens, no reserved blank above it); `live_layout` tiles the four areas for
   every `(streaming, has_preview)` combination;
-  the spinner's comet head is white bold with a monotonically fading tail
-  between dim walls, steps a frame per interval, reverses at the right wall
-  (the tail whipping around behind it), and loops after a full cycle; the verb
+  the default line opens with the gravity track at every phase, and every
+  style one space before the verb (each style's own frames are
+  `ui/tests/spinner.rs`, `docs/screen/spinner.md` *Tests*); the verb
   per-char bold spans resting in the page titles' gradient in every theme, the
   metrics dim and the thinking clause purple; the wave's crest lifts its char
   toward the highlight, off-band chars sit at rest, and the crest moves as

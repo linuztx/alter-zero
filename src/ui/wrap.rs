@@ -703,46 +703,6 @@ pub(super) fn legible_on(fg: Color, bg: Color, ink: Color, min: f32) -> Color {
     extreme
 }
 
-/// Where a **breath** is at `elapsed`: a raised cosine easing 0 → 1 → 0 once
-/// per `period`, so a colour driven by it swells and fades rather than
-/// flicking on and off — the `pulse` spinner style's swell (`docs/screen/spinner.md`;
-/// the running tool bullet blinks instead, `tool::tool_pulse_visible`,
-/// `docs/rendering/tool-pulse.md`). Pure: the phase derives entirely from the
-/// boundary-supplied clock.
-pub(super) fn breath(elapsed: std::time::Duration, period: std::time::Duration) -> f32 {
-    let period = period.as_secs_f32();
-    // `phase` is 0…1 through one breath; the cosine turns it into 0 → 1 → 0.
-    let phase = (elapsed.as_secs_f32() % period) / period;
-    0.5 * (1.0 - (std::f32::consts::TAU * phase).cos())
-}
-
-/// Where a **ping-pong** is at `elapsed`: 0 → 1 → 0 over one `period` at
-/// constant speed, reversing hard at the ends — how the `gravity` ball and
-/// the `wave`'s phase travel the status line's braille track
-/// (`docs/screen/spinner.md`). Computed in whole milliseconds so the way back
-/// retraces the way out bit for bit: the frame at `T − d` equals the frame
-/// at `T + d`, which is what makes the wave's reflection seamless.
-pub(super) fn ping_pong(elapsed: std::time::Duration, period: std::time::Duration) -> f32 {
-    let period_ms = period.as_millis().max(1);
-    let ms = elapsed.as_millis() % period_ms;
-    let toward = if ms * 2 <= period_ms {
-        ms
-    } else {
-        period_ms - ms
-    };
-    (toward * 2) as f32 / period_ms as f32
-}
-
-/// Where a **hop** is at `elapsed`: one parabolic arc per `period`, 0 at
-/// take-off and landing, 1 at the apex — gravity with no damping, the
-/// `gravity` ball's bounce (`docs/screen/spinner.md`). Whole-millisecond
-/// arithmetic like [`ping_pong`], so the fall mirrors the rise exactly.
-pub(super) fn hop(elapsed: std::time::Duration, period: std::time::Duration) -> f32 {
-    let period_ms = period.as_millis().max(1);
-    let ms = elapsed.as_millis() % period_ms;
-    (4 * ms * (period_ms - ms)) as f32 / (period_ms * period_ms) as f32
-}
-
 /// Display columns a span list occupies.
 pub(super) fn spans_cols(spans: &[Span<'_>]) -> usize {
     spans.iter().map(|span| cols(&span.content)).sum()

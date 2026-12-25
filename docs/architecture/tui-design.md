@@ -101,7 +101,7 @@ Reach for the role, then for the accessor a sibling already uses.
 | `purple` | reasoning: `Thinking for`, the thinking and speed modes (`status_thinking_color()`) |
 | `diff_add_bg` / `diff_del_bg` | an added or removed row's ground |
 | `diff_add_mark_bg` / `diff_del_mark_bg` | the characters that actually changed |
-| `pulse_dim` | the low point of the `pulse` spinner's breath |
+| `ember` | a spinner's light going out |
 | `shine` | light on the banner mascot: a sweep, a glint, a glow, a spark or mark beside it (`mascot_shine_color()`) |
 | `code` | the syntax theme of code blocks and file cells |
 
@@ -427,12 +427,13 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
 ## The live region
 
-- **The status line**: the session's spinner, a verb from `STATUS_VERBS` in
-  the title gradient under a shimmer, then its metrics in parentheses joined
-  by ` · `, ending `esc to interrupt` (`STATUS_INTERRUPT_HINT`); amber while
-  offline. Rows hang off it on `⎿` — the offline ripple, the compaction row,
-  the task checklist, a tip after `TIP_DELAY` — in one slot sized by
-  `ui::hang_rows` (`docs/screen/status-indicator.md`).
+- **The status line**: the session's spinner at its own pace
+  (`docs/screen/spinner.md`), a verb from `STATUS_VERBS` in the title gradient
+  under a shimmer, then metrics in parentheses joined by ` · `, ending
+  `esc to interrupt` (`STATUS_INTERRUPT_HINT`); amber while offline. Rows hang
+  off it on `⎿` (the offline ripple, compaction row, task checklist, a tip
+  after `TIP_DELAY`) in one slot sized by `ui::hang_rows`
+  (`docs/screen/status-indicator.md`).
 - **A toast** (`App::toast`) is one row straight above the box, dim, or
   softened red for a failure, cleared by time. It confirms or refuses; it
   never asks, never enters `history`, and nothing is refused silently
@@ -511,13 +512,13 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - The app names itself through `alter_zero::APP_NAME`, never a literal.
   A command it suggests (a tip, the update card) names the program as it
   was run, `App::program_name()` and `update::update_command()`, so a
-  session started as `az` or Windows’ `az.exe` reads `az update` (`docs/cli/cli.md` *The
+  session started as `az` or Windows' `az.exe` reads `az update` (`docs/cli/cli.md` *The
   program's name*).
 
 ## Motion and frames
 
 - Nothing draws on its own: a state change calls `frame.schedule_frame()`,
-  and what moves by the clock alone — a spinner, a blink, an age, a preview —
+  and what moves by the clock alone (a spinner, a blink, an age, a preview)
   books its next frame through `ui::animation_frame_in()`, so a still screen
   books none (`docs/performance/idle-cpu.md`).
 - Nothing animates under an overlay or in a committed copy, and an unseeded

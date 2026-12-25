@@ -11,7 +11,7 @@ enters the conversation's history.
 | [mascot.md](mascot.md) | The banner mascot catalog and the `/mascot` picker | `src/app/mascot.rs`, `src/ui/mascot_view.rs`, `src/tui/mascot.rs`, `src/app/look.rs` |
 | [mascot-animation.md](mascot-animation.md) | The mascot's idle animation: each mascot's entrance, the dealt repertoire, watching the user type, naps and starts, and the anchored block that repaints committed rows | `src/app/mascot_motion.rs`, `src/app/mascot_motion/packed.rs`, `src/term/anchor.rs`, `src/frame.rs` |
 | [status-indicator.md](status-indicator.md) | The status line while a turn runs (spinner, shimmering verb, elapsed, tokens) and the `Done for Ns` summary | `src/app/status.rs`, `src/app/turn.rs`, `src/ui/status.rs` |
-| [spinner.md](spinner.md) | The spinner style catalog and the `/spinner` picker | `src/app/spinner.rs`, `src/ui/spinner_view.rs`, `src/ui/status.rs`, `src/tui/spinner.rs` |
+| [spinner.md](spinner.md) | The spinner style catalog and the `/spinner` picker | `src/app/spinner.rs`, `src/ui/spinner.rs`, `src/ui/spinner_view.rs`, `src/tui/spinner.rs` |
 | [tips.md](tips.md) | The `⎿ Tip:` row under the status line on longer turns, and the per-user tips cursor | `src/tips.rs`, `src/app/tips.rs`, `src/ui/tips.rs` |
 | [toast.md](toast.md) | One-row, self-clearing confirmations and soft errors above the box | `src/ui/footer.rs`, `src/tui/commit.rs` |
 | [thread-title.md](thread-title.md) | The conversation's title on the box's top rule: asked of the model beside every message, kept while the subject holds, the demo's own | `src/thread_title.rs`, `src/llm/thread_title.rs`, `src/app/thread_title.rs`, `src/tui/thread_title.rs`, `src/stream/dummy/title.rs`, `src/ui/live.rs`, `prompts/thread_title.md` |

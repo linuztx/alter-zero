@@ -16,7 +16,7 @@ user can **enter a subagent's own inline session and chat with it**.
    ├ Fetch current weather and time in Warsaw
    └ Fetch current weather and time in Manila
 
-( ●•·  ) Hatching… (4s · ↓ 120 tokens · esc to interrupt)
+⣀⣘⣃⣀⣀⣀⣀⣀ Hatching… (4s · ↓ 120 tokens · esc to interrupt)
 
 ──────────────────────────────────────────────────────────────
 ❯

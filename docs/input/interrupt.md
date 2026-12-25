@@ -267,7 +267,7 @@ segment (lowercase, matching this codebase's hint convention —
 `(ctrl+o to expand)`, `esc return`):
 
 ```
-( ●    ) Hatching… (3s · ↓ 27 tokens · Thinking for 2s · esc to interrupt)
+⣀⣀⣛⣀⣀⣀⣀⣀ Hatching… (3s · ↓ 27 tokens · Thinking for 2s · esc to interrupt)
 ```
 
 ### The receipt an interrupted turn keeps

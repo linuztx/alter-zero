@@ -59,6 +59,7 @@ mod resume_view;
 mod secrets_view;
 mod settings_view;
 mod skills_view;
+mod spinner;
 mod spinner_view;
 mod sponsor_view;
 mod status;
