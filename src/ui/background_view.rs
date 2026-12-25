@@ -12,13 +12,14 @@
 use std::time::Duration;
 
 use super::assistant::expand_code_tabs;
+use super::mcp_view::count_noun;
 use super::model_view::{
     Description, capitalized, compact_page, first_page_that_fits, fitted_hint, framed_page,
     list_window, marked_row_head_with, model_compact_list, model_description_rows,
     model_placeholder_row, model_wrapped_rows, picker_header, titled_box, titled_box_cols,
 };
 use super::theme::*;
-use super::wrap::{clamp_spans, cols, ellipsize, wrap_output};
+use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_middle, wrap_output};
 use super::*;
 
 /// The model's description of `shell`, when it says anything.
@@ -165,48 +166,54 @@ fn list_page(app: &App, width: u16, height: u16) -> Vec<Line<'static>> {
 
 // ===== one shell's details =====
 
-/// The newest `max` display rows of `output`, each line wrapped to `width`
-/// columns and its tabs expanded (a tab paints as nothing). Read from the end,
-/// so a long log costs the rows the box shows.
-fn output_rows(output: &str, width: u16, max: usize) -> Vec<String> {
-    let output = output.trim_matches('\n');
-    if output.is_empty() {
-        return Vec::new();
-    }
-    let mut rows: Vec<String> = output
-        .rsplit('\n')
-        .flat_map(|line| {
-            wrap_output(&expand_code_tabs(line), width)
-                .into_iter()
-                .rev()
-        })
-        .take(max)
-        .collect();
-    rows.reverse();
-    rows
-}
-
-/// What the output box holds with `room` rows to spare for it: the newest
-/// rows of the shell's output, as many as it has up to [`BG_OUTPUT_ROWS`].
+/// The box of `shell`'s output, with `room` rows to spare for what it holds:
+/// the newest lines, a row each, as many as there have been up to
+/// [`BG_OUTPUT_ROWS`]. Its top border says so when there are more.
 ///
-/// The box holds still under what moves. A terminal session's screen can be
-/// cleared and drawn again, so the box keeps the rows of the tallest one so
-/// far; and with less than [`BG_OUTPUT_MIN_ROWS`] to spare it stands at that
-/// many whatever has been printed, since the page flows from there and each
-/// change of its height would cost a purge rebuild
-/// (`docs/architecture/view-flow.md`).
-fn box_rows(shell: &BackgroundShell, width: u16, room: usize) -> Vec<String> {
-    let mut rows = output_rows(&shell.output, width, BG_OUTPUT_ROWS);
-    let tallest = output_rows(&shell.tallest_screen, width, BG_OUTPUT_ROWS).len();
-    let wanted = rows.len().max(tallest).max(1);
+/// A line too wide for the box is cut, never wrapped: ten lines stay ten rows
+/// and scan as a log does. The cut keeps both ends, since the last words are
+/// often the ones worth reading (a ping's `time=36.7 ms`), but a terminal
+/// session's screen is cut at its right edge, or its columns would no longer
+/// line up.
+///
+/// The box holds still under what moves. It never gives back a row it has
+/// needed ([`BackgroundShell::most_lines`]); and with less than
+/// [`BG_OUTPUT_MIN_ROWS`] to spare it stands at that many whatever has been
+/// printed, since the page flows from there and each change of its height
+/// would cost a purge rebuild (`docs/architecture/view-flow.md`).
+fn output_box(shell: &BackgroundShell, room: usize, width: u16) -> Vec<Line<'static>> {
+    let inner = usize::from(titled_box_cols(width));
+    let wanted = shell.most_lines.clamp(1, BG_OUTPUT_ROWS);
     let shown = if room >= wanted {
         wanted
     } else {
         room.max(BG_OUTPUT_MIN_ROWS)
     };
-    rows.drain(..rows.len().saturating_sub(shown));
+    let cut = if shell.is_screen {
+        ellipsize
+    } else {
+        ellipsize_middle
+    };
+    // One line past the box tells whether it holds them all. A tab paints as
+    // nothing, so each is expanded.
+    let mut rows: Vec<String> = shell
+        .output_lines()
+        .rev()
+        .take(shown + 1)
+        .map(|line| cut(&expand_code_tabs(line), inner))
+        .collect();
+    let more = rows.len() > shown || shell.output_trimmed;
+    rows.truncate(shown);
+    rows.reverse();
+    let note = more.then(|| format!("{BG_OUTPUT_LAST}{}", count_noun(rows.len(), "line")));
+    let style = if shell.most_lines == 0 {
+        rows.push(ellipsize(BG_NO_OUTPUT, inner));
+        Style::new().fg(model_meta_color())
+    } else {
+        Style::new().fg(tool_output_color())
+    };
     rows.resize(shown, String::new());
-    rows
+    titled_box(BG_OUTPUT_LABEL, note.as_deref(), rows, style, width)
 }
 
 /// The details page's subtitle: how long `shell` has run and who started it,
@@ -235,7 +242,6 @@ fn details_state(shell: &BackgroundShell, width: u16) -> String {
 /// stays on screen; one still too tall flows it
 /// (`docs/architecture/view-flow.md`).
 fn details_page(shell: &BackgroundShell, width: u16, height: u16) -> Vec<Line<'static>> {
-    let dim = Style::new().fg(model_meta_color());
     let state = details_state(shell, width);
     let room = width.saturating_sub(cols(MODEL_INDENT) as u16).max(1);
     let mut about: Vec<Line<'static>> = wrap_output(&expand_code_tabs(&shell.command), room)
@@ -250,12 +256,12 @@ fn details_page(shell: &BackgroundShell, width: u16, height: u16) -> Vec<Line<'s
     if let Some(description) = description(shell) {
         about.extend(model_wrapped_rows(description, model_meta_color(), width));
     }
-    let page = |rows: Vec<String>, style: Style| {
+    let page = |output: Vec<Line<'static>>| {
         framed_page(
             vec![
                 picker_header(BG_DETAILS_TITLE, &state, width),
                 about.clone(),
-                titled_box(BG_OUTPUT_LABEL, rows, style, width),
+                output,
                 vec![fitted_hint(
                     &[BG_STOP_HINT, BG_BACK_HINT, BG_CLOSE_HINT],
                     width,
@@ -264,14 +270,9 @@ fn details_page(shell: &BackgroundShell, width: u16, height: u16) -> Vec<Line<'s
             width,
         )
     };
-    let around = page(Vec::new(), dim).len();
-    let inner = titled_box_cols(width);
-    let mut rows = box_rows(shell, inner, usize::from(height).saturating_sub(around));
-    if shell.output.trim_matches('\n').is_empty() && shell.tallest_screen.is_empty() {
-        rows[0] = ellipsize(BG_NO_OUTPUT, usize::from(inner));
-        return page(rows, dim);
-    }
-    page(rows, Style::new().fg(tool_output_color()))
+    let empty = titled_box(BG_OUTPUT_LABEL, None, Vec::new(), Style::new(), width);
+    let room = usize::from(height).saturating_sub(page(empty).len());
+    page(output_box(shell, room, width))
 }
 
 // ===== the band =====

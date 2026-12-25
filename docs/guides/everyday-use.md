@@ -229,9 +229,9 @@ footer counts it as `· 1 shell`.
   list: each shell's command and how long it has been running, with what the
   highlighted one is for and who started it underneath: you, the main agent
   or a subagent.
-- **Enter** on a shell shows its whole command and its latest output as it
-  arrives. **←** goes back to the list, and **Esc** closes it so you can keep
-  typing.
+- **Enter** on a shell shows its whole command and its last ten lines of output
+  as they arrive. A line too long for the box keeps its start and its end.
+  **←** goes back to the list, and **Esc** closes it so you can keep typing.
 - Press **x** in the list or on a shell's page to stop the shell.
 - When it finishes, a line such as
   `● Background command "Run the dev server" completed (exit code 0)` says so,

@@ -140,15 +140,40 @@ pub struct BackgroundShell {
     /// completion notice snapshots. The full output is teed to the task's
     /// interim-output file at the boundary.
     pub output: String,
-    /// The tallest screen a terminal session has shown — the one with the
-    /// most lines, the longest of those — or nothing for a pipe, whose output
-    /// only grows. The details page's output box keeps its rows, so a program
-    /// that clears its screen to draw it again doesn't move the page.
-    pub tallest_screen: String,
+    /// Whether `output` has let older lines go to stay under that cap.
+    pub output_trimmed: bool,
+    /// Whether `output` is a terminal session's screen, a picture whose
+    /// columns line up, rather than a pipe's log.
+    pub is_screen: bool,
+    /// The most [`output_lines`](Self::output_lines) there have been at once,
+    /// counted as far as `BG_OUTPUT_LINES`. The details page's box keeps a
+    /// row for each: neither a program that clears its screen to draw it
+    /// again nor a long line that pushes several out of the tail moves the
+    /// page.
+    pub most_lines: usize,
     /// How long the shell has been running — boundary-injected before each
     /// draw ([`App::set_background_runtime`], the `set_status_times` pattern).
     pub runtime: Duration,
 }
+
+impl BackgroundShell {
+    /// The lines of [`output`](Self::output) worth showing: the blank ones at
+    /// either end say nothing.
+    pub fn output_lines(&self) -> impl DoubleEndedIterator<Item = &str> {
+        self.output.trim_matches('\n').lines()
+    }
+
+    /// Bring [`most_lines`](Self::most_lines) up to date with a changed
+    /// `output`. Read from the end, so a flood of output costs a few lines an
+    /// event rather than the whole tail.
+    fn count_lines(&mut self) {
+        let lines = self.output_lines().rev().take(BG_OUTPUT_LINES).count();
+        self.most_lines = self.most_lines.max(lines);
+    }
+}
+
+/// The most lines of a shell's output the ↓ manager's details page shows.
+pub(crate) const BG_OUTPUT_LINES: usize = 10;
 
 /// The retained size of a background shell's in-memory output tail. Trimmed
 /// from the **front** on line boundaries, so the details view / completion
@@ -357,7 +382,9 @@ impl App {
             from_model,
             origin,
             output: String::new(),
-            tallest_screen: String::new(),
+            output_trimmed: false,
+            is_screen: false,
+            most_lines: 0,
             runtime: Duration::ZERO,
         });
     }
@@ -375,7 +402,9 @@ impl App {
         let start = tail_start(&shell.output, BG_TAIL_MAX_BYTES);
         if start > 0 {
             shell.output.drain(..start);
+            shell.output_trimmed = true;
         }
+        shell.count_lines();
     }
 
     /// Replace a TTY session's output with its screen as it now stands (the
@@ -387,10 +416,8 @@ impl App {
         if let Some(shell) = self.background.iter_mut().find(|shell| shell.id == id) {
             shell.output.clear();
             shell.output.push_str(text);
-            let size = |screen: &str| (screen.lines().count(), screen.len());
-            if size(text) > size(&shell.tallest_screen) {
-                shell.tallest_screen = text.to_string();
-            }
+            shell.is_screen = true;
+            shell.count_lines();
         }
     }
 

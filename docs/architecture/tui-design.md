@@ -182,8 +182,8 @@ spinners' dots, bars and stars.
   titles and subtitles too); a one-row element is cut with a `…`
   (`wrap::ellipsize`, `wrap::clamp_spans`; a path from its middle, keeping
   its root and name, `wrap::ellipsize_path`, or from its start in a column,
-  `wrap::ellipsize_start`; a branch from its middle, `wrap::ellipsize_middle`),
-  never silently (`truncate_cols`), the `…` against
+  `wrap::ellipsize_start`; a branch or a log line from its middle,
+  `wrap::ellipsize_middle`), never silently (`truncate_cols`), the `…` against
   its word. A row too narrow gives up whole clauses in a fixed order.
 - Assistant markdown wraps with `wrap::wrap_text` (prefix-stable, AGENTS.md
   invariant 2); what a user or a command typed keeps its spaces

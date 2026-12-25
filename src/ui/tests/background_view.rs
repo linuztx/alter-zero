@@ -531,23 +531,55 @@ fn a_long_command_wraps_whole_with_its_own_spacing() {
 }
 
 #[test]
-fn a_line_wider_than_the_box_wraps_instead_of_losing_its_end() {
+fn a_line_wider_than_the_box_keeps_both_its_ends_on_one_row() {
     // The report's own screen: every row of a ping was cut at the border
-    // with no `…`, losing the time, the one part worth reading.
-    let line = "64 bytes from ncmnlh-ak-in-x0e.1e100.net (2404:6800:4017:809::200e): \
-                icmp_seq=27 ttl=117 time=36.7 ms";
-    let rows = boxed(&texts(&details_of(bare("ping google.com"), line), 90));
+    // with no `…`, losing the time, the one part worth reading. Wrapped, half
+    // as many fitted and nothing lined up; a build's or a JSON log's lines
+    // ran into one block.
+    let output: String = (18..=27)
+        .map(|i| {
+            format!(
+                "64 bytes from ncmnlh-ak-in-x0e.1e100.net (2404:6800:4017:809::200e): \
+                 icmp_seq={i} ttl=117 time=36.7 ms\n"
+            )
+        })
+        .collect();
+    let rows = boxed(&texts(&details_of(bare("ping google.com"), &output), 90));
+    assert_eq!(rows.len(), 10, "a row for each line: {rows:#?}");
+    for (row, i) in rows.iter().zip(18..) {
+        assert_eq!(
+            *row,
+            format!(
+                "64 bytes from ncmnlh-ak-in-x0e.1e100.net…::200e): \
+                 icmp_seq={i} ttl=117 time=36.7 ms"
+            )
+        );
+    }
+}
+
+#[test]
+fn a_terminal_sessions_screen_is_cut_at_its_right_edge() {
+    // A screen is a picture: `top`'s columns line up down the box. Cut in the
+    // middle, each row would lose a different stretch and none of them would.
+    let mut app = details_of(bare("top"), "");
+    app.bg_screen(
+        "bash_1",
+        "  PID USER     %CPU COMMAND\n    \
+         1 root      0.0 /usr/lib/systemd/systemd --system\n  \
+         812 postgres 12.5 postgres: background writer",
+    );
     assert_eq!(
-        rows,
+        boxed(&texts(&app, 44)),
         [
-            "64 bytes from ncmnlh-ak-in-x0e.1e100.net (2404:6800:4017:809::200e): icmp_seq=27",
-            "ttl=117 time=36.7 ms",
+            "  PID USER     %CPU COMMAND",
+            "    1 root      0.0 /usr/lib/system…",
+            "  812 postgres 12.5 postgres: backg…",
         ]
     );
 }
 
 #[test]
-fn the_box_holds_the_newest_rows_of_a_long_output() {
+fn the_box_holds_the_newest_lines_of_a_long_output() {
     let output: String = (1..=12)
         .map(|i| format!("64 bytes from x.com seq={i}\n"))
         .collect();
@@ -555,11 +587,52 @@ fn the_box_holds_the_newest_rows_of_a_long_output() {
     assert_eq!(rows.len(), 10, "{rows:#?}");
     assert_eq!(rows[0], "64 bytes from x.com seq=3");
     assert_eq!(rows[9], "64 bytes from x.com seq=12");
-    // The rows are display rows: a wrapped line's own tail counts as one.
-    let long = format!("first\n{}", "word ".repeat(200));
+    // One endless line is one row, not the whole box.
+    let long = format!(
+        "first\n{{\"id\":1{}}}\nlast",
+        ",\"key\":\"value\"".repeat(200)
+    );
     let rows = boxed(&texts(&details_of(bare("cat"), &long), 74));
-    assert_eq!(rows.len(), 10);
-    assert!(rows.iter().all(|row| row.starts_with("word")), "{rows:#?}");
+    assert_eq!(rows.len(), 3, "{rows:#?}");
+    assert!(rows[1].starts_with("{\"id\":1,"), "{rows:#?}");
+    assert!(rows[1].ends_with("\"value\"}"), "{rows:#?}");
+}
+
+#[test]
+fn the_box_says_when_it_holds_only_the_last_lines() {
+    let printing = |lines: usize| {
+        let output: String = (1..=lines).map(|i| format!("line {i}\n")).collect();
+        details_of(bare("cmd"), &output)
+    };
+    let top = |app: &App, width: u16, height: u16| {
+        let rows = texts_at(app, width, height);
+        rows.into_iter()
+            .find(|row| row.starts_with("  ╭"))
+            .expect("the box's top border")
+    };
+    // All of it is there: nothing to add.
+    assert_eq!(
+        top(&printing(10), 74, TALL),
+        format!("  ╭─ Output {}╮", "─".repeat(59))
+    );
+    assert_eq!(
+        top(&printing(11), 74, TALL),
+        format!("  ╭─ Output {} last 10 lines ─╮", "─".repeat(43))
+    );
+    // The box of a short terminal holds fewer, and says how many.
+    let short = top(&printing(11), 74, 12);
+    assert!(short.ends_with(" last 3 lines ─╮"), "{short:?}");
+    // Too narrow for both, the count goes first and the name after it.
+    for width in 12..=74_u16 {
+        let border = top(&printing(11), width, TALL);
+        assert_eq!(cols(&border), usize::from(width) - 2, "{border:?}");
+        assert_eq!(
+            border.contains(" last 10 lines "),
+            width >= 32,
+            "{border:?}"
+        );
+        assert_eq!(border.contains(" Output "), width >= 16, "{border:?}");
+    }
 }
 
 #[test]
@@ -592,7 +665,7 @@ fn a_silent_shell_says_it_has_printed_nothing() {
 }
 
 #[test]
-fn tabs_in_the_output_keep_their_columns() {
+fn tabs_keep_the_outputs_columns_apart() {
     // A tab is zero display columns, so `ps`'s and `docker`'s tab-separated
     // columns ran together in the box.
     let rows = boxed(&texts(&details_of(bare("cmd"), "PID\tNAME\n\tnode\n"), 74));
@@ -620,20 +693,34 @@ fn a_cleared_screen_never_shrinks_the_box() {
         ["", "", "", ""],
         "a cleared screen is blank, not a shell that never printed"
     );
-    // …in display rows, so a screen whose lines wrap keeps them too.
-    let wide = "one two three four five six seven eight nine ten\n".repeat(3);
-    let mut app = details_of(bare("top"), "");
-    app.bg_screen("bash_1", wide.trim_end());
-    let full = boxed(&texts(&app, 40)).len();
-    assert_eq!(full, 6, "each line takes two rows here");
-    app.bg_screen("bash_1", "");
-    assert_eq!(boxed(&texts(&app, 40)).len(), full);
     // A screen taller than the box takes the whole box, and still keeps it.
     let tall: Vec<String> = (1..=24).map(|i| format!("row {i}")).collect();
     app.bg_screen("bash_1", &tall.join("\n"));
     assert_eq!(boxed(&texts(&app, 74)).len(), 10);
     app.bg_screen("bash_1", "one");
     assert_eq!(boxed(&texts(&app, 74)).len(), 10);
+}
+
+#[test]
+fn lines_dropped_from_the_kept_output_never_shrink_the_box() {
+    // Only the newest 16 KiB of a log is kept, and lines this long fill it
+    // with a handful: one longer still pushes several out at once.
+    let line = |id: usize, bytes: usize| format!("{id}{}\n", "x".repeat(bytes));
+    let output: String = (1..=8).map(|id| line(id, 2000)).collect();
+    let mut app = details_of(bare("api"), &output);
+    assert_eq!(boxed(&texts(&app, 74)).len(), 8);
+    assert!(!texts(&app, 74).join("\n").contains(" last "), "all of it");
+    app.bg_output("bash_1", &line(9, 6000));
+    let kept = app.background()[0].output.lines().count();
+    assert!(kept < 8, "some of them left: {kept}");
+    let rows = texts(&app, 74);
+    assert_eq!(boxed(&rows).len(), 8, "{rows:#?}");
+    // …and the lines that left count as hidden, though all the kept ones show.
+    assert!(
+        rows.iter()
+            .any(|row| row.contains(&format!(" last {kept} lines "))),
+        "{rows:#?}"
+    );
 }
 
 #[test]
@@ -740,6 +827,7 @@ fn both_pages_hug_their_frame() {
 #[test]
 fn every_row_fits_its_width() {
     let long = "x".repeat(300);
+    let wide = "世界👩‍💻".repeat(12);
     let shells = [
         (
             long.as_str(),
@@ -747,7 +835,7 @@ fn every_row_fits_its_width() {
             By::Agent("explore"),
             359_999,
         ),
-        ("世界你好 世界你好 世界你好", None, By::You, 5),
+        (wide.as_str(), None, By::You, 5),
     ];
     let mut second = list_of(&shells);
     highlighting(&mut second, 1);
@@ -755,7 +843,7 @@ fn every_row_fits_its_width() {
         list_of(&shells),
         second,
         details_of(shells[0], &long),
-        details_of(shells[1], "世界你好 世界你好 世界你好\n"),
+        details_of(shells[1], &format!("{wide}\n").repeat(11)),
     ];
     for width in 1..=100_u16 {
         for app in &pages {
@@ -767,6 +855,10 @@ fn every_row_fits_its_width() {
                     "{width} columns: {:?}",
                     plain(&line)
                 );
+                // The box is one straight-sided shape whatever is in it.
+                if width >= 12 && plain(&line).trim_start().starts_with(['╭', '│', '╰']) {
+                    assert_eq!(line.width(), usize::from(width) - 2, "{:?}", plain(&line));
+                }
             }
         }
     }

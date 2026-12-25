@@ -86,6 +86,7 @@ pub use self::agent::{
 pub(crate) use self::agent::{file_tool_header, tool_header_text};
 pub use self::archive::{ARCHIVE_EMPTY_NOTICE, ARCHIVED_NOTICE, ArchiveChoice, ArchiveConfirm};
 pub use self::ask::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
+pub(crate) use self::background::BG_OUTPUT_LINES;
 pub use self::background::{BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, Held};
 pub use self::backtrack::{Backtrack, CHECKPOINT_RESTORED_NOTICE, CHECKPOINT_REWOUND_NOTICE};
 pub(crate) use self::commands::starts_by_name;

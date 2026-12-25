@@ -430,6 +430,7 @@ fn detail_lines(
     };
     lines.extend(titled_box(
         HOOKS_COMMAND_LABEL,
+        None,
         wrap_output(command, titled_box_cols(width)),
         value,
         width,

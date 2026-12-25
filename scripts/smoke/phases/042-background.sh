@@ -149,7 +149,8 @@ done
 expect_has "$bg_row" -E '  ❯ sh .*bg\.sh   [0-9]+s' "the list's row does not say what runs and for how long"
 # The Ctrl+B hint had waited three seconds before the command was moved.
 expect_lacks "$bg_row" -E '   [0-2]s' "the list counts from the move to the background, not from the command's start"
-for expect in "Shell details" "Running for " " · started by you" "sh $BG_SCRIPT" "╭─ Output ─" "x to stop · ← to go back · Esc to close"; do
+for expect in "Shell details" "Running for " " · started by you" "sh $BG_SCRIPT" \
+	"╭─ Output ─" " last 10 lines ─╮" "x to stop · ← to go back · Esc to close"; do
 	expect_has "$bg_details_pane" -F "$expect" "the details page is missing '$expect'"
 done
 if [ -z "$bg_seq_after" ] || [ "$bg_seq_after" = "$bg_seq_before" ]; then

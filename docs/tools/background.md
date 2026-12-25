@@ -433,19 +433,30 @@ inside the band.
 - The command stands over its description with no labels, as the permission
   prompt shows the same two. It is never cut: it **wraps** with its own
   spacing (`wrap_output`), so the page's height depends on the width.
-- The output box holds the newest `BG_OUTPUT_ROWS` rows. They are display
-  rows: a line longer than the box **wraps** instead of losing its end, which
-  is often the part worth reading (a ping's `time=36.7 ms`), and tabs are
-  expanded (`expand_code_tabs`), since a tab paints as nothing. It is the box
-  `/hooks` draws a command in (`model_view::titled_box`), its label set in
-  the top border.
+- The output box holds the newest `BG_OUTPUT_ROWS` lines, **a row each**. A
+  line too wide for it keeps both ends around a `…` (`wrap::ellipsize_middle`),
+  since the last words are often the ones worth reading (a ping's
+  `time=36.7 ms`); it used to be cut at the border with no `…`. Wrapping
+  would show it whole, but long lines come in runs, from a ping, a build or a
+  JSON log, and wrapped they fill the box with three or four entries and
+  nothing lines up. The cost is a one-off long error, which loses its middle.
+- A terminal session's screen is cut at its right edge instead
+  (`BackgroundShell::is_screen`), as a narrower terminal would show it. Its
+  120 columns are a picture: cut in the middle, each row of `top` lost a
+  different stretch and the table fell apart. Tabs are expanded either way
+  (`expand_code_tabs`), since a tab paints as nothing.
+- The box is the one `/hooks` draws a command in (`model_view::titled_box`).
+  When there is more than it shows, the far end of its top border says so,
+  `last 10 lines`; on a narrow page that gives way before the label does.
+  Lines that already left the kept tail count too
+  (`BackgroundShell::output_trimmed`).
 - The box is as tall as its output, so a server that printed three lines gets
   three rows, and one that printed nothing gets the one that says
-  `No output yet`. It never gets shorter while the shell runs: a pipe's output
-  only grows, and for a terminal session, whose program may clear its screen
-  and draw it again, `BackgroundShell::tallest_screen` keeps the tallest
-  screen so far and the box keeps its rows. Without that, a `watch` or a
-  `tsc --watch` would move the hint up and down with every pass.
+  `No output yet`. It never gets shorter while the shell runs
+  (`BackgroundShell::most_lines`). Otherwise a `watch` or a `tsc --watch`,
+  which clears its screen to draw it again, would move the hint up and down
+  with every pass, and so would a log line of several kilobytes, which pushes
+  a few others out of the tail at once.
 - On a short terminal the box gives up rows first, down to
   `BG_OUTPUT_MIN_ROWS`, so the title, the state and the command stay on screen
   beside the latest output. A page still too tall flows (below), and its box

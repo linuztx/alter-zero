@@ -512,8 +512,12 @@ pub(super) const BG_STARTED_BY_YOU: &str = "started by you";
 pub(super) const BG_STARTED_BY_AGENT: &str = "started by the ";
 pub(super) const BG_AGENT_SUFFIX: &str = PERMISSION_AGENT_SUFFIX;
 
-/// The output box's label, set in its top border.
+/// The output box's label, set in its top border…
 pub(super) const BG_OUTPUT_LABEL: &str = "Output";
+
+/// …and what goes at the border's far end, before how many lines there are,
+/// when the shell has printed more than the box shows: `last 10 lines`.
+pub(super) const BG_OUTPUT_LAST: &str = "last ";
 
 /// What the box says until the shell prints something.
 pub(super) const BG_NO_OUTPUT: &str = "No output yet";
@@ -538,8 +542,8 @@ pub(super) const BG_RUNTIME_GAP: usize = HOOKS_DESC_GAP;
 /// while the clocks tick.
 pub(super) const BG_RUNTIME_COLS: usize = 7;
 
-/// The most rows of output the details page's box shows…
-pub(super) const BG_OUTPUT_ROWS: usize = 10;
+/// The most rows of output the details page's box shows, one a line…
+pub(super) const BG_OUTPUT_ROWS: usize = crate::app::BG_OUTPUT_LINES;
 
 /// …and the fewest it gives up to on a short terminal, before the page flows.
 pub(super) const BG_OUTPUT_MIN_ROWS: usize = 3;
