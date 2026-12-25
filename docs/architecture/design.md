@@ -1368,7 +1368,15 @@ of each.
    a height-only change moves the screen contents out from under the tracked
    viewport row (the emulator scrolls/clips to fit; repainting at the stale row
    leaves phantom input boxes — `term::resized` re-clamps the viewport like codex,
-   and the repaint reseats it; guarded by `smoke.sh` Phase 17). `App` retains a
+   and the repaint reseats it; guarded by `smoke.sh` Phase 17). A resize is heard
+   only once the `EventStream` exists, and a terminal is often sized moments after
+   the program in it starts (`docker run -it`, a window manager tiling the window
+   it has just opened), so the size is read after the startup read's answers
+   rather than before the question, and once more ahead of the loop's first read
+   (`InlineViewport::unheard_resize`): a size that landed in between is answered
+   as any resize. Read once and too early, it held until the next resize — a box
+   of the wrong width, or a blank screen in a terminal that began at no size
+   (Phase 210). `App` retains a
    `history: Vec<HistoryItem>` of finished messages *and
    tool calls* (kept for two reasons: this repaint, and listing tools in the Ctrl+O
    view) and `term::reflow` **purges scrollback + clears the whole screen** first

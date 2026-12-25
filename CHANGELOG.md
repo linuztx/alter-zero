@@ -103,6 +103,10 @@ release heading when a version is cut.
 - **Arabic, Hebrew, Khmer and half-width Japanese keep their last letters.** A
   full line could lose them past the right edge.
 
+- **A window resized while Alter Zero starts.** Under `docker run -it` or a
+  tiling window manager the first resize went unnoticed, and the box had the
+  wrong width, or the screen stayed blank, until the next one.
+
 - **Copied lines bring far fewer trailing spaces.** Every line in the
   scrollback used to carry the blanks that filled its row.
 

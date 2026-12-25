@@ -382,10 +382,6 @@ impl InlineViewport {
     /// [`init`]: InlineViewport::init
     fn init_in_raw_mode(min_height: u16, keyboard_enhanced: bool) -> io::Result<Self> {
         let mut backend = CrosstermBackend::new(Output::terminal()?);
-        let size = backend.size()?;
-        let screen = Rect::new(0, 0, size.width, size.height);
-
-        let height = min_height.clamp(1, size.height.max(1));
         // What graphics the environment says this terminal speaks, decided
         // *before* the cursor query so that one read can carry the question
         // the environment could not answer: where it leaves the half-block
@@ -415,7 +411,15 @@ impl InlineViewport {
             graphics: images::GraphicsReply::default(),
             typed: Vec::new(),
         };
-        let cursor = replies.cursor;
+        // Read once the terminal has answered, not before the question:
+        // `docker run -it` and a tiling window manager size a terminal moments
+        // after the program in it starts, and nothing hears a SIGWINCH yet
+        // (`unheard_resize`, `scripts/smoke.sh` Phase 210).
+        let size = backend.size()?;
+        let screen = Rect::new(0, 0, size.width, size.height);
+        let height = min_height.clamp(1, size.height.max(1));
+        // A screen that shrank since the answer kept its cursor on it.
+        let cursor_row = replies.cursor.y.min(size.height.saturating_sub(1));
         // Turn on bracketed paste so a real paste arrives as one `Event::Paste`
         // (a large one collapses to a `[Pasted Content N chars]` placeholder —
         // see docs/input/paste.md) instead of a burst of synthetic key presses. Like
@@ -448,9 +452,9 @@ impl InlineViewport {
         // the bottom, and anchor the viewport top to where the cursor ended up.
         let below = height.saturating_sub(1);
         backend.append_lines(below)?;
-        let available = size.height.saturating_sub(cursor.y).saturating_sub(1);
+        let available = size.height.saturating_sub(cursor_row).saturating_sub(1);
         let scrolled = below.saturating_sub(available);
-        let top = cursor.y.saturating_sub(scrolled);
+        let top = cursor_row.saturating_sub(scrolled);
 
         let view = Rect::new(0, top, size.width, height);
         // Anything still undetected degrades to unicode half-blocks, which are
@@ -1399,6 +1403,19 @@ impl InlineViewport {
         // anyway (`docs/rendering/images.md`).
         self.images.invalidate();
         Ok(())
+    }
+
+    /// The terminal's size, when it is no longer the one this viewport knows.
+    ///
+    /// A resize is an event of the `EventStream`, which hears `SIGWINCH` only
+    /// from its creation on. One that lands while the app is still starting
+    /// is therefore lost, so the loop asks once, before its first read
+    /// (`docs/architecture/design.md`, the third invariant).
+    #[must_use]
+    pub fn unheard_resize(&self) -> Option<(u16, u16)> {
+        let size = self.backend.size().ok()?;
+        ((size.width, size.height) != (self.screen.width, self.screen.height))
+            .then_some((size.width, size.height))
     }
 
     /// Note a new terminal size. Returns whether the size changed at all — any
