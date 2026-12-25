@@ -5,6 +5,7 @@
 //! The model list aligns its columns like `/settings`. It shares the search
 //! field with `/skills` and the width-aware key guide with `/plugins`.
 
+use super::layout::field_tail;
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize, ellipsize_middle, spans_cols, wrap_text};
 use super::*;
@@ -138,27 +139,27 @@ pub(super) fn age_text(seconds: i64) -> String {
     }
 }
 
-/// A picker's `❯` search line, carrying what was typed.
-pub(super) fn search_line(query: &str) -> Line<'static> {
+/// A picker's `❯` search line, carrying what was typed — the end of it on
+/// a row too narrow for it all ([`visible_query`]).
+pub(super) fn search_line(query: &str, width: u16) -> Line<'static> {
     Line::from(vec![
         Span::raw(MODEL_INDENT),
         Span::styled(MODEL_PROMPT, Style::new().fg(model_selected_color())),
-        Span::raw(query.to_string()),
+        Span::raw(visible_query(query, width).to_string()),
     ])
 }
 
-/// The visible end of the search, leaving a cell after it for the caret.
-/// The paint and the cursor seat use the same slice on a narrow terminal.
+/// What a `❯` field shows of the text typed into it at `width` — a search,
+/// a server's address, a key's dots. The paint and the cursor seat use the
+/// same slice on a narrow terminal.
 pub(super) fn visible_query(query: &str, width: u16) -> &str {
-    let room = usize::from(width).saturating_sub(cols(MODEL_INDENT) + cols(MODEL_PROMPT) + 1);
-    let (range, _) = super::mcp_view::field_window(query, query.len(), room);
-    &query[range]
+    field_tail(query, cols(MODEL_INDENT) + cols(MODEL_PROMPT), width)
 }
 
 /// The `/skills` and `/model` search field. A dim suggestion occupies
 /// the empty field without counting towards the cursor position.
 pub(super) fn search_field(query: &str, placeholder: &str, width: u16) -> Line<'static> {
-    let mut line = search_line(visible_query(query, width));
+    let mut line = search_line(query, width);
     if query.is_empty() {
         let room = usize::from(width).saturating_sub(spans_cols(&line.spans));
         line.push_span(Span::styled(

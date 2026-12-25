@@ -482,6 +482,68 @@ fn the_search_cursor_clamps_inside_a_narrow_terminal() {
 }
 
 #[test]
+fn a_long_history_search_keeps_its_end_at_the_caret() {
+    // Ctrl+R's row under the box: a query longer than it ran past the edge,
+    // the caret pinned in the last column.
+    for (what, history) in [("a match", LONG_TEXT), ("no match", "git status")] {
+        let app = searching(&[history], LONG_TEXT);
+        for width in [24_u16, 40, 87] {
+            let (field, x) = painted_caret_row(&app, width);
+            let before: String = field.chars().take(usize::from(x)).collect();
+            assert!(
+                before.ends_with("89"),
+                "{what} at {width}: the caret at {x}: {field:?}"
+            );
+            assert!(x + 1 < width, "{what} at {width}: {field:?}");
+        }
+    }
+}
+
+/// The row the caret stands on in the live region of a `width`-column
+/// terminal, and its column there.
+fn painted_caret_row(app: &App, width: u16) -> (String, u16) {
+    let area = Rect::new(0, 0, width, 40);
+    let mut buf = buffer(width, area.height);
+    render_live(area, &mut buf, app);
+    let (x, y) = cursor_position(area, app);
+    (row(&buf, y, width), x)
+}
+
+#[test]
+fn every_search_line_keeps_the_end_of_a_long_query_at_its_caret() {
+    // `/model` and `/skills` scrolled a query wider than its row. The others
+    // cut it at the terminal's edge, with the caret on the last character
+    // that fitted and everything typed after it out of sight.
+    type Open = fn(&mut App);
+    let pickers: [(&str, Open); 6] = [
+        ("/model", |app| {
+            app.open_model_picker("x");
+            app.set_models(three_models());
+        }),
+        ("/settings", App::open_settings),
+        ("/theme", App::open_theme_picker),
+        ("/mascot", App::open_mascot_picker),
+        ("/spinner", App::open_spinner_picker),
+        ("/plugins", |app| {
+            app.open_plugins_menu(true, crate::plugins::PluginCatalog::default());
+        }),
+    ];
+    for (what, open) in pickers {
+        let mut app = App::new();
+        open(&mut app);
+        type_into(&mut app, LONG_TEXT);
+        assert_field_ends_at_its_caret(what, &app, "-6789");
+    }
+    for (what, mut app) in [
+        ("/login's providers", login_app_provider()),
+        ("/login's subscriptions", login_app_subscription()),
+    ] {
+        type_into(&mut app, LONG_TEXT);
+        assert_field_ends_at_its_caret(what, &app, "-6789");
+    }
+}
+
+#[test]
 fn all_failed_picker_height_covers_each_error_row() {
     let mut app = App::new();
     app.open_model_picker("x");

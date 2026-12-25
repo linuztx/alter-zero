@@ -137,6 +137,15 @@ Every field that takes text sizes itself through the helper — the composer,
 the ask modal's entries, Tab's amend field, `/secrets`' form and `/plugins`'
 add page — so none of them can disagree.
 
+A field of one row has nowhere to wrap, so it shows the end being typed
+(`ui::layout::field_tail`) with the caret in the same cell of its own. That is
+every search line (`/model`, `/settings`, `/theme`, `/login` and the rest,
+`/resume`'s and Ctrl+R's), `/login`'s key, server address and access token, and
+`/mcp`'s sign-in fields. They used to show the start: past the row's end a
+search went on narrowing by words nobody could see, a pasted key stopped
+growing under a caret parked on its last dot, and a mistake at the end of an
+address was out of sight.
+
 ### Cursor ↔ (row, col)
 
 - **cursor → (row, col)** (`cursor_row_col`): the row is the *last* wrapped row

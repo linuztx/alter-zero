@@ -74,6 +74,11 @@ release heading when a version is cut.
   1,000 characters it arrived as `[Pasted Content 1500 chars]`, and a leading
   `!` was dropped.
 
+- **You can see what you are typing in every field.** A long search, API key,
+  server address or token showed its start and hid the end you were typing.
+  Long feedback and long answers scroll in their own field, so the question
+  above them stays on screen.
+
 - **Arabic, Hebrew, Khmer and half-width Japanese keep their last letters.** A
   full line could lose them past the right edge.
 

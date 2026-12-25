@@ -17,6 +17,7 @@ use std::path::Path;
 use crate::app::{CLOCK_TIME_FORMAT, local_datetime};
 
 use super::header::page_title_line;
+use super::layout::field_tail;
 use super::menu::centered_window_rows;
 use super::model_view::{model_overflow_row_at, model_placeholder_row};
 use super::theme::*;
@@ -171,8 +172,9 @@ fn search_line(picker: &ResumePicker, width: u16) -> Line<'static> {
         spans.push(Span::styled(RESUME_SEARCH_PLACEHOLDER, dim));
     } else {
         spans.push(Span::styled(RESUME_SEARCH_PROMPT, dim));
+        let lead = cols(RESUME_INDENT) + cols(RESUME_SEARCH_PROMPT);
         spans.push(Span::styled(
-            query.to_string(),
+            field_tail(query, lead, width).to_string(),
             Style::new().fg(search_query_color()),
         ));
     }

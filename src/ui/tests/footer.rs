@@ -1403,6 +1403,7 @@ fn the_search_line_shows_accept_hints_on_a_match() {
             .history_search
             .as_ref()
             .unwrap(),
+        80,
     );
     let text = plain(&line);
     assert_eq!(text, "  reverse-i-search: git  enter accept · esc cancel");
@@ -1427,6 +1428,7 @@ fn the_search_line_shows_no_match_in_red() {
             .history_search
             .as_ref()
             .unwrap(),
+        80,
     );
     assert_eq!(plain(&line), "  reverse-i-search: zzz  no match");
     let no_match = line.spans.last().unwrap();
@@ -1440,6 +1442,7 @@ fn the_search_line_is_bare_while_idle() {
             .history_search
             .as_ref()
             .unwrap(),
+        80,
     );
     assert_eq!(plain(&line), "  reverse-i-search: ");
 }

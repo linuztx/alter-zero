@@ -267,11 +267,10 @@ page — is drawn in the composer's place.
   `model_view::picker_page` over `picker_header`, the `❯` search line, the
   window, counter, detail and hint. Typing filters. `/skills`, `/login`'s
   lists and `/logout` are one page (`StatusListPage`). Their search field and
-  `/model`'s suggest what to type and scroll with the caret; they and
-  `/settings` match a row's description too. `/model` aligns dim provider
-  tags four spaces past the longest visible id, narrows that gap before
-  cutting an id in the middle, and keeps its capability facts whole as the
-  window shrinks to three.
+  `/model`'s suggest what to type; they and `/settings` match a row's
+  description too. `/model` aligns dim provider tags four spaces past the
+  longest visible id, narrows that gap before cutting an id in the middle,
+  and keeps its capability facts whole as the window shrinks to three.
   **Terminal title** follows **Thread title** in `/settings`
   (`docs/screen/terminal-title.md`).
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,

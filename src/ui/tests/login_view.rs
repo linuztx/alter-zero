@@ -2137,6 +2137,27 @@ fn the_caret_follows_the_typed_address_then_the_token() {
 }
 
 #[test]
+fn a_long_key_address_or_token_keeps_its_end_at_the_caret() {
+    // An API key is longer than most terminals are wide: its dots ran to the
+    // last column with the caret on the last of them, and an address lost
+    // the end being typed.
+    let mut key = login_app_provider();
+    key.key_onboarding.as_mut().unwrap().step = KeyStep::Key;
+    type_into(&mut key, LONG_TEXT);
+    assert_field_ends_at_its_caret("the key", &key, "•••••");
+    let mut address = login_app_server("lmstudio");
+    type_into(&mut address, LONG_TEXT);
+    assert_field_ends_at_its_caret("the address", &address, "-6789");
+    let mut token = login_app_server("lmstudio");
+    server_mut(&mut token).token_for = Some(crate::app::TokenAsk {
+        host: "gpu-box".into(),
+        reason: "LM Studio at gpu-box:1234 wants an API token.".into(),
+    });
+    type_into(&mut token, LONG_TEXT);
+    assert_field_ends_at_its_caret("the token", &token, "•••••");
+}
+
+#[test]
 fn every_server_page_hugs_its_frame_and_never_stacks_blanks() {
     let mut testing = login_app_server("lmstudio");
     server_mut(&mut testing).testing = Some(crate::app::ServerTest::default());

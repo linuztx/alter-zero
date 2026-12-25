@@ -290,6 +290,18 @@ pub(super) fn text_field_width(cells: u16) -> u16 {
     cells.saturating_sub(CURSOR_COLUMN + FIELD_EDGE).max(1)
 }
 
+/// The end of a one-line field's `text` that shows on a row `width` columns
+/// wide, past the `lead` columns of its inset and prompt: all of it while it
+/// fits [`text_field_width`], so the last character typed is always in sight
+/// with the caret in a cell of its own after it. The paint and the caret's
+/// seat read this one slice.
+pub(super) fn field_tail(text: &str, lead: usize, width: u16) -> &str {
+    let lead = u16::try_from(lead).unwrap_or(u16::MAX);
+    let room = usize::from(text_field_width(width.saturating_sub(lead)));
+    let (shown, _) = super::mcp_view::field_window(text, text.len(), room);
+    &text[shown]
+}
+
 /// Height of the bottom live region for the current `input` at this terminal
 /// size: the streaming strip (the status and/or preview slots, and the
 /// `hang_rows` under the status line — see `strip_rows` for how they size
@@ -1137,39 +1149,40 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     let search_line = if let Some(picker) = &app.model_picker {
         Some((
             super::model_view::model_view_lines(picker, area.width, area.height),
-            super::model_view::visible_query(&picker.query, area.width),
+            &picker.query,
         ))
     } else if let Some(picker) = &app.settings_picker {
         Some((
             super::settings_view::settings_view_lines(app, area.width, area.height),
-            picker.query.as_str(),
+            &picker.query,
         ))
     } else if let Some(picker) = &app.mascot_picker {
         Some((
             super::mascot_view::mascot_view_lines(app, area.width, area.height),
-            picker.query.as_str(),
+            &picker.query,
         ))
     } else if let Some(picker) = &app.spinner_picker {
         Some((
             super::spinner_view::spinner_view_lines(app, area.width, area.height),
-            picker.query.as_str(),
+            &picker.query,
         ))
     } else if let Some(picker) = &app.theme_picker {
         Some((
             super::theme_view::theme_view_lines(app, area.width, area.height),
-            picker.query.as_str(),
+            &picker.query,
         ))
     } else {
         app.skills_menu.as_ref().map(|menu| {
             (
                 super::skills_view::skills_view_lines(app, area.width, area.height),
-                super::model_view::visible_query(&menu.query, area.width),
+                &menu.query,
             )
         })
     };
     if let Some((lines, query)) = search_line {
         let rows = u16::try_from(lines.len()).unwrap_or(u16::MAX);
         let [_, body] = view_split(area, rows);
+        let query = super::model_view::visible_query(query, area.width);
         let x = cols(MODEL_INDENT) + cols(MODEL_PROMPT) + cols(query);
         let x = area.x + (x.min(usize::from(area.width.saturating_sub(1))) as u16);
         let search = super::model_view::view_prompt_row(&lines).unwrap_or(0);
@@ -1334,9 +1347,12 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
             // frame's top, off the code and out of the way of the countdown's
             // redraws.
             KeyStep::Device => (0, DEVICE_CURSOR_ROW),
-            // One mask glyph per key character sits after the prompt.
+            // The mask glyphs the field shows sit after the prompt.
             KeyStep::Key => (
-                onboarding.key_input.chars().count(),
+                cols(&super::login_view::masked(
+                    &onboarding.key_input,
+                    area.width,
+                )),
                 prompt.unwrap_or(DEVICE_CURSOR_ROW),
             ),
             // After what the search line shows: a long query scrolls there.
@@ -1344,14 +1360,14 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
                 let shown = super::model_view::visible_query(&onboarding.query, area.width);
                 (cols(shown), prompt.unwrap_or(DEVICE_CURSOR_ROW))
             }
-            // After what was typed: the address as typed, or one mask glyph
-            // per token character.
+            // After what the field shows: the address as typed, or the
+            // token's mask.
             KeyStep::Server => {
                 let typed = onboarding.server.as_ref().map_or(0, |page| {
                     if page.asks_for_token() {
-                        page.token.chars().count()
+                        cols(&super::login_view::masked(&page.token, area.width))
                     } else {
-                        cols(&page.address)
+                        cols(super::model_view::visible_query(&page.address, area.width))
                     }
                 });
                 (typed, prompt.unwrap_or(DEVICE_CURSOR_ROW))
@@ -1393,7 +1409,8 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
             agent_rows,
         );
         if footer_area.height > 0 && footer_area.width > 0 {
-            let x = (cols(FOOTER_INDENT) + cols(SEARCH_PROMPT) + cols(&search.query))
+            let query = super::footer::shown_search(search, footer_area.width);
+            let x = (cols(FOOTER_INDENT) + cols(SEARCH_PROMPT) + cols(query))
                 .min(usize::from(footer_area.width.saturating_sub(1))) as u16;
             return (footer_area.x.saturating_add(x), footer_area.y);
         }
