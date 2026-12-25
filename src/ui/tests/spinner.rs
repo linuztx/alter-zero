@@ -7,7 +7,7 @@ use crate::ui::palette::with_theme;
 use crate::ui::spinner::spinner_spans;
 use crate::ui::theme::{
     SPINNER_BARS, SPINNER_SPARKLE_STARS, SPINNER_TRACK_CELLS, header_gradient_at,
-    spinner_unlit_color,
+    header_gradient_end, header_gradient_start, spinner_ember_color, status_detail_color,
 };
 use crate::ui::wrap::cols;
 
@@ -36,28 +36,41 @@ fn frame(spinner: Spinner, ms: u64) -> String {
         .to_string()
 }
 
+/// Which cells at `ms` no light has touched: they wear the line's own dim,
+/// the metrics' beside them.
+fn at_rest(spinner: Spinner, ms: u64) -> Vec<bool> {
+    spans(spinner, ms)
+        .iter()
+        .map(|span| span.style.fg == Some(status_detail_color()))
+        .collect()
+}
+
 /// How lit each cell is at `ms`: 1 on the banner's wash where the cell
-/// stands, 0 on the unlit ink, read back off the colour. A colour that is no
-/// blend of the two fails here.
+/// stands, 0 on the ember it goes out to or [`at_rest`], read back off the
+/// colour. A colour that is no blend of the two, nor the dim, fails here.
 fn lights(spinner: Spinner, ms: u64) -> Vec<f32> {
     let spans = spans(spinner, ms);
     spans
         .iter()
+        .zip(at_rest(spinner, ms))
         .enumerate()
-        .map(|(i, span)| {
+        .map(|(i, (span, at_rest))| {
+            if at_rest {
+                return 0.0;
+            }
             let channels = |color: Color| {
                 let (r, g, b) = rgb_of(color);
                 [r, g, b].map(f32::from)
             };
             let ink = channels(span.style.fg.expect("a coloured cell"));
-            let unlit = channels(spinner_unlit_color());
+            let ember = channels(spinner_ember_color());
             let wash = channels(header_gradient_at(i, spans.len()));
             let widest = (0..3)
-                .max_by_key(|&c| (wash[c] - unlit[c]).abs() as u32)
+                .max_by_key(|&c| (wash[c] - ember[c]).abs() as u32)
                 .expect("three channels");
-            let light = (ink[widest] - unlit[widest]) / (wash[widest] - unlit[widest]);
+            let light = (ink[widest] - ember[widest]) / (wash[widest] - ember[widest]);
             for c in 0..3 {
-                let blend = unlit[c] + (wash[c] - unlit[c]) * light;
+                let blend = ember[c] + (wash[c] - ember[c]) * light;
                 assert!(
                     (ink[c] - blend).abs() <= 2.0,
                     "{spinner:?} at {ms} ms, cell {i}: {ink:?} is off the wash"
@@ -152,9 +165,10 @@ fn the_styles_draw_in_dots_and_bars_and_the_sparkle_alone_in_stars() {
 #[test]
 fn every_style_wears_the_banners_wash() {
     // Accent on the left, link blue on the right, whatever the width, and
-    // every cell somewhere between that and the unlit ink (`lights` holds
-    // it): the spinner follows `/theme` with the verb beside it. None is
-    // bold, which would smear the dots and brighten the sixteen colours.
+    // every cell a light touches somewhere between that and the ember it goes
+    // out to (`lights` holds it): the spinner follows `/theme` with the verb
+    // beside it. None is bold, which would smear the dots and brighten the
+    // sixteen colours.
     for theme in Theme::ALL.into_iter().filter(|&t| t != Theme::Ansi) {
         with_theme(theme, || {
             for spinner in Spinner::ALL {
@@ -178,6 +192,28 @@ fn every_style_wears_the_banners_wash() {
 }
 
 #[test]
+fn the_terminal_theme_draws_every_style_in_the_terminals_own_colours() {
+    // `ansi` has no shades to blend, so a light steps there: lit, its cell is
+    // the accent or the link, and out, it is the grey its surroundings are.
+    with_theme(Theme::Ansi, || {
+        let own = [
+            header_gradient_start(),
+            header_gradient_end(),
+            spinner_ember_color(),
+            status_detail_color(),
+        ];
+        for spinner in Spinner::ALL {
+            for ms in clock(6_000) {
+                for span in spans(spinner, ms) {
+                    let ink = span.style.fg.expect("a coloured cell");
+                    assert!(own.contains(&ink), "{spinner:?} at {ms} ms: {ink:?}");
+                }
+            }
+        }
+    });
+}
+
+#[test]
 fn no_style_ever_goes_blank() {
     // An empty spinner is a verb hanging off a gap: it reads as broken, so
     // a comet's tail is still burning out as the next one comes in.
@@ -190,28 +226,26 @@ fn no_style_ever_goes_blank() {
 }
 
 #[test]
-fn every_style_keeps_moving_in_every_theme() {
-    // The terminal's own sixteen colours have no shades between them, so a
-    // blend steps there (`wrap::blend_color`): a style that moved by light
-    // alone would stand still in that theme for good.
-    for theme in Theme::ALL {
-        with_theme(theme, || {
-            for spinner in Spinner::ALL {
-                let mut moved_at = 0;
-                let mut last = spans(spinner, 0);
-                for ms in clock(12_000) {
-                    let now = spans(spinner, ms);
-                    if now != last {
-                        moved_at = ms;
-                        last = now;
-                    }
-                    assert!(
-                        ms - moved_at < 2_000,
-                        "{theme:?}: {spinner:?} stood still from {moved_at} ms"
-                    );
-                }
+fn no_style_ever_stands_still() {
+    // Slow is not stopped: a spinner is there to say the turn is alive, and
+    // one that holds a shape for half a second says it hung. By shape alone,
+    // since the terminal's own sixteen colours have no shades between them
+    // (`wrap::blend_color` steps there) and a style that moved by light would
+    // stand still in that theme for good.
+    for spinner in Spinner::ALL {
+        let mut moved_at = 0;
+        let mut last = frame(spinner, 0);
+        for ms in clock(12_000) {
+            let now = frame(spinner, ms);
+            if now != last {
+                moved_at = ms;
+                last = now;
             }
-        });
+            assert!(
+                ms - moved_at < 300,
+                "{spinner:?} stood still from {moved_at} ms"
+            );
+        }
     }
 }
 
@@ -411,11 +445,13 @@ fn the_gravity_ball_hops_along_the_floor_and_lands_at_each_wall() {
             "the floor runs under every frame: {ms} ms"
         );
     }
-    let at_rest = lights(Spinner::Gravity, 0);
-    assert!(at_rest[0] > 0.97, "the ball is lit: {at_rest:?}");
-    assert!(
-        at_rest[1..].iter().all(|&l| l < 0.03),
-        "the bare floor is not: {at_rest:?}"
+    let ball = lights(Spinner::Gravity, 0)[0];
+    assert!(ball > 0.97, "the ball is lit: {ball}");
+    let floor = [false, true, true, true, true, true, true, true];
+    assert_eq!(
+        at_rest(Spinner::Gravity, 0),
+        floor,
+        "the bare floor wears the line's dim: an ember's ink is too faint to stand on"
     );
 }
 

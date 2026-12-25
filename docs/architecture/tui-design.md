@@ -101,7 +101,7 @@ Reach for the role, then for the accessor a sibling already uses.
 | `purple` | reasoning: `Thinking for`, the thinking and speed modes (`status_thinking_color()`) |
 | `diff_add_bg` / `diff_del_bg` | an added or removed row's ground |
 | `diff_add_mark_bg` / `diff_del_mark_bg` | the characters that actually changed |
-| `pulse_dim` | the ink a spinner fades to (`spinner_unlit_color()`) |
+| `ember` | the ink a spinner fades out to (`spinner_ember_color()`) |
 | `shine` | light on the banner mascot: a sweep, a glint, a glow, a spark or mark beside it (`mascot_shine_color()`) |
 | `code` | the syntax theme of code blocks and file cells |
 

@@ -84,10 +84,10 @@ pub(super) struct Palette {
     pub diff_del_bg: Color,
     pub diff_add_mark_bg: Color,
     pub diff_del_mark_bg: Color,
-    /// The ink a spinner style fades to, whichever style it is
-    /// (`docs/screen/spinner.md`): the floor under the `gravity` ball, the end
-    /// of a comet's tail. Lit, it wears the wash from `accent` to `link`.
-    pub pulse_dim: Color,
+    /// What a spinner's light goes out to, whichever style it is
+    /// (`docs/screen/spinner.md` *Colour*): the end of a comet's tail. Lit, it
+    /// wears the wash from `accent` to `link`; what stays put wears `dim`.
+    pub ember: Color,
     /// The **light** that crosses the banner mascot — its sweep, a glint,
     /// a glow, a spark beside it (`docs/screen/mascot-animation.md` *Light*):
     /// the brightest the theme can lay on its ink, so light reads as light
@@ -126,7 +126,7 @@ const MOCHA: Palette = Palette {
     diff_del_bg: Color::Rgb(0x44, 0x32, 0x44),
     diff_add_mark_bg: Color::Rgb(0x57, 0x71, 0x5E),
     diff_del_mark_bg: Color::Rgb(0x77, 0x4C, 0x61),
-    pulse_dim: Color::Rgb(0x58, 0x5B, 0x70),
+    ember: Color::Rgb(0x58, 0x5B, 0x70),
     shine: Color::Rgb(0xFF, 0xFF, 0xFF),
     code: CodeTheme::CatppuccinMocha,
 };
@@ -151,7 +151,7 @@ const MACCHIATO: Palette = Palette {
     diff_del_bg: Color::Rgb(0x48, 0x38, 0x4B),
     diff_add_mark_bg: Color::Rgb(0x5B, 0x72, 0x60),
     diff_del_mark_bg: Color::Rgb(0x78, 0x4F, 0x61),
-    pulse_dim: Color::Rgb(0x5B, 0x60, 0x78),
+    ember: Color::Rgb(0x5B, 0x60, 0x78),
     shine: Color::Rgb(0xFF, 0xFF, 0xFF),
     code: CodeTheme::CatppuccinMacchiato,
 };
@@ -176,7 +176,7 @@ const FRAPPE: Palette = Palette {
     diff_del_bg: Color::Rgb(0x51, 0x42, 0x51),
     diff_add_mark_bg: Color::Rgb(0x62, 0x76, 0x62),
     diff_del_mark_bg: Color::Rgb(0x7D, 0x55, 0x60),
-    pulse_dim: Color::Rgb(0x62, 0x68, 0x80),
+    ember: Color::Rgb(0x62, 0x68, 0x80),
     shine: Color::Rgb(0xFF, 0xFF, 0xFF),
     code: CodeTheme::CatppuccinFrappe,
 };
@@ -204,7 +204,7 @@ const LATTE: Palette = Palette {
     diff_del_bg: Color::Rgb(0xEA, 0xC8, 0xD3),
     diff_add_mark_bg: Color::Rgb(0xA6, 0xCF, 0xA0),
     diff_del_mark_bg: Color::Rgb(0xE3, 0x92, 0xA6),
-    pulse_dim: Color::Rgb(0xAC, 0xB0, 0xBE),
+    ember: Color::Rgb(0xAC, 0xB0, 0xBE),
     shine: Color::Rgb(0x4C, 0x4F, 0x69),
     code: CodeTheme::CatppuccinLatte,
 };
@@ -234,7 +234,7 @@ const ONE_DARK: Palette = Palette {
     diff_del_bg: Color::Rgb(0x4A, 0x22, 0x1D),
     diff_add_mark_bg: Color::Rgb(0x2E, 0x6F, 0x3E),
     diff_del_mark_bg: Color::Rgb(0x8B, 0x2F, 0x27),
-    pulse_dim: Color::Rgb(0x4A, 0x4A, 0x4A),
+    ember: Color::Rgb(0x4A, 0x4A, 0x4A),
     shine: Color::Rgb(0xFF, 0xFF, 0xFF),
     code: CodeTheme::OneDark,
 };
@@ -260,7 +260,7 @@ const DRACULA: Palette = Palette {
     diff_del_bg: Color::Rgb(0x4F, 0x32, 0x3C),
     diff_add_mark_bg: Color::Rgb(0x39, 0x81, 0x53),
     diff_del_mark_bg: Color::Rgb(0x82, 0x3C, 0x43),
-    pulse_dim: Color::Rgb(0x44, 0x47, 0x5A),
+    ember: Color::Rgb(0x44, 0x47, 0x5A),
     shine: Color::Rgb(0xFF, 0xFF, 0xFF),
     code: CodeTheme::Dracula,
 };
@@ -286,7 +286,7 @@ const NORD: Palette = Palette {
     diff_del_bg: Color::Rgb(0x48, 0x3C, 0x48),
     diff_add_mark_bg: Color::Rgb(0x5F, 0x6E, 0x60),
     diff_del_mark_bg: Color::Rgb(0x6B, 0x47, 0x52),
-    pulse_dim: Color::Rgb(0x4C, 0x56, 0x6A),
+    ember: Color::Rgb(0x4C, 0x56, 0x6A),
     shine: Color::Rgb(0xFF, 0xFF, 0xFF),
     code: CodeTheme::Nord,
 };
@@ -312,7 +312,7 @@ const GRUVBOX: Palette = Palette {
     diff_del_bg: Color::Rgb(0x4E, 0x2E, 0x2A),
     diff_add_mark_bg: Color::Rgb(0x64, 0x66, 0x27),
     diff_del_mark_bg: Color::Rgb(0x81, 0x36, 0x2D),
-    pulse_dim: Color::Rgb(0x66, 0x5C, 0x54),
+    ember: Color::Rgb(0x66, 0x5C, 0x54),
     shine: Color::Rgb(0xFB, 0xF1, 0xC7),
     code: CodeTheme::GruvboxDark,
 };
@@ -340,7 +340,7 @@ const SOLARIZED: Palette = Palette {
     diff_del_bg: Color::Rgb(0x37, 0x2D, 0x34),
     diff_add_mark_bg: Color::Rgb(0x42, 0x62, 0x1B),
     diff_del_mark_bg: Color::Rgb(0x6E, 0x2E, 0x32),
-    pulse_dim: Color::Rgb(0x3F, 0x5A, 0x60),
+    ember: Color::Rgb(0x3F, 0x5A, 0x60),
     shine: Color::Rgb(0xFD, 0xF6, 0xE3),
     code: CodeTheme::SolarizedDark,
 };
@@ -367,7 +367,7 @@ const MONOKAI: Palette = Palette {
     diff_del_bg: Color::Rgb(0x4D, 0x28, 0x30),
     diff_add_mark_bg: Color::Rgb(0x5C, 0x76, 0x27),
     diff_del_mark_bg: Color::Rgb(0x7F, 0x27, 0x44),
-    pulse_dim: Color::Rgb(0x49, 0x48, 0x3E),
+    ember: Color::Rgb(0x49, 0x48, 0x3E),
     shine: Color::Rgb(0xFF, 0xFF, 0xFF),
     code: CodeTheme::Monokai,
 };
@@ -400,7 +400,7 @@ const ANSI: Palette = Palette {
     diff_del_bg: Color::Reset,
     diff_add_mark_bg: Color::DarkGray,
     diff_del_mark_bg: Color::DarkGray,
-    pulse_dim: Color::DarkGray,
+    ember: Color::DarkGray,
     shine: Color::Reset,
     code: CodeTheme::Ansi,
 };

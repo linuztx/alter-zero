@@ -3220,17 +3220,18 @@ pub(super) const SPINNER_TRACK_CELLS: usize = 8;
 /// touch the row above.
 pub(super) const SPINNER_BARS: [char; 7] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇'];
 
-/// The ink a spinner's light goes down to: gravity's floor, the end of a
-/// comet's tail. Lit all the way, a cell wears the banner's wash where it
-/// stands ([`header_gradient_at`]).
-pub(super) fn spinner_unlit_color() -> Color {
-    palette().pulse_dim
+/// What a spinner's light goes out to: the end of a comet's tail. Lit all the
+/// way, a cell wears the banner's wash where it stands
+/// ([`header_gradient_at`]). It is too faint for anything that stays: a floor
+/// wears the line's own dim ([`status_detail_color`]).
+pub(super) fn spinner_ember_color() -> Color {
+    palette().ember
 }
 
 /// How lit the low part of a moving shape stays, of 1: a trough, a strand
 /// passing the other, a bar between beats. Under the crest by a good way, and
 /// still plainly there.
-pub(super) const SPINNER_REST_LIGHT: f32 = 0.3;
+pub(super) const SPINNER_LOW_LIGHT: f32 = 0.3;
 
 /// `tide`: how long its one swell takes to roll the length of the track.
 pub(super) const SPINNER_TIDE_ROLL: Duration = Duration::from_millis(3_400);

@@ -130,7 +130,7 @@ fn one_dark_is_the_original_look_value_for_value() {
         assert_eq!(tool_diff_del_bg(), Color::Rgb(0x4A, 0x22, 0x1D));
         assert_eq!(tool_diff_add_mark_bg(), Color::Rgb(0x2E, 0x6F, 0x3E));
         assert_eq!(tool_diff_del_mark_bg(), Color::Rgb(0x8B, 0x2F, 0x27));
-        assert_eq!(spinner_unlit_color(), Color::Rgb(0x4A, 0x4A, 0x4A));
+        assert_eq!(spinner_ember_color(), Color::Rgb(0x4A, 0x4A, 0x4A));
         assert_eq!(header_gradient_start(), Color::Rgb(0x56, 0xB6, 0xC2));
         assert_eq!(header_gradient_end(), Color::Rgb(0x61, 0xAF, 0xEF));
         assert_eq!(palette().code, CodeTheme::OneDark);
@@ -159,7 +159,7 @@ fn the_ansi_theme_names_no_rgb_colour_anywhere() {
         p.diff_del_bg,
         p.diff_add_mark_bg,
         p.diff_del_mark_bg,
-        p.pulse_dim,
+        p.ember,
     ];
     for color in every {
         assert!(
@@ -202,8 +202,8 @@ fn the_light_theme_inverts_the_inks_and_the_tints() {
         "pale diff tints under dark text"
     );
     assert!(
-        luma(p.pulse_dim) > luma(p.dim),
-        "on a light ground a spinner's unlit end is the paler colour"
+        luma(p.ember) > luma(p.dim),
+        "on a light ground the ember a light goes out to is the paler grey"
     );
     for theme in Theme::ALL
         .iter()
@@ -213,6 +213,10 @@ fn the_light_theme_inverts_the_inks_and_the_tints() {
         assert!(
             luma(p.text) > luma(p.user_bg),
             "{theme:?}: a dark theme's ink is lighter than its bubble"
+        );
+        assert!(
+            luma(p.ember) < luma(p.dim),
+            "{theme:?}: a light that has gone out is fainter than what never had one"
         );
     }
 }

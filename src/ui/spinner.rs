@@ -4,10 +4,10 @@
 //! A style is a pure function from the turn's clock to a row of cells, each a
 //! glyph and how lit it is, drawn in dots ([`Canvas`]), in bars ([`bar`]) or,
 //! for the [`sparkle`], as a star. [`spinner_spans`] is the one place light
-//! becomes colour: the banner's wash where the cell stands, fading to one
-//! unlit ink, so every style follows `/theme` and matches the verb beside it.
-//! How fast each one goes and how far it reaches is in `theme` (*The spinner
-//! styles*).
+//! becomes colour: the banner's wash where the cell stands, going out to one
+//! faint ember, so every style follows `/theme` and matches the verb beside
+//! it. What no light touches wears the line's own dim. How fast each one goes
+//! and how far it reaches is in `theme` (*The spinner styles*).
 
 use std::f32::consts::TAU;
 
@@ -20,8 +20,9 @@ use crate::app::Spinner;
 /// One cell of a frame.
 struct LitCell {
     glyph: char,
-    /// From 0, the unlit ink, to 1, the banner's wash.
-    light: f32,
+    /// From 0, gone out, to 1, the banner's wash. `None` where there is no
+    /// light to go out: the floor under a ball.
+    light: Option<f32>,
 }
 
 /// The spinner opening the status line in the session's `spinner` style,
@@ -50,7 +51,9 @@ pub(super) fn spinner_spans(spinner: Spinner, elapsed: Duration) -> Vec<Span<'st
                 text.push(' ');
             }
             let wash = header_gradient_at(col, total);
-            let color = blend_color(wash, spinner_unlit_color(), cell.light);
+            let color = cell.light.map_or_else(status_detail_color, |light| {
+                blend_color(wash, spinner_ember_color(), light)
+            });
             // Never bold: it smears dots into a blob, and in the terminal's
             // own colours it brightens them.
             Span::styled(text, Style::new().fg(color))
@@ -73,7 +76,7 @@ fn helix(ms: u128) -> Vec<LitCell> {
     let mut canvas = Canvas::new(SPINNER_TRACK_CELLS);
     for (col, height) in rolling_line(canvas.cols(), phase(ms, SPINNER_HELIX_TURN)) {
         let row = line_row(height);
-        let light = at_least_resting(height * height);
+        let light = never_out(height * height);
         canvas.dot(col, row, light);
         canvas.dot(col, DOT_ROWS - 1 - row, light);
     }
@@ -84,20 +87,17 @@ fn helix(ms: u128) -> Vec<LitCell> {
 fn wave(ms: u128) -> Vec<LitCell> {
     let mut canvas = Canvas::new(SPINNER_TRACK_CELLS);
     for (col, height) in rolling_line(canvas.cols(), phase(ms, SPINNER_WAVE_ROLL)) {
-        canvas.dot(
-            col,
-            line_row(height),
-            at_least_resting((1.0 + height) / 2.0),
-        );
+        canvas.dot(col, line_row(height), never_out((1.0 + height) / 2.0));
     }
     canvas.cells()
 }
 
-/// A lit ball on an unlit floor, at one speed from wall to wall while it hops.
+/// A lit ball on a floor that isn't, at one speed from wall to wall while it
+/// hops.
 fn gravity(ms: u128) -> Vec<LitCell> {
     let mut canvas = Canvas::new(SPINNER_TRACK_CELLS);
     for col in 0..canvas.cols() {
-        canvas.dot(col, DOT_ROWS - 1, 0.0);
+        canvas.rest(col);
     }
     let reach = (canvas.cols() - BALL) as f32;
     // To the nearest dot, so it is against either wall for as long.
@@ -113,7 +113,7 @@ fn sparkle(ms: u128) -> Vec<LitCell> {
     let step = (ms / SPINNER_SPARKLE_STEP.as_millis() % round as u128) as usize;
     vec![LitCell {
         glyph: SPINNER_SPARKLE_STARS[step.min(round - 1 - step)],
-        light: 1.0,
+        light: Some(1.0),
     }]
 }
 
@@ -195,11 +195,11 @@ const DOT_BITS: [[u8; DOT_ROWS]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x
 
 /// A row of braille cells, two dot columns by [`DOT_ROWS`] each: enough
 /// inside one text row for a ball to hop and a line to roll.
-struct Canvas(Vec<(u8, f32)>);
+struct Canvas(Vec<(u8, Option<f32>)>);
 
 impl Canvas {
     fn new(cells: usize) -> Self {
-        Self(vec![(0, 0.0); cells])
+        Self(vec![(0, None); cells])
     }
 
     /// Dot columns across.
@@ -212,7 +212,13 @@ impl Canvas {
     fn dot(&mut self, col: usize, row: usize, light: f32) {
         let (bits, lit) = &mut self.0[col / 2];
         *bits |= DOT_BITS[col % 2][row];
-        *lit = lit.max(light);
+        *lit = Some(lit.map_or(light, |lit| lit.max(light)));
+    }
+
+    /// Turn on the bottom dot at `col` with no light on it, as part of a floor.
+    /// It shares the light of whatever is in its cell.
+    fn rest(&mut self, col: usize) {
+        self.0[col / 2].0 |= DOT_BITS[col % 2][DOT_ROWS - 1];
     }
 
     /// Draw a lit [`BALL`] with its left edge at `col`, `height` of 0 (on the
@@ -267,14 +273,14 @@ fn bar(height: f32) -> LitCell {
     let top = (SPINNER_BARS.len() - 1) as f32;
     LitCell {
         glyph: SPINNER_BARS[(height * top).round() as usize],
-        light: at_least_resting(height),
+        light: Some(never_out(height)),
     }
 }
 
-/// `light` of 0 to 1, raised so 0 still shows as [`SPINNER_REST_LIGHT`]: the
-/// low parts of a shape rest, they don't go out.
-fn at_least_resting(light: f32) -> f32 {
-    at_least(SPINNER_REST_LIGHT, light)
+/// `light` of 0 to 1, raised so 0 still shows as [`SPINNER_LOW_LIGHT`]: the
+/// low parts of a shape dim, they don't go out.
+fn never_out(light: f32) -> f32 {
+    at_least(SPINNER_LOW_LIGHT, light)
 }
 
 /// `way` of 0 to 1, squeezed to start from `low` instead of from nothing.

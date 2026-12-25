@@ -51,6 +51,10 @@ cell of the style lights up, over a minute of the app's own 32 ms frames. It
 runs from 0.3 (`tide`) through 0.5 to 0.7 (`helix`, `wave`, `gravity`,
 `sparkle`) to 1.8 (`bars`), and no style may come in under the one above it.
 
+Slow is not still, either. A spinner says the turn is alive, and one that holds
+a shape for half a second says it hung, so none holds one for 300 ms
+(`no_style_ever_stands_still`).
+
 A list can't show a speed on a still page, and a search can't see one, so each
 description says it in one of three words, `slow`, `steady` or `fast`, and
 typing the word narrows the list to those styles.
@@ -60,8 +64,8 @@ typing the word narrows the list to those styles.
 `ui::spinner::spinner_spans(spinner, elapsed)` is a pure function from the
 turn's clock to one span a cell, the last ending in the space before the verb.
 Under it each style is one function from milliseconds to cells, a cell being a
-glyph and how **lit** it is, from 0 to 1. All but the `sparkle`, which has a
-star for each size, draw on two things:
+glyph and how **lit** it is, from 0 to 1, or no light at all where it is at
+rest. All but the `sparkle`, which has a star for each size, draw on two things:
 
 - **Dots** (`Canvas`): a row of braille cells, 2 × 4 dots each. Eight of them
   are sixteen dot columns by four dot rows inside one text row, which is what
@@ -115,16 +119,21 @@ frames its first seconds did.
 
 A cell's colour is the **banner's wash** where it stands
 (`header_gradient_at()`, the theme's accent → link, which the verb beside it
-and every page title wear — `docs/rendering/theme.md`), faded by its light
-toward one unlit ink, `spinner_unlit_color()`, the palette's `pulse_dim`. Hue
+and every page title wear — `docs/rendering/theme.md`), going out with its
+light to one faint ink, `spinner_ember_color()`, the palette's `ember`. Hue
 says where a cell is, and in every style but the `sparkle` light says what is
 moving, so they read as one family and follow `/theme`. The old catalog
 painted five of its nine in plain white and grey.
 
-- The low part of a moving shape rests at `SPINNER_REST_LIGHT` rather than
+- **What is at rest has no light to lose.** The floor under the ball wears the
+  line's own dim, `status_detail_color()`, as the metrics after the verb do.
+  The redrawn catalog first had it in the ember, which is 1.6:1 to 2.5:1
+  against the grounds the themes are made for where dim is 2.8:1 to 4.4:1:
+  right for the last of a tail, and so faint for a floor that the ball hopped
+  on nothing.
+- The low part of a moving shape stays at `SPINNER_LOW_LIGHT` rather than
   going out: a trough, one strand passing behind the other, a bar between
-  beats. Only what should fade away goes all the way down: the end of a tail,
-  and the floor under the ball, which is scenery.
+  beats. Only what should fade away goes all the way down: the end of a tail.
 - Nothing is bold. Bold smears dots into a blob, and in the terminal's own
   colours it brightens them.
 - The `ansi` theme has no shades to blend, so there a cell steps between its
@@ -143,8 +152,9 @@ painted five of its nine in plain white and grey.
   two of the old styles did with a cell's `●` (`docs/architecture/tui-design.md`
   *Glyphs*). A star shut is the `·` that parts facts, but it stands at the head
   of the line with nothing before it to part;
-- the wash, never bold, and lit all the way at some point;
-- never a blank frame, and never two seconds without a change, in any theme;
+- the wash, never bold, and lit all the way at some point, and in the `ansi`
+  theme nothing but the terminal's own colours;
+- never a blank frame, and never 300 ms on one shape;
 - its place on the scale of speeds.
 
 ### Retired names
@@ -429,9 +439,9 @@ wears it.
   off a minute of frames; each loop closing without a seam, a hundred thousand
   loops on as well; and what each style draws: the swell carried along, the
   strands' mirror, the line unbroken, the ball's exact frames at the walls and
-  the apex over a whole floor, as long against one wall as the other, the
-  star's twelve frames and that none is an emoji, the comet's fall and its
-  tail, the one arc and its length, the bars out of step.
+  the apex over a whole floor in the line's dim, as long against one wall as
+  the other, the star's twelve frames and that none is an emoji, the comet's
+  fall and its tail, the one arc and its length, the bars out of step.
 - `ui/tests/status.rs` — the default line byte-identical to the gravity track
   at every phase (and opening with the ball on its floor), each style's first
   frame and its one separator space, and `render_live` wearing the session's
