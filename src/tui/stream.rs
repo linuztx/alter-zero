@@ -489,7 +489,8 @@ impl Session<'_> {
                 // A `write` is no read — but one into the scratchpad is part
                 // of the group (docs/tools/tool-groups.md *Scratchpad edits*), so
                 // the group closes above the write's cell only once its path
-                // says it writes somewhere else.
+                // says it writes somewhere else, and only when no call of its
+                // round runs ahead of it.
                 if self.app.draft_ends_group() {
                     self.close_tool_group(committing, width);
                 }

@@ -110,6 +110,11 @@ release heading when a version is cut.
 - **Copied lines bring far fewer trailing spaces.** Every line in the
   scrollback used to carry the blanks that filled its row.
 
+- **One line for one run of commands and reads.** When the agent asked for a
+  command and a file change together, the commands before them were summed up
+  too soon: `Ran 1 shell command` showed twice in a row, until a resize made
+  it `Ran 2 shell commands`.
+
 - **Counts and hints that say what they mean.** One token is `1 token` and one
   hidden line `+1 line`, and the empty list of background shells no longer
   offers keys that do nothing.
