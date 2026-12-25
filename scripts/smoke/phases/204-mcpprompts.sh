@@ -110,10 +110,10 @@ launch -c "$work" "$session" 90 30 "$app"
 # Every prompt is a row under its server's name. A command typed before the
 # server has connected finds none yet, so the rows arrive on an open palette.
 type_text "$session" /note
-palette="$(wait_pane 10 "$session" -F "/notes:locked (MCP)")" || fail "the palette never listed the prompts"
+palette="$(wait_pane 10 "$session" -E '^  /notes:locked +\[MCP\] ')" || fail "the palette never listed the prompts"
 dump "the server's prompts in the palette" "$palette"
-expect_has "$palette" -E '^→ /notes:overview \(MCP\) +Say what the notes are about$' "the first prompt is not highlighted"
-expect_has "$palette" -E '^  /notes:review \(MCP\) +Review one note$' "a prompt's row is missing"
+expect_has "$palette" -E '^→ /notes:overview +\[MCP\] Say what the notes are about$' "the first prompt is not highlighted"
+expect_has "$palette" -E '^  /notes:review +\[MCP\] Review one note$' "a prompt's row is missing"
 expect_has "$palette" -F "(1/3)" "the palette miscounts the prompts"
 
 # Enter sends the command and asks the server for its text; Esc before that
@@ -124,7 +124,7 @@ dump "while the prompt loads" "$loading"
 expect_has "$loading" -E '^❯ /notes:overview$' "the command is not the user's message"
 expect_has "$loading" -F "esc to interrupt" "the turn did not start"
 keys "$session" Escape
-undone="$(wait_pane 5 "$session" -F "→ /notes:overview (MCP)")" || fail "Esc did not give the command back"
+undone="$(wait_pane 5 "$session" -E '^→ /notes:overview +\[MCP\] ')" || fail "Esc did not give the command back"
 dump "Esc while it loads" "$undone"
 expect_eq "$(grep -c '^❯' <<<"$undone")" 1 "the command stayed in the conversation too"
 expect_lacks "$undone" -F "Loading prompt" "Esc left the prompt loading"
@@ -144,9 +144,18 @@ Read every note.
 Say what they are about.
 </mcp_prompt>' "the model read something else"
 
+# Under the commands and the skills, the tag is where a skill's is: ↑ on a bare
+# / goes to the last row, a prompt's, with the skill's still in view.
+type_text "$session" /
+keys "$session" Up
+mixed="$(wait_pane 5 "$session" -E '^→ /notes:locked +\[MCP\] ')" || fail "the prompts are not the last rows"
+dump "the prompts under the skills" "$mixed"
+expect_has "$mixed" -E '^  /tidy {20}\[Skill\] Tidy the notes$' "the skill's row moved"
+expect_has "$mixed" -E '^→ /notes:locked {12}\[MCP\] Read the locked notes$' "the prompt's tag is not in the skill's column"
+
 # One that needs an argument is written into the box, and says what it needs.
-type_text "$session" /review
-wait_for 5 "$session" -F "→ /notes:review (MCP)" || fail "a prompt's own name does not find it"
+type_text "$session" review
+wait_for 5 "$session" -E '^→ /notes:review +\[MCP\] ' || fail "a prompt's own name does not find it"
 keys "$session" Enter
 band="$(wait_pane 5 "$session" -E '^→ path +required · The note to read$')" || fail "the arguments are not named"
 dump "the arguments" "$band"
@@ -174,7 +183,7 @@ expect_file_has "$SMOKE_TMP/request-2" -Fx "Review todo.md. Look at the dates fi
 
 # A prompt the server refuses never reaches the model.
 type_text "$session" /locked
-wait_for 5 "$session" -F "→ /notes:locked (MCP)" || fail "the third prompt is missing"
+wait_for 5 "$session" -E '^→ /notes:locked +\[MCP\] ' || fail "the third prompt is missing"
 keys "$session" Enter
 refused="$(wait_pane 10 "$session" -F "Failed to load /notes:locked: The notes are locked")" || fail "the server's refusal went unsaid"
 dump "a prompt that failed" "$refused"

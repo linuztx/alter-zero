@@ -448,7 +448,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels
   (`docs/input/shortcuts.md`).
 - **The `/` palette** lists commands, then skills (`[Skill] …`), then MCP
-  prompts (`… (MCP)`). Enter fills in a skill's name, sends one typed in full
+  prompts (`[MCP] …`). Enter fills in a skill's name, sends one typed in full
   (`docs/input/slash-skills.md`) and runs the rest. `$` lists skills in its
   columns. The band names a typed prompt's arguments: ↑/↓ take the caret, and
   `→`, to each (`docs/extensions/mcp-prompts.md`).

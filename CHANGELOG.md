@@ -29,6 +29,13 @@ release heading when a version is cut.
   `Thought for 3s`), so the end of a turn was easy to scroll past.
   [Follow its progress](docs/guides/everyday-use.md#follow-its-progress)
 
+- **MCP prompts read like your skills under `/`.** A prompt's row now says
+  `[MCP]` ahead of what it does, in the column where a skill's says
+  `[Skill]`. It said `(MCP)` right after the name, so the two never lined up.
+  Where a prompt's name is too long for that column, all the prompts' tags
+  move past it together.
+  [Run a server's prompts](docs/guides/using-mcp-servers.md#run-a-servers-prompts)
+
 - **Background shells say more.** The list behind **↓** shows how long each
   shell has been running, and under it what the highlighted one is for and
   which subagent started it. A shell's own page leads with its command, and a
