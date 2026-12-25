@@ -39,7 +39,7 @@ come last.
 | `/worktree` | Work in a separate git worktree of this repository: continue this conversation or start a new one in a new checkout, or switch to or remove one. Not while a turn, a background shell or an agent runs | [Sessions](saving-and-resuming.md#work-in-a-separate-worktree) |
 | `/diff` | Review Git changes | [Everyday use](everyday-use.md#review-and-share-the-work) |
 | `/goal` | Show the current goal. Add an objective to start work or use `clear`, `edit`, `pause` or `resume` | [Everyday use](everyday-use.md#set-a-goal) |
-| `/login` | Sign in, add an API key, or connect a local model | [Connect a model](connecting-models.md) |
+| `/login` | Press 1 for an account, 2 for an API key or 3 for a local model | [Connect a model](connecting-models.md) |
 | `/logout` | Remove a saved API key or OAuth sign-in | [Sign out](connecting-models.md#change-or-remove-a-sign-in) |
 | `/settings` | Open settings menu | [Configure Alter Zero](configuration.md#change-settings) |
 | `/theme` | Choose the colour theme | [Configure Alter Zero](configuration.md#change-how-it-looks) |

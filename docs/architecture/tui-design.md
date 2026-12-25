@@ -299,8 +299,8 @@ page — is drawn in the composer's place.
   masked in the builder, never at paint time; a failure stays on the page.
   A redirect or a web page answering Meta Muse's device sign-in is an error
   naming the host to check, never quoting the body.
-- **A question is not a list**: two or three rows asking *how*
-  (`Select login method`) get a title, no filter, a hidden cursor.
+- **Login questions** number answers, hide the cursor at `❯` and explain
+  the selection when height allows.
 - **Modals** — the permission prompt, the ask modal: one builder for rows
   and the cursor's seat; the two queue behind each other.
 - **Pagers** — Ctrl+O, Ctrl+D, `/resume`, `/diff`: a spaced-capitals title
@@ -549,7 +549,7 @@ Each page's sibling, hint and doc page; a new page adds its row.
 | `export_view` | `/export` | menu, `donate_view` | terse | `docs/slash-commands/export.md` |
 | `goal_view` | `/goal` | confirmations, `archive_view`, and the composer | terse, editor spoken | `docs/slash-commands/goal.md` |
 | `hooks_view` | `/hooks` | menu, `background_view` | spoken | `docs/extensions/hooks-menu.md` |
-| `login_view` | `/login`, `/logout` | pickers, questions, forms, waits, `archive_view` confirmation | terse, forms spoken | `docs/providers/chatgpt.md`, `docs/providers/meta.md`, `docs/providers/logout.md` |
+| `login_view` | `/login`, `/logout` | pickers, `archive_view` answers, forms, waits | terse, forms spoken | `docs/providers/chatgpt.md`, `docs/providers/meta.md`, `docs/providers/logout.md` |
 | `mascot_view` | `/mascot` | previewed picker, `theme_view` | spoken | `docs/screen/mascot.md` |
 | `mcp_view` | `/mcp` | menu, `hooks_view` | spoken | `docs/extensions/mcp.md` |
 | `model_view` | `/model` | picker (the first) | spoken | `docs/llm/model-cache.md` |

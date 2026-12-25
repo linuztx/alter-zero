@@ -78,6 +78,69 @@ fn login_opens_on_the_method_step() {
 }
 
 #[test]
+fn digits_pick_numbered_answers_but_search_the_provider_lists() {
+    for (digit, step) in [
+        ('1', KeyStep::Subscription),
+        ('2', KeyStep::Provider),
+        ('3', KeyStep::Local),
+    ] {
+        let mut app = login_app();
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(app.on_key(key(KeyCode::Char(digit))), Action::None);
+        assert_eq!(app.key_onboarding.as_ref().unwrap().step, step);
+        app.on_key(key(KeyCode::Char('2')));
+        let page = app.key_onboarding.as_ref().unwrap();
+        assert_eq!(page.step, step);
+        assert_eq!(page.query, "2");
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.key_onboarding.as_ref().unwrap().query.is_empty());
+        assert_eq!(app.key_onboarding.as_ref().unwrap().step, step);
+    }
+}
+
+#[test]
+fn a_signin_digit_starts_the_same_flow_as_enter_and_escape_returns_to_its_row() {
+    for (digit, kind) in [
+        ('1', SigninKind::BrowserLink),
+        ('2', SigninKind::DeviceCode),
+    ] {
+        let mut app = signin_method_app();
+        assert_eq!(
+            app.on_key(key(KeyCode::Char(digit))),
+            Action::StartDeviceLogin {
+                provider: "chatgpt_codex".into(),
+                kind,
+            }
+        );
+        assert_eq!(app.on_key(key(KeyCode::Esc)), Action::CancelDeviceLogin);
+        let page = app.key_onboarding.as_ref().unwrap();
+        assert_eq!(page.step, KeyStep::SigninMethod);
+        assert_eq!(page.highlighted_signin_kind(), Some(kind));
+    }
+}
+
+#[test]
+fn only_a_plain_digit_for_an_answer_can_pick_it() {
+    for mut app in [login_app(), signin_method_app()] {
+        let before = app.key_onboarding.as_ref().unwrap().step;
+        app.on_key(key(KeyCode::Down));
+        for event in [
+            key(KeyCode::Char('0')),
+            key(KeyCode::Char('4')),
+            ctrl('1'),
+            alt(KeyCode::Char('1')),
+        ] {
+            assert_eq!(app.on_key(event), Action::None);
+        }
+        app.paste_into_key_onboarding("1");
+        let page = app.key_onboarding.as_ref().unwrap();
+        assert_eq!(page.step, before);
+        assert_eq!(page.selected, 1);
+        assert!(page.query.is_empty());
+    }
+}
+
+#[test]
 fn the_method_root_ignores_typing_and_pastes() {
     // The root shows no filter, so a typed character or a paste must not
     // open an invisible one: the three rows stay, the highlight stays put,

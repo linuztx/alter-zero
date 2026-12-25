@@ -1465,13 +1465,17 @@ pub(super) const LOGIN_CONFIGURED_LABEL: &str = " configured";
 pub(super) const LOGIN_UNCONFIGURED_MARK: &str = "◯";
 pub(super) const LOGIN_UNCONFIGURED_LABEL: &str = " unconfigured";
 
-/// The method step's title — the root's question, over its three ways in.
-/// "Login" is the command's own word and the sign-in method choice's
-/// (`Select ChatGPT Codex login method:`), so the two questions read alike.
+/// Numbered questions share the `/archive` answer rows. Shorten all three
+/// labels together when the repeated prefix would crowd out the choice.
 pub(super) const LOGIN_METHOD_TITLE: &str = "Select login method";
-
-/// The dim hint under the method step (the root: Esc closes).
-pub(super) const LOGIN_METHOD_HINT: &str = "↑↓ navigate  enter select  escape/ctrl+c cancel";
+pub(super) const LOGIN_NUMBER_COLS: usize = 3; // "1. "
+pub(super) const LOGIN_ACCOUNT_SHORT: &str = "Account";
+pub(super) const LOGIN_KEY_SHORT: &str = "API key";
+pub(super) const LOGIN_LOCAL_SHORT: &str = "Local model";
+pub(super) const LOGIN_ACCOUNT_DESC: &str = "Open a browser link or enter a one-time device code.";
+pub(super) const LOGIN_KEY_DESC: &str = "Paste a key from your provider. The key stays masked.";
+pub(super) const LOGIN_LOCAL_DESC: &str = "Test a model server on this machine or your network.";
+pub(super) const LOGIN_METHOD_HINT: &str = "↑↓ navigate  1–3 or enter select  esc cancel";
 
 /// The dim hint under the subscription list.
 pub(super) const LOGIN_SUBSCRIPTION_HINT: &str = "↑↓ navigate  enter sign in  esc back";
@@ -1488,20 +1492,12 @@ pub(super) const LOGIN_NO_LOCAL_MATCH: &str = "No matching servers";
 /// The list placeholder when the subscription filter matches nothing.
 pub(super) const LOGIN_NO_SUBSCRIPTION_MATCH: &str = "No matching subscriptions";
 
-// --- The sign-in method choice (docs/providers/chatgpt.md). A subscription offering two
-// ways in — ChatGPT Codex's browser flow, or a device code for a headless
-// machine — asks which before opening a page: a cyan title naming the
-// subscription over two rows in the root's own dress, and no filter, since a
-// question with two answers is not searched. ---
-
-/// The choice's title, around the subscription's name:
-/// `Select ChatGPT Codex login method:`.
+// --- A second question for accounts with two sign-in options (docs/providers/chatgpt.md).
 pub(super) const LOGIN_SIGNIN_METHOD_TITLE_PREFIX: &str = "Select ";
-pub(super) const LOGIN_SIGNIN_METHOD_TITLE_SUFFIX: &str = " login method:";
-
-/// The dim hint under the choice — the root's own words: Esc steps back to
-/// the subscription list here, which is what cancelling a choice means.
-pub(super) const LOGIN_SIGNIN_METHOD_HINT: &str = LOGIN_METHOD_HINT;
+pub(super) const LOGIN_SIGNIN_METHOD_TITLE_SUFFIX: &str = " login method";
+pub(super) const LOGIN_BROWSER_DESC: &str = "Open the sign-in link in a browser on this machine.";
+pub(super) const LOGIN_DEVICE_DESC: &str = "Enter the code in a browser on any device.";
+pub(super) const LOGIN_SIGNIN_METHOD_HINT: &str = "↑↓ navigate  1–2 or enter select  esc back";
 
 // --- The device-code page (docs/providers/copilot.md). A subscription sign-in shows the
 // provider's one-time code in a rounded box over the URL to enter it at, and

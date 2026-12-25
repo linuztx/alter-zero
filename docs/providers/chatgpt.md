@@ -227,28 +227,24 @@ for, less the blank rows that once hugged its rules (`docs/architecture/view-flo
 
 ```
 ────────────────────────────────────────────────────────────────────────────
-  Select ChatGPT Codex login method:
+  Select ChatGPT Codex login method
 
-→ Browser login (default)
-  Device code login (headless)
+  ❯ 1. Browser login (default)
+    2. Device code login (headless)
 
-  ↑↓ navigate  enter select  escape/ctrl+c cancel
+    Open the sign-in link in a browser on this machine.
+
+  ↑↓ navigate  1–2 or enter select  esc back
 ────────────────────────────────────────────────────────────────────────────
 ```
 
-- A **title**, unlike the three `/login` lists: the rows answer a question
-  the subscription list did not ask, so the page says whose question it is.
-- **No `❯` filter and no counter.** Two rows are a question, not a list to
-  search; typing does nothing, and the hardware cursor hides (the device
-  page's rule — a kitty cursor trail would streak across it on every ↑/↓),
-  its seat parked on the title, which is found in the built page
-  (`ui::layout`'s `title_row`) so a tiny terminal that has shed the top rule
-  never leaves it on an answer.
-- The rows are `SigninKind::method_label`: the first kind the row lists is
-  the default and says so; the device code says what it is *for*, since
-  "headless" is the one word that tells an SSH user which row is theirs.
-- ↑/↓ wrap, Enter opens the highlighted flow's page, Esc steps back to the
-  subscription list, Ctrl+C closes.
+- The title names the account provider. The numbered choices use the same
+  marker and hidden cursor as the root (`docs/providers/copilot.md`).
+  Moving the highlight changes the explanation below the list. The
+  device code can be entered on another machine, which is useful over SSH.
+- The rows are `SigninKind::method_label`. The first kind offered is the default.
+- ↑/↓ wrap, Enter picks the highlight and 1 or 2 picks a method directly.
+  Esc steps back to the account list and Ctrl+C closes the flow.
 - **Esc from a page opened this way returns to the choice**, with the row
   just tried still highlighted — codex's own browser page says "on a headless
   machine, press Esc and choose the device code", so the choice must be one

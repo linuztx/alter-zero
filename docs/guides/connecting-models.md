@@ -10,7 +10,11 @@ shows `dummy_model_name`.
 
 ## Pick a way to connect
 
-`/login` sorts every provider into one of three lists.
+In `/login`, press **1** for an account, **2** for an API key or **3** for
+a local model. You can also use ↑/↓ to see how each method works and press
+Enter to select it. If a provider offers a second menu, press **1** for
+browser login on this machine or **2** to use a device code from another
+machine. Ctrl+C closes the flow at any step.
 
 | Provider | `/login` list | What you need |
 | --- | --- | --- |

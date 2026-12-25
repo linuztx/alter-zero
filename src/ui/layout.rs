@@ -986,16 +986,6 @@ fn is_text_row(line: &ratatui::text::Line<'_>) -> bool {
         .any(|c| !c.is_whitespace() && !VIEW_RULE.contains(c))
 }
 
-/// The row of a built page's first **text** line — a question page's title,
-/// which every rung of its ladder keeps at the top (`docs/architecture/view-flow.md`).
-/// `None` on a page with no text at all.
-fn title_row(lines: &[ratatui::text::Line<'_>]) -> Option<u16> {
-    lines
-        .iter()
-        .position(is_text_row)
-        .and_then(|row| u16::try_from(row).ok())
-}
-
 /// The hidden cursor's seat inside a no-text-entry menu: the highlighted
 /// `❯` row's marker column, found by scanning the built lines for the
 /// selection marker span — the views are content-driven, so the row is
@@ -1350,19 +1340,13 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
         let lines = super::login_view::key_onboarding_lines(onboarding, area.width, area.height);
         let prompt = super::model_view::view_prompt_row(&lines);
         let (query_cols, row) = match onboarding.step {
-            // The root and the sign-in method choice are questions, not
-            // fields: the (hidden — see `cursor_visible`) caret parks on
-            // their title, off the rows, wherever a short terminal's rungs
-            // left it — the page's first text row, since a title is the one
-            // row the question never sheds.
-            KeyStep::Method | KeyStep::SigninMethod => {
-                (0, title_row(&lines).unwrap_or(DEVICE_CURSOR_ROW))
+            KeyStep::Method | KeyStep::SigninMethod | KeyStep::ConfirmLogout { .. } => {
+                return menu_marker_seat(&lines, area);
             }
             // The device page has no field at all; the caret parks at the
             // frame's top, off the code and out of the way of the countdown's
             // redraws.
             KeyStep::Device => (0, DEVICE_CURSOR_ROW),
-            KeyStep::ConfirmLogout { .. } => return menu_marker_seat(&lines, area),
             // One mask glyph per key character sits after the prompt.
             KeyStep::Key => (
                 onboarding.key_input.chars().count(),

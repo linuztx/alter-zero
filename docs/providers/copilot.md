@@ -37,28 +37,30 @@ page's, and follow `/theme` like the banner does.
 ────────────────────────────────────────────────────────────────────────────
   Select login method
 
-  → Sign in with an account
-    Sign in with an API key
-    Sign in with a local model
+  ❯ 1. Sign in with an account
+    2. Sign in with an API key
+    3. Sign in with a local model
 
-  ↑↓ navigate  enter select  escape/ctrl+c cancel
+    Open a browser link or enter a one-time device code.
+
+  ↑↓ navigate  1–3 or enter select  esc cancel
 ────────────────────────────────────────────────────────────────────────────
 ```
 
-The question in words over its three answers — `Select login method`, the
-sign-in method choice's own phrasing (`Select ChatGPT Codex login method:`,
-`docs/providers/chatgpt.md`), so the flow's two questions read alike — and the rows'
-`→` at the frame's inset like every picker's. **No `❯` filter**: three rows
-are a question, not a list to search, so typing and pasting do nothing and
-the cursor hides (the method choice's rule, `ui::cursor_visible`), and no
-`(1/3)` counter, which would say nothing the rows don't. "Account" rather
-than "subscription": the list it opens signs in to accounts, and an
-Anthropic Console account bills per token with no plan at all. Esc closes:
-this is the root. On a terminal too short for the page its gaps and rules
-yield before the title and the rows do (`model_view::compact_page`, the title
-in the search line's seat — `docs/architecture/view-flow.md`), and the hidden cursor's seat
-follows the title (`ui::layout`'s `title_row`, the page's first text row), so
-it never lands on an answer once the top rule has gone.
+The root and the browser or device choice (`docs/providers/chatgpt.md`)
+share the numbered answers from `archive_view::answer_line`. The detail
+below the answers explains the highlighted method. Press a number to
+pick it directly or use the arrows and Enter. Only these questions take
+number shortcuts. Digits still search on a list and enter text in a field.
+Esc closes the root and goes back from the second question. Ctrl+C closes
+the entire flow.
+
+The marker carries the hidden cursor. When the long labels would hide
+the difference between the three answers, they shorten together to
+`Account`, `API key` and `Local model`. On short terminals the explanation
+yields first. The compact page keeps the title and all three answers on
+seven rows and keeps the selection down to two rows
+(`docs/architecture/view-flow.md`).
 
 ### `KeyStep::Subscription`
 

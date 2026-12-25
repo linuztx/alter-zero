@@ -14,6 +14,12 @@ release heading when a version is cut.
 
 ### Changed
 
+- **Pick a login method by number.** In `/login`, press 1 for an account,
+  2 for an API key or 3 for a local server. Move with the arrows to see
+  what each choice does. The browser and device code menu also accepts
+  numbers and explains which option works over SSH.
+  [Connect a model](docs/guides/connecting-models.md)
+
 - **Spinners that move like what they draw.** The styles in `/spinner` all
   hurried, whatever they drew. Now each keeps its own pace: `tide`, `ripple`
   and `helix` are slow, `sparkle`, `gravity` and `heartbeat` are steady, and

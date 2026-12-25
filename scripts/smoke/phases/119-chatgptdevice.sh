@@ -105,15 +105,15 @@ sleep 0.4
 open_chatgpt_row
 method="$(tmux capture-pane -t "$S119" -p)"
 dump "the sign-in method choice" "$method"
-for want in "Select ChatGPT Codex login method:" "Browser login (default)" \
-	"Device code login (headless)" "enter select" "escape/ctrl+c cancel"; do
+for want in "Select ChatGPT Codex login method" "Browser login (default)" \
+	"Device code login (headless)" "1–2 or enter select" "esc back" "on this machine"; do
 	expect_has "$method" -F "$want" "the method choice did not show \"$want\""
 done
 # The browser row is the default and opens highlighted; the choice is a
 # question, not a list — no filter, no counter — and it opened no page.
-expect_has "$method" -E '^ *→ Browser login \(default\)' "the browser row is not the highlighted default"
+expect_has "$method" -E '^ *❯ 1\. Browser login \(default\)' "the browser row is not the highlighted default"
 expect_lacks "$method" -F "(1/2)" "the method choice carries a counter"
-expect_lacks "$method" -F "❯" "the method choice carries a filter"
+expect_lacks "$method" -E "^  ❯ *$" "the method choice carries a filter"
 for unwanted in "Waiting for" "Requesting a code" "Sign in to ChatGPT Codex"; do
 	expect_lacks "$method" -F "$unwanted" "Enter on the row opened a page instead of the choice (\"$unwanted\")"
 done
@@ -133,7 +133,8 @@ open_chatgpt_row
 keys "$S119" Down
 sleep 0.2
 moved="$(tmux capture-pane -t "$S119" -p)"
-expect_has "$moved" -E '^ *→ Device code login \(headless\)' "Down did not move the highlight to the device row"
+expect_has "$moved" -E '^ *❯ 2\. Device code login \(headless\)' "Down did not move the highlight to the device row"
+expect_has "$moved" -F "on any device" "the explanation did not follow the device row"
 keys "$S119" Enter
 device="$(wait_pane 8 "$S119" -F "SMOK-E119")"
 dump "the device-code page" "$device"

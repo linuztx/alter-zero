@@ -370,7 +370,7 @@ pub struct SubscriptionChoice {
     pub name: String,
     /// What signing in means, shown dim beside the name.
     pub description: String,
-    /// Whether this subscription is already signed in (shown with a ✓).
+    /// Whether this subscription is already signed in (shown with a ✔).
     pub configured: bool,
     /// The sign-in pages this row can open, **the first being the default**.
     /// One kind opens its page at once; more than one puts the choice to the
@@ -721,7 +721,7 @@ impl KeyOnboarding {
 impl App {
     /// Open the inline `/login` onboarding flow with the given API-key
     /// provider, subscription and local server choices (built at the boundary
-    /// so the `configured` ✓ reflects real key resolution) and the
+    /// so the `configured` ✔ reflects real key resolution) and the
     /// `~`-relative `.env` path the provider-step hint names. Starts on the
     /// method step; abandons any band / palette / file picker / model picker
     /// it shares the composer with, staying in [`View::Conversation`]. See
@@ -884,19 +884,15 @@ impl App {
     /// Keys while `/login` or `/logout` is open. The steps have distinct
     /// grammars:
     ///
-    /// - **The lists** (method / subscription / provider / local / logout): ↑/↓ move
-    ///   wrapping at the ends, PageUp/PageDown/Home/End jump (clamped),
-    ///   type-to-filter with Backspace, `Enter` activates the highlighted row,
-    ///   `Esc` clears a non-empty filter then steps *back* (the method and
-    ///   logout roots close instead), `Ctrl+C` closes. The method step
-    ///   has no filter — three rows are a question, not a list to search —
-    ///   so typing there does nothing.
+    /// - **Questions** (login method and sign-in method): ↑/↓ wrap,
+    ///   Home/End jump, a digit picks its answer and Enter picks the
+    ///   highlight. Esc closes the root or returns to the account list.
+    /// - **Lists** (subscription, provider, local, logout): ↑/↓ wrap,
+    ///   PageUp/PageDown/Home/End jump, typing filters (including digits),
+    ///   Enter activates the highlight and Esc clears a search first.
+    ///   Ctrl+C closes from any step.
     /// - **Sign-out confirmation** starts on Cancel. A digit or Enter
     ///   picks an answer. Esc returns to the same search and selection.
-    /// - **Sign-in method** (a subscription offering two ways in): ↑/↓ move
-    ///   wrapping, Home/End jump, `Enter` opens the highlighted way's page,
-    ///   `Esc` steps back to the subscription list, `Ctrl+C` closes. No
-    ///   filter — it is a question with two answers — so typing does nothing.
     /// - **Device** (the sign-in page): `c` copies the code — or, on a
     ///   browser flow, the link — once there is one, `Esc` cancels the
     ///   sign-in back to where it was opened from (the method choice, else
@@ -931,34 +927,42 @@ impl App {
         match step {
             KeyStep::ConfirmLogout { selected } => self.on_key_logout_confirm(key, selected),
             KeyStep::Method
+            | KeyStep::SigninMethod
             | KeyStep::Subscription
             | KeyStep::Provider
             | KeyStep::Local
             | KeyStep::Logout => self.on_key_login_list(key),
-            KeyStep::SigninMethod => self.on_key_signin_method(key),
             KeyStep::Device => self.on_key_device(key),
             KeyStep::Key => self.on_key_login_key(key),
             KeyStep::Server => self.on_key_server(key),
         }
     }
 
-    /// The shared grammar of the three list steps — navigation and
-    /// type-to-filter are identical; only `Enter` and `Esc` differ, and both
-    /// are one match on the step.
+    /// Questions and searchable lists share navigation. A digit activates
+    /// a numbered answer through the same path as Enter. Lists search it.
     fn on_key_login_list(&mut self, key: KeyEvent) -> Action {
         let Some(onboarding) = self.key_onboarding.as_mut() else {
             return Action::None;
         };
         let len = onboarding.list_len();
         let last = len.saturating_sub(1);
+        let question = matches!(onboarding.step, KeyStep::Method | KeyStep::SigninMethod);
         match key.code {
             KeyCode::Up => onboarding.selected = wrap_step(onboarding.selected, len, -1),
             KeyCode::Down => onboarding.selected = wrap_step(onboarding.selected, len, 1),
-            KeyCode::PageUp => onboarding.selected = onboarding.selected.saturating_sub(LOGIN_PAGE),
-            KeyCode::PageDown => onboarding.selected = (onboarding.selected + LOGIN_PAGE).min(last),
+            KeyCode::PageUp if onboarding.step != KeyStep::SigninMethod => {
+                onboarding.selected = onboarding.selected.saturating_sub(LOGIN_PAGE);
+            }
+            KeyCode::PageDown if onboarding.step != KeyStep::SigninMethod => {
+                onboarding.selected = (onboarding.selected + LOGIN_PAGE).min(last);
+            }
             KeyCode::Home => onboarding.selected = 0,
             KeyCode::End => onboarding.selected = last,
             KeyCode::Enter => return self.activate_login_row(),
+            KeyCode::Esc if onboarding.step == KeyStep::SigninMethod => {
+                onboarding.chosen_subscription = None;
+                onboarding.go(KeyStep::Subscription);
+            }
             KeyCode::Esc => {
                 if !onboarding.query.is_empty() {
                     onboarding.query.clear();
@@ -972,19 +976,25 @@ impl App {
                 }
                 onboarding.go(KeyStep::Method);
             }
-            // The root shows no filter, so typing there opens none.
-            KeyCode::Backspace if onboarding.step != KeyStep::Method => {
+            KeyCode::Backspace if !question => {
                 onboarding.query.pop();
                 onboarding.selected = 0;
             }
             KeyCode::Char(c)
-                if onboarding.step != KeyStep::Method
-                    && !key
-                        .modifiers
-                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
             {
-                onboarding.query.push(c);
-                onboarding.selected = 0;
+                if !question {
+                    onboarding.query.push(c);
+                    onboarding.selected = 0;
+                } else if let '1'..='9' = c {
+                    let index = c as usize - '1' as usize;
+                    if index < len {
+                        onboarding.selected = index;
+                        return self.activate_login_row();
+                    }
+                }
             }
             _ => {}
         }
@@ -1066,11 +1076,18 @@ impl App {
                 onboarding.step = KeyStep::ConfirmLogout { selected: 0 };
                 Action::None
             }
-            KeyStep::SigninMethod
-            | KeyStep::Device
-            | KeyStep::Key
-            | KeyStep::Server
-            | KeyStep::ConfirmLogout { .. } => Action::None,
+            KeyStep::SigninMethod => {
+                let Some(kind) = onboarding.highlighted_signin_kind() else {
+                    return Action::None;
+                };
+                let Some(choice) = onboarding.chosen_subscription().cloned() else {
+                    return Action::None;
+                };
+                onboarding.open_signin_page(&choice, kind)
+            }
+            KeyStep::Device | KeyStep::Key | KeyStep::Server | KeyStep::ConfirmLogout { .. } => {
+                Action::None
+            }
         }
     }
 
@@ -1113,38 +1130,6 @@ impl App {
         } else {
             Action::Logout(choice)
         }
-    }
-
-    /// Keys on the sign-in method choice: ↑/↓ (wrapping) and Home/End move,
-    /// `Enter` opens the highlighted way's page, `Esc` steps back to the
-    /// subscription list. Everything else is swallowed — two rows are a
-    /// question, not a list to search, so there is no filter to type into.
-    fn on_key_signin_method(&mut self, key: KeyEvent) -> Action {
-        let Some(onboarding) = self.key_onboarding.as_mut() else {
-            return Action::None;
-        };
-        let len = onboarding.list_len();
-        match key.code {
-            KeyCode::Up => onboarding.selected = wrap_step(onboarding.selected, len, -1),
-            KeyCode::Down => onboarding.selected = wrap_step(onboarding.selected, len, 1),
-            KeyCode::Home => onboarding.selected = 0,
-            KeyCode::End => onboarding.selected = len.saturating_sub(1),
-            KeyCode::Enter => {
-                let Some(kind) = onboarding.highlighted_signin_kind() else {
-                    return Action::None;
-                };
-                let Some(choice) = onboarding.chosen_subscription().cloned() else {
-                    return Action::None;
-                };
-                return onboarding.open_signin_page(&choice, kind);
-            }
-            KeyCode::Esc => {
-                onboarding.chosen_subscription = None;
-                onboarding.go(KeyStep::Subscription);
-            }
-            _ => {}
-        }
-        Action::None
     }
 
     /// Keys on the device-code page: `c` copies the code, `Esc` cancels the

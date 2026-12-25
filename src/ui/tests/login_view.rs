@@ -417,76 +417,98 @@ fn a_cut_provider_name_ends_with_an_ellipsis() {
 // --- the method root and the subscription half (docs/providers/copilot.md) ---
 
 #[test]
-fn the_method_root_is_a_titled_question_with_no_filter() {
-    // The user's mock: a title, a gap, the three ways in under it with the
-    // `→` inset like every picker's, a gap, the hint. No `❯` filter — three
-    // rows are a question, not a list to search — and no `(1/3)` counter.
-    let app = login_app();
-    let onboarding = app.key_onboarding.as_ref().unwrap();
-    let lines = crate::ui::login_view::key_onboarding_lines(onboarding, 70, 200);
-    let texts: Vec<String> = lines
-        .iter()
-        .map(|l| plain(l).trim_end().to_string())
-        .collect();
+fn the_method_root_explains_the_selected_numbered_answer() {
+    let mut app = login_app();
+    let page = app.key_onboarding.as_mut().unwrap();
+    let lines = crate::ui::login_view::key_onboarding_lines(page, 70, 200);
     let rule = "─".repeat(70);
     assert_eq!(
-        texts,
+        page_texts(page, 70),
         [
             rule.as_str(),
             "  Select login method",
             "",
-            "  → Sign in with an account",
-            "    Sign in with an API key",
-            "    Sign in with a local model",
+            "  ❯ 1. Sign in with an account",
+            "    2. Sign in with an API key",
+            "    3. Sign in with a local model",
             "",
-            "  ↑↓ navigate  enter select  escape/ctrl+c cancel",
+            "    Open a browser link or enter a one-time device code.",
+            "",
+            "  ↑↓ navigate  1–3 or enter select  esc cancel",
             rule.as_str(),
         ]
     );
-    assert!(wears_the_title_dress(&lines[1]), "{:?}", lines[1]);
+    assert!(wears_the_title_dress(&lines[1]));
+    for part in ["❯", "1.", "Sign in"] {
+        assert_eq!(span_fg(&lines[3], part), Some(model_selected_color()));
+    }
+    assert_eq!(span_fg(&lines[7], "Open"), Some(model_meta_color()));
+    page.selected = 1;
+    assert_eq!(
+        page_texts(page, 70)[7].trim(),
+        "Paste a key from your provider. The key stays masked."
+    );
+    page.selected = 2;
+    assert_eq!(
+        page_texts(page, 70)[7].trim(),
+        "Test a model server on this machine or your network."
+    );
 }
 
 #[test]
-fn the_method_root_hides_the_cursor_like_the_method_choice() {
-    // Nothing to type into — the sign-in method choice's rule.
-    let app = login_app();
-    assert!(!cursor_visible(&app), "a question, not a field");
-    let onboarding = app.key_onboarding.as_ref().unwrap();
-    let rows = crate::ui::login_view::key_onboarding_lines(onboarding, 70, 200).len() as u16;
-    let (_, y) = cursor_position(Rect::new(0, 0, 70, rows), &app);
-    assert_eq!(y, DEVICE_CURSOR_ROW, "the title, under the top rule");
+fn narrow_login_questions_keep_the_answers_distinct_and_the_exit_hint_whole() {
+    let page = login_page_at(&login_app(), 24, 30);
+    assert_eq!(
+        &page[3..6],
+        ["  ❯ 1. Account", "    2. API key", "    3. Local model"]
+    );
+    assert_eq!(page[page.len() - 2], "  esc cancel");
+    let page = login_page_at(&login_app_signin_method(), 24, 30);
+    assert_eq!(page[page.len() - 2], "  esc back");
 }
 
 #[test]
-fn a_tiny_terminal_keeps_the_root_question_and_seats_the_cursor_on_its_title() {
-    // On a terminal too short for the root page it sheds rows the compact
-    // pages' way — the rules, the rows down to the highlighted one, the hint
-    // — and never its title, which says what the rows answer. Once the top
-    // rule has gone the title is the first row, and the hidden cursor follows
-    // it there rather than landing on an answer.
-    let app = login_app();
-    for height in 1..=12_u16 {
-        let texts = login_page_at(&app, 70, height);
-        assert!(texts.len() <= usize::from(height), "{height}: {texts:#?}");
-        let title = texts
-            .iter()
-            .position(|t| t == "  Select login method")
-            .unwrap_or_else(|| panic!("{height}: the title stays: {texts:#?}"));
-        if height >= 2 {
-            assert!(
-                texts.iter().any(|t| t == "  → Sign in with an account"),
-                "{height}: the highlighted way in stays: {texts:#?}"
-            );
+fn the_hidden_caret_follows_the_numbered_answer_as_the_questions_shrink() {
+    for (mut app, title, count) in [
+        (login_app(), "Select login method", 3),
+        (
+            login_app_signin_method(),
+            "Select ChatGPT Codex login method",
+            2,
+        ),
+    ] {
+        assert!(!cursor_visible(&app));
+        for selected in 0..count {
+            app.key_onboarding.as_mut().unwrap().selected = selected;
+            for width in [24, 76] {
+                for height in 1..=16 {
+                    let page = login_page_at(&app, width, height);
+                    assert!(page.len() <= usize::from(height), "{page:?}");
+                    assert!(page.iter().any(|line| line.starts_with("  Select ")));
+                    if width == 76 {
+                        assert!(page.iter().any(|line| line.trim() == title), "{page:?}");
+                    }
+                    assert!(
+                        page.iter()
+                            .all(|line| crate::ui::wrap::cols(line) <= usize::from(width))
+                    );
+                    if height >= 2 {
+                        let y = page
+                            .iter()
+                            .position(|line| line.starts_with(&format!("  ❯ {}. ", selected + 1)))
+                            .unwrap_or_else(|| panic!("missing selection: {page:?}"));
+                        let area = Rect::new(1, 2, width, page.len() as u16);
+                        assert_eq!(cursor_position(area, &app), (3, 2 + y as u16), "{page:?}");
+                    }
+                }
+            }
         }
-        let area = Rect::new(0, 0, 70, u16::try_from(texts.len()).expect("rows"));
-        let (_, y) = cursor_position(area, &app);
-        assert_eq!(usize::from(y), title, "{height}: on the title: {texts:#?}");
     }
 }
 
 #[test]
 fn a_short_terminal_keeps_the_ways_in_on_screen() {
-    // On seven rows the title and the gaps yield before any of the three
+    // On seven rows the detail and the gaps yield before any of the three
     // rows does, and the page still fits whole — nothing flows.
     let app = login_app();
     for height in 1..=12_u16 {
@@ -494,7 +516,7 @@ fn a_short_terminal_keeps_the_ways_in_on_screen() {
         assert!(texts.len() <= usize::from(height), "{height}: {texts:#?}");
         if height >= 2 {
             assert!(
-                texts.iter().any(|t| t == "  → Sign in with an account"),
+                texts.iter().any(|t| t == "  ❯ 1. Sign in with an account"),
                 "{height}: the highlighted row stays: {texts:#?}"
             );
         }
@@ -1259,103 +1281,36 @@ fn a_provider_is_findable_by_the_words_of_its_description() {
 // --- the sign-in method choice: browser or device code (docs/providers/chatgpt.md) ---
 
 #[test]
-fn the_sign_in_method_choice_is_a_titled_two_row_question() {
-    // The exact shape: rule(0) title(1) gap(2) rows(3,4) gap(5) hint(6)
-    // rule(7). A title, because the two rows answer a question the
-    // subscription list did not ask; no `❯` filter and no `(1/2)` counter,
-    // because a question with two answers is not searched.
-    use crate::ui::login_view::key_onboarding_lines;
-    let app = login_app_signin_method();
-    let onboarding = app.key_onboarding.as_ref().unwrap();
-    let lines = key_onboarding_lines(onboarding, 76, 200);
-    let texts: Vec<String> = lines
-        .iter()
-        .map(|l| plain(l).trim_end().to_string())
-        .collect();
-    let is_rule = |t: &str| !t.is_empty() && t.chars().all(|c| c == '─');
-    assert_eq!(texts.len(), 8, "{texts:?}");
-    assert!(is_rule(&texts[0]) && is_rule(&texts[7]), "{texts:?}");
-    assert_eq!(texts[1].trim(), "Select ChatGPT Codex login method:");
-    assert_eq!(texts[2], "", "{texts:?}");
-    assert_eq!(texts[3], "  → Browser login (default)", "{texts:?}");
-    assert_eq!(texts[4], "    Device code login (headless)", "{texts:?}");
-    assert_eq!(texts[5], "", "{texts:?}");
+fn the_sign_in_method_choice_explains_where_to_open_the_link_or_use_the_code() {
+    let mut app = login_app_signin_method();
+    let page = app.key_onboarding.as_mut().unwrap();
+    let lines = crate::ui::login_view::key_onboarding_lines(page, 76, 200);
+    let rule = "─".repeat(76);
     assert_eq!(
-        texts[6].trim(),
-        "↑↓ navigate  enter select  escape/ctrl+c cancel"
+        page_texts(page, 76),
+        [
+            rule.as_str(),
+            "  Select ChatGPT Codex login method",
+            "",
+            "  ❯ 1. Browser login (default)",
+            "    2. Device code login (headless)",
+            "",
+            "    Open the sign-in link in a browser on this machine.",
+            "",
+            "  ↑↓ navigate  1–2 or enter select  esc back",
+            rule.as_str(),
+        ]
     );
-    assert!(
-        !texts.iter().any(|t| t.contains('❯')),
-        "no filter: {texts:?}"
-    );
-    assert!(
-        !texts.iter().any(|t| t.contains("(1/2)")),
-        "no counter: {texts:?}"
-    );
-    // The title wears the pages' title dress, the highlighted row the
-    // selection accent, the other row the plain name colour — the root's
-    // rows exactly.
-    assert!(wears_the_title_dress(&lines[1]), "{:?}", lines[1]);
+    assert!(wears_the_title_dress(&lines[1]));
     assert_eq!(span_fg(&lines[3], "Browser"), Some(model_selected_color()));
     assert_ne!(span_fg(&lines[4], "Device"), Some(model_selected_color()));
-    assert_eq!(span_fg(&lines[6], "navigate"), Some(model_meta_color()));
-}
-
-#[test]
-fn the_highlight_follows_the_selection_on_the_method_choice() {
-    let mut app = login_app_signin_method();
-    app.key_onboarding.as_mut().unwrap().selected = 1;
-    let onboarding = app.key_onboarding.as_ref().unwrap();
-    let mut buf = buffer(76, 8);
-    render_key_onboarding(buf.area, &mut buf, onboarding);
-    assert!(
-        row(&buf, 3, 76).starts_with("    Browser login (default)"),
-        "{:?}",
-        row(&buf, 3, 76)
-    );
-    assert!(
-        row(&buf, 4, 76).starts_with("  → Device code login (headless)"),
-        "{:?}",
-        row(&buf, 4, 76)
-    );
-}
-
-#[test]
-fn the_method_choice_hides_the_cursor_and_parks_it_on_the_title() {
-    // A menu with nothing to type into — the device page's rule: a kitty
-    // cursor trail would streak across it on every ↑/↓, so the caret hides
-    // and its seat parks on the frame's first content row, off the rows.
-    let app = login_app_signin_method();
-    assert!(!cursor_visible(&app), "a question, not a field");
-    let onboarding = app.key_onboarding.as_ref().unwrap();
-    let rows = crate::ui::login_view::key_onboarding_lines(onboarding, 76, 200).len() as u16;
-    let (_, y) = cursor_position(Rect::new(0, 0, 76, rows), &app);
-    assert_eq!(y, DEVICE_CURSOR_ROW, "the title, under the top rule");
-}
-
-#[test]
-fn a_tiny_terminal_keeps_the_sign_in_method_title_and_seats_the_cursor_on_it() {
-    // The choice is the root's shape, so it sheds the root's way — never its
-    // title, the highlighted way in from two rows up — and the hidden cursor
-    // stays on the title wherever the shed rows leave it.
-    let app = login_app_signin_method();
-    for height in 1..=10_u16 {
-        let texts = login_page_at(&app, 76, height);
-        assert!(texts.len() <= usize::from(height), "{height}: {texts:#?}");
-        let title = texts
-            .iter()
-            .position(|t| t == "  Select ChatGPT Codex login method:")
-            .unwrap_or_else(|| panic!("{height}: the title stays: {texts:#?}"));
-        if height >= 2 {
-            assert!(
-                texts.iter().any(|t| t == "  → Browser login (default)"),
-                "{height}: the highlighted way in stays: {texts:#?}"
-            );
-        }
-        let area = Rect::new(0, 0, 76, u16::try_from(texts.len()).expect("rows"));
-        let (_, y) = cursor_position(area, &app);
-        assert_eq!(usize::from(y), title, "{height}: on the title: {texts:#?}");
-    }
+    assert_eq!(span_fg(&lines[8], "navigate"), Some(model_meta_color()));
+    page.selected = 1;
+    let mut buf = buffer(76, 10);
+    render_key_onboarding(buf.area, &mut buf, page);
+    assert!(row(&buf, 3, 76).starts_with("    1. Browser login (default)"));
+    assert!(row(&buf, 4, 76).starts_with("  ❯ 2. Device code login (headless)"));
+    assert!(row(&buf, 6, 76).contains("Enter the code in a browser on any device."));
 }
 
 #[test]

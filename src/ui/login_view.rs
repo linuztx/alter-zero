@@ -1,16 +1,17 @@
 //! The `/logout` picker shares this module's lists and `archive_view`'s
 //! safe confirmation (docs/providers/logout.md).
+//! The `/login` questions use `archive_view`’s numbered answers.
 //! The inline `/login` onboarding — the method root, the subscription list,
 //! the sign-in method choice a two-way subscription puts first, the sign-in
 //! page, the API-key provider list and its masked key field. See
 //! `docs/llm/llm.md`, `docs/providers/copilot.md` and `docs/providers/chatgpt.md`.
 
-use crate::app::{LocalChoice, ProviderChoice, ServerPage};
+use crate::app::{LocalChoice, LoginMethod, ProviderChoice, ServerPage};
 
 use super::model_view::{
-    compact_page, first_page_that_fits, list_counter_line, list_window, marked_row_head,
-    model_linked_rows, model_placeholder_row, model_rule, model_wrapped_rows, placeholder_window,
-    row_head_cols, terse_hint_row,
+    compact_page, first_page_that_fits, framed_page, list_counter_line, list_window,
+    marked_row_head, model_linked_rows, model_placeholder_row, model_rule, model_wrapped_rows,
+    placeholder_window, row_head_cols, terse_hint_row,
 };
 use super::theme::*;
 use super::wrap::{cols, ellipsize, truncate_cols};
@@ -44,17 +45,14 @@ enum LoginTag {
     Credential(&'static str, bool),
 }
 
-/// One list row shared by every `/login` list, the root and the sign-in
-/// method choice included: `{indent}{marker}{name} · {✔ configured | ◯
+/// One list row shared by the provider and credential lists: `{indent}{marker}{name} · {✔ configured | ◯
 /// unconfigured}` ([`marked_row_head`]), the `→` at the frame's inset like
 /// every picker's.
 ///
 /// The selected row's marker and name light up cyan (the palette accent), and
 /// a row that names something *reachable* — a provider, a subscription —
 /// closes with its **status**: `✔ configured` when a key or token already
-/// resolves, `◯ unconfigured` when none does. `status` is `None` for the
-/// method root's two rows, which are the question rather than an answer and
-/// so have nothing to report — the same for the sign-in method choice's.
+/// resolves, `◯ unconfigured` when none does.
 ///
 /// Only the **`✔` is coloured** — the green the `/model` picker's ✓ wears —
 /// because the mark is what the eye hunts for down a column of names. Its
@@ -143,11 +141,6 @@ fn login_rows(onboarding: &KeyOnboarding) -> Vec<(String, Option<LoginTag>)> {
                 )
             })
             .collect(),
-        KeyStep::Method => onboarding
-            .methods()
-            .iter()
-            .map(|m| (m.label().to_string(), None))
-            .collect(),
         KeyStep::Subscription => onboarding
             .subscription_matches()
             .into_iter()
@@ -217,7 +210,6 @@ fn login_list_lines(onboarding: &KeyOnboarding, width: u16) -> Vec<Line<'static>
 fn login_list_len(onboarding: &KeyOnboarding) -> usize {
     match onboarding.step {
         KeyStep::Logout => onboarding.logout_matches().len(),
-        KeyStep::Method => onboarding.methods().len(),
         KeyStep::Subscription => onboarding.subscription_matches().len(),
         KeyStep::Local => onboarding.local_matches().len(),
         _ => onboarding.matches().len(),
@@ -433,67 +425,78 @@ fn device_page_lines(device: &DeviceLogin, width: u16) -> Vec<Line<'static>> {
         width,
     )]);
 
-    login_page(blocks, width)
+    framed_page(blocks, width)
 }
 
-/// A titled **question** — the method root and the sign-in method choice:
-/// the `title` over the `answers` in the lists' row dress (no status: the
-/// rows are the answers, not things that can be configured), over the
-/// `hint`. Rule, title, gap, rows, gap, hint, rule, built as blocks like the
-/// sign-in page.
-///
-/// **No `❯` filter and no counter.** A handful of rows is a question, not a
-/// list to search. On a terminal too short for the page, the gaps, the rules
-/// and the rows yield before the title does — the compact rungs every
-/// picker sheds to ([`compact_page`]), the title in the search line's seat,
-/// the `/usage` page's rule — so the page always fits and nothing flows.
+/// The root and the browser/device choice share `/archive`'s numbered
+/// answers. Shed the explanation before the answers and keep their original
+/// numbers when the compact window only shows the selection.
 fn question_page_lines(
     title: &str,
-    answers: &[(String, Option<LoginTag>)],
+    answers: &[impl AsRef<str>],
     selected: usize,
+    detail: &str,
     hint: &str,
     width: u16,
     height: u16,
 ) -> Vec<Line<'static>> {
     let title = login_title(title, width);
-    let hint = model_placeholder_row(hint, model_meta_color(), width);
-    let whole = || {
-        let (_, rows, _) = login_window(answers, selected, answers.len(), width);
-        login_page(vec![vec![title.clone()], rows, vec![hint.clone()]], width)
+    let hint = terse_hint_row(hint, width);
+    let window = |max| {
+        let (above, range, below) = list_window(answers.len(), selected, max);
+        let rows = range
+            .map(|i| super::archive_view::answer_line(i, answers[i].as_ref(), i == selected, width))
+            .collect();
+        (above, rows, below)
     };
-    let compact = || {
-        compact_page(
-            height,
-            &title,
-            &|max| login_window(answers, selected, max, width),
-            std::slice::from_ref(&hint),
+    let whole = || {
+        let (_, rows, _) = window(answers.len());
+        framed_page(
+            vec![
+                vec![title.clone()],
+                rows,
+                super::model_view::model_description_rows(
+                    detail,
+                    super::model_view::Description::Wrapped,
+                    width,
+                ),
+                vec![hint.clone()],
+            ],
             width,
         )
     };
+    let compact = || compact_page(height, &title, &window, std::slice::from_ref(&hint), width);
     first_page_that_fits(height, &[&whole, &compact])
 }
 
-/// The method root ([`KeyStep::Method`]): `Select login method` over the
-/// three ways in — an account, an API key, a local model — over the root's
-/// hint ([`question_page_lines`]). The user's mock; the sign-in method
-/// choice is its twin.
 fn method_page_lines(onboarding: &KeyOnboarding, width: u16, height: u16) -> Vec<Line<'static>> {
+    let mut answers = onboarding.method_labels();
+    let prefix = row_head_cols() + LOGIN_NUMBER_COLS;
+    if answers
+        .iter()
+        .any(|label| prefix + cols(label) > usize::from(width))
+    {
+        answers = vec![LOGIN_ACCOUNT_SHORT, LOGIN_KEY_SHORT, LOGIN_LOCAL_SHORT];
+    }
+    let detail = match onboarding
+        .highlighted_method()
+        .unwrap_or(LoginMethod::Subscription)
+    {
+        LoginMethod::Subscription => LOGIN_ACCOUNT_DESC,
+        LoginMethod::ApiKey => LOGIN_KEY_DESC,
+        LoginMethod::Local => LOGIN_LOCAL_DESC,
+    };
     question_page_lines(
         LOGIN_METHOD_TITLE,
-        &login_rows(onboarding),
+        &answers,
         onboarding.selected,
+        detail,
         LOGIN_METHOD_HINT,
         width,
         height,
     )
 }
 
-/// The sign-in method choice ([`KeyStep::SigninMethod`], `docs/providers/chatgpt.md`):
-/// a `Select {subscription} login method:` title over the ways in the chosen
-/// subscription offers — `Browser login (default)` / `Device code login
-/// (headless)` — over the root's hint ([`question_page_lines`]): the page
-/// exists so the row's Enter can ask rather than silently opening one flow
-/// and hiding the other. The shape `smoke.sh` Phase 119 reads back.
 fn signin_method_page_lines(
     onboarding: &KeyOnboarding,
     width: u16,
@@ -502,43 +505,21 @@ fn signin_method_page_lines(
     let name = onboarding
         .chosen_subscription()
         .map_or("", |s| s.name.as_str());
-    // A subscription's name is the file's to choose; `login_title` `…`-cuts
-    // one that would spill past the frame and take the rule with it.
     let title =
         format!("{LOGIN_SIGNIN_METHOD_TITLE_PREFIX}{name}{LOGIN_SIGNIN_METHOD_TITLE_SUFFIX}");
-    let answers: Vec<(String, Option<LoginTag>)> = onboarding
-        .signin_method_labels()
-        .into_iter()
-        .map(|label| (label, None))
-        .collect();
+    let detail = match onboarding.highlighted_signin_kind().unwrap_or_default() {
+        SigninKind::BrowserLink => LOGIN_BROWSER_DESC,
+        SigninKind::DeviceCode => LOGIN_DEVICE_DESC,
+    };
     question_page_lines(
         &title,
-        &answers,
+        &onboarding.signin_method_labels(),
         onboarding.selected,
+        detail,
         LOGIN_SIGNIN_METHOD_HINT,
         width,
         height,
     )
-}
-
-/// A framed `/login` page built from content **blocks**: top rule, each
-/// non-empty block separated by exactly one blank row, bottom rule — no blank
-/// row hugs either rule (`docs/architecture/view-flow.md` *The frame hugs its content*).
-///
-/// An empty block contributes nothing at all, which is what lets a page grow
-/// and shrink without leaving a band of blanks behind — the sign-in page
-/// before its code has arrived, the key page of a provider the file describes
-/// in no words.
-fn login_page(blocks: Vec<Vec<Line<'static>>>, width: u16) -> Vec<Line<'static>> {
-    let mut lines = vec![model_rule(width)];
-    for (i, block) in blocks.into_iter().filter(|b| !b.is_empty()).enumerate() {
-        if i > 0 {
-            lines.push(Line::default());
-        }
-        lines.extend(block);
-    }
-    lines.push(model_rule(width));
-    lines
 }
 
 /// What the key step says about the provider it is asking for: the one-line
@@ -659,7 +640,7 @@ fn server_page_lines(onboarding: &KeyOnboarding, width: u16) -> Vec<Line<'static
     } else {
         LOGIN_SERVER_HINT
     };
-    login_page(
+    framed_page(
         vec![
             vec![login_title(
                 &login_server_prompt(&choice.name, page.asks_for_token()),
@@ -849,7 +830,7 @@ pub(super) fn key_onboarding_lines(
         KeyStep::Key => {
             let chosen = onboarding.chosen_provider();
             let name = chosen.map_or("the provider", |c| c.name.as_str());
-            login_page(
+            framed_page(
                 vec![
                     vec![login_title(&login_key_prompt(name), width)],
                     chosen.map_or_else(Vec::new, |c| provider_about_lines(c, width)),

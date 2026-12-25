@@ -34,7 +34,7 @@ sleep 0.3
 tmux send-keys -t "$S104" Enter
 sleep 0.4
 chatgpt_choice="$(tmux capture-pane -t "$S104" -p)"
-expect_has "$chatgpt_choice" -E '^ *→ Browser login \(default\)' "the row did not open the method choice with the browser row highlighted"
+expect_has "$chatgpt_choice" -E '^ *❯ 1\. Browser login \(default\)' "the row did not open the method choice with the browser row highlighted"
 tmux send-keys -t "$S104" Enter
 sleep 1.2
 chatgpt_page="$(tmux capture-pane -t "$S104" -p)"
@@ -70,11 +70,11 @@ done
 tmux send-keys -t "$S104" Escape
 sleep 0.5
 chatgpt_back="$(tmux capture-pane -t "$S104" -p)"
-if ! printf '%s' "$chatgpt_back" | grep -qF "Select ChatGPT Codex login method:"; then
+if ! printf '%s' "$chatgpt_back" | grep -qF "Select ChatGPT Codex login method"; then
 	fail "Esc on the sign-in page did not return to the method choice"
 	printf '%s\n' "$chatgpt_back" >&2
 fi
-expect_has "$chatgpt_back" -E '^ *→ Browser login \(default\)' "the row just tried is not the highlighted one after Esc"
+expect_has "$chatgpt_back" -E '^ *❯ 1\. Browser login \(default\)' "the row just tried is not the highlighted one after Esc"
 expect_lacks "$chatgpt_back" -F "Waiting for the browser" "Esc left the sign-in page up"
 tmux send-keys -t "$S104" Escape
 sleep 0.4

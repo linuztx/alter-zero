@@ -22,13 +22,13 @@ login_root="$(tmux capture-pane -t "$S103" -p)"
 echo "==== Phase 103: /login opens on the method root ===="
 printf '%s\n' "$login_root"
 for want in "Select login method" "Sign in with an account" "Sign in with an API key" \
-	"Sign in with a local model" "escape/ctrl+c cancel"; do
+	"Sign in with a local model" "esc cancel"; do
 	expect_has "$login_root" -F "$want" "the /login root did not show \"$want\""
 done
 # The root asks its question under a title, with no filter to type into, the
-# highlighted row's `→` at the frame's inset.
+# highlighted row's `❯` at the frame's inset.
 expect_lacks "$login_root" -E '^  ❯ *$' "the /login root still opens on a filter line"
-expect_has "$login_root" -E '^  → Sign in with an account$' "the root's first row is not highlighted at the inset"
+expect_has "$login_root" -E '^  ❯ 1\. Sign in with an account$' "the root's first row is not highlighted at the inset"
 expect_lacks "$login_root" -F "Keys are saved to" "the root opened straight onto the provider list"
 
 # Enter on the highlighted first row opens the subscription list.
@@ -61,12 +61,9 @@ if ! printf '%s' "$login_back" | grep -qF "Sign in with an account"; then
 	printf '%s\n' "$login_back" >&2
 fi
 
-# Down + Enter takes the other branch: the API-key providers, and ONLY those.
-tmux send-keys -t "$S103" Down
-sleep 0.2
-tmux send-keys -t "$S103" Enter
-sleep 0.4
-login_keys="$(tmux capture-pane -t "$S103" -p)"
+# A plain digit goes straight to the numbered branch.
+tmux send-keys -t "$S103" 2
+login_keys="$(wait_pane 5 "$S103" -F "Keys are saved to")" || fail "2 did not open the API-key list"
 echo "==== Phase 103: the API-key provider list ===="
 printf '%s\n' "$login_keys"
 # Venice is here twice on purpose — through the Agent Zero proxy and directly

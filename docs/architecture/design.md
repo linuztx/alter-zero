@@ -549,11 +549,11 @@ release before replacing the running copy and its short name in place
   visible while you browse (the ↓ manager band's geometry —
   `ui::layout`'s `strip_above_rows`/`view_split`; `docs/llm/llm.md`).
 - **`/login` onboarding** (`docs/llm/llm.md`). A second **inline** flow, rooted at
-  three ways in under a `Select login method` title (no search line: three
-  rows are a question, not a list): a subscription's account sign-in, an API
-  key — pick a provider
-  (headerless list), then paste its key (masked, under an `Enter your … API
-  key` title) — or a **local model** server, whose address is **tested before
+  three numbered choices under `Select login method`. Both this menu and
+  the browser or device code choice explain the highlight. A digit picks
+  an answer directly. On a provider list it filters. Account sign-in opens
+  a link or shows a code. The API key page masks the key under an
+  `Enter your … API key` title. A **local model** address is **tested before
   it is saved**: the page lists the server's models the way `/model` will, a
   failure stays on the page in red, and a server answering 401 asks for its
   token (`docs/providers/local-models.md`). On save the key, token or address is written

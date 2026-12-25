@@ -533,14 +533,15 @@ local half — a server's address, **tested before it is saved** — is
   provider-step hint names. The save confirmation is a transient toast
   (`Saved {ENV} — run /model to use {provider}`), not a committed message. See
   `docs/screen/toast.md`.
-- **The four list steps** (method, subscription, provider, local) share one grammar:
-  type-to-filter (id/name substring), `↑/↓` move wrapping at the ends,
-  PgUp/PgDn/Home/End jump, `Enter` activates the highlighted row (on the
-  provider step, its index is pinned so the filter can't reorder it out from
-  under you), `Esc` clears the filter then steps *back* — the method step,
-  being the root, closes instead — and `Ctrl+C` closes from anywhere. Every
-  step change resets the shared filter and selection, so a list always opens at
-  the top with a clean query.
+- **Numbered questions** use `❯` to mark the selected answer, with its
+  explanation below. A digit picks an answer immediately. The root offers
+  1 for an account, 2 for an API key and 3 for a local model. The second
+  question, when offered, picks between browser and device code sign-in.
+  Esc backs out of that choice and closes at the root.
+- **The three provider lists** filter by name, id or description, including
+  digits. ↑/↓ wrap, PgUp/PgDn/Home/End jump, Enter picks the highlighted
+  result and Esc clears a filter before stepping back. Ctrl+C closes from
+  anywhere. A new list starts at the top with a clean query.
 - **Every row says whether it is configured** — `{name} · ✔ configured` when a
   key or token already resolves, `{name} · ◯ unconfigured` when none does
   (`login_row`, `LOGIN_CONFIGURED` / `LOGIN_UNCONFIGURED`). Both halves are
@@ -551,19 +552,13 @@ local half — a server's address, **tested before it is saved** — is
   hunts for down a column of names — while its word, the `◯`, and the ` · `
   ahead of them stay dim: a status is a fact about a row rather than an alert,
   and colouring the whole tail made a list of facts read as a column of them.
-  The method root's three rows carry no status at all (`status: None`) — they
-  are the question, not something that can be configured.
+  The numbered answers carry no status.
 - **No list carries a title** (updated 2026-09-03). The subscription and
   provider steps used to repeat the method row that opened them as a cyan
   heading (then `Use a subscription` / `Use an API key`); it said nothing the
   rows and the hint below them don't, and it cost every row two lines of a
   region already sharing the terminal with a running turn. All the lists are
-  one shape now — the rule, then the `❯` filter straight under it. **The root
-  asks its question in words instead** (updated 2026-11-06): `Select login
-  method` over its three rows, no `❯` filter and no `(n/total)` counter —
-  three rows are a question, not a list to search, so typing there does
-  nothing and the cursor hides, the sign-in method choice's rule
-  (`docs/providers/copilot.md`).
+  one shape now — the rule, then the `❯` filter straight under it.
 - **The remaining titles wear the pages' one title dress** — bold, washed in
   the active theme's banner gradient (`ui::header::page_title_line`,
   `docs/rendering/theme.md`) — the sign-in page's `Sign in to {provider}` and the key
@@ -614,14 +609,14 @@ local half — a server's address, **tested before it is saved** — is
   back out of the page the paint just built (`view_prompt_row`, the
   `menu_marker_seat` rule) instead of a `LOGIN_KEY_INPUT_ROW` that could
   drift from it.
-- The four list steps (the method root, the subscriptions, the providers, the
+- The three list steps (the subscriptions, the providers, the
   local servers) share one page builder, and on a terminal too short for it they build the
   family's **compact** page (`docs/architecture/view-flow.md`): the filter, three rows
   between the reserved overflow slots and the key hint, the counter and the
   `Keys are saved to` note yielding. The provider list is fifteen rows with
   the built-in catalog, and bottom-anchoring it on twelve flowed the filter
-  and the highlighted provider into scrollback. The root, with no filter,
-  sheds the same rungs with its title in the filter's seat — its gaps and
+  and the highlighted provider into scrollback. The root and the sign-in choice drop their explanations first,
+  then use the same rungs with its title in the filter's seat — its gaps and
   rules first, so seven rows still hold the title and all three ways in. On
   a terminal shorter still the compact page sheds
   what is left one row at a time and never its filter line (`docs/architecture/view-flow.md`
