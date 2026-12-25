@@ -692,10 +692,11 @@ of times a second, a possible prompt again and again: a silent download
 behind `Downloading... ` read as waiting for input in three runs of nine.
 The files are readable only for the user's own processes, so
 `sudo` and everything it runs leave the probe blind: exactly where the relay
-rule above already applies. The monitor probes only a terminal a call is
-waiting on, once it has been quiet `PROBE_QUIET` (0.2 s), at most every
-`PROBE_INTERVAL` (0.2 s) — a handful of file reads — and any output or input
-makes the verdict stale at once. The monitor records the session's activity
+rule above already applies. The monitor probes a terminal a call is waiting
+on, once it has been quiet `PROBE_QUIET` (0.2 s), at most every
+`PROBE_INTERVAL` (0.2 s) — a handful of file reads — and one nobody waits on
+far less often (*a question nobody saw*, below); any output or input makes
+the verdict stale at once. The monitor records the session's activity
 epoch before reading the process tree and accepts the result only if that
 epoch is unchanged: output or input queued or delivered during the read
 cannot be overwritten by its older observation. (Ported from the alternative
@@ -1208,15 +1209,19 @@ attribution and the completion notice for free; what the registry gains is:
   with the list of the running ones, rather than letting forgotten REPLs pile
   up unseen;
 - **a question nobody saw** — a session no call waits on that stops at a
-  prompt it printed since the model last looked posts `BgEvent::Waiting`
+  prompt it printed since the model last looked, or that the kernel sees
+  reading its terminal without the model knowing, posts `BgEvent::Waiting`
   once it has been quiet for `WAITING_NOTICE_QUIET` (3 s), and not again
   until the model looks: the amber `● Background command "…" is waiting for
   input` cell, and a note naming the session for `bashsend`
-  (`docs/tools/bash-tools.md`). Only what looks like a question — by its
-  cursor, or by its words — is probed for it, so an idle server's log never
-  is. Its quiet interval uses the same latest
-  input-or-output clock as reports and probing: queued keys can answer the
-  question, and the interval begins only after their final delivery.
+  (`docs/tools/bash-tools.md`). What looks like a question — by its cursor,
+  or by its words — is probed as soon as a session a call waits on is. Any
+  other quiet session is probed for a read nothing on the screen gives away,
+  after those 3 s and then ever less often: an eighth of its quiet apart, at
+  most `UNWATCHED_PROBE_MAX` (10 s) (`SessionIo::probe_interval`), and not at
+  all once the model knows that it waits. The quiet interval uses the same
+  latest input-or-output clock as reports and probing: queued keys can answer
+  the question, and the interval begins only after their final delivery.
 
 The interim-output file (`{tasks}/{id}.output`) of a TTY session holds the
 cleaned transcript, not the raw escape stream, so `read`ing it is useful too.

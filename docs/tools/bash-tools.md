@@ -288,9 +288,15 @@ also have broken quiet commands. What came with the flip:
    left open at the cursor, or one whose words ask (`pty::question`) — which
    the probe then checks is not a program at work, nor one waiting only on
    files that are no terminal — a display holding the terminal key by key
-   while it waits on a pipe asks nothing — and a session told of is
-   not told of again until the model has looked at it, so a program that
-   keeps asking cannot start turn after turn.
+   while it waits on a pipe asks nothing. A read the kernel sees counts
+   whatever the screen shows (`IoState::unseen_read`): `read answer` prints
+   nothing, `sleep 60; read answer` reads long after the model was told that
+   it runs, and either used to wait for good with nobody told. The model is
+   told once that a session waits and not again until it has looked at it, so
+   a program that keeps asking cannot start turn after turn; and once a report
+   has said that a session waits, only a new question on the screen or an
+   answer typed makes its reading news again, so a server with a console does
+   not send a note for every request it logs.
 5. **The session cap counts what outlived its call.** The 16-session cap
    counted every terminal, including a command still inside its own call, so
    concurrent subagents' ordinary commands could have hit it.

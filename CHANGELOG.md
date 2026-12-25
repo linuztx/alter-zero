@@ -69,6 +69,11 @@ release heading when a version is cut.
   `ssh` or `docker run -it`, and everywhere on a Mac, so the agent waited for
   a program that was waiting for it. It now reads the words, and answers.
 
+- **A background command that asks without a prompt is noticed.** A bare
+  `read`, or one that comes up long after the command started, waited for
+  good: the agent took the command for one still running. It is told within
+  seconds now, as it is of any other question.
+
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 

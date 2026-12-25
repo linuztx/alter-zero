@@ -344,7 +344,12 @@ running and checks that the command also exits (`vendor/README.md`).
   that page does over the network by design (`docs/slash-commands/usage.md`).
 - **A background shell**: a look a second once it has been quiet eight
   seconds — the price of noticing an exit that nothing announces, and a
-  terminal mode switched without a word, within a second.
+  terminal mode switched without a word, within a second. One look in ten
+  also asks the kernel what the shell's processes are blocked in, once it has
+  been quiet for eighty seconds — a few reads of `/proc` for each of their
+  threads — which is what notices a command that asks for input without
+  printing a thing (`SessionIo::probe_interval`). It stops once the model has
+  been told.
 - **A subagent's permission prompt**: the lead's live agent tree stays on
   screen above it, and its bullet blinks — a frame at each turn of the
   blink, two a second. Its counters move only when the agent does, and the

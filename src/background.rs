@@ -90,11 +90,11 @@ pub enum BgEvent {
         killed: bool,
         observed: bool,
     },
-    /// A TTY session nobody is waiting on stopped to **ask for input** it
-    /// printed since the model last looked — quiet for
-    /// [`WAITING_NOTICE_QUIET`] at a prompt — and runs on
-    /// (`docs/tools/bash-tools.md`). Sent once, and not again until the model has
-    /// looked at the session ([`SessionIo::take_unseen_prompt`]).
+    /// A TTY session nobody is waiting on stopped to **ask for input** the
+    /// model does not know of — quiet for [`WAITING_NOTICE_QUIET`] at a prompt
+    /// printed since it last looked, or in a read of its terminal — and runs
+    /// on (`docs/tools/bash-tools.md`). Sent once, and not again until the model
+    /// has looked at the session ([`SessionIo::take_unseen_prompt`]).
     Waiting { id: String },
 }
 
@@ -2142,11 +2142,6 @@ impl MonitorHandle {
     }
 }
 
-/// How often a monitor probes what a quiet session's program is blocked in
-/// while a call waits on it ([`crate::pty::probe`]) — a handful of `/proc`
-/// reads each time.
-const PROBE_INTERVAL: Duration = Duration::from_millis(200);
-
 /// What a TTY session's monitor needs to ask the kernel what its program is
 /// blocked in (`docs/tools/interactive-shell.md`).
 struct Prober {
@@ -2162,14 +2157,13 @@ struct Prober {
 }
 
 impl Prober {
-    /// Probe, if the session wants it ([`SessionIo::wants_probe`]) and the
-    /// last probe is [`PROBE_INTERVAL`] old, and record what it saw.
+    /// Probe, if the session wants it and the last probe is as old as it asks
+    /// ([`SessionIo::probe_interval`]), and record what it saw.
     fn refresh(&mut self, io: &SessionIo) {
-        if !io.wants_probe()
-            || self
-                .last
-                .is_some_and(|last| last.elapsed() < PROBE_INTERVAL)
-        {
+        let Some(interval) = io.probe_interval() else {
+            return;
+        };
+        if self.last.is_some_and(|last| last.elapsed() < interval) {
             return;
         }
         self.last = Some(std::time::Instant::now());
@@ -3543,6 +3537,38 @@ mod tests {
         assert_eq!(waiting, [asking.id.as_str()], "{events:?}");
         reg.kill(&asking.id);
         reg.kill(&logging.id);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_background_session_that_reads_without_a_question_is_reported_too() {
+        // A bare `read` prints nothing, and a label on a line of its own could
+        // be any line of log: only the read says that they wait, and nobody
+        // was looking for one (docs/tools/bash-tools.md).
+        let (reg, mut rx) = registry();
+        let launch = |command| {
+            reg.launch_tty(command, None, None, true)
+                .expect("launches")
+                .task
+                .id
+        };
+        let mut asking = [
+            launch("read answer; sleep 30"),
+            launch("echo 'Project settings'; read answer; sleep 30"),
+        ];
+        let working = launch("echo 'Project settings'; sleep 30");
+        let events = drain(&mut rx, WAITING_NOTICE_QUIET + Duration::from_secs(2));
+        let mut waiting: Vec<&str> = events
+            .iter()
+            .filter_map(|event| match event {
+                BgEvent::Waiting { id } => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
+        waiting.sort_unstable();
+        asking.sort_unstable();
+        assert_eq!(waiting, asking, "each once, and not {working}: {events:?}");
+        reg.kill_all();
     }
 
     /// A stand-in for `gh run watch`: the alternate screen, redrawn after

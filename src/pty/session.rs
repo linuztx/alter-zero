@@ -29,7 +29,7 @@ use super::fold::{Fold, HeadTail};
 use super::pace::Pace;
 use super::probe::Probe;
 use super::question;
-use super::report::{self, Status, View};
+use super::report::{self, Status, View, Waiting};
 use super::screen::Screen;
 use super::settle::{self, Observation, Settle, WaitKind};
 use super::spawn::LineMode;
@@ -53,10 +53,19 @@ const STREAM_INTERVAL: Duration = Duration::from_millis(50);
 
 /// How long a terminal a call waits on must be quiet — no output, no input —
 /// before the monitor probes what its program is blocked in
-/// ([`SessionIo::wants_probe`]): soon enough for the answer to be in by
+/// ([`SessionIo::probe_interval`]): soon enough for the answer to be in by
 /// [`settle::PROMPT_QUIET`], late enough that a program mid-answer is not
 /// caught between its reads.
 pub const PROBE_QUIET: Duration = Duration::from_millis(200);
+
+/// How often the monitor probes a terminal a call waits on, at most — a
+/// handful of `/proc` reads each time ([`SessionIo::probe_interval`]).
+pub const PROBE_INTERVAL: Duration = Duration::from_millis(200);
+
+/// The longest the monitor leaves a session nobody waits on between two
+/// probes ([`SessionIo::probe_interval`]): how late, at worst, a question
+/// asked without a word is noticed.
+pub const UNWATCHED_PROBE_MAX: Duration = Duration::from_secs(10);
 
 /// The most line feeds fed to the transcript before the lines it finished
 /// are taken for the stream ([`SessionIo::absorb`]) — well inside its
@@ -201,11 +210,13 @@ struct IoState {
     /// …`), which stopped with it — what the report tells the model how to
     /// avoid (`llm::tools::REAPED_NOTE`).
     stranded: bool,
-    /// [`IoState::seq`] when the model was last told this session sits at a
-    /// prompt nobody is waiting on ([`SessionIo::take_unseen_prompt`]); past
-    /// [`IoState::looked_seq`], the model has not looked since, and is not
-    /// told again.
-    prompt_told_seq: u64,
+    /// The model has been told that this session waits for input
+    /// ([`SessionIo::take_unseen_prompt`]) and has not looked at it since: it
+    /// is not told again.
+    prompt_told: bool,
+    /// The model's last look said the session waits for input, and nothing
+    /// has been typed into it since: that it does is no news.
+    waiting_known: bool,
 }
 
 /// The output as data: the fold a plain command's pipe always had, and what
@@ -300,7 +311,8 @@ impl SessionIo {
                 looked: false,
                 alternate_used: false,
                 stranded: false,
-                prompt_told_seq: 0,
+                prompt_told: false,
+                waiting_known: false,
             }),
             changed: Condvar::new(),
             monitor_wake: OnceLock::new(),
@@ -501,24 +513,24 @@ impl SessionIo {
     }
 
     /// The monitor: has this session — announced, running, nobody waiting on
-    /// it — stopped to ask for input since the model last looked, quiet for
+    /// it — stopped to ask for input without the model knowing, quiet for
     /// `min_quiet`? `true` once: a dev server asking `Use another port?
     /// (Y/n)` in the background would otherwise wait unseen until someone
     /// looked, and a session told of is not told again until the model has
     /// looked at it, so a program that keeps asking cannot start turn after
-    /// turn nobody reads (`docs/tools/bash-tools.md`). Only what looks like a
-    /// question counts (`IoState::unseen_prompt_shape`); the probe, when it
-    /// can see, rules out a program at work.
+    /// turn nobody reads (`docs/tools/bash-tools.md`). What counts is what
+    /// looks like a question (`IoState::unseen_prompt_shape`), unless the
+    /// probe sees a program at work behind it — or a read the probe sees,
+    /// whatever the screen shows (`IoState::unseen_read`).
     pub fn take_unseen_prompt(&self, min_quiet: std::time::Duration) -> bool {
         let mut state = self.lock();
-        let quiet = state.last_activity().elapsed();
-        if !state.unseen_prompt_shape()
-            || quiet < min_quiet
-            || !(state.password_prompt() || state.awaiting_keys() || state.asks_in_words())
-        {
+        let asks = state.unseen_read()
+            || (state.unseen_prompt_shape()
+                && (state.password_prompt() || state.awaiting_keys() || state.asks_in_words()));
+        if !asks || state.last_activity().elapsed() < min_quiet {
             return false;
         }
-        state.prompt_told_seq = state.seq;
+        state.prompt_told = true;
         true
     }
 
@@ -530,8 +542,7 @@ impl SessionIo {
     /// (`docs/tools/bash-tools.md`).
     #[must_use]
     pub fn prompt_seen(&self) -> bool {
-        let state = self.lock();
-        state.prompt_told_seq <= state.looked_seq
+        !self.lock().prompt_told
     }
 
     /// Mark the session announced to the event loop; `true` when this call
@@ -592,17 +603,37 @@ impl SessionIo {
                 || (drawing && state.awaiting_keys()))
     }
 
-    /// Should the monitor ask the kernel what the program is blocked in
-    /// ([`super::probe`])? For a terminal a call is waiting on, once it has
-    /// been quiet [`PROBE_QUIET`] since the last output or input — never for
-    /// a pipe, or once it has exited.
+    /// How long after its last probe should the monitor ask the kernel again
+    /// what the program is blocked in ([`super::probe`])? `None` for not at
+    /// all: a pipe, a session that has exited, or one with nothing to find
+    /// out. Every [`PROBE_INTERVAL`] for a terminal a call is waiting on, once
+    /// it has been quiet [`PROBE_QUIET`] since the last output or input.
+    ///
+    /// With nobody waiting, only for a session the model was handed and does
+    /// not know to be asking, and less often the longer it has been quiet: an
+    /// eighth of its quiet, at most [`UNWATCHED_PROBE_MAX`]. What looks like a
+    /// question is probed as soon as a waited-on one; anything else has to be
+    /// quiet as long as a question must before it is told of
+    /// ([`settle::WAIT_PROMPT_QUIET`]), so a server that logs is never walked
+    /// (`docs/performance/idle-cpu.md`).
     #[must_use]
-    pub fn wants_probe(&self) -> bool {
+    pub fn probe_interval(&self) -> Option<Duration> {
         let state = self.lock();
-        state.screen.is_some()
-            && !state.finished
-            && state.last_activity().elapsed() >= PROBE_QUIET
-            && (state.waiters > 0 || state.unseen_prompt_shape())
+        if state.screen.is_none() || state.finished {
+            return None;
+        }
+        let quiet = state.last_activity().elapsed();
+        if state.waiters > 0 {
+            return (quiet >= PROBE_QUIET).then_some(PROBE_INTERVAL);
+        }
+        let needed = if state.unseen_prompt_shape() {
+            PROBE_QUIET
+        } else if state.untold() && !state.waiting_known {
+            settle::WAIT_PROMPT_QUIET
+        } else {
+            return None;
+        };
+        (quiet >= needed).then(|| (quiet / 8).clamp(PROBE_INTERVAL, UNWATCHED_PROBE_MAX))
     }
 
     /// Record what the probe saw ([`super::probe::probe`]), waking a waiting
@@ -667,6 +698,8 @@ impl SessionIo {
         // the line being edited has not, so a password prompt stands.
         if super::keys::reaches_line_reader(typed) {
             state.input_seq = state.seq;
+            // What it reads next is another question.
+            state.waiting_known = false;
         }
     }
 
@@ -906,6 +939,13 @@ impl SessionIo {
         let update = state.transcript.take_update();
         state.looked_seq = state.seq;
         state.looked = true;
+        state.prompt_told = false;
+        state.waiting_known = matches!(
+            status,
+            Status::Running {
+                waiting: Waiting::Input | Waiting::Password
+            }
+        );
         let view = match &state.screen {
             _ if data.is_some() => View::Data {
                 text: data.unwrap_or_default(),
@@ -1137,20 +1177,39 @@ impl IoState {
         }
     }
 
-    /// Might this session be asking something nobody has seen — announced,
-    /// running, no call waiting on it, output since the model last looked
-    /// and no notice since then either — by the shape of its screen alone:
-    /// a prompt by the cursor, a program reading key by key, a line read with
-    /// echo off, or a question on a line of its own? The monitor probes such
-    /// a session ([`SessionIo::wants_probe`]) so that
+    /// Is it for the monitor to tell the model what this session does —
+    /// announced, running, no call waiting on it, and no notice since the
+    /// model last looked?
+    fn untold(&self) -> bool {
+        self.announced && self.waiters == 0 && !self.finished && !self.prompt_told
+    }
+
+    /// Does the kernel see this session read its terminal without the model
+    /// knowing ([`IoState::untold`])? A read is exact, so it needs no
+    /// question on the screen, nor any output since the model last looked:
+    /// `read answer` prints none, and a command asleep when the model looked
+    /// may ask an hour later. But a program that reads for as long as it runs,
+    /// a server with a console, is told of once: what it logs beside its read
+    /// is no question, so the model's own word that it waits stands until
+    /// something is typed.
+    fn unseen_read(&self) -> bool {
+        self.untold()
+            && !self.waiting_known
+            && self.screen.is_some()
+            && self.probe == Probe::Reading
+    }
+
+    /// Might this session be asking something nobody has seen — printed since
+    /// the model last looked, and not told of ([`IoState::untold`]) — by the
+    /// shape of its screen alone: a prompt by the cursor, a program reading
+    /// key by key, a line read with echo off, or a question on a line of its
+    /// own? The monitor probes such a session
+    /// ([`SessionIo::probe_interval`]) so that
     /// [`SessionIo::take_unseen_prompt`] can tell a question from a program
     /// at work.
     fn unseen_prompt_shape(&self) -> bool {
-        self.announced
-            && self.waiters == 0
-            && !self.finished
+        self.untold()
             && self.seq > self.looked_seq
-            && self.prompt_told_seq <= self.looked_seq
             && ((self.screen.is_some() && self.hidden_input && self.seq > self.input_seq)
                 || self.screen_awaits_keys()
                 || self.words_ask())
@@ -1255,7 +1314,6 @@ impl IoState {
 
 #[cfg(test)]
 mod tests {
-    use super::report::Waiting;
     use super::*;
     use std::sync::Arc;
 
@@ -1736,7 +1794,7 @@ mod tests {
         io.set_line_mode(LINE_MODE);
         io.absorb(GH_FRAME);
         std::thread::sleep(PROBE_QUIET + Duration::from_millis(20));
-        assert!(!io.wants_probe(), "nothing shaped like a question");
+        assert_eq!(io.probe_interval(), None, "nothing like a question");
         assert!(!io.take_unseen_prompt(Duration::ZERO));
         // The same screen over a key reader is still one to tell of.
         let menu = SessionIo::new(true);
@@ -3120,7 +3178,7 @@ mod tests {
         io.announce();
         io.absorb(b"Port 3000 is in use.\r\nUse another? (Y/n)\r\n");
         std::thread::sleep(PROBE_QUIET);
-        assert!(io.wants_probe(), "the kernel may know better");
+        assert!(io.probe_interval().is_some(), "the kernel may know better");
         assert!(io.take_unseen_prompt(Duration::ZERO));
         assert!(!io.take_unseen_prompt(Duration::ZERO), "once");
         let busy = SessionIo::new(true);
@@ -3135,21 +3193,91 @@ mod tests {
 
     #[test]
     fn a_quiet_background_prompt_is_probed_until_it_is_told() {
-        // The probe runs while a call waits; with none waiting it runs only
-        // for a session that may be asking something unseen, so an idle
-        // server printing logs is never walked.
         let io = SessionIo::new(true);
         io.announce();
         io.absorb(b"Overwrite? [y/N] ");
-        std::thread::sleep(PROBE_QUIET);
-        assert!(io.wants_probe());
+        io.quiet_for(PROBE_QUIET);
+        assert_eq!(io.probe_interval(), Some(PROBE_INTERVAL));
         assert!(io.take_unseen_prompt(Duration::ZERO));
-        assert!(!io.wants_probe(), "told: nothing left to find out");
-        let log = SessionIo::new(true);
-        log.announce();
-        log.absorb(b"GET / 200\r\n");
-        std::thread::sleep(PROBE_QUIET);
-        assert!(!log.wants_probe());
+        assert_eq!(io.probe_interval(), None, "told: nothing left to find out");
+    }
+
+    #[test]
+    fn a_session_nobody_waits_on_is_probed_ever_less_often() {
+        // The probe runs while a call waits. With none waiting it looks for a
+        // read nothing on the screen gives away, and leaves alone a session
+        // with something to say: a server logging a request a second is never
+        // walked, and one idle all day is every ten seconds
+        // (docs/performance/idle-cpu.md).
+        let every = |io: &SessionIo, quiet| {
+            io.quiet_for(quiet);
+            io.probe_interval()
+        };
+        let io = SessionIo::new(true);
+        io.announce();
+        io.absorb(b"GET / 200\r\n");
+        assert_eq!(every(&io, Duration::from_millis(2_900)), None);
+        let first = every(&io, settle::WAIT_PROMPT_QUIET).expect("quiet enough");
+        assert!(first >= Duration::from_millis(375) && first < Duration::from_millis(400));
+        let later = every(&io, Duration::from_secs(40)).expect("still running");
+        assert!(later >= Duration::from_secs(5) && later < Duration::from_millis(5_100));
+        assert_eq!(
+            every(&io, Duration::from_secs(3_600)),
+            Some(UNWATCHED_PROBE_MAX)
+        );
+        // A call that waits is answered by a fresh probe however long the
+        // program has been quiet.
+        let _since = io.begin_wait();
+        assert_eq!(every(&io, Duration::from_secs(3_600)), Some(PROBE_INTERVAL));
+        let _ = io.end_wait();
+        // Nothing to find out once the model knows that it waits…
+        look_waiting(&io);
+        assert_eq!(every(&io, Duration::from_secs(60)), None);
+        // …until it is typed into.
+        io.note_input(b"y\r");
+        assert!(every(&io, Duration::from_secs(60)).is_some());
+        let _ = io.finish(Some(0));
+        assert_eq!(every(&io, Duration::from_secs(60)), None, "over");
+        // A session of a call still running is the call's to report.
+        let own = SessionIo::new(true);
+        assert_eq!(every(&own, Duration::from_secs(60)), None);
+    }
+
+    #[test]
+    fn a_read_nobody_saw_is_told_of_whatever_the_screen_shows() {
+        // `read answer` run in the background with nothing printed, or
+        // `sleep 60; read answer` long after the model was told it runs:
+        // there is no line to know it by, only the read itself, and the model
+        // waited for a command that waited for it.
+        let io = SessionIo::new(true);
+        io.announce();
+        look_at(&io);
+        assert!(!io.take_unseen_prompt(Duration::ZERO), "nothing is known");
+        io.set_probe(Probe::Reading);
+        assert!(io.take_unseen_prompt(Duration::ZERO));
+        assert!(!io.prompt_seen(), "told, and not yet looked at");
+        assert!(!io.take_unseen_prompt(Duration::ZERO), "once");
+        // The report the model then reads says so too: no news…
+        look_waiting(&io);
+        assert!(io.prompt_seen());
+        assert!(!io.take_unseen_prompt(Duration::ZERO));
+        // …nor when the program logs beside the read, as a server with a
+        // console does: a notice for every request would be a turn for every
+        // request.
+        io.absorb(b"GET / 200\r\n");
+        io.set_probe(Probe::Reading);
+        assert!(!io.take_unseen_prompt(Duration::ZERO));
+        // Answered, it reads again: that is another question.
+        io.note_input(b"y\r");
+        io.set_probe(Probe::Reading);
+        assert!(io.take_unseen_prompt(Duration::ZERO));
+        // A program at work, or waiting elsewhere, asks nothing.
+        for probe in [Probe::Idle, Probe::Elsewhere, Probe::Polling] {
+            let io = SessionIo::new(true);
+            io.announce();
+            io.set_probe(probe);
+            assert!(!io.take_unseen_prompt(Duration::ZERO), "{probe:?}");
+        }
     }
 
     #[test]
@@ -3346,6 +3474,17 @@ mod tests {
             "s1",
             Status::Running {
                 waiting: Waiting::No,
+            },
+        );
+    }
+
+    /// The model looks at the session, and its report says that it waits for
+    /// input.
+    fn look_waiting(io: &SessionIo) {
+        let _ = io.look(
+            "s1",
+            Status::Running {
+                waiting: Waiting::Input,
             },
         );
     }
@@ -3668,16 +3807,16 @@ mod tests {
     fn the_monitor_probes_a_quiet_terminal_a_call_waits_on() {
         let io = SessionIo::new(true);
         std::thread::sleep(PROBE_QUIET + Duration::from_millis(20));
-        assert!(!io.wants_probe(), "nobody is waiting");
+        assert_eq!(io.probe_interval(), None, "nobody is waiting");
         let _since = io.begin_wait();
-        assert!(io.wants_probe());
+        assert_eq!(io.probe_interval(), Some(PROBE_INTERVAL));
         io.absorb(b"x");
-        assert!(!io.wants_probe(), "output just arrived");
+        assert_eq!(io.probe_interval(), None, "output just arrived");
         std::thread::sleep(PROBE_QUIET + Duration::from_millis(20));
-        assert!(io.wants_probe());
+        assert_eq!(io.probe_interval(), Some(PROBE_INTERVAL));
         let pipe = SessionIo::waited(false);
         std::thread::sleep(PROBE_QUIET + Duration::from_millis(20));
-        assert!(!pipe.wants_probe(), "a pipe has no terminal to read");
+        assert_eq!(pipe.probe_interval(), None, "a pipe has no terminal");
     }
 
     #[test]
@@ -3690,9 +3829,9 @@ mod tests {
         io.note_input(b"\x1b[B");
         io.typing_for(Duration::from_millis(400));
         std::thread::sleep(PROBE_QUIET + Duration::from_millis(20));
-        assert!(!io.wants_probe(), "keys are still being typed");
+        assert_eq!(io.probe_interval(), None, "keys are still being typed");
         std::thread::sleep(Duration::from_millis(400));
-        assert!(io.wants_probe(), "quiet since the last key");
+        assert!(io.probe_interval().is_some(), "quiet since the last key");
     }
 
     #[test]
