@@ -224,13 +224,12 @@ page — is drawn in the composer's place.
   boxed and menu pages' title over a blurb one blank row down. Both wrap,
   never cut.
 - **The selection is one colour**: marker, number and label in
-  `model_selected_color()`, the label bold (`model_view::marked_row_head`);
-  other rows a marker-wide blank and `model_id_color()`; numbers,
-  descriptions and meta `model_meta_color()`.
-- **Detail goes under the list**: the `(n/total)` counter
-  (`model_view::list_counter_line`) and the highlighted row's description,
-  never a description per row. Where the width allows, a preview drawn by the
-  real renderer sits beside the list instead (`model_view::PreviewLayout`).
+  `model_selected_color()`, the label bold; other rows a marker-wide blank
+  and `model_id_color()`; numbers, descriptions and meta
+  `model_meta_color()`.
+- **Detail goes under the list**: the `(n/total)` counter and the highlighted
+  row's description, never a description per row. Where the width allows, the
+  description, or a preview drawn by the real renderer, sits beside the list.
 - **Nothing to choose** is a dim placeholder in the list's place
   (`THEME_NO_MATCH`, `MODEL_LOADING`, `model_view::placeholder_window`).
   Never open an empty page: a command with nothing to show raises an info
@@ -246,6 +245,7 @@ page — is drawn in the composer's place.
 | --- | --- |
 | a picker's frame; a header | `model_view::picker_page`; `model_view::picker_header`, or the title alone, `ui::header::page_title_line` |
 | search line, window, counter | `model_view::search_line`, `model_view::list_window`, `model_view::list_counter_line` |
+| names, their states, the highlighted one described | `model_view::StatusListPage` |
 | a row's marker and name; its detail | `model_view::marked_row_head`; `model_view::model_description_rows`, `model_view::model_wrapped_rows` |
 | a placeholder; a terse hint | `model_view::model_placeholder_row`; `model_view::terse_hint_row` |
 | a rule; blocks between rules | `model_view::model_rule`; `model_view::framed_page` |

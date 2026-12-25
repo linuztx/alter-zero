@@ -959,9 +959,13 @@ header points to `/settings` to turn it on. The per-skill choices can still
 be changed and saved. A search with no matches keeps the query visible and
 offers Esc to clear it.
 
+The page is one builder, `model_view::StatusListPage`: names, a status column
+and the highlighted row described beside or below them.
+
 ### A terminal too short for the page
 
-`skills_view_lines` builds the page for the available height. Beside the
+`skills_view_lines` builds the page for the available height
+(`StatusListPage::lines`). Beside the
 list, a long preview can use the rows the list already occupies. If the
 full description would push the list off screen, an ellipsis marks where
 the preview ends. In the stacked layout the description can shrink to a
