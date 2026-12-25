@@ -113,11 +113,12 @@ impl BackgroundNotice {
     }
 }
 
-/// One **running** background shell, as the pure state sees it (the process
-/// itself lives in the boundary's `background::BackgroundRegistry`; its
-/// events — start, output lines, exit — are applied here). An exited shell
-/// leaves the list ([`App::bg_exited`]): the completion notice is the record.
-/// See `docs/tools/background.md`.
+/// One background shell, as the pure state sees it (the process itself lives
+/// in the boundary's `background::BackgroundRegistry`; its events — start,
+/// output lines, exit — are applied here): a running one
+/// ([`App::background`]), or one that has [`ended`](Self::ended) and that the
+/// ↓ manager still lists ([`App::finished_shells`]). See
+/// `docs/tools/background.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackgroundShell {
     /// The registry task id (`bvyo7tkbe`, …).
@@ -138,9 +139,10 @@ pub struct BackgroundShell {
     /// The live output **tail** (capped at `BG_TAIL_MAX_BYTES`, trimmed to
     /// line boundaries) — what the details view's output box tails and the
     /// completion notice snapshots. The full output is teed to the task's
-    /// interim-output file at the boundary.
+    /// interim-output file at the boundary. Once the shell has ended, the
+    /// lines its page shows are all that is kept.
     pub output: String,
-    /// Whether `output` has let older lines go to stay under that cap.
+    /// Whether `output` has let older lines go.
     pub output_trimmed: bool,
     /// Whether `output` is a terminal session's screen, a picture whose
     /// columns line up, rather than a pipe's log.
@@ -152,8 +154,33 @@ pub struct BackgroundShell {
     /// page.
     pub most_lines: usize,
     /// How long the shell has been running — boundary-injected before each
-    /// draw ([`App::set_background_runtime`], the `set_status_times` pattern).
+    /// draw ([`App::set_background_runtime`], the `set_status_times` pattern)
+    /// — or, once it has [`ended`](Self::ended), how long it ran.
     pub runtime: Duration,
+    /// How it ended; `None` while it runs.
+    pub ended: Option<ShellEnd>,
+}
+
+/// How a background shell ended ([`App::bg_exited`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShellEnd {
+    /// The exit code, or `None` when a signal ended it.
+    pub code: Option<i32>,
+    /// Whether it was stopped: by the ↓ manager's `x`, the model's
+    /// `bashkill` or an interrupted wait.
+    pub killed: bool,
+    /// When, in Unix seconds, so the page can say it against the clock it is
+    /// read by ([`FinishClock`]) — `None` without one
+    /// ([`App::set_unix_clock`]).
+    pub at: Option<i64>,
+}
+
+impl ShellEnd {
+    /// Did the command succeed: exit code 0, and nobody stopped it?
+    #[must_use]
+    pub fn ok(self) -> bool {
+        !self.killed && self.code == Some(0)
+    }
 }
 
 impl BackgroundShell {
@@ -170,6 +197,27 @@ impl BackgroundShell {
         let lines = self.output_lines().rev().take(BG_OUTPUT_LINES).count();
         self.most_lines = self.most_lines.max(lines);
     }
+
+    /// The shell ended, as `end` says. Its output changes no more and nothing
+    /// scrolls it, so the lines its page shows are kept and the rest of the
+    /// tail is let go; and the page holds a row for each of those, no longer
+    /// for lines a cleared screen once had.
+    fn finish(&mut self, end: ShellEnd) {
+        let output = self.output.trim_matches('\n');
+        let start = output
+            .rmatch_indices('\n')
+            .map(|(at, _)| at + 1)
+            .skip(BG_OUTPUT_LINES - 1)
+            // On a blank line the text would open on the blank rows
+            // `output_lines` drops, and the page would lose one.
+            .find(|&at| !output[at..].starts_with('\n'))
+            .unwrap_or(0);
+        self.output_trimmed |= start > 0;
+        self.output = output[start..].to_string();
+        self.most_lines = 0;
+        self.count_lines();
+        self.ended = Some(end);
+    }
 }
 
 /// The most lines of a shell's output the ↓ manager's details page shows.
@@ -179,6 +227,11 @@ pub(crate) const BG_OUTPUT_LINES: usize = 10;
 /// from the **front** on line boundaries, so the details view / completion
 /// notice always see the newest lines.
 const BG_TAIL_MAX_BYTES: usize = 16 * 1024;
+
+/// How many finished shells the ↓ manager lists, the newest. Each holds at
+/// most [`BG_TAIL_MAX_BYTES`] of output, so an app that runs shells all day
+/// keeps a bounded amount of them (`docs/performance/memory.md`).
+const BG_FINISHED_MAX: usize = 64;
 
 /// How much of a finished shell's tail rides its completion notice into the
 /// model's context — enough to summarise from without bloating every later
@@ -278,20 +331,19 @@ pub struct Held<T> {
 /// `docs/tools/background.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BackgroundView {
-    /// The shell list: how many run, and a selectable row for each with its
-    /// runtime. Always over at least one running shell in the app: the band
-    /// opens from the footer indicator (which needs one) and closes with the
-    /// last one ([`bg_exited`](App::bg_exited)) — the renderer's
-    /// `No shells running` page is the defensive fallback for a band
-    /// opened with an empty list.
+    /// The shell list ([`App::listed_shells`]): how many run and how many
+    /// have finished, and a selectable row for each. Always over at least one
+    /// in the app: the band opens from the footer indicator, which needs one,
+    /// and a shell that ends stays on the list — the renderer's `No
+    /// background shells` page is the defensive fallback for a band opened
+    /// with an empty list.
     List {
-        /// The highlighted row, which follows its shell as others exit.
+        /// The highlighted row, which follows its shell as shells end.
         selected: usize,
     },
-    /// One shell's details: its runtime and command over a live output
-    /// box. Keyed by id so a *different* shell exiting never retargets the
-    /// view; when this shell exits the view falls back to the list — or, when
-    /// it was the last one, the band closes.
+    /// One shell's details: how it stands and its command over its output
+    /// box. Keyed by id, so the page stays on its shell whatever the others
+    /// do, and as it ends.
     Details { id: String },
 }
 
@@ -319,10 +371,23 @@ impl App {
         &self.background
     }
 
-    /// The running background shell with this registry id, if it still runs.
+    /// The shells that ended in this conversation, newest first: what the ↓
+    /// manager lists under the running ones, up to `BG_FINISHED_MAX` of them.
+    #[must_use]
+    pub const fn finished_shells(&self) -> &VecDeque<BackgroundShell> {
+        &self.finished_shells
+    }
+
+    /// Every shell the ↓ manager lists, in its order: the running ones, then
+    /// the finished.
+    pub fn listed_shells(&self) -> impl Iterator<Item = &BackgroundShell> {
+        self.background.iter().chain(&self.finished_shells)
+    }
+
+    /// The listed shell with this registry id, running or finished.
     #[must_use]
     pub fn background_shell(&self, id: &str) -> Option<&BackgroundShell> {
-        self.background.iter().find(|shell| shell.id == id)
+        self.listed_shells().find(|shell| shell.id == id)
     }
 
     /// The shell the ↓ manager's details page is watching, if that page is
@@ -386,6 +451,7 @@ impl App {
             is_screen: false,
             most_lines: 0,
             runtime: Duration::ZERO,
+            ended: None,
         });
     }
 
@@ -430,57 +496,61 @@ impl App {
         }
     }
 
-    /// A background shell exited (the registry's `BgEvent::Exited`): remove it
-    /// from the list and return its completion for the loop to settle —
-    /// deferred to the next safe boundary while a turn is in flight
+    /// A background shell exited (the registry's `BgEvent::Exited`): it goes
+    /// from the running shells to the [finished ones](App::finished_shells),
+    /// and its completion is returned for the loop to settle — deferred to
+    /// the next safe boundary while a turn is in flight
     /// ([`defer_bg_completion`](App::defer_bg_completion)), else settled at
-    /// once. A details view watching this shell falls back to the list, whose
-    /// highlight otherwise stays on its shell, and the **last** shell exiting
-    /// closes the band outright — the manager only ever shows while something
-    /// is running, so with nothing left to manage the composer comes back
-    /// instead of an empty page (docs/tools/background.md); `None` for an unknown
-    /// id (already swept — e.g. by `/clear` — so no notice is owed).
+    /// once. The ↓ manager stays where it is: a details page goes on showing
+    /// its shell, whose end is what it was opened to see, and the list's
+    /// highlight stays on its own. Only the page of the oldest finished
+    /// shell, pushed off the end of the list, goes back to it. `None` for an
+    /// unknown id (already swept — e.g. by `/clear` — so no notice is owed).
     pub fn bg_exited(&mut self, id: &str, code: Option<i32>, killed: bool) -> Option<BgCompletion> {
         let index = self.background.iter().position(|shell| shell.id == id)?;
-        let shell = self.background.remove(index);
-        if self.background.is_empty() {
-            // The footer's indicator goes with the last shell — nothing left
-            // to keep lit — and so does the band it is the entry point for:
-            // the manager is a view onto *running* shells, so the page that
-            // outlives them all is just a dead end asking to be dismissed
-            // (docs/tools/background.md).
-            self.background_focus = false;
-            self.background_view = None;
-        } else {
-            match &mut self.background_view {
-                Some(BackgroundView::Details { id: watched }) if *watched == id => {
-                    self.background_view = Some(BackgroundView::List {
-                        selected: index.min(self.background.len() - 1),
-                    });
-                }
-                Some(BackgroundView::List { selected }) => {
-                    // The highlight stays on its shell, so Enter and `x` still
-                    // mean the one the user chose: a shell that leaves from
-                    // above it moves it up a row with its neighbours.
-                    if index < *selected {
-                        *selected -= 1;
-                    }
-                    *selected = (*selected).min(self.background.len() - 1);
-                }
-                _ => {}
-            }
-        }
-        Some(BgCompletion {
-            id: shell.id,
-            command: shell.command,
-            description: shell.description,
+        let mut shell = self.background.remove(index);
+        let completion = BgCompletion {
+            id: shell.id.clone(),
+            command: shell.command.clone(),
+            description: shell.description.clone(),
             from_model: shell.from_model,
-            origin: shell.origin,
+            origin: shell.origin.clone(),
             code,
             killed,
             output_tail: notice_tail(&shell.output),
             waiting: false,
-        })
+        };
+        shell.finish(ShellEnd {
+            code,
+            killed,
+            at: self.unix_clock.map(|clock| clock()),
+        });
+        self.finished_shells.push_front(shell);
+        let pushed_off = (self.finished_shells.len() > BG_FINISHED_MAX)
+            .then(|| self.finished_shells.pop_back())
+            .flatten();
+        let ended = self.background.len();
+        let last = ended + self.finished_shells.len() - 1;
+        match &mut self.background_view {
+            Some(BackgroundView::List { selected }) => {
+                // Enter and `x` go on meaning the shell the user chose. The
+                // one that ended is the first after the running ones now, and
+                // those it stood above are a row up.
+                if *selected == index {
+                    *selected = ended;
+                } else if (index..=ended).contains(selected) {
+                    *selected -= 1;
+                }
+                *selected = (*selected).min(last);
+            }
+            Some(BackgroundView::Details { id })
+                if pushed_off.is_some_and(|shell| shell.id == *id) =>
+            {
+                self.background_view = Some(BackgroundView::List { selected: last });
+            }
+            _ => {}
+        }
+        Some(completion)
     }
 
     /// A background session stopped to ask for input nobody saw (the
@@ -490,7 +560,7 @@ impl App {
     /// list, still running. `None` for an unknown id.
     #[must_use]
     pub fn bg_waiting(&self, id: &str) -> Option<BgCompletion> {
-        let shell = self.background_shell(id)?;
+        let shell = self.background.iter().find(|shell| shell.id == id)?;
         Some(BgCompletion {
             id: shell.id.clone(),
             command: shell.command.clone(),
@@ -588,12 +658,13 @@ impl App {
 
     /// Should ↓ light up the footer's shell indicator? Only from an
     /// idle-looking composer — empty, not in shell mode, no palette/file band
-    /// open — and only while a shell is actually **running**: the highlight
-    /// lands *on* the footer's `{n} shell(s)` segment, so with no segment
-    /// there is nothing to light and ↓ keeps its history-recall/cursor
-    /// meaning. The manager has no hidden keybinding — no count, no way in.
+    /// open — and only once this conversation has run a shell in the
+    /// background: the highlight lands *on* the footer's count, of the
+    /// running ones or else of the finished, so with neither there is nothing
+    /// to light and ↓ keeps its history-recall/cursor meaning. The manager
+    /// has no hidden keybinding — no count, no way in.
     pub(super) fn background_focusable(&self) -> bool {
-        !self.background.is_empty()
+        self.listed_shells().next().is_some()
             && self.input.is_empty()
             && !self.shell_mode
             && self.command_menu.is_none()
@@ -666,7 +737,8 @@ impl App {
     /// key (routed at the top of [`on_key`](App::on_key)), like the `/model`
     /// picker. List: ↑/↓ move wrapping at the ends, Enter views the
     /// highlighted shell, `x` stops it, Esc/Ctrl+C close. Details: ← back to
-    /// the list, Esc/Enter/Space close, `x` stops. See `docs/tools/background.md`.
+    /// the list, Esc/Enter/Space close, `x` stops. On a finished shell `x`
+    /// does nothing. See `docs/tools/background.md`.
     pub(super) fn on_key_background(&mut self, key: KeyEvent) -> Action {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.close_background_view();
@@ -677,17 +749,20 @@ impl App {
         };
         match view {
             BackgroundView::List { selected } => {
-                let len = self.background.len();
+                let len = self.background.len() + self.finished_shells.len();
                 match key.code {
                     KeyCode::Up => *selected = wrap_step(*selected, len, -1),
                     KeyCode::Down => *selected = wrap_step(*selected, len, 1),
                     KeyCode::Enter => {
-                        if let Some(shell) = self.background.get(*selected) {
-                            let id = shell.id.clone();
+                        let row = *selected;
+                        let chosen = self.listed_shells().nth(row);
+                        if let Some(id) = chosen.map(|shell| shell.id.clone()) {
                             self.background_view = Some(BackgroundView::Details { id });
                         }
                     }
                     KeyCode::Char('x') => {
+                        // The running ones come first, and are all there is
+                        // to stop.
                         if let Some(shell) = self.background.get(*selected) {
                             return Action::KillBackground(shell.id.clone());
                         }
@@ -698,15 +773,14 @@ impl App {
             }
             BackgroundView::Details { id } => match key.code {
                 KeyCode::Left => {
-                    let selected = self
-                        .background
-                        .iter()
-                        .position(|shell| shell.id == *id)
-                        .unwrap_or(0);
+                    let mut listed = self.background.iter().chain(&self.finished_shells);
+                    let selected = listed.position(|shell| shell.id == *id).unwrap_or(0);
                     self.background_view = Some(BackgroundView::List { selected });
                 }
                 KeyCode::Esc | KeyCode::Enter | KeyCode::Char(' ') => self.close_background_view(),
-                KeyCode::Char('x') => return Action::KillBackground(id.clone()),
+                KeyCode::Char('x') if self.background.iter().any(|shell| shell.id == *id) => {
+                    return Action::KillBackground(id.clone());
+                }
                 _ => {}
             },
         }

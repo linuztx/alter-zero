@@ -12,7 +12,7 @@ directly below the input box's bottom rule, giving ambient session context —
 ```
 
 — the **model row**, behind its `◆`, names what the session talks to: the
-model, its thinking mode and speed tier, the running background shells, and
+model, its thinking mode and speed tier, the background shells, and
 pinned flush at its **right edge** the **context gauge**, a bar of how full
 the window is beside the counts and the percent. The **workspace row** under
 it, behind its `▸`, names where the work happens: the working directory, the
@@ -158,7 +158,9 @@ tell them apart before a name is read, as ` ⎇ ` says a branch follows and
   is the row's one **focusable** segment: ↓ from an idle composer lights it
   on the palette cyan (`footer_focus_bg()`/`footer_focus_fg()`) and Enter
   opens the ↓ manager band, Claude-Code-style. Only that span's style
-  changes, and a cut carries the style through.
+  changes, and a cut carries the style through. With none running it counts
+  the finished shells the manager lists, ` · 3 shells finished`: this segment
+  is the one way in, and what they printed is still there to read.
 - **Inside a subagent's session view the row describes that agent**
   (`docs/agents/agent-context-gauge.md`): the gauge is the viewed agent's own
   context — `AgentRun::context_used`, the last usage frame's `input` plus the
@@ -405,7 +407,8 @@ accounts for both rows.
   blue in every theme, cut or whole, a path with no folder all name, split
   at the platform's separator and never inside a grapheme, the branch after
   it dim, no mark without a branch,
-  the path and branch sharing a narrow row; the mode pinned at the workspace
+  the path and branch sharing a narrow row; the running shells counted, and
+  the finished ones once none runs; the mode pinned at the workspace
   row's right edge, whole beside a long path or branch, in its four colours,
   `⏵⏵` before every mode, manual included, in the mode's colour; a ↓-focused
   shell count lights up on cyan while every other segment keeps its text and

@@ -433,6 +433,30 @@ fn the_shell_managers_details_book_the_runtimes_next_second() {
 }
 
 #[test]
+fn a_finished_shell_books_no_frame() {
+    // How long it ran is a fact now. Only what still runs beside it ticks,
+    // and with nothing running the page is still.
+    let mut app = App::new();
+    app.bg_started("b1", "npm run dev", None, false, None);
+    app.bg_started("b2", "cargo test", None, false, None);
+    app.open_background_view();
+    app.set_background_runtime("b2", ms(4400));
+    app.bg_exited("b2", Some(0), false);
+    let clocks = Clocks {
+        shells: vec![("b1", ms(2250))],
+        ..Clocks::pulse(ms(1234))
+    };
+    assert_eq!(booked(&mut app, &clocks), Some(ms(750)));
+    app.background_view = Some(BackgroundView::Details {
+        id: "b2".to_string(),
+    });
+    assert_eq!(booked(&mut app, &clocks), None);
+    app.bg_exited("b1", Some(0), false);
+    app.background_view = Some(BackgroundView::List { selected: 0 });
+    assert_eq!(booked(&mut app, &Clocks::pulse(ms(1234))), None);
+}
+
+#[test]
 fn a_shell_turn_books_its_counters_next_second() {
     // A `!` command hides the status line: its `⎿ Running… (Ns)` row is all
     // that moves, and the Ctrl+B hint that joins it at three seconds.

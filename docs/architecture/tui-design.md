@@ -144,7 +144,7 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 | `⏵⏵` | a permission mode follows: `⏵⏵ auto` | `FOOTER_MODE_MARK` |
 | `—` | before a consequence or next step, spaced: `Checkpoints off — {reason}` | |
 | `✓` | the active model, the current level | `MODEL_ACTIVE_MARK` |
-| `✔` `◯` | on and off, configured and not; `✔` done | `LOGIN_CONFIGURED_MARK`, `LOGIN_UNCONFIGURED_MARK` |
+| `✔` `◯` `✘` | on and off, configured and not; `✔` done, `✘` failed or stopped | `LOGIN_CONFIGURED_MARK`, `LOGIN_UNCONFIGURED_MARK`, `PLUGINS_BROKEN_MARK` |
 | `⚠` | caution: `⚠ not trusted` | `HOOKS_UNTRUSTED_BADGE` |
 | `↑` `↓` | rows a window hides (`↑ 3 more above`); in the status line, tokens in and out | `HOOKS_UP_MARKER`, `HOOKS_DOWN_MARKER` |
 | `✻` | a turn is over, dim (`sparkle`'s is lit) | `SUMMARY_MARK` |
@@ -463,9 +463,9 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   a line, Esc or Ctrl+C cancels.
 - **The footer** is two rows, each led by its mark in the colour of the name
   it leads. The model row: `◆` and the model in the accent, its thinking and
-  speed modes in purple, `· N shells`, and pinned right the context gauge — a
-  bar of `▰` over `▱`, the counts, the whole percent — dim, then amber, then
-  red. The workspace row: `▸` in the link blue and the cwd's name bold in
+  speed modes in purple, `· N shells` (`finished` once none runs), and pinned
+  right the context gauge — a bar of `▰` over `▱`, counts, whole percent —
+  dim, then amber, then red. The workspace row: `▸` in the link blue and the cwd's name bold in
   it, its folders, ` ⎇ ` and the branch dim (the banner's cwd wears the
   same), and pinned right the permission mode, warming with its autonomy,
   behind `⏵⏵`. A mark and what is pinned are never cut: the gauge sheds

@@ -55,6 +55,15 @@ release heading when a version is cut.
   command in `/hooks` is drawn in the same box, its label in the border.
   [Run things in the background](docs/guides/everyday-use.md#run-things-in-the-background)
 
+- **Finished background shells stay on the list.** They used to vanish from the
+  list behind **↓** as they ended, and what they had printed with them. Now
+  they are listed under the running ones, each with how it ended: `✔ exit 0`,
+  `✘ exit 101` or `✘ stopped`. **Enter** on one shows when that was and the
+  last lines it printed, and a page you have open as its shell ends stays
+  open. Once none is running the footer counts them, as in
+  `· 3 shells finished`, and **↓** still opens the list.
+  [Run things in the background](docs/guides/everyday-use.md#run-things-in-the-background)
+
 ### Removed
 
 - **The `wave`, `dots`, `blocks`, `pulse` and `line` spinners.** If you had

@@ -493,15 +493,34 @@ pub(super) const BG_TITLE: &str = "Background shells";
 /// The details page's title.
 pub(super) const BG_DETAILS_TITLE: &str = "Shell details";
 
-/// The list with no shell on it: the renderer's fallback, since the band
-/// closes with the last one.
-pub(super) const BG_EMPTY: &str = "No shells running";
+/// The list with no shell on it: the renderer's fallback, since the footer
+/// indicator that opens the band has one to count.
+pub(super) const BG_EMPTY: &str = "No background shells";
 
-/// The list's subtitle, after how many: `2 running`.
+/// The list's subtitle, after how many run and how many have finished:
+/// `2 running · 3 finished`. The footer's count of the finished ones ends on
+/// the second too.
 pub(super) const BG_RUNNING_SUFFIX: &str = " running";
+pub(super) const BG_FINISHED_SUFFIX: &str = " finished";
 
-/// The details page's subtitle, before the shell's runtime.
+/// How a finished shell ended, `✔ exit 0`, `✘ exit 101`, `✘ stopped` or, by a
+/// signal, `✘ terminated`: the status columns' marks, the only part in
+/// colour, and a collapsed command group's word for an exit code.
+pub(super) const BG_OK_MARK: &str = LOGIN_CONFIGURED_MARK;
+pub(super) const BG_FAILED_MARK: &str = PLUGINS_BROKEN_MARK;
+pub(super) const BG_EXIT_LABEL: &str = TOOL_GROUP_EXIT_LABEL;
+pub(super) const BG_STOPPED: &str = "stopped";
+pub(super) const BG_TERMINATED: &str = "terminated";
+
+/// When it ended, under the list: `finished 3:58 PM`.
+pub(super) const BG_FINISHED_AT: &str = "finished ";
+
+/// The details page's subtitle, before the shell's runtime…
 pub(super) const BG_RUNTIME_LABEL: &str = "Running for ";
+
+/// …and once it has finished, between how it ended and how long it ran:
+/// `Exit 101 after 1m 30s`.
+pub(super) const BG_AFTER: &str = " after ";
 
 /// Who started a shell, beside its runtime and under the list: the user, with
 /// a `!` command…
@@ -519,8 +538,10 @@ pub(super) const BG_OUTPUT_LABEL: &str = "Output";
 /// when the shell has printed more than the box shows: `last 10 lines`.
 pub(super) const BG_OUTPUT_LAST: &str = "last ";
 
-/// What the box says until the shell prints something.
-pub(super) const BG_NO_OUTPUT: &str = "No output yet";
+/// What the box says until the shell prints something, and once it has ended
+/// without.
+pub(super) const BG_NO_OUTPUT_YET: &str = "No output yet";
+pub(super) const BG_NO_OUTPUT: &str = "No output";
 
 /// The hints' clauses, each with the order it gives way in on a narrow
 /// terminal (`model_view::fitted_hint`). `x` outlasts the other two: ↑/↓ and
@@ -534,8 +555,13 @@ pub(super) const BG_CLOSE_HINT: (&str, u8) = MODEL_CLOSE_HINT;
 /// The most shells the list shows at once, the menu family's window.
 pub(super) const BG_MENU_MAX_ROWS: usize = HOOKS_MENU_MAX_ROWS;
 
-/// Columns between the longest command and the runtimes beside it.
+/// Columns between the longest command and the runtimes beside it, and
+/// between those and how the finished shells ended.
 pub(super) const BG_RUNTIME_GAP: usize = HOOKS_DESC_GAP;
+
+/// Columns of a command a narrow list keeps before it drops the words beside
+/// the outcomes' marks.
+pub(super) const BG_MIN_COMMAND_COLS: usize = SKILLS_MIN_NAME_COLS;
 
 /// The columns every row keeps for its runtime: `59m 59s`, the widest one
 /// reads in a shell's first four days, so a long command's cut holds still

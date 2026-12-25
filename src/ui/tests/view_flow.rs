@@ -454,6 +454,31 @@ fn a_flowing_details_page_holds_its_height_as_its_first_lines_arrive() {
 }
 
 #[test]
+fn a_details_page_re_signs_its_flow_once_as_its_shell_ends() {
+    // What froze above the region said `Running for 1m 4s`. The end rewrites
+    // it, once: after that nothing on the page moves, so it signs its rows
+    // like any other.
+    let mut app = tall_background_app();
+    let (width, height) = (60u16, 10u16);
+    let running = view_flow_signature(&app, width, height, NO_CAP).expect("overflows");
+    app.set_unix_clock(|| 1_797_609_480);
+    app.bg_exited("bash_1", Some(0), false);
+    let flow = view_flow(&app, width, height, NO_CAP).expect("still overflows");
+    assert_ne!(flow.signature, running, "the rows above the region are old");
+    let flowed: Vec<String> = flow.lines.iter().map(plain).collect();
+    assert!(
+        flowed.iter().any(|r| r.contains("✔ Exit 0 after 1m 4s")),
+        "{flowed:?}"
+    );
+    app.bg_output("bash_1", "late\n");
+    app.set_background_runtime("bash_1", std::time::Duration::from_secs(99));
+    assert_eq!(
+        view_flow_signature(&app, width, height, NO_CAP),
+        Some(flow.signature)
+    );
+}
+
+#[test]
 fn a_real_move_off_the_details_page_re_signs_the_flow() {
     // Freezing is only for the tick: everything that actually moves the page
     // re-signs, and the boundary's purge rebuild re-flows it — a different
@@ -504,9 +529,12 @@ fn the_managers_list_page_never_flows() {
             None,
         );
     }
+    app.bg_exited("bash_6", Some(1), false);
+    app.bg_exited("bash_7", None, true);
     app.open_background_view();
     for view in [
         BackgroundView::List { selected: 0 },
+        BackgroundView::List { selected: 7 },
         BackgroundView::List { selected: 5 },
         BackgroundView::Details {
             id: "ghost".to_string(),

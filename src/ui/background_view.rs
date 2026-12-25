@@ -3,8 +3,9 @@
 //!
 //! The `/hooks` menu's page, a `❯` list and one entry's details behind it, on
 //! the pages' kit (`super::model_view`): the pickers' overflow rows and
-//! fitted hints, `/hooks`' box for the output, the `/worktree` list's ladder
-//! on a short terminal. What the family has no other page for is that both
+//! fitted hints, `/skills`' marked status for how a finished shell ended,
+//! `/hooks`' box for the output, the `/worktree` list's ladder on a short
+//! terminal. What the family has no other page for is that both
 //! pages move on their own, a clock on each and live output on one, so
 //! everything here holds still around what ticks: the runtimes' column, the
 //! commands' cuts, the details page's subtitle, the output box's height.
@@ -14,8 +15,8 @@ use std::time::Duration;
 use super::assistant::expand_code_tabs;
 use super::mcp_view::count_noun;
 use super::model_view::{
-    Description, capitalized, compact_page, first_page_that_fits, fitted_hint, framed_page,
-    list_window, marked_row_head_with, model_compact_list, model_description_rows,
+    Description, RowStatus, capitalized, compact_page, first_page_that_fits, fitted_hint,
+    framed_page, list_window, marked_row_head_with, model_compact_list, model_description_rows,
     model_placeholder_row, model_wrapped_rows, picker_header, titled_box, titled_box_cols,
 };
 use super::theme::*;
@@ -39,60 +40,168 @@ fn started_by(shell: &BackgroundShell) -> String {
     format!("{BG_STARTED_BY_AGENT}{agent}{BG_AGENT_SUFFIX}")
 }
 
-// ===== the list =====
-
-/// One shell's row: `❯ npm run dev   2m 5s`, the command in the accent when
-/// highlighted and cut to the `column` every row shares, its runtime dim
-/// beside it.
-fn list_row(
-    command: &str,
-    runtime: &str,
-    column: usize,
-    selected: bool,
-    width: u16,
-) -> Line<'static> {
-    let command = ellipsize(command, column);
-    let gap = column.saturating_sub(cols(&command)) + BG_RUNTIME_GAP;
-    let mut spans = marked_row_head_with(HOOKS_MARKER, &command, selected);
-    spans.push(Span::raw(" ".repeat(gap)));
-    spans.push(Span::styled(
-        runtime.to_string(),
-        Style::new().fg(model_meta_color()),
-    ));
-    clamp_spans(spans, usize::from(width))
+/// How `shell` ended, as both pages say it: `✔ exit 0`, `✘ exit 101`. `None`
+/// while it runs.
+fn outcome(shell: &BackgroundShell) -> Option<RowStatus> {
+    let end = shell.ended?;
+    let words = match end.code {
+        _ if end.killed => BG_STOPPED.to_string(),
+        Some(code) => format!("{BG_EXIT_LABEL}{code}"),
+        None => BG_TERMINATED.to_string(),
+    };
+    let (mark, mark_color) = if end.ok() {
+        (BG_OK_MARK, bg_notice_ok_color())
+    } else {
+        (BG_FAILED_MARK, bg_notice_fail_color())
+    };
+    Some(RowStatus {
+        mark,
+        mark_color,
+        words,
+        words_color: model_meta_color(),
+    })
 }
 
-/// What there is to say about the highlighted shell beside its command, under
-/// the list: the model's description of it, if it gave one, and who started
-/// it. Every shell has that much, so the page keeps the row wherever the
-/// highlight goes.
-fn list_detail(shell: &BackgroundShell, width: u16) -> Vec<Line<'static>> {
-    let by = started_by(shell);
+/// When `shell` ended, read against the clock as a turn's receipt is:
+/// `3:58 PM`, or `Dec 18 at 3:58 PM` once that is no longer today. `None`
+/// while it runs, and without a clock.
+fn ended_at(app: &App, shell: &BackgroundShell) -> Option<String> {
+    let at = shell.ended?.at?;
+    app.finish_clock().map(|clock| clock.label(at))
+}
+
+// ===== the list =====
+
+/// One shell's row before it is laid out.
+struct ListRow {
+    /// On one line, a script's line breaks read as spaces.
+    command: String,
+    runtime: String,
+    /// How it ended, once it has.
+    outcome: Option<RowStatus>,
+}
+
+impl ListRow {
+    fn of(shell: &BackgroundShell) -> Self {
+        let words: Vec<&str> = shell.command.split_whitespace().collect();
+        Self {
+            command: words.join(" "),
+            runtime: format_elapsed(shell.runtime.as_secs()),
+            outcome: outcome(shell),
+        }
+    }
+}
+
+/// The columns the list's rows share.
+struct ListColumns {
+    command: usize,
+    runtime: usize,
+    /// Whether the outcomes' words fit beside their marks.
+    words: bool,
+}
+
+impl ListColumns {
+    /// Sized from every shell, the hidden ones too, so no column and no cut
+    /// moves as the window scrolls and the clocks tick. On a narrow terminal
+    /// the commands give way first, down to [`BG_MIN_COMMAND_COLS`], then the
+    /// outcomes' words: the mark says enough on its own.
+    fn of(rows: &[ListRow], width: u16) -> Self {
+        let command = rows.iter().map(|row| cols(&row.command)).max().unwrap_or(0);
+        let runtime = rows.iter().map(|row| cols(&row.runtime)).max().unwrap_or(0);
+        let runtime = runtime.max(BG_RUNTIME_COLS);
+        let head = cols(MODEL_INDENT) + cols(HOOKS_MARKER);
+        let room = usize::from(width).saturating_sub(head + BG_RUNTIME_GAP + runtime);
+        let outcomes = || rows.iter().filter_map(|row| row.outcome.as_ref());
+        let whole = outcomes().map(RowStatus::cols).max();
+        let words = whole
+            .is_some_and(|whole| room >= command.min(BG_MIN_COMMAND_COLS) + BG_RUNTIME_GAP + whole);
+        let beside = match whole {
+            None => 0,
+            Some(whole) if words => BG_RUNTIME_GAP + whole,
+            Some(_) => 1 + cols(BG_OK_MARK),
+        };
+        Self {
+            command: command.min(room.saturating_sub(beside).max(1)),
+            runtime,
+            words,
+        }
+    }
+
+    /// `❯ npm run dev   2m 5s`, the command in the accent when highlighted,
+    /// its runtime dim beside it and, for one that has finished, how it
+    /// ended: `cargo test   1m 30s    ✘ exit 101`.
+    fn row(&self, row: &ListRow, selected: bool, width: u16) -> Line<'static> {
+        let command = ellipsize(&row.command, self.command);
+        let gap = self.command.saturating_sub(cols(&command)) + BG_RUNTIME_GAP;
+        let mut spans = marked_row_head_with(HOOKS_MARKER, &command, selected);
+        spans.push(Span::raw(" ".repeat(gap)));
+        spans.push(Span::styled(
+            row.runtime.clone(),
+            Style::new().fg(model_meta_color()),
+        ));
+        if let Some(outcome) = &row.outcome {
+            let gap = if self.words { BG_RUNTIME_GAP } else { 1 };
+            let gap = self.runtime.saturating_sub(cols(&row.runtime)) + gap;
+            spans.push(Span::raw(" ".repeat(gap)));
+            spans.extend(outcome.spans(self.words));
+        }
+        clamp_spans(spans, usize::from(width))
+    }
+}
+
+/// What there is to say about the highlighted shell beside its row, under the
+/// list: the model's description of it, if it gave one, and who started it,
+/// or when it ended. Every shell has that much, so the page keeps the row
+/// wherever the highlight goes.
+fn list_detail(app: &App, shell: &BackgroundShell, width: u16) -> Vec<Line<'static>> {
+    let fact = match ended_at(app, shell) {
+        Some(at) => format!("{BG_FINISHED_AT}{at}"),
+        None => started_by(shell),
+    };
     let text = match description(shell) {
-        Some(description) => format!("{description}{FOOTER_SEPARATOR}{by}"),
-        None => capitalized(&by),
+        Some(description) => format!("{description}{FOOTER_SEPARATOR}{fact}"),
+        None => capitalized(&fact),
     };
     model_description_rows(&text, Description::Wrapped, width)
 }
 
-/// The list's row holding the highlight, clamped to the shells there are. The
-/// first for a details view whose shell is gone (`App::bg_exited` retargets
-/// the view, so that is a fallback).
+/// How many shells the list has.
+fn listed(app: &App) -> usize {
+    app.background().len() + app.finished_shells().len()
+}
+
+/// The list's row holding the highlight, clamped to the shells there are.
+/// The first for a details view with no shell behind it, which the app never
+/// leaves open ([`App::bg_exited`]).
 fn selected_row(app: &App) -> usize {
-    let last = app.background().len().saturating_sub(1);
+    let last = listed(app).saturating_sub(1);
     match app.background_view {
         Some(BackgroundView::List { selected }) => selected.min(last),
         _ => 0,
     }
 }
 
-/// The **list** page: how many shells run, a window of them round the
-/// highlight between the rows that count what it hides, the highlighted one's
-/// detail and the hint. On a short terminal the detail goes first, then the
-/// count and rows of the window, down to the title (`compact_page`): a page
-/// that ticks must not leave rows in scrollback to go stale.
+/// The list's subtitle, `2 running · 3 finished`, without the half there is
+/// none of.
+fn list_state(app: &App) -> String {
+    let counts = [
+        (app.background().len(), BG_RUNNING_SUFFIX),
+        (app.finished_shells().len(), BG_FINISHED_SUFFIX),
+    ];
+    let some = counts.iter().filter(|(count, _)| *count > 0);
+    some.map(|(count, suffix)| format!("{count}{suffix}"))
+        .collect::<Vec<_>>()
+        .join(FOOTER_SEPARATOR)
+}
+
+/// The **list** page: how many shells run and how many have finished, a
+/// window of them round the highlight between the rows that count what it
+/// hides, the highlighted one's detail and the hint. On a short terminal the
+/// detail goes first, then the count and rows of the window, down to the
+/// title (`compact_page`): a page that ticks must not leave rows in
+/// scrollback to go stale.
 fn list_page(app: &App, width: u16, height: u16) -> Vec<Line<'static>> {
-    let shells = app.background();
+    let shells: Vec<&BackgroundShell> = app.listed_shells().collect();
     let title = super::header::page_title_line(BG_TITLE, width);
     if shells.is_empty() {
         return framed_page(
@@ -105,46 +214,29 @@ fn list_page(app: &App, width: u16, height: u16) -> Vec<Line<'static>> {
         );
     }
     let selected = selected_row(app);
-    // One row each, a script's line breaks read as spaces.
-    let commands: Vec<String> = shells
-        .iter()
-        .map(|shell| {
-            shell
-                .command
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-        .collect();
-    let runtimes: Vec<String> = shells
-        .iter()
-        .map(|shell| format_elapsed(shell.runtime.as_secs()))
-        .collect();
-    // Sized from every shell, the hidden ones too, so neither the runtimes'
-    // column nor a cut moves as the window scrolls and the clocks tick.
-    let widest = |texts: &[String]| texts.iter().map(|text| cols(text)).max().unwrap_or(0);
-    let beside = cols(MODEL_INDENT)
-        + cols(HOOKS_MARKER)
-        + BG_RUNTIME_GAP
-        + widest(&runtimes).max(BG_RUNTIME_COLS);
-    let room = usize::from(width).saturating_sub(beside).max(1);
-    let column = widest(&commands).min(room);
+    let rows: Vec<ListRow> = shells.iter().map(|shell| ListRow::of(shell)).collect();
+    let columns = ListColumns::of(&rows, width);
     let window = |max: usize| {
         let (above, range, below) = list_window(shells.len(), selected, max);
-        let rows = range
-            .map(|i| list_row(&commands[i], &runtimes[i], column, i == selected, width))
+        let lines = range
+            .map(|i| columns.row(&rows[i], i == selected, width))
             .collect();
-        (above, rows, below)
+        (above, lines, below)
     };
-    let mut clauses = vec![BG_VIEW_HINT, BG_STOP_HINT, BG_CLOSE_HINT];
+    // What each key does now: nothing to move to, or nothing to stop.
+    let mut clauses = Vec::with_capacity(4);
     if shells.len() > 1 {
-        clauses.insert(0, BG_MOVE_HINT);
+        clauses.push(BG_MOVE_HINT);
     }
+    clauses.push(BG_VIEW_HINT);
+    if shells[selected].ended.is_none() {
+        clauses.push(BG_STOP_HINT);
+    }
+    clauses.push(BG_CLOSE_HINT);
     let tail = [fitted_hint(&clauses, width)];
     let page = |detail: Vec<Line<'static>>| {
         let (above, rows, below) = window(BG_MENU_MAX_ROWS);
-        let running = format!("{}{BG_RUNNING_SUFFIX}", shells.len());
-        let mut lines = picker_header(BG_TITLE, &running, width);
+        let mut lines = picker_header(BG_TITLE, &list_state(app), width);
         // Its overflow slots are the blank rows either side of the list.
         lines.extend(model_compact_list(above, rows, below, width));
         if !detail.is_empty() {
@@ -157,7 +249,7 @@ fn list_page(app: &App, width: u16, height: u16) -> Vec<Line<'static>> {
     first_page_that_fits(
         height,
         &[
-            &|| page(list_detail(&shells[selected], width)),
+            &|| page(list_detail(app, shells[selected], width)),
             &|| page(Vec::new()),
             &|| compact_page(height, &title, &window, &tail, width),
         ],
@@ -207,7 +299,12 @@ fn output_box(shell: &BackgroundShell, room: usize, width: u16) -> Vec<Line<'sta
     rows.reverse();
     let note = more.then(|| format!("{BG_OUTPUT_LAST}{}", count_noun(rows.len(), "line")));
     let style = if shell.most_lines == 0 {
-        rows.push(ellipsize(BG_NO_OUTPUT, inner));
+        let nothing = if shell.ended.is_none() {
+            BG_NO_OUTPUT_YET
+        } else {
+            BG_NO_OUTPUT
+        };
+        rows.push(ellipsize(nothing, inner));
         Style::new().fg(model_meta_color())
     } else {
         Style::new().fg(tool_output_color())
@@ -216,33 +313,60 @@ fn output_box(shell: &BackgroundShell, room: usize, width: u16) -> Vec<Line<'sta
     titled_box(BG_OUTPUT_LABEL, note.as_deref(), rows, style, width)
 }
 
-/// The details page's subtitle: how long `shell` has run and who started it,
-/// on one row where the widest runtime leaves room for both
-/// ([`BG_RUNTIME_COLS`]), else a row each. Measured with the runtime at hand,
-/// a row that just fitted would wrap and unwrap as the clock ticks, moving
-/// the page under it.
-fn details_state(shell: &BackgroundShell, width: u16) -> String {
-    let runtime = format_elapsed(shell.runtime.as_secs());
+/// How `shell` stands, in `state`, and who started it: on one row where both
+/// fit `room`, `state` taking `widest` columns, else a row each.
+fn state_and_who(state: &str, widest: usize, shell: &BackgroundShell, room: usize) -> String {
     let by = started_by(shell);
-    let widest = cols(MODEL_INDENT)
-        + cols(BG_RUNTIME_LABEL)
-        + BG_RUNTIME_COLS
-        + cols(FOOTER_SEPARATOR)
-        + cols(&by);
-    if widest <= usize::from(width) {
-        format!("{BG_RUNTIME_LABEL}{runtime}{FOOTER_SEPARATOR}{by}")
+    if widest + cols(FOOTER_SEPARATOR) + cols(&by) <= room {
+        format!("{state}{FOOTER_SEPARATOR}{by}")
     } else {
-        format!("{BG_RUNTIME_LABEL}{runtime}\n{}", capitalized(&by))
+        format!("{state}\n{}", capitalized(&by))
     }
 }
 
-/// The **details** page for one shell: how long it has run and who started
-/// it, the command whole over its description, and its live output in the
-/// box. On a short terminal the box gives up rows first, so the page's top
-/// stays on screen; one still too tall flows it
+/// The details page's subtitle. While `shell` runs, for how long and who
+/// started it, laid out for the widest runtime ([`BG_RUNTIME_COLS`]):
+/// measured with the one at hand, a row that just fitted would wrap and
+/// unwrap as the clock ticks, moving the page under it. Once it has finished,
+/// how it ended, after how long and when, its rows hanging beside the mark:
+/// `✘ Exit 101 after 1m 30s · 3:58 PM · started by you`.
+fn details_state(app: &App, shell: &BackgroundShell, width: u16) -> Vec<Line<'static>> {
+    let runtime = format_elapsed(shell.runtime.as_secs());
+    let room = |indent: &str| usize::from(width).saturating_sub(cols(indent));
+    let Some(outcome) = outcome(shell) else {
+        let state = format!("{BG_RUNTIME_LABEL}{runtime}");
+        let widest = cols(BG_RUNTIME_LABEL) + BG_RUNTIME_COLS;
+        let text = state_and_who(&state, widest, shell, room(MODEL_INDENT));
+        return model_wrapped_rows(&text, model_meta_color(), width);
+    };
+    let mut state = format!("{}{BG_AFTER}{runtime}", capitalized(&outcome.words));
+    if let Some(at) = ended_at(app, shell) {
+        state.push_str(FOOTER_SEPARATOR);
+        state.push_str(&at);
+    }
+    let text = state_and_who(&state, cols(&state), shell, room(MODEL_DETAIL_INDENT));
+    let mut rows = model_description_rows(&text, Description::Wrapped, width);
+    if let Some(first) = rows.first_mut() {
+        let mut marked = vec![Span::raw(MODEL_INDENT)];
+        marked.extend(outcome.spans(false));
+        marked.push(Span::raw(" "));
+        first.spans.splice(..1, marked);
+    }
+    rows
+}
+
+/// The **details** page for one shell: how it stands and who started it, the
+/// command whole over its description, and its output in the box, live while
+/// it runs. On a short terminal the box gives up rows first, so the page's
+/// top stays on screen; one still too tall flows it
 /// (`docs/architecture/view-flow.md`).
-fn details_page(shell: &BackgroundShell, width: u16, height: u16) -> Vec<Line<'static>> {
-    let state = details_state(shell, width);
+fn details_page(app: &App, shell: &BackgroundShell, width: u16, height: u16) -> Vec<Line<'static>> {
+    let mut header = vec![super::header::page_title_line(BG_DETAILS_TITLE, width)];
+    header.extend(details_state(app, shell, width));
+    let mut clauses = vec![BG_BACK_HINT, BG_CLOSE_HINT];
+    if shell.ended.is_none() {
+        clauses.insert(0, BG_STOP_HINT);
+    }
     let room = width.saturating_sub(cols(MODEL_INDENT) as u16).max(1);
     let mut about: Vec<Line<'static>> = wrap_output(&expand_code_tabs(&shell.command), room)
         .into_iter()
@@ -259,13 +383,10 @@ fn details_page(shell: &BackgroundShell, width: u16, height: u16) -> Vec<Line<'s
     let page = |output: Vec<Line<'static>>| {
         framed_page(
             vec![
-                picker_header(BG_DETAILS_TITLE, &state, width),
+                header.clone(),
                 about.clone(),
                 output,
-                vec![fitted_hint(
-                    &[BG_STOP_HINT, BG_BACK_HINT, BG_CLOSE_HINT],
-                    width,
-                )],
+                vec![fitted_hint(&clauses, width)],
             ],
             width,
         )
@@ -289,24 +410,28 @@ pub fn background_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<'st
         return Vec::new();
     }
     match app.watched_background_shell() {
-        Some(shell) => details_page(shell, width, height),
+        Some(shell) => details_page(app, shell, width, height),
         None => list_page(app, width, height),
     }
 }
 
-/// The runtimes the open band shows: the watched shell's, or those of the
-/// list's window. What `animation_frame_in` books the band's next frame for.
-pub(super) fn shown_runtimes(app: &App) -> impl Iterator<Item = Duration> {
+/// The runtimes that tick on the open band: the watched shell's, or those of
+/// the list's window, for the shells still running. What `animation_frame_in`
+/// books the band's next frame for.
+pub(super) fn ticking_runtimes(app: &App) -> impl Iterator<Item = Duration> {
     let shells: &[BackgroundShell] = match (&app.background_view, app.watched_background_shell()) {
         (None, _) => &[],
         (Some(_), Some(shell)) => std::slice::from_ref(shell),
         (Some(_), None) => {
-            let shells = app.background();
-            let (_, shown, _) = list_window(shells.len(), selected_row(app), BG_MENU_MAX_ROWS);
-            &shells[shown]
+            let (_, shown, _) = list_window(listed(app), selected_row(app), BG_MENU_MAX_ROWS);
+            // The running ones come first.
+            let running = app.background();
+            let end = shown.end.min(running.len());
+            &running[shown.start.min(end)..end]
         }
     };
-    shells.iter().map(|shell| shell.runtime)
+    let running = shells.iter().filter(|shell| shell.ended.is_none());
+    running.map(|shell| shell.runtime)
 }
 
 /// Render the **inline** ↓ background manager band into the live region, in

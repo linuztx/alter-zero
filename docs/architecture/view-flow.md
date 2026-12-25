@@ -59,7 +59,9 @@ the whole screen on every one of those frames, so each signs **what it is of**
 and the flowed top **freezes**
 where it was committed — a resize, a walk back to the list or a different
 shell still re-signs it, because the row count and the width are hashed in
-both regimes. A frozen page must therefore keep its **height** while it flows:
+both regimes. The shell's end re-signs it too: nothing moves on its page from
+then on, so the page signs its rows like any other, and the frozen
+`Running for` is replaced. A frozen page must therefore keep its **height** while it flows:
 the details page's output box, which grows with what a shell prints, stands at
 its three-row minimum there. Frozen text is what scrollback holds for everything else on the
 screen, and it is what the reported bug asked for: *"if it's not shown in the
@@ -383,8 +385,8 @@ scrollback would go stale or cost a rebuild a second.
   details` title and the state under it were skipped into **no buffer
   at all**, so scrolling the terminal up ran the conversation straight into a
   headless box. They flow now like every other page — the difference is only
-  what the flow is signed on. The page ticks, so it signs the
-  shell's id and the flowed rows freeze (above). A runtime that flowed reads
+  what the flow is signed on. While its shell runs the page ticks, so it signs
+  the shell's id and the flowed rows freeze (above). A runtime that flowed reads
   the value it had when the page was committed until something re-signs the
   flow — stale, where it used to be *nowhere* — while the page still on
   screen keeps tailing. Its output box gives up rows first, from ten down to
@@ -436,9 +438,9 @@ scrollback would go stale or cost a rebuild a second.
   path means no new viewport machinery — `write_above` already seats the
   region below an arbitrarily long tail.
 - **…letting the ↓ manager's details page sign its rows like the rest?** It
-  ticks once a second, and again for each piece of output, so every one of
-  those frames would re-sign the flow and answer with a
-  purge rebuild — the whole screen wiped and rewritten,
+  does once its shell has finished. Before that it ticks once a second, and
+  again for each piece of output, so every one of those frames would re-sign
+  the flow and answer with a purge rebuild — the whole screen wiped and rewritten,
   which loses the user's scroll position and flickers. Freezing the flowed
   top is the trade: those rows go stale rather than missing.
 - **…keeping the ↓ manager's output box at ten rows on every terminal?** It

@@ -345,21 +345,22 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             term_height,
         ));
     }
-    if let Some(view) = &app.background_view {
+    if app.background_view.is_some() {
         // The ↓ manager band, last in the render precedence. Its **details**
-        // page live-tails: the runtime advances a second at a time
-        // (`animation_frame_in`) and the output box follows each piece of
-        // output. So it is signed on the shell it describes and its flowed
-        // top freezes — where before it was skipped into no buffer at all,
-        // leaving the conversation running straight into a headless box
-        // (`docs/tools/background.md`). The **list** page ticks too, but sheds
-        // rows until it fits any terminal, so it never has any to flow — nor
-        // does a details view whose shell has gone, which renders the list
-        // (`background_view_lines`' defensive fallback).
-        let sign = match view {
-            BackgroundView::Details { id } if app.background_shell(id).is_some() => {
+        // page live-tails while the shell runs: the runtime advances a second
+        // at a time (`animation_frame_in`) and the output box follows each
+        // piece of output. So it is signed on the shell it describes and its
+        // flowed top freezes — where before it was skipped into no buffer at
+        // all, leaving the conversation running straight into a headless box
+        // (`docs/tools/background.md`). Once the shell has ended nothing on
+        // the page moves, so it signs its rows, and the end itself re-flows
+        // it once. The **list** page ticks too, but sheds rows until it fits
+        // any terminal, so it never has any to flow — nor does a details view
+        // whose shell has left the list, which renders the list.
+        let sign = match app.watched_background_shell() {
+            Some(shell) if shell.ended.is_none() => {
                 let mut hasher = DefaultHasher::new();
-                id.hash(&mut hasher);
+                shell.id.hash(&mut hasher);
                 FlowSign::Frozen(hasher.finish())
             }
             _ => FlowSign::Rows,

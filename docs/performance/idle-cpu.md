@@ -166,9 +166,9 @@ how long until the live region next changes with the clock alone.
   A search with no matching spinners has no preview to animate.
 - **Otherwise the soonest change on screen**: a bullet's next blink edge
   (`tool_pulse_edge_in`, every half period), the next turn of a running
-  command's `(Ns)`, of a running agent's roster counter or of a runtime the ↓
-  manager shows (`app::elapsed_change_in` — the next whole second, the
-  next minute past an hour), the moment the Ctrl+B hint joins a running
+  command's `(Ns)`, of a running agent's roster counter or of a running
+  shell's in the ↓ manager (`app::elapsed_change_in` — the next whole second,
+  the next minute past an hour), the moment the Ctrl+B hint joins a running
   command, the open group's `⎿` row stepping on through the calls it holds
   (`App::group_hint_step_in`), and the second an open `/model` picker's
   `updated 2h ago` reads older (`model_view::model_age_change_in`: the minute
@@ -273,8 +273,9 @@ is (the page open, no overlay or modal over it), and the page's runtime
 follows the shell `App::watched_background_shell` names, so the
 two cannot disagree. The manager's list shows no output, so none redraws it:
 it books a frame for the first of its visible runtimes to turn, once a second
-until every shell on it has run for an hour, then once a minute. A line arriving behind the composer
-used to send a cursor hide, move and show even though no cell changed.
+until every shell on it has run for an hour, then once a minute. A finished
+shell's runtime is its last, so a page with no running shell on it books none.
+A line arriving behind the composer used to send a cursor hide, move and show even though no cell changed.
 Phase 179 measures the still composer over a running log, then opens the
 details to check that the log arrived. Phase 42 checks it keeps advancing.
 

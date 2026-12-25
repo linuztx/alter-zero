@@ -6,6 +6,7 @@
 //! See `docs/screen/footer.md`, `docs/screen/toast.md`, `docs/input/queue.md`.
 //! Goal controls and status follow `docs/slash-commands/goal.md`.
 
+use super::mcp_view::count_noun;
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize_middle, ellipsize_path, truncate_cols};
 use super::*;
@@ -361,20 +362,25 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
             model
         }
     };
-    // Running background shells append a `· {n} shell(s)` count — the ↓
-    // manager's ambient reminder (docs/tools/background.md). ↓ *focuses* it:
-    // it lights up on cyan and waits for the Enter that opens the manager
-    // band, while everything else on the row keeps its own styling.
-    let shells = app.background().len();
-    if shells > 0 {
-        let plural = if shells == 1 { "" } else { "s" };
+    // Running background shells append a `· {n} shell(s)` count, and once
+    // none runs those that have finished one of their own, `· {n} shell(s)
+    // finished` — the ↓ manager's ambient reminder (docs/tools/background.md).
+    // ↓ *focuses* it: it lights up on cyan and waits for the Enter that opens
+    // the manager band, while everything else on the row keeps its own
+    // styling.
+    let shells = match (app.background().len(), app.finished_shells().len()) {
+        (0, 0) => None,
+        (0, finished) => Some(count_noun(finished, "shell") + BG_FINISHED_SUFFIX),
+        (running, _) => Some(count_noun(running, "shell")),
+    };
+    if let Some(shells) = shells {
         let style = if app.background_focused() {
             Style::new().fg(footer_focus_fg()).bg(footer_focus_bg())
         } else {
             dim
         };
         chain.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
-        chain.push(Span::styled(format!("{shells} shell{plural}"), style));
+        chain.push(Span::styled(shells, style));
     }
     // The context gauge of the conversation ON SCREEN — the main session's
     // pair, or a subagent's own context against its model's window inside

@@ -187,13 +187,21 @@ swapped on every interrupt/`/clear`, and these events must survive that.
 
 ### Pure state (`app`)
 
-- `App::background: Vec<BackgroundShell>` — the **running** shells (an exited
-  shell leaves the list; its notice is the record). Each keeps up to 16 KiB
-  of piped output for the details view. A completion takes up to 30 lines
-  and 4 KiB. Both caps move forward to a UTF-8 boundary before looking for
-  the next newline (`pty::report::tail_start`). The boundary injects
-  `runtime` before each draw, counted from the `started` of the shell's event.
+- `App::background: Vec<BackgroundShell>` — the **running** shells. Each
+  keeps up to 16 KiB of piped output for the details view. A completion takes
+  up to 30 lines and 4 KiB. Both caps move forward to a UTF-8 boundary before
+  looking for the next newline (`pty::report::tail_start`). The boundary
+  injects `runtime` before each draw, counted from the `started` of the
+  shell's event, and once more as the shell exits: with no frame due, the last
+  one drawn may be long past.
+- `App::finished_shells: VecDeque<BackgroundShell>` — the shells that have
+  **ended** in this conversation, newest first, for the ↓ manager to go on
+  listing (*Finished shells* below). `BackgroundShell::ended` says how: the
+  exit code, whether it was stopped, and when. What counts running shells (the
+  footer, the turn's `N shells still running`, `/worktree`'s refusal to move)
+  reads `App::background` alone.
 - `bg_started` / `bg_output` / `bg_exited` apply `BgEvent`s. `bg_exited`
+  moves the shell from the one list to the other and
   returns a `BgCompletion`; the loop posts its `context_text()` onto the
   registry board at once and **holds** the completion with the note's number
   (`pending_bg: VecDeque<Held<BgCompletion>>`, `defer_bg_completion`) until
@@ -293,15 +301,19 @@ while every other footer segment keeps its text *and* its own styling:
   ▸ ~/Codes/rust/alter-zero ⎇ main                           ⏵⏵ auto
 ```
 
+- Once **none runs**, the segment counts the shells that have finished
+  instead, `· 3 shells finished`, dim like the rest of the row, and ↓ steps
+  onto it the same way. While one runs the footer says only that: how many run
+  is what a glance is for, and the manager's own subtitle has both counts.
 - `App::background_focus` is the pure flag (`App::background_focused()` feeds
   `ui::footer_model_line`). It is set by ↓ from an idle composer, gated
   by `background_focusable`: an empty composer, no palette/file-picker/search/
-  shell-mode, history recall tried first — **and a shell actually running**.
-  The highlight lands *on* the footer's count, so you can only focus an
-  indicator that is on screen: with none running ↓ keeps its history-recall/
-  cursor meaning and the manager has no hidden keybinding. (That replaced the
-  old `had_background` "ever ran this session" gate, which is gone with
-  `background_ever()`.)
+  shell-mode, history recall tried first — **and a shell to list**, running or
+  finished. The highlight lands *on* the footer's count, so you can only focus
+  an indicator that is on screen: before the conversation's first background
+  shell ↓ keeps its history-recall/cursor meaning, and the manager has no
+  hidden keybinding. (An older gate let ↓ open the manager on an empty page
+  once any shell had ever run, with nothing on screen to say so.)
 - While lit, `App::on_key_background_focus` claims a few keys ahead of
   everything else (routed at the top of `on_key`, right after the band, so it
   also wins over the global Ctrl+C/Ctrl+O/Ctrl+D): a **plain Enter** opens the
@@ -315,9 +327,9 @@ while every other footer segment keeps its text *and* its own styling:
   (Alt/Shift+Enter, Ctrl+J — `docs/input/shift-enter.md`) still insert their newline
   rather than opening the band, and a Ctrl+O/Ctrl+D overlay can never be
   returned from onto a stale lit indicator.
-- The highlight is dropped by anything that removes the indicator: the **last
-  shell exiting** (`bg_exited`), opening the band (`open_background_view`), and
-  `/clear`.
+- The highlight is dropped by opening the band (`open_background_view`) and by
+  `/clear`, which removes the indicator. The last running shell exiting under
+  it only changes the words it lights.
 
 ### The ↓ manager band (`App::background_view` + `ui`)
 
@@ -350,34 +362,32 @@ permission-prompt rule — since Ctrl+B would not reach the runner from
 inside the band.
 
 - **Enter on the lit footer indicator** opens the list — the only way in, so
-  the band never appears without a running shell behind it. It leaves the same
-  way: when the **last** listed shell exits *while the band is open*
-  (`App::bg_exited`), the band closes and the composer comes back, because a
-  manager with nothing left to manage is a dead end — every key it owns
-  (`↑/↓`, `Enter`, `x`) has nothing to act on, so the page's only remaining
-  purpose is to be dismissed. The renderer keeps a
-  `No shells running` page as the defensive fallback for a band
-  opened with no shells behind it (`App::open_background_view` is public; the
-  app's own entry gate, `background_focusable`, can't reach it).
+  the band never appears with nothing on it — and the user's own keys close
+  it. The renderer keeps a `No background shells` page as the defensive
+  fallback for a band opened with no shells behind it
+  (`App::open_background_view` is public; the app's own entry gate,
+  `background_focusable`, can't reach it).
 - Both pages are the menu family's frame (`docs/architecture/tui-design.md`):
   a title in the pages' title dress over one dim line saying how things
   stand, blocks one blank row apart, the spoken hint last. Neither says
-  `running` beside a shell: only running shells are listed, so the word told
-  the reader nothing, and how long one has run says the same and more.
+  `running` beside a shell: how long one has run says the same and more.
 
-**The list** says which shells run, for how long, and whose they are:
+**The list** says which shells run and for how long, and under them which
+have finished and how each ended:
 
 ```
   Background shells
-  3 running
+  2 running · 3 finished
 
-    ping -c 50 google.com   26s
-  ❯ npm run dev             2m 5s
-    cargo watch -x test     1h 12m
+    npm run dev             12m 4s
+    cargo watch -x check    1m 2s
+  ❯ cargo test --lib        1m 30s    ✘ exit 101
+    npm run build           12s       ✔ exit 0
+    ping -c 50 google.com   49s       ✘ stopped
 
-    Start the dev server · started by the explore agent
+    Run the unit tests · finished 3:58 PM
 
-  ↑/↓ to navigate · Enter to view · x to stop · Esc to close
+  ↑/↓ to navigate · Enter to view · Esc to close
 ```
 
 - A row is the command on one line, its line breaks read as spaces, and its
@@ -392,7 +402,9 @@ inside the band.
   is what to know before `x`. Every shell has at least the second half, so
   the page keeps its height as the highlight moves. The rows show runtimes
   rather than who: `Main agent` down the whole list would say as little as
-  `(running)` did.
+  `(running)` did. Of a finished one it says when it ended in that place,
+  `finished 3:58 PM`, since there is nothing left to be careful with, and its
+  page still says whose it was.
 - Five rows show at once (`HOOKS_MENU_MAX_ROWS`). The blank rows around the
   list say how many it hides, `↑ 2 more above` and `↓ 1 more below`
   (`model_view::model_compact_list`), so scrolling it never changes the
@@ -402,8 +414,8 @@ inside the band.
   (`model_view::compact_page`). It never flows. The clocks tick on every row,
   so rows left in scrollback would go stale there or cost a rebuild a second.
 - The hint names what a key does now: a lone shell's list has nowhere to move
-  to and leaves `↑/↓` out, and a narrow terminal drops whole clauses
-  (`model_view::fitted_hint`).
+  to and leaves `↑/↓` out, a finished shell leaves `x to stop` out, and a
+  narrow terminal drops whole clauses (`model_view::fitted_hint`).
 - It shows no output. Choosing a shell is its job, the page behind Enter
   shows what one printed, and a list that followed it would redraw for every
   line of it.
@@ -457,6 +469,8 @@ inside the band.
   which clears its screen to draw it again, would move the hint up and down
   with every pass, and so would a log line of several kilobytes, which pushes
   a few others out of the tail at once.
+- Once its shell has finished, the page opens with how instead: `✘ Exit 101
+  after 1m 30s · 3:58 PM · started by the main agent` (*Finished shells*).
 - On a short terminal the box gives up rows first, down to
   `BG_OUTPUT_MIN_ROWS`, so the title, the state and the command stay on screen
   beside the latest output. A page still too tall flows (below), and its box
@@ -468,7 +482,8 @@ inside the band.
 
 Both pages show a clock, so the draw tick books a frame for when it next
 turns: the watched shell's on the details page, the first of the visible rows'
-on the list (`ui::animation_frame_in`, `docs/performance/idle-cpu.md`).
+on the list (`ui::animation_frame_in`, `docs/performance/idle-cpu.md`). A
+finished shell's has stopped and books none.
 
 - **A details page taller than the terminal flows its top into real
   scrollback** (`docs/architecture/view-flow.md`). The band is bottom-anchored
@@ -486,19 +501,62 @@ on the list (`ui::animation_frame_in`, `docs/performance/idle-cpu.md`).
   moves it. A flow's row count is signed as well, which is why the box of a
   page that flows holds its height: a server's first lines would otherwise
   rebuild the screen one after another. A resize, `←` back to the list, or a
-  different shell re-signs it and the rebuild re-flows the page.
+  different shell re-signs it and the rebuild re-flows the page. So does the
+  shell's end, once, since the frozen rows above still say `Running for`:
+  from there nothing on the page moves, and it signs its rows.
 - A paste is swallowed: neither page has a field, and the draft it used to
   land in is out of sight under them (`Session::on_paste`).
 - `x` returns `Action::KillBackground(id)`; the loop kills via the registry
-  and the resulting `Exited` event removes the row (details falls back to the
-  list; stopping the last shell closes the band — see above).
+  and the resulting `Exited` event settles the shell. On a finished one it
+  does nothing.
 - The highlight stays on its shell while others exit (`App::bg_exited`): one
   that leaves from above it moves it up a row. As a bare index it slid onto
   the next command, and an `x` meant for the second of three shells killed
   the third if the first happened to finish. When the highlighted shell is
-  the one that exits, the next takes its place, or the one before at the end.
+  the one that exits, the highlight goes down with it to the first row under
+  the running ones. That is where its outcome is, and a second `x`, pressed
+  because the first seemed to do nothing, finds nothing to stop.
 - The footer's model row gains a running count: `{model} · {n} shell(s)` —
   which doubles as the band's entry point (see above).
+
+### Finished shells
+
+A shell used to leave the list the moment it ended. Its notice in the
+conversation said how, `completed (exit code 0)`, and that was all there was:
+what it had printed could not be looked at again, and a details page open on
+it closed under the reader just as the last lines arrived. So the manager
+keeps the finished ones too.
+
+- **One list, not two pages.** The running shells come first, oldest first,
+  then the finished, newest first, so the one that has just ended is the first
+  thing under those that still run. A second tab or a key to switch would hide
+  the answer to the question the page is opened with, *how did it go?*, behind
+  a step.
+- **How each ended is a marked status**, `/skills`' column
+  (`model_view::RowStatus`): `✔ exit 0`, `✘ exit 101`, `✘ stopped` or, for a
+  signal, `✘ terminated`. Only the mark is coloured, as in every such column.
+  The words are dropped on a narrow terminal, once the commands have given way
+  down to `BG_MIN_COMMAND_COLS`, and the mark alone answers. `stopped` never
+  says by whom: the user's `x`, the model's `bashkill` and an interrupted wait
+  all reach the registry as one kill.
+- **The page of one** says the same in full, `✘ Exit 101 after 1m 30s ·
+  3:58 PM · started by the main agent`, its rows hanging beside the mark. A
+  page that was open as its shell ended **settles in place**: the state turns,
+  `x to stop` leaves the hint, and the command and the box between them hold
+  still.
+- **The time is read when it is shown** (`ShellEnd::at` is an instant,
+  `FinishClock::label` its reader), a turn receipt's rule: `3:58 PM`, and
+  `Dec 18 at 3:58 PM` once that is no longer today.
+- **Every shell that ends is listed**, one whose exit the model read for itself
+  included. No notice is posted for that one (*Interactive sessions*), so the
+  list may be the only place that says how it ended.
+- **What is kept is bounded** (`docs/performance/memory.md`): the newest 64
+  shells (`BG_FINISHED_MAX`), each with the lines its page shows
+  (`BackgroundShell::finish`), not the 16 KiB a running one may hold. The
+  completion notice takes its 30 lines first. The page of a shell pushed off
+  the end goes back to the list.
+- They belong to the conversation. `/clear` and `/resume` leave them behind
+  with it; `/fork` carries on the same screen, so they stay.
 
 ### Ctrl+B
 
@@ -606,6 +664,9 @@ exit*).
   the queue, and the toast render above it from the same helpers the
   composer path uses, so the strip's geometry (`preview_rows`,
   `strip_has_status`) stays the single source of truth for both.
+- The finished shells are the **manager's alone**. The transcript, the Ctrl+D
+  context and what the model reads know a shell's end by its notice
+  (`HistoryItem::Background`), whatever the list still holds.
 - The footer highlight is **not a mode**: it claims only a plain
   Enter/Esc/↑/↓/Ctrl+C and lets every other key through (after clearing
   itself), so no keystroke can be stranded on it and no existing key loses its

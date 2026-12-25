@@ -70,20 +70,23 @@ impl Session<'_> {
             }
             BgEvent::Output { id, chunk } => self.app.bg_output(&id, &chunk),
             BgEvent::Screen { id, text } => self.app.bg_screen(&id, &text),
-            // An exit the model already read — a `bash_session` call reported
-            // it (docs/tools/interactive-shell.md): the shell leaves the list, and
-            // no notice is owed to anyone.
             BgEvent::Exited {
-                id, observed: true, ..
+                id,
+                code,
+                killed,
+                observed,
             } => {
-                self.bg_clocks.remove(&id);
-                let _ = self.app.bg_exited(&id, None, false);
-            }
-            BgEvent::Exited {
-                id, code, killed, ..
-            } => {
-                self.bg_clocks.remove(&id);
+                // Read once more: the ↓ manager goes on saying how long the
+                // shell ran, and the last frame that read its clock may be
+                // long past.
+                if let Some(started) = self.bg_clocks.remove(&id) {
+                    self.app.set_background_runtime(&id, started.elapsed());
+                }
                 match self.app.bg_exited(&id, code, killed) {
+                    // An exit the model already read — a `bash_session` call
+                    // reported it (docs/tools/interactive-shell.md): no notice
+                    // is owed to anyone.
+                    _ if observed => {}
                     Some(completion) => self.report_bg_completion(completion),
                     // Already swept (`/clear`): no note is owed, so the
                     // registry need not keep the exit claimable.
@@ -168,7 +171,7 @@ impl Session<'_> {
     }
 
     /// `x` in the ↓ manager: stop the task. The registry's `Exited` event then
-    /// removes the row and commits the stopped notice.
+    /// marks the shell stopped and commits the notice.
     pub(crate) fn kill_background(&self, id: &str) {
         self.registry.kill(id);
     }

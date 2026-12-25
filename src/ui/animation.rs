@@ -146,9 +146,10 @@ fn roster_tick_in(app: &App) -> Option<Duration> {
 }
 
 /// The next turn of a runtime the ↓ manager shows: its details page's one, or
-/// the first of the rows' in the list's window (`docs/tools/background.md`).
+/// the first of the rows' in the list's window. A finished shell's is stopped
+/// (`docs/tools/background.md`).
 fn shell_tick_in(app: &App) -> Option<Duration> {
-    super::background_view::shown_runtimes(app)
+    super::background_view::ticking_runtimes(app)
         .map(elapsed_change_in)
         .min()
 }

@@ -25,9 +25,9 @@ tmux send-keys -t "$S43" C-b
 wait_for 3 "$S43" -F "· 1 shell"
 # Start a dummy turn, then kill the shell during its pre-stream pause: ↓ lights
 # the footer indicator and Enter opens the manager over the in-flight turn, and
-# x stops the shell — which, it being the last one, closes the band on its own
-# (docs/tools/background.md). No Esc afterwards: with the band already gone that key
-# would reach the composer and interrupt the very turn this phase measures.
+# x stops the shell. The manager stays open, its list saying so. No Esc
+# afterwards: one closes the band, but a second would interrupt the very turn
+# this phase measures.
 submit "$S43" 'tell me about it'
 sleep 0.4
 tmux send-keys -t "$S43" Down

@@ -266,8 +266,9 @@ impl FinishClock {
     }
 
     /// The instant `at` as a receipt says it, read against this moment
-    /// ([`format_finish_time`]).
-    fn label(self, at: i64) -> String {
+    /// ([`format_finish_time`]) — and as the ↓ manager says when a shell
+    /// ended (`docs/tools/background.md`).
+    pub(crate) fn label(self, at: i64) -> String {
         let offset = |at: i64| self.local_offset.map_or(0, |offset| offset(at));
         format_finish_time(at, self.now, offset(at), offset(self.now))
     }
