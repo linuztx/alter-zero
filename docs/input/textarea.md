@@ -22,12 +22,13 @@ pub struct TextArea {
     cursor: usize,                             // byte offset; always a grapheme boundary
     wrap_cache: RefCell<Option<WrapCache>>,    // cached wrapped rows, keyed on width
     preferred_col: Option<usize>,              // remembered column for vertical motion
+    scroll: Cell<usize>,                       // the first row the field last showed
 }
 struct WrapCache { width: u16, rows: Option<Vec<Range<usize>>> }
 ```
 
-This mirrors codex's `TextArea` exactly (same four load-bearing fields), minus
-the vim/element/kill-buffer/keymap state.
+The first four are codex's `TextArea` (minus the vim/element/kill-buffer/keymap
+state); the last is the `TextAreaState` it keeps beside one.
 
 - **`text` + `cursor`** — the cursor is a byte offset into `text`, kept on a
   grapheme-cluster boundary (so CJK, emoji-ZWJ sequences and combining marks
@@ -41,6 +42,8 @@ the vim/element/kill-buffer/keymap state.
 - **`preferred_col`** — when you move up/down through lines of differing length,
   the column you *want* is remembered, so a short line in the middle does not
   permanently snap the cursor left. Any horizontal move or edit clears it.
+- **`scroll`** — where the window over a draft taller than its field was left
+  (*A draft taller than its field*, below).
 
 ## Wrapping: byte ranges, not strings
 
@@ -104,6 +107,20 @@ scratch — minus the sentinel: the caret's column above is what stands in for i
   last place in a row of a hard-broken word is its last character, since the
   byte after that one is the next row's head: aiming past the text there, ↓
   used to skip a row, and ↑ to move the caret to the start of its own.
+
+### A draft taller than its field
+
+The box grows with the draft until the region is as tall as the terminal; past
+that `TextArea::scroll` says which rows it shows. The window stays where it was
+and moves only as far as it takes to keep the caret in it and the field full —
+codex's `effective_scroll`, over the row the field showed last. The caret
+therefore walks through a text that stands still, and the text moves only once
+the caret reaches an edge.
+
+The window used to be derived from the caret alone, which put the caret on the
+field's last row from the moment the draft outgrew it: ↑ scrolled the text
+under a caret that never moved, and a line in the middle of a long draft was
+edited with everything after it out of sight.
 
 ## Movement
 

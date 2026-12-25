@@ -18,7 +18,7 @@
 //! motion reads the wrap cache the render path fills — which is what lets
 //! `App::on_key` stay width-agnostic.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
 
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
@@ -32,7 +32,8 @@ fn cols(s: &str) -> usize {
 }
 
 /// The editable composer buffer: raw text plus a movable cursor, a width-keyed
-/// cache of wrapped row ranges, and the remembered column for vertical motion.
+/// cache of wrapped row ranges, the remembered column for vertical motion, and
+/// where the window over a draft taller than its field was left.
 /// `Clone` snapshots the whole draft — text *and* cursor — which is how the
 /// Ctrl+R history search restores it on cancel (codex's `ComposerDraft`
 /// snapshot/restore; see `docs/input/history-search.md`).
@@ -53,11 +54,15 @@ pub struct TextArea {
     /// The column a vertical move *wants*, so stepping up/down through lines of
     /// differing length doesn't snap left. Cleared by any horizontal move or edit.
     preferred_col: Option<usize>,
+    /// The first visual row the field last showed ([`scroll`]).
+    ///
+    /// [`scroll`]: TextArea::scroll
+    scroll: Cell<usize>,
 }
 
 /// Two editors are the same edit when their text and cursor are: the wrap
-/// cache and the remembered vertical column are derived from those, and say
-/// nothing of what was typed.
+/// cache, the remembered vertical column and the window's place say nothing
+/// of what was typed.
 impl PartialEq for TextArea {
     fn eq(&self, other: &Self) -> bool {
         self.text == other.text && self.cursor == other.cursor
@@ -88,8 +93,7 @@ impl TextArea {
         Self {
             text: text.to_string(),
             cursor: text.len(),
-            wrap_cache: RefCell::new(None),
-            preferred_col: None,
+            ..Self::default()
         }
     }
 
@@ -545,6 +549,28 @@ impl TextArea {
     #[must_use]
     pub fn row_count(&self, width: u16) -> usize {
         self.wrapped_rows(width).len().max(1)
+    }
+
+    /// The first visual row to show of a draft wrapped at `width` in a field
+    /// `height` rows tall: the one shown last, moved only as far as it takes
+    /// to keep the caret in the field and the field full (codex's
+    /// `effective_scroll`). So the caret moves through the text on screen, and
+    /// the text moves only once the caret reaches an edge. 0 while the draft
+    /// fits.
+    #[must_use]
+    pub fn scroll(&self, width: u16, height: usize) -> usize {
+        let rows = self.row_count(width);
+        let first = if height == 0 || rows <= height {
+            0
+        } else {
+            let (caret, _) = self.cursor_row_col(width);
+            self.scroll
+                .get()
+                .min(rows - height)
+                .clamp((caret + 1).saturating_sub(height), caret)
+        };
+        self.scroll.set(first);
+        first
     }
 
     /// The cursor's `(visual row, display column)` at `width`. The row is the last
@@ -1272,6 +1298,81 @@ mod tests {
         ta.move_left(); // now at col 1, and preferred_col is cleared
         ta.move_down(); // aims for the *current* column (1), not the old 3
         assert_eq!(ta.cursor_row_col(5), (2, 1));
+    }
+
+    // ===== the window over a draft taller than its field =====
+
+    /// Ten one-letter rows, `a` to `j`, the caret at the end.
+    fn ten_rows() -> TextArea {
+        TextArea::from_text("a\nb\nc\nd\ne\nf\ng\nh\ni\nj")
+    }
+
+    #[test]
+    fn a_draft_that_fits_its_field_never_scrolls() {
+        let ta = ten_rows();
+        assert_eq!(ta.scroll(20, 10), 0);
+        assert_eq!(ta.scroll(20, 12), 0);
+        assert_eq!(TextArea::new().scroll(20, 1), 0);
+        assert_eq!(ta.scroll(20, 0), 0, "no field to scroll");
+    }
+
+    #[test]
+    fn moving_the_caret_inside_the_window_leaves_the_window_where_it_is() {
+        // The window used to be placed by the caret alone, on its last row
+        // from the moment the draft outgrew the box: ↑ scrolled the text
+        // under a caret that stood still, and what follows the caret was
+        // never on screen while it was being edited.
+        let mut ta = ten_rows();
+        assert_eq!(ta.scroll(20, 4), 6, "the end: rows g to j");
+        for (row, first) in [(8, 6), (7, 6), (6, 6), (5, 5), (4, 4)] {
+            ta.move_up();
+            assert_eq!(ta.cursor_row_col(20).0, row);
+            assert_eq!(ta.scroll(20, 4), first, "the caret on row {row}");
+        }
+        for (row, first) in [(5, 4), (6, 4), (7, 4), (8, 5), (9, 6)] {
+            ta.move_down();
+            assert_eq!(ta.cursor_row_col(20).0, row);
+            assert_eq!(ta.scroll(20, 4), first, "the caret on row {row}");
+        }
+    }
+
+    #[test]
+    fn typing_in_the_middle_of_a_long_draft_keeps_what_follows_on_screen() {
+        let mut ta = ten_rows();
+        let _ = ta.scroll(20, 4);
+        for _ in 0..4 {
+            ta.move_up();
+        }
+        assert_eq!(ta.scroll(20, 4), 5, "rows f to i, the caret on the first");
+        ta.insert_char('x');
+        assert_eq!(ta.scroll(20, 4), 5, "an edit moves nothing");
+    }
+
+    #[test]
+    fn the_window_never_shows_rows_past_the_end() {
+        // Rows leave with the text under them: a kill, or a wider field.
+        let mut ta = ten_rows();
+        assert_eq!(ta.scroll(20, 4), 6);
+        ta.move_up();
+        ta.replace_range(ta.cursor()..ta.text().len(), "");
+        assert_eq!(ta.row_count(20), 9);
+        assert_eq!(ta.scroll(20, 4), 5, "the last four rows");
+        assert_eq!(ta.scroll(20, 7), 2, "a taller field shows more above");
+    }
+
+    #[test]
+    fn a_new_draft_opens_on_its_own_end() {
+        let mut ta = ten_rows();
+        let _ = ta.scroll(20, 4);
+        for _ in 0..9 {
+            ta.move_up();
+            let _ = ta.scroll(20, 4);
+        }
+        assert_eq!(ta.scroll(20, 4), 0);
+        ta.set_text("1\n2\n3\n4\n5\n6");
+        assert_eq!(ta.scroll(20, 4), 2);
+        assert_eq!(ta.take(), "1\n2\n3\n4\n5\n6");
+        assert_eq!(ta.scroll(20, 4), 0);
     }
 
     // ===== vertical movement with a cold cache (logical-line fallback) =====

@@ -104,7 +104,7 @@ fn highlight_row_spans(
 /// across as many rows as `area` allows; the prompt marks its first line and
 /// continuation lines are indented to align under it. When the input is taller
 /// than the box, it scrolls internally to keep the **cursor's wrapped row** in
-/// view (`input_scroll` follows the cursor wherever the user has moved it).
+/// view ([`TextArea::scroll`]).
 pub fn render_live(area: Rect, buf: &mut Buffer, app: &App) {
     render_live_with_preview(area, buf, app, None);
 }

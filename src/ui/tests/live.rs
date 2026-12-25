@@ -10,6 +10,7 @@ use crate::ui::theme::{
     tool_running_color,
 };
 use crate::ui::wrap::cols;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 #[test]
 fn render_live_tails_a_running_bash_tool_with_its_streamed_output() {
@@ -272,6 +273,34 @@ fn render_live_scrolls_input_to_keep_the_end_visible() {
     let text: String = (1..5).map(|y| row(&buf, y, 20)).collect();
     assert!(text.contains("line5"), "last line is visible: {text:?}");
     assert!(!text.contains("line0"), "first line scrolled off: {text:?}");
+}
+
+#[test]
+fn the_caret_moves_through_a_draft_taller_than_the_box_and_the_text_stands_still() {
+    // Six lines in a box of four rows. ↑ used to keep the caret on the box's
+    // last row and scroll the text under it, so whatever follows the caret was
+    // out of sight while it was being edited (`TextArea::scroll`).
+    let mut app = App::new();
+    app.input = TextArea::from_text("line0\nline1\nline2\nline3\nline4\nline5");
+    let area = Rect::new(0, 0, 20, 6);
+    let draw = |app: &App| {
+        let mut buf = Buffer::empty(area);
+        render_live(area, &mut buf, app);
+        let shown: Vec<String> = (1..5)
+            .map(|y| row(&buf, y, 20).trim().trim_start_matches("❯ ").to_string())
+            .collect();
+        (shown, cursor_position(area, app).1)
+    };
+    let end = ["line2", "line3", "line4", "line5"];
+    assert_eq!(draw(&app), (end.map(str::to_string).to_vec(), 4));
+    let up = KeyEvent::new(KeyCode::Up, KeyModifiers::NONE);
+    for y in [3, 2, 1] {
+        app.on_key(up);
+        assert_eq!(draw(&app), (end.map(str::to_string).to_vec(), y));
+    }
+    app.on_key(up);
+    let above = ["line1", "line2", "line3", "line4"].map(str::to_string);
+    assert_eq!(draw(&app), (above.to_vec(), 1), "one row more, no further");
 }
 
 #[test]

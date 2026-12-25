@@ -53,6 +53,12 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **A long message stays put while you move through it.** Once it outgrew the
+  box, the cursor was stuck on the last row and ↑ scrolled the text under it.
+  Now the text moves only when the cursor reaches the edge. ↑ and ↓ also go
+  exactly one row: over a long unbroken word ↓ could skip one, and ↑ could do
+  nothing.
+
 - **Arabic, Hebrew, Khmer and half-width Japanese keep their last letters.** A
   full line could lose them past the right edge.
 

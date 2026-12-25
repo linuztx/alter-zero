@@ -784,7 +784,7 @@ pub(super) struct InputBox {
     /// The cursor's wrapped-row index and display column (from the [`TextArea`]).
     cursor_row: usize,
     cursor_col: usize,
-    /// Index of the first wrapped row shown — the window follows the cursor.
+    /// Index of the first wrapped row shown ([`TextArea::scroll`]).
     pub(super) scroll: usize,
 }
 
@@ -817,7 +817,6 @@ pub(super) fn input_box(
     let rows = input.display_rows(field);
     let row_ranges = input.wrapped_rows(field);
     let (cursor_row, cursor_col) = input.cursor_row_col(field);
-    let scroll = input_scroll(rows.len(), cursor_row, text.height as usize);
     InputBox {
         frame,
         text,
@@ -825,20 +824,8 @@ pub(super) fn input_box(
         row_ranges,
         cursor_row,
         cursor_col,
-        scroll,
+        scroll: input.scroll(field, usize::from(text.height)),
     }
-}
-
-/// First visible input row so the cursor stays on screen: 0 while the rows fit,
-/// otherwise the window shifts down just enough to keep `cursor_row` visible
-/// (codex's `effective_scroll`, recomputed from the cursor each draw rather than
-/// persisted). Clamped so the last window sits flush with the end.
-fn input_scroll(total: usize, cursor_row: usize, height: usize) -> usize {
-    if height == 0 || total <= height {
-        return 0;
-    }
-    let max = total - height;
-    (cursor_row + 1).saturating_sub(height).min(max)
 }
 
 /// Whether this frame shows a hardware cursor at all.
