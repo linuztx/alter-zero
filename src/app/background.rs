@@ -260,7 +260,7 @@ pub enum BackgroundView {
     /// `No shells running` page is the defensive fallback for a band
     /// opened with an empty list.
     List {
-        /// The highlighted row (clamped as shells exit).
+        /// The highlighted row, which follows its shell as others exit.
         selected: usize,
     },
     /// One shell's details: its runtime and command over a live output
@@ -407,10 +407,10 @@ impl App {
     /// from the list and return its completion for the loop to settle —
     /// deferred to the next safe boundary while a turn is in flight
     /// ([`defer_bg_completion`](App::defer_bg_completion)), else settled at
-    /// once. A details view watching this shell falls back to the list (and
-    /// the list selection re-clamps), and the **last** shell exiting closes
-    /// the band outright — the manager only ever shows while something is
-    /// running, so with nothing left to manage the composer comes back
+    /// once. A details view watching this shell falls back to the list, whose
+    /// highlight otherwise stays on its shell, and the **last** shell exiting
+    /// closes the band outright — the manager only ever shows while something
+    /// is running, so with nothing left to manage the composer comes back
     /// instead of an empty page (docs/tools/background.md); `None` for an unknown
     /// id (already swept — e.g. by `/clear` — so no notice is owed).
     pub fn bg_exited(&mut self, id: &str, code: Option<i32>, killed: bool) -> Option<BgCompletion> {
@@ -432,6 +432,12 @@ impl App {
                     });
                 }
                 Some(BackgroundView::List { selected }) => {
+                    // The highlight stays on its shell, so Enter and `x` still
+                    // mean the one the user chose: a shell that leaves from
+                    // above it moves it up a row with its neighbours.
+                    if index < *selected {
+                        *selected -= 1;
+                    }
                     *selected = (*selected).min(self.background.len() - 1);
                 }
                 _ => {}

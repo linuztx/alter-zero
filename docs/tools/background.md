@@ -473,6 +473,11 @@ on the list (`ui::animation_frame_in`, `docs/performance/idle-cpu.md`).
 - `x` returns `Action::KillBackground(id)`; the loop kills via the registry
   and the resulting `Exited` event removes the row (details falls back to the
   list; stopping the last shell closes the band — see above).
+- The highlight stays on its shell while others exit (`App::bg_exited`): one
+  that leaves from above it moves it up a row. As a bare index it slid onto
+  the next command, and an `x` meant for the second of three shells killed
+  the third if the first happened to finish. When the highlighted shell is
+  the one that exits, the next takes its place, or the one before at the end.
 - The footer's model row gains a running count: `{model} · {n} shell(s)` —
   which doubles as the band's entry point (see above).
 

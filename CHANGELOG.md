@@ -56,6 +56,10 @@ release heading when a version is cut.
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 
+- **Stopping a background shell stops the one you highlighted.** When a shell
+  above it in the list finished, the highlight slid onto the next command, and
+  **x** stopped that one instead.
+
 - **A paste over the list of background shells stays out of your message.** It
   used to land in the draft hidden under the list.
 

@@ -617,6 +617,37 @@ fn down_with_a_draft_or_in_shell_mode_never_opens_the_manager() {
 }
 
 #[test]
+fn the_highlight_stays_on_its_shell_while_others_exit() {
+    // The highlight was only an index: a command finishing above it slid it
+    // onto the next one, and `x` stopped a shell nobody had chosen.
+    for (exits, highlighted, now) in [
+        ("bash_1", 1, "bash_2"), // one above it
+        ("bash_1", 2, "bash_3"),
+        ("bash_3", 1, "bash_2"), // one below it
+        ("bash_2", 1, "bash_3"), // itself: the next takes its place…
+        ("bash_3", 2, "bash_2"), // …or, at the end, the one before
+    ] {
+        let mut app = app_with_shells(&["a", "b", "c"]);
+        app.open_background_view();
+        for _ in 0..highlighted {
+            app.on_key(key(KeyCode::Down));
+        }
+        app.bg_exited(exits, Some(0), false);
+        assert_eq!(
+            app.on_key(key(KeyCode::Char('x'))),
+            Action::KillBackground(now.into()),
+            "x, row {highlighted} highlighted as {exits} exits"
+        );
+        app.on_key(key(KeyCode::Enter));
+        assert_eq!(
+            app.watched_background_shell().map(|shell| &*shell.id),
+            Some(now),
+            "Enter, row {highlighted} highlighted as {exits} exits"
+        );
+    }
+}
+
+#[test]
 fn a_details_view_falls_back_to_the_list_when_its_shell_exits() {
     let mut app = app_with_shells(&["a", "b"]);
     app.open_background_view();
