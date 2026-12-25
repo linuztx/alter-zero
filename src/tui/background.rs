@@ -33,8 +33,6 @@
 //! both audiences the same way (`docs/tools/bash-tools.md`) — the amber `● … is
 //! waiting for input` cell, a note naming the session — while it runs on.
 
-use std::time::Instant;
-
 use ratatui::text::Line;
 
 use alter_zero::app::BgCompletion;
@@ -64,8 +62,9 @@ impl Session<'_> {
                 description,
                 from_model,
                 origin,
+                started,
             } => {
-                self.bg_clocks.insert(id.clone(), Instant::now());
+                self.bg_clocks.insert(id.clone(), started);
                 self.app
                     .bg_started(&id, &command, description, from_model, origin);
             }

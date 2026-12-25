@@ -68,6 +68,9 @@ pub enum BgEvent {
         /// The launching subagent, when one did (`None` = the main
         /// conversation).
         origin: Option<BgOrigin>,
+        /// When the command started, which its runtime counts from. Well
+        /// before this event for one that ran in the foreground first.
+        started: std::time::Instant,
     },
     /// A running shell's completed lines — folded the way a terminal shows
     /// them, so a `\r` progress bar arrives once, finished, with no escapes
@@ -106,6 +109,22 @@ pub struct LaunchedTask {
     pub id: String,
     /// Where the interim output streams — the model can `read` it mid-run.
     pub output_path: PathBuf,
+}
+
+/// A command its foreground runner hands over mid-run
+/// ([`BackgroundRegistry::adopt`]).
+#[derive(Debug)]
+pub struct Handoff {
+    /// The running process, its pipes already taken by the runner's readers.
+    pub child: ShellChild,
+    /// Where those readers send what they read. They keep feeding it and end
+    /// at EOF on their own.
+    pub chunk_rx: mpsc::Receiver<Vec<u8>>,
+    /// What the runner has read of the output so far.
+    pub prior: Vec<u8>,
+    /// When the command started: its runtime counts from there, not from the
+    /// hand-over.
+    pub started: std::time::Instant,
 }
 
 /// A launched TTY session: the task, and the session state its launching
@@ -411,8 +430,6 @@ struct Task {
     /// The launch facts, kept for an announcement made later (a `tty` call
     /// announces its session only once it outlives the call).
     launch: Launch,
-    /// When the task started — how long `bashlist` says it has run.
-    started: std::time::Instant,
 }
 
 impl Task {
@@ -479,6 +496,9 @@ struct Launch {
     description: Option<String>,
     from_model: bool,
     origin: Option<BgOrigin>,
+    /// When the command started: how long the ↓ manager and `bashlist` say
+    /// it has run.
+    started: std::time::Instant,
 }
 
 /// One write to a TTY session's terminal: bytes as they are (the terminal's
@@ -790,6 +810,7 @@ impl BackgroundRegistry {
                     description,
                     from_model,
                     origin,
+                    started: std::time::Instant::now(),
                 },
                 child,
                 chunk_rx,
@@ -865,6 +886,7 @@ impl BackgroundRegistry {
                     description,
                     from_model: true,
                     origin,
+                    started: std::time::Instant::now(),
                 },
                 session.child,
                 chunk_rx,
@@ -892,28 +914,18 @@ impl BackgroundRegistry {
 
     /// Adopt a **running** foreground command (the Ctrl+B transfer): take
     /// ownership of its child and pipe channel mid-run, replaying the output
-    /// read so far (`prior`) into the task's stream + file so nothing is
-    /// lost. The caller's own pipe-reader threads keep feeding `chunk_rx` and
-    /// exit at EOF on their own. Always main-conversation-owned (only the
-    /// main turn's foreground runners poll the Ctrl+B latch — a subagent's
-    /// executor never hands off). See `docs/tools/background.md`.
+    /// read so far into the task's stream + file so nothing is lost. Always
+    /// main-conversation-owned (only the main turn's foreground runners poll
+    /// the Ctrl+B latch — a subagent's executor never hands off). See
+    /// `docs/tools/background.md`.
     pub fn adopt(
         &self,
         command: &str,
         description: Option<String>,
         from_model: bool,
-        child: ShellChild,
-        chunk_rx: mpsc::Receiver<Vec<u8>>,
-        prior: Vec<u8>,
+        running: Handoff,
     ) -> LaunchedTask {
-        self.adopt_from(
-            command,
-            description,
-            (from_model, None),
-            child,
-            chunk_rx,
-            prior,
-        )
+        self.adopt_from(command, description, (from_model, None), running)
     }
 
     /// Adopt a command whose wait expired, keeping its launch ownership.
@@ -922,9 +934,7 @@ impl BackgroundRegistry {
         command: &str,
         description: Option<String>,
         owner: (bool, Option<BgOrigin>),
-        child: ShellChild,
-        chunk_rx: mpsc::Receiver<Vec<u8>>,
-        prior: Vec<u8>,
+        running: Handoff,
     ) -> LaunchedTask {
         self.register(
             Launch {
@@ -932,10 +942,11 @@ impl BackgroundRegistry {
                 description,
                 from_model: owner.0,
                 origin: owner.1,
+                started: running.started,
             },
-            child,
-            chunk_rx,
-            prior,
+            running.child,
+            running.chunk_rx,
+            running.prior,
             Terminal::Pipe,
             true,
         )
@@ -1035,7 +1046,6 @@ impl BackgroundRegistry {
                     #[cfg(unix)]
                     terminal,
                     launch: launch.clone(),
-                    started: std::time::Instant::now(),
                 },
             );
             (id, path)
@@ -1103,6 +1113,7 @@ impl BackgroundRegistry {
             description: launch.description,
             from_model: launch.from_model,
             origin: launch.origin,
+            started: launch.started,
         });
         if let Some(text) = io.screen_text() {
             let _ = self.events.send(BgEvent::Screen {
@@ -1202,7 +1213,7 @@ impl BackgroundRegistry {
                     (
                         id.clone(),
                         task.launch.command.clone(),
-                        task.started,
+                        task.launch.started,
                         Arc::clone(&task.io),
                     )
                 })
@@ -2580,15 +2591,19 @@ mod tests {
             .launch("printf 'a\\nb\\n'", Some("print two lines".into()), true)
             .expect("launches");
 
-        let started = next(&mut rx);
+        let event = next(&mut rx);
+        let BgEvent::Started { started, .. } = event else {
+            panic!("expected Started first");
+        };
         assert_eq!(
-            started,
+            event,
             BgEvent::Started {
                 id: task.id.clone(),
                 command: "printf 'a\\nb\\n'".into(),
                 description: Some("print two lines".into()),
                 from_model: true,
                 origin: None,
+                started,
             }
         );
         // Output (possibly split across chunks) then a clean exit.
@@ -3256,8 +3271,33 @@ mod tests {
         }
         drop(chunk_tx);
 
-        let task = reg.adopt("demo", None, false, child, chunk_rx, b"earlier\n".to_vec());
-        assert!(matches!(next(&mut rx), BgEvent::Started { .. }));
+        // It ran in the foreground for a minute and a half first, and both
+        // lists of what runs count from there: the ↓ manager's off the event,
+        // `bashlist`'s off the registry.
+        let started = std::time::Instant::now() - Duration::from_secs(90);
+        let task = reg.adopt(
+            "demo",
+            None,
+            false,
+            Handoff {
+                child,
+                chunk_rx,
+                prior: b"earlier\n".to_vec(),
+                started,
+            },
+        );
+        let listed: Vec<Duration> = reg.running().iter().map(|task| task.running_for).collect();
+        let BgEvent::Started { started: said, .. } = next(&mut rx) else {
+            panic!("expected Started first");
+        };
+        assert_eq!(
+            said, started,
+            "the command's own start, not the hand-over's"
+        );
+        assert!(
+            matches!(listed[..], [ran] if ran >= Duration::from_secs(90)),
+            "{listed:?}"
+        );
         // The prior output replays first, then the still-streaming tail, then
         // the exit.
         let mut output = String::new();
@@ -3355,9 +3395,12 @@ mod tests {
             "fetch",
             None,
             false,
-            child,
-            chunk_rx,
-            b"get\n 10%\r 40%".to_vec(),
+            Handoff {
+                child,
+                chunk_rx,
+                prior: b"get\n 10%\r 40%".to_vec(),
+                started: std::time::Instant::now(),
+            },
         );
         assert_eq!(output_until_exit(&mut rx), "get\n100%\n");
         std::fs::remove_file(&task.output_path).ok();
@@ -3618,6 +3661,7 @@ mod tests {
                 false,
             )
             .expect("launches");
+        let launched = std::time::Instant::now();
         let (task, io) = (launch.task, launch.io);
         let _ = io.wait(
             WaitKind::Launch,
@@ -3637,6 +3681,10 @@ mod tests {
         assert!(
             matches!(&events[0], BgEvent::Started { id, from_model: true, .. } if *id == task.id),
             "{events:?}"
+        );
+        assert!(
+            matches!(&events[0], BgEvent::Started { started, .. } if *started <= launched),
+            "it has run since its launch, not since it was announced: {events:?}"
         );
         let screens: Vec<&str> = events
             .iter()

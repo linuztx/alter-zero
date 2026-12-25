@@ -52,6 +52,10 @@ release heading when a version is cut.
 - **A paste over the list of background shells stays out of your message.** It
   used to land in the draft hidden under the list.
 
+- **A command moved to the background keeps its running time.** The list behind
+  **↓** used to count from the move, so a build you had watched for two minutes
+  read `0s`.
+
 ## [0.25.0] - 2026-12-24
 
 ### Added

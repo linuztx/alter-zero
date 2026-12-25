@@ -118,17 +118,22 @@ executor (`llm::exec`), and the `!` shell runner:
   arrives at the exit) — tees every byte, as written, to
   `{tasks_dir}/{id}.output` (so the model can `read` interim output), and
   sends `BgEvent::Exited {code, killed}` when the child dies. `BgEvent::Started {id, command, description,
-  from_model}` is sent up front. Between chunks the monitor polls what nothing
+  from_model, origin, started}` is sent up front. Between chunks the monitor polls what nothing
   announces — an exit behind a process still holding the output, a terminal
   session's line mode — every 20 ms while a call waits on the session or
   output has just arrived, and otherwise every eighth of the quiet so far, a
   second at most: a server left running all day costs a wakeup a second
   (`docs/performance/idle-cpu.md`).
-- `adopt(child, chunk_rx, prior, …)` is the **Ctrl+B transfer**: a
-  foreground `bash` (or `!` shell) run hands its child + pipe channel +
-  already-read output — the bytes as read — to a fresh monitor thread
+- `adopt(…, Handoff {child, chunk_rx, prior, started})` is the **Ctrl+B
+  transfer**: a foreground `bash` (or `!` shell) run hands its child + pipe
+  channel + already-read output — the bytes as read — to a fresh monitor thread
   mid-run, which takes `prior` as its first chunk into the same fold as the
   rest, so a bar interrupted mid-line finishes as one line.
+- A shell's **runtime counts from its command's start** (`started`), wherever
+  it ran first. A command moved here by Ctrl+B or by a `wait` that passed, or a
+  terminal session announced after its call, goes on from the time its running
+  cell showed, in the ↓ manager and in `bashlist`. The manager used to start
+  over at `0s` with the `Started` event, and `bashlist` with a hand-over.
 - `request_background()` / `take_background_request()` is the Ctrl+B flag: the
   loop sets it when a running `bash`/`!` command is on screen; the runner's
   poll loop consumes it (and clears any stale request when a new command
@@ -187,7 +192,7 @@ swapped on every interrupt/`/clear`, and these events must survive that.
   of piped output for the details view. A completion takes up to 30 lines
   and 4 KiB. Both caps move forward to a UTF-8 boundary before looking for
   the next newline (`pty::report::tail_start`). The boundary injects
-  `runtime` before each draw.
+  `runtime` before each draw, counted from the `started` of the shell's event.
 - `bg_started` / `bg_output` / `bg_exited` apply `BgEvent`s. `bg_exited`
   returns a `BgCompletion`; the loop posts its `context_text()` onto the
   registry board at once and **holds** the completion with the note's number

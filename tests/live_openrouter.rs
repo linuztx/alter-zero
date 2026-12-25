@@ -1745,6 +1745,7 @@ fn live_killed_background_task_is_known_to_the_model_within_the_turn() {
                     description,
                     from_model,
                     origin,
+                    ..
                 } => app.bg_started(&id, &command, description, from_model, origin),
                 alter_zero::background::BgEvent::Output { id, chunk } => {
                     app.bg_output(&id, &chunk);
