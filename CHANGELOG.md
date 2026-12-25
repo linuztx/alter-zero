@@ -86,6 +86,12 @@ release heading when a version is cut.
 - **A wait of less than a second waits.** Asked to give a command 0.3 seconds,
   the app rounded that to 0 and started it in the background instead.
 
+- **Stopping a shell in a container stops the container.** A shell ignores the
+  signals a command is asked to stop with, so `docker run -it … bash` was
+  killed outright and its container ran on. It is hung up on first now, as a
+  closed terminal does. Stopping a program back at its prompt also takes one
+  second rather than two.
+
 - **A background command that asks without a prompt is noticed.** A bare
   `read`, or one that comes up long after the command started, waited for
   good: the agent took the command for one still running. It is told within

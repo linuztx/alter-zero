@@ -113,12 +113,23 @@ simply no longer offers them.
   when it prints no question; visible nested questions and kernel-observed
   reads remain detectable. The full scope and limits are in
   `docs/tools/interactive-shell.md`.
-- `bashkill` asks the command to stop — `SIGINT`, then `SIGTERM` — and
-  `SIGKILL`s whatever is left after [`KILL_GRACE`] (2 s), the session's whole
-  process tree included: a `docker compose up` stopped with `SIGKILL` alone
-  leaves its containers running. Each signal reaches every process in the
-  session — found by the session's id, or on macOS, whose `pkill` has no
-  `-s`, by the session's terminal (`docs/tools/interactive-shell.md`).
+- `bashkill` asks the command to stop — `SIGINT`, then `SIGTERM`, a second
+  each ([`KILL_GRACE`]) — hangs up on what ignored both (`SIGHUP`, half a
+  second), and `SIGKILL`s whatever is left, the session's whole process tree
+  included: a `docker compose up` stopped with `SIGKILL` alone leaves its
+  containers running. An interactive shell ignores the first two and ends when
+  its terminal goes, and `docker run -it … bash` passes each signal on to the
+  shell inside: without the hangup its container ran on. It comes last and on
+  its own because a Go program dies of one at once, `docker compose` halfway
+  through stopping its containers. A program back at its prompt after a signal
+  is winding nothing down and gets the next one half a second later
+  (`settle::WaitKind::Stop`), so stopping a shell takes one second rather than
+  two and a half; one that says nothing more may be cleaning up, and has all
+  its time. A container whose main process heeds no signal (`docker run …
+  sleep 600`) runs on, as it does when a person closes the window. Each signal
+  reaches every process in the session — found by the session's id, or on
+  macOS, whose `pkill` has no `-s`, by the session's terminal
+  (`docs/tools/interactive-shell.md`).
 - `bashlist` names every running session — its id, its command, how long it
   has run, and whether it waits for input — so a model that lost an id to a
   `/compact` or a `/resume` finds it without guessing. A session at a password
@@ -377,7 +388,7 @@ The emulation's cost measured nothing on a trivial command: `echo hi` took
   a command failed, `(exit 101)`.
 
 [`SEND_WAIT`]: ../../src/llm/tools.rs
-[`KILL_GRACE`]: ../../src/background.rs
+[`KILL_GRACE`]: ../../src/llm/exec.rs
 [`LAUNCH_QUIET`]: ../../src/pty/settle.rs
 [`HEAD_BYTES`]: ../../src/pty/fold.rs
 [`TAIL_BYTES`]: ../../src/pty/fold.rs

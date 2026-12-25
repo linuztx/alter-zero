@@ -50,6 +50,11 @@
 //!    the probe has had its moment ([`PROMPT_QUIET`]): a REPL waits for the
 //!    model, not the other way round;
 //! 7. the call's timeout passed.
+//!
+//! A [`WaitKind::Stop`] settles on an exit, a prompt or its timeout alone. A
+//! shell takes the signal for a cancelled line and prompts again, `less`
+//! heeds it not at all, and neither has anything to wind down — where one
+//! that says nothing more may well have.
 
 use std::time::Duration;
 
@@ -123,6 +128,17 @@ pub enum WaitKind {
     Input,
     /// Nothing — a `bash_session` call that only waits.
     Wait,
+    /// Asked it to stop with a signal (`bashkill`), and gives it time to.
+    Stop,
+}
+
+impl WaitKind {
+    /// Does the call wait for an answer to what it did, and so for only so
+    /// long once the program says no more? A pure wait has done nothing, and
+    /// a program asked to stop may be cleaning up in silence.
+    fn wants_an_answer(self) -> bool {
+        matches!(self, Self::Launch | Self::Input)
+    }
 }
 
 /// What the session looked like at one poll.
@@ -205,8 +221,9 @@ pub fn settle(kind: WaitKind, timeout: Duration, seen: &Observation) -> Option<S
         return Some(Settle::Prompt);
     }
     // A program already waiting on keys, and nothing new since the model
-    // last looked: nothing will come until it is typed into.
-    if kind == WaitKind::Wait
+    // last looked: nothing will come until it is typed into. Nor is one that
+    // took a signal without a word about to stop.
+    if matches!(kind, WaitKind::Wait | WaitKind::Stop)
         && !seen.output
         && seen.awaiting_keys
         && seen.key_by_key
@@ -235,7 +252,7 @@ pub fn settle(kind: WaitKind, timeout: Duration, seen: &Observation) -> Option<S
     {
         return Some(Settle::Prompt);
     }
-    if kind != WaitKind::Wait && seen.full_screen && seen.output && seen.since_keys >= SCREEN_BUSY {
+    if kind.wants_an_answer() && seen.full_screen && seen.output && seen.since_keys >= SCREEN_BUSY {
         return Some(if seen.awaiting_keys {
             Settle::Prompt
         } else {
@@ -252,7 +269,7 @@ pub fn settle(kind: WaitKind, timeout: Duration, seen: &Observation) -> Option<S
     } else {
         line_quiet
     };
-    if kind != WaitKind::Wait && !seen.busy && seen.quiet >= line_quiet {
+    if kind.wants_an_answer() && !seen.busy && seen.quiet >= line_quiet {
         return Some(Settle::Quiet);
     }
     (seen.elapsed >= timeout).then_some(Settle::Timeout)
@@ -322,6 +339,39 @@ mod tests {
             ..drawing(5_000)
         };
         assert_eq!(settle(WaitKind::Input, TIMEOUT, &lines), None);
+    }
+
+    #[test]
+    fn a_program_back_at_its_prompt_is_not_stopping() {
+        // bash takes a SIGINT for a cancelled line and prompts again, and
+        // `less` prints nothing at all: neither has anything to wind down.
+        const GRACE: Duration = Duration::from_secs(5);
+        for output in [true, false] {
+            let prompt = |quiet| Observation {
+                key_by_key: true,
+                ..seen(quiet, quiet, output, true)
+            };
+            assert_eq!(settle(WaitKind::Stop, GRACE, &prompt(400)), None);
+            assert_eq!(
+                settle(WaitKind::Stop, GRACE, &prompt(500)),
+                Some(Settle::Prompt),
+                "output {output}"
+            );
+        }
+        // One that says nothing more, or is still drawing, may be cleaning
+        // up: it has all the time it was given.
+        let silent = seen(4_900, 4_900, true, false);
+        let drawing = Observation {
+            full_screen: true,
+            ..seen(4_900, 50, true, false)
+        };
+        for winding_down in [silent, drawing] {
+            assert_eq!(settle(WaitKind::Stop, GRACE, &winding_down), None);
+        }
+        assert_eq!(
+            settle(WaitKind::Stop, GRACE, &seen(5_000, 5_000, true, false)),
+            Some(Settle::Timeout)
+        );
     }
 
     #[test]

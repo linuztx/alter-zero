@@ -1240,7 +1240,7 @@ impl BackgroundRegistry {
     }
 
     /// Ask every process of a running task to stop with `signal` (a name
-    /// `kill -s` takes: `INT`, `TERM`) — a TTY session's whole session, a
+    /// `kill -s` takes: `INT`, `TERM`, `HUP`) — a TTY session's whole session, a
     /// pipe task's Unix process group — and mark it stopped by request, so
     /// its exit reads as a stop, not a failure (`docs/tools/bash-tools.md`).
     #[cfg(unix)]

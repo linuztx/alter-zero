@@ -1031,15 +1031,24 @@ fn claimed_exit_report(
 
 /// How long a stop gives the command to end by itself (`docs/tools/bash-tools.md`):
 /// half after the `SIGINT` a person's Ctrl+C sends, half after the `SIGTERM`
-/// every daemon handles, before whatever is left is killed. A `docker compose
+/// every daemon handles, before its terminal is hung up. A `docker compose
 /// up` stopped with `SIGKILL` alone leaves its containers running.
 pub const KILL_GRACE: Duration = Duration::from_secs(2);
 
+/// How long the `SIGHUP` of a closing terminal gets, sent to what ignored the
+/// two before it. An interactive shell heeds nothing else, and `docker run
+/// -it … bash` passes that on: killed outright, it leaves the container
+/// running. Last, and on its own, because a Go program dies of one where it
+/// stands — `docker compose` halfway through stopping its containers.
+#[cfg(unix)]
+const HANGUP_GRACE: Duration = Duration::from_millis(500);
+
 /// Stop a session the way a person would, then make sure
 /// (`docs/tools/bash-tools.md`): `SIGINT` to everything in it, then `SIGTERM`, each
-/// given half of [`KILL_GRACE`] to end it — a program still waiting at a
-/// prompt after one gets the next at once — and `SIGKILL` for whatever is
-/// left, the session's whole process tree included.
+/// given half of [`KILL_GRACE`] to end it, then the `SIGHUP` a closed terminal
+/// sends — a program seen waiting at a prompt after one, winding nothing down,
+/// gets the next half a second later (`WaitKind::Stop`) — and `SIGKILL` for
+/// whatever is left, the session's whole process tree included.
 fn stop_session(
     registry: &BackgroundRegistry,
     id: &str,
@@ -1052,12 +1061,16 @@ fn stop_session(
     use crate::pty::{session::WaitEnd, settle::Settle};
     let never = || false;
     #[cfg(unix)]
-    for signal in ["INT", "TERM"] {
+    for (signal, grace) in [
+        ("INT", KILL_GRACE / 2),
+        ("TERM", KILL_GRACE / 2),
+        ("HUP", HANGUP_GRACE),
+    ] {
         registry.signal(id, signal);
         let end = io.wait(
-            WaitKind::Wait,
+            WaitKind::Stop,
             io.mark(),
-            KILL_GRACE / 2,
+            grace,
             cancelled,
             &never,
             on_output,
@@ -3559,6 +3572,73 @@ os.write(1, b"\n")'"#;
         );
         assert!(registry.session(&id).is_none(), "gone");
         registry.kill_all();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_kill_hangs_up_on_what_heeds_nothing_else() {
+        // An interactive shell ignores SIGINT and SIGTERM and ends when its
+        // terminal goes: `docker run -it … bash` killed outright leaves its
+        // container running.
+        let (registry, _rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry.clone());
+        let marker = temp_path("hung-up");
+        std::fs::remove_file(&marker).ok();
+        let command = format!(
+            "trap '' INT TERM; trap 'echo hung up > {}; exit 0' HUP; echo up; \
+             while :; do sleep 0.1; done",
+            marker.display()
+        );
+        let out = exec_with(
+            &executor,
+            "bash",
+            &serde_json::json!({"command": command, "wait": 0}).to_string(),
+        );
+        let id = out.background.clone().expect("backgrounded");
+        std::thread::sleep(Duration::from_millis(400));
+        let stopped = exec_with(
+            &executor,
+            BASH_KILL,
+            &serde_json::json!({"session_id": id}).to_string(),
+        );
+        assert!(
+            stopped.output.starts_with("Stopped (session"),
+            "{}",
+            stopped.output
+        );
+        assert_eq!(
+            std::fs::read_to_string(&marker).unwrap_or_default().trim(),
+            "hung up",
+            "the hangup reached it"
+        );
+        std::fs::remove_file(&marker).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_back_at_its_prompt_is_not_given_the_whole_grace() {
+        // It took the Ctrl+C for a cancelled line and prompts again: nothing
+        // is winding down, so the next signal need not wait.
+        let (registry, _rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry.clone());
+        let out = exec_with(
+            &executor,
+            "bash",
+            r#"{"command":"bash --norc --noprofile -i","wait":10}"#,
+        );
+        let id = session_of(&out.output);
+        let started = std::time::Instant::now();
+        let stopped = exec_with(
+            &executor,
+            BASH_KILL,
+            &serde_json::json!({"session_id": id}).to_string(),
+        );
+        assert!(started.elapsed() < KILL_GRACE, "{:?}", started.elapsed());
+        assert!(
+            stopped.output.starts_with("Stopped (session"),
+            "{}",
+            stopped.output
+        );
     }
 
     #[cfg(unix)]
