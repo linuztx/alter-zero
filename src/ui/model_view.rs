@@ -329,9 +329,19 @@ pub(super) fn model_compact_list(
 /// the marker under the search line's `❯`. A caller with a name that may
 /// outrun its row `…`-cuts it first.
 pub(super) fn marked_row_head(name: &str, selected: bool) -> Vec<Span<'static>> {
+    marked_row_head_with(MODEL_MARKER, name, selected)
+}
+
+/// [`marked_row_head`] behind another `marker`: a menu's `❯`
+/// ([`HOOKS_MARKER`]), with no search line above its list to have one.
+pub(super) fn marked_row_head_with(
+    marker: &'static str,
+    name: &str,
+    selected: bool,
+) -> Vec<Span<'static>> {
     let (marker, marker_style, name_style) = if selected {
         (
-            MODEL_MARKER.to_string(),
+            marker.to_string(),
             Style::new().fg(model_selected_color()),
             Style::new()
                 .fg(model_selected_color())
@@ -339,7 +349,7 @@ pub(super) fn marked_row_head(name: &str, selected: bool) -> Vec<Span<'static>> 
         )
     } else {
         (
-            " ".repeat(cols(MODEL_MARKER)),
+            " ".repeat(cols(marker)),
             Style::default(),
             Style::new().fg(model_id_color()),
         )

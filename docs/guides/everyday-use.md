@@ -227,7 +227,8 @@ footer counts it as `· 1 shell`.
 
 - **↓** on an empty composer highlights that count, and **Enter** opens the
   list: each shell's command and how long it has been running, with what the
-  highlighted one is for and which subagent started it underneath.
+  highlighted one is for and who started it underneath: you, the main agent
+  or a subagent.
 - **Enter** on a shell shows its whole command and its latest output as it
   arrives. **←** goes back to the list, and **Esc** closes it so you can keep
   typing.

@@ -503,9 +503,13 @@ pub(super) const BG_RUNNING_SUFFIX: &str = " running";
 /// The details page's subtitle, before the shell's runtime.
 pub(super) const BG_RUNTIME_LABEL: &str = "Running for ";
 
-/// `from the {type} agent`: the subagent behind a shell, in the words a
-/// permission prompt's title and the notice cell name theirs with.
-pub(super) const BG_AGENT_PREFIX: &str = "from the ";
+/// Who started a shell, beside its runtime and under the list: the user, with
+/// a `!` command…
+pub(super) const BG_STARTED_BY_YOU: &str = "started by you";
+
+/// …or `started by the {type} agent`, the main one ([`AGENT_MAIN_LABEL`])
+/// or a subagent.
+pub(super) const BG_STARTED_BY_AGENT: &str = "started by the ";
 pub(super) const BG_AGENT_SUFFIX: &str = PERMISSION_AGENT_SUFFIX;
 
 /// The output box's label, set in its top border.

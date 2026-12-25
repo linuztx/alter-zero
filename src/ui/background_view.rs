@@ -7,15 +7,15 @@
 //! on a short terminal. What the family has no other page for is that both
 //! pages move on their own, a clock on each and live output on one, so
 //! everything here holds still around what ticks: the runtimes' column, the
-//! commands' cuts, the output box's height.
+//! commands' cuts, the details page's subtitle, the output box's height.
 
 use std::time::Duration;
 
 use super::assistant::expand_code_tabs;
 use super::model_view::{
     Description, capitalized, compact_page, first_page_that_fits, fitted_hint, framed_page,
-    list_window, model_compact_list, model_description_rows, model_placeholder_row,
-    model_wrapped_rows, picker_header, titled_box, titled_box_cols,
+    list_window, marked_row_head_with, model_compact_list, model_description_rows,
+    model_placeholder_row, model_wrapped_rows, picker_header, titled_box, titled_box_cols,
 };
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize, wrap_output};
@@ -27,11 +27,15 @@ fn description(shell: &BackgroundShell) -> Option<&str> {
     (!text.is_empty()).then_some(text)
 }
 
-/// The subagent that launched `shell`, as a clause: `from the explore agent`.
-fn launcher(shell: &BackgroundShell) -> Option<String> {
-    let origin = shell.origin.as_ref()?;
-    let agent = &origin.agent_type;
-    Some(format!("{BG_AGENT_PREFIX}{agent}{BG_AGENT_SUFFIX}"))
+/// Who started `shell`, as a clause: `started by you` for a `!` command,
+/// else `started by the main agent`, or by the subagent of that type.
+fn started_by(shell: &BackgroundShell) -> String {
+    let agent = match &shell.origin {
+        Some(origin) => origin.agent_type.as_str(),
+        None if shell.from_model => AGENT_MAIN_LABEL,
+        None => return BG_STARTED_BY_YOU.to_string(),
+    };
+    format!("{BG_STARTED_BY_AGENT}{agent}{BG_AGENT_SUFFIX}")
 }
 
 // ===== the list =====
@@ -46,35 +50,26 @@ fn list_row(
     selected: bool,
     width: u16,
 ) -> Line<'static> {
-    let accent = Style::new().fg(model_selected_color());
-    let (marker, marker_style, command_style) = if selected {
-        (HOOKS_MARKER, accent, accent.add_modifier(Modifier::BOLD))
-    } else {
-        ("  ", Style::default(), Style::new().fg(model_id_color()))
-    };
     let command = ellipsize(command, column);
     let gap = column.saturating_sub(cols(&command)) + BG_RUNTIME_GAP;
-    clamp_spans(
-        vec![
-            Span::raw(MODEL_INDENT),
-            Span::styled(marker, marker_style),
-            Span::styled(command, command_style),
-            Span::raw(" ".repeat(gap)),
-            Span::styled(runtime.to_string(), Style::new().fg(model_meta_color())),
-        ],
-        usize::from(width),
-    )
+    let mut spans = marked_row_head_with(HOOKS_MARKER, &command, selected);
+    spans.push(Span::raw(" ".repeat(gap)));
+    spans.push(Span::styled(
+        runtime.to_string(),
+        Style::new().fg(model_meta_color()),
+    ));
+    clamp_spans(spans, usize::from(width))
 }
 
 /// What there is to say about the highlighted shell beside its command, under
-/// the list: its description and the subagent that launched it. No rows for a
-/// `!` command, which has neither.
+/// the list: the model's description of it, if it gave one, and who started
+/// it. Every shell has that much, so the page keeps the row wherever the
+/// highlight goes.
 fn list_detail(shell: &BackgroundShell, width: u16) -> Vec<Line<'static>> {
-    let text = match (description(shell), launcher(shell)) {
-        (Some(description), Some(agent)) => format!("{description}{FOOTER_SEPARATOR}{agent}"),
-        (Some(description), None) => description.to_string(),
-        (None, Some(agent)) => capitalized(&agent),
-        (None, None) => return Vec::new(),
+    let by = started_by(shell);
+    let text = match description(shell) {
+        Some(description) => format!("{description}{FOOTER_SEPARATOR}{by}"),
+        None => capitalized(&by),
     };
     model_description_rows(&text, Description::Wrapped, width)
 }
@@ -214,19 +209,34 @@ fn box_rows(shell: &BackgroundShell, width: u16, room: usize) -> Vec<String> {
     rows
 }
 
-/// The **details** page for one shell: how long it has run and which subagent
-/// launched it, the command whole over its description, and its live output
-/// in the box. On a short terminal the box gives up rows first, so the page's
-/// top stays on screen; one still too tall flows it
+/// The details page's subtitle: how long `shell` has run and who started it,
+/// on one row where the widest runtime leaves room for both
+/// ([`BG_RUNTIME_COLS`]), else a row each. Measured with the runtime at hand,
+/// a row that just fitted would wrap and unwrap as the clock ticks, moving
+/// the page under it.
+fn details_state(shell: &BackgroundShell, width: u16) -> String {
+    let runtime = format_elapsed(shell.runtime.as_secs());
+    let by = started_by(shell);
+    let widest = cols(MODEL_INDENT)
+        + cols(BG_RUNTIME_LABEL)
+        + BG_RUNTIME_COLS
+        + cols(FOOTER_SEPARATOR)
+        + cols(&by);
+    if widest <= usize::from(width) {
+        format!("{BG_RUNTIME_LABEL}{runtime}{FOOTER_SEPARATOR}{by}")
+    } else {
+        format!("{BG_RUNTIME_LABEL}{runtime}\n{}", capitalized(&by))
+    }
+}
+
+/// The **details** page for one shell: how long it has run and who started
+/// it, the command whole over its description, and its live output in the
+/// box. On a short terminal the box gives up rows first, so the page's top
+/// stays on screen; one still too tall flows it
 /// (`docs/architecture/view-flow.md`).
 fn details_page(shell: &BackgroundShell, width: u16, height: u16) -> Vec<Line<'static>> {
     let dim = Style::new().fg(model_meta_color());
-    let runtime = format_elapsed(shell.runtime.as_secs());
-    let mut state = format!("{BG_RUNTIME_LABEL}{runtime}");
-    if let Some(agent) = launcher(shell) {
-        state.push_str(FOOTER_SEPARATOR);
-        state.push_str(&agent);
-    }
+    let state = details_state(shell, width);
     let room = width.saturating_sub(cols(MODEL_INDENT) as u16).max(1);
     let mut about: Vec<Line<'static>> = wrap_output(&expand_code_tabs(&shell.command), room)
         .into_iter()

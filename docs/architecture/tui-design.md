@@ -246,7 +246,7 @@ page — is drawn in the composer's place.
 | --- | --- |
 | a picker's frame; a header | `model_view::picker_page`; `model_view::picker_header`, or the title alone, `ui::header::page_title_line` |
 | search line, window, counter | `model_view::search_line`, `model_view::list_window`, `model_view::list_counter_line` |
-| a row's marker and name; its detail | `model_view::marked_row_head`; `model_view::model_description_rows`, `model_view::model_wrapped_rows` |
+| a row's marker and name; its detail | `model_view::marked_row_head`, a menu's `model_view::marked_row_head_with`; `model_view::model_description_rows`, `model_view::model_wrapped_rows` |
 | a placeholder; a terse hint | `model_view::model_placeholder_row`; `model_view::terse_hint_row` |
 | a rule; blocks between rules | `model_view::model_rule`; `model_view::framed_page` |
 | shedding | `model_view::first_page_that_fits`, `model_view::compact_page_with_header`, `model_view::model_overflow_slot` |

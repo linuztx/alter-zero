@@ -365,7 +365,7 @@ inside the band.
   `running` beside a shell: only running shells are listed, so the word told
   the reader nothing, and how long one has run says the same and more.
 
-**The list** says which shells run and for how long:
+**The list** says which shells run, for how long, and whose they are:
 
 ```
   Background shells
@@ -375,7 +375,7 @@ inside the band.
   ❯ npm run dev             2m 5s
     cargo watch -x test     1h 12m
 
-    Start the dev server · from the explore agent
+    Start the dev server · started by the explore agent
 
   ↑/↓ to navigate · Enter to view · x to stop · Esc to close
 ```
@@ -387,8 +387,12 @@ inside the band.
   a runtime has in its first four days (`59m 59s`, `BG_RUNTIME_COLS`), so
   neither the column nor a cut moves as the clocks tick.
 - Under the list, the highlighted shell's detail: the model's description of
-  it and the subagent that launched it. A `!` command has neither, and takes
-  no row.
+  it, if it gave one, and who started it: `started by you` for a `!` command,
+  else `started by the main agent` or the subagent's type in its place. That
+  is what to know before `x`. Every shell has at least the second half, so
+  the page keeps its height as the highlight moves. The rows show runtimes
+  rather than who: `Main agent` down the whole list would say as little as
+  `(running)` did.
 - Five rows show at once (`HOOKS_MENU_MAX_ROWS`). The blank rows around the
   list say how many it hides, `↑ 2 more above` and `↓ 1 more below`
   (`model_view::model_compact_list`), so scrolling it never changes the
@@ -408,7 +412,7 @@ inside the band.
 
 ```
   Shell details
-  Running for 2m 5s · from the explore agent
+  Running for 2m 5s · started by the explore agent
 
   cd web && npm run dev -- --host 0.0.0.0
   Start the dev server
@@ -422,6 +426,10 @@ inside the band.
   x to stop · ← to go back · Esc to close
 ```
 
+- The runtime and who started the shell share a row where the widest runtime
+  leaves room for both, else each takes its own (`details_state`). Measured
+  with the runtime at hand, the row wrapped and unwrapped as `1m 9s` became
+  `1m 10s`, and the page under it moved.
 - The command stands over its description with no labels, as the permission
   prompt shows the same two. It is never cut: it **wraps** with its own
   spacing (`wrap_output`), so the page's height depends on the width.

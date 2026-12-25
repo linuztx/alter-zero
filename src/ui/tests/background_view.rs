@@ -60,20 +60,34 @@ fn a_waiting_notice_wears_the_caution_amber() {
 /// Taller than either page, so nothing is shed.
 const TALL: u16 = 60;
 
-/// A running shell: its command, the model's description of it, the type of
-/// the subagent that launched it, and its runtime in seconds.
-type Shell<'a> = (&'a str, Option<&'a str>, Option<&'a str>, u64);
+/// Who started a shell: the user's own `!` command, the main agent, or a
+/// subagent of this type.
+#[derive(Clone, Copy)]
+enum By<'a> {
+    You,
+    Main,
+    Agent(&'a str),
+}
+
+/// A running shell: its command, the model's description of it, who started
+/// it, and its runtime in seconds.
+type Shell<'a> = (&'a str, Option<&'a str>, By<'a>, u64);
 
 /// The manager open on its list over `shells`, `bash_1` first.
 fn list_of(shells: &[Shell<'_>]) -> App {
     let mut app = App::new();
-    for (i, (command, description, agent, runtime)) in shells.iter().enumerate() {
+    for (i, (command, description, by, runtime)) in shells.iter().enumerate() {
         let id = format!("bash_{}", i + 1);
-        let origin = agent.map(|agent_type| crate::background::BgOrigin {
-            agent_id: "a1".into(),
-            agent_type: agent_type.into(),
-        });
-        app.bg_started(&id, command, description.map(str::to_string), true, origin);
+        let origin = match by {
+            By::Agent(agent_type) => Some(crate::background::BgOrigin {
+                agent_id: "a1".into(),
+                agent_type: (*agent_type).into(),
+            }),
+            By::You | By::Main => None,
+        };
+        let from_model = !matches!(by, By::You);
+        let description = description.map(str::to_string);
+        app.bg_started(&id, command, description, from_model, origin);
         app.set_background_runtime(&id, Duration::from_secs(*runtime));
     }
     app.open_background_view();
@@ -82,7 +96,7 @@ fn list_of(shells: &[Shell<'_>]) -> App {
 
 /// A bare command, as a `!` run moved to the background is.
 fn bare(command: &str) -> Shell<'_> {
-    (command, None, None, 0)
+    (command, None, By::You, 0)
 }
 
 /// The page's rows with the list's `selected` one highlighted.
@@ -144,14 +158,14 @@ fn bold(span: &Span<'_>) -> bool {
 #[test]
 fn the_list_shows_what_each_shell_is_and_how_long_it_has_run() {
     let mut app = list_of(&[
-        ("ping -c 50 google.com", None, None, 26),
+        ("ping -c 50 google.com", None, By::You, 26),
         (
             "npm run dev",
             Some("Start the dev server"),
-            Some("explore"),
+            By::Agent("explore"),
             125,
         ),
-        ("cargo watch -x test", None, None, 4320),
+        ("cargo watch -x test", None, By::Main, 4320),
     ]);
     assert_eq!(
         highlighting(&mut app, 1),
@@ -164,7 +178,7 @@ fn the_list_shows_what_each_shell_is_and_how_long_it_has_run() {
             "  ❯ npm run dev             2m 5s",
             "    cargo watch -x test     1h 12m",
             "",
-            "    Start the dev server · from the explore agent",
+            "    Start the dev server · started by the explore agent",
             "",
             "  ↑/↓ to navigate · Enter to view · x to stop · Esc to close",
             "─".repeat(74).as_str(),
@@ -175,26 +189,26 @@ fn the_list_shows_what_each_shell_is_and_how_long_it_has_run() {
 }
 
 #[test]
-fn a_shell_with_nothing_more_to_say_takes_no_detail_row() {
-    // A `!` command moved to the background has neither a description nor a
-    // subagent behind it.
+fn every_shells_detail_says_who_started_it() {
+    // Yours or the agent's: what to know before `x`. A `!` command and a
+    // bare call looked the same, and with nothing under them the page lost a
+    // row each time the highlight passed.
     let mut app = list_of(&[
         bare("ping x.com"),
-        ("npm run dev", Some("Start the dev server"), None, 0),
-        ("sleep 60", None, Some("general-purpose"), 0),
-        ("sleep 90", Some("  \n "), None, 0),
+        ("npm run dev", Some("Start the dev server"), By::Main, 0),
+        ("sleep 60", None, By::Agent("general-purpose"), 0),
+        ("sleep 90", Some("  \n "), By::Main, 0),
     ]);
-    let quiet = highlighting(&mut app, 0);
-    assert_eq!(quiet[4], "  ❯ ping x.com    0s");
-    assert_eq!(quiet[8], "");
-    assert!(quiet[9].starts_with("  ↑/↓ to navigate"), "{quiet:#?}");
-    assert_eq!(highlighting(&mut app, 1)[9], "    Start the dev server");
-    assert_eq!(
-        highlighting(&mut app, 2)[9],
-        "    From the general-purpose agent"
-    );
-    let blank = highlighting(&mut app, 3);
-    assert_eq!(blank.len(), quiet.len(), "a blank one is none: {blank:#?}");
+    for (selected, detail) in [
+        (0, "    Started by you"),
+        (1, "    Start the dev server · started by the main agent"),
+        (2, "    Started by the general-purpose agent"),
+        (3, "    Started by the main agent"),
+    ] {
+        let rows = highlighting(&mut app, selected);
+        assert_eq!(rows[9], detail);
+        assert_eq!(rows.len(), 13, "one height for every row: {rows:#?}");
+    }
 }
 
 #[test]
@@ -202,13 +216,13 @@ fn a_long_description_wraps_under_the_names() {
     let app = list_of(&[(
         "npm run dev",
         Some("Start the dev server for the marketing site and keep it running"),
-        Some("explore"),
+        By::Agent("explore"),
         0,
     )]);
     let rows = texts(&app, 40);
     assert_eq!(rows[6], "    Start the dev server for the");
     assert_eq!(rows[7], "    marketing site and keep it running ·");
-    assert_eq!(rows[8], "    from the explore agent");
+    assert_eq!(rows[8], "    started by the explore agent");
     assert_eq!(rows[9], "", "one blank row before the hint: {rows:#?}");
 }
 
@@ -219,8 +233,8 @@ fn the_highlighted_row_is_one_accent_and_the_runtimes_stay_dim() {
     // muted ink, what trails a label dim on every row.
     use crate::ui::theme::{model_id_color, model_meta_color, model_selected_color};
     let app = list_of(&[
-        ("npm run dev", None, None, 125),
-        ("ping x.com", None, None, 26),
+        ("npm run dev", None, By::Main, 125),
+        ("ping x.com", None, By::You, 26),
     ]);
     let lines = background_view_lines(&app, 74, TALL);
     let (selected, other) = (&lines[4], &lines[5]);
@@ -249,13 +263,16 @@ fn the_highlighted_row_is_one_accent_and_the_runtimes_stay_dim() {
 fn a_long_command_gives_way_to_its_runtime() {
     // The old row cut the command where the terminal ended and said nothing.
     let long = "ping -c 50 a-host-with-a-very-long-name.internal.example.com";
-    let app = list_of(&[(long, None, None, 26), ("npm run dev", None, None, 3599)]);
+    let app = list_of(&[
+        (long, None, By::You, 26),
+        ("npm run dev", None, By::Main, 3599),
+    ]);
     let rows = texts(&app, 50);
     assert_eq!(rows[4], "  ❯ ping -c 50 a-host-with-a-very-long-…   26s");
     assert_eq!(rows[5], format!("    {:<36}   59m 59s", "npm run dev"));
     assert_eq!(cols(&rows[5]), 50, "the widest runtime just fits");
     // Past its hundredth hour a runtime takes a column more, never a cut.
-    let app = list_of(&[(long, None, None, 403_140)]);
+    let app = list_of(&[(long, None, By::You, 403_140)]);
     let row = texts(&app, 50)[4].clone();
     assert!(row.ends_with("…   111h 59m"), "{row:?}");
     assert_eq!(cols(&row), 50);
@@ -304,7 +321,8 @@ fn a_long_list_windows_on_the_highlight_and_counts_what_it_hides() {
     assert_eq!(top[4], "  ❯ sleep 100   0s");
     assert_eq!(top[8], "    sleep 500   0s");
     assert_eq!(top[9], "  ↓ 3 more below");
-    assert!(top[10].starts_with("  ↑/↓ to navigate"), "{top:#?}");
+    assert_eq!(top[10], "    Started by you");
+    assert!(top[12].starts_with("  ↑/↓ to navigate"), "{top:#?}");
 
     let middle = highlighting(&mut app, 4);
     assert_eq!(middle[3], "  ↑ 2 more above");
@@ -325,7 +343,7 @@ fn a_short_terminal_sheds_the_lists_rows_and_never_flows() {
     // then rows of the window, down to the title. A list that ticks must not
     // have rows in scrollback to go stale.
     let shells: Vec<Shell<'_>> = (0..8)
-        .map(|_| ("npm run dev", Some("Start the dev server"), None, 5))
+        .map(|_| ("npm run dev", Some("Start the dev server"), By::Main, 5))
         .collect();
     let mut app = list_of(&shells);
     highlighting(&mut app, 4);
@@ -431,7 +449,7 @@ fn the_details_page_leads_with_the_command_over_its_live_output() {
         (
             "npm run dev",
             Some("Start the dev server"),
-            Some("explore"),
+            By::Agent("explore"),
             125,
         ),
         "VITE v7.1.2  ready in 412 ms\n\n->  Local:   http://localhost:5173/\n",
@@ -442,7 +460,7 @@ fn the_details_page_leads_with_the_command_over_its_live_output() {
         [
             "─".repeat(74),
             "  Shell details".to_string(),
-            "  Running for 2m 5s · from the explore agent".to_string(),
+            "  Running for 2m 5s · started by the explore agent".to_string(),
             String::new(),
             "  npm run dev".to_string(),
             "  Start the dev server".to_string(),
@@ -461,20 +479,44 @@ fn the_details_page_leads_with_the_command_over_its_live_output() {
 }
 
 #[test]
-fn a_user_run_shells_page_has_neither_a_description_nor_an_agent() {
-    let rows = texts(&details_of(("ping x.com", None, None, 3), "PONG\n"), 74);
-    assert_eq!(rows[2], "  Running for 3s");
+fn a_user_run_shells_page_has_no_description() {
+    let rows = texts(&details_of(("ping x.com", None, By::You, 3), "PONG\n"), 74);
+    assert_eq!(rows[2], "  Running for 3s · started by you");
     assert_eq!(rows[4], "  ping x.com");
     assert_eq!(rows[5], "", "nothing to add under it: {rows:#?}");
     assert!(rows[6].starts_with("  ╭─ Output ─"), "{rows:#?}");
 }
 
 #[test]
+fn the_ticking_clock_never_changes_the_details_pages_height() {
+    // `1m 9s` to `1m 10s` takes a column more: where the row just fitted, who
+    // started the shell wrapped onto another and back twice a minute, and the
+    // command and the box under it moved each time.
+    let by = By::Agent("general-purpose");
+    let mut app = details_of(("npm run dev", None, by, 0), "ready\n");
+    // (Narrower than this, the clock's own words wrap.)
+    for width in 21..=100_u16 {
+        app.set_background_runtime("bash_1", Duration::ZERO);
+        let height = texts(&app, width).len();
+        for secs in [9, 10, 59, 60, 69, 70, 599, 600, 3599, 3600, 86_340, 345_540] {
+            app.set_background_runtime("bash_1", Duration::from_secs(secs));
+            let rows = texts(&app, width);
+            assert_eq!(rows.len(), height, "{width} columns, {secs}s: {rows:#?}");
+        }
+    }
+    // Where the two don't fit one row, each has its own.
+    let rows = texts(&app, 48);
+    assert_eq!(rows[2], "  Running for 95h 59m");
+    assert_eq!(rows[3], "  Started by the general-purpose agent");
+    assert_eq!(rows[4], "");
+}
+
+#[test]
 fn a_long_command_wraps_whole_with_its_own_spacing() {
     let command = "for i in $(seq 1 100); do echo tick $i; sleep 1; done \
                    && echo all done at the end";
-    let rows = texts(&details_of((command, None, None, 123), ""), 60);
-    assert_eq!(rows[2], "  Running for 2m 3s");
+    let rows = texts(&details_of((command, None, By::Main, 123), ""), 60);
+    assert_eq!(rows[2], "  Running for 2m 3s · started by the main agent");
     assert_eq!(
         rows[4],
         "  for i in $(seq 1 100); do echo tick $i; sleep 1; done &&"
@@ -599,7 +641,7 @@ fn a_short_terminal_takes_rows_from_the_box_before_the_page_flows() {
     // Title, state and command stay beside the latest output; the box gives
     // up its older rows first, down to three.
     let output: String = (1..=30).map(|i| format!("line {i}\n")).collect();
-    let app = details_of(("npm run dev", Some("Dev server"), None, 5), &output);
+    let app = details_of(("npm run dev", Some("Dev server"), By::Main, 5), &output);
     let whole = texts(&app, 74).len();
     assert_eq!(whole, 22);
     for height in 1..=40_u16 {
@@ -639,7 +681,7 @@ fn the_details_hint_leads_with_the_act_and_keeps_the_way_out() {
 fn the_details_pages_parts_wear_their_roles() {
     use crate::ui::theme::{ai_color, border_color, model_meta_color, tool_output_color};
     let app = details_of(
-        ("npm run dev", Some("Dev server"), Some("explore"), 5),
+        ("npm run dev", Some("Dev server"), By::Agent("explore"), 5),
         "ready\n",
     );
     let lines = background_view_lines(&app, 74, TALL);
@@ -650,7 +692,8 @@ fn the_details_pages_parts_wear_their_roles() {
             .unwrap_or_else(|| panic!("a row with {needle:?}"));
         span_with(line, needle).style.fg
     };
-    assert_eq!(ink("Running for 5s"), Some(model_meta_color()));
+    let state = "Running for 5s · started by the explore agent";
+    assert_eq!(ink(state), Some(model_meta_color()));
     assert_eq!(ink("npm run dev"), Some(ai_color()));
     assert_eq!(ink("Dev server"), Some(model_meta_color()));
     assert_eq!(ink("Output"), Some(model_meta_color()));
@@ -669,7 +712,7 @@ fn both_pages_hug_their_frame() {
         (
             "npm run dev",
             Some("Start the dev server"),
-            Some("explore"),
+            By::Agent("explore"),
             5,
         ),
         bare("ping x.com"),
@@ -698,8 +741,13 @@ fn both_pages_hug_their_frame() {
 fn every_row_fits_its_width() {
     let long = "x".repeat(300);
     let shells = [
-        (long.as_str(), Some(long.as_str()), Some("explore"), 359_999),
-        ("世界你好 世界你好 世界你好", None, None, 5),
+        (
+            long.as_str(),
+            Some(long.as_str()),
+            By::Agent("explore"),
+            359_999,
+        ),
+        ("世界你好 世界你好 世界你好", None, By::You, 5),
     ];
     let mut second = list_of(&shells);
     highlighting(&mut second, 1);

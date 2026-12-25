@@ -143,13 +143,13 @@ expect_has "$bg_cell_pane" -F "· 1 shell" "the footer never counted the running
 expect_has "$bg_focus_pane" -E '^  ◆ dummy_model_name · 1 shell' "↓ did not keep the whole model row (model · 1 shell) while highlighting the indicator"
 expect_lacks "$bg_focus_pane" -F "Background shells" "↓ opened the manager band outright (it must light the footer indicator and wait for Enter)"
 expect_has "$bg_focus_ansi" '48;2;137;220;235' "the focused shell indicator is not painted on the cyan background"
-for expect in "Background shells" "1 running" "Enter to view · x to stop · Esc to close"; do
+for expect in "Background shells" "1 running" "Started by you" "Enter to view · x to stop · Esc to close"; do
 	expect_has "$bg_list_pane" -F "$expect" "Enter on the lit indicator did not open the manager list (no '$expect')"
 done
 expect_has "$bg_row" -E '  ❯ sh .*bg\.sh   [0-9]+s' "the list's row does not say what runs and for how long"
 # The Ctrl+B hint had waited three seconds before the command was moved.
 expect_lacks "$bg_row" -E '   [0-2]s' "the list counts from the move to the background, not from the command's start"
-for expect in "Shell details" "Running for " "sh $BG_SCRIPT" "╭─ Output ─" "x to stop · ← to go back · Esc to close"; do
+for expect in "Shell details" "Running for " " · started by you" "sh $BG_SCRIPT" "╭─ Output ─" "x to stop · ← to go back · Esc to close"; do
 	expect_has "$bg_details_pane" -F "$expect" "the details page is missing '$expect'"
 done
 if [ -z "$bg_seq_after" ] || [ "$bg_seq_after" = "$bg_seq_before" ]; then
