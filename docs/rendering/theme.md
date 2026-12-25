@@ -50,7 +50,7 @@ chrome paints is one of these or derived from one:
 | --- | --- |
 | `text` | the reply text, the composer prompt, a tool's name/arguments/output, the shimmer's crest |
 | `text_muted` | an unselected model id, a settings value, the footer gauge's filled cells while there is room, the thinking header's shimmer floor |
-| `dim` | the `⎿` corners and placeholders, the footer's separators, the folders above its cwd, its branch, its gauge's hollow cells and the gauge's words while there is room, the hints, the counters, a waiting or running bullet (the one grey it blinks in), timestamps, a thought's and a recap's words, a reply's table borders and the bar down a quote's left edge, and what is at rest in a spinner: the floor under the `gravity` ball |
+| `dim` | the `⎿` corners and placeholders, the footer's separators, the folders above its cwd, its branch, its gauge's hollow cells and the gauge's words while there is room, the hints, the counters, a waiting or running bullet (the one grey it blinks in), timestamps, a thought's and a recap's words, a reply's table borders and the bar down a quote's left edge, and what is at rest in a spinner: the floor under the `gravity` ball, the water round the `ripple` |
 | `border` | the composer box's rules and every framed view's |
 | `user_fg` / `user_bg` | the `❯ …` user bubble (and a `!` command's header) — muted on purpose; `user_bg` is also the ground of the `/resume` toolbar's unfocused chosen value |
 | `selection_bg` | the `/resume` picker's selected row |
@@ -63,7 +63,7 @@ chrome paints is one of these or derived from one:
 | `purple` | the context view's tool tag — and *reasoning*: the status line's `Thinking for` clause and the footer's thinking mode and speed tier |
 | `diff_add_bg` / `diff_del_bg` | an added / removed numbered row's ground |
 | `diff_add_mark_bg` / `diff_del_mark_bg` | the brighter marks under the characters that actually changed (`docs/rendering/inline-diff.md`); a changed run's ink is held to 3:1 against them, lifted toward `text` where the code theme's colour won't read |
-| `ember` | what a spinner's light goes out to (`spinner_ember_color()`, `docs/screen/spinner.md` *Colour*): the end of a comet's tail |
+| `ember` | what a spinner's light goes out to (`spinner_ember_color()`, `docs/screen/spinner.md` *Colour*): the end of a comet's tail, the line a heart monitor drew a sweep ago |
 | `shine` | the light that crosses the banner mascot — its sweep, a glint, a glow, a spark or mark beside it (`mascot_shine_color()`, `docs/screen/mascot-animation.md` *Light*): white over a dark ground (Gruvbox's `fg0`, Solarized's `base3`, where the theme has a warm white of its own), `text` on Latte, the terminal's own foreground under ANSI. Never the reply text on a dark theme: that is about as bright as the cyan the mascot wears, and a lit cell stood 1.05:1 against it |
 | `code` | the `highlight::CodeTheme` the code blocks and file cells are coloured with |
 

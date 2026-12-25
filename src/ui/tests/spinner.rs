@@ -258,10 +258,12 @@ fn each_style_loops_in_its_own_time_without_a_seam() {
     // frames its first seconds did.
     for (spinner, loop_ms) in [
         (Spinner::Tide, 3_400),
+        (Spinner::Ripple, 2_400),
         (Spinner::Helix, 4_000),
         (Spinner::Wave, 1_800),
         (Spinner::Gravity, 3_200),
         (Spinner::Sparkle, 1_440),
+        (Spinner::Heartbeat, 1_200),
         (Spinner::Comet, 1_056),
         (Spinner::Orbit, 1_800), // two laps: the arc grows on one, shrinks on the next
     ] {
@@ -358,6 +360,46 @@ fn the_tide_carries_one_swell_along_the_line() {
     assert!(
         (0.2..0.4).contains(&lights[0]),
         "the trough rests, and is still water: {lights:?}"
+    );
+}
+
+#[test]
+fn the_ripple_sends_a_ring_from_a_drop_to_both_walls() {
+    for (ms, drawn) in [
+        (0, "⣀⣀⣀⣈⣁⣀⣀⣀"),     // a drop, high over still water,
+        (300, "⣀⣀⣀⣐⣂⣀⣀⣀"),   // gathers speed
+        (420, "⣀⣀⣀⠔⠢⣀⣀⣀"),   // and lands: the water jumps,
+        (900, "⣀⣀⠔⢂⡐⠢⣀⣀"),   // the ring opens
+        (1_500, "⣀⠤⢄⣀⣀⡠⠤⣀"), // and sinks as it runs out
+        (2_100, "⢄⣀⣀⣀⣀⣀⣀⡠"), // to the walls,
+        (2_300, "⣀⣀⣀⣀⣀⣀⣀⣀"), // and the next drop is on its way
+    ] {
+        assert_eq!(frame(Spinner::Ripple, ms), drawn, "at {ms} ms");
+    }
+    for ms in clock(2_400) {
+        let water = dots(Spinner::Ripple, ms);
+        assert!(
+            water.iter().eq(water.iter().rev()),
+            "it runs both ways alike: {ms} ms"
+        );
+        assert!(
+            water.iter().all(|column| column.contains(&true)),
+            "the water has no hole in it: {ms} ms"
+        );
+    }
+    let still = [true, true, true, false, false, true, true, true];
+    assert_eq!(
+        at_rest(Spinner::Ripple, 0),
+        still,
+        "only the drop is lit; the water it falls to is not"
+    );
+    let ring: Vec<f32> = [420, 900, 1_500, 2_100]
+        .into_iter()
+        .map(|ms| lights(Spinner::Ripple, ms).into_iter().fold(0.0, f32::max))
+        .collect();
+    assert!(
+        ring[0] > 0.97 && ring.iter().rev().is_sorted() && ring[3] < 0.6,
+        "the ring dims as it goes: {ring:?}"
     );
 }
 
@@ -502,6 +544,48 @@ fn no_star_is_an_emoji_as_well() {
     for star in SPINNER_SPARKLE_STARS {
         assert!(!EMOJI.contains(star), "{star:?}");
     }
+}
+
+#[test]
+fn the_heartbeat_traces_one_beat_a_sweep_behind_its_pen() {
+    // The pen takes a dot column every 75 ms, so a sweep is 1.2 s: fifty
+    // beats a minute, a heart at rest.
+    for (ms, drawn) in [
+        (150, "⠤⠄ ⡸⡤⠔⠢⠤"),
+        (300, "⠤⠔⠄ ⡤⠔⠢⠤"),   // a small bump,
+        (450, "⠤⠔⠤⡀ ⠔⠢⠤"),   // a dip,
+        (525, "⠤⠔⠤⡸ ⠐⠢⠤"),   // the spike,
+        (600, "⠤⠔⠤⡸⡄ ⠢⠤"),   // its fall,
+        (900, "⠤⠔⠤⡸⡤⠔⠂ "),   // a rounder bump,
+        (1_125, " ⠐⠤⡸⡤⠔⠢⠤"), // and the line runs on level
+    ] {
+        assert_eq!(frame(Spinner::Heartbeat, ms), drawn, "at {ms} ms");
+    }
+    for ms in clock(1_200) {
+        let pen = usize::try_from(ms / 75).expect("a few");
+        let trace = dots(Spinner::Heartbeat, ms);
+        for ahead in 1..=3 {
+            assert!(
+                !trace[(pen + ahead) % 16].contains(&true),
+                "clear ahead of the pen, so it never meets its last sweep: {ms} ms"
+            );
+        }
+        for behind in 0..13 {
+            assert!(
+                trace[(pen + 16 - behind) % 16].contains(&true),
+                "one line behind it: {ms} ms"
+            );
+        }
+        assert!(
+            (0..16).all(|col| !trace[col][0] || col == 7),
+            "only the spike reaches the top: {ms} ms"
+        );
+    }
+    let burning = lights(Spinner::Heartbeat, 1_125);
+    assert!(
+        burning[1..].is_sorted() && burning[7] > 0.97 && burning[1] < 0.2,
+        "brightest at the pen, burning out behind it: {burning:?}"
+    );
 }
 
 #[test]

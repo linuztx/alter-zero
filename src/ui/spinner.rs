@@ -21,7 +21,7 @@ use crate::app::Spinner;
 struct LitCell {
     glyph: char,
     /// From 0, gone out, to 1, the banner's wash. `None` where there is no
-    /// light to go out: the floor under a ball.
+    /// light to go out: the floor under a ball, still water.
     light: Option<f32>,
 }
 
@@ -33,10 +33,12 @@ pub(super) fn spinner_spans(spinner: Spinner, elapsed: Duration) -> Vec<Span<'st
     let ms = elapsed.as_millis();
     let cells = match spinner {
         Spinner::Tide => tide(ms),
+        Spinner::Ripple => ripple(ms),
         Spinner::Helix => helix(ms),
         Spinner::Wave => wave(ms),
         Spinner::Gravity => gravity(ms),
         Spinner::Sparkle => sparkle(ms),
+        Spinner::Heartbeat => heartbeat(ms),
         Spinner::Comet => comet(ms),
         Spinner::Orbit => orbit(ms),
         Spinner::Bars => bars(ms),
@@ -69,6 +71,38 @@ fn tide(ms: u128) -> Vec<LitCell> {
     (0..SPINNER_TRACK_CELLS)
         .map(|cell| bar(swell(cell as f32 / SPINNER_TRACK_CELLS as f32 - roll)))
         .collect()
+}
+
+/// A drop on still water, and the ring it sends out to both walls, sinking
+/// and dimming as it goes. The next drop is in the air by the time the ring
+/// has gone, so the water never looks to have stopped.
+fn ripple(ms: u128) -> Vec<LitCell> {
+    let mut canvas = Canvas::new(SPINNER_TRACK_CELLS);
+    let (every, fall) = (SPINNER_RIPPLE_EVERY, SPINNER_RIPPLE_FALL);
+    // The ring sets out as the drop lands.
+    let run = phase(ms + (every - fall).as_millis(), every);
+    let strength = 1.0 - run;
+    let middle = (canvas.cols() - 1) as f32 / 2.0;
+    for col in 0..canvas.cols() {
+        let out = (col as f32 - middle).abs();
+        // How far across the ring the column stands, its two edges at 0 and 1.
+        let across = 0.5 + (out - run * SPINNER_RIPPLE_REACH) / SPINNER_RIPPLE_WIDTH;
+        let height = strength * SPINNER_RIPPLE_HEIGHT * swell(across.clamp(0.0, 1.0));
+        match height.round() as usize {
+            0 => canvas.rest(col),
+            rows => canvas.dot(col, DOT_ROWS - 1 - rows, never_out(strength)),
+        }
+    }
+    let at = ms % every.as_millis();
+    if at < fall.as_millis() {
+        // Squared, as a fall is: it hangs, then it drops.
+        let fallen = (at as f32 / fall.as_millis() as f32).powi(2);
+        let row = (fallen * (DOT_ROWS - 1) as f32) as usize;
+        for col in [canvas.cols() / 2 - 1, canvas.cols() / 2] {
+            canvas.dot(col, row, 1.0);
+        }
+    }
+    canvas.cells()
 }
 
 /// Two strands, one the other's mirror, dimming where they pass.
@@ -115,6 +149,24 @@ fn sparkle(ms: u128) -> Vec<LitCell> {
         glyph: SPINNER_SPARKLE_STARS[step.min(round - 1 - step)],
         light: Some(1.0),
     }]
+}
+
+/// A heart monitor's line: the pen draws one beat a sweep, brightest where it
+/// is, and what it has drawn burns out behind it. It is cleared ahead of the
+/// pen, so a beat never runs into the one before.
+fn heartbeat(ms: u128) -> Vec<LitCell> {
+    let mut canvas = Canvas::new(SPINNER_TRACK_CELLS);
+    let cols = SPINNER_HEARTBEAT_TRACE.len();
+    let pen = (phase(ms, SPINNER_HEARTBEAT_SWEEP) * cols as f32) as usize;
+    let drawn = cols - SPINNER_HEARTBEAT_GAP;
+    for back in 0..drawn {
+        let col = (pen + cols - back) % cols;
+        let (top, bottom) = SPINNER_HEARTBEAT_TRACE[col];
+        for row in top..=bottom {
+            canvas.dot(col, row, 1.0 - back as f32 / drawn as f32);
+        }
+    }
+    canvas.cells()
 }
 
 /// A head two dots deep falling across the track. Every column it has passed
@@ -215,8 +267,8 @@ impl Canvas {
         *lit = Some(lit.map_or(light, |lit| lit.max(light)));
     }
 
-    /// Turn on the bottom dot at `col` with no light on it, as part of a floor.
-    /// It shares the light of whatever is in its cell.
+    /// Turn on the bottom dot at `col` with no light on it, as part of a floor
+    /// or of still water. It shares the light of whatever is in its cell.
     fn rest(&mut self, col: usize) {
         self.0[col / 2].0 |= DOT_BITS[col % 2][DOT_ROWS - 1];
     }

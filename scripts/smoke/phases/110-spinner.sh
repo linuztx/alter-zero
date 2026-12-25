@@ -32,12 +32,12 @@ spin_open="$(tmux capture-pane -t "$S110" -p)"
 echo "==== Phase 110: the picker open (gravity — the default — highlighted, every row live) ===="
 printf '%s\n' "$spin_open"
 for expect in "Select spinner" "The status line's animation — saved for this directory" \
-	"→ gravity" "helix" "wave" "sparkle" "comet" "(4/8)" \
+	"→ gravity" "helix" "wave" "sparkle" "heartbeat" "(5/10)" \
 	"Gravity" "${VERB_TURN1}…" "esc to interrupt" "A ball on a steady hop, wall to wall" \
 	"↑/↓ to navigate · Type to search · Enter to choose · Esc to cancel"; do
 	expect_has "$spin_open" -F "$expect" "the open picker is missing '$expect'"
 done
-expect_lacks "$spin_open" -E "(^| )(tide|orbit|bars) " "the five-row window shows the styles past it"
+expect_lacks "$spin_open" -E "(^| )(tide|ripple|comet|orbit|bars) " "the five-row window shows the styles past it"
 # A fresh config home has no `spinner.json`, so this is the catalog's default
 # (docs/screen/spinner.md): the open seats on gravity and gravity wears the ✓.
 if ! printf '%s\n' "$spin_open" | grep -F "→ gravity" | grep -qF "✓"; then
@@ -99,7 +99,7 @@ spin_wave="$(tmux capture-pane -t "$S110" -p)"
 echo "==== Phase 110: ↑ previews wave ===="
 printf '%s\n' "$spin_wave"
 expect_has "$spin_wave" -F "→ wave" "the marker did not follow the selection"
-expect_has "$spin_wave" -F "(3/8)" "the counter did not follow the selection"
+expect_has "$spin_wave" -F "(4/10)" "the counter did not follow the selection"
 expect_has "$spin_wave" -F "A steady wave rolling down the track" "the description did not follow the selection"
 spin_wave_preview="$(preview_spinner "$spin_wave")"
 if [ "$(braille_cells "$spin_wave_preview")" -ne 8 ] ||
@@ -130,7 +130,7 @@ printf '%s\n' "$spin_filtered"
 for expect in "→ comet" "orbit" "bars" "(1/3)"; do
 	expect_has "$spin_filtered" -F "$expect" "'fast' did not narrow the list to the fast styles: '$expect' is missing"
 done
-expect_lacks "$spin_filtered" -E "(^| )(tide|helix|wave|gravity|sparkle) " "'fast' left slower styles listed"
+expect_lacks "$spin_filtered" -E "(^| )(tide|ripple|helix|wave|gravity|sparkle|heartbeat) " "'fast' left slower styles listed"
 tmux send-keys -t "$S110" End
 sleep 0.3
 expect_has "$(tmux capture-pane -t "$S110" -p)" -F "→ bars" "End did not go to the last match"

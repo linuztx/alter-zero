@@ -75,7 +75,7 @@ release before replacing the running copy and its short name in place
   blank). A blank spacer is also committed after every user message.
 - **Status indicator.** While a turn is in flight, the strip's status line opens
   with the session's **spinner** — by default `gravity`, a ball hopping along
-  a braille track and bouncing off both walls; `/spinner` picks among eight
+  a braille track and bouncing off both walls; `/spinner` picks among ten
   styles, from a slow tide to a fast equaliser (`docs/screen/spinner.md`,
   `ui::spinner::spinner_spans`),
   then a per-turn whimsical **verb** (`Hatching`, `Spelunking`, …, walked by

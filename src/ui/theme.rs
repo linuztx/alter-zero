@@ -1833,8 +1833,8 @@ pub(super) const SPINNER_HINT: &str = THEME_HINT;
 pub(super) const SPINNER_NO_MATCH: &str = "No matching spinners";
 
 /// The cap on the picker's visible list rows — the settings window's size,
-/// so the eight-style catalog windows around the highlighted style, the
-/// counter under it naming where it stands.
+/// so the catalog windows around the highlighted style, the counter under it
+/// naming where it stands.
 pub(super) const SPINNER_MENU_MAX_ROWS: u16 = SETTINGS_MENU_MAX_ROWS;
 
 /// Columns between the widest style name in the catalog and the spinner
@@ -3211,19 +3211,20 @@ pub(super) const SHIMMER_MAX_BLEND: f32 = 0.9;
 // descriptions — is `app::Spinner`, `ui::spinner` draws them, and what sets
 // their size, their light and, slowest first, their speeds is here. ---
 
-/// The width of a full-length style, in cells: `tide`, `helix`, `wave`,
-/// `gravity` and `comet` all draw on a track this long, and no style is
-/// wider, so the `/spinner` list keeps its column.
+/// The width of a full-length style, in cells: all but `sparkle`, `orbit` and
+/// `bars`, which are narrower. No style is wider, so the `/spinner` list keeps
+/// its column.
 pub(super) const SPINNER_TRACK_CELLS: usize = 8;
 
 /// The bars a cell can hold, lowest first. There is no full block: it would
 /// touch the row above.
 pub(super) const SPINNER_BARS: [char; 7] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇'];
 
-/// What a spinner's light goes out to: the end of a comet's tail. Lit all the
-/// way, a cell wears the banner's wash where it stands
-/// ([`header_gradient_at`]). It is too faint for anything that stays: a floor
-/// wears the line's own dim ([`status_detail_color`]).
+/// What a spinner's light goes out to: the end of a comet's tail, the line a
+/// heart monitor drew a sweep ago. Lit all the way, a cell wears the banner's
+/// wash where it stands ([`header_gradient_at`]). It is too faint for anything
+/// that stays: a floor, or still water, wears the line's own dim
+/// ([`status_detail_color`]).
 pub(super) fn spinner_ember_color() -> Color {
     palette().ember
 }
@@ -3235,6 +3236,17 @@ pub(super) const SPINNER_LOW_LIGHT: f32 = 0.3;
 
 /// `tide`: how long its one swell takes to roll the length of the track.
 pub(super) const SPINNER_TIDE_ROLL: Duration = Duration::from_millis(3_400);
+
+/// `ripple`: from one drop to the next, and how long each is in the air.
+pub(super) const SPINNER_RIPPLE_EVERY: Duration = Duration::from_millis(2_400);
+pub(super) const SPINNER_RIPPLE_FALL: Duration = Duration::from_millis(420);
+
+/// How far from the middle a ring would be by the next landing, in dot columns:
+/// past the walls, 7.5 away, so it leaves by them and doesn't stop there. Then
+/// how wide it is, and how high it sets out, in dot rows.
+pub(super) const SPINNER_RIPPLE_REACH: f32 = 11.0;
+pub(super) const SPINNER_RIPPLE_WIDTH: f32 = 5.0;
+pub(super) const SPINNER_RIPPLE_HEIGHT: f32 = 2.6;
 
 /// `helix`: one whole turn. The strands mirror each other, so the eye sees
 /// the pattern come round in half of it.
@@ -3254,6 +3266,33 @@ pub(super) const SPINNER_GRAVITY_HOP: Duration = Duration::from_millis(800);
 /// coloured picture two columns wide.
 pub(super) const SPINNER_SPARKLE_STARS: [char; 6] = ['·', '✢', '✲', '✶', '✻', '✽'];
 pub(super) const SPINNER_SPARKLE_STEP: Duration = Duration::from_millis(120);
+
+/// `heartbeat`: one sweep of the pen, and so one beat: fifty a minute, a heart
+/// at rest.
+pub(super) const SPINNER_HEARTBEAT_SWEEP: Duration = Duration::from_millis(1_200);
+
+/// The beat it traces, as the top and bottom dot row of each dot column: a
+/// bump, a dip, the spike and its fall, and a rounder bump, on a line level in
+/// between. Then how many of those columns are clear ahead of the pen.
+pub(super) const SPINNER_HEARTBEAT_TRACE: [(usize, usize); SPINNER_TRACK_CELLS * 2] = [
+    (2, 2),
+    (2, 2),
+    (2, 2),
+    (1, 1),
+    (2, 2),
+    (2, 2),
+    (3, 3),
+    (0, 2),
+    (2, 3),
+    (2, 2),
+    (2, 2),
+    (1, 1),
+    (1, 1),
+    (2, 2),
+    (2, 2),
+    (2, 2),
+];
+pub(super) const SPINNER_HEARTBEAT_GAP: usize = 3;
 
 /// `comet`: the head's time over one dot column, and, counted in those steps,
 /// how long after one head the next comes in, how long a column burns behind

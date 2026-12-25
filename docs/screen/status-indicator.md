@@ -61,7 +61,7 @@ arrow to `↓`. The pause is `DummyAi`'s (`stream::STARTUP_DELAY`, overridable v
 real backend's own latency plays the same role.
 
 - **spinner** — the line opens with the session's **spinner style**
-  (`docs/screen/spinner.md`), one of eight that `/spinner` chooses among. The
+  (`docs/screen/spinner.md`), one of ten that `/spinner` chooses among. The
   sketches here wear the default, `gravity`: a ball hopping along its floor,
   four hops to a trip there and back. Like the shimmer,
   `ui::spinner::spinner_spans` is pure — a frame is drawn from the

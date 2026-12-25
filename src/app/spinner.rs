@@ -36,6 +36,8 @@ const SPINNER_PAGE: usize = TOOL_VIEW_PAGE;
 pub enum Spinner {
     /// A swell rolling along a line of bars, one crest at a time.
     Tide,
+    /// A drop on still water, and the ring it sends out to both sides.
+    Ripple,
     /// Two strands winding round each other.
     Helix,
     /// A line rolling down the track as a wave.
@@ -46,6 +48,8 @@ pub enum Spinner {
     Gravity,
     /// A point opening into a star and closing again.
     Sparkle,
+    /// A heart monitor's trace, one beat a sweep of the pen.
+    Heartbeat,
     /// A comet falling across the track, its tail burning out behind it.
     Comet,
     /// An arc chasing its own tail round a small ring.
@@ -57,12 +61,14 @@ pub enum Spinner {
 impl Spinner {
     /// Every style, in the order the `/spinner` picker lists them: slowest
     /// first, so the list reads as a scale of speeds.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Tide,
+        Self::Ripple,
         Self::Helix,
         Self::Wave,
         Self::Gravity,
         Self::Sparkle,
+        Self::Heartbeat,
         Self::Comet,
         Self::Orbit,
         Self::Bars,
@@ -73,10 +79,12 @@ impl Spinner {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Tide => "tide",
+            Self::Ripple => "ripple",
             Self::Helix => "helix",
             Self::Wave => "wave",
             Self::Gravity => "gravity",
             Self::Sparkle => "sparkle",
+            Self::Heartbeat => "heartbeat",
             Self::Comet => "comet",
             Self::Orbit => "orbit",
             Self::Bars => "bars",
@@ -92,10 +100,12 @@ impl Spinner {
     pub const fn description(self) -> &'static str {
         match self {
             Self::Tide => "A slow swell rolling in, crest after crest",
+            Self::Ripple => "A slow drop on still water, its ring running out",
             Self::Helix => "Two strands winding slowly round each other",
             Self::Wave => "A steady wave rolling down the track",
             Self::Gravity => "A ball on a steady hop, wall to wall",
             Self::Sparkle => "A star in a steady twinkle, opening and closing",
+            Self::Heartbeat => "A steady heartbeat, traced across a monitor",
             Self::Comet => "A fast comet falling across, its tail burning out",
             Self::Orbit => "A fast arc whirling round its ring",
             Self::Bars => "A fast equaliser, each bar to its own beat",

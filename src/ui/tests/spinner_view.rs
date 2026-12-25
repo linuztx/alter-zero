@@ -127,9 +127,9 @@ fn the_page_is_titled_and_its_five_rows_wear_the_pickers_arrow() {
         let first = search + 2;
         assert!(texts[first].starts_with("    helix "), "{texts:#?}");
         assert!(texts[first + 2].starts_with("  → gravity "), "{texts:#?}");
-        assert!(texts[first + 4].starts_with("    comet "), "{texts:#?}");
+        assert!(texts[first + 4].starts_with("    heartbeat "), "{texts:#?}");
         assert!(
-            texts[first + 5].starts_with(&format!("    (4/{})", Spinner::ALL.len())),
+            texts[first + 5].starts_with(&format!("    (5/{})", Spinner::ALL.len())),
             "the counter closes the five rows: {texts:#?}"
         );
         assert_eq!(
@@ -161,7 +161,7 @@ fn the_page_is_framed_with_search_rows_preview_and_hint() {
             texts[4], "  ❯",
             "the ❯ search line under the header: {texts:#?}"
         );
-        for spinner in &Spinner::ALL[1..6] {
+        for spinner in &Spinner::ALL[2..7] {
             row_for(&texts, spinner.name());
         }
         assert!(
@@ -189,7 +189,7 @@ fn the_page_is_framed_with_search_rows_preview_and_hint() {
             "the key hint leads with navigation: {texts:#?}"
         );
         assert!(
-            texts.iter().any(|t| t.contains("(4/8)")),
+            texts.iter().any(|t| t.contains("(5/10)")),
             "the (n/total) counter says where the window stands: {texts:#?}"
         );
     }
@@ -209,7 +209,7 @@ fn rows_wear_the_pickers_marker_and_indent() {
             row_for(&texts, "comet").starts_with("  → comet"),
             "{texts:#?}"
         );
-        for name in ["gravity", "sparkle", "orbit", "bars"] {
+        for name in ["sparkle", "heartbeat", "orbit", "bars"] {
             assert!(
                 row_for(&texts, name).starts_with(&format!("    {name}")),
                 "{name} is indented under the marker: {texts:#?}"
@@ -309,7 +309,7 @@ fn a_narrow_terminal_stacks_the_preview_under_the_list() {
     assert_eq!(texts[caption - 1], "", "a gap over the caption: {texts:#?}");
     assert_eq!(
         texts[caption - 2],
-        "    (4/8)",
+        "    (5/10)",
         "the list's counter just above the gap: {texts:#?}"
     );
     assert_eq!(texts[caption + 2], "", "a gap over the sample: {texts:#?}");
@@ -669,7 +669,7 @@ fn no_page_ever_stacks_two_blank_rows() {
 #[test]
 fn the_page_never_exceeds_the_width() {
     let mut app = open_app();
-    for width in [24u16, 40, 60, 71, 72, 80, 120] {
+    for width in [24u16, 40, 60, 73, 74, 80, 120] {
         for i in 0..Spinner::ALL.len() {
             select(&mut app, i);
             for line in spinner_view_lines(&app, width, TALL) {
@@ -754,14 +754,14 @@ fn a_short_terminal_keeps_the_spinner_choices_on_screen() {
         assert!(is_rule(&texts[0]), "{texts:#?}");
         assert_eq!(texts[1], "  Select spinner", "the header: {texts:#?}");
         assert_eq!(texts[4], "  ❯", "the search line: {texts:#?}");
-        assert_eq!(texts[5], "  ↑ 2 more above", "{texts:#?}");
+        assert_eq!(texts[5], "  ↑ 3 more above", "{texts:#?}");
         assert!(texts[6].starts_with("    wave"), "{texts:#?}");
         assert!(
             texts[7].starts_with("  → gravity"),
             "the open seats on it: {texts:#?}"
         );
         assert!(texts[8].starts_with("    sparkle"), "{texts:#?}");
-        assert_eq!(texts[9], "  ↓ 3 more below", "{texts:#?}");
+        assert_eq!(texts[9], "  ↓ 4 more below", "{texts:#?}");
         assert!(texts[10].contains("Enter to choose"), "{texts:#?}");
         assert!(is_rule(&texts[11]), "{texts:#?}");
         assert!(
@@ -795,12 +795,12 @@ fn the_compact_spinner_window_rides_the_selection_and_holds_still() {
     let texts = page_at(&app, 80, 12);
     assert_eq!(texts[5], "", "nothing above the first: {texts:#?}");
     assert!(texts[6].starts_with("  → tide"), "{texts:#?}");
-    assert_eq!(texts[9], "  ↓ 5 more below", "{texts:#?}");
+    assert_eq!(texts[9], "  ↓ 7 more below", "{texts:#?}");
     highlight(&mut app, Spinner::Sparkle);
     let texts = page_at(&app, 80, 12);
-    assert_eq!(texts[5], "  ↑ 3 more above", "{texts:#?}");
+    assert_eq!(texts[5], "  ↑ 4 more above", "{texts:#?}");
     assert!(texts[7].starts_with("  → sparkle"), "{texts:#?}");
-    assert_eq!(texts[9], "  ↓ 2 more below", "{texts:#?}");
+    assert_eq!(texts[9], "  ↓ 3 more below", "{texts:#?}");
 }
 
 #[test]

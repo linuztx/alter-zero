@@ -1082,10 +1082,12 @@ fn each_style_opens_the_line_with_its_own_first_frame() {
     // the other side blank, and keeps it.
     for (spinner, frame) in [
         (Spinner::Tide, "▁▂▄▆▇▆▄▂"),
+        (Spinner::Ripple, "⣀⣀⣀⣈⣁⣀⣀⣀"),
         (Spinner::Helix, "⠶⣉⣉⠶⠶⣉⣉⠶"),
         (Spinner::Wave, "⠒⠉⠉⠒⠤⣀⣀⠤"),
         (Spinner::Gravity, "⣤⣀⣀⣀⣀⣀⣀⣀"),
         (Spinner::Sparkle, "·"),
+        (Spinner::Heartbeat, "⠄ ⠤⡸⡤⠔⠢⠤"),
         (Spinner::Comet, "⠃     ⠠⠤"),
         (Spinner::Orbit, "⠊ "),
         (Spinner::Bars, "▁▁▁▁▁"),

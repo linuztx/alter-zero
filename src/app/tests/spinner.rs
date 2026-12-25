@@ -23,14 +23,23 @@ fn names(app: &App) -> Vec<&'static str> {
 // ===== the catalog =====
 
 #[test]
-fn the_catalog_holds_the_eight_styles_in_picker_order() {
+fn the_catalog_holds_the_ten_styles_in_picker_order() {
     // Slowest first (`ui::tests::spinner` measures it off the frames), so
     // the list reads as a scale of speeds (docs/screen/spinner.md).
     let names: Vec<&str> = Spinner::ALL.iter().map(|s| s.name()).collect();
     assert_eq!(
         names,
         [
-            "tide", "helix", "wave", "gravity", "sparkle", "comet", "orbit", "bars"
+            "tide",
+            "ripple",
+            "helix",
+            "wave",
+            "gravity",
+            "sparkle",
+            "heartbeat",
+            "comet",
+            "orbit",
+            "bars"
         ]
     );
 }
@@ -359,8 +368,8 @@ fn the_search_matches_descriptions_too() {
     // So a speed is something to search for: the three words every
     // description picks from narrow the list to the styles that move at it.
     for (pace, found) in [
-        ("slow", &["tide", "helix"][..]),
-        ("steady", &["wave", "gravity", "sparkle"][..]),
+        ("slow", &["tide", "ripple", "helix"][..]),
+        ("steady", &["wave", "gravity", "sparkle", "heartbeat"][..]),
         ("fast", &["comet", "orbit", "bars"][..]),
     ] {
         let mut app = spinner_app();
