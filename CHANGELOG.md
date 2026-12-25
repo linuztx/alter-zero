@@ -25,9 +25,14 @@ release heading when a version is cut.
 ### Removed
 
 - **The `comet`, `wave`, `sparkle`, `dots`, `blocks`, `pulse`, `bars` and
-  `line` spinners.** `gravity` is as it was, and still the default. If you had
+  `line` spinners.** `gravity` stays, and is still the default. If you had
   picked one of the others, you are back on the last style you chose in any
   folder, or on `gravity`.
+
+### Fixed
+
+- **The `gravity` ball reaches the right wall.** It used to turn back one dot
+  short of it.
 
 ## [0.25.0] - 2026-12-24
 

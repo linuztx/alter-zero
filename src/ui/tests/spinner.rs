@@ -403,13 +403,18 @@ fn the_gravity_ball_hops_along_the_floor_and_touches_down_at_each_wall() {
     );
     assert_eq!(
         frame(Spinner::Gravity, 150),
-        "⣘⣃⣀⣀⣀⣀⣀⣀",
-        "a quarter hop in: the ball is up in the top two dot rows, one dot column in"
+        "⣀⣛⣀⣀⣀⣀⣀⣀",
+        "a quarter hop in: the ball is up in the top two dot rows, two dot columns in"
+    );
+    assert_eq!(
+        frame(Spinner::Gravity, 250),
+        "⣀⣘⣃⣀⣀⣀⣀⣀",
+        "a dot further on it straddles two cells"
     );
     assert_eq!(
         frame(Spinner::Gravity, 300),
-        "⣀⣘⣃⣀⣀⣀⣀⣀",
-        "the apex: the whole ball in the top two dot rows, straddling two cells, the floor intact under it"
+        "⣀⣀⣛⣀⣀⣀⣀⣀",
+        "the apex: the whole ball in the top two dot rows, the floor intact under it"
     );
     // Every frame keeps the floor under every cell.
     for ms in (0..2_400).step_by(30) {
@@ -423,6 +428,25 @@ fn the_gravity_ball_hops_along_the_floor_and_touches_down_at_each_wall() {
             );
         }
     }
+}
+
+#[test]
+fn the_gravity_ball_rests_against_either_wall_for_as_long() {
+    // With its column rounded down the ball stood at the left wall for 171 ms
+    // of every trip and at the right one for a single one, which hardly a
+    // draw ever landed on: it turned back a dot short, in plain sight.
+    let ball = |ms| {
+        let lit = dots(&frame(Spinner::Gravity, ms));
+        let off_the_floor = lit.into_iter().find(|dot| dot.1 < 3);
+        off_the_floor.expect("a ball over the floor").0
+    };
+    let against = |wall| (0..2_400).filter(|&ms| ball(ms) == wall).count();
+    let (left, right) = (against(0), against(14));
+    assert!(
+        left.abs_diff(right) <= 2,
+        "{left} ms at the left wall, {right} ms at the right one"
+    );
+    assert!(right > 64, "two draws at least land on it: {right} ms");
 }
 
 #[test]

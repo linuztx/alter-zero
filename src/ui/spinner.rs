@@ -297,9 +297,10 @@ fn gravity(elapsed: Duration) -> Vec<Span<'static>> {
     for col in 0..cols {
         track.dot(col, Track::<SPINNER_TRACK_CELLS>::FLOOR, None);
     }
-    // The ball's left dot column, so its right one stays on the track.
+    // The ball's left dot column, so its right one stays on the track, and
+    // the nearest one, so it rests against either wall for as long.
     let reach = (cols - 2) as f32;
-    let col = (ping_pong(elapsed, SPINNER_GRAVITY_SWEEP) * reach) as usize;
+    let col = (ping_pong(elapsed, SPINNER_GRAVITY_SWEEP) * reach).round() as usize;
     let lift = (hop(elapsed, SPINNER_GRAVITY_HOP) * 2.0).round() as usize;
     let color = lerp_color(
         header_gradient_start(),

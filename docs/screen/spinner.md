@@ -145,8 +145,11 @@ touch the row above. They also read in a font that has no braille.
   goes, and leaves the line at the walls instead of stopping there.
 - **`gravity`** hops a ball two dots square along a dim floor. Horizontally
   it **ping-pongs** at constant speed with a hard reversal at each wall (one
-  round trip per `SPINNER_GRAVITY_SWEEP`); vertically it follows a parabola,
-  one hop per `SPINNER_GRAVITY_HOP`. At rest the ball's bottom row is the
+  round trip per `SPINNER_GRAVITY_SWEEP`), its column the *nearest* dot:
+  rounded down, as it was before, the ball stood at the left wall for 171 ms
+  a trip and at the right one for a single one, so on screen it turned back a
+  dot short. Vertically it follows a parabola, one hop per
+  `SPINNER_GRAVITY_HOP`. At rest the ball's bottom row is the
   floor's, so it reads as landing rather than hovering; at the apex it sits
   whole in the top two dot rows. It wears the accent at the left wall and the
   link colour at the right, and the cell it sits in takes its colour.
@@ -175,7 +178,7 @@ touch the row above. They also read in a font that has no braille.
 ### Styles that left
 
 The first catalog had nine styles, and eight of them are gone. `gravity`
-stayed, frame for frame.
+stayed, and touches both walls now.
 
 | style | why it left |
 | --- | --- |
