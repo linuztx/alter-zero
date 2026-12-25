@@ -186,6 +186,10 @@ first two planes and sixteen lines of text through both, and
 `no_script_loses_a_letter_at_the_edge` wraps and paints those lines at every
 width from 4 to 40.
 
+A tab is a control character, so text that may hold one is expanded before it
+is measured (`columns::expand_tabs`, four spaces each), and the composer, which
+keeps the tab in the draft, counts it as those four (`docs/input/textarea.md`).
+
 ### Why this is prefix-stable by construction
 
 `StreamRender::commit` withholds the trailing line while the renderer is inside

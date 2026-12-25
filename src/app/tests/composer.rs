@@ -63,14 +63,19 @@ fn paste_normalises_crlf_newlines() {
 }
 
 #[test]
-fn paste_sanitises_tabs_to_spaces_in_the_composer() {
-    // unicode-width counts '\t' as one column but ratatui renders zero
-    // cells, so a tab in the composer drifts the hardware cursor one
-    // column right of the text. Pastes are the only way a tab can get in
-    // (the Tab key is intercepted); sanitise them to a space.
+fn a_pasted_tab_stays_a_tab() {
+    // Go and a Makefile are indented with them, and what the model reads is
+    // what was pasted: a short paste used to arrive with one space for each,
+    // where a long one kept them. The field draws a tab as columns
+    // (`textarea::tests`), so the caret keeps its place.
     let mut app = App::new();
-    app.on_paste("ab\tcd");
-    assert_eq!(app.input.text(), "ab cd");
+    app.on_paste("build:\n\tgo build ./...");
+    assert_eq!(app.input.text(), "build:\n\tgo build ./...");
+    let action = app.on_key(key(KeyCode::Enter));
+    assert_eq!(
+        action,
+        Action::Submit("build:\n\tgo build ./...".to_string())
+    );
 }
 
 #[test]
@@ -83,8 +88,12 @@ fn paste_sanitises_other_control_characters_too() {
 #[test]
 fn paste_keeps_newlines_while_sanitising() {
     let mut app = App::new();
-    app.on_paste("a\t\nb");
-    assert_eq!(app.input.text(), "a \nb", "'\\n' is the one control kept");
+    app.on_paste("a\u{7f}\nb");
+    assert_eq!(
+        app.input.text(),
+        "a \nb",
+        "a line break is no control to lose"
+    );
 }
 
 #[test]

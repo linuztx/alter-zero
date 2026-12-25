@@ -72,6 +72,15 @@ the byte offsets the cursor needs. The textarea instead wraps to **byte ranges**
   a space right at the edge shows no empty row under it.
 - Consecutive rows may have a byte *gap* between them — the whitespace consumed
   at a soft break — so the ranges are display ranges, not a strict tiling.
+- **A tab is drawn as four columns and stays a tab.** ratatui paints nothing for
+  one, so `display_rows` expands it (`columns::expand_tabs`, the same run a code
+  block and a sent message show) and every width here counts it at that
+  (`TAB_COLS`); a row breaks at it as at a space, and ←, → and Backspace take it
+  whole. A short paste used to be flattened to one space a tab, because the
+  caret drifted a column past the text for each: Go code or a Makefile lost its
+  indentation on the way to the model, while the same paste past a thousand
+  characters (`docs/input/paste.md`) kept it, and brought the drift back when
+  ↑ recalled it.
 - A row may fill every column of `width`, and the cursor at the end of such
   a row sits at `col == width`, one past it. *The edge of the field*, below, is
   about that cell.
@@ -242,9 +251,9 @@ Two session-level keys moved to make room:
   off `command_query(self.input.text())` exactly as before — when the palette is
   open it intercepts ↑/↓/Tab/Enter/Esc, otherwise those drive the cursor.
 - **`ui/live.rs` + `ui/layout.rs`** render from the textarea: `render_live`/`cursor_position` ask it
-  for `display_rows(width)` and `cursor_row_col(width)`, and the box now scrolls
-  to keep the **cursor** visible (codex's `effective_scroll`), not just the tail.
-  `live_height` sizes the box from `input.row_count(width)`.
+  for `wrapped_rows(width)`, `cursor_row_col(width)` and `scroll(width, height)`,
+  so the drawn text and the hardware cursor can't disagree. `live_height` sizes
+  the box from `input.row_count(width)`.
 
 `main.rs` and `term.rs` are unchanged in shape: `live_height(&app.input, …)` and
 `cursor_position(area, app)` keep their signatures (now reading through the

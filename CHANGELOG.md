@@ -64,6 +64,9 @@ release heading when a version is cut.
   exactly one row: over a long unbroken word ↓ could skip one, and ↑ could do
   nothing.
 
+- **Pasted tabs stay tabs.** Each one in a short paste became a single space
+  before the agent read it, so Go code and Makefiles lost their indentation.
+
 - **Arabic, Hebrew, Khmer and half-width Japanese keep their last letters.** A
   full line could lose them past the right edge.
 

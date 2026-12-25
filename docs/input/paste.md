@@ -52,7 +52,9 @@ pub pasted: Vec<(String, String)>,   // (placeholder, real text), insertion orde
    (`next_paste_placeholder`), `input.insert_str(&placeholder)`, and push
    `(placeholder, text)` onto `pasted`.
 4. Otherwise insert the text inline (`input.insert_str(&text)`) — a small paste
-   is indistinguishable from typing it.
+   is indistinguishable from typing it. Its tabs stay tabs, drawn as four
+   columns (`docs/input/textarea.md`), so Go code and Makefiles reach the model
+   indented as they were copied; any other control character becomes a space.
 5. Either way, re-derive the slash-command palette / shell-mode / `@`-picker
    state (the same trio every edit runs), so a small paste of `/`, `!`, or `@…`
    behaves like typing it.

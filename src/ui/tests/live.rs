@@ -304,6 +304,20 @@ fn the_caret_moves_through_a_draft_taller_than_the_box_and_the_text_stands_still
 }
 
 #[test]
+fn a_tab_in_the_draft_is_drawn_and_the_caret_stands_after_the_text() {
+    // ratatui paints nothing for a tab, so a draft that held one (a long paste
+    // recalled with ↑) lost its indentation on screen and left the caret a
+    // column past the text for each.
+    let mut app = App::new();
+    app.input = TextArea::from_text("if x {\n\treturn");
+    let area = Rect::new(0, 0, 40, 4);
+    let mut buf = Buffer::empty(area);
+    render_live(area, &mut buf, &app);
+    assert_eq!(row(&buf, 2, 40).trim_end(), "      return");
+    assert_eq!(cursor_position(area, &app), (12, 2));
+}
+
+#[test]
 fn render_live_strip_stacks_preview_gap_status_then_gap_above_the_box() {
     // While streaming the strip is four rows: the reply preview, a blank gap,
     // the live status line, then another blank gap — and only below them the
@@ -628,6 +642,20 @@ fn the_previewed_match_highlights_the_query_reversed() {
         !buf[(10, y)].modifier.contains(Modifier::REVERSED),
         "the highlight ends with the match"
     );
+}
+
+#[test]
+fn a_match_past_a_tab_highlights_the_match() {
+    // A tab is one byte of the draft and four columns of its row.
+    let app = searching(&["\tgo\tbuild"], "build");
+    let h = live_height(&app.input, 60, 24, false, 0, 0, 0, 0, 0, 1, 0);
+    let mut buf = buffer(60, h);
+    render_live(buf.area, &mut buf, &app);
+    assert_eq!(row(&buf, 1, 60).trim_end(), "❯     go    build");
+    let lit: Vec<u16> = (0..60)
+        .filter(|&x| buf[(x, 1)].modifier.contains(Modifier::REVERSED))
+        .collect();
+    assert_eq!(lit, [12, 13, 14, 15, 16], "the five columns of `build`");
 }
 
 #[test]

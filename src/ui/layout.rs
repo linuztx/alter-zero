@@ -778,11 +778,10 @@ pub(super) struct InputBox {
     pub(super) frame: Rect,
     /// The inner area that holds the text rows (the box minus its two rules).
     pub(super) text: Rect,
-    /// Every wrapped input row's displayed text (always at least one, possibly empty).
-    pub(super) rows: Vec<String>,
-    /// Each row's byte range into the input text (parallel to `rows`) — what
-    /// maps the Ctrl+R search-highlight byte ranges onto row columns.
-    pub(super) row_ranges: Vec<Range<usize>>,
+    /// Every wrapped input row's byte range into the input text (always at
+    /// least one, possibly empty) — what maps the Ctrl+R search-highlight
+    /// byte ranges onto rows.
+    pub(super) rows: Vec<Range<usize>>,
     /// The cursor's wrapped-row index and display column (from the [`TextArea`]).
     cursor_row: usize,
     cursor_col: usize,
@@ -816,14 +815,11 @@ pub(super) fn input_box(
     );
     let text = frame.inner(Margin::new(0, 1)); // inset past the top & bottom rules
     let field = field_width(area.width);
-    let rows = input.display_rows(field);
-    let row_ranges = input.wrapped_rows(field);
     let (cursor_row, cursor_col) = input.cursor_row_col(field);
     InputBox {
         frame,
         text,
-        rows,
-        row_ranges,
+        rows: input.wrapped_rows(field),
         cursor_row,
         cursor_col,
         scroll: input.scroll(field, usize::from(text.height)),

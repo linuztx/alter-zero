@@ -23,12 +23,13 @@ use std::ops::Range;
 
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
-use crate::columns;
+use crate::columns::{self, TAB_COLS};
 
-/// Columns `s` is painted into — all width math goes through this, never
+/// Columns the field draws `s` in: a tab as its [`TAB_COLS`] spaces, and the
+/// rest as wide as it is painted — all width math goes through this, never
 /// `chars().count()`.
 fn cols(s: &str) -> usize {
-    columns::cols(s)
+    columns::cols(s) + TAB_COLS * s.matches('\t').count()
 }
 
 /// The editable composer buffer: raw text plus a movable cursor, a width-keyed
@@ -536,12 +537,13 @@ impl TextArea {
         Some(self.wrapped_rows(width))
     }
 
-    /// The visible text of each wrapped row at `width` (for rendering).
+    /// The text of each wrapped row at `width` as it is drawn, its tabs
+    /// expanded.
     #[must_use]
     pub fn display_rows(&self, width: u16) -> Vec<String> {
         self.wrapped_rows(width)
-            .iter()
-            .map(|r| self.text[r.clone()].to_string())
+            .into_iter()
+            .map(|row| columns::expand_tabs(&self.text[row]).into_owned())
             .collect()
     }
 
@@ -784,18 +786,22 @@ fn place_word(
     }
 }
 
-/// Split `seg` into maximal runs of ASCII spaces / non-spaces, as `(range, is_space)`.
+/// Split `seg` into maximal runs of blanks (spaces and tabs) and of anything
+/// else, as `(range, is_space)`.
 fn tokenize(text: &str, seg: Range<usize>) -> Vec<(Range<usize>, bool)> {
+    let blank = |c: char| c == ' ' || c == '\t';
     let mut toks = Vec::new();
     let s = &text[seg.clone()];
     let mut idx = 0;
     while idx < s.len() {
-        let is_space = s.as_bytes()[idx] == b' ';
+        let rest = &s[idx..];
+        let is_space = rest.starts_with(blank);
         let run = if is_space {
-            s[idx..].bytes().take_while(|b| *b == b' ').count()
+            rest.find(|c| !blank(c))
         } else {
-            s[idx..].find(' ').unwrap_or(s.len() - idx)
-        };
+            rest.find(blank)
+        }
+        .unwrap_or(rest.len());
         toks.push((seg.start + idx..seg.start + idx + run, is_space));
         idx += run;
     }
@@ -1082,6 +1088,61 @@ mod tests {
         assert_eq!(rows(&ta, 4), vec!["世a "]);
         let ta = TextArea::from_text("世a界");
         assert_eq!(rows(&ta, 4), vec!["世a", "界"]);
+    }
+
+    // ===== tabs =====
+
+    #[test]
+    fn a_tab_is_drawn_as_four_columns_and_stays_a_tab() {
+        let ta = TextArea::from_text("\tif x\n\t\ty");
+        assert_eq!(rows(&ta, 20), ["    if x", "        y"]);
+        assert_eq!(ta.cursor_row_col(20), (1, 9), "the caret follows the text");
+        assert_eq!(ta.text(), "\tif x\n\t\ty", "what is sent keeps its tabs");
+    }
+
+    #[test]
+    fn a_tab_is_one_step_for_the_caret_and_one_character_to_delete() {
+        let mut ta = TextArea::from_text("a\tb");
+        assert_eq!(ta.cursor_row_col(20), (0, 6));
+        ta.move_left();
+        assert_eq!(ta.cursor_row_col(20), (0, 5));
+        ta.move_left();
+        assert_eq!(ta.cursor_row_col(20), (0, 1), "over the whole tab");
+        ta.move_right();
+        ta.delete_backward();
+        assert_eq!(ta.text(), "ab");
+    }
+
+    #[test]
+    fn a_row_breaks_at_a_tab_as_at_a_space() {
+        // The tab the row breaks at is consumed like the spaces there are…
+        let ta = TextArea::from_text("ab\tcd");
+        assert_eq!(ta.wrapped_rows(7), vec![0..2, 3..5]);
+        assert_eq!(ta.wrapped_rows(8), vec![0..5], "and shown where it fits");
+        // …and one typed at the edge starts the next row.
+        let ta = TextArea::from_text("ab\t");
+        assert_eq!(ta.wrapped_rows(6), vec![0..3]);
+        assert_eq!(ta.cursor_row_col(6), (0, 6));
+        assert_eq!(ta.wrapped_rows(5), vec![0..2, 3..3]);
+        assert_eq!(ta.cursor_row_col(5), (1, 0));
+    }
+
+    #[test]
+    fn no_row_is_wider_than_the_field() {
+        for seed in 1..=400u64 {
+            let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let text = draft(&mut rng);
+            // The widest character there is, a tab, fits every one of these.
+            let width = 4 + (seed % 11) as u16;
+            let ta = TextArea::from_text(&text);
+            for (i, row) in rows(&ta, width).iter().enumerate() {
+                assert!(
+                    cols(row) <= usize::from(width),
+                    "row {i} of {text:?} at {width} columns: {row:?}"
+                );
+                assert!(!row.contains('\t'), "{row:?} is drawn, and a tab can't be");
+            }
+        }
     }
 
     // ===== cursor <-> (row, col) =====

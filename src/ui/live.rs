@@ -8,6 +8,7 @@
 //! `docs/tools/tool-streaming.md`.
 
 use super::agent::agent_view_cell_lines;
+use super::assistant::expand_code_tabs;
 use super::file_cell::draft_cell_lines;
 use super::layout::{
     fit_preview_rows, input_box, key_onboarding_rows, live_layout, model_picker_rows,
@@ -55,20 +56,20 @@ pub(super) fn composer_rule_label(text: &str, width: u16) -> Option<String> {
     (!head.is_empty()).then(|| format!(" {head}{TOOL_HEADER_ELLIPSIS} "))
 }
 
-/// Split one wrapped input row into spans, styling the parts inside
-/// `highlights` with [`SEARCH_HIGHLIGHT`] — the Ctrl+R match preview
-/// (codex highlights its textarea the same way). `row` is the text of the
-/// row whose byte range into the whole input is `range`; `highlights` are
-/// sorted, non-overlapping byte ranges into that same text
-/// ([`App::search_highlight_ranges`]). With no highlights the row comes back
-/// as one plain span.
+/// One wrapped input row — the bytes `range` of the draft `text` — as spans,
+/// its tabs drawn, the parts inside `highlights` styled with
+/// [`SEARCH_HIGHLIGHT`] — the Ctrl+R match preview (codex highlights its
+/// textarea the same way). `highlights` are sorted, non-overlapping byte
+/// ranges into that same text ([`App::search_highlight_ranges`]). With no
+/// highlights the row comes back as one plain span.
 fn highlight_row_spans(
-    row: &str,
+    text: &str,
     range: &Range<usize>,
     highlights: &[Range<usize>],
 ) -> Vec<Span<'static>> {
+    let drawn = |part: Range<usize>| expand_code_tabs(&text[part]).into_owned();
     if highlights.is_empty() {
-        return vec![Span::raw(row.to_string())];
+        return vec![Span::raw(drawn(range.clone()))];
     }
     let style = Style::new().add_modifier(SEARCH_HIGHLIGHT);
     let mut spans = Vec::new();
@@ -81,18 +82,13 @@ fn highlight_row_spans(
             continue;
         }
         if start > pos {
-            spans.push(Span::raw(
-                row[pos - range.start..start - range.start].to_string(),
-            ));
+            spans.push(Span::raw(drawn(pos..start)));
         }
-        spans.push(Span::styled(
-            row[start - range.start..end - range.start].to_string(),
-            style,
-        ));
+        spans.push(Span::styled(drawn(start..end), style));
         pos = end;
     }
     if pos < range.end {
-        spans.push(Span::raw(row[pos - range.start..].to_string()));
+        spans.push(Span::raw(drawn(pos..range.end)));
     }
     spans
 }
@@ -1154,11 +1150,10 @@ pub fn render_live_with_preview(
     let lines: Vec<Line> = bx
         .rows
         .iter()
-        .zip(&bx.row_ranges)
         .enumerate()
         .skip(bx.scroll)
         .take(bx.text.height as usize)
-        .map(|(i, (line, range))| {
+        .map(|(i, range)| {
             // The prompt prefixes the real first line; wrapped/continuation lines
             // get a matching-width indent so the text stays aligned under it. In
             // shell mode the absorbed `!` renders back as a red prompt (`! pwd`
@@ -1171,7 +1166,7 @@ pub fn render_live_with_preview(
                 (PROMPT, Style::new().fg(prompt_color()))
             };
             let mut spans = vec![Span::styled(prefix, style)];
-            spans.extend(highlight_row_spans(line, range, &highlights));
+            spans.extend(highlight_row_spans(app.input.text(), range, &highlights));
             Line::from(spans)
         })
         .collect();

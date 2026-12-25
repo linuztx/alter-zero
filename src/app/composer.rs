@@ -147,7 +147,7 @@ impl App {
     /// entry fields (`docs/tools/ask.md`): normalise the line endings, then either
     /// collapse an over-threshold paste to its `[Pasted Content N chars]`
     /// placeholder (the real text recorded in [`pasted`](App::pasted)) or
-    /// insert the text verbatim, control characters sanitised.
+    /// insert the text verbatim, control characters but a tab sanitised.
     pub(super) fn insert_paste_at_cursor(&mut self, pasted: &str) {
         // Terminals such as iTerm2 send CR (or CRLF) for newlines in a paste;
         // normalise to LF so the char count and stored text match the display.
@@ -158,14 +158,13 @@ impl App {
             self.input.insert_str(&placeholder);
             self.pasted.push((placeholder, pasted));
         } else {
-            // Control characters other than '\n' (tabs above all) reach us only
-            // via a paste, and they break the cursor math: unicode-width counts
-            // '\t' as one column while ratatui renders zero cells, drifting the
-            // hardware cursor right of the text. Sanitise what the composer will
-            // actually render; the large-paste branch above keeps its payload
-            // verbatim since only the placeholder is displayed.
-            self.input
-                .insert_str(&pasted.replace(|c: char| c.is_control() && c != '\n', " "));
+            // A tab stays one, as in the large paste above: a Makefile or Go
+            // code reads as it was copied, and the field draws the tab
+            // (`textarea`). Any other control character would be in the
+            // draft and nowhere on screen, so a space says it was there.
+            self.input.insert_str(
+                &pasted.replace(|c: char| c.is_control() && !matches!(c, '\n' | '\t'), " "),
+            );
         }
     }
 
