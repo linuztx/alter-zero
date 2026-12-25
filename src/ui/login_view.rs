@@ -1,16 +1,25 @@
-//! The `/logout` picker shares this module's lists and `archive_view`'s
-//! safe confirmation (docs/providers/logout.md).
-//! The inline `/login` onboarding — the method root, the subscription list,
-//! the sign-in method choice a two-way subscription puts first, the sign-in
-//! page, the API-key provider list and its masked key field. See
-//! `docs/llm/llm.md`, `docs/providers/copilot.md` and `docs/providers/chatgpt.md`.
+//! The inline `/login` onboarding — the method root, the account list, the
+//! sign-in method choice an account with two ways in puts first, the sign-in
+//! page, the API-key provider list and its masked key field, the local server
+//! list and its address page — and the `/logout` picker over the same list,
+//! which ends on `archive_view`'s safe confirmation. See `docs/llm/llm.md`,
+//! `docs/providers/copilot.md`, `docs/providers/chatgpt.md`,
+//! `docs/providers/local-models.md` and `docs/providers/logout.md`.
+//!
+//! Built from its siblings: every list is `/skills`' page
+//! ([`StatusListPage`]), the two questions wear the lists' header over the
+//! `/archive` page's numbered answers ([`answer_line`]), and the code to type
+//! sits in the boxed pages' box ([`value_box`]).
 
-use crate::app::{LocalChoice, ProviderChoice, ServerPage};
+use crate::app::{LocalChoice, LogoutChoice, ProviderChoice, ServerPage};
 
+use super::archive_view::answer_line;
+use super::donate_view::value_box;
+use super::header::page_title_line;
 use super::model_view::{
-    compact_page, first_page_that_fits, list_counter_line, list_window, marked_row_head,
-    model_linked_rows, model_placeholder_row, model_rule, model_wrapped_rows, placeholder_window,
-    row_head_cols, terse_hint_row,
+    RowStatus, StatusColumns, StatusListPage, StatusRow, compact_page, first_page_that_fits,
+    framed_page, list_window, model_linked_rows, model_placeholder_row, model_rule,
+    model_wrapped_rows, picker_header, search_field, spoken_hint_row, terse_hint_row,
 };
 use super::theme::*;
 use super::wrap::{cols, ellipsize, truncate_cols};
@@ -28,211 +37,158 @@ fn login_prompt_line(text: Line<'static>) -> Line<'static> {
     Line::from(out)
 }
 
-/// A `/login` page title — `Sign in to GitHub Copilot`, `Enter your Agent
-/// Zero API key` — in the pages' title dress
-/// ([`page_title_line`](super::header::page_title_line)), so the flow's
-/// headings read as one with every other page's.
-fn login_title(text: &str, width: u16) -> Line<'static> {
-    super::header::page_title_line(text, width)
-}
-
-#[derive(Clone, Copy)]
-enum LoginTag {
-    Configured(bool),
-    /// A saved credential's kind, and whether the session's model runs on
-    /// it (`/logout`, docs/providers/logout.md).
-    Credential(&'static str, bool),
-}
-
-/// One list row shared by every `/login` list, the root and the sign-in
-/// method choice included: `{indent}{marker}{name} · {✔ configured | ◯
-/// unconfigured}` ([`marked_row_head`]), the `→` at the frame's inset like
-/// every picker's.
-///
-/// The selected row's marker and name light up cyan (the palette accent), and
-/// a row that names something *reachable* — a provider, a subscription —
-/// closes with its **status**: `✔ configured` when a key or token already
-/// resolves, `◯ unconfigured` when none does. `status` is `None` for the
-/// method root's two rows, which are the question rather than an answer and
-/// so have nothing to report — the same for the sign-in method choice's.
-///
-/// Only the **`✔` is coloured** — the green the `/model` picker's ✓ wears —
-/// because the mark is what the eye hunts for down a column of names. Its
-/// word, the `◯`, and the separator ahead of them stay dim: a status is a
-/// fact about a row rather than an alert, and colouring the whole tail made a
-/// list of facts read as a column of them.
+/// Whether this session can reach what a row names: `✔ configured` when a
+/// key, a token or an address already resolves, `◯ unconfigured` when none
+/// does.
 ///
 /// Spelling the negative out is the point. The row used to carry a green ✓
 /// when configured and *nothing at all* when not, so "no key yet" had to be
 /// read off the absence of a mark — the one question a sign-in list is opened
 /// to answer, answered by a blank.
-///
-/// The row still says only this much. It used to trail a dim tag as well (the
-/// provider's env var, or the subscription's one-line description), which made
-/// the three lists read as three shapes and pushed the names apart; the env
-/// var is named by the step's own hint and by the save toast, and what a
-/// subscription means is the sign-in page's job.
-///
-/// The description **still steers the type-to-search**
-/// ([`KeyOnboarding::subscription_matches`]) — it left the display, not the
-/// data — so typing `chatgpt` or `github` finds its row whether or not the
-/// words are on screen. Mirrors `model_row`.
-///
-/// [`KeyOnboarding::subscription_matches`]: crate::app::KeyOnboarding::subscription_matches
-fn login_row(name: &str, status: Option<LoginTag>, selected: bool, width: u16) -> Line<'static> {
-    let tag = status.map(|status| match status {
-        LoginTag::Credential(label, _) => ("", label, model_meta_color()),
-        LoginTag::Configured(true) => (
+fn configured_status(configured: bool) -> RowStatus {
+    let (mark, mark_color, words) = if configured {
+        (
             LOGIN_CONFIGURED_MARK,
-            LOGIN_CONFIGURED_LABEL,
             model_active_color(),
-        ),
-        LoginTag::Configured(false) => (
+            LOGIN_CONFIGURED_LABEL,
+        )
+    } else {
+        (
             LOGIN_UNCONFIGURED_MARK,
+            model_meta_color(),
             LOGIN_UNCONFIGURED_LABEL,
-            model_meta_color(),
-        ),
-    });
-    // The credential the session runs on says so after its kind, a second
-    // fact as dim as the first.
-    let in_use = matches!(status, Some(LoginTag::Credential(_, true)));
-    let reserved = row_head_cols()
-        + tag.map_or(0, |(mark, label, _)| {
-            cols(LOGIN_STATUS_SEP) + cols(mark) + cols(label)
-        })
-        + if in_use {
-            cols(LOGIN_STATUS_SEP) + cols(LOGOUT_IN_USE)
+        )
+    };
+    RowStatus {
+        mark,
+        mark_color,
+        words: words.into(),
+        words_color: model_meta_color(),
+    }
+}
+
+/// A row of a `/login` list: the name, whether it is configured, and what the
+/// provider file says of it. That description steers the search too, and
+/// shows while the row is highlighted, so what an unofficial sign-in risks is
+/// read before Enter.
+fn credential_row(name: &str, configured: bool, description: &str) -> StatusRow {
+    StatusRow {
+        name: name.into(),
+        status: configured_status(configured),
+        title: name.into(),
+        description: description.into(),
+    }
+}
+
+/// What a `/logout` row says a credential is — its kind, then whether the
+/// session's model runs on it — in the dim of any fact, with no mark.
+fn logout_status(choice: &LogoutChoice) -> RowStatus {
+    let kind = if choice.saved.is_empty() {
+        LOGOUT_SHELL
+    } else if choice.oauth {
+        LOGOUT_OAUTH
+    } else {
+        LOGOUT_API_KEY
+    };
+    RowStatus {
+        mark: "",
+        mark_color: model_meta_color(),
+        words: if choice.in_use {
+            format!("{kind}{FOOTER_SEPARATOR}{LOGOUT_IN_USE}")
         } else {
-            0
-        };
-    let name_room = (width as usize).saturating_sub(reserved).max(1);
-    // `…`-cut like the model id: the status keeps its seat and the cut shows.
-    let mut spans = marked_row_head(&ellipsize(name, name_room), selected);
-    let dim = Style::new().fg(model_meta_color());
-    if let Some((mark, label, mark_color)) = tag {
-        spans.push(Span::styled(LOGIN_STATUS_SEP, dim));
-        spans.push(Span::styled(mark, Style::new().fg(mark_color)));
-        spans.push(Span::styled(label, dim));
+            kind.into()
+        },
+        words_color: model_meta_color(),
     }
-    if in_use {
-        spans.push(Span::styled(LOGIN_STATUS_SEP, dim));
-        spans.push(Span::styled(LOGOUT_IN_USE, dim));
-    }
-    Line::from(spans)
 }
 
-/// The (name, status) of every row the current step's list offers — one
-/// shape for every list. The method rows report **no** status: they are the
-/// question, not an answer.
-fn login_rows(onboarding: &KeyOnboarding) -> Vec<(String, Option<LoginTag>)> {
+/// A row of the `/logout` list, described by the variables signing out
+/// removes, or the shell copy it cannot.
+fn logout_row(choice: &LogoutChoice) -> StatusRow {
+    StatusRow {
+        name: choice.name.clone(),
+        status: logout_status(choice),
+        title: choice.name.clone(),
+        description: match (&choice.exported, choice.saved.is_empty()) {
+            (Some(var), true) => format!("{LOGOUT_UNSET} {var} {LOGOUT_RESTART}"),
+            (Some(var), false) => format!("{LOGOUT_OVERRIDE} {var}."),
+            (None, _) => choice.saved.join(", "),
+        },
+    }
+}
+
+/// The rows the open list's search leaves, and the columns the whole list
+/// seats them by.
+fn list_rows(onboarding: &KeyOnboarding) -> (Vec<StatusRow>, StatusColumns) {
+    fn columns<'a>(names: impl Iterator<Item = &'a String>, status: usize) -> StatusColumns {
+        StatusColumns {
+            name: names.map(|name| cols(name)).max().unwrap_or(0),
+            status,
+        }
+    }
+    // Either state fits the column, so signing in never moves one.
+    let configured = configured_status(false).cols();
     match onboarding.step {
-        KeyStep::Logout => onboarding
-            .logout_matches()
-            .into_iter()
-            .map(|choice| {
-                let label = if choice.saved.is_empty() {
-                    LOGOUT_SHELL
-                } else if choice.oauth {
-                    LOGOUT_OAUTH
-                } else {
-                    LOGOUT_API_KEY
-                };
-                (
-                    choice.name.clone(),
-                    Some(LoginTag::Credential(label, choice.in_use)),
-                )
-            })
-            .collect(),
-        KeyStep::Method => onboarding
-            .methods()
-            .iter()
-            .map(|m| (m.label().to_string(), None))
-            .collect(),
-        KeyStep::Subscription => onboarding
-            .subscription_matches()
-            .into_iter()
-            .map(|s| (s.name.clone(), Some(LoginTag::Configured(s.configured))))
-            .collect(),
-        KeyStep::Local => onboarding
-            .local_matches()
-            .into_iter()
-            .map(|l| (l.name.clone(), Some(LoginTag::Configured(l.configured))))
-            .collect(),
-        _ => onboarding
-            .matches()
-            .into_iter()
-            .map(|p| (p.name.clone(), Some(LoginTag::Configured(p.configured))))
-            .collect(),
+        KeyStep::Subscription => (
+            onboarding
+                .subscription_matches()
+                .into_iter()
+                .map(|s| credential_row(&s.name, s.configured, &s.description))
+                .collect(),
+            columns(onboarding.subscriptions.iter().map(|s| &s.name), configured),
+        ),
+        KeyStep::Local => (
+            onboarding
+                .local_matches()
+                .into_iter()
+                .map(|l| credential_row(&l.name, l.configured, &l.description))
+                .collect(),
+            columns(onboarding.locals.iter().map(|l| &l.name), configured),
+        ),
+        KeyStep::Logout => (
+            onboarding
+                .logout_matches()
+                .into_iter()
+                .map(logout_row)
+                .collect(),
+            columns(
+                onboarding.logouts.iter().map(|choice| &choice.name),
+                onboarding
+                    .logouts
+                    .iter()
+                    .map(|choice| logout_status(choice).cols())
+                    .max()
+                    .unwrap_or(0),
+            ),
+        ),
+        _ => (
+            onboarding
+                .matches()
+                .into_iter()
+                .map(|p| credential_row(&p.name, p.configured, &p.description))
+                .collect(),
+            columns(onboarding.providers.iter().map(|p| &p.name), configured),
+        ),
     }
 }
 
-/// The window of `rows` that keeps the selection in view — `max` rows,
-/// [`list_window`] riding the selection on the middle one — as how many rows
-/// it hides above, its rows (the selected one marked) and how many it hides
-/// below. `rows` is never empty here.
-fn login_window(
-    rows: &[(String, Option<LoginTag>)],
-    selected: usize,
-    max: usize,
-    width: u16,
-) -> (usize, Vec<Line<'static>>, usize) {
-    let selected = selected.min(rows.len() - 1);
-    let (above, range, below) = list_window(rows.len(), selected, max);
-    let lines = rows[range.clone()]
-        .iter()
-        .zip(range)
-        .map(|((name, status), i)| login_row(name, *status, i == selected, width))
-        .collect();
-    (above, lines, below)
-}
-
-/// The rows of whichever list the current step shows, windowed to keep the
-/// selection **centered** and capped at [`LOGIN_MENU_MAX_ROWS`], or a single
-/// placeholder when the filter matches nothing. Its length is what the page
-/// height counts, so the reserved and the painted rows agree.
-fn login_list_lines(onboarding: &KeyOnboarding, width: u16) -> Vec<Line<'static>> {
-    let rows = login_rows(onboarding);
-    if rows.is_empty() {
-        let placeholder = match onboarding.step {
-            KeyStep::Subscription => LOGIN_NO_SUBSCRIPTION_MATCH,
-            KeyStep::Local => LOGIN_NO_LOCAL_MATCH,
-            _ => LOGIN_NO_MATCH,
-        };
-        return vec![model_placeholder_row(
-            placeholder,
-            model_meta_color(),
-            width,
-        )];
+/// `hint`'s clauses for what the keys do now: Esc clears a search before it
+/// leaves the list, a lone match has nowhere to move, and with none only Esc
+/// does anything. Too wide, whole clauses give way from the front
+/// ([`terse_hint_row`]).
+fn list_hint(hint: &'static str, matches: usize, query: &str, width: u16) -> Line<'static> {
+    let mut clauses: Vec<&str> = hint.split(TERSE_HINT_SEPARATOR).collect();
+    if !query.is_empty()
+        && let Some(esc) = clauses.last_mut()
+    {
+        *esc = LOGIN_CLEAR_HINT;
     }
-    let (_, lines, _) = login_window(
-        &rows,
-        onboarding.selected,
-        usize::from(LOGIN_MENU_MAX_ROWS),
-        width,
-    );
-    lines
-}
-
-/// How many rows the current list step offers — the `(n/total)` counter's total.
-fn login_list_len(onboarding: &KeyOnboarding) -> usize {
-    match onboarding.step {
-        KeyStep::Logout => onboarding.logout_matches().len(),
-        KeyStep::Method => onboarding.methods().len(),
-        KeyStep::Subscription => onboarding.subscription_matches().len(),
-        KeyStep::Local => onboarding.local_matches().len(),
-        _ => onboarding.matches().len(),
-    }
-}
-
-/// The `(selected+1/total)` counter under a `/login` list
-/// ([`list_counter_line`], hanging under the names), or a blank line when
-/// nothing is selectable.
-fn login_counter_line(onboarding: &KeyOnboarding) -> Line<'static> {
-    let len = login_list_len(onboarding);
-    if len == 0 {
-        return Line::default();
-    }
-    list_counter_line(onboarding.selected.min(len - 1), len)
+    let idle = match matches {
+        0 => clauses.len() - 1,
+        1 => 1,
+        _ => 0,
+    };
+    terse_hint_row(&clauses[idle..].join(TERSE_HINT_SEPARATOR), width)
 }
 
 /// The key-step prompt naming the provider — `Enter your {name} API key`, but
@@ -276,45 +232,6 @@ fn login_key_field(onboarding: &KeyOnboarding, width: u16) -> Line<'static> {
 pub(super) fn countdown(remaining: std::time::Duration) -> String {
     let secs = remaining.as_secs();
     format!("{}:{:02}", secs / 60, secs % 60)
-}
-
-/// The one-time code inside its rounded box, three rows indented past the
-/// page's own inset. The box is sized to the code, so a provider that issues a
-/// longer one still gets a snug frame.
-fn device_code_box(code: &str) -> Vec<Line<'static>> {
-    let indent = format!("{MODEL_INDENT}{DEVICE_BOX_INDENT}");
-    let inner = cols(DEVICE_BOX_PAD) * 2 + cols(code);
-    let bar = DEVICE_BOX_HORIZONTAL.repeat(inner);
-    let border = Style::new().fg(border_color());
-    vec![
-        Line::from(vec![
-            Span::raw(indent.clone()),
-            Span::styled(
-                format!("{DEVICE_BOX_TOP_LEFT}{bar}{DEVICE_BOX_TOP_RIGHT}"),
-                border,
-            ),
-        ]),
-        Line::from(vec![
-            Span::raw(indent.clone()),
-            Span::styled(DEVICE_BOX_VERTICAL, border),
-            Span::raw(DEVICE_BOX_PAD),
-            Span::styled(
-                code.to_string(),
-                Style::new()
-                    .fg(device_code_color())
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(DEVICE_BOX_PAD),
-            Span::styled(DEVICE_BOX_VERTICAL, border),
-        ]),
-        Line::from(vec![
-            Span::raw(indent),
-            Span::styled(
-                format!("{DEVICE_BOX_BOTTOM_LEFT}{bar}{DEVICE_BOX_BOTTOM_RIGHT}"),
-                border,
-            ),
-        ]),
-    ]
 }
 
 /// The device page's status row: the wait (with the code's countdown when the
@@ -371,7 +288,7 @@ fn device_page_lines(device: &DeviceLogin, width: u16) -> Vec<Line<'static>> {
     // answered — before that there is no URL to name and no code to box — and
     // reserving their rows anyway left a band of blanks under the title while
     // the page did the one thing it says it is doing.
-    let mut blocks: Vec<Vec<Line<'static>>> = vec![vec![login_title(
+    let mut blocks: Vec<Vec<Line<'static>>> = vec![vec![page_title_line(
         &format!("{DEVICE_TITLE_PREFIX}{}", device.provider_name),
         width,
     )]];
@@ -406,7 +323,7 @@ fn device_page_lines(device: &DeviceLogin, width: u16) -> Vec<Line<'static>> {
         let prefilled = device
             .code()
             .is_some_and(|code| device.verification_uri.contains(code));
-        instruction.push(model_placeholder_row(
+        instruction.extend(model_wrapped_rows(
             if browser {
                 DEVICE_RETURN_LINE
             } else if prefilled {
@@ -419,68 +336,176 @@ fn device_page_lines(device: &DeviceLogin, width: u16) -> Vec<Line<'static>> {
         ));
         blocks.push(instruction);
     }
+    let failed = matches!(device.status, DeviceStatus::Failed(_));
     if let Some(code) = device.code() {
-        blocks.push(device_code_box(code));
+        // Lit while it is good for something; a failed sign-in leaves it to
+        // compare with the provider's page, and no more.
+        blocks.push(value_box(code, None, !failed, width));
     }
     blocks.push(device_status_lines(device, width));
-    blocks.push(vec![model_placeholder_row(
-        if browser {
-            DEVICE_LINK_HINT
-        } else {
-            DEVICE_HINT
-        },
-        model_meta_color(),
-        width,
-    )]);
-
-    login_page(blocks, width)
+    // Only what the page takes now: `c` is offered once there is something
+    // to copy ([`DeviceLogin::copy_target`]).
+    let hint = if failed {
+        DEVICE_FAILED_HINT
+    } else if device.copy_target().is_none() {
+        DEVICE_STARTING_HINT
+    } else if browser {
+        DEVICE_LINK_HINT
+    } else {
+        DEVICE_HINT
+    };
+    blocks.push(vec![terse_hint_row(hint, width)]);
+    framed_page(blocks, width)
 }
 
-/// A titled **question** — the method root and the sign-in method choice:
-/// the `title` over the `answers` in the lists' row dress (no status: the
-/// rows are the answers, not things that can be configured), over the
-/// `hint`. Rule, title, gap, rows, gap, hint, rule, built as blocks like the
-/// sign-in page.
+/// One answer to a `/login` question: its label, how much of it is set up
+/// already, and what shows under the answers while it is highlighted.
+struct Answer {
+    label: String,
+    status: Option<RowStatus>,
+    detail: Vec<Line<'static>>,
+}
+
+/// The answers, numbered like every menu's ([`answer_line`]), their statuses
+/// in one column past the widest label. The label is what is being chosen, so
+/// a narrow terminal gives up the statuses' words, then their marks, before
+/// it cuts one.
+fn answer_rows(answers: &[Answer], selected: usize, width: u16) -> Vec<Line<'static>> {
+    let widest = |of: &dyn Fn(&Answer) -> usize| answers.iter().map(of).max().unwrap_or(0);
+    let label = widest(&|answer| cols(&answer.label));
+    let whole = widest(&|answer| answer.status.as_ref().map_or(0, RowStatus::cols));
+    let mark = widest(&|answer| answer.status.as_ref().map_or(0, |s| cols(s.mark)));
+    // What is left of a row past its marker, its number and the labels.
+    let head = answer_line(0, "", false, width).width();
+    let room = usize::from(width).saturating_sub(head + label);
+    let form = if room >= SETTINGS_VALUE_GAP + whole {
+        Some((SETTINGS_VALUE_GAP, true))
+    } else {
+        (room > mark).then_some((1, false))
+    };
+    answers
+        .iter()
+        .enumerate()
+        .map(|(i, answer)| {
+            let mut line = answer_line(i, &answer.label, i == selected, width);
+            if let (Some(status), Some((gap, with_words))) = (&answer.status, form) {
+                let pad = label - cols(&answer.label) + gap;
+                line.push_span(Span::raw(" ".repeat(pad)));
+                line.extend(status.spans(with_words));
+            }
+            line
+        })
+        .collect()
+}
+
+/// A titled **question** — the method root and the sign-in method choice: the
+/// lists' header over numbered `answers`, the highlighted one's detail, and
+/// the `hint`, one blank row apart. The header is the lists' so that stepping
+/// through the flow moves nothing above the rows.
 ///
 /// **No `❯` filter and no counter.** A handful of rows is a question, not a
-/// list to search. On a terminal too short for the page, the gaps, the rules
-/// and the rows yield before the title does — the compact rungs every
-/// picker sheds to ([`compact_page`]), the title in the search line's seat,
-/// the `/usage` page's rule — so the page always fits and nothing flows.
+/// list to search. On a terminal too short for the page the detail yields
+/// first, then it sheds to the compact rungs every picker does
+/// ([`compact_page`]), the title in the search line's seat — the `/usage`
+/// page's rule — so the page always fits and nothing flows.
 fn question_page_lines(
     title: &str,
-    answers: &[(String, Option<LoginTag>)],
+    subtitle: &str,
+    answers: &[Answer],
     selected: usize,
     hint: &str,
     width: u16,
     height: u16,
 ) -> Vec<Line<'static>> {
-    let title = login_title(title, width);
-    let hint = model_placeholder_row(hint, model_meta_color(), width);
-    let whole = || {
-        let (_, rows, _) = login_window(answers, selected, answers.len(), width);
-        login_page(vec![vec![title.clone()], rows, vec![hint.clone()]], width)
+    let title_line = page_title_line(title, width);
+    let header = if subtitle.is_empty() {
+        vec![title_line.clone()]
+    } else {
+        picker_header(title, subtitle, width)
     };
-    let compact = || {
-        compact_page(
-            height,
-            &title,
-            &|max| login_window(answers, selected, max, width),
-            std::slice::from_ref(&hint),
+    let rows = answer_rows(answers, selected, width);
+    let hint = terse_hint_row(hint, width);
+    let page = |detail: &[Line<'static>]| {
+        framed_page(
+            vec![
+                header.clone(),
+                rows.clone(),
+                detail.to_vec(),
+                vec![hint.clone()],
+            ],
             width,
         )
     };
-    first_page_that_fits(height, &[&whole, &compact])
+    let detail = answers
+        .get(selected)
+        .map_or(&[][..], |answer| answer.detail.as_slice());
+    let window = |max| {
+        let (above, range, below) = list_window(rows.len(), selected, max);
+        (above, rows[range].to_vec(), below)
+    };
+    first_page_that_fits(
+        height,
+        &[&|| page(detail), &|| page(&[]), &|| {
+            compact_page(
+                height,
+                &title_line,
+                &window,
+                std::slice::from_ref(&hint),
+                width,
+            )
+        }],
+    )
 }
 
-/// The method root ([`KeyStep::Method`]): `Select login method` over the
-/// three ways in — an account, an API key, a local model — over the root's
-/// hint ([`question_page_lines`]). The user's mock; the sign-in method
-/// choice is its twin.
+/// As many of `names` as `room` columns hold, the rest counted — `A, B and
+/// C`, else `A, B and 4 more` — and never fewer than one of them.
+fn names_that_fit(names: &[&str], room: usize) -> String {
+    let naming = |shown: usize| match (names.len() - shown, names.split_last()) {
+        (0, Some((last, []))) => (*last).to_string(),
+        (0, Some((last, rest))) => format!("{} and {last}", rest.join(", ")),
+        (more, _) => format!("{} and {more} more", names[..shown].join(", ")),
+    };
+    (1..=names.len())
+        .rev()
+        .map(naming)
+        .find(|text| cols(text) <= room)
+        .unwrap_or_else(|| naming(1.min(names.len())))
+}
+
+/// The method root ([`KeyStep::Method`]): the three ways in — an account, an
+/// API key, a local model — each saying how many of its own are configured,
+/// and under them what the highlighted one signs in to. The labels alone left
+/// "which of these is my ChatGPT plan?" to be found by trying them.
 fn method_page_lines(onboarding: &KeyOnboarding, width: u16, height: u16) -> Vec<Line<'static>> {
+    let room = usize::from(width).saturating_sub(cols(MODEL_INDENT));
+    let answers: Vec<Answer> = onboarding
+        .methods()
+        .iter()
+        .map(|&method| {
+            let choices = onboarding.method_choices(method);
+            let configured = choices.iter().filter(|(_, configured)| *configured).count();
+            let mut status = configured_status(configured > 0);
+            if configured > 0 {
+                status.words = format!("{configured} {LOGIN_CONFIGURED_LABEL}");
+            }
+            let names: Vec<&str> = choices.iter().map(|(name, _)| *name).collect();
+            let (status, detail) = if names.is_empty() {
+                (None, LOGIN_NONE_DECLARED.into())
+            } else {
+                (Some(status), names_that_fit(&names, room))
+            };
+            Answer {
+                label: method.label().into(),
+                status,
+                // One row whatever the names are, so ↑/↓ never move the page.
+                detail: vec![model_placeholder_row(&detail, model_meta_color(), width)],
+            }
+        })
+        .collect();
     question_page_lines(
         LOGIN_METHOD_TITLE,
-        &login_rows(onboarding),
+        LOGIN_METHOD_SUBTITLE,
+        &answers,
         onboarding.selected,
         LOGIN_METHOD_HINT,
         width,
@@ -489,30 +514,39 @@ fn method_page_lines(onboarding: &KeyOnboarding, width: u16, height: u16) -> Vec
 }
 
 /// The sign-in method choice ([`KeyStep::SigninMethod`], `docs/providers/chatgpt.md`):
-/// a `Select {subscription} login method:` title over the ways in the chosen
-/// subscription offers — `Browser login (default)` / `Device code login
-/// (headless)` — over the root's hint ([`question_page_lines`]): the page
-/// exists so the row's Enter can ask rather than silently opening one flow
-/// and hiding the other. The shape `smoke.sh` Phase 119 reads back.
+/// the ways in the chosen account offers — `Browser login (default)` /
+/// `Device code login (headless)` — under its name and description, the
+/// highlighted one saying what it will ask for. The page exists so the row's
+/// Enter can ask rather than silently opening one flow and hiding the other.
+/// The shape `smoke.sh` Phase 119 reads back.
 fn signin_method_page_lines(
     onboarding: &KeyOnboarding,
     width: u16,
     height: u16,
 ) -> Vec<Line<'static>> {
-    let name = onboarding
+    let (name, description) = onboarding
         .chosen_subscription()
-        .map_or("", |s| s.name.as_str());
-    // A subscription's name is the file's to choose; `login_title` `…`-cuts
-    // one that would spill past the frame and take the rule with it.
-    let title =
-        format!("{LOGIN_SIGNIN_METHOD_TITLE_PREFIX}{name}{LOGIN_SIGNIN_METHOD_TITLE_SUFFIX}");
-    let answers: Vec<(String, Option<LoginTag>)> = onboarding
-        .signin_method_labels()
-        .into_iter()
-        .map(|label| (label, None))
+        .map_or(("", ""), |s| (s.name.as_str(), s.description.as_str()));
+    let answers: Vec<Answer> = onboarding
+        .signin_kinds()
+        .iter()
+        .zip(onboarding.signin_method_labels())
+        .map(|(kind, label)| Answer {
+            label,
+            status: None,
+            detail: model_wrapped_rows(
+                match kind {
+                    SigninKind::BrowserLink => LOGIN_BROWSER_DETAIL,
+                    SigninKind::DeviceCode => LOGIN_DEVICE_DETAIL,
+                },
+                model_meta_color(),
+                width,
+            ),
+        })
         .collect();
     question_page_lines(
-        &title,
+        &format!("{LOGIN_SIGNIN_METHOD_TITLE_PREFIX}{name}{LOGIN_SIGNIN_METHOD_TITLE_SUFFIX}"),
+        description,
         &answers,
         onboarding.selected,
         LOGIN_SIGNIN_METHOD_HINT,
@@ -521,24 +555,23 @@ fn signin_method_page_lines(
     )
 }
 
-/// A framed `/login` page built from content **blocks**: top rule, each
-/// non-empty block separated by exactly one blank row, bottom rule — no blank
-/// row hugs either rule (`docs/architecture/view-flow.md` *The frame hugs its content*).
-///
-/// An empty block contributes nothing at all, which is what lets a page grow
-/// and shrink without leaving a band of blanks behind — the sign-in page
-/// before its code has arrived, the key page of a provider the file describes
-/// in no words.
-fn login_page(blocks: Vec<Vec<Line<'static>>>, width: u16) -> Vec<Line<'static>> {
-    let mut lines = vec![model_rule(width)];
-    for (i, block) in blocks.into_iter().filter(|b| !b.is_empty()).enumerate() {
-        if i > 0 {
-            lines.push(Line::default());
-        }
-        lines.extend(block);
-    }
-    lines.push(model_rule(width));
-    lines
+/// A form's header: what it asks for, over the variable the answer is saved
+/// under and the file it lands in — what a careful reader wants to know
+/// before pasting a secret. The title alone when nothing is saved: an address
+/// its provider block fixes.
+fn form_header(
+    title: &str,
+    variable: Option<&str>,
+    env_path: &str,
+    width: u16,
+) -> Vec<Line<'static>> {
+    variable.map_or_else(
+        || vec![page_title_line(title, width)],
+        |variable| {
+            let saved = format!("{LOGIN_SAVED_AS} {variable} {LOGIN_SAVED_IN} {env_path}");
+            picker_header(title, &saved, width)
+        },
+    )
 }
 
 /// What the key step says about the provider it is asking for: the one-line
@@ -550,8 +583,8 @@ fn login_page(blocks: Vec<Vec<Line<'static>>>, width: u16) -> Vec<Line<'static>>
 /// and a clipped link opens nothing; the page's height is its own line count
 /// (`docs/architecture/view-flow.md`), so a continuation row costs only itself.
 ///
-/// Empty when the file names neither, so a provider with nothing to add gets
-/// exactly the page it had before.
+/// Empty when the file names neither: a provider with nothing to add has no
+/// such block, never a band of blanks.
 fn provider_about_lines(choice: &ProviderChoice, width: u16) -> Vec<Line<'static>> {
     let mut text = choice.description.clone();
     if !choice.key_url.is_empty() {
@@ -639,9 +672,10 @@ fn server_status_lines(page: &ServerPage, width: u16) -> Vec<Line<'static>> {
 }
 
 /// The local server page ([`KeyStep::Server`], `docs/providers/local-models.md`) as
-/// blocks: the title, what the server is (or, on the token step, the
-/// server's own ask), the field, the test's status, and the hint — each
-/// block one blank row from the next, an empty one contributing nothing.
+/// blocks: the title over where the answer is saved, what the server is (or,
+/// on the token step, the server's own ask), the field, the test's status,
+/// and the hint — each block one blank row from the next, an empty one
+/// contributing nothing.
 fn server_page_lines(onboarding: &KeyOnboarding, width: u16) -> Vec<Line<'static>> {
     let (Some(choice), Some(page)) = (onboarding.chosen_local(), onboarding.server.as_ref()) else {
         // Unreachable in practice (the step and the page open together);
@@ -659,129 +693,85 @@ fn server_page_lines(onboarding: &KeyOnboarding, width: u16) -> Vec<Line<'static
     } else {
         LOGIN_SERVER_HINT
     };
-    login_page(
+    let variable = if page.asks_for_token() {
+        Some(choice.token_env.as_str())
+    } else {
+        choice.host_env.as_deref()
+    };
+    framed_page(
         vec![
-            vec![login_title(
+            form_header(
                 &login_server_prompt(&choice.name, page.asks_for_token()),
+                variable,
+                &onboarding.env_path,
                 width,
-            )],
+            ),
             about,
             vec![server_field(choice, page, width)],
             server_status_lines(page, width),
-            vec![model_placeholder_row(hint, model_meta_color(), width)],
+            vec![spoken_hint_row(hint, width)],
         ],
         width,
     )
 }
 
-/// A `/login` list page: top rule, the `❯` filter, gap, the windowed list
-/// (the `→` under the `❯`), a `(n/total)` counter hanging under the names,
-/// gap, the step's dim hint rows, bottom rule — no blank row hugs either rule
-/// (`docs/architecture/view-flow.md` *The frame hugs its content*) — or, on a terminal too
-/// short for that, the family's **compact** page: three rows of the list
-/// between the reserved overflow slots ([`model_compact_list`]), the counter
-/// and the where-keys-are-saved note yielding, so the filter, the
-/// highlighted row and the key hint stay on screen (`docs/architecture/view-flow.md` *A
-/// page that sheds rows before it flows*). A list the filter emptied has
-/// nothing to compact.
-///
-/// **No title.** The three lists below the root used to repeat the method
-/// row that opened them as a cyan heading, which said nothing the rows and
-/// the hint under them don't — and cost every row two lines of a region that
-/// is already sharing the terminal with a running turn. The root is the one
-/// `/login` page that asks its question in words ([`method_page_lines`]).
+/// A `/login` or `/logout` list — `/skills`' page ([`StatusListPage`]) over
+/// accounts, providers, servers or saved credentials: what is being chosen
+/// over where the choice is saved, the search line saying what it searches,
+/// the names with their statuses in one column, and the highlighted one
+/// described beside them, or under them on a narrow terminal.
 fn list_page_lines(onboarding: &KeyOnboarding, width: u16, height: u16) -> Vec<Line<'static>> {
-    let hint = match onboarding.step {
-        KeyStep::Subscription => LOGIN_SUBSCRIPTION_HINT,
-        KeyStep::Local => LOGIN_LOCAL_HINT,
-        KeyStep::Logout => LOGOUT_HINT,
-        _ => LOGIN_PROVIDER_HINT,
-    };
-    let filter = login_prompt_line(Line::from(onboarding.query.clone()));
-    // Placed, not wrapped: `wrap_text` is the *message* wrapper and collapses
-    // runs of whitespace, which is exactly the double space separating one
-    // `{key} {thing}` pair from the next. Too wide, it gives up whole clauses
-    // from the front and keeps the key that goes back ([`terse_hint_row`]).
-    let hint = terse_hint_row(hint, width);
-    use super::model_view::{
-        Description, compact_page_with_header, model_description_rows, picker_header, picker_page,
-    };
-    let header = if onboarding.step == KeyStep::Logout {
-        picker_header(LOGOUT_TITLE, LOGOUT_SUBTITLE, width)
-    } else {
-        Vec::new()
-    };
-    let whole = |layout| {
-        let mut body = vec![Line::default()];
-        body.extend(login_list_lines(onboarding, width));
-        // The counter takes a row only when something is selectable; with
-        // nothing matched it collapsed to a blank line stacked on the gap
-        // below it (the `/model` picker's placeholder rule).
-        if login_list_len(onboarding) > 0 {
-            body.push(login_counter_line(onboarding));
-        }
-        body.push(Line::default());
-        // Wrapped, not clipped: the `.env` path — where the secret is stored
-        // — is the tail, so it was the first thing a narrow terminal lost. It
-        // sits below the cursor's search row, so nothing moves above.
-        let note = if onboarding.step == KeyStep::Provider {
-            model_wrapped_rows(
-                &format!("{LOGIN_PROVIDER_HINT_PREFIX}{}", onboarding.env_path),
-                model_meta_color(),
-                width,
-            )
-        } else if let Some(choice) = onboarding.highlighted_logout() {
-            let detail = match (&choice.exported, choice.saved.is_empty()) {
-                (Some(var), true) => format!("{LOGOUT_UNSET} {var} {LOGOUT_RESTART}"),
-                (Some(var), false) => format!("{LOGOUT_OVERRIDE} {var}."),
-                (None, _) => choice.saved.join(", "),
-            };
-            let mut rows = model_description_rows(&detail, layout, width);
-            rows.push(Line::default());
-            rows
+    let saved = |what: &str| format!("{what} {} {LOGIN_SAVED_REACH}", onboarding.env_path);
+    // With nothing typed an empty list is the provider file's doing.
+    let missing = |no_match| {
+        if onboarding.query.is_empty() {
+            LOGIN_NONE_DECLARED
         } else {
-            Vec::new()
-        };
-        body.extend(note);
-        body.push(hint.clone());
-        picker_page(&header, &filter, body, width)
-    };
-    let rows = login_rows(onboarding);
-    // A filter matching nothing puts its placeholder in the list's place.
-    let block = if rows.is_empty() {
-        login_list_lines(onboarding, width)
-    } else {
-        Vec::new()
-    };
-    let window = |max| {
-        if rows.is_empty() {
-            placeholder_window(&block, max)
-        } else {
-            login_window(&rows, onboarding.selected, max, width)
+            no_match
         }
     };
-    let compact = || compact_page(height, &filter, &window, std::slice::from_ref(&hint), width);
-    let full = || whole(Description::Wrapped);
-    if header.is_empty() {
-        return first_page_that_fits(height, &[&full, &compact]);
+    let (title, subtitle, suggestion, empty, hint) = match onboarding.step {
+        KeyStep::Subscription => (
+            LOGIN_ACCOUNT_TITLE,
+            saved(LOGIN_ACCOUNT_SAVED),
+            LOGIN_SEARCH_PLACEHOLDER,
+            missing(LOGIN_NO_ACCOUNT_MATCH),
+            LOGIN_SUBSCRIPTION_HINT,
+        ),
+        KeyStep::Local => (
+            LOGIN_LOCAL_TITLE,
+            saved(LOGIN_LOCAL_SAVED),
+            LOGIN_SEARCH_PLACEHOLDER,
+            missing(LOGIN_NO_LOCAL_MATCH),
+            LOGIN_LOCAL_HINT,
+        ),
+        KeyStep::Logout => (
+            LOGOUT_TITLE,
+            LOGOUT_SUBTITLE.into(),
+            LOGOUT_SEARCH_PLACEHOLDER,
+            LOGIN_NO_MATCH,
+            LOGOUT_HINT,
+        ),
+        _ => (
+            LOGIN_PROVIDER_TITLE,
+            saved(LOGIN_PROVIDER_SAVED),
+            LOGIN_SEARCH_PLACEHOLDER,
+            missing(LOGIN_NO_MATCH),
+            LOGIN_PROVIDER_HINT,
+        ),
+    };
+    let (rows, columns) = list_rows(onboarding);
+    StatusListPage {
+        header: picker_header(title, &subtitle, width),
+        search: search_field(&onboarding.query, suggestion, width),
+        hint: list_hint(hint, rows.len(), &onboarding.query, width),
+        rows,
+        selected: onboarding.selected,
+        columns,
+        max_rows: LOGIN_MENU_MAX_ROWS,
+        empty: vec![model_placeholder_row(empty, model_meta_color(), width)],
     }
-    first_page_that_fits(
-        height,
-        &[
-            &full,
-            &|| whole(Description::OneRow),
-            &|| {
-                compact_page_with_header(
-                    &header,
-                    &filter,
-                    &window,
-                    std::slice::from_ref(&hint),
-                    width,
-                )
-            },
-            &compact,
-        ],
-    )
+    .lines(width, height)
 }
 
 /// Keep the affected variable and any shell override visible when choosing
@@ -818,13 +808,14 @@ fn logout_confirm(page: &KeyOnboarding, selected: usize, width: u16) -> Vec<Line
 }
 
 /// The whole framed page as lines, per step — the root is
-/// [`method_page_lines`], the three lists below it share [`list_page_lines`],
-/// the sign-in method choice is [`signin_method_page_lines`], the device page
-/// is [`device_page_lines`], and the key step is a cyan `Enter your
-/// {provider} API key` title over what the provider
-/// file says the provider *is* ([`provider_about_lines`] — omitted when it
-/// says nothing), the masked `❯` field, and a dim `Enter to save · Esc to go
-/// back` hint. What [`render_key_onboarding`] paints (bottom-anchored) and
+/// [`method_page_lines`], the three lists below it and `/logout`'s share
+/// [`list_page_lines`], the sign-in method choice is
+/// [`signin_method_page_lines`], the device page is [`device_page_lines`],
+/// and the key step is an `Enter your {provider} API key` title over where the
+/// key is saved ([`form_header`]), what the provider file says the provider
+/// *is* ([`provider_about_lines`] — omitted when it says nothing), the masked
+/// `❯` field, and a dim `Enter to save · Esc to go back` hint. What
+/// [`render_key_onboarding`] paints (bottom-anchored) and
 /// `layout::key_onboarding_rows` counts, so the reserved height and the
 /// painted rows can never disagree (`docs/architecture/view-flow.md`).
 pub(super) fn key_onboarding_lines(
@@ -849,16 +840,17 @@ pub(super) fn key_onboarding_lines(
         KeyStep::Key => {
             let chosen = onboarding.chosen_provider();
             let name = chosen.map_or("the provider", |c| c.name.as_str());
-            login_page(
+            framed_page(
                 vec![
-                    vec![login_title(&login_key_prompt(name), width)],
+                    form_header(
+                        &login_key_prompt(name),
+                        chosen.map(|c| c.env_var.as_str()),
+                        &onboarding.env_path,
+                        width,
+                    ),
                     chosen.map_or_else(Vec::new, |c| provider_about_lines(c, width)),
                     vec![login_key_field(onboarding, width)],
-                    vec![model_placeholder_row(
-                        LOGIN_KEY_HINT,
-                        model_meta_color(),
-                        width,
-                    )],
+                    vec![spoken_hint_row(LOGIN_KEY_HINT, width)],
                 ],
                 width,
             )
@@ -867,8 +859,8 @@ pub(super) fn key_onboarding_lines(
     }
 }
 
-/// Render the **inline** `/login` onboarding flow into the live region, in
-/// place of the composer. Six steps sharing the `/model` picker's framed look
+/// Render the **inline** `/login` or `/logout` flow into the live region, in
+/// place of the composer. Every step shares the `/model` picker's framed look
 /// — bottom-anchored like every framed view (`docs/architecture/view-flow.md`). Pure —
 /// `render_live` paints this. See `docs/llm/llm.md` and `docs/providers/copilot.md`.
 pub fn render_key_onboarding(area: Rect, buf: &mut Buffer, onboarding: &KeyOnboarding) {

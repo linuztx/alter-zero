@@ -19,10 +19,10 @@ const CODE_COPIED_NOTICE: &str = "Copied the code to clipboard";
 impl Session<'_> {
     /// `/login` (`docs/llm/llm.md`): open the inline onboarding, its three lists
     /// built from the provider file — the subscriptions signed in to, the
-    /// providers keyed, and the local servers pointed at — each row's ✓
-    /// reflecting real resolution. The hint names the real `.env` path. The
-    /// file is re-read first, so a provider added to it since startup is a
-    /// row already (`docs/providers/user-providers.md`).
+    /// providers keyed, and the local servers pointed at — each row's
+    /// `✔ configured` reflecting real resolution. Every list names the real
+    /// `.env` path. The file is re-read first, so a provider added to it since
+    /// startup is a row already (`docs/providers/user-providers.md`).
     pub(crate) fn open_key_onboarding(&mut self) {
         self.reload_providers();
         let providers = self.models.provider_choices();
@@ -102,8 +102,8 @@ impl Session<'_> {
 
     /// A connection test's verdict reached the page. A pass closes the flow
     /// and saves what passed — the address, and a token typed for it — to the
-    /// same `.env` store a pasted key lands in, so `/model`, the ✓ and the
-    /// next launch all find it; anything else the page shows itself. An
+    /// same `.env` store a pasted key lands in, so `/model`, the row's `✔`
+    /// and the next launch all find it; anything else the page shows itself. An
     /// answer to a test the page moved on from changes nothing.
     fn finish_server_test(&mut self, test: &ServerTest, verdict: llm::local::Verdict) {
         // The page changed either way, and nothing else schedules its frame:

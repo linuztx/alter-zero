@@ -26,13 +26,24 @@ pub(super) fn model_placeholder_row(text: &str, color: Color, width: u16) -> Lin
 /// for that last clause cuts it, on a `…`. Never through `wrap::wrap_text`,
 /// which would collapse the two spaces between its clauses.
 pub(super) fn terse_hint_row(text: &str, width: u16) -> Line<'static> {
-    let last = text.matches(TERSE_HINT_SEPARATOR).count();
+    fit_from_the_front(text, TERSE_HINT_SEPARATOR, width)
+}
+
+/// [`terse_hint_row`] for a spoken hint (`Enter to save · Esc to go back`).
+pub(super) fn spoken_hint_row(text: &str, width: u16) -> Line<'static> {
+    fit_from_the_front(text, FOOTER_SEPARATOR, width)
+}
+
+/// A hint whose clauses give way in the order they are written, the last —
+/// the key that closes — never.
+fn fit_from_the_front(text: &str, separator: &str, width: u16) -> Line<'static> {
+    let last = text.matches(separator).count();
     let ranked: Vec<(&str, u8)> = text
-        .split(TERSE_HINT_SEPARATOR)
+        .split(separator)
         .enumerate()
         .map(|(i, clause)| (clause, u8::try_from(last - i).unwrap_or(u8::MAX)))
         .collect();
-    fit_clauses(&ranked, TERSE_HINT_SEPARATOR, width)
+    fit_clauses(&ranked, separator, width)
 }
 
 /// [`model_placeholder_row`] behind `indent` — [`MODEL_DETAIL_INDENT`] for a
@@ -494,9 +505,9 @@ fn lay_beside(
 }
 
 /// A [`StatusListPage`] row's status: a mark and the words for it
-/// (`✔ enabled`, `◯ disabled`), each in its own ink — the check alone is
+/// (`✔ enabled`, `◯ unconfigured`), each in its own ink — the check alone is
 /// coloured, being what the eye hunts for down a column of names. One with no
-/// mark is its words.
+/// mark is its words (`/logout`'s `API key · in use`).
 pub(super) struct RowStatus {
     pub mark: &'static str,
     pub mark_color: Color,
@@ -575,7 +586,8 @@ impl StatusColumns {
 
 /// A search-line picker whose rows each end on a status and whose highlighted
 /// row is described — beside the list once both columns fit, under it
-/// otherwise ([`PreviewLayout`]). `/skills`' page.
+/// otherwise ([`PreviewLayout`]). `/skills`' page, and every `/login` and
+/// `/logout` list's.
 pub(super) struct StatusListPage {
     pub header: Vec<Line<'static>>,
     pub search: Line<'static>,

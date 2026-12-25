@@ -29,6 +29,14 @@ release heading when a version is cut.
   `Thought for 3s`), so the end of a turn was easy to scroll past.
   [Follow its progress](docs/guides/everyday-use.md#follow-its-progress)
 
+- **A clearer `/login`.** The first page counts what you have connected and
+  names what each way in signs in to, and **1**, **2** and **3** open one. The
+  lists are in alphabetical order, line every status up in one column and
+  describe the highlighted provider beside it. Each page says where what you
+  enter is saved, down to the name of the variable, and **Esc** goes back to
+  the row you came from. `/logout` has the same look.
+  [Pick a way to connect](docs/guides/connecting-models.md#pick-a-way-to-connect)
+
 ### Removed
 
 - **The `wave`, `dots`, `blocks`, `pulse` and `line` spinners.** If you had

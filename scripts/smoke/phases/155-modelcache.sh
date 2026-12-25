@@ -280,7 +280,7 @@ sleep 0.2
 keys "$S155" Enter
 wait_for 5 "$S155" -F "Keys are saved to" || fail "/login's API-key list did not open"
 keys "$S155" Enter
-wait_for 5 "$S155" -F "paste your API key" || fail "the key step did not open for the stub"
+wait_for 5 "$S155" -F "Paste your API key" || fail "the key step did not open for the stub"
 type_text "$S155" "smoke-155-rotated"
 sleep 0.2
 keys "$S155" Enter

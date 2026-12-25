@@ -187,6 +187,7 @@ Some pages add their own:
 | `/usage` | **r** refreshes, **c** copies the link to the provider's usage page |
 | `/secrets` | **n** adds, **c** copies the placeholder, **d** twice deletes |
 | `/export` | **1** copies, **2** saves to a file |
+| `/login` | A digit picks its numbered row; **Esc** steps back one screen; **c** copies a sign-in's link or code |
 | `/logout` | **1** returns to the list, **2** confirms sign-out |
 | `/archive` | **1** keeps the conversation, **2** archives it |
 | `/worktree` | A digit picks its numbered row; **Esc** steps back one screen, and cancels a worktree being made |

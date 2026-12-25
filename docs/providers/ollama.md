@@ -98,7 +98,7 @@ file's own base takes the same road, so a full URL comes out unchanged.
 
 ## Configured means pointed at
 
-`configured` — the ✓ in `/login`, and which providers `/model` fetches —
+`configured` — the ✔ in `/login`, and which providers `/model` fetches —
 means "a credential resolves" everywhere else. A provider that needs none
 would be configured always, and every `/model` open would then fetch from a
 server most users don't run and paint `Ollama unavailable` in red beside the

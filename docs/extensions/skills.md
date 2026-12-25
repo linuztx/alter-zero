@@ -960,7 +960,9 @@ be changed and saved. A search with no matches keeps the query visible and
 offers Esc to clear it.
 
 The page is one builder, `model_view::StatusListPage`: names, a status column
-and the highlighted row described beside or below them.
+and the highlighted row described beside or below them. `/login`'s lists and
+`/logout` build theirs with it too (`docs/llm/llm.md`), so a change to the
+look or to how it sheds reaches all of them.
 
 ### A terminal too short for the page
 

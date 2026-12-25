@@ -221,39 +221,43 @@ Two, and the row asks which before it opens either.
 ### The choice
 
 A subscription row used to open one page. ChatGPT Codex has two, so Enter on
-its row opens a **choice** first (`KeyStep::SigninMethod`) — the shape asked
-for, less the blank rows that once hugged its rules (`docs/architecture/view-flow.md`
-*The frame hugs its content*):
+its row opens a **choice** first (`KeyStep::SigninMethod`), the `/login`
+root's own page (`docs/providers/copilot.md`, `question_page_lines`):
 
 ```
-────────────────────────────────────────────────────────────────────────────
-  Select ChatGPT Codex login method:
+────────────────────────────────────────────────────────────────────────────────
+  Select ChatGPT Codex login method
+  Sign in with your ChatGPT Plus/Pro account, in a browser or with a device code
 
-→ Browser login (default)
-  Device code login (headless)
+    1. Browser login (default)
+  ❯ 2. Device code login (headless)
 
-  ↑↓ navigate  enter select  escape/ctrl+c cancel
-────────────────────────────────────────────────────────────────────────────
+  Enter a one-time code in a browser on any device.
+
+  ↑↓ navigate  enter select  esc back
+────────────────────────────────────────────────────────────────────────────────
 ```
 
-- A **title**, unlike the three `/login` lists: the rows answer a question
-  the subscription list did not ask, so the page says whose question it is.
-- **No `❯` filter and no counter.** Two rows are a question, not a list to
+- The **title** names the account over its description: the rows answer a
+  question the subscription list did not ask, so the page says whose question
+  it is.
+- **No filter and no counter.** Two rows are a question, not a list to
   search; typing does nothing, and the hardware cursor hides (the device
   page's rule — a kitty cursor trail would streak across it on every ↑/↓),
-  its seat parked on the title, which is found in the built page
-  (`ui::layout`'s `title_row`) so a tiny terminal that has shed the top rule
-  never leaves it on an answer.
+  seated on the highlighted answer.
 - The rows are `SigninKind::method_label`: the first kind the row lists is
   the default and says so; the device code says what it is *for*, since
-  "headless" is the one word that tells an SSH user which row is theirs.
-- ↑/↓ wrap, Enter opens the highlighted flow's page, Esc steps back to the
-  subscription list, Ctrl+C closes.
+  "headless" is the one word that tells an SSH user which row is theirs. The
+  line under them says what the highlighted one will ask for, for everyone
+  the word tells nothing (`LOGIN_BROWSER_DETAIL`, `LOGIN_DEVICE_DETAIL`).
+- ↑/↓ wrap, Enter opens the highlighted flow's page, **1** or **2** opens the
+  one it numbers, Esc steps back to the subscription list with the account
+  still highlighted, Ctrl+C closes.
 - **Esc from a page opened this way returns to the choice**, with the row
   just tried still highlighted — codex's own browser page says "on a headless
   machine, press Esc and choose the device code", so the choice must be one
-  Esc away. A page a single-flow subscription opened (Copilot's) still
-  returns to the list, since there was never a choice.
+  Esc away. A page a single-flow subscription opened (Copilot's)
+  returns to its row in the list, since there was never a choice.
 
 Which rows a subscription offers is the provider file's `auth` scheme's to
 say (`tui::config::signin_kinds` → `SubscriptionChoice::kinds`, the first

@@ -2,9 +2,9 @@
 //!
 //! A searchable list of skill switches and a preview of the highlighted
 //! skill: what a message says to use it, then its description. The page is
-//! the kit's `StatusListPage`: the preview sits beside the list when both
-//! columns fit and below it otherwise, and a short terminal keeps the shared
-//! compact picker's search, selection and controls.
+//! the kit's `StatusListPage`, which `/login`'s lists share: the preview sits
+//! beside the list when both columns fit and below it otherwise, and a short
+//! terminal keeps the shared compact picker's search, selection and controls.
 
 use super::model_view::{
     RowStatus, StatusColumns, StatusListPage, StatusRow, model_placeholder_row, model_wrapped_rows,

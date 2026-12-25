@@ -16,13 +16,14 @@ smoke_begin
 # server-minted PKCE verifier, and a token set whose access token claims a
 # `pro` plan. What this phase pins: the choice's exact shape (a title naming
 # the subscription, the two rows with the browser row marked as the default,
-# the root's hint), Esc stepping back to the subscription list, the device
-# page worded for a CODE (`Visit`, the box, `Waiting for approval`, `c copy
-# code`) and never for a browser, the sign-in completing into the `Signed in
-# to ChatGPT Codex (Pro)` toast with the composer back, the refresh token
-# landing in the key store — and, off the stub's log, the poll presenting the
-# pair the code request issued and the exchange repeating the SERVER's
-# verifier at the device callback rather than a loopback port of our own.
+# what the highlighted one asks for), Esc stepping back to the subscription
+# list, the device page worded for a CODE (`Visit`, the box, `Waiting for
+# approval`, `c copy code`) and never for a browser, the sign-in completing
+# into the `Signed in to ChatGPT Codex (Pro)` toast with the composer back,
+# the refresh token landing in the key store — and, off the stub's log, the
+# poll presenting the pair the code request issued and the exchange repeating
+# the SERVER's verifier at the device callback rather than a loopback port of
+# our own.
 S119="${S}_chatgptdevice"
 DC_LOG="$SMOKE_TMP/device.log"
 DC_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
@@ -90,8 +91,8 @@ DC_ISSUER="http://127.0.0.1:$DC_PORT"
 launch "$S119" 100 32 "env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_OPENAI_ISSUER=$DC_ISSUER $APP"
 
 # Into the subscription list, and onto the ChatGPT Codex row by NAME (Phase
-# 104's rule: the list is alphabetical by provider id, so counting Downs would
-# land on whichever subscription was added ahead of it).
+# 104's rule: the list is alphabetical, so counting Downs would land on
+# whichever subscription was added ahead of it).
 open_chatgpt_row() {
 	type_text "$S119" "chatgpt"
 	sleep 0.3
@@ -105,15 +106,15 @@ sleep 0.4
 open_chatgpt_row
 method="$(tmux capture-pane -t "$S119" -p)"
 dump "the sign-in method choice" "$method"
-for want in "Select ChatGPT Codex login method:" "Browser login (default)" \
-	"Device code login (headless)" "enter select" "escape/ctrl+c cancel"; do
+for want in "Select ChatGPT Codex login method" "Browser login (default)" \
+	"Device code login (headless)" "enter select" "esc back"; do
 	expect_has "$method" -F "$want" "the method choice did not show \"$want\""
 done
 # The browser row is the default and opens highlighted; the choice is a
 # question, not a list — no filter, no counter — and it opened no page.
-expect_has "$method" -E '^ *→ Browser login \(default\)' "the browser row is not the highlighted default"
+expect_has "$method" -E '^  ❯ 1\. Browser login \(default\)$' "the browser row is not the highlighted default"
 expect_lacks "$method" -F "(1/2)" "the method choice carries a counter"
-expect_lacks "$method" -F "❯" "the method choice carries a filter"
+expect_lacks "$method" -F "Search by" "the method choice carries a filter"
 for unwanted in "Waiting for" "Requesting a code" "Sign in to ChatGPT Codex"; do
 	expect_lacks "$method" -F "$unwanted" "Enter on the row opened a page instead of the choice (\"$unwanted\")"
 done
@@ -133,7 +134,8 @@ open_chatgpt_row
 keys "$S119" Down
 sleep 0.2
 moved="$(tmux capture-pane -t "$S119" -p)"
-expect_has "$moved" -E '^ *→ Device code login \(headless\)' "Down did not move the highlight to the device row"
+expect_has "$moved" -E '^  ❯ 2\. Device code login \(headless\)$' "Down did not move the highlight to the device row"
+expect_has "$moved" -F "Enter a one-time code in a browser on any device." "the choice does not say what the device row asks for"
 keys "$S119" Enter
 device="$(wait_pane 8 "$S119" -F "SMOK-E119")"
 dump "the device-code page" "$device"
@@ -194,7 +196,7 @@ type_text "$S119" "chatgpt"
 sleep 0.3
 again="$(tmux capture-pane -t "$S119" -p)"
 dump "the row after signing in" "$again"
-expect_has "$again" -E 'ChatGPT Codex · ✔ configured' "the ChatGPT Codex row does not read configured after the sign-in"
+expect_has "$again" -E 'ChatGPT Codex +✔ configured' "the ChatGPT Codex row does not read configured after the sign-in"
 
 kill "$DC_SERVER" 2>/dev/null
 wait "$DC_SERVER" 2>/dev/null

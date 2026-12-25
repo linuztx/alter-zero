@@ -18,77 +18,96 @@ step that asks the prior question first, and a second half behind it.
 
 Both halves end in the **same place**: a secret in `~/.alter-zero/.env` under
 the provider's `api_key_env`. That is the whole reason the split is cheap —
-`/model`, the capability probe, the ✓ marks, the startup key resolution and the
-next launch all keep working with no second mechanism to teach them.
+`/model`, the capability probe, the configured marks, the startup key resolution
+and the next launch all keep working with no second mechanism to teach them.
 
 ## The pages
 
-Six steps, one `KeyOnboarding` (`src/app/login.rs`) — the sixth, the sign-in
-method choice a two-way subscription puts in front of its page, is
-`docs/providers/chatgpt.md`'s — all sharing the `/model`
-picker's frame. **Every title wears the pages' one title dress** — bold,
+One `KeyOnboarding` (`src/app/login.rs`) and one frame, the pickers' own: the
+two questions below, the lists they lead to (`docs/llm/llm.md`), the sign-in
+page, the key page and the local server page (`docs/providers/local-models.md`).
+**Every title wears the pages' one title dress** — bold,
 washed in the active theme's banner gradient (`ui::header::page_title_line`,
 `docs/rendering/theme.md`) — so the flow's headings read as one with every other
-page's, and follow `/theme` like the banner does.
+page's, and follow `/theme` like the banner does. On the questions, the lists
+and the forms one dim line under it says what a choice changes or where it is
+saved, so stepping from one to the next moves nothing above the rows.
 
 ### `KeyStep::Method` — the root
 
 ```
 ────────────────────────────────────────────────────────────────────────────
   Select login method
+  Connect a model provider for all directories
 
-  → Sign in with an account
-    Sign in with an API key
-    Sign in with a local model
+  ❯ 1. Sign in with an account      ✔ 6 configured
+    2. Sign in with an API key      ✔ 1 configured
+    3. Sign in with a local model   ◯ unconfigured
 
-  ↑↓ navigate  enter select  escape/ctrl+c cancel
+  Anthropic Console, ChatGPT Codex, ClinePass, GitHub Copilot and 3 more
+
+  ↑↓ navigate  enter select  esc close
 ────────────────────────────────────────────────────────────────────────────
 ```
 
 The question in words over its three answers — `Select login method`, the
-sign-in method choice's own phrasing (`Select ChatGPT Codex login method:`,
-`docs/providers/chatgpt.md`), so the flow's two questions read alike — and the rows'
-`→` at the frame's inset like every picker's. **No `❯` filter**: three rows
-are a question, not a list to search, so typing and pasting do nothing and
-the cursor hides (the method choice's rule, `ui::cursor_visible`), and no
-`(1/3)` counter, which would say nothing the rows don't. "Account" rather
-than "subscription": the list it opens signs in to accounts, and an
-Anthropic Console account bills per token with no plan at all. Esc closes:
-this is the root. On a terminal too short for the page its gaps and rules
-yield before the title and the rows do (`model_view::compact_page`, the title
-in the search line's seat — `docs/architecture/view-flow.md`), and the hidden cursor's seat
-follows the title (`ui::layout`'s `title_row`, the page's first text row), so
-it never lands on an answer once the top rule has gone.
+sign-in method choice's own phrasing (`Select ChatGPT Codex login method`,
+`docs/providers/chatgpt.md`), so the flow's two questions read alike and share
+one builder (`question_page_lines`). "Account" rather than "subscription": the
+list it opens signs in to accounts, and an Anthropic Console account bills per
+token with no plan at all.
+
+- **The answers are numbered, `❯` on the highlighted one** — every menu's row
+  (`archive_view::answer_line`), since there is no search line for the `❯` to
+  be confused with. ↑/↓ wrap, Enter takes the highlighted answer, and a digit
+  takes the one it numbers at once (`App::on_key_login_question`). **No filter
+  and no counter**: three rows are a question, not a list to search, so other
+  typing and pasting do nothing and the cursor hides, seated on the
+  highlighted answer (`ui::cursor_visible`, `layout::menu_marker_seat`). Esc
+  closes: this is the root.
+- **Each answer says how many of its own are configured**, in one column past
+  the widest label, and **the line under them names what the highlighted one
+  signs in to**: as many names as the row holds, the rest counted
+  (`names_that_fit`). The labels alone left "is my ChatGPT plan an account or a
+  key?" to be found by opening one list and then the other. Both are read off
+  the lists themselves (`KeyOnboarding::method_choices`), so the root can never
+  disagree with what it opens. A provider file of one's own that declares
+  nothing for an answer says so there: `None in your provider file`.
+- **A narrow terminal gives up the statuses' words, then their marks**, before
+  it cuts a label. A short one drops the names, then sheds its header, its
+  gaps and its rules before the title or an answer
+  (`model_view::compact_page`, the title in the search line's seat —
+  `docs/architecture/view-flow.md`).
 
 ### `KeyStep::Subscription`
 
 ```
-────────────────────────────────────────────────────────────────────────────
-  ❯
+────────────────────────────────────────────────────────────────────────────────
+  Select account
+  Sign-ins are saved to ~/.alter-zero/.env for all directories
 
-  → GitHub Copilot · ✔ configured
-    ChatGPT Codex · ◯ unconfigured
-    (1/2)
+  ❯ Search by name or description
+
+  → Anthropic Console    ◯ unconfigured    Anthropic Console
+    ChatGPT Codex        ✔ configured      Sign in with your Anthropic account
+    ClinePass            ✔ configured      (billed to your API org)
+    GitHub Copilot       ✔ configured
+    Google Antigravity   ✔ configured
+    Meta Muse            ✔ configured
+    xAI Grok             ✔ configured
+    (1/7)
 
   ↑↓ navigate  enter sign in  esc back
-────────────────────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────────────────────────
 ```
 
-The row shape is the provider list's — the name and its **configured status**,
-resolved the same way, because a subscription's token lives in the same store,
-its `✔` green like the `/model` picker's ✓ and everything beside it dim, since
-the mark is what the eye hunts for and the word is a plain fact. Nothing else:
-both lists once trailed a dim tail (the file's `description` here, `[ENV_VAR]`
-on a key row), which made the two read as two shapes and pushed the names
-apart from each other. The `description` still steers the type-to-search and
-now introduces a *keyed* provider on the key step (`docs/llm/llm.md`); it is
-simply not what a list row is for.
-
-No title either (updated 2026-09-03). This page used to open on a cyan
-heading repeating the row that opened it (then `Use a subscription`), which
-said nothing the hint under the list doesn't and pushed every row two lines
-down. All three lists open straight onto their filter now; only the root asks
-its question in words.
+The provider list's page and row (`docs/llm/llm.md`): the name and its
+**configured status**, resolved the same way, because a subscription's token
+lives in the same store. The file's `description` stands beside the list for
+the highlighted row alone. Trailing every name with it, as both lists once
+did, pushed the names apart from each other; showing it nowhere, as they did
+after that, hid the one sentence that matters before Enter — that an
+unofficial sign-in is one, and which plan pays for it.
 
 ### `KeyStep::Device`
 
@@ -110,7 +129,8 @@ its question in words.
 ```
 
 …and, while the code is still being requested, exactly this — no rows held
-open for content that does not exist yet:
+open for content that does not exist yet, and no key offered that would do
+nothing:
 
 ```
 ────────────────────────────────────────────────────────────────────────
@@ -118,7 +138,7 @@ open for content that does not exist yet:
 
   Requesting a code…
 
-  c copy code  esc cancel
+  esc cancel
 ────────────────────────────────────────────────────────────────────────
 ```
 
@@ -130,8 +150,10 @@ open for content that does not exist yet:
 - The URL and the sentence under it are **dim**. The one thing on this page the
   eye should land on is the code in its box; an accented URL competed with it,
   and the URL is an instruction rather than a choice.
-- The box is **sized to the code**, so a provider that issues a longer one
-  still gets a snug frame.
+- The box is the boxed pages' (`donate_view::value_box`), **sized to the
+  code**, so a provider that issues a longer one still gets a snug frame, and
+  one wider than the terminal wraps inside it. Its border is the accent while
+  the code is good for something and the frame's own colour after a failure.
 - The page is built as **blocks joined by exactly one blank row, an empty block
   contributing nothing**. Two of the four only exist once GitHub has answered —
   before that there is no URL to name and no code to box — and reserving their
@@ -143,7 +165,9 @@ open for content that does not exist yet:
   `docs/architecture/view-flow.md` *The frame hugs its content*).
 - `c` copies the code through `/copy`'s own clipboard path (arboard, then the
   user's terminal, `docs/slash-commands/copy.md`); only the confirmation differs, because
-  "Copied last message" would be a lie here.
+  "Copied last message" would be a lie here. The hint offers it while there is
+  a code to use (`DeviceLogin::copy_target`): not before one has arrived, nor
+  after a failure, when the page's one key is `esc back`.
 - The countdown is a **boundary clock read**, injected per draw
   (`App::set_device_remaining`) exactly like the status line's elapsed — the
   pure core never reads a clock.
@@ -162,16 +186,13 @@ open for content that does not exist yet:
   the waiting shape to the full one.
 - A failure **replaces the wait line, in red, with the page still up** — closing
   on the error would take the explanation away with it. Only Esc takes it down,
-  back to the subscription list.
+  back to the subscription list with the account it was for highlighted.
 
 ### `KeyStep::Provider` / `KeyStep::Key`
 
-Unchanged but for the `✔ configured` / `◯ unconfigured` status each row now
-carries, a second dim hint row naming the step's keys, Esc now stepping *back*
-to the method root rather than closing outright, and the key step's own
-description-and-key-page block (`docs/llm/llm.md`). The list shows exactly the
-providers whose key is pasted — **Agent Zero API**, **Anthropic**,
-**OpenRouter**, **Ollama Cloud**, **Ollama**, **Venice** — with a subscription provider
+The API-key half (`docs/llm/llm.md`). Its list shows exactly the providers
+whose key is pasted — **Agent Zero API**, **Anthropic**, **Cline**, **Meta**,
+**Ollama Cloud**, **OpenRouter**, **Venice** — with a subscription provider
 filtered out, since offering a key field for a flow that has none is a dead
 end.
 

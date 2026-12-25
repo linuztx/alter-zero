@@ -488,87 +488,102 @@ in place; unlike it, it is a multi-step flow, rooted at three ways in under a
 `Select login method` title — **Sign in with an account**, **Sign in with an
 API key**, **Sign in with a local model** — whose lists partition the provider
 table by `auth` (a sign-in, a pasted key, a key that is optional).
-The API-key half is below; the subscription half is its own bullet, and the
-local half — a server's address, **tested before it is saved** — is
-`docs/providers/local-models.md`.
+The API-key half is below; the root and the subscription half are
+`docs/providers/copilot.md`, and the local half — a server's address, **tested
+before it is saved** — is `docs/providers/local-models.md`.
 
-**Step 1 — pick a provider** (a filterable list with no title;
-`KeyStep::Provider`):
+**Step 1 — pick a provider** (a filterable list; `KeyStep::Provider`):
 
 ```
-────────────────────────────────────────────────
-  ❯ agent                                                (filter, cyan '❯')
+────────────────────────────────────────────────────────────────────────────────
+  Select provider
+  Keys are saved to ~/.alter-zero/.env for all directories
 
-  → Agent Zero API · ✔ configured                        (selected '→'; green ✔ = a key resolves)
-    OpenRouter · ◯ unconfigured                          (no key yet; the word stays dim)
-    (1/2)                                                (position/total, dim)
+  ❯ Search by name or description
 
-  Keys are saved to ~/.alter-zero/.env                   (dim hint — the real path)
-────────────────────────────────────────────────
+    Agent Zero API   ◯ unconfigured    OpenRouter
+    Anthropic        ◯ unconfigured    One key for hundreds of models from every
+    Cline            ◯ unconfigured    major lab — OpenAI, Anthropic, Google,
+    Meta             ◯ unconfigured    Meta and more — billed from a single
+    Ollama Cloud     ◯ unconfigured    balance.
+  → OpenRouter       ✔ configured
+    Venice           ◯ unconfigured
+    (6/7)
+
+  ↑↓ navigate  enter select  esc back
+────────────────────────────────────────────────────────────────────────────────
 ```
 
 **Step 2 — enter the key** (masked; `KeyStep::Key`):
 
 ```
-────────────────────────────────────────────────
-  Enter your OpenRouter API key                          (periwinkle #96a0d5, names the provider)
+────────────────────────────────────────────────────────────────────────────────
+  Enter your OpenRouter API key                          (names the provider)
+  Saved as OPENROUTER_API_KEY in ~/.alter-zero/.env      (dim: where it will go)
 
   One key for hundreds of models from every major        (the file's `description`, wrapped)
   lab — OpenAI, Anthropic, Google, Meta and more —
   billed from a single balance.
   Create a key at https://openrouter.ai/…/keys           (the file's `api_key_url`, an OSC 8 link)
 
-  ❯ ••••••••••••••••••••                                 (masked field, cyan '❯')
+  ❯ ••••••••••••••••••••                                 (masked field)
 
-  Enter to save · Esc to go back                         (dim hint)
-────────────────────────────────────────────────
+  Enter to save · Esc to go back
+────────────────────────────────────────────────────────────────────────────────
 ```
 
 - Opened by `/login` (`Action::OpenKeyOnboarding`). **Works mid-turn** like
   `/model` (updated 2026-07-08) — and, like it, replaces the composer *only*,
   keeping the streaming strip above itself (updated 2026-08-08; see the
   picker's own bullet): saving a key never touches the running turn. The
-  boundary builds the provider rows so the ✓ reflects real env / `.env` key
-  resolution (`provider_choices`) and injects the `~`-relative `.env` path the
-  provider-step hint names. The save confirmation is a transient toast
-  (`Saved {ENV} — run /model to use {provider}`), not a committed message. See
-  `docs/screen/toast.md`.
-- **The four list steps** (method, subscription, provider, local) share one grammar:
-  type-to-filter (id/name substring), `↑/↓` move wrapping at the ends,
-  PgUp/PgDn/Home/End jump, `Enter` activates the highlighted row (on the
-  provider step, its index is pinned so the filter can't reorder it out from
-  under you), `Esc` clears the filter then steps *back* — the method step,
-  being the root, closes instead — and `Ctrl+C` closes from anywhere. Every
-  step change resets the shared filter and selection, so a list always opens at
-  the top with a clean query.
-- **Every row says whether it is configured** — `{name} · ✔ configured` when a
-  key or token already resolves, `{name} · ◯ unconfigured` when none does
-  (`login_row`, `LOGIN_CONFIGURED` / `LOGIN_UNCONFIGURED`). Both halves are
-  spelled out on purpose: the row used to carry a green ✓ when configured and
-  *nothing at all* when not, so the one question a sign-in list is opened to
-  answer was answered by the absence of a mark. **Only the `✔` is coloured** —
-  the green the `/model` picker's ✓ wears, because the mark is what the eye
-  hunts for down a column of names — while its word, the `◯`, and the ` · `
-  ahead of them stay dim: a status is a fact about a row rather than an alert,
-  and colouring the whole tail made a list of facts read as a column of them.
-  The method root's three rows carry no status at all (`status: None`) — they
-  are the question, not something that can be configured.
-- **No list carries a title** (updated 2026-09-03). The subscription and
-  provider steps used to repeat the method row that opened them as a cyan
-  heading (then `Use a subscription` / `Use an API key`); it said nothing the
-  rows and the hint below them don't, and it cost every row two lines of a
-  region already sharing the terminal with a running turn. All the lists are
-  one shape now — the rule, then the `❯` filter straight under it. **The root
-  asks its question in words instead** (updated 2026-11-06): `Select login
-  method` over its three rows, no `❯` filter and no `(n/total)` counter —
-  three rows are a question, not a list to search, so typing there does
-  nothing and the cursor hides, the sign-in method choice's rule
+  boundary builds the provider rows so `✔ configured` reflects real env /
+  `.env` key resolution (`provider_choices`) and injects the `~`-relative
+  `.env` path the lists and the forms name. The save confirmation is a
+  transient toast (`Saved {ENV} — run /model to use {provider}`), not a
+  committed message. See `docs/screen/toast.md`.
+- **The lists are `/skills`' page** (`model_view::StatusListPage`, which that
+  menu builds too — `docs/extensions/skills.md`): a title naming what is being
+  chosen over where it is saved, a search line saying what it searches, the
+  names with their statuses in one column, and the highlighted row described
+  beside the list, or under it on a narrow terminal. The accounts, providers,
+  local servers and `/logout`'s saved credentials are its rows. They used to
+  open straight on the filter with each name trailed by its ` · ✔ configured`,
+  so the statuses staggered down the page with the lengths of the names, and
+  what a row *was* — which of **Anthropic** and **Anthropic Console** bills
+  what, which **Cline** is the subscription — could only be learnt by opening
+  it.
+- **One grammar for the three** (subscription, provider, local):
+  type-to-filter (an id, name or description substring), `↑/↓` move wrapping
+  at the ends, PgUp/PgDn/Home/End jump, `Enter` activates the highlighted row
+  (on the provider step, its index is pinned so the filter can't reorder it
+  out from under you), `Esc` clears the filter then steps *back* to the root,
+  and `Ctrl+C` closes from anywhere. The root and the sign-in method choice
+  are questions rather than lists: no filter, and a digit picks its answer
   (`docs/providers/copilot.md`).
-- **The remaining titles wear the pages' one title dress** — bold, washed in
+- **A step forward opens clean; a step back finds its place.** Every list
+  opens at the top with an empty filter, and `Esc` highlights the row that was
+  opened (`KeyOnboarding::back_to`): the way in a list came from, the provider
+  whose key page was left. Backing out to take the neighbour is what `Esc` is
+  mostly for, and it used to start again from the first row.
+- **The rows are in the order of the names they show**
+  (`App::open_key_onboarding`). The boundary hands them over by provider id,
+  which nobody on the page can see: it listed Google Antigravity
+  (`antigravity`) ahead of ChatGPT Codex (`chatgpt_codex`).
+- **Every row says whether it is configured** — `✔ configured` when a key,
+  token or address already resolves, `◯ unconfigured` when none does
+  (`configured_status`, `LOGIN_CONFIGURED_LABEL` / `LOGIN_UNCONFIGURED_LABEL`).
+  Both halves are spelled out on purpose: the row used to carry a green ✓ when
+  configured and *nothing at all* when not, so the one question a sign-in list
+  is opened to answer was answered by the absence of a mark. **Only the `✔`
+  is coloured** — the green the `/model` picker's ✓ wears, because the mark is
+  what the eye hunts for down a column — while its word and the `◯` stay dim:
+  a status is a fact about a row rather than an alert, and colouring the whole
+  tail made a list of facts read as a column of them.
+- **Every title wears the pages' one title dress** — bold, washed in
   the active theme's banner gradient (`ui::header::page_title_line`,
-  `docs/rendering/theme.md`) — the sign-in page's `Sign in to {provider}` and the key
-  step's `Enter your {provider} API key`, so the flow's headings read as one
-  with every other page's.
+  `docs/rendering/theme.md`) — so the flow's headings read as one with every
+  other page's. The questions wear the lists' two-row header, so stepping
+  through the flow moves nothing above the rows.
 - **The subscription half** (`KeyStep::Subscription` → `KeyStep::Device`,
   with `KeyStep::SigninMethod` between them for a row that offers two ways
   in) is a provider sign-in rather than a secret to paste — GitHub Copilot's
@@ -581,7 +596,7 @@ local half — a server's address, **tested before it is saved** — is
   `SubscriptionChoice::kinds` (the first the default) naming which
   `SigninKind` pages it can open. All of them end in the same `.env` store,
   under the provider's own `api_key_env`, which is what makes the fork cheap:
-  `/model`, the ✓ marks, the capability probe and the next launch need no
+  `/model`, the configured marks, the capability probe and the next launch need no
   second mechanism. The two browser flows are the *same page* — a link and a
   wait — so they share `SigninKind::BrowserLink` and differ only in their
   constants; and ChatGPT's device code lands on the very page Copilot's and
@@ -592,7 +607,11 @@ local half — a server's address, **tested before it is saved** — is
   (`Action::SaveApiKey { provider, env_var, key }`) and closes, `Esc` steps *back*
   to the provider list, `Ctrl+C` closes. The field is masked to `•` glyphs — the
   plaintext key never touches the screen. The prompt names the provider, avoiding
-  a doubled "API" when its name already ends in it (`login_key_prompt`).
+  a doubled "API" when its name already ends in it (`login_key_prompt`), and the
+  dim line under it names the variable and the file the key lands in
+  (`form_header`, the local server page's too): what a careful reader wants to
+  know before pasting a secret, where only the toast after the save used to
+  say it.
 - **The key step introduces the provider it is asking for** (added 2026-09-03):
   between the title and the field sit the provider file's own `description` and
   a `Create a key at {api_key_url}` line (a local server's page reads `Install
@@ -603,49 +622,46 @@ local half — a server's address, **tested before it is saved** — is
   that stops mid-word explains nothing and a truncated link opens nothing,
   while the page's height is its own line count so a continuation row costs
   only itself (`docs/architecture/view-flow.md`). A provider the file describes in no words
-  gets exactly the page it had before — the block is omitted whole, never left
-  as a band of blanks (`provider_about_lines` over the shared `login_page`
-  block-joiner). The `description` also steers the provider list's
-  type-to-search, as it already did the subscription list's, so `claude` finds
-  **Anthropic** — and, on the local list, `local` finds **Ollama**.
+  has no such block — it is omitted whole, never left as a band of blanks
+  (`provider_about_lines` over the kit's block-joiner,
+  `model_view::framed_page`). The `description` also stands beside the list
+  for the highlighted row and steers every list's type-to-search, so `claude`
+  finds **Anthropic** — and, on the local list, `local` finds **Ollama**.
 - **The `❯` row is found, not counted.** The key field used to sit on a
   constant row, which stopped being true the moment a description of the
   terminal's own width moved in above it, so `cursor_position` reads the row
   back out of the page the paint just built (`view_prompt_row`, the
-  `menu_marker_seat` rule) instead of a `LOGIN_KEY_INPUT_ROW` that could
-  drift from it.
-- The four list steps (the method root, the subscriptions, the providers, the
-  local servers) share one page builder, and on a terminal too short for it they build the
-  family's **compact** page (`docs/architecture/view-flow.md`): the filter, three rows
-  between the reserved overflow slots and the key hint, the counter and the
-  `Keys are saved to` note yielding. The provider list is fifteen rows with
-  the built-in catalog, and bottom-anchoring it on twelve flowed the filter
-  and the highlighted provider into scrollback. The root, with no filter,
-  sheds the same rungs with its title in the filter's seat — its gaps and
-  rules first, so seven rows still hold the title and all three ways in. On
-  a terminal shorter still the compact page sheds
-  what is left one row at a time and never its filter line (`docs/architecture/view-flow.md`
-  *Below the compact page*), a filter matching nothing putting its
-  placeholder in the list's place. The key step, the sign-in pages and the
-  local server page keep their one shape — their field or their wait sits at
-  the bottom, which the anchor already keeps on screen.
+  `menu_marker_seat` rule) instead of a constant that could drift from it.
+- **On a terminal too short for its page** a list sheds as `/skills` does
+  (`docs/architecture/view-flow.md`): its description shortens, then goes with
+  the counter, leaving three rows between the reserved overflow slots under
+  the header (twelve rows), then the header goes, and the compact page sheds
+  what is left one row at a time and never its filter line (*Below the compact
+  page*), a filter matching nothing putting its placeholder in the list's
+  place. Bottom-anchoring the whole provider list on twelve rows instead
+  flowed the filter and the highlighted provider into scrollback. The two
+  questions, with no filter, drop the highlighted answer's detail first and
+  then take the same rungs with the title in the filter's seat, so seven rows
+  still hold the title and all three ways in. The key step, the sign-in pages
+  and the local server page keep their one shape — their field or their wait
+  sits at the bottom, which the anchor already keeps on screen.
+- **A hint offers only what its keys do now.** A list's names `esc clear
+  search` while something is typed and drops the move when nothing is left to
+  move to (`list_hint`), and every hint too wide for the terminal gives up
+  whole clauses from the front, keeping the key that leaves
+  (`model_view::terse_hint_row`, `spoken_hint_row`).
 - On save, the loop `EnvFile::upsert`s the key into `~/.alter-zero/.env` (creating
   the config home first), refreshes its in-memory copy (so the next `/model`
-  fetch/switch resolves it immediately), and commits a
-  `Saved {ENV} to {path} — run /model to use {provider}` system notice. It does
+  fetch/switch resolves it immediately), and raises the toast above. It does
   **not** auto-switch the model: the user picks one with `/model`, which now finds
   the key.
 
 ### Styling
 
-The `/login` flow reuses the `/model` picker's colours (indent, cyan `❯` prompt /
-selection, dim meta, green ✔/✓, `→` marker) plus the
-`LOGIN_*` strings and geometry consts in `ui/theme.rs` — the root's
-`LOGIN_METHOD_TITLE`, the row's
-`LOGIN_STATUS_SEP` / `LOGIN_CONFIGURED` / `LOGIN_UNCONFIGURED`, the key step's
-`LOGIN_KEY_URL_PREFIX` / `LOGIN_HOST_URL_PREFIX`, and the periwinkle
-`LOGIN_KEY_PROMPT_COLOR` (`#96a0d5`) that names the provider on the key step.
-Retheme there.
+The `/login` flow has no colour of its own: the pages' title dress, the
+`/model` picker's accent for what is selected, the dim role for everything
+secondary, and the green of a `✔`. Its words and sizes are the `LOGIN_*` and
+`DEVICE_*` consts in `ui/theme.rs`. Retheme there.
 
 ## Known limitations (v1)
 

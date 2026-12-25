@@ -6,11 +6,30 @@ find a provider without remembering which list it came from. The rows
 label the credential as an API key or OAuth. A local server can have a
 token too. Its address alone never counts as a credential.
 
-Each row names its providers, then what the credential is: `API key`,
-`OAuth`, or `shell` when only the shell supplies it. The credential the
-session's model runs on adds `in use`, so the one row that changes the
-session stands out before Enter. On a narrow row the name gives way and
-the facts keep their seat.
+```
+────────────────────────────────────────────────────────────────────────────────
+  Sign out
+  Remove a saved API key or OAuth sign-in for all directories
+
+  ❯ Search by name or variable
+
+  → ChatGPT Codex    OAuth               ChatGPT Codex
+    GitHub Copilot   OAuth               CHATGPT_CODEX_REFRESH_TOKEN
+    OpenRouter       API key · in use
+    (1/3)
+
+  ↑↓ navigate  enter select  esc close
+────────────────────────────────────────────────────────────────────────────────
+```
+
+The page is `/login`'s list (`model_view::StatusListPage`,
+`docs/llm/llm.md`). Each row names its providers, then, in a column of its
+own, what the credential is: `API key`, `OAuth`, or `shell` when only the
+shell supplies it. The credential the session's model runs on adds `in use`,
+so the one row that changes the session stands out before Enter. Beside the
+list, or under it on a narrow terminal, stands what signing out of the
+highlighted row removes: its variables, or the shell copy it can't. On a
+narrow row the name gives way and the facts keep their seat.
 
 The picker uses `KeyOnboarding`'s filter, window, paste and escape handling.
 Enter opens the two-answer confirmation from `/archive`, with **Cancel**
