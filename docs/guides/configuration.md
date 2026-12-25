@@ -138,10 +138,9 @@ colours the interface and the code highlighting together.
 `gem`. Each makes its own entrance when Alter Zero opens (the crest rolls
 in as an egg and bursts out of it), and the `/mascot` preview plays it.
 
-**Spinners**, from slowest to fastest: `tide`, `pulse`, `helix`, `wave`,
-`gravity` (the default), `cradle`, `sparkle`, `dots`, `comet`, `orbit` and
-`bars`. Type `slow`, `steady` or `fast` in the picker to see only the ones
-that move at that speed.
+**Spinners**, from slowest to fastest: `tide`, `helix`, `wave`, `gravity`
+(the default), `sparkle`, `comet`, `orbit` and `bars`. Type `slow`, `steady`
+or `fast` in the picker to see only the ones that move at that speed.
 
 `NO_COLOR` doesn't change the app's colours; it only affects `--help`. Choose
 the `ansi` theme to match your terminal instead.

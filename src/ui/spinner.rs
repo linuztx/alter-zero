@@ -32,13 +32,10 @@ pub(super) fn spinner_spans(spinner: Spinner, elapsed: Duration) -> Vec<Span<'st
     let ms = elapsed.as_millis();
     let cells = match spinner {
         Spinner::Tide => tide(ms),
-        Spinner::Pulse => pulse(ms),
         Spinner::Helix => helix(ms),
         Spinner::Wave => wave(ms),
         Spinner::Gravity => gravity(ms),
-        Spinner::Cradle => cradle(ms),
         Spinner::Sparkle => sparkle(ms),
-        Spinner::Dots => dots(ms),
         Spinner::Comet => comet(ms),
         Spinner::Orbit => orbit(ms),
         Spinner::Bars => bars(ms),
@@ -69,27 +66,6 @@ fn tide(ms: u128) -> Vec<LitCell> {
     (0..SPINNER_TRACK_CELLS)
         .map(|cell| bar(swell(cell as f32 / SPINNER_TRACK_CELLS as f32 - roll)))
         .collect()
-}
-
-/// An orb in the middle of its cells, lighting up as it swells.
-fn pulse(ms: u128) -> Vec<LitCell> {
-    let breath = breath(ms, SPINNER_PULSE_BREATH);
-    let [half_width, half_height] = [0, 1].map(|axis| {
-        let (small, full) = (SPINNER_PULSE_OUT[axis], SPINNER_PULSE_IN[axis]);
-        small + (full - small) * breath
-    });
-    let mut canvas = Canvas::new(SPINNER_PULSE_CELLS);
-    let middle = |dots: usize| (dots - 1) as f32 / 2.0;
-    for col in 0..canvas.cols() {
-        for row in 0..DOT_ROWS {
-            let x = (col as f32 - middle(canvas.cols())) / half_width;
-            let y = (row as f32 - middle(DOT_ROWS)) / half_height;
-            if x * x + y * y <= 1.0 {
-                canvas.dot(col, row, breath);
-            }
-        }
-    }
-    canvas.cells()
 }
 
 /// Two strands, one the other's mirror, dimming where they pass.
@@ -126,28 +102,7 @@ fn gravity(ms: u128) -> Vec<LitCell> {
     let reach = (canvas.cols() - BALL) as f32;
     // To the nearest dot, so it is against either wall for as long.
     let col = (ping_pong(ms, SPINNER_GRAVITY_SWEEP) * reach).round() as usize;
-    canvas.ball(col, hop(ms, SPINNER_GRAVITY_HOP), 1.0);
-    canvas.cells()
-}
-
-/// Three balls a dot apart. The end ones swing out to the walls in turn, fast
-/// off the knock and slow at the top, and the middle one never moves.
-fn cradle(ms: u128) -> Vec<LitCell> {
-    let mut canvas = Canvas::new(SPINNER_TRACK_CELLS);
-    let middle = (canvas.cols() - BALL) / 2;
-    let (left, right) = (middle - BALL - 1, middle + BALL + 1);
-    // The left ball hangs as far from its wall as the right one from its own.
-    let out_by = |swing: f32| (swing * left as f32).round() as usize;
-    let swing = (TAU * phase(ms, SPINNER_CRADLE_SWING)).sin();
-    let (swing_left, swing_right) = (swing.max(0.0), (-swing).max(0.0));
-    for (col, swing) in [
-        (left - out_by(swing_left), swing_left),
-        (middle, 0.0),
-        (right + out_by(swing_right), swing_right),
-    ] {
-        let light = at_least_resting((swing / SPINNER_CRADLE_LIT).min(1.0));
-        canvas.ball(col, swing * swing, light);
-    }
+    canvas.ball(col, hop(ms, SPINNER_GRAVITY_HOP));
     canvas.cells()
 }
 
@@ -160,20 +115,6 @@ fn sparkle(ms: u128) -> Vec<LitCell> {
         glyph: SPINNER_SPARKLE_STARS[step.min(round - 1 - step)],
         light: 1.0,
     }]
-}
-
-/// Three balls hopping one after another, then all down until the next round.
-fn dots(ms: u128) -> Vec<LitCell> {
-    let mut canvas = Canvas::new(SPINNER_DOTS_CELLS);
-    let round = ms % SPINNER_DOTS_ROUND.as_millis();
-    for (turn, col) in (0..canvas.cols()).step_by(BALL * 2).enumerate() {
-        let height = round
-            .checked_sub(SPINNER_DOTS_STAGGER.as_millis() * turn as u128)
-            .filter(|&since| since < SPINNER_DOTS_HOP.as_millis())
-            .map_or(0.0, |since| hop(since, SPINNER_DOTS_HOP));
-        canvas.ball(col, height, at_least_resting(height));
-    }
-    canvas.cells()
 }
 
 /// A head two dots deep falling across the track. Every column it has passed
@@ -274,13 +215,13 @@ impl Canvas {
         *lit = lit.max(light);
     }
 
-    /// Draw a [`BALL`] with its left edge at `col`, `height` of 0 (on the
+    /// Draw a lit [`BALL`] with its left edge at `col`, `height` of 0 (on the
     /// floor) to 1 off it. It stays whole all the way up.
-    fn ball(&mut self, col: usize, height: f32, light: f32) {
+    fn ball(&mut self, col: usize, height: f32) {
         let top = DOT_ROWS - BALL - spare_rows(height);
         for dx in 0..BALL {
             for dy in 0..BALL {
-                self.dot(col + dx, top + dy, light);
+                self.dot(col + dx, top + dy, 1.0);
             }
         }
     }

@@ -1833,7 +1833,7 @@ pub(super) const SPINNER_HINT: &str = THEME_HINT;
 pub(super) const SPINNER_NO_MATCH: &str = "No matching spinners";
 
 /// The cap on the picker's visible list rows — the settings window's size,
-/// so the eleven-style catalog windows around the highlighted style, the
+/// so the eight-style catalog windows around the highlighted style, the
 /// counter under it naming where it stands.
 pub(super) const SPINNER_MENU_MAX_ROWS: u16 = SETTINGS_MENU_MAX_ROWS;
 
@@ -3212,8 +3212,8 @@ pub(super) const SHIMMER_MAX_BLEND: f32 = 0.9;
 // their size, their light and, slowest first, their speeds is here. ---
 
 /// The width of a full-length style, in cells: `tide`, `helix`, `wave`,
-/// `gravity`, `cradle` and `comet` all draw on a track this long, and no
-/// style is wider, so the `/spinner` list keeps its column.
+/// `gravity` and `comet` all draw on a track this long, and no style is
+/// wider, so the `/spinner` list keeps its column.
 pub(super) const SPINNER_TRACK_CELLS: usize = 8;
 
 /// The bars a cell can hold, lowest first. There is no full block: it would
@@ -3221,27 +3221,19 @@ pub(super) const SPINNER_TRACK_CELLS: usize = 8;
 pub(super) const SPINNER_BARS: [char; 7] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇'];
 
 /// The ink a spinner's light goes down to: gravity's floor, the end of a
-/// comet's tail, a pulse breathed out. Lit all the way, a cell wears the
-/// banner's wash where it stands ([`header_gradient_at`]).
+/// comet's tail. Lit all the way, a cell wears the banner's wash where it
+/// stands ([`header_gradient_at`]).
 pub(super) fn spinner_unlit_color() -> Color {
     palette().pulse_dim
 }
 
 /// How lit the low part of a moving shape stays, of 1: a trough, a strand
-/// passing the other, a ball waiting its turn. Under the crest by a good way,
-/// and still plainly there.
+/// passing the other, a bar between beats. Under the crest by a good way, and
+/// still plainly there.
 pub(super) const SPINNER_REST_LIGHT: f32 = 0.3;
 
 /// `tide`: how long its one swell takes to roll the length of the track.
 pub(super) const SPINNER_TIDE_ROLL: Duration = Duration::from_millis(3_400);
-
-/// `pulse`: the cells the orb has to swell in, one breath in and out, and its
-/// half-width and half-height in dots breathed out and in. Breathed in it
-/// fills all but the corners.
-pub(super) const SPINNER_PULSE_CELLS: usize = 3;
-pub(super) const SPINNER_PULSE_BREATH: Duration = Duration::from_millis(3_200);
-pub(super) const SPINNER_PULSE_OUT: [f32; 2] = [1.0, 0.8];
-pub(super) const SPINNER_PULSE_IN: [f32; 2] = [3.45, 2.15];
 
 /// `helix`: one whole turn. The strands mirror each other, so the eye sees
 /// the pattern come round in half of it.
@@ -3255,27 +3247,12 @@ pub(super) const SPINNER_WAVE_ROLL: Duration = Duration::from_millis(1_800);
 pub(super) const SPINNER_GRAVITY_SWEEP: Duration = Duration::from_millis(3_200);
 pub(super) const SPINNER_GRAVITY_HOP: Duration = Duration::from_millis(800);
 
-/// `cradle`: the left ball out and back, then the right one, and how far out
-/// an end ball is, of 1, once it is fully lit: soon after it leaves the
-/// others, not only at the top.
-pub(super) const SPINNER_CRADLE_SWING: Duration = Duration::from_millis(1_600);
-pub(super) const SPINNER_CRADLE_LIT: f32 = 0.33;
-
 /// `sparkle`: a star from a point to full bloom, and how long each size
 /// shows, on the way out and on the way back. The third is not `✳`, which
 /// would fit there: it is an emoji too, and some systems draw it as a
 /// coloured picture two columns wide.
 pub(super) const SPINNER_SPARKLE_STARS: [char; 6] = ['·', '✢', '✲', '✶', '✻', '✽'];
 pub(super) const SPINNER_SPARKLE_STEP: Duration = Duration::from_millis(120);
-
-/// `dots`: the cells three balls and the gaps between them take, one round,
-/// how long after each ball the next one jumps, and one hop. The round
-/// outlasts the hops by about as long as they last, so each reads as a beat
-/// with a rest after it.
-pub(super) const SPINNER_DOTS_CELLS: usize = 5;
-pub(super) const SPINNER_DOTS_ROUND: Duration = Duration::from_millis(1_200);
-pub(super) const SPINNER_DOTS_STAGGER: Duration = Duration::from_millis(150);
-pub(super) const SPINNER_DOTS_HOP: Duration = Duration::from_millis(420);
 
 /// `comet`: the head's time over one dot column, and, counted in those steps,
 /// how long after one head the next comes in, how long a column burns behind

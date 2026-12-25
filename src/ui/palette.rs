@@ -85,9 +85,8 @@ pub(super) struct Palette {
     pub diff_add_mark_bg: Color,
     pub diff_del_mark_bg: Color,
     /// The ink a spinner style fades to, whichever style it is
-    /// (`docs/screen/spinner.md`): a pulse breathed out, the floor under the
-    /// `gravity` ball, the end of a comet's tail. Lit, it wears the wash from
-    /// `accent` to `link`.
+    /// (`docs/screen/spinner.md`): the floor under the `gravity` ball, the end
+    /// of a comet's tail. Lit, it wears the wash from `accent` to `link`.
     pub pulse_dim: Color,
     /// The **light** that crosses the banner mascot — its sweep, a glint,
     /// a glow, a spark beside it (`docs/screen/mascot-animation.md` *Light*):

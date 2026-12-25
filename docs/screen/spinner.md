@@ -4,7 +4,7 @@ The live status line opens with a **spinner** — the animated cells before the
 shimmering verb (`⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (3s · ↓ 1.2k tokens · esc to
 interrupt)`, `docs/screen/status-indicator.md`). The **`/spinner`** command — a
 composer-replacing inline picker, the `/mascot` picker's twin — chooses among
-eleven, previews them **live**, and persists the choice across sessions — **per
+eight, previews them **live**, and persists the choice across sessions — **per
 working directory**, the `/mascot` picker's rule
 (`docs/config/per-directory-state.md`). The **default is `gravity`**, a ball
 hopping along its floor.
@@ -17,13 +17,10 @@ and the list runs from the slowest to the fastest:
 | name | opens on | what moves | in time | pace |
 | --- | --- | --- | --- | --- |
 | `tide` | `▁▂▄▆▇▆▄▂` | a swell rolling along a line of bars | 3.4 s a crest | slow |
-| `pulse` | ` ⠶ ` | an orb breathing in to `⢾⣿⡷` and out again | 3.2 s a breath | slow |
 | `helix` | `⠶⣉⣉⠶⠶⣉⣉⠶` | two strands winding round each other | 4 s a turn | slow |
 | `wave` | `⠒⠉⠉⠒⠤⣀⣀⠤` | a line rolling down the track | 1.8 s a wavelength | steady |
 | `gravity` | `⣤⣀⣀⣀⣀⣀⣀⣀` | a ball hopping along a floor, wall to wall (**the default**) | 3.2 s there and back, 0.8 s a hop | steady |
-| `cradle` | `  ⣤⢠⡄⣤  ` | Newton's cradle, its ends swinging out in turn | 1.6 s for both ends | steady |
 | `sparkle` | `·` | a star opening from a point to `✽` and closing again | 1.44 s a twinkle, 120 ms a frame | steady |
-| `dots` | `⣤ ⣤ ⣤` | three dots hopping one after another, then a rest | 1.2 s a round, 0.42 s a hop | fast |
 | `comet` | `⠃     ⠠⠤` | a comet falling across, its tail burning out behind it | 0.77 s to cross, the next 1.06 s after it | fast |
 | `orbit` | `⠊ ` | an arc chasing its own tail round a ring | 0.9 s a lap | fast |
 | `bars` | `▁▁▁▁▁` | an equaliser, each bar on a beat of its own | 0.43 s to 0.69 s a beat | fast |
@@ -43,7 +40,7 @@ how the line *felt*. A shape carries a speed with it. A swell that crosses in
 a second reads as a glitch, and a level meter that takes three reads as stuck.
 So each speed was chosen with its shape, and the list is a scale of them.
 
-Slow is not stuck, though. The four calmest first took 1.4 times as long
+Slow is not stuck, though. The three calmest first took 1.4 times as long
 (`tide` 4.8 s a crest, `wave` 2.56 s a wavelength) and dragged beside a ball
 that lands every 0.8 s. Even `tide` now lights the same cell again within four
 seconds.
@@ -51,9 +48,8 @@ seconds.
 `the_list_runs_from_slow_to_fast` holds the list to both by measuring the
 rendered frames rather than trusting the constants: how many times a second one
 cell of the style lights up, over a minute of the app's own 32 ms frames. It
-runs from 0.3 (`tide`, `pulse`) through 0.5 to 0.7 (`helix`, `wave`, `gravity`,
-`cradle`, `sparkle`) to 1.8 (`bars`), and no style may come in under the one
-above it.
+runs from 0.3 (`tide`) through 0.5 to 0.7 (`helix`, `wave`, `gravity`,
+`sparkle`) to 1.8 (`bars`), and no style may come in under the one above it.
 
 A list can't show a speed on a still page, and a search can't see one, so each
 description says it in one of three words, `slow`, `steady` or `fast`, and
@@ -80,8 +76,6 @@ What makes each one work:
 
 - **`tide`** is one swell the length of the track, so a crest and a trough are
   always in view.
-- **`pulse`** is an ellipse whose half-width and half-height breathe together.
-  Breathed in it fills its three cells but for the corners.
 - **`helix`** is a sine and its mirror, two dots in every column. They dim
   where they pass, and that is what puts one strand behind the other.
 - **`wave`** is that sine alone. A wavelength is the whole track, so the end
@@ -94,9 +88,6 @@ What makes each one work:
   spent 229 ms of every trip against the left wall and one against the right,
   so on screen it turned back a dot short. At rest its lower row is the floor's
   own, so it lands rather than hovers.
-- **`cradle`** swings its end balls on a sine, fast off the knock and slow at
-  the top, rising with the square of how far out they are. The middle ball
-  never moves, and only one end is ever out.
 - **`sparkle`** is the star Claude Code opens its status line with: six sizes
   from a point to full bloom and back, both ends held for two frames
   (`·✢✲✶✻✽✽✻✶✲✢·`). It is lit all the way through, since what grows is the star
@@ -104,9 +95,6 @@ What makes each one work:
   `✳` is an emoji too, which some systems draw as a coloured picture two
   columns wide (`no_star_is_an_emoji_as_well`), and an ASCII `*` rides high in
   its cell, so the star would jump.
-- **`dots`** hops its three balls 150 ms apart. All are down again by 0.72 s,
-  and the rest of the round is a pause. Without it the row ripples and has no
-  beat.
 - **`comet`** has a head two dots deep, and no tail of its own: every column
   the head has passed burns out where it is, over ten of the head's steps. The
   next comet comes in while the last of that tail is leaving, so the track is
@@ -134,9 +122,9 @@ moving, so they read as one family and follow `/theme`. The old catalog
 painted five of its nine in plain white and grey.
 
 - The low part of a moving shape rests at `SPINNER_REST_LIGHT` rather than
-  going out: a trough, a ball waiting its turn. Only what should fade away goes
-  all the way down: the end of a comet's tail, a breath let out, and the floor
-  under the ball, which is scenery.
+  going out: a trough, one strand passing behind the other, a bar between
+  beats. Only what should fade away goes all the way down: the end of a tail,
+  and the floor under the ball, which is scenery.
 - Nothing is bold. Bold smears dots into a blob, and in the terminal's own
   colours it brightens them.
 - The `ansi` theme has no shades to blend, so there a cell steps between its
@@ -161,7 +149,7 @@ painted five of its nine in plain white and grey.
 
 ### Retired names
 
-`blocks` and `line` are gone. `comet`, `dots`, `pulse` and `bars` are new
+`blocks`, `dots`, `line` and `pulse` are gone. `comet` and `bars` are new
 drawings under the names they had, while `gravity`, `wave` and `sparkle` are
 what they were at a gentler pace, but that the wave rolls one way now instead
 of there and back. A `spinner.json` that names a retired style still parses:
@@ -171,6 +159,10 @@ directory then starts as a new one does (*Applying a selection*), from the
 last choice made anywhere, or from the default if that names a retired style
 too. No retired name maps to a new one: what was chosen was a look, and none
 of these is it.
+
+The redrawn catalog first kept `pulse`, as a breathing orb, and `dots`, as
+three hopping in turn, and added a Newton's cradle, `cradle`. All three were
+dropped for how they looked.
 
 ## The `/spinner` picker
 
@@ -188,9 +180,9 @@ columns over this catalog — the preview sits **beside** the list, the
     helix     ⠶⣉⣉⠶⠶⣉⣉⠶      Gravity
     wave      ⠒⠉⠉⠒⠤⣀⣀⠤      A ball on a steady hop, wall to wall
   → gravity   ⣤⣀⣀⣀⣀⣀⣀⣀ ✓
-    cradle      ⣤⢠⡄⣤        ⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (0s · esc to interrupt)
-    sparkle   ·
-    (5/11)
+    sparkle   ·             ⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (0s · esc to interrupt)
+    comet     ⠃     ⠠⠤
+    (4/8)
 
   ↑/↓ to navigate · Type to search · Enter to choose · Esc to cancel
 ────────────────────────────────────────────────────────────────────────────────
@@ -208,9 +200,9 @@ On a narrower one the same preview stacks under the list:
     helix     ⠶⣉⣉⠶⠶⣉⣉⠶
     wave      ⠒⠉⠉⠒⠤⣀⣀⠤
   → gravity   ⣤⣀⣀⣀⣀⣀⣀⣀ ✓
-    cradle      ⣤⢠⡄⣤
     sparkle   ·
-    (5/11)
+    comet     ⠃     ⠠⠤
+    (4/8)
 
   Gravity
   A ball on a steady hop, wall to wall
@@ -229,7 +221,7 @@ type-to-search (matching names *and* descriptions, so `slow` finds the slow
 ones), the rows with the family's `→` and the bold name on the selection
 under the `❯`, every other row indented under it, a five-row window around
 the highlighted style over the `(n/total)` counter — where `↑`/`↓` rows
-would come and go and move the frame as the selection walks the eleven
+would come and go and move the frame as the selection walks the eight
 styles — `/theme`'s caption over the preview (the style's name as a bold
 title over its description in the frame's dim), and a hint led by the
 navigation — plus the thing a spinner picker exists for: the page is
@@ -420,7 +412,7 @@ wears it.
 
 ## Tests
 
-- `app/tests/spinner.rs` — the catalog (its eleven styles in order, a pace word
+- `app/tests/spinner.rs` — the catalog (its eight styles in order, a pace word
   in every description that only ever gets faster down the list; gravity the
   default, of the enum and of a fresh `App`; distinct bare-word names,
   `from_name` round-trip), the per-directory persistence format (the round
@@ -436,12 +428,10 @@ wears it.
   catalog, in every theme where a theme could break them; the speeds, measured
   off a minute of frames; each loop closing without a seam, a hundred thousand
   loops on as well; and what each style draws: the swell carried along, the
-  orb round and symmetric in time, the strands' mirror, the line unbroken, the
-  ball's exact frames at the walls and the apex over a whole floor, as long
-  against one wall as the other, the cradle's still middle, the star's twelve
-  frames and that none is an emoji, the hops in turn and the rest after them,
-  the comet's fall and its tail, the one arc and its length, the bars out of
-  step.
+  strands' mirror, the line unbroken, the ball's exact frames at the walls and
+  the apex over a whole floor, as long against one wall as the other, the
+  star's twelve frames and that none is an emoji, the comet's fall and its
+  tail, the one arc and its length, the bars out of step.
 - `ui/tests/status.rs` — the default line byte-identical to the gravity track
   at every phase (and opening with the ball on its floor), each style's first
   frame and its one separator space, and `render_live` wearing the session's

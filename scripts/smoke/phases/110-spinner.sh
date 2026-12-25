@@ -32,12 +32,12 @@ spin_open="$(tmux capture-pane -t "$S110" -p)"
 echo "==== Phase 110: the picker open (gravity — the default — highlighted, every row live) ===="
 printf '%s\n' "$spin_open"
 for expect in "Select spinner" "The status line's animation — saved for this directory" \
-	"→ gravity" "helix" "wave" "cradle" "sparkle" "(5/11)" \
+	"→ gravity" "helix" "wave" "sparkle" "comet" "(4/8)" \
 	"Gravity" "${VERB_TURN1}…" "esc to interrupt" "A ball on a steady hop, wall to wall" \
 	"↑/↓ to navigate · Type to search · Enter to choose · Esc to cancel"; do
 	expect_has "$spin_open" -F "$expect" "the open picker is missing '$expect'"
 done
-expect_lacks "$spin_open" -E "(^| )(tide|pulse|dots|comet|orbit|bars) " "the five-row window shows the styles past it"
+expect_lacks "$spin_open" -E "(^| )(tide|orbit|bars) " "the five-row window shows the styles past it"
 # A fresh config home has no `spinner.json`, so this is the catalog's default
 # (docs/screen/spinner.md): the open seats on gravity and gravity wears the ✓.
 if ! printf '%s\n' "$spin_open" | grep -F "→ gravity" | grep -qF "✓"; then
@@ -99,7 +99,7 @@ spin_wave="$(tmux capture-pane -t "$S110" -p)"
 echo "==== Phase 110: ↑ previews wave ===="
 printf '%s\n' "$spin_wave"
 expect_has "$spin_wave" -F "→ wave" "the marker did not follow the selection"
-expect_has "$spin_wave" -F "(4/11)" "the counter did not follow the selection"
+expect_has "$spin_wave" -F "(3/8)" "the counter did not follow the selection"
 expect_has "$spin_wave" -F "A steady wave rolling down the track" "the description did not follow the selection"
 spin_wave_preview="$(preview_spinner "$spin_wave")"
 if [ "$(braille_cells "$spin_wave_preview")" -ne 8 ] ||
@@ -120,40 +120,44 @@ if [ "$spin_preview_a" = "$spin_preview_b" ]; then
 	fail "the preview did not animate with no turn running"
 fi
 # Type-to-search matches descriptions too, which name a style's pace: `fast`
-# narrows the list to the four that are, dots first; Enter switches the style.
+# narrows the list to the three that are, comet first. End goes to the last of
+# them, and Enter switches the style.
 tmux send-keys -t "$S110" -l "fast"
 sleep 0.3
 spin_filtered="$(tmux capture-pane -t "$S110" -p)"
 echo "==== Phase 110: 'fast' leaves the fast ones ===="
 printf '%s\n' "$spin_filtered"
-for expect in "→ dots" "comet" "orbit" "bars" "(1/4)"; do
+for expect in "→ comet" "orbit" "bars" "(1/3)"; do
 	expect_has "$spin_filtered" -F "$expect" "'fast' did not narrow the list to the fast styles: '$expect' is missing"
 done
-expect_lacks "$spin_filtered" -E "(^| )(tide|pulse|helix|wave|gravity|cradle|sparkle) " "'fast' left slower styles listed"
+expect_lacks "$spin_filtered" -E "(^| )(tide|helix|wave|gravity|sparkle) " "'fast' left slower styles listed"
+tmux send-keys -t "$S110" End
+sleep 0.3
+expect_has "$(tmux capture-pane -t "$S110" -p)" -F "→ bars" "End did not go to the last match"
 tmux send-keys -t "$S110" Enter
 sleep 0.6
 spin_after="$(tmux capture-pane -t "$S110" -p)"
 echo "==== Phase 110: after Enter — the toast ===="
 printf '%s\n' "$spin_after"
-expect_has "$spin_after" -F "Spinner: dots" "the switch was not confirmed with a toast"
-if ! grep -qF '"spinner": "dots"' "$SPIN_CFG/spinner.json" 2>/dev/null; then
+expect_has "$spin_after" -F "Spinner: bars" "the switch was not confirmed with a toast"
+if ! grep -qF '"spinner": "bars"' "$SPIN_CFG/spinner.json" 2>/dev/null; then
 	fail "spinner.json was not written (or holds the wrong style)"
 fi
 # The very next turn's status line opens with the new style: capture mid
 # pre-stream pause (the 2 s startup delay is still running), where the line
-# shows the three balls, each at one of the heights of its hop, before the verb.
+# shows the five bars, each at one of its heights, before the verb.
 submit "$S110" "$USER_MSG"
 sleep 0.9
 spin_status="$(tmux capture-pane -t "$S110" -p | grep -F "esc to interrupt")"
-echo "==== Phase 110: the status line mid-pause wears dots ===="
+echo "==== Phase 110: the status line mid-pause wears bars ===="
 printf '%s\n' "$spin_status"
-expect_has "$spin_status" -E "^(⣤|⠶|⠛) (⣤|⠶|⠛) (⣤|⠶|⠛) ${VERB_TURN1}…" "the status line did not open with the three hopping dots"
+expect_has "$spin_status" -E "^(▁|▂|▃|▄|▅|▆|▇){5} ${VERB_TURN1}…" "the status line did not open with the five bars"
 wait_for 15 "$S110" -S -60 -- -F "$SETTLED_REPLY" # let the turn settle before quitting
 submit "$S110" "/quit"
 sleep 0.6
 tmux kill-session -t "$S110" 2>/dev/null
 # The persistence half: a fresh process against the same config home opens
-# the picker seated on dots, wearing the ✓ (the bootstrap seed).
+# the picker seated on bars, wearing the ✓ (the bootstrap seed).
 tmux new-session -d -s "$S110" -x 90 -y 30 "$APP_SPINNER"
 sleep 0.8
 tmux send-keys -t "$S110" -l "/spinner"
@@ -163,8 +167,8 @@ sleep 0.5
 spin_relaunch="$(tmux capture-pane -t "$S110" -p)"
 echo "==== Phase 110: a fresh launch keeps the saved style ===="
 printf '%s\n' "$spin_relaunch"
-expect_has "$spin_relaunch" -F "→ dots" "the saved style did not seat the highlight on dots after a relaunch"
-if ! printf '%s\n' "$spin_relaunch" | grep -F "→ dots" | grep -qF "✓"; then
+expect_has "$spin_relaunch" -F "→ bars" "the saved style did not seat the highlight on bars after a relaunch"
+if ! printf '%s\n' "$spin_relaunch" | grep -F "→ bars" | grep -qF "✓"; then
 	fail "the saved style does not wear the ✓ after a relaunch"
 fi
 tmux kill-session -t "$S110" 2>/dev/null

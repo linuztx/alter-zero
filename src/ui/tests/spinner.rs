@@ -224,13 +224,10 @@ fn each_style_loops_in_its_own_time_without_a_seam() {
     // frames its first seconds did.
     for (spinner, loop_ms) in [
         (Spinner::Tide, 3_400),
-        (Spinner::Pulse, 3_200),
         (Spinner::Helix, 4_000),
         (Spinner::Wave, 1_800),
         (Spinner::Gravity, 3_200),
-        (Spinner::Cradle, 1_600),
         (Spinner::Sparkle, 1_440),
-        (Spinner::Dots, 1_200),
         (Spinner::Comet, 1_056),
         (Spinner::Orbit, 1_800), // two laps: the arc grows on one, shrinks on the next
     ] {
@@ -327,44 +324,6 @@ fn the_tide_carries_one_swell_along_the_line() {
     assert!(
         (0.2..0.4).contains(&lights[0]),
         "the trough rests, and is still water: {lights:?}"
-    );
-}
-
-#[test]
-fn the_pulse_swells_into_an_orb_and_settles() {
-    const BREATH: u64 = 3_200;
-    assert_eq!(frame(Spinner::Pulse, 0), " ⠶ ", "breathed out");
-    assert_eq!(frame(Spinner::Pulse, BREATH / 2), "⢾⣿⡷", "breathed in");
-    let lit = |ms| {
-        dots(Spinner::Pulse, ms)
-            .concat()
-            .iter()
-            .filter(|&&on| on)
-            .count()
-    };
-    let mut last = 0;
-    for ms in (0..=BREATH / 2).step_by(20) {
-        assert!(lit(ms) >= last, "it only swells on the way in: {ms} ms");
-        last = lit(ms);
-        let orb = dots(Spinner::Pulse, ms);
-        assert!(orb.iter().eq(orb.iter().rev()), "round, left to right");
-        assert!(
-            orb.iter().all(|c| c[0] == c[3] && c[1] == c[2]),
-            "round, top to bottom"
-        );
-        assert_eq!(
-            spans(Spinner::Pulse, BREATH - ms),
-            spans(Spinner::Pulse, ms),
-            "the breath out retraces the breath in"
-        );
-    }
-    assert!(
-        lights(Spinner::Pulse, 0)[1] < 0.03,
-        "it settles to an ember"
-    );
-    assert!(
-        lights(Spinner::Pulse, BREATH / 2).iter().all(|&l| l > 0.97),
-        "and lights as it fills"
     );
 }
 
@@ -482,37 +441,6 @@ fn the_gravity_ball_is_against_either_wall_for_as_long() {
 }
 
 #[test]
-fn the_cradle_swings_its_ends_in_turn() {
-    const SWING: u64 = 1_600;
-    assert_eq!(frame(Spinner::Cradle, 0), "  ⣤⢠⡄⣤  ", "at rest");
-    assert_eq!(
-        frame(Spinner::Cradle, SWING / 4),
-        "⠛  ⢠⡄⣤  ",
-        "left end out"
-    );
-    assert_eq!(frame(Spinner::Cradle, SWING / 2), "  ⣤⢠⡄⣤  ", "the knock");
-    assert_eq!(
-        frame(Spinner::Cradle, SWING * 3 / 4),
-        "  ⣤⢠⡄  ⠛",
-        "right end out"
-    );
-    for ms in clock(SWING) {
-        let balls = dots(Spinner::Cradle, ms);
-        let resting = |col: usize| balls[col] == [false, false, true, true];
-        assert!(resting(7) && resting(8), "the middle never moves: {ms} ms");
-        assert!(
-            (resting(4) && resting(5)) || (resting(10) && resting(11)),
-            "only one end is ever out: {ms} ms"
-        );
-    }
-    let out = lights(Spinner::Cradle, SWING / 4);
-    assert!(
-        out[0] > 0.97 && out[3] < 0.4 && out[5] < 0.4,
-        "the swinging end is the lit one: {out:?}"
-    );
-}
-
-#[test]
 fn the_sparkle_opens_a_point_into_a_star_and_closes_it() {
     // A frame every 120 ms, out and back, so the point and the full star are
     // each held for two. What grows is the star: its colour holds.
@@ -537,26 +465,6 @@ fn no_star_is_an_emoji_as_well() {
     const EMOJI: &str = "✂✅✈✉✊✋✌✍✏✒✔✖✝✡✨✳✴❄❇❌❎❓❔❕❗❣❤➕➖➗➡➰➿";
     for star in SPINNER_SPARKLE_STARS {
         assert!(!EMOJI.contains(star), "{star:?}");
-    }
-}
-
-#[test]
-fn the_dots_hop_one_after_another_and_rest() {
-    assert_eq!(frame(Spinner::Dots, 0), "⣤ ⣤ ⣤", "all down");
-    for (first, top) in [(0, 210), (1, 360), (2, 510)] {
-        let drawn: Vec<char> = frame(Spinner::Dots, top).chars().collect();
-        let lights = lights(Spinner::Dots, top);
-        assert_eq!(drawn[first * 2], '⠛', "dot {first} tops out at {top} ms");
-        for other in (0..3).filter(|&other| other != first) {
-            assert_ne!(drawn[other * 2], '⠛', "alone: {drawn:?}");
-            assert!(
-                lights[first * 2] > lights[other * 2],
-                "and is the lit one: {lights:?}"
-            );
-        }
-    }
-    for ms in (720..1_200).step_by(16) {
-        assert_eq!(frame(Spinner::Dots, ms), "⣤ ⣤ ⣤", "a rest between rounds");
     }
 }
 

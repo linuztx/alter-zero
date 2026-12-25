@@ -1078,17 +1078,14 @@ fn the_default_status_line_is_the_gravity_track() {
 #[test]
 fn each_style_opens_the_line_with_its_own_first_frame() {
     // A turn opens on the style's first frame, one space before the verb
-    // whatever its width. An orb breathed out is narrower than its three
-    // cells, so it keeps the blank ones either side.
+    // whatever its width. An arc on one side of its ring leaves the cell on
+    // the other side blank, and keeps it.
     for (spinner, frame) in [
         (Spinner::Tide, "▁▂▄▆▇▆▄▂"),
-        (Spinner::Pulse, " ⠶ "),
         (Spinner::Helix, "⠶⣉⣉⠶⠶⣉⣉⠶"),
         (Spinner::Wave, "⠒⠉⠉⠒⠤⣀⣀⠤"),
         (Spinner::Gravity, "⣤⣀⣀⣀⣀⣀⣀⣀"),
-        (Spinner::Cradle, "  ⣤⢠⡄⣤  "),
         (Spinner::Sparkle, "·"),
-        (Spinner::Dots, "⣤ ⣤ ⣤"),
         (Spinner::Comet, "⠃     ⠠⠤"),
         (Spinner::Orbit, "⠊ "),
         (Spinner::Bars, "▁▁▁▁▁"),
@@ -1108,15 +1105,15 @@ fn render_live_wears_the_session_spinner_on_the_status_row() {
     // one thing `/spinner` exists to change — through the same renderer the
     // picker previews with.
     let mut app = App::new();
-    app.set_spinner(Spinner::Dots);
+    app.set_spinner(Spinner::Sparkle);
     app.begin_stream();
-    // 3.2 s: the third round's rest, every dot down again.
-    app.set_status_times(Duration::from_millis(3_200), None);
+    // 3 s: two twinkles and one frame more.
+    app.set_status_times(Duration::from_secs(3), None);
     let mut buf = buffer(60, 5); // status + gap + (two rules + one input)
     render_live(buf.area, &mut buf, &app);
     assert_eq!(
         row(&buf, 0, 60).trim_end(),
-        "⣤ ⣤ ⣤ Hatching… (3s · esc to interrupt)",
-        "the status row opens with the dots spinner"
+        "✢ Hatching… (3s · esc to interrupt)",
+        "the status row opens with the sparkle"
     );
 }
