@@ -1340,14 +1340,11 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
             // column its builder reports, else the `URL >` paste field.
             let (prompt, x) = match &menu.auth.client {
                 Some(form) => super::mcp_view::client_caret(form, area.width),
-                None => (
-                    super::theme::MCP_AUTH_PROMPT,
-                    cols(MODEL_INDENT)
-                        + cols(super::theme::MCP_AUTH_PROMPT)
-                        + cols(&menu.auth.input).min(usize::from(area.width).saturating_sub(
-                            cols(MODEL_INDENT) + cols(super::theme::MCP_AUTH_PROMPT) + 1,
-                        )),
-                ),
+                None => {
+                    let prompt = super::theme::MCP_AUTH_PROMPT;
+                    let shown = super::mcp_view::shown_redirect(&menu.auth.input, area.width);
+                    (prompt, cols(MODEL_INDENT) + cols(prompt) + cols(shown))
+                }
             };
             let x = area.x + (x.min(usize::from(area.width.saturating_sub(1))) as u16);
             let rows = u16::try_from(lines.len()).unwrap_or(u16::MAX);

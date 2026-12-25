@@ -543,6 +543,129 @@ fn every_search_line_keeps_the_end_of_a_long_query_at_its_caret() {
     }
 }
 
+/// Every field the app takes text in, empty, on the page it belongs to. A
+/// new one joins this list.
+fn empty_fields() -> Vec<(&'static str, App)> {
+    use super::{ask_view, login_view, mcp_view, permission_view, secrets_view};
+    use crate::app::{GoalPage, PluginsPage, TokenAsk};
+    use crate::permission::PermissionKind;
+    use KeyCode::{Char, Enter, Tab};
+
+    let opened = |open: fn(&mut App)| {
+        let mut app = App::new();
+        open(&mut app);
+        app
+    };
+    let press = |mut app: App, keys: &[KeyCode]| {
+        for &code in keys {
+            app.on_key(KeyEvent::new(code, KeyModifiers::NONE));
+        }
+        app
+    };
+    let asked = |question, key| {
+        let mut app = App::new();
+        ask_view::open(&mut app, vec![question]);
+        press(app, &[Char(key)])
+    };
+    let mut token = login_view::login_app_server("lmstudio");
+    login_view::server_mut(&mut token).token_for = Some(TokenAsk {
+        host: "gpu-box".into(),
+        reason: "It wants an API token.".into(),
+    });
+    let client = || mcp_view::client_form_app(&mcp_view::client_request());
+    let write = permission_view::request(PermissionKind::Write, "hello.py", "+hi");
+    vec![
+        ("the message", App::new()),
+        ("a goal", opened(|app| app.goal_page = Some(GoalPage::Edit))),
+        (
+            "Ctrl+R",
+            opened(|app| {
+                app.on_key(KeyEvent::new(Char('r'), KeyModifiers::CONTROL));
+            }),
+        ),
+        (
+            "/model",
+            opened(|app| {
+                app.open_model_picker("x");
+                app.set_models(three_models());
+            }),
+        ),
+        ("/settings", opened(App::open_settings)),
+        (
+            "/skills",
+            opened(|app| {
+                app.open_skills_menu(Vec::new(), Default::default(), true, Vec::new());
+            }),
+        ),
+        ("/theme", opened(App::open_theme_picker)),
+        ("/mascot", opened(App::open_mascot_picker)),
+        ("/spinner", opened(App::open_spinner_picker)),
+        (
+            "/plugins",
+            opened(|app| app.open_plugins_menu(true, Default::default())),
+        ),
+        (
+            "a marketplace",
+            opened(|app| {
+                app.open_plugins_menu(true, Default::default());
+                app.plugins_menu.as_mut().expect("open").page = PluginsPage::Add;
+            }),
+        ),
+        ("/login's accounts", login_app_subscription()),
+        ("/login's providers", login_app_provider()),
+        ("/login's servers", login_view::login_app_local()),
+        ("an API key", login_view::login_app_key()),
+        ("an address", login_view::login_app_server("lmstudio")),
+        ("an access token", token),
+        (
+            "/logout",
+            opened(|app| app.open_logout(Vec::new(), "~/.alter-zero/.env")),
+        ),
+        (
+            "a redirect URL",
+            press(mcp_view::mcp_app(), &[Enter, Enter]),
+        ),
+        ("an OAuth client's id", client()),
+        ("an OAuth client's next field", press(client(), &[Tab])),
+        ("an OAuth client's last field", press(client(), &[Tab, Tab])),
+        (
+            "a secret's name",
+            press(secrets_view::form_with("", ""), &[Tab, Tab]),
+        ),
+        ("a secret's value", secrets_view::form_with("KEY", "")),
+        (
+            "a secret's context",
+            press(secrets_view::form_with("KEY", ""), &[Tab]),
+        ),
+        ("an answer", asked(ask_view::coffee_question(), '4')),
+        ("a note", asked(ask_view::preview_question(), 'n')),
+        ("feedback", press(permission_view::app_with(write), &[Tab])),
+    ]
+}
+
+#[test]
+fn every_field_keeps_its_caret_off_the_edge() {
+    // The row that is exactly full is the one that goes wrong, so the text
+    // goes in a character at a time (`docs/input/textarea.md` *The edge of
+    // the field*). Under 26 columns a note has no room beside its preview.
+    let widths = [26_u16, 40, 87];
+    for (what, mut app) in empty_fields() {
+        for (i, c) in LONG_TEXT.char_indices() {
+            app.on_paste(&c.to_string());
+            assert!(cursor_visible(&app), "{what} is typed into");
+            for width in widths {
+                let (x, _) = cursor_position(Rect::new(0, 0, width, 40), &app);
+                assert!(x + 1 < width, "{what} at {width}, {} typed", i + 1);
+            }
+        }
+        for width in widths {
+            let (field, x) = painted_caret_row(&app, width);
+            let under = field.chars().nth(usize::from(x));
+            assert_eq!(under, Some(' '), "{what} at {width}: {field:?}");
+        }
+    }
+}
+
 #[test]
 fn all_failed_picker_height_covers_each_error_row() {
     let mut app = App::new();

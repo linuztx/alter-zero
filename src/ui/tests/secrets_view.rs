@@ -41,7 +41,7 @@ fn open_with(secrets: &[(&str, &str)]) -> App {
 }
 
 /// A new-secret form with `name` typed and `value` in the value field.
-fn form_with(name: &str, value: &str) -> App {
+pub(super) fn form_with(name: &str, value: &str) -> App {
     let mut app = open_with(&[]);
     press(&mut app, KeyCode::Enter);
     type_in(&mut app, name);
@@ -309,6 +309,12 @@ fn the_form_shows_the_cursor_at_the_end_of_the_focused_field() {
         (SECRETS_FIELD_COL + 3, value_row),
         "one mask glyph per character typed"
     );
+}
+
+#[test]
+fn a_long_value_keeps_its_caret_off_the_edge() {
+    let app = form_with("KEY", LONG_TEXT);
+    assert_field_ends_at_its_caret("the value", &app, "•••••");
 }
 
 #[test]

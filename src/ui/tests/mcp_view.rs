@@ -69,7 +69,7 @@ fn snapshot(name: &str, scope: McpScope, status: McpServerStatus) -> McpServerSn
     }
 }
 
-fn mcp_app() -> App {
+pub(super) fn mcp_app() -> App {
     let mut app = App::new();
     app.open_mcp_menu(vec![
         snapshot("linear", McpScope::Project, McpServerStatus::NeedsAuth),
@@ -751,6 +751,15 @@ fn the_menu_hides_the_cursor_seated_on_the_selection_and_auth_brings_it_back() {
     app.on_key(key(KeyCode::Enter)); // Authenticate
     assert_eq!(app.mcp_menu.as_ref().unwrap().page, McpPage::Auth);
     assert!(crate::ui::cursor_visible(&app));
+}
+
+#[test]
+fn a_long_redirect_url_leaves_its_caret_a_cell() {
+    let mut app = mcp_app();
+    app.on_key(key(KeyCode::Enter)); // linear
+    app.on_key(key(KeyCode::Enter)); // Authenticate
+    app.on_paste(LONG_TEXT);
+    assert_field_ends_at_its_caret("the redirect URL", &app, "-6789");
 }
 
 #[test]
@@ -1486,7 +1495,7 @@ fn a_failed_sign_in_shows_its_whole_reason_and_how_to_retry() {
 // --- the client form (`docs/extensions/mcp.md` *Pre-registered clients*) ---
 
 /// What a sign-in with no client to present asks for.
-fn client_request() -> McpClientRequest {
+pub(super) fn client_request() -> McpClientRequest {
     McpClientRequest {
         issuer: "https://login.example.com".to_string(),
         client_id: None,
@@ -1520,7 +1529,7 @@ fn the_redirect_uri_is_drawn_like_the_issuer_not_in_the_accent() {
 }
 
 /// linear's auth page turned into the client form over `request`.
-fn client_form_app(request: &McpClientRequest) -> App {
+pub(super) fn client_form_app(request: &McpClientRequest) -> App {
     let mut app = mcp_app();
     app.on_key(key(KeyCode::Enter)); // linear
     app.on_key(key(KeyCode::Enter)); // Authenticate

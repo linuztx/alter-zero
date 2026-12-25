@@ -242,8 +242,8 @@ fn field_line(
     clamp_spans(spans, width as usize)
 }
 
-/// A text field's rows — its text wrapped to the field (one column kept for
-/// the caret, `text_field_width`), or the dim `empty` hint — and the caret's
+/// A text field's rows — its text wrapped to the field
+/// ([`text_field_width`]), or the dim `empty` hint — and the caret's
 /// `(column, row)` within them.
 fn text_rows(
     area: &TextArea,
@@ -323,9 +323,8 @@ fn form_blocks(form: &SecretForm, width: u16) -> Vec<Block> {
         fields.push(field_line(None, false, preview, width));
     }
 
-    // The value: never its text — one dot per character typed, capped at
-    // the field (one column kept for the caret), so a keystroke shows
-    // without the value being readable.
+    // The value: never its text — one dot per character typed, as many as
+    // the field holds, so a keystroke shows without the value being readable.
     let typed = form.value.char_count();
     let (rows, seat) = if typed == 0 {
         let hint = if form.original.is_some() {
@@ -341,7 +340,8 @@ fn form_blocks(form: &SecretForm, width: u16) -> Vec<Block> {
             (0, 0),
         )
     } else {
-        let shown = typed.min(room.saturating_sub(1).max(1));
+        let field = text_field_width(u16::try_from(room).unwrap_or(u16::MAX));
+        let shown = typed.min(usize::from(field));
         let mask: String = std::iter::repeat_n(LOGIN_MASK_CHAR, shown).collect();
         (vec![vec![Span::styled(mask, ink)]], (shown, 0))
     };

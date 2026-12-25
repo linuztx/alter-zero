@@ -6,7 +6,7 @@
 //! prompts (`docs/extensions/mcp-prompts.md`), plus the OAuth page.
 
 use super::inline::wrap_inline;
-use super::layout::text_field_width;
+use super::layout::{field_tail, text_field_width};
 use super::menu::centered_window;
 use super::model_view::{
     linked_segments, model_linked_rows, model_rule, model_url_rows, whole_url_run,
@@ -1220,6 +1220,13 @@ fn lookup_lines(server: &McpServerSnapshot, width: u16) -> Vec<Line<'static>> {
     lines
 }
 
+/// What the `URL >` field shows of the redirect URL pasted into it: the end
+/// of one too long for the row ([`field_tail`]). The caret's seat reads it
+/// too.
+pub(super) fn shown_redirect(input: &str, width: u16) -> &str {
+    field_tail(input, cols(MODEL_INDENT) + cols(MCP_AUTH_PROMPT), width)
+}
+
 /// The OAuth page: the flow's narration, the authorize URL (`c` to copy),
 /// and the `URL >` paste-the-redirect fallback — or, while the sign-in
 /// waits on the user for an OAuth client, the client form; or, while the
@@ -1260,23 +1267,13 @@ fn auth_lines(menu: &McpMenu, server: &McpServerSnapshot, width: u16) -> Vec<Lin
     lines.extend(dim_wrapped(MCP_AUTH_PASTE_NOTE, width));
     // The `URL > {input}` field — the caret parks at its end
     // (`cursor_position`'s branch), so it reads as the one typable line.
-    let field_room = (width as usize)
-        .saturating_sub(cols(MODEL_INDENT) + cols(MCP_AUTH_PROMPT))
-        .max(1);
-    let shown: String = if cols(&menu.auth.input) > field_room {
-        // Keep the tail — the interesting end of a long pasted URL.
-        let mut tail = menu.auth.input.clone();
-        while cols(&tail) > field_room {
-            tail.remove(0);
-        }
-        tail
-    } else {
-        menu.auth.input.clone()
-    };
     lines.push(Line::from(vec![
         Span::raw(MODEL_INDENT),
         Span::styled(MCP_AUTH_PROMPT, Style::new().fg(model_meta_color())),
-        Span::styled(shown, Style::new().fg(ai_color())),
+        Span::styled(
+            shown_redirect(&menu.auth.input, width).to_string(),
+            Style::new().fg(ai_color()),
+        ),
     ]));
     if menu.auth.submitted {
         lines.push(dim_line(MCP_AUTH_SUBMITTED, width));

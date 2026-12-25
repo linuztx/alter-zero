@@ -12,7 +12,7 @@ use super::*;
 use crate::permission::{PermissionKind, PermissionRequest};
 use crate::stream::{AgentSpec, ToolCallSummary};
 
-fn request(kind: PermissionKind, target: &str, body: &str) -> PermissionRequest {
+pub(super) fn request(kind: PermissionKind, target: &str, body: &str) -> PermissionRequest {
     PermissionRequest {
         id: "perm_0".to_string(),
         kind,
@@ -26,7 +26,7 @@ fn request(kind: PermissionKind, target: &str, body: &str) -> PermissionRequest 
 }
 
 /// An app with `request` open, ready to render.
-fn app_with(request: PermissionRequest) -> App {
+pub(super) fn app_with(request: PermissionRequest) -> App {
     let mut app = App::new();
     app.open_permission(request);
     app
