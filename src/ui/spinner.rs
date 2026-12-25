@@ -33,9 +33,7 @@ pub(super) fn spinner_spans(spinner: Spinner, elapsed: Duration) -> Vec<Span<'st
         Spinner::Tide => tide(elapsed),
         Spinner::Ripple => ripple(elapsed),
         Spinner::Helix => helix(elapsed),
-        Spinner::Wave => wave(elapsed),
         Spinner::Sparkle => sparkle(elapsed),
-        Spinner::Orbit => orbit(elapsed),
         Spinner::Gravity => gravity(elapsed),
         Spinner::Heartbeat => heartbeat(elapsed),
         Spinner::Comet => comet(elapsed),
@@ -159,10 +157,10 @@ impl<const CELLS: usize> Track<CELLS> {
 
     /// A ball two dots square, its left column at `col` and `lift` dots off
     /// the floor.
-    fn ball(&mut self, col: usize, lift: usize, color: Option<Color>) {
+    fn ball(&mut self, col: usize, lift: usize, color: Color) {
         for dx in 0..2 {
             for dy in 0..2 {
-                self.dot(col + dx, Self::FLOOR - lift - dy, color);
+                self.dot(col + dx, Self::FLOOR - lift - dy, Some(color));
             }
         }
     }
@@ -187,16 +185,6 @@ impl<const CELLS: usize> Track<CELLS> {
     }
 }
 
-/// One wave as long as the track, `rolled` of its length along: how high it
-/// stands at dot column `col`, from -1 in the trough to 1 on the crest, and
-/// the dot row nearest that.
-fn undulation(col: usize, rolled: f32) -> (f32, usize) {
-    let cols = Track::<SPINNER_TRACK_CELLS>::COLS as f32;
-    let floor = Track::<SPINNER_TRACK_CELLS>::FLOOR as f32;
-    let height = (TAU * ((col as f32 + 0.5) / cols - rolled)).sin();
-    (height, ((1.0 - height) / 2.0 * floor).round() as usize)
-}
-
 /// `count` **block bars** side by side, each `height(bar)` tall: from 0, the
 /// lowest bar, so the row never has a hole in it, to 1, [`SPINNER_BLOCK_BARS`]'
 /// `crest`th. The higher a bar stands, the brighter it glows.
@@ -219,14 +207,19 @@ fn tide(elapsed: Duration) -> Vec<Span<'static>> {
     })
 }
 
-/// `helix`: two strands turning about the line, each the other's mirror,
-/// brightest where they stand furthest apart and dimmest where they cross.
+/// `helix`: two strands turning about the line, each one wave as long as the
+/// track and the other's mirror, brightest where they stand furthest apart
+/// and dimmest where they cross.
 fn helix(elapsed: Duration) -> Vec<Span<'static>> {
     let mut track = Track::<SPINNER_TRACK_CELLS>::new();
+    let cols = Track::<SPINNER_TRACK_CELLS>::COLS;
+    let floor = Track::<SPINNER_TRACK_CELLS>::FLOOR;
     let turned = phase(elapsed, SPINNER_HELIX_PERIOD);
-    for col in 0..Track::<SPINNER_TRACK_CELLS>::COLS {
-        let (height, row) = undulation(col, turned);
-        for strand in [row, Track::<SPINNER_TRACK_CELLS>::FLOOR - row] {
+    for col in 0..cols {
+        // From 1 on the crest to -1 in the trough, and the dot row nearest.
+        let height = (TAU * ((col as f32 + 0.5) / cols as f32 - turned)).sin();
+        let row = ((1.0 - height) / 2.0 * floor as f32).round() as usize;
+        for strand in [row, floor - row] {
             track.light(col, strand, dimmed(height * height));
         }
     }
@@ -266,18 +259,6 @@ fn ripple(elapsed: Duration) -> Vec<Span<'static>> {
     track.spans()
 }
 
-/// `wave`: one line of dots, a whole wave long, rolling down the track. It
-/// shines on its crest and is low in its trough.
-fn wave(elapsed: Duration) -> Vec<Span<'static>> {
-    let mut track = Track::<SPINNER_TRACK_CELLS>::new();
-    let rolled = phase(elapsed, SPINNER_WAVE_PERIOD);
-    for col in 0..Track::<SPINNER_TRACK_CELLS>::COLS {
-        let (height, row) = undulation(col, rolled);
-        track.light(col, row, dimmed((1.0 + height) / 2.0));
-    }
-    track.spans()
-}
-
 /// `sparkle`: a star opening from a point to full bloom and closing the way
 /// it opened. What grows is the star: its light holds.
 fn sparkle(elapsed: Duration) -> Vec<Span<'static>> {
@@ -308,35 +289,8 @@ fn gravity(elapsed: Duration) -> Vec<Span<'static>> {
         header_gradient_end(),
         col as f32 / reach,
     );
-    track.ball(col, lift, Some(color));
+    track.ball(col, lift, color);
     track.spans()
-}
-
-/// `orbit`: a planet holding still near one end of a long path and a moon
-/// going round it, the last places it was glowing behind it.
-fn orbit(elapsed: Duration) -> Vec<Span<'static>> {
-    let mut track = Track::<SPINNER_ORBIT_CELLS>::new();
-    track.ball(SPINNER_ORBIT_PLANET, 1, None);
-    for (ago, light) in SPINNER_ORBIT_TRAIL {
-        // A lap on, so the trail reaches back before the turn began.
-        let (col, row) = moon(elapsed + SPINNER_ORBIT_PERIOD - ago);
-        track.light(col, row, light);
-    }
-    track.spans()
-}
-
-/// The dot of its path the moon is on at `elapsed`, each held for as long as
-/// [`SPINNER_ORBIT_STAY`] says.
-fn moon(elapsed: Duration) -> (usize, usize) {
-    let mut ms = into_cycle(elapsed, SPINNER_ORBIT_PERIOD);
-    for dot in SPINNER_ORBIT_PATH {
-        let stay = SPINNER_ORBIT_STAY[dot.0];
-        if ms < stay {
-            return dot;
-        }
-        ms -= stay;
-    }
-    SPINNER_ORBIT_PATH[0]
 }
 
 /// `heartbeat`: a monitor's trace. The pen draws the beat across the line,

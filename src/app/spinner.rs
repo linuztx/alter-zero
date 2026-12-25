@@ -38,13 +38,8 @@ pub enum Spinner {
     Ripple,
     /// Two strands of dots turning round each other.
     Helix,
-    /// One line of dots rolling down the track.
-    Wave,
     /// A star opening from a point to full bloom and closing again.
     Sparkle,
-    /// A moon going round a still planet, lingering far out and whipping
-    /// past close in.
-    Orbit,
     /// A ball hopping along a braille track and bouncing off both walls. The
     /// default: what a session with no `spinner.json` entry opens with.
     #[default]
@@ -62,13 +57,11 @@ pub enum Spinner {
 
 impl Spinner {
     /// Every style, in the order the `/spinner` picker lists them.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 9] = [
         Self::Tide,
         Self::Ripple,
         Self::Helix,
-        Self::Wave,
         Self::Sparkle,
-        Self::Orbit,
         Self::Gravity,
         Self::Heartbeat,
         Self::Comet,
@@ -83,9 +76,7 @@ impl Spinner {
             Self::Tide => "tide",
             Self::Ripple => "ripple",
             Self::Helix => "helix",
-            Self::Wave => "wave",
             Self::Sparkle => "sparkle",
-            Self::Orbit => "orbit",
             Self::Gravity => "gravity",
             Self::Heartbeat => "heartbeat",
             Self::Comet => "comet",
@@ -104,9 +95,7 @@ impl Spinner {
             Self::Tide => "A slow swell rolling through, crest after crest",
             Self::Ripple => "A drop on still water, its ring slow to fade",
             Self::Helix => "Two strands in a slow twist round each other",
-            Self::Wave => "A steady wave rolling down the line",
             Self::Sparkle => "A star in a steady twinkle, opening and closing",
-            Self::Orbit => "A moon on a steady orbit, quickest up close",
             Self::Gravity => "A ball hopping wall to wall at a steady pace",
             Self::Heartbeat => "A steady pulse traced across a monitor",
             Self::Comet => "A fast comet falling, its tail burning out",

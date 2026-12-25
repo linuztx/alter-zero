@@ -16,11 +16,11 @@ release heading when a version is cut.
 
 - **Spinners that move like what they draw.** The styles in `/spinner` all
   hurried, whatever they drew. Now each keeps its own pace: `tide`, `ripple`
-  and `helix` are slow, `wave`, `sparkle`, `orbit`, `gravity` and `heartbeat`
-  are steady, and `comet`, `whirl` and `bars` are fast. Six of them are new,
-  and `comet`, `wave`, `sparkle` and `bars` are drawn again from scratch.
-  What moves wears your theme's colours and what rests is dim. Type `slow`,
-  `steady` or `fast` in the picker to list one group.
+  and `helix` are slow, `sparkle`, `gravity` and `heartbeat` are steady, and
+  `comet`, `whirl` and `bars` are fast. Five of them are new, and `comet`,
+  `sparkle` and `bars` are drawn again from scratch. What moves wears your
+  theme's colours and what rests is dim. Type `slow`, `steady` or `fast` in
+  the picker to list one group.
   [Change how it looks](docs/guides/configuration.md#change-how-it-looks)
 
 - **A mark where each turn ends.** The line that sums up a finished turn now
@@ -31,9 +31,9 @@ release heading when a version is cut.
 
 ### Removed
 
-- **The `dots`, `blocks`, `pulse` and `line` spinners.** If you had picked
-  one of them, you are back on the last style you chose in any folder, or on
-  `gravity`, which is still the default.
+- **The `wave`, `dots`, `blocks`, `pulse` and `line` spinners.** If you had
+  picked one of them, you are back on the last style you chose in any folder,
+  or on `gravity`, which is still the default.
 
 ### Fixed
 

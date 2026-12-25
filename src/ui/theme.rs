@@ -3251,8 +3251,8 @@ pub(super) fn spinner_ember_color() -> Color {
 }
 
 /// The share of the wash a moving part keeps at its dimmest: a bar at its
-/// lowest, a strand where it crosses the other, a wave in its trough. Well
-/// under the crest, and still in sight in the themes with the faintest ember.
+/// lowest, a strand where it crosses the other. Well under the crest, and
+/// still in sight in the themes with the faintest ember.
 pub(super) const SPINNER_LOW_LIGHT: f32 = 0.3;
 
 /// The block bars `tide` and `bars` stand up, an eighth of a cell a step.
@@ -3290,10 +3290,6 @@ pub(super) const SPINNER_RIPPLE_HALF_WIDTH: f32 = 2.25;
 /// the drop fell from. It sinks to nothing as it runs.
 pub(super) const SPINNER_RIPPLE_HEIGHT: f32 = 3.0;
 
-/// `wave` — how long its line takes to roll its own length, which is the
-/// whole track's.
-pub(super) const SPINNER_WAVE_PERIOD: Duration = Duration::from_millis(1800);
-
 /// `sparkle` — a star from a point to full bloom, all of them single-width.
 /// `✲` and not `✳`, which some terminals draw as an emoji two columns wide.
 /// A finished turn's line opens on the fifth, dim ([`SUMMARY_MARK`]).
@@ -3309,55 +3305,6 @@ pub(super) const SPINNER_GRAVITY_SWEEP: Duration = Duration::from_millis(2400);
 /// One hop of the `gravity` ball, floor to floor — four per round trip, so it
 /// touches down exactly as it meets each wall.
 pub(super) const SPINNER_GRAVITY_HOP: Duration = Duration::from_millis(600);
-
-/// `orbit` — the cells of its picture.
-pub(super) const SPINNER_ORBIT_CELLS: usize = 5;
-
-/// One lap of the `orbit`'s moon.
-pub(super) const SPINNER_ORBIT_PERIOD: Duration = Duration::from_millis(2400);
-
-/// The left dot column of the planet, which sits near the path's near end as
-/// a sun sits at one focus of an ellipse.
-pub(super) const SPINNER_ORBIT_PLANET: usize = 2;
-
-/// The moon's path, dot by dot (column, row), clockwise from the top left.
-pub(super) const SPINNER_ORBIT_PATH: [(usize, usize); 20] = [
-    (1, 0),
-    (2, 0),
-    (3, 0),
-    (4, 0),
-    (5, 0),
-    (6, 0),
-    (7, 0),
-    (8, 0),
-    (9, 1),
-    (9, 2),
-    (8, 3),
-    (7, 3),
-    (6, 3),
-    (5, 3),
-    (4, 3),
-    (3, 3),
-    (2, 3),
-    (1, 3),
-    (0, 2),
-    (0, 1),
-];
-
-/// How long the moon stays on a dot of its path, in milliseconds by the
-/// dot's column. Kepler's second law: it sweeps equal areas in equal times,
-/// so each stay is the area between that dot and the planet, and the moon
-/// lingers far out and whips by close in. A lap of them is a
-/// [`SPINNER_ORBIT_PERIOD`].
-pub(super) const SPINNER_ORBIT_STAY: [usize; 10] = [132, 108, 72, 72, 72, 72, 72, 72, 204, 324];
-
-/// The moon and the trail behind it: how long ago it was there, and how much
-/// of its light is left. The oldest first, so the moon itself is drawn last.
-pub(super) const SPINNER_ORBIT_TRAIL: [(Duration, f32); 3] = [
-    (Duration::from_millis(144), 0.4),
-    (Duration::from_millis(72), 0.7),
-    (Duration::ZERO, 1.0),
-];
 
 /// `heartbeat` — one sweep of the pen, and so one beat: fifty a minute, a
 /// heart at rest.

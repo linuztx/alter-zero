@@ -10,9 +10,8 @@ use crate::app::{Spinner, Theme};
 use crate::ui::palette::with_theme;
 use crate::ui::spinner::spinner_spans;
 use crate::ui::theme::{
-    SPINNER_ORBIT_PATH, SPINNER_ORBIT_STAY, SPINNER_SPARKLE_STARS, STATUS_FRAME_INTERVAL,
-    header_gradient_at, header_gradient_end, header_gradient_start, spinner_ember_color,
-    status_detail_color, status_done_color,
+    SPINNER_SPARKLE_STARS, STATUS_FRAME_INTERVAL, header_gradient_at, header_gradient_end,
+    header_gradient_start, spinner_ember_color, status_detail_color, status_done_color,
 };
 use crate::ui::wrap::cols;
 
@@ -82,18 +81,6 @@ fn ink(glyph: char) -> usize {
             None => dots(&glyph.to_string()).len(),
         },
     }
-}
-
-/// The dots of a ball two dots square whose left column is `col` and whose
-/// bottom row is `bottom`.
-fn ball(col: usize, bottom: usize) -> BTreeSet<(usize, usize)> {
-    [
-        (col, bottom - 1),
-        (col + 1, bottom - 1),
-        (col, bottom),
-        (col + 1, bottom),
-    ]
-    .into()
 }
 
 /// How bright `color` is, as the sum of its channels. The tests that read it
@@ -206,12 +193,12 @@ fn no_style_stands_still_long_enough_to_look_stuck() {
 
 #[test]
 fn the_low_part_of_a_moving_shape_stays_in_sight() {
-    // A trough, a strand behind the other and a bar between beats dim without
-    // going out. One Dark has one of the faintest embers, and on a fifth of
-    // the light the bottom of a wave was lost there, so its line fell into
-    // pieces. Three tenths, give or take the rounding of a colour.
+    // A trough, a strand crossing the other and a bar between beats dim
+    // without going out. One Dark has one of the faintest embers, and a fifth
+    // of the light stood barely 2:1 against its background there. Three
+    // tenths, give or take the rounding of a colour.
     with_theme(Theme::OneDark, || {
-        for spinner in [Spinner::Tide, Spinner::Helix, Spinner::Wave, Spinner::Bars] {
+        for spinner in [Spinner::Tide, Spinner::Helix, Spinner::Bars] {
             for ms in draws() {
                 let spans = spans(spinner, ms);
                 for (cell, span) in spans.iter().enumerate() {
@@ -331,9 +318,7 @@ fn every_cycle_closes_without_a_seam_however_long_the_turn_has_run() {
         (Spinner::Tide, 3_400),
         (Spinner::Ripple, 2_800),
         (Spinner::Helix, 4_000),
-        (Spinner::Wave, 1_800),
         (Spinner::Sparkle, 1_440),
-        (Spinner::Orbit, 2_400),
         (Spinner::Gravity, 2_400),
         (Spinner::Heartbeat, 1_200),
         (Spinner::Comet, 1_056),
@@ -505,36 +490,6 @@ fn the_ripple_lands_and_spreads_to_both_walls_sinking_into_the_water() {
 // ===== steady =====
 
 #[test]
-fn the_wave_is_one_line_rolling_one_way() {
-    for ms in (10..1_800).step_by(90) {
-        let now = dots(&frame(Spinner::Wave, ms));
-        let rows: Vec<usize> = now.iter().map(|dot| dot.1).collect();
-        assert_eq!(rows.len(), 16, "one dot a column at {ms} ms: {now:?}");
-        for (col, row) in rows.iter().enumerate() {
-            // The last column runs on into the first: the line is one whole
-            // wave long.
-            assert!(
-                row.abs_diff(rows[(col + 1) % 16]) <= 1,
-                "the line never breaks: at {ms} ms {now:?}"
-            );
-        }
-        let rolled: BTreeSet<_> = now
-            .iter()
-            .map(|&(col, row)| ((col + 2) % 16, row))
-            .collect();
-        assert_eq!(
-            dots(&frame(Spinner::Wave, ms + 225)),
-            rolled,
-            "a cell on from {ms} ms"
-        );
-    }
-    // Lit along the crest, low in the trough.
-    let spans = spans(Spinner::Wave, 0);
-    let glow = |cell: usize| light(spans[cell].style.fg);
-    assert!(glow(1) > glow(3) && glow(3) > glow(5), "{spans:?}");
-}
-
-#[test]
 fn the_sparkle_opens_a_point_into_a_star_and_closes_it() {
     // Out and back a step at a time, so the point and the full bloom are
     // each held for two. What grows is the star: its light holds.
@@ -647,39 +602,6 @@ fn the_gravity_ball_wears_the_gradient_over_a_dim_floor() {
         "⣤ ",
         "the last cell carries the separator space"
     );
-}
-
-#[test]
-fn the_moon_lingers_far_out_and_whips_past_the_planet() {
-    // Kepler's second law on a path of dots: the planet sits near one end
-    // and the moon spends its time at the other.
-    let planet = ball(2, 2);
-    let mut lit_for = std::collections::BTreeMap::new();
-    for ms in 0..2_400 {
-        let lit = dots(&frame(Spinner::Orbit, ms));
-        assert!(lit.is_superset(&planet), "the planet holds still: {ms} ms");
-        for dot in &lit - &planet {
-            *lit_for.entry(dot).or_insert(0) += 1;
-        }
-    }
-    assert_eq!(lit_for.len(), 20, "it goes all the way round: {lit_for:?}");
-    let stays = SPINNER_ORBIT_PATH.map(|(col, _)| SPINNER_ORBIT_STAY[col]);
-    assert_eq!(stays.iter().sum::<usize>(), 2_400, "its stays are one lap");
-    for far in [(9, 1), (9, 2)] {
-        for near in [(2, 0), (3, 0), (2, 3), (3, 3)] {
-            assert!(
-                lit_for[&far] > 2 * lit_for[&near],
-                "{far:?} for {} ms, {near:?} for {} ms",
-                lit_for[&far],
-                lit_for[&near]
-            );
-        }
-    }
-    // At its farthest the moon is alone at the end of its path, lit, and the
-    // planet it left behind is dim.
-    let far_out = spans(Spinner::Orbit, 1_200);
-    assert_eq!(far_out[1].style.fg, Some(status_detail_color()));
-    assert_eq!(far_out[4].style.fg, Some(header_gradient_end()));
 }
 
 #[test]

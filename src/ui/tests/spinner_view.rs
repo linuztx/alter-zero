@@ -124,11 +124,11 @@ fn the_page_is_titled_and_its_five_rows_wear_the_pickers_arrow() {
             .expect("the search line");
         assert_eq!(texts[search + 1], "", "a gap under it: {texts:#?}");
         let first = search + 2;
-        assert!(texts[first].starts_with("    sparkle "), "{texts:#?}");
+        assert!(texts[first].starts_with("    helix "), "{texts:#?}");
         assert!(texts[first + 2].starts_with("  → gravity "), "{texts:#?}");
         assert!(texts[first + 4].starts_with("    comet "), "{texts:#?}");
         assert!(
-            texts[first + 5].starts_with(&format!("    (7/{})", Spinner::ALL.len())),
+            texts[first + 5].starts_with(&format!("    (5/{})", Spinner::ALL.len())),
             "the counter closes the five rows: {texts:#?}"
         );
         assert_eq!(
@@ -160,7 +160,7 @@ fn the_page_is_framed_with_search_rows_preview_and_hint() {
             texts[4], "  ❯",
             "the ❯ search line under the header: {texts:#?}"
         );
-        for name in ["sparkle", "orbit", "gravity", "heartbeat", "comet"] {
+        for name in ["helix", "sparkle", "gravity", "heartbeat", "comet"] {
             row_for(&texts, name);
         }
         assert!(
@@ -188,7 +188,7 @@ fn the_page_is_framed_with_search_rows_preview_and_hint() {
             "the key hint leads with navigation: {texts:#?}"
         );
         assert!(
-            texts.iter().any(|t| t.contains("(7/11)")),
+            texts.iter().any(|t| t.contains("(5/9)")),
             "the (n/total) counter says where the window stands: {texts:#?}"
         );
     }
@@ -200,7 +200,7 @@ fn rows_wear_the_pickers_marker_and_indent() {
     // the accent `→` and the bold name; every other row keeps the marker's
     // width blank, so the names line up under it.
     let mut app = open_app();
-    select(&mut app, 7); // heartbeat
+    select(&mut app, 5); // heartbeat
     for width in [WIDE, NARROW] {
         let lines = spinner_view_lines(&app, width, TALL);
         let texts: Vec<String> = lines.iter().map(plain).collect();
@@ -208,7 +208,7 @@ fn rows_wear_the_pickers_marker_and_indent() {
             row_for(&texts, "heartbeat").starts_with("  → heartbeat"),
             "{texts:#?}"
         );
-        for name in ["orbit", "gravity", "comet", "whirl"] {
+        for name in ["sparkle", "gravity", "comet", "whirl"] {
             assert!(
                 row_for(&texts, name).starts_with(&format!("    {name}")),
                 "{name} is indented under the marker: {texts:#?}"
@@ -262,14 +262,14 @@ fn a_wide_terminal_lays_the_preview_beside_the_list() {
     // highlighted style's caption and sample status line on the right,
     // every preview row starting on one column.
     let texts = texts(&open_app(), WIDE);
-    let first = row_for(&texts, "sparkle");
+    let first = row_for(&texts, "helix");
     assert!(
         first.contains("Gravity"),
         "the caption's title sits beside the first row: {texts:#?}"
     );
     let column = col_of(first, "Gravity");
     for (row, piece) in [
-        ("orbit", Spinner::Gravity.description()),
+        ("sparkle", Spinner::Gravity.description()),
         ("heartbeat", "⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (0s · esc to interrupt)"),
     ] {
         let text = row_for(&texts, row);
@@ -307,7 +307,7 @@ fn a_narrow_terminal_stacks_the_preview_under_the_list() {
     assert_eq!(texts[caption - 1], "", "a gap over the caption: {texts:#?}");
     assert_eq!(
         texts[caption - 2],
-        "    (7/11)",
+        "    (5/9)",
         "the list's counter just above the gap: {texts:#?}"
     );
     assert_eq!(texts[caption + 2], "", "a gap over the sample: {texts:#?}");
@@ -367,7 +367,7 @@ fn the_preview_column_holds_still_as_the_list_moves_and_filters() {
         select(&mut app, i);
         assert_eq!(column_of(&app), home, "selection {i} moved the preview");
     }
-    for query in ["ri", "slow", "moon", "a"] {
+    for query in ["ri", "slow", "monitor", "a"] {
         let picker = app.spinner_picker.as_mut().expect("open");
         picker.query = query.to_string();
         picker.selected = 0;
@@ -380,13 +380,13 @@ fn the_glyph_column_holds_still_as_a_search_narrows_the_list() {
     // The name column is sized off the whole catalog too, so the live
     // spinners stay on one column whatever the search leaves listed.
     let mut app = open_app();
-    let home = glyph_col(&texts(&app, WIDE), "orbit");
-    for query in ["orb", "moon", "steady"] {
+    let home = glyph_col(&texts(&app, WIDE), "heartbeat");
+    for query in ["heart", "monitor", "steady"] {
         let picker = app.spinner_picker.as_mut().expect("open");
         picker.query = query.to_string();
         picker.selected = 0;
         assert_eq!(
-            glyph_col(&texts(&app, WIDE), "orbit"),
+            glyph_col(&texts(&app, WIDE), "heartbeat"),
             home,
             "query {query:?} moved the glyphs"
         );
@@ -398,17 +398,17 @@ fn the_caption_is_a_bold_title_over_a_dim_description() {
     // /theme's caption: the highlighted style's name as a bold title, and
     // under it its description in the frame's dim.
     let mut app = open_app();
-    select(&mut app, 3); // wave
+    select(&mut app, 3); // sparkle
     for width in [WIDE, NARROW] {
         let lines = spinner_view_lines(&app, width, TALL);
         let at = lines
             .iter()
-            .position(|l| l.spans.iter().any(|s| s.content == "Wave"))
+            .position(|l| l.spans.iter().any(|s| s.content == "Sparkle"))
             .expect("the title row");
         let title = lines[at]
             .spans
             .iter()
-            .find(|s| s.content == "Wave")
+            .find(|s| s.content == "Sparkle")
             .expect("the title span");
         assert!(
             title.style.add_modifier.contains(Modifier::BOLD),
@@ -417,7 +417,7 @@ fn the_caption_is_a_bold_title_over_a_dim_description() {
         let blurb = lines[at + 1]
             .spans
             .iter()
-            .find(|s| s.content.contains(Spinner::Wave.description()))
+            .find(|s| s.content.contains(Spinner::Sparkle.description()))
             .unwrap_or_else(|| panic!("the description span: {:?}", lines[at + 1]));
         assert!(
             !blurb.style.add_modifier.contains(Modifier::BOLD),
@@ -510,8 +510,8 @@ fn the_rows_and_the_preview_tick_with_the_frame_clock() {
     for width in [WIDE, NARROW] {
         let texts = texts(&app, width);
         for spinner in [
+            Spinner::Helix,
             Spinner::Sparkle,
-            Spinner::Orbit,
             Spinner::Gravity,
             Spinner::Heartbeat,
             Spinner::Comet,
@@ -541,7 +541,7 @@ fn the_rows_and_the_preview_tick_with_the_frame_clock() {
 #[test]
 fn the_preview_follows_the_selection() {
     let mut app = open_app();
-    select(&mut app, 9); // whirl
+    select(&mut app, 7); // whirl
     for width in [WIDE, NARROW] {
         let texts = texts(&app, width);
         let preview = preview(&texts);
@@ -765,8 +765,8 @@ fn a_short_terminal_keeps_the_spinner_choices_on_screen() {
         assert!(is_rule(&texts[0]), "{texts:#?}");
         assert_eq!(texts[1], "  Select spinner", "the header: {texts:#?}");
         assert_eq!(texts[4], "  ❯", "the search line: {texts:#?}");
-        assert_eq!(texts[5], "  ↑ 5 more above", "{texts:#?}");
-        assert!(texts[6].starts_with("    orbit"), "{texts:#?}");
+        assert_eq!(texts[5], "  ↑ 3 more above", "{texts:#?}");
+        assert!(texts[6].starts_with("    sparkle"), "{texts:#?}");
         assert!(
             texts[7].starts_with("  → gravity"),
             "the open seats on it: {texts:#?}"
@@ -803,9 +803,9 @@ fn the_compact_spinner_window_rides_the_selection_and_holds_still() {
             "selection {i} moved the glyphs: {texts:#?}"
         );
     }
-    select(&mut app, 7); // heartbeat
+    select(&mut app, 5); // heartbeat
     let texts = page_at(&app, 80, 12);
-    assert_eq!(texts[5], "  ↑ 6 more above", "{texts:#?}");
+    assert_eq!(texts[5], "  ↑ 4 more above", "{texts:#?}");
     assert!(texts[7].starts_with("  → heartbeat"), "{texts:#?}");
     assert_eq!(texts[9], "  ↓ 2 more below", "{texts:#?}");
 }

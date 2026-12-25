@@ -3,7 +3,7 @@
 The live status line opens with a **spinner**, the small moving picture
 before the shimmering verb (`⣤⣀⣀⣀⣀⣀⣀⣀ Hatching… (3s · ↓ 1.2k tokens · esc to
 interrupt)`, `docs/screen/status-indicator.md`). The **`/spinner`** command,
-the `/mascot` picker's twin, chooses among eleven styles, previews them
+the `/mascot` picker's twin, chooses among nine styles, previews them
 **live**, and persists the choice across sessions — **per working
 directory**, the `/mascot` picker's rule
 (`docs/config/per-directory-state.md`). The **default is `gravity`**, the ball
@@ -19,9 +19,7 @@ really moves at. They are listed from the calmest to the quickest:
 | `tide` | a swell rolling along a row of block bars | 3.4 s |
 | `ripple` | a drop landing on still water, and its ring running out | 2.8 s |
 | `helix` | two strands of dots turning round each other | 4.0 s |
-| `wave` | one line of dots rolling down the track | 1.8 s |
 | `sparkle` | a star opening from a point to full bloom and closing | 1.4 s |
-| `orbit` | a moon going round a planet that holds still | 2.4 s |
 | `gravity` | a ball hopping along a track, wall to wall (**the default**) | 2.4 s trip, 0.6 s hop |
 | `heartbeat` | a pulse traced across a monitor | 1.2 s |
 | `comet` | a comet falling across, its tail burning out behind it | 1.1 s |
@@ -34,9 +32,7 @@ Three moments of each:
 tide        ▁▂▄▅▆▅▄▂    ▃▂▁▂▄▅▆▅    ▆▅▃▂▁▂▄▅
 ripple      ⣀⣀⣀⣈⣁⣀⣀⣀    ⣀⣀⡐⠑⠊⢂⣀⣀    ⡠⠤⣀⣀⣀⣀⠤⢄
 helix       ⠶⣉⣉⠶⠶⣉⣉⠶    ⠶⠶⣉⣉⠶⠶⣉⣉    ⣉⠶⠶⣉⣉⠶⠶⣉
-wave        ⠒⠉⠉⠒⠤⣀⣀⠤    ⣀⡠⠔⠊⠉⠑⠢⢄    ⠑⠢⢄⣀⡠⠔⠊⠉
 sparkle     ·           ✲           ✽
-orbit       ⠎⠶           ⠶ ⠉⠁        ⠶  ⠰
 gravity     ⣤⣀⣀⣀⣀⣀⣀⣀    ⣀⣀⣛⣀⣀⣀⣀⣀    ⣀⣀⣀⣠⣄⣀⣀⣀
 heartbeat   ⠤⠔ ⠸⡤⠔⠢⠤    ⠤⠔⠤⡸⡄ ⠢⠤    ⠠⠔⠤⡸⡤⠔⠢
 comet       ⠉⠙⠶         ⠈⠉⠒⠒⠶⠆         ⠒⠒⠒⢤⣤
@@ -97,9 +93,7 @@ its own average, over a minute, at the middle cell of the picture.
 | `tide` | 0.30 | slow | one crest crosses the line a cycle, and the bars slide rather than step |
 | `ripple` | 0.37 | slow | one drop at a time, and the ring needs the time to reach the walls |
 | `helix` | 0.52 | slow | a whole turn in four seconds, slow enough to follow one strand by eye |
-| `wave` | 0.57 | steady | one strand of the helix on its own, and over twice as quick |
 | `sparkle` | 0.70 | steady | a twinkle, 120 ms a size, out and back |
-| `orbit` | 0.83 | steady | Kepler's second law: it lingers far out and whips past close in |
 | `gravity` | 0.83 | steady | four hops a round trip, so it lands exactly as it meets each wall |
 | `heartbeat` | 0.85 | steady | fifty beats a minute, a heart at rest |
 | `comet` | 0.95 | fast | across in three quarters of a second, the next one in as the tail leaves |
@@ -108,19 +102,18 @@ its own average, over a minute, at the middle cell of the picture.
 
 The first ruler here counted the dots that changed from one draw to the next.
 It misread thin things: a line of dots replaces every dot it has each time it
-moves one along, so `wave` measured faster than `whirl`. What the eye follows
-is a crest coming round, and that is what lighting up counts. By this ruler a
-`helix` turning once in three seconds is quicker than the `wave`, and an
-`orbit` of two seconds is quicker than `gravity`, so both take longer.
+moves one along, however slowly it goes. What the eye follows is a crest
+coming round, and that is what lighting up counts. By this ruler a `helix`
+turning once in three seconds is as quick as the `sparkle`, so it takes four.
 
 A new style takes its time from its subject the same way, and names its pace.
 
 ### Light
 
-One rule, `ui::spinner::glow`, colours all eleven:
+One rule, `ui::spinner::glow`, colours all nine:
 
-- what **rests** is dim (`status_detail_color()`): the ball's floor, the
-  water, the planet;
+- what **rests** is dim (`status_detail_color()`): the ball's floor and the
+  water;
 - what **moves** wears the banner's wash, the theme's accent running into its
   link colour, by where it stands along the line (`header_gradient_at`,
   `docs/screen/header.md`), so the theme's accent rides the status line;
@@ -133,15 +126,16 @@ One rule, `ui::spinner::glow`, colours all eleven:
   it was a hole in the water rather than a ring on it.
 
 A part that dims without going out keeps three tenths of the wash
-(`SPINNER_LOW_LIGHT`). On a fifth the bottom of a wave stood barely 2:1
-against the backgrounds One Dark and Dracula are made for, and its one line
-fell into pieces. A cell is one glyph and so one colour, and a frame is
-one span a cell, the last ending in the separator space before the verb. None
-is bold: dots and bars are dense already, and a synthesized bold blurs them.
+(`SPINNER_LOW_LIGHT`): a bar at its lowest, a strand where it crosses the
+other. On a fifth it stood barely 2:1 against the backgrounds One Dark and
+Dracula are made for, too close to going out. A cell is one glyph and so one
+colour, and a frame is one span a cell, the last ending in the separator space
+before the verb. None is bold: dots and bars are dense already, and a
+synthesized bold blurs them.
 
 ### How each is drawn
 
-Eight of them draw on a **braille track** (`ui::spinner::Track`): 2 × 4 dots
+Six of them draw on a **braille track** (`ui::spinner::Track`): 2 × 4 dots
 a cell, so eight cells are sixteen dot columns by four dot rows inside a
 single text row. That is the resolution that lets a ball visibly *hop* and a
 ring visibly *spread* where a table of glyphs could only step. `tide` and
@@ -160,11 +154,9 @@ braille.
   the next, so it is gone only a moment before the next drop appears: a ring
   that sank sooner left the water dark for two thirds of a second.
 - **`helix`** puts a dot of each strand on every dot column, each the other's
-  mirror. They are brightest where they stand furthest apart and dimmest
+  mirror. A strand is one wave as long as the track, so its end meets its
+  beginning. They are brightest where they stand furthest apart and dimmest
   where they cross, which is what reads as depth.
-- **`wave`** is one strand of the same shape, a wave as long as the track, so
-  its end meets its beginning. It shines on the crest and is low in the
-  trough.
 - **`sparkle`** steps through six stars and back (`SPINNER_SPARKLE_STARS`),
   so the point and the full bloom are each held for two steps. What grows is
   the star: its light holds, in the accent the verb beside it begins in. The
@@ -172,10 +164,6 @@ braille.
   terminals paint that one as a coloured picture two columns wide. The fifth,
   `✻`, is also what a finished turn's line opens on, dim and still
   (`docs/screen/status-indicator.md` *The mark*).
-- **`orbit`** has its planet near one end of the path, as a sun sits at one
-  focus of an ellipse. `SPINNER_ORBIT_STAY` is how long the moon keeps to
-  each dot, the area between that dot and the planet: equal areas in equal
-  times. Two fading dots follow it.
 - **`gravity`** hops a ball two dots square along a dim floor. Horizontally
   it **ping-pongs** at constant speed with a hard reversal at each wall (one
   round trip per `SPINNER_GRAVITY_SWEEP`), its column the *nearest* dot:
@@ -205,34 +193,35 @@ braille.
 
 ### What became of the first catalog
 
-The first catalog had nine styles. `gravity` stayed, and touches both walls
-now. Four were drawn again under their own names, so a `spinner.json` that
-names one opens on the same thing drawn better:
+The first catalog had nine styles too. `gravity` stayed, and touches both
+walls now. Three were drawn again under their own names, so a `spinner.json`
+that names one opens on the same thing drawn better:
 
 | style | what it was | what it is |
 | --- | --- | --- |
 | `comet` | `(●•·   )` sweeping between two brackets in 0.8 s, its `●` a cell's bullet everywhere else | one that falls across and burns out |
-| `wave` | one wave rushing by three times in 1.7 s, then back the way it came | one you can follow, always rolling the same way |
 | `sparkle` | a star from a point to full bloom, an emoji (`✳`) among its sizes | the same without the emoji, resting a moment at both ends |
 | `bars` | one bar running up and down in 0.84 s | five of them, each on its own beat |
 
-Four are gone:
+Five are gone:
 
 | style | why it left |
 | --- | --- |
+| `wave` | one wave rushing by three times in 1.7 s, then back the way it came; drawn again as a single line rolling one way, it was dropped for its looks |
 | `dots` | `⠋ ⠙ ⠹ ⠸`, the stock spinner of command-line tools everywhere; `whirl` is nearly as small and draws something |
 | `blocks` | `▙ ▛ ▜ ▟`, one glyph jerking a quarter turn every 150 ms |
 | `pulse` | a `●` breathing by colour alone: a cell's bullet again, and quite still under `ansi` |
 | `line` | `\| / - \`, ASCII beside a page of braille and block art; a font with no braille still has `tide` and `bars` |
 
-Three more were drawn for this catalog and dropped before it shipped. A
+Four more were drawn for this catalog and dropped before it shipped. A
 **Newton's cradle** and an **orb filling and letting go** did what they were
 meant to and still looked like dots shuffling about: at four dots high there
 is no string to hang a ball from and no room for a round thing to grow. A
 **meteor** shedding embers one a column read as scattered specks; the comet's
-unbroken tail reads as one body moving.
+unbroken tail reads as one body moving. An **orbit**, a moon going round a
+planet that holds still, was dropped for its looks.
 
-A `spinner.json` that names one of the four that are gone still opens. That
+A `spinner.json` that names one of the five that are gone still opens. That
 choice alone reads as none made: the directory takes the last style chosen
 anywhere, and with none of those either, `gravity`. It isn't swapped for a
 lookalike, because the choice was one of taste and `/spinner` is a few keys
@@ -251,12 +240,12 @@ columns over this catalog — the preview sits **beside** the list, the
 
   ❯
 
-    sparkle     ✽             Gravity
-    orbit        ⠶ ⠈⠁         A ball hopping wall to wall at a steady pace
+    helix       ⡱⠶⣉⣉⡱⠶⣉⣉      Gravity
+    sparkle     ✽             A ball hopping wall to wall at a steady pace
   → gravity     ⣀⣀⣀⣠⣄⣀⣀⣀ ✓
     heartbeat   ⠤⠔⠤⡸⡄ ⠢⠤      ⣀⣀⣀⣠⣄⣀⣀⣀ Hatching… (0s · esc to interrupt)
     comet         ⠒⠒⠒⠲⣤
-    (7/11)
+    (5/9)
 
   ↑/↓ to navigate · Type to search · Enter to choose · Esc to cancel
 ────────────────────────────────────────────────────────────────────────────────
@@ -271,12 +260,12 @@ On a narrower one the same preview stacks under the list:
 
   ❯
 
+    helix       ⡱⠶⣉⣉⡱⠶⣉⣉
     sparkle     ✽
-    orbit        ⠶ ⠈⠁
   → gravity     ⣀⣀⣀⣠⣄⣀⣀⣀ ✓
     heartbeat   ⠤⠔⠤⡸⡄ ⠢⠤
     comet         ⠒⠒⠒⠲⣤
-    (7/11)
+    (5/9)
 
   Gravity
   A ball hopping wall to wall at a steady pace
@@ -295,7 +284,7 @@ type-to-search (matching names *and* descriptions, so `fast` lists the
 three quick styles), the rows with the family's `→` and the bold name on the selection
 under the `❯`, every other row indented under it, a five-row window around
 the highlighted style over the `(n/total)` counter — where `↑`/`↓` rows
-would come and go and move the frame as the selection walks the eleven
+would come and go and move the frame as the selection walks the nine
 styles — `/theme`'s caption over the preview (the style's name as a bold
 title over its description in the frame's dim), and a hint led by the
 navigation — plus the thing a spinner picker exists for: the page is
@@ -453,7 +442,7 @@ wears it.
   run to hundreds of entries. Drawing from `elapsed` costs a few dozen dot
   writes a frame and keeps every spinner pure: the phase comes from the
   boundary clock, nothing else. What is a table is a shape, not a frame:
-  the sparkle's stars, the heartbeat's trace, the orbit's path.
+  the sparkle's stars, the heartbeat's trace, the whirl's ring.
 - **Why four hops a round trip?** So the ball lands exactly as it reaches
   each wall. A bounce that drifts against the walls reads as random; a whole
   ratio reads as a rhythm.
@@ -514,12 +503,12 @@ wears it.
   seam, the full wash reached in every theme, the ANSI theme's inks), then
   what each one is a picture of: the tide's one-way roll, the ripple's fall
   and its ring that is never darker than the water, the helix's mirrored
-  strands, the wave's unbroken line, the sparkle's stars out and back and
-  never as dim as a finished turn's, the moon's stays, the gravity ball's
-  exact frames at the walls, a quarter hop in and at the apex, its floor under
-  every cell, its rest against either wall and its gradient, the heartbeat's
-  gap and falling light, the comet's fall and its burning tail, the whirl's
-  unbroken arc and its fading tail, the bars' quick rise and slow fall.
+  strands, the sparkle's stars out and back and never as dim as a finished
+  turn's, the gravity ball's exact frames at the walls, a quarter hop in and
+  at the apex, its floor under every cell, its rest against either wall and
+  its gradient, the heartbeat's gap and falling light, the comet's fall and
+  its burning tail, the whirl's unbroken arc and its fading tail, the bars'
+  quick rise and slow fall.
 - `ui/tests/status.rs` — the default line byte-identical to the gravity track
   at every phase, every style opening the line one space before the verb, and
   `render_live` wearing the session's style.
@@ -543,7 +532,7 @@ wears it.
   open from the palette seated on the default gravity (its ✓ on a fresh
   config home) with the preview beside the list on 90 columns, the live rows
   (the ball on its floor, the sparkle without one) and the track previewing,
-  four ↑ moving the preview onto the helix, that preview turning between two
+  two ↑ moving the preview onto the helix, that preview turning between two
   captures with no turn running, `fast` narrowing the list to the three quick
   styles, Enter switching the style with a toast and a `spinner.json` write,
   the very next turn's status line opening with the new style mid pre-stream

@@ -211,7 +211,7 @@ fn a_missing_or_corrupt_mascot_file_reads_as_nothing_chosen() {
         Some(Mascot::Sprout)
     );
     // The spinner file's key is not this file's.
-    assert_eq!(MascotFile::parse(r#"{"spinner": "orbit"}"#).last, None);
+    assert_eq!(MascotFile::parse(r#"{"spinner": "comet"}"#).last, None);
 }
 
 // ===== the /mascot command =====

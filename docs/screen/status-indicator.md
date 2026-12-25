@@ -63,7 +63,7 @@ real backend's own latency plays the same role.
 
 - **spinner** — the line opens with the session's **spinner style**
   (`docs/screen/spinner.md`); the default is `gravity`, a ball hopping along a
-  braille track, and `/spinner` picks among eleven. Every frame of a style is
+  braille track, and `/spinner` picks among nine. Every frame of a style is
   one width, so nothing after it jitters. Like the shimmer,
   `ui::spinner::spinner_spans` is pure: the frame derives from the
   boundary-supplied `elapsed`. See *The spinner* below.
@@ -619,7 +619,7 @@ style at `TurnStatus::elapsed`, the same phase the shimmer reads, on the same
 32 ms draw re-arm. It ends in the separator space before the verb and keeps
 one width across its frames, so the verb never shifts as it moves.
 
-`/spinner` (`docs/screen/spinner.md`) picks the style among eleven, from a
+`/spinner` (`docs/screen/spinner.md`) picks the style among nine, from a
 picker whose rows and preview animate live, and persists it in
 `spinner.json`. The strip builds its status row through
 `ui::styled_status_line(status, verb, spinner, width)` for `App::spinner()`

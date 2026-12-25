@@ -32,19 +32,19 @@ spin_open="$(tmux capture-pane -t "$S110" -p)"
 echo "==== Phase 110: the picker open (gravity — the default — highlighted, every row live) ===="
 printf '%s\n' "$spin_open"
 for expect in "Select spinner" "The status line's animation — saved for this directory" \
-	"→ gravity" "sparkle" "orbit" "heartbeat" "comet" "(7/11)" \
+	"→ gravity" "helix" "sparkle" "heartbeat" "comet" "(5/9)" \
 	"Gravity" "${VERB_TURN1}…" "esc to interrupt" "A ball hopping wall to wall at a steady pace" \
 	"↑/↓ to navigate · Type to search · Enter to choose · Esc to cancel"; do
 	expect_has "$spin_open" -F "$expect" "the open picker is missing '$expect'"
 done
-expect_lacks "$spin_open" -E "(^| )(tide|ripple|helix|wave|whirl|bars) " "the five-row window shows the styles past it"
+expect_lacks "$spin_open" -E "(^| )(tide|ripple|whirl|bars) " "the five-row window shows the styles past it"
 # A fresh config home has no `spinner.json`, so this is the catalog's default
 # (docs/screen/spinner.md): the open seats on gravity and gravity wears the ✓.
 if ! printf '%s\n' "$spin_open" | grep -F "→ gravity" | grep -qF "✓"; then
 	fail "the default style (gravity) does not wear the ✓ on a fresh config home"
 fi
 # Beside the list: the caption's title shares the first row.
-if ! printf '%s\n' "$spin_open" | grep -E "(^| )sparkle " | grep -qF "Gravity"; then
+if ! printf '%s\n' "$spin_open" | grep -E "(^| )helix " | grep -qF "Gravity"; then
 	fail "the preview is not laid beside the list on 90 columns"
 fi
 # The spinner on a style's own row, and the one the sample status line opens
@@ -76,19 +76,19 @@ if [ "$(braille_cells "$(spin_preview "$spin_open")")" -ne 8 ] ||
 	[ "$(floor_cells "$(spin_preview "$spin_open")")" -lt 6 ]; then
 	fail "the preview does not open with the gravity track: '$(spin_preview "$spin_open")'"
 fi
-# ↑ four times to helix: the marker, the counter, the preview and the
+# ↑ twice to helix: the marker, the counter, the preview and the
 # description follow the selection.
-tmux send-keys -t "$S110" Up Up Up Up
+tmux send-keys -t "$S110" Up Up
 sleep 0.4
 spin_helix="$(tmux capture-pane -t "$S110" -p)"
-echo "==== Phase 110: ↑ four times previews helix ===="
+echo "==== Phase 110: ↑ twice previews helix ===="
 printf '%s\n' "$spin_helix"
 expect_has "$spin_helix" -F "→ helix" "the marker did not follow the selection"
-expect_has "$spin_helix" -F "(3/11)" "the counter did not follow the selection"
+expect_has "$spin_helix" -F "(3/9)" "the counter did not follow the selection"
 expect_has "$spin_helix" -F "Two strands in a slow twist round each other" "the description did not follow the selection"
 if [ "$(braille_cells "$(spin_preview "$spin_helix")")" -ne 8 ] ||
 	[ "$(floor_cells "$(spin_preview "$spin_helix")")" -ne 0 ]; then
-	fail "the preview does not wear the helix after four ↑: '$(spin_preview "$spin_helix")'"
+	fail "the preview does not wear the helix after two ↑: '$(spin_preview "$spin_helix")'"
 fi
 # The page is LIVE with no turn running: the preview's spinner must have moved
 # between two captures 0.3 s apart. Measured on the helix, which takes a new
@@ -110,7 +110,7 @@ sleep 0.3
 spin_filtered="$(tmux capture-pane -t "$S110" -p)"
 expect_has "$spin_filtered" -F "→ comet" "'fast' did not highlight the first of the quick styles"
 expect_has "$spin_filtered" -F "(1/3)" "'fast' did not narrow the list to the three quick styles"
-expect_lacks "$spin_filtered" -E "(^| )(tide|helix|gravity|orbit|heartbeat) " "'fast' left slower styles listed"
+expect_lacks "$spin_filtered" -E "(^| )(tide|helix|sparkle|gravity|heartbeat) " "'fast' left slower styles listed"
 tmux send-keys -t "$S110" Down Enter
 sleep 0.6
 spin_after="$(tmux capture-pane -t "$S110" -p)"

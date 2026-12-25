@@ -31,9 +31,7 @@ fn the_catalog_lists_its_styles_from_the_calmest_to_the_quickest() {
             "tide",
             "ripple",
             "helix",
-            "wave",
             "sparkle",
-            "orbit",
             "gravity",
             "heartbeat",
             "comet",
@@ -147,10 +145,10 @@ fn the_spinner_file_round_trips_under_its_own_key() {
     };
     assert_eq!(old.to_json(), "{\n  \"spinner\": \"ripple\"\n}\n");
     let mut file = SpinnerFile::default();
-    file.record("/a", Spinner::Orbit);
+    file.record("/a", Spinner::Helix);
     assert_eq!(
         file.to_json(),
-        "{\n  \"spinner\": \"orbit\",\n  \"projects\": {\n    \"/a\": {\n      \"spinner\": \"orbit\"\n    }\n  }\n}\n"
+        "{\n  \"spinner\": \"helix\",\n  \"projects\": {\n    \"/a\": {\n      \"spinner\": \"helix\"\n    }\n  }\n}\n"
     );
 }
 
@@ -171,17 +169,17 @@ fn a_spinner_choice_is_the_directorys_own_and_the_last_made_anywhere() {
 
 #[test]
 fn a_style_the_catalog_no_longer_holds_costs_only_its_own_choice() {
-    // Four of the first catalog's nine styles are gone
+    // Five of the first catalog's nine styles are gone
     // (docs/screen/spinner.md *What became of the first catalog*). A file
     // that names one still opens: that choice reads as none made, and
     // everything beside it stands.
-    for gone in ["dots", "blocks", "pulse", "line"] {
+    for gone in ["wave", "dots", "blocks", "pulse", "line"] {
         assert_eq!(Spinner::from_name(gone), None, "{gone}");
         let file = SpinnerFile::parse(&format!(
-            r#"{{"spinner": "{gone}", "projects": {{"/a": {{"spinner": "{gone}"}}, "/b": {{"spinner": "orbit"}}}}}}"#
+            r#"{{"spinner": "{gone}", "projects": {{"/a": {{"spinner": "{gone}"}}, "/b": {{"spinner": "helix"}}}}}}"#
         ));
         assert_eq!(file.choice_for("/a"), None, "{gone}: back to the default");
-        assert_eq!(file.choice_for("/b"), Some(Spinner::Orbit), "{gone}");
+        assert_eq!(file.choice_for("/b"), Some(Spinner::Helix), "{gone}");
         let file = SpinnerFile::parse(&format!(
             r#"{{"spinner": "tide", "projects": {{"/a": {{"spinner": "{gone}"}}}}}}"#
         ));
@@ -195,12 +193,11 @@ fn a_style_the_catalog_no_longer_holds_costs_only_its_own_choice() {
 
 #[test]
 fn a_style_redrawn_under_its_name_keeps_the_choice_that_named_it() {
-    // The first catalog's other five are here still, so a file written before
+    // The first catalog's other four are here still, so a file written before
     // they were redrawn opens on the same thing, drawn better.
     for (name, style) in [
         ("comet", Spinner::Comet),
         ("gravity", Spinner::Gravity),
-        ("wave", Spinner::Wave),
         ("sparkle", Spinner::Sparkle),
         ("bars", Spinner::Bars),
     ] {
@@ -217,12 +214,12 @@ fn a_missing_or_corrupt_spinner_file_reads_as_nothing_chosen() {
         assert_eq!(SpinnerFile::parse(text), SpinnerFile::default(), "{text:?}");
     }
     assert_eq!(
-        SpinnerFile::parse(r#"{"mascot": "orbit"}"#).last,
+        SpinnerFile::parse(r#"{"mascot": "helix"}"#).last,
         None,
         "the mascot file's key is not this file's"
     );
     assert_eq!(
-        SpinnerFile::parse(r#"{"spinner": "tide", "projects": {"/a": {"mascot": "orbit"}}}"#)
+        SpinnerFile::parse(r#"{"spinner": "tide", "projects": {"/a": {"mascot": "helix"}}}"#)
             .project("/a"),
         None,
         "nor under an entry"
@@ -346,7 +343,7 @@ fn up_and_down_wrap_at_the_ends() {
     app.on_key(key(KeyCode::Up));
     assert_eq!(
         app.highlighted_spinner(),
-        Some(Spinner::Orbit),
+        Some(Spinner::Sparkle),
         "↑ steps up the list"
     );
     app.on_key(key(KeyCode::Home));
@@ -394,14 +391,11 @@ fn typing_filters_the_rows_and_resets_the_selection() {
 #[test]
 fn the_search_matches_descriptions_too() {
     let mut app = spinner_app();
-    type_chars(&mut app, "planet");
-    assert!(names(&app).is_empty(), "no description says it");
-    app.on_key(key(KeyCode::Esc));
-    type_chars(&mut app, "moon");
+    type_chars(&mut app, "monitor");
     assert_eq!(
         names(&app),
-        ["orbit"],
-        "the moon is found by its description"
+        ["heartbeat"],
+        "the monitor is only in its description"
     );
 }
 
