@@ -538,10 +538,8 @@ fn the_subscription_step_lists_each_row_under_its_filter() {
 
 #[test]
 fn a_subscription_is_still_findable_by_words_the_row_no_longer_shows() {
-    // The one-line description left the *display*, not the data: it still
-    // steers the type-to-search, so a query matching only the description
-    // finds the row. Locking it here because a reader who greps the view for
-    // `.description` now finds nothing and could delete the field as dead.
+    // A query matching only the description finds the row even on a
+    // terminal too short to show its detail.
     let mut app = login_app_subscription();
     let onboarding = app.key_onboarding.as_mut().unwrap();
     let described = onboarding.subscriptions[0].description.clone();
@@ -561,6 +559,73 @@ fn a_subscription_is_still_findable_by_words_the_row_no_longer_shows() {
     let entry = row(&buf, 3, 70);
     assert!(entry.contains("GitHub Copilot"), "{entry:?}");
     assert!(!entry.contains("Sign in with your"), "{entry:?}");
+}
+
+fn claude_signin() -> App {
+    let mut app = login_app_subscription();
+    let onboarding = app.key_onboarding.as_mut().unwrap();
+    onboarding.subscriptions.push(SubscriptionChoice {
+        id: "claude_pro_max".into(),
+        name: "Claude Pro/Max".into(),
+        description:
+            "Unofficial sign-in. Anthropic may bill extra usage per token outside plan limits."
+                .into(),
+        configured: false,
+        kinds: vec![SigninKind::BrowserLink],
+    });
+    onboarding.selected = 1;
+    app
+}
+
+#[test]
+fn the_account_list_wraps_only_the_highlighted_description_below_the_counter() {
+    let mut app = claude_signin();
+    for width in [42, 90] {
+        let rows = login_page_at(&app, width, 40);
+        let counter = rows.iter().position(|r| r.contains("(2/2)")).unwrap();
+        assert!(rows[counter + 2].starts_with("    Unofficial"), "{rows:?}");
+        let text = rows
+            .join(" ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            text.contains("extra usage per token outside plan limits."),
+            "{text}"
+        );
+        assert!(!text.contains("Sign in with your GitHub"), "{text}");
+        assert_sheds_to_its_search_line(
+            |height| login_page_at(&app, width, height),
+            "",
+            "→ Claude",
+            "enter",
+        );
+    }
+    app.key_onboarding.as_mut().unwrap().selected = 0;
+    let text = login_page_at(&app, 90, 40).join("\n");
+    assert!(text.contains("Sign in with your GitHub account"), "{text}");
+    assert!(!text.contains("Unofficial"), "{text}");
+}
+
+#[test]
+fn the_browser_link_repeats_the_warning_even_when_the_picker_was_too_short() {
+    let mut app = claude_signin();
+    let onboarding = app.key_onboarding.as_mut().unwrap();
+    onboarding.step = KeyStep::Device;
+    onboarding.device = Some(DeviceLogin {
+        provider_id: "claude_pro_max".into(),
+        provider_name: "Claude Pro/Max".into(),
+        kind: SigninKind::BrowserLink,
+        ..Default::default()
+    });
+    app.set_device_code("https://claude.ai/oauth/authorize", "");
+    let lines =
+        crate::ui::login_view::key_onboarding_lines(app.key_onboarding.as_ref().unwrap(), 42, 10);
+    assert_frame_hugs_content("Claude browser sign-in", &lines);
+    let text = lines.iter().map(plain).collect::<Vec<_>>().join("\n");
+    assert!(text.contains("Unofficial sign-in"), "{text}");
+    assert!(text.contains("limits."), "{text}");
+    assert!(!text.contains("Sign in with your GitHub"), "{text}");
 }
 
 // --- the device-code page (docs/providers/copilot.md) ---

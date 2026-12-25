@@ -3,7 +3,8 @@
 //! The inline `/login` onboarding — the method root, the subscription list,
 //! the sign-in method choice a two-way subscription puts first, the sign-in
 //! page, the API-key provider list and its masked key field. See
-//! `docs/llm/llm.md`, `docs/providers/copilot.md` and `docs/providers/chatgpt.md`.
+//! `docs/llm/llm.md`, `docs/providers/copilot.md`, `docs/providers/chatgpt.md`
+//! and `docs/providers/claude.md`.
 
 use crate::app::{LocalChoice, ProviderChoice, ServerPage};
 
@@ -67,16 +68,9 @@ enum LoginTag {
 /// read off the absence of a mark — the one question a sign-in list is opened
 /// to answer, answered by a blank.
 ///
-/// The row still says only this much. It used to trail a dim tag as well (the
-/// provider's env var, or the subscription's one-line description), which made
-/// the three lists read as three shapes and pushed the names apart; the env
-/// var is named by the step's own hint and by the save toast, and what a
-/// subscription means is the sign-in page's job.
-///
-/// The description **still steers the type-to-search**
-/// ([`KeyOnboarding::subscription_matches`]) — it left the display, not the
-/// data — so typing `chatgpt` or `github` finds its row whether or not the
-/// words are on screen. Mirrors `model_row`.
+/// The highlighted account's description hangs below the list, as in
+/// `/settings`. Searching it ([`KeyOnboarding::subscription_matches`]) works
+/// even on a terminal too short for that detail.
 ///
 /// [`KeyOnboarding::subscription_matches`]: crate::app::KeyOnboarding::subscription_matches
 fn login_row(name: &str, status: Option<LoginTag>, selected: bool, width: u16) -> Line<'static> {
@@ -365,7 +359,11 @@ fn device_status_lines(device: &DeviceLogin, width: u16) -> Vec<Line<'static>> {
 /// hint. No browser is launched either way — the URL is text the user opens
 /// themselves, which is also what makes the flow work over SSH once the port
 /// is forwarded.
-fn device_page_lines(device: &DeviceLogin, width: u16) -> Vec<Line<'static>> {
+fn device_page_lines(
+    device: &DeviceLogin,
+    onboarding: &KeyOnboarding,
+    width: u16,
+) -> Vec<Line<'static>> {
     // Built as **blocks** joined by exactly one blank row, with an empty block
     // contributing nothing at all. Two of the four only exist once GitHub has
     // answered — before that there is no URL to name and no code to box — and
@@ -418,6 +416,21 @@ fn device_page_lines(device: &DeviceLogin, width: u16) -> Vec<Line<'static>> {
             width,
         ));
         blocks.push(instruction);
+        // The account list can shed its detail. Repeat it near the link
+        // so a user on a short terminal sees billing terms before approval.
+        if browser
+            && let Some(choice) = onboarding
+                .subscriptions
+                .iter()
+                .find(|s| s.id == device.provider_id)
+            && !choice.description.is_empty()
+        {
+            blocks.push(model_wrapped_rows(
+                &choice.description,
+                model_meta_color(),
+                width,
+            ));
+        }
     }
     if let Some(code) = device.code() {
         blocks.push(device_code_box(code));
@@ -711,6 +724,21 @@ fn list_page_lines(onboarding: &KeyOnboarding, width: u16, height: u16) -> Vec<L
     } else {
         Vec::new()
     };
+    let logout_detail = onboarding.highlighted_logout().map(|choice| {
+        match (&choice.exported, choice.saved.is_empty()) {
+            (Some(var), true) => format!("{LOGOUT_UNSET} {var} {LOGOUT_RESTART}"),
+            (Some(var), false) => format!("{LOGOUT_OVERRIDE} {var}."),
+            (None, _) => choice.saved.join(", "),
+        }
+    });
+    let detail = if onboarding.step == KeyStep::Subscription {
+        onboarding
+            .highlighted_subscription()
+            .map(|s| s.description.as_str())
+            .filter(|text| !text.is_empty())
+    } else {
+        logout_detail.as_deref()
+    };
     let whole = |layout| {
         let mut body = vec![Line::default()];
         body.extend(login_list_lines(onboarding, width));
@@ -730,13 +758,8 @@ fn list_page_lines(onboarding: &KeyOnboarding, width: u16, height: u16) -> Vec<L
                 model_meta_color(),
                 width,
             )
-        } else if let Some(choice) = onboarding.highlighted_logout() {
-            let detail = match (&choice.exported, choice.saved.is_empty()) {
-                (Some(var), true) => format!("{LOGOUT_UNSET} {var} {LOGOUT_RESTART}"),
-                (Some(var), false) => format!("{LOGOUT_OVERRIDE} {var}."),
-                (None, _) => choice.saved.join(", "),
-            };
-            let mut rows = model_description_rows(&detail, layout, width);
+        } else if let (Some(detail), Some(layout)) = (detail, layout) {
+            let mut rows = model_description_rows(detail, layout, width);
             rows.push(Line::default());
             rows
         } else {
@@ -761,15 +784,19 @@ fn list_page_lines(onboarding: &KeyOnboarding, width: u16, height: u16) -> Vec<L
         }
     };
     let compact = || compact_page(height, &filter, &window, std::slice::from_ref(&hint), width);
-    let full = || whole(Description::Wrapped);
+    let full = || whole(Some(Description::Wrapped));
+    let short = || whole(Some(Description::OneRow));
     if header.is_empty() {
+        if detail.is_some() {
+            return first_page_that_fits(height, &[&full, &short, &|| whole(None), &compact]);
+        }
         return first_page_that_fits(height, &[&full, &compact]);
     }
     first_page_that_fits(
         height,
         &[
             &full,
-            &|| whole(Description::OneRow),
+            &short,
             &|| {
                 compact_page_with_header(
                     &header,
@@ -840,7 +867,7 @@ pub(super) fn key_onboarding_lines(
         }
         KeyStep::SigninMethod => signin_method_page_lines(onboarding, width, height),
         KeyStep::Device => match &onboarding.device {
-            Some(device) => device_page_lines(device, width),
+            Some(device) => device_page_lines(device, onboarding, width),
             // Unreachable in practice (the step and the page open together),
             // but a torn-down page must never paint a frameless void: the
             // frame alone, with nothing to hug.

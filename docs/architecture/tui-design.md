@@ -262,11 +262,11 @@ page — is drawn in the composer's place.
 
 ### The families
 
-- **Search-line pickers** — `/model`, `/settings`, `/skills`, `/login`'s
-  lists, `/logout`, `/plugins`' list, and the previewed `/theme`, `/mascot`, `/spinner`:
-  `model_view::picker_page` over `picker_header`, the `❯` search line
-  (`model_view::search_line`), the window, counter, detail and hint. Typing
-  filters. `/model` aligns dim hyphenated provider tags four spaces past
+- **Search-line pickers** — `/model`, `/settings`, `/skills`, `/login` lists,
+  `/logout`, `/plugins` and the previewed `/theme`, `/mascot`, `/spinner`.
+  Typing filters. `/login` repeats the highlighted account's detail below
+  the browser link so billing warnings survive a short picker.
+  `/model` aligns dim hyphenated provider tags four spaces past
   the longest visible id, reserves the active check, narrows the gap to one
   space before cutting long ids in the middle, and keeps the name and whole
   capability facts as the window shrinks to three. Like `/skills`, its
@@ -299,8 +299,8 @@ page — is drawn in the composer's place.
   masked in the builder, never at paint time; a failure stays on the page.
   A redirect or a web page answering Meta Muse's device sign-in is an error
   naming the host to check, never quoting the body.
-- **A question is not a list**: two or three rows asking *how*
-  (`Select login method`) get a title, no filter, a hidden cursor.
+- **Questions** like `Select login method` have a title, no filter and a
+  hidden cursor.
 - **Modals** — the permission prompt, the ask modal: one builder for rows
   and the cursor's seat; the two queue behind each other.
 - **Pagers** — Ctrl+O, Ctrl+D, `/resume`, `/diff`: a spaced-capitals title
@@ -549,7 +549,7 @@ Each page's sibling, hint and doc page; a new page adds its row.
 | `export_view` | `/export` | menu, `donate_view` | terse | `docs/slash-commands/export.md` |
 | `goal_view` | `/goal` | confirmations, `archive_view`, and the composer | terse, editor spoken | `docs/slash-commands/goal.md` |
 | `hooks_view` | `/hooks` | menu, `background_view` | spoken | `docs/extensions/hooks-menu.md` |
-| `login_view` | `/login`, `/logout` | pickers, questions, forms, waits, `archive_view` confirmation | terse, forms spoken | `docs/providers/chatgpt.md`, `docs/providers/meta.md`, `docs/providers/logout.md` |
+| `login_view` | `/login`, `/logout` | pickers, questions, forms, waits, `archive_view` confirmation | terse, forms spoken | `docs/providers/chatgpt.md`, `docs/providers/claude.md`, `docs/providers/meta.md`, `docs/providers/logout.md` |
 | `mascot_view` | `/mascot` | previewed picker, `theme_view` | spoken | `docs/screen/mascot.md` |
 | `mcp_view` | `/mcp` | menu, `hooks_view` | spoken | `docs/extensions/mcp.md` |
 | `model_view` | `/model` | picker (the first) | spoken | `docs/llm/model-cache.md` |

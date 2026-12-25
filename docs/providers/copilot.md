@@ -80,9 +80,12 @@ its `✔` green like the `/model` picker's ✓ and everything beside it dim, sin
 the mark is what the eye hunts for and the word is a plain fact. Nothing else:
 both lists once trailed a dim tail (the file's `description` here, `[ENV_VAR]`
 on a key row), which made the two read as two shapes and pushed the names
-apart from each other. The `description` still steers the type-to-search and
-now introduces a *keyed* provider on the key step (`docs/llm/llm.md`); it is
-simply not what a list row is for.
+apart from each other. The account list shows the highlighted provider's
+description below the counter. The text wraps and can disappear on a short
+terminal, so browser sign-ins repeat it beside the link. This gives the
+user a chance to read the provider's terms before approving. The text also
+steers the search. A keyed provider shows its description on the key step
+(`docs/llm/llm.md`).
 
 No title either (updated 2026-09-03). This page used to open on a cyan
 heading repeating the row that opened it (then `Use a subscription`), which
