@@ -1777,7 +1777,7 @@ pub(super) fn rule_with_label(width: u16, label: &str) -> Line<'static> {
 /// [`rule_with_label`] with an optional `lead` label set in from the left
 /// edge the way `label` is from the right ([`labeled_separator`]). Both are
 /// placed a character a cell, so they are one column per character.
-fn rule_with_labels(width: u16, lead: Option<&str>, label: &str) -> Line<'static> {
+pub(super) fn rule_with_labels(width: u16, lead: Option<&str>, label: &str) -> Line<'static> {
     let width = width as usize;
     let mut rule = vec!['─'; width];
     let start = width.saturating_sub(cols(label) + 1);

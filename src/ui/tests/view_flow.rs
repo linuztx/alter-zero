@@ -378,7 +378,7 @@ fn the_background_managers_details_page_flows_its_top() {
     // into a headless box. They flow into real scrollback now, like every
     // other framed view (`docs/architecture/view-flow.md`).
     let app = tall_background_app();
-    let (width, height) = (60u16, 20u16);
+    let (width, height) = (60u16, 18u16);
     let lines = crate::ui::background_view_lines(&app, width);
     assert!(lines.len() > usize::from(height), "the page overflows");
     let flow = view_flow(&app, width, height, NO_CAP).expect("the details page overflows");
@@ -412,7 +412,7 @@ fn the_details_pages_flowed_top_freezes_while_the_shell_ticks() {
     // signs the **shell it describes** instead: the rows committed above the
     // region freeze there, which is what scrollback holds anyway.
     let mut app = tall_background_app();
-    let (width, height) = (60u16, 19u16);
+    let (width, height) = (60u16, 17u16);
     let flowed: Vec<String> = view_flow(&app, width, height, NO_CAP)
         .expect("overflows")
         .lines
@@ -420,7 +420,7 @@ fn the_details_pages_flowed_top_freezes_while_the_shell_ticks() {
         .map(plain)
         .collect();
     assert!(
-        flowed.iter().any(|r| r.contains("Runtime:")),
+        flowed.iter().any(|r| r.contains("Running… · 1m 4s")),
         "the ticking runtime row is inside the flow at this height: {flowed:?}"
     );
     let before = view_flow_signature(&app, width, height, NO_CAP).expect("overflows");
@@ -435,12 +435,13 @@ fn a_real_move_off_the_details_page_re_signs_the_flow() {
     // Freezing is only for the tick: everything that actually moves the page
     // re-signs, and the boundary's purge rebuild re-flows it — a different
     // shell, a walk back to the list, a resize.
-    let (width, height) = (60u16, 20u16);
+    let (width, height) = (60u16, 18u16);
     let mut app = tall_background_app();
     let details = view_flow_signature(&app, width, height, NO_CAP).expect("overflows");
 
     let mut other = tall_background_app();
     other.bg_started("bash_2", "ping x.com", None, true, None);
+    other.bg_output("bash_2", &"ping\n".repeat(10));
     other.background_view = Some(BackgroundView::Details {
         id: "bash_2".to_string(),
     });

@@ -269,7 +269,7 @@ counted from the close, so an exit right behind it is still seen within
 The loop applies every `BgEvent::Output` and `BgEvent::Screen` so the
 details page and exit notice see current output. Only the visible details
 page for that shell needs a frame: `App::bg_output_shown` says when that
-is (the page open, no overlay or modal over it), and the page's `Runtime`
+is (the page open, no overlay or modal over it), and the page's elapsed
 clock watches the shell `App::watched_background_shell` names, so the
 two cannot disagree. A line arriving behind the composer
 used to send a cursor hide, move and show even though no cell changed.

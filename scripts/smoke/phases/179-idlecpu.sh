@@ -22,7 +22,7 @@
 #      (measured with `tmux pipe-pane`);
 #   2. a screen that moves with the clock draws a frame each time it changes,
 #      no fewer and not many more — a question's countdown, the ↓ details
-#      page's Runtime, the live agent tree blinking over a subagent's prompt
+#      page's elapsed time, the live agent tree blinking over a subagent's prompt
 #      (synchronized updates, `ESC[?2026h`, counted). Too few is a frame the
 #      app should have booked and never did, and the meter's own control: a
 #      blind pipe would pass every still screen above;
@@ -102,7 +102,7 @@ wait_for 5 "$S179D" -e -- -F "48;2;137;220;235m1 shell" || fail "↓ never lit t
 keys "$S179D" Enter # the ↓ manager's list
 wait_for 5 "$S179D" -F "Enter to view" || fail "Enter on the lit indicator never opened the ↓ manager's list"
 keys "$S179D" Enter # the shell's details page
-wait_for 5 "$S179D" -F "Runtime:" || fail "the ↓ details page never opened"
+wait_for 5 "$S179D" -F "Waiting for output…" || fail "the ↓ details page never opened"
 wait_for 60 "$S179A" -E "^$SUMMARY_RE" || fail "the agents turn never settled"
 wait_for 5 "$S179A" -F "◯ general-purpose" || fail "no finished agent lingering on the roster"
 

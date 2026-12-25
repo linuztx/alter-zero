@@ -24,9 +24,9 @@ while [ $i -lt 900 ]; do
 	sleep 0.05
 done
 EOS
-# 18 rows: shorter than the details page (24 rows at this width), so the top
-# rule, the title and the whole field block are what the anchor skips.
-launch "$S105" 100 18
+# 16 rows: shorter than the full details page (21 rows at this width), so
+# the rule, title, summary and command flow above the output.
+launch "$S105" 100 16
 # A committed cell above the band, so the close can be checked to leave the
 # conversation — the thing the user scrolls up for — untouched.
 submit "$S105" "!echo FLOWCONV_MARKER_105"
@@ -54,7 +54,7 @@ fi
 # …and the page genuinely overflowed: its top is NOT on the visible screen…
 expect_lacks "$bgf_pane" -F "Shell details" "the page fits the pane; the fixture must overflow for this phase to test the flow"
 # …but IS in the terminal's real scrollback, whole — the bug this phase guards.
-for expect in "Shell details" "Status:" "Runtime:" "Command:"; do
+for expect in "Shell details" "Running… · " "Started by you" "! sh $BGF_SCRIPT"; do
 	if ! printf '%s' "$bgf_full" | grep -qF "$expect"; then
 		fail "the flowed page top is missing '$expect' from scrollback+screen"
 		printf '%s\n' "$bgf_full" >&2

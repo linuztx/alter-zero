@@ -226,9 +226,13 @@ hint is hidden. The command keeps running, the agent carries on, and the
 footer counts it as `· 1 shell`.
 
 - **↓** on an empty composer highlights that count, and **Enter** opens the
-  list. Pick a shell to see its latest output as it arrives. Close the
-  details to keep typing without each new line redrawing the prompt.
-  Press **x** in the list or details to stop the shell.
+  list. Each row shows the command and, when space allows, who started it.
+  Use **↑/↓** to choose a shell and **Enter** to see its full command,
+  elapsed time and up to ten lines of live output. A long output line
+  keeps both ends around `…` so you can still see a result at the end.
+- Press **←** to go back to the list or **Esc** to keep typing while the
+  shell runs. Pasting in either view leaves your draft alone. Press **x**
+  in the list or details to stop the shell.
 - When it finishes, a line such as
   `● Background command "Run the dev server" completed (exit code 0)` says so,
   and the agent is told.

@@ -51,8 +51,8 @@ What the signature is computed from is the one per-view choice
 signs its **rows** — any edit to them re-signs, and the rebuild re-flows the
 new ones. That is every page but the two that move on their own: the
 **streaming strip** (`docs/architecture/strip-flow.md`) and the ↓ manager's **details** page
-live-tails a running shell, so its runtime, its output box and its `Showing N
-lines` caption all move between keystrokes — a frame a second for the
+live-tails a running shell, so its runtime, its output box and its line
+count all move between keystrokes — a frame a second for the
 runtime, one for each piece of output (`ui::animation_frame_in`) — and the
 strip moves at a turn's 32 ms cadence. Signing such rows would purge-rebuild
 the whole screen on every one of those frames, so each signs **what it is of**
@@ -377,10 +377,10 @@ their facts.
   shell's id and the flowed rows freeze (above). A runtime that flowed reads
   the value it had when the page was committed until something re-signs the
   flow — stale, where it used to be *nowhere* — while the page still on
-  screen keeps tailing, unchanged, exactly as it was. Which rows those are is
-  a matter of how short the terminal is: the page is 24 rows, so 23 rows
-  flows the top rule alone and 18 flows the whole field block; the output box
-  only starts flowing at 15. A details view whose shell has gone renders
+  screen keeps tailing. With a one-line summary and command, the page
+  grows from 12 rows while waiting to 21 with ten output lines. As the
+  box fills, a change in the number of flowed rows re-signs the page.
+  After that the same ten rows follow the tail. A details view whose shell has gone renders
   the *list* (`background_view_lines`' defensive fallback), so it signs like
   one.
 - **Flow (frozen) + bottom anchor**: the **streaming strip** itself
@@ -426,14 +426,13 @@ their facts.
   path means no new viewport machinery — `write_above` already seats the
   region below an arbitrarily long tail.
 - **…letting the ↓ manager's details page sign its rows like the rest?** It
-  ticks at 31 fps, so every frame would re-sign the flow and answer with a
-  purge rebuild — the whole screen wiped and rewritten thirty times a second,
-  which loses the user's scroll position and flickers. Freezing the flowed
+  follows a live log. Rebuilding scrollback every time a flowed line
+  changes would lose the user's scroll position and flicker. Freezing the flowed
   top is the trade: those rows go stale rather than missing.
 - **…shrinking the page (fewer `BG_OUTPUT_ROWS`) so it always fits?** That
   changes the details view itself on exactly the terminals where its output
   box is worth the most, to solve a problem the flow already solves. The
-  band's own TUI is untouched by this fix.
+  box keeps up to ten lines at any terminal height.
 - **…the permission prompt's cap-and-pad (`… +N lines`)?** It keeps the
   options on screen but hides the middle of the content — the exact complaint
   here. It stays right for the *prompt*, whose context rows tick (a live agent

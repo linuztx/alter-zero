@@ -711,9 +711,9 @@ fn the_manager_list_shows_title_count_rows_and_hints() {
     assert_eq!(texts[1], "  Background");
     assert_eq!(texts[2], "  3 active shells");
     assert_eq!(texts[3], "");
-    assert_eq!(texts[4], "  ❯ ping -c 100 x.com (running)");
-    assert_eq!(texts[5], "    ping -c 100 facebook.com (running)");
-    assert_eq!(texts[6], "    ping -c 100 google.com (running)");
+    assert_eq!(texts[4], "  ❯ ping -c 100 x.com          Main agent");
+    assert_eq!(texts[5], "    ping -c 100 facebook.com   Main agent");
+    assert_eq!(texts[6], "    ping -c 100 google.com     Main agent");
     assert_eq!(texts[7], "");
     assert_eq!(
         texts[8],
@@ -726,7 +726,7 @@ fn the_manager_list_shows_title_count_rows_and_hints() {
 }
 
 #[test]
-fn the_manager_details_page_shows_fields_and_the_output_box() {
+fn the_manager_details_page_shows_a_summary_command_and_live_tail() {
     let mut app = App::new();
     app.bg_started("bash_1", "ping -c 120 x.com", None, true, None);
     for i in 1..=12 {
@@ -741,25 +741,22 @@ fn the_manager_details_page_shows_fields_and_the_output_box() {
         .map(|l| plain(l).trim_end().to_string())
         .collect();
     assert_eq!(texts[1], "  Shell details");
-    assert_eq!(texts[3], "  Status:   running");
-    assert_eq!(texts[4], "  Runtime:  3s");
-    assert_eq!(texts[5], "  Command:  ping -c 120 x.com");
-    assert_eq!(texts[7], "  Output:");
-    assert!(texts[8].starts_with("  ╭") && texts[8].ends_with('╮'));
+    assert_eq!(texts[2], "  Running… · 3s · Started by the main agent");
+    assert_eq!(texts[4], "  ! ping -c 120 x.com");
+    assert!(texts[6].starts_with("  ╭─ Live output ") && texts[6].ends_with(" last 10 lines ─╮"));
     // The box tails the LAST rows: seq=3..=12 fill its 10 interior rows.
     assert!(
-        texts[9].contains("seq=3"),
+        texts[7].contains("seq=3"),
         "tails the newest lines: {texts:?}"
     );
-    assert!(texts[18].contains("seq=12"));
-    assert!(texts[19].starts_with("  ╰") && texts[19].ends_with('╯'));
-    assert_eq!(texts[20], "  Showing 10 lines");
-    assert_eq!(texts[21], "");
+    assert!(texts[16].contains("seq=12"));
+    assert!(texts[17].starts_with("  ╰") && texts[17].ends_with('╯'));
+    assert_eq!(texts[18], "");
     assert_eq!(
-        texts[22],
-        "  ← to go back · Esc/Enter/Space to close · x to stop"
+        texts[19],
+        "  ← to go back · x to stop · Esc/Enter/Space to close"
     );
-    assert_eq!(texts[23], "─".repeat(74), "the hints close the page");
+    assert_eq!(texts[20], "─".repeat(74), "the hints close the page");
     assert_eq!(
         background_view_height(&app, 74, 40),
         Some(texts.len() as u16)
@@ -784,13 +781,16 @@ fn the_details_page_humanizes_the_runtime_and_wraps_the_command() {
         .iter()
         .map(|l| plain(l).trim_end().to_string())
         .collect();
-    assert!(texts.iter().any(|t| t == "  Runtime:  2m 3s"), "{texts:?}");
+    assert!(
+        texts.iter().any(|t| t.contains("Running… · 2m 3s ·")),
+        "{texts:?}"
+    );
     let cmd_row = texts
         .iter()
-        .position(|t| t.starts_with("  Command:  for i in"))
-        .expect("the command field leads its first row");
+        .position(|t| t.starts_with("  ! for i in"))
+        .expect("the shell prompt leads the command");
     assert!(
-        texts[cmd_row + 1].starts_with("            "),
+        texts[cmd_row + 1].starts_with("    "),
         "continuations align under the value column: {:?}",
         texts[cmd_row + 1]
     );
@@ -808,8 +808,7 @@ fn the_details_page_humanizes_the_runtime_and_wraps_the_command() {
 
 #[test]
 fn the_details_page_names_a_subagent_launcher() {
-    // A shell a subagent launched shows where it came from — the `From:`
-    // field (docs/agents/agent-tool.md).
+    // Keep the launcher in the summary (docs/agents/agent-tool.md).
     let mut app = App::new();
     app.bg_started(
         "b1",
@@ -831,7 +830,7 @@ fn the_details_page_names_a_subagent_launcher() {
     assert!(
         texts
             .iter()
-            .any(|t| t == "  From:     general-purpose agent"),
+            .any(|t| t.contains("Started by the general-purpose agent")),
         "{texts:?}"
     );
 }

@@ -12,7 +12,7 @@ smoke_begin
 # the details page whose output box tails the STILL-STREAMING live output),
 # `x` stops the shell — committing the red `was stopped by the user` notice —
 # and, that being the last shell, the manager CLOSES itself: the composer and
-# the shell-less footer come back with no empty `No tasks currently running`
+# the shell-less footer come back with no empty `No background shells running`
 # page left asking to be dismissed (docs/tools/background.md).
 S42="${S}_background"
 # A short command line (the notice headline must fit one row at 80 cols), with
@@ -69,10 +69,12 @@ echo "==== Phase 42: ↓ lights the footer's shell indicator (no band yet) ===="
 printf '%s\n' "$bg_focus_pane"
 # Enter steps into the manager band on the list page.
 tmux send-keys -t "$S42" Enter
-sleep 0.3
-bg_list_pane="$(tmux capture-pane -t "$S42" -p)"
+bg_list_pane="$(wait_pane 4 "$S42" -F "Enter to view")"
 echo "==== Phase 42: the ↓ manager list ===="
 printf '%s\n' "$bg_list_pane"
+# Neither page takes text. A bracketed paste must never edit the hidden draft.
+tmux set-buffer 'PASTED_IN_LIST'
+tmux paste-buffer -p -t "$S42"
 # Enter opens the details page; its output box tails the live output.
 tmux send-keys -t "$S42" Enter
 bg_details_pane=""
@@ -99,6 +101,8 @@ for _ in $(seq 1 30); do
 done
 # `x` stops the shell: the red stopped notice commits and — every shell gone —
 # the manager closes itself, the composer's prompt row returning in its place.
+tmux set-buffer 'PASTED_IN_DETAILS'
+tmux paste-buffer -p -t "$S42"
 tmux send-keys -t "$S42" x
 bg_stopped_pane=""
 for _ in $(seq 1 40); do
@@ -133,24 +137,25 @@ expect_lacks "$bg_focus_pane" -F "1 active shell" "↓ opened the manager band o
 expect_has "$bg_focus_ansi" '48;2;137;220;235' "the focused shell indicator is not painted on the cyan background"
 if ! printf '%s' "$bg_list_pane" | grep -qF "Background" \
 	|| ! printf '%s' "$bg_list_pane" | grep -qF "1 active shell" \
-	|| ! printf '%s' "$bg_list_pane" | grep -qF "(running)" \
-	|| ! printf '%s' "$bg_list_pane" | grep -qF "↑/↓ to select · Enter to view · x to stop · Esc to close"; then
+	|| ! printf '%s' "$bg_list_pane" | grep -qE "❯ sh .*bg.sh +You" \
+	|| ! printf '%s' "$bg_list_pane" | grep -qF "Enter to view · x to stop · Esc to close"; then
 	fail "Enter on the lit indicator did not open the manager list (title/count/row/hints)"
 fi
 if ! printf '%s' "$bg_details_pane" | grep -qF "Shell details" \
-	|| ! printf '%s' "$bg_details_pane" | grep -qF "Status:   running" \
-	|| ! printf '%s' "$bg_details_pane" | grep -qF "Runtime:" \
-	|| ! printf '%s' "$bg_details_pane" | grep -qF "Showing"; then
-	fail "the details page is missing its fields/output box"
+	|| ! printf '%s' "$bg_details_pane" | grep -qE "Running… · [0-9]+s · Started by you" \
+	|| ! printf '%s' "$bg_details_pane" | grep -qF "╭─ Live output " \
+	|| ! printf '%s' "$bg_details_pane" | grep -qF "last 10 lines ─╮"; then
+	fail "the details page is missing its live summary or output box"
 fi
 if [ -z "$bg_seq_after" ] || [ "$bg_seq_after" = "$bg_seq_before" ]; then
 	fail "the details output box did not stream (stuck at ${bg_seq_before:-nothing})"
 fi
 expect_has "$bg_stopped_pane" -F "was stopped by the user" "stopping the shell committed no notice"
-if printf '%s' "$bg_closed_pane" | grep -qF "No tasks currently running" \
+if printf '%s' "$bg_closed_pane" | grep -qF "No background shells running" \
 	|| printf '%s' "$bg_closed_pane" | grep -qF "Shell details" \
 	|| printf '%s' "$bg_closed_pane" | grep -qF "active shell"; then
 	fail "stopping the last shell left the manager band open (it must close itself, not sit on an empty page)"
 fi
 expect_has "$bg_closed_pane" -E "$FOOTER_RE" "the composer/footer did not come back after the band closed"
 expect_lacks "$bg_closed_pane" -F "· 1 shell" "the footer still counts a shell after the stop"
+expect_lacks "$bg_closed_pane" -F "PASTED_IN_" "pasting in the manager edited the hidden composer"

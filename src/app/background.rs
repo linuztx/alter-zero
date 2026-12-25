@@ -131,7 +131,7 @@ pub struct BackgroundShell {
     /// notice.
     pub from_model: bool,
     /// The launching **subagent** (id + type), when one launched it — shown
-    /// as the details page's `From:` field and used to route the completion
+    /// in the manager's list and details and used to route the completion
     /// note back into that agent's loop (`docs/agents/agent-tool.md`). `None` = the
     /// main conversation.
     pub origin: Option<crate::background::BgOrigin>,

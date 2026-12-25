@@ -762,6 +762,9 @@ impl Session<'_> {
             View::Conversation if self.app.model_picker.is_some() => {
                 self.app.paste_into_model_filter(pasted);
             }
+            // Both pages of the ↓ shell manager are read-only. Keep a
+            // paste out of the draft underneath (docs/tools/background.md).
+            View::Conversation if self.app.background_view.is_some() => {}
             // The `/settings` menu has a search field too, but nothing anyone
             // pastes is a setting name — swallow it rather than letting it
             // reach the composer draft underneath (docs/config/settings.md).

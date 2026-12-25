@@ -14,6 +14,13 @@ release heading when a version is cut.
 
 ### Changed
 
+- **See who started each background shell.** Open the list with **↓** and
+  **Enter**. Press **Enter** again for the full command, elapsed time and
+  live output. The box grows as lines arrive, up to ten. Long lines keep
+  both ends around `…` so you can still read the time at the end of a ping.
+  Pasting in either view leaves the draft underneath untouched.
+  [Run things in the background](docs/guides/everyday-use.md#run-things-in-the-background)
+
 - **Spinners that move like what they draw.** The styles in `/spinner` all
   hurried, whatever they drew. Now each keeps its own pace: `tide`, `ripple`
   and `helix` are slow, `sparkle`, `gravity` and `heartbeat` are steady, and

@@ -1,197 +1,201 @@
-//! The inline background-shell manager band reached with ↓.
-//! See `docs/tools/background.md`.
+//! The ↓ background-shell manager. The list uses the `/hooks` window and
+//! the `/model` row styles. Details put the transcript's labels in the
+//! rounded device box. See `docs/tools/background.md`.
 
-use super::model_view::model_rule;
+use super::assistant::expand_code_tabs;
+use super::mcp_view::count_noun;
+use super::model_view::{
+    capitalized, fitted_hint, framed_page, list_counter_line, list_window, marked_row_head_with,
+    model_placeholder_row, picker_header,
+};
 use super::theme::*;
-use super::wrap::{cols, truncate_cols, wrap_output};
+use super::wrap::{cols, ellipsize_middle, wrap_output};
 use super::*;
 
-/// A dim, `BG_INDENT`-inset single line for the ↓ manager band, truncated to
-/// the width.
-fn bg_dim_line(text: &str, width: u16) -> Line<'static> {
-    bg_line(text, Style::new().fg(bg_dim_color()), width)
+/// The launcher is independent of who sent the command to the background.
+/// Ctrl+B can hand off a model command as well as the user's own `!` shell.
+fn launcher(shell: &BackgroundShell) -> String {
+    match &shell.origin {
+        Some(origin) => format!("{}{CONTEXT_VIEW_AGENT_SUFFIX}", origin.agent_type),
+        None if shell.from_model => format!("{AGENT_MAIN_LABEL}{CONTEXT_VIEW_AGENT_SUFFIX}"),
+        None => BG_USER.into(),
+    }
 }
 
-/// A `BG_INDENT`-inset single line in `style`, truncated to the width.
-fn bg_line(text: &str, style: Style, width: u16) -> Line<'static> {
-    let room = (width as usize).saturating_sub(cols(BG_INDENT)).max(1);
-    Line::from(vec![
-        Span::raw(BG_INDENT),
-        Span::styled(truncate_cols(text, room), style),
-    ])
-}
-
-/// A page title — `Background`, `Shell details` — in the title dress every
-/// page headlines with ([`page_title_line`](super::header::page_title_line)):
-/// the row that answers "where am I?", so the row the eye lands on first.
-fn bg_title_line(text: &str, width: u16) -> Line<'static> {
-    super::header::page_title_line(text, width)
-}
-
-/// One row of the manager's shell list: `❯ {command} (running)` — the
-/// selected row lights up in the palette accent (marker and text alike), the
-/// others are dim, mirroring the slash-command palette's colour-only
-/// selection.
-fn bg_list_row(shell: &BackgroundShell, selected: bool, width: u16) -> Line<'static> {
-    let marker = if selected { BG_MARKER } else { "  " };
-    let style = if selected {
-        Style::new().fg(bg_selected_color())
+/// Align the launcher column across the roster, even when its longest
+/// command scrolls off. Give it up if it would crowd out the command.
+fn shell_rows(shells: &[BackgroundShell], selected: usize, width: u16) -> Vec<Line<'static>> {
+    let room = usize::from(width).saturating_sub(cols(MODEL_INDENT) + cols(HOOKS_MARKER));
+    let widest = shells.iter().map(|s| cols(&s.command)).max().unwrap_or(0);
+    let source = shells.iter().map(|s| cols(&launcher(s))).max().unwrap_or(0);
+    let available = room.saturating_sub(HOOKS_DESC_GAP + source);
+    let show_source = available >= widest.min(BG_COMMAND_MIN);
+    let command_cols = if show_source {
+        available.min(widest)
     } else {
-        Style::new().fg(bg_dim_color())
+        room
     };
-    let room = (width as usize)
-        .saturating_sub(cols(BG_INDENT) + cols(BG_MARKER) + cols(BG_ROW_SUFFIX))
-        .max(1);
-    Line::from(vec![
-        Span::raw(BG_INDENT),
-        Span::styled(marker.to_string(), style),
-        Span::styled(truncate_cols(&shell.command, room), style),
-        Span::styled(BG_ROW_SUFFIX.to_string(), style),
-    ])
+    let (_, window, _) = list_window(shells.len(), selected, HOOKS_MENU_MAX_ROWS);
+    let mut rows = Vec::new();
+    for i in window {
+        let shell = &shells[i];
+        let command = shell.command.replace(char::is_control, " ");
+        let name = ellipsize_middle(&command, command_cols);
+        let mut spans = marked_row_head_with(&name, i == selected, HOOKS_MARKER);
+        if show_source {
+            spans.push(Span::raw(
+                " ".repeat(command_cols - cols(&name) + HOOKS_DESC_GAP),
+            ));
+            let mut source = launcher(shell);
+            if shell.origin.is_none() {
+                source = capitalized(&source);
+            }
+            spans.push(Span::styled(source, Style::new().fg(model_meta_color())));
+        }
+        rows.push(Line::from(spans));
+    }
+    if shells.len() > HOOKS_MENU_MAX_ROWS {
+        rows.push(list_counter_line(selected, shells.len()));
+    }
+    rows
 }
 
-/// The manager's **list** page (or its empty state): title, `{n} active
-/// shells`, the windowed selectable rows, and the key hints — all framed by
-/// the picker rules. See `docs/tools/background.md`.
 fn bg_list_lines(app: &App, selected: usize, width: u16) -> Vec<Line<'static>> {
     let shells = app.background();
-    let mut lines = vec![model_rule(width), bg_title_line(BG_TITLE, width)];
-    if shells.is_empty() {
-        lines.push(Line::default());
-        lines.push(bg_dim_line(BG_EMPTY, width));
-        lines.push(Line::default());
-        lines.push(bg_dim_line(BG_EMPTY_HINTS, width));
+    let (header, rows, hints) = if shells.is_empty() {
+        (
+            vec![super::header::page_title_line(BG_TITLE, width)],
+            vec![model_placeholder_row(BG_EMPTY, model_meta_color(), width)],
+            &[MODEL_CLOSE_HINT][..],
+        )
     } else {
-        let plural = if shells.len() == 1 { "" } else { "s" };
-        lines.push(bg_dim_line(
-            &format!("{} active shell{plural}", shells.len()),
-            width,
-        ));
-        lines.push(Line::default());
-        let selected = selected.min(shells.len() - 1);
-        let offset = menu_window(shells.len(), selected, BG_MENU_MAX_ROWS);
-        for (i, shell) in shells
-            .iter()
-            .enumerate()
-            .skip(offset)
-            .take(BG_MENU_MAX_ROWS)
-        {
-            lines.push(bg_list_row(shell, i == selected, width));
-        }
-        lines.push(Line::default());
-        lines.push(bg_dim_line(BG_LIST_HINTS, width));
+        let hints = if shells.len() == 1 {
+            &BG_LIST_HINTS[1..]
+        } else {
+            &BG_LIST_HINTS[..]
+        };
+        (
+            picker_header(BG_TITLE, &count_noun(shells.len(), BG_ACTIVE_SHELL), width),
+            shell_rows(shells, selected.min(shells.len() - 1), width),
+            hints,
+        )
+    };
+    framed_page(vec![header, rows, vec![fitted_hint(hints, width)]], width)
+}
+
+/// Keep the full command, including its whitespace. Continuations hang
+/// under the first word, just past the shell prompt.
+fn command_lines(command: &str, width: u16) -> Vec<Line<'static>> {
+    let room = usize::from(width).saturating_sub(cols(MODEL_INDENT) + cols(SHELL_BULLET));
+    wrap_output(&expand_code_tabs(command), room.max(1) as u16)
+        .into_iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let prefix = if i == 0 {
+                Span::styled(SHELL_BULLET, Style::new().fg(shell_mode_color()))
+            } else {
+                Span::raw(" ".repeat(cols(SHELL_BULLET)))
+            };
+            Line::from(vec![
+                Span::raw(MODEL_INDENT),
+                prefix,
+                Span::styled(row, Style::new().fg(ai_color())),
+            ])
+        })
+        .collect()
+}
+
+/// Read one line past the window to distinguish `10 lines` from
+/// `last 10 lines` without collecting the whole retained log on every draw.
+fn output_box(output: &str, width: u16) -> Vec<Line<'static>> {
+    let mut tail = output.trim_end_matches('\n').lines().rev();
+    let mut rows: Vec<_> = tail.by_ref().take(BG_OUTPUT_ROWS).collect();
+    let waiting = rows.is_empty();
+    let count = count_noun(rows.len(), BG_LINE);
+    let caption = if waiting {
+        rows.push(BG_WAITING);
+        String::new()
+    } else if tail.next().is_some() {
+        format!(" {BG_LAST} {count} ")
+    } else {
+        format!(" {count} ")
+    };
+    let inner =
+        usize::from(width).saturating_sub(2 * (cols(MODEL_INDENT) + cols(DEVICE_BOX_VERTICAL)));
+    let room = inner.saturating_sub(2 * cols(BG_OUTPUT_PAD));
+    // The title needs two spaces around it and three strokes of rule
+    // (one at either end and one between the labels). Shed the count first.
+    let caption = if cols(BG_OUTPUT_LABEL) + cols(&caption) + 5 <= inner {
+        &caption
+    } else {
+        ""
+    };
+    let top = super::transcript::rule_with_labels(inner as u16, Some(BG_OUTPUT_LABEL), caption);
+    let dim = Style::new().fg(model_meta_color());
+    let mut lines = vec![Line::from(vec![
+        Span::raw(MODEL_INDENT),
+        Span::styled(DEVICE_BOX_TOP_LEFT, dim),
+    ])];
+    lines[0].spans.extend(top.spans);
+    lines[0].spans.push(Span::styled(DEVICE_BOX_TOP_RIGHT, dim));
+    for row in rows.into_iter().rev() {
+        let text = ellipsize_middle(&expand_code_tabs(row), room);
+        let fill = " ".repeat(room.saturating_sub(cols(&text)));
+        let style = if waiting {
+            dim
+        } else {
+            Style::new().fg(tool_output_color())
+        };
+        lines.push(Line::from(vec![
+            Span::raw(MODEL_INDENT),
+            Span::styled(DEVICE_BOX_VERTICAL, dim),
+            Span::raw(BG_OUTPUT_PAD),
+            Span::styled(text, style),
+            Span::raw(fill),
+            Span::raw(BG_OUTPUT_PAD),
+            Span::styled(DEVICE_BOX_VERTICAL, dim),
+        ]));
     }
-    lines.push(model_rule(width));
+    let bar = DEVICE_BOX_HORIZONTAL.repeat(inner);
+    lines.push(Line::from(vec![
+        Span::raw(MODEL_INDENT),
+        Span::styled(
+            format!("{DEVICE_BOX_BOTTOM_LEFT}{bar}{DEVICE_BOX_BOTTOM_RIGHT}"),
+            dim,
+        ),
+    ]));
     lines
 }
 
-/// The manager's **details** page for one shell: the status/runtime (the
-/// humanized [`format_elapsed`], so a long-lived shell reads `6m 2s`) /
-/// origin/command fields — the command **word-wraps** across rows (spaces
-/// preserved, continuations aligned under the value column) so a long
-/// command line is never truncated away, and a subagent-launched shell shows
-/// a `From: {type} agent` field — the rounded output box tailing the last
-/// [`BG_OUTPUT_ROWS`] lines of the live output (streaming in as the shell
-/// runs), a `Showing N lines` caption, and the key hints. See
-/// `docs/tools/background.md`.
 fn bg_details_lines(shell: &BackgroundShell, width: u16) -> Vec<Line<'static>> {
-    let dim = Style::new().fg(bg_dim_color());
-    let value = Style::new().fg(ai_color());
-    let field = |label: &str, text: &str| {
-        let room = (width as usize)
-            .saturating_sub(cols(BG_INDENT) + cols(label))
-            .max(1);
-        Line::from(vec![
-            Span::raw(BG_INDENT),
-            Span::styled(label.to_string(), dim),
-            Span::styled(truncate_cols(text, room), value),
-        ])
-    };
-    let mut lines = vec![
-        model_rule(width),
-        bg_title_line(BG_DETAILS_TITLE, width),
-        Line::default(),
-        field(BG_FIELD_STATUS, BG_STATUS_RUNNING),
-        field(BG_FIELD_RUNTIME, &format_elapsed(shell.runtime.as_secs())),
-    ];
-    if let Some(origin) = &shell.origin {
-        lines.push(field(
-            BG_FIELD_FROM,
-            &format!("{} agent", origin.agent_type),
-        ));
-    }
-    // The command wraps instead of truncating (the user-requested fix): the
-    // label leads the first row and continuations align under the value
-    // column, `wrap_output` keeping the command's own spacing.
-    let cmd_room = (width as usize)
-        .saturating_sub(cols(BG_INDENT) + cols(BG_FIELD_COMMAND))
-        .max(1);
-    let rows = wrap_output(&shell.command, u16::try_from(cmd_room).unwrap_or(u16::MAX));
-    if rows.is_empty() {
-        lines.push(field(BG_FIELD_COMMAND, ""));
-    }
-    for (i, row) in rows.into_iter().enumerate() {
-        if i == 0 {
-            lines.push(Line::from(vec![
-                Span::raw(BG_INDENT),
-                Span::styled(BG_FIELD_COMMAND.to_string(), dim),
-                Span::styled(row, value),
-            ]));
-        } else {
-            lines.push(Line::from(vec![
-                Span::raw(format!("{BG_INDENT}{}", " ".repeat(cols(BG_FIELD_COMMAND)))),
-                Span::styled(row, value),
-            ]));
-        }
-    }
-    lines.push(Line::default());
-    lines.push(bg_dim_line(BG_OUTPUT_LABEL, width));
-    // The output box: rounded corners, one space of padding, the last
-    // BG_OUTPUT_ROWS lines top-aligned over blank padding rows.
-    let box_width = (width as usize).saturating_sub(cols(BG_INDENT) + 2).max(6);
-    let inner = box_width - 2; // less the │ borders
-    let text_room = inner.saturating_sub(2).max(1); // less one space each side
-    let horizontal = "─".repeat(inner);
-    lines.push(Line::from(vec![
-        Span::raw(BG_INDENT),
-        Span::styled(format!("╭{horizontal}╮"), dim),
-    ]));
-    let output = shell.output.trim_end_matches('\n');
-    let all: Vec<&str> = if output.is_empty() {
-        Vec::new()
+    let by = if shell.origin.is_some() || shell.from_model {
+        BG_STARTED_BY_AGENT
     } else {
-        output.split('\n').collect()
+        BG_STARTED_BY
     };
-    let shown = all.len().min(BG_OUTPUT_ROWS);
-    let tail = &all[all.len() - shown..];
-    for row in 0..BG_OUTPUT_ROWS {
-        let text = tail.get(row).copied().unwrap_or("");
-        let clipped = truncate_cols(text, text_room);
-        let pad = " ".repeat(text_room.saturating_sub(cols(&clipped)));
-        lines.push(Line::from(vec![
-            Span::raw(BG_INDENT),
-            Span::styled("│ ".to_string(), dim),
-            Span::styled(clipped, Style::new().fg(tool_output_color())),
-            Span::raw(pad),
-            Span::styled(" │".to_string(), dim),
-        ]));
+    let started = format!("{by}{}", launcher(shell));
+    let elapsed = format_elapsed(shell.runtime.as_secs());
+    let summary = format!("{TOOL_RUNNING}{FOOTER_SEPARATOR}{elapsed}{FOOTER_SEPARATOR}{started}");
+    let mut hints = BG_DETAILS_HINTS;
+    let full = hints.iter().map(|(text, _)| cols(text)).sum::<usize>()
+        + (hints.len() - 1) * cols(FOOTER_SEPARATOR);
+    if cols(MODEL_INDENT) + full > usize::from(width) {
+        hints[2] = MODEL_CLOSE_HINT;
     }
-    lines.push(Line::from(vec![
-        Span::raw(BG_INDENT),
-        Span::styled(format!("╰{horizontal}╯"), dim),
-    ]));
-    let plural = if shown == 1 { "" } else { "s" };
-    lines.push(bg_dim_line(&format!("Showing {shown} line{plural}"), width));
-    lines.push(Line::default());
-    lines.push(bg_dim_line(BG_DETAILS_HINTS, width));
-    lines.push(model_rule(width));
-    lines
+    framed_page(
+        vec![
+            picker_header(BG_DETAILS_TITLE, &summary, width),
+            command_lines(&shell.command, width),
+            output_box(&shell.output, width),
+            vec![fitted_hint(&hints, width)],
+        ],
+        width,
+    )
 }
 
 /// Every line of the open ↓ manager band, top rule to bottom rule — the
 /// single source [`render_background_view`] paints and
-/// [`background_view_height`] counts (no row ever wraps, so the count is
-/// width-independent). Empty when the band is closed. See
+/// [`background_view_height`] counts at the terminal width. Empty when the band is closed. See
 /// `docs/tools/background.md`.
 #[must_use]
 pub fn background_view_lines(app: &App, width: u16) -> Vec<Line<'static>> {

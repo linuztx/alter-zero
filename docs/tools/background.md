@@ -67,7 +67,7 @@ read — the model is automatically told the result in a new turn.
 - **Subagents background too** (`docs/agents/agent-tool.md`): a subagent's executor
   carries the same registry, launching via `launch_from` with a
   `BgOrigin { agent_id, agent_type }` so the shell is attributed everywhere —
-  the details page's `From: {type} agent` field, the notice's `· from the
+  the manager's launcher labels, the notice's `· from the
   {type} agent` suffix, the context note's `launched by the {type} agent`
   clause (persisted on the notice record; omitted when absent so old rollouts
   parse). The **Ctrl+B latch stays main-only**: a subagent's `bash` neither
@@ -351,31 +351,35 @@ inside the band.
   manager with nothing left to manage is a dead end — every key it owns
   (`↑/↓`, `Enter`, `x`) has nothing to act on, so the page's only remaining
   purpose is to be dismissed. The renderer keeps a
-  `No tasks currently running` page as the defensive fallback for a band
-  opened with no shells behind it (`App::open_background_view` is public; the
-  app's own entry gate, `background_focusable`, can't reach it).
-- Both pages open on a title in the dress every walked menu headlines its
-  levels with — the palette accent (cyan by default), bold, as `/hooks` and
-  `/mcp` do — since it is the row that answers "where am I?".
-- List: `Background` title, `{n} active shells`, `❯`-marked selectable rows
-  (`{command} (running)`), hints
-  `↑/↓ to select · Enter to view · x to stop · Esc to close`.
-- Details: `Shell details`, `Status:/Runtime:/Command:` fields — the Runtime
-  humanized (`format_elapsed`: `2m 3s`, never a bare `123s`), a `From:
-  {type} agent` field when a subagent launched the shell, and the Command
-  **word-wrapped** across rows under the value column (`wrap_output`, spaces
-  preserved) so a long command line is never truncated away
-  (`background_view_height` therefore takes the real width — the band's
-  height is width-dependent now) — an `Output:`
-  box (rounded `╭─╮` border) tailing the last rows of the live output,
-  `Showing N lines`, hints `← to go back · Esc/Enter/Space to close · x to
-  stop`. The loop keeps receiving every shell's log or screen, but only
-  output for the visible details page schedules a frame
-  (`App::bg_output_shown`: the page is open and no overlay or modal covers
-  it). Opening the page shows the latest output immediately. The draw tick
-  also books a frame for each second `Runtime` turns, for the shell
-  `App::watched_background_shell` names
-  (`ui::animation_frame_in`, `docs/performance/idle-cpu.md`).
+  `No background shells running` fallback for the public
+  `App::open_background_view` entry point. Only its close hint remains.
+- **List.** `Background` and the active count cover the whole roster.
+  Repeating `(running)` on every row said nothing about which command to
+  stop. Instead, a dim column names who started it (`You`, `Main agent` or
+  the subagent type). On narrow screens the command takes priority. The
+  selected command is bold in the accent beside `❯`. The five-row window
+  centres it and a longer list shows the position underneath. This page
+  needs no output or clock updates.
+- **Details.** Under `Shell details`, one dim summary gives the state,
+  elapsed time (`format_elapsed`) and launcher. The shell's `!` introduces
+  the full command. Continuations align under the command and `wrap_output`
+  preserves its spacing. The output box names the live tail and its size
+  in the top edge. It starts with `Waiting for output…`, grows with the
+  output up to ten rows and then follows the latest ten. A long line
+  keeps both ends around `…`, so a ping still shows its latency. The
+  count describes only the visible lines, since the retained log is
+  bounded. The page height comes from the lines built at the real width.
+- **Interaction.** Both pages keep their hints above the bottom rule.
+  Less important clauses disappear whole as space runs out, keeping Esc
+  last. Enter opens details, ← goes back, and Esc closes either page.
+  Enter and Space also close details. The hidden cursor follows the
+  selection or rests at the hint. Neither page accepts a paste into the
+  draft beneath it.
+- The loop keeps every shell's log or screen. Only the visible details
+  page schedules frames for new output (`App::bg_output_shown`) and for
+  each elapsed second (`App::watched_background_shell`,
+  `ui::animation_frame_in`, `docs/performance/idle-cpu.md`). Opening a
+  shell shows its latest output immediately.
 - **A page taller than the terminal flows its top into real scrollback**
   (`docs/architecture/view-flow.md`). The band is bottom-anchored like every framed view,
   so its interactive tail — the hints, the closing rule — always stays on
@@ -384,17 +388,11 @@ inside the band.
   the conversation running straight into a headless box (the reported bug:
   *"it removes the line texts when I scroll up"*). They are committed above
   the live region now, so the terminal's own scrolling reads the page whole.
-  The details page is the one page in the TUI that changes **between**
-  keystrokes — `Runtime` ticks, the output box fills — so its flow is signed
-  on the shell's id (`ui::view_flow`'s `FlowSign::Frozen`) rather than on its
-  rows: the flowed top **freezes** in scrollback where it was committed,
-  instead of re-signing the flow and purge-rebuilding the screen on every
-  frame that moves it — one a second for `Runtime`, one for each piece of
-  output (`ui::animation_frame_in`, `docs/performance/idle-cpu.md`). A resize, `←` back to the list, or a different shell
-  re-signs it and the rebuild re-flows the page. Nothing about what the band
-  *draws* changes — the anchor, the fields, the box and the hints are exactly
-  as they were; the fix is only where the skipped rows go. The list page
-  changes on a keystroke, so it signs its rows like the menus do.
+  The details page signs its flow with the shell id
+  (`ui::view_flow`'s `FlowSign::Frozen`). Only a change of shell, page,
+  width or number of flowed rows needs a rebuild. Once the box fills,
+  the top stays in scrollback while the clock and output advance.
+  The list signs its rows like other menus.
 - An exit above the selected row moves its index up one so Enter and
   `x` keep targeting the same shell. If the selected shell itself exits,
   its successor takes its place, or the last remaining row at the end.

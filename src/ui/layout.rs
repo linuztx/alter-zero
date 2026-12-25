@@ -1329,13 +1329,10 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
         let row = anchored_view_row(rows, body, u16::try_from(row).unwrap_or(u16::MAX));
         return (x, view_cursor_y(area, body, row));
     }
-    // The ↓ background manager band has no text entry at all — park the
-    // (shown-once-per-frame) cursor in the band's far corner where it reads
-    // as chrome, not input.
+    // Like /hooks, the manager seats its hidden cursor on the selected
+    // shell, or just after the closing hint on the details page.
     if app.background_view.is_some() {
-        let x = area.x + area.width.saturating_sub(1);
-        let y = area.y + area.height.saturating_sub(1);
-        return (x, y);
+        return menu_marker_seat(&background_view_lines(app, area.width), area);
     }
     // The inline `/login` flow parks the cursor at the end of its active `❯`
     // line — a list's filter, the masked key field, a server's address — or,

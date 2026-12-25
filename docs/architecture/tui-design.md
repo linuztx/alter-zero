@@ -277,6 +277,9 @@ page — is drawn in the composer's place.
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
   `/worktree`, the ↓ manager, `/login`'s questions: no search line, the `❯`
   on the highlighted row, short answer lists numbered (`1. Yes`).
+  The ↓ manager shows who launched each shell. Details put the clock
+  under the title, the command after `!` and the count in the box edge.
+  Long list entries and output keep both ends around `…`.
   `/mcp` follows the selected server by name; removing or replacing it
   clears any sign-in form and returns to the list. Server reviews name
   the source. Personal changes start unchecked: Space selects, Enter
@@ -537,7 +540,7 @@ Each page's sibling, hint and doc page; a new page adds its row.
 | --- | --- | --- | --- | --- |
 | `archive_view` | `/archive` | confirmation, `export_view` | terse | `docs/sessions/archive.md` |
 | `ask_view` | ask modal | modal, `permission_view` | keyed | `docs/tools/ask.md` |
-| `background_view` | ↓ manager | menu (the first) | spoken | `docs/tools/background.md` |
+| `background_view` | ↓ manager | menu, `hooks_view` window and `model_view` rows | spoken | `docs/tools/background.md` |
 | `classifier_view` | Ctrl+D, Tab | pager, `context_view` | pager | `docs/tools/permissions.md` |
 | `config_review_view` | startup review and changes to personal MCP servers | menu, `hooks_view`; sheds | spoken | `docs/config/config-review.md` |
 | `context_usage_view` | `/context` | info, `donate_view` | terse | `docs/context/context-usage.md` |
@@ -578,28 +581,26 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   capitalised keys; the permission prompt (`ctrl+e` after `Esc` and `Tab`)
   and the open-elsewhere notice (`r to retry` beside `r retry`) mix two
   spellings; `MCP_SERVER_HINT` reads `Esc to back`; `/diff` paints its keys
-  in `ai_color()`; ↑/↓'s verb varies (`navigate`, `select`, `move`); the ↓
-  manager's empty list offers keys it doesn't take (`BG_EMPTY_HINTS`).
+  in `ai_color()`; ↑/↓'s verb varies (`navigate`, `select`, `move`).
 - Respelled consts that should alias: `WORKTREE_MENU_HINT` repeats
   `EXPORT_HINT`, `WORKTREE_ACTIONS_HINT` repeats
   `LOGIN_PROVIDER_HINT`, `WORKTREE_READING_HINT` repeats `USAGE_HINT_CLOSE`.
 - `/skills`, `/plugins` and `/worktree` paint page errors in
   `toast_error_color()`; the modals use `Color::Reset` for text.
-- The ↓ manager and `/mcp`'s actions don't bold the selected label, and the ↓
-  manager seats its cursor in the far corner.
+- `/mcp`'s actions don't bold the selected label.
 - `/plugins`' removals open on the action, not the safe answer (as codex's
   do; `docs/extensions/plugins.md`).
 - Literals that belong in `theme.rs`: words in `/worktree`, `/resume`, the
   ask modal, `/diff`, `/plugins`' confirm page, `/hooks`' field labels and
   the permission mode toasts (`src/tui/permission.rs`); box corners in
-  `hooks_view` and `background_view`. Colour outside the palette:
+  `hooks_view`. Colour outside the palette:
   `wrap::legible_on` walks to `Color::Rgb` white or black, and
   `OPEN_ELSEWHERE_MARK` is a colour emoji no theme colours.
-- Pastes reach the hidden draft under `/skills`, `/hooks`, the startup
-  review and the ↓ manager, which have no `Session::on_paste` arm; `/resume`
+- Pastes reach the hidden draft under `/skills`, `/hooks` and the startup
+  review, which have no `Session::on_paste` arm; `/resume`
   gives Ctrl+O (density) and Ctrl+T (a preview) meanings of its own.
-- Silent `truncate_cols` cuts in the modals, `ui::menu` and
-  `background_view`; `wrap::ellipsize` keeps a space before its `…`
+- Silent `truncate_cols` cuts in the modals and `ui::menu`;
+  `wrap::ellipsize` keeps a space before its `…`
   (`live::composer_rule_label` trims it); `+1 lines` and `1 tokens` are
   reachable.
 - Eight copies of the frame's block-join loop wait for
@@ -610,9 +611,8 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   period.
 - `/diff` marks its selected file with the quote's `▎` (`DIFF_SELECTED`),
   where a highlighted row takes `❯` or `→`.
-- Comments that lag: `ToolStatus::Running` says blue, `BG_MARKER` calls
-  itself the resume picker's `❯`, and the `/login` code says `✓` where the
-  row shows `✔`.
+- Comments that lag: `ToolStatus::Running` says blue, and the `/login` code says `✓`
+  where the row shows `✔`.
 
 ## Keeping this page true
 

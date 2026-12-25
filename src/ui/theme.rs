@@ -482,68 +482,40 @@ pub(super) const TOOL_CLOCK_SEPARATOR: &str = " · ";
 /// passes, it goes on as a session (`docs/tools/bash-tools.md`).
 pub(super) const TOOL_TIMEOUT_LABEL: &str = "wait ";
 
-/// The ↓ manager's list title.
+// The ↓ manager shares the /hooks window, /model hints and /login box
+// glyphs. Every listed shell is still active (docs/tools/background.md).
 pub(super) const BG_TITLE: &str = "Background";
-
-/// The details page's title.
 pub(super) const BG_DETAILS_TITLE: &str = "Shell details";
+pub(super) const BG_EMPTY: &str = "No background shells running";
+pub(super) const BG_ACTIVE_SHELL: &str = "active shell";
+pub(super) const BG_USER: &str = "you";
+pub(super) const BG_STARTED_BY: &str = "Started by ";
+pub(super) const BG_STARTED_BY_AGENT: &str = "Started by the ";
 
-/// The list's empty state — shown when every shell has finished.
-pub(super) const BG_EMPTY: &str = "No tasks currently running";
+/// Leave at least this much of a long command before showing its launcher.
+pub(super) const BG_COMMAND_MIN: usize = 16;
 
-/// The list page's key hints.
-pub(super) const BG_LIST_HINTS: &str = "↑/↓ to select · Enter to view · x to stop · Esc to close";
+/// Drop movement first, then stop. The primary action and Esc stay longest.
+const BG_STOP_HINT: (&str, u8) = ("x to stop", 2);
+pub(super) const BG_LIST_HINTS: [(&str, u8); 4] = [
+    ("↑/↓ to select", 3),
+    ("Enter to view", 1),
+    BG_STOP_HINT,
+    MODEL_CLOSE_HINT,
+];
+pub(super) const BG_DETAILS_HINTS: [(&str, u8); 3] = [
+    ("← to go back", 1),
+    BG_STOP_HINT,
+    ("Esc/Enter/Space to close", 0),
+];
 
-/// The empty state's key hints (nothing to stop).
-pub(super) const BG_EMPTY_HINTS: &str = "↑/↓ to select · Enter to view · Esc to close";
-
-/// The details page's key hints.
-pub(super) const BG_DETAILS_HINTS: &str = "← to go back · Esc/Enter/Space to close · x to stop";
-
-/// The `(running)` suffix on a list row.
-pub(super) const BG_ROW_SUFFIX: &str = " (running)";
-
-/// The band's two-space inset (the picker/footer indent).
-pub(super) const BG_INDENT: &str = "  ";
-
-/// The selected list row's marker (the resume picker's `❯`).
-pub(super) const BG_MARKER: &str = "❯ ";
-
-/// At most this many list rows show at once (the window follows the
-/// selection, like the pickers).
-pub(super) const BG_MENU_MAX_ROWS: usize = 8;
-
-/// The details output box's interior height: the last rows of the live
-/// output tail, blank-padded (the mock's fixed box).
+/// The box grows to this many live lines, then follows the tail.
 pub(super) const BG_OUTPUT_ROWS: usize = 10;
-
-/// The details page's field labels, padded to one column.
-pub(super) const BG_FIELD_STATUS: &str = "Status:   ";
-
-pub(super) const BG_FIELD_RUNTIME: &str = "Runtime:  ";
-
-pub(super) const BG_FIELD_COMMAND: &str = "Command:  ";
-
-/// The launcher field a subagent-launched shell adds (`From: {type} agent`).
-pub(super) const BG_FIELD_FROM: &str = "From:     ";
-
-/// The details page's output-box heading.
-pub(super) const BG_OUTPUT_LABEL: &str = "Output:";
-
-/// The value of the status field while listed (an exited shell leaves the
-/// manager, so a listed one is always running).
-pub(super) const BG_STATUS_RUNNING: &str = "running";
-
-/// The manager's selection accent (the palette accent the whole picker
-/// family selects with) and dim text. Its titles wear the pages' title
-/// dress (`header::page_title_line`).
-pub(super) fn bg_selected_color() -> Color {
-    menu_selected_color()
-}
-
-pub(super) fn bg_dim_color() -> Color {
-    tool_dim_color()
-}
+pub(super) const BG_OUTPUT_PAD: &str = " ";
+pub(super) const BG_OUTPUT_LABEL: &str = "Live output";
+pub(super) const BG_WAITING: &str = "Waiting for output…";
+pub(super) const BG_LAST: &str = "last";
+pub(super) const BG_LINE: &str = "line";
 
 /// The notice bullet colours: green success, red failure/stop — and the
 /// caution amber for a session waiting for input (`docs/tools/bash-tools.md`),

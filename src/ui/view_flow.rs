@@ -346,8 +346,8 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
     if let Some(view) = &app.background_view {
         // The ↓ manager band, last in the render precedence. Its **details**
         // page live-tails: the runtime advances a second at a time
-        // (`animation_frame_in`), the output box fills and the `Showing N
-        // lines` caption follows it as each piece of output lands. So it is
+        // (`animation_frame_in`), the output box grows to ten lines and
+        // then follows the tail. So it is
         // signed on the shell it describes and its flowed top freezes —
         // where before it was skipped into no buffer at all, leaving the
         // conversation running straight into a headless box

@@ -1551,8 +1551,12 @@ Enter and x aimed at the command the user chose (`docs/tools/background.md`).
 
 Rendering is **tick-driven**: visible changes call `frame.schedule_frame()`.
 Background output updates its buffer on every event and requests a draw
-only for the shell whose details are visible. A spinner search with no
-matches has no preview to animate.
+only for the shell whose details are visible. The ↓ manager lists commands
+and their launchers without a clock. Details add elapsed time and a live
+output box that grows to ten lines. The hidden cursor follows the selection
+or the closing hint, and both pages swallow bracketed pastes
+(`docs/tools/background.md`). A spinner search with no matches has no
+preview to animate.
 The scheduler coalesces a burst of requests into a single draw, rate-limited to
 120 fps (`MIN_FRAME_INTERVAL` = 8.33 ms). A paste / fast-type run is recognised by
 `PasteBurst`, so its characters request *relaxed* frames (`schedule_frame_in` — no
