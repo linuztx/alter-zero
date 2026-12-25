@@ -442,9 +442,13 @@ survives the trip.
    *all* paths is what keeps the link alive everywhere a cell can be painted
    (a committed message, a resize rebuild, the streaming strip, the Ctrl+O
    transcript) and what keeps the carrier from ever reaching the terminal as
-   a real underline colour. Hyperlinks are per printed cell in every
+   a real underline colour. Hyperlinks are per printed cell in nearly every
    terminal, so a diff repainting half a URL re-links exactly those cells and
-   the rest keep theirs.
+   the rest keep theirs. A run ends with its row all the same: the inset
+   between two rows of a wrapped URL is blank before and after, so a frame
+   that writes only what changed goes from one row straight to the next, and
+   Konsole, which keeps a link as the span from its open to its close, would
+   take in all that lies between.
 5. **`src/ui/tool.rs` — the file tool header.** A `● Read/Write/Edit({path})`
    header's path is a link to the **file**: `tool_header_lines` stamps the
    path's spans with `links::file_url` — the file's *absolute* `file://` URI

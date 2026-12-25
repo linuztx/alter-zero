@@ -1656,7 +1656,10 @@ impl InlineViewport {
         let mut run_id: Option<u32> = None;
         for item in content {
             let id = links::carrier_id(item.2.underline_color);
-            if id != run_id {
+            // A link is opened on every row it stands on, also when a frame
+            // writes nothing between two of them.
+            let next_row = id.is_some() && run.last().is_some_and(|last| last.1 != item.1);
+            if id != run_id || next_row {
                 self.flush_cell_run(&run, run_id)?;
                 run.clear();
                 run_id = id;
@@ -2273,6 +2276,32 @@ mod tests {
         term.headless = true;
         term.write_escape(escape).expect("nothing to write");
         assert!(written(&capture).is_empty());
+    }
+
+    #[test]
+    fn a_link_over_several_rows_is_opened_on_each_of_them() {
+        // docs/rendering/links.md: the inset between two rows of a wrapped URL
+        // was blank already, so a frame that writes only what changed goes
+        // from the last cell of one row straight to the first of the next.
+        // One open would do for a terminal that marks each cell it prints;
+        // Konsole keeps the link as the span from its open to its close.
+        let (mut term, capture) = captured(20, 10);
+        term.hyperlinks = true;
+        let app = crate::app::App::new();
+        term.draw(4, |_, _| {}, &app).unwrap();
+        written(&capture);
+        let url = "https://example.com/a/long/path";
+        let style = crate::links::linked(Style::default(), url);
+        let render = |area: Rect, buf: &mut Buffer| {
+            let pieces = ["https://example", ".com/a/long/pa", "th"];
+            for (y, piece) in (area.y..).zip(pieces) {
+                buf.set_string(area.x + 2, y, piece, style);
+            }
+        };
+        term.draw(4, render, &app).unwrap();
+        let bytes = String::from_utf8(written(&capture)).unwrap();
+        assert_eq!(bytes.matches(&format!(";{url}\x1b\\")).count(), 3);
+        assert_eq!(bytes.matches(crate::links::OSC8_CLOSE).count(), 3);
     }
 
     #[test]
