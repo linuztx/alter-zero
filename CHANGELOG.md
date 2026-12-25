@@ -44,6 +44,10 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Keep the same background shell selected when another one finishes.**
+  If a command above the selection exited, the highlight could jump to
+  the next command and **x** could stop the wrong shell.
+
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 

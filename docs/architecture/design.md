@@ -1545,6 +1545,10 @@ A second stdin reader would steal the cursor-position (DSR) reply — the cause 
 "cursor position could not be read" error. (`insert_before` tracks the viewport row
 itself and never queries the cursor.)
 
+The ↓ manager keeps its selection on the same running shell when another
+exits. Removing a row above the selection shifts its index up one, keeping
+Enter and x aimed at the command the user chose (`docs/tools/background.md`).
+
 Rendering is **tick-driven**: visible changes call `frame.schedule_frame()`.
 Background output updates its buffer on every event and requests a draw
 only for the shell whose details are visible. A spinner search with no

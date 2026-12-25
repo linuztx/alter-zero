@@ -422,6 +422,11 @@ impl App {
                     });
                 }
                 Some(BackgroundView::List { selected }) => {
+                    // Keep Enter and x on the same shell if an earlier row
+                    // disappears between keystrokes.
+                    if index < *selected {
+                        *selected -= 1;
+                    }
                     *selected = (*selected).min(self.background.len() - 1);
                 }
                 _ => {}

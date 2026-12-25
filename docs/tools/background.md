@@ -395,6 +395,9 @@ inside the band.
   *draws* changes — the anchor, the fields, the box and the hints are exactly
   as they were; the fix is only where the skipped rows go. The list page
   changes on a keystroke, so it signs its rows like the menus do.
+- An exit above the selected row moves its index up one so Enter and
+  `x` keep targeting the same shell. If the selected shell itself exits,
+  its successor takes its place, or the last remaining row at the end.
 - `x` returns `Action::KillBackground(id)`; the loop kills via the registry
   and the resulting `Exited` event removes the row (details falls back to the
   list; stopping the last shell closes the band — see above).

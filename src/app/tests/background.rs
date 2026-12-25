@@ -617,6 +617,20 @@ fn down_with_a_draft_or_in_shell_mode_never_opens_the_manager() {
 }
 
 #[test]
+fn a_shell_exiting_above_the_selection_keeps_stop_on_the_same_shell() {
+    let mut app = app_with_shells(&["sleep 1", "sleep 2", "sleep 3"]);
+    app.open_background_view();
+    app.on_key(key(KeyCode::Down));
+    app.bg_exited("bash_1", Some(0), false);
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('x'))),
+        Action::KillBackground("bash_2".into())
+    );
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.watched_background_shell().unwrap().id, "bash_2");
+}
+
+#[test]
 fn a_details_view_falls_back_to_the_list_when_its_shell_exits() {
     let mut app = app_with_shells(&["a", "b"]);
     app.open_background_view();
