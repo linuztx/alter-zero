@@ -69,7 +69,11 @@ The file row under the title names the file the way that cell will too —
 relative under the cwd, `~`-relative under home, absolute elsewhere
 (`docs/tools/tools.md` *Path display*, through `App::path_display`); the request's
 own `target` stays the model's verbatim path, which is what the rule engine
-and the model see.
+and the model see. That row and the question that names the file **wrap**
+(`permission_view::whole_rows`): which file it is *is* the question, and cut at
+the width both stopped short of the name (`Do you want to create w`) with
+nothing to say so. Only a path too long for `PERMISSION_OPTION_MAX_ROWS` rows
+loses its middle to a `…`, keeping its root and its name.
 
 The body is the same numbered, syntax-highlighted, `+`/`-`-tinted block the
 finished `write`/`edit` cell renders (`ui/file_cell.rs`'s
@@ -1540,7 +1544,9 @@ explains itself with a toast instead of pretending to toggle anything, and
   workspace row (flush at the row's edge, in its four colours, `⏵⏵` before
   every mode, the path and branch truncating first at narrow widths; absent
   when no mode is injected).
-- `ui/tests/permission_view.rs` — a long remember rule wraps instead of
+- `ui/tests/permission_view.rs` — a path and a question that names a long file
+  wrap whole at every width, over the options and over Tab's field; a long
+  remember rule wraps instead of
   hiding its tail (every token survives, continuations aligned and
   marker-free), a pathological one caps at `PERMISSION_OPTION_MAX_ROWS` with
   the `…` (the options and hints stay on screen), every wrapped row of the

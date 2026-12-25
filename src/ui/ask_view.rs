@@ -17,7 +17,7 @@ use crate::ask::{AskOption, AskQuestion};
 
 use super::model_view::list_window;
 use super::theme::*;
-use super::wrap::{cols, ellipsize, truncate_cols, wrap_output};
+use super::wrap::{clamp_spans, cols, ellipsize, spans_cols, wrap_output};
 use super::*;
 
 /// A full-width rule in the input box's border colour — the modal's frame
@@ -145,25 +145,8 @@ fn chip_strip(prompt: &AskPrompt, width: u16) -> Line<'static> {
         spans.push(Span::raw(ASK_CHIP_GAP));
         spans.push(Span::styled(ASK_ARROW_RIGHT, dim));
     }
-    // Clip to the width so a narrow terminal never wraps the strip.
-    let mut line = Line::from(spans);
-    let mut used = 0usize;
-    line.spans.retain_mut(|span| {
-        let w = cols(&span.content);
-        if used + w <= width as usize {
-            used += w;
-            true
-        } else {
-            let room = (width as usize).saturating_sub(used);
-            used = width as usize;
-            if room == 0 {
-                return false;
-            }
-            span.content = truncate_cols(&span.content, room).into();
-            true
-        }
-    });
-    line
+    // One row, however narrow the terminal.
+    clamp_spans(spans, width as usize)
 }
 
 /// The row prefix columns: the inset + the `❯ ` marker slot + the `N. `
@@ -673,7 +656,7 @@ fn other_rows(
     if text.is_empty() {
         spans.push(Span::styled(ASK_OTHER_LABEL.to_string(), style));
     } else {
-        spans.push(Span::styled(truncate_cols(&text, room).to_string(), style));
+        spans.push(Span::styled(ellipsize(&text, room), style));
         if !question.multi_select && state.other_chosen {
             spans.push(Span::styled(
                 ASK_PICKED_MARK.to_string(),
@@ -826,11 +809,11 @@ fn build_preview_page(
     for i in 0..total {
         let mut spans: Vec<Span<'static>> = left.get(i).cloned().unwrap_or_default();
         let mut used: usize = spans.iter().map(|s| cols(&s.content)).sum();
-        // A left row wider than its column clips so the panel stays on its
+        // A left row wider than its column is cut so the panel stays on its
         // grid.
         if used > left_width {
-            clip_spans(&mut spans, left_width);
-            used = left_width;
+            spans = clamp_spans(spans, left_width).spans;
+            used = spans_cols(&spans);
         }
         if let Some(panel_row) = panel.get(i) {
             spans.push(Span::raw(" ".repeat(panel_x.saturating_sub(used))));
@@ -916,29 +899,9 @@ fn notes_rows(
         lines.push(Line::from(vec![
             Span::raw(notes_pad),
             label(),
-            Span::raw(truncate_cols(&flat(&state.notes), notes_room).to_string()),
+            Span::raw(ellipsize(&flat(&state.notes), notes_room)),
         ]));
     }
-}
-
-/// Clip a span run to `max` display columns.
-fn clip_spans(spans: &mut Vec<Span<'static>>, max: usize) {
-    let mut used = 0usize;
-    spans.retain_mut(|span| {
-        let w = cols(&span.content);
-        if used + w <= max {
-            used += w;
-            true
-        } else {
-            let room = max.saturating_sub(used);
-            used = max;
-            if room == 0 {
-                return false;
-            }
-            span.content = truncate_cols(&span.content, room).into();
-            true
-        }
-    });
 }
 
 /// The preview panel's bordered rows at `width` columns (border included):
@@ -956,7 +919,7 @@ fn panel_lines(preview: &str, width: usize, max_rows: usize) -> Vec<Vec<Span<'st
         dim,
     )]);
     for line in preview.split('\n').take(max_rows.min(ASK_PREVIEW_MAX_ROWS)) {
-        let text = truncate_cols(&super::assistant::expand_code_tabs(line), inner).to_string();
+        let text = ellipsize(&super::assistant::expand_code_tabs(line), inner);
         let pad = inner.saturating_sub(cols(&text));
         rows.push(vec![
             Span::styled("│ ".to_string(), dim),

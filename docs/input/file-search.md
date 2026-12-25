@@ -189,13 +189,15 @@ most one is non-zero).
   width in spaces) and lights up cyan (the palette's convention). The **name**
   column is the widest visible name + `FILE_MENU_GAP`; the **parent** column
   shows the entry's directory (`FILE_MENU_ROOT_DIR` `./` for root-level
-  entries, deeper parents truncated so the row never overflows); the
+  entries); the
   **kind** column pins `File`/`Dir` at the right edge
   (`width − FILE_MENU_TYPE_WIDTH`). **Matched characters** stay emphasized
   (their offsets worked out by `fuzzy_match` for each row drawn, remapped
   across the name/parent split — `file_menu_highlight`). A width too
   narrow for the columns degrades to
-  marker + name alone. Under the rows hangs the palette's dim `(n/total)`
+  marker + name alone, and a name or a parent wider than its column is cut
+  on a `…`, never bold, that stops short of the kind beside it. Under the
+  rows hangs the palette's dim `(n/total)`
   counter (`menu_counter_line`), in the names' column: which match the
   highlight is on, of how many the query matched — `+` closing the total
   (`FILE_MENU_PARTIAL_MARK`) when the walk stopped at its cap. A terminal too

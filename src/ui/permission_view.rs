@@ -14,7 +14,7 @@ use crate::permission::{
 use super::agent::live_agent_group_lines;
 use super::file_cell::numbered_body_lines;
 use super::theme::*;
-use super::wrap::{cols, truncate_cols, wrap_output};
+use super::wrap::{cols, ellipsize, ellipsize_middle, ellipsize_path, truncate_cols, wrap_output};
 use super::*;
 
 /// A full-width rule in the input box's border colour — the prompt's frame.
@@ -33,15 +33,51 @@ fn body_rule(width: u16) -> Line<'static> {
     ))
 }
 
-/// A one-space-inset row of `text` in `color`, truncated to the width.
-fn text_row(text: &str, color: Color, width: u16) -> Line<'static> {
-    let room = (width as usize)
+/// The columns a row of the prompt has past its one-space inset.
+fn text_room(width: u16) -> usize {
+    (width as usize)
         .saturating_sub(cols(PERMISSION_INDENT))
-        .max(1);
+        .max(1)
+}
+
+/// A one-space-inset row of `text` in `color`, cut with a `…` at the width.
+fn text_row(text: &str, color: Color, width: u16) -> Line<'static> {
     Line::from(vec![
         Span::raw(PERMISSION_INDENT),
-        Span::styled(truncate_cols(text, room), Style::new().fg(color)),
+        Span::styled(ellipsize(text, text_room(width)), Style::new().fg(color)),
     ])
+}
+
+/// `text` on as many one-space-inset rows as it takes, whole: the file asked
+/// about, and the question that names it. Only past
+/// [`PERMISSION_OPTION_MAX_ROWS`], a length a file system allows and nobody
+/// reads, does `cut` shorten it, keeping both its ends.
+fn whole_rows(text: &str, width: u16, cut: fn(&str, usize) -> String) -> Vec<String> {
+    let room = text_room(width);
+    let mut budget = room * PERMISSION_OPTION_MAX_ROWS;
+    loop {
+        let rows = wrap_output(&cut(text, budget), room as u16);
+        // A row broken at a space holds less than its room.
+        if rows.len() <= PERMISSION_OPTION_MAX_ROWS || budget <= room {
+            return rows;
+        }
+        budget -= room;
+    }
+}
+
+/// The question's rows: one, but for a file's name too long to fit beside it.
+fn question_rows(request: &PermissionRequest, width: u16) -> Vec<String> {
+    whole_rows(&question(request), width, ellipsize_middle)
+}
+
+/// Wrapped `rows` behind the prompt's inset, in `color`.
+fn inset_rows(rows: Vec<String>, color: Color) -> impl Iterator<Item = Line<'static>> {
+    rows.into_iter().map(move |text| {
+        Line::from(vec![
+            Span::raw(PERMISSION_INDENT),
+            Span::styled(text, Style::new().fg(color)),
+        ])
+    })
 }
 
 /// The title row: the coloured action, plus a dim ` · from the {type} agent`
@@ -62,7 +98,7 @@ fn title_row(request: &PermissionRequest, width: u16) -> Line<'static> {
             .saturating_sub(cols(PERMISSION_INDENT) + cols(title(request.kind)))
             .max(1);
         spans.push(Span::styled(
-            truncate_cols(&text, room),
+            ellipsize(&text, room),
             Style::new().fg(permission_agent_color()),
         ));
     }
@@ -595,7 +631,7 @@ pub fn permission_lines(app: &App, width: u16, term_height: u16) -> Vec<Line<'st
         }
         None => {}
     }
-    below.push(text_row(&question(request), Color::Reset, width));
+    below.extend(inset_rows(question_rows(request, width), Color::Reset));
     if prompt.amend {
         below.extend(amend_rows(&app.input, width));
         below.push(Line::default());
@@ -621,16 +657,18 @@ pub fn permission_lines(app: &App, width: u16, term_height: u16) -> Vec<Line<'st
         // relative under the cwd, `~`-relative under home, absolute elsewhere
         // (`docs/tools/tools.md` *Path display*). The request's own `target` stays
         // verbatim: it is what the rule engine and the model see.
-        frame.push(text_row(
-            &app.path_display().display(&request.target),
+        let path = app.path_display().display(&request.target);
+        frame.extend(inset_rows(
+            whole_rows(&path, width, ellipsize_path),
             permission_target_color(),
-            width,
         ));
     } else {
         // A command — and an MCP call, whose body names the tool the same way
         // (`docs/extensions/mcp.md`) — gaps here instead: its target *is* the body.
         frame.push(Line::default());
     }
+    // …after which the frame has opened, the blank above it included.
+    let head_len = 1 + frame.len();
     let (body, hidden) = if file_change {
         numbered_body_lines(
             &request.body,
@@ -663,13 +701,17 @@ pub fn permission_lines(app: &App, width: u16, term_height: u16) -> Vec<Line<'st
     // The live cells that raised this — kept visible above the modal so the
     // question reads as being *about* something on screen. Their budget is
     // whatever the terminal has left once the prompt's fixed rows AND a floor
-    // for the body are set aside — the head is the 4 rows the frame opens
-    // with (the blank after the cells, the rule, the title, the target/gap
-    // row) — so a big parallel batch collapses its excess `⎿ Waiting…`
+    // for the body are set aside — the head is the rows the frame opens
+    // with (the blank after the cells, the rule, the title, the target's or
+    // the gap) — so a big parallel batch collapses its excess `⎿ Waiting…`
     // siblings into the summary row instead of squeezing the body out (see
     // [`context_lines`]).
     let context_budget = usize::from(term_height).saturating_sub(
-        4 + below_len + framing + 1 /* the closing rule */ + body_reserve(request, file_change),
+        head_len
+            + below_len
+            + framing
+            + 1 /* the closing rule */
+            + body_reserve(request, file_change),
     );
     let budgeted = context_lines(app, width, context_budget);
     let context = if budgeted.is_empty() {

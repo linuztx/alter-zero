@@ -1554,6 +1554,67 @@ fn a_full_amend_row_keeps_the_caret_inside_the_width() {
     }
 }
 
+/// A path whose name is past the edge of a narrow prompt.
+const DEEP_PATH: &str =
+    "/srv/projects/a-long-way-down/the/tree/what-the-name-says-it-does-to-you.sh";
+
+/// `rows` joined back into the text they were wrapped from.
+fn unwrapped(rows: &[String]) -> String {
+    rows.iter().map(|row| row.trim()).collect()
+}
+
+#[test]
+fn a_file_prompt_shows_the_whole_path_it_asks_about() {
+    // Which file is the question. Cut at the width, the path stopped short of
+    // its own name, and so did the question, with nothing to say so.
+    for kind in [PermissionKind::Write, PermissionKind::Edit] {
+        let app = app_with(request(kind, DEEP_PATH, WRITE_BODY));
+        for width in [30, 40, 60, 78] {
+            let rows = rows(&app, width, 60);
+            assert!(
+                rows.iter().all(|row| cols(row) <= usize::from(width)),
+                "{width}: {rows:#?}"
+            );
+            assert!(unwrapped(&rows).contains(DEEP_PATH), "{width}: {rows:#?}");
+            let asks = rows.iter().position(|row| row.contains("Do you want"));
+            let first = rows.iter().position(|row| row.contains("1. Yes"));
+            let question = unwrapped(&rows[asks.unwrap()..first.unwrap()]);
+            assert!(
+                question.ends_with("what-the-name-says-it-does-to-you.sh?"),
+                "{width}: {rows:#?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_path_past_reading_keeps_its_root_and_its_name() {
+    // A file system takes a path of thousands of characters. Whole, it would
+    // be a page of its own over the body.
+    let path = format!("/srv/{}/the-name.sh", "deeper/".repeat(300));
+    let app = app_with(request(PermissionKind::Write, &path, WRITE_BODY));
+    let rows = rows(&app, 40, 60);
+    let title = rows.iter().position(|row| row.contains("Create file"));
+    let body = rows.iter().position(|row| row.contains('╌'));
+    let target = &rows[title.unwrap() + 1..body.unwrap()];
+    assert!(target.len() <= PERMISSION_OPTION_MAX_ROWS, "{target:#?}");
+    let shown = unwrapped(target);
+    assert!(
+        shown.starts_with("/srv/") && shown.contains('…') && shown.ends_with("/the-name.sh"),
+        "{target:#?}"
+    );
+}
+
+#[test]
+fn a_prompt_says_where_it_cut_a_line() {
+    let mut asked = request(PermissionKind::Bash, "ls", "");
+    asked.agent = Some("a-type-with-a-long-name".into());
+    let rows = rows(&app_with(asked), 24, 60);
+    let title = rows.iter().find(|row| row.contains(" · from")).unwrap();
+    assert!(title.trim_end().ends_with('…'), "{rows:#?}");
+    assert!(cols(title) <= 24, "{rows:#?}");
+}
+
 #[test]
 fn the_target_row_reads_by_the_cells_path_rule() {
     // The prompt names the file the way the cell it becomes will

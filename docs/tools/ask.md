@@ -145,7 +145,9 @@ park until the user decides.
   unanswered `☐`, the Submit tab `✔`, and lights the **current** chip on the
   cyan selection background. A question with option previews renders
   side-by-side: options left, the focused option's preview in a bordered
-  panel right, the `Notes: …` line beneath it. The hardware cursor hides on
+  panel right, the `Notes: …` line beneath it. Whatever a row there has no
+  room for (a label beside the panel, a line of the preview, a saved answer or
+  note, the chips) is cut on a `…`. The hardware cursor hides on
   the option menu (`ui::cursor_visible`, the permission rule) **while its
   seat tracks the highlighted `❯` row at the option text's column** — the
   permission prompt's seat, recorded by the builder with the rows so the two

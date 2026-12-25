@@ -79,6 +79,11 @@ release heading when a version is cut.
   Long feedback and long answers scroll in their own field, so the question
   above them stays on screen.
 
+- **An approval prompt names the whole file.** A long path, and the question
+  about it, were cut at the edge of the window with nothing to say so. Both
+  wrap now, and what is cut short in the question prompt and the `@` list ends
+  on `…`.
+
 - **Arabic, Hebrew, Khmer and half-width Japanese keep their last letters.** A
   full line could lose them past the right edge.
 

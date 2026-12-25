@@ -5,6 +5,7 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::super::theme::ask_chip_current_bg;
+use super::super::wrap::cols;
 use super::*;
 use crate::ask::{AskOption, AskQuestion, AskRequest};
 
@@ -804,6 +805,51 @@ fn a_rule_too_narrow_for_the_countdown_stays_plain_and_the_height_holds() {
     };
     app.set_ask_remaining(Some(std::time::Duration::from_secs(581)));
     assert_eq!(ask_lines(&app, 80, TALL).len(), wide_before);
+}
+
+#[test]
+fn whatever_a_question_page_cuts_ends_on_the_mark() {
+    // An answer is chosen by its words. A chip, a label, a line of a preview
+    // or a saved answer that just stopped at the edge read as the whole of it.
+    const WORDY: &str = "supercalifragilisticexpialidocious in every single file";
+    let row = |app: &App, needle: &str| {
+        let rows = page_at(app, 44, TALL);
+        let found = rows.iter().find(|row| row.contains(needle));
+        found
+            .unwrap_or_else(|| panic!("{needle}: {rows:#?}"))
+            .clone()
+    };
+
+    let mut app = App::new();
+    let mut question = preview_question();
+    question.options[0].label = WORDY.to_string();
+    question.options[0].preview = Some(WORDY.repeat(2));
+    open(
+        &mut app,
+        vec![question, coffee_question(), topics_question()],
+    );
+    let chips = row(&app, "Code style");
+    assert!(chips.ends_with('…'), "the chips: {chips}");
+    assert!(cols(&chips) <= 44, "the chips: {chips}");
+    let label = row(&app, "1. ");
+    let label = label.split(['┌', '│']).next().unwrap().trim_end();
+    assert!(label.ends_with('…'), "a label beside the panel: {label}");
+    let preview = row(&app, "│ super");
+    assert!(preview.ends_with("… │"), "a preview's line: {preview}");
+
+    app.on_key(key(KeyCode::Char('n')));
+    app.on_paste(WORDY);
+    app.on_key(key(KeyCode::Enter));
+    let notes = row(&app, "Notes: ");
+    assert!(notes.ends_with('…'), "the saved note: {notes}");
+
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Char('4')));
+    app.on_paste(WORDY);
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Left));
+    let answer = row(&app, "4. ");
+    assert!(answer.ends_with("… ✔"), "the saved answer: {answer}");
 }
 
 // ===== A terminal too short for the whole page (docs/tools/ask.md) =====

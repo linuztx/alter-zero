@@ -4301,7 +4301,8 @@ pub(super) const PERMISSION_TAIL_ROWS: u16 = 3;
 /// its tail, but a *pathological* one (kilobytes on a line) must not stack
 /// the option block taller than the terminal and push `3. No` and the hints
 /// off the bottom (the region clamps to the screen and paints top-down).
-/// Four ~100-column rows show any realistic command whole.
+/// Four ~100-column rows show any realistic command whole — and any path or
+/// file name, which wrap under the same cap.
 pub(super) const PERMISSION_OPTION_MAX_ROWS: usize = 4;
 
 /// The body rows a permission prompt is guaranteed even when a big parallel

@@ -595,8 +595,7 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   `OPEN_ELSEWHERE_MARK` is a colour emoji no theme colours.
 - `/resume` gives Ctrl+O (density) and Ctrl+T (a preview) meanings of its
   own.
-- Silent `truncate_cols` cuts in the modals, `ui::menu` and
-  `background_view`.
+- `background_view` cuts silently, with `truncate_cols`.
 - Seven copies of the frame's block-join loop wait for
   `model_view::framed_page`, four keyed-hint builders for a shared helper.
 - Terse hints outside the confirmations, `/login` and `/logout` cut on a `…`
