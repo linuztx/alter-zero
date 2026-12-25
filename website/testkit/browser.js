@@ -12,8 +12,9 @@ class Context {
   constructor(canvas) {
     this.canvas = canvas;
     this.marks = 0;
-    /** What has been written on it. */
+    /** What has been written on it, and what of that is still there. */
     this.words = new Set();
+    this.written = [];
     /** The last sheet of dots that was laid on it. */
     this.sheet = null;
     /** How many layers as big as itself this frame has laid on it, and the most that any frame did. */
@@ -67,6 +68,7 @@ class Context {
     this.words.add(text);
     this.mark('fillText', numbers);
     const [x, y] = numbers;
+    this.written.push({ text, at: this.spot(x, y) });
     if (this.reads) this.blocks.push([x, y - this.size * CAP, x + this.measureText(text).width, y]);
   }
   strokeText(text, ...numbers) { this.fillText(text, ...numbers); }
@@ -74,6 +76,20 @@ class Context {
     this.mark('clearRect', numbers);
     const [x, y, w, h] = numbers;
     this.blocks = this.blocks.filter(([left, top, right, bottom]) => left < x || top < y || right > x + w || bottom > y + h);
+    const [left, top] = this.spot(x, y);
+    const [right, bottom] = this.spot(x + w, y + h);
+    const all = left <= 0 && top <= 0 && right >= this.canvas.width && bottom >= this.canvas.height;
+    this.written = this.written.filter(({ at: [X, Y] }) => !all && (X < left || Y < top || X > right || Y > bottom));
+  }
+  createLinearGradient(...numbers) {
+    this.mark('createLinearGradient', numbers);
+    const addColorStop = (at) => { if (!(at >= 0 && at <= 1)) throw new Error(`a colour was put at ${at}`); };
+    return { addColorStop };
+  }
+  /** Where something at `x`, `y` is on the canvas itself. */
+  spot(x, y) {
+    const [a, b, c, d, e, f] = this.transform;
+    return [a * x + c * y + e, b * x + d * y + f];
   }
   mark(what, numbers) {
     if (!numbers.every(Number.isFinite)) throw new Error(`${what}(${numbers.join(', ')})`);
@@ -83,9 +99,12 @@ class Context {
 for (const name of ['arc', 'fillRect', 'lineTo', 'moveTo', 'rect', 'rotate', 'scale', 'translate']) {
   Context.prototype[name] = function (...numbers) { this.mark(name, numbers); };
 }
-for (const name of ['beginPath', 'fill', 'restore', 'save']) Context.prototype[name] = () => {};
+for (const name of ['beginPath', 'fill', 'restore', 'save', 'stroke']) Context.prototype[name] = () => {};
 
 class Canvas extends Element {
+  /** A canvas is wiped whenever its size is set, even to the same one. */
+  get width() { return this.across; }
+  set width(across) { this.across = across; if (this.context) this.context.written = []; }
   getContext(_, { willReadFrequently: reads = false } = {}) { return (this.context ||= Object.assign(new Context(this), { reads })); }
 }
 
@@ -186,6 +205,8 @@ export function browser(file, {
     /** The most that one frame has laid on a canvas, in layers as big as the canvas is. */
     layers: (canvas) => canvas.context?.most ?? 0,
     transform: (canvas) => canvas.context?.transform,
+    /** What can be read on a canvas now. */
+    written: (canvas) => canvas.context?.written.map(({ text }) => text) ?? [],
     /** Everything written on the canvases so far. */
     get words() { return new Set(page.findAll('canvas').flatMap((canvas) => [...(canvas.context?.words ?? [])])); },
     width, height,

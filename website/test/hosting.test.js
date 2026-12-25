@@ -58,7 +58,7 @@ test('every file goes out as what it is', () => {
 test('anything else is the 404 page, and nothing outside public/ is ever served', () => {
   const missing = get('/no/such/site');
   assert.equal(missing.status, 404);
-  assert.match(String(missing.body), /That page was a mimic/);
+  assert.match(String(missing.body), /That page drifted off/);
   const paths = ['/../package.json', '/%2e%2e/package.json', '/..%2fpackage.json', '/..%5cpackage.json', '/%', '/js', '/js/', '/_headers', '/_redirects'];
   for (const path of paths) assert.equal(get(path).status, 404, path);
 });

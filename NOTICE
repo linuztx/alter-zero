@@ -25,11 +25,11 @@ Website typefaces
 The website (website/) serves these under the SIL Open Font License, Version
 1.1; the program does not include them. See the .txt file beside each font in
 website/public/fonts/ for the full license text.
-- Jacquard 24 (https://github.com/scfried/soft-type-jacquard)
-  Copyright 2023 The Soft Type Project Authors
-- Texturina (https://github.com/Omnibus-Type/Texturina)
-  Copyright 2020 The Texturina Project Authors
-- Spline Sans Mono (https://github.com/SorkinType/SplineSansMono)
-  Copyright 2022 The Spline Sans Mono Project Authors
-- VT323 (https://github.com/phoikoi/VT323)
-  Copyright 2011 The VT323 Project Authors
+- Anybody (https://github.com/Etcetera-Type-Co/Anybody)
+  Copyright 2020 The Anybody Project Authors
+- Jost (https://github.com/indestructible-type/Jost)
+  Copyright 2020 The Jost Project Authors
+- Martian Mono (https://github.com/evilmartians/mono)
+  Copyright 2020 The Martian Mono Project Authors
+- Handjet (https://github.com/rosettatype/Handjet/)
+  Copyright 2018 The Handjet Project Authors

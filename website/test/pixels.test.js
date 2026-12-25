@@ -1,9 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Pix, clamp, ease, ink, lerp, mixInk, pickInk } from '../public/js/pixels.js';
+import { Pix, clamp, ease, ink, lerp, mixInk, pickInk, smooth } from '../public/js/pixels.js';
 import { CREST, blocks } from '../public/js/mascots.js';
 
 const bytes = (colour) => [...new Uint8Array(new Uint32Array([colour]).buffer)];
+
+test('rough ground has no steps in it, and is the same every time', () => {
+  const at = Array.from({ length: 400 }, (_, i) => smooth(i / 40, 2.3, 7));
+  assert.ok(Math.max(...at) - Math.min(...at) > 0.4);
+  at.slice(1).forEach((v, i) => assert.ok(v >= 0 && v <= 1 && Math.abs(v - at[i]) < 0.05));
+  assert.equal(smooth(3.4, 2.3, 7), smooth(3.4, 2.3, 7));
+  assert.notEqual(smooth(3.4, 2.3, 7), smooth(3.4, 2.3, 8));
+});
 
 test('an ink is stored as the canvas wants it: red, green, blue, opaque', () => {
   assert.deepEqual(bytes(ink('#12ab5c')), [0x12, 0xab, 0x5c, 255]);

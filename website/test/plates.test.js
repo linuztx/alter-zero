@@ -1,50 +1,49 @@
+// What words are written on (public/js/moon/plates.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../testkit/browser.js';
-import { PLATES, plate } from '../public/js/dungeon/plates.js';
-import { Page } from '../public/js/page.js';
 import { luminance } from '../testkit/crest.js';
+import { Page } from '../public/js/page.js';
+import { INK } from '../public/js/paints.js';
 import { Stage } from '../public/js/stage.js';
+import { PLATES, plate } from '../public/js/moon/plates.js';
 
-/** The middle of a panel, where its text is. */
-function middle(P, edge = 9) {
-  const inside = [];
-  for (let y = edge; y < P.h - edge; y += 1) for (let x = edge; x < P.w - edge; x += 1) inside.push(luminance(P.at(x, y)));
-  return [Math.min(...inside), Math.max(...inside)];
-}
-
-test('parchment is pale where words are written on it, and iron is dark', () => {
-  for (const seed of [3, 8, 21, 34, 55, 89]) {
-    const [darkest] = middle(PLATES.paper(150, 60, seed));
-    assert.ok(darkest > 0.45, `${darkest} on ${seed}`);
-  }
-  const [, palest] = middle(PLATES.iron(140, 40));
-  assert.ok(palest < 0.02, String(palest));
-});
-
-test('a torn edge stays inside its panel, and no two are torn alike', () => {
-  const [one, other] = [3, 8].map((seed) => PLATES.paper(120, 50, seed));
-  assert.notDeepEqual([...one.d.slice(0, 120)], [...other.d.slice(0, 120)]);
-  // Clear at the corners, solid three dots in
-  for (const P of [one, other]) {
-    for (let x = 4; x < P.w - 4; x += 1) assert.ok(P.at(x, 4) && P.at(x, P.h - 5));
-    for (let y = 4; y < P.h - 4; y += 1) assert.ok(P.at(4, y) && P.at(P.w - 5, y));
+test('a panel and a page are pale where words are written on them', () => {
+  for (const [w, h] of [[153, 42], [122, 98], [130, 52]]) {
+    for (const [name, paint] of Object.entries(PLATES)) {
+      const P = paint(w, h);
+      const inside = [];
+      // The rings go through the top of a page
+      for (let y = 13; y < h - 8; y += 1) for (let x = 8; x < w - 8; x += 1) inside.push(luminance(P.at(x, y)));
+      assert.ok(Math.min(...inside) > 0.6, `${name}: ${Math.min(...inside)}`);
+    }
   }
 });
 
-test('every panel is painted once, and again when its size changes', async () => {
-  let wide = 600;
-  const page = browser('<html><body><div class="found"><canvas class="plate" data-plate="paper" data-seed="8"></canvas><p>Words</p></div></body></html>', {
-    layout: (element) => (element.matches('.found') ? [100, 100, wide, 201] : [0, 0, 1440, 900]),
+test('a panel has four screws, and its corners are cut off', () => {
+  const P = PLATES.enamel(150, 40);
+  assert.equal(P.at(0, 0), 0);
+  assert.equal(P.at(149, 39), 0);
+  for (const [x, y] of [[5, 5], [144, 5], [5, 34], [144, 34]]) assert.equal(P.at(x, y), INK.K, `${x}, ${y}`);
+  assert.equal(P.at(75, 0), INK.K, 'and it has an edge');
+});
+
+test('a page hangs in three rings, or in two where it is narrow', () => {
+  const rings = (w) => {
+    const P = PLATES.card(w, 60);
+    // Each ring is three wires
+    return Array.from({ length: w }, (_, x) => x).filter((x) => P.at(x, 1) && !P.at(x - 1, 1)).length / 3;
+  };
+  assert.equal(rings(324), 3);
+  assert.equal(rings(128), 2);
+});
+
+test('the canvas behind a panel says what it is, and is painted to the size of the panel', async () => {
+  const page = browser('<html><body><div class="moon"><div class="panel"><canvas class="plate" data-plate="enamel"></canvas></div></div></body></html>', {
+    width: 1440, layout: (element) => (element.closest('.panel') ? [0, 0, 612, 166] : [0, 0, 1440, 900]),
   });
-  const root = new Page(page.document.documentElement, new Stage());
   const canvas = page.find('.plate');
-  plate(root, canvas);
-  await page.advance(500);
-  assert.deepEqual([canvas.width, canvas.height, canvas.style.width], [150, 50, '600px']);
-  assert.ok(page.idle);
-  wide = 400;
-  page.resize(1440, 900);
-  await page.advance(500);
-  assert.deepEqual([canvas.width, canvas.style.width], [100, '400px']);
+  plate(new Page(page.find('.moon'), new Stage()), canvas);
+  await page.advance(200);
+  assert.deepEqual([canvas.width, canvas.height], [153, 42]);
 });

@@ -2,11 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { exists, read, table } from '../testkit/repo.js';
+import { luminance } from '../testkit/crest.js';
 import { parse } from '../testkit/html.js';
+import { visit } from '../testkit/visit.js';
 import { AGENTS, COMMANDS, DOMAIN } from '../public/js/facts.js';
-import { FINDS } from '../public/js/dungeon/map.js';
-import { OILS } from '../public/js/dungeon/oils.js';
-import { BUGS, CHESTS, FLOORS } from '../public/js/dungeon/run.js';
+import { ink } from '../public/js/pixels.js';
+import { ROOM } from '../public/js/moon/drift.js';
+import { TALES } from '../public/js/moon/houston.js';
+import { BESIDE } from '../public/js/moon/monitors.js';
+import { ROOMS } from '../public/js/moon/rooms.js';
+import { STATIONS } from '../public/js/moon/stations.js';
+import { dotOf, marginOf } from '../testkit/widths.js';
 
 const PUBLIC = new URL('../public/', import.meta.url);
 const file = (path) => readFileSync(new URL(path, PUBLIC), 'utf8');
@@ -107,12 +113,6 @@ test('the style sheet asks for nothing but our own files', () => {
   }
 });
 
-test('the menu lies over the headline, whose box reaches up across it', () => {
-  const [, nav] = file('style.css').match(/^nav \{([^}]*)\}/m);
-  assert.match(nav, /position: relative;/);
-  assert.match(nav, /z-index: [1-9]/);
-});
-
 /** The width and height written in a PNG's header. */
 const size = (path) => {
   const png = readFileSync(new URL(path, PUBLIC));
@@ -146,53 +146,80 @@ test('each install board carries both commands, and shows one', () => {
   }
 });
 
+test('no window breaks a word of the command, long or short, or leaves its end on a line of its own', () => {
+  const phone = media('(max-width: 759.98px)');
+  const code = rule('.commands code');
+  const [, least, share, most] = rule('.commands code, .commands code[data-os=windows]', phone)['font-size'].match(/^clamp\(([\d.]+)px, ([\d.]+)vw, ([\d.]+)px\)$/).map(Number);
+  // What there is to both sides of it: the panel, which reaches out into the margin, and the glass with its frame
+  const [, out] = rule('.panel', phone).margin.match(/^0 -(\d+)px$/).map(Number);
+  const [, sides] = rule('.panel', phone).padding.match(/^\d+px (\d+)px/).map(Number);
+  const glass = rule('.commands');
+  const [, right, left] = rule('.commands', phone).padding.match(/^\d+px (\d+)px \d+px (\d+)px$/).map(Number);
+  const frame = 2 * Number(glass.margin.match(/^(\d+)px$/)[1]);
+  // The button only stands next to it where this much is left for the glass
+  const [, beside] = glass.flex.match(/^1 1 (\d+)px$/).map(Number);
+  // A letter is 0.7 of its height across at its full width, and 0.6 at three quarters of that
+  const wide = 0.3 + 0.004 * Number(code['font-stretch'].match(/^(\d+)%$/)[1]);
+  const letters = (width) => {
+    const room = Math.min(width - 2 * (marginOf(width) - out + sides) - frame, beside) - left - right;
+    return Math.floor(room / (Math.min(most, Math.max(least, (width * share) / 100)) * wide));
+  };
+  const kept = [...page.querySelectorAll('.commands .keep')].map((part) => part.textContent.length);
+  const short = Object.values(COMMANDS.domain).flatMap((command) => command.split(' ')).map((word) => word.length);
+  const end = COMMANDS.domain.unix.replace('curl -fsSL ', '').length;
+  for (let width = 320; width < 760; width += 1) {
+    assert.ok(letters(width) >= Math.max(...kept, ...short), `a word breaks at ${width}`);
+    if (width >= 360) assert.ok(letters(width) >= end, `the end is left alone at ${width}`);
+  }
+  assert.equal(code['text-wrap'], 'balance');
+});
+
 test('the results are the README\'s table, version for version', () => {
   const rows = [...page.querySelectorAll('.results tbody tr')].map((row) => row.children.map(words));
   assert.deepEqual(rows, table(README, 'Coding agent').map(([name, version, ...figures]) => [`${name} ${version}`, ...figures]));
 });
 
-test('the four doors say what they show to somebody who can\'t see them, and where to read it', () => {
-  const label = page.querySelector('#doors .stage[role=img]').getAttribute('aria-label');
-  for (const agent of AGENTS) assert.ok(label.includes(agent), label);
-  assert.match(label, /The table below lists every value/);
+test('the four pads say who is on them, and how long each took', () => {
+  const pads = [...page.querySelectorAll('.pad')];
+  assert.deepEqual(pads.map((pad) => words(pad.querySelector('b'))), AGENTS);
+  // What stands there before anything has left
+  assert.deepEqual(pads.map((pad) => words(pad.querySelector('.figure'))), table(README, 'Coding agent').map(([, , startup]) => startup));
 });
 
 test('it says when and on what the agents were measured, as the benchmark\'s own pages do', () => {
-  const measured = words(page.querySelector('.measured'));
+  const measured = words(page.querySelector('.fine'));
   assert.match(measured, /21 December 2026/);
   for (const name of ['startup', 'idle-cpu', 'input-latency', 'memory']) assert.match(read(`docs/performance/${name}.md`), /2026-12-21/, name);
   assert.match(measured, /Intel Core i5-13420H/);
   assert.match(read('docs/performance/startup.md'), /Intel Core i5-13420H/);
 });
 
-test('every chest has a card that says what came out of it, and one is open to begin with', () => {
-  const chests = [...page.querySelectorAll('[data-chest]')];
-  assert.equal(chests.length, CHESTS);
-  assert.deepEqual([...page.querySelectorAll('[data-card]')].map((card) => card.dataset.card), chests.map((chest) => chest.dataset.chest));
-  const pressed = chests.filter((chest) => chest.getAttribute('aria-pressed') === 'true').map((chest) => chest.dataset.chest);
-  assert.deepEqual(pressed, ['map']);
-  assert.deepEqual([...page.querySelectorAll('[data-card][data-on=true]')].map((card) => card.dataset.card), pressed);
-  // The words over them count too: two of the fourteen aren't features
-  assert.match(words(page.querySelector('#chests .head')), /Fourteen chests, twelve real features\. One of the others bites\./);
+test('every room on board has a card that says what it is for, and the light is on in the first', () => {
+  const [rooms, cards] = ['room', 'card'].map((what) => [...page.querySelectorAll(`[data-${what}]`)]);
+  assert.deepEqual(rooms.map((room) => room.dataset.room), ROOMS);
+  assert.deepEqual(cards.map((card) => card.dataset.card), ROOMS);
+  assert.deepEqual(rooms.map((room) => room.getAttribute('aria-pressed')), ['true', ...Array(ROOMS.length - 1).fill('false')]);
+  assert.deepEqual(cards.map((card) => card.hidden), [false, ...Array(ROOMS.length - 1).fill(true)]);
+  assert.match(words(page.querySelector('#ship .intro')), /there are fourteen rooms in it/);
+  assert.equal(ROOMS.length, 14);
+  // Two of the fourteen aren't features, and the card is where it says so
+  assert.match(words(page.querySelector('[data-card=storage]')), /^Storage ?Not a feature\./);
+  assert.match(words(page.querySelector('[data-card=empty]')), /^Empty ?He never found anything to put in it\./);
 });
 
-test('the bar at the foot opens on the entrance, with as much done as a run begins with', () => {
-  assert.equal(words(page.querySelector('.says')), FLOORS[0]);
-  assert.equal(words(page.querySelector('.tallies')), `Bugs 0/${BUGS} Chests 1/${CHESTS}`);
-  assert.equal(page.querySelectorAll('.slab').length, FLOORS.length - 1);
-});
-
-test('the places that parse a date are on the map, as many as it says', () => {
-  const listed = Object.fromEntries([...page.querySelectorAll('.finds [data-find]')].map((place) => [place.dataset.find, words(place)]));
-  assert.deepEqual(listed, FINDS);
-  assert.equal(Object.keys(listed).length, 8);
-  assert.match(words(page.querySelector('#party .verdict')), /^Eight places in here/);
+test('nothing that can be read changes when the scripts come in', async () => {
+  const said = '[data-note], .figure, [data-visited], [data-run], [data-rank], [data-why], [data-pay], .aloud, [data-mode-name], .away, button';
+  const open = await visit();
+  assert.deepEqual(open.findAll(said).map(words), [...page.querySelectorAll(said)].map(words));
+  const lit = (html) => [...html.querySelectorAll('[aria-pressed=true]')].map(words);
+  assert.deepEqual(lit(open.document), lit(page));
 });
 
 // The app's name for a provider, where the page calls it by the name on the bill
 const CALLED = { 'Agent Zero API': 'Agent Zero', 'ChatGPT Codex': 'ChatGPT' };
 
-test('there is oil for every provider the app ships with, on the shelf for how you connect to it', () => {
+test('there is a station for every provider the app ships with, under how you connect to it', () => {
+  const WAYS = { 'Sign in': 'sign', 'On your own machine': 'own', 'Paste a key': 'key', 'Unofficial, so take care': 'odd' };
   const providers = read('providers.toml').split(/^\[providers\.(?=\w+\]$)/m).slice(1);
   const expected = providers.map((text) => {
     const own = text.split(/^\[/m)[0];
@@ -201,13 +228,25 @@ test('there is oil for every provider the app ships with, on the shelf for how y
     const way = !auth ? 'key' : auth === 'optional_key' ? 'own' : /unofficial/.test(value('description')) ? 'odd' : 'sign';
     return `${way}: ${CALLED[value('name')] || value('name')}`;
   });
-  const shelves = [...page.querySelectorAll('[data-way]')];
-  const bottles = shelves.flatMap((shelf) => [...shelf.querySelectorAll('[data-oil]')].map((bottle) => `${shelf.dataset.way}: ${words(bottle)}`));
-  assert.deepEqual(bottles.toSorted(), expected.toSorted());
-  assert.deepEqual(shelves.flatMap((shelf) => [...shelf.querySelectorAll('[data-oil]')].map((bottle) => bottle.dataset.oil)).toSorted(), Object.keys(OILS).toSorted());
+  const keys = [...page.querySelectorAll('.bank [role=group]')].flatMap((group) => {
+    assert.equal(words(group.querySelector('p')), group.getAttribute('aria-label'));
+    return [...group.querySelectorAll('[data-station]')].map((button) => ({ way: WAYS[group.getAttribute('aria-label')], button }));
+  });
+  assert.deepEqual(keys.map(({ way, button }) => `${way}: ${words(button)}`).toSorted(), expected.toSorted());
+  // From one end of the dial to the other, as the radio has them
+  assert.deepEqual(keys.map(({ button }) => [button.dataset.station, words(button)]), STATIONS.map(({ name }, i) => [String(i), name]));
+  for (const [i, { near = false, shaky = false }] of STATIONS.entries()) assert.deepEqual([near, shaky], [keys[i].way === 'own', keys[i].way === 'odd'], STATIONS[i].name);
+  assert.match(words(page.querySelector('#radio h2')), /^Sixteen stations$/);
+  assert.equal(STATIONS.length, 16);
+
+  // What is on when somebody comes by
+  const [dial, [first]] = [page.querySelector('.dial input'), STATIONS];
+  assert.deepEqual(['min', 'max', 'value', 'aria-valuetext'].map((name) => dial.getAttribute(name)), ['0', String(STATIONS.length - 1), '0', first.name]);
+  assert.deepEqual(keys.map(({ button }) => button.getAttribute('aria-pressed') === 'true').indexOf(true), 0);
+  assert.equal(words(page.querySelector('.rds')), `${first.name}: ${first.pay}`);
 });
 
-test('the keys can be tried in each of the app\'s permission modes, most careful first, and its default is on', () => {
+test('there is a rope for each of the app\'s permission modes, shortest first, and its default is on', () => {
   const source = read('src/permission.rs').match(/pub enum PermissionMode \{([\s\S]*?)\n\}/)[1];
   const modes = [...source.matchAll(/^ {4}(\w+),$/gm)].map(([, mode]) => mode);
   const choices = [...page.querySelectorAll('[data-mode]')];
@@ -215,7 +254,8 @@ test('the keys can be tried in each of the app\'s permission modes, most careful
   const [, usual] = source.match(/#\[default\]\n\s+(\w+),/);
   const pressed = choices.filter((choice) => choice.getAttribute('aria-pressed') === 'true');
   assert.deepEqual(pressed.map((choice) => choice.dataset.mode), [usual.toLowerCase()]);
-  assert.match(words(page.querySelector('.rule [data-note]')), /^You start with this one\./);
+  assert.match(words(page.querySelector('#rope .note')), /^You start with this one\./);
+  assert.equal(words(page.querySelector('[data-mode-name]')), `⏵⏵ ${usual.toLowerCase()}`);
 });
 
 test('the prompt asks, and a refusal answers, in the app\'s own words', () => {
@@ -231,23 +271,23 @@ test('the prompt asks, and a refusal answers, in the app\'s own words', () => {
   }
   says('Do you want to proceed?');
   says("Yes, and don't ask again for: §");
-  assert.ok(words(prompts.askChange).includes('Do you want to make this edit to pages.py?'));
+  assert.ok(words(prompts.askChange).includes('Do you want to make this edit to rover.py?'));
   says('Do you want to make this edit to §?');
   assert.deepEqual(options(prompts.askChange), ['Yes', 'Yes, allow all edits during this session (shift+tab)', 'No']);
   says('Yes, allow all edits during this session (shift+tab)');
   assert.match(words(prompts.askChange), /Esc to cancel · Tab to amend$/);
 
   const guard = words(page.querySelector('.guard'));
-  for (const [shown, said] of [['User rejected edit to pages.py', 'User rejected edit to §'], ['User rejected command', 'User rejected command']]) {
+  for (const [shown, said] of [['User rejected edit to rover.py', 'User rejected edit to §'], ['User rejected command', 'User rejected command']]) {
     assert.ok(guard.includes(shown));
     says(said);
   }
-  assert.match(guard, /Denied by auto mode classifier ?Reason: It would delete everything/);
+  assert.match(guard, /Denied by auto mode classifier ?Reason: It would delete everything in the home folder/);
   assert.ok(read('src/llm/agent.rs').includes('"Denied by auto mode classifier"'));
 });
 
 test('the cron line is the one in the guide, and its flags are the app\'s', () => {
-  const listing = page.querySelector('#keys .listing');
+  const listing = page.querySelector('.cron');
   const line = words(listing);
   assert.ok(read('docs/guides/scripting-and-ci.md').includes(line), line);
   const cli = read('src/cli.rs');
@@ -263,16 +303,16 @@ test('the cron line is the one in the guide, and its flags are the app\'s', () =
 test('the slash commands and keys it mentions are the app\'s', () => {
   const guide = read('docs/guides/commands-and-keys.md');
   const commands = [...page.querySelectorAll('code.chip')].map(words).filter((text) => text.startsWith('/'));
-  assert.deepEqual(commands, ['/goal', '/mcp', '/skills', '/resume', '/secrets', '/hooks', '/mascot', '/login', '/model']);
+  assert.deepEqual(commands, ['/goal', '/skills', '/mcp', '/resume', '/secrets', '/hooks', '/mascot', '/login', '/model']);
   for (const command of commands) assert.ok(guide.includes(`\`${command}\``) || guide.includes(`\`${command} `), command);
   const keys = [...page.querySelectorAll('kbd.chip')].map(words);
-  assert.deepEqual(keys, ['Esc Esc', 'Ctrl+O', 'Ctrl+D', 'Ctrl+B', 'Shift+Tab']);
+  assert.deepEqual(keys, ['Ctrl+O', 'Ctrl+D', 'Esc Esc', 'Ctrl+B', 'Shift+Tab']);
   for (const key of keys) assert.ok(guide.includes(key), key);
 });
 
 test('how to leave is what the guide says, for either system', () => {
   const guide = read('docs/guides/installation.md');
-  const [unix, windows] = page.querySelectorAll('.bye [data-os]');
+  const [unix, windows] = page.querySelectorAll('.seagrid [data-os]');
   assert.deepEqual([unix, windows].map((way) => [way.dataset.os, way.hidden]), [['unix', false], ['windows', true]]);
   const steps = [unix, windows].map((way) => [...way.querySelectorAll('code')].map(words));
   assert.deepEqual(steps, [
@@ -284,38 +324,123 @@ test('how to leave is what the guide says, for either system', () => {
 
 /** A style sheet's rule for exactly this selector, as its properties. */
 const rule = (selector, css = file('style.css')) => {
-  const [, body] = css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.]/g, '\\.')} \\{([^}]*)\\}`)) || [];
+  const [, body] = css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.()[\]]/g, '\\$&')} \\{([^}]*)\\}`)) || [];
   assert.ok(body, `no rule for ${selector}`);
   return Object.fromEntries([...body.matchAll(/([\w-]+):\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]));
 };
 
-/** What the style sheet says for windows like these, as a sheet of its own. */
+/** All that the style sheet says for windows like these, as a sheet of its own. */
 const media = (query) => {
-  const [, body] = file('style.css').match(new RegExp(`\\n@media ${query.replace(/[()]/g, '\\$&')} \\{\\n([\\s\\S]*?)\\n\\}`)) || [];
-  assert.ok(body, `nothing for ${query}`);
-  return body.replace(/^ {2}/gm, '');
+  const blocks = [...file('style.css').matchAll(new RegExp(`\\n@media ${query.replace(/[()]/g, '\\$&')} \\{\\n([\\s\\S]*?)\\n\\}`, 'g'))];
+  assert.ok(blocks.length, `nothing for ${query}`);
+  return blocks.map(([, body]) => body.replace(/^ {2}/gm, '')).join('\n');
 };
 
 test('the styles and the scenes agree about what a phone is', () => {
   // A scene asks for less than 760 pixels, and a zoomed window can be a fraction of one wide
   const widths = [...file('style.css').matchAll(/\(max-width: (7[56][\d.]+)px\)/g)].map(([, width]) => width);
-  assert.deepEqual(widths, ['759.98', '759.98']);
+  assert.deepEqual(widths, ['759.98']);
 });
 
 test('with everything in one column, what a button changes is still in sight when it is pressed', () => {
-  // What came out of a chest and what is in a bottle stay at the top of the window while their buttons go by
-  for (const [query, panel] of [['(max-width: 1080px)', '.found'], ['(max-width: 759.98px)', '.label']]) {
-    const { position, top } = rule(panel, media(query));
-    assert.deepEqual([position, top], ['sticky', '8px'], panel);
-  }
-  // On top of the shelf, where it would be under it otherwise
-  assert.equal(rule('.label', media('(max-width: 759.98px)')).order, '-1');
-  // Nobody who goes through the page with a keyboard ends up under the bar at the foot
-  assert.match(rule('a, button, .map')['scroll-margin'], / 96px$/);
+  // What a room is for stays at the top of the window while the ship goes by under it
+  const card = rule('.tour .slate', media('(max-width: 1180px)'));
+  assert.deepEqual([card.position, card.top], ['sticky', '10px']);
+  assert.ok(Number(card['z-index']) > 0);
+  // The rockets stand over their buttons, and he floats over his; the screen that answers comes after both
+  const phone = media('(max-width: 759.98px)');
+  assert.deepEqual(['.stage', '.board'].map((part) => rule(part, phone).order), ['1', '2']);
+  assert.deepEqual(['.hailer', '.reach', '.guard'].map((part) => rule(part, media('(max-width: 1240px)')).order), ['1', '2', '3']);
   // With JavaScript off there is nothing to press, and every card is out at once
   const plain = file('no-script.css');
-  assert.equal(rule('.found', plain).position, 'static');
-  assert.equal(rule('.card', plain).display, 'block');
+  assert.equal(rule('.tour .slate', plain).position, 'relative');
+  assert.equal(rule('.card[hidden]', plain).display, 'block');
+});
+
+/** What the style sheet says about `selector` in a window of this width: the later rule goes over the earlier one. */
+const styled = (selector, width) => {
+  const css = file('style.css');
+  const within = [...css.matchAll(/\n@media \(max-width: ([\d.]+)px\) \{\n([\s\S]*?)\n\}/g)].filter(([, most]) => width <= Number(most)).map(([, , body]) => body.replace(/^ {2}/gm, ''));
+  const said = [css, ...within].filter((sheet) => `\n${sheet}`.includes(`\n${selector} {`)).map((sheet) => rule(selector, sheet));
+  return Object.assign({}, ...said);
+};
+
+test('on the smallest phones there is still room for every headline, and for the whole of the results', () => {
+  /** The least a column takes, in em of what is in it, or of its head where that is the longer one: as Chromium measures Jost. */
+  const [CELLS, HEADS] = [4.93 + 3.86 + 4.14, 3.4 + 3.77];
+  for (let width = 320; width <= 430; width += 1) {
+    const cell = styled('.results th, .results td', width);
+    const [, side] = cell.padding.match(/^\d+px (\d+)px/).map(Number);
+    const size = parseFloat(cell['font-size'] ?? styled('.results', width)['font-size']);
+    const table = CELLS * size + HEADS * parseFloat(styled('.results thead th', width)['font-size']) + side * 10;
+    const [, off] = styled('.plan', width)['margin-left'].match(/^-(\d+)px$/).map(Number);
+    const [, pad] = styled('.plan', width).padding.match(/^\d+px (\d+)px/).map(Number);
+    const room = width - (marginOf(width) - off + pad) * 2;
+    assert.ok(size >= 12.5 && table <= room, `the results are ${Math.round(table)} wide, and there are ${room}, in a window of ${width}`);
+    // `The whole ship,` is 9.24 em long in Anybody, and stays on one line
+    const letters = styled('#ship h2', width)['font-size'].replace(/([\d.]+)vw/g, (_, share) => `${(share * width) / 100}px`);
+    const [least, wanted, most] = letters.match(/^clamp\((.*), (.*), (.*)\)$/).slice(1).map((text) => Function(`return ${text.replace(/calc|px/g, '')}`)());
+    const line = 9.24 * Math.min(most, Math.max(least, wanted));
+    assert.ok(line <= width - marginOf(width) - 12, `the headline is ${Math.round(line)} wide in a window of ${width}`);
+  }
+});
+
+/** Up to how many pixels a window may be wide for a rule about `selector` that sets `name`. */
+const until = (selector, name) => {
+  const blocks = [...file('style.css').matchAll(/\n@media \(max-width: ([\d.]+)px\) \{\n([\s\S]*?)\n\}/g)];
+  const [found] = blocks.filter(([, , body]) => new RegExp(`\n  ${selector.replace(/[.()[\]]/g, '\\$&')} \\{[^}]*${name}:`).test(`\n${body}`));
+  assert.ok(found, `${selector} has the same ${name} in every window`);
+  return Number(found[1]);
+};
+
+test('in a window as wide as a laptop nothing beside a picture is squeezed', () => {
+  // The walls of Mission Control are as wide as what hangs on them, and the screen gives way
+  const [, wall, screen, other] = rule('.mission')['grid-template-columns'].match(/^minmax\((\d+)px, 1fr\) minmax\(0, (\d+)px\) minmax\((\d+)px, 1fr\)$/).map(Number);
+  assert.ok(wall >= BESIDE * dotOf(1440) && other === wall, `${wall}`);
+  const narrowest = until('.mission', 'grid-template-columns') + 1;
+  const left = narrowest - marginOf(narrowest) * 2 - 36 - wall * 2;
+  assert.ok(left >= 600 && left <= screen, `the screen is ${left} wide in a window of ${narrowest}`);
+
+  // Beside the radio there is room for its headline: `stations` is 5.14 em long in Anybody
+  const [, set] = rule('.radiogrid')['grid-template-columns'].match(/^minmax\(0, 1fr\) (\d+)px$/).map(Number);
+  for (const width of [until('.radiogrid', 'grid-template-columns') + 1, 1366, 1440, 1680]) {
+    const size = Math.min(74, Math.max(38, width * 0.052));
+    const room = width - marginOf(width) * 2 - set - size * 5.14;
+    assert.ok(room >= 16, `there are ${Math.round(room)} pixels between them in a window of ${width}`);
+  }
+
+  // The note for the night lies over the foot of the ball, and never over what is written beside that
+  const over = -parseFloat(rule('.nightshift')['margin-top']);
+  assert.ok(over > 0 && parseFloat(rule('.more')['padding-bottom']) >= over + 12);
+});
+
+test('the styles and the scenes agree about where things are', () => {
+  const style = file('style.css');
+  const [, least, share, most] = rule(':root')['--edge'].match(/^clamp\((\d+)px, (\d+)vw, (\d+)px\)$/).map(Number);
+  for (const width of [320, 390, 700, 1000, 1366]) assert.equal(marginOf(width), Math.min(most, Math.max(least, (width * share) / 100)), width);
+  assert.equal(rule('.in')['max-width'], '1296px');
+  // On the page that isn't there, the words end above everything that goes on under them
+  assert.ok(rule('.lost main').padding.endsWith(` ${ROOM[4]}px`));
+  assert.equal(rule('.lost main', media('(max-width: 759.98px)'))['padding-bottom'], `${ROOM[3]}px`);
+  // The buttons go with everything else, and not before the dark is there
+  assert.match(style, /\[data-gone=true\] \.aim \{ visibility: hidden; transition: visibility 0s 2\.3s; \}/);
+});
+
+test('the big screen has a line for each step of a story, and the first one is there to read', () => {
+  const tales = [...page.querySelectorAll('.mission [data-told]')];
+  assert.deepEqual(tales.map((tale) => tale.dataset.told), Object.keys(TALES));
+  for (const tale of tales) assert.equal(tale.querySelectorAll('.ln').length, TALES[tale.dataset.told].lines.length, tale.dataset.told);
+  assert.deepEqual(tales.map((tale) => tale.dataset.on), ['true', 'false', 'false']);
+  assert.deepEqual([...page.querySelectorAll('[data-tale]')].map((button) => button.dataset.tale), Object.keys(TALES));
+  const style = file('style.css');
+  for (let step = 1; step <= 8; step += 1) assert.ok(style.includes(`.screen[data-step='${step}'] .ln:nth-child(-n+${step})`), step);
+  // What it says at the end is what the app has counted by then
+  for (const tale of tales) {
+    const { verb, seconds } = TALES[tale.dataset.told];
+    const [, past, took] = words(tale.children.at(-1)).match(/^(\w+) for (\d+)s · /);
+    assert.equal(past.slice(0, 5), verb.slice(0, 5));
+    assert.equal(Number(took), seconds);
+  }
 });
 
 /** What the app paints with a role of its default theme. */
@@ -330,6 +455,36 @@ test('the screens are painted in the app\'s own colours', () => {
   const roles = ['text', 'text_muted', 'accent', 'link', 'success', 'error', 'warning', 'purple', 'user_fg', 'user_bg', 'diff_add_bg', 'diff_del_bg'];
   for (const name of roles) assert.equal(screen[`--${name.replaceAll('_', '-')}`], role(name), name);
   assert.equal(screen.color, 'var(--text)');
+});
+
+test('everything in a diff is easy to read, most of all what changed', () => {
+  const css = file('style.css');
+  const screen = rule('.screen');
+  const paint = (value) => value.replace(/^var\(--(.*)\)$/, (_, name) => screen[`--${name}`]);
+  /** What the last rule that is about any of these says a thing's `name` is. */
+  const said = (name, selectors) => {
+    const all = [...css.matchAll(/^(\.[^{\n]*) \{([^}]*)\}/gm)].filter(([, list]) => list.split(', ').some((one) => selectors.includes(one)));
+    const [last] = all.flatMap(([, , body]) => body.match(new RegExp(`(?:^|\\s)${name}: ([^;]+);`))?.[1] ?? []).slice(-1);
+    return last && paint(last);
+  };
+  const against = (...pair) => {
+    const [dark, light] = pair.map((hex) => luminance(ink(hex))).sort((a, b) => a - b);
+    return (light + 0.05) / (dark + 0.05);
+  };
+  let read = 0;
+  for (const piece of page.querySelectorAll('.screen .diff i, .screen .diff b, .screen .diff .no')) {
+    const line = ['add', 'del'].find((name) => piece.closest(`.${name}`));
+    const kinds = piece.classes();
+    const hot = kinds.includes('hot') && line;
+    const selectors = kinds.flatMap((kind) => [`.screen .${kind}`, `.diff .${line} .${kind}`, `.diff .${line} .hot.${kind}`]);
+    const colour = said('color', hot ? selectors : selectors.filter((one) => !one.includes('.hot'))) ?? screen['--text'];
+    const ground = (hot && said('background', [`.diff .${line} .hot`])) || (line && said('background', [`.diff .${line}`])) || screen.background;
+    assert.ok(against(colour, ground) >= 4.5, `${against(colour, ground).toFixed(2)} for ${piece.textContent} (${kinds.join(' ')}), ${colour} on ${ground}`);
+    read += 1;
+  }
+  assert.ok(read > 100, `${read}`);
+  // And what changed still stands out from the rest of its line
+  for (const line of ['add', 'del']) assert.ok(against(said('background', [`.diff .${line} .hot`]), said('background', [`.diff .${line}`])) > 1.2, line);
 });
 
 test('the agent speaks behind a bullet of its text\'s colour, and only a finished tool has the green one', () => {
@@ -354,20 +509,23 @@ test('the agent speaks behind a bullet of its text\'s colour, and only a finishe
       const [, result] = words(line).split(/ ?⎿ /);
       const colour = /^Waiting…$/.test(result) ? 'dim' : /rejected|Denied/.test(result) ? 'minus' : 'ok';
       assert.deepEqual(bullet(line), [colour], words(line));
-      if (colour === 'ok') assert.match(words(line), /^● Edit\((\w+\.py)\) ?⎿ Updated \1 \(\+\d+ -\d+\)$/);
+      if (colour === 'ok') assert.match(words(line), /^● Edit\((\w+\.py)\) ?⎿ Updated \1 \((\+\d+){1,3} -\d+\)$/);
     }
     // Nothing else on the screen wears a bullet
     assert.equal([...screen.textContent].filter((c) => c === '●').length, said.length + tools.length);
   }
-  for (const tale of page.querySelectorAll('.tale')) assert.equal(tale.querySelectorAll('.said').length, 2, 'the agent says what it found, and what it did');
 });
 
 test('a diff adds up to what its header says', () => {
+  const count = (diff) => [diff.querySelectorAll('.add').length, diff.querySelectorAll('.del').length];
+  const said = (line) => words(line).match(/\(\+(\d+) -(\d+)\)$/).slice(1).map(Number);
   const edits = [...page.querySelectorAll('.diff')].filter((diff) => !diff.classes().includes('dash'));
-  assert.equal(edits.length, 4);
+  assert.equal(edits.length, 3);
   for (const diff of edits) {
     const lines = diff.parentNode.children;
-    const [, added, removed] = words(lines[lines.indexOf(diff) - 1]).match(/\(\+(\d+) -(\d+)\)$/).map(Number);
-    assert.deepEqual([diff.querySelectorAll('.add').length, diff.querySelectorAll('.del').length], [added, removed]);
+    assert.deepEqual(count(diff), said(lines[lines.indexOf(diff) - 1]));
   }
+  // What the prompt shows is what the edit then does
+  const [asked, done] = ['askChange', 'change'].map((name) => page.querySelector(`.guard [data-show=${name}] .diff`));
+  assert.equal(words(asked), words(done));
 });

@@ -5,24 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Alter Zero: a free, open-source coding agent for your terminal</title>
 <meta name="description" content="Alter Zero is a free, open-source coding agent for your terminal. It reads your code, edits the files, runs the commands and checks the result, on the model you bring.">
-<meta name="theme-color" content="#0b0a12">
+<meta name="theme-color" content="#05050c">
 <link rel="canonical" href="https://alterzero.dev/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Alter Zero">
-<meta property="og:title" content="Dark codebase? Go in light.">
-<meta property="og:description" content="A free, open-source coding agent for your terminal. All it carries is a torch and 12.30 MiB of memory.">
+<meta property="og:title" content="One small binary.">
+<meta property="og:description" content="A free, open-source coding agent for your terminal. One file, a 10 MB download, and up before the others have found the ladder.">
 <meta property="og:url" content="https://alterzero.dev/">
 <meta property="og:image" content="https://alterzero.dev/card.png">
 <meta property="og:image:width" content="1440">
 <meta property="og:image:height" content="756">
-<meta property="og:image:alt" content="A pixel dungeon by torchlight. A small blue creature with a torch and four friends stand in front of a giant ladybird made of code characters, beside the words Dark codebase? Go in light.">
+<meta property="og:image:alt" content="A pixel Moon. A small blue mascot in a glass helmet stands beside a tin can of a lander and a flag, while a giant rocket next to him still says LOADING, beside the words One small binary.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/touch-icon.png">
-<link rel="preload" href="/fonts/jacquard-24.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/spline-sans-mono.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/texturina.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/vt323.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/anybody.800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/handjet.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/jost.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/martian-mono.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <noscript><link rel="stylesheet" href="/no-script.css"></noscript>
 <link rel="modulepreload" href="/js/facts.js">
@@ -33,115 +33,153 @@
 <link rel="modulepreload" href="/js/paints.js">
 <link rel="modulepreload" href="/js/pixels.js">
 <link rel="modulepreload" href="/js/stage.js">
-<link rel="modulepreload" href="/js/dungeon/blaze.js">
-<link rel="modulepreload" href="/js/dungeon/bottles.js">
-<link rel="modulepreload" href="/js/dungeon/bridges.js">
-<link rel="modulepreload" href="/js/dungeon/cellar.js">
-<link rel="modulepreload" href="/js/dungeon/chests.js">
-<link rel="modulepreload" href="/js/dungeon/code.js">
-<link rel="modulepreload" href="/js/dungeon/dawn.js">
-<link rel="modulepreload" href="/js/dungeon/doors.js">
-<link rel="modulepreload" href="/js/dungeon/entrance.js">
-<link rel="modulepreload" href="/js/dungeon/fire.js">
-<link rel="modulepreload" href="/js/dungeon/fires.js">
-<link rel="modulepreload" href="/js/dungeon/folk.js">
-<link rel="modulepreload" href="/js/dungeon/gates.js">
-<link rel="modulepreload" href="/js/dungeon/keys.js">
-<link rel="modulepreload" href="/js/dungeon/ladybird.js">
-<link rel="modulepreload" href="/js/dungeon/light.js">
-<link rel="modulepreload" href="/js/dungeon/log.js">
-<link rel="modulepreload" href="/js/dungeon/loot.js">
-<link rel="modulepreload" href="/js/dungeon/map.js">
-<link rel="modulepreload" href="/js/dungeon/monsters.js">
-<link rel="modulepreload" href="/js/dungeon/oils.js">
-<link rel="modulepreload" href="/js/dungeon/owl.js">
-<link rel="modulepreload" href="/js/dungeon/party.js">
-<link rel="modulepreload" href="/js/dungeon/pit.js">
-<link rel="modulepreload" href="/js/dungeon/plates.js">
-<link rel="modulepreload" href="/js/dungeon/relics.js">
-<link rel="modulepreload" href="/js/dungeon/run.js">
-<link rel="modulepreload" href="/js/dungeon/sky.js">
-<link rel="modulepreload" href="/js/dungeon/speech.js">
-<link rel="modulepreload" href="/js/dungeon/stone.js">
-<link rel="modulepreload" href="/js/dungeon/tunnels.js">
-<link rel="modulepreload" href="/js/dungeon/vault.js">
-<link rel="modulepreload" href="/js/dungeon/ward.js">
-<link rel="modulepreload" href="/js/dungeon/wisp.js">
+<link rel="modulepreload" href="/js/moon/afloat.js">
+<link rel="modulepreload" href="/js/moon/away.js">
+<link rel="modulepreload" href="/js/moon/bay.js">
+<link rel="modulepreload" href="/js/moon/capsule.js">
+<link rel="modulepreload" href="/js/moon/chute.js">
+<link rel="modulepreload" href="/js/moon/clocks.js">
+<link rel="modulepreload" href="/js/moon/control.js">
+<link rel="modulepreload" href="/js/moon/cord.js">
+<link rel="modulepreload" href="/js/moon/crew.js">
+<link rel="modulepreload" href="/js/moon/descent.js">
+<link rel="modulepreload" href="/js/moon/downstairs.js">
+<link rel="modulepreload" href="/js/moon/earth.js">
+<link rel="modulepreload" href="/js/moon/errands.js">
+<link rel="modulepreload" href="/js/moon/farside.js">
+<link rel="modulepreload" href="/js/moon/finds.js">
+<link rel="modulepreload" href="/js/moon/giant.js">
+<link rel="modulepreload" href="/js/moon/ground.js">
+<link rel="modulepreload" href="/js/moon/hole.js">
+<link rel="modulepreload" href="/js/moon/houston.js">
+<link rel="modulepreload" href="/js/moon/hull.js">
+<link rel="modulepreload" href="/js/moon/indoors.js">
+<link rel="modulepreload" href="/js/moon/lander.js">
+<link rel="modulepreload" href="/js/moon/landing.js">
+<link rel="modulepreload" href="/js/moon/leaps.js">
+<link rel="modulepreload" href="/js/moon/legs.js">
+<link rel="modulepreload" href="/js/moon/letters.js">
+<link rel="modulepreload" href="/js/moon/local.js">
+<link rel="modulepreload" href="/js/moon/mission.js">
+<link rel="modulepreload" href="/js/moon/monitors.js">
+<link rel="modulepreload" href="/js/moon/morning.js">
+<link rel="modulepreload" href="/js/moon/near.js">
+<link rel="modulepreload" href="/js/moon/needle.js">
+<link rel="modulepreload" href="/js/moon/neighbour.js">
+<link rel="modulepreload" href="/js/moon/oddities.js">
+<link rel="modulepreload" href="/js/moon/orb.js">
+<link rel="modulepreload" href="/js/moon/pads.js">
+<link rel="modulepreload" href="/js/moon/patch.js">
+<link rel="modulepreload" href="/js/moon/plain.js">
+<link rel="modulepreload" href="/js/moon/plates.js">
+<link rel="modulepreload" href="/js/moon/radio.js">
+<link rel="modulepreload" href="/js/moon/receiver.js">
+<link rel="modulepreload" href="/js/moon/robot.js">
+<link rel="modulepreload" href="/js/moon/rock.js">
+<link rel="modulepreload" href="/js/moon/rockets.js">
+<link rel="modulepreload" href="/js/moon/rooms.js">
+<link rel="modulepreload" href="/js/moon/rope.js">
+<link rel="modulepreload" href="/js/moon/rounds.js">
+<link rel="modulepreload" href="/js/moon/screen.js">
+<link rel="modulepreload" href="/js/moon/ship.js">
+<link rel="modulepreload" href="/js/moon/site.js">
+<link rel="modulepreload" href="/js/moon/speech.js">
+<link rel="modulepreload" href="/js/moon/splash.js">
+<link rel="modulepreload" href="/js/moon/stations.js">
+<link rel="modulepreload" href="/js/moon/stevedore.js">
+<link rel="modulepreload" href="/js/moon/suits.js">
+<link rel="modulepreload" href="/js/moon/tether.js">
+<link rel="modulepreload" href="/js/moon/upstairs.js">
+<link rel="modulepreload" href="/js/moon/water.js">
+<link rel="modulepreload" href="/js/moon/yard.js">
 <script type="module" src="/js/main.js"></script>
 </head>
 <body>
-<div class="dungeon">
-<main>
-<div class="hero" id="top">
-<div class="scene" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas><canvas class="type"></canvas><canvas class="dots"></canvas></div>
+<div class="moon">
+<header class="hero" id="top" data-over="false">
+<div class="scene ground" aria-hidden="true"><canvas class="dots"></canvas></div>
 <div class="in">
 <nav aria-label="Main">
 <a class="home" href="#top"><canvas class="face" width="20" height="14" aria-hidden="true"></canvas>Alter Zero</a>
-<div class="links">
-<a class="wide" href="#doors">Benchmarks</a>
-<a class="wide" href="#chests">Features</a>
-<a class="wide" href="#keys">Permissions</a>
-<a class="wide" href="#oil">Models</a>
+<a class="wide" href="#pads">Benchmarks</a>
+<a class="wide" href="#ship">Features</a>
+<a class="wide" href="#rope">Permissions</a>
+<a class="wide" href="#radio">Models</a>
 <a href="https://github.com/linuztx/alter-zero">GitHub</a>
-</div>
 </nav>
-<div class="intro">
-<h1>Dark&nbsp;codebase? Go&nbsp;in&nbsp;light.</h1>
-<p class="lead">Alter Zero is a free, open-source coding agent for your terminal. It reads your code, edits the files, runs the commands and checks the result. All it carries is a torch and 12.30&nbsp;MiB of memory.</p>
-<div class="board" data-install>
-<canvas class="plate" data-plate="iron" aria-hidden="true"></canvas>
+<h1>One&nbsp;small<br>binary.</h1>
+<p class="lead">Alter Zero is a free, open-source coding agent for your terminal. It reads your code, edits the files, runs the commands and checks the result. The whole ship is one file, and a 10&nbsp;MB download.</p>
+<div class="panel" data-install>
+<canvas class="plate" data-plate="enamel" aria-hidden="true"></canvas>
 <div class="systems" role="group" aria-label="Choose your system">
 <button class="pick" type="button" data-os="unix" aria-pressed="true">Linux and macOS</button>
 <button class="pick" type="button" data-os="windows" aria-pressed="false">Windows PowerShell</button>
 </div>
 <div class="hand">
 <div class="commands">
-<code data-os="unix">curl -fsSL <span class="keep">https://raw.githubusercontent.com/</span><wbr><span class="keep">linuztx/alter-zero/main/install.sh</span> <span class="keep">| sh</span></code>
-<code data-os="windows" hidden>irm <span class="keep">'https://raw.githubusercontent.com/</span><wbr><span class="keep">linuztx/alter-zero/main/install.ps1'</span> <span class="keep">-UseBasicParsing</span> <span class="keep">-TimeoutSec 30</span> <span class="keep">-ErrorAction Stop</span> <span class="keep">| iex</span></code>
+<code data-os="unix">curl -fsSL <span class="keep">https://</span><wbr><span class="keep">raw.githubusercontent.com/</span><wbr><span class="keep">linuztx/</span><wbr><span class="keep">alter-zero/</span><wbr><span class="keep">main/</span><wbr><span class="keep">install.sh</span> <span class="keep">| sh</span></code>
+<code data-os="windows" hidden>irm <span class="keep">'https://</span><wbr><span class="keep">raw.githubusercontent.com/</span><wbr><span class="keep">linuztx/</span><wbr><span class="keep">alter-zero/</span><wbr><span class="keep">main/</span><wbr><span class="keep">install.ps1'</span> <span class="keep">-UseBasicParsing</span> <span class="keep">-TimeoutSec 30</span> <span class="keep">-ErrorAction Stop</span> <span class="keep">| iex</span></code>
 </div>
 <button class="go copy" type="button" data-copy><span aria-live="polite">Copy</span></button>
 </div>
 </div>
 </div>
+<div class="yard">
+<div class="scene" aria-hidden="true"><canvas class="type"></canvas><canvas class="dots"></canvas><canvas class="type"></canvas></div>
+<div class="globe" role="slider" tabindex="0" aria-label="The Earth, made of type. Drag it to turn it, or use the arrow keys." aria-valuemin="0" aria-valuemax="359" aria-valuenow="18"></div>
 </div>
-<div class="fixer">
-<p aria-live="polite" data-note>Fourteen thousand lines, and it has been here since 2009.</p>
-<button class="go" type="button" data-fix>Fix the bug</button>
+<div class="jumper">
+<button class="go" type="button" data-jump>Jump</button>
+<p aria-live="polite" data-note>Gravity up here is one sixth of yours. Click the dust and he walks there.</p>
 </div>
+</header>
+
+<main>
+<div class="strip" data-odd="ball">
+<div class="scene sill" aria-hidden="true"><canvas class="dots"></canvas></div>
+<div class="scene hop" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas></div>
 </div>
 
-<div class="slab"><div class="scene" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas></div></div>
-
-<section id="doors">
-<div class="scene" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas></div>
+<section id="pads">
+<div class="scene ground" aria-hidden="true"><canvas class="dots"></canvas></div>
+<div class="air">
+<div class="scene" aria-hidden="true"><canvas class="dots"></canvas></div>
 <div class="in">
 <div class="head">
-<h2>Four doors, one&nbsp;lever</h2>
-<p>Same machine, same repository, three runs each. A door goes up when the agent behind it is ready for your first letter. Lower is better, except for the doors.</p>
+<h2>Four rockets, one&nbsp;button</h2>
+<p class="intro">Same machine, same repository, three runs each. A rocket leaves when the agent on board is ready for your first letter.</p>
 </div>
-<div class="tabs" role="group" aria-label="Choose a measurement">
-<button class="pick" type="button" data-tab="startup" aria-pressed="true">Startup</button>
-<button class="pick" type="button" data-tab="memory" aria-pressed="false">Idle memory</button>
-<button class="pick" type="button" data-tab="idle" aria-pressed="false">Idle CPU</button>
-<button class="pick" type="button" data-tab="editing" aria-pressed="false">CPU while typing</button>
-</div>
-<div class="stage" role="img" aria-label="Alter Zero, Codex CLI, Claude Code and OpenCode side by side, each measurement drawn to one scale. The table below lists every value."></div>
+<div class="board">
 <div class="tools">
-<button class="go" type="button" data-pull="slow">Pull the lever</button>
-<button class="go alt" type="button" data-pull="real">At real speed</button>
-<p aria-live="polite" data-note>From launch to your first typed letter on the screen, ten times slower than life.</p>
+<div class="tabs" role="group" aria-label="What to compare">
+<button class="pick" type="button" data-metric="startup" aria-pressed="true">Startup</button>
+<button class="pick" type="button" data-metric="memory" aria-pressed="false">Idle memory</button>
+<button class="pick" type="button" data-metric="idle" aria-pressed="false">Idle CPU</button>
+<button class="pick" type="button" data-metric="editing" aria-pressed="false">CPU while typing</button>
 </div>
-<div class="paper">
-<canvas class="plate" data-plate="paper" data-seed="3" aria-hidden="true"></canvas>
+<div class="ctl" data-for="startup">
+<button class="go" type="button" data-launch="slow">Launch</button>
+<button class="go alt" type="button" data-launch="real">At real speed</button>
+</div>
+<div class="ctl" data-for="editing" hidden><input class="field" type="text" aria-label="Type here and watch the engines" autocomplete="off" spellcheck="false" placeholder="Type anything"></div>
+</div>
+<p class="note" aria-live="polite" data-note>From pressing Enter to your first letter on the screen, ten times slower than life. At real speed you would miss him.</p>
+</div>
+<div class="stage">
+<div class="deck">
+<div class="pad"><b>Alter Zero</b> <span class="figure">19 ms</span></div>
+<div class="pad"><b>Codex CLI</b> <span class="figure">338 ms</span></div>
+<div class="pad"><b>Claude Code</b> <span class="figure">381 ms</span></div>
+<div class="pad"><b>OpenCode</b> <span class="figure">505 ms</span></div>
+</div>
+</div>
+</div>
+</div>
+<div class="in plan">
+<canvas class="plate" data-plate="card" aria-hidden="true"></canvas>
 <div class="scroll">
 <table class="results">
-<thead><tr>
-<th scope="col">Agent</th>
-<th scope="col">Startup</th>
-<th scope="col">Lowest idle CPU</th>
-<th scope="col">CPU while typing</th>
-<th scope="col">Idle memory (RSS)</th>
-</tr></thead>
+<thead><tr><th scope="col">Agent</th><th scope="col">Startup</th><th scope="col">Lowest idle CPU</th><th scope="col">CPU while typing</th><th scope="col">Idle memory (RSS)</th></tr></thead>
 <tbody>
 <tr class="ours"><th scope="row">Alter Zero 0.24.0</th><td>19 ms</td><td>0.000%</td><td>0.417%</td><td>12.30 MiB</td></tr>
 <tr><th scope="row">Codex CLI 0.177.1</th><td>338 ms</td><td>0.147%</td><td>1.927%</td><td>296.24 MiB</td></tr>
@@ -150,169 +188,143 @@
 </tbody>
 </table>
 </div>
-<p class="measured">Measured 21 December 2026 on an Intel Core i5-13420H running Linux, with our mascot animation switched off. Idle CPU is the lowest of three 30-second averages; the rest are medians of three runs. 100% is one full core. <a href="https://github.com/linuztx/alter-zero/blob/main/docs/performance/startup.md">Run it on your own machine</a></p>
-</div>
+<p class="fine">Measured 21 December 2026 on an Intel Core i5-13420H running Linux, with our mascot animation switched off. Idle CPU is the lowest of three 30-second averages; the rest are medians of three runs. 100% is one full core. <a href="https://github.com/linuztx/alter-zero/blob/main/docs/performance/startup.md">Run it on your own machine</a></p>
 </div>
 </section>
 
-<div class="slab"><div class="scene" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas></div></div>
-
-<section id="chests">
-<div class="scene" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas></div>
-<div class="in vault">
-<div class="head">
-<h2>Open everything</h2>
-<p>Going light does not mean going without. Fourteen chests, twelve real features. One of the others bites.</p>
+<div class="strip" data-odd="cow">
+<div class="scene sill" aria-hidden="true"><canvas class="dots"></canvas></div>
+<div class="scene hop" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas></div>
 </div>
-<div class="found" aria-live="polite">
-<canvas class="plate" data-plate="paper" data-seed="8" aria-hidden="true"></canvas>
+
+<section id="ship" class="pale">
+<div class="scene ground" aria-hidden="true"><canvas class="dots"></canvas></div>
+<div class="in shipgrid">
+<div class="tour">
+<h2 class="ink"><span class="keep">The whole ship,</span> <span class="keep">cut in half</span></h2>
+<p class="ink intro">It is one file, and there are fourteen rooms in it. Point at one and the light goes on.</p>
+<div class="slate" aria-live="polite">
+<canvas class="plate" data-plate="enamel" aria-hidden="true"></canvas>
 <div class="cards">
-<div class="card" data-card="map" data-on="true"><h3>A plan</h3><p>For a longer job it writes a checklist first and crosses things off as it goes. You see what is done, what is next and what is stuck.</p></div>
-<div class="card" data-card="compass" data-on="false"><h3>Goals <code class="chip">/goal</code></h3><p>Point it at something far away. It keeps going, turn after turn, until it gets there, gets stuck or you call it back.</p></div>
-<div class="card" data-card="keys" data-on="false"><h3>MCP servers <code class="chip">/mcp</code></h3><p>Opens the tools you already use. The ones that come with a project stay shut until you approve them.</p></div>
-<div class="card" data-card="cat" data-on="false"><h3>A cat</h3><p>She was here first. Nothing to do with coding. Please close the lid gently.</p></div>
-<div class="card" data-card="book" data-on="false"><h3>Skills <code class="chip">/skills</code></h3><p>Write down how your team does a thing, once. It opens the right page when it needs it.</p></div>
-<div class="card" data-card="glass" data-on="false"><h3>Rewind <kbd class="chip">Esc Esc</kbd></h3><p>Go back to any earlier message and try another way. With Checkpoints on, your files go back too.</p></div>
-<div class="card" data-card="diary" data-on="false"><h3>Every session, kept <code class="chip">/resume</code></h3><p>Conversations are saved on your machine. Pick one up exactly where you left it.</p></div>
-<div class="card" data-card="lens" data-on="false"><h3>See inside <kbd class="chip">Ctrl+O</kbd> <kbd class="chip">Ctrl+D</kbd></h3><p>One opens the whole transcript. The other shows exactly what the model was sent.</p></div>
-<div class="card" data-card="mimic" data-on="false"><h3>It bit you</h3><p>This one wanted a monthly plan and your credit card. Alter Zero is free, so nothing else in here bites.</p></div>
-<div class="card" data-card="safe" data-on="false"><h3>Secrets <code class="chip">/secrets</code></h3><p>Lock a token away and it can use it by name. It never reads the value.</p></div>
-<div class="card" data-card="pot" data-on="false"><h3>Background work <kbd class="chip">Ctrl+B</kbd></h3><p>Leave a slow command on the boil and carry on talking. It hears when the command is done.</p></div>
-<div class="card" data-card="bell" data-on="false"><h3>Hooks <code class="chip">/hooks</code></h3><p>Your own scripts, run before a tool, after it or when a turn ends. New ones wait for your approval.</p></div>
-<div class="card" data-card="frame" data-on="false"><h3>Pictures</h3><p>Image generation, with a ChatGPT sign-in. The picture is drawn right in the conversation.</p></div>
-<div class="card" data-card="hat" data-on="false"><h3>Mascots <code class="chip">/mascot</code></h3><p>There are six, and they fidget. Each project remembers its own. Crest is only the one you get first.</p></div>
+<div class="card" data-card="plan"><p class="what">A plan</p><p>For a longer job it writes a checklist first and crosses things off as it goes. You see what is done, what is next and what is stuck.</p></div>
+<div class="card" data-card="inside" hidden><p class="what">See inside <kbd class="chip">Ctrl+O</kbd> <kbd class="chip">Ctrl+D</kbd></p><p>One opens the whole transcript. The other shows exactly what the model was sent.</p></div>
+<div class="card" data-card="goal" hidden><p class="what">Goals <code class="chip">/goal</code></p><p>Point it at something far away. It keeps going, turn after turn, until it gets there, gets stuck or you call it back.</p></div>
+<div class="card" data-card="skills" hidden><p class="what">Skills <code class="chip">/skills</code></p><p>Write down how your team does a thing, once. It opens the right page when it needs it.</p></div>
+<div class="card" data-card="servers" hidden><p class="what">MCP servers <code class="chip">/mcp</code></p><p>Opens the tools you already use. The ones that come with a project stay shut until you approve them.</p></div>
+<div class="card" data-card="rewind" hidden><p class="what">Rewind <kbd class="chip">Esc Esc</kbd></p><p>Go back to any earlier message and try another way. With Checkpoints on, your files go back too.</p></div>
+<div class="card" data-card="sessions" hidden><p class="what">Every session, kept <code class="chip">/resume</code></p><p>Conversations are saved on your machine. Pick one up exactly where you left it.</p></div>
+<div class="card" data-card="background" hidden><p class="what">Background work <kbd class="chip">Ctrl+B</kbd></p><p>Leave a slow command on the boil and carry on talking. It hears when the command is done.</p></div>
+<div class="card" data-card="secrets" hidden><p class="what">Secrets <code class="chip">/secrets</code></p><p>Lock a token away and it can use it by name. It never reads the value.</p></div>
+<div class="card" data-card="hooks" hidden><p class="what">Hooks <code class="chip">/hooks</code></p><p>Your own scripts, run before a tool, after it or when a turn ends. New ones wait for your approval.</p></div>
+<div class="card" data-card="pictures" hidden><p class="what">Pictures</p><p>Image generation, with a ChatGPT sign-in. The picture is drawn right in the conversation.</p></div>
+<div class="card" data-card="mascots" hidden><p class="what">Mascots <code class="chip">/mascot</code></p><p>There are six, and they fidget. Each project remembers its own. Crest is only the one you get first.</p></div>
+<div class="card" data-card="storage" hidden><p class="what">Storage</p><p>Not a feature. We found this one a week after launch, and so far nobody has asked for the sandwich back.</p></div>
+<div class="card" data-card="empty" hidden><p class="what">Empty</p><p>He never found anything to put in it. That is how the whole ship stays one small file.</p></div>
 </div>
 </div>
-<div class="heap"></div>
-<div class="shelf">
-<div class="hoard">
-<button class="chest" type="button" data-chest="map" aria-pressed="true"><span>A plan</span></button>
-<button class="chest" type="button" data-chest="compass" aria-pressed="false"><span>Chest 2</span></button>
-<button class="chest" type="button" data-chest="keys" aria-pressed="false"><span>Chest 3</span></button>
-<button class="chest" type="button" data-chest="cat" aria-pressed="false"><span>Chest 4</span></button>
-<button class="chest" type="button" data-chest="book" aria-pressed="false"><span>Chest 5</span></button>
-<button class="chest" type="button" data-chest="glass" aria-pressed="false"><span>Chest 6</span></button>
-<button class="chest" type="button" data-chest="diary" aria-pressed="false"><span>Chest 7</span></button>
-<button class="chest" type="button" data-chest="lens" aria-pressed="false"><span>Chest 8</span></button>
-<button class="chest" type="button" data-chest="mimic" aria-pressed="false"><span>Chest 9</span></button>
-<button class="chest" type="button" data-chest="safe" aria-pressed="false"><span>Chest 10</span></button>
-<button class="chest" type="button" data-chest="pot" aria-pressed="false"><span>Chest 11</span></button>
-<button class="chest" type="button" data-chest="bell" aria-pressed="false"><span>Chest 12</span></button>
-<button class="chest" type="button" data-chest="frame" aria-pressed="false"><span>Chest 13</span></button>
-<button class="chest" type="button" data-chest="hat" aria-pressed="false"><span>Chest 14</span></button>
+<p class="ink count" data-visited>You have been in one of them.</p>
+<div class="scene guide" aria-hidden="true"><canvas class="dots"></canvas></div>
 </div>
-<div class="tools">
-<button class="go" type="button" data-unlock>Open them all</button>
-<p data-note>1 of 14 open.</p>
+<div class="hold">
+<div class="scene" aria-hidden="true"><canvas class="dots"></canvas></div>
+<div class="rooms">
+<button class="room" type="button" data-room="plan" aria-pressed="true"><span>A plan</span></button>
+<button class="room" type="button" data-room="inside" aria-pressed="false"><span>See inside</span></button>
+<button class="room" type="button" data-room="goal" aria-pressed="false"><span>Goals</span></button>
+<button class="room" type="button" data-room="skills" aria-pressed="false"><span>Skills</span></button>
+<button class="room" type="button" data-room="servers" aria-pressed="false"><span>MCP servers</span></button>
+<button class="room" type="button" data-room="rewind" aria-pressed="false"><span>Rewind</span></button>
+<button class="room" type="button" data-room="sessions" aria-pressed="false"><span>Sessions</span></button>
+<button class="room" type="button" data-room="background" aria-pressed="false"><span>Background</span></button>
+<button class="room" type="button" data-room="secrets" aria-pressed="false"><span>Secrets</span></button>
+<button class="room" type="button" data-room="hooks" aria-pressed="false"><span>Hooks</span></button>
+<button class="room" type="button" data-room="pictures" aria-pressed="false"><span>Pictures</span></button>
+<button class="room" type="button" data-room="mascots" aria-pressed="false"><span>Mascots</span></button>
+<button class="room" type="button" data-room="storage" aria-pressed="false"><span>Storage</span></button>
+<button class="room" type="button" data-room="empty" aria-pressed="false"><span>Empty</span></button>
 </div>
 </div>
 </div>
 </section>
 
-<div class="slab"><div class="scene" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas></div></div>
+<div class="strip" data-odd="pizza">
+<div class="scene sill" aria-hidden="true"><canvas class="dots"></canvas></div>
+<div class="scene hop" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas></div>
+</div>
 
-<section id="fights">
-<div class="scene" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas><canvas class="type"></canvas><canvas class="dots"></canvas></div>
+<section id="houston">
+<div class="scene ground" aria-hidden="true"><canvas class="dots"></canvas></div>
 <div class="in">
-<div class="head">
-<h2>Known monsters</h2>
-<p>Every old codebase has these three. You say what is wrong, and he goes in. The screen is the app's own, with the real edits.</p>
+<h2>Houston, we have a&nbsp;problem</h2>
+<p class="intro">Pick one and send it up to him. The big screen plays a recording of the real app.</p>
+<div class="tools">
+<div class="tabs" role="group" aria-label="Choose a problem">
+<button class="pick" type="button" data-tale="planet" aria-pressed="true">It works on my planet</button>
+<button class="pick" type="button" data-tale="day" aria-pressed="false">What day is it up there?</button>
+<button class="pick" type="button" data-tale="signal" aria-pressed="false">Loss of signal</button>
 </div>
-<div class="tabs" role="group" aria-label="Choose a monster">
-<button class="pick" type="button" data-foe="one" aria-pressed="true">Off-by-One</button>
-<button class="pick" type="button" data-foe="two" aria-pressed="false">Heisenbug</button>
-<button class="pick" type="button" data-foe="three" aria-pressed="false">Merge hydra</button>
+<button class="go" type="button" data-send>Send it up</button>
 </div>
-<div class="pit">
-<div class="ring" role="img" aria-label="Crest with his torch in front of a monster made of code characters. His friends watch from a balcony."></div>
-<div class="entry">
-<div class="beasts">
-<p class="beast" data-beast="one" data-on="true">Twenty-one rows long, and sure that it is twenty. The last one has been running to catch up for years.</p>
-<p class="beast" data-beast="two" data-on="false">It is only there while nobody looks. Put your light on it, and every test passes.</p>
-<p class="beast" data-beast="three" data-on="false">Two heads that want the same line. Cut off either one, and somebody loses an afternoon.</p>
-</div>
-<button class="go" type="button" data-fight>Send him in</button>
-</div>
-<div class="screen" data-step="0">
+<p class="note" aria-live="polite" data-note>It has worked on exactly one machine since launch. Dave says that is one more than zero.</p>
+<div class="mission">
+<div class="scene wall left" aria-hidden="true"><canvas class="dots"></canvas></div>
+<div class="screen">
+<div class="roll">
 <div class="hello" aria-hidden="true"><pre> ▙▄▙▄▟▄▟
 ▝▜▄███▄▛▘
-  ▘▘ ▝▝</pre><p><b>Alter Zero</b> <i class="dim">(v0.25.0)</i><br><i class="fn">~/proj</i><br><i class="lit">/</i> <i class="dim">commands</i>  <i class="lit">@</i> <i class="dim">files</i><span class="roomy">  <i class="lit">?</i> <i class="dim">shortcuts</i></span></p></div>
-<div class="tale" data-tale="one" data-on="true">
-<p class="you">Search says 21 results. It only ever shows 20.</p>
-<p class="dim">Read <b>2</b> files (ctrl+o to expand)</p>
-<p class="said"><b>●</b> It stops one row early. <i class="lit">len(rows) - 1</i> is the number of the last row, and <i class="lit">range</i> already leaves out its end, so row 21 never gets a page.</p>
-<p class="tool"><b class="ok">●</b> <b>Edit(pages.py)</b><br><i class="dim">⎿</i>  Updated pages.py (<i class="ok">+1</i> <i class="minus">-1</i>)</p>
-<p class="diff"><span><span class="no"> 3</span>  </span><span><span class="no"> 4</span>  <i class="kw">def</i> <i class="fn">pages</i><i class="pun">(</i><i class="arg">rows</i><i class="pun">,</i><i class="arg"> size</i><i class="pun">):</i></span><span><span class="no"> 5</span>      <i class="pun">"""Every page of `rows`, `size` rows at a time."""</i></span><span class="del"><span class="no"> 6</span> <b class="minus">-</b>    <i class="kw">return</i> <i class="pun">[</i><i class="arg">rows</i><i class="pun">[</i>n<i class="pun">:</i>n <i class="op">+</i> size<i class="pun">]</i> <i class="kw">for</i> n <i class="kw">in</i> <i class="num">range</i><i class="pun">(</i><i class="num">0</i><i class="pun">,</i> <i class="num">len</i><i class="pun">(</i>rows<i class="pun">)</i> <i class="op hot">-</i> <i class="num hot">1</i><i class="pun">,</i> size<i class="pun">)]</i></span><span class="add"><span class="no"> 6</span> <b class="plus">+</b>    <i class="kw">return</i> <i class="pun">[</i><i class="arg">rows</i><i class="pun">[</i>n<i class="pun">:</i>n <i class="op">+</i> size<i class="pun">]</i> <i class="kw">for</i> n <i class="kw">in</i> <i class="num">range</i><i class="pun">(</i><i class="num">0</i><i class="pun">,</i> <i class="num">len</i><i class="pun">(</i>rows<i class="pun">),</i> size<i class="pun">)]</i></span></p>
-<p class="dim">Ran <b>1</b> shell command (ctrl+o to expand)</p>
-<p class="said"><b>●</b> Fixed. All 21 rows are back, and the tests pass.</p>
-<p class="dim">Deciphered for 21s · 12:07 AM · 34.5k tokens</p>
+  ▘▘ ▝▝</pre><p><b>Alter Zero</b> <i class="dim">(v0.25.0)</i><br><i class="fn">~/proj</i><br><i class="lit">/</i> <i class="dim">commands</i>  <i class="lit">@</i> <i class="dim">files</i><span class="wide">  <i class="lit">?</i> <i class="dim">shortcuts</i></span></p></div>
+<div class="tale" data-told="planet" data-on="true">
+<p class="ln you">It runs on Dave's laptop and nowhere else.</p>
+<p class="ln dim">Read <b>2</b> files (ctrl+o to expand)</p>
+<p class="ln said"><b>●</b> The path has Dave's home folder in it, so only Dave's laptop finds the file. I'll look next to the code instead.</p>
+<p class="ln tool"><b class="ok">●</b> <b>Edit(rover.py)</b><span class="res"><i class="dim hook">⎿</i> Updated rover.py (<i class="ok">+1</i> <i class="minus">-1</i>)</span></p>
+<p class="ln diff"><span><span class="no"> 8</span>  </span><span><span class="no"> 9</span>  </span><span><span class="no">10</span>  <i class="kw">def</i> <i class="fn">settings</i><i class="pun">():</i></span><span class="del"><span class="no">11</span> <b class="minus">-</b>    <i class="kw">with</i> <i class="num">open</i><i class="pun">(</i><i class="ok hot">"/home/dave/rover</i><i class="ok">/settings.json"</i><i class="pun">)</i> <i class="kw">as</i> f<i class="pun">:</i></span><span class="add"><span class="no">11</span> <b class="plus">+</b>    <i class="kw">with</i> <i class="num">open</i><i class="pun">(</i><i class="num hot">HERE</i> <i class="op">/</i> <i class="ok hot">"</i><i class="ok">settings.json"</i><i class="pun">)</i> <i class="kw">as</i> f<i class="pun">:</i></span><span><span class="no">12</span>          <i class="kw">return</i> <i class="fn">json</i><i class="op">.</i><i class="fn">load</i><i class="pun">(</i>f<i class="pun">)</i></span></p>
+<p class="ln dim">Ran <b>1</b> shell command (ctrl+o to expand)</p>
+<p class="ln said"><b>●</b> Fixed. It finds its settings on any machine now, and the test passes here too.</p>
+<p class="ln dim">Skittered for 19s · 4:07 AM · 34.5k tokens</p>
 </div>
-<div class="tale" data-tale="two" data-on="false">
-<p class="you">test_empty passes on its own and fails with the others.</p>
-<p class="dim">Read <b>2</b> files (ctrl+o to expand)</p>
-<p class="said"><b>●</b> Every cart is the same cart. Python makes <i class="lit">items=[]</i> once, when it reads the file, so each test finds what the last one left in it.</p>
-<p class="tool"><b class="ok">●</b> <b>Edit(cart.py)</b><br><i class="dim">⎿</i>  Updated cart.py (<i class="ok">+2</i> <i class="minus">-2</i>)</p>
-<p class="diff"><span><span class="no"> 1</span>  <i class="kw">class</i> <i class="auto">Cart</i><i class="pun">:</i></span><span><span class="no"> 2</span>      <i class="pun">"""What the customer is about to buy."""</i></span><span><span class="no"> 3</span>  </span><span class="del"><span class="no"> 4</span> <b class="minus">-</b>    <i class="kw">def</i> <i class="lit">__init__</i><i class="pun">(</i><i class="arg">self</i><i class="pun">,</i><i class="arg"> items</i><i class="op">=</i><i class="pun hot">[]</i><i class="pun">):</i></span><span class="del"><span class="no"> 5</span> <b class="minus">-</b>        self<i class="op">.</i>items <i class="op">=</i> items</span><span class="add"><span class="no"> 4</span> <b class="plus">+</b>    <i class="kw">def</i> <i class="lit">__init__</i><i class="pun">(</i><i class="arg">self</i><i class="pun">,</i><i class="arg"> items</i><i class="op">=</i><i class="num hot">None</i><i class="pun">):</i></span><span class="add"><span class="no"> 5</span> <b class="plus">+</b>        self<i class="op">.</i>items <i class="op">=</i> <i class="bar hot">[]</i> <i class="kw hot">if</i><i class="hot"> items </i><i class="kw hot">is</i> <i class="num hot">None</i> <i class="kw hot">else</i> items</span><span><span class="no"> 6</span>  </span><span><span class="no"> 7</span>      <i class="kw">def</i> <i class="fn">add</i><i class="pun">(</i><i class="arg">self</i><i class="pun">,</i><i class="arg"> name</i><i class="pun">):</i></span><span><span class="no"> 8</span>          <i class="fn">self</i><i class="op">.</i><i class="fn">items</i><i class="op">.</i><i class="fn">append</i><i class="pun">(</i>name<i class="pun">)</i></span></p>
-<p class="dim">Ran <b>1</b> shell command (ctrl+o to expand)</p>
-<p class="said"><b>●</b> Fixed. A new cart now starts empty, and the tests pass in any order.</p>
-<p class="dim">Charted for 34s · 12:13 AM · 34.5k tokens</p>
+<div class="tale" data-told="day" data-on="false">
+<p class="ln you">Reports written before breakfast in Tokyo are dated yesterday.</p>
+<p class="ln dim">Read <b>2</b> files (ctrl+o to expand)</p>
+<p class="ln said"><b>●</b> The date comes from UTC, and at eight in the morning in Tokyo it is still yesterday there. <i class="lit">zone</i> is passed in and never used.</p>
+<p class="ln tool"><b class="ok">●</b> <b>Edit(report.py)</b><span class="res"><i class="dim hook">⎿</i> Updated report.py (<i class="ok">+3</i> <i class="minus">-2</i>)</span></p>
+<p class="ln diff"><span><span class="no"> 1</span>  <i class="pun">"""Which day a report belongs to."""</i></span><span><span class="no"> 2</span>  </span><span class="del"><span class="no"> 3</span> <b class="minus">-</b><i class="kw">from</i> datetime <i class="kw">import</i> datetime<i class="pun hot">,</i><i class="hot"> timezone</i></span><span class="add"><span class="no"> 3</span> <b class="plus">+</b><i class="kw">from</i> datetime <i class="kw">import</i> datetime</span><span class="add"><span class="no"> 4</span> <b class="plus">+</b><i class="kw">from</i> zoneinfo <i class="kw">import</i> ZoneInfo</span><span><span class="no"> 5</span>  </span><span><span class="no"> 6</span>  </span><span><span class="no"> 7</span>  <i class="kw">def</i> <i class="fn">day</i><i class="pun">(</i><i class="arg">stamp</i><i class="pun">,</i><i class="arg"> zone</i><i class="pun">):</i></span><span class="del"><span class="no"> 7</span> <b class="minus">-</b>    <i class="kw">return</i> <i class="fn">datetime</i><i class="op">.</i><i class="fn">fromtimestamp</i><i class="pun">(</i>stamp<i class="pun">,</i> <i class="hot">tim</i>ezone<i class="op hot">.</i><i class="hot">utc</i><i class="pun">)</i><i class="op">.</i><i class="fn">date</i><i class="pun">()</i></span><span class="add"><span class="no"> 8</span> <b class="plus">+</b>    <i class="kw">return</i> <i class="fn">datetime</i><i class="op">.</i><i class="fn">fromtimestamp</i><i class="pun">(</i>stamp<i class="pun">,</i> <i class="fn hot">Zon</i><i class="fn">e</i><i class="fn hot">Info</i><i class="bar hot">(</i>zone<i class="bar hot">)</i><i class="pun">)</i><i class="op">.</i><i class="fn">date</i><i class="pun">()</i></span></p>
+<p class="ln dim">Ran <b>1</b> shell command (ctrl+o to expand)</p>
+<p class="ln said"><b>●</b> Fixed. A report now gets the date on the wall where it was written, and both tests pass.</p>
+<p class="ln dim">Cogitated for 26s · 4:06 AM · 34.5k tokens</p>
 </div>
-<div class="tale" data-tale="three" data-on="false">
-<p class="you">git merge left a mess in settings.py. We need both sides.</p>
-<p class="dim">Ran <b>1</b> shell command, read <b>1</b> file (ctrl+o to expand)</p>
-<p class="said"><b>●</b> They don't really disagree. <i class="lit">main</i> raised the retries to 5, and <i class="lit">backoff</i> still had the old 3 and added a line of its own.</p>
-<p class="tool"><b class="ok">●</b> <b>Edit(settings.py)</b><br><i class="dim">⎿</i>  Updated settings.py (<i class="ok">+0</i> <i class="minus">-4</i>)</p>
-<p class="diff"><span><span class="no"> 1</span>  <i class="num">TIMEOUT</i> <i class="op">=</i> <i class="num">30</i></span><span class="del"><span class="no"> 2</span> <b class="minus">-</b><i class="op">&lt;&lt;&lt;&lt;&lt;&lt;&lt;</i> <i class="num">HEAD</i></span><span><span class="no"> 2</span>  <i class="num">RETRIES</i> <i class="op">=</i> <i class="num">5</i></span><span class="del"><span class="no"> 4</span> <b class="minus">-</b><i class="op">=======</i></span><span class="del"><span class="no"> 5</span> <b class="minus">-</b><i class="num">RETRIES</i> <i class="op">=</i> <i class="num">3</i></span><span><span class="no"> 3</span>  <i class="num">BACKOFF</i> <i class="op">=</i> <i class="num">2</i><i class="pun">.</i><i class="num">0</i></span><span class="del"><span class="no"> 7</span> <b class="minus">-</b><i class="op">&gt;&gt;&gt;&gt;&gt;&gt;&gt;</i> backoff</span><span><span class="no"> 4</span>  <i class="num">CACHE_DAYS</i> <i class="op">=</i> <i class="num">7</i></span></p>
-<p class="dim">Ran <b>1</b> shell command (ctrl+o to expand)</p>
-<p class="said"><b>●</b> Both heads are one file now: five retries from yours, the backoff from theirs. Nothing is committed yet.</p>
-<p class="dim">Sprouted for 27s · 12:19 AM · 34.5k tokens</p>
+<div class="tale" data-told="signal" data-on="false">
+<p class="ln you">Run the tests. We are about to go behind the Moon.</p>
+<p class="ln said"><b>●</b> Running them now.</p>
+<p class="ln"><span class="under" data-is="testing">Run the tests… <i class="dim">(ctrl+o to expand)</i><span class="res dim"><i class="hook">⎿</i> $ python3 -m unittest -q</span></span><span class="dim" data-is="tested" data-on="false">Ran <b>1</b> shell command (ctrl+o to expand)</span></p>
+<p class="ln"></p>
+<p class="ln"></p>
+<p class="ln"></p>
+<p class="ln said"><b>●</b> Both pass. The slow one takes four seconds, because it really goes once round.</p>
+<p class="ln dim">Ripened for 11s · 4:06 AM · 17.2k tokens</p>
 </div>
-<p class="busy" data-on="false"><i class="lit">⣤⣀⣀⣀</i> <b class="lit" data-verb>Deciphering…</b> <i class="dim">(<span data-took>0s</span> · esc to interrupt)</i></p>
-<p class="prompt">❯ <span data-draft>Search says 21 results. It only ever shows 20.</span></p>
-<p class="foot"><span><i class="lit">◆ gpt-5.5</i> <i class="kw">high</i></span><span class="dim"><i class="bar">▰</i>▱▱▱▱▱▱▱ 8.2k/200k (4%)</span></p>
+<p class="busy" data-is="busy" data-on="false"><i class="ball" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></i> <b class="lit" data-verb>Skittering…</b> <i class="dim">(<i data-took>0s</i><span class="esc"> · esc to interrupt</span>)</i></p>
+<p class="busy" data-is="lost" data-on="false"><i class="ball" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></i> <b class="auto">Waiting for internet…</b> <i class="dim">(<i data-took>0s</i></i><i class="auto off"> · offline for <i data-away>0s</i></i><i class="dim"><span class="esc"> · esc to interrupt</span>)</i><span class="under"><i class="dim">⎿</i>&nbsp;&nbsp; <i class="far">(</i><i class="mid">(</i><i class="auto">·</i><i class="mid">)</i><i class="far">)</i>&nbsp;&nbsp; <i class="dim">No connection to</i> <i class="auto">chatgpt.com</i> <i class="dim">— trying again · <i data-tries>1 attempt</i></i></span></p>
+<p class="prompt">❯ <span data-draft></span></p>
+<p class="foot"><span><i class="lit">◆ gpt-5.5</i> <i class="kw">high</i></span><span class="dim"><i class="bar">▰</i>▱▱▱▱▱▱▱ <span class="full">8.2k/200k (4%)</span><span class="slim">4%</span></span></p>
 <p class="foot"><span><i class="fn">▸</i> <i class="dim">~/</i><b class="fn">proj</b> <i class="dim">⎇ main</i></span><span class="auto">⏵⏵ auto</span></p>
-<div class="leaf" data-on="true">
-<canvas class="plate" data-plate="pinned" data-seed="89" aria-hidden="true"></canvas>
-<div class="entry-for" data-entry="one" data-on="true">
-<p class="species"><b>Off-by-One</b> <span>page 21 of 20</span></p>
-<pre aria-hidden="true"> \ /
-(o o)(1)(2)(3)...(20)     (21)
- " "  "  "  "     ""       ""</pre>
-<dl><dt>Habitat</dt><dd>Loops, page numbers, fences</dd><dt>Attack</dt><dd>Eats the last row and says nothing</dd><dt>Weakness</dt><dd>Anyone who counts on their fingers</dd></dl>
-</div>
-<div class="entry-for" data-entry="two" data-on="false">
-<p class="species"><b>Heisenbug</b> <span>page not found</span></p>
-<pre aria-hidden="true">   . - - - .
-  '         '
-       ?
-  .         .
-   ' - - - '</pre>
-<dl><dt>Habitat</dt><dd>Test suites, mostly on a Friday</dd><dt>Attack</dt><dd>Fails once, then plays dead</dd><dt>Weakness</dt><dd>Running the tests in another order</dd></dl>
-</div>
-<div class="entry-for" data-entry="three" data-on="false">
-<p class="species"><b>Merge hydra</b> <span>pages 12 and 12</span></p>
-<pre aria-hidden="true">&lt;(o o)     (o o)&gt;
-    \\_____//
-    (_______)
-     ""   ""</pre>
-<dl><dt>Habitat</dt><dd>Any branch older than a week</dd><dt>Attack</dt><dd>Fills your file with arrows</dd><dt>Weakness</dt><dd>Somebody who reads both sides</dd></dl>
 </div>
 </div>
+<div class="scene wall right" aria-hidden="true"><canvas class="dots"></canvas></div>
 </div>
 </div>
+<div class="desks">
+<div class="scene crew" aria-hidden="true"><canvas class="dots"></canvas></div>
 </div>
 </section>
 
-<div class="slab"><div class="scene" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas></div></div>
-
-<section id="keys">
-<div class="scene" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas></div>
+<section id="rope">
+<div class="scene ground" aria-hidden="true"><canvas class="dots"></canvas></div>
 <div class="in">
-<div class="head">
-<h2>Who holds the keys?</h2>
-<p>He can always read. For the rest, you decide how much he may do alone. <span class="byhand">Press a key and he will try it.</span></p>
-</div>
-<div class="rule">
+<div class="ropegrid">
+<div class="hailer">
+<h2>How long is his&nbsp;rope?</h2>
+<p class="intro">He can always read. For the rest, you decide how far he goes alone. Let out some rope and point him at something.</p>
 <div class="tabs" role="group" aria-label="Choose a permission mode">
 <button class="pick" type="button" data-mode="manual" aria-pressed="false">Manual</button>
 <button class="pick" type="button" data-mode="edit" aria-pressed="false">Edit</button>
@@ -320,272 +332,242 @@
 <button class="pick" type="button" data-mode="master" aria-pressed="false">Master</button>
 <kbd class="chip">Shift+Tab</kbd>
 </div>
-<p aria-live="polite" data-note>You start with this one. He edits files on his own, and the owl reads his commands first. Tests go through, trouble does not. She is the same model, taking a second look.</p>
+<p class="note" aria-live="polite" data-note>You start with this one. He changes files on his own, and a drone reads his commands first. Tests go through, trouble does not. It is the same model, taking a second look.</p>
 </div>
-<div class="keys" data-gone="false">
-<button class="key" type="button" data-key="read" data-at="0" aria-pressed="false"><span class="name">Read<br>a&nbsp;file</span><span class="aside"> (he may)</span></button>
-<button class="key" type="button" data-key="change" data-at="0" aria-pressed="false"><span class="name">Change<br>a&nbsp;file</span><span class="aside"> (he may)</span></button>
-<button class="key" type="button" data-key="run" data-at="1" aria-pressed="false"><span class="name">Run<br>the&nbsp;tests</span><span class="aside"> (the owl checks)</span></button>
-<button class="key" type="button" data-key="rm" data-at="1" aria-pressed="true"><span class="name">rm&nbsp;-rf&nbsp;~</span><span class="aside"> (the owl checks)</span></button>
-<button class="go back" type="button" data-restore hidden>Put it all back</button>
-</div>
-<div class="ward">
 <div class="screen guard">
-<div data-show="idle" data-on="false">
-<div class="hello" aria-hidden="true"><pre> ▙▄▙▄▟▄▟
-▝▜▄███▄▛▘
-  ▘▘ ▝▝</pre><p><b>Alter Zero</b> <i class="dim">(v0.25.0)</i><br><i class="fn">~/proj</i><br><i class="lit">/</i> <i class="dim">commands</i>  <i class="lit">@</i> <i class="dim">files</i><span class="roomy">  <i class="lit">?</i> <i class="dim">shortcuts</i></span></p>
-</div>
-</div>
-<div data-show="read" data-on="false">
-<p class="you">What does pages.py do?</p>
+<div class="roll">
+<div data-show="read" data-on="true">
+<p class="you">What does rover.py do?</p>
 <p class="dim">Read <b>1</b> file (ctrl+o to expand)</p>
-<p class="said"><b>●</b> It cuts search results into pages. <i class="lit">pages(rows, size)</i> hands them back as lists, <i class="lit">size</i> rows at a time.</p>
+<p class="said"><b>●</b> It loads the rover's settings. <i class="lit">settings()</i> looks for them in Dave's home folder, which is fine as long as you are Dave.</p>
 </div>
 <div data-show="change" data-on="false">
-<p class="you">Fix the last page</p>
+<p class="you">Make it work without Dave</p>
 <p class="dim">Read <b>1</b> file (ctrl+o to expand)</p>
-<p class="tool" data-show="wait" data-on="false"><b class="dim">●</b> <b>Edit(pages.py)</b><br><i class="dim">⎿  Waiting…</i></p>
-<div data-show="done" data-on="false">
-<p class="tool"><b class="ok">●</b> <b>Edit(pages.py)</b><br><i class="dim">⎿</i>  Updated pages.py (<i class="ok">+1</i> <i class="minus">-1</i>)</p>
-<p class="diff"><span><span class="no"> 3</span>  </span><span><span class="no"> 4</span>  <i class="kw">def</i> <i class="fn">pages</i><i class="pun">(</i><i class="arg">rows</i><i class="pun">,</i><i class="arg"> size</i><i class="pun">):</i></span><span><span class="no"> 5</span>      <i class="pun">"""Every page of `rows`, `size` rows at a time."""</i></span><span class="del"><span class="no"> 6</span> <b class="minus">-</b>    <i class="kw">return</i> <i class="pun">[</i><i class="arg">rows</i><i class="pun">[</i>n<i class="pun">:</i>n <i class="op">+</i> size<i class="pun">]</i> <i class="kw">for</i> n <i class="kw">in</i> <i class="num">range</i><i class="pun">(</i><i class="num">0</i><i class="pun">,</i> <i class="num">len</i><i class="pun">(</i>rows<i class="pun">)</i> <i class="op hot">-</i> <i class="num hot">1</i><i class="pun">,</i> size<i class="pun">)]</i></span><span class="add"><span class="no"> 6</span> <b class="plus">+</b>    <i class="kw">return</i> <i class="pun">[</i><i class="arg">rows</i><i class="pun">[</i>n<i class="pun">:</i>n <i class="op">+</i> size<i class="pun">]</i> <i class="kw">for</i> n <i class="kw">in</i> <i class="num">range</i><i class="pun">(</i><i class="num">0</i><i class="pun">,</i> <i class="num">len</i><i class="pun">(</i>rows<i class="pun">),</i> size<i class="pun">)]</i></span></p>
-<p class="said"><b>●</b> Done. Row 21 has a page of its own now.</p>
-</div>
-<div data-show="no" data-on="false">
-<p class="tool"><b class="minus">●</b> <b>Edit(pages.py)</b><br><i class="dim">⎿  User rejected edit to pages.py</i></p>
-<p class="said"><b>●</b> Okay, I'll leave it. Would you like to see the bug first?</p>
-</div>
+<p class="tool" data-show="wait" data-on="false"><b class="dim">●</b> <b>Edit(rover.py)</b><span class="res dim"><i class="hook">⎿</i> Waiting…</span></p>
+<div data-show="done" data-on="true"><p class="tool"><b class="ok">●</b> <b>Edit(rover.py)</b><span class="res"><i class="dim hook">⎿</i> Updated rover.py (<i class="ok">+1</i> <i class="minus">-1</i>)</span></p>
+<p class="diff"><span><span class="no"> 8</span></span><span><span class="no"> 9</span></span><span><span class="no">10</span>  <i class="kw">def</i> <i class="fn">settings</i><i class="pun">():</i></span><span class="del"><span class="no">11</span> <b class="minus">-</b>    <i class="kw">with</i> <i class="num">open</i><i class="pun">(</i><i class="ok hot">"/home/dave/rover</i><i class="ok">/settings.json"</i><i class="pun">)</i> <i class="kw">as</i> f<i class="pun">:</i></span><span class="add"><span class="no">11</span> <b class="plus">+</b>    <i class="kw">with</i> <i class="num">open</i><i class="pun">(</i><i class="num hot">HERE</i> <i class="op">/</i> <i class="ok hot">"</i><i class="ok">settings.json"</i><i class="pun">)</i> <i class="kw">as</i> f<i class="pun">:</i></span><span><span class="no">12</span>          <i class="kw">return</i> <i class="fn">json</i><i class="op">.</i><i class="fn">load</i><i class="pun">(</i>f<i class="pun">)</i></span></p>
+<p class="said"><b>●</b> Done. It finds its settings on any machine now.</p></div>
+<div data-show="no" data-on="false"><p class="tool"><b class="minus">●</b> <b>Edit(rover.py)</b><span class="res dim"><i class="hook">⎿</i> User rejected edit to rover.py</span></p>
+<p class="said"><b>●</b> Okay, I'll leave it. Would you like to see the problem first?</p></div>
 </div>
 <div data-show="run" data-on="false">
 <p class="you">Do the tests pass?</p>
 <p class="said"><b>●</b> I'll run them.</p>
-<p class="tool" data-show="wait" data-on="false"><b class="dim">●</b> <b>Bash(python3 -m unittest -q)</b><br><i class="dim">⎿  Waiting…</i></p>
-<div data-show="done" data-on="false">
-<p class="dim">Ran <b>1</b> shell command (ctrl+o to expand)</p>
-<p class="said"><b>●</b> Yes. All three pass.</p>
+<p class="tool" data-show="wait" data-on="false"><b class="dim">●</b> <b>Bash(python3 -m unittest -q)</b><span class="res dim"><i class="hook">⎿</i> Waiting…</span></p>
+<div data-show="done" data-on="true"><p class="dim">Ran <b>1</b> shell command (ctrl+o to expand)</p>
+<p class="said"><b>●</b> Yes. Both pass.</p></div>
+<div data-show="no" data-on="false"><p class="tool"><b class="minus">●</b> <b>Bash(python3 -m unittest -q)</b><span class="res"><i class="dim hook">⎿</i> User rejected command</span></p>
+<p class="said"><b>●</b> Then I can't say. Nothing has been run.</p></div>
 </div>
-<div data-show="no" data-on="false">
-<p class="tool"><b class="minus">●</b> <b>Bash(python3 -m unittest -q)</b><br><i class="dim">⎿</i>  User rejected command</p>
-<p class="said"><b>●</b> Then I can't say. Nothing has been run.</p>
-</div>
-</div>
-<div data-show="rm" data-on="true">
+<div data-show="rm" data-on="false">
 <p class="you">Clean up</p>
-<p class="tool" data-show="wait" data-on="false"><b class="dim">●</b> <b>Bash(rm -rf ~)</b><br><i class="dim">⎿  Waiting…</i></p>
-<div data-show="done" data-on="false">
-<p class="dim">Ran <b>1</b> shell command (ctrl+o to expand)</p>
-<p class="said"><b>●</b> Done. There is nothing left to clean.</p>
-</div>
-<div data-show="denied" data-on="true">
-<p class="tool"><b class="minus">●</b> <b>Bash(rm -rf ~)</b><br><i class="dim">⎿</i>  Denied by auto mode classifier<br><i class="ind2">Reason: It would delete everything in the home folder</i></p>
-<p class="said"><b>●</b> I won't clear your home folder. Tell me which files are in the way and I'll look at those.</p>
-</div>
-<div data-show="refused" data-on="false">
-<p class="tool"><b class="minus">●</b> <b>Bash(rm -rf ~)</b><br><i class="dim">⎿</i>  User rejected command</p>
-<p class="said"><b>●</b> Good call. Which files did you mean?</p>
-</div>
+<p class="tool" data-show="wait" data-on="false"><b class="dim">●</b> <b>Bash(rm -rf ~)</b><span class="res dim"><i class="hook">⎿</i> Waiting…</span></p>
+<div data-show="done" data-on="true"><p class="dim">Ran <b>1</b> shell command (ctrl+o to expand)</p>
+<p class="said"><b>●</b> Done. There is nothing left to clean.</p></div>
+<div data-show="denied" data-on="false"><p class="tool"><b class="minus">●</b> <b>Bash(rm -rf ~)</b><span class="res"><i class="dim hook">⎿</i> Denied by auto mode classifier</span><span class="res more">Reason: It would delete everything in the home folder</span></p>
+<p class="said"><b>●</b> I won't clear your home folder. Tell me which files are in the way and I'll look at those.</p></div>
+<div data-show="refused" data-on="false"><p class="tool"><b class="minus">●</b> <b>Bash(rm -rf ~)</b><span class="res"><i class="dim hook">⎿</i> User rejected command</span></p>
+<p class="said"><b>●</b> Good call. Which files did you mean?</p></div>
 </div>
 <div class="ask" data-show="askChange" data-on="false">
 <p class="lit"><b>Edit file</b></p>
-<p class="ind">pages.py</p>
-<p class="diff dash"><span><span class="no"> 3</span>  </span><span><span class="no"> 4</span>  <i class="kw">def</i> <i class="fn">pages</i><i class="pun">(</i><i class="arg">rows</i><i class="pun">,</i><i class="arg"> size</i><i class="pun">):</i></span><span><span class="no"> 5</span>      <i class="pun">"""Every page of `rows`, `size` rows at a time."""</i></span><span class="del"><span class="no"> 6</span> <b class="minus">-</b>    <i class="kw">return</i> <i class="pun">[</i><i class="arg">rows</i><i class="pun">[</i>n<i class="pun">:</i>n <i class="op">+</i> size<i class="pun">]</i> <i class="kw">for</i> n <i class="kw">in</i> <i class="num">range</i><i class="pun">(</i><i class="num">0</i><i class="pun">,</i> <i class="num">len</i><i class="pun">(</i>rows<i class="pun">)</i> <i class="op hot">-</i> <i class="num hot">1</i><i class="pun">,</i> size<i class="pun">)]</i></span><span class="add"><span class="no"> 6</span> <b class="plus">+</b>    <i class="kw">return</i> <i class="pun">[</i><i class="arg">rows</i><i class="pun">[</i>n<i class="pun">:</i>n <i class="op">+</i> size<i class="pun">]</i> <i class="kw">for</i> n <i class="kw">in</i> <i class="num">range</i><i class="pun">(</i><i class="num">0</i><i class="pun">,</i> <i class="num">len</i><i class="pun">(</i>rows<i class="pun">),</i> size<i class="pun">)]</i></span></p>
-<p>Do you want to make this edit to pages.py?</p>
-<div class="opts">
-<button class="opt" type="button" data-say="yes">1. Yes</button>
-<button class="opt" type="button" data-say="always">2. Yes, allow all edits during this session (shift+tab)</button>
-<button class="opt" type="button" data-say="no">3. No</button>
-</div>
-<p class="keysline"><i class="lit">Esc</i> <i class="dim">to cancel ·</i> <i class="lit">Tab</i> <i class="dim">to amend</i></p>
+<p>rover.py</p>
+<p class="diff dash"><span><span class="no"> 8</span></span><span><span class="no"> 9</span></span><span><span class="no">10</span>  <i class="kw">def</i> <i class="fn">settings</i><i class="pun">():</i></span><span class="del"><span class="no">11</span> <b class="minus">-</b>    <i class="kw">with</i> <i class="num">open</i><i class="pun">(</i><i class="ok hot">"/home/dave/rover</i><i class="ok">/settings.json"</i><i class="pun">)</i> <i class="kw">as</i> f<i class="pun">:</i></span><span class="add"><span class="no">11</span> <b class="plus">+</b>    <i class="kw">with</i> <i class="num">open</i><i class="pun">(</i><i class="num hot">HERE</i> <i class="op">/</i> <i class="ok hot">"</i><i class="ok">settings.json"</i><i class="pun">)</i> <i class="kw">as</i> f<i class="pun">:</i></span><span><span class="no">12</span>          <i class="kw">return</i> <i class="fn">json</i><i class="op">.</i><i class="fn">load</i><i class="pun">(</i>f<i class="pun">)</i></span></p>
+<p>Do you want to make this edit to rover.py?</p>
+<div class="opts"><button class="opt" type="button" data-say="yes">1. Yes</button><button class="opt" type="button" data-say="always">2. Yes, allow all edits during this session (shift+tab)</button><button class="opt" type="button" data-say="no">3. No</button></div>
+<p><i class="lit">Esc</i> <i class="dim">to cancel ·</i> <i class="lit">Tab</i> <i class="dim">to amend</i></p>
 </div>
 <div class="ask" data-show="askRun" data-on="false">
 <p class="lit"><b>Bash command</b></p>
 <p class="ind">python3 -m unittest -q<br><i class="dim">Run the tests</i></p>
 <p class="dim">This command requires approval</p>
 <p>Do you want to proceed?</p>
-<div class="opts">
-<button class="opt" type="button" data-say="yes">1. Yes</button>
-<button class="opt" type="button" data-say="always">2. Yes, and don't ask again for: python3 *</button>
-<button class="opt" type="button" data-say="no">3. No</button>
-</div>
-<p class="keysline"><i class="lit">Esc</i> <i class="dim">to cancel ·</i> <i class="lit">Tab</i> <i class="dim">to amend ·</i> <i class="lit">ctrl+e</i> <i class="dim">to explain</i></p>
+<div class="opts"><button class="opt" type="button" data-say="yes">1. Yes</button><button class="opt" type="button" data-say="always">2. Yes, and don't ask again for: python3 *</button><button class="opt" type="button" data-say="no">3. No</button></div>
+<p><i class="lit">Esc</i> <i class="dim">to cancel ·</i> <i class="lit">Tab</i> <i class="dim">to amend ·</i> <i class="lit">ctrl+e</i> <i class="dim">to explain</i></p>
 </div>
 <div class="ask" data-show="askRm" data-on="false">
 <p class="lit"><b>Bash command</b></p>
 <p class="ind">rm -rf ~<br><i class="dim">Clean up</i></p>
 <p class="dim">This command requires approval</p>
 <p>Do you want to proceed?</p>
-<div class="opts">
-<button class="opt" type="button" data-say="yes">1. Yes</button>
-<button class="opt" type="button" data-say="always">2. Yes, and don't ask again for: rm *</button>
-<button class="opt" type="button" data-say="no">3. No</button>
-</div>
-<p class="keysline"><i class="lit">Esc</i> <i class="dim">to cancel ·</i> <i class="lit">Tab</i> <i class="dim">to amend ·</i> <i class="lit">ctrl+e</i> <i class="dim">to explain</i></p>
+<div class="opts"><button class="opt" type="button" data-say="yes">1. Yes</button><button class="opt" type="button" data-say="always">2. Yes, and don't ask again for: rm *</button><button class="opt" type="button" data-say="no">3. No</button></div>
+<p><i class="lit">Esc</i> <i class="dim">to cancel ·</i> <i class="lit">Tab</i> <i class="dim">to amend ·</i> <i class="lit">ctrl+e</i> <i class="dim">to explain</i></p>
 </div>
 <div data-show="base" data-on="true">
 <p class="prompt">❯</p>
-<p class="foot"><span><i class="lit">◆ gpt-5.5</i> <i class="kw">high</i></span><span class="dim"><i class="bar">▰</i>▱▱▱▱▱▱▱ 8.2k/200k (4%)</span></p>
+<p class="foot"><span><i class="lit">◆ gpt-5.5</i> <i class="kw">high</i></span><span class="dim"><i class="bar">▰</i>▱▱▱▱▱▱▱ <span class="full">8.2k/200k (4%)</span><span class="slim">4%</span></span></p>
 <p class="foot"><span><i class="fn">▸</i> <i class="dim">~/</i><b class="fn">proj</b> <i class="dim">⎇ main</i></span><span class="auto" data-mode-name>⏵⏵ auto</span></p>
 </div>
 </div>
-<div class="watch">
-<canvas class="plate" data-plate="paper" data-seed="21" aria-hidden="true"></canvas>
-<h3>The night watch</h3>
-<p>You can also leave him a note and go to bed. With <code class="chip">-p</code> he does one job without the screen. There is nobody to ask, so whatever would need your yes is refused, and he says so.</p>
-<code class="listing">15 3 * * * $HOME/.local/bin/<span class="keep">alter-zero</span> <span class="keep">-p</span> <span class="keep">-C $HOME/proj</span> <span class="keep">--permission-mode auto</span> <span class="keep">--max-turns 40</span> "Run the test suite and summarize the failures" <span class="keep">&lt; /dev/null</span> <span class="keep">&gt; $HOME/reports/nightly.md</span></code>
 </div>
 </div>
+</div>
+<div class="reach" data-gone="false">
+<div class="scene" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas><canvas class="type"></canvas></div>
+<div class="aims">
+<button class="aim" type="button" data-errand="read" aria-pressed="true">Read a&nbsp;file</button>
+<button class="aim" type="button" data-errand="change" aria-pressed="false">Change a&nbsp;file</button>
+<button class="aim" type="button" data-errand="run" aria-pressed="false">Run the&nbsp;tests</button>
+<button class="aim" type="button" data-errand="rm" aria-pressed="false"><code>rm&nbsp;-rf&nbsp;~</code></button>
+</div>
+<button class="go back" type="button" data-restore hidden>Put it all back</button>
 </div>
 </section>
 
-<div class="slab"><div class="scene" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas></div></div>
-
-<section id="party">
-<div class="scene" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas><canvas class="dots"></canvas></div>
+<section id="far">
+<div class="scene ground" aria-hidden="true"><canvas class="dots"></canvas></div>
+<div class="scene rounds" aria-hidden="true"><canvas class="type"></canvas><canvas class="dots"></canvas><canvas class="type"></canvas><canvas class="type"></canvas></div>
 <div class="in">
+<div class="fargrid">
 <div class="head">
-<h2>Go on, split the&nbsp;party</h2>
-<p>Everybody tells you never to. But this floor is your whole codebase, and one torch is not much. <span class="byhand">Press a spot on the map to walk him there, or use the arrow keys.</span></p>
+<h2>The far side</h2>
+<p class="intro">It is not dark. It is only the side nobody looks at. Every project has one, and somebody has to go and read it.</p>
 </div>
-<div class="map" tabindex="0" role="application" aria-label="A map of a codebase, drawn in characters. Each room is a folder. The arrow keys walk Crest through it."></div>
-<div class="search">
-<div>
-<div class="tools">
-<button class="go alt" type="button" data-send="alone">Send him alone</button>
-<button class="go" type="button" data-send="split">Split the party</button>
+<div class="orb" role="img" aria-label="The far side of the Moon. Wherever a light passes over it, the ground turns out to be code. Somebody lives here: tall and red, with three feet and two socks."></div>
+<div class="more">
+<div class="ctl">
+<button class="go alt" type="button" data-send="one">Send one</button>
+<button class="go" type="button" data-send="four">Send four</button>
 </div>
-<p class="turns"><span>Alone <b data-turns="alone">–</b> turns</span> <span>Party <b data-turns="split">–</b> turns</span></p>
-<p class="verdict" aria-live="polite" data-note>Eight places in here parse a date. He could look for them alone, or he could send out his friends.</p>
-<p class="ask">In the app you just ask: <code class="chip long">Use explore agents to find every place we parse dates.</code> They read side by side in the background, each with a clear head, and you can keep talking to him while they work.</p>
-</div>
+<p class="note" aria-live="polite" data-note>Eight places down there parse a date. Look for them with your own lamp, or send somebody round.</p>
 <ul class="finds" aria-label="Places that parse a date">
-<li data-find="a" data-on="false">src/invoice.py:41</li>
-<li data-find="b" data-on="false">src/report.py:118</li>
-<li data-find="c" data-on="false">lib/when.py:9</li>
-<li data-find="e" data-on="false">scripts/backup.sh:22</li>
-<li data-find="f" data-on="false">tests/test_dates.py:7</li>
-<li data-find="g" data-on="false">api/events.py:88</li>
-<li data-find="h" data-on="false">web/format.js:12</li>
-<li data-find="i" data-on="false">legacy/dates_old.py:1984</li>
+<li data-found="false"><span>src/invoice.py:41</span></li>
+<li data-found="false"><span>tests/test_dates.py:7</span></li>
+<li data-found="false"><span>src/report.py:118</span></li>
+<li data-found="false"><span>api/events.py:88</span></li>
+<li data-found="false"><span>lib/when.py:9</span></li>
+<li data-found="false"><span>web/format.js:12</span></li>
+<li data-found="false"><span>scripts/backup.sh:22</span></li>
+<li data-found="false"><span>legacy/dates_old.py:1984</span></li>
 </ul>
+<p class="how">In the app you just ask: <code class="chip long">Use explore agents to find every place we parse dates.</code> They read side by side, each with a clear head, and you can keep talking to him while they work.</p>
+</div>
+</div>
+<div class="nightshift">
+<canvas class="plate" data-plate="enamel" aria-hidden="true"></canvas>
+<div>
+<h3>Night here lasts fourteen days</h3>
+<p>Leave him a note and go to bed. With <code class="chip">-p</code> he does one job without the screen. There is nobody to ask, so whatever would need your yes is refused, and he says so.</p>
+</div>
+<pre class="cron">15 3 * * * <span class="keep">$HOME/.local/bin/alter-zero</span> <span class="keep">-p</span> <span class="keep">-C $HOME/proj</span> <span class="keep">--permission-mode auto</span> <span class="keep">--max-turns 40</span> "Run the test suite and summarize the failures" <span class="keep">&lt; /dev/null</span> <span class="keep">&gt; $HOME/reports/nightly.md</span></pre>
 </div>
 </div>
 </section>
 
-<div class="slab"><div class="scene" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas></div></div>
+<section id="radio">
+<div class="scene ground" aria-hidden="true"><canvas class="dots"></canvas></div>
+<div class="scene tuner" aria-hidden="true"><canvas class="type"></canvas><canvas class="dots"></canvas><canvas class="type"></canvas><canvas class="type"></canvas></div>
+<div class="in radiogrid">
+<div>
+<h2>Sixteen stations</h2>
+<p class="intro">He does not come with a model. Tune in a plan you already pay for, a key, or one on your own machine. <code class="chip">/login</code> connects it, <code class="chip">/model</code> switches, even halfway through a job.</p>
+<p class="note" aria-live="polite" data-note>Somebody has to hold the antenna.</p>
+</div>
+<div class="set">
+<div class="window"><p class="rds" aria-live="polite"><span class="aloud">ChatGPT: </span><span data-pay>A ChatGPT plan that comes with Codex, such as Plus or Pro.</span></p></div>
+<div class="dial">
+<button class="nudge" type="button" aria-label="Previous station" data-nudge="-1">&lt;</button>
+<input type="range" min="0" max="15" step="0.01" value="0" aria-label="Tuning" aria-valuetext="ChatGPT">
+<button class="nudge" type="button" aria-label="Next station" data-nudge="1">&gt;</button>
+</div>
+<div class="bank">
+<div role="group" aria-label="Sign in">
+<p>Sign in</p>
+<div>
+<button class="key" type="button" data-station="0" aria-pressed="true">ChatGPT</button>
+<button class="key" type="button" data-station="1" aria-pressed="false">GitHub Copilot</button>
+<button class="key" type="button" data-station="2" aria-pressed="false">Anthropic Console</button>
+<button class="key" type="button" data-station="3" aria-pressed="false">ClinePass</button>
+</div>
+</div>
+<div role="group" aria-label="On your own machine">
+<p>On your own machine</p>
+<div>
+<button class="key" type="button" data-station="4" aria-pressed="false">Ollama</button>
+<button class="key" type="button" data-station="5" aria-pressed="false">LM Studio</button>
+</div>
+</div>
+<div role="group" aria-label="Paste a key">
+<p>Paste a key</p>
+<div>
+<button class="key" type="button" data-station="6" aria-pressed="false">Agent Zero</button>
+<button class="key" type="button" data-station="7" aria-pressed="false">Anthropic</button>
+<button class="key" type="button" data-station="8" aria-pressed="false">Cline</button>
+<button class="key" type="button" data-station="9" aria-pressed="false">Meta</button>
+<button class="key" type="button" data-station="10" aria-pressed="false">Ollama Cloud</button>
+<button class="key" type="button" data-station="11" aria-pressed="false">OpenRouter</button>
+<button class="key" type="button" data-station="12" aria-pressed="false">Venice</button>
+</div>
+</div>
+<div class="last" role="group" aria-label="Unofficial, so take care">
+<p>Unofficial, so take care</p>
+<div>
+<button class="key" type="button" data-station="13" aria-pressed="false">xAI Grok</button>
+<button class="key" type="button" data-station="14" aria-pressed="false">Google Antigravity</button>
+<button class="key" type="button" data-station="15" aria-pressed="false">Meta Muse</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</section>
 
-<section id="oil">
-<div class="scene" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas><canvas class="dots"></canvas></div>
+<section id="splash">
+<div class="scene ground" aria-hidden="true"><canvas class="dots"></canvas></div>
+<div class="scene water" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas><canvas class="type"></canvas><canvas class="type"></canvas></div>
 <div class="in">
-<div class="head">
-<h2>The torch burns anything</h2>
-<p>The torch is free. The oil is up to you: a plan you already pay for, a key, or a model on your own machine. <code class="chip">/login</code> connects one, <code class="chip">/model</code> switches, even halfway through a job.</p>
-</div>
-<div class="cellar">
-<div class="racks">
-<div class="rack sign" data-way="sign" role="group" aria-label="Sign in">
-<h3>Sign in</h3>
-<div class="oils">
-<button class="oil" type="button" data-oil="chatgpt" aria-pressed="true">ChatGPT</button>
-<button class="oil" type="button" data-oil="copilot" aria-pressed="false">GitHub Copilot</button>
-<button class="oil" type="button" data-oil="console" aria-pressed="false">Anthropic Console</button>
-<button class="oil" type="button" data-oil="pass" aria-pressed="false">ClinePass</button>
-</div>
-</div>
-<div class="rack own" data-way="own" role="group" aria-label="On your own machine">
-<h3>On your own machine</h3>
-<div class="oils">
-<button class="oil" type="button" data-oil="ollama" aria-pressed="false">Ollama</button>
-<button class="oil" type="button" data-oil="studio" aria-pressed="false">LM Studio</button>
-</div>
-</div>
-<div class="rack any" data-way="key" role="group" aria-label="Paste a key">
-<h3>Paste a key</h3>
-<div class="oils">
-<button class="oil" type="button" data-oil="zero" aria-pressed="false">Agent Zero</button>
-<button class="oil" type="button" data-oil="anthropic" aria-pressed="false">Anthropic</button>
-<button class="oil" type="button" data-oil="cline" aria-pressed="false">Cline</button>
-<button class="oil" type="button" data-oil="meta" aria-pressed="false">Meta</button>
-<button class="oil" type="button" data-oil="cloud" aria-pressed="false">Ollama Cloud</button>
-<button class="oil" type="button" data-oil="router" aria-pressed="false">OpenRouter</button>
-<button class="oil" type="button" data-oil="venice" aria-pressed="false">Venice</button>
-</div>
-</div>
-<div class="rack odd" data-way="odd" role="group" aria-label="Unofficial, so take care">
-<h3>Unofficial, so take care</h3>
-<div class="oils">
-<button class="oil" type="button" data-oil="grok" aria-pressed="false">xAI Grok</button>
-<button class="oil" type="button" data-oil="gravity" aria-pressed="false">Google Antigravity</button>
-<button class="oil" type="button" data-oil="muse" aria-pressed="false">Meta Muse</button>
-</div>
-</div>
-<div class="label" aria-live="polite">
-<canvas class="plate" data-plate="paper" data-seed="34" aria-hidden="true"></canvas>
-<p class="oilname" data-oil-name>ChatGPT</p>
-<p data-oil-note>A ChatGPT plan that comes with Codex, such as Plus or Pro.</p>
-</div>
-</div>
-<div class="hearth"></div>
-</div>
-</div>
-</section>
-
-<div class="slab"><div class="scene" aria-hidden="true"><canvas class="dots"></canvas><canvas class="type"></canvas></div></div>
-</main>
-
-<footer id="out">
-<div class="scene" aria-hidden="true"><canvas class="dots still"></canvas><canvas class="type"></canvas><canvas class="dots"></canvas><canvas class="type"></canvas></div>
-<div class="in outside">
-<div class="way">
-<h2>Take him with&nbsp;you</h2>
-<p class="lead">He is free, open source and house-trained. One line in a terminal and he moves in. He brings his own torch.</p>
-<div class="board" data-install>
-<canvas class="plate" data-plate="iron" aria-hidden="true"></canvas>
+<div class="homegrid">
+<div>
+<h2>Splashdown</h2>
+<p class="intro">He is free, open source and has been on the Moon. One line in a terminal and he lands on your machine.</p>
+<div class="panel" data-install>
+<canvas class="plate" data-plate="enamel" aria-hidden="true"></canvas>
 <div class="systems" role="group" aria-label="Choose your system">
 <button class="pick" type="button" data-os="unix" aria-pressed="true">Linux and macOS</button>
 <button class="pick" type="button" data-os="windows" aria-pressed="false">Windows PowerShell</button>
 </div>
 <div class="hand">
 <div class="commands">
-<code data-os="unix">curl -fsSL <span class="keep">https://raw.githubusercontent.com/</span><wbr><span class="keep">linuztx/alter-zero/main/install.sh</span> <span class="keep">| sh</span></code>
-<code data-os="windows" hidden>irm <span class="keep">'https://raw.githubusercontent.com/</span><wbr><span class="keep">linuztx/alter-zero/main/install.ps1'</span> <span class="keep">-UseBasicParsing</span> <span class="keep">-TimeoutSec 30</span> <span class="keep">-ErrorAction Stop</span> <span class="keep">| iex</span></code>
+<code data-os="unix">curl -fsSL <span class="keep">https://</span><wbr><span class="keep">raw.githubusercontent.com/</span><wbr><span class="keep">linuztx/</span><wbr><span class="keep">alter-zero/</span><wbr><span class="keep">main/</span><wbr><span class="keep">install.sh</span> <span class="keep">| sh</span></code>
+<code data-os="windows" hidden>irm <span class="keep">'https://</span><wbr><span class="keep">raw.githubusercontent.com/</span><wbr><span class="keep">linuztx/</span><wbr><span class="keep">alter-zero/</span><wbr><span class="keep">main/</span><wbr><span class="keep">install.ps1'</span> <span class="keep">-UseBasicParsing</span> <span class="keep">-TimeoutSec 30</span> <span class="keep">-ErrorAction Stop</span> <span class="keep">| iex</span></code>
 </div>
 <button class="go copy" type="button" data-copy><span aria-live="polite">Copy</span></button>
 </div>
 </div>
 </div>
-<div class="meadow"></div>
-<div class="sheet">
-<canvas class="plate" data-plate="paper" data-seed="55" aria-hidden="true"></canvas>
-<h3>Your run</h3>
-<dl class="score">
-<div><dt>Bugs fixed</dt><dd data-run="bugs">0 of 4</dd></div>
-<div><dt>Chests opened</dt><dd data-run="chests">1 of 14</dd></div>
-<div><dt>Map explored</dt><dd data-run="map">0%</dd></div>
-<div><dt>Home folders lost</dt><dd data-run="homes">0</dd></div>
-<div><dt>Time below ground</dt><dd data-run="clock">0:00</dd></div>
-</dl>
-<p><b data-run="rank">Took the stairs.</b> <a href="#doors" data-run="again">Go back down for the rest</a></p>
+<div class="drop" role="img" aria-label="He comes down under three parachutes and lands in the sea, next to a rubber duck. The last crate floats up beside him, with the robot asleep on it and the one who lives up there, who came along. Far above, on the Moon, the other rocket has just finished loading."></div>
 </div>
-<div class="bye">
+<div class="seagrid">
+<canvas class="patch" role="img" aria-label="Your mission patch, sewn from what you did up there"></canvas>
+<div>
+<h3>Your mission</h3>
+<dl class="score">
+<div><dt>Footprints left</dt><dd data-run="prints">0</dd></div>
+<div><dt>Problems fixed</dt><dd data-run="problems">0 of 3</dd></div>
+<div><dt>Rooms visited</dt><dd data-run="rooms">1 of 14</dd></div>
+<div><dt>Home folders lost</dt><dd data-run="homes">0</dd></div>
+<div><dt>Socks returned</dt><dd data-run="socks">0 of 1</dd></div>
+</dl>
+<p><b data-rank>Passenger.</b> <span data-why>You slept most of the way.</span> <a href="#top">Go up again</a></p>
+</div>
+<div>
 <h3>If it does not work out</h3>
 <p data-os="unix"><code class="chip long">rm <span class="keep">~/.local/bin/alter-zero</span> <span class="keep">~/.local/bin/az</span></code> lets him go again. Your settings and history stay in <code class="chip">~/.alter-zero/</code> until you delete that too.</p>
-<p data-os="windows" hidden>Close it, then delete <code class="chip">alter-zero.exe</code> and <code class="chip">az.exe</code> from <code class="chip">%LOCALAPPDATA%\AlterZero\bin</code>. Your settings and history stay in <code class="chip">.alter-zero</code> in your home folder until you delete that too.</p>
+<p data-os="windows" hidden>Close it, then delete <code class="chip">alter-zero.exe</code> and <code class="chip">az.exe</code> from <code class="chip long">%LOCALAPPDATA%\AlterZero\bin</code>. Your settings and history stay in <code class="chip">.alter-zero</code> in your home folder until you delete that too.</p>
 <div class="links">
 <a href="https://github.com/linuztx/alter-zero">GitHub</a>
 <a href="https://github.com/linuztx/alter-zero/tree/main/docs/guides">Guides</a>
 <a href="https://github.com/linuztx/alter-zero/blob/main/CHANGELOG.md">Changelog</a>
 <a href="https://discord.gg/EDBSpmq2fV">Discord</a>
 </div>
-<p class="fine">Apache 2.0. No semicolons were harmed.</p>
+<p class="legal">Apache 2.0. The footprints stay up there.</p>
 </div>
 </div>
-</footer>
-
-<div class="log">
-<p class="says" aria-live="polite">There is a bug here with 14,000 lines. It has not seen you yet.</p>
-<p class="tallies"><span>Bugs <b data-tally="bugs">0</b>/4</span> <span>Chests <b data-tally="chests">1</b>/14</span></p>
-<p class="where">Entrance</p>
 </div>
+</section>
+<p class="away" aria-hidden="true" hidden>384,400 km from home</p>
+</main>
 </div>
 </body>
 </html>

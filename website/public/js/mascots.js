@@ -65,6 +65,9 @@ const steps = ([head, face]) => [FEET, LEFT_FOOT, FEET, RIGHT_FOOT].map((feet) =
 /** Crest's four steps, each way. */
 export const WALK = { left: steps(CREST.left), right: steps(CREST.right) };
 
+/** Skiter's six feet when he is in a hurry. */
+export const SKITTER = [' ▝▝ ▘▝ ▘▘', '▝▝ ▘▝ ▘▘'].map((feet) => [...CAST.skiter.slice(0, 2), feet]);
+
 // A cell is 2 dots wide and 4 tall. Each character is the rectangles it fills:
 // left, top, width, height.
 const TL = [0, 0, 1, 2];

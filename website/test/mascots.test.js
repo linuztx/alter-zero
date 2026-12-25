@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { read } from '../testkit/repo.js';
-import { BLINK, CAST, CREST, DOZE, STARTLED, WALK, blocks } from '../public/js/mascots.js';
+import { BLINK, CAST, CREST, DOZE, SKITTER, STARTLED, WALK, blocks } from '../public/js/mascots.js';
 
 const literal = (art) => `&[${art.map((row) => `"${row}"`).join(', ')}]`;
 
@@ -46,8 +46,12 @@ test('Crest walks on the app\'s feet, looking where he is going', () => {
   }
 });
 
+test('Skiter runs on the app\'s legs', () => {
+  assert.deepEqual(SKITTER, ['LEGS_RIGHT', 'LEGS_LEFT'].map((name) => frame('skiter', name)));
+});
+
 test('every frame is block art the painter can read, on the app\'s nine cells', () => {
-  for (const art of [CREST, CAST, BLINK, DOZE, STARTLED].flatMap(Object.values).concat(WALK.left, WALK.right)) {
+  for (const art of [CREST, CAST, BLINK, DOZE, STARTLED].flatMap(Object.values).concat(WALK.left, WALK.right, SKITTER)) {
     assert.equal(art.length, 3);
     for (const row of art) assert.ok([...row].length <= 10, row);
     assert.doesNotThrow(() => blocks(art), art.join('/'));

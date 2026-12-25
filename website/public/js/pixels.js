@@ -15,6 +15,14 @@ export const rnd = (a, b) => {
   return s - Math.floor(s);
 };
 
+/** Noise without corners, between 0 and 1. */
+export const smooth = (x, y, seed) => {
+  const [i, j] = [Math.floor(x), Math.floor(y)];
+  const [u, v] = [ease(x - i), ease(y - j)];
+  const row = (k) => lerp(rnd(i, k + seed), rnd(i + 1, k + seed), u);
+  return lerp(row(j), row(j + 1), v);
+};
+
 /** `#rrggbb` as the one number a canvas keeps for that pixel. */
 export const ink = (hex) => {
   const n = parseInt(hex.slice(1), 16);

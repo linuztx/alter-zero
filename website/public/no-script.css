@@ -1,44 +1,56 @@
 /* For a browser with JavaScript off: what would have been painted or worked by
    hand is taken away, and everything that would have been said is said.
-   See docs/distribution/website.md *How it is drawn*. */
+   See docs/distribution/website.md *Without JavaScript*. */
 
-canvas, .scene, .slab, .copy, .systems, .fixer, .stage, .tools, .heap, .shelf, .ring, .entry, .leaf, .busy, .screen .prompt, .screen .foot,
-.keys, .guard, .map, .turns, .verdict, .finds, .hearth, .label, .meadow, .sheet, .log, .byhand { display: none; }
+canvas, .scene, .strip, .systems, .copy, .yard, .jumper, .board, .stage, .hold, .count, .desks, .reach, .orb, .window, .dial, .drop, .score,
+#houston .tools, #houston .note, #far .ctl, #far .note, #radio .note, .seagrid > :nth-child(2), .screen .busy, .screen .ask, .away { display: none; }
 
 .hero { min-height: 0; padding-bottom: 20px; }
-section, footer { padding-top: 48px; padding-bottom: 48px; }
-.tabs { display: none; }
+#pads, #ship, #houston, #rope, #far, #radio, #splash { padding-top: 48px; padding-bottom: 48px; }
 
-.board { padding: 16px 24px 24px; background: var(--pitch); box-shadow: 0 0 0 4px var(--iron-dark); }
+/* Enamel, with a line round it */
+.panel, .slate, .nightshift { background: #efe9ec; box-shadow: 0 0 0 4px var(--edge-dark), 0 0 0 8px #8b86a2; }
 .commands { display: block; }
+.commands code { display: block; }
 .commands code[hidden] { display: block; visibility: visible; }
-.commands code::before { display: block; margin-top: 10px; color: var(--candle); font: 700 18px/1.5 var(--body); }
+.commands code::before { display: block; margin-top: 10px; color: var(--amber); font: 700 18px/1.5 var(--body); }
 .commands code[data-os=unix]::before { content: 'Linux and macOS'; }
 .commands code[data-os=windows]::before { content: 'Windows PowerShell'; }
 
-.paper, .found, .watch { background: var(--bone); }
+.plan { background: #f8f1e2; }
 
-.vault { display: block; }
-.found { position: static; margin-top: 40px; }
+.pale { background: #d9cfd4; }
+.shipgrid, .tour { display: block; }
+.tour .slate { position: relative; max-width: none; padding: 32px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 26px 40px; }
-.card { display: block; }
+.card[hidden] { display: block; }
 
-.pit { display: block; }
-.pit .screen { min-height: 0; margin: 48px 20px 20px; }
-.tale, .tale p { display: block; }
+.mission { display: block; margin: 34px 0 0; }
+.screen, .guard { width: auto; height: auto; min-height: 0; margin: 28px; }
+.screen .tale, .screen .ln, .screen [data-is=tested] { display: block !important; }
+.screen .ln:empty, .screen [data-is=testing] { display: none !important; }
 .tale + .tale { margin-top: 44px; }
 
-/* He starts in this one, and there is nothing here to turn it with */
-.rule .tabs { display: flex; }
-.rule .pick { pointer-events: none; }
-.ward { display: block; }
-.search { display: block; }
+/* He starts with this one, and there is nothing here to turn it with */
+#rope .pick, .key { pointer-events: none; }
+#rope .in, .ropegrid { display: block; }
+/* One conversation, with what the mode that is lit says to each */
+.guard [data-show=change], .guard [data-show=run], .guard [data-show=rm], .guard [data-show=denied] { display: block !important; }
+.guard [data-show=rm] [data-show=done] { display: none !important; }
 
-.cellar { display: block; }
-.oils { display: flex; flex-wrap: wrap; gap: 6px 26px; }
-.oil { min-height: 0; padding: 0; pointer-events: none; }
+.fargrid { display: block; }
+.finds { margin-top: 26px; }
+.finds li[data-found=false] { color: var(--yellow); }
+.finds [data-found=false]::before { background: var(--orange); }
+.finds [data-found=false]::after { content: none; }
+.finds [data-found=false] span { display: inline; }
+.nightshift { margin-top: 40px; }
 
-.outside { display: block; padding-bottom: 0; }
-.bye p[hidden] { display: block; }
+.set { margin-top: 40px; background: var(--orange); box-shadow: 0 0 0 4px var(--edge-dark); }
+.bank { margin-top: 0; }
+
+#splash { background: #12384a; }
+.seagrid { display: block; margin-top: 44px; }
+.seagrid p[hidden] { display: block; }
 
 .lost main { padding-bottom: 72px; }
