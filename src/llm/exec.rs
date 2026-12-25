@@ -883,10 +883,12 @@ fn run_session(
     } else {
         if io.is_tty() {
             // What the screen shows, and what only the terminal knows: whether
-            // the program reads key by key, and who it is.
+            // the program reads key by key, who it is, and how a long line
+            // reaches it whole.
             let mut modes = io.modes();
             modes.key_by_key = registry.line_mode(id).is_some_and(|mode| !mode.canonical);
             modes.reader = registry.reader(id);
+            modes.hand_over = registry.hand_over(id);
             let chunks = encode(&parts, modes);
             if let Err(err) = registry.send_input(id, chunks) {
                 if let Some(observed) = io.end_wait() {
@@ -3468,6 +3470,33 @@ os.write(1, b"\n")'"#;
                 .iter()
                 .any(|e| matches!(e, crate::background::BgEvent::Exited { observed: true, .. })),
             "{events:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_line_longer_than_the_terminal_holds_arrives_whole() {
+        // In line mode a terminal drops what a line holds past 4,095 bytes
+        // (1,024 on macOS): a token or a one-line JSON typed at a prompt
+        // reached the program cut, and nobody was told.
+        let (registry, _rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry.clone());
+        let out = exec_with(
+            &executor,
+            "bash",
+            r#"{"command":"read -r -p 'Token: ' x; echo; echo \"got ${#x} ${x: -6}\"","wait":10}"#,
+        );
+        let id = session_of(&out.output);
+        let line = format!("{}-final\n", "x".repeat(9_994));
+        let out = exec_with(
+            &executor,
+            BASH_SEND,
+            &serde_json::json!({"session_id": id, "input": line}).to_string(),
+        );
+        assert!(
+            out.output.contains("got 10000 -final"),
+            "{}",
+            &out.output[out.output.len().saturating_sub(200)..]
         );
     }
 

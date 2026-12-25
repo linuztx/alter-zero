@@ -424,6 +424,21 @@ has not answered the rest. The probe waits for the last key too — a program
 between two of them is blocked reading the next, and asked then the kernel
 would say it waits for input before it has had the last.
 
+**A line longer than the terminal holds goes in pieces** (`keys::line_pieces`).
+In line mode the terminal keeps a line until Enter ends it, and drops what
+comes once it is full: past 4,095 bytes on Linux, 1,024 on macOS. A token of
+10,000 characters typed at `read -p 'Token: '` reached the program as its
+first 4,095, and neither it nor the model was told. The terminal gives up a
+line early for one key, its end-of-file character (Ctrl+D): typed after some
+of a line it hands the program what there is and ends nothing, and only on an
+empty line does it mean the end of the input. So wherever a line runs on past
+`LINE_PIECE` (2,000 bytes; 500 on macOS) that character follows, and the rest
+waits until the program has read. It is asked of the terminal itself
+(`pty::spawn::hand_over`), which has none while a program reads key by key or
+once `stty eof` unset it. Nine readers took all 10,000 this way: bash's and
+dash's `read`, one that starts reading late, Python's `input()` and
+`readline()`, `cat`, Node's `readline`, Perl and Java.
+
 **Code is pasted, not typed** (`pty::keys::encode`). An editor's or a REPL's
 auto-indent adds its own indentation to every line typed after a line break,
 so a Python function typed into Vim came out as a staircase — each line
@@ -1493,6 +1508,10 @@ Three of this design's choices were kept over it:
   terminal would; a program that flushes pending input before a prompt loses
   them. The description steers models to one answer per call instead of
   pacing input line by line.
+- **A long line behind a relay is still cut** — under `sudo`, `ssh` or `docker
+  run -it` the line is kept by the relay's far terminal, which holds as little
+  and whose end-of-file character nobody here can ask for. A program reading
+  whole lines there gets the first 4,095 bytes of one.
 - **Keys behind a relay go 20 ms apart** — the input queue says only that the
   relay read a key, not that the program at its far end did, so a program
   there slower than `KEY_PAUSE` over each key can still see two in one read.

@@ -1140,6 +1140,24 @@ impl BackgroundRegistry {
         }
     }
 
+    /// The character that hands a TTY session's program the line typed so far
+    /// (`pty::spawn::hand_over`) — `None` where its terminal has none, for a
+    /// pipe task, or a session gone.
+    #[must_use]
+    pub fn hand_over(&self, id: &str) -> Option<u8> {
+        #[cfg(unix)]
+        {
+            let inner = self.inner.lock().expect("registry lock");
+            let terminal = inner.tasks.get(id)?.terminal.as_ref()?;
+            crate::pty::spawn::hand_over(terminal)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = id;
+            None
+        }
+    }
+
     /// Every running task as `(id, command)`, oldest id first — what an
     /// unknown-session error lists so the model can find the right one.
     #[must_use]

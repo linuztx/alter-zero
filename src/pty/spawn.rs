@@ -364,6 +364,25 @@ pub fn line_mode(master: &std::fs::File) -> Option<LineMode> {
     })
 }
 
+/// The character that hands the program at the other end of a terminal the
+/// line typed so far, without ending it: the terminal's end-of-file one
+/// (`VEOF`, Ctrl+D) while it is in line mode ([`LineMode::canonical`]). It
+/// lets a line longer than the terminal holds through, in pieces
+/// ([`super::keys::Modes::hand_over`]). `None` where the program reads key by
+/// key, or the character is turned off.
+#[cfg(unix)]
+#[must_use]
+pub fn hand_over(master: &std::fs::File) -> Option<u8> {
+    use rustix::termios::{LocalModes, SpecialCodeIndex};
+    let termios = rustix::termios::tcgetattr(master).ok()?;
+    if !termios.local_modes.contains(LocalModes::ICANON) {
+        return None;
+    }
+    let character = termios.special_codes[SpecialCodeIndex::VEOF];
+    // `_POSIX_VDISABLE`, turned off: 0 on Linux, 0xff on macOS and the BSDs.
+    (!matches!(character, 0 | 0xff)).then_some(character)
+}
+
 /// Allocate a pseudo-terminal: the master (close-on-exec, so no child
 /// inherits it) and its slave, already sized to [`ROWS`] × [`COLUMNS`].
 #[cfg(unix)]
@@ -547,6 +566,30 @@ mod tests {
             }),
             "raw through and through, the way a relay holds it"
         );
+        crate::subprocess::kill_process_group(&mut session.child);
+    }
+
+    #[test]
+    fn the_character_that_hands_a_line_over_is_the_terminals_own() {
+        let mut session = spawn(
+            test_detach_helper(),
+            "printf 'one? '; read x; stty eof ^E; printf 'two? '; read x; \
+             stty eof undef; printf 'three? '; read x; stty eof ^D -icanon; \
+             printf 'four? '; sleep 30",
+        )
+        .expect("spawns");
+        let rx = reader(&session.master);
+        for (prompt, character) in [
+            ("one? ", Some(0x04)),
+            ("two? ", Some(0x05)),
+            ("three? ", None),
+            // Read key by key: the program would get the Ctrl+D itself.
+            ("four? ", None),
+        ] {
+            read_until(&rx, prompt);
+            assert_eq!(hand_over(&session.master), character, "{prompt}");
+            session.master.write_all(b"\r").expect("types");
+        }
         crate::subprocess::kill_process_group(&mut session.child);
     }
 

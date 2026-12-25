@@ -16,8 +16,10 @@
 //! written at once, and dropped `bash` typed into its filter in one write.
 //! So every named key is its own write, and short text typed to a program
 //! reading key by key goes a character at a time, each write read by the
-//! program before the next goes ([`Pace::Read`]); a paste, a line for a
-//! program reading whole lines, and long text go whole.
+//! program before the next goes ([`Pace::Read`]); a paste, lines for a
+//! program reading whole lines, and long text go whole — but a line longer
+//! than the terminal holds goes in pieces, or its end would be dropped
+//! ([`Modes::hand_over`]).
 //!
 //! Pure: the terminal state encoding depends on ([`Modes`]) is passed in.
 
@@ -663,7 +665,17 @@ pub struct Modes {
     pub key_by_key: bool,
     /// Who reads what is typed, as far as the session can tell.
     pub reader: Reader,
+    /// Line mode: the character that hands the program the line typed so far
+    /// without ending it (`pty::spawn::hand_over`: Ctrl+D). `None` where the
+    /// program reads key by key, or the terminal has no such character.
+    pub hand_over: Option<u8>,
 }
+
+/// The most of one line typed at once into a terminal in line mode. It holds
+/// a line until Enter ends it and drops what comes once it is full — past
+/// 4095 bytes on Linux, 1024 on macOS. Half of that, since what an earlier
+/// call left on the line is in there too.
+const LINE_PIECE: usize = if cfg!(target_os = "linux") { 2000 } else { 500 };
 
 /// The program reading the terminal — its foreground program — as far as
 /// it decides how text reaches it ([`encode`]).
@@ -731,7 +743,9 @@ impl Reader {
 /// running onto indented lines goes as a paste (`paste_split`) — never to a
 /// shell, and to a reader no one named only on the alternate screen; to a
 /// program reading key by key, or on the alternate screen, text up to
-/// [`TYPED_TEXT_MAX`] goes a character at a time.
+/// [`TYPED_TEXT_MAX`] goes a character at a time; and to one reading whole
+/// lines, a line longer than its terminal holds goes in pieces
+/// (`line_pieces`).
 #[must_use]
 pub fn encode(parts: &[InputPart], modes: Modes) -> Vec<InputChunk> {
     let app_cursor = modes.app_cursor;
@@ -782,8 +796,9 @@ pub fn encode(parts: &[InputPart], modes: Modes) -> Vec<InputChunk> {
                         write(c.encode_utf8(&mut buf).as_bytes().to_vec(), Pace::Read);
                     }
                 } else {
-                    push_text(&mut bytes, text);
-                    write(bytes, Pace::Read);
+                    for piece in line_pieces(text, modes.hand_over) {
+                        write(piece, Pace::Read);
+                    }
                 }
             }
             InputPart::Key(key) => {
@@ -861,6 +876,39 @@ fn paste_split(text: &str) -> Option<(&str, &str, bool)> {
         Some(body) => (first, body, true),
         None => (first, after, false),
     })
+}
+
+/// Typed text as terminal bytes ([`push_text`]), in the pieces a terminal in
+/// line mode can hold: wherever a line runs on past [`LINE_PIECE`],
+/// `hand_over` gives the program what there is of it and a new piece begins.
+/// One piece without it, or with no line that long.
+fn line_pieces(text: &str, hand_over: Option<u8>) -> Vec<Vec<u8>> {
+    let mut typed = Vec::new();
+    push_text(&mut typed, text);
+    let Some(hand_over) = hand_over else {
+        return vec![typed];
+    };
+    let mut pieces = Vec::new();
+    let mut piece = Vec::new();
+    let mut held = 0;
+    for c in String::from_utf8_lossy(&typed).chars() {
+        if held + c.len_utf8() > LINE_PIECE {
+            piece.push(hand_over);
+            pieces.push(std::mem::take(&mut piece));
+            held = 0;
+        }
+        // An Enter ends the line, and any other control character may have
+        // emptied it (Ctrl+U): there the character would end the input.
+        held = if c.is_control() && c != '\t' {
+            0
+        } else {
+            held + c.len_utf8()
+        };
+        let mut buf = [0u8; 4];
+        piece.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+    }
+    pieces.push(piece);
+    pieces
 }
 
 /// Typed text as terminal bytes: every line ending (`\n`, `\r\n`, a lone
@@ -1154,6 +1202,14 @@ mod tests {
         full_screen: false,
         key_by_key: false,
         reader: Reader::Unknown,
+        hand_over: None,
+    };
+
+    /// A program reading whole lines, on a terminal whose end-of-file
+    /// character is the usual Ctrl+D.
+    const LINES: Modes = Modes {
+        hand_over: Some(0x04),
+        ..NONE
     };
 
     /// What the writer does with `chunks`: each write, and what it waits
@@ -1334,6 +1390,51 @@ mod tests {
             assert_eq!(Reader::of(program), Reader::Program, "{program}");
         }
         assert_eq!(Reader::of(""), Reader::Unknown);
+    }
+
+    #[test]
+    fn a_line_longer_than_the_terminal_holds_is_handed_over_in_pieces() {
+        // In line mode the terminal keeps a line until its Enter and drops
+        // what no longer fits: `read x` was typed 10,000 characters and got
+        // the first 4,095, with nobody told. Ctrl+D hands over what is there
+        // and leaves the line going.
+        let long = "x".repeat(3 * LINE_PIECE + 10);
+        let chunks = encode(&parse_input(&format!("ab\n{long}\nnext\n")), LINES);
+        let mut typed = Vec::new();
+        for (n, chunk) in chunks.iter().enumerate() {
+            let last = n + 1 == chunks.len();
+            assert_eq!(chunk.then, if last { Pace::Last } else { Pace::Read });
+            for line in chunk.bytes.split(|&byte| byte == b'\r') {
+                assert!(line.len() <= LINE_PIECE + 1, "{}", line.len());
+            }
+            let text = if last {
+                &chunk.bytes[..]
+            } else {
+                chunk.bytes.strip_suffix(&[0x04]).expect("handed over")
+            };
+            typed.extend_from_slice(text);
+        }
+        assert_eq!(chunks.len(), 4);
+        assert_eq!(typed, format!("ab\r{long}\rnext\r").into_bytes());
+        // What fits is typed as it is, however many lines there are.
+        for fits in ["x".repeat(LINE_PIECE), "a short line\n".repeat(1000)] {
+            assert_eq!(encode(&[text(&fits)], LINES).len(), 1);
+        }
+        // Keys read one by one, and a terminal with no such character.
+        assert_eq!(encode(&[text(&long)], NONE).len(), 1);
+    }
+
+    #[test]
+    fn a_line_is_handed_over_between_characters_and_never_empty() {
+        // Half a character is no text to a program that decodes each read.
+        for chunk in encode(&[text(&"é日".repeat(LINE_PIECE))], LINES) {
+            let bytes = chunk.bytes.strip_suffix(&[0x04]).unwrap_or(&chunk.bytes);
+            assert!(std::str::from_utf8(bytes).is_ok());
+        }
+        // On an empty line Ctrl+D ends the input, and a control character
+        // may just have emptied it (Ctrl+U).
+        let erased = format!("{}\u{15}y", "x".repeat(LINE_PIECE - 1));
+        assert_eq!(encode(&[text(&erased)], LINES).len(), 1);
     }
 
     #[test]
