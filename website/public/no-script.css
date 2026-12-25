@@ -1,44 +1,50 @@
 /* For a browser with JavaScript off: what would have been painted or worked by
    hand is taken away, and everything that would have been said is said.
-   See docs/distribution/website.md *How it is drawn*. */
+   See docs/distribution/website.md *Without JavaScript*. */
 
-canvas, .scene, .slab, .copy, .systems, .fixer, .stage, .tools, .heap, .shelf, .ring, .entry, .leaf, .busy, .screen .prompt, .screen .foot,
-.keys, .guard, .map, .turns, .verdict, .finds, .hearth, .label, .meadow, .sheet, .log, .byhand { display: none; }
+canvas, .scene, .gap, .lane, .systems, .copy, .bell, .tabs, .tools, .kits, .wall, .after, .soup, .pass, .screen .ask, .busy, .rest,
+.range, .lacquer, .chops, .pot, .doze, .lights, .coins, .tray, .line, .bill, .one, .last { display: none; }
 
 .hero { min-height: 0; padding-bottom: 20px; }
-section, footer { padding-top: 48px; padding-bottom: 48px; }
-.tabs { display: none; }
+section, #bowl, #hands, #tickets { padding-top: 48px; padding-bottom: 48px; }
+.day { background: #ffe9c4; }
 
-.board { padding: 16px 24px 24px; background: var(--pitch); box-shadow: 0 0 0 4px var(--iron-dark); }
+.panel { padding: 16px 24px 24px; background: var(--edge-dark); box-shadow: 0 0 0 4px var(--plum); }
 .commands { display: block; }
+.commands code { display: block; }
 .commands code[hidden] { display: block; visibility: visible; }
-.commands code::before { display: block; margin-top: 10px; color: var(--candle); font: 700 18px/1.5 var(--body); }
+.commands code::before { display: block; margin-top: 10px; color: var(--amber); font: 700 18px/1.5 var(--body); }
 .commands code[data-os=unix]::before { content: 'Linux and macOS'; }
 .commands code[data-os=windows]::before { content: 'Windows PowerShell'; }
 
-.paper, .found, .watch { background: var(--bone); }
+.sheet, .ticked, .stub { background: var(--cream); }
 
-.vault { display: block; }
-.found { position: static; margin-top: 40px; }
+.table { display: block; }
+.ticked { margin: 34px 0 0; padding: 32px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 26px 40px; }
 .card { display: block; }
 
-.pit { display: block; }
-.pit .screen { min-height: 0; margin: 48px 20px 20px; }
-.tale, .tale p { display: block; }
+.service { display: block; }
+.tv { margin-top: 34px; padding: 0; }
+.tv .screen { height: auto; }
+.screen .tale, .screen .ln { display: block; }
 .tale + .tale { margin-top: 44px; }
 
-/* He starts in this one, and there is nothing here to turn it with */
-.rule .tabs { display: flex; }
-.rule .pick { pointer-events: none; }
-.ward { display: block; }
-.search { display: block; }
+/* He starts with this one, and there is nothing here to turn it with */
+.burner, .key { pointer-events: none; }
+.burner { grid-template-columns: minmax(0, 1fr); }
 
-.cellar { display: block; }
-.oils { display: flex; flex-wrap: wrap; gap: 6px 26px; }
-.oil { min-height: 0; padding: 0; pointer-events: none; }
+.shut { display: block; padding: 24px; background: var(--edge-dark); }
 
-.outside { display: block; padding-bottom: 0; }
-.bye p[hidden] { display: block; }
+.corner { display: block; margin-top: 34px; }
+.machine { margin: 0 0 20px; padding: 24px; background: var(--plum-dark); }
+.side { position: static; display: block; }
+.stub { min-height: 0; margin: 0; padding: 24px; }
+.number { height: auto; margin-bottom: 14px; }
+
+#closing { padding-bottom: 0; }
+.dawn .in { display: block; padding-bottom: 48px; }
+.bye { margin: 0 calc(-1 * var(--edge)); padding: 32px var(--edge); background: var(--night); }
+.leave p[hidden] { display: block; }
 
 .lost main { padding-bottom: 72px; }

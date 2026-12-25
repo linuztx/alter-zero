@@ -1,27 +1,27 @@
-// The dungeon's paints. A letter names an ink, so that a sprite can be typed out
-// and a run of shades written as a word. See docs/distribution/website.md *How
-// it is drawn*.
+// The ramen stall's paints. A letter names an ink, so that a sprite can be typed
+// out and a run of shades written as a word. See docs/distribution/website.md
+// *How it is drawn*.
 import { clamp, ink, mixInk } from './pixels.js';
 
 /** Light to dark in each row; `K` draws every outline. */
 export const INK = Object.fromEntries(Object.entries({
-  K: '#07070d', k: '#14121c',
-  // Parchment and bone
-  W: '#fff6d8', w: '#e6d6b4', v: '#b8a584', e: '#7d6c5c',
-  // Iron and steel
-  S: '#e4e9f2', s: '#b0b9c9', d: '#7b8599', D: '#4f586d', x: '#333a4e', X: '#212636',
-  // Gold
-  Y: '#fff2a8', y: '#ffd24a', z: '#e59a2b', Z: '#a45a1f', q: '#64321a',
+  K: '#0b0a1a', k: '#171334',
+  // Paper, steamed buns and bone
+  W: '#fff6e6', w: '#f0dfc2', v: '#c9ad88', e: '#8a6d58',
+  // Steel
+  S: '#e9eef5', s: '#b9c3d2', d: '#8089a0', D: '#4f5873', x: '#343a58', X: '#20233f',
+  // Lamplight
+  Y: '#fff0a8', y: '#ffd23f', z: '#f0a02c', Z: '#b0641c', q: '#6a3524',
   // Wood
-  L: '#f3cf9a', l: '#d8a56c', B: '#cf9760', b: '#a26b3f', n: '#7a4a2e', N: '#57331f', m: '#3c2219', M: '#261511',
-  // Fire and blood
-  O: '#ffbf7a', o: '#ff9340', p: '#ef6124', P: '#c23f1c', r: '#8a2a1e', R: '#561a1c', t: '#ec4b3c', T: '#a92b33',
-  // Water
-  U: '#9be0f2', u: '#4fa7d6', c: '#2f6ea6', V: '#23406e',
-  // Moss
-  G: '#b5dc6a', g: '#79b352', h: '#478a4c', i: '#2c6147', j: '#1c4238',
-  // Magic, and roses
-  a: '#cdb3f0', A: '#8f6ec4', f: '#5b4290', F: '#37285c', H: '#f39ab8', I: '#b9537f',
+  L: '#ffe2a0', l: '#e0ab62', B: '#d8935a', b: '#b8693c', n: '#8a4a2c', N: '#6a3524', m: '#4a2219', M: '#2c1416',
+  // Fire, lacquer and chillies
+  O: '#ffcf8a', o: '#ff9a4a', p: '#f2661f', P: '#c2431c', r: '#a02038', R: '#5e1530', t: '#ff4438', T: '#d8323c',
+  // Curtains and rain
+  U: '#8fe0ff', u: '#53b8ff', c: '#2c6cc0', V: '#1f3a78',
+  // Greens
+  G: '#b7e06a', g: '#6fbf52', h: '#3f8f4c', i: '#2b6648', j: '#1c4238',
+  // Neon
+  a: '#cdb3f0', A: '#8f6ec4', f: '#5b4290', F: '#37285c', H: '#ff8fb4', I: '#d14a86',
 }).map(([name, hex]) => [name, ink(hex)]));
 
 /** A run of shades for `pickInk`, written as the letters of its inks. */
@@ -46,10 +46,11 @@ export const TINT = {
 /** The dark line round every mascot, and his eyes. */
 export const SEAM = ink('#0b1a22');
 
-/** The page's four typefaces, for text drawn on a canvas. */
+/** The page's five typefaces, for text drawn on a canvas. */
 export const FONT = {
-  title: "'Jacquard 24', 'Texturina', serif",
-  text: "'Texturina', Georgia, serif",
-  code: "'Spline Sans Mono', ui-monospace, Menlo, monospace",
-  log: "'VT323', 'Spline Sans Mono', monospace",
+  title: "'Dela Gothic One', 'Arial Black', sans-serif",
+  text: "'Zen Maru Gothic', 'Hiragino Maru Gothic ProN', sans-serif",
+  hand: "'Yusei Magic', 'Comic Sans MS', cursive",
+  code: "'M PLUS 1 Code', ui-monospace, Menlo, monospace",
+  dots: "'DotGothic16', 'Courier New', monospace",
 };

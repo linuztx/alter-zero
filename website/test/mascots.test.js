@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { read } from '../testkit/repo.js';
-import { BLINK, CAST, CREST, DOZE, STARTLED, WALK, blocks } from '../public/js/mascots.js';
+import { CAST, CREST, DOZE, blocks } from '../public/js/mascots.js';
 
 const literal = (art) => `&[${art.map((row) => `"${row}"`).join(', ')}]`;
 
@@ -30,24 +30,8 @@ test('Crest\'s faces are the app\'s own', () => {
   for (const [face, name] of Object.entries(names)) assert.deepEqual(CREST[face], frame('crest', name), name);
 });
 
-test('the six blink and start as they do in the app, where Gem never blinks', () => {
-  const blinks = { crest: 'SHUT', bloom: 'SHUT', sprout: 'SHUT', twin: 'SHUT', skiter: 'SHUT', gem: 'REST' };
-  const starts = { crest: 'WIDE', bloom: 'WIDE', sprout: 'ARMS_UP', twin: 'WIDE', skiter: 'PUFFED', gem: 'FACET_TALL' };
-  for (const name of Object.keys(CAST)) {
-    assert.deepEqual(BLINK[name], frame(name, blinks[name]), name);
-    assert.deepEqual(STARTLED[name], frame(name, starts[name]), name);
-  }
-});
-
-test('Crest walks on the app\'s feet, looking where he is going', () => {
-  const steps = ['REST', 'PATTER_ONE', 'REST', 'PATTER_TWO'].map((name) => frame('crest', name)[2]);
-  for (const way of ['left', 'right']) {
-    assert.deepEqual(WALK[way], steps.map((feet) => [...CREST[way].slice(0, 2), feet]), way);
-  }
-});
-
 test('every frame is block art the painter can read, on the app\'s nine cells', () => {
-  for (const art of [CREST, CAST, BLINK, DOZE, STARTLED].flatMap(Object.values).concat(WALK.left, WALK.right)) {
+  for (const art of [CREST, CAST, DOZE].flatMap(Object.values)) {
     assert.equal(art.length, 3);
     for (const row of art) assert.ok([...row].length <= 10, row);
     assert.doesNotThrow(() => blocks(art), art.join('/'));
@@ -82,7 +66,7 @@ test('asleep, his face is whole but for his two closed eyes, where the open ones
   for (const dot of open) assert.ok(!awake.has(dot), dot);
 });
 
-test('all six can close their eyes for longer than a blink: each open eye is a line where it was, and the rest of them stays', () => {
+test('all six can close their eyes: each open eye is a line where it was, and the rest of them stays', () => {
   assert.deepEqual(Object.keys(DOZE), Object.keys(CAST));
   assert.equal(DOZE.crest, CREST.asleep);
   for (const name of ['bloom', 'twin']) assert.deepEqual(DOZE[name], frame(name, 'ASLEEP'), name);

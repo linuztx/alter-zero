@@ -1,26 +1,30 @@
-// Opens the dungeon. The install boards come first, since they are what a
-// visitor came for, and a scene that can't open doesn't close the others.
+// Opens the stall. The install boards come first, since they are what a visitor
+// came for, and a scene that can't open doesn't close the others.
 // See docs/distribution/website.md *The page*.
-import { Cellar } from './dungeon/cellar.js';
-import { Dawn } from './dungeon/dawn.js';
-import { Doors } from './dungeon/doors.js';
-import { Entrance } from './dungeon/entrance.js';
-import { portrait } from './dungeon/folk.js';
-import { Log } from './dungeon/log.js';
-import { plate } from './dungeon/plates.js';
-import { Party } from './dungeon/party.js';
-import { Pit } from './dungeon/pit.js';
-import { Run } from './dungeon/run.js';
-import { Tunnel } from './dungeon/tunnels.js';
-import { Vault } from './dungeon/vault.js';
-import { Ward } from './dungeon/ward.js';
 import { Install } from './install.js';
 import { show } from './layers.js';
 import { Page } from './page.js';
+import { Bill } from './ramen/bill.js';
+import { Closing } from './ramen/closing.js';
+import { Counter } from './ramen/counter.js';
+import { Crossing } from './ramen/crossings.js';
+import { portrait } from './ramen/folk.js';
+import { Heat } from './ramen/heat.js';
+import { Kitchens } from './ramen/kitchens.js';
+import { Knives } from './ramen/knives.js';
+import { Lane } from './ramen/lanes.js';
+import { Noodle } from './ramen/noodle.js';
+import { Orders } from './ramen/orders.js';
+import { Overnight } from './ramen/overnight.js';
+import { plate } from './ramen/plates.js';
+import { Street } from './ramen/street.js';
+import { Tickets } from './ramen/tickets.js';
 import { Stage } from './stage.js';
 
-const dungeon = new Page(document.querySelector('.dungeon'), new Stage());
-const run = new Run();
+const ramen = new Page(document.querySelector('.ramen'), new Stage());
+const bill = new Bill();
+/** There is only one, from his pot at the top of the page to whoever has its other end. */
+const noodle = new Noodle(ramen);
 
 /** Runs `begin`, and if it can't, says why where only a developer looks. */
 function open(begin) {
@@ -31,18 +35,19 @@ function open(begin) {
   }
 }
 
-const find = (selector) => dungeon.root.querySelector(selector);
+const find = (selector) => ramen.root.querySelector(selector);
 
-new Install(dungeon, () => run.say('You pick up: one line of shell. It is not cursed.'));
-open(() => new Log(dungeon, run));
+new Install(ramen, () => {});
 open(() => show(find('.face'), portrait(), 3));
-for (const canvas of dungeon.root.querySelectorAll('.plate')) open(() => plate(dungeon, canvas));
-open(() => new Entrance(dungeon, find('#top'), run));
-dungeon.root.querySelectorAll('.slab').forEach((slab, i) => open(() => new Tunnel(dungeon, slab, i + 1)));
-open(() => new Doors(dungeon, find('#doors'), run));
-open(() => new Vault(dungeon, find('#chests'), run));
-open(() => new Pit(dungeon, find('#fights'), run));
-open(() => new Ward(dungeon, find('#keys'), run));
-open(() => new Party(dungeon, find('#party'), run));
-open(() => new Cellar(dungeon, find('#oil'), run));
-open(() => new Dawn(dungeon, find('#out'), run));
+for (const canvas of ramen.root.querySelectorAll('.plate')) open(() => plate(ramen, canvas));
+open(() => new Street(ramen, find('#top'), bill, noodle));
+ramen.root.querySelectorAll('.gap').forEach((strip, i) => open(() => new Crossing(ramen, strip, noodle, i)));
+for (const box of ramen.root.querySelectorAll('.lane')) open(() => new Lane(ramen, box, noodle));
+open(() => new Kitchens(ramen, find('#kitchens')));
+open(() => new Counter(ramen, find('#bowl'), bill));
+open(() => new Orders(ramen, find('#orders'), bill));
+open(() => new Heat(ramen, find('#heat'), bill));
+open(() => new Knives(ramen, find('#hands')));
+open(() => new Overnight(ramen, find('#hands')));
+open(() => new Tickets(ramen, find('#tickets'), bill));
+open(() => new Closing(ramen, find('#closing'), bill, noodle));

@@ -1,15 +1,15 @@
 # Alter Zero website
 
-The landing page, meant for `alterzero.dev`: a dungeon in fat pixels, in plain
-HTML, CSS and JavaScript modules, with no framework, no build step and no
-dependency. [`docs/distribution/website.md`](../docs/distribution/website.md) is
-the design.
+The landing page, meant for `alterzero.dev`: a ramen stall in the rain, in fat
+pixels, in plain HTML, CSS and JavaScript modules, with no framework, no build
+step and no dependency.
+[`docs/distribution/website.md`](../docs/distribution/website.md) is the design.
 
 ```
 website/
 ├── public/                  what a visitor gets, as it is
 │   ├── index.html           the page
-│   ├── 404.html             it was a mimic
+│   ├── 404.html             somebody ate that page
 │   ├── style.css            how both look; no-script.css is for no JavaScript
 │   ├── card.png             the picture in link previews, taken of the page's top
 │   ├── _headers             the security policy, and what may be cached
@@ -23,9 +23,9 @@ website/
 │       ├── layers.js        what a scene is drawn on: dots, and type
 │       ├── pixels.js        fat pixels and dithering
 │       ├── mascots.js       the app's own frames
-│       ├── paints.js        the dungeon's colours
-│       ├── main.js          opens the dungeon; lost.js opens the 404 page
-│       └── dungeon/         the scenes, and what they are made of
+│       ├── paints.js        the page's colours
+│       ├── main.js          opens the stall; lost.js opens the 404 page
+│       └── ramen/           the scenes, and what they are made of
 ├── scripts/                 the preview, and the host's rules it serves by
 ├── testkit/                 a stand-in for a browser, for the tests
 ├── test/                    facts, links, headers, buttons and scenes

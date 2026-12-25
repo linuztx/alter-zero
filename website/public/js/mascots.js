@@ -28,17 +28,7 @@ export const CAST = {
   gem: ['  ▄▟█▙▄', '▝▀██▄██▀▘', '   ▝▀▘'],
 };
 
-/** The six with their eyes closed. Gem's one eye is a facet, and never closes. */
-export const BLINK = {
-  crest: CREST.shut,
-  bloom: [' ▄█████▄', '▀███████▀', ' ▝▝   ▘▘'],
-  sprout: ['    █', '▗▟█████▙▖', ' ▝▛▛▀▜▜▘'],
-  twin: [' ██▄▄▄██', '▝▜█████▛▘', '  ▘▘ ▝▝'],
-  skiter: ['▗▟█████▙▖', '▝▜█████▛▘', ' ▘▘▝ ▘▝▝'],
-  gem: CAST.gem,
-};
-
-/** The six with their eyes closed for longer than a blink: a thin line in the place of each. */
+/** The six with their eyes closed: a thin line in the place of each. */
 export const DOZE = {
   crest: CREST.asleep,
   bloom: [' ▄█████▄', '▀█━███━█▀', ' ▝▝   ▘▘'],
@@ -47,23 +37,6 @@ export const DOZE = {
   skiter: ['▗▟━███━▙▖', '▝▜█████▛▘', ' ▘▘▝ ▘▝▝'],
   gem: ['  ▄▟█▙▄', '▝▀██━██▀▘', '   ▝▀▘'],
 };
-
-/** The six when something makes them jump, each in its own way. */
-export const STARTLED = {
-  crest: CREST.wide,
-  bloom: [' ▄█████▄', '▀█▂███▂█▀', ' ▝▝   ▘▘'],
-  sprout: ['    █', '▝▜▀███▀▛▘', ' ▝▛▛▀▜▜▘'],
-  twin: [' ██▄▄▄██', '▝▜▂███▂▛▘', '  ▘▘ ▝▝'],
-  skiter: ['▟█▀███▀█▙', '▜███████▛', ' ▘▘▝ ▘▝▝'],
-  gem: ['  ▄▟█▙▄', '▝▀██▂██▀▘', '   ▝▀▘'],
-};
-
-const LEFT_FOOT = '  ▘  ▝';
-const RIGHT_FOOT = '   ▘  ▝';
-const steps = ([head, face]) => [FEET, LEFT_FOOT, FEET, RIGHT_FOOT].map((feet) => [head, face, feet]);
-
-/** Crest's four steps, each way. */
-export const WALK = { left: steps(CREST.left), right: steps(CREST.right) };
 
 // A cell is 2 dots wide and 4 tall. Each character is the rectangles it fills:
 // left, top, width, height.
