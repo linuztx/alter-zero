@@ -197,7 +197,7 @@ red run is read for what it is.
 | One module | `cargo test --lib app::tests::login` | after every edit (sub-second once built; a relink of a few seconds after an edit) |
 | All unit tests | `cargo test --lib` | a full unit pass mid-change, without rebuilding the integration binaries |
 | Unit + integration | `cargo test` | once, before you call the change done — it is the gate's test step (it rebuilds every integration binary, ~2 min) |
-| Smoke suite | `cargo build && scripts/smoke.sh` | you changed `src/tui/`, `term.rs`, or anything you can only see on screen |
+| Smoke suite | `cargo build && scripts/smoke.sh --changed` | you changed `src/tui/`, or anything you can only see on screen: it runs the phases your branch can break, and CI runs them all. Run them all yourself (`scripts/smoke.sh`) after a change to `term.rs` or the event loop |
 | Smoke suite's own tests | `bash scripts/smoke/selftest.sh` | you changed `scripts/smoke/lib.sh` or `scripts/smoke.sh` — the phase readers and the selector, in under a second |
 | CI's choice of tests | `bash scripts/ci_test_selftest.sh` | you changed `scripts/ci_test.sh`, or added a `tests/live_*` or `tests/*_memory` file |
 | Live provider tests | `OPENROUTER_API_KEY=… cargo test --test live_openrouter -- --ignored --nocapture` | you changed a provider, a wire format, or the context assembly |
@@ -218,7 +218,8 @@ painted**. It is the only automated coverage of the I/O boundary, so a change
 there is not tested until a phase says so.
 
 ```bash
-cargo build && scripts/smoke.sh               # every phase, in parallel
+cargo build && scripts/smoke.sh --changed     # the phases your branch can break
+scripts/smoke.sh                              # every phase, in parallel
 scripts/smoke.sh 55 permission                # an id, a range (50-60), a name substring
 scripts/smoke.sh --list                       # the phases, their tags and last durations
 scripts/smoke.sh --failed --serial            # re-run what failed, one at a time
@@ -234,7 +235,7 @@ and the rules that keep a phase from being flaky. The one to internalise:
 
 The suite's own machinery is tests too: `bash scripts/smoke/selftest.sh` covers
 the phase readers (`smoke_phase_title`, `smoke_phase_tags`, …) and the query
-selector over fixture headers. Those readers decide *which* phases a query
+selector over fixture headers, `--changed` and `--shard` included. Those readers decide *which* phases a query
 runs, so one that returns nothing runs the wrong suite instead of failing —
 which is exactly what a BSD-`sed` incompatibility did until it was caught. CI
 runs it under GNU `sed` in the smoke job and under BSD `sed` on macOS.

@@ -69,7 +69,8 @@ you touched; widen only when the change crosses a boundary. Costs on a warm
 | `cargo clippy --all-targets -- -D warnings` | ~23 s | before commit, or after a lint-visible change |
 | `cargo test` | ~2 m 20 s | **once**, at the end |
 | `scripts/smoke.sh <id>` | 2–20 s a phase | when the terminal boundary changed |
-| `scripts/smoke.sh` (every phase) | minutes | only for `src/tui/`, `term.rs`, rendering geometry |
+| `scripts/smoke.sh --changed` | a quarter of the suite, as a rule | before you finish such a change: the phases it can break (`docs/testing/smoke.md`) |
+| `scripts/smoke.sh` (every phase) | minutes | only for `term.rs`, the event loop, rendering geometry |
 | `cargo build --release`, `--example …` | 40–60 s, plus a second profile in `target/` | only when the task needs a release artifact |
 | `cargo build --profile dist` | ~4½ min, ~2 GB, never incremental | only when the task is the shipped binary (`docs/performance/binary-size.md`) |
 
@@ -85,7 +86,7 @@ modules is `cargo test --lib -- --skip pty:: --skip background::tests:: --skip l
 | `src/ui/` | `cargo test --lib ui::`, plus a smoke phase if it is visible |
 | `src/llm/` provider or wire | `cargo test --lib llm::`; its live test (`--ignored`, spends real tokens) only if the user asks |
 | `providers.toml`, `src/llm/config.rs` | `cargo test --lib llm::config` (pins the shipped providers and `snake_case` spellings) |
-| `src/tui/`, `src/main.rs` | `cargo build && scripts/smoke.sh <ids>`; `cargo test --bin alter-zero` for the few pure helpers there |
+| `src/tui/`, `src/main.rs` | `cargo build && scripts/smoke.sh --changed`; `cargo test --bin alter-zero` for the few pure helpers there |
 | `src/term.rs` | `cargo test --lib term::`, then the smoke phases that paint the change |
 | a public item moved or renamed, a `mod.rs` re-export | `cargo test --test api_surface` + `cargo doc --no-deps --lib` |
 | `src/cli.rs`, `--help`, argument parsing | `cargo test --lib cli::` + `cargo test --test cli_help` |

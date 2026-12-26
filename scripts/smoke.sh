@@ -21,6 +21,7 @@
 #   scripts/smoke.sh 50-60 permission     # a range, a name substring
 #   scripts/smoke.sh --skip 115           # everything but
 #   scripts/smoke.sh --failed             # re-run what failed last time
+#   scripts/smoke.sh --changed            # what your branch can break (--since REF: since REF)
 #   scripts/smoke.sh --shard 1/3          # the first third (CI: one per machine)
 #   scripts/smoke.sh --sweep-leaked       # list (then --yes: delete) rollouts old runs leaked into ~/.alter-zero
 #   scripts/smoke.sh --list               # the phases, their tags, last timings
@@ -44,6 +45,9 @@ usage: scripts/smoke.sh [BIN] [options] [SELECTOR…]
   -o, --only SPEC     select phases (same grammar as SELECTOR; comma-separated)
   -s, --skip SPEC     deselect phases
       --failed        run only the phases that failed in the previous run
+      --changed       run only the phases your change can break: what differs
+                      from origin/main, committed or not
+      --since REF     the same, for what differs from REF
       --shard K/N     run only the Kth of N equal parts of the selection
       --sweep-leaked  list the rollouts older runs of this suite left in your own
                       sessions dir (they show up in /resume); --yes deletes them
@@ -67,6 +71,8 @@ VERBOSE=0
 KEEP="${SMOKE_KEEP:-}"
 TIMEOUT="${SMOKE_TIMEOUT:-600}"
 FAILED_ONLY=0
+CHANGED_ONLY=0
+SINCE=""
 SHARD="1/1"
 SWEEP=0
 YES=0
@@ -96,6 +102,19 @@ while [ $# -gt 0 ]; do
 	--failed)
 		FAILED_ONLY=1
 		shift
+		;;
+	--changed)
+		CHANGED_ONLY=1
+		shift
+		;;
+	--since)
+		CHANGED_ONLY=1
+		SINCE="${2:-}"
+		if [ -z "$SINCE" ]; then
+			echo "smoke: --since takes the branch or commit to compare with" >&2
+			exit 2
+		fi
+		shift 2
 		;;
 	--shard)
 		SHARD="${2:-}"
@@ -243,11 +262,17 @@ smoke_matches() {
 	title="$(smoke_phase_title "$file")"
 	printf '%s %s' "$slug" "$title" | grep -qiF -- "$spec"
 }
+# The ids --failed and --changed picked, one a line. Kept apart from ONLY: an
+# exact id needs none of the reading a query does.
+PICKED=""
 smoke_selected() { # FILE → 0 if the selectors keep it
 	local file="$1" spec item keep=1
-	if [ "${#ONLY[@]}" -gt 0 ]; then
+	if [ -n "$PICKED" ] || [ "${#ONLY[@]}" -gt 0 ]; then
 		keep=0
-		for spec in "${ONLY[@]}"; do
+		case $'\n'"$PICKED"$'\n' in *$'\n'"$(smoke_phase_id "$file")"$'\n'*) keep=1 ;; esac
+	fi
+	if [ "$keep" -eq 0 ]; then
+		for spec in ${ONLY[@]+"${ONLY[@]}"}; do
 			for item in ${spec//,/ }; do
 				smoke_matches "$file" "$item" && keep=1
 			done
@@ -267,7 +292,96 @@ if [ "$FAILED_ONLY" -eq 1 ]; then
 		echo "smoke: nothing failed in the previous run" >&2
 		exit 0
 	fi
-	while IFS= read -r id; do [ -n "$id" ] && ONLY+=("$id"); done <"$SMOKE_FAILED"
+	PICKED="$(cat "$SMOKE_FAILED")"
+fi
+
+# --- --changed: the phases a change can break (docs/testing/smoke.md) --------
+# smoke_gone_words ROOT FROM — the quoted text a change took out of the source,
+# one clause a line, less what it put back elsewhere: words a phase may still
+# be looking for on the screen.
+smoke_gone_words() {
+	git -C "$1" diff -U0 --no-renames --no-color --no-ext-diff "$2" -- src | awk '
+		/^diff / { test = /\/tests(\/|\.rs)/ }
+		test || /^(---|\+\+\+) / || /^[-+][ \t]*\/\// { next }
+		/^[-+]/ {
+			side = substr($0, 1, 1)
+			while (match($0, /"([^"\\]|\\.)*"/)) {
+				text = substr($0, RSTART + 1, RLENGTH - 2)
+				$0 = substr($0, RSTART + RLENGTH)
+				gsub(/\\u[{][^}]*[}]|[{][^}]*[}]|\\.| · |  +/, "\n", text)
+				n = split(text, piece, "\n")
+				for (i = 1; i <= n; i++) {
+					gsub(/^ +| +$/, "", piece[i])
+					if (length(piece[i]) >= 8 && piece[i] ~ /[A-Za-z][A-Za-z][A-Za-z]/)
+						seen[side piece[i]] = 1
+				}
+			}
+		}
+		END {
+			for (k in seen)
+				if (k ~ /^-/ && !(("+" substr(k, 2)) in seen)) print substr(k, 2)
+		}'
+}
+# smoke_changed ROOT REF — the ids of the phases a change since REF can break,
+# one a line; everything that differs counts, committed or not. Fails when REF
+# names nothing, which must not read as "nothing to run".
+smoke_changed() {
+	local root="$1" from files wanted f
+	from="$(git -C "$root" merge-base "$2" HEAD 2>/dev/null)" || return 1
+	files="$(
+		git -C "$root" diff --name-only --no-renames "$from"
+		git -C "$root" ls-files --others --exclude-standard
+	)"
+	# What to look for in the phases: the docs pages a changed source file's
+	# header cites, as it was and as it is, the pages that changed, and the
+	# words that went. The patterns open with a parenthesis because macOS's
+	# bash 3.2, which the selftest runs these under, ends a `$(` at a bare one.
+	wanted="$(
+		while IFS= read -r f; do
+			case "$f" in
+			(*/tests/* | */tests.rs) ;;
+			(src/*.rs)
+				{
+					git -C "$root" show "$from:$f" 2>/dev/null | sed -n '1,40p'
+					[ -f "$root/$f" ] && sed -n '1,40p' "$root/$f"
+				} | grep -oE 'docs/[a-z0-9-]+/[A-Za-z0-9-]+\.md'
+				;;
+			(docs/*/*.md) printf '%s\n' "$f" ;;
+			esac
+		done <<<"$files" | sort -u
+		smoke_gone_words "$root" "$from"
+	)"
+	{
+		printf '%s\n' "$files" | sed -n 's|^scripts/smoke/phases/||p'
+		[ -n "$wanted" ] && (cd "$root/scripts/smoke/phases" && grep -lF -e "$wanted" -- [0-9]*.sh)
+	} | sort -u | while IFS= read -r f; do
+		[ -f "$root/scripts/smoke/phases/$f" ] && printf '%s\n' "$(smoke_phase_id "$f")"
+	done
+	# Some files every phase runs through, so no choice of phases covers them.
+	printf '%s\n' "$files" | while IFS= read -r f; do
+		case "$f" in
+		Cargo.toml | Cargo.lock | scripts/smoke.sh | scripts/smoke/lib.sh | src/main.rs | src/term.rs | src/term/* | src/tui/event_loop.rs)
+			echo "smoke: every phase runs through $f: run them all once before you finish" >&2
+			;;
+		esac
+	done
+	return 0
+}
+
+if [ "$CHANGED_ONLY" -eq 1 ]; then
+	if [ -z "$SINCE" ]; then
+		SINCE=origin/main
+		git -C "$SMOKE_ROOT" rev-parse -q --verify origin/main >/dev/null || SINCE=main
+	fi
+	if ! changed="$(smoke_changed "$SMOKE_ROOT" "$SINCE")"; then
+		echo "smoke: can't tell what changed since '$SINCE': no such branch or commit here" >&2
+		exit 2
+	fi
+	if [ -z "$changed" ]; then
+		echo "smoke: nothing that changed since $SINCE has a phase"
+		exit 0
+	fi
+	PICKED="$PICKED"$'\n'"$changed"
 fi
 
 # smoke_shard_valid SPEC — is SPEC a `K/N` with K in 1..N? A shard that names
