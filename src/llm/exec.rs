@@ -5116,9 +5116,12 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
                 let args = serde_json::json!({ "session_id": id, "wait": 20 });
                 exec_with(&executor, BASH_WAIT, &args.to_string())
             });
-            while io.unwatched_quiet().is_some() {
-                std::thread::sleep(Duration::from_millis(5));
-            }
+            assert!(
+                crate::subprocess::within(Duration::from_secs(10), || io
+                    .unwatched_quiet()
+                    .is_none()),
+                "the call never began to wait"
+            );
             registry.kill(&id);
             waiting.join().expect("the wait returns")
         });
@@ -5469,9 +5472,12 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
         );
         let id = launched.background.expect("backgrounded");
         let io = registry.session(&id).expect("running").io;
-        while !io.screen_text().is_some_and(|text| text.contains("Name?")) {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        assert!(
+            crate::subprocess::within(Duration::from_secs(10), || io
+                .screen_text()
+                .is_some_and(|text| text.contains("Name?"))),
+            "it never asked"
+        );
         let killed = exec_with(
             &executor,
             BASH_KILL,
@@ -5509,9 +5515,12 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
         );
         let id = launched.background.expect("backgrounded");
         let io = registry.session(&id).expect("running").io;
-        while !io.screen_text().is_some_and(|text| text.contains("up")) {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        assert!(
+            crate::subprocess::within(Duration::from_secs(10), || io
+                .screen_text()
+                .is_some_and(|text| text.contains("up"))),
+            "it never began"
+        );
         let cancel = CancelToken::new();
         let killed = std::thread::scope(|scope| {
             let killing = scope.spawn(|| {
@@ -5636,9 +5645,12 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
                 let args = serde_json::json!({"session_id": id, "wait": 20});
                 exec_with(&lead, BASH_WAIT, &args.to_string())
             });
-            while io.unwatched_quiet().is_some() {
-                std::thread::sleep(Duration::from_millis(5));
-            }
+            assert!(
+                crate::subprocess::within(Duration::from_secs(10), || io
+                    .unwatched_quiet()
+                    .is_none()),
+                "the call never began to wait"
+            );
             let killed = exec_with(
                 &subagent_executor(&registry, "a1"),
                 BASH_KILL,

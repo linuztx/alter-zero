@@ -4741,10 +4741,10 @@ mod tests {
             type_keys(&mut terminal, &Over::default(), &[chunk]);
             let _ = ended.send("writer");
         });
-        let _ = child.wait();
         for _ in 0..2 {
             threads.recv_timeout(LONG).expect("both threads end");
         }
+        let _ = child.wait();
     }
 
     #[cfg(target_os = "linux")]
