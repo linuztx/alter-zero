@@ -417,7 +417,7 @@ fn a_value_the_menu_does_not_offer_cycles_back_into_the_list() {
         error_retry: 7,
         ..SessionSettings::default()
     };
-    assert_eq!(s.value_text(SettingKey::Temperature, MANUAL), "0.4");
+    assert_eq!(s.value_text(SettingKey::Temperature, MANUAL), "0.42");
     assert_eq!(s.value_text(SettingKey::ErrorRetry, MANUAL), "7");
     s.cycle(SettingKey::Temperature);
     s.cycle(SettingKey::ErrorRetry);
@@ -1582,11 +1582,85 @@ fn a_value_the_menu_does_not_offer_leads_the_row_as_the_one_in_force() {
     };
     assert_eq!(
         strip(&s, SettingKey::Temperature),
-        "[0.4] default* 0.0 0.3 0.5 0.7 1.0"
+        "[0.42] default* 0.0 0.3 0.5 0.7 1.0"
     );
     assert_eq!(
         strip(&s, SettingKey::AskTimeout),
         "[1m 30s] 5m 10m* 20m 30m 1h never"
+    );
+}
+
+#[test]
+fn a_temperature_close_to_one_the_row_offers_is_still_its_own() {
+    // `ALTER_ZERO_TEMPERATURE=0.99` is what every request carries, so the row
+    // can't light the 1.0 it offers, nor move from there as if it were at it.
+    for (temperature, text) in [(0.99, "0.99"), (0.31, "0.31"), (0.04, "0.04")] {
+        let s = SessionSettings {
+            temperature: Some(temperature),
+            ..SessionSettings::default()
+        };
+        assert_eq!(
+            strip(&s, SettingKey::Temperature),
+            format!("[{text}] default* 0.0 0.3 0.5 0.7 1.0")
+        );
+        let mut back = s;
+        assert!(!back.step(SettingKey::Temperature, false), "{text} leads");
+        assert_eq!(back.temperature, Some(temperature));
+        let mut on = s;
+        assert!(on.step(SettingKey::Temperature, true), "{text} has a next");
+        assert_eq!(on.temperature, TEMPERATURE_CHOICES[0], "from {text}");
+        let mut round = s;
+        assert!(round.cycle(SettingKey::Temperature));
+        assert_eq!(round.temperature, TEMPERATURE_CHOICES[0], "from {text}");
+    }
+}
+
+#[test]
+fn no_two_values_of_a_row_read_alike() {
+    // The row finds the value in force by the text it shows for it.
+    fn read_apart(key: SettingKey, all: impl Iterator<Item = SessionSettings>) {
+        let mut seen = std::collections::HashSet::new();
+        for settings in all {
+            let text = settings.value_text(key, MANUAL);
+            assert!(seen.insert(text.clone()), "{key:?} reads {text:?} twice");
+        }
+    }
+    let s = SessionSettings::default();
+    read_apart(
+        SettingKey::ImageWidth,
+        (0..=300).map(|image_width| SessionSettings { image_width, ..s }),
+    );
+    read_apart(
+        SettingKey::MaxToolCalls,
+        (0..=300).map(|max_tool_calls| SessionSettings {
+            max_tool_calls,
+            ..s
+        }),
+    );
+    read_apart(
+        SettingKey::AskTimeout,
+        (0..=7_300).map(|ask_timeout_secs| SessionSettings {
+            ask_timeout_secs,
+            ..s
+        }),
+    );
+    read_apart(
+        SettingKey::AutoRecap,
+        (0..=7_300).map(|auto_recap_secs| SessionSettings {
+            auto_recap_secs,
+            ..s
+        }),
+    );
+    read_apart(
+        SettingKey::ErrorRetry,
+        (0..=300).map(|error_retry| SessionSettings { error_retry, ..s }),
+    );
+    let hundredths = (0..=200_u8).map(|n| Some(f32::from(n) / 100.0));
+    read_apart(
+        SettingKey::Temperature,
+        std::iter::once(None)
+            .chain(hundredths)
+            .map(|temperature| SessionSettings { temperature, ..s }),
     );
 }
 

@@ -205,7 +205,9 @@ has that a skill does not:
   time. The strip stays on the row under the title whichever setting is
   highlighted, so ↑/↓ never move it; one too long for the column wraps
   between chips. A value the menu does not offer, set by an environment
-  variable or by hand, is the first chip, lit.
+  variable or by hand, is the first chip, lit. It reads in full, because the
+  row finds the value in force by its text: a temperature of `0.99` rounded to
+  `1.0` would light a chip it is not at, with nowhere for → to go.
 - **Groups.** The rows are listed under five headings (`SettingGroup`):
   *Display*, *Agent*, *Context*, *Extensions* and *App*. A heading is a row of
   the list's window, and the one the window has scrolled past stays on its

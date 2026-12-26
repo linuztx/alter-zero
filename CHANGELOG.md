@@ -195,6 +195,10 @@ release heading when a version is cut.
 - **Counts that agree with what they count.** One token is `1 token` and one
   hidden line is `+1 line`.
 
+- **`/settings` shows the temperature you set.** One of your own, from
+  `settings.json` or `ALTER_ZERO_TEMPERATURE`, was rounded to one decimal
+  place, so `0.99` read `1.0`.
+
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 

@@ -777,7 +777,9 @@ impl SessionSettings {
 
     /// The value column's text for `key`, or [`UNAVAILABLE_LABEL`] for a row
     /// this session can't act on, whatever its stored preference is, so the
-    /// menu never advertises a toggle that does nothing.
+    /// menu never advertises a toggle that does nothing. No two values of a row
+    /// read alike: [`choices`](Self::choices), [`cycle`](Self::cycle) and
+    /// [`step`](Self::step) know the one in force by this text.
     #[must_use]
     pub fn value_text(&self, key: SettingKey, mode: Mode) -> String {
         if !self.is_available(key, mode) {
@@ -1153,11 +1155,13 @@ fn limit_text(limit: usize) -> String {
     }
 }
 
-/// A temperature's value text: one decimal place, or `default` for `None`.
+/// A temperature's value text: `default` for `None`, else the number in full,
+/// with one decimal place at least (`1.0`, `0.99`). Rounded, `0.99` would pass
+/// for the `1.0` the row offers.
 fn temperature_text(t: Option<f32>) -> String {
     t.map_or_else(
         || TEMPERATURE_DEFAULT_LABEL.to_string(),
-        |t| format!("{t:.1}"),
+        |t| format!("{t:?}"),
     )
 }
 
