@@ -355,8 +355,9 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
         // (`docs/tools/background.md`). Once the shell has ended nothing on
         // the page moves, so it signs its rows, and the end itself re-flows
         // it once. The **list** page ticks too, but sheds rows until it fits
-        // any terminal, so it never has any to flow — nor does a details view
-        // whose shell has left the list, which renders the list.
+        // any terminal, as the finished shells' does, so neither ever has any
+        // to flow — nor does a details view whose shell is gone, which renders
+        // the list.
         let sign = match app.watched_background_shell() {
             Some(shell) if shell.ended.is_none() => {
                 let mut hasher = DefaultHasher::new();

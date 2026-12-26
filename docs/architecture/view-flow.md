@@ -307,8 +307,9 @@ page (`docs/sessions/worktree.md`) sheds as well, tested in
 the highlighted one's details, then windows round the highlight down to the
 compact pages' ladder, and a checkout's actions drop their description, then
 their facts. The ↓ manager's list (`docs/tools/background.md`) sheds the same
-way, the highlighted shell's detail first, and is tested in
-`ui::tests::background_view`. Its runtimes tick, so a row of it left in
+way, and the page of its finished shells with it: a last row that counts none
+of those, then the highlighted shell's detail. Both are tested in
+`ui::tests::background_view`. The list's runtimes tick, so a row of it left in
 scrollback would go stale or cost a rebuild a second.
 
 ## Scope — which views flow

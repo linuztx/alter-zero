@@ -490,6 +490,10 @@ pub(super) const TOOL_TIMEOUT_LABEL: &str = "wait ";
 /// The list page's title.
 pub(super) const BG_TITLE: &str = "Background shells";
 
+/// The title of the finished shells' page, and the list's last row, which
+/// opens it and counts them: `Earlier in this session (3)`.
+pub(super) const BG_EARLIER_TITLE: &str = "Earlier in this session";
+
 /// The details page's title.
 pub(super) const BG_DETAILS_TITLE: &str = "Shell details";
 
@@ -497,11 +501,17 @@ pub(super) const BG_DETAILS_TITLE: &str = "Shell details";
 /// indicator that opens the band has one to count.
 pub(super) const BG_EMPTY: &str = "No background shells";
 
-/// The list's subtitle, after how many run and how many have finished:
-/// `2 running · 3 finished`. The footer's count of the finished ones ends on
-/// the second too.
+/// The list's subtitle: `2 running`, or that none is…
 pub(super) const BG_RUNNING_SUFFIX: &str = " running";
+pub(super) const BG_NONE_RUNNING: &str = "None running";
+
+/// …and the finished shells' page's, `3 shells finished`, which is what the
+/// footer says too once none runs.
 pub(super) const BG_FINISHED_SUFFIX: &str = " finished";
+
+/// Under the list with the finished shells' row highlighted, the one that
+/// ended last: `Last: Run the unit tests · exit 101 · 3:58 PM`.
+pub(super) const BG_LAST: &str = "Last: ";
 
 /// How a finished shell ended, `✔ exit 0`, `✘ exit 101`, `✘ stopped` or, by a
 /// signal, `✘ terminated`: the status columns' marks, the only part in
@@ -544,15 +554,15 @@ pub(super) const BG_NO_OUTPUT_YET: &str = "No output yet";
 pub(super) const BG_NO_OUTPUT: &str = "No output";
 
 /// The hints' clauses, each with the order it gives way in on a narrow
-/// terminal (`model_view::fitted_hint`). `x` outlasts the other two: ↑/↓ and
-/// Enter are what any list takes, while only the hint names this one.
+/// terminal (`model_view::fitted_hint`). `x` and ← outlast the other two: ↑/↓
+/// and Enter are what any list takes, while only the hint names these.
 pub(super) const BG_MOVE_HINT: (&str, u8) = MODEL_MOVE_HINT;
 pub(super) const BG_VIEW_HINT: (&str, u8) = ("Enter to view", 2);
-pub(super) const BG_BACK_HINT: (&str, u8) = ("← to go back", 2);
+pub(super) const BG_BACK_HINT: (&str, u8) = ("← to go back", 1);
 pub(super) const BG_STOP_HINT: (&str, u8) = ("x to stop", 1);
 pub(super) const BG_CLOSE_HINT: (&str, u8) = MODEL_CLOSE_HINT;
 
-/// The most shells the list shows at once, the menu family's window.
+/// The most shells a list shows at once, the menu family's window.
 pub(super) const BG_MENU_MAX_ROWS: usize = HOOKS_MENU_MAX_ROWS;
 
 /// Columns between the longest command and the runtimes beside it, and
@@ -563,9 +573,9 @@ pub(super) const BG_RUNTIME_GAP: usize = HOOKS_DESC_GAP;
 /// the outcomes' marks.
 pub(super) const BG_MIN_COMMAND_COLS: usize = SKILLS_MIN_NAME_COLS;
 
-/// The columns every row keeps for its runtime: `59m 59s`, the widest one
-/// reads in a shell's first four days, so a long command's cut holds still
-/// while the clocks tick.
+/// The columns every row keeps for a runtime that ticks: `59m 59s`, the
+/// widest one reads in a shell's first four days, so a long command's cut
+/// holds still as the seconds pass.
 pub(super) const BG_RUNTIME_COLS: usize = 7;
 
 /// The most rows of output the details page's box shows, one a line…

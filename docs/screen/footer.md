@@ -159,8 +159,9 @@ tell them apart before a name is read, as ` ⎇ ` says a branch follows and
   on the palette cyan (`footer_focus_bg()`/`footer_focus_fg()`) and Enter
   opens the ↓ manager band, Claude-Code-style. Only that span's style
   changes, and a cut carries the style through. With none running it counts
-  the finished shells the manager lists, ` · 3 shells finished`: this segment
-  is the one way in, and what they printed is still there to read.
+  the finished shells, ` · 3 shells finished`, and Enter opens the page of
+  those: this segment is the one way in, and what they printed is still there
+  to read.
 - **Inside a subagent's session view the row describes that agent**
   (`docs/agents/agent-context-gauge.md`): the gauge is the viewed agent's own
   context — `AgentRun::context_used`, the last usage frame's `input` plus the

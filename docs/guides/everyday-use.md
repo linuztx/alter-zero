@@ -229,13 +229,15 @@ footer counts it as `· 1 shell`.
   list: each shell's command and how long it has been running, with what the
   highlighted one is for and who started it underneath: you, the main agent
   or a subagent.
-- Shells that have finished stay on the list under the running ones, each with
-  how it ended: `✔ exit 0`, `✘ exit 101` or `✘ stopped`. Once none is running,
-  the footer counts those instead, as in `· 3 shells finished`.
+- Shells that have finished are behind the list's last row,
+  `Earlier in this session (3)`. **Enter** on it shows how each ended:
+  `✔ exit 0`, `✘ exit 101` or `✘ stopped`. Once none is running, the footer
+  counts those instead, as in `· 3 shells finished`, and **Enter** opens them
+  directly.
 - **Enter** on a shell shows its whole command and its last ten lines of
   output, as they arrive while it runs. A line too long for the box keeps its
-  start and its end. **←** goes back to the list, and **Esc** closes it so you
-  can keep typing.
+  start and its end. **←** goes back to the page before, and **Esc** closes
+  the list so you can keep typing.
 - Press **x** in the list or on a shell's page to stop the shell.
 - When it finishes, a line such as
   `● Background command "Run the dev server" completed (exit code 0)` says so,

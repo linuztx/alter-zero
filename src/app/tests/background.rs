@@ -305,26 +305,33 @@ fn a_finished_shell_keeps_the_output_its_page_shows() {
 }
 
 #[test]
-fn finished_shells_are_listed_newest_first_after_the_running_ones() {
+fn finished_shells_are_kept_newest_first() {
     let mut app = app_with_shells(&["a", "b", "c", "d"]);
     app.bg_exited("bash_3", Some(0), false);
     app.bg_exited("bash_1", Some(1), false);
-    let listed = |app: &App| -> Vec<String> {
-        app.listed_shells()
-            .map(|shell| shell.command.clone())
-            .collect()
+    let running: Vec<&str> = app.background().iter().map(|shell| &*shell.id).collect();
+    assert_eq!(running, ["bash_2", "bash_4"], "oldest first");
+    let finished = |app: &App| -> Vec<String> {
+        let shells = app.finished_shells().iter();
+        shells.map(|shell| shell.id.clone()).collect()
     };
-    assert_eq!(listed(&app), ["b", "d", "a", "c"]);
+    assert_eq!(finished(&app), ["bash_1", "bash_3"]);
     // Only so many are kept, and the oldest go first.
-    for i in 0..70 {
-        let id = format!("more_{i}");
-        app.bg_started(&id, &id, None, true, None);
-        app.bg_exited(&id, Some(0), false);
+    let more: Vec<String> = (0..70).map(|i| format!("more_{i}")).collect();
+    finish_shells(&mut app, &more);
+    let finished = finished(&app);
+    assert_eq!(finished.len(), 64);
+    assert_eq!(finished[..2], ["more_69", "more_68"]);
+    assert_eq!(finished.last().unwrap(), "more_6");
+}
+
+/// Start and finish a shell for each of `ids`, in that order.
+fn finish_shells(app: &mut App, ids: &[impl AsRef<str>]) {
+    for id in ids {
+        let id = id.as_ref();
+        app.bg_started(id, id, None, true, None);
+        app.bg_exited(id, Some(0), false);
     }
-    assert_eq!(app.finished_shells().len(), 64);
-    let listed = listed(&app);
-    assert_eq!(listed[..4], ["b", "d", "more_69", "more_68"]);
-    assert_eq!(listed.last().unwrap(), "more_6");
 }
 
 #[test]
@@ -347,7 +354,7 @@ fn a_loaded_conversation_lists_the_shells_it_was_recorded_with() {
     resumed.on_key(key(KeyCode::Enter));
     assert_eq!(
         resumed.background_view,
-        Some(BackgroundView::List { selected: 0 })
+        Some(BackgroundView::Earlier { selected: 0 })
     );
 }
 
@@ -668,8 +675,9 @@ fn down_reaches_the_manager_once_the_conversation_has_run_a_shell() {
         app.background_view,
         Some(BackgroundView::List { selected: 0 })
     );
-    // Once every shell has finished the footer counts those, and ↓ leads to
-    // the list of them the same way.
+    // Once every shell has finished the footer counts those, and Enter opens
+    // the page of what it counts: the list of running ones would have nothing
+    // on it but the row that leads there.
     app.close_background_view();
     app.bg_exited("bash_1", Some(0), false);
     app.on_key(key(KeyCode::Down));
@@ -677,7 +685,7 @@ fn down_reaches_the_manager_once_the_conversation_has_run_a_shell() {
     app.on_key(key(KeyCode::Enter));
     assert_eq!(
         app.background_view,
-        Some(BackgroundView::List { selected: 0 })
+        Some(BackgroundView::Earlier { selected: 0 })
     );
 }
 
@@ -776,21 +784,14 @@ fn the_highlight_stays_on_its_shell_while_others_exit() {
         ("bash_1", "bash_2"), // one above it
         ("bash_1", "bash_3"),
         ("bash_3", "bash_2"), // one below it
-        ("bash_2", "bash_2"), // itself, down among the finished ones
-        ("bash_3", "bash_3"),
-        ("bash_1", "done_1"), // a finished one keeps it too
-        ("bash_2", "done_2"),
     ] {
         let mut app = app_with_shells(&["a", "b", "c"]);
-        for id in ["done_1", "done_2"] {
-            app.bg_started(id, id, None, true, None);
-            app.bg_exited(id, Some(0), false);
-        }
         app.open_background_view();
         let row = |app: &App| {
-            app.listed_shells()
+            let mut running = app.background().iter();
+            running
                 .position(|shell| shell.id == highlighted)
-                .expect("listed")
+                .expect("running")
         };
         for _ in 0..row(&app) {
             app.on_key(key(KeyCode::Down));
@@ -803,14 +804,9 @@ fn the_highlight_stays_on_its_shell_while_others_exit() {
             }),
             "{highlighted} highlighted as {exits} exits"
         );
-        let running = highlighted.starts_with("bash") && highlighted != exits;
         assert_eq!(
             app.on_key(key(KeyCode::Char('x'))),
-            if running {
-                Action::KillBackground(highlighted.into())
-            } else {
-                Action::None // nothing left to stop
-            },
+            Action::KillBackground(highlighted.into()),
             "x, {highlighted} highlighted as {exits} exits"
         );
         app.on_key(key(KeyCode::Enter));
@@ -823,38 +819,101 @@ fn the_highlight_stays_on_its_shell_while_others_exit() {
 }
 
 #[test]
-fn the_highlight_stays_in_the_list_as_the_oldest_shell_leaves_it() {
-    let mut app = app_with_shells(&["server"]);
-    for i in 0..64 {
-        let id = format!("done_{i}");
-        app.bg_started(&id, &id, None, true, None);
-        app.bg_exited(&id, Some(0), false);
+fn the_highlight_goes_with_a_shell_that_ends_to_the_finished_ones_row() {
+    // Left where it was it would be on the next command, and a second `x`,
+    // pressed because the first seemed to do nothing, would stop that too.
+    for (row, id) in ["bash_1", "bash_2", "bash_3"].into_iter().enumerate() {
+        let mut app = app_with_shells(&["a", "b", "c"]);
+        app.open_background_view();
+        for _ in 0..row {
+            app.on_key(key(KeyCode::Down));
+        }
+        assert_eq!(
+            app.on_key(key(KeyCode::Char('x'))),
+            Action::KillBackground(id.into())
+        );
+        app.bg_exited(id, None, true);
+        assert_eq!(
+            app.background_view,
+            Some(BackgroundView::List { selected: 2 }),
+            "{id}: the row under the two that still run"
+        );
+        assert_eq!(app.on_key(key(KeyCode::Char('x'))), Action::None, "{id}");
+        // Enter twice, and its page is open.
+        app.on_key(key(KeyCode::Enter));
+        app.on_key(key(KeyCode::Enter));
+        let watched = app.watched_background_shell().map(|shell| &*shell.id);
+        assert_eq!(watched, Some(id));
     }
-    app.open_background_view();
-    app.on_key(key(KeyCode::Up)); // wraps onto the last, `done_0`
-    app.bg_exited("bash_1", Some(0), false); // takes its place among the 64
-    let selected = app.listed_shells().count() - 1;
-    assert_eq!(app.background_view, Some(BackgroundView::List { selected }));
 }
 
 #[test]
-fn a_details_page_goes_back_to_the_list_as_its_shell_leaves_it() {
-    // The page of a shell that is gone has nothing to show: drawn as the
-    // list, it would still take the details page's keys.
-    let mut app = app_with_shells(&["server"]);
-    for i in 0..64 {
-        let id = format!("done_{i}");
-        app.bg_started(&id, &id, None, true, None);
-        app.bg_exited(&id, Some(0), false);
-    }
+fn the_highlight_stays_on_the_finished_shells_row_as_shells_come_and_go() {
+    // The row is under the running ones, so each that starts or ends moves
+    // it. A new one must not slip in under the highlight for `x` to stop.
+    let mut app = app_with_shells(&["a", "b", "c"]);
+    app.bg_exited("bash_1", Some(0), false);
     app.open_background_view();
-    app.on_key(key(KeyCode::Up)); // wraps onto the last, `done_0`
+    app.on_key(key(KeyCode::Up)); // wraps onto the last row
+    let still_on_it = |app: &mut App| {
+        let selected = app.background().len();
+        assert_eq!(app.background_view, Some(BackgroundView::List { selected }));
+        assert_eq!(app.on_key(key(KeyCode::Char('x'))), Action::None);
+    };
+    still_on_it(&mut app);
+    app.bg_started("bash_4", "d", None, true, None);
+    still_on_it(&mut app);
+    for id in ["bash_3", "bash_2", "bash_4"] {
+        app.bg_exited(id, Some(0), false);
+        still_on_it(&mut app);
+    }
+    assert!(app.background().is_empty());
+    app.bg_started("bash_5", "e", None, true, None);
+    still_on_it(&mut app);
+    // One highlighted among the running stays put as another joins the end.
+    app.on_key(key(KeyCode::Up));
+    app.bg_started("bash_6", "f", None, true, None);
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('x'))),
+        Action::KillBackground("bash_5".into())
+    );
+}
+
+#[test]
+fn the_highlight_stays_on_its_finished_shell_as_another_joins_them() {
+    let mut app = app_with_shells(&["server"]);
+    finish_shells(&mut app, &["done_1", "done_2"]);
+    app.background_view = Some(BackgroundView::Earlier { selected: 1 }); // done_1
+    app.bg_exited("bash_1", Some(0), false);
+    assert_eq!(
+        app.background_view,
+        Some(BackgroundView::Earlier { selected: 2 }),
+        "a row down: the newest is the first"
+    );
     app.on_key(key(KeyCode::Enter));
-    let watched = app.watched_background_shell().map(|shell| shell.id.clone());
-    assert_eq!(watched.as_deref(), Some("done_0"));
-    app.bg_exited("bash_1", Some(0), false); // takes its place among the 64
-    let selected = app.listed_shells().count() - 1;
-    assert_eq!(app.background_view, Some(BackgroundView::List { selected }));
+    let watched = app.watched_background_shell().map(|shell| &*shell.id);
+    assert_eq!(watched, Some("done_1"));
+}
+
+#[test]
+fn the_oldest_finished_shell_takes_its_highlight_and_its_page_with_it() {
+    // The page of a shell that is gone has nothing to show: drawn as a list,
+    // it would still take the details page's keys.
+    let oldest = Some(BackgroundView::Earlier { selected: 63 });
+    for view in [
+        oldest.clone(),
+        Some(BackgroundView::Details {
+            id: "done_0".to_string(),
+        }),
+    ] {
+        let mut app = app_with_shells(&["server"]);
+        let done: Vec<String> = (0..64).map(|i| format!("done_{i}")).collect();
+        finish_shells(&mut app, &done);
+        app.background_view = view;
+        app.bg_exited("bash_1", Some(0), false); // takes its place among the 64
+        assert!(app.background_shell("done_0").is_none());
+        assert_eq!(app.background_view, oldest, "the last row there is now");
+    }
 }
 
 #[test]
@@ -875,11 +934,11 @@ fn a_details_page_stays_on_its_shell_as_it_ends() {
         "there is nothing left to stop"
     );
     assert!(app.watched_background_shell().is_some());
-    // ← goes back to its row, which is under the running one now.
+    // ← goes back to its row, which is among the finished ones now.
     app.on_key(key(KeyCode::Left));
     assert_eq!(
         app.background_view,
-        Some(BackgroundView::List { selected: 1 })
+        Some(BackgroundView::Earlier { selected: 0 })
     );
 }
 
@@ -1140,7 +1199,7 @@ fn a_live_foreground_group_enables_ctrl_b() {
 #[test]
 fn the_manager_stays_open_as_its_last_shell_ends() {
     // It used to close: a manager of running shells had nothing left to show
-    // but `No shells running`. Now the shell that ended is on it, how it
+    // but `No shells running`. Now it leads to the shell that ended, how it
     // ended is what the user is looking at, and Esc is the user's.
     let mut app = app_with_shells(&["a", "b"]);
     app.open_background_view();
@@ -1148,8 +1207,8 @@ fn the_manager_stays_open_as_its_last_shell_ends() {
     app.bg_exited("bash_2", None, true);
     assert_eq!(
         app.background_view,
-        Some(BackgroundView::List { selected: 1 }),
-        "the highlight went down with the first, then the second joined above"
+        Some(BackgroundView::List { selected: 0 }),
+        "on the finished ones' row, the only one left"
     );
     app.on_key(key(KeyCode::Esc));
     assert!(app.background_view.is_none());

@@ -317,7 +317,7 @@ page — is drawn in the composer's place.
   page flows, commits wait (AGENTS.md invariant 4).
 - A page **sheds rows before it would flow** where its family does
   (`model_view::first_page_that_fits`): the pickers, the boxed and info
-  pages, `/secrets`, `/worktree`, the ↓ manager's list, the startup review
+  pages, `/secrets`, `/worktree`, the ↓ manager's lists, the startup review
   and the open-elsewhere
   notice. A picker's descriptions go to one row, then description, preview
   and counter go and the list becomes `COMPACT_LIST_ROWS` between `↑`/`↓`
@@ -367,7 +367,7 @@ it.
   refreshes `/model`, Ctrl+U updates a plugin); a page without one binds
   letters (`c` copy, `r` refresh, `x` stop) only to what it shows.
 - Esc clears a search first, then goes back one screen, then closes; a modal
-  takes it as no. The ↓ manager's details page closes on Esc and goes back
+  takes it as no. The ↓ manager's pages close on Esc and go back
   on ← (`docs/tools/background.md`).
 - Ctrl+C closes a page rather than quit; the permission prompt takes it as
   Esc. Two quit: the startup review opened at startup, and the

@@ -1018,8 +1018,8 @@ pub struct App {
     /// The **running** background shells, oldest first — fed by the
     /// boundary's `BgEvent`s ([`bg_started`]/[`bg_output`]/[`bg_exited`]).
     /// Drives the footer's `· {n} shells` count, the `Done for Ns · {n}
-    /// shells still running` summary suffix, and the top of the ↓ manager's
-    /// list. See `docs/tools/background.md`.
+    /// shells still running` summary suffix, and the ↓ manager's list. See
+    /// `docs/tools/background.md`.
     ///
     /// [`bg_started`]: App::bg_started
     /// [`bg_output`]: App::bg_output
@@ -1027,8 +1027,8 @@ pub struct App {
     background: Vec<BackgroundShell>,
     /// The background shells that have ended in this conversation, newest
     /// first and only so many ([`bg_exited`](App::bg_exited)): what the ↓
-    /// manager lists under the running ones, and what the footer counts when
-    /// none runs. Nothing else reads them — they are no part of the
+    /// manager lists as earlier in the session, and what the footer counts
+    /// when none runs. Nothing else reads them — they are no part of the
     /// transcript or of the model's context, whose record of a shell's end
     /// is its [`BackgroundNotice`]. See `docs/tools/background.md`.
     finished_shells: VecDeque<BackgroundShell>,

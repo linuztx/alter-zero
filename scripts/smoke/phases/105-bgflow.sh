@@ -27,7 +27,7 @@ EOS
 # 10 rows: shorter than the details page is with its output box at the fewest
 # rows it gives up to (14 at this width), so the top rule, the title, the state
 # and the blank row under it are what the anchor skips. The list page sheds
-# rows instead, and is whole here.
+# rows instead: here just its last one, which has no finished shell to count.
 launch "$S105" 100 10
 # A committed cell above the band, so the close can be checked to leave the
 # conversation — the thing the user scrolls up for — untouched.
@@ -44,9 +44,10 @@ tmux send-keys -t "$S105" Enter # open the list
 bgf_list="$(wait_pane 4 "$S105" -F "Enter to view")"
 echo "==== Phase 105: the list page on 10 rows ===="
 printf '%s\n' "$bgf_list"
-for expect in "Background shells" "1 running" "❯ sh "; do
+for expect in "Background shells" "1 running" "❯ sh " "Started by you"; do
 	expect_has "$bgf_list" -F "$expect" "the list page on 10 rows lost '$expect'"
 done
+expect_lacks "$bgf_list" -F "Earlier in this session" "the list page on 10 rows kept the row that counts nothing"
 tmux send-keys -t "$S105" Enter # open the details page
 wait_for 4 "$S105" -F "flowline"
 bgf_pane="$(wait_pane 4 "$S105" -F "to go back")"

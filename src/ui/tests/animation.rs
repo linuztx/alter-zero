@@ -415,6 +415,11 @@ fn a_shell_the_lists_window_hides_books_no_frame() {
     assert_eq!(booked(&mut app, &clocks), Some(ms(60_000)));
     app.background_view = Some(BackgroundView::List { selected: 7 });
     assert_eq!(booked(&mut app, &clocks), Some(ms(750)));
+    // The row under them all, once a shell has finished, keeps it in view.
+    app.bg_started("b9", "true", None, false, None);
+    app.bg_exited("b9", Some(0), false);
+    app.background_view = Some(BackgroundView::List { selected: 8 });
+    assert_eq!(booked(&mut app, &clocks), Some(ms(750)));
 }
 
 #[test]
@@ -434,8 +439,8 @@ fn the_shell_managers_details_book_the_runtimes_next_second() {
 
 #[test]
 fn a_finished_shell_books_no_frame() {
-    // How long it ran is a fact now. Only what still runs beside it ticks,
-    // and with nothing running the page is still.
+    // How long it ran is a fact now, so its page and the finished ones' are
+    // still, whatever runs meanwhile; the list ticks for those that do.
     let mut app = App::new();
     app.bg_started("b1", "npm run dev", None, false, None);
     app.bg_started("b2", "cargo test", None, false, None);
@@ -450,6 +455,8 @@ fn a_finished_shell_books_no_frame() {
     app.background_view = Some(BackgroundView::Details {
         id: "b2".to_string(),
     });
+    assert_eq!(booked(&mut app, &clocks), None);
+    app.background_view = Some(BackgroundView::Earlier { selected: 0 });
     assert_eq!(booked(&mut app, &clocks), None);
     app.bg_exited("b1", Some(0), false);
     app.background_view = Some(BackgroundView::List { selected: 0 });

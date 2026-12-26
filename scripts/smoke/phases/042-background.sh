@@ -13,9 +13,10 @@ smoke_begin
 # STILL-STREAMING live output), a paste over either page goes nowhere,
 # `x` stops the shell — committing the red `was stopped by the user` notice —
 # and the page SETTLES where it is: `✘ Stopped after`, the output it had, no
-# more `x to stop`. ← goes back to a list that says the same of it, and once
-# the manager is closed the footer counts it as finished, the way back to it
-# (docs/tools/background.md *Finished shells*).
+# more `x to stop`. ← goes to the page of the finished shells, which says the
+# same of it, and ← again to the list, which runs none and keeps them behind
+# its last row. Once the manager is closed the footer counts the shell as
+# finished, the way back to it (docs/tools/background.md *Finished shells*).
 S42="${S}_background"
 # A short command line (the notice headline must fit one row at 80 cols), with
 # the slow streamer in a script file.
@@ -120,23 +121,27 @@ echo "==== Phase 42: the details page settled in place ===="
 printf '%s\n' "$bg_ended_pane"
 wait_for 5 "$S42" -S -40 -- -F "was stopped by the user" \
 	|| fail "stopping the shell committed no notice"
-# A second `x` finds nothing to stop, and ← goes back to the list, which has it
-# under its count.
+# A second `x` finds nothing to stop, and ← goes to the page that has the shell
+# now, then to the list.
 tmux send-keys -t "$S42" x
 tmux send-keys -t "$S42" Left
-bg_finished_pane="$(wait_pane 5 "$S42" -F "1 finished")"
-echo "==== Phase 42: the list with the finished shell ===="
+bg_finished_pane="$(wait_pane 5 "$S42" -F "1 shell finished")"
+echo "==== Phase 42: the finished shells' page ===="
 printf '%s\n' "$bg_finished_pane"
+tmux send-keys -t "$S42" Left
+bg_none_pane="$(wait_pane 5 "$S42" -F "None running")"
+echo "==== Phase 42: the list with nothing running ===="
+printf '%s\n' "$bg_none_pane"
 tmux send-keys -t "$S42" Escape
 bg_closed_pane="$(wait_pane 5 "$S42" -F "· 1 shell finished")"
 echo "==== Phase 42: closed, the footer counting what has finished ===="
 printf '%s\n' "$bg_closed_pane"
-# That count is the way back: ↓ lights it and Enter opens the manager.
+# That count is the way back: ↓ lights it and Enter opens what it counts.
 tmux send-keys -t "$S42" Down
 wait_for 5 "$S42" -e -- -F "48;2;137;220;235m1 shell finished" \
 	|| fail "↓ never lit the footer's count of finished shells"
 tmux send-keys -t "$S42" Enter
-wait_for 5 "$S42" -F "1 finished" || fail "Enter on the finished count did not open the manager"
+wait_for 5 "$S42" -F "Earlier in this session" || fail "Enter on the finished count did not open their page"
 tmux kill-session -t "$S42" 2>/dev/null
 
 expect_lacks "$bg_early_pane" -F "(ctrl+b to run in background)" "the Ctrl+B hint showed immediately (it must wait a few seconds so a fast command never flashes it)"
@@ -154,7 +159,8 @@ expect_has "$bg_cell_pane" -F "· 1 shell" "the footer never counted the running
 expect_has "$bg_focus_pane" -E '^  ◆ dummy_model_name · 1 shell' "↓ did not keep the whole model row (model · 1 shell) while highlighting the indicator"
 expect_lacks "$bg_focus_pane" -F "Background shells" "↓ opened the manager band outright (it must light the footer indicator and wait for Enter)"
 expect_has "$bg_focus_ansi" '48;2;137;220;235' "the focused shell indicator is not painted on the cyan background"
-for expect in "Background shells" "1 running" "Started by you" "Enter to view · x to stop · Esc to close"; do
+for expect in "Background shells" "1 running" "Earlier in this session (0)" "Started by you" \
+	"Enter to view · x to stop · Esc to close"; do
 	expect_has "$bg_list_pane" -F "$expect" "Enter on the lit indicator did not open the manager list (no '$expect')"
 done
 expect_has "$bg_row" -E '  ❯ sh .*bg\.sh   [0-9]+s' "the list's row does not say what runs and for how long"
@@ -171,9 +177,14 @@ for expect in "Shell details" " · started by you" "sh $BG_SCRIPT" "bgline" "←
 	expect_has "$bg_ended_pane" -F "$expect" "the settled details page is missing '$expect'"
 done
 expect_lacks "$bg_ended_pane" -F "x to stop" "a finished shell's page still offers to stop it"
-expect_has "$bg_finished_pane" -E '  ❯ sh .*bg\.sh   [0-9]+s +✘ stopped' "the list does not say how the shell ended"
-expect_lacks "$bg_finished_pane" -F " running" "the list still counts a running shell"
-for gone in "Shell details" "Background shells"; do
+for expect in "Earlier in this session" "Enter to view · ← to go back · Esc to close"; do
+	expect_has "$bg_finished_pane" -F "$expect" "← from a finished shell did not go to their page (no '$expect')"
+done
+expect_has "$bg_finished_pane" -E '  ❯ sh .*bg\.sh   [0-9]+s +✘ stopped' "their page does not say how the shell ended"
+expect_has "$bg_none_pane" -F "❯ Earlier in this session (1)" "← did not go back to the row that opens their page"
+expect_has "$bg_none_pane" -E '    Last: sh .*bg\.sh · stopped · ' "the list does not say how the last shell ended"
+expect_lacks "$bg_none_pane" -F "x to stop" "the list offers to stop a shell with none running"
+for gone in "Shell details" "Background shells" "Earlier in this session"; do
 	expect_lacks "$bg_closed_pane" -F "$gone" "Esc left the manager band open"
 done
 expect_lacks "$bg_closed_pane" -F "pasted over the" "a paste over the manager landed in the draft hidden under it"

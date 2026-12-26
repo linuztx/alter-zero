@@ -121,8 +121,19 @@ fn ends(app: &mut App, n: usize, how: Ends) {
     app.bg_exited(&format!("bash_{n}"), code, killed);
 }
 
-/// The manager's list over two running shells and three finished ones, one
-/// of each outcome there is most of.
+/// The manager open on `view` over `shells`, those of `finished` having ended
+/// in that order.
+fn showing(shells: &[Shell<'_>], finished: &[(usize, Ends)], view: BackgroundView) -> App {
+    let mut app = list_of(shells);
+    for (n, how) in finished {
+        ends(&mut app, *n, *how);
+    }
+    app.background_view = Some(view);
+    app
+}
+
+/// The manager open on its list of two running shells, three more having
+/// finished: one of each outcome there is most of.
 fn a_working_session() -> App {
     let mut app = list_of(&[
         ("npm run dev", Some("Start the dev server"), By::Main, 724),
@@ -142,9 +153,20 @@ fn a_working_session() -> App {
     app
 }
 
-/// The page's rows with the list's `selected` one highlighted.
+/// The list page's rows with the `selected` one highlighted.
 fn highlighting(app: &mut App, selected: usize) -> Vec<String> {
     highlighting_at(app, selected, 74)
+}
+
+/// The rows of the finished shells' page with the `selected` one highlighted.
+fn earlier(app: &mut App, selected: usize) -> Vec<String> {
+    earlier_at(app, selected, 74)
+}
+
+/// [`earlier`] on a terminal `width` columns wide.
+fn earlier_at(app: &mut App, selected: usize, width: u16) -> Vec<String> {
+    app.background_view = Some(BackgroundView::Earlier { selected });
+    texts(app, width)
 }
 
 /// The manager open on the details page of one shell that has printed
@@ -207,12 +229,7 @@ fn bold(span: &Span<'_>) -> bool {
 fn the_list_shows_what_each_shell_is_and_how_long_it_has_run() {
     let mut app = list_of(&[
         ("ping -c 50 google.com", None, By::You, 26),
-        (
-            "npm run dev",
-            Some("Start the dev server"),
-            By::Agent("explore"),
-            125,
-        ),
+        ("npm run dev", Some("Start the dev server"), By::Main, 125),
         ("cargo watch -x test", None, By::Main, 4320),
     ]);
     assert_eq!(
@@ -226,65 +243,198 @@ fn the_list_shows_what_each_shell_is_and_how_long_it_has_run() {
             "  ❯ npm run dev             2m 5s",
             "    cargo watch -x test     1h 12m",
             "",
-            "    Start the dev server · started by the explore agent",
+            "    Earlier in this session (0)",
+            "",
+            "    Start the dev server · started by the main agent",
             "",
             "  ↑/↓ to navigate · Enter to view · x to stop · Esc to close",
             "─".repeat(74).as_str(),
         ]
     );
     // The height helper reserves exactly the painted rows.
-    assert_eq!(background_view_height(&app, 74, 40), Some(12));
+    assert_eq!(background_view_height(&app, 74, 40), Some(14));
 }
 
 #[test]
-fn the_list_goes_on_showing_finished_shells_and_how_each_ended() {
-    // They left the list the moment they ended, so what ran earlier in the
-    // session, and what it printed, could not be looked at again.
+fn the_list_keeps_the_finished_shells_behind_one_row() {
+    // What runs is what the list is opened for, and it stays as short as
+    // that however many have come and gone.
     let mut app = a_working_session();
     assert_eq!(
         highlighting(&mut app, 2),
         [
             "─".repeat(74).as_str(),
             "  Background shells",
-            "  2 running · 3 finished",
+            "  2 running",
             "",
-            "    npm run dev             12m 4s",
-            "    cargo watch -x check    1m 2s",
-            "  ❯ cargo test --lib        1m 30s    ✘ exit 101",
-            "    npm run build           12s       ✔ exit 0",
-            "    ping -c 50 google.com   49s       ✘ stopped",
+            "    npm run dev            12m 4s",
+            "    cargo watch -x check   1m 2s",
             "",
-            "    Run the unit tests · finished 3:58 PM",
+            "  ❯ Earlier in this session (3)",
+            "",
+            "    Last: Run the unit tests · exit 101 · 3:58 PM",
             "",
             "  ↑/↓ to navigate · Enter to view · Esc to close",
             "─".repeat(74).as_str(),
         ]
     );
-    assert_eq!(background_view_height(&app, 74, 40), Some(14));
-    // On a running one's row the page is as it was, with something to stop.
+    // On a shell's row there is something to stop, and nothing else moves.
     let rows = highlighting(&mut app, 0);
+    assert_eq!(rows.len(), 13);
+    assert_eq!(rows[7], "    Earlier in this session (3)");
     assert_eq!(
-        rows[10],
+        rows[9],
         "    Start the dev server · started by the main agent"
     );
     assert_eq!(
-        rows[12],
+        rows[11],
         "  ↑/↓ to navigate · Enter to view · x to stop · Esc to close"
     );
 }
 
 #[test]
-fn the_subtitle_counts_what_runs_and_what_has_finished() {
-    let mut app = list_of(&[bare("a"), bare("b")]);
-    let counts = |app: &App| texts(app, 74)[2].clone();
-    assert_eq!(counts(&app), "  2 running");
+fn the_finished_shells_have_a_page_that_says_how_each_ended() {
+    // They left the list the moment they ended, so what ran earlier in the
+    // session, and what it printed, could not be looked at again.
+    let mut app = a_working_session();
+    assert_eq!(
+        earlier(&mut app, 0),
+        [
+            "─".repeat(74).as_str(),
+            "  Earlier in this session",
+            "  3 shells finished",
+            "",
+            "  ❯ cargo test --lib        1m 30s   ✘ exit 101",
+            "    npm run build           12s      ✔ exit 0",
+            "    ping -c 50 google.com   49s      ✘ stopped",
+            "",
+            "    Run the unit tests · finished 3:58 PM",
+            "",
+            "  ↑/↓ to navigate · Enter to view · ← to go back · Esc to close",
+            "─".repeat(74).as_str(),
+        ]
+    );
+    assert_eq!(background_view_height(&app, 74, 40), Some(12));
+}
+
+#[test]
+fn a_list_with_nothing_running_leads_to_what_did() {
+    // The last shell ended with the list open on it.
+    let mut app = list_of(&[("cargo test", Some("Run the tests"), By::Main, 90)]);
     ends(&mut app, 1, Ends::With(0));
-    assert_eq!(counts(&app), "  1 running · 1 finished");
+    assert_eq!(
+        texts(&app, 74),
+        [
+            "─".repeat(74).as_str(),
+            "  Background shells",
+            "  None running",
+            "",
+            "  ❯ Earlier in this session (1)",
+            "",
+            "    Last: Run the tests · exit 0 · 3:58 PM",
+            "",
+            "  Enter to view · Esc to close",
+            "─".repeat(74).as_str(),
+        ]
+    );
+}
+
+#[test]
+fn the_finished_shells_row_says_how_the_last_of_them_ended() {
+    let detail = |command: &str, description: Option<&str>, how: Ends, width: u16| {
+        let mut app = list_of(&[(command, description, By::Main, 0), bare("sleep 9")]);
+        ends(&mut app, 1, how);
+        let rows = highlighting_at(&mut app, 1, width);
+        // On one row whatever its name, so the page holds its height as the
+        // highlight comes and goes.
+        assert_eq!(rows.len(), highlighting_at(&mut app, 0, width).len());
+        assert!(cols(&rows[8]) <= usize::from(width), "{rows:#?}");
+        rows[8].clone()
+    };
+    assert_eq!(
+        detail("cargo test", Some("Run the tests"), Ends::With(0), 74),
+        "    Last: Run the tests · exit 0 · 3:58 PM"
+    );
+    assert_eq!(
+        detail("ping x.com", None, Ends::Stopped, 74),
+        "    Last: ping x.com · stopped · 3:58 PM"
+    );
+    assert_eq!(
+        detail("cd web\n  npm run dev", Some(" "), Ends::Killed, 74),
+        "    Last: cd web npm run dev · terminated · 3:58 PM"
+    );
+    // A long name gives way to what became of it, and on the narrowest
+    // terminals the time goes, then that.
+    let long = "Start the dev server for the marketing site and keep it running";
+    for (width, row) in [
+        (50, "    Last: Start the dev server… · exit 1 · 3:58 PM"),
+        (37, "    Last: Start t… · exit 1 · 3:58 PM"),
+        (36, "    Last: Start the dev se… · exit 1"),
+        (27, "    Last: Start t… · exit 1"),
+        (26, "    Last: Start the dev s…"),
+    ] {
+        assert_eq!(detail("x", Some(long), Ends::With(1), width), row);
+    }
+}
+
+#[test]
+fn the_finished_shells_row_reads_as_a_row_with_a_count() {
+    // An event's on `/hooks`: the name in a row's ink with the count in the
+    // accent, all of it the accent once highlighted.
+    use crate::ui::theme::{model_id_color, model_meta_color, model_selected_color};
+    let mut app = a_working_session();
+    let mut row = |selected: usize| {
+        highlighting(&mut app, selected);
+        background_view_lines(&app, 74, TALL)[7].clone()
+    };
+    let (resting, highlighted) = (row(0), row(2));
+    let name = span_with(&resting, "Earlier in this session");
+    assert_eq!(name.style.fg, Some(model_id_color()));
+    assert!(!bold(name));
+    let count = span_with(&resting, "(3)");
+    assert_eq!(count.style.fg, Some(model_selected_color()));
+    for part in ["❯", "Earlier in this session", "(3)"] {
+        let span = span_with(&highlighted, part);
+        assert_eq!(span.style.fg, Some(model_selected_color()), "{part}");
+    }
+    assert!(bold(span_with(&highlighted, "Earlier in this session")));
+    // A count of none is nothing to choose, so the whole row is dim.
+    let none = &background_view_lines(&list_of(&[bare("sleep 9")]), 74, TALL)[6];
+    let row = span_with(none, "Earlier in this session (0)");
+    assert_eq!(row.style.fg, Some(model_meta_color()));
+}
+
+#[test]
+fn a_narrow_list_cuts_that_rows_name_and_never_its_count() {
+    let mut app = a_working_session();
+    for width in 14..=80_u16 {
+        for selected in [0, 2] {
+            let rows = highlighting_at(&mut app, selected, width);
+            let row = rows
+                .iter()
+                .find(|row| row.contains("(3)"))
+                .unwrap_or_else(|| panic!("{width}: the count: {rows:#?}"));
+            assert!(cols(row) <= usize::from(width), "{width}: {row:?}");
+            let whole = row.contains("Earlier in this session (3)");
+            assert_eq!(whole, width >= 31, "{width}: {row:?}");
+            assert!(whole || row.contains('…'), "{width}: {row:?}");
+        }
+    }
+}
+
+#[test]
+fn each_lists_subtitle_counts_what_is_on_it() {
+    let mut app = list_of(&[bare("a"), bare("b")]);
+    assert_eq!(highlighting(&mut app, 0)[2], "  2 running");
+    ends(&mut app, 1, Ends::With(0));
+    assert_eq!(highlighting(&mut app, 0)[2], "  1 running");
+    assert_eq!(earlier(&mut app, 0)[2], "  1 shell finished");
     ends(&mut app, 2, Ends::Killed);
-    assert_eq!(counts(&app), "  2 finished");
-    let rows = highlighting(&mut app, 0);
-    assert_eq!(rows[4], "  ❯ b   0s        ✘ terminated");
-    assert_eq!(rows[5], "    a   0s        ✔ exit 0");
+    assert_eq!(highlighting(&mut app, 0)[2], "  None running");
+    let rows = earlier(&mut app, 0);
+    assert_eq!(rows[2], "  2 shells finished", "the footer's words");
+    assert_eq!(rows[4], "  ❯ b   0s   ✘ terminated", "no clock to wait for");
+    assert_eq!(rows[5], "    a   0s   ✔ exit 0");
 }
 
 #[test]
@@ -295,7 +445,7 @@ fn a_finished_shells_detail_says_when_it_ended() {
     ]);
     ends(&mut app, 1, Ends::With(0));
     ends(&mut app, 2, Ends::With(0));
-    let detail = |app: &mut App, row: usize| highlighting(app, row)[7].clone();
+    let detail = |app: &mut App, row: usize| earlier(app, row)[7].clone();
     assert_eq!(detail(&mut app, 0), "    Finished 3:58 PM");
     assert_eq!(detail(&mut app, 1), "    Run the tests · finished 3:58 PM");
     // Read again the next day, it says which day that was.
@@ -304,7 +454,7 @@ fn a_finished_shells_detail_says_when_it_ended() {
     // With no clock to say when, it says whose it was, as a running one does.
     let mut app = list_of(&[bare("sleep 9"), bare("ping x.com")]);
     app.bg_exited("bash_2", Some(0), false);
-    assert_eq!(detail(&mut app, 1), "    Started by you");
+    assert_eq!(earlier(&mut app, 0)[6], "    Started by you");
 }
 
 #[test]
@@ -313,9 +463,9 @@ fn an_outcome_colours_only_its_mark() {
     // down the column, and its words stay dim, `/skills`' rule.
     use crate::ui::theme::{model_id_color, model_meta_color, model_selected_color};
     let mut app = a_working_session();
-    highlighting(&mut app, 2);
+    earlier(&mut app, 0);
     let lines = background_view_lines(&app, 74, TALL);
-    let (failed, passed) = (&lines[6], &lines[7]);
+    let (failed, passed) = (&lines[4], &lines[5]);
     assert_eq!(span_with(failed, "✘").style.fg, Some(tool_fail_color()));
     assert_eq!(span_with(passed, "✔").style.fg, Some(tool_ok_color()));
     for (line, words) in [(failed, "exit 101"), (passed, "exit 0")] {
@@ -334,18 +484,18 @@ fn an_outcome_colours_only_its_mark() {
 fn a_narrow_list_keeps_the_mark_and_drops_its_words() {
     let mut app = a_working_session();
     for width in 20..=80_u16 {
-        let rows = highlighting_at(&mut app, 2, width);
-        // The count above the list wraps on the narrowest of them.
+        let rows = earlier_at(&mut app, 0, width);
+        // The title above the list wraps on the narrowest of them.
         let first = rows.iter().position(String::is_empty).unwrap() + 1;
-        let list = &rows[first..first + 5];
+        let list = &rows[first..first + 3];
         for row in list {
             assert!(cols(row) <= usize::from(width), "{width}: {row:?}");
         }
-        let words = width >= 14 + 8 + 3 + 10;
+        let words = width >= 13 + 8 + 3 + 10;
         for (row, mark, word) in [
-            (&list[2], '✘', "exit 101"),
-            (&list[3], '✔', "exit 0"),
-            (&list[4], '✘', "stopped"),
+            (&list[0], '✘', "exit 101"),
+            (&list[1], '✔', "exit 0"),
+            (&list[2], '✘', "stopped"),
         ] {
             let end = if words {
                 format!("{mark} {word}")
@@ -355,7 +505,7 @@ fn a_narrow_list_keeps_the_mark_and_drops_its_words() {
             assert!(row.ends_with(&end), "{width}: {end:?} ends {row:?}");
         }
         // Marks stand in one column, whatever is beside them.
-        let columns: Vec<usize> = list[2..]
+        let columns: Vec<usize> = list
             .iter()
             .map(|row| cols(&row[..row.find(['✔', '✘']).expect("the mark")]))
             .collect();
@@ -363,18 +513,6 @@ fn a_narrow_list_keeps_the_mark_and_drops_its_words() {
             columns.iter().all(|column| *column == columns[0]),
             "{width}: {list:#?}"
         );
-    }
-}
-
-#[test]
-fn the_running_clocks_never_move_how_the_finished_ones_ended() {
-    let mut app = a_working_session();
-    let finished = |app: &App| texts(app, 60)[6..9].to_vec();
-    let first = finished(&app);
-    for secs in [0, 9, 59, 60, 3599, 3600, 86_340, 345_540] {
-        app.set_background_runtime("bash_1", Duration::from_secs(secs));
-        app.set_background_runtime("bash_5", Duration::from_secs(secs));
-        assert_eq!(finished(&app), first, "{secs}s");
     }
 }
 
@@ -396,8 +534,8 @@ fn every_shells_detail_says_who_started_it() {
         (3, "    Started by the main agent"),
     ] {
         let rows = highlighting(&mut app, selected);
-        assert_eq!(rows[9], detail);
-        assert_eq!(rows.len(), 13, "one height for every row: {rows:#?}");
+        assert_eq!(rows[11], detail);
+        assert_eq!(rows.len(), 15, "one height for every row: {rows:#?}");
     }
 }
 
@@ -410,10 +548,10 @@ fn a_long_description_wraps_under_the_names() {
         0,
     )]);
     let rows = texts(&app, 40);
-    assert_eq!(rows[6], "    Start the dev server for the");
-    assert_eq!(rows[7], "    marketing site and keep it running ·");
-    assert_eq!(rows[8], "    started by the explore agent");
-    assert_eq!(rows[9], "", "one blank row before the hint: {rows:#?}");
+    assert_eq!(rows[8], "    Start the dev server for the");
+    assert_eq!(rows[9], "    marketing site and keep it running ·");
+    assert_eq!(rows[10], "    started by the explore agent");
+    assert_eq!(rows[11], "", "one blank row before the hint: {rows:#?}");
 }
 
 #[test]
@@ -502,17 +640,20 @@ fn a_command_of_several_lines_reads_as_one_row() {
 
 #[test]
 fn a_long_list_windows_on_the_highlight_and_counts_what_it_hides() {
-    let commands: Vec<String> = (1..=8).map(|i| format!("sleep {i}00")).collect();
+    let commands: Vec<String> = (1..=9).map(|i| format!("sleep {i}00")).collect();
     let shells: Vec<Shell<'_>> = commands.iter().map(|command| bare(command)).collect();
     let mut app = list_of(&shells);
+    ends(&mut app, 9, Ends::With(0));
     let top = highlighting(&mut app, 0);
     assert_eq!(top[2], "  8 running");
     assert_eq!(top[3], "", "nothing above: {top:#?}");
     assert_eq!(top[4], "  ❯ sleep 100   0s");
     assert_eq!(top[8], "    sleep 500   0s");
     assert_eq!(top[9], "  ↓ 3 more below");
-    assert_eq!(top[10], "    Started by you");
-    assert!(top[12].starts_with("  ↑/↓ to navigate"), "{top:#?}");
+    assert_eq!(top[10], "    Earlier in this session (1)");
+    assert_eq!(top[11], "");
+    assert_eq!(top[12], "    Started by you");
+    assert!(top[14].starts_with("  ↑/↓ to navigate"), "{top:#?}");
 
     let middle = highlighting(&mut app, 4);
     assert_eq!(middle[3], "  ↑ 2 more above");
@@ -523,51 +664,134 @@ fn a_long_list_windows_on_the_highlight_and_counts_what_it_hides() {
     assert_eq!(end[3], "  ↑ 3 more above");
     assert_eq!(end[8], "  ❯ sleep 800   0s");
     assert_eq!(end[9], "", "nothing below: {end:#?}");
-    assert_eq!(top.len(), middle.len(), "scrolling never moves the hint");
-    assert_eq!(top.len(), end.len());
+
+    // One further is the row under them, which leaves the window at its end.
+    let under = highlighting(&mut app, 8);
+    assert_eq!(under[3..8], end[3..8]);
+    assert_eq!(under[8], "    sleep 800   0s");
+    assert_eq!(under[10], "  ❯ Earlier in this session (1)");
+    for page in [&middle, &end, &under] {
+        assert_eq!(page.len(), top.len(), "scrolling never moves the hint");
+    }
 }
 
 #[test]
-fn a_short_terminal_sheds_the_lists_rows_and_never_flows() {
-    // The `/worktree` page's ladder: the detail goes first, then the count,
-    // then rows of the window, down to the title. A list that ticks must not
-    // have rows in scrollback to go stale.
-    let shells: Vec<Shell<'_>> = (0..8)
-        .map(|_| ("npm run dev", Some("Start the dev server"), By::Main, 5))
-        .collect();
+fn a_long_page_of_finished_shells_windows_the_same_way() {
+    let commands: Vec<String> = (1..=8).map(|i| format!("sleep {i}00")).collect();
+    let shells: Vec<Shell<'_>> = commands.iter().map(|command| bare(command)).collect();
     let mut app = list_of(&shells);
-    highlighting(&mut app, 4);
-    let whole = texts(&app, 74).len();
-    assert_eq!(whole, 14);
+    for n in 1..=8 {
+        ends(&mut app, n, Ends::With(0));
+    }
+    let top = earlier(&mut app, 0);
+    assert_eq!(top[2], "  8 shells finished");
+    assert_eq!(top[4], "  ❯ sleep 800   0s   ✔ exit 0", "the newest");
+    assert_eq!(top[9], "  ↓ 3 more below");
+    let end = earlier(&mut app, 7);
+    assert_eq!(end[3], "  ↑ 3 more above");
+    assert_eq!(end[8], "  ❯ sleep 100   0s   ✔ exit 0");
+    assert_eq!(end[9], "");
+    assert_eq!(top.len(), end.len());
+}
+
+/// Check what a list page keeps as the terminal gets shorter: its `title` at
+/// every height, the `highlighted` row from two up, the way out from three.
+/// Each of `sheds` goes at the height beside it, one after another.
+#[track_caller]
+fn assert_sheds(app: &App, title: &str, highlighted: &str, sheds: &[(&str, usize)]) {
+    let whole = texts(app, 74).len();
+    assert_eq!(whole, sheds[0].1, "it goes first: {sheds:?}");
     let mut last = 0;
     for height in 1..=20_u16 {
-        let rows = texts_at(&app, 74, height);
+        let rows = texts_at(app, 74, height);
         assert!(rows.len() <= usize::from(height), "{height}: {rows:#?}");
         assert!(rows.len() >= last, "more room never shows less: {rows:#?}");
         last = rows.len();
         assert!(
-            rows.iter().any(|row| row == "  Background shells"),
+            rows.iter().any(|row| row.trim() == title),
             "{height} rows: the title stays: {rows:#?}"
         );
         assert_eq!(
-            rows.iter().any(|row| row.contains("❯ npm run dev")),
+            rows.iter()
+                .any(|row| row.starts_with(&format!("  ❯ {highlighted}"))),
             height >= 2,
-            "{height} rows: the highlighted shell stays: {rows:#?}"
+            "{height} rows: the highlighted row stays: {rows:#?}"
         );
         assert_eq!(
             rows.iter().any(|row| row.contains("Esc to close")),
             height >= 3,
             "{height} rows: the hint stays: {rows:#?}"
         );
-        assert_eq!(
-            rows.iter().any(|row| row.contains("Start the dev server")),
-            usize::from(height) >= whole,
-            "{height} rows: the detail is the first to go: {rows:#?}"
-        );
+        for (part, from) in sheds {
+            assert_eq!(
+                rows.iter().any(|row| row.contains(part)),
+                usize::from(height) >= *from,
+                "{part:?} at {height} rows: {rows:#?}"
+            );
+        }
         // Every reader builds the same page from the height it reserved.
         let reserved = u16::try_from(rows.len()).unwrap();
-        assert_eq!(texts_at(&app, 74, reserved), rows, "{height} rows");
+        assert_eq!(texts_at(app, 74, reserved), rows, "{height} rows");
     }
+}
+
+#[test]
+fn a_short_terminal_sheds_the_lists_rows_and_never_flows() {
+    // The `/worktree` page's ladder: the detail goes, then the count, then
+    // rows of the window, down to the title. A list that ticks must not have
+    // rows in scrollback to go stale. Before any of them goes the row that
+    // counts no finished shell, the one that says the least.
+    let running: Vec<Shell<'_>> = (0..8)
+        .map(|_| ("npm run dev", Some("Start the dev server"), By::Main, 5))
+        .collect();
+    let mut app = list_of(&running);
+    highlighting(&mut app, 4);
+    assert_sheds(
+        &app,
+        "Background shells",
+        "npm run dev",
+        &[
+            ("Earlier in this session (0)", 16),
+            ("Start the dev server", 14),
+        ],
+    );
+    // Once it counts some it is a stop like any other: the detail goes first.
+    let mut shells = running.clone();
+    shells.push(("cargo test", None, By::Main, 5));
+    let mut app = list_of(&shells);
+    ends(&mut app, 9, Ends::With(0));
+    highlighting(&mut app, 4);
+    let sheds = [
+        ("Start the dev server", 16),
+        ("Earlier in this session (1)", 14),
+    ];
+    assert_sheds(&app, "Background shells", "npm run dev", &sheds);
+    highlighting(&mut app, 8);
+    let sheds = [("Last: cargo test", 16)];
+    assert_sheds(
+        &app,
+        "Background shells",
+        "Earlier in this session (1)",
+        &sheds,
+    );
+}
+
+#[test]
+fn a_short_terminal_sheds_the_finished_shells_page_the_same_way() {
+    let shells: Vec<Shell<'_>> = (0..8)
+        .map(|_| ("cargo test", Some("Run the tests"), By::Main, 5))
+        .collect();
+    let mut app = list_of(&shells);
+    for n in 1..=8 {
+        ends(&mut app, n, Ends::With(0));
+    }
+    earlier(&mut app, 4);
+    assert_sheds(
+        &app,
+        "Earlier in this session",
+        "cargo test",
+        &[("Run the tests", 14), ("8 shells finished", 12)],
+    );
 }
 
 #[test]
@@ -592,12 +816,45 @@ fn the_lists_hint_names_only_what_a_key_does_now() {
     assert_eq!(hint(59), "  Enter to view · x to stop · Esc to close");
     assert_eq!(hint(40), "  x to stop · Esc to close");
     assert_eq!(hint(20), "  Esc to close");
+    // The finished ones' row is somewhere to move to, once there are any.
+    let mut one = list_of(&[bare("ping x.com"), bare("sleep 5")]);
+    ends(&mut one, 2, Ends::With(0));
+    let rows = highlighting(&mut one, 0);
+    assert!(rows[rows.len() - 2].starts_with("  ↑/↓ to navigate · Enter"));
+}
+
+#[test]
+fn the_finished_shells_hint_leads_back_and_offers_nothing_to_stop() {
+    let mut app = list_of(&[bare("ping x.com"), bare("sleep 5")]);
+    let hint = |app: &mut App, width: u16| {
+        let rows = earlier_at(app, 0, width);
+        rows[rows.len() - 2].clone()
+    };
+    // One of them: ↑/↓ have nowhere to go.
+    ends(&mut app, 1, Ends::With(0));
+    assert_eq!(
+        hint(&mut app, 74),
+        "  Enter to view · ← to go back · Esc to close"
+    );
+    ends(&mut app, 2, Ends::With(0));
+    assert_eq!(
+        hint(&mut app, 63),
+        "  ↑/↓ to navigate · Enter to view · ← to go back · Esc to close"
+    );
+    // ← outlasts the keys any list takes.
+    assert_eq!(
+        hint(&mut app, 62),
+        "  Enter to view · ← to go back · Esc to close"
+    );
+    assert_eq!(hint(&mut app, 44), "  ← to go back · Esc to close");
+    assert_eq!(hint(&mut app, 28), "  Esc to close");
 }
 
 /// The empty page is the renderer's defensive fallback, not a page the app
-/// walks to: a shell that ends stays on the list (`App::bg_exited`), and the
-/// footer indicator that opens the band needs one to count. Only the public
-/// `open_background_view` can reach it — so that is how it is driven here.
+/// walks to: a shell that ends leaves the finished ones' row behind
+/// (`App::bg_exited`), and the footer indicator that opens the band needs one
+/// to count. Only the public `open_background_view` can reach it — so that is
+/// how it is driven here.
 #[test]
 fn the_empty_list_says_so_and_offers_only_the_way_out() {
     let app = list_of(&[]);
@@ -1096,12 +1353,12 @@ fn the_details_pages_parts_wear_their_roles() {
     assert_eq!(ink("╰"), Some(border_color()));
 }
 
-// ===== both pages =====
+// ===== every page =====
 
 #[test]
-fn both_pages_hug_their_frame() {
+fn every_page_hugs_its_frame() {
     // The title straight under the opening rule, the key hints straight
-    // over the closing one, on every state of either page.
+    // over the closing one, on every state of each page.
     let shells = [
         (
             "npm run dev",
@@ -1111,17 +1368,33 @@ fn both_pages_hug_their_frame() {
         ),
         bare("ping x.com"),
     ];
-    let mut quiet = list_of(&shells);
-    highlighting(&mut quiet, 1);
-    let mut settled = list_of(&shells);
-    ends(&mut settled, 2, Ends::With(1));
+    let (one, both) = (
+        [(2, Ends::With(1))],
+        [(2, Ends::With(1)), (1, Ends::Stopped)],
+    );
+    let list = |selected| BackgroundView::List { selected };
     let mut finished = details_of(shells[0], "ready\n");
     ends(&mut finished, 1, Ends::Stopped);
     for (what, app) in [
         ("the list", list_of(&shells)),
-        ("a quiet row", quiet),
+        ("a quiet row", showing(&shells, &[], list(1))),
         ("the empty list", list_of(&[])),
-        ("a list with a finished shell", settled),
+        (
+            "a list with a finished shell",
+            showing(&shells, &one, list(0)),
+        ),
+        (
+            "a list on the finished ones' row",
+            showing(&shells, &one, list(1)),
+        ),
+        (
+            "a list with nothing running",
+            showing(&shells, &both, list(0)),
+        ),
+        (
+            "the finished shells' page",
+            showing(&shells, &both, BackgroundView::Earlier { selected: 1 }),
+        ),
         ("a finished shell's details", finished),
         ("a shell's details", details_of(shells[0], "ready\n")),
         ("a silent shell's details", details_of(shells[1], "")),
@@ -1147,17 +1420,17 @@ fn every_row_fits_its_width() {
         ),
         (wide.as_str(), None, By::You, 5),
     ];
-    let mut second = list_of(&shells);
-    highlighting(&mut second, 1);
+    let crashed = [(1, Ends::With(-1_073_741_819))];
+    let list = |selected| BackgroundView::List { selected };
     let mut finished = details_of(shells[0], &long);
-    ends(&mut finished, 1, Ends::With(-1_073_741_819));
-    let mut mixed = list_of(&shells);
-    ends(&mut mixed, 1, Ends::With(-1_073_741_819));
+    ends(&mut finished, 1, crashed[0].1);
     let pages = [
         list_of(&shells),
-        second,
+        showing(&shells, &[], list(1)),
         finished,
-        mixed,
+        showing(&shells, &crashed, list(0)),
+        showing(&shells, &crashed, list(1)),
+        showing(&shells, &crashed, BackgroundView::Earlier { selected: 0 }),
         a_working_session(),
         details_of(shells[0], &long),
         details_of(shells[1], &format!("{wide}\n").repeat(11)),
@@ -1182,14 +1455,26 @@ fn every_row_fits_its_width() {
 }
 
 #[test]
-fn both_page_titles_wear_the_menus_title_dress() {
+fn every_page_title_wears_the_menus_title_dress() {
     // The band is a walk like `/hooks` and `/mcp`, whose every level
     // headlines in the pages' one title dress — the row that answers "where
-    // am I?". `Background shells` and `Shell details` are this walk's two
-    // levels.
-    let list = background_view_lines(&list_of(&[bare("ping x.com")]), 60, TALL);
-    let details = background_view_lines(&details_of(bare("ping x.com"), ""), 60, TALL);
-    for (lines, title) in [(&list, "Background shells"), (&details, "Shell details")] {
+    // am I?".
+    let mut app = a_working_session();
+    for (view, title) in [
+        (BackgroundView::List { selected: 0 }, "Background shells"),
+        (
+            BackgroundView::Earlier { selected: 0 },
+            "Earlier in this session",
+        ),
+        (
+            BackgroundView::Details {
+                id: "bash_1".to_string(),
+            },
+            "Shell details",
+        ),
+    ] {
+        app.background_view = Some(view);
+        let lines = background_view_lines(&app, 60, TALL);
         assert_eq!(plain(&lines[1]).trim(), title);
         assert!(
             wears_the_title_dress(&lines[1]),
@@ -1202,15 +1487,21 @@ fn both_page_titles_wear_the_menus_title_dress() {
 fn the_hidden_cursor_rests_on_the_highlighted_row() {
     // Its siblings' seat, so the caret has a short way to travel when the
     // band closes; it used to park in the band's far corner.
-    let mut app = list_of(&[bare("ping x.com"), bare("sleep 5")]);
+    let seat = |app: &App| {
+        let height = background_view_height(app, 74, 40).unwrap();
+        let (x, y) = cursor_position(Rect::new(0, 0, 74, height), app);
+        (x, height - y)
+    };
+    let mut app = list_of(&[bare("ping x.com"), bare("sleep 5"), bare("true")]);
+    ends(&mut app, 3, Ends::With(0));
     highlighting(&mut app, 1);
-    let height = background_view_height(&app, 74, 40).unwrap();
-    let area = Rect::new(0, 0, 74, height);
-    assert_eq!(cursor_position(area, &app), (2, 5));
+    assert_eq!(seat(&app), (2, 8), "the second shell, over the row below");
+    highlighting(&mut app, 2);
+    assert_eq!(seat(&app), (2, 6), "the finished ones' row");
+    earlier(&mut app, 0);
+    assert_eq!(seat(&app), (2, 6), "a finished shell");
     // The details page highlights nothing: the seat is just past its hint.
     let app = details_of(bare("ping x.com"), "PONG\n");
-    let height = background_view_height(&app, 74, 40).unwrap();
-    let area = Rect::new(0, 0, 74, height);
     let hint = u16::try_from(cols("  x to stop · ← to go back · Esc to close")).unwrap();
-    assert_eq!(cursor_position(area, &app), (hint, height - 2));
+    assert_eq!(seat(&app), (hint, 2));
 }

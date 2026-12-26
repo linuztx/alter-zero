@@ -331,14 +331,22 @@ pub struct Held<T> {
 /// `docs/tools/background.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BackgroundView {
-    /// The shell list ([`App::listed_shells`]): how many run and how many
-    /// have finished, and a selectable row for each. Always over at least one
-    /// in the app: the band opens from the footer indicator, which needs one,
-    /// and a shell that ends stays on the list — the renderer's `No
-    /// background shells` page is the defensive fallback for a band opened
-    /// with an empty list.
+    /// The shells that run ([`App::background`]), a selectable row each, and
+    /// under them the row that opens the finished ones. Never empty in the
+    /// app: the band opens from the footer indicator, which has a shell to
+    /// count, and one that ends goes from its row to that last one — the
+    /// renderer's `No background shells` page is the defensive fallback for a
+    /// band opened with neither.
     List {
-        /// The highlighted row, which follows its shell as shells end.
+        /// The highlighted row: a running shell's index, or one past the last
+        /// for the finished ones' row, a stop once there are any. It stays on
+        /// what it is on as shells start and end.
+        selected: usize,
+    },
+    /// The shells that have finished ([`App::finished_shells`]), a selectable
+    /// row each.
+    Earlier {
+        /// The highlighted row, which follows its shell as others join them.
         selected: usize,
     },
     /// One shell's details: how it stands and its command over its output
@@ -372,22 +380,17 @@ impl App {
     }
 
     /// The shells that ended in this conversation, newest first: what the ↓
-    /// manager lists under the running ones, up to `BG_FINISHED_MAX` of them.
+    /// manager lists as earlier in the session, up to `BG_FINISHED_MAX`.
     #[must_use]
     pub const fn finished_shells(&self) -> &VecDeque<BackgroundShell> {
         &self.finished_shells
     }
 
-    /// Every shell the ↓ manager lists, in its order: the running ones, then
-    /// the finished.
-    pub fn listed_shells(&self) -> impl Iterator<Item = &BackgroundShell> {
-        self.background.iter().chain(&self.finished_shells)
-    }
-
-    /// The listed shell with this registry id, running or finished.
+    /// The shell with this registry id, running or finished.
     #[must_use]
     pub fn background_shell(&self, id: &str) -> Option<&BackgroundShell> {
-        self.listed_shells().find(|shell| shell.id == id)
+        let mut shells = self.background.iter().chain(&self.finished_shells);
+        shells.find(|shell| shell.id == id)
     }
 
     /// The shell the ↓ manager's details page is watching, if that page is
@@ -440,6 +443,14 @@ impl App {
         from_model: bool,
         origin: Option<crate::background::BgOrigin>,
     ) {
+        // It joins just above the finished ones' row, which a highlight there
+        // stays on: `x` must not find a shell nobody chose under it.
+        if let Some(BackgroundView::List { selected }) = &mut self.background_view
+            && *selected == self.background.len()
+            && !self.finished_shells.is_empty()
+        {
+            *selected += 1;
+        }
         self.background.push(BackgroundShell {
             id: id.to_string(),
             command: command.to_string(),
@@ -502,10 +513,10 @@ impl App {
     /// the next safe boundary while a turn is in flight
     /// ([`defer_bg_completion`](App::defer_bg_completion)), else settled at
     /// once. The ↓ manager stays where it is: a details page goes on showing
-    /// its shell, whose end is what it was opened to see, and the list's
-    /// highlight stays on its own. Only the page of the oldest finished
-    /// shell, pushed off the end of the list, goes back to it. `None` for an
-    /// unknown id (already swept — e.g. by `/clear` — so no notice is owed).
+    /// its shell, whose end is what it was opened to see, and a highlight
+    /// stays on its own. Only the page of the oldest finished shell, pushed
+    /// off the end of the list, goes back to it. `None` for an unknown id
+    /// (already swept — e.g. by `/clear` — so no notice is owed).
     pub fn bg_exited(&mut self, id: &str, code: Option<i32>, killed: bool) -> Option<BgCompletion> {
         let index = self.background.iter().position(|shell| shell.id == id)?;
         let mut shell = self.background.remove(index);
@@ -529,24 +540,24 @@ impl App {
         let pushed_off = (self.finished_shells.len() > BG_FINISHED_MAX)
             .then(|| self.finished_shells.pop_back())
             .flatten();
-        let ended = self.background.len();
-        let last = ended + self.finished_shells.len() - 1;
+        let last = self.finished_shells.len() - 1;
         match &mut self.background_view {
+            // Enter and `x` go on meaning the row the user chose. The rows
+            // under the shell that ended are one up, and its own highlight
+            // goes to the last of them, the finished ones', where it is now.
             Some(BackgroundView::List { selected }) => {
-                // Enter and `x` go on meaning the shell the user chose. The
-                // one that ended is the first after the running ones now, and
-                // those it stood above are a row up.
                 if *selected == index {
-                    *selected = ended;
-                } else if (index..=ended).contains(selected) {
+                    *selected = self.background.len();
+                } else if *selected > index {
                     *selected -= 1;
                 }
-                *selected = (*selected).min(last);
             }
+            // It joined them at the top.
+            Some(BackgroundView::Earlier { selected }) => *selected = (*selected + 1).min(last),
             Some(BackgroundView::Details { id })
                 if pushed_off.is_some_and(|shell| shell.id == *id) =>
             {
-                self.background_view = Some(BackgroundView::List { selected: last });
+                self.background_view = Some(BackgroundView::Earlier { selected: last });
             }
             _ => {}
         }
@@ -690,21 +701,27 @@ impl App {
     /// to light and ↓ keeps its history-recall/cursor meaning. The manager
     /// has no hidden keybinding — no count, no way in.
     pub(super) fn background_focusable(&self) -> bool {
-        self.listed_shells().next().is_some()
+        !(self.background.is_empty() && self.finished_shells.is_empty())
             && self.input.is_empty()
             && !self.shell_mode
             && self.command_menu.is_none()
             && self.file_search.is_none()
     }
 
-    /// Open the ↓ manager band on the shell list, dismissing whatever shared
-    /// the composer (the shortcuts band; the pickers own their keys, so they
+    /// Open the ↓ manager band on the shells the footer counts, the running
+    /// ones or once none runs the finished, dismissing whatever shared the
+    /// composer (the shortcuts band; the pickers own their keys, so they
     /// can't be open here) — including the footer highlight the band replaces.
     pub fn open_background_view(&mut self) {
         self.shortcuts_open = false;
         self.backtrack = Backtrack::default();
         self.background_focus = false;
-        self.background_view = Some(BackgroundView::List { selected: 0 });
+        let only_finished = self.background.is_empty() && !self.finished_shells.is_empty();
+        self.background_view = Some(if only_finished {
+            BackgroundView::Earlier { selected: 0 }
+        } else {
+            BackgroundView::List { selected: 0 }
+        });
     }
 
     /// Keys while the footer's shell indicator is lit — the step ↓ takes
@@ -761,10 +778,11 @@ impl App {
 
     /// Keys while the ↓ background manager band is open — it owns **every**
     /// key (routed at the top of [`on_key`](App::on_key)), like the `/model`
-    /// picker. List: ↑/↓ move wrapping at the ends, Enter views the
-    /// highlighted shell, `x` stops it, Esc/Ctrl+C close. Details: ← back to
-    /// the list, Esc/Enter/Space close, `x` stops. On a finished shell `x`
-    /// does nothing. See `docs/tools/background.md`.
+    /// picker. Its lists: ↑/↓ move wrapping at the ends, Enter views what is
+    /// highlighted, `x` stops it. Details: Esc/Enter/Space close, `x` stops.
+    /// `x` does nothing where nothing runs, ← goes back to the page that
+    /// leads here, and Esc/Ctrl+C close from any. See
+    /// `docs/tools/background.md`.
     pub(super) fn on_key_background(&mut self, key: KeyEvent) -> Action {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.close_background_view();
@@ -775,21 +793,21 @@ impl App {
         };
         match view {
             BackgroundView::List { selected } => {
-                let len = self.background.len() + self.finished_shells.len();
+                // The finished ones' row is a stop once there are any.
+                let stops = self.background.len() + usize::from(!self.finished_shells.is_empty());
+                let shell = self.background.get(*selected);
                 match key.code {
-                    KeyCode::Up => *selected = wrap_step(*selected, len, -1),
-                    KeyCode::Down => *selected = wrap_step(*selected, len, 1),
+                    KeyCode::Up => *selected = wrap_step(*selected, stops, -1),
+                    KeyCode::Down => *selected = wrap_step(*selected, stops, 1),
                     KeyCode::Enter => {
-                        let row = *selected;
-                        let chosen = self.listed_shells().nth(row);
-                        if let Some(id) = chosen.map(|shell| shell.id.clone()) {
-                            self.background_view = Some(BackgroundView::Details { id });
+                        if let Some(id) = shell.map(|shell| shell.id.clone()) {
+                            *view = BackgroundView::Details { id };
+                        } else if !self.finished_shells.is_empty() {
+                            *view = BackgroundView::Earlier { selected: 0 };
                         }
                     }
                     KeyCode::Char('x') => {
-                        // The running ones come first, and are all there is
-                        // to stop.
-                        if let Some(shell) = self.background.get(*selected) {
+                        if let Some(shell) = shell {
                             return Action::KillBackground(shell.id.clone());
                         }
                     }
@@ -797,11 +815,36 @@ impl App {
                     _ => {}
                 }
             }
+            BackgroundView::Earlier { selected } => {
+                let len = self.finished_shells.len();
+                match key.code {
+                    KeyCode::Up => *selected = wrap_step(*selected, len, -1),
+                    KeyCode::Down => *selected = wrap_step(*selected, len, 1),
+                    KeyCode::Enter => {
+                        if let Some(shell) = self.finished_shells.get(*selected) {
+                            let id = shell.id.clone();
+                            *view = BackgroundView::Details { id };
+                        }
+                    }
+                    KeyCode::Left => {
+                        let selected = self.background.len();
+                        *view = BackgroundView::List { selected };
+                    }
+                    KeyCode::Esc => self.close_background_view(),
+                    _ => {}
+                }
+            }
             BackgroundView::Details { id } => match key.code {
+                // To its row, wherever that is by now.
                 KeyCode::Left => {
-                    let mut listed = self.background.iter().chain(&self.finished_shells);
-                    let selected = listed.position(|shell| shell.id == *id).unwrap_or(0);
-                    self.background_view = Some(BackgroundView::List { selected });
+                    let mut finished = self.finished_shells.iter();
+                    *view = if let Some(selected) = finished.position(|shell| shell.id == *id) {
+                        BackgroundView::Earlier { selected }
+                    } else {
+                        let mut running = self.background.iter();
+                        let selected = running.position(|shell| shell.id == *id).unwrap_or(0);
+                        BackgroundView::List { selected }
+                    };
                 }
                 KeyCode::Esc | KeyCode::Enter | KeyCode::Char(' ') => self.close_background_view(),
                 KeyCode::Char('x') if self.background.iter().any(|shell| shell.id == *id) => {

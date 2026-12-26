@@ -5,12 +5,13 @@
 smoke_begin
 
 # FINISHED BACKGROUND SHELLS, SAVED AND RESUMED (docs/tools/background.md
-# *Finished shells*). A command that failed in the background and a server
-# still running as the app quits are both on the ↓ manager's list once the
-# conversation is continued: the first as it ended, the second as stopped,
-# each with how long it ran and what it had printed. Each has one record in
-# the rollout, which a quit adds without moving the file's time (`--continue`
-# goes by it), and a second quit writes neither again.
+# *Finished shells*). The list counts them on its last row, whose page lists
+# them. A command that failed in the background and a server still running as
+# the app quits are both on that page once the conversation is continued: the
+# first as it ended, the second as stopped, each with how long it ran and what
+# it had printed. Each has one record in the rollout, which a quit adds without
+# moving the file's time (`--continue` goes by it), and a second quit writes
+# neither again.
 S207="${S}_shellresume"
 SR_SESSIONS="$(mktemp -d "$SMOKE_TMP/shellresume.XXXXXX")"
 SR_WORK="$(work_dir)"
@@ -43,10 +44,22 @@ launch -c "$SR_WORK" "$S207" 90 30 "$SR_APP"
 in_background build.sh
 wait_for 10 "$S207" -F "· 1 shell finished" || fail "the footer does not count the finished shell"
 in_background serve.sh
-# The list opens on the one that runs; its page shows it has started.
+# The list opens on the one that runs, over the row that counts the other.
 keys "$S207" Down
 keys "$S207" Enter
-wait_for 5 "$S207" -F "1 running · 1 finished" || fail "the list does not count both"
+sr_live="$(wait_pane 5 "$S207" -F "Background shells")"
+dump "the list with one running and one finished" "$sr_live"
+expect_has "$sr_live" -E '^  1 running$' "the list does not count the server"
+expect_has "$sr_live" -E '^  ❯ sh serve\.sh +[0-9]+s$' "the server is not the highlighted row"
+expect_has "$sr_live" -E '^    Earlier in this session \(1\)$' "the list does not count the finished build"
+# That row leads to the build, and back; the server's page shows it has started.
+keys "$S207" Down
+wait_for 5 "$S207" -E '^    Last: sh build\.sh · exit 3 · ' || fail "the row does not say how the build ended"
+keys "$S207" Enter
+wait_for 5 "$S207" -E '^  ❯ sh build\.sh +[0-9]+s +✘ exit 3$' || fail "Enter did not open the finished shells"
+keys "$S207" Left
+wait_for 5 "$S207" -F "❯ Earlier in this session (1)" || fail "← did not go back to the row"
+keys "$S207" Up
 keys "$S207" Enter
 wait_for 5 "$S207" -F "listening on 3000" || fail "the server's page does not show its output"
 keys "$S207" Escape
@@ -66,14 +79,14 @@ if [ "$sr_rollout" -nt "$SMOKE_TMP/then" ]; then
 	fail "the quit's record moved the conversation's time"
 fi
 
-# --continue: both on the list, the newest first, and nothing running.
+# --continue: nothing runs, so the manager opens on both, the newest first.
 launch -c "$SR_WORK" "$S207" 90 30 "$SR_APP --continue"
 wait_for 10 "$S207" -F "· 2 shells finished" || fail "the footer does not count the shells that came back"
 keys "$S207" Down
 keys "$S207" Enter
-sr_list="$(wait_pane 5 "$S207" -F "Background shells")"
-dump "the list after a continue" "$sr_list"
-expect_has "$sr_list" -E '^  2 finished$' "the list should count two finished shells and none running"
+sr_list="$(wait_pane 5 "$S207" -F "Earlier in this session")"
+dump "the finished shells after a continue" "$sr_list"
+expect_has "$sr_list" -E '^  2 shells finished$' "their page should count two"
 expect_has "$sr_list" -E '^  ❯ sh serve\.sh +[0-9]+s +✘ stopped$' "the server is not first, as stopped"
 expect_has "$sr_list" -E '^    sh build\.sh +[0-9]+s +✘ exit 3$' "the failed build is not under it"
 keys "$S207" Enter
@@ -83,7 +96,7 @@ expect_has "$sr_server" -E '^  ✘ Stopped after [0-9]+s · ' "the server's page
 expect_has "$sr_server" -F "listening on 3000" "the server's page lost its output"
 expect_lacks "$sr_server" -F "x to stop" "a finished shell offers x to stop"
 keys "$S207" Left
-wait_for 5 "$S207" -F "Background shells" || fail "← did not go back to the list"
+wait_for 5 "$S207" -F "Earlier in this session" || fail "← did not go back to their page"
 keys "$S207" Down
 keys "$S207" Enter
 sr_build="$(wait_pane 5 "$S207" -F "Exit 3 after")"

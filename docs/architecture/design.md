@@ -1547,9 +1547,9 @@ itself and never queries the cursor.)
 
 Rendering is **tick-driven**: visible changes call `frame.schedule_frame()`.
 Background output updates its buffer on every event and requests a draw
-only for the shell whose details are visible. Both of the ↓ manager's pages
-show runtimes, so one with a running shell on it books a draw for when its
-clock next turns (`docs/tools/background.md`). A spinner search with no matches has no
+only for the shell whose details are visible. The ↓ manager shows how long
+each shell has run, so a page of it with a running one books a draw for when
+its clock next turns (`docs/tools/background.md`). A spinner search with no matches has no
 preview to animate.
 The scheduler coalesces a burst of requests into a single draw, rate-limited to
 120 fps (`MIN_FRAME_INTERVAL` = 8.33 ms). A paste / fast-type run is recognised by

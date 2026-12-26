@@ -96,7 +96,7 @@ would take the `/f` + Enter that toggles `/fast`.
       it is, since the conversation goes on here; only a fork of a
       read-only session pauses it (below). Editing or clearing the copy
       leaves the original alone. The background shells that have ended come
-      along too, and stay on the ↓ manager's list
+      along too, and the ↓ manager goes on listing them
       (`docs/tools/background.md`). The thread title comes along, and the
       fork's file names it last, after the history it copies, where the
       `/resume` listing reads it (`docs/screen/thread-title.md`).

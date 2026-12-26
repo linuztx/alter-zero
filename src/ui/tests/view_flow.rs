@@ -514,11 +514,12 @@ fn a_real_move_off_the_details_page_re_signs_the_flow() {
 }
 
 #[test]
-fn the_managers_list_page_never_flows() {
-    // Its runtimes tick, so rows of it in scrollback would go stale or cost a
-    // purge rebuild a second. It sheds down to its title instead, the
-    // `/worktree` page's rule — and so does a Details view whose shell has
-    // gone, which renders the list (`background_view_lines`' fallback).
+fn the_managers_list_pages_never_flow() {
+    // The runtimes tick, so rows of them in scrollback would go stale or cost
+    // a purge rebuild a second. The list sheds down to its title instead, the
+    // `/worktree` page's rule, and the finished shells' page with it — and so
+    // does a Details view whose shell has gone, which renders the list
+    // (`background_view_lines`' fallback).
     let mut app = App::new();
     for i in 0..8 {
         app.bg_started(
@@ -534,8 +535,10 @@ fn the_managers_list_page_never_flows() {
     app.open_background_view();
     for view in [
         BackgroundView::List { selected: 0 },
-        BackgroundView::List { selected: 7 },
         BackgroundView::List { selected: 5 },
+        BackgroundView::List { selected: 6 }, // the finished ones' row
+        BackgroundView::Earlier { selected: 0 },
+        BackgroundView::Earlier { selected: 1 },
         BackgroundView::Details {
             id: "ghost".to_string(),
         },

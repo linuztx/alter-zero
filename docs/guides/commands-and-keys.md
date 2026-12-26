@@ -223,13 +223,14 @@ Other keys and pastes do nothing while the notice is up.
 ## Background shells and agents
 
 **↓** on an empty composer highlights the footer's shell count; **Enter** opens
-the list, the running shells first and then the finished ones. The highlight
-stays on the shell you chose when another one finishes.
+the list of running shells, or of the finished ones once none is running. The
+highlight stays on the shell you chose when another one starts or finishes.
 
 | Where | Keys |
 | --- | --- |
-| The shell list | **↑/↓** choose, **Enter** shows the output, **x** stops a running shell, **Esc** closes |
-| A shell's output | **←** back to the list, **x** stops it, **Esc**, **Enter** or **Space** closes |
+| The shell list | **↑/↓** choose, **Enter** shows the output, **x** stops the shell, **Esc** closes. **Enter** on **Earlier in this session** lists the finished shells |
+| The finished shells | **↑/↓** choose, **Enter** shows the output, **←** back to the shell list, **Esc** closes |
+| A shell's output | **←** back to its list, **x** stops it, **Esc**, **Enter** or **Space** closes |
 | The agent list (**↓** again) | **↑/↓** choose, **Enter** opens the agent's view, **x** stops a running agent or clears a finished one, **Esc** closes |
 | An agent's view | **Enter** sends the agent a message, **Tab** queues one, **Alt+↑** takes the last one back, **Esc** returns to the main conversation |
 
