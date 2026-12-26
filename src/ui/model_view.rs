@@ -213,6 +213,16 @@ pub(super) fn choosing_hint(query: &str, rows: usize, width: u16) -> Line<'stati
 
 /// [`fitted_hint`]'s fit, with the dialect's `separator` between clauses.
 fn fit_clauses(clauses: &[(&str, u8)], separator: &str, width: u16) -> Line<'static> {
+    let room = usize::from(width).saturating_sub(cols(MODEL_INDENT));
+    let kept = kept_clauses(clauses, separator, room);
+    model_placeholder_row(&kept, model_meta_color(), width)
+}
+
+/// `clauses` on one row of `room` columns, the ones that give way first (the
+/// highest rank; `0` never) left out whole until the rest fit — a hint's keys,
+/// or a line of facts. Where even the ones that never do are too wide, the row
+/// is the caller's to cut.
+pub(super) fn kept_clauses(clauses: &[(&str, u8)], separator: &str, room: usize) -> String {
     let mut kept: Vec<(&str, u8)> = clauses.to_vec();
     let text = |kept: &[(&str, u8)]| {
         kept.iter()
@@ -220,7 +230,7 @@ fn fit_clauses(clauses: &[(&str, u8)], separator: &str, width: u16) -> Line<'sta
             .collect::<Vec<_>>()
             .join(separator)
     };
-    while cols(MODEL_INDENT) + cols(&text(&kept)) > usize::from(width) {
+    while cols(&text(&kept)) > room {
         let Some(drop) = kept
             .iter()
             .enumerate()
@@ -232,7 +242,7 @@ fn fit_clauses(clauses: &[(&str, u8)], separator: &str, width: u16) -> Line<'sta
         };
         kept.remove(drop);
     }
-    model_placeholder_row(&text(&kept), model_meta_color(), width)
+    text(&kept)
 }
 
 /// The `(selected+1/total)` counter under a picker's list, hanging under the
@@ -564,7 +574,7 @@ fn lay_beside(
         .collect()
 }
 
-/// A [`StatusListPage`] row's status: a mark and the words for it
+/// A list row's status ([`StatusColumns::row`]): a mark and the words for it
 /// (`✔ enabled`, `◯ unconfigured`), each in its own ink — the check alone is
 /// coloured, being what the eye hunts for down a column of names. One with no
 /// mark is its words (`/logout`'s `API key · in use`); in a column of marks a
@@ -615,9 +625,9 @@ pub(super) struct StatusRow {
     pub description: String,
 }
 
-/// The columns a [`StatusListPage`] seats its rows by: the widest name and
-/// the widest status the whole catalog can show, so no search, scroll or
-/// toggle moves a column.
+/// The columns a [`StatusListPage`] or the `/plugins` list seats its rows by:
+/// the widest name and the widest status the whole catalog can show, so no
+/// search, scroll or toggle moves a column.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct StatusColumns {
     pub name: usize,
@@ -629,26 +639,37 @@ impl StatusColumns {
     /// terminal a recognizable part of the name stays and the mark stands for
     /// its words; a status with no mark has nothing shorter to say, so it
     /// keeps its words and the name gives way — in the column's seat, or in
-    /// the marks' where a blank one lined it up with them.
-    fn row(self, row: &StatusRow, selected: bool, width: u16) -> Line<'static> {
-        let mark = cols(row.status.mark);
+    /// the marks' where a blank one lined it up with them. A row with no
+    /// status at all has the rest of the row for its name.
+    pub fn row(
+        self,
+        name: &str,
+        status: Option<&RowStatus>,
+        selected: bool,
+        width: u16,
+    ) -> Line<'static> {
         let room = usize::from(width).saturating_sub(row_head_cols());
+        let Some(status) = status else {
+            let name = ellipsize(name, room);
+            return clamp_spans(marked_row_head(&name, selected), usize::from(width));
+        };
+        let mark = cols(status.mark);
         let seated = mark == 0
             || room >= self.name.min(SKILLS_MIN_NAME_COLS) + SETTINGS_VALUE_GAP + self.status;
-        let with_words = seated || row.status.mark.trim().is_empty();
-        let (gap, status) = if seated {
+        let with_words = seated || status.mark.trim().is_empty();
+        let (gap, status_cols) = if seated {
             (SETTINGS_VALUE_GAP, self.status)
         } else if with_words {
-            (1, row.status.cols())
+            (1, status.cols())
         } else {
             (1, mark)
         };
-        let name_cols = self.name.min(room.saturating_sub(gap + status));
-        let name = ellipsize(&row.name, name_cols);
+        let name_cols = self.name.min(room.saturating_sub(gap + status_cols));
+        let name = ellipsize(name, name_cols);
         let pad = name_cols - cols(&name) + gap;
         let mut spans = marked_row_head(&name, selected);
         spans.push(Span::raw(" ".repeat(pad)));
-        spans.extend(row.status.spans(with_words));
+        spans.extend(status.spans(with_words));
         clamp_spans(spans, usize::from(width))
     }
 }
@@ -677,12 +698,64 @@ impl ListRows {
     }
 }
 
-/// One row of a [`StatusListPage`]'s list.
+/// One row of a [`grouped_window`].
 #[derive(Clone, Copy)]
 enum Listed {
     Heading(&'static str),
-    /// The page's row of this index.
+    /// The list's row of this index.
     Row(usize),
+}
+
+/// The window of at most `max` rows of a `len`-row list riding the `selected`
+/// one ([`list_window`]): how many rows it hides above, its lines, how many it
+/// hides below. A row `group` names a heading for stands under it, and the
+/// headings are rows of the window too: the heading of a group the window
+/// opens inside takes its first row, so the highlighted row is always under
+/// its own. A heading always has a row under it: it never takes the row of a
+/// group's last entry, and a window that would end on one waits a row for the
+/// two to come in together. Under [`GROUPED_LIST_MIN_ROWS`] rows the headings
+/// are left out: they would be most of the list. `row` paints a row, and only
+/// the ones in the window are.
+pub(super) fn grouped_window(
+    len: usize,
+    group: &dyn Fn(usize) -> Option<&'static str>,
+    row: &dyn Fn(usize) -> Line<'static>,
+    selected: usize,
+    max: usize,
+    width: u16,
+) -> (usize, Vec<Line<'static>>, usize) {
+    let group = |i| group(i).filter(|_| max >= usize::from(GROUPED_LIST_MIN_ROWS));
+    let mut rows = Vec::with_capacity(len);
+    let mut at = 0;
+    let mut above_it = None;
+    for i in 0..len {
+        let heading = group(i);
+        if let Some(heading) = heading.filter(|_| heading != above_it) {
+            rows.push(Listed::Heading(heading));
+        }
+        above_it = heading;
+        if i == selected {
+            at = rows.len();
+        }
+        rows.push(Listed::Row(i));
+    }
+    let (above, range, below) = list_window(rows.len(), at, max);
+    let last = rows[range.clone()].last();
+    let early = usize::from(above > 0 && matches!(last, Some(Listed::Heading(_))));
+    let shown = &mut rows[range.start - early..range.end - early];
+    if let [Listed::Row(first), Listed::Row(_), ..] = *shown
+        && let Some(heading) = group(first)
+    {
+        shown[0] = Listed::Heading(heading);
+    }
+    let lines = shown
+        .iter()
+        .map(|listed| match *listed {
+            Listed::Heading(heading) => group_heading(heading, width),
+            Listed::Row(i) => row(i),
+        })
+        .collect();
+    (above - early, lines, below + early)
 }
 
 /// What a [`StatusListPage`] shows between the preview's title and its
@@ -712,54 +785,20 @@ pub(super) struct StatusListPage<'a> {
 }
 
 impl StatusListPage<'_> {
-    /// The list's window of at most `max` rows riding the `selected` one
-    /// ([`list_window`]): how many rows it hides above, its lines, how many it
-    /// hides below. Rows in groups stand under their headings, which are rows
-    /// of the window too, and the heading of a group the window opens inside
-    /// takes its first row, so the highlighted row is always under its own.
-    /// A heading always has a row under it: it never takes the row of a
-    /// group's last entry, and a window that would end on one waits a row for
-    /// the two to come in together. Under [`GROUPED_LIST_MIN_ROWS`] rows the
-    /// headings are left out: they would be most of the list.
+    /// The list's window of at most `max` rows, under its groups' headings
+    /// ([`grouped_window`]).
     fn window(
         &self,
         selected: usize,
         max: usize,
         width: u16,
     ) -> (usize, Vec<Line<'static>>, usize) {
-        let group = |i: usize| {
-            self.rows[i]
-                .group
-                .filter(|_| max >= usize::from(GROUPED_LIST_MIN_ROWS))
+        let row = |i: usize| {
+            let StatusRow { name, status, .. } = &self.rows[i];
+            self.columns.row(name, Some(status), i == selected, width)
         };
-        let mut rows = Vec::with_capacity(self.rows.len());
-        let mut at = 0;
-        for i in 0..self.rows.len() {
-            if let Some(heading) = group(i).filter(|_| i == 0 || group(i) != group(i - 1)) {
-                rows.push(Listed::Heading(heading));
-            }
-            if i == selected {
-                at = rows.len();
-            }
-            rows.push(Listed::Row(i));
-        }
-        let (above, range, below) = list_window(rows.len(), at, max);
-        let last = rows[range.clone()].last();
-        let early = usize::from(above > 0 && matches!(last, Some(Listed::Heading(_))));
-        let shown = &mut rows[range.start - early..range.end - early];
-        if let [Listed::Row(first), Listed::Row(_), ..] = *shown
-            && let Some(heading) = group(first)
-        {
-            shown[0] = Listed::Heading(heading);
-        }
-        let lines = shown
-            .iter()
-            .map(|row| match *row {
-                Listed::Heading(heading) => group_heading(heading, width),
-                Listed::Row(i) => self.columns.row(&self.rows[i], i == selected, width),
-            })
-            .collect();
-        (above - early, lines, below + early)
+        let group = |i: usize| self.rows[i].group;
+        grouped_window(self.rows.len(), &group, &row, selected, max, width)
     }
 
     /// The page on a terminal `height` rows tall: whole, then its description
@@ -860,7 +899,7 @@ impl StatusListPage<'_> {
     }
 }
 
-/// A group's heading in a [`StatusListPage`]'s list: bold, in the ink of the
+/// A group's heading in a list ([`grouped_window`]): bold, in the ink of the
 /// names under it, on the column of their marker.
 fn group_heading(heading: &str, width: u16) -> Line<'static> {
     let mut line = model_placeholder_row(heading, model_id_color(), width);
@@ -911,7 +950,11 @@ pub(super) fn described_rows(
 }
 
 /// `rows` cut to the first `limit`, the last of them ending on a `…`.
-fn cut_rows(mut rows: Vec<Line<'static>>, limit: usize, width: u16) -> Vec<Line<'static>> {
+pub(super) fn cut_rows(
+    mut rows: Vec<Line<'static>>,
+    limit: usize,
+    width: u16,
+) -> Vec<Line<'static>> {
     if rows.len() <= limit {
         return rows;
     }
