@@ -167,7 +167,7 @@ surprise, the Telemetry rule):
 
 | field | what it is |
 |---|---|
-| `enabled` | the `/settings` **Update check** row's value; `false` by hand is the same as cycling it |
+| `enabled` | the `/settings` **Update check** row's value; `false` by hand is the same as turning it off |
 | `last_check_day` | the last UTC day a request was *attempted* — set at the spawn |
 | `latest` | the newest release the last successful check found, so a launch can announce it without waiting on the network |
 | `notice_day` | the last day the card was shown — the once-a-day bound on the notice itself |
@@ -184,7 +184,7 @@ again, and a newer release is announced again.
 | **no config home** | nothing runs — there is nowhere to remember the day, and a check per launch is not once a day |
 
 The variable **withdraws the `/settings` row** rather than seeding it —
-`false (unavailable)`, refusing to cycle — the Telemetry rule
+`unavailable`, refusing to change — the Telemetry rule
 (`config::update_check_forbidden_by_env` → `SettingAvailability::update_check`):
 an opt-out a keystroke could undo is not one. `ALTER_ZERO_UPDATE_URL` points
 the check (and `alter-zero update`) at another repository root — a fork, or
@@ -297,10 +297,10 @@ install.
 ## The `/settings` row
 
 **Update check** sits above **Telemetry** (`SettingKey::UpdateCheck`), the
-sixteenth row: `true`/`false`, per user (`SessionSettings::update_check` is
+last but one: `on`/`off`, per user (`SessionSettings::update_check` is
 `#[serde(skip)]`, `copy_value` never moves it, `apply_setting` skips the
 `settings.json` write), seeded at bootstrap from `update.json` then the
-environment, `false (unavailable)` without a config home or under the
+environment, `unavailable` without a config home or under the
 variable. Cycling it on takes today's step at once
 (`Session::apply_update_setting` → `update_tick`): a newer release the file
 already knows of is announced, and the day's request is sent when none has

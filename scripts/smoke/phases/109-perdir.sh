@@ -40,7 +40,7 @@ cat >"$PD_CFG/config.json" <<'CONFIG'
 { "provider": "deadend", "model": "pinned-model-a" }
 CONFIG
 # A hooks.json with one harmless handler, so the Hooks row shows its default
-# rather than `false (unavailable)`. PostCompact never fires here: no turn runs.
+# rather than `unavailable`. PostCompact never fires here: no turn runs.
 cat >"$PD_CFG/hooks.json" <<'HOOKS'
 { "hooks": { "PostCompact": [ { "hooks": [ { "type": "command", "command": "true" } ] } ] } }
 HOOKS
@@ -135,8 +135,8 @@ printf '%s\n' "$pd_b_retry" | grep -E "Error retry" || true
 printf '%s\n' "$pd_b_ck" | grep -E "Checkpoints" || true
 printf '%s\n' "$pd_b_hooks" | grep -E "Hooks" || true
 expect_has "$pd_b_retry" -E "Error retry +3" "the first directory's Error retry leaked into the second (expected the default 3)"
-expect_has "$pd_b_ck" -E "Checkpoints +false" "Checkpoints should default to false"
-expect_has "$pd_b_hooks" -E "Hooks +true" "Hooks should default to true"
+expect_has "$pd_b_ck" -E "Checkpoints +◯ off" "Checkpoints should default to off"
+expect_has "$pd_b_hooks" -E "Hooks +✔ on" "Hooks should default to on"
 tmux send-keys -t "$S109B" Escape
 sleep 0.4
 tmux send-keys -t "$S109B" -l "/quit"

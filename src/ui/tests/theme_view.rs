@@ -3,6 +3,7 @@
 use super::*;
 use crate::app::Theme;
 use crate::ui::palette::{active_theme, palette_of};
+use crate::ui::theme::THEME_SEARCH_PLACEHOLDER;
 use crate::ui::theme_view::{theme_menu_rows, theme_view_lines};
 use crate::ui::wrap::cols;
 
@@ -128,7 +129,7 @@ fn the_page_is_titled_and_its_ten_rows_wear_the_pickers_arrow() {
         );
         let search = texts
             .iter()
-            .position(|t| t == "  ❯")
+            .position(|t| t == EMPTY_NAME_SEARCH)
             .expect("the search line");
         assert_eq!(texts[search - 1], "", "a gap over it: {texts:#?}");
         assert_eq!(texts[search + 1], "", "a gap under it: {texts:#?}");
@@ -177,7 +178,7 @@ fn the_page_is_framed_with_search_rows_preview_and_hint() {
         );
         assert_eq!(
             texts[usize::from(THEME_SEARCH_ROW)].trim_end(),
-            "  ❯",
+            EMPTY_NAME_SEARCH,
             "the ❯ search line under the header: {texts:#?}"
         );
         assert!(
@@ -193,9 +194,9 @@ fn the_page_is_framed_with_search_rows_preview_and_hint() {
             "its blurb on the row under it: {texts:#?}"
         );
         assert!(
-            texts.iter().any(|t| t
-                .trim()
-                .starts_with("↑/↓ to navigate · Type to search · Enter to choose")),
+            texts
+                .iter()
+                .any(|t| t.trim_end() == "  ↑/↓ to navigate · Enter to choose · Esc to cancel"),
             "the key hint leads with navigation: {texts:#?}"
         );
         assert!(
@@ -754,7 +755,7 @@ fn an_unmatched_search_collapses_to_placeholder_and_hint() {
             "the placeholder: {texts:#?}"
         );
         assert_eq!(texts[7], "", "one gap under the placeholder: {texts:#?}");
-        assert!(texts[8].contains("↑/↓ to navigate"), "the hint: {texts:#?}");
+        assert_eq!(texts[8], "  Esc to clear", "the hint: {texts:#?}");
         assert!(is_rule(&texts[9]), "{texts:#?}");
     }
 }
@@ -847,7 +848,7 @@ fn a_short_terminal_keeps_the_theme_choices_on_screen() {
         assert!(texts.len() <= usize::from(SHORT), "fits: {texts:#?}");
         assert_eq!(
             texts[usize::from(THEME_SEARCH_ROW)].trim_end(),
-            "  ❯",
+            EMPTY_NAME_SEARCH,
             "the search line under the header: {texts:#?}"
         );
         assert!(
@@ -892,21 +893,21 @@ fn the_compact_page_is_codexs_short_picker() {
     assert!(is_rule(&texts[0]), "{texts:#?}");
     assert_eq!(texts[1], "  Select theme", "the header stays: {texts:#?}");
     assert_eq!(texts[3], "", "{texts:#?}");
-    assert_eq!(texts[4], "  ❯", "the search line: {texts:#?}");
+    assert_eq!(texts[4], EMPTY_NAME_SEARCH, "the search line: {texts:#?}");
     assert_eq!(texts[5], "", "nothing above the first row: {texts:#?}");
     assert!(texts[6].starts_with("  → mocha"), "{texts:#?}");
     assert!(texts[7].starts_with("    macchiato"), "{texts:#?}");
     assert!(texts[8].starts_with("    frappe"), "{texts:#?}");
     assert_eq!(texts[9], "  ↓ 8 more below", "{texts:#?}");
-    assert!(
-        texts[10].starts_with("  ↑/↓ to navigate · Type to search"),
+    assert_eq!(
+        texts[10], "  ↑/↓ to navigate · Enter to choose · Esc to cancel",
         "{texts:#?}"
     );
     assert!(is_rule(&texts[11]), "{texts:#?}");
     // A row shorter, the header yields: the search line hugs the rule.
     let texts = texts_at(&open_app(), NARROW, 11);
     assert_eq!(texts.len(), 9, "{texts:#?}");
-    assert_eq!(texts[1], "  ❯", "the search line: {texts:#?}");
+    assert_eq!(texts[1], EMPTY_NAME_SEARCH, "the search line: {texts:#?}");
     assert_eq!(texts[2], "", "nothing above the first row: {texts:#?}");
     assert!(texts[3].starts_with("  → mocha"), "{texts:#?}");
     assert_eq!(texts[6], "  ↓ 8 more below", "{texts:#?}");
@@ -1051,7 +1052,7 @@ fn the_picker_renders_the_page_its_height_reserves() {
         "the closing rule sits on the last row: {rows:#?}"
     );
     assert!(
-        rows.iter().any(|r| r.trim() == "❯"),
+        rows.iter().any(|r| r.trim_end() == EMPTY_NAME_SEARCH),
         "the search line: {rows:#?}"
     );
     assert!(
@@ -1077,13 +1078,46 @@ fn an_area_shorter_than_the_compact_page_paints_a_rung_whole() {
     let rows: Vec<String> = (0..6)
         .map(|y| row(&buf, y, 80).trim_end().to_string())
         .collect();
-    assert_eq!(rows[0], "  ❯", "the search line opens it: {rows:#?}");
+    assert_eq!(
+        rows[0], EMPTY_NAME_SEARCH,
+        "the search line opens it: {rows:#?}"
+    );
     assert!(rows[1].starts_with("  → mocha"), "{rows:#?}");
     assert!(rows[3].starts_with("    frappe"), "{rows:#?}");
     assert!(rows[4].contains("↑/↓ to navigate"), "the hint: {rows:#?}");
     assert!(
         rows[5].chars().all(|c| c == '─') && !rows[5].is_empty(),
         "the closing rule sits on the last row: {rows:#?}"
+    );
+}
+
+// --- what the field and the hint say ---
+
+#[test]
+fn the_theme_search_field_says_what_it_matches_until_it_is_typed_in() {
+    let mut app = open_app();
+    let field = |app: &App| {
+        theme_view_lines(app, WIDE, TALL)
+            .into_iter()
+            .find(|line| plain(line).starts_with("  ❯"))
+            .expect("the search line")
+    };
+    assert_suggests_a_name_search(&field(&app));
+    assert_caret_on_search_line(&app, &texts(&app, WIDE), WIDE, "");
+    app.theme_picker.as_mut().expect("open").query = "n".to_string();
+    assert_eq!(plain(&field(&app)), "  ❯ n");
+}
+
+#[test]
+fn the_theme_hint_says_what_the_keys_do_now() {
+    assert_choosing_hint(
+        |query, width| {
+            let mut app = open_app();
+            app.theme_picker.as_mut().expect("open").query = query.to_string();
+            let texts = texts(&app, width);
+            texts[texts.len() - 2].trim_end().to_string()
+        },
+        "nord",
     );
 }
 
@@ -1100,7 +1134,7 @@ fn a_tiny_terminal_keeps_the_search_line_and_the_highlighted_theme() {
     for width in [WIDE, NARROW] {
         assert_sheds_to_its_search_line(
             |height| texts_at(&app, width, height),
-            "",
+            THEME_SEARCH_PLACEHOLDER,
             "→ dracula",
             "↑/↓ to navigate",
         );
@@ -1121,7 +1155,7 @@ fn on_seven_rows_the_search_line_sits_under_the_top_rule() {
     let is_rule = |t: &str| !t.is_empty() && t.chars().all(|c| c == '─');
     assert_eq!(texts.len(), 7, "{texts:#?}");
     assert!(is_rule(&texts[0]), "{texts:#?}");
-    assert_eq!(texts[1], "  ❯", "{texts:#?}");
+    assert_eq!(texts[1], EMPTY_NAME_SEARCH, "{texts:#?}");
     assert!(texts[2].starts_with("    onedark"), "{texts:#?}");
     assert!(texts[3].starts_with("  → dracula"), "{texts:#?}");
     assert!(texts[4].starts_with("    nord"), "{texts:#?}");
@@ -1137,7 +1171,7 @@ fn a_tiny_terminal_keeps_what_was_typed_over_no_match() {
         |height| texts_at(&app, WIDE, height),
         "zzz",
         THEME_NO_MATCH_TEXT,
-        "↑/↓ to navigate",
+        "Esc to clear",
     );
     for height in 1..=10 {
         assert_caret_on_search_line(&app, &texts_at(&app, WIDE, height), WIDE, "zzz");

@@ -40,7 +40,7 @@ run `alter-zero update` to check again now. If the file is read-only, a
 successful check still shows the notice, but it may appear again on the
 next launch.
 
-To stop it, set **Update check** to `false` in `/settings`, which is kept for
+To stop it, set **Update check** to `off` in `/settings`, which is kept for
 every directory, or start a run with `ALTER_ZERO_UPDATE_CHECK=0`.
 
 ## Update on Windows

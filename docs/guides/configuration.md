@@ -65,49 +65,53 @@ under `"projects"` in the files above.
 
 ## Change settings
 
-`/settings` lists every setting with its current value. Type to search,
-**Enter** or **Space** steps the highlighted setting to its next value, and
-**Esc** closes. A change applies at once and is kept.
+`/settings` lists every setting with its current value and, for the highlighted
+one, the values it can take: the one in force is lit, and the default is marked.
+Type to search. **←/→** move the highlighted setting along its values, **Enter**
+or **Space** steps it to the next one, and **Esc** closes. A change applies at
+once and is kept.
 
 | Setting | Default | Other values | What it does |
 | --- | --- | --- | --- |
-| Hide thinking | `true` | `false` | Leave out the model's reasoning. Set to `false`, it streams as it arrives, then collapses to a `Thought for …` line that **Ctrl+O** expands |
-| Verbose output | `false` | `true` | Give every read, search, command and scratchpad edit its own cell |
-| Show images | `true` | `false` | Draw pasted screenshots and image reads as pictures |
+| Hide thinking | `on` | `off` | Leave out the model's reasoning. Set to `off`, it streams as it arrives, then collapses to a `Thought for …` line that **Ctrl+O** expands |
+| Verbose output | `off` | `on` | Give every read, search, command and scratchpad edit its own cell |
+| Show images | `on` | `off` | Draw pasted screenshots and image reads as pictures |
 | Image width | `120` | `60`, `80` | Widest picture, in columns |
-| Auto-resize images | `true` | `false` | Shrink large images to fit 2000×2000 before sending them |
-| Animate mascot | `true` | `false` | Let the banner mascot move while the conversation is empty |
-| Thread title | `true` | `false` | Name the conversation on the input box's top border, asking the model after each message you send, and list conversations by that name in `/resume` ([Everyday use](everyday-use.md#the-conversations-title)) |
+| Auto-resize images | `on` | `off` | Shrink large images to fit 2000×2000 before sending them |
+| Animate mascot | `on` | `off` | Let the banner mascot move while the conversation is empty |
+| Thread title | `on` | `off` | Name the conversation on the input box's top border, asking the model after each message you send, and list conversations by that name in `/resume` ([Everyday use](everyday-use.md#the-conversations-title)) |
 | Terminal title | `thread + project` | `thread only`, `off` | Name the terminal tab or window. The default shows just the project until the conversation has a title or while **Thread title** is off |
 | Error retry | `3` | `0`, `1`, `2`, `5`, `10` | Retries for a failed request; `0` also stops waiting for a lost connection |
-| Tools | `true` | `false` | Offer the agent its tools. Off, it can only talk |
+| Tools | `on` | `off` | Offer the agent its tools. Off, it can only talk |
 | Permission mode | `auto` | `manual`, `edit`, `master` | The same switch as **Shift+Tab** |
-| Checkpoints | `false` | `true` | Snapshot files each turn so a rewind restores them |
-| Auto compact | `true` | `false` | Summarize the conversation as the context window fills |
+| Checkpoints | `off` | `on` | Snapshot files each turn so a rewind restores them |
+| Auto compact | `on` | `off` | Summarize the conversation as the context window fills |
 | Auto recap | `30m` | `5m`, `10m`, `1h`, `never` | How long you are away before you are told where the work stands ([Everyday use](everyday-use.md#catch-up-after-a-break)) |
-| Project docs | `true` | `false` | Send the project's `AGENTS.md` with every request |
-| Hooks | `true` | `false` | Run your trusted hooks |
-| Skills | `true` | `false` | Offer the agent your skills |
-| MCP | `true` | `false` | Connect your MCP servers |
-| Image generation | `true` | `false` | Offer image generation, which needs a ChatGPT sign-in |
+| Project docs | `on` | `off` | Send the project's `AGENTS.md` with every request |
+| Hooks | `on` | `off` | Run your trusted hooks |
+| Skills | `on` | `off` | Offer the agent your skills |
+| MCP | `on` | `off` | Connect your MCP servers |
+| Image generation | `on` | `off` | Offer image generation, which needs a ChatGPT sign-in |
 | Tool search | `auto` | `on`, `off` | Leave MCP tool descriptions out of requests until the agent searches for them: `auto` once they outgrow 10,000 tokens or 5% of the context window ([Using MCP servers](using-mcp-servers.md#when-your-servers-have-many-tools)). With a provider that loads tools itself, it also holds back a few built-in helper tools until the agent needs them |
 | Temperature | `default` | `0.0`, `0.3`, `0.5`, `0.7`, `1.0` | Sampling temperature; `default` sends none |
-| Max tool calls | `0` | `5`, `10`, `20`, `50`, `100` | Stop a turn after this many tool calls; `0` means no limit |
+| Max tool calls | `no limit` | `5`, `10`, `20`, `50`, `100` | Stop a turn after this many tool calls |
 | Ask timeout | `10m` | `5m`, `20m`, `30m`, `1h`, `never` | How long a question from the agent waits for you |
-| Show tips | `true` | `false` | A tip under the status line during long turns |
-| Update check | `true` | `false` | The daily check for a new release ([Updating](updating.md#the-update-notice)) |
-| Telemetry | `true` | `false` | The anonymous daily ping ([below](#telemetry)) |
+| Show tips | `on` | `off` | A tip under the status line during long turns |
+| Update check | `on` | `off` | The daily check for a new release ([Updating](updating.md#the-update-notice)) |
+| Telemetry | `on` | `off` | The anonymous daily ping ([below](#telemetry)) |
 
-A value marked `(unavailable)` can't be changed in this session, usually
-because something it needs is missing: checkpoints need `git` and a project
-directory, image generation needs a ChatGPT sign-in, and **Hooks**, **Skills**
-and **MCP** need something configured. Checkpoints are not available on
-native Windows; saving and resuming conversations still works. An environment
-variable that sets a row for one run can also make it unavailable to change.
+A setting that reads `unavailable` can't be changed in this session, and the
+page says why, usually because something it needs is missing: checkpoints need
+`git` and a project directory, image generation needs a ChatGPT sign-in, and
+**Hooks**, **Skills** and **MCP** need something configured. Checkpoints are not
+available on native Windows; saving and resuming conversations still works. An
+environment variable that sets a row for one run can also make it unavailable to
+change.
 
 Settings are stored in `~/.alter-zero/settings.json`. Its top-level keys are
 the defaults a new directory starts from, and `projects` holds each
-directory's choices. Edit the top-level keys by hand to change the defaults:
+directory's choices. In the file, on and off are `true` and `false`. Edit the
+top-level keys by hand to change the defaults:
 
 ```json
 {
@@ -293,7 +297,7 @@ the country the request came from, but not the IP address. Your prompts,
 files, paths, keys, models and usage are never sent. A notice explains this
 before the first ping, and print-mode runs never send it.
 
-To turn it off, set **Telemetry** to `false` in `/settings`, which is kept for
+To turn it off, set **Telemetry** to `off` in `/settings`, which is kept for
 every directory, or set `ALTER_ZERO_TELEMETRY=0` or `DO_NOT_TRACK=1`.
 [`TELEMETRY.md`](../../TELEMETRY.md) shows the exact payload, how to check it
 yourself, and what the daily update check sends.

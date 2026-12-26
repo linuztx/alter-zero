@@ -78,7 +78,7 @@ widened for the split.
 | `resume.rs` | The `/resume` picker. |
 | `model_picker.rs` | The inline `/model` picker. |
 | `login.rs` | The inline `/login` onboarding and `/logout` picker and confirmation. |
-| `settings.rs` | The inline `/settings` menu: its search and selection, the rows derived from the live session, and the cycle Enter/Space performs (`docs/config/settings.md`). |
+| `settings.rs` | The inline `/settings` menu: its search and selection, the rows derived from the live session, and the changes ←/→ and Enter/Space make (`docs/config/settings.md`). |
 | `hooks_menu.rs` | The `/hooks` browser's level stack and key map (`docs/extensions/hooks-menu.md`). |
 | `skills_menu.rs` | The `/skills` menu — `/settings`' twin over the discovered skills, each turned on or off (`docs/extensions/skills.md`). |
 | `mcp_menu.rs` | The `/mcp` manager's page walk (servers → server → tools → tool, and the same two pages for its prompts), its auth page and client form (`docs/extensions/mcp.md`). |
@@ -157,8 +157,8 @@ widened for the split.
 | `worktree_view.rs` | The `/worktree` page — the menu, the checkout list over the highlighted one's details, a checkout's actions, the removal's question, the waits between — and its shedding ladder (`docs/sessions/worktree.md`). |
 | `effort_view.rs` | The `/effort` slider — the gradient track filled up to the knob, each level named under its stop, the default tagged, the knob's level described — and its shedding ladder (`docs/slash-commands/effort.md`). |
 | `context_usage_view.rs` | The read-only `/context` page — the window bar, the legend with the highlighted category's parts beside or under it, the provider's usage rows and cache meter, and its shedding ladder (`docs/context/context-usage.md`). |
-| `secrets_view.rs` | The `/secrets` page — the list by placeholder with a fixed mask, the form with the value masked in the builder — and the form's caret seat (`docs/slash-commands/secrets.md`). |
-| `plugins_view.rs` | The `/plugins` page — the list a search-line picker under the ask modal's chip strip of tabs, with its shedding ladder; a plugin's page the `/mcp` server page's twin (its field rows, borrowed); the add page's field with its caret; the confirmation; the job line (`docs/extensions/plugins.md`). |
+| `secrets_view.rs` | The `/secrets` page — the names, with the highlighted secret's placeholder, fixed mask and context beside them; the form, its value masked in the builder — and the form's caret seat (`docs/slash-commands/secrets.md`). |
+| `plugins_view.rs` | The `/plugins` page — the list a search-line picker in `/settings`' groups under the ask modal's chip strip of tabs, the highlighted row described beside it, with its shedding ladder; a plugin's page the `/mcp` server page's twin (its field rows, borrowed); the add page's field with its caret; the confirmation; the job line (`docs/extensions/plugins.md`). |
 | `usage_view.rs` | The read-only `/usage` page — a section per subscription, one bar length for the page's meters, `limit reached`, the reset countdowns and local times and what a narrow row gives up, the highlighted subscription's link, the freshness, and its shedding ladder (`docs/slash-commands/usage.md`). |
 | `settings_view.rs` | The inline `/settings` menu (`docs/config/settings.md`). |
 | `skills_view.rs` | The inline `/skills` menu (`docs/extensions/skills.md`). |
@@ -176,7 +176,7 @@ widened for the split.
 | `classifier_view.rs` | The Ctrl+D view's classifier page body (`docs/tools/permissions.md`). |
 | `context_view.rs` | The Ctrl+D context-debug overlay. |
 | `diff_view.rs` | The `/diff` workbench: a file navigator beside a numbered unified patch (`docs/slash-commands/diff.md`). |
-| `model_view.rs` | The inline `/model` picker, and the kit every page is built from: the header, search line, window, detail, hint and shedding ladder, and `StatusListPage`, the one list `/skills`, `/login` and `/logout` show (`docs/architecture/view-flow.md`). |
+| `model_view.rs` | The inline `/model` picker, and the kit every page is built from: the header, search line, window, detail, hint and shedding ladder, and `StatusListPage`, the one list `/skills`, `/settings`, `/login` and `/logout` show (`docs/architecture/view-flow.md`). |
 | `login_view.rs` | The `/login` flow's pages — its two questions, its three lists, the sign-in, key and server pages — and `/logout`'s list and confirmation (`docs/llm/llm.md`, `docs/providers/copilot.md`, `docs/providers/logout.md`). |
 | `resume_view.rs`, `background_view.rs` | The session picker and the manager band. |
 | `permission_view.rs` | The tool-permission modal (`docs/tools/permissions.md`). |

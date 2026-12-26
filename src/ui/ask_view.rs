@@ -16,7 +16,7 @@ use crate::app::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, as
 use crate::ask::{AskOption, AskQuestion};
 
 use super::layout::{FieldRows, field_rows, text_field_width};
-use super::model_view::list_window;
+use super::model_view::{chip, list_window};
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize, spans_cols, wrap_output};
 use super::*;
@@ -109,9 +109,6 @@ fn hint_row(pairs: &[(&str, &str)]) -> Line<'static> {
 /// `✔`. A lone question shows just its own chip, no arrows.
 fn chip_strip(prompt: &AskPrompt, width: u16) -> Line<'static> {
     let dim = Style::new().fg(ask_chip_color());
-    let current = Style::new()
-        .fg(ask_chip_current_fg())
-        .bg(ask_chip_current_bg());
     let mut spans = vec![Span::raw(ASK_INDENT)];
     if prompt.has_submit_tab() {
         spans.push(Span::styled(ASK_ARROW_LEFT, dim));
@@ -130,19 +127,12 @@ fn chip_strip(prompt: &AskPrompt, width: u16) -> Line<'static> {
         let header = Some(question.header.trim())
             .filter(|h| !h.is_empty())
             .map_or_else(|| format!("Question {}", i + 1), str::to_string);
-        let text = format!(" {mark} {header} ");
-        spans.push(Span::styled(
-            text,
-            if prompt.tab == i { current } else { dim },
-        ));
+        spans.push(chip(&format!("{mark} {header}"), prompt.tab == i));
     }
     if prompt.has_submit_tab() {
         spans.push(Span::raw(ASK_CHIP_GAP));
-        let text = format!(" {ASK_CHIP_SUBMIT} Submit ");
-        spans.push(Span::styled(
-            text,
-            if prompt.on_submit_tab() { current } else { dim },
-        ));
+        let submit = format!("{ASK_CHIP_SUBMIT} Submit");
+        spans.push(chip(&submit, prompt.on_submit_tab()));
         spans.push(Span::raw(ASK_CHIP_GAP));
         spans.push(Span::styled(ASK_ARROW_RIGHT, dim));
     }

@@ -94,7 +94,7 @@ ask() {
 cycle_row() {
 	local sess="$1" want="$2"
 	submit "$sess" "/settings"
-	wait_for 5 "$sess" -F "Type to search" || fail "/settings did not open"
+	wait_for 5 "$sess" -F "Search by name or description" || fail "/settings did not open"
 	type_text "$sess" "schemas"
 	wait_for 5 "$sess" -F "(1/1)" || fail "typing 'schemas' did not narrow /settings to its row"
 	keys "$sess" Space
@@ -112,7 +112,7 @@ wait_for 15 "$S190" -F "fixture · ✔ connected · 1 tool" || fail "the MCP ser
 keys "$S190" Escape
 wait_for 5 "$S190" -E '^❯' || fail "/mcp did not close"
 submit "$S190" "/settings"
-wait_for 5 "$S190" -F "Type to search" || fail "/settings did not open"
+wait_for 5 "$S190" -F "Search by name or description" || fail "/settings did not open"
 type_text "$S190" "schemas"
 row="$(wait_pane 5 "$S190" -F "(1/1)")" || fail "typing 'schemas' did not narrow /settings to its row"
 dump "the Tool search row" "$row"

@@ -59,7 +59,7 @@ layout (`docs/rendering/theme.md`):
   Select mascot
   The startup banner's art — saved for this directory
 
-  ❯
+  ❯ Search by name or description
 
   → crest ✓     Crest
     bloom       A crested hatchling flaring its frill
@@ -68,7 +68,7 @@ layout (`docs/rendering/theme.md`):
     skiter      ▝▜▄███▄▛▘  ~/alter-zero
     (1/6)         ▘▘ ▝▝    / commands  @ files  ? shortcuts
 
-  ↑/↓ to navigate · Type to search · Enter to choose · Esc to cancel
+  ↑/↓ to navigate · Enter to choose · Esc to cancel
 ────────────────────────────────────────────────────────────────────────────────
 ```
 
@@ -79,7 +79,7 @@ On a narrower one the same preview stacks under the list:
   Select mascot
   The startup banner's art — saved for this directory
 
-  ❯
+  ❯ Search by name or description
 
   → crest ✓
     bloom
@@ -95,7 +95,7 @@ On a narrower one the same preview stacks under the list:
   ▝▜▄███▄▛▘  ~/alter-zero
     ▘▘ ▝▝    / commands  @ files  ? shortcuts
 
-  ↑/↓ to navigate · Type to search · Enter to choose …
+  ↑/↓ to navigate · Enter to choose · Esc to cancel
 ──────────────────────────────────────────────────────
 ```
 
@@ -103,10 +103,11 @@ Deliberately the `/theme` picker's layout — the picker family's page
 (`docs/architecture/view-flow.md` *A picker's page*): a `Select mascot` title over a dim
 line saying the choice is saved for this directory
 (`docs/config/per-directory-state.md`), the same inline frame and `❯`
-type-to-search (matching names *and* descriptions), the rows with the
-family's `→` and the bold name on the selection under the `❯`, every other
-row indented under it, a five-row window — so the six mascots window by one
-row — over the `(n/total)` counter, and a hint led by the navigation
+search field, whose dim text says what typing there matches, names *and*
+descriptions, the rows with the family's `→` and the bold name on the
+selection under the `❯`, every other row indented under it, a five-row
+window — so the six mascots window by one row — over the `(n/total)`
+counter, and a hint led by the navigation
 — around the one thing a mascot picker exists for: a **live banner
 preview**. It is built by the *same* `ui::header` builder the startup banner
 uses (`header_lines_for(app, mascot, width)`, at the preview column's width),
@@ -169,17 +170,20 @@ of blank lines mid-frame. It is the `/model` picker's placeholder rule
 
   No matching mascots
 
-  ↑/↓ to navigate · Type to search · Enter to choose · Esc to cancel
+  Esc to clear
 ────────────────────────────────────────────────────────────────────────────────
 ```
 
-Keys: ↑/↓ move, **wrapping at the ends** (the shared `wrap_step` grammar
-every menu follows); PageUp/PageDown/Home/End jump (clamping); printable
-keys filter (Backspace pops); **Enter or Space chooses and closes**; Esc
-clears the query first, then closes; Ctrl+C closes. The picker owns every key while open (routed at
-the top of `App::on_key`, before the composer's global Ctrl+C/Ctrl+O), and
-a paste goes into the search (`docs/input/paste.md`). It works
-**mid-turn** like `/settings` — it only replaces the composer, and the
+Keys: ↑/↓ move, **wrapping at the ends** (the shared `wrap_step` grammar every
+menu follows); PageUp/PageDown/Home/End jump (clamping); printable keys filter
+(Backspace pops); **Enter or Space chooses and closes**; Esc clears the query
+first, then closes; Ctrl+C closes. The hint names what they do now
+(`model_view::choosing_hint`, shared with `/theme` and `/spinner`): no arrows
+over a single match, no Enter over none, `Esc to clear` while anything is
+typed. That typing searches is said by the field. The picker owns every key
+while open (routed at the top of `App::on_key`, before the composer's global
+Ctrl+C/Ctrl+O), and a paste goes into the search (`docs/input/paste.md`). It
+works **mid-turn** like `/settings` — it only replaces the composer, and the
 streaming strip keeps its rows above it.
 
 On a terminal too short for the page (fifteen rows beside the list,
@@ -192,13 +196,13 @@ the search line, the highlighted mascot and the hint stay on screen.
 
 ```
 ──────────────────────────────────────────────────────────
-  ❯
+  ❯ Search by name or description
 
   → crest ✓
     bloom
     sprout
   ↓ 3 more below
-  ↑/↓ to navigate · Type to search · Enter to choose · Es…
+  ↑/↓ to navigate · Enter to choose · Esc to cancel
 ──────────────────────────────────────────────────────────
 ```
 

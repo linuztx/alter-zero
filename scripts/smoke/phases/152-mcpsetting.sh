@@ -46,7 +46,7 @@ stopped() { [ -n "$(find "$MCP_DIR" -name 'stopped.*')" ]; }
 cycle_mcp_row() {
 	local sess="$1" want="$2"
 	submit "$sess" "/settings"
-	wait_for 5 "$sess" -F "Type to search" || fail "/settings did not open"
+	wait_for 5 "$sess" -F "Search by name or description" || fail "/settings did not open"
 	type_text "$sess" "/mcp"
 	wait_for 5 "$sess" -F "(1/1)" || fail "typing '/mcp' did not narrow /settings to its row"
 	keys "$sess" Space
@@ -83,10 +83,10 @@ keys "$S152" q
 wait_for 5 "$S152" -E '^❯' || fail "q did not close Ctrl+D"
 
 # 2. Cycled off.
-cycle_mcp_row "$S152" "false"
+cycle_mcp_row "$S152" "off"
 off_row="$(pane "$S152")"
 dump "/settings after Space on the MCP row" "$off_row"
-expect_has "$off_row" -E "MCP +false" "the MCP row did not read false after Space"
+expect_has "$off_row" -E "MCP +◯ off" "the MCP row did not read off after Space"
 poll 5 stopped || fail "turning MCP off did not stop the server (its stdin never closed)"
 close_settings "$S152"
 keys "$S152" C-d
@@ -129,7 +129,7 @@ expect_eq "$(started)" "$launched" "a session with MCP off launched the server a
 close_mcp "$S152"
 
 # 4. Cycled back on: the server connects again.
-cycle_mcp_row "$S152" "true"
+cycle_mcp_row "$S152" "on"
 close_settings "$S152"
 open_mcp "$S152"
 back_list="$(wait_pane 15 "$S152" -F "fixture · ✔ connected · 1 tool")"
@@ -145,11 +145,11 @@ launched="$(started)"
 # 5. ALTER_ZERO_MCP=0 seeds the row off for one run and saves nothing.
 launch "$S152" 100 36 "env ALTER_ZERO_MCP=0 $CFG_ENV_NOHIST ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN"
 submit "$S152" "/settings"
-wait_for 5 "$S152" -F "Type to search" || fail "/settings did not open"
+wait_for 5 "$S152" -F "Search by name or description" || fail "/settings did not open"
 type_text "$S152" "/mcp"
 env_row="$(wait_pane 5 "$S152" -F "(1/1)")"
 dump "/settings under ALTER_ZERO_MCP=0" "$env_row"
-expect_has "$env_row" -E "MCP +false" "ALTER_ZERO_MCP=0 did not seed the MCP row off"
+expect_has "$env_row" -E "MCP +◯ off" "ALTER_ZERO_MCP=0 did not seed the MCP row off"
 close_settings "$S152"
 sleep 1
 expect_eq "$(started)" "$launched" "ALTER_ZERO_MCP=0 still launched the server"
@@ -184,14 +184,14 @@ dump "/mcp over the waiting project server" "$waiting"
 expect_has "$waiting" -F "projsrv · ⚠ awaiting review" "the project server is not listed waiting for the review"
 expect_has "$waiting" -F "MCP is off for this session" "/mcp did not say MCP is off"
 close_mcp "$S152"
-cycle_mcp_row "$S152" "true"
+cycle_mcp_row "$S152" "on"
 review="$(wait_pane 5 "$S152" -F "Select any you wish to enable.")" ||
 	fail "turning MCP on did not ask about the server waiting for the review"
 dump "the review MCP asked for" "$review"
 expect_has "$review" -F "projsrv · stdio" "the review does not list the waiting server"
 expect_eq "$(project_started)" "0" "the project server ran before the review answered"
 keys "$S152" Enter
-wait_for 5 "$S152" -F "Type to search" || fail "the review did not hand back to /settings"
+wait_for 5 "$S152" -F "Changes apply at once" || fail "the review did not hand back to /settings"
 close_settings "$S152"
 open_mcp "$S152"
 enabled="$(wait_pane 15 "$S152" -F "projsrv · ✔ connected · 1 tool")"

@@ -6,8 +6,8 @@ peeled it out of the stream (`llm::thinking::ThinkingSplitter`), wrapped it in
 — counting its tokens so the tally kept ticking, and showing nothing but a
 `· Thinking for 12s` clause in the status line.
 
-With the `/settings` **Hide thinking** row set to `false` it **streams live**,
-then **collapses** (the row is `true` by default, which leaves only the
+With the `/settings` **Hide thinking** row set to `off` it **streams live**,
+then **collapses** (the row is `on` by default, which leaves only the
 count and the clause — *The flag*, below):
 
 ```
@@ -343,7 +343,7 @@ rather than each keeping a copy.
 ## The flag
 
 The display follows `SessionSettings::show_thinking()`, the inverse of the
-`/settings` **Hide thinking** row (`docs/config/settings.md`), which is `true`
+`/settings` **Hide thinking** row (`docs/config/settings.md`), which is `on`
 until a directory turns it off. `ALTER_ZERO_SHOW_THINKING` seeds the row for
 one run (`tui::config::apply_setting_overrides`): `0`, `false`, `no` or `off`
 hides the thinking, any other value shows it, unset leaves the saved value or

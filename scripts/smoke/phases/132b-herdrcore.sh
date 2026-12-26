@@ -186,7 +186,7 @@ wait_for 5 "${S132B}_screen" -F "─ Permission demo ─" || fail "Screen hid th
 submit "${S132B}_screen" "/settings"
 wait_for 5 "${S132B}_screen" -F "Enter/Space to change" || fail "Screen hid the settings menu"
 tmux send-keys -t "${S132B}_screen" -l "title"
-wait_for 5 "${S132B}_screen" -E "Terminal title +off \(unavailable\)" || fail "Screen offered a terminal title"
+wait_for 5 "${S132B}_screen" -E "Terminal title +– unavailable" || fail "Screen offered a terminal title"
 tmux send-keys -t "${S132B}_screen" C-c
 wait_for 5 "${S132B}_screen" -F "─ Permission demo ─" || fail "the settings menu did not close"
 submit "${S132B}_screen" "/quit"

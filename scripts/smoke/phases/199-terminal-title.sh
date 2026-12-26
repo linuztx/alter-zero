@@ -43,7 +43,7 @@ wait_summaries 30 "$S199" 1 -S -300 >/dev/null || fail "the turn never finished"
 submit "$S199" "/settings"
 wait_for 5 "$S199" -F "Enter/Space to change" || fail "no settings menu"
 tmux send-keys -t "$S199" -l "title"
-wait_for 5 "$S199" -E "→ Thread title +true" || fail "no thread title setting"
+wait_for 5 "$S199" -E "→ Thread title +✔ on" || fail "no thread title setting"
 tmux send-keys -t "$S199" Down
 wait_for 5 "$S199" -E "→ Terminal title +thread \+ project" || fail "no terminal title setting"
 tmux send-keys -t "$S199" Enter

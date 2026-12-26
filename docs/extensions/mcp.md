@@ -223,7 +223,7 @@ will — and offers only **Disable**, and **Enable** on a disabled one leaves
 it `◯ off`, to connect once MCP is back on. No Reconnect and no sign-in,
 since neither could do anything.
 
-The row reads `false (unavailable)` when no server is declared anywhere (the
+The row reads `unavailable` when no server is declared anywhere (the
 **Skills** rule: nothing to connect). The startup review asks nothing about
 a project's servers while MCP is off — nothing could run — and turning the
 row on over servers that wait for it opens the review's servers page then,

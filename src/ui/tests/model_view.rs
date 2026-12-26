@@ -1474,3 +1474,27 @@ fn a_narrow_terse_hint_gives_up_whole_clauses_and_keeps_the_closing_key() {
     // Only a terminal too narrow for the closing key alone cuts it.
     assert_eq!(plain(&terse_hint_row(TERSE, 8)), "  esc c…");
 }
+
+// --- the chip every strip draws ---
+
+#[test]
+fn a_chip_lights_up_only_while_it_is_the_current_one() {
+    // The ask modal's tabs and the /plugins page's marketplaces: the text
+    // with a column either side of it, on the accent when the keys act on it
+    // and dim when they don't.
+    use crate::ui::model_view::chip;
+    use crate::ui::theme::{ask_chip_color, ask_chip_current_bg, ask_chip_current_fg};
+    let (lit, idle) = (chip("Installed (2)", true), chip("Installed (2)", false));
+    assert_eq!(lit.content, " Installed (2) ");
+    assert_eq!(
+        idle.content, lit.content,
+        "lighting one never moves a strip"
+    );
+    assert_eq!(
+        lit.style,
+        Style::new()
+            .fg(ask_chip_current_fg())
+            .bg(ask_chip_current_bg())
+    );
+    assert_eq!(idle.style, Style::new().fg(ask_chip_color()));
+}

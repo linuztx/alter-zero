@@ -1,5 +1,6 @@
 //! The inline `/settings` menu: the open picker's search + selection, the rows
-//! it derives from the live session, and the cycle its Enter/Space performs.
+//! it derives from the live session, and the changes its ←/→ and Enter/Space
+//! make.
 //!
 //! The sibling of [`super::model_picker`] — same inline shape, same
 //! own-every-key rule — over the pure [`crate::settings`] model. Its rows are
@@ -9,7 +10,7 @@
 use super::views::TOOL_VIEW_PAGE;
 use super::*;
 
-use crate::settings::{SettingAvailability, SettingKey};
+use crate::settings::{SettingAvailability, SettingChoice, SettingKey};
 
 /// How many rows PageUp/PageDown move the menu (the `/model` picker's page).
 const SETTINGS_PAGE: usize = TOOL_VIEW_PAGE;
@@ -21,13 +22,22 @@ pub struct SettingRow {
     pub key: SettingKey,
     /// The left column — the setting's name.
     pub label: &'static str,
-    /// The right column — its **effective** value, `(unavailable)`-suffixed
-    /// when this session can't run the feature at all.
+    /// The right column — its value, or `unavailable` when this session can't
+    /// run the feature at all.
     pub value: String,
-    /// The line shown under the list while this row is highlighted.
+    /// What the setting does, shown while this row is highlighted.
     pub description: &'static str,
-    /// Whether Enter/Space actually cycles it.
+    /// Whether ←/→ and Enter/Space actually change it.
     pub available: bool,
+}
+
+/// How a key moves the highlighted setting along the values it offers.
+#[derive(Debug, Clone, Copy)]
+enum Change {
+    /// Enter and Space: the next one, from the last back to the first.
+    Cycle,
+    /// → and ←: one along the strip, stopping at its ends.
+    Step { forward: bool },
 }
 
 /// The open `/settings` menu's state (`None` on [`App`] when closed).
@@ -54,14 +64,14 @@ impl App {
 
     /// Mutable access for the boundary's startup seed (the file + the
     /// `ALTER_ZERO_*` overrides) — the pure key handling goes through the
-    /// menu's own `cycle_selected_setting`.
+    /// menu's own `change_selected_setting`.
     pub const fn settings_mut(&mut self) -> &mut crate::settings::SessionSettings {
         &mut self.settings
     }
 
     /// Inject what this host can actually run (the `set_clock` pattern): a
-    /// feature the boundary can't serve shows `(unavailable)` and refuses to
-    /// cycle. See `docs/config/settings.md`.
+    /// feature the boundary can't serve reads `unavailable` and refuses to
+    /// change. See `docs/config/settings.md`.
     pub const fn set_setting_availability(&mut self, availability: SettingAvailability) {
         self.settings.availability = availability;
     }
@@ -113,6 +123,13 @@ impl App {
             .collect()
     }
 
+    /// The values `key` offers, the one in force and the app's default
+    /// marked ([`SessionSettings::choices`](crate::settings::SessionSettings::choices)).
+    #[must_use]
+    pub fn setting_choices(&self, key: SettingKey) -> Vec<SettingChoice> {
+        self.settings.choices(key, self.permission_mode())
+    }
+
     /// The highlighted row, if the menu is open and the query matches
     /// something.
     #[must_use]
@@ -121,55 +138,53 @@ impl App {
         self.setting_rows().into_iter().nth(picker.selected)
     }
 
-    /// Enter/Space: advance the highlighted setting and tell the loop what to
-    /// re-apply.
+    /// Enter/Space and ←/→: move the highlighted setting the way `change` says
+    /// and tell the loop what to re-apply.
     ///
-    /// Two knobs don't belong to the pure blob and route elsewhere:
-    /// **Permission mode** returns the existing [`Action::SetPermissionMode`]
-    /// (one state, two doors — Shift+Tab's path mirrors the gate, sweeps the
-    /// covered requests and persists the project entry), and an *unavailable*
-    /// setting explains itself with a toast rather than silently doing
-    /// nothing. Everything else moves here and the boundary applies it
+    /// Two kinds of row don't belong to the pure blob and route elsewhere: an
+    /// *unavailable* setting says why it can't change with a toast rather than
+    /// silently doing nothing, and **Permission mode** returns the existing
+    /// [`Action::SetPermissionMode`] (one state, two doors — Shift+Tab's path
+    /// mirrors the gate, sweeps the covered requests and persists the project
+    /// entry). Everything else moves here and the boundary applies it
     /// ([`Action::SettingChanged`]).
-    fn cycle_selected_setting(&mut self) -> Action {
+    fn change_selected_setting(&mut self, change: Change) -> Action {
         let Some(row) = self.highlighted_setting() else {
             return Action::None;
         };
-        if row.key == SettingKey::PermissionMode {
-            return self.toggle_permission_mode();
-        }
         if !row.available {
-            // Phrased around the label rather than after it, so it reads for a
-            // singular row and a plural one alike ("Can't change Checkpoints…"
-            // / "…Permission mode…"), and closed on what would make the row
-            // available where that is something the user can do.
-            return Action::Toast(match row.key.unavailable_reason() {
-                Some(reason) => format!("Can't change {} in this session — {reason}", row.label),
-                None => format!("Can't change {} in this session", row.label),
-            });
+            return Action::Toast(row.key.refusal());
         }
-        if self.settings.cycle(row.key) {
-            // Every call is its own cell now: the reads the open group was
-            // holding are rendered by the rebuild the row triggers — and the
-            // other way, the reads a running turn committed as cells become
-            // the open group it holds (docs/tools/tool-groups.md).
-            if row.key == SettingKey::Verbose {
-                if self.settings.verbose {
-                    self.drop_tool_group();
-                } else {
-                    self.hold_trailing_group();
-                }
+        let changed = match (row.key, change) {
+            (SettingKey::PermissionMode, Change::Cycle) => return self.toggle_permission_mode(),
+            (SettingKey::PermissionMode, Change::Step { forward }) => {
+                return self.step_permission_mode(forward);
             }
-            Action::SettingChanged(row.key)
-        } else {
-            Action::None
+            (key, Change::Cycle) => self.settings.cycle(key),
+            (key, Change::Step { forward }) => self.settings.step(key, forward),
+        };
+        if !changed {
+            return Action::None;
         }
+        // Every call is its own cell now: the reads the open group was holding
+        // are rendered by the rebuild the row triggers — and the other way,
+        // the reads a running turn committed as cells become the open group it
+        // holds (docs/tools/tool-groups.md).
+        if row.key == SettingKey::Verbose {
+            if self.settings.verbose {
+                self.drop_tool_group();
+            } else {
+                self.hold_trailing_group();
+            }
+        }
+        Action::SettingChanged(row.key)
     }
 
     /// Keys while the inline `/settings` menu is open. The `/model` picker's
-    /// grammar, plus **Space** as a second cycle key — which is why a plain
-    /// space never reaches the search. Owns **every** key while open (routed
-    /// at the top of [`on_key`]).
+    /// grammar, plus ←/→ along the highlighted setting's values and **Space**
+    /// as a second cycle key — which is why a plain space never reaches the
+    /// search. Owns **every** key while open (routed at the top of
+    /// [`on_key`]).
     ///
     /// [`on_key`]: App::on_key
     pub(super) fn on_key_settings(&mut self, key: KeyEvent) -> Action {
@@ -193,7 +208,13 @@ impl App {
             KeyCode::End => picker.selected = last,
             // Enter and Space both cycle — the menu stays open so several
             // knobs can be set in one visit.
-            KeyCode::Enter | KeyCode::Char(' ') => return self.cycle_selected_setting(),
+            KeyCode::Enter | KeyCode::Char(' ') => {
+                return self.change_selected_setting(Change::Cycle);
+            }
+            // The search is only ever typed at its end, so the arrows are the
+            // values' to take.
+            KeyCode::Left => return self.change_selected_setting(Change::Step { forward: false }),
+            KeyCode::Right => return self.change_selected_setting(Change::Step { forward: true }),
             KeyCode::Esc => {
                 if picker.query.is_empty() {
                     self.close_settings();

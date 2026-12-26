@@ -159,16 +159,16 @@ tm_open_row
 tm_menu="$(tmux capture-pane -t "$S115" -p)"
 echo "==== Phase 115: /settings filtered to the Telemetry row ===="
 printf '%s\n' "$tm_menu"
-if ! printf '%s' "$tm_menu" | grep -qE "Telemetry +true"; then
-	tm_fail "the Telemetry row did not read true"
+if ! printf '%s' "$tm_menu" | grep -qE "Telemetry +✔ on"; then
+	tm_fail "the Telemetry row did not read on"
 fi
 tmux send-keys -t "$S115" Space
 sleep 0.5
 tm_toggled="$(tmux capture-pane -t "$S115" -p)"
 echo "==== Phase 115: after Space on the Telemetry row ===="
 printf '%s\n' "$tm_toggled"
-if ! printf '%s' "$tm_toggled" | grep -qF "Telemetry: false"; then
-	tm_fail "no 'Telemetry: false' toast after Space"
+if ! printf '%s' "$tm_toggled" | grep -qF "Telemetry: off"; then
+	tm_fail "no 'Telemetry: off' toast after Space"
 fi
 if [ "$(tm_field "$TM_CFG/home/telemetry.json" enabled)" != "false" ]; then
 	tm_fail "telemetry.json did not record enabled: false"
@@ -189,7 +189,7 @@ sleep 0.3
 tm_quit
 
 # (c) DO_NOT_TRACK=1 against a fresh config home: nothing is minted, shown or
-# sent, and the row reads false for the run.
+# sent, and the row is unavailable for the run.
 tmux new-session -d -s "$S115" -x 100 -y 30 "$TM_BASE DO_NOT_TRACK=1 ALTER_ZERO_CONFIG_DIR=$TM_CFG/dnt $BIN"
 sleep 1.5
 tm_dnt="$(tmux capture-pane -t "$S115" -p -S -40)"
@@ -205,11 +205,11 @@ tm_open_row
 tm_dnt_row="$(tmux capture-pane -t "$S115" -p)"
 echo "==== Phase 115: the row under DO_NOT_TRACK=1 ===="
 printf '%s\n' "$tm_dnt_row"
-# UNAVAILABLE, not merely false: an opt-out a keystroke could undo is not an
-# opt-out. The row used to be seeded false but stay cyclable, so Space wrote
+# UNAVAILABLE, not merely off: an opt-out a keystroke could undo is not an
+# opt-out. The row used to be seeded off but stay cyclable, so Space wrote
 # `enabled: true` and sent a ping under DO_NOT_TRACK=1 — with the disclosure
 # never shown, since only the launch path committed it (docs/distribution/telemetry.md).
-if ! printf '%s' "$tm_dnt_row" | grep -qE "Telemetry +false \\(unavailable\\)"; then
+if ! printf '%s' "$tm_dnt_row" | grep -qE "Telemetry +– unavailable"; then
 	tm_fail "the Telemetry row is not unavailable under DO_NOT_TRACK=1"
 fi
 tmux send-keys -t "$S115" Space
@@ -220,7 +220,7 @@ printf '%s\n' "$tm_dnt_after"
 if ! printf '%s' "$tm_dnt_after" | grep -qF "Can't change Telemetry"; then
 	tm_fail "Space on the forbidden row did not refuse with a toast"
 fi
-if printf '%s' "$tm_dnt_after" | grep -qE "Telemetry +true"; then
+if printf '%s' "$tm_dnt_after" | grep -qE "Telemetry +✔ on"; then
 	tm_fail "DO_NOT_TRACK=1 was cycled around from inside the app"
 fi
 if [ -e "$TM_CFG/dnt/telemetry.json" ]; then

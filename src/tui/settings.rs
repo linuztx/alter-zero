@@ -433,13 +433,15 @@ impl Session<'_> {
                 &settings,
             );
         }
-        // Read back after the arm: what the row shows now, which a refusal
-        // above has changed.
-        let value = self
-            .app
-            .settings()
-            .value_text(key, self.app.permission_mode());
-        self.toast(format!("{}: {value}", key.label()), ToastKind::Info);
+        // What the row shows now, or, for one that went unavailable under the
+        // change, what changing it again would say.
+        let said = if refused {
+            key.refusal()
+        } else {
+            let mode = self.app.permission_mode();
+            format!("{}: {}", key.label(), settings.value_text(key, mode))
+        };
+        self.toast(said, ToastKind::Info);
         // Turned on, a config problem MCP kept quiet about while it was off
         // is said now — after the row's own toast, which it outranks.
         if key == SettingKey::Mcp && settings.mcp_active() {

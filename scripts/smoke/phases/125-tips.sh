@@ -138,15 +138,15 @@ note "/settings → Show tips turns the row off, per user"
 type_text "$S125" "/settings"
 sleep 0.3
 keys "$S125" Enter
-wait_for 3 "$S125" -F "Type to search" || fail "/settings did not open"
+wait_for 3 "$S125" -F "Search by name or description" || fail "/settings did not open"
 type_text "$S125" "tips"
-menu="$(wait_pane 3 "$S125" -E "Show tips +true")"
+menu="$(wait_pane 3 "$S125" -E "Show tips +✔ on")"
 dump "/settings filtered to the Show tips row" "$menu"
-expect_has "$menu" -E "Show tips +true" "the Show tips row does not read true on a fresh config"
+expect_has "$menu" -E "Show tips +✔ on" "the Show tips row is not on with a fresh config"
 keys "$S125" Space
-toggled="$(wait_pane 3 "$S125" -F "Show tips: false")"
+toggled="$(wait_pane 3 "$S125" -F "Show tips: off")"
 dump "after Space on the Show tips row" "$toggled"
-expect_has "$toggled" -F "Show tips: false" "no 'Show tips: false' toast after Space"
+expect_has "$toggled" -F "Show tips: off" "no 'Show tips: off' toast after Space"
 # Esc clears the typed query, a second one closes the menu.
 keys "$S125" Escape
 sleep 0.2

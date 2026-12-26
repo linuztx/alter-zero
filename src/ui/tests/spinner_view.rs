@@ -5,6 +5,7 @@ use crate::app::{STATUS_VERBS, Spinner, Theme, VERB_ROTATION};
 use crate::ui::palette::palette_of;
 use crate::ui::spinner::spinner_spans;
 use crate::ui::spinner_view::{spinner_menu_rows, spinner_view_lines};
+use crate::ui::theme::SPINNER_SEARCH_PLACEHOLDER;
 use crate::ui::wrap::cols;
 
 /// A standard terminal: wide enough for the side-by-side page.
@@ -120,7 +121,7 @@ fn the_page_is_titled_and_its_five_rows_wear_the_pickers_arrow() {
         );
         let search = texts
             .iter()
-            .position(|t| t == "  ❯")
+            .position(|t| t == EMPTY_NAME_SEARCH)
             .expect("the search line");
         assert_eq!(texts[search + 1], "", "a gap under it: {texts:#?}");
         let first = search + 2;
@@ -157,7 +158,7 @@ fn the_page_is_framed_with_search_rows_preview_and_hint() {
             "the title sits straight under the top rule: {texts:#?}"
         );
         assert_eq!(
-            texts[4], "  ❯",
+            texts[4], EMPTY_NAME_SEARCH,
             "the ❯ search line under the header: {texts:#?}"
         );
         for name in ["helix", "sparkle", "gravity", "heartbeat", "comet"] {
@@ -184,7 +185,7 @@ fn the_page_is_framed_with_search_rows_preview_and_hint() {
         assert!(
             texts
                 .iter()
-                .any(|t| t.trim().starts_with("↑/↓ to navigate · Type to search")),
+                .any(|t| t == "  ↑/↓ to navigate · Enter to choose · Esc to cancel"),
             "the key hint leads with navigation: {texts:#?}"
         );
         assert!(
@@ -636,7 +637,7 @@ fn an_unmatched_search_collapses_to_placeholder_and_hint() {
         "the placeholder: {texts:?}"
     );
     assert_eq!(texts[7], "", "one gap under the placeholder: {texts:?}");
-    assert!(texts[8].contains("Type to search"), "the hint: {texts:?}");
+    assert_eq!(texts[8], "  Esc to clear", "the hint: {texts:?}");
     assert!(is_rule(&texts[9]), "{texts:?}");
 }
 
@@ -764,7 +765,7 @@ fn a_short_terminal_keeps_the_spinner_choices_on_screen() {
         assert_eq!(texts.len(), 12, "the compact page: {texts:#?}");
         assert!(is_rule(&texts[0]), "{texts:#?}");
         assert_eq!(texts[1], "  Select spinner", "the header: {texts:#?}");
-        assert_eq!(texts[4], "  ❯", "the search line: {texts:#?}");
+        assert_eq!(texts[4], EMPTY_NAME_SEARCH, "the search line: {texts:#?}");
         assert_eq!(texts[5], "  ↑ 3 more above", "{texts:#?}");
         assert!(texts[6].starts_with("    sparkle"), "{texts:#?}");
         assert!(
@@ -844,6 +845,36 @@ fn the_cursor_sits_on_the_compact_spinner_search_line() {
     }
 }
 
+// --- what the field and the hint say ---
+
+#[test]
+fn the_spinner_search_field_says_what_it_matches_until_it_is_typed_in() {
+    let mut app = open_app();
+    let field = |app: &App| {
+        spinner_view_lines(app, WIDE, TALL)
+            .into_iter()
+            .find(|line| plain(line).starts_with("  ❯"))
+            .expect("the search line")
+    };
+    assert_suggests_a_name_search(&field(&app));
+    assert_caret_on_search_line(&app, &texts(&app, WIDE), WIDE, "");
+    app.spinner_picker.as_mut().expect("open").query = "c".to_string();
+    assert_eq!(plain(&field(&app)), "  ❯ c");
+}
+
+#[test]
+fn the_spinner_hint_says_what_the_keys_do_now() {
+    assert_choosing_hint(
+        |query, width| {
+            let mut app = open_app();
+            app.spinner_picker.as_mut().expect("open").query = query.to_string();
+            let texts = texts(&app, width);
+            texts[texts.len() - 2].trim_end().to_string()
+        },
+        "helix",
+    );
+}
+
 // --- a terminal shorter than the compact page keeps the search line ---
 
 #[test]
@@ -852,7 +883,7 @@ fn a_tiny_terminal_keeps_the_spinner_search_line() {
     for width in [WIDE, NARROW] {
         assert_sheds_to_its_search_line(
             |height| page_at(&app, width, height),
-            "",
+            SPINNER_SEARCH_PLACEHOLDER,
             "→ gravity",
             "Enter to choose",
         );
@@ -866,6 +897,6 @@ fn a_tiny_terminal_keeps_the_spinner_search_line() {
         |height| page_at(&app, 80, height),
         "zzz",
         "No matching spinners",
-        "Enter to choose",
+        "Esc to clear",
     );
 }

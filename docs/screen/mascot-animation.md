@@ -1119,7 +1119,7 @@ a tmux window with `monitor-activity` on flags each blink, and a terminal
 set to jump to the bottom on output (xterm's default) does so while you are
 scrolled up reading something older.
 
-- **`/settings` → Animate mascot** (`true` / `false`), on until a directory
+- **`/settings` → Animate mascot** (`on` / `off`), on until a directory
   turns it off, persisted with that directory's other settings
   (`docs/config/settings.md`). It is read by the frame that poses the banner, so
   off puts the mascot back to rest on the very next draw and on picks the

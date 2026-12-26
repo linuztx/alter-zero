@@ -1180,15 +1180,6 @@ fn the_device_seat_does_not_move_when_the_code_arrives() {
 }
 
 // --- the lists: `/skills`' page over accounts, keys and servers (docs/llm/llm.md) ---
-
-/// The foreground of the first span of `line` containing `needle`.
-fn span_fg(line: &Line, needle: &str) -> Option<ratatui::style::Color> {
-    line.spans
-        .iter()
-        .find(|s| s.content.contains(needle))
-        .and_then(|s| s.style.fg)
-}
-
 /// The row of a built `/login` page whose text contains `needle`.
 fn page_row(onboarding: &KeyOnboarding, width: u16, needle: &str) -> Line<'static> {
     crate::ui::login_view::key_onboarding_lines(onboarding, width, 200)

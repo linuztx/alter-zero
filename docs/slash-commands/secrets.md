@@ -283,50 +283,80 @@ placeholders (`SubagentConfig::briefing_for`).
 ## The page
 
 ```
-──────────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────────────────────────
   Secrets
-  Credentials the agent uses by placeholder. The values stay out of
-  the conversation, the screen and the model's context.
+  Credentials the agent uses but never sees
 
-  ❯ <secret:ROOT_PASSWORD>    ••••••••  Root password for staging
-    <secret:VENICE_API_KEY>   ••••••••
+  ❯ ROOT_PASSWORD     <secret:ROOT_PASSWORD>  ••••••••
+    VENICE_API_KEY    Root password for staging
     + Add a secret
 
-  Enter edit · n new · c copy placeholder · d delete · Esc close
-──────────────────────────────────────────────────────────────────
+  ↑↓ navigate  enter edit  n new  c copy placeholder  d delete  esc close
+────────────────────────────────────────────────────────────────────────────────
 ```
 
-The list shows every secret's placeholder, a **fixed** eight-dot mask — never
-one dot per character, which would put the length on screen — and its
-context. The last row adds one. `d` asks before deleting (the hint row turns
-red: `Delete <secret:NAME>? d again to confirm`), `c` copies the
-placeholder to the clipboard to paste into a message.
+The list is the `/skills` page's: the names in one column, and the highlighted
+secret described beside them, or under them on a terminal too narrow for both
+(`model_view::PreviewLayout`). It has no search line, so its marker is a menu's
+`❯`. The description is the **placeholder**, which the agent writes and `c`
+copies; a **fixed** eight-dot mask, never one dot per character, which would
+put the length on screen; and the **context**, whole. A secret without one says
+what that means: `No context, so the agent is told only the name`.
+
+Every secret used to have all of that on a row of its own. The placeholders
+said `<secret:` down the whole list and pushed the contexts to the right, where
+each was cut to the columns that were left.
+
+A name is cut on a `…` past thirty columns (`SECRETS_PREVIEW_NAME_MAX`), and is
+whole in its placeholder, which wraps where one row can't hold it; the mask then
+goes, having no row to share. The last row adds a secret, and says what one is
+for. On an empty store it is the only row, and its description names the
+placeholder to expect.
+
+**Deleting asks first**, in the hint's row, so that nothing on the page moves:
+
+```
+  Delete ROOT_PASSWORD? Its value can't be recovered  d delete  esc keep
+```
+
+A second `d` deletes. Esc and Enter only take the question back: Esc used to
+close the page on it, and Enter to open the form. Any other key takes it back
+and then does what it always does. A narrow row leaves out the warning, never
+the keys.
 
 The form:
 
 ```
+────────────────────────────────────────────────────────────────────────────────
   New secret
+  The agent is told the name and the context, never the value
 
-  Name     ❯ ROOT_PASSWORD
-             Use it as <secret:ROOT_PASSWORD>
-  Value      ••••••••••
-  Context    Root password for the staging box
+  ❯ Name     ROOT_PASSWORD
+    Value    Type or paste the value
+    Context  Optional: what it is for
 
-  Enter next · Tab/↑↓ move · Esc back
+  The agent uses it as <secret:ROOT_PASSWORD>
+
+  tab/↑↓ move  enter next  esc back
+────────────────────────────────────────────────────────────────────────────────
 ```
 
-- **Name** normalizes as it is typed — `root password` becomes
-  `ROOT_PASSWORD` — and previews the placeholder under itself.
+It is a field a row, as the `/mcp` client form is, the focused one lit. One line
+under the fields is about the focused one, and a refusal — a taken name, a value
+under four characters — takes that line in red, with the focus moved to the
+field at fault. The placeholder had a row under the name instead, which pushed
+the other two fields down as the first letter was typed.
+
+- **Name** normalizes as it is typed: `root password` becomes `ROOT_PASSWORD`.
+  The line under the fields shows the placeholder it makes.
 - **Value** shows one dot per character typed, capped at the field's width,
   so a keystroke is visible without the value being readable; a paste goes
   in whole, surrounding whitespace trimmed on save. Editing an existing
-  secret starts it **empty** — `leave empty to keep the current value` — so
+  secret starts it **empty** — `Leave empty to keep the current value` — so
   the value is never loaded back into the interface at all.
 - **Context** is free text, told to the agent beside the placeholder.
 - Enter moves to the next field and saves from the last; Tab, Shift+Tab, ↑
-  and ↓ move; Esc returns to the list; Ctrl+C closes the page. A refusal —
-  a taken name, a value under four characters — shows in red under the
-  fields and moves the focus to the field at fault.
+  and ↓ move; Esc returns to the list; Ctrl+C closes the page.
 
 The page is the composer-replacing family's (`docs/architecture/view-flow.md`): an
 `Option<SecretsPage>` on `App`, built as lines by `ui::secrets_view_lines`
@@ -337,24 +367,32 @@ otherwise put a pasted value into the hidden draft. It works mid-turn: a
 save rebinds the next tool call at once (the registry is shared) and the
 reminder at the next turn.
 
-The list lists every secret, so a long one is taller than a short terminal,
+### On a short terminal
+
+The list shows every secret, so a long one is taller than a short terminal,
 and bottom-anchoring it flowed the title and the first secrets — the
-highlighted one among them — off the top. So the list takes the rows it may
-have and builds the first page that fits them (`docs/architecture/view-flow.md` *A page
-that sheds rows before it flows*): the whole list; then the header over a
-three-row window of the list riding the selection, between the `↑ N more
-above` and `↓ N more below` slots, each slot standing in for the blank row
-the whole page puts there; then that window without the title and the blurb
-— and without the slots, since the `↑` one would then sit straight under
-the top rule and hug it blank while nothing is hidden above
-(`docs/architecture/view-flow.md` *The frame hugs its content*), the window and the hint
-the page's two blocks.
-The masks stay in one column as the window scrolls, since the column is
-sized off every secret. An empty store has only its add row, so its short
-page just drops the header and lets the empty note say what a secret is
-for. The hint stays on every page, and the form needs none of this: its
-focused field already sits near the bottom, where anchoring keeps it.
-`smoke.sh` Phase 139 opens the list on 12 rows.
+highlighted one among them — off the top. So it builds the first page that
+fits the rows it may have (`docs/architecture/view-flow.md` *A page that sheds
+rows before it flows*):
+
+1. the whole page;
+2. the description cut: to the list's own rows beside it, or to one row of
+   context under it;
+3. under the list, no description;
+4. the header over a window of the list riding the highlight, between the
+   `↑ N more above` and `↓ N more below` slots, as many rows as fit and three at
+   the least, as `/worktree`'s list does. Beside it the description stays;
+5. the compact pages' ladder, the title in the seat of a picker's search line,
+   down to the title alone.
+
+So nothing of the list ever flows. The names and the description keep their
+columns as the window scrolls, since the list's column is sized off every
+secret. `smoke.sh` Phase 139 opens the list on 12 rows.
+
+The form sheds its words and keeps its fields: the line under them goes first,
+unless it is a refusal, which is why nothing was saved; then the line under the
+title; then the title. Its three fields, its hint and its rules need seven rows,
+and on a terminal shorter than that its top flows like any page's.
 
 ## Persistence
 

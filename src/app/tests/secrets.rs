@@ -308,6 +308,29 @@ fn d_asks_before_it_deletes() {
 }
 
 #[test]
+fn esc_and_enter_keep_the_secret_a_delete_asks_about() {
+    // The question's own row says `esc keep`, so Esc answers it rather than
+    // closing the page, and an Enter pressed at it neither deletes nor opens
+    // the form: nothing happens to the secret but by a second `d`.
+    for answer in [KeyCode::Esc, KeyCode::Enter] {
+        let mut app = secrets_app(&[("TOKEN", "")]);
+        app.on_key(key(KeyCode::Char('d')));
+        assert_eq!(app.on_key(key(answer)), Action::None, "{answer:?}");
+        assert_eq!(page(&app).confirm_delete, None, "{answer:?}");
+        assert!(page(&app).form.is_none(), "{answer:?}");
+        // The question gone, `d` asks again and the keys mean what they did.
+        assert_eq!(app.on_key(key(KeyCode::Char('d'))), Action::None);
+        assert!(page(&app).confirm_delete.is_some());
+        app.on_key(key(answer));
+    }
+    let mut app = secrets_app(&[("TOKEN", "")]);
+    app.on_key(key(KeyCode::Char('d')));
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::CloseSecretsPage);
+    assert!(app.secrets_page.is_none());
+}
+
+#[test]
 fn nothing_to_delete_or_copy_on_the_add_row() {
     let mut app = secrets_app(&[]);
     assert_eq!(app.on_key(key(KeyCode::Char('d'))), Action::None);

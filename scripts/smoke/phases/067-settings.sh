@@ -5,111 +5,103 @@
 smoke_begin
 
 # the `/settings` MENU (docs/config/settings.md). The session's knobs —
-# until now environment variables you had to know about before launch — listed
-# in the `/model` picker's inline frame, searchable, each cycled with
-# Enter/Space. Drive it end to end: open it from the palette, check the frame
-# and the value column, search, cycle a value, confirm the toast, and close
-# back to the composer. Then a SECOND process against the same config home
-# must show the changed value — the file persisted it.
+# until now environment variables you had to know about before launch — on the
+# page /skills and /login share: listed in groups, each with its value, and
+# the highlighted one's choices beside it. Drive it end to end: open it from
+# the palette, read the page, search, change a value with each of its keys,
+# confirm the toast, and close back to the composer. Then a SECOND process
+# against the same config home must show the changed value — the file
+# persisted it.
 S67="${S}_settings"
 SET_CFG="$(mktemp -d)"
 APP_SET="env -u ALTER_ZERO_SHOW_THINKING ALTER_ZERO_TELEMETRY=0 ALTER_ZERO_PROJECT_CONFIG=0 ALTER_ZERO_CONFIG_DIR=$SET_CFG ALTER_ZERO_CHECKPOINTS=0 ALTER_ZERO_HISTORY_FILE=/dev/null ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN"
 launch "$S67" 90 30 "$APP_SET"
 # The palette lists it (a bare `/set` token filters to it).
-tmux send-keys -t "$S67" -l "/set"
-sleep 0.4
-settings_palette="$(tmux capture-pane -t "$S67" -p)"
-echo "==== Phase 67: the palette filtered to /settings ===="
-printf '%s\n' "$settings_palette"
-expect_has "$settings_palette" -F "Open settings menu" "/settings is missing from the slash-command palette"
-tmux send-keys -t "$S67" Enter
-sleep 0.6
-settings_open="$(tmux capture-pane -t "$S67" -p)"
-echo "==== Phase 67: the settings menu open ===="
-printf '%s\n' "$settings_open"
-# The header, then only rows that are ALWAYS in the opening window: the list
-# is capped at SETTINGS_MENU_MAX_ROWS (five) and scrolls with the selection,
-# so the tail rows do not show on open. Same lesson the counter below already
-# learned — pinning something that grows with each new feature fails here
-# instead of in that feature's own phase. A row past the window is reached the
-# way a user reaches it: the type-to-search this phase drives next.
-for expect in "Settings" "Changes take effect at once and persist across sessions" \
-	"Hide thinking" "Auto-resize images" \
-	"Type to search · Enter/Space to change · Esc to cancel"; do
-	expect_has "$settings_open" -F "$expect" "the settings menu is missing '$expect'"
+type_text "$S67" "/set"
+palette="$(wait_pane 5 "$S67" -F "Open settings menu")" ||
+	fail "/settings is missing from the slash-command palette"
+dump "the palette filtered to /settings" "$palette"
+sleep "$SMOKE_TYPE_SETTLE"
+keys "$S67" Enter
+opened="$(wait_pane 5 "$S67" -F "Enter/Space to change")" || fail "/settings did not open"
+dump "the settings menu open" "$opened"
+for expect in "Settings" "Changes apply at once and are saved for this directory" \
+	"❯ Search by name or description" \
+	"↑/↓ to navigate · ←/→ or Enter/Space to change · Esc to close"; do
+	expect_has "$opened" -F "$expect" "the settings menu is missing '$expect'"
 done
-expect_lacks "$settings_open" -F "Error retry" "the opening window shows more than its five rows"
-# …and a row below the window is still reachable by search (proving the cap
-# hides rows rather than dropping them).
-tmux send-keys -t "$S67" -l "max tool"
-sleep 0.4
-settings_tail="$(tmux capture-pane -t "$S67" -p)"
-echo "==== Phase 67: searched for a row past the window ===="
-printf '%s\n' "$settings_tail"
-expect_has "$settings_tail" -F "Max tool calls" "a setting past the visible window is unreachable by search"
-# Clear the query so the search assertions below start from the full list.
-for _ in $(seq 1 8); do tmux send-keys -t "$S67" BSpace; done
-sleep 0.4
-expect_has "$settings_open" -E "^  → Hide thinking +true" "the first row is not marked, under the search prompt, with its value in the value column"
-# The counter's SHAPE, not a hard-coded total: this phase is about the menu
-# chrome, and pinning the row count made every later feature that adds a knob
-# fail here instead of in its own phase (the Hooks row did exactly that).
-expect_has "$settings_open" -E "\(1/[0-9]+\)" "the (n/total) counter never showed"
-# Type-to-search narrows to one row; Enter cycles it and toasts the new value.
-tmux send-keys -t "$S67" -l "retry"
-sleep 0.4
-settings_search="$(tmux capture-pane -t "$S67" -p)"
-echo "==== Phase 67: searched for 'retry' ===="
-printf '%s\n' "$settings_search"
-expect_has "$settings_search" -F "(1/1)" "the search did not narrow the list to the one match"
-expect_lacks "$settings_search" -F "Hide thinking" "the search left non-matching settings listed"
-tmux send-keys -t "$S67" Enter
-sleep 0.5
-settings_cycled="$(tmux capture-pane -t "$S67" -p)"
-echo "==== Phase 67: after Enter cycled the value ===="
-printf '%s\n' "$settings_cycled"
-expect_has "$settings_cycled" -E "Error retry +5" "Enter did not cycle Error retry from 3 to 5"
+# Only what is ALWAYS in the opening window: the first group's heading and
+# its first row, with the preview beside them. The counter's SHAPE, not a
+# hard-coded total: this phase is about the menu chrome, and pinning the row
+# count made every later feature that adds a knob fail here instead of in its
+# own phase (the Hooks row did exactly that).
+expect_has "$opened" -E '^  Display +Hide thinking *$' "the first group has no heading, or the highlighted setting is not named beside the list"
+expect_has "$opened" -E '^  → Hide thinking +✔ on +on \(default\) +off *$' "the first row is not marked, under the search prompt, with its value and the values it offers"
+expect_has "$opened" -E '^    \(1/[0-9]+\)' "the (n/total) counter never showed"
+expect_lacks "$opened" -F "Error retry" "the opening window shows more than its nine rows"
+# Type-to-search narrows to one row, reaching one past the window (the cap
+# hides rows, it doesn't drop them), and lists it with no heading.
+type_text "$S67" "retry"
+found="$(wait_pane 5 "$S67" -F "(1/1)")" || fail "the search did not narrow the list to the one match"
+dump "searched for 'retry'" "$found"
+expect_has "$found" -E '^  → Error retry +3 +Error retry *$' "the match is not listed with its value"
+expect_has "$found" -E '\(1/1\) +0 +1 +2 +3 \(default\) +5 +10 *$' "the values a setting offers are not shown"
+expect_lacks "$found" -F "Hide thinking" "the search left non-matching settings listed"
+expect_lacks "$found" -E '^  Agent *$' "the search's one match still stands under a heading"
+# ← and → walk the values, Enter goes on to the next one, and each toasts it.
+keys "$S67" Left
+wait_for 5 "$S67" -E "→ Error retry +2 " || fail "← did not move Error retry from 3 back to 2"
+keys "$S67" Right
+wait_for 5 "$S67" -E "→ Error retry +3 " || fail "→ did not move Error retry on to 3"
+keys "$S67" Enter
+cycled="$(wait_pane 5 "$S67" -E "→ Error retry +5 ")" || fail "Enter did not cycle Error retry from 3 to 5"
+dump "after Enter cycled the value" "$cycled"
+expect_has "$cycled" -F "Error retry: 5" "the change was not confirmed with a toast above the page"
+# A row that is the user's own says its change reaches every directory.
+keys "$S67" Escape
+wait_for 5 "$S67" -F "Search by name or description" || fail "Esc did not clear the search"
+type_text "$S67" "tips"
+wait_for 5 "$S67" -F "are saved for every directory" || fail "a per-user setting does not say how far its change reaches"
+keys "$S67" Escape
+wait_for 5 "$S67" -F "Search by name or description" || fail "Esc did not clear the search"
+# One this session can't change says why, offers no change, and refuses it.
+type_text "$S67" "/mcp"
+refused="$(wait_pane 5 "$S67" -F "(1/1)")" || fail "typing '/mcp' did not narrow /settings to its row"
+dump "a setting that can't be changed" "$refused"
+expect_has "$refused" -E '^  → MCP +– unavailable +MCP *$' "the MCP row is not unavailable with no server configured"
+expect_has "$refused" -F "Unavailable — no MCP server is configured" "an unavailable setting does not say why"
+expect_lacks "$refused" -F "to change" "the hint offers to change a setting that can't be"
+keys "$S67" Enter
+wait_for 5 "$S67" -F "Can't change MCP: no MCP server is configured" || fail "changing an unavailable setting was not refused with a toast"
 # Esc clears the query, a second Esc closes back to the composer.
-tmux send-keys -t "$S67" Escape
-sleep 0.3
-tmux send-keys -t "$S67" Escape
-sleep 0.5
-settings_closed="$(tmux capture-pane -t "$S67" -p)"
-echo "==== Phase 67: closed back to the composer ===="
-printf '%s\n' "$settings_closed"
-expect_lacks "$settings_closed" -F "Enter/Space to change" "Esc did not close the settings menu"
-expect_has "$settings_closed" -F "Error retry: 5" "the change was not confirmed with a toast above the box"
-expect_has "$settings_closed" -F "❯" "the composer did not come back"
-tmux send-keys -t "$S67" -l "/quit"
-tmux send-keys -t "$S67" Enter
-sleep 0.6
-tmux kill-session -t "$S67" 2>/dev/null
+keys "$S67" Escape
+wait_for 5 "$S67" -F "Search by name or description" || fail "Esc did not clear the search"
+keys "$S67" Escape
+closed="$(wait_pane 5 "$S67" -E '^❯')" || fail "the composer did not come back"
+dump "closed back to the composer" "$closed"
+expect_lacks "$closed" -F "Enter/Space to change" "Esc did not close the settings menu"
+submit "$S67" "/quit"
+wait_gone 5 "$S67" || fail "the app did not exit on /quit"
 
 # It PERSISTED: the file records only what changed, and a fresh process against
 # the same config home opens the menu already showing it.
 if [ ! -f "$SET_CFG/settings.json" ]; then
 	fail "no settings.json was written to the config home"
 elif ! grep -q '"error_retry": *5' "$SET_CFG/settings.json"; then
-	echo "==== Phase 67: settings.json ===="
-	cat "$SET_CFG/settings.json"
+	dump "settings.json" "$(cat "$SET_CFG/settings.json")"
 	fail "settings.json does not record the changed value"
 elif grep -q 'hide_thinking\|auto_compact' "$SET_CFG/settings.json"; then
-	echo "==== Phase 67: settings.json ===="
-	cat "$SET_CFG/settings.json"
+	dump "settings.json" "$(cat "$SET_CFG/settings.json")"
 	fail "settings.json records values the user never changed (defaults must stay off the wire)"
 fi
 S67B="${S}_settings2"
 launch "$S67B" 90 30 "$APP_SET"
-tmux send-keys -t "$S67B" -l "/settings"
-sleep 0.3
-tmux send-keys -t "$S67B" Enter
-sleep 0.6
+submit "$S67B" "/settings"
+wait_for 5 "$S67B" -F "Enter/Space to change" || fail "/settings did not open in the second process"
 # Error retry sits past the opening window: search for it, as a user would.
-tmux send-keys -t "$S67B" -l "retry"
-sleep 0.4
-settings_restored="$(tmux capture-pane -t "$S67B" -p)"
-echo "==== Phase 67: a fresh process shows the saved value ===="
-printf '%s\n' "$settings_restored"
-expect_has "$settings_restored" -E "Error retry +5" "the saved setting did not survive the restart"
+type_text "$S67B" "retry"
+restored="$(wait_pane 5 "$S67B" -F "(1/1)")"
+dump "a fresh process shows the saved value" "$restored"
+expect_has "$restored" -E "→ Error retry +5 " "the saved setting did not survive the restart"
 tmux kill-session -t "$S67B" 2>/dev/null
 rm -rf "$SET_CFG"

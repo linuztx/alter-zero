@@ -287,8 +287,8 @@ that is itself a plugin is not offered to itself.
 
 `plugins::find_marketplaces` finds them and `build_catalog` lists them after
 the added ones, each on a tab of its own. Its header says where it was found
-(`found in this project, not added · {dir}`). Its hint offers no Ctrl+R,
-since there is nothing to remove, and Ctrl+R says so. The CLI lists them
+(`Found in this project, not added · 2 plugins · {dir}`). Its hint offers no
+Ctrl+R, since there is nothing to remove, and Ctrl+R says so. The CLI lists them
 too: `plugin list --available`, and `plugin marketplace list` with
 `found in …, not added` after the count. A found marketplace is **listed,
 never installed**.
@@ -463,72 +463,90 @@ mid-turn like every other — codex's `/plugins`, a tab per marketplace.
 ```
 ────────────────────────────────────────────────────────────────────────────────
   Plugins
-  The plugins installed on this machine
-  3 installed · 3 on in this directory
+  6 of 38 installed · 3 marketplaces
 
-   All (382)    Installed (3)    claude-plugins-official (317)  ›
+   All    Installed    claude-plugins-official    openai-curated    team  ›
 
-  ❯
+  ❯ Search by name or description
 
-  → context7   ✔ enabled   Upstash Context7 MCP server for up-to-date documenta…
-    github     ✔ enabled   Inspect repositories, triage pull requests and issue…
-    hookify    ✔ enabled   Easily create custom hooks to prevent unwanted behav…
-    (1/3)
+  Installed                                     context7
+  → context7                   ✔ enabled        v1.0.6 · claude-plugins-official
+    deploy                     ✔ enabled
+    frontend-design            ◯ disabled       Upstash Context7 MCP server for
+    github@openai-curated      ✔ enabled        up-to-date documentation lookup.
+    hookify                    ▲ update         Connects the agent to
+    security-guidance          ✘ not loaded     version-specific docs and code
+  Not installed                                 examples straight from the
+    42crunch-api-security-testing               source.
+    (1/38)                                      Adds 1 MCP server
 
-    Upstash Context7 MCP server for up-to-date documentation lookup. Connects t…
-    context7@claude-plugins-official · 1 MCP server
-
-  ←/→ tabs · Enter to open · Space to toggle · Esc to close
+  ←/→ to switch tabs · Enter to open · Space to disable · Esc to close
 ────────────────────────────────────────────────────────────────────────────────
 ```
 
 - **Tabs**, codex's: *All*, *Installed*, **one per added marketplace** and
   **+ Add**, the active one a filled chip in the accent — the
   `AskUserQuestion` strip's dress. ←/→ and Tab/Shift+Tab move, wrapping, and
-  clear the search; each tab names its count once the catalog is read. A
-  strip too wide for the terminal shows a window around the active tab, a
-  dim `‹`/`›` where tabs are hidden. The page opens on *Installed* when
+  clear the search. Each tab names its count (`Installed (6)`) where every
+  chip has room for one. Where they have not, the counts go before any tab
+  does: the line under the title says the current one's, and with both
+  official catalogs added the counts pushed *+ Add* off an 80-column strip.
+  A strip still too wide shows a window around the active tab, a dim
+  `‹`/`›` where tabs are hidden. The page opens on *Installed* when
   anything is, else on *All*, else — nothing added yet — on *+ Add*. Three
   fixed tabs were tried in this strip's place and dropped — *Installed*,
   *Discover* and *Marketplaces*, first as chips with counts and then as one
   quiet line, `Installed · Discover · Marketplaces`, with the marketplaces
   listed on a tab of their own and a page each.
-- **Each tab's header** says what it is: *All* counts every plugin and
-  marketplace, *Installed* what is on in this directory, a marketplace's tab
-  its description, its counts and age, its source and commit — and, in red,
-  why its catalog could not be read, or, in amber, the entries it skipped
-  and the first one's reason.
-- **Rows.** `→ {name}  {mark} {status}  [{marketplace}  ]{description}`,
-  every column sized off every listed row so it holds still as the window
-  scrolls (`row_columns`). The **name column** is the widest name, capped at
-  two fifths of what the row has past its status (12 to 32 columns): on the
-  official catalogs one 29-column name used to size the column for all 382
-  rows, and at 60 columns no row had room left for its description — the
-  marketplace was cut to `clau…` — so a name past the cap is `…`-cut now,
-  whole in the facts under the list. The **marketplace** is a column of its
-  own only where the listed plugins come from more than one — a
-  marketplace's own tab, or *All* with one marketplace added, needs no
-  column repeating its name — and only where the description keeps 30
-  columns beside it (from about 112 columns on those catalogs); narrower,
-  the facts under the list name it for the highlighted row. What
-  follows the status is left out whole rather than cut to a stub — a
-  description gets at least eight columns or none — and a row never ends on
-  a column's padding. An installed plugin is `✔ enabled` (the one green
-  mark) or `◯ disabled` here, `✘ not loaded` (red) when a session cannot
-  load it; one that is not is `+ available`, or `– unavailable` when its
-  source is one this app does not fetch. An update opens the description on
-  an amber `▲ update ·`. Two rows of one name show their whole ids.
-  Installed plugins sort first, then by name — codex's order.
-- **Under the list**, the highlighted row's description cut to one row
-  (`No description` for a plugin with none) over its facts — the id, the
-  version, what it is made of — **two rows at every selection**, so ↑/↓
-  never resize the page: wrapped whole, a three-row description gave way to
-  a one-row one and the page's bottom rule jumped with every step — the
-  official catalogs moved it from row 30 to 26 to 22 and back — each growth
-  scrolling the conversation above the page. The whole description is on
-  the plugin's page. The *+ Add* tab's rows say the same two things: what a
-  catalog is and where it comes from; for the typed source and the row for
-  any other, the forms a source takes and how to pin one.
+- **One line under the title** says what the tab holds (`tab_clauses`):
+  *All* how many are installed and from how many marketplaces, *Installed*
+  how many are on in this directory and how many have an update, a
+  marketplace's how many of its plugins are installed, when it was last
+  read, where it comes from and the commit it is at. A GitHub repository
+  is written as what adds it, `owner/repo@ref`. *+ Add*, and a tab with
+  nothing to count, says what goes there. A narrow terminal drops whole
+  clauses, the commit first and the count never. It is one row on every tab
+  **so the tabs hold still** as ←/→ move along them: each tab had a subtitle
+  over its counts, a marketplace's its source as well and then its skipped
+  entries, so the strip dropped by one row to four under the key that was
+  moving along it. What is wrong with a marketplace is now said under the
+  strip: in red, why its catalog could not be read, or, in amber, the
+  entries it skipped and the first one's reason. Its own description, cut to
+  one row over a list that shows what it holds, is gone from its tab; *+ Add*
+  has an official catalog's.
+- **Rows** stand in two groups, `Installed` over `Not installed`, installed
+  ones first and each group by name — codex's order. A row is a name and,
+  for an installed plugin, its status: `✔ enabled` (the one green mark),
+  `◯ disabled` here, `▲ update` for one that is on and has a newer copy in
+  its marketplace, `✘ not loaded` (red) when a session cannot load it. A
+  plugin that can be installed has no status, since the heading says it
+  once where `+ available` said it on every one of three hundred rows; one
+  whose source this app does not fetch is `– unavailable`. The *Installed*
+  tab has no headings, which would repeat its name, and a terminal with room
+  for fewer than five rows leaves them out. Two rows of one name show their
+  whole ids. The name column is the widest name of the whole catalog, capped
+  at a quarter of the terminal, 24 to 34 columns (`plugin_columns`): no tab,
+  search, scroll or toggle moves what is beside it, and at 80 columns one
+  29-column name does not take the description's room on every row. A longer
+  name ends on a `…` before a status, runs on where there is none, and is
+  whole beside the list either way.
+- **The highlighted plugin is described beside the list** (`Card`), from 80
+  columns on and sooner where the names are short: its title over its
+  version, marketplace and author; why it was not loaded, in red, why it
+  cannot be installed, or that there is a newer copy; what it does; and what
+  it adds, or `Contents read once installed` where only an install can tell.
+  Every row used to carry its own description, cut to some forty characters
+  at 88 columns, over the highlighted one's cut again to a single row under
+  the list. The list shows nine rows, headings included (`/settings`'
+  window); on a narrower terminal it shows five, over the description.
+- **It takes the same rows at every selection** (`Card::lines`) — six, or
+  the list's own height beside a longer one — so ↑/↓ never resize the page:
+  wrapped whole, a three-row description gave way to a one-row one and the
+  page's bottom rule jumped with every step — the official catalogs moved it
+  from row 30 to 26 to 22 and back — each growth scrolling the conversation
+  above the page. A long description ends on a `…` there and is whole on the
+  plugin's page; what it adds is cut after a whole clause
+  (`Adds 1 skill · 3 commands…`), never inside a count.
 - **+ Add** is the field and the official catalogs under it: the `❯` line
   takes a source (owner/repo, a git URL, a directory — Space types, a path
   may hold one), and its rows are what Enter adds — the typed source first,
@@ -536,40 +554,52 @@ mid-turn like every other — codex's `/plugins`, a tab per marketplace.
   already added marked `✔ added`, where Enter shows its tab — and, last
   while nothing is typed, **`Add a marketplace…`**, which opens the add
   page below. With only the two official catalogs listed, nothing on the
-  tab said the `❯` line took any other source. A success lands on the new
-  marketplace's tab and says nothing more: the tab and its rows show it.
+  tab said the `❯` line took any other source. The highlighted row is
+  described like a plugin: a catalog by what adding it does or, once it is
+  added, by what it holds; any other source by the forms one takes and how
+  to pin one. A success lands on the new marketplace's tab and says nothing
+  more: the tab and its rows show it.
 - **Search** matches the name, the id, the marketplace, the description and
   the keywords, case-insensitively.
 - **Keys.** ↑/↓ (wrapping), PageUp/PageDown, Home/End; Enter opens the row;
   Space turns an installed plugin on or off for this directory — the row
   answers at once, the write follows; on a marketplace's tab **Ctrl+U**
-  updates it (a git one; a directory is always current) and **Ctrl+R**
+  fetches it again (a git one; a directory is always current) and **Ctrl+R**
   removes it, asking once more and naming the plugins it would uninstall;
-  Esc clears the search, then closes; Ctrl+C closes. The hint names the
-  tab's keys and, on a narrow terminal, leaves out whole clauses — never the
-  key that closes the page — rather than ending on a cut word.
+  Esc clears the search, then closes; Ctrl+C closes. The hint says what the
+  keys do now (`list_hint`): Space by what it would do to the highlighted
+  plugin, and only to one installed; Enter to add a source or to open a
+  row; Esc to clear a search or to close. It named `Space to toggle` over
+  plugins there was nothing to toggle on. Ctrl+U reads `to refresh`, as on
+  `/model`, and its job `Refreshing team…`: `update` is what a plugin has,
+  and the key updates none. On a narrow terminal the hint leaves out whole
+  clauses, the arrows before a marketplace's own two keys, which nothing
+  else on the page says, and never the key that closes the page.
 
 The *+ Add* tab of a page with nothing added yet:
 
 ```
 ────────────────────────────────────────────────────────────────────────────────
   Plugins
-  Add a marketplace: owner/repo, a git URL, or a directory
-  Pick one below or type a source
+  A marketplace is a git repository or a directory that lists plugins
 
    All (0)    Installed (0)    + Add
 
-  ❯
+  ❯ Type owner/repo, a git URL or a path
 
-  → anthropics/claude-plugins-official   Claude Code's official plugin directory
-    openai/plugins                       Codex's official plugin directory
-    Add a marketplace…                   owner/repo, git URL or path
+  → anthropics/claude-plugins-official
+    openai/plugins
+    Add a marketplace…
     (1/3)
 
-    Claude Code's official plugin directory
-    github.com/anthropics/claude-plugins-official · its catalog is `claude-plug…
+  Claude Code's official plugin directory
+  github.com/anthropics/claude-plugins-official
 
-  ←/→ tabs · type a source · Enter to add · Esc to close
+  Adds the claude-plugins-official tab, which lists its plugins
+
+  Nothing is installed until you pick a plugin
+
+  ↑/↓ to navigate · ←/→ to switch tabs · Enter to add · Esc to close
 ────────────────────────────────────────────────────────────────────────────────
 ```
 
@@ -659,11 +689,12 @@ each height change scrolling or blanking the bottom of a full screen. Now:
   and a line shown for one frame is the flicker — then `Installing
   deploy… (4s · esc to cancel)`; a failure in red over that row, until the
   next key;
-- **what went right is never said**: the row turns `◯ disabled`, the
-  header counts it, the page leads with `✔ enabled in this directory`, an
-  add lands on the new marketplace's tab, a removed marketplace's tab is
-  gone. A `✔ Disabled hookify in this directory` line in the hint's seat
-  repeated what the row already showed, and stood where the hint belonged;
+- **what went right is never said**: the row turns `◯ disabled`, the line
+  under the title counts it, the page leads with `✔ enabled in this
+  directory`, an add lands on the new marketplace's tab, a removed
+  marketplace's tab is gone. A `✔ Disabled hookify in this directory` line in
+  the hint's seat repeated what the row already showed, and stood where the
+  hint belonged;
 - **no toast is raised over an open page** — one goes up only for an answer
   the page closed before taking, where nothing else can say what it did,
   and a reload's plugin errors are said on their rows;
@@ -690,13 +721,15 @@ nobody saw is a toast.
 
 On a short terminal the list page is a picker like any other and sheds rows
 down the picker ladder (`ui::plugins_view::list_page`, `docs/architecture/view-flow.md`
-*A page that sheds rows before it flows*): the highlighted row's
-description first, leaving its one-row facts; then the facts and the
-counter, the rows down to the compact three between the `↑`/`↓` slots, the
-header kept; then the header too, the **tab strip** kept — ←/→ still move
-between tabs, so it outlasts the title; then the compact rungs down to the
-search line alone. A detail page bottom-anchors instead, its actions and
-status row staying on screen while its top flows into scrollback.
+*A page that sheds rows before it flows*). First the list and the description
+beside it give up a row at a time together, to three rows of the list; under
+the list the description goes first, to its title, its facts and a row more
+(`shares`). Then the description and the counter go, for the compact three rows
+between the `↑`/`↓` slots, the header kept; then the header too, the **tab
+strip** kept — ←/→ still move between tabs, so it outlasts the title; then the
+compact rungs down to the search line alone. A detail page bottom-anchors
+instead, its actions and status row staying on screen while its top flows into
+scrollback.
 
 ## Memory
 

@@ -144,18 +144,21 @@ the same thing in the same place on every one (`model_view`'s
 ```
 ────────────────────────────────────────────
   Settings                                   the title, the pages' dress
-  Changes take effect at once and persist …  what a choice changes, dim
+  Changes apply at once and are saved for …  what a choice changes, dim
                                              gap
-  ❯                                          the search line
+  ❯ Search by name or description            the search line
                                              gap
-  → Hide thinking        true                the window: `→` under the `❯`
-    Verbose output       false
+  → Hide thinking        ✔ on                the window: `→` under the `❯`
+    Verbose output       ◯ off
     …                                        (five rows; /model 7, /theme 10)
     (1/26)                                   the counter, under the names
                                              gap
-    Hide the model's chain-of-thought …      the highlighted row's detail
+  Hide thinking                              the highlighted row's detail,
+   on (default)   off                        beside the list where it fits
+
+  Hide the model's chain-of-thought …
                                              gap
-  Type to search · Enter/Space to change …   the hint
+  ↑/↓ to navigate · ←/→ or Enter/Space …     the hint
 ────────────────────────────────────────────
 ```
 
@@ -173,13 +176,14 @@ the same thing in the same place on every one (`model_view`'s
   frame's inset. Where the terminal has room for a preview beside the list,
   `/skills` shows the selected skill's `$name` and wrapped description in
   that column, as `/login`'s lists and `/logout` do the selected provider's
+  and `/settings` the values the selected setting offers over what it does
   (one builder, `model_view::StatusListPage`). The preview moves below the
   list in a narrow terminal.
 - **A header names the page**: a title in the pages' title dress over one dim
   line — `/skills`' catalog count, or for the others what a choice changes and
-  where it is kept (`Changes take effect at once and persist across
-  sessions`, `The startup banner's art — saved for this directory`, `Keys are
-  saved to ~/.alter-zero/.env for all directories`). It wraps
+  where it is kept (`Changes apply at once and are saved for this directory`,
+  `The startup banner's art — saved for this directory`, `Keys are saved to
+  ~/.alter-zero/.env for all directories`). It wraps
   rather than cuts, and each subtitle fits a 60-column terminal on one row
   unless it spells out a path, as `/login`'s do.
 - **Short windows.** Five rows (`SETTINGS_MENU_MAX_ROWS`, which `/skills`,
@@ -189,11 +193,14 @@ the same thing in the same place on every one (`model_view`'s
   user's own scrolls none of the seven shipped keyed ones away. `/theme` keeps
   ten (`THEME_MENU_MAX_ROWS`): its rows and counter stand no taller than the
   preview beside them, so nearly the whole catalog shows at no cost in
-  height. The previewed pickers count too, where they used to name what the
+  height. `/settings` shows nine beside its preview for the same reason
+  (`SETTINGS_BESIDE_MAX_ROWS`), its groups' headings among them, and five over
+  it. The previewed pickers count too, where they used to name what the
   window hid with `↑ N more above` / `↓ N more below` rows: over a short
   window those come and go as the selection moves, and the page would jump a
-  row with them. On a short terminal `/model` can shrink from seven rows
-  to three before giving up the capability summary and counter.
+  row with them. On a short terminal `/model` and `/settings` shrink their
+  windows to three rows before giving up the counter and what describes the
+  highlighted one.
 - `/login`'s root asks its question in words — `Select login method` over
   its three ways in — and so has no search line at all: its rows are a menu's,
   numbered with the `❯` on the highlighted one, typing filters nothing and the
@@ -221,6 +228,8 @@ first; headers, tabs, search, and at least one result remain visible"*):
    (`Description::OneRow`). A wide `/skills` preview beside the list can use
    the full height of that column before cutting its text. This keeps the
    list in view as ↑/↓ moves between descriptions of different lengths.
+   `/settings` keeps the highlighted row's values, which the description goes
+   before.
 2. the description, a preview and the `(n/total)` counter go, and the list
    becomes a `COMPACT_LIST_ROWS` (3) window between two reserved overflow
    slots (`model_compact_list`), under the header while the header still fits
@@ -229,10 +238,9 @@ first; headers, tabs, search, and at least one result remain visible"*):
    hint, each blank when nothing is hidden that way, so the frame is one
    height at every selection and a blank slot is the gap the page wants
    there anyway — which is also why a slot never meets a rule: a page with
-   nothing of its own between the top rule and its list (`/secrets` without
-   its header, `/donate`'s lone address) keeps no slots, since a blank one
-   there would be exactly the padding row *The frame hugs its content*
-   forbids;
+   nothing of its own between the top rule and its list (`/donate`'s lone
+   address) keeps no slots, since a blank one there would be exactly the
+   padding row *The frame hugs its content* forbids;
 3. a header goes last: the same compact page without it, the search line
    straight under the top rule.
 
@@ -255,7 +263,7 @@ compact page. It is the first of eight rungs (`model_view::compact_page`),
 each a row shorter than the last but where the overflow pair goes, which is
 two rows at once — and a page with no search line shares them with its
 title in the search line's seat (`/login`'s root and its sign-in method
-choice, `/usage`, `/context`):
+choice, `/usage`, `/context`, the `/secrets` list):
 
 | rows | what the page keeps |
 | ---- | ------------------- |
@@ -334,8 +342,8 @@ scrollback would go stale or cost a rebuild a second.
   an event or a slow clock frame, and its ladder ends on its title row alone
   (`docs/slash-commands/usage.md`). `/plugins` is both kinds at once: its list is a
   search-line picker whose ladder ends on the search line (its tab strip
-  outlasting its title), so the list never flows, while a plugin's or a
-  marketplace's page bottom-anchors and flows like `/mcp`'s; its job line
+  outlasting its title), so the list never flows, while a plugin's page
+  bottom-anchors and flows like an `/mcp` server's; its job line
   ticks once a second, but on the page's last rows, which the anchor keeps
   on screen, so the flowed top still signs on its rows (`docs/extensions/plugins.md`).
   The open-elsewhere notice (`docs/sessions/session-lock.md`) is eligible

@@ -37,9 +37,9 @@ sleep 0.3
 # The /settings row: unavailable with nobody signed in, and Enter says why.
 type_text "$S168" "/settings"
 keys "$S168" Enter
-wait_pane 5 "$S168" -F "Type to search" >/dev/null || fail "/settings did not open signed out"
+wait_pane 5 "$S168" -F "Search by name or description" >/dev/null || fail "/settings did not open signed out"
 type_text "$S168" "generation"
-out_row="$(wait_pane 5 "$S168" -E "Image generation +false \(unavailable\)")" \
+out_row="$(wait_pane 5 "$S168" -E "Image generation +– unavailable")" \
 	|| fail "the Image generation row is not unavailable with nobody signed in"
 dump "/settings signed out" "$out_row"
 keys "$S168" Enter
@@ -207,9 +207,9 @@ sleep 0.4
 # …and so is the /settings row, on until a directory turns it off.
 type_text "$S168B" "/settings"
 keys "$S168B" Enter
-wait_pane 5 "$S168B" -F "Type to search" >/dev/null || fail "/settings did not open signed in"
+wait_pane 5 "$S168B" -F "Search by name or description" >/dev/null || fail "/settings did not open signed in"
 type_text "$S168B" "generation"
-in_row="$(wait_pane 5 "$S168B" -E "Image generation +true")" \
+in_row="$(wait_pane 5 "$S168B" -E "Image generation +✔ on")" \
 	|| fail "the Image generation row is not on with a sign-in"
 dump "/settings signed in" "$in_row"
 keys "$S168B" Escape

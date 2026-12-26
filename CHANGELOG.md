@@ -66,6 +66,44 @@ release heading when a version is cut.
   was still running when you quit, as `✘ stopped`.
   [Run things in the background](docs/guides/everyday-use.md#run-things-in-the-background)
 
+- **Settings you can read at a glance.** `/settings` lists its settings in
+  groups, nine rows at a time instead of five, and a switch says `✔ on` or
+  `◯ off` where it said `true` or `false`. Beside the list are the values the
+  highlighted setting can take, the one in force lit and the default marked.
+  You had to press **Enter** through them to find out. **←** and **→** move
+  along them. A setting you can't change here reads `unavailable` and says
+  why, and the line under the title says whether a change is saved for this
+  directory or for every one. **Max tool calls** reads `no limit` instead of
+  `0`, and the notice that a turn hit the limit says so too.
+  [Change settings](docs/guides/configuration.md#change-settings)
+
+- **Every picker's search field says what it searches.** In `/mascot`,
+  `/theme`, `/spinner` and `/plugins` the line beside `❯` was blank until you
+  typed. It now reads `Search by name or description`. The keys at the foot of
+  the page follow what you type: `Esc to clear` once there is something to
+  clear, and no `Enter to choose` where nothing matches.
+  [Change how it looks](docs/guides/configuration.md#change-how-it-looks)
+
+- **A clearer `/secrets` page.** Your secrets are listed by name, and the
+  highlighted one shows its placeholder and its whole context beside the list,
+  or under it on a narrow terminal. Each secret had all of that on one row,
+  which cut a long context short. In the form, one line under the fields says
+  what becomes of the one you are in, such as the placeholder a name makes.
+  **d** asks before it deletes and shows the keys that answer; **Esc** now
+  keeps the secret, where it used to close the page.
+  [Give the agent credentials it never sees](docs/guides/permissions-and-safety.md#give-the-agent-credentials-it-never-sees)
+
+- **A `/plugins` page you can read.** Your installed plugins are listed under
+  a heading of their own, over the ones you can install, nine rows at a time
+  instead of five. The highlighted plugin is described beside the list, or
+  under it on a narrow terminal: its version, marketplace and author, what it
+  does and what it adds, and if it wasn't loaded, why. Every row used to end
+  on its own description, cut short. A newer version is a status of its own,
+  `▲ update`. The tabs hold still as **←** and **→** move along them, and the
+  keys at the foot of the page say what they do to the highlighted plugin, as
+  in `Space to disable`.
+  [Install a plugin](docs/guides/using-plugins.md#install-a-plugin)
+
 ### Removed
 
 - **The `wave`, `dots`, `blocks`, `pulse` and `line` spinners.** If you had
@@ -167,6 +205,10 @@ release heading when a version is cut.
 
 - **Counts that agree with what they count.** One token is `1 token` and one
   hidden line is `+1 line`.
+
+- **`/settings` shows the temperature you set.** One of your own, from
+  `settings.json` or `ALTER_ZERO_TEMPERATURE`, was rounded to one decimal
+  place, so `0.99` read `1.0`.
 
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.

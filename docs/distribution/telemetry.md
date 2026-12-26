@@ -197,29 +197,29 @@ Three doors, any one of which is enough:
 
 | door | scope | how |
 |---|---|---|
-| **`/settings` → Telemetry** | persistent, for this user | cycles to `false`; written to `telemetry.json` as `"enabled": false` |
+| **`/settings` → Telemetry** | persistent, for this user | turned `off`; written to `telemetry.json` as `"enabled": false` |
 | **`ALTER_ZERO_TELEMETRY=0`** | this run | the app's own on/off grammar (`0`/`false`/`no`/`off`); `=1` turns it on for a run whose file says off |
 | **`DO_NOT_TRACK=1`** | this run | the cross-tool convention (consoledonottrack.com); when it is set it outranks `ALTER_ZERO_TELEMETRY` — a blanket statement beats an app default |
 
 An environment that forbids telemetry is **hard**, unlike every other
 `ALTER_ZERO_*` override: it does not merely seed the row, it makes the row
 *unavailable* (`config::telemetry_forbidden_by_env` feeds
-`SettingAvailability::telemetry`), so it reads `false (unavailable)` and
-cycling it raises the refusal toast instead of opting back in. An opt-out a
-keystroke could undo is not an opt-out — and the keystroke used to work: the
-row cycled to `true`, wrote `enabled: true`, and sent a ping under
+`SettingAvailability::telemetry`), so it reads `unavailable`, naming the two
+variables, and changing it raises the refusal toast instead of opting back in.
+An opt-out a keystroke could undo is not an opt-out — and the keystroke used to
+work: the row turned on, wrote `enabled: true`, and sent a ping under
 `DO_NOT_TRACK=1`.
 
 The asymmetry is deliberate and one-directional. An environment that forces
-telemetry **on** (`ALTER_ZERO_TELEMETRY=1`) leaves the row cyclable, because
+telemetry **on** (`ALTER_ZERO_TELEMETRY=1`) leaves the row changeable, because
 turning it *off* must always be possible; only "no" is enforced against the
 UI.
 
 And a fourth that is not a door but a fact: **no config home, no telemetry**.
 Without `~/.alter-zero` (or `ALTER_ZERO_CONFIG_DIR`) there is nowhere to keep
 an install id, and a fresh random id per launch would count one person as
-many; the `/settings` row then reads `false (unavailable)` like every knob the
-host can't serve.
+many; the `/settings` row then reads `unavailable` like every knob the host
+can't serve.
 
 The Telemetry row is the one `/settings` knob that is **not per directory**
 (`docs/config/per-directory-state.md`): an opt-out that applied only to the project

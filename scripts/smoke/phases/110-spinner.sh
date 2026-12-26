@@ -34,7 +34,8 @@ printf '%s\n' "$spin_open"
 for expect in "Select spinner" "The status line's animation — saved for this directory" \
 	"→ gravity" "helix" "sparkle" "heartbeat" "comet" "(5/9)" \
 	"Gravity" "${VERB_TURN1}…" "esc to interrupt" "A ball hopping wall to wall at a steady pace" \
-	"↑/↓ to navigate · Type to search · Enter to choose · Esc to cancel"; do
+	"❯ Search by name or description" \
+	"↑/↓ to navigate · Enter to choose · Esc to cancel"; do
 	expect_has "$spin_open" -F "$expect" "the open picker is missing '$expect'"
 done
 expect_lacks "$spin_open" -E "(^| )(tide|ripple|whirl|bars) " "the five-row window shows the styles past it"

@@ -608,8 +608,17 @@ pub(super) fn assert_sheds_to_its_search_line(
     highlighted: &str,
     hint: &str,
 ) {
-    let search = format!("  ❯ {query}");
-    let search = search.trim_end();
+    assert_sheds_to_its_line(page, format!("  ❯ {query}").trim_end(), highlighted, hint);
+}
+
+/// [`assert_sheds_to_its_search_line`] for a page whose list has no search
+/// line above it: `line`, the row that stays to the last, is its title.
+pub(super) fn assert_sheds_to_its_line(
+    page: impl Fn(u16) -> Vec<String>,
+    line: &str,
+    highlighted: &str,
+    hint: &str,
+) {
     for height in 1..=30_u16 {
         let texts: Vec<String> = page(height)
             .iter()
@@ -620,8 +629,8 @@ pub(super) fn assert_sheds_to_its_search_line(
             "{height} rows: the page fits: {texts:#?}"
         );
         assert!(
-            texts.iter().any(|t| t == search),
-            "{height} rows: the search line {search:?} stays: {texts:#?}"
+            texts.iter().any(|t| t == line),
+            "{height} rows: the line {line:?} stays: {texts:#?}"
         );
         if height >= 2 {
             assert!(
@@ -695,14 +704,60 @@ pub(super) fn type_into(app: &mut App, text: &str) {
     }
 }
 
+/// The foreground of the first span of `line` containing `needle`.
+pub(super) fn span_fg(line: &Line, needle: &str) -> Option<ratatui::style::Color> {
+    line.spans
+        .iter()
+        .find(|s| s.content.contains(needle))
+        .and_then(|s| s.style.fg)
+}
+
+/// The empty search line of a picker that matches names and descriptions.
+pub(super) const EMPTY_NAME_SEARCH: &str = "  ❯ Search by name or description";
+
+/// `line` is [`EMPTY_NAME_SEARCH`], its words dim, so they read as a
+/// suggestion and not as something typed.
+pub(super) fn assert_suggests_a_name_search(line: &Line) {
+    assert_eq!(plain(line), EMPTY_NAME_SEARCH);
+    assert_eq!(
+        span_fg(line, "Search by name"),
+        Some(crate::ui::theme::model_meta_color()),
+        "{line:?}"
+    );
+}
+
+/// The hint of a picker whose Enter chooses the highlighted row and closes
+/// (`/theme`, `/mascot`, `/spinner`): it names what the keys do *now*, says
+/// nothing of typing — the search field's own text does — and gives way
+/// clause by clause on a narrow terminal, never dropping or cutting the key
+/// that closes. `hint(query, width)` is the page's hint with `query` typed;
+/// `one_match` a query that leaves one row.
+pub(super) fn assert_choosing_hint(hint: impl Fn(&str, u16) -> String, one_match: &str) {
+    assert_eq!(
+        hint("", 80),
+        "  ↑/↓ to navigate · Enter to choose · Esc to cancel"
+    );
+    assert_eq!(
+        hint(one_match, 80),
+        "  Enter to choose · Esc to clear",
+        "nowhere to move, and Esc empties the field first"
+    );
+    assert_eq!(hint("zzz", 80), "  Esc to clear", "nothing to choose");
+    assert_eq!(hint("", 40), "  Enter to choose · Esc to cancel");
+    assert_eq!(hint("", 20), "  Esc to cancel");
+}
+
 /// The caret of a search-line picker `app` whose page on this terminal is
 /// `page` (plain rows) — painted in a region of the page's own height — sits
 /// on the search line, after `query`, never clamped onto a row of the list.
+/// With nothing typed it waits ahead of the field's suggestion.
 pub(super) fn assert_caret_on_search_line(app: &App, page: &[String], width: u16, query: &str) {
     let search = format!("  ❯ {query}");
     let row = page
         .iter()
-        .position(|t| t.trim_end() == search.trim_end())
+        .position(|t| {
+            t.trim_end() == search.trim_end() || query.is_empty() && t.starts_with(&search)
+        })
         .unwrap_or_else(|| panic!("the search line: {page:#?}"));
     let area = Rect::new(0, 0, width, u16::try_from(page.len()).expect("rows"));
     let col = u16::try_from(4 + crate::ui::wrap::cols(query)).expect("cols");

@@ -525,11 +525,11 @@ fitted size*): drawing a 4K screenshot costs what drawing a 1080p one does.
 
 | row | default | what it does |
 | --- | --- | --- |
-| **Show images** | `true` | draw pictures inline at all. Unavailable — `false (unavailable)` — when the terminal can't draw one. |
-| **Image width** | `120` | the width **cap** in columns; cycles 60 / 80 / 120. |
-| **Auto-resize images** | `true` | downscale a large picture before it is **sent to the model**. Nothing to do with the display, so it stays available either way. |
+| **Show images** | `on` | draw pictures inline at all. Unavailable when the terminal can't draw one, as **Image width** is. |
+| **Image width** | `120` | the width **cap** in columns: 60, 80 or 120. |
+| **Auto-resize images** | `on` | downscale a large picture before it is **sent to the model**. Nothing to do with the display, so it stays available either way. |
 
-Cycling either display row republishes the policy, drops the encoded pictures
+Changing either display row republishes the policy, drops the encoded pictures
 and purge-rebuilds the conversation, so committed pictures change size (or
 disappear) at once — the `/mascot` switch's rule. They persist in
 `settings.json` as a diff from the defaults like every other knob

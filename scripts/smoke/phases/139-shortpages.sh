@@ -32,7 +32,7 @@ submit "$S139" "/settings"
 short_settings="$(wait_pane 5 "$S139" -F "Enter/Space to change")"
 echo "==== Phase 139: /settings on 12 rows ===="
 printf '%s\n' "$short_settings"
-expect_has "$short_settings" -E '^  ❯ *$' "/settings lost its search line on 12 rows"
+expect_has "$short_settings" -E '^  ❯ Search by name or description *$' "/settings lost its search line on 12 rows"
 expect_has "$short_settings" -E '^  Settings *$' "/settings lost its title on 12 rows"
 expect_has "$short_settings" -E '^  → Hide thinking +' "/settings lost its highlighted row on 12 rows"
 expect_has "$short_settings" -E '^  ↓ [0-9]+ more below$' "/settings does not name the rows under its window"
@@ -58,7 +58,7 @@ submit "$S139" "/mascot"
 short_mascot="$(wait_pane 5 "$S139" -F "Enter to choose")"
 echo "==== Phase 139: /mascot on 12 rows ===="
 printf '%s\n' "$short_mascot"
-expect_has "$short_mascot" -E '^  ❯ *$' "/mascot lost its search line on 12 rows"
+expect_has "$short_mascot" -E '^  ❯ Search by name or description *$' "/mascot lost its search line on 12 rows"
 expect_has "$short_mascot" -E '^  Select mascot *$' "/mascot lost its title on 12 rows"
 expect_has "$short_mascot" -E '^  → crest ✓ *$' "/mascot lost its highlighted row on 12 rows"
 expect_has "$short_mascot" -E '^  ↓ [0-9]+ more below$' "/mascot does not name the mascots under its window"
@@ -71,7 +71,7 @@ submit "$S139" "/spinner"
 short_spinner="$(wait_pane 5 "$S139" -F "Enter to choose")"
 echo "==== Phase 139: /spinner on 12 rows ===="
 printf '%s\n' "$short_spinner"
-expect_has "$short_spinner" -E '^  ❯ *$' "/spinner lost its search line on 12 rows"
+expect_has "$short_spinner" -E '^  ❯ Search by name or description *$' "/spinner lost its search line on 12 rows"
 expect_has "$short_spinner" -E '^  → gravity' "/spinner lost its highlighted row on 12 rows"
 expect_has "$short_spinner" -E '^  ↓ [0-9]+ more below$' "/spinner does not name the rows under its window"
 expect_lacks "$short_spinner" -F "$VERB_TURN1" "/spinner still shows its live preview on 12 rows"
@@ -122,25 +122,26 @@ expect_has "$short_donate_eth" -F "Networks: Ethereum" "/donate lost the second 
 tmux send-keys -t "$S139" Escape
 sleep 0.4
 expect_has "$(pane "$S139")" -F "dummy_model_name" "Esc did not close /donate back to the composer"
-# /secrets: eight secrets on 12 rows — three between the slots under the
-# title and the blurb, the masks still lined up (docs/slash-commands/secrets.md).
+# /secrets: eight secrets on 12 rows — five between the slots under the
+# header, the highlighted one still described beside them
+# (docs/slash-commands/secrets.md).
 submit "$S139" "/secrets"
 short_secrets="$(wait_pane 5 "$S139" -F "c copy placeholder")"
 echo "==== Phase 139: /secrets on 12 rows ===="
 printf '%s\n' "$short_secrets"
-expect_has "$short_secrets" -E '^  ❯ <secret:SMOKE_0> ' "/secrets lost its highlighted secret on 12 rows"
-expect_has "$short_secrets" -F "<secret:SMOKE_2>  ••••••••  Smoke secret 2" "/secrets lost its mask column on 12 rows"
-expect_has "$short_secrets" -E '^  ↓ 6 more below$' "/secrets does not count the secrets under its window"
+expect_has "$short_secrets" -E '^  ❯ SMOKE_0 +<secret:SMOKE_0>  ••••••••$' "/secrets lost its highlighted secret on 12 rows"
+expect_has "$short_secrets" -E '^    SMOKE_1 +Smoke secret 0$' "/secrets lost the highlighted secret's context on 12 rows"
+expect_has "$short_secrets" -E '^  ↓ 4 more below$' "/secrets does not count the secrets under its window"
 expect_has "$short_secrets" -E '^  Secrets$' "/secrets lost its title on 12 rows"
-expect_lacks "$short_secrets" -F "<secret:SMOKE_3>" "/secrets shows more than its window on 12 rows"
+expect_lacks "$short_secrets" -F "SMOKE_5" "/secrets shows more than its window on 12 rows"
 tmux send-keys -t "$S139" Down Down Down Down Down
 sleep 0.4
 short_secrets_walk="$(pane "$S139")"
 echo "==== Phase 139: /secrets after five ↓ ===="
 printf '%s\n' "$short_secrets_walk"
-expect_has "$short_secrets_walk" -E '^  ❯ <secret:SMOKE_5>' "the /secrets window did not follow the selection"
-expect_has "$short_secrets_walk" -E '^  ↑ 4 more above$' "/secrets does not count the secrets over its window"
-expect_has "$short_secrets_walk" -E '^  ↓ 2 more below$' "/secrets lost the row counting the secrets under its window"
+expect_has "$short_secrets_walk" -E '^  ❯ SMOKE_5' "the /secrets window did not follow the selection"
+expect_has "$short_secrets_walk" -E '^  ↑ 3 more above$' "/secrets does not count the secrets over its window"
+expect_has "$short_secrets_walk" -E '^  ↓ 1 more below$' "/secrets lost the row counting the secrets under its window"
 tmux send-keys -t "$S139" Escape
 sleep 0.4
 expect_has "$(pane "$S139")" -F "dummy_model_name" "Esc did not close /secrets back to the composer"
@@ -211,11 +212,11 @@ tiny_theme="$(wait_pane 5 "$S139T" -E '^  → dracula')"
 echo "==== Phase 139: /theme on 7 rows ===="
 printf '%s\n' "$tiny_theme"
 expect_has "$(printf '%s\n' "$tiny_theme" | head -1)" -F "──────────" "/theme on 7 rows lost its top rule"
-expect_eq "$(printf '%s\n' "$tiny_theme" | sed -n 2p)" "  ❯" "/theme on 7 rows does not put its search line under the rule"
+expect_eq "$(printf '%s\n' "$tiny_theme" | sed -n 2p)" "  ❯ Search by name or description" "/theme on 7 rows does not put its search line under the rule"
 expect_has "$tiny_theme" -E '^    onedark ' "/theme on 7 rows lost the theme above the highlighted one"
 expect_has "$tiny_theme" -E '^    nord ' "/theme on 7 rows lost the theme below the highlighted one"
 expect_has "$tiny_theme" -F "↑/↓ to navigate" "/theme on 7 rows lost its hint"
-caret_on_search_line "/theme on 7 rows" "$tiny_theme" ""
+caret_on_search_line "/theme on 7 rows" "$tiny_theme" "" "Search by name or description"
 # What was typed stays over a search that matches nothing.
 tmux send-keys -t "$S139T" -l "zzz"
 tiny_nomatch="$(wait_pane 5 "$S139T" -F "No matching themes")"
@@ -236,9 +237,7 @@ for picker in "/settings:→ Hide thinking:Enter/Space to change" "/mascot:→ c
 	echo "==== Phase 139: $cmd on 7 rows ===="
 	printf '%s\n' "$tiny"
 	expect_has "$tiny" -F "$row" "$cmd on 7 rows lost its highlighted row"
-	placeholder=""
-	if [ "$cmd" = "/skills" ]; then placeholder="Search by name or description"; fi
-	caret_on_search_line "$cmd on 7 rows" "$tiny" "" "$placeholder"
+	caret_on_search_line "$cmd on 7 rows" "$tiny" "" "Search by name or description"
 	close_picker "$cmd"
 done
 # /login's root has no search line — three rows are a question — so on 7

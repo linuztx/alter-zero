@@ -123,7 +123,7 @@ impl RoundBudget {
 /// What a call refused by the **Max tool calls** ceiling resolves with — the
 /// cell's line and the tool result alike. One sentence, stating the fact.
 ///
-/// The advice — raise it in `/settings`, `0` for no limit — is deliberately
+/// The advice — raise it in `/settings`, or lift it there — is deliberately
 /// *not* here, even though the model reads this. It is already in the turn's
 /// closing error, and that error reaches the model too: a [`crate::app::Role::Error`]
 /// notice derives into an `[error] …` user entry in the context
@@ -145,7 +145,7 @@ fn limit_error(max_tool_calls: usize) -> String {
     format!(
         "Stopped after {max_tool_calls} tool calls — this turn hit the \
          \"Max tool calls\" limit before the model finished. \
-         Run /settings to raise it, or set it to 0 for no limit."
+         Run /settings to raise it, or set it to \"no limit\"."
     )
 }
 
@@ -4595,13 +4595,17 @@ mod tests {
             msg.contains("5 tool calls"),
             "names the ceiling it hit: {msg}"
         );
+        let row = crate::settings::SettingKey::MaxToolCalls.label();
         assert!(
-            msg.contains("Max tool calls"),
+            msg.contains(row),
             "names the setting row by its label: {msg}"
         );
         assert!(msg.contains("/settings"), "names the command: {msg}");
+        // Lifting it is a value the row offers, by the name the row gives it.
+        let unlimited = crate::settings::SessionSettings::default()
+            .value_text(crate::settings::SettingKey::MaxToolCalls, None);
         assert!(
-            msg.contains('0'),
+            msg.ends_with(&format!("or set it to \"{unlimited}\".")),
             "says how to lift the limit entirely: {msg}"
         );
     }

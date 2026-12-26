@@ -238,7 +238,7 @@ columns over this catalog — the preview sits **beside** the list, the
   Select spinner
   The status line's animation — saved for this directory
 
-  ❯
+  ❯ Search by name or description
 
     helix       ⡱⠶⣉⣉⡱⠶⣉⣉      Gravity
     sparkle     ✽             A ball hopping wall to wall at a steady pace
@@ -247,7 +247,7 @@ columns over this catalog — the preview sits **beside** the list, the
     comet         ⠒⠒⠒⠲⣤
     (5/9)
 
-  ↑/↓ to navigate · Type to search · Enter to choose · Esc to cancel
+  ↑/↓ to navigate · Enter to choose · Esc to cancel
 ────────────────────────────────────────────────────────────────────────────────
 ```
 
@@ -258,7 +258,7 @@ On a narrower one the same preview stacks under the list:
   Select spinner
   The status line's animation — saved for this directory
 
-  ❯
+  ❯ Search by name or description
 
     helix       ⡱⠶⣉⣉⡱⠶⣉⣉
     sparkle     ✽
@@ -272,7 +272,7 @@ On a narrower one the same preview stacks under the list:
 
   ⣀⣀⣀⣠⣄⣀⣀⣀ Hatching… (0s · esc to interrupt)
 
-  ↑/↓ to navigate · Type to search · Enter to choose · Esc …
+  ↑/↓ to navigate · Enter to choose · Esc to cancel
 ────────────────────────────────────────────────────────────
 ```
 

@@ -1745,26 +1745,45 @@ pub(super) const LOGOUT_IN_USE: &str = "in use";
 pub(super) const LOGOUT_TO_DEMO: &str =
     "The session runs on it, so it switches to the offline demo.";
 
-// --- The inline `/settings` menu (docs/config/settings.md). The `/model` picker's
-// framed shape with one extra row — the key hint under the description — and a
-// value column instead of a `[provider]` tag. Every colour is borrowed from the
-// `MODEL_*` set so the three inline pickers read as one family. ---
+// --- The inline `/settings` menu (docs/config/settings.md): the page `/skills`
+// and `/login` share (`model_view::StatusListPage`), with the settings under
+// their groups' headings and, under the highlighted one's name, the values it
+// offers as the ask modal's chips. Every mark and colour is the family's. ---
 
 /// The `/settings` page's title, in the pages' title dress.
 pub(super) const SETTINGS_TITLE: &str = "Settings";
 
-/// The dim line under the title: what a change does. Every row takes effect
-/// at once and is saved — most per directory, the tips, the update check and
-/// telemetry per user (`docs/config/per-directory-state.md`) — so the line says
-/// what holds for all of them.
-pub(super) const SETTINGS_SUBTITLE: &str =
-    "Changes take effect at once and persist across sessions";
+/// The dim line under the title: what a change does and how far it reaches.
+/// Most rows are the directory's; the tips, the update check and telemetry
+/// are the user's (`docs/config/per-directory-state.md`), and the line says
+/// so while one of them is highlighted.
+pub(super) const SETTINGS_SUBTITLE: &str = "Changes apply at once and are saved for this directory";
+pub(super) const SETTINGS_SUBTITLE_PER_USER: &str =
+    "Changes apply at once and are saved for every directory";
 
-/// The most setting rows shown at once; a longer (or unfiltered) list scrolls
-/// to keep the selection **centered**, like the `/model` list. Five: the
-/// counter under them says how many more there are, and a search finds any
-/// of them by its label or its description.
+/// What the empty search field says a search finds a setting by.
+pub(super) const SETTINGS_SEARCH_PLACEHOLDER: &str = SKILLS_SEARCH_PLACEHOLDER;
+
+/// The most setting rows shown at once over a preview stacked under them; a
+/// longer (or unfiltered) list scrolls to keep the selection **centered**,
+/// like the `/model` list. Five: the counter under them says how many more
+/// there are, and a search finds any of them by its label or its description.
 pub(super) const SETTINGS_MENU_MAX_ROWS: u16 = 5;
+
+/// …and with the preview beside them, where a list half its height would
+/// leave a hole under itself: with the counter, as tall as the tallest
+/// preview there is, so the page keeps one height at every setting. It is
+/// also the first group whole under its heading, which the page opens on.
+pub(super) const SETTINGS_BESIDE_MAX_ROWS: u16 = 9;
+
+/// The narrowest preview laid beside the list: with the list's 43 columns
+/// and the gap, a terminal of 80.
+pub(super) const SETTINGS_PREVIEW_MIN_COLS: usize = 33;
+
+/// The value column: a mark, its gap, and the longest value there is
+/// (`thread + project`), so no change, search or scroll moves the preview
+/// beside it. A longer value is `…`-cut there and whole in the preview.
+pub(super) const SETTINGS_VALUE_COLS: usize = 2 + 16;
 
 /// The list rows a **compact** page shows — the page a picker builds instead
 /// of its whole one on a terminal too short for that. codex's minimum result
@@ -1774,18 +1793,31 @@ pub(super) const SETTINGS_MENU_MAX_ROWS: u16 = 5;
 /// every short page reads the same (`docs/architecture/view-flow.md`).
 pub(super) const COMPACT_LIST_ROWS: u16 = 3;
 
+/// The fewest list rows that have room for the groups' headings among them
+/// (`/settings`). A shorter window lists its rows bare.
+pub(super) const GROUPED_LIST_MIN_ROWS: u16 = 5;
+
 /// Columns between the longest visible label and the value column, so the
 /// values line up in a block (the palette's `MENU_DESC_COL` idea, sized to the
 /// visible rows rather than pinned).
 pub(super) const SETTINGS_VALUE_GAP: usize = 3;
 
-/// Light grey — a value that is *on* (`true`, a retry count, a temperature):
-/// readable, and the same weight an unselected model id carries.
+/// The marks a value stands behind, `/skills`' for one that is on or off and
+/// `/plugins`' for one this session can't have. Any other value has a blank,
+/// so its words line up under theirs.
+pub(super) const SETTINGS_ON_MARK: &str = SKILLS_ON_MARK;
+pub(super) const SETTINGS_OFF_MARK: &str = SKILLS_OFF_MARK;
+pub(super) const SETTINGS_UNAVAILABLE_MARK: &str = PLUGINS_UNAVAILABLE_MARK;
+pub(super) const SETTINGS_BLANK_MARK: &str = " ";
+
+/// Light grey — a value that is doing something (`on`, a retry count, a
+/// temperature): readable, and the same weight an unselected model id
+/// carries.
 pub(super) fn settings_value_color() -> Color {
     model_id_color()
 }
 
-/// Dim — a value that is *off* (`false`, `default`) or unavailable, so a
+/// Dim — a value that is *off*, unset (`default`) or unavailable, so a
 /// glance down the column shows what is actually doing something.
 pub(super) fn settings_value_off_color() -> Color {
     model_meta_color()
@@ -1793,17 +1825,31 @@ pub(super) fn settings_value_off_color() -> Color {
 
 /// The values rendered in the dim "off" colour — `never` being the **Ask
 /// timeout** and **Auto recap** rows' (no clock runs, `docs/tools/ask.md`,
-/// `docs/slash-commands/recap.md`).
+/// `docs/slash-commands/recap.md`), `0` **Error retry**'s and `no limit`
+/// **Max tool calls**'.
 pub(super) const SETTINGS_OFF_VALUES: &[&str] = &[
-    "false",
-    "default",
+    crate::settings::OFF_LABEL,
+    SETTINGS_DEFAULT_VALUE,
     "0",
-    "disabled",
+    crate::settings::NO_LIMIT_LABEL,
     crate::settings::ASK_TIMEOUT_NEVER_LABEL,
 ];
 
-/// The key hint pinned under the description — the menu's whole grammar.
-pub(super) const SETTINGS_HINT: &str = "Type to search · Enter/Space to change · Esc to cancel";
+/// The value that is itself called `default` (**Temperature**'s), which the
+/// tag would only say twice.
+pub(super) const SETTINGS_DEFAULT_VALUE: &str = "default";
+
+/// The dim tag on the chip of the value a fresh directory starts on.
+pub(super) const SETTINGS_DEFAULT_TAG: &str = "(default)";
+
+/// What stands where the chips would, before why there are none
+/// (`SettingKey::unavailable_reason`).
+pub(super) const SETTINGS_UNAVAILABLE_LEAD: &str = "Unavailable — ";
+
+/// What the keys do to the highlighted setting, and the shorter form a
+/// narrow terminal has room for beside the key that closes.
+pub(super) const SETTINGS_CHANGE_HINT: (&str, u8) = ("←/→ or Enter/Space to change", 1);
+pub(super) const SETTINGS_CHANGE_HINT_SHORT: (&str, u8) = ("Enter/Space to change", 1);
 
 /// The list placeholder when the search matches no setting.
 pub(super) const SETTINGS_NO_MATCH: &str = "No matching settings";
@@ -1822,9 +1868,8 @@ pub(super) const SKILLS_PREVIEW_MIN_COLS: usize = 36;
 /// (`header::page_title_line`) — the headline `/hooks` and `/mcp` open on.
 pub(super) const SKILLS_TITLE: &str = "Skills";
 
-/// The value column's two states. `disabled` is already in
-/// [`SETTINGS_OFF_VALUES`], so it dims through the same rule that dims a
-/// `false` knob — one look down the column shows what is live.
+/// The value column's two states, the second dim as a setting's `off` is —
+/// one look down the column shows what is live.
 pub(super) const SKILLS_ON_VALUE: &str = "enabled";
 pub(super) const SKILLS_OFF_VALUE: &str = "disabled";
 
@@ -1875,9 +1920,8 @@ pub(super) const MASCOT_TITLE: &str = "Select mascot";
 /// kept (`docs/config/per-directory-state.md`).
 pub(super) const MASCOT_SUBTITLE: &str = "The startup banner's art — saved for this directory";
 
-/// The key hint pinned under the list and its preview — the picker's whole
-/// grammar, led by the navigation like the `/theme` picker's.
-pub(super) const MASCOT_HINT: &str = THEME_HINT;
+/// What the empty search field matches, the `/theme` picker's words.
+pub(super) const MASCOT_SEARCH_PLACEHOLDER: &str = THEME_SEARCH_PLACEHOLDER;
 
 /// The list placeholder when the search matches no mascot.
 pub(super) const MASCOT_NO_MATCH: &str = "No matching mascots";
@@ -1915,9 +1959,8 @@ pub(super) const SPINNER_TITLE: &str = "Select spinner";
 /// kept (`docs/config/per-directory-state.md`).
 pub(super) const SPINNER_SUBTITLE: &str = "The status line's animation — saved for this directory";
 
-/// The key hint pinned under the list and its preview — the picker's whole
-/// grammar, led by the navigation like the `/theme` picker's.
-pub(super) const SPINNER_HINT: &str = THEME_HINT;
+/// What the empty search field matches, the `/theme` picker's words.
+pub(super) const SPINNER_SEARCH_PLACEHOLDER: &str = THEME_SEARCH_PLACEHOLDER;
 
 /// The list placeholder when the search matches no style.
 pub(super) const SPINNER_NO_MATCH: &str = "No matching spinners";
@@ -2055,10 +2098,14 @@ pub(super) const THEME_TITLE: &str = "Select theme";
 /// theirs per directory (`docs/rendering/theme.md`).
 pub(super) const THEME_SUBTITLE: &str = "The interface's colours — applies in every directory";
 
-/// The key hint pinned under the list and its preview — the picker's whole
-/// grammar, led by the navigation the `/mcp` list's hint leads with.
-pub(super) const THEME_HINT: &str =
-    "↑/↓ to navigate · Type to search · Enter to choose · Esc to cancel";
+/// What the empty search field matches, the `/skills` menu's words.
+pub(super) const THEME_SEARCH_PLACEHOLDER: &str = SKILLS_SEARCH_PLACEHOLDER;
+
+/// The hint's clauses of its own (`model_view::choosing_hint`), which the
+/// `/mascot` and `/spinner` pickers share: Enter chooses the highlighted row
+/// and closes, and Esc leaves things as they were.
+pub(super) const THEME_CHOOSE_HINT: (&str, u8) = ("Enter to choose", 1);
+pub(super) const THEME_CANCEL_HINT: (&str, u8) = ("Esc to cancel", 0);
 
 /// The list placeholder when the search matches no theme.
 pub(super) const THEME_NO_MATCH: &str = "No matching themes";
@@ -2237,48 +2284,65 @@ pub(super) const OPEN_ELSEWHERE_HINTS: &[(&str, &str)] = &[
 
 pub(super) const OPEN_ELSEWHERE_HINT_SEPARATOR: &str = " · ";
 
-// --- the /secrets page (docs/slash-commands/secrets.md). The /donate page's frame — the
-// family's indent, its `❯` marker, the dim meta ink, the banner-gradient
-// title — over the user's secrets, and a three-field form under the same
-// frame. Every value is masked **in the builder**: a flowed row is committed
-// to real scrollback as text, so a mask applied at paint time would come too
-// late. Only the page's own words and geometry live here; its colours are
-// the family's. ---
+// --- the /secrets page (docs/slash-commands/secrets.md). The list is the /skills page's —
+// the names in one column, the highlighted one described beside them — behind
+// a menu's `❯`, with no search line above it to have one; the form is the
+// /mcp client form's, a field a row. Every value is masked **in the builder**:
+// a flowed row is committed to real scrollback as text, so a mask applied at
+// paint time would come too late. ---
 
-/// The list page's title.
+/// The list page's title, and the dim line under it: what a secret is.
 pub(super) const SECRETS_TITLE: &str = "Secrets";
-
-/// The dim rows under the list's title: what a secret is for. Wrapped, never
-/// cut (`docs/architecture/view-flow.md`).
-pub(super) const SECRETS_BLURB: &str = "Credentials the agent uses by placeholder. The values \
-stay out of the conversation, the screen and the model's context.";
-
-/// The dim row an empty store shows over its add row.
-pub(super) const SECRETS_EMPTY: &str = "No secrets yet. Add one, and the agent can use it as \
-<secret:NAME> in any command, file or input.";
+pub(super) const SECRETS_SUBTITLE: &str = "Credentials the agent uses but never sees";
 
 /// The list's last row: add a secret.
 pub(super) const SECRETS_ADD_ROW: &str = "+ Add a secret";
 
-/// The list's mask — **fixed** at eight dots whatever the value's length,
-/// so the list says a value is there and never how long it is.
+/// A long name may take this many columns beside its preview, which has the
+/// whole of it: few enough that the two stand side by side on eighty.
+pub(super) const SECRETS_PREVIEW_NAME_MAX: usize = 30;
+
+/// The mask after the highlighted secret's placeholder — **fixed** at eight
+/// dots whatever the value's length, so the page says a value is there and
+/// never how long it is — and the columns between the two.
 pub(super) const SECRETS_LIST_MASK: &str = "••••••••";
+pub(super) const SECRETS_MASK_GAP: &str = "  ";
 
-/// Columns between a list row's placeholder, its mask and its context.
-pub(super) const SECRETS_COLUMN_GAP: &str = "  ";
+/// Where the highlighted secret's context goes when it has none, dim.
+pub(super) const SECRETS_NO_CONTEXT: &str = "No context, so the agent is told only the name";
 
-/// The list's dim key hint — its whole grammar — and the add row's.
+/// What the add row is described by, under the form's own title
+/// ([`SECRETS_NEW_TITLE`]); and on an empty store, where it is the only row,
+/// a title and what a secret is for.
+pub(super) const SECRETS_NEW_DETAIL: &str = "Give the agent a password, token or key to use.";
+pub(super) const SECRETS_NONE_TITLE: &str = "No secrets yet";
+pub(super) const SECRETS_NONE_DETAIL: &str = "Add one, and the agent can use it as <secret:NAME> in \
+any command, file or input.";
+
+/// The dim key hint on a secret, on the add row, and on the add row of an
+/// empty store, with nowhere to move to.
 pub(super) const SECRETS_LIST_HINT: &str =
     "↑↓ navigate  enter edit  n new  c copy placeholder  d delete  esc close";
 pub(super) const SECRETS_ADD_HINT: &str = "↑↓ navigate  enter add a secret  esc close";
+pub(super) const SECRETS_FIRST_HINT: &str = "enter add a secret  esc close";
 
-/// The form's titles: a new secret, or `Edit <secret:NAME>`.
+/// The red question a first `d` asks in the hint's place.
+pub(super) fn secrets_delete_question(name: &str) -> String {
+    format!("Delete {name}?")
+}
+
+/// What a second `d` costs, after the question where the row has room, and
+/// the dim keys that answer it.
+pub(super) const SECRETS_DELETE_WARNING: &str = "Its value can't be recovered";
+pub(super) const SECRETS_DELETE_HINT: &str = "d delete  esc keep";
+
+/// The form's titles: a new secret, or `Edit {NAME}`.
 pub(super) const SECRETS_NEW_TITLE: &str = "New secret";
 pub(super) const SECRETS_EDIT_TITLE: &str = "Edit ";
 
-/// The dim row under the form's title: who sees what.
-pub(super) const SECRETS_FORM_BLURB: &str =
-    "The agent is told the name and the context, never the value.";
+/// The dim line under the form's title: who sees what.
+pub(super) const SECRETS_FORM_SUBTITLE: &str =
+    "The agent is told the name and the context, never the value";
 
 /// The form's field labels, padded to one column ([`SECRETS_LABEL_WIDTH`]).
 pub(super) const SECRETS_NAME_LABEL: &str = "Name";
@@ -2294,28 +2358,22 @@ pub(super) const SECRETS_FIELD_COL: u16 = 2 + 2 + SECRETS_LABEL_WIDTH as u16;
 
 /// What an empty field shows, dim, where its text will go.
 pub(super) const SECRETS_NAME_EMPTY: &str = "e.g. ROOT_PASSWORD";
-pub(super) const SECRETS_VALUE_EMPTY: &str = "type or paste the value";
-pub(super) const SECRETS_VALUE_KEEP: &str = "leave empty to keep the current value";
-pub(super) const SECRETS_CONTEXT_EMPTY: &str = "optional: what it is for, told to the agent";
+pub(super) const SECRETS_VALUE_EMPTY: &str = "Type or paste the value";
+pub(super) const SECRETS_VALUE_KEEP: &str = "Leave empty to keep the current value";
+pub(super) const SECRETS_CONTEXT_EMPTY: &str = "Optional: what it is for";
 
-/// The dim lead-in to the placeholder a typed name makes.
-pub(super) const SECRETS_USE_AS: &str = "Use it as ";
+/// The dim line under the fields, saying what becomes of the focused one: the
+/// name's leads in to the placeholder it makes — an example's
+/// ([`SECRETS_NAME_EXAMPLE`]) until one is typed.
+pub(super) const SECRETS_NAME_NOTE: &str = "The agent uses it as ";
+pub(super) const SECRETS_NAME_EXAMPLE: &str = "NAME";
+pub(super) const SECRETS_VALUE_NOTE: &str = "Saved on this machine and never shown again";
+pub(super) const SECRETS_CONTEXT_NOTE: &str = "Tells the agent what it is for and when to use it";
 
 /// The form's dim key hints: on the name and the value, then on the last
 /// field, where Enter saves.
-pub(super) const SECRETS_FORM_HINT_NEXT: &str = "enter next  tab/↑↓ move  esc back";
-pub(super) const SECRETS_FORM_HINT_SAVE: &str = "enter save  tab/↑↓ move  esc back";
-
-/// What leads a refusal's red row.
-pub(super) const SECRETS_ERROR_MARK: &str = "✗ ";
-
-/// The red question a first `d` asks in place of the hint.
-pub(super) fn secrets_delete_question(name: &str) -> String {
-    format!(
-        "Delete {}? Press d again to confirm, any other key keeps it.",
-        crate::secrets::placeholder(name)
-    )
-}
+pub(super) const SECRETS_FORM_HINT_NEXT: &str = "tab/↑↓ move  enter next  esc back";
+pub(super) const SECRETS_FORM_HINT_SAVE: &str = "tab/↑↓ move  enter save  esc back";
 
 // --- the read-only /export page (docs/slash-commands/export.md). The /donate page's frame
 // — the family's indent, its `❯` marker, the dim meta ink — over the two
@@ -3007,10 +3065,10 @@ pub(super) const HOOKS_MODIFY_NOTE: &str =
     "To modify or remove this hook, edit hooks.json directly or ask alter-zero to help.";
 
 // --- The inline `/plugins` page (docs/extensions/plugins.md): the `/skills` menu's list
-// under a tab strip, and the `/mcp` manager's detail pages — so it borrows
-// both frames (the picker family's rows, the `MCP_FIELD_COL` fact rows, the
-// `HOOKS_MARKER` actions, the ask modal's chips) and adds only its own
-// vocabulary. ---
+// — names and states, the highlighted one described beside them — under a tab
+// strip, and the `/mcp` manager's detail pages — so it borrows both frames
+// (the picker family's rows, `/settings`' headings, the fact rows, `/archive`'s
+// numbered answers, the ask modal's chips) and adds only its own vocabulary. ---
 
 /// The scope word a plugin's files are shown under on the startup review —
 /// `Plugin hello@demo · …/hooks/hooks.json` — and what tells its servers
@@ -3026,23 +3084,79 @@ pub(super) const PLUGINS_TAB_ALL: &str = "All";
 pub(super) const PLUGINS_TAB_INSTALLED: &str = "Installed";
 pub(super) const PLUGINS_TAB_ADD: &str = "+ Add";
 
+/// What the empty search field matches on every tab but the add tab, whose
+/// field takes a source instead and says which.
+pub(super) const PLUGINS_SEARCH_PLACEHOLDER: &str = SKILLS_SEARCH_PLACEHOLDER;
+pub(super) const PLUGINS_SOURCE_PLACEHOLDER: &str = "Type owner/repo, a git URL or a path";
+
 /// The marks a strip too wide for the terminal shows where tabs are hidden
 /// (codex's): `‹` at its left, `›` at its right.
 pub(super) const PLUGINS_STRIP_MORE_LEFT: &str = "‹";
 pub(super) const PLUGINS_STRIP_MORE_RIGHT: &str = "›";
 
-/// Each tab's dim subtitle under the title. A marketplace's tab says its
-/// own description instead, when it has one.
-pub(super) const PLUGINS_ALL_SUBTITLE: &str = "Every plugin your marketplaces list";
-pub(super) const PLUGINS_INSTALLED_SUBTITLE: &str = "The plugins installed on this machine";
-pub(super) const PLUGINS_ADD_SUBTITLE: &str =
-    "Add a marketplace: owner/repo, a git URL, or a directory";
-pub(super) const PLUGINS_ADD_COUNT: &str = "Pick one below or type a source";
+/// The dim line under the title where a tab has nothing to count: what a
+/// plugin is, while there is none, and on the add tab what a marketplace is.
+pub(super) const PLUGINS_ABOUT: &str = "Plugins add skills, agents, hooks and MCP servers";
+pub(super) const PLUGINS_ADD_ABOUT: &str =
+    "A marketplace is a git repository or a directory that lists plugins";
 
-/// The add tab's last row while nothing is typed — it opens the add page —
-/// and what it says the page's field takes.
+/// The clauses of that line where there is something to count: on every plugin
+/// and on a marketplace's how many are installed, on the installed ones how
+/// many are on and how many have an update, then how long ago a marketplace
+/// was read.
+pub(super) fn plugins_installed_count(installed: usize, total: usize) -> String {
+    if total == 0 {
+        return "No plugins".to_string();
+    }
+    format!("{installed} of {total} installed")
+}
+pub(super) fn plugins_on_count(on: usize, installed: usize) -> String {
+    format!("{on} of {installed} on in this directory")
+}
+pub(super) fn plugins_available(what: &str) -> String {
+    format!("{what} available")
+}
+pub(super) fn plugins_updated(age: &str) -> String {
+    format!("updated {age}")
+}
+/// …and of a marketplace found and never added, where (`in this project`).
+pub(super) fn plugins_found(place: &str) -> String {
+    format!("Found {place}, not added")
+}
+
+/// The headings a list of both stands under, installed ones first. They say it
+/// once: a row that is not installed has no status of its own.
+pub(super) const PLUGINS_GROUP_INSTALLED: &str = PLUGINS_TAB_INSTALLED;
+pub(super) const PLUGINS_GROUP_AVAILABLE: &str = "Not installed";
+
+/// The list rows shown at once: `/settings`' two sizes, with the headings
+/// among them.
+pub(super) const PLUGINS_BESIDE_MAX_ROWS: u16 = SETTINGS_BESIDE_MAX_ROWS;
+pub(super) const PLUGINS_MENU_MAX_ROWS: u16 = SETTINGS_MENU_MAX_ROWS;
+
+/// The name column: the widest name there is, up to a quarter of the page,
+/// held between these two so that a narrow page still tells names apart and a
+/// wide one leaves the description more than half of itself.
+pub(super) const PLUGINS_NAME_COLS: (usize, usize) = (24, 34);
+
+/// The narrowest a plugin is described beside the list: with the list's 44
+/// columns at the narrowest name column and the gap, a terminal of 80.
+pub(super) const PLUGINS_PREVIEW_MIN_COLS: usize = 32;
+
+/// …and the narrowest the add tab describes a source beside its rows: how to
+/// pin one ([`PLUGINS_ADD_PIN`]) on one row.
+pub(super) const PLUGINS_ADD_PREVIEW_MIN_COLS: usize = 65;
+
+/// The rows the highlighted plugin is described in, at every plugin, so ↑/↓
+/// never resize the page: its title, the facts under it, a gap, what it does,
+/// a gap and what it adds. Beside a longer list it has the list's rows. A
+/// short terminal takes it down to the second size, the title over its facts
+/// and one row more.
+pub(super) const PLUGINS_CARD_ROWS: u16 = 6;
+pub(super) const PLUGINS_CARD_MIN_ROWS: u16 = 3;
+
+/// The add tab's last row while nothing is typed — it opens the add page.
 pub(super) const PLUGINS_ADD_ROW: &str = "Add a marketplace…";
-pub(super) const PLUGINS_ADD_ROW_DESCRIPTION: &str = "owner/repo, git URL or path";
 
 /// The add page: its title, what a marketplace is, and the field's dim
 /// placeholder.
@@ -3051,12 +3165,14 @@ pub(super) const PLUGINS_ADD_BLURB: &str = "A git repository or a directory hold
 pub(super) const PLUGINS_ADD_PLACEHOLDER: &str = "owner/repo";
 
 /// The status column's marks: the `/skills` rows' `✔`/`◯` for an installed
-/// plugin on or off here, `+` for one that can be installed, `–` for one
-/// whose source this app cannot fetch, and `/mcp`'s `✘` for an installed copy
-/// a session does not load. Only the `✔` is green and only the `✘` red: the
-/// eye hunts down the column for what is on and what is broken.
+/// plugin on or off here, the amber `▲` for one that is on with a newer copy
+/// in its marketplace, `/mcp`'s `✘` for an installed copy a session does not
+/// load, and `–` for one whose source this app cannot fetch. The dim ones are
+/// what is off: the eye hunts down the column for the rest. `+` is a plugin
+/// that can be installed, on its own page.
 pub(super) const PLUGINS_ENABLED_MARK: &str = LOGIN_CONFIGURED_MARK;
 pub(super) const PLUGINS_DISABLED_MARK: &str = LOGIN_UNCONFIGURED_MARK;
+pub(super) const PLUGINS_UPDATE_MARK: &str = "▲";
 pub(super) const PLUGINS_AVAILABLE_MARK: &str = "+";
 pub(super) const PLUGINS_UNAVAILABLE_MARK: &str = "–";
 pub(super) const PLUGINS_BROKEN_MARK: &str = "✘";
@@ -3065,28 +3181,37 @@ pub(super) const PLUGINS_BROKEN_MARK: &str = "✘";
 /// official catalog already added.
 pub(super) const PLUGINS_ENABLED: &str = "enabled";
 pub(super) const PLUGINS_DISABLED: &str = "disabled";
-pub(super) const PLUGINS_AVAILABLE: &str = "available";
+pub(super) const PLUGINS_UPDATE: &str = "update";
 pub(super) const PLUGINS_UNAVAILABLE: &str = "unavailable";
 pub(super) const PLUGINS_BROKEN: &str = "not loaded";
 pub(super) const PLUGINS_ADDED: &str = "added";
+/// The column those marks and words take, sized for the longest of them
+/// (`– unavailable`), so nothing toggled, typed or scrolled moves what is
+/// beside it; and the add tab's (`✔ added`).
+pub(super) const PLUGINS_STATUS_COLS: usize = 2 + 11;
+pub(super) const PLUGINS_ADD_STATUS_COLS: usize = 2 + 5;
 
-/// The amber mark an installed plugin's description opens on when its
-/// marketplace has a newer copy: `▲ update · Easily create hooks…`.
-pub(super) const PLUGINS_UPDATE_MARK: &str = "▲";
-pub(super) const PLUGINS_UPDATE_WORD: &str = "update";
+/// What a plugin's update is called: its version, or a newer copy where its
+/// catalog names none.
+pub(super) fn plugins_offered(version: &str) -> String {
+    format!("{version} is available")
+}
+pub(super) const PLUGINS_UPDATE_UNNAMED: &str = "a newer copy is available";
 
-/// The key hints' clauses, each with the order it gives way in on a narrow
-/// terminal — highest first, `0` never — so a hint drops whole clauses
-/// rather than ending on a cut word: the plugin tabs (a marketplace's tab
-/// leading on its own two keys, Ctrl+U only for a git one), the add tab.
-pub(super) const PLUGINS_HINT_UPDATE: (&str, u8) = ("Ctrl+U update", 2);
-pub(super) const PLUGINS_HINT_REMOVE: (&str, u8) = ("Ctrl+R remove", 1);
-pub(super) const PLUGINS_HINT_TABS: (&str, u8) = ("←/→ tabs", 4);
+/// The list's key hints, each clause with the order it gives way in on a
+/// narrow terminal — highest first, `0` never — so a hint drops whole clauses
+/// rather than ending on a cut word. A marketplace's tab has two keys of its
+/// own, which the way there and the row's own keys give way to; one reads its
+/// list again, in `/model`'s word, for `update` is what a plugin has.
+pub(super) const PLUGINS_HINT_MOVE: (&str, u8) = (MODEL_MOVE_HINT.0, 7);
+pub(super) const PLUGINS_HINT_TABS: (&str, u8) = ("←/→ to switch tabs", 4);
+pub(super) const PLUGINS_HINT_TABS_MARKET: (&str, u8) = (PLUGINS_HINT_TABS.0, 6);
 pub(super) const PLUGINS_HINT_OPEN: (&str, u8) = ("Enter to open", 3);
-pub(super) const PLUGINS_HINT_TOGGLE: (&str, u8) = ("Space to toggle", 5);
-pub(super) const PLUGINS_HINT_CLOSE: (&str, u8) = MODEL_CLOSE_HINT;
-pub(super) const PLUGINS_HINT_TYPE: (&str, u8) = ("type a source", 5);
-pub(super) const PLUGINS_HINT_ADD: (&str, u8) = ("Enter to add", 0);
+pub(super) const PLUGINS_HINT_ADD: (&str, u8) = ("Enter to add", 3);
+pub(super) const PLUGINS_HINT_ENABLE: (&str, u8) = ("Space to enable", 5);
+pub(super) const PLUGINS_HINT_DISABLE: (&str, u8) = ("Space to disable", 5);
+pub(super) const PLUGINS_HINT_REFRESH: (&str, u8) = ("Ctrl+U to refresh", 2);
+pub(super) const PLUGINS_HINT_REMOVE: (&str, u8) = ("Ctrl+R to remove", 1);
 
 /// A detail page's hint and the confirmation's, clause by clause in the
 /// order they give way (the list's rule): the way back is never left out.
@@ -3100,34 +3225,81 @@ pub(super) const PLUGINS_CONFIRM_HINT: [(&str, u8); 2] =
 pub(super) const PLUGINS_ADD_HINT: [(&str, u8); 2] = [("Enter to add", 1), ("Esc to go back", 0)];
 
 /// The list's placeholders: a search matching nothing, and the two empty
-/// tabs — each naming where to go next.
+/// tabs, each naming where to go next…
 pub(super) const PLUGINS_NO_MATCH: &str = "No matching plugins";
 pub(super) const PLUGINS_NONE_INSTALLED: &str =
-    "No plugins installed yet — find one under All, or add a marketplace under + Add.";
+    "No plugins installed yet — find one under All, or add a marketplace under + Add";
 pub(super) const PLUGINS_NONE_LISTED: &str =
-    "No plugins listed yet — add a marketplace under + Add.";
+    "No plugins listed yet — add a marketplace under + Add";
+/// …and a marketplace that lists none, or would not read.
+pub(super) const PLUGINS_NONE_HERE: &str = "No plugins listed";
 
-/// The note under the count when the session loads no plugin
+/// The line over a marketplace's list when something is wrong with it: red,
+/// before the reason, when its catalog would not read; amber for the `entries`
+/// it skipped (`2 entries`), with the first one's reason.
+pub(super) const PLUGINS_MARKET_BROKEN: &str = "Couldn't list its plugins: ";
+pub(super) fn plugins_skipped(entries: &str, reason: &str) -> String {
+    format!("{entries} skipped — {reason}")
+}
+/// …in as many rows as this: it is the fix, and the list is what the tab is for.
+pub(super) const PLUGINS_NOTE_MAX_ROWS: usize = 3;
+
+/// The note under the title when the session loads no plugin
 /// (`ALTER_ZERO_PLUGINS=0`): the page still installs and toggles, red like
 /// the `/skills` and `/mcp` session-off notes.
 pub(super) const PLUGINS_SESSION_OFF: &str =
     "Plugins are off for this session (ALTER_ZERO_PLUGINS) — nothing installed is loaded";
 
-/// What the add tab's typed row says.
+/// What the add tab says of the highlighted row: of a typed source, how to add
+/// it; of an official catalog, what adding it does and does not do.
 pub(super) const PLUGINS_ADD_TYPED: &str = "Press Enter to add it";
+pub(super) fn plugins_adds_tab(marketplace: &str) -> String {
+    format!("Adds the {marketplace} tab, which lists its plugins")
+}
+pub(super) const PLUGINS_ADD_NOTHING_YET: &str = "Nothing is installed until you pick a plugin";
+pub(super) fn plugins_listed_on(marketplace: &str) -> String {
+    format!("Listed on the {marketplace} tab")
+}
 /// How to pin a source — `@ref` on the shorthand, `#ref` on any git source
-/// (`plugins::source`) — said under the add tab's typed source and its row
-/// for any other, and on the add page.
+/// (`plugins::source`) — said on the add tab under the typed source and the
+/// row for any other, and on the add page.
 pub(super) const PLUGINS_ADD_PIN: &str =
     "Pin a branch, tag or commit: owner/repo@ref, or #ref on a git URL";
-/// The line under the list for a plugin whose manifest describes nothing.
+
+/// What the list says of the highlighted plugin: who wrote it, that nothing
+/// describes it, and what it adds (`1 skill · 2 hooks`) — or, of one that only
+/// an install reads, when that is known.
+pub(super) fn plugins_author(author: &str) -> String {
+    format!("by {author}")
+}
 pub(super) const PLUGINS_NO_DESCRIPTION: &str = "No description";
+pub(super) fn plugins_adds(contents: &str) -> String {
+    format!("Adds {contents}")
+}
+pub(super) const PLUGINS_CONTENTS_LATER: &str = "Contents read once installed";
 
 /// A plugin page's warning for one not yet installed that brings something
 /// that runs — or whose contents are read only once it is installed — the
 /// risk in Claude Code's opening words, then this app's own guard
 /// (`docs/extensions/plugins.md` *Trust*).
 pub(super) const PLUGINS_TRUST_NOTE: &str = "Plugins can run code on your computer — install only plugins you trust. Any hooks or MCP servers it brings wait for your review before they run.";
+
+/// The two questions, each over what a yes costs and its answers.
+pub(super) fn plugins_uninstall_question(plugin: &str) -> String {
+    format!("Uninstall {plugin}?")
+}
+pub(super) fn plugins_remove_question(marketplace: &str) -> String {
+    format!("Remove the {marketplace} marketplace?")
+}
+pub(super) fn plugins_remove_warning(plugins: &str) -> String {
+    format!("It uninstalls the plugins installed from it: {plugins}.")
+}
+pub(super) const PLUGINS_UNINSTALL: &str = "Uninstall";
+pub(super) const PLUGINS_UNINSTALL_WARNING: &str =
+    "Its files and the data it kept are deleted. It can be installed again from its marketplace.";
+pub(super) const PLUGINS_REMOVE: &str = "Remove";
+pub(super) const PLUGINS_REMOVE_NONE: &str = "No plugin is installed from it.";
+pub(super) const PLUGINS_CANCEL: &str = "Cancel";
 
 /// The job line's closing clause: `Installing deploy… (4s · esc to cancel)`.
 pub(super) const PLUGINS_JOB_CANCEL: &str = "esc to cancel";

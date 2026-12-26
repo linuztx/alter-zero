@@ -17,9 +17,9 @@ use super::archive_view::answer_line;
 use super::donate_view::value_box;
 use super::header::page_title_line;
 use super::model_view::{
-    RowStatus, StatusColumns, StatusListPage, StatusRow, compact_page, first_page_that_fits,
-    framed_page, list_window, model_linked_rows, model_placeholder_row, model_rule,
-    model_wrapped_rows, picker_header, search_field, spoken_hint_row, terse_hint_row,
+    ListRows, RowStatus, StatusColumns, StatusListPage, StatusRow, compact_page,
+    first_page_that_fits, framed_page, list_window, model_linked_rows, model_placeholder_row,
+    model_rule, model_wrapped_rows, picker_header, search_field, spoken_hint_row, terse_hint_row,
     visible_query,
 };
 use super::theme::*;
@@ -74,6 +74,7 @@ fn configured_status(configured: bool) -> RowStatus {
 /// read before Enter.
 fn credential_row(name: &str, configured: bool, description: &str) -> StatusRow {
     StatusRow {
+        group: None,
         name: name.into(),
         status: configured_status(configured),
         title: name.into(),
@@ -113,6 +114,7 @@ fn saved_as(variable: &str, env_path: &str) -> String {
 /// removes is saved, or by the shell copy it cannot remove.
 fn logout_row(choice: &LogoutChoice, env_path: &str) -> StatusRow {
     StatusRow {
+        group: None,
         name: choice.name.clone(),
         status: logout_status(choice),
         title: choice.name.clone(),
@@ -773,7 +775,9 @@ fn list_page_lines(onboarding: &KeyOnboarding, width: u16, height: u16) -> Vec<L
         rows,
         selected: onboarding.selected,
         columns,
-        max_rows: LOGIN_MENU_MAX_ROWS,
+        listed: ListRows::fixed(LOGIN_MENU_MAX_ROWS),
+        preview_cols: SKILLS_PREVIEW_MIN_COLS,
+        under_title: None,
         empty: vec![model_placeholder_row(empty, model_meta_color(), width)],
     }
     .lines(width, height)

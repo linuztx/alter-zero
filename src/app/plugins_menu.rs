@@ -147,7 +147,8 @@ impl PluginOp {
             Self::SetEnabled { id, enabled: true } => format!("Enabling {}…", id.name),
             Self::SetEnabled { id, enabled: false } => format!("Disabling {}…", id.name),
             Self::AddMarketplace(source) => format!("Adding {source}…"),
-            Self::UpdateMarketplace(name) => format!("Updating {name}…"),
+            // Its list is read again; no plugin is updated by it.
+            Self::UpdateMarketplace(name) => format!("Refreshing {name}…"),
             Self::RemoveMarketplace(name) => format!("Removing {name}…"),
         }
     }

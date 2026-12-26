@@ -369,8 +369,8 @@ Only the provider's own variable counts, never the generic
 `ALTER_ZERO_API_KEY` fallback. A key meant for another provider must not
 read as a ChatGPT sign-in.
 
-Without a sign-in the row reads `false (unavailable)`, and Enter on it says
-what would make it available: a ChatGPT sign-in, through `/login`.
+Without a sign-in the row reads `unavailable`, and the page says beside it what
+would make it available: a ChatGPT sign-in, through `/login`.
 
 Signing in mid-session (`/login` → ChatGPT Codex) turns it on at once: the
 save rescans the skills, which checks the tool set against the new token, so
@@ -479,8 +479,8 @@ while the tool is not offered (`llm::skill::load_skills`):
   - the stub's Responses stream calls `imagegen`;
   - the stub's Images endpoint answers with a PNG;
   - the cell, the file and the next request's attachment are checked;
-  - the **Image generation** row reads `true` signed in, and signed out
-    `false (unavailable)`, whose Enter says how to sign in.
+  - the **Image generation** row reads `on` signed in, and signed out
+    `unavailable`, whose Enter says how to sign in.
 
   Phase 165 counts the built-ins `/skills` lists, `imagegen` excepted, since
   the suite stores no sign-in.

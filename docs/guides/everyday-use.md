@@ -196,7 +196,7 @@ Scratchpad writes then join the tool group directly. If the model sends
 the contents first, press **Ctrl+O** to see them while the path arrives.
 
 The model's reasoning is hidden: the status line says `Thinking for 3s` while
-it thinks. To see it, set **Hide thinking** to `false` in `/settings`. From
+it thinks. To see it, set **Hide thinking** to `off` in `/settings`. From
 the next thought on, it streams above the input box, then collapses to a
 `Thought for 3s` line that **Ctrl+O** expands. A quick thought goes straight
 to that line. With **Verbose output** off, the preview and the timer appear

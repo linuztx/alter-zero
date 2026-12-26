@@ -48,13 +48,8 @@ impl Mode {
         }
     }
 
-    pub(crate) fn next(self) -> Self {
-        match self {
-            Self::ThreadAndProject => Self::Thread,
-            Self::Thread => Self::Off,
-            Self::Off => Self::ThreadAndProject,
-        }
-    }
+    /// Every mode, in the order `/settings` lists them.
+    pub(crate) const ALL: [Self; 3] = [Self::ThreadAndProject, Self::Thread, Self::Off];
 }
 
 /// Only the last directory component. A shell-like suffix containing '@'

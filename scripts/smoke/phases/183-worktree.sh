@@ -118,7 +118,7 @@ wt_setting() {
 	type_text "$S183" "/settings"
 	wait_for 5 "$S183" -F "Open settings menu" || fail "the palette never listed /settings"
 	keys "$S183" Enter
-	wait_for 5 "$S183" -F "Changes take effect at once" || fail "/settings never opened"
+	wait_for 5 "$S183" -F "Changes apply at once" || fail "/settings never opened"
 	type_text "$S183" "$1"
 	found="$(wait_pane 5 "$S183" -E "Error retry +[0-9]")" || {
 		dump "captured pane (/settings, searched for $1)" "$(pane "$S183")" >&2

@@ -19,9 +19,10 @@
 //! sized off the whole catalog, so the frame holds still while it animates.
 
 use super::model_view::{
-    PreviewLayout, capitalized, caption_lines, compact_page, compact_page_with_header,
-    first_page_that_fits, list_counter_line, list_window, marked_row_head, model_placeholder_row,
-    picker_header, picker_page, placeholder_window, search_line,
+    PreviewLayout, capitalized, caption_lines, choosing_hint, compact_page,
+    compact_page_with_header, first_page_that_fits, list_counter_line, list_window,
+    marked_row_head, model_placeholder_row, picker_header, picker_page, placeholder_window,
+    search_field,
 };
 use super::spinner::spinner_spans;
 use super::status::styled_status_line;
@@ -235,8 +236,8 @@ pub(super) fn spinner_view_lines(app: &App, width: u16, height: u16) -> Vec<Line
     let elapsed = app.spinner_preview_elapsed();
     let first_verb = app.first_status_verb();
     let header = picker_header(SPINNER_TITLE, SPINNER_SUBTITLE, width);
-    let search = search_line(&picker.query, width);
-    let hint = model_placeholder_row(SPINNER_HINT, model_meta_color(), width);
+    let search = search_field(&picker.query, SPINNER_SEARCH_PLACEHOLDER, width);
+    let hint = choosing_hint(&picker.query, rows.len(), width);
     let tail = std::slice::from_ref(&hint);
     let page = |mut body: Vec<Line<'static>>| {
         body.push(hint.clone());
