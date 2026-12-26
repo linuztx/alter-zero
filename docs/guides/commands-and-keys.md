@@ -223,8 +223,8 @@ Other keys and pastes do nothing while the notice is up.
 ## Background shells and agents
 
 **↓** on an empty composer highlights the footer's shell count; **Enter** opens
-the list of running shells, or of the finished ones once none is running. The
-highlight stays on the shell you chose when another one starts or finishes.
+the list. With no shell running there is no count, and the list doesn't open.
+The highlight stays on the shell you chose when another one starts or finishes.
 
 | Where | Keys |
 | --- | --- |

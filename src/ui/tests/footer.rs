@@ -1578,10 +1578,11 @@ fn the_model_row_appends_the_running_shell_count() {
 }
 
 #[test]
-fn the_model_row_counts_finished_shells_once_none_runs() {
-    // What still runs is what a glance needs, so that count stays as it is
-    // while there is one. The finished ones are counted after it, where ↓
-    // goes to look at them again.
+fn the_model_row_counts_only_the_shells_that_run() {
+    // `1 shell` says that something is running. A conversation keeps its
+    // finished shells to the end, so a count of those would never leave the
+    // row, and the list they are on opens from this one.
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     let mut app = App::new();
     app.set_session_info("kimi-k2", "~/repo");
     let row = |app: &App| plain(&footer_model_line(app, 80));
@@ -1590,28 +1591,15 @@ fn the_model_row_counts_finished_shells_once_none_runs() {
     }
     app.bg_exited("bash_1", Some(0), false);
     assert_eq!(row(&app), "  ◆ kimi-k2 · 1 shell");
-    app.bg_exited("bash_2", Some(1), false);
-    assert_eq!(row(&app), "  ◆ kimi-k2 · 2 shells finished");
-    // The whole of it lights up as the way in.
-    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    // The last one takes the count with it, lit or not…
     app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
-    let line = footer_model_line(&app, 80);
-    let lit: Vec<&str> = line
-        .spans
-        .iter()
-        .filter(|span| span.style.bg == Some(footer_focus_bg()))
-        .map(|span| &*span.content)
-        .collect();
-    assert_eq!(lit, ["2 shells finished"]);
-    // The next to start takes the count back.
+    app.bg_exited("bash_2", Some(1), false);
+    assert_eq!(row(&app), "  ◆ kimi-k2");
+    // …and ↓ does not bring one up.
+    app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    assert_eq!(row(&app), "  ◆ kimi-k2");
     app.bg_started("bash_3", "npm run dev", None, true, None);
     assert_eq!(row(&app), "  ◆ kimi-k2 · 1 shell");
-    // One is one.
-    let mut app = App::new();
-    app.set_session_info("kimi-k2", "~/repo");
-    app.bg_started("bash_1", "true", None, true, None);
-    app.bg_exited("bash_1", Some(0), false);
-    assert_eq!(row(&app), "  ◆ kimi-k2 · 1 shell finished");
 }
 
 #[test]

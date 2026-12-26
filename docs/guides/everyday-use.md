@@ -231,9 +231,9 @@ footer counts it as `· 1 shell`.
   or a subagent.
 - Shells that have finished are behind the list's last row,
   `Earlier in this session (3)`. **Enter** on it shows how each ended:
-  `✔ exit 0`, `✘ exit 101` or `✘ stopped`. Once none is running, the footer
-  counts those instead, as in `· 3 shells finished`, and **Enter** opens them
-  directly.
+  `✔ exit 0`, `✘ exit 101` or `✘ stopped`. The list opens only while a shell
+  is running, so once the last one has finished you can get back to them when
+  the next one starts.
 - **Enter** on a shell shows its whole command and its last ten lines of
   output, as they arrive while it runs. A line too long for the box keeps its
   start and its end. **←** goes back to the page before, and **Esc** closes

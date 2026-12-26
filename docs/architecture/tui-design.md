@@ -463,9 +463,9 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   a line, Esc or Ctrl+C cancels.
 - **The footer** is two rows, each led by its mark in the colour of the name
   it leads. The model row: `◆` and the model in the accent, its thinking and
-  speed modes in purple, `· N shells` (`finished` once none runs), and pinned
-  right the context gauge — a bar of `▰` over `▱`, counts, whole percent —
-  dim, then amber, then red. The workspace row: `▸` in the link blue and the cwd's name bold in
+  speed modes in purple, `· N shells`, and pinned right the context gauge — a
+  bar of `▰` over `▱`, the counts, the whole percent — dim, then amber, then
+  red. The workspace row: `▸` in the link blue and the cwd's name bold in
   it, its folders, ` ⎇ ` and the branch dim (the banner's cwd wears the
   same), and pinned right the permission mode, warming with its autonomy,
   behind `⏵⏵`. A mark and what is pinned are never cut: the gauge sheds

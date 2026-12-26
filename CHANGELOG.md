@@ -60,11 +60,10 @@ release heading when a version is cut.
   list's last row counts them, as in `Earlier in this session (3)`, and
   **Enter** on it shows how each ended: `✔ exit 0`, `✘ exit 101` or
   `✘ stopped`. **Enter** on one shows when that was and the last lines it
-  printed, and a page you have open as its shell ends stays open. Once none is
-  running the footer counts them, as in `· 3 shells finished`, and **↓** still
-  leads to them. They are saved with the conversation: resume it and they are
-  listed again, along with any shell that was still running when you quit, as
-  `✘ stopped`.
+  printed, and a page you have open as its shell ends stays open. As before,
+  the list opens only while a shell is running. They are saved with the
+  conversation: resume it and they are listed again, along with any shell that
+  was still running when you quit, as `✘ stopped`.
   [Run things in the background](docs/guides/everyday-use.md#run-things-in-the-background)
 
 ### Removed

@@ -515,11 +515,17 @@ impl App {
     /// once. The ↓ manager stays where it is: a details page goes on showing
     /// its shell, whose end is what it was opened to see, and a highlight
     /// stays on its own. Only the page of the oldest finished shell, pushed
-    /// off the end of the list, goes back to it. `None` for an unknown id
-    /// (already swept — e.g. by `/clear` — so no notice is owed).
+    /// off the end of the list, goes back to it. Closed, it has no way in
+    /// once the last one has ended. `None` for an unknown id (already swept —
+    /// e.g. by `/clear` — so no notice is owed).
     pub fn bg_exited(&mut self, id: &str, code: Option<i32>, killed: bool) -> Option<BgCompletion> {
         let index = self.background.iter().position(|shell| shell.id == id)?;
         let mut shell = self.background.remove(index);
+        if self.background.is_empty() {
+            // The footer's indicator goes with the last shell — nothing left
+            // to keep lit, or for a hidden Enter to open.
+            self.background_focus = false;
+        }
         let completion = BgCompletion {
             id: shell.id.clone(),
             command: shell.command.clone(),
@@ -695,33 +701,27 @@ impl App {
 
     /// Should ↓ light up the footer's shell indicator? Only from an
     /// idle-looking composer — empty, not in shell mode, no palette/file band
-    /// open — and only once this conversation has run a shell in the
-    /// background: the highlight lands *on* the footer's count, of the
-    /// running ones or else of the finished, so with neither there is nothing
-    /// to light and ↓ keeps its history-recall/cursor meaning. The manager
-    /// has no hidden keybinding — no count, no way in.
+    /// open — and only while a shell is actually **running**: the highlight
+    /// lands *on* the footer's `{n} shell(s)` segment, so with no segment
+    /// there is nothing to light and ↓ keeps its history-recall/cursor
+    /// meaning. The manager has no hidden keybinding — no count, no way in,
+    /// to the [finished ones](App::finished_shells) either.
     pub(super) fn background_focusable(&self) -> bool {
-        !(self.background.is_empty() && self.finished_shells.is_empty())
+        !self.background.is_empty()
             && self.input.is_empty()
             && !self.shell_mode
             && self.command_menu.is_none()
             && self.file_search.is_none()
     }
 
-    /// Open the ↓ manager band on the shells the footer counts, the running
-    /// ones or once none runs the finished, dismissing whatever shared the
-    /// composer (the shortcuts band; the pickers own their keys, so they
+    /// Open the ↓ manager band on the shell list, dismissing whatever shared
+    /// the composer (the shortcuts band; the pickers own their keys, so they
     /// can't be open here) — including the footer highlight the band replaces.
     pub fn open_background_view(&mut self) {
         self.shortcuts_open = false;
         self.backtrack = Backtrack::default();
         self.background_focus = false;
-        let only_finished = self.background.is_empty() && !self.finished_shells.is_empty();
-        self.background_view = Some(if only_finished {
-            BackgroundView::Earlier { selected: 0 }
-        } else {
-            BackgroundView::List { selected: 0 }
-        });
+        self.background_view = Some(BackgroundView::List { selected: 0 });
     }
 
     /// Keys while the footer's shell indicator is lit — the step ↓ takes

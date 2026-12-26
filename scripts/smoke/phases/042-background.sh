@@ -15,8 +15,9 @@ smoke_begin
 # and the page SETTLES where it is: `✘ Stopped after`, the output it had, no
 # more `x to stop`. ← goes to the page of the finished shells, which says the
 # same of it, and ← again to the list, which runs none and keeps them behind
-# its last row. Once the manager is closed the footer counts the shell as
-# finished, the way back to it (docs/tools/background.md *Finished shells*).
+# its last row. Once the manager is closed there is no way back in, since
+# nothing runs: the footer counts nothing, ↓ lights nothing and Enter opens
+# nothing (docs/tools/background.md *Finished shells*).
 S42="${S}_background"
 # A short command line (the notice headline must fit one row at 80 cols), with
 # the slow streamer in a script file.
@@ -133,15 +134,17 @@ bg_none_pane="$(wait_pane 5 "$S42" -F "None running")"
 echo "==== Phase 42: the list with nothing running ===="
 printf '%s\n' "$bg_none_pane"
 tmux send-keys -t "$S42" Escape
-bg_closed_pane="$(wait_pane 5 "$S42" -F "· 1 shell finished")"
-echo "==== Phase 42: closed, the footer counting what has finished ===="
+bg_closed_pane="$(wait_pane 5 "$S42" -E "$FOOTER_RE")"
+echo "==== Phase 42: closed, the footer counting nothing ===="
 printf '%s\n' "$bg_closed_pane"
-# That count is the way back: ↓ lights it and Enter opens what it counts.
+# ↓ has no count to light, so Enter opens nothing and the letter after them
+# reaches the draft, which the band would have kept from it.
 tmux send-keys -t "$S42" Down
-wait_for 5 "$S42" -e -- -F "48;2;137;220;235m1 shell finished" \
-	|| fail "↓ never lit the footer's count of finished shells"
 tmux send-keys -t "$S42" Enter
-wait_for 5 "$S42" -F "Earlier in this session" || fail "Enter on the finished count did not open their page"
+tmux send-keys -t "$S42" z
+bg_shut_pane="$(wait_pane 5 "$S42" -E '^❯ z$')"
+echo "==== Phase 42: nothing running, no way back in ===="
+printf '%s\n' "$bg_shut_pane"
 tmux kill-session -t "$S42" 2>/dev/null
 
 expect_lacks "$bg_early_pane" -F "(ctrl+b to run in background)" "the Ctrl+B hint showed immediately (it must wait a few seconds so a fast command never flashes it)"
@@ -188,4 +191,8 @@ for gone in "Shell details" "Background shells" "Earlier in this session"; do
 	expect_lacks "$bg_closed_pane" -F "$gone" "Esc left the manager band open"
 done
 expect_lacks "$bg_closed_pane" -F "pasted over the" "a paste over the manager landed in the draft hidden under it"
+expect_lacks "$(printf '%s\n' "$bg_closed_pane" | grep -E "$FOOTER_RE")" -F "shell" \
+	"the footer still counts a shell with none running"
+expect_has "$bg_shut_pane" -E '^❯ z$' "↓ and Enter did not leave the composer alone with none running"
+expect_lacks "$bg_shut_pane" -F "Earlier in this session" "↓ and Enter opened the list with none running"
 expect_has "$bg_closed_pane" -E "$FOOTER_RE" "the composer/footer did not come back after the band closed"

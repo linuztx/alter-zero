@@ -432,7 +432,7 @@ fn each_lists_subtitle_counts_what_is_on_it() {
     ends(&mut app, 2, Ends::Killed);
     assert_eq!(highlighting(&mut app, 0)[2], "  None running");
     let rows = earlier(&mut app, 0);
-    assert_eq!(rows[2], "  2 shells finished", "the footer's words");
+    assert_eq!(rows[2], "  2 shells finished");
     assert_eq!(rows[4], "  ❯ b   0s   ✘ terminated", "no clock to wait for");
     assert_eq!(rows[5], "    a   0s   ✔ exit 0");
 }

@@ -505,8 +505,7 @@ pub(super) const BG_EMPTY: &str = "No background shells";
 pub(super) const BG_RUNNING_SUFFIX: &str = " running";
 pub(super) const BG_NONE_RUNNING: &str = "None running";
 
-/// …and the finished shells' page's, `3 shells finished`, which is what the
-/// footer says too once none runs.
+/// …and the finished shells' page's, `3 shells finished`.
 pub(super) const BG_FINISHED_SUFFIX: &str = " finished";
 
 /// Under the list with the finished shells' row highlighted, the one that

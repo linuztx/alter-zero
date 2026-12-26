@@ -67,7 +67,7 @@ read — the model is automatically told the result in a new turn.
 - **Subagents background too** (`docs/agents/agent-tool.md`): a subagent's executor
   carries the same registry, launching via `launch_from` with a
   `BgOrigin { agent_id, agent_type }` so the shell is attributed everywhere —
-  the details page's `From: {type} agent` field, the notice's `· from the
+  the ↓ manager's `started by the {type} agent`, the notice's `· from the
   {type} agent` suffix, the context note's `launched by the {type} agent`
   clause (persisted on the notice record; omitted when absent so old rollouts
   parse). The **Ctrl+B latch stays main-only**: a subagent's `bash` neither
@@ -302,19 +302,19 @@ while every other footer segment keeps its text *and* its own styling:
   ▸ ~/Codes/rust/alter-zero ⎇ main                           ⏵⏵ auto
 ```
 
-- Once **none runs**, the segment counts the shells that have finished
-  instead, `· 3 shells finished`, dim like the rest of the row, and ↓ steps
-  onto it the same way. While one runs the footer says only that: how many run
-  is what a glance is for, and the manager's list counts the others.
 - `App::background_focus` is the pure flag (`App::background_focused()` feeds
   `ui::footer_model_line`). It is set by ↓ from an idle composer, gated
   by `background_focusable`: an empty composer, no palette/file-picker/search/
-  shell-mode, history recall tried first — **and a shell to list**, running or
-  finished. The highlight lands *on* the footer's count, so you can only focus
-  an indicator that is on screen: before the conversation's first background
-  shell ↓ keeps its history-recall/cursor meaning, and the manager has no
-  hidden keybinding. (An older gate let ↓ open the manager on an empty page
-  once any shell had ever run, with nothing on screen to say so.)
+  shell-mode, history recall tried first — **and a shell actually running**.
+  The highlight lands *on* the footer's count, so you can only focus an
+  indicator that is on screen: with none running ↓ keeps its history-recall/
+  cursor meaning and the manager has no hidden keybinding. (That replaced the
+  old `had_background` "ever ran this session" gate, which is gone with
+  `background_ever()`.)
+- **A finished shell doesn't count.** A conversation keeps those to its end,
+  so a count of them would never leave the row, and `· 1 shell` is worth a
+  glance because it says that something is running. They are on the list it
+  opens (*Finished shells*).
 - While lit, `App::on_key_background_focus` claims a few keys ahead of
   everything else (routed at the top of `on_key`, right after the band, so it
   also wins over the global Ctrl+C/Ctrl+O/Ctrl+D): a **plain Enter** opens the
@@ -328,9 +328,9 @@ while every other footer segment keeps its text *and* its own styling:
   (Alt/Shift+Enter, Ctrl+J — `docs/input/shift-enter.md`) still insert their newline
   rather than opening the band, and a Ctrl+O/Ctrl+D overlay can never be
   returned from onto a stale lit indicator.
-- The highlight is dropped by opening the band (`open_background_view`) and by
-  `/clear`, which removes the indicator. The last running shell exiting under
-  it only changes the words it lights.
+- The highlight is dropped by anything that removes the indicator: the **last
+  shell exiting** (`bg_exited`), opening the band (`open_background_view`), and
+  `/clear`.
 
 ### The ↓ manager band (`App::background_view` + `ui`)
 
@@ -363,14 +363,27 @@ while the band is open — `App::background_hint_elapsed` reads `None`, the
 permission-prompt rule — since Ctrl+B would not reach the runner from
 inside the band.
 
-- **Enter on the lit footer indicator** opens what that counts: the list
-  while a shell runs, else the finished ones' page (*Finished shells*), since
-  the list would have nothing on it but the row that leads there. It is the
-  only way in, so the band never appears with nothing on it, and the user's
-  own keys close it. The renderer keeps a `No background shells` page as the
-  defensive fallback for a band opened with no shells behind it
-  (`App::open_background_view` is public; the app's own entry gate,
+- **Enter on the lit footer indicator** opens the list — the only way in, so
+  the band never opens without a running shell behind it. The renderer keeps a
+  `No background shells` page as the defensive fallback for a band opened with
+  none at all (`App::open_background_view` is public; the app's own entry gate,
   `background_focusable`, can't reach it).
+- **It stays open as the last shell ends** (`App::bg_exited`), since how that
+  one ended is what the user is looking at. One row is left on it, the finished
+  ones' (*Finished shells*), with the highlight on it:
+
+  ```
+    Background shells
+    None running
+
+    ❯ Earlier in this session (3)
+
+      Last: Run the unit tests · exit 101 · 3:58 PM
+
+    Enter to view · Esc to close
+  ```
+
+  Esc closes it until the next shell runs.
 - Every page is the menu family's frame (`docs/architecture/tui-design.md`):
   a title in the pages' title dress over one dim line saying how things
   stand, blocks one blank row apart, the spoken hint last. None says
@@ -562,6 +575,13 @@ keeps the finished ones too.
   what runs and how to stop it. The one thing they would add there is an
   answer to *how did it go?* without another key, and its last row has that,
   for the shell that ended last.
+- **The list is the only way to them, and it opens for a shell that runs.**
+  With none running the footer has no count to step onto, and nothing else
+  leads here: the manager is for what is running, and a count of old builds on
+  screen all day would only draw the eye from that. Little is out of reach
+  meanwhile. A shell's notice in the conversation says how it ended, Ctrl+D
+  shows the last lines it printed as the model read them, and the next shell
+  to start brings the list back with all of them behind its last row.
 - **It is the list again** (`ShellsPage` draws both): the same window, columns
   and ladder. These runtimes have stopped, so their column is as wide as they
   are and keeps no room for a clock. The detail says when a shell ended where

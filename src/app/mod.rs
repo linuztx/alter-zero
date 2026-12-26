@@ -1027,15 +1027,16 @@ pub struct App {
     background: Vec<BackgroundShell>,
     /// The background shells that have ended in this conversation, newest
     /// first and only so many ([`bg_exited`](App::bg_exited)): what the ↓
-    /// manager lists as earlier in the session, and what the footer counts
-    /// when none runs. Nothing else reads them — they are no part of the
-    /// transcript or of the model's context, whose record of a shell's end
-    /// is its [`BackgroundNotice`]. See `docs/tools/background.md`.
+    /// manager lists as earlier in the session. Nothing else reads them —
+    /// they are no part of the footer's count, the transcript or the model's
+    /// context, whose record of a shell's end is its [`BackgroundNotice`].
+    /// See `docs/tools/background.md`.
     finished_shells: VecDeque<BackgroundShell>,
     /// Is the footer's `{n} shell(s)` indicator **focused** — lit on cyan,
     /// waiting for the Enter that opens the manager band? ↓ from an idle
     /// composer sets it (Claude-Code-style: step onto the indicator first,
-    /// don't jump straight into the band) and any other key clears it. See
+    /// don't jump straight into the band), any other key clears it, and the
+    /// last shell exiting clears it with the indicator. See
     /// `docs/tools/background.md`.
     background_focus: bool,
     /// The open ↓ background manager band; `None` when closed. Inline like

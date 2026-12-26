@@ -111,6 +111,7 @@ What a resumed conversation brings back:
 - The [background shells](everyday-use.md#run-things-in-the-background) that
   finished, with how each ended and the last lines it printed. One still
   running when you quit is listed as `✘ stopped`, and nothing is started again.
+  The list opens once a new one is running.
 - With checkpoints on, your files as the session left them. That restore
   overwrites anything changed since, so see
   [checkpoints](permissions-and-safety.md#undo-file-changes-with-checkpoints)

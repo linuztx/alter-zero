@@ -353,4 +353,5 @@ jq -c 'select(.type=="usage") | .payload' rollout.jsonl
   the newest 64 a load keeps, `src/tui/recorder.rs`'s that each is written
   once, rewritten with the list, carried by a fork and never by a `/clear`.
   Phase 207 quits with a server still running, checks both records and the
-  file's time, and finds the shells on the list after `--continue`.
+  file's time, and after `--continue` finds the shells on the list that
+  another server opens.

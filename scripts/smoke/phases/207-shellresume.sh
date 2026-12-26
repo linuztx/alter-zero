@@ -6,12 +6,13 @@ smoke_begin
 
 # FINISHED BACKGROUND SHELLS, SAVED AND RESUMED (docs/tools/background.md
 # *Finished shells*). The list counts them on its last row, whose page lists
-# them. A command that failed in the background and a server still running as
-# the app quits are both on that page once the conversation is continued: the
-# first as it ended, the second as stopped, each with how long it ran and what
-# it had printed. Each has one record in the rollout, which a quit adds without
-# moving the file's time (`--continue` goes by it), and a second quit writes
-# neither again.
+# them, and it opens only while a shell runs, which is all the footer counts. A
+# command that failed in the background and a server still running as the app
+# quits are both on that page once the conversation is continued and another
+# server is up: the first as it ended, the second as stopped, each with how
+# long it ran and what it had printed. Each has one record in the rollout,
+# which a quit adds without moving the file's time (`--continue` goes by it),
+# and a second quit records its own server and neither of them again.
 S207="${S}_shellresume"
 SR_SESSIONS="$(mktemp -d "$SMOKE_TMP/shellresume.XXXXXX")"
 SR_WORK="$(work_dir)"
@@ -27,6 +28,8 @@ echo listening on 3000
 sleep 300
 EOS
 
+# The model row with no shell on it, whatever is pinned at its right.
+SR_NO_COUNT='^  ◆ dummy_model_name( {2,}|$)'
 # Start `!sh SCRIPT` and move it to the background with Ctrl+B.
 in_background() {
 	submit "$S207" "!sh $1"
@@ -42,7 +45,8 @@ sr_quit() {
 
 launch -c "$SR_WORK" "$S207" 90 30 "$SR_APP"
 in_background build.sh
-wait_for 10 "$S207" -F "· 1 shell finished" || fail "the footer does not count the finished shell"
+wait_for 10 "$S207" -F 'Background command "sh build.sh" failed' || fail "the build never finished"
+wait_for 5 "$S207" -E "$SR_NO_COUNT" || fail "the footer counts a shell with none running"
 in_background serve.sh
 # The list opens on the one that runs, over the row that counts the other.
 keys "$S207" Down
@@ -79,12 +83,21 @@ if [ "$sr_rollout" -nt "$SMOKE_TMP/then" ]; then
 	fail "the quit's record moved the conversation's time"
 fi
 
-# --continue: nothing runs, so the manager opens on both, the newest first.
+# --continue: nothing runs, so the footer counts nothing. With another server
+# up the list opens, and its last row leads to both, the newest first.
 launch -c "$SR_WORK" "$S207" 90 30 "$SR_APP --continue"
-wait_for 10 "$S207" -F "· 2 shells finished" || fail "the footer does not count the shells that came back"
+wait_for 10 "$S207" -E "$SR_NO_COUNT" || fail "the footer counts a shell with none running"
+in_background serve.sh
 keys "$S207" Down
 keys "$S207" Enter
-sr_list="$(wait_pane 5 "$S207" -F "Earlier in this session")"
+sr_again="$(wait_pane 5 "$S207" -F "Background shells")"
+dump "the list after a continue, with another server up" "$sr_again"
+expect_has "$sr_again" -E '^  1 running$' "the list does not count the new server"
+expect_has "$sr_again" -E '^    Earlier in this session \(2\)$' "the list does not count the shells that came back"
+keys "$S207" Down
+wait_for 5 "$S207" -E '^    Last: sh serve\.sh · stopped · ' || fail "the row does not say how the first server ended"
+keys "$S207" Enter
+sr_list="$(wait_pane 5 "$S207" -F "2 shells finished")"
 dump "the finished shells after a continue" "$sr_list"
 expect_has "$sr_list" -E '^  2 shells finished$' "their page should count two"
 expect_has "$sr_list" -E '^  ❯ sh serve\.sh +[0-9]+s +✘ stopped$' "the server is not first, as stopped"
@@ -104,6 +117,6 @@ dump "the failed build's page" "$sr_build"
 expect_has "$sr_build" -F "error: the parser is broken" "the build's page lost its output"
 keys "$S207" Escape
 
-# Nothing ended this time, so nothing is recorded.
+# This quit stops the second server, and records that one alone.
 sr_quit
-expect_eq "$(grep -cF '"type":"background_shell"' "$sr_rollout")" "2" "a second quit recorded the shells again"
+expect_eq "$(grep -cF '"type":"background_shell"' "$sr_rollout")" "3" "the second quit should add one record, its own server's"

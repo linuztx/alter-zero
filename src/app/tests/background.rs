@@ -349,9 +349,14 @@ fn a_loaded_conversation_lists_the_shells_it_was_recorded_with() {
     resumed.restore_finished_shells(recorded);
     assert_eq!(resumed.finished_shells(), app.finished_shells());
     assert!(resumed.background().is_empty(), "nothing is running");
-    // The footer counts them, so ↓ and Enter get there.
+    // The list opens for a shell that runs, so the next one to start is what
+    // brings them within reach, under the list's last row.
     resumed.on_key(key(KeyCode::Down));
-    resumed.on_key(key(KeyCode::Enter));
+    assert!(!resumed.background_focused());
+    resumed.bg_started("bash_4", "npm run dev", None, true, None);
+    for code in [KeyCode::Down, KeyCode::Enter, KeyCode::Down, KeyCode::Enter] {
+        resumed.on_key(key(code));
+    }
     assert_eq!(
         resumed.background_view,
         Some(BackgroundView::Earlier { selected: 0 })
@@ -660,10 +665,9 @@ fn a_delivered_agent_notice_is_taken_by_its_board_number() {
 }
 
 #[test]
-fn down_reaches_the_manager_once_the_conversation_has_run_a_shell() {
+fn down_reaches_the_manager_only_while_a_shell_is_running() {
     let mut app = App::new();
-    // Before any shell the footer carries no count, so ↓ has nothing to light
-    // up: it keeps its old meaning (a cursor no-op here).
+    // Before any shell: ↓ keeps its old meaning (a cursor no-op here).
     app.on_key(key(KeyCode::Down));
     assert!(!app.background_focused());
     assert!(app.background_view.is_none());
@@ -675,17 +679,18 @@ fn down_reaches_the_manager_once_the_conversation_has_run_a_shell() {
         app.background_view,
         Some(BackgroundView::List { selected: 0 })
     );
-    // Once every shell has finished the footer counts those, and Enter opens
-    // the page of what it counts: the list of running ones would have nothing
-    // on it but the row that leads there.
+    // Once every shell has finished the footer carries no count, so ↓ has
+    // nothing to light up — and no hidden way into the manager either, whose
+    // finished shells are for whoever comes to see to one that runs.
     app.close_background_view();
     app.bg_exited("bash_1", Some(0), false);
+    assert_eq!(app.finished_shells().len(), 1);
     app.on_key(key(KeyCode::Down));
-    assert!(app.background_focused());
+    assert!(!app.background_focused());
     app.on_key(key(KeyCode::Enter));
-    assert_eq!(
-        app.background_view,
-        Some(BackgroundView::Earlier { selected: 0 })
+    assert!(
+        app.background_view.is_none(),
+        "no indicator on screen, no keybinding"
     );
 }
 
@@ -745,16 +750,19 @@ fn any_other_key_clears_the_shell_highlight_and_still_acts() {
 }
 
 #[test]
-fn the_shell_highlight_outlives_the_last_running_shell() {
-    // The count under it turns from what runs to what has finished; Enter
-    // still opens the manager it points at.
+fn the_last_shell_exiting_clears_the_shell_highlight() {
     let mut app = app_with_shells(&["a", "b"]);
     app.on_key(key(KeyCode::Down));
     app.bg_exited("bash_1", Some(0), false);
+    assert!(
+        app.background_focused(),
+        "one shell still runs — the indicator stays"
+    );
     app.bg_exited("bash_2", Some(0), false);
-    assert!(app.background_focused());
-    app.on_key(key(KeyCode::Enter));
-    assert!(app.background_view.is_some());
+    assert!(
+        !app.background_focused(),
+        "the indicator went with the last shell"
+    );
 }
 
 #[test]
@@ -1151,6 +1159,23 @@ fn down_steps_onto_the_shell_indicator_then_into_the_roster() {
 }
 
 #[test]
+fn a_finished_shell_is_no_stop_on_the_way_to_the_roster() {
+    // The stop is the footer's count, which goes with the last shell.
+    let mut app = App::new();
+    app.bg_started("b1", "sleep 99", None, true, None);
+    app.begin_stream();
+    app.start_agent_group(false, &agent_specs(false));
+    app.bg_exited("b1", Some(0), false);
+    app.on_key(key(KeyCode::Down));
+    assert!(!app.background_focused());
+    assert_eq!(app.agent_selection(), Some(0), "straight to the main row");
+    // …and ↑ straight back.
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.agent_selection(), None);
+    assert!(!app.background_focused());
+}
+
+#[test]
 fn down_opens_the_roster_directly_without_shells() {
     let mut app = App::new();
     app.begin_stream();
@@ -1200,7 +1225,8 @@ fn a_live_foreground_group_enables_ctrl_b() {
 fn the_manager_stays_open_as_its_last_shell_ends() {
     // It used to close: a manager of running shells had nothing left to show
     // but `No shells running`. Now it leads to the shell that ended, how it
-    // ended is what the user is looking at, and Esc is the user's.
+    // ended is what the user is looking at, and Esc is the user's. That one
+    // closes it for good: it opens again for the next shell that runs.
     let mut app = app_with_shells(&["a", "b"]);
     app.open_background_view();
     app.bg_exited("bash_1", Some(0), false);
@@ -1210,8 +1236,16 @@ fn the_manager_stays_open_as_its_last_shell_ends() {
         Some(BackgroundView::List { selected: 0 }),
         "on the finished ones' row, the only one left"
     );
-    app.on_key(key(KeyCode::Esc));
-    assert!(app.background_view.is_none());
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(
+        app.background_view,
+        Some(BackgroundView::Earlier { selected: 0 }),
+        "which still leads to them"
+    );
+    for code in [KeyCode::Esc, KeyCode::Down, KeyCode::Enter] {
+        app.on_key(key(code));
+        assert!(app.background_view.is_none(), "{code:?}");
+    }
 }
 
 #[test]
