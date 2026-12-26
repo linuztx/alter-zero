@@ -1822,6 +1822,15 @@ impl BackgroundRegistry {
             .map(|(_, ended)| ended.clone())
     }
 
+    /// Was session `id` ended by the registry's own kill — the user's `x`?
+    /// For a call that is with it as it ends: once the last of those has left,
+    /// [`ended`](Self::ended) says so.
+    #[must_use]
+    pub fn stopped(&self, id: &str) -> bool {
+        let inner = self.inner.lock().expect("registry lock");
+        inner.tasks.get(id).is_some_and(|task| task.killed)
+    }
+
     /// Forget session `id`'s unread exit: no note will ever be posted for it
     /// (`/clear` swept the shell before its exit arrived), so no claim may
     /// keep its output alive.

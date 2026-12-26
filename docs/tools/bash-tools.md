@@ -173,9 +173,12 @@ the look that covers it, what the command printed since the model's last look
 under `Exit code: N`, exactly as a call that saw the exit happen reports it —
 with a model-only note saying what became of the call
 (`pty::report::EXITED_BEFORE_INPUT_NOTE`: nothing was typed;
-`EXITED_BEFORE_KILL_NOTE`: nothing to stop; `USER_STOPPED_NOTE` when the
-user's `x` ended it). The note that would have said the same is then not
-owed, by the agents' *One notice per answer* rules under one lock:
+`EXITED_BEFORE_KILL_NOTE`: nothing to stop), who ended the command when it
+was the user's `x` (`USER_STOPPED_NOTE`), and what the command left behind
+(`left_behind_note`). A call that is waiting as the user stops the session
+says so too: told only `killed by signal`, a model has every reason to take it
+for a crash and start the command again. The note that would have said the same
+is then not owed, by the agents' *One notice per answer* rules under one lock:
 
 - the claim comes first — the loop's `post_exit_notice` finds the exit
   claimed and posts nothing, and no notice cell is recorded;

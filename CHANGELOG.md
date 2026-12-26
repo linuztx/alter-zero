@@ -103,6 +103,10 @@ release heading when a version is cut.
   the terminal nearly always ended the server first and nothing was said: the
   next `curl` just failed.
 
+- **The agent knows when you stopped the command it was waiting on.** Pressing
+  `x` on it in the ↓ manager read as a crash, and the agent could start it
+  again.
+
 - **A command too long to run says what to do.** One holding more than 128 KB,
   such as a big file written inside it, failed with `Argument list too long`.
   The agent is now told to put the text in a file and have the command read it.
