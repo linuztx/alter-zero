@@ -6355,6 +6355,37 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
 
     #[cfg(target_os = "linux")]
     #[test]
+    fn only_a_job_that_was_stopped_is_said_to_be() {
+        use crate::subprocess::{Outsider, within};
+        // Its words turn job control on: whether the job stopped is seen, and
+        // one that let go of the command's streams runs on.
+        for (place, executor) in on_a_pipe_and_in_a_terminal() {
+            for (streams, stops) in [("", true), ("</dev/null >/dev/null 2>&1", false)] {
+                let dir = tempfile::tempdir().expect("a temp dir");
+                let pid_file = dir.path().join("job");
+                let command = format!(
+                    "set -m; sleep 60 {streams} & echo $! > {}; sleep 0.2; echo ok",
+                    pid_file.display()
+                );
+                let out = exec_with(
+                    &executor,
+                    "bash",
+                    &serde_json::json!({ "command": command }).to_string(),
+                );
+                let job = Outsider::at(&pid_file);
+                assert_eq!(out.output, "Exit code: 0\nok\n", "{place}");
+                let stopped = within(Duration::from_secs(if stops { 3 } else { 0 }), || {
+                    !job.runs()
+                });
+                assert_eq!(stopped, stops, "{place}: {command}");
+                let told = out.context_text().ends_with(tools::REAPED_NOTE);
+                assert_eq!(told, stops, "{place}: {}", out.context_text());
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
     fn a_job_in_a_group_of_its_own_stops_with_the_command_that_started_it() {
         use crate::subprocess::{Outsider, within};
         // Job control (`set -m`, `bash -i`) gives each job a process group of

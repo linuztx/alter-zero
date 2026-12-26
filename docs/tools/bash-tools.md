@@ -416,7 +416,9 @@ happened each time, so none of them is silent:
   So the note also goes by the command itself (`left_behind::leaves_a_job`): a
   lone `&` outside quotes, comments, heredocs and arithmetic, with no `wait`,
   `fg` or `kill` after it, and no `setsid` or `trap` anywhere, since those see
-  to the job. Of 1,283 shell scripts it named the four that do leave one
+  to the job. Nor does it go by the words under job control (`set -m`): the
+  terminal hangs up no such job, so one that has to stop is found, and one set
+  apart runs on. Of 1,283 shell scripts it named the four that do leave one
   running. The note says *anything left running*, true of a job that had
   finished by then too. Where the monitor does find one (it ignored the
   hangup, or has a process group of its own), one that has exited and waits to

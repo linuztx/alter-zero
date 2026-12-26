@@ -39,7 +39,9 @@ pub(crate) fn note(command: &str, stranded: bool) -> Option<&'static str> {
 /// word after the job says that the command sees to it (`wait`, `kill`), nor
 /// when one anywhere starts a session that outlives it (`setsid`) or cleans up
 /// on the way out (`trap`): said of those, the note would be wrong, and one
-/// left out costs only a hint.
+/// left out costs only a hint. Nor under job control (`set -m`), whose jobs
+/// the terminal does not hang up: one that has to stop is found running
+/// ([`note`]'s `stranded`), and one set apart runs on.
 fn leaves_a_job(command: &str) -> bool {
     let scan = Scan::of(command);
     scan.job && !scan.seen_to
@@ -130,6 +132,8 @@ struct Scan<'a> {
     last: Option<Ampersand>,
     job: bool,
     seen_to: bool,
+    /// The words of a `set` are being read.
+    setting: bool,
     /// A `>(…)` has been read, and since then nothing that gives it time.
     sent_through: bool,
 }
@@ -148,6 +152,7 @@ impl<'a> Scan<'a> {
             last: None,
             job: false,
             seen_to: false,
+            setting: false,
             sent_through: false,
         };
         while scan.at < command.len() {
@@ -290,6 +295,8 @@ impl<'a> Scan<'a> {
         self.said = Some(end);
         match self.command.get(start..end) {
             Some("setsid" | "trap") => self.seen_to = true,
+            Some("set") => self.setting = true,
+            Some(option) if self.setting && turns_job_control_on(option) => self.seen_to = true,
             Some("wait") => {
                 self.job = false;
                 self.sent_through = false;
@@ -304,6 +311,7 @@ impl<'a> Scan<'a> {
     /// it, which nothing after it adds to.
     fn operator(&mut self) -> Option<usize> {
         self.end_word();
+        self.setting = false;
         self.last = None;
         self.operator = Some(self.at + 1);
         self.said.take()
@@ -436,6 +444,7 @@ impl<'a> Scan<'a> {
     /// named.
     fn line_break(&mut self) {
         self.end_word();
+        self.setting = false;
         self.said = None;
         if let Some(last) = &mut self.last {
             last.has_text |= !self.heredocs.is_empty();
@@ -457,6 +466,12 @@ impl<'a> Scan<'a> {
         }
         self.at = self.command.len() - rest.len();
     }
+}
+
+/// Is `word`, of a `set`, `-m` alone or among other letters, or the name that
+/// `-o` takes for it?
+fn turns_job_control_on(word: &str) -> bool {
+    word == "monitor" || (word.starts_with('-') && !word.starts_with("--") && word.contains('m'))
 }
 
 #[cfg(test)]
@@ -784,6 +799,10 @@ mod tests {
             "stop() { kill $PID; }; trap stop EXIT; ./server & PID=$!; curl localhost",
             // In a session of its own it runs on.
             "setsid ./server & echo ok",
+            // In a process group of its own it is found, or runs on.
+            "set -m; ./server </dev/null >log 2>&1 & echo ok",
+            "set -eum\n./server & echo ok",
+            "set -e -o monitor && ./server & echo ok",
         ] {
             assert!(!leaves_a_job(none), "{none}");
         }
@@ -791,5 +810,12 @@ mod tests {
             leaves_a_job("kill $OLD; ./server & curl localhost"),
             "what came before the job is no care of it"
         );
+        for leaves in [
+            "set -euo pipefail; ./server & echo ok",
+            "set +m; ./server & echo ok",
+            "set -e; ./server -m monitor & echo ok",
+        ] {
+            assert!(leaves_a_job(leaves), "{leaves}");
+        }
     }
 }
