@@ -98,6 +98,11 @@ release heading when a version is cut.
   rest of the answer could lose its first letters, and if it went on in Chinese
   or Japanese or with an emoji, Alter Zero closed.
 
+- **A model stuck on one character can't crash the app.** Some models get
+  caught writing the same thing over and over. Thousands of `>`, `*` or `1. `
+  on one line closed Alter Zero, by crashing it or by using up the computer's
+  memory. Such a line now shows as plain text once it goes too deep.
+
 - **No empty dot before an answer.** A blank line that a model sent after a
   thought showed as a dot beside nothing and pushed the input box down two rows.
 
