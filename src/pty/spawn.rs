@@ -161,7 +161,30 @@ pub fn spawn_in(
     tiers: &[crate::subprocess::DetachTier<'_>],
     command: &str,
 ) -> std::io::Result<PtyProcess> {
+    spawn_with_master(tiers, command, false)
+}
+
+/// The registry polls a nonblocking master alongside a shutdown pipe.
+/// Configure it before spawning: a setup failure can still fall back to
+/// ordinary pipes without ever running the command twice.
+#[cfg(unix)]
+pub(crate) fn spawn_monitored(
+    detach_helper: Option<&Path>,
+    command: &str,
+) -> std::io::Result<PtyProcess> {
+    spawn_with_master(&crate::subprocess::tty_tiers(detach_helper), command, true)
+}
+
+#[cfg(unix)]
+fn spawn_with_master(
+    tiers: &[crate::subprocess::DetachTier<'_>],
+    command: &str,
+    nonblocking: bool,
+) -> std::io::Result<PtyProcess> {
     let (master, slave) = open_terminal()?;
+    if nonblocking {
+        rustix::io::ioctl_fionbio(&master, true)?;
+    }
     let shell = crate::subprocess::tool_shell();
     for tier in tiers {
         let Some(mut cmd) = crate::subprocess::tty_command_for(tier, shell, command) else {

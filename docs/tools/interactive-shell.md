@@ -1116,8 +1116,11 @@ manager, the footer count, `kill_all` on `/clear` and quit, subagent
 attribution and the completion notice for free; what the registry gains is:
 
 - **input** — each TTY task has a writer thread fed by a channel (a pty write
-  blocks when the program is not reading, and nothing may block while the
-  task's state is locked); the monitor's query replies ride the same channel;
+  can fill up when the program stops reading). The monitor's query replies
+  ride the same channel. The writer confirms delivery of the final key
+  before a prompt can settle the call, even if the estimated typing time
+  has already passed. The nonblocking master and a shutdown pipe let
+  both reader and writer wake when the monitor ends.
 - **the two views** — the monitor feeds every chunk to the session's screen and
   transcript under one lock (`pty::session::SessionIo`), refreshes the line
   mode, and a waiting call blocks on a condvar beside it;

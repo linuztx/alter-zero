@@ -471,6 +471,18 @@ started for a model launch — while the shell keeps its row
 `SIGTERM`, then kills everything left in its session and its process group —
 the session found by its id, or, where `pkill` has no `-s` (macOS), by its
 terminal (`docs/tools/interactive-shell.md`).
+On Linux a final sweep by session ID also catches jobs that ignore the
+initial signals and survive the leader in another process group. A terminal
+writer waiting for room in the input queue and the reader waiting for output
+both watch for monitor shutdown, so even a full queue cannot pin a stopped
+session. The output drain after exit has a finite budget even when a process
+outside the session keeps writing.
+On Unix the Bash pipe fallback also watches the shutdown pipe. An
+independent child can inherit stdout and stderr without writing a byte,
+leaving both reader threads blocked even after the receiver has gone.
+The foreground call owns the shutdown handle until it returns or hands
+the command and its output channel to a background monitor. Dropping that
+handle wakes both readers after the final drain, or immediately on cancel.
 A session that ends with **no call waiting** — its note unread — stays
 claimable until that note is read: a companion call naming it then reports the
 exit itself and the note is not owed (`docs/tools/bash-tools.md` *One notice per

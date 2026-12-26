@@ -53,6 +53,10 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Stopping a Bash session releases its terminal.** A large paste or a
+  child holding an output pipe could keep the session open. Linux also
+  stops jobs left in other process groups of the same terminal session.
+
 - **Bash honours the requested wait.** A positive fraction of a second
   or an ampersand at the end of a comment could accidentally start a
   background job. A real trailing `&` still works before a comment.

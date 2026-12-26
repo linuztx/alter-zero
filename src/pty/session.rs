@@ -580,6 +580,7 @@ impl SessionIo {
             && state.printed_since(kind, since)
             && state.screen_answer_began(since).elapsed() >= settle::SCREEN_BUSY;
         !state.finished
+            && state.typing_calls == 0
             && ((quiet >= needed && (exact || state.awaiting_keys()))
                 || (drawing && state.awaiting_keys()))
     }
@@ -593,6 +594,7 @@ impl SessionIo {
         let state = self.lock();
         state.screen.is_some()
             && !state.finished
+            && state.typing_calls == 0
             && state.last_activity().elapsed() >= PROBE_QUIET
             && (state.waiters > 0 || state.unseen_prompt_shape())
     }
@@ -664,7 +666,8 @@ impl SessionIo {
 
     /// The keys just sent may take up to `bound` to type — every wait the
     /// writer may make between them ([`super::keys::typing_bound`]) — and
-    /// are typing until the writer says they are out ([`typed`](Self::typed)):
+    /// may block longer if the terminal is full. They are pending until
+    /// the writer says they are out ([`typed`](Self::typed)):
     /// the last of them is the input the program's quiet counts from, for
     /// the probe too.
     pub fn typing_for(&self, bound: Duration) {
@@ -696,9 +699,7 @@ impl SessionIo {
     /// Are keys still being typed?
     #[cfg(test)]
     fn typing(&self) -> bool {
-        self.lock()
-            .typing_until
-            .is_some_and(|until| Instant::now() < until)
+        self.lock().typing_calls > 0
     }
 
     /// Record whether the terminal reads a line with echo off — a password
@@ -823,7 +824,7 @@ impl SessionIo {
                     reading: state.probe == Probe::Reading,
                     secret: state.password_prompt(),
                     answer_pending: state.answer_pending(),
-                    typing: typing_until.is_some_and(|until| now < until),
+                    typing: state.typing_calls > 0,
                     full_screen: state.drawing_screen(),
                     undrawn: state.screen.as_ref().is_some_and(Screen::undrawn),
                     since_keys: now.saturating_duration_since(state.screen_answer_began(since)),
@@ -1108,6 +1109,7 @@ impl IoState {
     /// which ends at the start of a line, is never one.
     fn unseen_prompt_shape(&self) -> bool {
         self.announced
+            && self.typing_calls == 0
             && self.waiters == 0
             && !self.finished
             && self.seq > self.looked_seq
@@ -1444,6 +1446,43 @@ mod tests {
     }
 
     #[test]
+    fn a_backpressured_write_outlives_the_key_pacing_estimate() {
+        let io = SessionIo::waited(true);
+        io.absorb(b"Name? ");
+        io.note_input(b"abc");
+        io.typing_for(Duration::ZERO); // A single paste has no inter-key delay.
+        let earlier = Instant::now() - Duration::from_secs(5);
+        let since = Mark {
+            at: earlier,
+            seq: 0,
+        };
+        {
+            let mut state = io.lock();
+            state.last_output = Some(earlier);
+            state.last_input = Some(earlier);
+            state.typing_until = Some(earlier);
+        }
+        assert!(!io.wants_probe(), "the writer still has the paste");
+        assert!(!io.waiting(WaitKind::Input, since));
+        assert_eq!(
+            io.wait(
+                WaitKind::Input,
+                since,
+                Duration::ZERO,
+                &never,
+                &never,
+                &mut |_, _| {}
+            ),
+            WaitEnd::Settled(Settle::Timeout)
+        );
+        io.typed();
+        assert!(
+            !io.waiting(WaitKind::Input, since),
+            "quiet starts at delivery"
+        );
+    }
+
+    #[test]
     fn a_call_waits_for_its_keys_to_be_typed() {
         // Keys go a moment apart (`pty::keys`): a menu that answered the
         // first and went quiet has not answered the rest, so the call looks
@@ -1454,11 +1493,20 @@ mod tests {
         io.note_input(b"\x1b[B");
         io.typing_for(Duration::from_millis(900));
         io.absorb(b"\x1b[H  apple\r\n> banana");
-        let started = Instant::now();
+        assert_eq!(
+            io.wait(
+                WaitKind::Input,
+                since,
+                Duration::ZERO,
+                &never,
+                &never,
+                &mut |_, _| {}
+            ),
+            WaitEnd::Settled(Settle::Timeout)
+        );
+        io.typed();
         let end = io.wait(WaitKind::Input, since, LONG, &never, &never, &mut |_, _| {});
         assert_eq!(end, WaitEnd::Settled(Settle::Prompt));
-        let took = started.elapsed();
-        assert!(took >= Duration::from_millis(1_300), "{took:?}");
     }
 
     #[test]
@@ -3545,7 +3593,9 @@ mod tests {
         io.typing_for(Duration::from_millis(400));
         std::thread::sleep(PROBE_QUIET + Duration::from_millis(20));
         assert!(!io.wants_probe(), "keys are still being typed");
-        std::thread::sleep(Duration::from_millis(400));
+        io.typed();
+        assert!(!io.wants_probe(), "the last key just arrived");
+        io.lock().last_input = Some(Instant::now() - PROBE_QUIET);
         assert!(io.wants_probe(), "quiet since the last key");
     }
 

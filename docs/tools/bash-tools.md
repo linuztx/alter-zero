@@ -327,6 +327,9 @@ happened each time, so none of them is silent:
   user has none: told only that typed input was hidden, a model asked the
   user to "enter it in the terminal prompt", a terminal they cannot reach —
   now it asks for the password in chat.
+- **Output left at exit.** Both the pipe and terminal readers get a short
+  grace period to finish, followed by one bounded batch of queued output.
+  A separate session that inherited a descriptor cannot keep the call open.
 - **Output streams.** A program that line-buffers only on a terminal
   (Python, most CLIs) shows its output as it goes.
 - **A job left behind is not always named.** `server & curl …` stops

@@ -407,7 +407,7 @@ struct Task {
     /// program's [`LineMode`](crate::pty::spawn::LineMode) — whether what the
     /// model typed has reached it yet.
     #[cfg(unix)]
-    terminal: Option<File>,
+    terminal: Option<Arc<File>>,
     /// The launch facts, kept for an announcement made later (a `tty` call
     /// announces its session only once it outlives the call).
     launch: Launch,
@@ -424,7 +424,7 @@ impl Task {
             match &self.terminal {
                 Some(terminal) => StopTarget::Session {
                     sid: self.pgid,
-                    terminal: terminal.try_clone().ok(),
+                    terminal: Arc::clone(terminal),
                 },
                 None => StopTarget::Group(self.pgid),
             }
@@ -443,7 +443,7 @@ enum StopTarget {
     Group(u32),
     /// A TTY session and a reference to its terminal while the stop runs.
     #[cfg(unix)]
-    Session { sid: u32, terminal: Option<File> },
+    Session { sid: u32, terminal: Arc<File> },
     /// A captured Windows process tree.
     #[cfg(windows)]
     Job(Arc<windows_spawn::Job>),
@@ -454,7 +454,7 @@ impl StopTarget {
     fn signal(&self, signal: &str) {
         match self {
             Self::Group(pgid) => signal_group(*pgid, signal),
-            Self::Session { sid, terminal } => signal_session(*sid, terminal.as_ref(), signal),
+            Self::Session { sid, terminal } => signal_session(*sid, Some(terminal), signal),
         }
     }
 
@@ -463,7 +463,7 @@ impl StopTarget {
             #[cfg(unix)]
             Self::Group(pgid) => kill_group(*pgid),
             #[cfg(unix)]
-            Self::Session { sid, terminal } => kill_session(*sid, terminal.as_ref()),
+            Self::Session { sid, terminal } => kill_session(*sid, Some(terminal)),
             #[cfg(windows)]
             Self::Job(job) => {
                 let _ = job.terminate(1);
@@ -757,32 +757,8 @@ impl BackgroundRegistry {
         from_model: bool,
         origin: Option<BgOrigin>,
     ) -> Result<LaunchedTask, String> {
-        // Group + terminal membership (and stdio) come from
-        // `subprocess::spawn_detached_shell`: its own process group
-        // (pgid == pid) so kill() reaps grandchildren too, and no controlling
-        // terminal, so a `/dev/tty` prompt errors instead of wedging the task
-        // (see `crate::subprocess`, the `llm::exec` pattern).
-        let mut child = crate::subprocess::spawn_detached_in(
-            self.detach.as_deref(),
-            crate::subprocess::tool_shell(),
-            command,
-        )
-        .map_err(|err| format!("failed to run command: {err}"))?;
-
-        // Drain both pipes on their own threads (a chatty command must never
-        // block on a full pipe), forwarding raw chunks for the monitor to
-        // merge in arrival order — the same shape as `llm::exec::run_bash`.
-        let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
-        if let Some(pipe) = child.stdout.take() {
-            let tx = chunk_tx.clone();
-            std::thread::spawn(move || drain_pipe(pipe, &tx));
-        }
-        if let Some(pipe) = child.stderr.take() {
-            let tx = chunk_tx.clone();
-            std::thread::spawn(move || drain_pipe(pipe, &tx));
-        }
-        drop(chunk_tx);
-
+        let (child, output) = spawn_piped(self.detach.as_deref(), command)
+            .map_err(|err| format!("failed to run command: {err}"))?;
         Ok(self
             .register(
                 Launch {
@@ -792,7 +768,7 @@ impl BackgroundRegistry {
                     origin,
                 },
                 child,
-                chunk_rx,
+                output,
                 Vec::new(),
                 Terminal::Pipe,
                 true,
@@ -843,22 +819,26 @@ impl BackgroundRegistry {
                     "failed to start the command in a terminal: {err}"
                 ))
             };
-            let session =
-                crate::pty::spawn::spawn(self.detach.as_deref(), command).map_err(no_terminal)?;
-            let reader = session.master.try_clone().map_err(no_terminal)?;
+            let (closed, shutdown) = std::io::pipe().map_err(no_terminal)?;
+            let session = crate::pty::spawn::spawn_monitored(self.detach.as_deref(), command)
+                .map_err(no_terminal)?;
+            let terminal = Arc::new(session.master);
+            let writer = Arc::new(TerminalIo {
+                master: Arc::clone(&terminal),
+                closed,
+            });
+            let reader = Arc::clone(&writer);
             // The terminal's output: one stream (stdout and stderr share the
             // terminal), read until the session lets go of it (`EIO`). A call
             // that begins to wait knocks on it ([`monitor_knock`]).
             let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
             let chunk_tx = Arc::new(chunk_tx);
             let knock = monitor_knock(&chunk_tx);
-            std::thread::spawn(move || drain_pipe(reader, &chunk_tx));
+            std::thread::spawn(move || drain_pipe(&*reader, &chunk_tx));
             // Its input: a writer thread, since a terminal write blocks while
             // the program is not reading, and no call may block holding state.
             let (input_tx, input_rx) = mpsc::channel::<WriteOp>();
-            let probe = session.master.try_clone().map_err(no_terminal)?;
-            let writer = session.master;
-            std::thread::spawn(move || write_terminal(writer, &input_rx));
+            std::thread::spawn(move || write_terminal(&writer, &input_rx));
             let registered = self.register(
                 Launch {
                     command: command.to_string(),
@@ -867,11 +847,14 @@ impl BackgroundRegistry {
                     origin,
                 },
                 session.child,
-                chunk_rx,
+                OutputChannel {
+                    rx: chunk_rx,
+                    _shutdown: Some(shutdown),
+                },
                 Vec::new(),
                 Terminal::Tty {
                     input: input_tx,
-                    terminal: probe,
+                    terminal,
                     knock,
                 },
                 announce,
@@ -911,7 +894,11 @@ impl BackgroundRegistry {
             description,
             (from_model, None),
             child,
-            chunk_rx,
+            OutputChannel {
+                rx: chunk_rx,
+                #[cfg(unix)]
+                _shutdown: None,
+            },
             prior,
         )
     }
@@ -923,7 +910,7 @@ impl BackgroundRegistry {
         description: Option<String>,
         owner: (bool, Option<BgOrigin>),
         child: ShellChild,
-        chunk_rx: mpsc::Receiver<Vec<u8>>,
+        output: OutputChannel,
         prior: Vec<u8>,
     ) -> LaunchedTask {
         self.register(
@@ -934,7 +921,7 @@ impl BackgroundRegistry {
                 origin: owner.1,
             },
             child,
-            chunk_rx,
+            output,
             prior,
             Terminal::Pipe,
             true,
@@ -953,7 +940,7 @@ impl BackgroundRegistry {
         &self,
         mut launch: Launch,
         child: ShellChild,
-        chunk_rx: mpsc::Receiver<Vec<u8>>,
+        output: OutputChannel,
         prior: Vec<u8>,
         terminal: Terminal,
         announce: bool,
@@ -986,7 +973,7 @@ impl BackgroundRegistry {
         // The monitor reads the terminal's line mode as output arrives; a
         // handle of its own, so it never takes the registry lock to do it.
         #[cfg(unix)]
-        let monitor_terminal = terminal.as_ref().and_then(|t| t.try_clone().ok());
+        let monitor_terminal = terminal.clone();
         // A TTY session its launching call waits on is a waiter from birth,
         // so an exit before the call reaches its wait is still the call's to
         // report (`pty::session`).
@@ -1071,7 +1058,7 @@ impl BackgroundRegistry {
             #[cfg(unix)]
             terminal: monitor_terminal,
         };
-        std::thread::spawn(move || monitor.run(child, prior, chunk_rx, kill, file));
+        std::thread::spawn(move || monitor.run(child, prior, output, kill, file));
         Registered {
             task: LaunchedTask { id, output_path },
             #[cfg(unix)]
@@ -1248,7 +1235,7 @@ impl BackgroundRegistry {
     /// The model-facing reason when the session is gone or has no terminal.
     #[cfg(unix)]
     pub fn send_input(&self, id: &str, chunks: Vec<InputChunk>) -> Result<(), String> {
-        let (input, io, node_repl) = {
+        let (input, io, terminal) = {
             let inner = self.inner.lock().expect("registry lock");
             let task = inner
                 .tasks
@@ -1262,15 +1249,11 @@ impl BackgroundRegistry {
                      with bashsend, or stop it with bashkill"
                 )
             })?;
-            #[cfg(unix)]
-            let node_repl = task
-                .terminal
-                .as_ref()
-                .is_some_and(crate::pty::spawn::foreground_node_repl);
-            #[cfg(not(unix))]
-            let node_repl = false;
-            (input, Arc::clone(&task.io), node_repl)
+            (input, Arc::clone(&task.io), task.terminal.clone())
         };
+        let node_repl = terminal
+            .as_deref()
+            .is_some_and(crate::pty::spawn::foreground_node_repl);
         // Input starts a new redraw epoch. Node's REPL holds a submitted
         // line until its next prompt (`pty::session`).
         let typed: Vec<u8> = chunks
@@ -1312,11 +1295,15 @@ impl BackgroundRegistry {
     pub fn reader(&self, id: &str) -> crate::pty::keys::Reader {
         #[cfg(unix)]
         {
-            let inner = self.inner.lock().expect("registry lock");
-            inner
+            let terminal = self
+                .inner
+                .lock()
+                .expect("registry lock")
                 .tasks
                 .get(id)
-                .and_then(|task| task.terminal.as_ref())
+                .and_then(|task| task.terminal.clone());
+            terminal
+                .as_deref()
                 .and_then(crate::pty::spawn::foreground_program)
                 .map_or(crate::pty::keys::Reader::Unknown, |program| {
                     crate::pty::keys::Reader::of(&program)
@@ -1824,7 +1811,7 @@ enum Terminal {
     #[cfg(unix)]
     Tty {
         input: mpsc::Sender<WriteOp>,
-        terminal: File,
+        terminal: Arc<File>,
         /// Wakes the monitor ([`monitor_knock`]).
         knock: Box<dyn Fn() + Send + Sync>,
     },
@@ -1840,7 +1827,7 @@ struct MonitorHandle {
     /// A TTY session's terminal, to read how the program is reading it
     /// ([`MonitorHandle::refresh_line_mode`]).
     #[cfg(unix)]
-    terminal: Option<File>,
+    terminal: Option<Arc<File>>,
 }
 
 impl MonitorHandle {
@@ -1852,10 +1839,11 @@ impl MonitorHandle {
         self,
         mut child: ShellChild,
         prior: Vec<u8>,
-        chunk_rx: mpsc::Receiver<Vec<u8>>,
+        output: OutputChannel,
         kill: CancelToken,
         mut file: Option<File>,
     ) {
+        let chunk_rx = &output.rx;
         let mut fold = crate::pty::fold::Fold::new();
         let mut screen = ScreenPacer::default();
         let mut probe = self.prober(child.id());
@@ -1928,19 +1916,25 @@ impl MonitorHandle {
         // unfinished. A terminal's last output can trail the exit by a
         // moment — its reader drains the master after the program closed it —
         // so a TTY session gives it that moment before the exit is recorded.
-        crate::subprocess::kill_process_group(&mut child);
-        let settle_until = std::time::Instant::now() + TTY_DRAIN_GRACE;
-        loop {
-            match chunk_rx.recv_timeout(MONITOR_POLL_INTERVAL) {
-                Ok(chunk) => self.absorb(&chunk, &mut fold, file.as_mut(), &mut screen),
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    if self.input.is_none() || std::time::Instant::now() >= settle_until {
-                        break;
-                    }
-                }
-            }
+        // A shell with job control can die on INT while a job in a
+        // different group ignores it. Once the leader is reaped Linux
+        // can still address the entire session by ID. No terminal name
+        // survives the hangup. Pipes and unreaped children keep the
+        // normal group kill and wait.
+        #[cfg(target_os = "linux")]
+        let sweep = self.terminal.is_some() && status.is_some();
+        #[cfg(not(target_os = "linux"))]
+        let sweep = false;
+        #[cfg(target_os = "linux")]
+        if sweep {
+            signal_session(child.id(), None, "KILL");
         }
+        if !sweep {
+            crate::subprocess::kill_process_group(&mut child);
+        }
+        drain_after_exit(chunk_rx, |chunk| {
+            self.absorb(chunk, &mut fold, file.as_mut(), &mut screen);
+        });
         self.send_output(fold.finish());
         let code = status.and_then(|s| s.code());
         let (rest, finish) = self.io.finish(code);
@@ -2071,7 +2065,7 @@ impl MonitorHandle {
         #[cfg(unix)]
         if let Some(mode) = self
             .terminal
-            .as_ref()
+            .as_deref()
             .and_then(crate::pty::spawn::line_mode)
         {
             self.io.set_line_mode(mode);
@@ -2186,20 +2180,145 @@ struct ScreenPacer {
     dirty: bool,
 }
 
-/// How long a TTY session's monitor keeps reading after the exit for output
-/// still in the terminal — the master drains after the program has gone.
-const TTY_DRAIN_GRACE: Duration = Duration::from_millis(150);
+/// The call owns the shutdown handle until it finishes draining or
+/// hands this channel to a monitor. Dropping it wakes even readers whose
+/// pipes a silent, detached process still holds (docs/tools/background.md).
+pub(crate) struct OutputChannel {
+    pub(crate) rx: mpsc::Receiver<Vec<u8>>,
+    #[cfg(unix)]
+    _shutdown: Option<std::io::PipeWriter>,
+}
+
+/// Run a command detached from the controlling terminal. Drain stdout
+/// and stderr independently so neither can block the other.
+pub(crate) fn spawn_piped(
+    helper: Option<&std::path::Path>,
+    command: &str,
+) -> std::io::Result<(ShellChild, OutputChannel)> {
+    #[cfg(unix)]
+    let (closed, shutdown) = std::io::pipe()?;
+    #[cfg(unix)]
+    let closed = Arc::new(closed);
+    let mut child =
+        crate::subprocess::spawn_detached_in(helper, crate::subprocess::tool_shell(), command)?;
+    let (tx, rx) = mpsc::sync_channel(OUTPUT_QUEUE_CHUNKS);
+    if let Some(pipe) = child.stdout.take() {
+        let tx = tx.clone();
+        #[cfg(unix)]
+        let pipe = WatchedPipe(pipe, Arc::clone(&closed));
+        std::thread::spawn(move || drain_pipe(pipe, &tx));
+    }
+    if let Some(pipe) = child.stderr.take() {
+        #[cfg(unix)]
+        let pipe = WatchedPipe(pipe, closed);
+        std::thread::spawn(move || drain_pipe(pipe, &tx));
+    }
+    let output = OutputChannel {
+        rx,
+        #[cfg(unix)]
+        _shutdown: Some(shutdown),
+    };
+    Ok((child, output))
+}
+
+/// Each anonymous pipe has just one reader, so bytes seen by poll
+/// remain available to its read.
+#[cfg(unix)]
+struct WatchedPipe<R>(R, Arc<std::io::PipeReader>);
+
+#[cfg(unix)]
+impl<R: Read + std::os::fd::AsFd> Read for WatchedPipe<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        ready(&self.0, &self.1, rustix::event::PollFlags::IN)?;
+        self.0.read(buf)
+    }
+}
+
+/// Give readers time to empty the terminal or pipes, even if the program
+/// exited before they ran. Check the deadline on every chunk: a descendant
+/// outside the session may hold a writer open or even write continuously.
+pub(crate) fn drain_after_exit(rx: &mpsc::Receiver<Vec<u8>>, mut absorb: impl FnMut(&[u8])) {
+    let until = std::time::Instant::now() + Duration::from_millis(150);
+    while let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
+        match rx.recv_timeout(left) {
+            Ok(chunk) => absorb(&chunk),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            Err(mpsc::RecvTimeoutError::Timeout) => break,
+        }
+    }
+    // Folding a large chunk can itself take the remaining grace. Preserve
+    // a full queue of already buffered output without waiting for more.
+    for chunk in rx.try_iter().take(OUTPUT_QUEUE_CHUNKS) {
+        absorb(&chunk);
+    }
+}
+
+/// The reader and writer share a nonblocking master. Only wait for the
+/// terminal while its monitor is alive: even the writer's own input queue
+/// can keep the slave open after a command stops reading.
+#[cfg(unix)]
+struct TerminalIo {
+    master: Arc<File>,
+    closed: std::io::PipeReader,
+}
+
+#[cfg(unix)]
+fn ready(
+    fd: &impl std::os::fd::AsFd,
+    closed: &std::io::PipeReader,
+    event: rustix::event::PollFlags,
+) -> std::io::Result<()> {
+    use rustix::event::{PollFd, PollFlags, poll};
+    let mut fds = [PollFd::new(fd, event), PollFd::new(closed, PollFlags::IN)];
+    poll(&mut fds, None)?;
+    if !fds[1].revents().is_empty() {
+        return Err(std::io::ErrorKind::BrokenPipe.into());
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+impl Read for &TerminalIo {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            match (&*self.master).read(buf) {
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    ready(&*self.master, &self.closed, rustix::event::PollFlags::IN)?;
+                }
+                result => return result,
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+impl Write for &TerminalIo {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        loop {
+            // Also check shutdown between paced writes.
+            ready(&*self.master, &self.closed, rustix::event::PollFlags::OUT)?;
+            match (&*self.master).write(buf) {
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => continue,
+                result => return result,
+            }
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
 
 /// A TTY session's writer thread: every [`WriteOp`] in order, until the
 /// session's task is dropped (the channel closes) or the terminal refuses a
 /// write (the session is gone).
 #[cfg(unix)]
-fn write_terminal(mut terminal: File, ops: &mpsc::Receiver<WriteOp>) {
+fn write_terminal(mut terminal: &TerminalIo, ops: &mpsc::Receiver<WriteOp>) {
     while let Ok(op) = ops.recv() {
         let written = match op {
             WriteOp::Bytes(bytes) => terminal.write_all(&bytes).is_ok(),
             WriteOp::Keys { chunks, io } => {
-                let typed = type_keys(&mut terminal, &chunks);
+                let typed = type_keys(terminal, &chunks);
                 io.typed();
                 typed
             }
@@ -2232,10 +2351,10 @@ fn write_terminal(mut terminal: File, ops: &mpsc::Receiver<WriteOp>) {
 /// [`KEY_READ_WAIT`]: crate::pty::keys::KEY_READ_WAIT
 /// [`ESC_PAUSE`]: crate::pty::keys::ESC_PAUSE
 #[cfg(unix)]
-fn type_keys(terminal: &mut File, chunks: &[InputChunk]) -> bool {
+fn type_keys(mut terminal: &TerminalIo, chunks: &[InputChunk]) -> bool {
     use crate::pty::keys::{ESC_PAUSE, KEY_PAUSE, Pace};
     #[cfg(unix)]
-    let mut queue = crate::pty::spawn::InputQueue::of(terminal);
+    let mut queue = crate::pty::spawn::InputQueue::of(&terminal.master);
     for chunk in chunks {
         if terminal.write_all(&chunk.bytes).is_err() {
             return false;
@@ -2250,7 +2369,7 @@ fn type_keys(terminal: &mut File, chunks: &[InputChunk]) -> bool {
                 queue = None;
             }
             queue.is_some()
-                && !crate::pty::spawn::line_mode(terminal)
+                && !crate::pty::spawn::line_mode(&terminal.master)
                     .is_some_and(crate::pty::spawn::LineMode::relays)
         };
         #[cfg(not(unix))]
@@ -2996,6 +3115,93 @@ mod tests {
         }
         let _ = session.child.wait();
         assert!(gone, "the job was killed with the session: {out:?}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_job_in_its_own_group_does_not_survive_the_session_leader() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("job");
+        let (reg, _rx) = registry();
+        let launch = reg.launch_tty(
+            &format!(
+                "set -m; (trap '' INT HUP TERM; echo $BASHPID > '{}'; exec sleep 30) & read line",
+                marker.display()
+            ), None, None, true
+        ).unwrap();
+        let deadline = std::time::Instant::now() + LONG;
+        let job: u32 = loop {
+            if let Some(pid) = std::fs::read_to_string(&marker)
+                .ok()
+                .and_then(|s| s.trim().parse().ok())
+            {
+                break pid;
+            }
+            assert!(std::time::Instant::now() < deadline, "job never started");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        // The first stage of bashkill ends the shell, so stop_session
+        // never gets to its final session-wide kill.
+        reg.signal(&launch.task.id, "INT");
+        while launch.io.exit().is_none() {
+            assert!(std::time::Instant::now() < deadline, "shell never exited");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if !gone_within(job, Duration::from_secs(2)) {
+            let pid = rustix::process::Pid::from_raw(job as i32).unwrap();
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+            panic!("the session leader exited but job {job} survived");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn stopping_a_session_releases_a_writer_blocked_on_a_full_terminal() {
+        let (reg, _rx) = registry();
+        let launch = reg
+            .launch_tty(
+                "stty raw -echo; echo ready; exec sleep 30",
+                None,
+                None,
+                false,
+            )
+            .unwrap();
+        let (id, io) = (launch.task.id, launch.io);
+        let deadline = std::time::Instant::now() + LONG;
+        while !io.screen_text().unwrap_or_default().contains("ready") {
+            assert!(std::time::Instant::now() < deadline, "never ready");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let queue = {
+            let inner = reg.inner.lock().unwrap();
+            let terminal = inner.tasks[&id].terminal.as_ref().unwrap();
+            crate::pty::spawn::InputQueue::of(terminal).unwrap()
+        };
+        type_into(&reg, &id, &"x".repeat(128 * 1024));
+        while queue.pending() == Some(0) {
+            assert!(std::time::Instant::now() < deadline, "writer never started");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(queue);
+        reg.kill(&id);
+        while io.exit().is_none() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "session never finished"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        reg.finalize(&id, io.end_wait().unwrap());
+        let released = Arc::downgrade(&io);
+        drop(io);
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while released.upgrade().is_some() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "writer still holds a stopped session"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     #[cfg(unix)]
