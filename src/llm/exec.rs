@@ -1198,7 +1198,7 @@ struct PipeOutput {
 impl PipeOutput {
     fn new(cap: usize) -> Self {
         Self {
-            fold: crate::pty::fold::Fold::with_line_cap(cap),
+            fold: crate::pty::fold::Fold::new(),
             kept: crate::pty::fold::HeadTail::new(),
             pending: String::new(),
             streamed: 0,
@@ -1910,6 +1910,52 @@ os.write(1, b"\n")'"#;
         assert!(
             !out.truncated,
             "the marker is in the text, not a trailing `…`"
+        );
+    }
+
+    /// One line longer than all the model is given, then another.
+    #[cfg(unix)]
+    const LONG_LINE: &str = "seq 1 40000 | tr '\\n' ,; echo; echo after";
+
+    /// What [`LONG_LINE`] prints.
+    #[cfg(unix)]
+    fn long_line() -> String {
+        let line: String = (1..=40_000).map(|n| format!("{n},")).collect();
+        line + "\nafter\n"
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_plain_commands_long_line_keeps_both_ends_and_says_so() {
+        // A one-line JSON file, a minified bundle: past the cap its end was
+        // dropped without a word, and a short line after it left nothing of
+        // the line at all (docs/tools/bash-tools.md).
+        let mut cell = LiveCell::default();
+        let out = RealToolExecutor::new().execute(
+            &call(
+                "bash",
+                &serde_json::json!({ "command": LONG_LINE }).to_string(),
+            ),
+            &CancelToken::new(),
+            &mut |progress| cell.take(progress),
+        );
+        assert!(out.output.starts_with("Exit code: 0\n1,2,3,"));
+        let (start, end) = out
+            .output
+            .split_once(" characters omitted]\n")
+            .expect("the cut is marked");
+        assert!(end.ends_with(",39999,40000,\nafter\n"));
+        let (start, omitted) = start.rsplit_once("\n[… ").expect("the mark opens");
+        let start = start.strip_prefix("Exit code: 0\n").expect("the frame");
+        let whole = long_line();
+        assert!(whole.starts_with(start) && whole.ends_with(end));
+        assert_eq!(
+            start.len() + omitted.parse::<usize>().expect("a count") + end.len(),
+            whole.len()
+        );
+        assert!(
+            whole.starts_with(&cell.view),
+            "the running cell showed the line as one line"
         );
     }
 

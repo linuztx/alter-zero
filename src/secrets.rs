@@ -706,6 +706,51 @@ impl SecretStore {
         Cow::Owned(out)
     }
 
+    /// [`redact`](Self::redact) for a piece of a text, whose start (`front`)
+    /// or end (`tail`) may have been **cut off**. As a cut end leaves the
+    /// first part of a value behind
+    /// ([`redact_cut_tail`](Self::redact_cut_tail)), a cut start leaves the
+    /// last: a leading piece of at least [`MIN_SECRET_VALUE_CHARS`]
+    /// characters that ends a value is masked as that value's placeholder.
+    #[must_use]
+    pub fn redact_piece<'a>(&self, text: &'a str, front: bool, tail: bool) -> Cow<'a, str> {
+        let left_behind = if front { self.value_end(text) } else { None };
+        let (name, from) = left_behind.map_or((None, 0), |(name, end)| (Some(name), end));
+        let rest = if tail {
+            self.redact_cut_tail(&text[from..])
+        } else {
+            self.redact(&text[from..])
+        };
+        match name {
+            Some(name) => Cow::Owned(placeholder(name) + &rest),
+            None => rest,
+        }
+    }
+
+    /// The longest end of a value that `text` begins with, of those too long
+    /// to leave: whose it is, and where it ends in `text`. A whole value
+    /// there is the longest of all.
+    fn value_end(&self, text: &str) -> Option<(&str, usize)> {
+        self.secrets
+            .iter()
+            .filter_map(|secret| {
+                let value = secret.value.expose();
+                let chars = value.chars().count();
+                let shortest = chars.checked_sub(MIN_SECRET_VALUE_CHARS)?;
+                value
+                    .char_indices()
+                    .take(shortest + 1)
+                    .find_map(|(from, _)| {
+                        let wraps = chars >= WRAP_MATCH_MIN_CHARS;
+                        match fit(text.as_bytes(), 0, &value.as_bytes()[from..], wraps) {
+                            Fit::Whole(end) => Some((secret.name.as_str(), end)),
+                            Fit::Partial | Fit::No => None,
+                        }
+                    })
+            })
+            .max_by_key(|&(_, end)| end)
+    }
+
     /// The one greedy left-to-right pass behind every redaction. At each
     /// position the longest value that fits wins; with `hold`, a position
     /// where a longer value could still be completing stops the pass there
@@ -1505,6 +1550,33 @@ mod tests {
         );
         assert_eq!(secrets.redact_cut_tail("ends sk-"), "ends sk-");
         assert_eq!(secrets.redact_cut_tail("no secret"), "no secret");
+    }
+
+    #[test]
+    fn a_cut_front_masks_the_piece_of_a_value_left_behind() {
+        let secrets = store(&[("KEY", "sk-live-123456789"), ("PIN", "123456")]);
+        let front = |text: &str| secrets.redact_piece(text, true, false).into_owned();
+        assert_eq!(front("live-123456789 and"), "<secret:KEY> and");
+        // The longest piece of the longest value, and only at the start.
+        assert_eq!(front("456789 456789"), "<secret:KEY> 456789");
+        assert_eq!(front("3456 x"), "<secret:PIN> x");
+        // A whole value is redacted as usual; a piece under four characters
+        // gives nothing away and is left.
+        assert_eq!(front("sk-live-123456789 x"), "<secret:KEY> x");
+        assert_eq!(front("123456 x"), "<secret:PIN> x");
+        assert_eq!(front("789 x"), "789 x");
+        assert_eq!(front("no secret"), "no secret");
+        // Across the line break a long value is matched over.
+        assert_eq!(front("live-123\n456789 x"), "<secret:KEY> x");
+        // Cut at both ends: what is between them is one piece of text.
+        assert_eq!(
+            secrets.redact_piece("56789 a sk-live-1", true, true),
+            "<secret:KEY> a <secret:KEY>"
+        );
+        assert_eq!(
+            secrets.redact_piece("56789 a sk-live-1", false, false),
+            "56789 a sk-live-1"
+        );
     }
 
     #[test]

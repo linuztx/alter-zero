@@ -147,8 +147,15 @@ a value.
 the `!` shell's cap — and mark it `truncated`. A cut through a value would
 leave its first half behind, so a truncated output is redacted with
 `redact_cut_tail`: a trailing piece of four or more characters that begins a
-value is masked as that value's placeholder. `HeadTail`, the bash tools'
-middle cut, keeps whole lines and needs nothing.
+value is masked as that value's placeholder. The bash tools cut the middle out
+instead. Between whole lines that splits no value on one line, but a line too
+long to keep is cut by the character, and marked so (`[… 12288 characters
+omitted]`, `docs/tools/bash-tools.md`). `redact_outcome` finds those marks
+(`pty::fold::line_cuts`) and redacts each piece between them with
+`redact_piece`: its end as a cut tail, and its start the same way, a leading
+piece of four or more characters that ends a value masked too. A background
+task on a pipe sends such a line to the ↓ manager in parts, and holds back the
+end of one while a value may go on in the next (`OutputLines`).
 
 **What it cannot see.** Redaction is textual: a value the tool transforms —
 base64-encoded, reversed, split by something other than a line break — comes
@@ -380,7 +387,8 @@ under four characters or a duplicate name is skipped on load.
 
 - `secrets` (pure): `SecretStore` (`apply`, `remove`, `expand`,
   `expand_checked`, `unknown_placeholders`, `unknown_refusal`, `redact`,
-  `redact_cut_tail`, `redact_message`, `listing`), `RedactedMessage`,
+  `redact_cut_tail`, `redact_piece`, `redact_message`, `listing`),
+  `RedactedMessage`,
   `SecretRegistry` (`redactor`), `SecretRedactor`, `SecretDraft`,
   `SecretMeta`, `SecretValue`, `StreamRedactor`, `expand_arguments`,
   `check_arguments`, `expands_placeholders`, `secret_section`,

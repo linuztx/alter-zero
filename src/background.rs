@@ -73,8 +73,8 @@ pub enum BgEvent {
     },
     /// A running shell's completed lines — folded the way a terminal shows
     /// them, so a `\r` progress bar arrives once, finished, with no escapes
-    /// (`docs/tools/interactive-shell.md`); the line a command left unfinished
-    /// arrives at its exit.
+    /// (`docs/tools/interactive-shell.md`); a line too long to hold arrives in
+    /// parts, and the one a command left unfinished at its exit.
     Output { id: String, chunk: String },
     /// A **TTY session's** screen as it now stands — the whole of it, not a
     /// delta: the ↓ manager shows what a terminal would
@@ -1999,11 +1999,11 @@ impl MonitorHandle {
         kill: CancelToken,
         mut file: Option<File>,
     ) {
-        let mut fold = crate::pty::fold::Fold::new();
+        let mut lines = OutputLines::default();
         let mut screen = ScreenPacer::default();
         let mut probe = self.prober(child.id());
         if !prior.is_empty() {
-            self.replay(&prior, &mut fold, file.as_mut());
+            self.replay(&prior, &mut lines, file.as_mut());
         }
         // When the readers let go of the output while the command ran on.
         let mut closed: Option<std::time::Instant> = None;
@@ -2012,7 +2012,7 @@ impl MonitorHandle {
             // keep the channel from ever emptying, and the kill and the exit
             // below must still be looked at.
             for chunk in chunk_rx.try_iter().take(OUTPUT_QUEUE_CHUNKS) {
-                self.absorb(&chunk, &mut fold, file.as_mut(), &mut screen);
+                self.absorb(&chunk, &mut lines, file.as_mut(), &mut screen);
             }
             if kill.is_cancelled() {
                 #[cfg(unix)]
@@ -2025,7 +2025,7 @@ impl MonitorHandle {
                 Ok(None) => match chunk_rx
                     .recv_timeout(monitor_poll_interval(self.io.unwatched_quiet()))
                 {
-                    Ok(chunk) => self.absorb(&chunk, &mut fold, file.as_mut(), &mut screen),
+                    Ok(chunk) => self.absorb(&chunk, &mut lines, file.as_mut(), &mut screen),
                     Err(mpsc::RecvTimeoutError::Timeout) => {
                         self.refresh_line_mode();
                         self.send_screen(&mut screen, true);
@@ -2067,9 +2067,9 @@ impl MonitorHandle {
         // What its readers have not handed over yet, and the line left
         // unfinished, before the exit is recorded.
         rest_of_output(chunk_rx, |chunk| {
-            self.absorb(chunk, &mut fold, file.as_mut(), &mut screen);
+            self.absorb(chunk, &mut lines, file.as_mut(), &mut screen);
         });
-        self.send_output(fold.finish());
+        self.send_rest(lines);
         if self.input.is_some() {
             let rest = self.io.end_output();
             if let Some(f) = file.as_mut() {
@@ -2084,12 +2084,11 @@ impl MonitorHandle {
     /// An adopted command's output so far — already in the session
     /// ([`BackgroundRegistry::register`]) — to the tee file and the event
     /// loop's stream, as [`absorb`](Self::absorb) sends a pipe task's output.
-    fn replay(&self, chunk: &[u8], fold: &mut crate::pty::fold::Fold, file: Option<&mut File>) {
+    fn replay(&self, chunk: &[u8], lines: &mut OutputLines, file: Option<&mut File>) {
         if let Some(f) = file {
             let _ = f.write_all(chunk);
         }
-        fold.feed(chunk);
-        self.send_output(fold.take_settled());
+        self.send_lines(chunk, lines);
     }
 
     /// Fold one chunk in: both views (answering the terminal's queries on a
@@ -2097,7 +2096,7 @@ impl MonitorHandle {
     fn absorb(
         &self,
         chunk: &[u8],
-        fold: &mut crate::pty::fold::Fold,
+        lines: &mut OutputLines,
         file: Option<&mut File>,
         screen: &mut ScreenPacer,
     ) {
@@ -2114,8 +2113,7 @@ impl MonitorHandle {
             if let Some(f) = file {
                 let _ = f.write_all(chunk);
             }
-            fold.feed(chunk);
-            self.send_output(fold.take_settled());
+            self.send_lines(chunk, lines);
             return;
         };
         // A TTY session: the terminal owes the program its query replies,
@@ -2202,17 +2200,56 @@ impl MonitorHandle {
         pacer.sent = Some(std::time::Instant::now());
     }
 
-    fn send_output(&self, chunk: String) {
+    /// Fold a chunk of a pipe task's output in, and send the event loop the
+    /// lines it ended.
+    fn send_lines(&self, chunk: &[u8], lines: &mut OutputLines) {
+        lines.fold.feed(chunk);
+        let settled = lines.fold.take_settled();
+        // Whole lines never hold a value back: one that ends with the text
+        // ends there, whatever comes next.
+        let whole = settled.ends_with('\n');
+        self.send_output(settled, &mut lines.held, whole);
+    }
+
+    /// The output is over: the line left unfinished.
+    fn send_rest(&self, mut lines: OutputLines) {
+        self.send_output(lines.fold.finish(), &mut lines.held, true);
+    }
+
+    /// Send the event loop the next piece of the output, redacted: `whole`,
+    /// or with more of its last line to come, whose end `held` keeps while a
+    /// value may go on in it (docs/slash-commands/secrets.md).
+    fn send_output(&self, text: String, held: &mut crate::secrets::StreamRedactor, whole: bool) {
+        let chunk = match &self.registry.secrets {
+            None => text,
+            Some(secrets) => secrets.with(|store| {
+                let mut chunk = held.push(store, &text);
+                if whole {
+                    chunk.push_str(&held.finish(store));
+                }
+                chunk
+            }),
+        };
         if chunk.is_empty() || !self.io.announced() {
             return;
         }
-        // Folded output arrives as whole lines, so a value inside one never
-        // straddles two sends (docs/slash-commands/secrets.md).
         let _ = self.registry.events.send(BgEvent::Output {
             id: self.id.clone(),
-            chunk: self.registry.redact(chunk),
+            chunk,
         });
     }
+}
+
+/// A pipe task's output on its way to the event loop: its lines, each once it
+/// ends, as a terminal would show it — one too long to hold in parts
+/// ([`Fold::take_settled`]).
+///
+/// [`Fold::take_settled`]: crate::pty::fold::Fold::take_settled
+#[derive(Default)]
+struct OutputLines {
+    fold: crate::pty::fold::Fold,
+    /// The end of a part, where a secret's value may go on in the next.
+    held: crate::secrets::StreamRedactor,
 }
 
 /// What it takes to ask the kernel what a TTY session's program is blocked in
@@ -3543,9 +3580,9 @@ mod tests {
             input: None,
             terminal: None,
         };
-        let mut fold = crate::pty::fold::Fold::new();
+        let mut lines = OutputLines::default();
         let mut screen = ScreenPacer::default();
-        monitor.absorb(&knock, &mut fold, None, &mut screen);
+        monitor.absorb(&knock, &mut lines, None, &mut screen);
         let quiet = io.unwatched_quiet().expect("nobody waits");
         assert!(
             quiet >= Duration::from_secs(5),
@@ -3553,9 +3590,43 @@ mod tests {
         );
 
         // What does end it: output.
-        monitor.absorb(b"done\r\n", &mut fold, None, &mut screen);
+        monitor.absorb(b"done\r\n", &mut lines, None, &mut screen);
         let quiet = io.unwatched_quiet().expect("nobody waits");
         assert!(quiet < Duration::from_secs(5), "output ends the quiet");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_line_too_long_to_hold_is_sent_whole_and_redacted() {
+        // One line of JSON from a task on a pipe: past 64 Ki characters its
+        // end was dropped, and the ↓ manager and the notice showed its middle
+        // for its end. It is sent in parts now, and a value that a part ends
+        // in the middle of is hidden all the same.
+        let (reg, mut rx) = registry();
+        let io = Arc::new(SessionIo::new(false));
+        io.announce();
+        let monitor = MonitorHandle {
+            registry: reg.with_secrets(test_secrets()),
+            id: "long".into(),
+            io,
+            input: None,
+            terminal: None,
+        };
+        let line = "-------hunter22".repeat(20_000);
+        let (mut lines, mut screen) = (OutputLines::default(), ScreenPacer::default());
+        for chunk in format!("one\n{line}\nlast hunt").as_bytes().chunks(9_999) {
+            monitor.absorb(chunk, &mut lines, None, &mut screen);
+        }
+        monitor.send_rest(lines);
+        let mut sent = String::new();
+        let mut parts = 0;
+        while let Ok(BgEvent::Output { chunk, .. }) = rx.try_recv() {
+            sent.push_str(&chunk);
+            parts += 1;
+        }
+        assert!(parts > 4, "in parts, as it came: {parts}");
+        let hidden = line.replace("hunter22", "<secret:ROOT_PASSWORD>");
+        assert!(sent == format!("one\n{hidden}\nlast hunt"));
     }
 
     #[cfg(unix)]

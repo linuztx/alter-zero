@@ -313,6 +313,18 @@ also have broken quiet commands. What came with the flip:
    which a line feed applies before the chunk's finished lines are taken, so
    `SessionIo::absorb` feeds it a thousand lines at a time. A pipe fallback
    with no log says how much it dropped.
+
+   **A line too long for the tail is cut by the character.** One line of JSON,
+   a minified bundle or `base64 -w0` used to come back as its middle with its
+   start counted as `1 line omitted`, or not at all once another line
+   followed, because everything past 64 Ki characters of a line was dropped
+   and whole lines only were kept. Its start now fills what is left of the
+   head and its end the tail, and the mark counts what is missing:
+   `[… 163348 characters omitted — the full output is in …]`, or `2 lines and
+   812 characters` where lines went too. `Fold` hands a line longer than it
+   holds out in parts (`Fold::take_settled`), the front half at a time. A cut
+   that goes through a stored secret's value shows neither half
+   (`docs/slash-commands/secrets.md`).
 4. **A background session that stops to ask something says so.** Before, a
    notice was posted only at an exit; a dev server asking `Port 3000 is in
    use. Use another? (Y/n)` would have waited unseen. The monitor now posts a

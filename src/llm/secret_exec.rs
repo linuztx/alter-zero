@@ -15,7 +15,7 @@ use std::borrow::Cow;
 
 use super::exec::ToolProgress;
 use super::tools::{BASH_SEND_TOOL, BASH_SESSION_TOOL_NAME, ToolCallRequest, ToolOutcome};
-use crate::secrets::{SecretRegistry, StreamRedactor, expands_placeholders};
+use crate::secrets::{SecretRegistry, SecretStore, StreamRedactor, expands_placeholders};
 
 /// `call` with its placeholders expanded — `None` when the tool does not
 /// act ([`crate::secrets::expands_placeholders`]) or nothing changed, so the
@@ -56,26 +56,40 @@ pub fn expand_call(
 #[must_use]
 pub fn redact_outcome(secrets: &SecretRegistry, mut outcome: ToolOutcome) -> ToolOutcome {
     secrets.with(|store| {
-        let output = if outcome.truncated {
-            store.redact_cut_tail(&outcome.output)
-        } else {
-            store.redact(&outcome.output)
-        };
-        if let Cow::Owned(output) = output {
+        if let Cow::Owned(output) = redact_text(store, &outcome.output, outcome.truncated) {
             outcome.output = output;
         }
-        let context = outcome
-            .context
-            .as_deref()
-            .and_then(|context| match store.redact(context) {
+        let context = outcome.context.as_deref().and_then(|context| {
+            match redact_text(store, context, false) {
                 Cow::Borrowed(_) => None,
                 Cow::Owned(context) => Some(context),
-            });
+            }
+        });
         if context.is_some() {
             outcome.context = context;
         }
     });
     outcome
+}
+
+/// A tool's `text`, redacted — its end as one that was cut, when `truncated`.
+/// So are both sides of a mark that stands for part of a line too long to
+/// keep (`pty::fold::line_cuts`, `docs/tools/bash-tools.md`): the cut may go
+/// through a value and leave a half of it on either.
+fn redact_text<'t>(store: &SecretStore, text: &'t str, truncated: bool) -> Cow<'t, str> {
+    let mut out: Option<String> = None;
+    let mut from = 0;
+    for cut in crate::pty::fold::line_cuts(text) {
+        let out = out.get_or_insert_with(|| String::with_capacity(text.len()));
+        out.push_str(&store.redact_piece(&text[from..cut.start], from > 0, true));
+        out.push_str(&store.redact(&text[cut.clone()]));
+        from = cut.end;
+    }
+    let rest = store.redact_piece(&text[from..], from > 0, truncated);
+    match out {
+        Some(out) => Cow::Owned(out + &rest),
+        None => rest,
+    }
 }
 
 /// A permission request built from an expanded call, redacted before
@@ -149,7 +163,7 @@ pub fn run_with_secrets(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::secrets::{SecretDraft, SecretStore, SecretValue};
+    use crate::secrets::{SecretDraft, SecretValue};
 
     const PASSWORD: &str = "hunter22";
     const TOKEN: &str = "sk-live-0123456789";
@@ -315,6 +329,57 @@ mod tests {
         );
         assert_eq!(outcome.output, "…TOKEN=<secret:TOKEN>");
         assert!(outcome.truncated);
+    }
+
+    #[test]
+    fn a_line_cut_through_a_value_shows_neither_half_of_it() {
+        // Both ends of a long line, and a value where it was cut
+        // (docs/tools/bash-tools.md).
+        let cut = |start: &str, mark: &str, end: &str| {
+            let secrets = secrets();
+            let text = format!("Exit code: 0\n{start}\n{mark}\n{end}\n");
+            let outcome = run_with_secrets(
+                Some(&secrets),
+                &call("bash", r#"{"command":"cat config.json"}"#),
+                &mut |_| {},
+                |_, _| ToolOutcome::ok(text.clone()).with_context(text.clone()),
+            );
+            assert_eq!(outcome.context.as_ref(), Some(&outcome.output));
+            outcome.output
+        };
+        for mark in [
+            "[… 900 characters omitted]",
+            "[… 2 lines and 1 character omitted — the full output is in /tmp/t/b1.output]",
+        ] {
+            assert_eq!(
+                cut("key: sk-live-012", mark, "3456789, x: 1"),
+                format!("Exit code: 0\nkey: <secret:TOKEN>\n{mark}\n<secret:TOKEN>, x: 1\n")
+            );
+            // Too short a piece to give anything away.
+            assert_eq!(
+                cut("key: sk-", mark, "789, x: 1"),
+                format!("Exit code: 0\nkey: sk-\n{mark}\n789, x: 1\n")
+            );
+        }
+        // Whole lines were left out here: nothing was cut in two.
+        let mark = "[… 900 lines omitted]";
+        assert_eq!(
+            cut("key: sk-live-012", mark, "3456789, x: 1"),
+            format!("Exit code: 0\nkey: sk-live-012\n{mark}\n3456789, x: 1\n")
+        );
+    }
+
+    #[test]
+    fn a_piece_between_two_cuts_is_cut_at_both_its_ends() {
+        let secrets = secrets();
+        let mark = "[… 5000 characters omitted]";
+        let text = format!("a\n{mark}\n6789 b sk-live\n{mark}\n{mark}\n56789 c {TOKEN}");
+        let outcome = redact_outcome(&secrets, ToolOutcome::ok(text));
+        let hidden = "<secret:TOKEN>";
+        assert_eq!(
+            outcome.output,
+            format!("a\n{mark}\n{hidden} b {hidden}\n{mark}\n{mark}\n{hidden} c {hidden}")
+        );
     }
 
     #[test]

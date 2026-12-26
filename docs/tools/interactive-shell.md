@@ -947,8 +947,8 @@ on one line. `Fold` replays the stream one line at a time: `\r` returns to
 the line's start, backspace and the cursor-column escapes (`CSI G`/`C`/`D`)
 move along it, all overwriting; erase-in-line applies; every other escape
 vanishes. Unlike the transcript it is built for data the model may copy back:
-a tab stays a tab, trailing spaces stay, and a line is kept whole up to the
-output cap rather than a terminal's width. A plain `bash` call streams its
+a tab stays a tab, trailing spaces stay, and a line is handed out whole however
+long it is, in parts past 64 Ki characters. A plain `bash` call streams its
 ended lines as `settled` and the line still being drawn as `live`, paced like
 a session (`PipeOutput`, `PIPE_STREAM_INTERVAL`); its result is the folded
 text. A background shell's event stream — the ↓ manager's view and the

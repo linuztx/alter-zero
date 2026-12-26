@@ -291,7 +291,8 @@ fn body(view: &View) -> String {
             if omitted == 0 {
                 kept.to_string()
             } else {
-                format!("[… {omitted} earlier lines not shown]\n{kept}")
+                let omitted = count(omitted, "earlier line");
+                format!("[… {omitted} not shown]\n{kept}")
             }
         }
         View::Screen { before, snapshot } => {
@@ -337,6 +338,11 @@ fn highlights_note(highlights: &[(u16, String)]) -> String {
         named.push("…".to_string());
     }
     format!("[Highlighted: {}]", named.join("; "))
+}
+
+/// `n` of a thing: `1 line`, `2 lines`.
+pub(super) fn count(n: usize, one: &str) -> String {
+    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
 /// Where a byte-capped shell output tail begins, in reports, the background
@@ -582,6 +588,16 @@ mod tests {
             ),
             "Running (session s1)\n[… 1500 earlier lines not shown]\ntail"
         );
+    }
+
+    #[test]
+    fn one_dropped_line_is_one_line() {
+        let view = View::Lines {
+            text: "tail".to_string(),
+            omitted: 1,
+            at: String::new(),
+        };
+        assert_eq!(body(&view), "[… 1 earlier line not shown]\ntail");
     }
 
     #[test]
