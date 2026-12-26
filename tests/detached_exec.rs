@@ -12,6 +12,9 @@
 
 #![cfg(unix)]
 
+#[path = "support/stuck.rs"]
+mod stuck;
+
 use std::path::PathBuf;
 
 use alter_zero::llm::exec::{RealToolExecutor, ToolExecutor};
@@ -20,6 +23,7 @@ use alter_zero::stream::CancelToken;
 
 /// The production detach helper: the TUI binary this test run just built.
 fn helper() -> PathBuf {
+    stuck::watch();
     PathBuf::from(env!("CARGO_BIN_EXE_alter-zero"))
 }
 

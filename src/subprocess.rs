@@ -89,6 +89,7 @@ use rustix::process::{Pid, Signal, kill_process_group as kill_group};
 
 mod output;
 #[cfg(all(test, unix))]
+#[path = "../tests/support/stuck.rs"]
 mod stuck;
 #[cfg(windows)]
 mod windows;
@@ -185,8 +186,8 @@ pub fn is_executable_file(path: &Path) -> bool {
 /// command. `None` until the binary is built — `cargo test` builds it,
 /// `cargo test --lib` alone does not (`docs/tools/tty-detach.md` *Testing*).
 ///
-/// A test that asks for it is about to start a process, and is watched from
-/// there on ([`stuck`]).
+/// A test that asks for it is about to start a process: from there on CI does
+/// not wait for good ([`stuck`]).
 #[cfg(test)]
 #[must_use]
 pub(crate) fn test_detach_helper() -> Option<&'static Path> {

@@ -4,11 +4,17 @@
 //! `ALTER_ZERO_MCP_FILE` pointed into a per-test temp dir. Offline and
 //! deterministic: nothing connects; the commands are file surgery + print.
 
+#[cfg(unix)]
+#[path = "support/stuck.rs"]
+mod stuck;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 /// The TUI binary this test run just built.
 fn bin() -> PathBuf {
+    #[cfg(unix)]
+    stuck::watch();
     PathBuf::from(env!("CARGO_BIN_EXE_alter-zero"))
 }
 

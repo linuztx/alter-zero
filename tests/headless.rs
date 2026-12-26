@@ -11,6 +11,10 @@
 //! home, sessions dir, `HOME` and working directory, and nothing reaches the
 //! network beyond the loopback.
 
+#[cfg(unix)]
+#[path = "support/stuck.rs"]
+mod stuck;
+
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -22,6 +26,8 @@ use alter_zero::llm::tools::{SHELL_TOOL, display_name};
 
 /// The binary this test run built.
 fn bin() -> PathBuf {
+    #[cfg(unix)]
+    stuck::watch();
     PathBuf::from(env!("CARGO_BIN_EXE_alter-zero"))
 }
 

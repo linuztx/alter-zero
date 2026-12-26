@@ -28,7 +28,6 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | --- | --- |
 | `src/env_paths.rs` | The path-valued environment variables, read through `var`: a relative one against the directory the run started in, which `anchor` pins after `-C`, so a `/worktree` switch moves none of them (`docs/sessions/worktree.md`). |
 | `src/subprocess/output.rs` | Reading a command's output on threads that end with the command, whoever else has it open, and taking what is left at its exit (`docs/tools/bash-tools.md`). |
-| `src/subprocess/stuck.rs` | Tests only: ends a unit-test run that hangs, naming the test and what still runs (`docs/tools/tty-detach.md` *Testing*). |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
 | `src/columns.rs` | `cols`, the terminal columns a string is painted into, and `expand_tabs`, a tab as it is drawn (`docs/rendering/table-streaming.md` *What is measured is what is painted*). |
 | `src/goal.rs` | The conversation goal, its status, usage and continuation prompt (`docs/slash-commands/goal.md`). |
