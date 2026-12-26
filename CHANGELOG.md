@@ -117,7 +117,8 @@ release heading when a version is cut.
 - **A long line typed into a program arrives whole.** The terminal keeps 4,095
   characters of a line (1,023 on macOS) and dropped the rest, so a long token
   or a one-line JSON answer reached the program cut short, and neither it nor
-  the agent was told.
+  the agent was told. On macOS the end of a long text could also be missing
+  from what the terminal showed, and the program's answer ran over it.
 
 - **A wait of less than a second waits.** Asked to give a command 0.3 seconds,
   the app rounded that to 0 and started it in the background instead.

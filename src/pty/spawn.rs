@@ -406,6 +406,12 @@ pub fn line_mode(master: &std::fs::File) -> Option<LineMode> {
 /// terminal's, or as `over` tells it, the session's, where a process outside
 /// it still has the terminal open.
 ///
+/// The BSDs, macOS among them, echo a write as they take it in, where nobody
+/// can read any of it before all is, and what is past a kilobyte is lost: a
+/// line that filled it went without its line break, and the program's answer
+/// ran over it. So a terminal that echoes is typed no more there at a time
+/// than it has room to echo.
+///
 /// # Errors
 /// The terminal refused the write, or nobody is left to make room: the
 /// session is gone.
@@ -426,7 +432,40 @@ pub fn type_bytes(master: &mut std::fs::File, over: &Over, bytes: &[u8]) -> std:
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
         let _ = over;
-        master.write_all(bytes)
+        // A line break or a control character is echoed as two bytes.
+        const PIECE: usize = 512;
+        if !line_mode(master).is_some_and(|mode| mode.echo) {
+            return master.write_all(bytes);
+        }
+        for piece in bytes.chunks(PIECE) {
+            master.write_all(piece)?;
+            if piece.len() == PIECE {
+                let_echo_be_read(master);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Wait until all that the terminal behind `master` shows is read, which its
+/// reader does at once, but no longer than
+/// [`KEY_PAUSE`](super::keys::KEY_PAUSE): there is no end to it while a
+/// program prints on and on.
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
+fn let_echo_be_read(master: &std::fs::File) {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let now = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    let typed = std::time::Instant::now();
+    while typed.elapsed() < super::keys::KEY_PAUSE {
+        let mut asked = [PollFd::new(master, PollFlags::IN)];
+        let _ = poll(&mut asked, Some(&now));
+        if !asked[0].revents().contains(PollFlags::IN) {
+            break;
+        }
+        std::thread::sleep(READ_POLL);
     }
 }
 
@@ -818,6 +857,21 @@ mod tests {
             let _ = session.child.wait();
             assert!(out.contains("[one two!]"), "{setup}; {begins}: {out:?}");
         }
+    }
+
+    #[test]
+    fn what_is_typed_is_echoed_whole() {
+        // The BSDs have a kilobyte for the echo of a write, line breaks and
+        // all, and drop the rest.
+        let (mut session, rx) = ready("echo ready; cat >/dev/null");
+        for typed in ["x".repeat(1_023) + "\r", "ab\r".repeat(500)] {
+            let typed = typed + "done\r";
+            type_bytes(&mut session.master, &Over::default(), typed.as_bytes()).expect("types");
+            let out = read_until(&rx, "done\r\n");
+            assert!(out.ends_with(&typed.replace('\r', "\r\n")), "{out:?}");
+        }
+        crate::subprocess::kill_process_group(&mut session.child);
+        let _ = session.child.wait();
     }
 
     #[test]

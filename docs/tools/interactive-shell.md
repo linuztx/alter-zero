@@ -457,6 +457,17 @@ driven on Linux with two dozen readers — shells, Python, Perl, Ruby, Node, Go
 and Java, by the line, by the byte and by the block — and lines up to 10,000
 bytes. Only `mawk` hung on one past 4,096, as it does at any terminal.
 
+**On macOS and the BSDs the echo needs room too** (`spawn::type_bytes`). The
+terminal echoes a write there as it takes it in, to a queue of 1,024 bytes that
+nobody can read from before all of it is in, and drops what is past that. A line
+of 1,023 characters lost the line feed of its Enter, and the `1024` its program
+counted ran over it: `    1024xxxx…`. So a terminal that echoes is typed 512
+bytes at a time there, which fit even as line breaks, each echoed as two, and
+the writer goes on once the session's reader has taken what it shows. It waits
+no longer than `KEY_PAUSE`, since a program that prints on and on never leaves
+the queue empty. The program sees no difference: what it reads it has at its
+Enter, in one read.
+
 **Code is pasted, not typed** (`pty::keys::encode`). An editor's or a REPL's
 auto-indent adds its own indentation to every line typed after a line break,
 so a Python function typed into Vim came out as a staircase — each line
