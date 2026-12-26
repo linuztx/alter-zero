@@ -482,68 +482,106 @@ pub(super) const TOOL_CLOCK_SEPARATOR: &str = " · ";
 /// passes, it goes on as a session (`docs/tools/bash-tools.md`).
 pub(super) const TOOL_TIMEOUT_LABEL: &str = "wait ";
 
-/// The ↓ manager's list title.
-pub(super) const BG_TITLE: &str = "Background";
+// --- the ↓ background-shell manager (docs/tools/background.md): the /hooks
+// menu's `❯`, window and gap, the picker family's inks and overflow rows, and
+// the /worktree list's ladder on a short terminal. Only its own words and the
+// output box's sizes live here. ---
+
+/// The list page's title.
+pub(super) const BG_TITLE: &str = "Background shells";
+
+/// The title of the finished shells' page, and the list's last row, which
+/// opens it and counts them: `Earlier in this session (3)`.
+pub(super) const BG_EARLIER_TITLE: &str = "Earlier in this session";
 
 /// The details page's title.
 pub(super) const BG_DETAILS_TITLE: &str = "Shell details";
 
-/// The list's empty state — shown when every shell has finished.
-pub(super) const BG_EMPTY: &str = "No tasks currently running";
+/// The list with no shell on it: the renderer's fallback, since the footer
+/// indicator that opens the band has one to count.
+pub(super) const BG_EMPTY: &str = "No background shells";
 
-/// The list page's key hints.
-pub(super) const BG_LIST_HINTS: &str = "↑/↓ to select · Enter to view · x to stop · Esc to close";
+/// The list's subtitle: `2 running`, or that none is…
+pub(super) const BG_RUNNING_SUFFIX: &str = " running";
+pub(super) const BG_NONE_RUNNING: &str = "None running";
 
-/// The empty state's key hints (nothing to stop).
-pub(super) const BG_EMPTY_HINTS: &str = "↑/↓ to select · Enter to view · Esc to close";
+/// …and the finished shells' page's, `3 shells finished`.
+pub(super) const BG_FINISHED_SUFFIX: &str = " finished";
 
-/// The details page's key hints.
-pub(super) const BG_DETAILS_HINTS: &str = "← to go back · Esc/Enter/Space to close · x to stop";
+/// Under the list with the finished shells' row highlighted, the one that
+/// ended last: `Last: Run the unit tests · exit 101 · 3:58 PM`.
+pub(super) const BG_LAST: &str = "Last: ";
 
-/// The `(running)` suffix on a list row.
-pub(super) const BG_ROW_SUFFIX: &str = " (running)";
+/// How a finished shell ended, `✔ exit 0`, `✘ exit 101`, `✘ stopped` or, by a
+/// signal, `✘ terminated`: the status columns' marks, the only part in
+/// colour, and a collapsed command group's word for an exit code.
+pub(super) const BG_OK_MARK: &str = LOGIN_CONFIGURED_MARK;
+pub(super) const BG_FAILED_MARK: &str = PLUGINS_BROKEN_MARK;
+pub(super) const BG_EXIT_LABEL: &str = TOOL_GROUP_EXIT_LABEL;
+pub(super) const BG_STOPPED: &str = "stopped";
+pub(super) const BG_TERMINATED: &str = "terminated";
 
-/// The band's two-space inset (the picker/footer indent).
-pub(super) const BG_INDENT: &str = "  ";
+/// When it ended, under the list: `finished 3:58 PM`.
+pub(super) const BG_FINISHED_AT: &str = "finished ";
 
-/// The selected list row's marker (the resume picker's `❯`).
-pub(super) const BG_MARKER: &str = "❯ ";
+/// The details page's subtitle, before the shell's runtime…
+pub(super) const BG_RUNTIME_LABEL: &str = "Running for ";
 
-/// At most this many list rows show at once (the window follows the
-/// selection, like the pickers).
-pub(super) const BG_MENU_MAX_ROWS: usize = 8;
+/// …and once it has finished, between how it ended and how long it ran:
+/// `Exit 101 after 1m 30s`.
+pub(super) const BG_AFTER: &str = " after ";
 
-/// The details output box's interior height: the last rows of the live
-/// output tail, blank-padded (the mock's fixed box).
-pub(super) const BG_OUTPUT_ROWS: usize = 10;
+/// Who started a shell, beside its runtime and under the list: the user, with
+/// a `!` command…
+pub(super) const BG_STARTED_BY_YOU: &str = "started by you";
 
-/// The details page's field labels, padded to one column.
-pub(super) const BG_FIELD_STATUS: &str = "Status:   ";
+/// …or `started by the {type} agent`, the main one ([`AGENT_MAIN_LABEL`])
+/// or a subagent.
+pub(super) const BG_STARTED_BY_AGENT: &str = "started by the ";
+pub(super) const BG_AGENT_SUFFIX: &str = PERMISSION_AGENT_SUFFIX;
 
-pub(super) const BG_FIELD_RUNTIME: &str = "Runtime:  ";
+/// The output box's label, set in its top border…
+pub(super) const BG_OUTPUT_LABEL: &str = "Output";
 
-pub(super) const BG_FIELD_COMMAND: &str = "Command:  ";
+/// …and what goes at the border's far end, before how many lines there are,
+/// when the shell has printed more than the box shows: `last 10 lines`.
+pub(super) const BG_OUTPUT_LAST: &str = "last ";
 
-/// The launcher field a subagent-launched shell adds (`From: {type} agent`).
-pub(super) const BG_FIELD_FROM: &str = "From:     ";
+/// What the box says until the shell prints something, and once it has ended
+/// without.
+pub(super) const BG_NO_OUTPUT_YET: &str = "No output yet";
+pub(super) const BG_NO_OUTPUT: &str = "No output";
 
-/// The details page's output-box heading.
-pub(super) const BG_OUTPUT_LABEL: &str = "Output:";
+/// The hints' clauses, each with the order it gives way in on a narrow
+/// terminal (`model_view::fitted_hint`). `x` and ← outlast the other two: ↑/↓
+/// and Enter are what any list takes, while only the hint names these.
+pub(super) const BG_MOVE_HINT: (&str, u8) = MODEL_MOVE_HINT;
+pub(super) const BG_VIEW_HINT: (&str, u8) = ("Enter to view", 2);
+pub(super) const BG_BACK_HINT: (&str, u8) = ("← to go back", 1);
+pub(super) const BG_STOP_HINT: (&str, u8) = ("x to stop", 1);
+pub(super) const BG_CLOSE_HINT: (&str, u8) = MODEL_CLOSE_HINT;
 
-/// The value of the status field while listed (an exited shell leaves the
-/// manager, so a listed one is always running).
-pub(super) const BG_STATUS_RUNNING: &str = "running";
+/// The most shells a list shows at once, the menu family's window.
+pub(super) const BG_MENU_MAX_ROWS: usize = HOOKS_MENU_MAX_ROWS;
 
-/// The manager's selection accent (the palette accent the whole picker
-/// family selects with) and dim text. Its titles wear the pages' title
-/// dress (`header::page_title_line`).
-pub(super) fn bg_selected_color() -> Color {
-    menu_selected_color()
-}
+/// Columns between the longest command and the runtimes beside it, and
+/// between those and how the finished shells ended.
+pub(super) const BG_RUNTIME_GAP: usize = HOOKS_DESC_GAP;
 
-pub(super) fn bg_dim_color() -> Color {
-    tool_dim_color()
-}
+/// Columns of a command a narrow list keeps before it drops the words beside
+/// the outcomes' marks.
+pub(super) const BG_MIN_COMMAND_COLS: usize = SKILLS_MIN_NAME_COLS;
+
+/// The columns every row keeps for a runtime that ticks: `59m 59s`, the
+/// widest one reads in a shell's first four days, so a long command's cut
+/// holds still as the seconds pass.
+pub(super) const BG_RUNTIME_COLS: usize = 7;
+
+/// The most rows of output the details page's box shows, one a line…
+pub(super) const BG_OUTPUT_ROWS: usize = crate::app::BG_OUTPUT_LINES;
+
+/// …and the fewest it gives up to on a short terminal, before the page flows.
+pub(super) const BG_OUTPUT_MIN_ROWS: usize = 3;
 
 /// The notice bullet colours: green success, red failure/stop — and the
 /// caution amber for a session waiting for input (`docs/tools/bash-tools.md`),
@@ -2733,6 +2771,9 @@ pub(super) const HOOKS_DOWN_MARKER: &str = "↓ ";
 /// Columns between the widest visible label and the description column, so
 /// the summaries line up in a block (the `/settings` value column's idea).
 pub(super) const HOOKS_DESC_GAP: usize = 3;
+
+/// The label of the detail page's command box, set in its top border.
+pub(super) const HOOKS_COMMAND_LABEL: &str = "Command";
 
 /// The read-only banner under the count (events level only) — the reference's
 /// info line with our file and assistant names, its docs link swapped for the

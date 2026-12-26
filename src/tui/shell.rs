@@ -155,7 +155,17 @@ pub(crate) fn spawn_shell_command(
             // pipe channel. The cell resolves as backgrounded; the shell turn
             // ends with no summary as usual (docs/tools/background.md).
             if registry.take_background_request() {
-                let task = registry.adopt(&command, None, false, child, chunk_rx, combined);
+                let task = registry.adopt(
+                    &command,
+                    None,
+                    false,
+                    alter_zero::background::Handoff {
+                        child,
+                        chunk_rx,
+                        prior: combined,
+                        started,
+                    },
+                );
                 let _ = tx.send(StreamEvent::ToolBackgrounded {
                     id: task.id.clone(),
                     output: "[moved to background; the final output will follow when it completes]"

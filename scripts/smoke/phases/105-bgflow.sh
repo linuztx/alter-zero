@@ -8,8 +8,8 @@ smoke_begin
 # docs/tools/background.md). On a terminal shorter than the details page, the band
 # bottom-anchors — and the rows the anchor skips used to be dropped into NO
 # buffer at all: the conversation ran straight into a headless output box, and
-# scrolling the terminal up never found the `Shell details` title, the status
-# or the command (the reported bug). They flow into real scrollback now, like
+# scrolling the terminal up never found the `Shell details` title or how long
+# the shell had run (the reported bug). They flow into real scrollback now, like
 # every other framed view — while the page itself keeps live-tailing, because
 # this one flow is signed on the SHELL rather than on its ticking rows
 # (`FlowSign::Frozen`), so the frozen top costs no purge rebuild per frame.
@@ -24,9 +24,11 @@ while [ $i -lt 900 ]; do
 	sleep 0.05
 done
 EOS
-# 18 rows: shorter than the details page (24 rows at this width), so the top
-# rule, the title and the whole field block are what the anchor skips.
-launch "$S105" 100 18
+# 10 rows: shorter than the details page is with its output box at the fewest
+# rows it gives up to (14 at this width), so the top rule, the title, the state
+# and the blank row under it are what the anchor skips. The list page sheds
+# rows instead: here just its last one, which has no finished shell to count.
+launch "$S105" 100 10
 # A committed cell above the band, so the close can be checked to leave the
 # conversation — the thing the user scrolls up for — untouched.
 submit "$S105" "!echo FLOWCONV_MARKER_105"
@@ -39,14 +41,23 @@ sleep 0.5
 tmux send-keys -t "$S105" Down # focus the footer's shell indicator
 sleep 0.3
 tmux send-keys -t "$S105" Enter # open the list
-sleep 0.4
+bgf_list="$(wait_pane 4 "$S105" -F "Enter to view")"
+echo "==== Phase 105: the list page on 10 rows ===="
+printf '%s\n' "$bgf_list"
+for expect in "Background shells" "1 running" "❯ sh " "Started by you"; do
+	expect_has "$bgf_list" -F "$expect" "the list page on 10 rows lost '$expect'"
+done
+expect_lacks "$bgf_list" -F "Earlier in this session" "the list page on 10 rows kept the row that counts nothing"
 tmux send-keys -t "$S105" Enter # open the details page
 wait_for 4 "$S105" -F "flowline"
 bgf_pane="$(wait_pane 4 "$S105" -F "to go back")"
 bgf_full="$(tmux capture-pane -t "$S105" -p -S -200)"
 echo "==== Phase 105: the screen-tall details page (visible pane) ===="
 printf '%s\n' "$bgf_pane"
-# The visible screen keeps the page's TAIL — the hints and the closing rule.
+# The visible screen keeps the page's TAIL — the command, the box, the hint
+# and the closing rule.
+expect_has "$bgf_pane" -F "sh $BGF_SCRIPT" "the command is not on screen"
+expect_has "$bgf_pane" -F "╭─ Output ─" "the output box is not whole on screen"
 expect_has "$bgf_pane" -F "to go back" "the details tail (← to go back …) is not on screen"
 if ! printf '%s\n' "$bgf_pane" | awk 'END { exit ($0 ~ /──/) ? 0 : 1 }'; then
 	fail "the bottom rule is not the last screen row"
@@ -54,7 +65,7 @@ fi
 # …and the page genuinely overflowed: its top is NOT on the visible screen…
 expect_lacks "$bgf_pane" -F "Shell details" "the page fits the pane; the fixture must overflow for this phase to test the flow"
 # …but IS in the terminal's real scrollback, whole — the bug this phase guards.
-for expect in "Shell details" "Status:" "Runtime:" "Command:"; do
+for expect in "Shell details" "Running for "; do
 	if ! printf '%s' "$bgf_full" | grep -qF "$expect"; then
 		fail "the flowed page top is missing '$expect' from scrollback+screen"
 		printf '%s\n' "$bgf_full" >&2

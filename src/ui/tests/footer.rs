@@ -1578,6 +1578,31 @@ fn the_model_row_appends_the_running_shell_count() {
 }
 
 #[test]
+fn the_model_row_counts_only_the_shells_that_run() {
+    // `1 shell` says that something is running. A conversation keeps its
+    // finished shells to the end, so a count of those would never leave the
+    // row, and the list they are on opens from this one.
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let mut app = App::new();
+    app.set_session_info("kimi-k2", "~/repo");
+    let row = |app: &App| plain(&footer_model_line(app, 80));
+    for id in ["bash_1", "bash_2"] {
+        app.bg_started(id, "ping x.com", None, true, None);
+    }
+    app.bg_exited("bash_1", Some(0), false);
+    assert_eq!(row(&app), "  ◆ kimi-k2 · 1 shell");
+    // The last one takes the count with it, lit or not…
+    app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    app.bg_exited("bash_2", Some(1), false);
+    assert_eq!(row(&app), "  ◆ kimi-k2");
+    // …and ↓ does not bring one up.
+    app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    assert_eq!(row(&app), "  ◆ kimi-k2");
+    app.bg_started("bash_3", "npm run dev", None, true, None);
+    assert_eq!(row(&app), "  ◆ kimi-k2 · 1 shell");
+}
+
+#[test]
 fn the_focused_footer_shell_count_lights_up_on_cyan() {
     let mut app = App::new();
     app.set_session_info("kimi-k2", "~/repo");

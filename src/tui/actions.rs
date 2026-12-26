@@ -790,8 +790,10 @@ impl Session<'_> {
             View::Conversation if self.app.context_usage.is_some() => {}
             // …nor the `/usage` page (docs/slash-commands/usage.md)…
             View::Conversation if self.app.usage_page.is_some() => {}
-            // …nor the `/worktree` page (docs/sessions/worktree.md).
+            // …nor the `/worktree` page (docs/sessions/worktree.md)…
             View::Conversation if self.app.worktree_page.is_some() => {}
+            // …nor the ↓ background manager (docs/tools/background.md).
+            View::Conversation if self.app.background_view.is_some() => {}
             // The `/secrets` form takes pastes — a credential is pasted far
             // more often than typed — into its focused field, never the
             // composer draft underneath (docs/slash-commands/secrets.md).

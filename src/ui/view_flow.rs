@@ -25,6 +25,8 @@
 //! second for its runtime — signs the **shell it describes** instead and its flowed top freezes in
 //! scrollback — frozen text being what scrollback holds anyway, and far
 //! better than the rows landing in no buffer at all (the reported bug).
+//! Either way the row **count** is signed too, so a page that flows and moves
+//! on its own must hold its height: the details page's output box does.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -343,29 +345,29 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             term_height,
         ));
     }
-    if let Some(view) = &app.background_view {
+    if app.background_view.is_some() {
         // The ↓ manager band, last in the render precedence. Its **details**
-        // page live-tails: the runtime advances a second at a time
-        // (`animation_frame_in`), the output box fills and the `Showing N
-        // lines` caption follows it as each piece of output lands. So it is
-        // signed on the shell it describes and its flowed top freezes —
-        // where before it was skipped into no buffer at all, leaving the
-        // conversation running straight into a headless box
-        // (`docs/tools/background.md`). The **list** page changes only when a key
-        // moves the `❯` or a shell exits, so it keeps the ordinary rule.
-        let sign = match view {
-            BackgroundView::Details { id } if app.background_shell(id).is_some() => {
+        // page live-tails while the shell runs: the runtime advances a second
+        // at a time (`animation_frame_in`) and the output box follows each
+        // piece of output. So it is signed on the shell it describes and its
+        // flowed top freezes — where before it was skipped into no buffer at
+        // all, leaving the conversation running straight into a headless box
+        // (`docs/tools/background.md`). Once the shell has ended nothing on
+        // the page moves, so it signs its rows, and the end itself re-flows
+        // it once. The **list** page ticks too, but sheds rows until it fits
+        // any terminal, as the finished shells' does, so neither ever has any
+        // to flow — nor does a details view whose shell is gone, which renders
+        // the list.
+        let sign = match app.watched_background_shell() {
+            Some(shell) if shell.ended.is_none() => {
                 let mut hasher = DefaultHasher::new();
-                id.hash(&mut hasher);
+                shell.id.hash(&mut hasher);
                 FlowSign::Frozen(hasher.finish())
             }
-            // A details view whose shell has gone renders the **list**
-            // (`background_view_lines`' defensive fallback), which is a page
-            // that moves — so it signs like one.
             _ => FlowSign::Rows,
         };
         return Some(FlowPage {
-            lines: super::background_view::background_view_lines(app, width),
+            lines: super::background_view::background_view_lines(app, width, term_height),
             sign,
             painted: term_height.max(1),
         });

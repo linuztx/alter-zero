@@ -45,6 +45,27 @@ release heading when a version is cut.
   says where each sign-in is saved.
   [Pick a way to connect](docs/guides/connecting-models.md#pick-a-way-to-connect)
 
+- **Background shells say more.** The list behind **↓** shows how long each
+  shell has been running, and under it what the highlighted one is for and
+  who started it: you, the main agent or a subagent. A shell's own page leads
+  with its command, and a long line of output keeps its start and its end
+  instead of losing the end. The box around the output is as tall as what the
+  shell has printed, and says so when there is more than its last ten lines.
+  On a short terminal it gives up rows so the command stays in view. A hook's
+  command in `/hooks` is drawn in the same box, its label in the border.
+  [Run things in the background](docs/guides/everyday-use.md#run-things-in-the-background)
+
+- **Finished background shells are kept.** They used to vanish from the list
+  behind **↓** as they ended, and what they had printed with them. Now the
+  list's last row counts them, as in `Earlier in this session (3)`, and
+  **Enter** on it shows how each ended: `✔ exit 0`, `✘ exit 101` or
+  `✘ stopped`. **Enter** on one shows when that was and the last lines it
+  printed, and a page you have open as its shell ends stays open. As before,
+  the list opens only while a shell is running. They are saved with the
+  conversation: resume it and they are listed again, along with any shell that
+  was still running when you quit, as `✘ stopped`.
+  [Run things in the background](docs/guides/everyday-use.md#run-things-in-the-background)
+
 ### Removed
 
 - **The `wave`, `dots`, `blocks`, `pulse` and `line` spinners.** If you had
@@ -55,6 +76,17 @@ release heading when a version is cut.
 
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
+
+- **Stopping a background shell stops the one you highlighted.** When a shell
+  above it in the list finished, the highlight slid onto the next command, and
+  **x** stopped that one instead.
+
+- **A paste over the list of background shells stays out of your message.** It
+  used to land in the draft hidden under the list.
+
+- **A command moved to the background keeps its running time.** The list behind
+  **↓** used to count from the move, so a build you had watched for two minutes
+  read `0s`.
 
 ## [0.25.0] - 2026-12-24
 

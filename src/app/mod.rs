@@ -86,7 +86,10 @@ pub use self::agent::{
 pub(crate) use self::agent::{file_tool_header, tool_header_text};
 pub use self::archive::{ARCHIVE_EMPTY_NOTICE, ARCHIVED_NOTICE, ArchiveChoice, ArchiveConfirm};
 pub use self::ask::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
-pub use self::background::{BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, Held};
+pub(crate) use self::background::{BG_FINISHED_MAX, BG_OUTPUT_LINES};
+pub use self::background::{
+    BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, Held, ShellEnd,
+};
 pub use self::backtrack::{Backtrack, CHECKPOINT_RESTORED_NOTICE, CHECKPOINT_REWOUND_NOTICE};
 pub(crate) use self::commands::starts_by_name;
 pub use self::commands::{
@@ -1015,13 +1018,20 @@ pub struct App {
     /// The **running** background shells, oldest first — fed by the
     /// boundary's `BgEvent`s ([`bg_started`]/[`bg_output`]/[`bg_exited`]).
     /// Drives the footer's `· {n} shells` count, the `Done for Ns · {n}
-    /// shells still running` summary suffix, and the ↓ manager band. See
+    /// shells still running` summary suffix, and the ↓ manager's list. See
     /// `docs/tools/background.md`.
     ///
     /// [`bg_started`]: App::bg_started
     /// [`bg_output`]: App::bg_output
     /// [`bg_exited`]: App::bg_exited
     background: Vec<BackgroundShell>,
+    /// The background shells that have ended in this conversation, newest
+    /// first and only so many ([`bg_exited`](App::bg_exited)): what the ↓
+    /// manager lists as earlier in the session. Nothing else reads them —
+    /// they are no part of the footer's count, the transcript or the model's
+    /// context, whose record of a shell's end is its [`BackgroundNotice`].
+    /// See `docs/tools/background.md`.
+    finished_shells: VecDeque<BackgroundShell>,
     /// Is the footer's `{n} shell(s)` indicator **focused** — lit on cyan,
     /// waiting for the Enter that opens the manager band? ↓ from an idle
     /// composer sets it (Claude-Code-style: step onto the indicator first,
@@ -1580,10 +1590,12 @@ impl App {
         self.undo_floor = 0;
         // A cleared slate shows nothing lingering above the box.
         self.toast = None;
-        // The background shells go too — the loop's Clear arm kills their
+        // The background shells go too, those that have ended with the
+        // conversation they ran in — the loop's Clear arm kills the running
         // processes; wiping the state here means the late Exited events find
         // nothing and owe no notice (docs/tools/background.md).
         self.background.clear();
+        self.finished_shells.clear();
         self.background_view = None;
         self.background_focus = false;
         self.pending_bg.clear();

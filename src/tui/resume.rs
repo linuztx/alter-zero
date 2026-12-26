@@ -998,6 +998,9 @@ impl Session<'_> {
         self.app.restore_thread_title(rollout.title.clone());
         self.app
             .restore_goal(rollout.goal.clone(), offer_goal_resume);
+        // …and the shells that ended in it, which the ↓ manager lists again
+        // (docs/tools/background.md).
+        self.app.restore_finished_shells(rollout.shells.clone());
         // The checklist came back with the conversation (the last task
         // record's snapshot) — the shared registry follows, so the model's
         // next `tasklist` sees the resumed tasks (docs/tools/task-tools.md).
@@ -1119,6 +1122,7 @@ impl Session<'_> {
             model: recorded_model,
             title,
             goal,
+            shells,
             ..
         } = rollout;
         // The original keeps its pictures, and the fork gets its own: either
@@ -1129,6 +1133,7 @@ impl Session<'_> {
         // at its first sync (docs/screen/thread-title.md).
         self.app.restore_thread_title(title);
         self.app.restore_goal(goal, false);
+        self.app.restore_finished_shells(shells);
         self.sync_task_registry();
         let model = self.restore_session_model(recorded_model.as_ref());
         // The fork's file names the conversation it copies
