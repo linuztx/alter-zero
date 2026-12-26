@@ -128,15 +128,15 @@ fn asks_openly(line: &str) -> bool {
 fn measures(line: &str) -> bool {
     let mut after = None;
     for (at, _) in line.match_indices('%') {
-        let digits = line[..at]
-            .rfind(|c: char| !c.is_ascii_digit() && c != '.')
-            .map_or(0, |before| before + 1);
-        // Its own word, or a bar's: `[ 45%]`.
-        let word = line[..digits]
+        let before = line[..at].trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+        let number = &line[before.len()..at];
+        // Its own word, or a bar's (`[ 45%]`). Chinese and Japanese put no
+        // space ahead of a number: `进度45%`.
+        let word = before
             .chars()
             .next_back()
-            .is_none_or(|c| c.is_whitespace() || matches!(c, '[' | '('));
-        if word && line[digits..at].parse::<f64>().is_ok_and(|n| n <= 100.0) {
+            .is_none_or(|c| c.is_whitespace() || matches!(c, '[' | '(') || !c.is_ascii());
+        if word && number.parse::<f64>().is_ok_and(|n| n <= 100.0) {
             after = Some(line[at + 1..].trim_start());
             break;
         }
@@ -455,6 +455,9 @@ mod tests {
             "<====---> 0% EXECUTING [0s]",
             "Receiving objects:   0% (1/1000)",
             "Receiving objects:  45% (450/1000), 1.20 MiB | 500.00 KiB/s",
+            // Chinese puts no space ahead of a number.
+            "进度45% (1/2)",
+            "下载：45% (450/1000)",
             " 45%|████▌     | 45/100 [00:10<00:12,  4.50it/s]",
             "foo.tar.gz   45%[====>      ]   1.20M   500KB/s    eta 3s    ",
             "######################                     45.0%",
@@ -483,6 +486,7 @@ mod tests {
             "~/src ❯ ",
             "[85%] me@host:~$ ",
             "me@host 45% ",
+            "电量45% ",
             "--More--(45%)",
             "/etc/services lines 1-40/300 12%",
             "notes.txt 45%",
