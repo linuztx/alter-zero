@@ -14,4 +14,4 @@ before "optimising" the same thing again.
 | [input-latency.md](input-latency.md) | CPU while editing across four coding agents and how Alter Zero keeps keystrokes responsive during a turn | `scripts/active_cpu.py`, `src/frame.rs`, `src/tui/event_loop.rs`, `src/ui/frame_memo.rs`, `src/term/output.rs`, `examples/latency_probe.rs` |
 | [startup.md](startup.md) | Time to first input across four coding agents and where Alter Zero spends time before its first frame | `scripts/active_cpu.py`, `examples/startup_probe.rs`, `src/tui/bootstrap.rs`, `src/main.rs`, `src/checkpoint.rs`, `src/llm/backend.rs`, `src/tui/history_store.rs`, `src/builtins.rs`, `build.rs` |
 | [binary-size.md](binary-size.md) | The `dist` profile and what the shipped binary carries | `Cargo.toml` (`[profile.dist]`), `scripts/release.sh` |
-| [build-time.md](build-time.md) | Release build time: what each knob bought, and what was refused | `Cargo.toml`, `scripts/build_timings.py` |
+| [build-time.md](build-time.md) | Release and test build time: what each knob bought, and what was refused | `Cargo.toml`, `.cargo/config.toml`, `scripts/build_timings.py` |
