@@ -245,6 +245,7 @@ fn completion_notice_headline_covers_every_outcome() {
         code: Some(0),
         stopper: None,
         output_tail: String::new(),
+        note: None,
         origin: None,
         waiting: false,
         timestamp: String::new(),
@@ -289,6 +290,7 @@ fn completion_notice_context_text_carries_the_tail() {
         code: Some(0),
         stopper: None,
         output_tail: "line1\nline2".into(),
+        note: None,
         origin: None,
         waiting: false,
         timestamp: String::new(),
@@ -312,6 +314,7 @@ fn ended(code: Option<i32>, stopper: Option<Stopper>) -> crate::background::Ende
         stopper,
         told: Vec::new(),
         reader: None,
+        stranded: false,
     }
 }
 
@@ -344,6 +347,48 @@ fn a_shell_an_agent_stopped_is_not_the_users_doing() {
             .context_text()
             .contains("was stopped by the user")
     );
+}
+
+#[test]
+fn a_notice_tells_the_model_what_stopped_with_the_command() {
+    use crate::llm::tools::{REAPED_NOTE, SUBSTITUTION_NOTE};
+    let mut app = App::new();
+    let mut noticed = |command: &str, ended: crate::background::EndedSession| {
+        app.bg_started("b1", command, Some("Up".into()), true, None);
+        app.bg_output("b1", "ready\n");
+        let completion = app.bg_exited("b1", ended.code, false).expect("completes");
+        let completion = completion.ended_as(&ended);
+        let notice = app.record_background_notice(&completion);
+        assert_eq!(notice.context_text(), completion.context_text());
+        assert!(
+            !notice.headline().contains("Note"),
+            "the user's cell is one line"
+        );
+        notice.context_text()
+    };
+    let done = "[background] Background command \"Up\" completed (exit code 0).\n\
+                Final output (tail):\nready";
+
+    // Its words say that it starts a server and waits for something else.
+    let by_words = noticed("npm run dev & npm test", ended(Some(0), None));
+    assert_eq!(by_words, format!("{done}\n\n{REAPED_NOTE}"));
+    let cut = noticed("make > >(tee log)", ended(Some(0), None));
+    assert_eq!(cut, format!("{done}\n\n{SUBSTITUTION_NOTE}"));
+
+    // They say nothing of what a script starts, but the monitor found it.
+    let found = crate::background::EndedSession {
+        stranded: true,
+        ..ended(Some(0), None)
+    };
+    assert_eq!(
+        noticed("./up.sh", found),
+        format!("{done}\n\n{REAPED_NOTE}")
+    );
+    assert_eq!(noticed("npm test", ended(Some(0), None)), done);
+
+    // One that was stopped was to end with all it started.
+    let stopped = noticed("npm run dev & npm test", ended(None, Some(Stopper::User)));
+    assert!(!stopped.contains("Note"), "{stopped}");
 }
 
 #[test]

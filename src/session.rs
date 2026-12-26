@@ -731,6 +731,10 @@ struct BackgroundRecord {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     by_agent: bool,
     output_tail: String,
+    /// What else the model was told of the end — omitted when there was
+    /// nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
     /// The launching subagent's type label, when a subagent launched the
     /// shell (`docs/agents/agent-tool.md`) — omitted when absent so old rollouts
     /// keep their shape and still parse.
@@ -1009,6 +1013,7 @@ fn item_record(item: &HistoryItem) -> ItemRecord {
             code: notice.code,
             killed: notice.stopper.is_some(),
             by_agent: notice.stopper == Some(crate::background::Stopper::Agent),
+            note: notice.note.clone(),
             output_tail: notice.output_tail.clone(),
             origin: notice.origin.clone(),
             waiting: notice.waiting,
@@ -1753,6 +1758,7 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
                 id: notice.id,
                 code: notice.code,
                 output_tail: notice.output_tail,
+                note: notice.note,
                 origin: notice.origin,
                 waiting: notice.waiting,
                 timestamp: notice.timestamp,
@@ -3876,6 +3882,7 @@ mod tests {
             code: Some(0),
             stopper: None,
             output_tail: "64 bytes from x.com\n200 packets transmitted".into(),
+            note: None,
             origin: None,
             waiting: false,
             timestamp: "03:21 PM".into(),
@@ -3902,6 +3909,7 @@ mod tests {
             code: Some(0),
             stopper: None,
             output_tail: "100".into(),
+            note: None,
             origin: Some("general-purpose".into()),
             waiting: false,
             timestamp: String::new(),
@@ -3921,13 +3929,14 @@ mod tests {
             code: None,
             stopper: Some(crate::background::Stopper::User),
             output_tail: String::new(),
+            note: None,
             origin: None,
             waiting: false,
             timestamp: String::new(),
         });
         let line = item_line(&notice, "t");
         assert!(
-            !line.contains("by_agent"),
+            !line.contains("by_agent") && !line.contains("note"),
             "the record it always had: {line}"
         );
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&notice))).expect("parses");
@@ -3935,15 +3944,16 @@ mod tests {
     }
 
     #[test]
-    fn a_notice_keeps_who_stopped_its_shell() {
-        // The note the model read says it, and a resumed conversation repeats
-        // that word for word.
+    fn a_notice_keeps_who_stopped_its_shell_and_what_the_model_was_told() {
+        // Both are in the note the model read, which a resumed conversation
+        // repeats word for word.
         let notice = HistoryItem::Background(crate::app::BackgroundNotice {
             description: "npm run dev".into(),
             id: "b1".into(),
             code: None,
             stopper: Some(crate::background::Stopper::Agent),
             output_tail: "ready".into(),
+            note: Some("Note: it left something running.".into()),
             origin: None,
             waiting: false,
             timestamp: String::new(),
@@ -3966,6 +3976,7 @@ mod tests {
             code: None,
             stopper: None,
             output_tail: "Ok to proceed? (y)".into(),
+            note: None,
             origin: None,
             waiting: true,
             timestamp: String::new(),
@@ -3978,6 +3989,7 @@ mod tests {
             code: Some(0),
             stopper: None,
             output_tail: String::new(),
+            note: None,
             origin: None,
             waiting: false,
             timestamp: String::new(),
@@ -4729,6 +4741,7 @@ mod tests {
                 code: None,
                 stopper: Some(crate::background::Stopper::User),
                 output_tail: "64 bytes from x.com".into(),
+                note: None,
                 origin: Some("general-purpose".into()),
                 waiting: false,
                 timestamp: "03:21 PM".into(),

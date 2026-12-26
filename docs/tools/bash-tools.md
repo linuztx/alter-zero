@@ -183,7 +183,7 @@ with a model-only note saying what became of the call
 (`pty::report::EXITED_BEFORE_INPUT_NOTE`: nothing was typed;
 `EXITED_BEFORE_KILL_NOTE`: nothing to stop), who stopped the command, when
 somebody did — the user's `x` (`USER_STOPPED_NOTE`) or an agent's `bashkill`
-(`AGENT_STOPPED_NOTE`) — or else what it left behind (`left_behind_note`). A
+(`AGENT_STOPPED_NOTE`) — or else what it left behind (`left_behind::note`). A
 call that is waiting as another stops the session says so too: told only
 `killed by signal`, a model has every reason to take it for a crash and start
 the command again. The note that would have said the same is then not owed, by
@@ -422,6 +422,9 @@ happened each time, so none of them is silent:
   hangup, or has a process group of its own), one that has exited and waits to
   be reaped is not named as running work on Linux; a live worker still counts
   even if its main thread exited, and unreadable details stay uncertain.
+  A command that ends in the background has the note in its completion notice
+  (`BackgroundNotice::note`), for the model alone: that notice used to say
+  `completed (exit code 0)` and nothing of the server that had gone with it.
 - **Output sent through a `>(…)` can be cut off.** The shell starts what is in
   the parentheses beside the command and ends without waiting for it, and the
   same hangup stops it there: `make > >(tee build.log)` came back without its

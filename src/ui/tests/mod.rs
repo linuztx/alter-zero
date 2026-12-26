@@ -692,6 +692,7 @@ pub(super) fn bg_notice(code: Option<i32>, killed: bool) -> crate::app::Backgrou
         code,
         stopper: killed.then_some(crate::background::Stopper::User),
         output_tail: "tail".to_string(),
+        note: None,
         origin: None,
         waiting: false,
         timestamp: String::new(),

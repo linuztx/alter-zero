@@ -110,7 +110,8 @@ release heading when a version is cut.
 - **The agent hears that a server it started with `&` was stopped.** What a
   command leaves running stops with it, and the agent was meant to be told, but
   the terminal nearly always ended the server first and nothing was said: the
-  next `curl` just failed.
+  next `curl` just failed. The notice of a command that ended in the background
+  never said it at all, and does now.
 
 - **Output lost in a `>(…)` is mentioned.** `make > >(tee build.log)` ends
   without waiting for `tee`, so the last lines, or all of them, were missing

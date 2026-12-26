@@ -486,7 +486,8 @@ exit*).
   parse unchanged) mapping to `ToolStatus::Backgrounded`.
 - A new `background` line record round-trips `BackgroundNotice`. `killed` says
   that the shell was stopped, and `by_agent`, omitted when false, that an
-  agent's `bashkill` did it rather than the user. Old builds
+  agent's `bashkill` did it rather than the user. `note` is what else the
+  model was told (`docs/tools/bash-tools.md`), omitted when nothing. Old builds
   skip unknown record types (the forward-compatibility contract).
 
 ## Invariant notes

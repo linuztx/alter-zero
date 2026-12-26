@@ -1669,6 +1669,7 @@ mod tests {
             code: Some(0),
             stopper: None,
             output_tail: String::new(),
+            note: None,
             origin: None,
             waiting: false,
             timestamp: String::new(),

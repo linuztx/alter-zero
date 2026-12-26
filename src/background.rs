@@ -282,6 +282,9 @@ pub struct EndedSession {
     /// Whose note it is: the launching subagent's, or `None` — the lead's,
     /// which a launcher that could no longer hear it also leaves to.
     pub reader: Option<String>,
+    /// Did something it started still run as it ended, and stop with it
+    /// ([`SessionIo::stranded`])?
+    pub stranded: bool,
 }
 
 impl EndedSession {
@@ -703,6 +706,7 @@ impl Inner {
                 stopper,
                 told: task.told,
                 reader: owner.clone(),
+                stranded: task.io.stranded(),
             },
         );
         if !observed {
@@ -3173,6 +3177,27 @@ mod tests {
         }
         let _ = session.child.wait();
         assert!(gone, "the job was killed with the session: {out:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_session_that_left_a_job_running_is_remembered_with_it() {
+        // Started by a script and deaf to the terminal's hangup: nothing in
+        // the command's words says so, only what the monitor finds.
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let script = dir.path().join("up.sh");
+        std::fs::write(&script, "trap '' HUP\nsleep 300 &\n").expect("writes");
+        let (reg, mut rx) = registry();
+        let launch = |command: &str| reg.launch_tty(command, None, None, true);
+        let left = launch(&format!("sh '{}'", script.display())).expect("launches");
+        let alone = launch("sleep 0.1").expect("launches");
+        let mut ended = 0;
+        while ended < 2 {
+            ended += usize::from(matches!(next(&mut rx), BgEvent::Exited { .. }));
+        }
+        let stranded = |id: &str| reg.ended(id).expect("remembered").stranded;
+        assert!(stranded(&left.task.id));
+        assert!(!stranded(&alone.task.id));
     }
 
     #[cfg(unix)]

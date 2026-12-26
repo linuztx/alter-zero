@@ -641,7 +641,7 @@ fn run_tty(
         WaitEnd::Settled(Settle::Exited) => {
             let code = io.exit().flatten();
             let report = io.look(&task.id, Status::Exited(code));
-            let context = left_behind_note(&io, &command)
+            let context = super::left_behind::note(&command, io.stranded())
                 .map(|note| format!("{}\n\n{note}", report.trim_end()));
             ToolOutcome {
                 ok: code == Some(0),
@@ -671,26 +671,9 @@ fn run_tty(
     Some(outcome)
 }
 
-/// What the model is told of what `command`, which has exited, started and
-/// did not wait for (`docs/tools/bash-tools.md`): a process (`server & …`), stopped
-/// with it, and how to keep one running, or a `>(…)`, whose output may have
-/// been cut off. The words of the command say so: the terminal's hangup, sent
-/// as its shell exits, ends most of these before the monitor can look — but
-/// for the one a script started, which only the monitor can see.
-fn left_behind_note(io: &crate::pty::session::SessionIo, command: &str) -> Option<&'static str> {
-    use super::left_behind::{cuts_a_substitution, leaves_a_job};
-    if leaves_a_job(command) {
-        Some(tools::REAPED_NOTE)
-    } else if cuts_a_substitution(command) {
-        Some(tools::SUBSTITUTION_NOTE)
-    } else {
-        io.stranded().then_some(tools::REAPED_NOTE)
-    }
-}
-
 /// What the model is told of the end of a session a call finds over, beyond
 /// its exit code: who stopped it, or else what its `command` left behind
-/// ([`left_behind_note`]).
+/// (`left_behind::note`).
 fn ended_note(
     stopper: Option<crate::background::Stopper>,
     io: &crate::pty::session::SessionIo,
@@ -701,7 +684,7 @@ fn ended_note(
     match stopper {
         Some(Stopper::User) => Some(USER_STOPPED_NOTE),
         Some(Stopper::Agent) => Some(AGENT_STOPPED_NOTE),
-        None => left_behind_note(io, command),
+        None => super::left_behind::note(command, io.stranded()),
     }
 }
 

@@ -28,6 +28,10 @@ pub struct BackgroundNotice {
     pub stopper: Option<Stopper>,
     /// The last lines of output at exit — context-only, never rendered.
     pub output_tail: String,
+    /// What else the model is told of the end, like the output never
+    /// rendered: that the command left something running, which stopped with
+    /// it (`docs/tools/bash-tools.md`).
+    pub note: Option<String>,
     /// The launching subagent's **type label** (`general-purpose`), when a
     /// subagent launched the shell — the headline's ` · from the {type}
     /// agent` suffix and the context note's attribution
@@ -107,10 +111,12 @@ impl BackgroundNotice {
                 self.id,
             );
         }
+        let note = self.note.as_ref().map(|note| format!("\n\n{note}"));
         format!(
-            "[background] Background command \"{}\"{origin} {}.\nFinal output (tail):\n{tail}",
+            "[background] Background command \"{}\"{origin} {}.\nFinal output (tail):\n{tail}{}",
             self.description,
             self.outcome_phrase(),
+            note.unwrap_or_default(),
         )
     }
 }
@@ -184,6 +190,8 @@ pub struct BgCompletion {
     /// The output tail at exit (already capped for the notice) — or, for a
     /// session [`waiting`](Self::waiting), its screen as it asks.
     pub output_tail: String,
+    /// What else the model is told of the end ([`BackgroundNotice::note`]).
+    pub note: Option<String>,
     /// Not an exit: the session stopped to ask for input nobody saw
     /// ([`App::bg_waiting`], `docs/tools/bash-tools.md`), and runs on.
     pub waiting: bool,
@@ -199,13 +207,19 @@ impl BgCompletion {
 
     /// This completion with what the registry remembers of the shell's end
     /// ([`BackgroundRegistry::ended`]), more than its `Exited` says: who
-    /// stopped it.
+    /// stopped it, or else what it left running or cut off, which the model
+    /// is told of as in a call's own report.
     ///
     /// [`BackgroundRegistry::ended`]: crate::background::BackgroundRegistry::ended
     #[must_use]
     pub fn ended_as(self, ended: &crate::background::EndedSession) -> Self {
+        let left = match ended.stopper {
+            Some(_) => None,
+            None => crate::llm::left_behind::note(&self.command, ended.stranded),
+        };
         Self {
             stopper: ended.stopper,
+            note: left.map(str::to_string),
             ..self
         }
     }
@@ -223,6 +237,7 @@ impl BgCompletion {
             code: self.code,
             stopper: self.stopper,
             output_tail: self.output_tail.clone(),
+            note: self.note.clone(),
             origin: self.origin_label(),
             waiting: self.waiting,
             timestamp: String::new(),
@@ -452,6 +467,7 @@ impl App {
             // Which of the two that can stop one, the registry knows
             // ([`BgCompletion::ended_as`]).
             stopper: killed.then_some(Stopper::User),
+            note: None,
             output_tail: notice_tail(&shell.output),
             waiting: false,
         })
@@ -474,6 +490,7 @@ impl App {
             code: None,
             stopper: None,
             output_tail: notice_tail(&shell.output),
+            note: None,
             waiting: true,
         })
     }
@@ -517,6 +534,7 @@ impl App {
             code: completion.code,
             stopper: completion.stopper,
             output_tail: completion.output_tail.clone(),
+            note: completion.note.clone(),
             origin: completion.origin_label(),
             waiting: completion.waiting,
             timestamp: self.now_stamp(),

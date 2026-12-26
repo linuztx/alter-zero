@@ -6,9 +6,8 @@
 //! A job left behind stops with the command. The kernel hangs up the terminal
 //! the moment the command's shell exits, which usually ends the job before the
 //! monitor can look for one left running; the command's own words still say
-//! there was one, and that is what tells the model its server is gone
-//! (`tools::REAPED_NOTE`), or its output cut short
-//! (`tools::SUBSTITUTION_NOTE`).
+//! there was one, and that is what tells the model its server is gone, or its
+//! output cut short ([`note`]).
 //!
 //! Not bash's grammar, only enough of it to tell a lone `&` from one in a
 //! quote, a comment, a heredoc, a URL in quotes or an arithmetic. The lexer
@@ -19,12 +18,29 @@
 
 use std::borrow::Cow;
 
+use super::tools::{REAPED_NOTE, SUBSTITUTION_NOTE};
+
+/// What the model is told of what `command`, which has ended by itself,
+/// started and did not wait for: a process (`server & …`), stopped with it,
+/// and how to keep one running, or a `>(…)`, whose output may have been cut
+/// off. The words of the command say so, but for a process that a script
+/// started: that was `stranded`, found still running as the command ended.
+pub(crate) fn note(command: &str, stranded: bool) -> Option<&'static str> {
+    if leaves_a_job(command) {
+        Some(REAPED_NOTE)
+    } else if cuts_a_substitution(command) {
+        Some(SUBSTITUTION_NOTE)
+    } else {
+        stranded.then_some(REAPED_NOTE)
+    }
+}
+
 /// Does `command` leave a job running when it ends, by its words? Not when a
 /// word after the job says that the command sees to it (`wait`, `kill`), nor
 /// when one anywhere starts a session that outlives it (`setsid`) or cleans up
 /// on the way out (`trap`): said of those, the note would be wrong, and one
 /// left out costs only a hint.
-pub(super) fn leaves_a_job(command: &str) -> bool {
+fn leaves_a_job(command: &str) -> bool {
     let scan = Scan::of(command);
     scan.job && !scan.seen_to
 }
@@ -32,7 +48,7 @@ pub(super) fn leaves_a_job(command: &str) -> bool {
 /// Does `command` send output through a `>(…)` that nothing after it waits
 /// for, by its words? The shell ends without what is in the parentheses, and
 /// the hangup stops that before it has printed a line, or its last ones.
-pub(super) fn cuts_a_substitution(command: &str) -> bool {
+fn cuts_a_substitution(command: &str) -> bool {
     command.contains(">(") && Scan::of(command).sent_through
 }
 
