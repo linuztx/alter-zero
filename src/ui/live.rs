@@ -126,7 +126,7 @@ pub fn render_live(area: Rect, buf: &mut Buffer, app: &App) {
 /// which cannot be streaming while the model is still thinking; an open
 /// collapsed group's cell outranks it, so a thought between two reads opens
 /// no block at all (`docs/tools/tool-groups.md` *Thoughts*).
-/// Empty when there is nothing to preview (the pre-stream pause / idle).
+/// Empty while idle, before the first chunk or while the reply is all whitespace.
 ///
 /// `rows` is the slot the caller reserved ([`fitted_preview_rows`], or the
 /// unclamped [`preview_rows`] where nothing squeezes it): the walk builds what
@@ -156,13 +156,8 @@ pub(super) fn preview_lines(
     if let Some(lines) = stream_preview {
         return trim_preview(lines.to_vec(), rows, true);
     }
-    let streaming = match app.viewed_agent() {
-        Some(run) => run.streaming.as_deref(),
-        None => app.streaming_text(),
-    };
     trim_preview(
-        streaming
-            .filter(|text| !text.is_empty())
+        app.preview_text()
             .map(|text| {
                 message_lines(Role::Assistant, text, width)
                     .pop()

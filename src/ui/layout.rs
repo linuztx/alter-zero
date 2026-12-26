@@ -18,7 +18,7 @@ use super::*;
 ///   elapsed in the `⎿ Running… (Ns)` preview instead, see [`strip_has_status`]
 ///   and `docs/input/shell-command.md`);
 /// - the **preview** (`preview_rows` content rows: a reply whose buffer is
-///   non-empty previews one row; a running backend tool previews its *whole*
+///   non-blank previews its unfinished rows; a running tool previews its *whole*
 ///   collapsed cell — the wrapped `● name(args)` header **plus** its `⎿ Running…`
 ///   row, so a long command isn't clipped and the running state is visible; a
 ///   running `!` shell command previews one `⎿ Running… (Ns)` row — see
@@ -62,8 +62,9 @@ pub(super) const fn strip_rows(has_status: bool, preview_rows: u16, hang_rows: u
 /// the strip drops the preview slot and its gap rather than leaving a stray
 /// blank — codex's behaviour). A running backend tool previews its *whole*
 /// collapsed cell (the wrapped header + `⎿ Running…`) so a long command isn't
-/// clipped live and the running state shows; a running `!` shell command and a
-/// streaming reply preview a single row.
+/// clipped live and the running state shows. A running `!` shell command takes
+/// one row. A streaming reply takes the rows still withheld from scrollback,
+/// starting with its first non-blank chunk.
 ///
 /// This is what the content asks for, which on a small terminal is more than
 /// the region can give: the conversation view sizes itself from
@@ -95,11 +96,7 @@ pub fn preview_rows(app: &App, width: u16) -> u16 {
     // pre-stream pause / idle reserve none. An agent session view previews
     // the *viewed agent's* reply the same way, through the render its
     // commits go through (docs/agents/agent-view-streaming.md).
-    let streaming = match app.viewed_agent() {
-        Some(run) => run.streaming.as_deref(),
-        None => app.streaming_text(),
-    };
-    if streaming.is_some_and(|text| !text.is_empty()) {
+    if app.preview_text().is_some() {
         app.stream_preview_rows()
     } else {
         0

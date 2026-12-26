@@ -1458,7 +1458,7 @@ impl AgentRun {
     fn flush_segment(&mut self) -> Option<String> {
         let text = self.streaming.take()?;
         let paragraph = std::mem::take(&mut self.paragraph);
-        if text.is_empty() {
+        if text.trim().is_empty() {
             return None;
         }
         if let Some(update) = paragraph.head(&text) {
@@ -5505,6 +5505,18 @@ mod tests {
             "a new command has run no time yet"
         );
         assert_eq!(*run.live_tail(), crate::app::LiveTail::default());
+    }
+
+    #[test]
+    fn whitespace_only_agent_segments_leave_no_message_or_result() {
+        let mut run = AgentRun::new("a1", "d", GENERAL_PURPOSE, "p", false);
+        run.apply(&StreamEvent::Chunk("\n  ".into()));
+        run.apply(&StreamEvent::StreamDone);
+        assert_eq!(run.result, None);
+        assert!(matches!(
+            run.history.as_slice(),
+            [HistoryItem::Message(_), HistoryItem::Summary(_)]
+        ));
     }
 
     #[test]

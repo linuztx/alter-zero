@@ -144,6 +144,27 @@ fn fail_stream_with_no_partial_records_only_the_error() {
 }
 
 #[test]
+fn whitespace_only_chunks_leave_no_partial_on_failure() {
+    let mut app = App::new();
+    app.begin_stream();
+    app.push_chunk("\n\n");
+    let failure = app.fail_stream("died early").expect("was streaming");
+    assert_eq!(failure.partial, None);
+    assert_eq!(roles(&app), vec![Role::Error]);
+}
+
+#[test]
+fn whitespace_only_chunks_still_let_esc_restore_an_unanswered_prompt() {
+    let mut app = App::new();
+    app.record_user_message("Hi");
+    app.begin_stream();
+    app.push_chunk("  \n");
+    assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
+    assert_eq!(app.input.text(), "Hi");
+    assert!(app.history.is_empty());
+}
+
+#[test]
 fn fail_stream_when_idle_returns_none_and_records_nothing() {
     let mut app = App::new();
     assert!(app.fail_stream("ignored").is_none());

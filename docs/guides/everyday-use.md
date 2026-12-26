@@ -168,7 +168,8 @@ You can keep typing while a turn runs:
 - **Esc** interrupts the turn. The partial reply stays, any running tool call
   is marked `Interrupted by user`, and the next queued message, if any, starts
   straight away. If you interrupt before anything happened, your message comes
-  back to the composer.
+  back to the composer. A reply consisting only of spaces or blank lines
+  still counts as unanswered.
 
 Slash commands run at once, even mid-turn: `/model`, `/effort`, **Ctrl+T** and
 **Shift+Tab** take effect from the agent's next request.

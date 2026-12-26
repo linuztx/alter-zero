@@ -83,6 +83,11 @@ clipboard got the lead's `Background agent "table demo" completed…` summary.
 
 ### 1. One frontier, both views
 
+The strip and Ctrl+O wait until the segment says something before showing
+its first bullet. A segment containing only whitespace leaves no message,
+spacer or final answer. When more text follows, the renderer sees the
+original buffer, including indentation.
+
 `Session::stream_preview_lines` becomes view-aware. With an agent session view
 open it previews the **viewed agent's** buffer through `self.agent_render` (the
 render its commits use); otherwise the main buffer through `self.render`, as

@@ -1025,6 +1025,12 @@ fn assert_agent_view_matches_batch(full: &str, width: u16, ctx: &str) {
                     .iter()
                     .map(styled),
             );
+            // Until the first non-space the fold would record no message.
+            // Even the message renderer's fallback bullet must stay hidden.
+            if prefix.trim().is_empty() {
+                assert!(on_screen.is_empty(), "{ctx}: phantom reply at {prefix:?}");
+                continue;
+            }
             let batch: Vec<Vec<Row>> = reply_so_far(prefix, width).iter().map(styled).collect();
             assert!(
                 matches_up_to_padding(&on_screen, &batch, |r| blank_row(r)),

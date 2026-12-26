@@ -104,8 +104,10 @@ pub enum InterruptedTurn {
 }
 ```
 
-`interrupt_turn(elapsed_secs)` — the turn's wall clock comes from the
-boundary, like `end_turn`'s — takes the partial buffer first, then branches:
+`interrupt_turn(elapsed_secs)` takes the partial buffer first. As with
+normal completion and backend errors, whitespace alone leaves no partial
+reply. Once the buffer contains text, the full original spacing is kept.
+The boundary supplies the elapsed time, as it does for `end_turn`.
 
 **Undo path** — `partial.is_none() && current_tool.is_none() && queued.is_empty()
 && steered.is_empty() && !steered_this_turn` (nothing was produced, nothing
@@ -135,7 +137,7 @@ Then:
 
 **Keep path** — something streamed (or a queue is waiting):
 
-- Keeps any non-empty partial as a normal `Role::Assistant` history message
+- Keeps any non-blank partial as a normal `Role::Assistant` history message
   (codex keeps partial output).
 - **Every call in flight** is resolved as `ToolStatus::Failed` with output
   `INTERRUPT_TOOL_OUTPUT` (`"Interrupted by user"`) via the existing

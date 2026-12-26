@@ -428,17 +428,15 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
 ## The live region
 
-- **The status line**: the session's spinner at its own pace
-  (`docs/screen/spinner.md`), a verb from `STATUS_VERBS` in the title gradient
-  under a shimmer, then metrics in parentheses joined by ` · `, ending
-  `esc to interrupt` (`STATUS_INTERRUPT_HINT`); amber while offline. Rows hang
-  off it on `⎿` (the offline ripple, compaction row, task checklist, a tip
-  after `TIP_DELAY`) in one slot sized by `ui::hang_rows`
-  (`docs/screen/status-indicator.md`).
-- **A toast** (`App::toast`) is one row straight above the box, dim, or
-  softened red for a failure, cleared by time. It confirms or refuses; it
-  never asks, never enters `history`, and nothing is refused silently
-  (`docs/screen/toast.md`).
+- **The status line** opens with the session spinner at its own pace
+  (`docs/screen/spinner.md`), then a shimmering title-gradient verb from
+  `STATUS_VERBS`. Join parenthesized metrics with ` · `, ending with
+  `esc to interrupt` (`STATUS_INTERRUPT_HINT`). Use amber offline. The
+  offline ripple, compaction, checklist and tip (after `TIP_DELAY`) hang
+  on `⎿` in one `ui::hang_rows` slot (`docs/screen/status-indicator.md`).
+- **A toast** (`App::toast`) confirms or refuses above the box in one
+  timed row, dim or soft red for failure. Never ask, refuse silently or
+  add it to `history` (`docs/screen/toast.md`).
 - **A band**: rows on `→ ` or its blank (`MENU_MARKER`, `MENU_INDENT`), the
   whole selected row in the accent, a centred window over a dim `(n/total)`
   (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels
@@ -470,11 +468,12 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   mode; a narrow row sheds its parentheses, then all of it.
 - A clipped command in a collapsed group makes room before its `…` for
   the clock and line count or the result (`docs/tools/tool-groups.md`).
-- A running tool's delayed Ctrl+B hint is dim and shares its last preview
-  row, left out where it would grow the cell or cut its clock
-  (`docs/tools/background.md`).
-- The region is never blanked to repaint it: commits ride inside the
-  synchronized frame (`docs/architecture/flicker.md`).
+- A reply's bullet and gap wait for non-whitespace. No room means zero
+  preview rows.
+- Keep a tool's delayed Ctrl+B hint dim on its last preview row. Omit it
+  if it would add a row or cut the clock (`docs/tools/background.md`).
+- Commit and repaint in one synchronized frame without blanking the
+  region (`docs/architecture/flicker.md`).
 
 ## Copy
 

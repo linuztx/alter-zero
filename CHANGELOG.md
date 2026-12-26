@@ -53,6 +53,10 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Blank reply chunks no longer flash an empty bullet.** The composer
+  stays in place until there is text to show, including in subagent views.
+  A notice between chunks can no longer cause a crash when the next
+  reply starts with a multibyte character.
 - **Move through long pasted lines one row at a time.** Up and Down now
   reach the adjacent row even at a hard wrap, after a wide character or
   immediately after pasting.

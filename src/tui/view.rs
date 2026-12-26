@@ -215,19 +215,18 @@ impl Session<'_> {
     fn stream_preview_lines(&mut self) -> Option<Vec<Line<'static>>> {
         let screen = self.term.screen();
         let max_rows = ui::stream_preview_max_rows(&self.app, screen.width, screen.height);
-        let preview = match self.app.viewed_agent() {
-            Some(run) => run
-                .streaming
-                .as_deref()
-                .filter(|text| !text.is_empty() && run.tool_queue.is_empty())
-                .map(|text| self.agent_render.preview(text, screen.width, max_rows)),
-            None => match self.app.streaming_text() {
-                Some(text) if !text.is_empty() && self.app.current_tool().is_none() => {
+        let preview = self
+            .app
+            .preview_text()
+            .and_then(|text| match self.app.viewed_agent() {
+                Some(run) if run.tool_queue.is_empty() => {
+                    Some(self.agent_render.preview(text, screen.width, max_rows))
+                }
+                None if self.app.current_tool().is_none() => {
                     Some(self.render.preview(text, screen.width, max_rows))
                 }
                 _ => None,
-            },
-        };
+            });
         self.app.set_stream_preview_rows(
             preview
                 .as_ref()

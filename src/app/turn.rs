@@ -567,6 +567,19 @@ impl App {
         self.streaming.as_deref()
     }
 
+    /// The main or viewed agent's reply once it has something to show.
+    /// A whitespace-only segment would leave no message if flushed now.
+    /// Keep the original bytes when text follows so indentation survives
+    /// and the stream renderer can index the same buffer throughout.
+    #[must_use]
+    pub fn preview_text(&self) -> Option<&str> {
+        let text = match self.agent_view.as_deref() {
+            Some(id) => self.agent(id)?.streaming.as_deref(),
+            None => self.streaming_text(),
+        };
+        text.filter(|text| !text.trim_start().is_empty())
+    }
+
     /// Finish streaming, returning the completed final-segment text (if any),
     /// recording it in the history, and clearing the streaming state. Returns
     /// `None` — recording nothing — when the final segment is empty (a turn that
@@ -693,7 +706,7 @@ impl App {
 
     /// End the in-progress stream because the backend reported an error.
     ///
-    /// Records any non-empty partial reply as an assistant message, resolves
+    /// Records any non-blank partial reply as an assistant message, resolves
     /// every live tool call — the running one and each batch sibling still
     /// waiting behind it — as [`ToolStatus::Failed`] with
     /// [`ERROR_TOOL_OUTPUT`] (the contract allows `Error` in place of
@@ -711,7 +724,7 @@ impl App {
         // A /compact turn's half summary dies with the request — the marker
         // lands only at StreamDone, so the old context stands (docs/context/compact.md).
         self.compact_buffer = None;
-        let partial = if streamed.is_empty() {
+        let partial = if streamed.trim().is_empty() {
             None
         } else {
             self.record_message(Role::Assistant, streamed.clone());
@@ -847,7 +860,7 @@ impl App {
     /// [`InterruptedTurn`] telling the loop how to settle the screen, or
     /// `None` if no turn was in flight. Two outcomes (see `docs/input/interrupt.md`):
     ///
-    /// - **No output yet** — nothing streamed (no non-empty partial reply, no
+    /// - **No output yet** — nothing streamed (no non-blank partial reply, no
     ///   tool call, running or waiting) and nothing is queued behind this turn:
     ///   the submission is **undone** rather than interrupted. The turn's
     ///   just-submitted user message(s) are pulled back into the composer
@@ -858,7 +871,7 @@ impl App {
     ///   non-empty queue opts out: the user wants their follow-ups sent, so the
     ///   keep path runs instead. An MCP prompt that is still loading is undone
     ///   whatever is queued, which then goes out on its own.
-    /// - **Something streamed** — keep any non-empty partial reply as an
+    /// - **Something streamed** — keep any non-blank partial reply as an
     ///   assistant message (codex never retracts streamed text), resolve every
     ///   live tool call as [`ToolStatus::Failed`] with
     ///   [`INTERRUPT_TOOL_OUTPUT`] — the running one **and** each parallel
@@ -895,7 +908,7 @@ impl App {
         // See docs/context/compact.md.
         let compacting = self.compact_buffer.take().is_some();
         // Take the partial first (empties the streaming buffer either way).
-        let partial = self.streaming.take().filter(|text| !text.is_empty());
+        let partial = self.streaming.take().filter(|text| !text.trim().is_empty());
         // A file that was streaming into its cell is output the user saw —
         // the undo below is for a turn that showed nothing — but the call
         // itself was never finished, so nothing of it is recorded
@@ -1203,7 +1216,7 @@ impl App {
 /// a later resize repaints them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamError {
-    /// The reply text streamed before the error, if any non-empty text arrived.
+    /// The reply text streamed before the error, if any non-blank text arrived.
     pub partial: Option<String>,
     /// Every tool call that was live when the backend died — the one mid-run
     /// and each parallel batch sibling still waiting behind it, in the
@@ -1285,7 +1298,7 @@ pub enum InterruptedTurn {
     /// All of it but the receipt is also recorded in [`App::history`] so a
     /// later resize repaints it; the boundary records the receipt itself.
     Kept {
-        /// The reply text streamed before the interrupt, if any non-empty text
+        /// The reply text streamed before the interrupt, if any non-blank text
         /// arrived since the last flush.
         partial: Option<String>,
         /// Every tool call that was live — the one mid-run and each parallel

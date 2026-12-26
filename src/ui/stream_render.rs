@@ -520,6 +520,11 @@ impl StreamRender {
     #[must_use]
     pub fn preview(&mut self, text: &str, width: u16, max_rows: usize) -> Vec<Line<'static>> {
         self.advance(text, width);
+        // A short terminal can leave no slot at all. Keep the frontier
+        // for when it becomes visible again, without padding a hidden row.
+        if max_rows == 0 {
+            return Vec::new();
+        }
         // The strip redraws every animation frame (~30/s), most with no new
         // chunk: serve those from the memo instead of re-rendering the
         // trailing line each time (O(line) per frame starved the loop on a

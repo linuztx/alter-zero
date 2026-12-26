@@ -214,13 +214,7 @@ impl Session<'_> {
         let committing = self.commits_allowed();
         // A notice is no part of an open collapsed group (docs/tools/tool-groups.md).
         self.close_tool_group(committing, width);
-        if let Some(segment) = self.app.flush_streaming_segment()
-            && committing
-        {
-            self.term.insert_before(self.render.finish(&segment, width));
-            self.term.insert_before(vec![Line::default()]);
-            self.render.reset();
-        }
+        self.flush_segment(committing, width);
         record(&mut self.app, text);
         if committing {
             self.term

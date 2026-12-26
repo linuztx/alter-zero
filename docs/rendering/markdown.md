@@ -283,9 +283,15 @@ trim is gated on `!in_code()` so a blank line inside an open fence — which is
 content — survives. `preview` skips trailing blanks the same way (checking the
 fence state *after* the trailing line, since a trailing `` ``` `` opens a fence
 and keeps the blank before it), so the strip's last row matches the trimmed
-batch render. A whitespace-only segment records no message at all
-(`App::flush_streaming_segment`/`finish_stream`), so a repaint can't resurrect a
-stray `●` bullet the live view never showed. `stream_render_matches_batch_render_on_every_prefix`
+batch render. Both the main and subagent views wait for non-whitespace
+before showing a segment in the strip or Ctrl+O. Whitespace alone
+records no message on a split, completion, interrupt or error. Keep
+leading whitespace in the buffer so the next token can finish a code
+indent or a block. At each split, including a local notice, reset the
+renderer even when the segment left no rows. Its byte offsets belonged to
+the old buffer. Phase 208 follows a newline and a notice with `界` to
+catch a stale offset inside that character.
+`stream_render_matches_batch_render_on_every_prefix`
 covers this with trailing-`\n\n` corpus entries.
 
 `ui::tests::stream_render_is_prefix_stable_over_every_prefix` drives `StreamRender`
@@ -779,10 +785,11 @@ once newer content supersedes it (the **slow-stream duplicate-line bug**: a
 chunk ending in `\n` completes a line, and on a slow model the gap before the
 next chunk would make the duplicate linger).
 
-When the frontier is clean — everything rendered is committed — the preview is
-**empty** and the strip reserves no preview row, the pre-stream pause's shape.
-`ui::preview_rows` therefore reports the injected count verbatim; a floor there
-would reserve a row `preview_lines` does not draw and trip its `debug_assert`.
+Once text is visible, the strip keeps a blank row when a fence marker
+would otherwise drop the preview and its gap (`docs/architecture/slow-stream.md`).
+That floor still fits within the row budget, including a budget of zero.
+`ui::preview_rows` uses the resulting count verbatim so it always agrees
+with `preview_lines`.
 A **ceiling** is the one adjustment the geometry does make — `ui::preview_budget`
 caps the slot at the rows the region has left, and `preview_lines` trims the
 frontier to the same number (tail-first, so the newest rows survive), which is

@@ -73,6 +73,9 @@ release before replacing the running copy and its short name in place
   spacer line after it — and as the streaming strip collapses, that committed
   spacer becomes the single blank line between the reply and the box (no double
   blank). A blank spacer is also committed after every user message.
+  A run of whitespace alone has no preview or transcript entry. The first
+  non-whitespace character reveals the whole segment with its original
+  spacing, in both the main conversation and a subagent view.
 - **Status indicator.** While a turn is in flight, the strip's status line opens
   with the session's **spinner** — by default `gravity`, a ball hopping along
   a braille track and bouncing off both walls; `/spinner` picks among nine
@@ -1625,7 +1628,7 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   final commit replaces the strip's rows in place and the box stays flush at the
   bottom rather than rising and leaving blank rows beneath it (see the
   streaming-strip note under *Known limitations*).
-- On `Error(msg)`: `App::fail_stream` records any non-empty partial reply, flushes
+- On `Error(msg)`: `App::fail_stream` records any non-blank partial reply, flushes
   it, resolves every tool call still in flight as failed (`Interrupted by a
   backend error` — the contract allows an error mid-tool, `ToolEnd` still owed;
   a batch's `⎿ Waiting…` siblings included) and flushes them collapsed

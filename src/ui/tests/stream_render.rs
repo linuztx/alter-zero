@@ -1381,6 +1381,19 @@ fn a_labelled_link_still_forming_never_pads_the_strip() {
 }
 
 #[test]
+fn a_hidden_preview_respects_a_zero_row_budget_and_resumes_at_the_frontier() {
+    let mut render = StreamRender::new();
+    let text = "First line\nSecond line";
+    let committed = render.commit(text, 40);
+    assert_eq!(committed.len(), 1);
+    assert!(render.preview(text, 40, 0).is_empty());
+    let visible = render.preview(text, 40, 1);
+    assert_eq!(visible.len(), 1);
+    assert_eq!(plain(&visible[0]).trim(), "Second line");
+    assert_eq!(render.finish(text, 40), visible);
+}
+
+#[test]
 fn a_tall_uncommitted_tail_tail_follows_the_row_cap() {
     // `max_rows` used to bound only the forming-table preview, the one case
     // that could outgrow the strip. Now any withheld source line can — a very
