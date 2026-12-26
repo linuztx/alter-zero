@@ -100,6 +100,7 @@ modules is `cargo test --lib -- --skip pty:: --skip background::tests:: --skip l
 | work at startup, a new always-on thread or channel | a measurement, not a gate: `cargo build --release && scripts/text_layout.sh measure target/release/alter-zero` (`docs/performance/text-layout.md`) |
 | what a keystroke waits behind (`src/frame.rs`, the loop's order, per-frame work) | unit tests count the work; time it with `cargo run --release --example latency_probe -- --scenario <shape>` (`docs/performance/input-latency.md`) |
 | `scripts/smoke.sh`, `scripts/smoke/lib.sh` | `bash scripts/smoke/selftest.sh` (under a second) |
+| `scripts/ci_test.sh`, a new `tests/live_*` or `tests/*_memory` file | `bash scripts/ci_test_selftest.sh` |
 | `scripts/smoke/phases/` | `cargo build && scripts/smoke.sh <ids>`, by id |
 | `scripts/`, `install.sh`, `npm/`, `telemetry/`, `docker/`, `aur/`, skill scripts | that subtree's own suite (`CONTRIBUTING.md` *Testing*), not `cargo test` |
 | `docs/architecture/tui-design.md`, `AGENTS.md` | `cargo test --lib -- ui::tests::tui_design project_doc::` (the guide's names, inventory and size; this file's size) |

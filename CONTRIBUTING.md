@@ -80,7 +80,8 @@ cargo test
 cargo doc --no-deps --lib
 ```
 
-CI runs exactly these, and `Cargo.toml`'s `[lints]` table bakes the same posture
+CI runs these (its test step leaves out the programs that would run nothing on
+that platform, `scripts/ci_test.sh`), and `Cargo.toml`'s `[lints]` table bakes the same posture
 into every build — `unsafe_code = "forbid"`, `warnings` and `clippy::all` denied
 — so a warning fails your local build too.
 
@@ -198,6 +199,7 @@ red run is read for what it is.
 | Unit + integration | `cargo test` | once, before you call the change done — it is the gate's test step (it rebuilds every integration binary, ~2 min) |
 | Smoke suite | `cargo build && scripts/smoke.sh` | you changed `src/tui/`, `term.rs`, or anything you can only see on screen |
 | Smoke suite's own tests | `bash scripts/smoke/selftest.sh` | you changed `scripts/smoke/lib.sh` or `scripts/smoke.sh` — the phase readers and the selector, in under a second |
+| CI's choice of tests | `bash scripts/ci_test_selftest.sh` | you changed `scripts/ci_test.sh`, or added a `tests/live_*` or `tests/*_memory` file |
 | Live provider tests | `OPENROUTER_API_KEY=… cargo test --test live_openrouter -- --ignored --nocapture` | you changed a provider, a wire format, or the context assembly |
 | Memory gates | `cargo test --test <name>` for the matching `tests/*_memory.rs` (`ls tests/*_memory.rs`: per turn, per request, per picture, per command's output, per read, per resume, …) | you changed anything that allocates per turn, per request, per picture, per command or per file it reads |
 | Configured CLI benchmarks | `python3 -m unittest discover -s scripts -p 'test_*.py'` | you changed the [idle](docs/performance/idle-cpu.md#idle-cpu-across-configured-coding-harnesses) or [startup and editing](docs/performance/startup.md#startup-across-configured-coding-harnesses) probe. These tests run offline without launching the agents. |

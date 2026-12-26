@@ -263,10 +263,10 @@ the test — never one whose depth the machine's display decides — pastes to
 `1.png` with no staging file left behind, and a text clipboard refuses with the
 message above. Run it on a Mac with
 `cargo test --test clipboard_macos -- --ignored --test-threads=1`. CI runs it
-on `macos-latest` (the *clipboard (macOS pasteboard)* job), where a test that
+on `macos-latest` (the *test · clipboard (macOS)* job), where a test that
 cannot reach the pasteboard **fails** rather than skipping (`CI` is set), so a
 green job means every paste really ran; the same job runs the `clipboard::`
-unit tests, since `macos.rs`'s own never compile on the Linux gate.
+unit tests with the rest, since `macos.rs`'s own never compile on Linux.
 
 ## Where a macOS paste cannot run
 
@@ -668,7 +668,7 @@ renders `[Image #N]` as a text marker. The `?` shortcuts band gains a
   `clipboard/macos.rs` unit-tests its pure halves: the session rule
   (`judge_session`, `is_desktop_session`), the refusals' wording, and the
   script's shape (its path in `argv`, `set eof fp to 0`, a balanced `try`).
-  Both run in CI's *clipboard (macOS pasteboard)* job.
+  Both run in CI's *test · clipboard (macOS)* job.
 
 ## Measuring
 
