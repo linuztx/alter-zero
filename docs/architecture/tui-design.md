@@ -258,7 +258,7 @@ composer's place.
 | a placeholder; a fitted hint | `model_view::model_placeholder_row`; `model_view::terse_hint_row`, `model_view::spoken_hint_row` |
 | a rule; blocks between rules | `model_view::model_rule`; `model_view::framed_page` |
 | shedding | `model_view::first_page_that_fits`, `model_view::compact_page_with_header`, `model_view::model_overflow_slot` |
-| a preview beside the list; a chip | `model_view::PreviewLayout`, `model_view::caption_lines`; `model_view::chip` |
+| a preview beside the list; a chip | `model_view::PreviewLayout`, `model_view::described_rows`, `model_view::caption_lines`; `model_view::chip` |
 | a window with no search line | `menu::centered_window` |
 | numbered rows over boxed values | `donate_view::boxed_list_page`, `donate_view::value_box` |
 | a command or its output in a labelled box | `model_view::titled_box` |
@@ -295,12 +295,12 @@ composer's place.
   undone; copying keeps the page open, with a toast.
 - **Info pages** — `/context`, `/usage`: read-only, usable mid-turn;
   freshness reads `updated 3m ago` or `refreshing…`.
-- **Confirmations** — `/archive`, `/logout`, `/goal`'s replacement and resume pages and
-  `/worktree`'s removal ask the question in the title. A dim line below
-  states the change or objective. The safe answer comes first, highlighted,
-  so Enter right away changes nothing. A paused goal offers `Leave paused`;
-  a stalled or usage-limited one names the reason beside the objective and
-  offers `Leave stopped`.
+- **Confirmations** — `/archive`, `/logout`, `/goal`'s replacement and resume
+  pages and `/worktree`'s removal ask the question in the title, `/secrets`'
+  delete in the hint's row. A dim line below states the change or objective.
+  The safe answer comes first, highlighted, so Enter right away changes
+  nothing. A paused goal offers `Leave paused`; a stalled or usage-limited one
+  names the reason beside the objective and offers `Leave stopped`.
 - **Forms** — `/login`'s key and server pages, `/secrets`' form, `/mcp`'s
   client form: a field per row, introduced by what it asks for; a secret is
   masked in the builder, never at paint time; a failure stays on the page.
@@ -567,7 +567,7 @@ Each page's sibling, hint and doc page; a new page adds its row.
 | `permission_view` | permission prompt | modal (the first) | keyed | `docs/tools/permissions.md` |
 | `plugins_view` | `/plugins` | picker, ask chips; pages `mcp_view` | mixed; pages spoken | `docs/extensions/plugins.md` |
 | `resume_view` | `/resume` | pager picker | keyed | `docs/sessions/resume.md` |
-| `secrets_view` | `/secrets` | menu and form, `donate_view` | terse | `docs/slash-commands/secrets.md` |
+| `secrets_view` | `/secrets` | `skills_view` list, form | terse | `docs/slash-commands/secrets.md` |
 | `settings_view` | `/settings` | previewed picker, `skills_view` | spoken | `docs/config/settings.md` |
 | `skills_view` | `/skills` | previewed picker | mixed | `docs/extensions/skills.md` |
 | `spinner_view` | `/spinner` | previewed picker, `theme_view` | spoken | `docs/screen/spinner.md` |
@@ -597,20 +597,16 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
 - `/mcp`'s actions don't bold the selected label.
 - `/plugins`' removals open on the action, not the safe answer (as codex's
   do; `docs/extensions/plugins.md`).
-- Literals that belong in `theme.rs`: words in `/worktree`, `/resume`, the
-  ask modal, `/diff`, `/plugins`' confirm page, `/hooks`' field labels and
-  the permission mode toasts (`src/tui/permission.rs`). Colour outside the
-  palette:
+- Literals that belong in `theme.rs`: words in `/worktree`, `/resume`, the ask
+  modal, `/diff`, `/plugins`' confirm page, `/hooks`' field labels and the
+  permission mode toasts (`src/tui/permission.rs`). Colour outside the palette:
   `wrap::legible_on` walks to `Color::Rgb` white or black, and
   `OPEN_ELSEWHERE_MARK` is a colour emoji no theme colours.
-- `/resume` gives Ctrl+O (density) and Ctrl+T (a preview) meanings of its
-  own.
-- Seven copies of the frame's block-join loop wait for
-  `model_view::framed_page`, four keyed-hint builders for a shared helper.
-- Terse hints outside the confirmations, `/login` and `/logout` cut on a `…`
-  rather than drop whole clauses.
-- `HOOKS_EMPTY` and the pagers' empty lines (`TOOL_VIEW_EMPTY`) end on a
-  period.
+- `/resume` gives Ctrl+O (density) and Ctrl+T (a preview) meanings of its own.
+- Six copies of the frame's block-join loop wait for
+  `model_view::framed_page`, four keyed-hint builders for one helper.
+- Terse hints without `model_view::terse_hint_row` cut on a `…`.
+- `HOOKS_EMPTY` and the pagers' empty lines (`TOOL_VIEW_EMPTY`) end on a period.
 - `/diff` marks its selected file with the quote's `▎` (`DIFF_SELECTED`),
   where a highlighted row takes `❯` or `→`.
 - Comments that lag: `ToolStatus::Running` says blue.

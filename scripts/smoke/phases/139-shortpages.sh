@@ -122,25 +122,26 @@ expect_has "$short_donate_eth" -F "Networks: Ethereum" "/donate lost the second 
 tmux send-keys -t "$S139" Escape
 sleep 0.4
 expect_has "$(pane "$S139")" -F "dummy_model_name" "Esc did not close /donate back to the composer"
-# /secrets: eight secrets on 12 rows — three between the slots under the
-# title and the blurb, the masks still lined up (docs/slash-commands/secrets.md).
+# /secrets: eight secrets on 12 rows — five between the slots under the
+# header, the highlighted one still described beside them
+# (docs/slash-commands/secrets.md).
 submit "$S139" "/secrets"
 short_secrets="$(wait_pane 5 "$S139" -F "c copy placeholder")"
 echo "==== Phase 139: /secrets on 12 rows ===="
 printf '%s\n' "$short_secrets"
-expect_has "$short_secrets" -E '^  ❯ <secret:SMOKE_0> ' "/secrets lost its highlighted secret on 12 rows"
-expect_has "$short_secrets" -F "<secret:SMOKE_2>  ••••••••  Smoke secret 2" "/secrets lost its mask column on 12 rows"
-expect_has "$short_secrets" -E '^  ↓ 6 more below$' "/secrets does not count the secrets under its window"
+expect_has "$short_secrets" -E '^  ❯ SMOKE_0 +<secret:SMOKE_0>  ••••••••$' "/secrets lost its highlighted secret on 12 rows"
+expect_has "$short_secrets" -E '^    SMOKE_1 +Smoke secret 0$' "/secrets lost the highlighted secret's context on 12 rows"
+expect_has "$short_secrets" -E '^  ↓ 4 more below$' "/secrets does not count the secrets under its window"
 expect_has "$short_secrets" -E '^  Secrets$' "/secrets lost its title on 12 rows"
-expect_lacks "$short_secrets" -F "<secret:SMOKE_3>" "/secrets shows more than its window on 12 rows"
+expect_lacks "$short_secrets" -F "SMOKE_5" "/secrets shows more than its window on 12 rows"
 tmux send-keys -t "$S139" Down Down Down Down Down
 sleep 0.4
 short_secrets_walk="$(pane "$S139")"
 echo "==== Phase 139: /secrets after five ↓ ===="
 printf '%s\n' "$short_secrets_walk"
-expect_has "$short_secrets_walk" -E '^  ❯ <secret:SMOKE_5>' "the /secrets window did not follow the selection"
-expect_has "$short_secrets_walk" -E '^  ↑ 4 more above$' "/secrets does not count the secrets over its window"
-expect_has "$short_secrets_walk" -E '^  ↓ 2 more below$' "/secrets lost the row counting the secrets under its window"
+expect_has "$short_secrets_walk" -E '^  ❯ SMOKE_5' "the /secrets window did not follow the selection"
+expect_has "$short_secrets_walk" -E '^  ↑ 3 more above$' "/secrets does not count the secrets over its window"
+expect_has "$short_secrets_walk" -E '^  ↓ 1 more below$' "/secrets lost the row counting the secrets under its window"
 tmux send-keys -t "$S139" Escape
 sleep 0.4
 expect_has "$(pane "$S139")" -F "dummy_model_name" "Esc did not close /secrets back to the composer"

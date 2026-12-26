@@ -4,22 +4,23 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# the `/secrets` page (docs/slash-commands/secrets.md): the user stores a credential — a
-# name, a value, a line of context — and the agent uses it by placeholder,
-# `<secret:NAME>`, without the value ever reaching the screen or the model.
-# Driven end to end: the palette entry; the empty page; the form (a typed
-# name normalized to ROOT-style and previewing its placeholder, the value
-# PASTED and shown one dot per character, the context); the save — a toast,
-# the list row with its fixed mask, `secrets.json` owner-only; a relaunch
-# that lists it again; a `!` command whose placeholder EXPANDS for the shell
-# (proved by the value's hash, which only the real value produces) and whose
-# echoed value comes back REDACTED; the value itself TYPED where the
-# placeholder would go — a `!` command that still runs with it, a message
-# that reaches the bubble, the rollout and ↑ recall as the placeholder, a
-# [PROMPT] given it at launch, each under a toast saying the value was
-# hidden; the placeholder in the Ctrl+D reminder; the edit form keeping the value
-# unloaded; and a two-step delete. Through all of it the value itself must
-# never appear on screen once typed, scrollback included.
+# the `/secrets` page (docs/slash-commands/secrets.md): the user stores a
+# credential — a name, a value, a line of context — and the agent uses it by
+# placeholder, `<secret:NAME>`, without the value ever reaching the screen or
+# the model. Driven end to end: the palette entry; the empty page; the form (a
+# typed name normalized to ROOT-style and previewing its placeholder, the
+# value PASTED and shown one dot per character, the context); the save — a
+# toast, the name in the list with its placeholder, fixed mask and context
+# beside it, `secrets.json` owner-only; a relaunch that lists it again; a `!`
+# command whose placeholder EXPANDS for the shell (proved by the value's hash,
+# which only the real value produces) and whose echoed value comes back
+# REDACTED; the value itself TYPED where the placeholder would go — a `!`
+# command that still runs with it, a message that reaches the bubble, the
+# rollout and ↑ recall as the placeholder, a [PROMPT] given it at launch, each
+# under a toast saying the value was hidden; the placeholder in the Ctrl+D
+# reminder; the edit form keeping the value unloaded; and a two-step delete
+# that Esc takes back. Through all of it the value itself must never appear on
+# screen once typed, scrollback included.
 S126="${S}_secrets"
 VALUE="s3cr3t-demo-value-42"
 VALUE_SHA="$(printf '%s' "$VALUE" | sha256sum | cut -c1-16)"
@@ -41,7 +42,7 @@ dump "the palette filtered to /secrets" "$palette"
 keys "$S126" Enter
 empty="$(wait_pane 5 "$S126" -F "+ Add a secret")"
 dump "the page with no secrets" "$empty"
-for expect in "Secrets" "Credentials the agent uses by placeholder" "No secrets yet" \
+for expect in "Secrets" "Credentials the agent uses but never sees" "No secrets yet" \
 	"❯ + Add a secret" "enter add a secret"; do
 	expect_has "$empty" -F "$expect" "the empty page is missing '$expect'"
 done
@@ -50,7 +51,7 @@ done
 keys "$S126" Enter
 wait_for 5 "$S126" -F "New secret" || fail "Enter on the add row did not open the form"
 type_text "$S126" "demo token"
-form="$(wait_pane 5 "$S126" -F "Use it as <secret:DEMO_TOKEN>")" ||
+form="$(wait_pane 5 "$S126" -F "The agent uses it as <secret:DEMO_TOKEN>")" ||
 	fail "the typed name did not normalize and preview its placeholder"
 dump "the form with a name" "$form"
 expect_has "$form" -F "DEMO_TOKEN" "the name did not normalize to DEMO_TOKEN"
@@ -66,9 +67,11 @@ keys "$S126" Enter
 type_text "$S126" "Demo token for the smoke test"
 sleep "$SMOKE_TYPE_SETTLE"
 keys "$S126" Enter
-saved="$(wait_pane 5 "$S126" -F "<secret:DEMO_TOKEN>  ••••••••  Demo token for the smoke test")" ||
-	fail "the saved secret is not listed with its fixed mask and context"
+saved="$(wait_pane 5 "$S126" -E '^  ❯ DEMO_TOKEN +<secret:DEMO_TOKEN>  ••••••••$')" ||
+	fail "the saved secret is not listed beside its placeholder and fixed mask"
 dump "the list after the save" "$saved"
+expect_has "$saved" -E '^    \+ Add a secret +Demo token for the smoke test$' \
+	"the saved secret's context is not under its placeholder"
 expect_has "$saved" -F "Saved <secret:DEMO_TOKEN>" "no confirming toast"
 never_shows_value "the list"
 
@@ -90,7 +93,7 @@ launch "$S126" 90 40
 type_text "$S126" "/secrets"
 sleep "$SMOKE_TYPE_SETTLE"
 keys "$S126" Enter
-relisted="$(wait_pane 5 "$S126" -F "<secret:DEMO_TOKEN>")" || fail "the secret did not survive a relaunch"
+relisted="$(wait_pane 5 "$S126" -F "❯ DEMO_TOKEN")" || fail "the secret did not survive a relaunch"
 dump "the list after a relaunch" "$relisted"
 keys "$S126" Escape
 wait_for 5 "$S126" -E '^❯' || fail "Esc did not bring the composer back"
@@ -335,18 +338,25 @@ tmux kill-session -t "$S126B" 2>/dev/null
 type_text "$S126" "/secrets"
 sleep "$SMOKE_TYPE_SETTLE"
 keys "$S126" Enter
-wait_for 5 "$S126" -F "<secret:DEMO_TOKEN>" || fail "the page did not reopen"
+wait_for 5 "$S126" -F "❯ DEMO_TOKEN" || fail "the page did not reopen"
 keys "$S126" Enter
-edit="$(wait_pane 5 "$S126" -F "Edit <secret:DEMO_TOKEN>")" || fail "Enter on the row did not open the edit form"
+edit="$(wait_pane 5 "$S126" -F "Edit DEMO_TOKEN")" || fail "Enter on the row did not open the edit form"
 dump "the edit form" "$edit"
-expect_has "$edit" -F "leave empty to keep the current value" "the edit form loaded the value"
+expect_has "$edit" -F "Leave empty to keep the current value" "the edit form loaded the value"
 keys "$S126" Escape
 sleep 0.3
 
-# A delete asks first.
+# A delete asks first, in the hint's place, and Esc answers the question
+# rather than close the page: the hint comes back over the same list.
 keys "$S126" d
-asked="$(wait_pane 5 "$S126" -F "Delete <secret:DEMO_TOKEN>?")" || fail "d did not ask before deleting"
+asked="$(wait_pane 5 "$S126" -F "Delete DEMO_TOKEN?")" || fail "d did not ask before deleting"
 dump "the delete question" "$asked"
+expect_has "$asked" -F "d delete  esc keep" "the delete question does not say which keys answer it"
+keys "$S126" Escape
+kept="$(wait_pane 5 "$S126" -F "c copy placeholder")" || fail "Esc on the delete question closed the page"
+expect_has "$kept" -F "❯ DEMO_TOKEN" "Esc on the delete question did not keep the secret"
+keys "$S126" d
+wait_for 5 "$S126" -F "Delete DEMO_TOKEN?" || fail "d did not ask again"
 keys "$S126" d
 gone="$(wait_pane 5 "$S126" -F "No secrets yet")" || fail "the second d did not delete"
 dump "the list after the delete" "$gone"

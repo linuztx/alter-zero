@@ -340,13 +340,10 @@ impl App {
 
     /// The list: ↑/↓ wrap, Home/End jump, Enter edits (or adds, on the last
     /// row), `n` adds, `c` copies the placeholder, `d` (or Delete) asks and
-    /// a second `d` deletes — any other key takes the question back — and
-    /// Esc closes.
+    /// a second `d` deletes, and Esc closes. Any other key takes the question
+    /// back and does what it always does; Esc and Enter only take it back,
+    /// so answering it never closes the page or opens the form.
     fn on_key_secret_list(&mut self, key: KeyEvent) -> Action {
-        if key.code == KeyCode::Esc {
-            self.close_secrets_page();
-            return Action::CloseSecretsPage;
-        }
         let rows = self.secret_metas.len() + 1;
         let plain = !key
             .modifiers
@@ -357,6 +354,11 @@ impl App {
         let highlighted = self.secret_metas.get(page.selected);
         let asked = page.confirm_delete.take();
         match key.code {
+            KeyCode::Esc | KeyCode::Enter if asked.is_some() => {}
+            KeyCode::Esc => {
+                self.close_secrets_page();
+                return Action::CloseSecretsPage;
+            }
             KeyCode::Up => page.selected = wrap_step(page.selected, rows, -1),
             KeyCode::Down => page.selected = wrap_step(page.selected, rows, 1),
             KeyCode::Home => page.selected = 0,

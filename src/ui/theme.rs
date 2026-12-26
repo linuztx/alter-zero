@@ -2282,48 +2282,65 @@ pub(super) const OPEN_ELSEWHERE_HINTS: &[(&str, &str)] = &[
 
 pub(super) const OPEN_ELSEWHERE_HINT_SEPARATOR: &str = " · ";
 
-// --- the /secrets page (docs/slash-commands/secrets.md). The /donate page's frame — the
-// family's indent, its `❯` marker, the dim meta ink, the banner-gradient
-// title — over the user's secrets, and a three-field form under the same
-// frame. Every value is masked **in the builder**: a flowed row is committed
-// to real scrollback as text, so a mask applied at paint time would come too
-// late. Only the page's own words and geometry live here; its colours are
-// the family's. ---
+// --- the /secrets page (docs/slash-commands/secrets.md). The list is the /skills page's —
+// the names in one column, the highlighted one described beside them — behind
+// a menu's `❯`, with no search line above it to have one; the form is the
+// /mcp client form's, a field a row. Every value is masked **in the builder**:
+// a flowed row is committed to real scrollback as text, so a mask applied at
+// paint time would come too late. ---
 
-/// The list page's title.
+/// The list page's title, and the dim line under it: what a secret is.
 pub(super) const SECRETS_TITLE: &str = "Secrets";
-
-/// The dim rows under the list's title: what a secret is for. Wrapped, never
-/// cut (`docs/architecture/view-flow.md`).
-pub(super) const SECRETS_BLURB: &str = "Credentials the agent uses by placeholder. The values \
-stay out of the conversation, the screen and the model's context.";
-
-/// The dim row an empty store shows over its add row.
-pub(super) const SECRETS_EMPTY: &str = "No secrets yet. Add one, and the agent can use it as \
-<secret:NAME> in any command, file or input.";
+pub(super) const SECRETS_SUBTITLE: &str = "Credentials the agent uses but never sees";
 
 /// The list's last row: add a secret.
 pub(super) const SECRETS_ADD_ROW: &str = "+ Add a secret";
 
-/// The list's mask — **fixed** at eight dots whatever the value's length,
-/// so the list says a value is there and never how long it is.
+/// A long name may take this many columns beside its preview, which has the
+/// whole of it: few enough that the two stand side by side on eighty.
+pub(super) const SECRETS_PREVIEW_NAME_MAX: usize = 30;
+
+/// The mask after the highlighted secret's placeholder — **fixed** at eight
+/// dots whatever the value's length, so the page says a value is there and
+/// never how long it is — and the columns between the two.
 pub(super) const SECRETS_LIST_MASK: &str = "••••••••";
+pub(super) const SECRETS_MASK_GAP: &str = "  ";
 
-/// Columns between a list row's placeholder, its mask and its context.
-pub(super) const SECRETS_COLUMN_GAP: &str = "  ";
+/// Where the highlighted secret's context goes when it has none, dim.
+pub(super) const SECRETS_NO_CONTEXT: &str = "No context, so the agent is told only the name";
 
-/// The list's dim key hint — its whole grammar — and the add row's.
+/// What the add row is described by, under the form's own title
+/// ([`SECRETS_NEW_TITLE`]); and on an empty store, where it is the only row,
+/// a title and what a secret is for.
+pub(super) const SECRETS_NEW_DETAIL: &str = "Give the agent a password, token or key to use.";
+pub(super) const SECRETS_NONE_TITLE: &str = "No secrets yet";
+pub(super) const SECRETS_NONE_DETAIL: &str = "Add one, and the agent can use it as <secret:NAME> in \
+any command, file or input.";
+
+/// The dim key hint on a secret, on the add row, and on the add row of an
+/// empty store, with nowhere to move to.
 pub(super) const SECRETS_LIST_HINT: &str =
     "↑↓ navigate  enter edit  n new  c copy placeholder  d delete  esc close";
 pub(super) const SECRETS_ADD_HINT: &str = "↑↓ navigate  enter add a secret  esc close";
+pub(super) const SECRETS_FIRST_HINT: &str = "enter add a secret  esc close";
 
-/// The form's titles: a new secret, or `Edit <secret:NAME>`.
+/// The red question a first `d` asks in the hint's place.
+pub(super) fn secrets_delete_question(name: &str) -> String {
+    format!("Delete {name}?")
+}
+
+/// What a second `d` costs, after the question where the row has room, and
+/// the dim keys that answer it.
+pub(super) const SECRETS_DELETE_WARNING: &str = "Its value can't be recovered";
+pub(super) const SECRETS_DELETE_HINT: &str = "d delete  esc keep";
+
+/// The form's titles: a new secret, or `Edit {NAME}`.
 pub(super) const SECRETS_NEW_TITLE: &str = "New secret";
 pub(super) const SECRETS_EDIT_TITLE: &str = "Edit ";
 
-/// The dim row under the form's title: who sees what.
-pub(super) const SECRETS_FORM_BLURB: &str =
-    "The agent is told the name and the context, never the value.";
+/// The dim line under the form's title: who sees what.
+pub(super) const SECRETS_FORM_SUBTITLE: &str =
+    "The agent is told the name and the context, never the value";
 
 /// The form's field labels, padded to one column ([`SECRETS_LABEL_WIDTH`]).
 pub(super) const SECRETS_NAME_LABEL: &str = "Name";
@@ -2339,28 +2356,22 @@ pub(super) const SECRETS_FIELD_COL: u16 = 2 + 2 + SECRETS_LABEL_WIDTH as u16;
 
 /// What an empty field shows, dim, where its text will go.
 pub(super) const SECRETS_NAME_EMPTY: &str = "e.g. ROOT_PASSWORD";
-pub(super) const SECRETS_VALUE_EMPTY: &str = "type or paste the value";
-pub(super) const SECRETS_VALUE_KEEP: &str = "leave empty to keep the current value";
-pub(super) const SECRETS_CONTEXT_EMPTY: &str = "optional: what it is for, told to the agent";
+pub(super) const SECRETS_VALUE_EMPTY: &str = "Type or paste the value";
+pub(super) const SECRETS_VALUE_KEEP: &str = "Leave empty to keep the current value";
+pub(super) const SECRETS_CONTEXT_EMPTY: &str = "Optional: what it is for";
 
-/// The dim lead-in to the placeholder a typed name makes.
-pub(super) const SECRETS_USE_AS: &str = "Use it as ";
+/// The dim line under the fields, saying what becomes of the focused one: the
+/// name's leads in to the placeholder it makes — an example's
+/// ([`SECRETS_NAME_EXAMPLE`]) until one is typed.
+pub(super) const SECRETS_NAME_NOTE: &str = "The agent uses it as ";
+pub(super) const SECRETS_NAME_EXAMPLE: &str = "NAME";
+pub(super) const SECRETS_VALUE_NOTE: &str = "Saved on this machine and never shown again";
+pub(super) const SECRETS_CONTEXT_NOTE: &str = "Tells the agent what it is for and when to use it";
 
 /// The form's dim key hints: on the name and the value, then on the last
 /// field, where Enter saves.
-pub(super) const SECRETS_FORM_HINT_NEXT: &str = "enter next  tab/↑↓ move  esc back";
-pub(super) const SECRETS_FORM_HINT_SAVE: &str = "enter save  tab/↑↓ move  esc back";
-
-/// What leads a refusal's red row.
-pub(super) const SECRETS_ERROR_MARK: &str = "✗ ";
-
-/// The red question a first `d` asks in place of the hint.
-pub(super) fn secrets_delete_question(name: &str) -> String {
-    format!(
-        "Delete {}? Press d again to confirm, any other key keeps it.",
-        crate::secrets::placeholder(name)
-    )
-}
+pub(super) const SECRETS_FORM_HINT_NEXT: &str = "tab/↑↓ move  enter next  esc back";
+pub(super) const SECRETS_FORM_HINT_SAVE: &str = "tab/↑↓ move  enter save  esc back";
 
 // --- the read-only /export page (docs/slash-commands/export.md). The /donate page's frame
 // — the family's indent, its `❯` marker, the dim meta ink — over the two

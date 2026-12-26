@@ -84,6 +84,15 @@ release heading when a version is cut.
   `Enter to choose` where nothing matches.
   [Change how it looks](docs/guides/configuration.md#change-how-it-looks)
 
+- **A clearer `/secrets` page.** Your secrets are listed by name, and the
+  highlighted one shows its placeholder and its whole context beside the list,
+  or under it on a narrow terminal. Each secret had all of that on one row,
+  which cut a long context short. In the form, one line under the fields says
+  what becomes of the one you are in, such as the placeholder a name makes.
+  **d** asks before it deletes and shows the keys that answer; **Esc** now
+  keeps the secret, where it used to close the page.
+  [Give the agent credentials it never sees](docs/guides/permissions-and-safety.md#give-the-agent-credentials-it-never-sees)
+
 ### Removed
 
 - **The `wave`, `dots`, `blocks`, `pulse` and `line` spinners.** If you had

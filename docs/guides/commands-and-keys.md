@@ -185,7 +185,7 @@ Some pages add their own:
 | `/skills` | **Enter** or **Space** turns the highlighted skill on or off for this directory |
 | `/effort` | **←/→** move the slider, **d** goes back to the model's default |
 | `/usage` | **r** refreshes, **c** copies the link to the provider's usage page |
-| `/secrets` | **n** adds, **c** copies the placeholder, **d** twice deletes |
+| `/secrets` | **n** adds, **c** copies the placeholder, **d** twice deletes, **Esc** after the first keeps it |
 | `/export` | **1** copies, **2** saves to a file |
 | `/login` | A digit picks its numbered row; **Esc** steps back one screen; **c** copies a sign-in's link or code |
 | `/logout` | **1** returns to the list, **2** confirms sign-out |

@@ -608,8 +608,17 @@ pub(super) fn assert_sheds_to_its_search_line(
     highlighted: &str,
     hint: &str,
 ) {
-    let search = format!("  ❯ {query}");
-    let search = search.trim_end();
+    assert_sheds_to_its_line(page, format!("  ❯ {query}").trim_end(), highlighted, hint);
+}
+
+/// [`assert_sheds_to_its_search_line`] for a page whose list has no search
+/// line above it: `line`, the row that stays to the last, is its title.
+pub(super) fn assert_sheds_to_its_line(
+    page: impl Fn(u16) -> Vec<String>,
+    line: &str,
+    highlighted: &str,
+    hint: &str,
+) {
     for height in 1..=30_u16 {
         let texts: Vec<String> = page(height)
             .iter()
@@ -620,8 +629,8 @@ pub(super) fn assert_sheds_to_its_search_line(
             "{height} rows: the page fits: {texts:#?}"
         );
         assert!(
-            texts.iter().any(|t| t == search),
-            "{height} rows: the search line {search:?} stays: {texts:#?}"
+            texts.iter().any(|t| t == line),
+            "{height} rows: the line {line:?} stays: {texts:#?}"
         );
         if height >= 2 {
             assert!(

@@ -238,10 +238,9 @@ first; headers, tabs, search, and at least one result remain visible"*):
    hint, each blank when nothing is hidden that way, so the frame is one
    height at every selection and a blank slot is the gap the page wants
    there anyway — which is also why a slot never meets a rule: a page with
-   nothing of its own between the top rule and its list (`/secrets` without
-   its header, `/donate`'s lone address) keeps no slots, since a blank one
-   there would be exactly the padding row *The frame hugs its content*
-   forbids;
+   nothing of its own between the top rule and its list (`/donate`'s lone
+   address) keeps no slots, since a blank one there would be exactly the
+   padding row *The frame hugs its content* forbids;
 3. a header goes last: the same compact page without it, the search line
    straight under the top rule.
 
@@ -264,7 +263,7 @@ compact page. It is the first of eight rungs (`model_view::compact_page`),
 each a row shorter than the last but where the overflow pair goes, which is
 two rows at once — and a page with no search line shares them with its
 title in the search line's seat (`/login`'s root and its sign-in method
-choice, `/usage`, `/context`):
+choice, `/usage`, `/context`, the `/secrets` list):
 
 | rows | what the page keeps |
 | ---- | ------------------- |

@@ -231,6 +231,11 @@ ever reaching the model, the screen or the saved conversation.
    in a command, a file or an MCP call, and the real value is put in only at
    the moment the tool runs.
 
+The page lists your secrets by name. The highlighted one shows its placeholder
+and its context, and never its value. **Enter** edits it: leave the value empty
+to keep the one you stored. **c** copies the placeholder, to paste into a
+message. **d** asks, then deletes it on a second **d**; **Esc** keeps it.
+
 Wherever the exact value turns up in output, the placeholder is shown instead.
 If you type or paste a stored value into a message, it's swapped for its
 placeholder before the agent sees it, and a note says

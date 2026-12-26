@@ -1308,9 +1308,8 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
         return menu_marker_seat(&lines, area);
     }
     // The `/secrets` page: its list seats on the highlighted `❯` like
-    // `/donate`; its form puts the caret in the focused field, at the seat
-    // the builder reports — three fields make "the row with the `❯`" a
-    // question the lines alone cannot answer (docs/slash-commands/secrets.md).
+    // `/donate`; its form puts the caret in the focused field's text, at the
+    // seat the builder reports with the lines (docs/slash-commands/secrets.md).
     if app.secrets_page.is_some() {
         let build = super::secrets_view::secrets_build(app, area.width, area.height);
         let Some((col, row)) = build.cursor else {
@@ -1319,7 +1318,7 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
         let rows = u16::try_from(build.lines.len()).unwrap_or(u16::MAX);
         let [_, body] = view_split(area, rows);
         let x = area.x + col.min(area.width.saturating_sub(1));
-        let row = anchored_view_row(rows, body, u16::try_from(row).unwrap_or(u16::MAX));
+        let row = anchored_view_row(rows, body, row);
         return (x, view_cursor_y(area, body, row));
     }
     // The `/mcp` manager seats on its `❯` too — except its auth page,
