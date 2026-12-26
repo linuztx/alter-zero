@@ -31,13 +31,13 @@ use super::mcp_view::{
     url_field_lines_at,
 };
 use super::model_view::{
-    Description, age_text, compact_page, compact_page_with_header, first_page_that_fits,
+    Description, age_text, chip, compact_page, compact_page_with_header, first_page_that_fits,
     fitted_hint, list_counter_line, list_window, marked_row_head, model_description_rows,
     model_linked_rows, model_placeholder_row, model_rule, model_wrapped_rows, picker_page,
     placeholder_window, row_head_cols, search_line, view_prompt_row, visible_query,
 };
 use super::theme::*;
-use super::wrap::{clamp_spans, cols, ellipsize};
+use super::wrap::{clamp_spans, cols, ellipsize, spans_cols};
 use super::*;
 
 use crate::app::{
@@ -196,7 +196,7 @@ fn compact_status_row(menu: &PluginsMenu, hint: Line<'static>, width: u16) -> Li
 
 // ===== the list =====
 
-/// A tab's chip label: its name, and how many rows it lists.
+/// A tab's name, and how many rows it lists.
 fn tab_label(menu: &PluginsMenu, tab: &PluginsTab) -> String {
     let catalog = &menu.catalog;
     let (name, count) = match tab {
@@ -218,28 +218,31 @@ fn tab_label(menu: &PluginsMenu, tab: &PluginsTab) -> String {
         PluginsTab::Add => (PLUGINS_TAB_ADD.to_string(), None),
     };
     match count {
-        Some(count) => format!(" {name} ({count}) "),
-        None => format!(" {name} "),
+        Some(count) => format!("{name} ({count})"),
+        None => name,
     }
 }
 
-/// The tab strip: a chip per tab, the current one lit in the accent — the
+/// The tab strip: a [`chip`] per tab, the current one lit in the accent — the
 /// ask modal's strip. One too wide for the terminal shows a window around
 /// the current tab, a dim `‹`/`›` saying tabs are hidden on that side
 /// (codex's), so the current tab is always on screen.
 fn tab_strip(menu: &PluginsMenu, width: u16) -> Line<'static> {
     let tabs = menu.tabs();
-    let labels: Vec<String> = tabs.iter().map(|tab| tab_label(menu, tab)).collect();
     let current = tabs.iter().position(|tab| *tab == menu.tab).unwrap_or(0);
+    let chips: Vec<Span<'static>> = tabs
+        .iter()
+        .enumerate()
+        .map(|(i, tab)| chip(&tab_label(menu, tab), i == current))
+        .collect();
     let room = usize::from(width).saturating_sub(cols(MODEL_INDENT));
     let gap = cols(ASK_CHIP_GAP);
     let span = |lo: usize, hi: usize| {
-        let chips: usize = labels[lo..=hi].iter().map(|label| cols(label)).sum();
-        let mut total = chips + gap * (hi - lo);
+        let mut total = spans_cols(&chips[lo..=hi]) + gap * (hi - lo);
         if lo > 0 {
             total += cols(PLUGINS_STRIP_MORE_LEFT) + 1;
         }
-        if hi + 1 < labels.len() {
+        if hi + 1 < chips.len() {
             total += 1 + cols(PLUGINS_STRIP_MORE_RIGHT);
         }
         total
@@ -247,7 +250,7 @@ fn tab_strip(menu: &PluginsMenu, width: u16) -> Line<'static> {
     let (mut lo, mut hi) = (current, current);
     loop {
         let mut grew = false;
-        if hi + 1 < labels.len() && span(lo, hi + 1) <= room {
+        if hi + 1 < chips.len() && span(lo, hi + 1) <= room {
             hi += 1;
             grew = true;
         }
@@ -259,25 +262,18 @@ fn tab_strip(menu: &PluginsMenu, width: u16) -> Line<'static> {
             break;
         }
     }
-    let lit = Style::new()
-        .fg(ask_chip_current_fg())
-        .bg(ask_chip_current_bg());
-    let idle = Style::new().fg(ask_chip_color());
     let dim = Style::new().fg(model_meta_color());
     let mut spans = vec![Span::raw(MODEL_INDENT)];
     if lo > 0 {
         spans.push(Span::styled(format!("{PLUGINS_STRIP_MORE_LEFT} "), dim));
     }
-    for (i, label) in labels.iter().enumerate().take(hi + 1).skip(lo) {
+    for (i, chip) in chips.iter().enumerate().take(hi + 1).skip(lo) {
         if i > lo {
             spans.push(Span::raw(ASK_CHIP_GAP));
         }
-        spans.push(Span::styled(
-            label.clone(),
-            if i == current { lit } else { idle },
-        ));
+        spans.push(chip.clone());
     }
-    if hi + 1 < labels.len() {
+    if hi + 1 < chips.len() {
         spans.push(Span::styled(format!(" {PLUGINS_STRIP_MORE_RIGHT}"), dim));
     }
     clamp_spans(spans, usize::from(width))

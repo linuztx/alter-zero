@@ -170,6 +170,21 @@ pub(super) fn search_field(query: &str, placeholder: &str, width: u16) -> Line<'
     line
 }
 
+/// One chip of a strip: `text` with a column either side of it, lit on the
+/// accent while it is the `current` one and dim otherwise, so which one the
+/// keys act on never moves the strip. The ask modal's tabs and the `/plugins`
+/// page's marketplaces.
+pub(super) fn chip(text: &str, current: bool) -> Span<'static> {
+    let style = if current {
+        Style::new()
+            .fg(ask_chip_current_fg())
+            .bg(ask_chip_current_bg())
+    } else {
+        Style::new().fg(ask_chip_color())
+    };
+    Span::styled(format!(" {text} "), style)
+}
+
 /// `clauses` as one hint row that fits `width`: every clause while they
 /// fit, else the ones that give way first (the highest rank; `0` never)
 /// left out whole — a hint never ends on a cut word, and always keeps the
