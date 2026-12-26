@@ -128,6 +128,10 @@ release heading when a version is cut.
   kernels don't list which programs a shell has started, and there a shell
   running a silent one looked like it might be asking something.
 
+- **A password asked for without a prompt is named as one.** `read -s` prints
+  nothing, so the agent was told that a program waited for input, not for a
+  password, and right after the first of two it was told nothing at all.
+
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 

@@ -754,9 +754,9 @@ impl SessionIo {
     }
 
     /// Is the session at a **password prompt** — its terminal reading a line
-    /// with echo off, put up since it was last typed into, over no tree the
-    /// probe sees at work (`IoState::password_prompt`)? What the report's
-    /// frame names (`pty::report::Waiting::Password`).
+    /// with echo off for an answer the program does not have yet, over no
+    /// tree the probe sees at work (`IoState::password_prompt`)? What the
+    /// report's frame names (`pty::report::Waiting::Password`).
     #[must_use]
     pub fn password_prompt(&self) -> bool {
         self.lock().password_prompt()
@@ -1274,19 +1274,25 @@ impl IoState {
         self.canonical == Some(true)
     }
 
-    /// Is the terminal reading a line with echo off — a password prompt —
-    /// that the program put up since it was last typed into? Keys just typed
-    /// at a prompt reach a program still in its mode: until it answers, that
-    /// is the answer on its way, not a second prompt. And the probe's word
-    /// comes first, as for [`Self::awaiting_keys`]: a tree seen all at work,
-    /// or waiting on nothing that is the terminal, left echo off for its own
-    /// reasons (swallowing type-ahead) and asks nothing. Never a pipe.
+    /// Is the terminal reading a line with echo off — a password prompt?
+    /// The probe's word comes first, as for [`Self::awaiting_keys`]: a read it
+    /// sees is one, though nothing was printed for it (`read -s`), and a tree
+    /// seen all at work, or waiting on nothing that is the terminal, left
+    /// echo off for its own reasons (swallowing type-ahead) and asks nothing.
+    /// Where it cannot say, the prompt is one the program put up since it was
+    /// last typed into: keys just typed reach a program still in its mode,
+    /// and until it answers, that is the answer on its way, not a second
+    /// prompt. Never a pipe.
     fn password_prompt(&self) -> bool {
         self.screen.is_some()
             && self.hidden_input
-            && self.seq > self.input_seq
-            && (self.probe == Probe::Reading || !self.answer_pending())
-            && !matches!(self.probe, Probe::Idle | Probe::Elsewhere)
+            && match self.probe {
+                Probe::Reading => true,
+                Probe::Idle | Probe::Elsewhere => false,
+                Probe::Polling | Probe::Unknown => {
+                    self.seq > self.input_seq && !self.answer_pending()
+                }
+            }
     }
 
     /// Has a submitted password received no visible answer yet? A line
@@ -3421,6 +3427,27 @@ mod tests {
         assert!(io.password_prompt());
         io.set_hidden_input(false);
         assert!(!io.password_prompt(), "echo back on: the read is over");
+    }
+
+    #[test]
+    fn a_read_seen_with_echo_off_is_a_password_prompt_that_prints_nothing() {
+        // `read -s first; read -s second`: neither says a word, and the
+        // second comes right behind the first one's answer. The read itself
+        // is what says that a password is wanted.
+        let io = SessionIo::waited(true);
+        io.set_line_mode(HIDDEN_LINE);
+        assert!(!io.password_prompt(), "the mode alone, and nothing printed");
+        io.set_probe(Probe::Reading);
+        assert!(io.password_prompt());
+        io.note_input(b"one\r");
+        assert!(!io.password_prompt(), "the answer is on its way");
+        io.set_probe(Probe::Reading);
+        assert!(io.password_prompt(), "reading again: the next one");
+        io.set_probe(Probe::Unknown);
+        assert!(
+            !io.password_prompt(),
+            "blind, silence is the answer checked"
+        );
     }
 
     #[test]

@@ -842,12 +842,14 @@ keeps its state row. Two
 guards keep the signal honest (`IoState::password_prompt`). An answer —
 keys that end the line, an Enter or a signal key (`keys::reaches_line_reader`)
 — reaches a program still in its mode, so the mode counts only once the
-program has replied with output — visible text after a submitted password,
-unless the probe sees a terminal read — which is also what makes `sudo`'s
-retry a new prompt; text typed without its Enter has not reached it at all, and the
-prompt stands, with the report's note about the missing Enter. And when the
-probe sees the whole tree at work, the mode asks nothing: a script that turns
-echo off to swallow type-ahead while it works is busy. The monitor reads the
+program has replied with output — visible text after a submitted password —
+which is also what makes `sudo`'s retry a new prompt; text typed without its
+Enter has not reached it at all, and the prompt stands, with the report's note
+about the missing Enter. A read the probe sees needs no such reply: `read -s`
+prints nothing, and a second one comes right behind the first one's answer,
+where the mode alone would call either a program checking a password. And when
+the probe sees the whole tree at work, the mode asks nothing: a script that
+turns echo off to swallow type-ahead while it works is busy. The monitor reads the
 mode after each chunk of output and on every idle poll (`refresh_line_mode`),
 so a mode switched after the prompt was printed is seen within 20 ms while a
 call waits on the session — a call that begins to wait wakes the monitor —

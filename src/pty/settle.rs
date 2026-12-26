@@ -160,9 +160,8 @@ pub struct Observation {
     /// Did the probe see a thread blocked reading the terminal
     /// (`pty::probe`)?
     pub reading: bool,
-    /// Is the terminal reading a line with echo off — a password prompt —
-    /// that the program put up since it was last typed into
-    /// (`pty::session`)?
+    /// Is the terminal reading a line with echo off for an answer the program
+    /// does not have yet — a password prompt (`pty::session`)?
     pub secret: bool,
     /// Did the call submit a password the program has not answered yet —
     /// no visible text since the Enter (`pty::session`)? Its silence is the
