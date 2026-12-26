@@ -414,15 +414,18 @@ key, since the `sudo` a shell was just typed may start one mid-call. A paste,
 text for a program reading whole lines, and longer text (code typed into an
 editor, which any program that takes that much reads as input, not as a key)
 still go in one write; a character is never split, and `\r\n` is still one
-Enter. How long typing takes is up to the program, so the call records the
-most it could take (`typing_bound`) and the writer says when the last key is
-out (`SessionIo::typed` — once every call's keys are, should one call end
-while its keys are still going): the call settles on nothing but an exit or
-its timeout until then, and counts the program's quiet from then
+Enter. How long typing takes is up to the program, so the writer says when
+the last key is out (`SessionIo::typed` — once every call's keys are, should
+one call end while its keys are still going): the call settles on nothing but
+an exit or its timeout until then, and counts the program's quiet from then
 (`Observation::typing`) — a menu that answered the first key and went quiet
 has not answered the rest. The probe waits for the last key too — a program
 between two of them is blocked reading the next, and asked then the kernel
-would say it waits for input before it has had the last.
+would say it waits for input before it has had the last. Nothing else stands
+in for the writer's word: the most the pauses between keys could add up to
+once did, and a program that read a long paste a little at a time, leaving no
+room for the rest, was reported `waiting for input` at the prompt the paste
+was still answering.
 
 **A line longer than the terminal holds goes in pieces**
 (`keys::cut_long_lines`). In line mode the terminal keeps a line until Enter

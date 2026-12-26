@@ -183,21 +183,6 @@ pub const ESC_PAUSE: Duration = Duration::from_millis(150);
 /// much, and a character at a time it could cost seconds.
 pub const TYPED_TEXT_MAX: usize = 64;
 
-/// The most writing `chunks` can take: every wait the writer may make
-/// between them ([`Pace`]). The writer says when it is done, which is
-/// nearly always far sooner.
-#[must_use]
-pub fn typing_bound(chunks: &[InputChunk]) -> Duration {
-    chunks
-        .iter()
-        .map(|chunk| match chunk.then {
-            Pace::Last => Duration::ZERO,
-            Pace::Read | Pace::HandOver => KEY_READ_WAIT + KEY_PAUSE,
-            Pace::Esc => KEY_READ_WAIT + KEY_PAUSE + ESC_PAUSE,
-        })
-        .sum()
-}
-
 /// The longest text between angle brackets that can still be a key name —
 /// `<PageDown>`, `<Ctrl+Shift+PageDown>` — so a `<` far from any `>` is
 /// settled at a glance rather than by scanning the rest of the input.
@@ -1941,19 +1926,6 @@ mod tests {
             encode(&parse_input("def f():\n    return 1\n"), pastes).len(),
             1
         );
-    }
-
-    #[test]
-    fn typing_is_bounded_by_every_wait_the_writer_may_make() {
-        // Each paced write may wait out the program's read and the gap, an
-        // Esc its pause after that: the most the keys can take, which the
-        // writer cuts short by saying when it is done.
-        let chunks = encode(&parse_input("ab<Esc>:q<Enter>"), Modes::default());
-        assert_eq!(
-            typing_bound(&chunks),
-            (KEY_READ_WAIT + KEY_PAUSE) * 3 + ESC_PAUSE
-        );
-        assert_eq!(typing_bound(&[]), Duration::ZERO);
     }
 
     #[test]

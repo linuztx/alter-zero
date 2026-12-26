@@ -512,10 +512,32 @@ enum WriteOp {
     #[cfg(unix)]
     Bytes(Vec<u8>),
     #[cfg(unix)]
-    Keys {
-        chunks: Vec<InputChunk>,
-        io: Arc<SessionIo>,
-    },
+    Keys(Typing),
+}
+
+/// Keys a call typed, on their way to the program: still being typed for the
+/// session ([`SessionIo::typing`]) until this is dropped — typed, or never to
+/// be, with the terminal gone.
+#[cfg(unix)]
+#[derive(Debug)]
+struct Typing {
+    chunks: Vec<InputChunk>,
+    io: Arc<SessionIo>,
+}
+
+#[cfg(unix)]
+impl Typing {
+    fn new(chunks: Vec<InputChunk>, io: Arc<SessionIo>) -> Self {
+        io.typing();
+        Self { chunks, io }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Typing {
+    fn drop(&mut self) {
+        self.io.typed();
+    }
 }
 
 /// The most TTY sessions that may run at once. One more is refused with the
@@ -1306,16 +1328,9 @@ impl BackgroundRegistry {
         } else {
             io.note_input(&typed);
         }
-        io.typing_for(crate::pty::keys::typing_bound(&chunks));
-        let keys = WriteOp::Keys {
-            chunks,
-            io: Arc::clone(&io),
-        };
-        if input.send(keys).is_err() {
-            io.typed();
-            return Err(format!("session {id} is no longer accepting input"));
-        }
-        Ok(())
+        input
+            .send(WriteOp::Keys(Typing::new(chunks, io)))
+            .map_err(|_| format!("session {id} is no longer accepting input"))
     }
 
     /// Captured Windows jobs have no terminal or input channel.
@@ -2216,20 +2231,10 @@ fn write_terminal(mut terminal: File, ops: &mpsc::Receiver<WriteOp>) {
     while let Ok(op) = ops.recv() {
         let written = match op {
             WriteOp::Bytes(bytes) => crate::pty::spawn::type_bytes(&mut terminal, &bytes).is_ok(),
-            WriteOp::Keys { chunks, io } => {
-                let typed = type_keys(&mut terminal, &chunks);
-                io.typed();
-                typed
-            }
+            WriteOp::Keys(keys) => type_keys(&mut terminal, &keys.chunks),
         };
         if !written {
             break;
-        }
-    }
-    // Keys that will never be typed are not being typed either.
-    for op in ops.try_iter() {
-        if let WriteOp::Keys { io, .. } = op {
-            io.typed();
         }
     }
 }

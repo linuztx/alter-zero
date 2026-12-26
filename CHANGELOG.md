@@ -132,6 +132,10 @@ release heading when a version is cut.
   nothing, so the agent was told that a program waited for input, not for a
   password, and right after the first of two it was told nothing at all.
 
+- **A long paste is typed to its end.** A program that takes its time reading
+  was reported as waiting for input while the rest of what the agent had typed
+  was still on its way, so the agent could answer the same question twice.
+
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 
