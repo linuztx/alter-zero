@@ -742,10 +742,16 @@ of times a second, a possible prompt again and again: a silent download
 behind `Downloading... ` read as waiting for input in three runs of nine.
 The files are readable only for the user's own processes, so
 `sudo` and everything it runs leave the probe blind: exactly where the relay
-rule above already applies. The name in a process's `stat` line is fifteen bytes
-of the program's, cut wherever that falls, so the line is read as bytes: a name
-cut inside a character made all of it unreadable. The monitor probes a terminal
-a call is waiting
+rule above already applies. A program that has exited is as closed to the user
+who ran it, from the moment it lets go of its memory until its parent collects
+it, and taken for somebody else's it left everything beside it unknown: a
+build whose shell had one finished job to collect was a possible question for
+as long as it said nothing. Its `stat`, which anyone may read, tells it apart
+(`probe::stat_exiting`), and it is waiting on nothing. (Root may still look, and
+sees it in no call, which is how testing as root never showed it.) The name in
+that file is fifteen bytes of the program's, cut wherever that falls, so it is
+read as bytes: a name cut inside a character made the whole line unreadable.
+The monitor probes a terminal a call is waiting
 on, once it has been quiet `PROBE_QUIET` (0.2 s), at most every
 `PROBE_INTERVAL` (0.2 s) — a handful of file reads — and one nobody waits on
 far less often (*a question nobody saw*, below); any output or input makes

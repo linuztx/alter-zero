@@ -119,6 +119,11 @@ release heading when a version is cut.
   a line that began right at the cut was dropped, and a last line too long to
   fit came back empty.
 
+- **A finished program no longer hides a working one.** Until its parent has
+  collected it, a program that has ended can't be looked into, and a quiet
+  build beside one could be reported as waiting for input. So could one beside
+  a program whose name was cut inside a letter such as `é`.
+
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 

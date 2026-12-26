@@ -513,7 +513,7 @@ fn group_runs(pgid: u32) -> bool {
 /// malformed records can hide a live member and keep the warning.
 #[cfg(target_os = "linux")]
 fn group_runs_in(proc_root: &Path, pgid: u32) -> bool {
-    use crate::pty::probe::{stat_group, stat_line};
+    use crate::pty::probe::{stat_exiting, stat_group, stat_line};
     let Ok(mut processes) = std::fs::read_dir(proc_root) else {
         return true;
     };
@@ -538,7 +538,7 @@ fn group_runs_in(proc_root: &Path, pgid: u32) -> bool {
             None => return true,
             Some(_) => {}
         }
-        if !thread_exited(&stat) {
+        if !stat_exiting(&stat) {
             return true;
         }
         let Ok(tasks) = std::fs::read_dir(entry.path().join("task")) else {
@@ -550,7 +550,7 @@ fn group_runs_in(proc_root: &Path, pgid: u32) -> bool {
                 return true;
             };
             match stat_line(&task.path().join("stat")) {
-                Ok(stat) if thread_exited(&stat) => saw_exited_thread = true,
+                Ok(stat) if stat_exiting(&stat) => saw_exited_thread = true,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 _ => return true,
             }
@@ -559,15 +559,6 @@ fn group_runs_in(proc_root: &Path, pgid: u32) -> bool {
         // empty even while workers survive. Neither proves the group dead.
         !saw_exited_thread
     })
-}
-
-#[cfg(target_os = "linux")]
-fn thread_exited(stat: &str) -> bool {
-    matches!(
-        stat.rsplit_once(')')
-            .and_then(|(_, fields)| fields.split_whitespace().next()),
-        Some("Z" | "X")
-    )
 }
 
 /// Elsewhere no process table confirms the group contains only zombies.
@@ -1189,7 +1180,7 @@ ctypes.CDLL(None).pthread_exit(None)
         let main_exited = loop {
             let stat = std::fs::read_to_string(format!("/proc/{}/stat", child.id()))
                 .expect("fixture remains alive");
-            if thread_exited(&stat) {
+            if crate::pty::probe::stat_exiting(&stat) {
                 break true;
             }
             if Instant::now() >= deadline {

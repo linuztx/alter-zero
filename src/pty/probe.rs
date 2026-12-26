@@ -1011,6 +1011,25 @@ pub fn stat_standing(stat: &str) -> Option<Standing> {
     })
 }
 
+/// Is the task of a `/proc/PID/stat` or `/proc/PID/task/TID/stat` line **on
+/// its way out** — by its state (field 3: `Z` for a zombie, `X` for one gone
+/// from the table) or, before it is either, by the kernel's flag for a task
+/// that is exiting (field 9)? It is in no call, and never will be again.
+#[must_use]
+pub fn stat_exiting(stat: &str) -> bool {
+    /// `PF_EXITING`.
+    const EXITING: u64 = 0x4;
+    let Some((_, fields)) = stat.rsplit_once(')') else {
+        return false;
+    };
+    let mut fields = fields.split_whitespace();
+    matches!(fields.next(), Some("Z" | "X" | "x"))
+        || fields
+            .nth(5)
+            .and_then(|flags| flags.parse::<u64>().ok())
+            .is_some_and(|flags| flags & EXITING != 0)
+}
+
 /// Does the descriptor link `target` name the session's terminal — its own
 /// path, or `/dev/tty`, which is the controlling terminal of every process
 /// in the session (where `ssh` and `git` read a password from)?
@@ -1064,9 +1083,14 @@ pub fn probe(pid: u32, terminal: &Path, work: &mut Work) -> Probe {
                     let thread = classify(Arch::HOST, &line, &fds, &terminal);
                     calls.push((task.file_name(), line, thread));
                 }
-                // Another user's process — `sudo` and what it runs.
-                Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => blind = true,
-                Err(_) => continue, // exited, or a zombie: waiting on nothing
+                // Another user's process — `sudo` and what it runs — or one
+                // that has let go of its memory on its way out, a zombie
+                // too, which nobody may look into any more: it waits on
+                // nothing.
+                Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+                    blind |= !stat_line(&dir.join("stat")).is_ok_and(|stat| stat_exiting(&stat));
+                }
+                Err(_) => continue, // gone
             }
             // A kernel without the `children` file hides the rest of the
             // tree, and a busy parent says nothing of a child that reads.
@@ -1437,6 +1461,65 @@ const PROBE_MAX_DEPTH: usize = 64;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Wait until the first child of `pid` has exited, unreaped.
+    #[cfg(target_os = "linux")]
+    fn await_zombie_of(pid: u32) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let children = std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"));
+            let exited = children.is_ok_and(|children| {
+                children.split_whitespace().next().is_some_and(|child| {
+                    std::fs::read_to_string(format!("/proc/{child}/stat"))
+                        .is_ok_and(|stat| stat.contains(") Z "))
+                })
+            });
+            if exited {
+                return;
+            }
+            assert!(std::time::Instant::now() < deadline, "no child exited");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_child_that_exited_and_was_not_reaped_hides_nothing() {
+        // `sleep` never asks after the child the shell before it started.
+        // What an exited process was blocked in is nobody's to read — but
+        // for root, who sees that it is in no call — and it is in none.
+        let mut parent = std::process::Command::new("sh")
+            .args(["-c", "(exit 0) & exec sleep 30"])
+            .spawn()
+            .unwrap();
+        await_zombie_of(parent.id());
+        let probe = probe(
+            parent.id(),
+            Path::new("/dev/pts/none"),
+            &mut Work::default(),
+        );
+        let _ = parent.kill();
+        parent.wait().unwrap();
+        assert_eq!(probe, Probe::Idle);
+    }
+
+    #[test]
+    fn a_task_is_on_its_way_out_by_its_state_or_its_flags() {
+        for (stat, exiting) in [
+            ("7 (cc1) R 1 7 7 0 -1 4194304 0", false),
+            ("7 (cc1) S 1 7 7 0 -1 4194304 0", false),
+            ("7 (cc1) Z 1 7 7 0 -1 4227084 0", true),
+            ("7 (cc1) X 1 7 7 0 -1 4227084 0", true),
+            // Letting go of its memory, before it is a zombie.
+            ("7 (cc1) R 1 7 7 0 -1 4194308 0", true),
+            // A name may hold anything, a zombie's line among it.
+            ("7 (a) Z 1 7 7 0 -1 4) S 1 7 7 0 -1 4194304 0", false),
+            ("7 (cc1) S", false),
+            ("", false),
+        ] {
+            assert_eq!(stat_exiting(stat), exiting, "{stat}");
+        }
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
