@@ -407,9 +407,10 @@ struct Task {
     input: Option<mpsc::Sender<WriteOp>>,
     /// A TTY session's terminal (a handle on its master), kept to read the
     /// program's [`LineMode`](crate::pty::spawn::LineMode) — whether what the
-    /// model typed has reached it yet.
+    /// model typed has reached it yet. Shared with whoever needs it past the
+    /// registry lock, which a handle of their own could be refused.
     #[cfg(unix)]
-    terminal: Option<File>,
+    terminal: Option<Arc<File>>,
     /// How much of a line, in bytes, has been typed into a TTY session with
     /// no Enter after it, while its terminal keeps whole lines
     /// (`pty::keys::cut_long_lines`).
@@ -430,7 +431,7 @@ impl Task {
     fn cut_long_lines(&mut self, chunks: Vec<InputChunk>) -> Vec<InputChunk> {
         let mode = self
             .terminal
-            .as_ref()
+            .as_deref()
             .and_then(crate::pty::spawn::line_mode);
         if mode.is_some_and(|mode| mode.canonical) {
             crate::pty::keys::cut_long_lines(chunks, &mut self.on_line)
@@ -448,7 +449,7 @@ impl Task {
             match &self.terminal {
                 Some(terminal) => StopTarget::Session {
                     sid: self.pgid,
-                    terminal: terminal.try_clone().ok(),
+                    terminal: Arc::clone(terminal),
                 },
                 None => StopTarget::Group(self.pgid),
             }
@@ -467,7 +468,7 @@ enum StopTarget {
     Group(u32),
     /// A TTY session and a reference to its terminal while the stop runs.
     #[cfg(unix)]
-    Session { sid: u32, terminal: Option<File> },
+    Session { sid: u32, terminal: Arc<File> },
     /// A captured Windows process tree.
     #[cfg(windows)]
     Job(Arc<windows_spawn::Job>),
@@ -478,7 +479,7 @@ impl StopTarget {
     fn signal(&self, signal: &str) {
         match self {
             Self::Group(pgid) => signal_group(*pgid, signal),
-            Self::Session { sid, terminal } => signal_session(*sid, terminal.as_ref(), signal),
+            Self::Session { sid, terminal } => signal_session(*sid, terminal, signal),
         }
     }
 
@@ -487,7 +488,7 @@ impl StopTarget {
             #[cfg(unix)]
             Self::Group(pgid) => kill_group(*pgid),
             #[cfg(unix)]
-            Self::Session { sid, terminal } => kill_session(*sid, terminal.as_ref()),
+            Self::Session { sid, terminal } => kill_session(*sid, terminal),
             #[cfg(windows)]
             Self::Job(job) => {
                 let _ = job.terminate(1);
@@ -970,7 +971,7 @@ impl BackgroundRegistry {
                 Vec::new(),
                 Terminal::Tty {
                     input: input_tx,
-                    terminal: probe,
+                    terminal: Arc::new(probe),
                     knock,
                 },
                 announce,
@@ -1082,10 +1083,10 @@ impl BackgroundRegistry {
             None::<Box<dyn Fn() + Send + Sync>>,
             false,
         );
-        // The monitor reads the terminal's line mode as output arrives; a
-        // handle of its own, so it never takes the registry lock to do it.
+        // The monitor reads the terminal's line mode as output arrives, and
+        // never takes the registry lock to do it.
         #[cfg(unix)]
-        let monitor_terminal = terminal.as_ref().and_then(|t| t.try_clone().ok());
+        let monitor_terminal = terminal.clone();
         // A TTY session its launching call waits on is a waiter from birth,
         // so an exit before the call reaches its wait is still the call's to
         // report (`pty::session`).
@@ -1436,11 +1437,11 @@ impl BackgroundRegistry {
     /// The model-facing reason when the session is gone or has no terminal.
     #[cfg(unix)]
     pub fn send_input(&self, id: &str, chunks: Vec<InputChunk>) -> Result<(), String> {
-        let (input, io, node_repl, chunks) = {
-            let mut inner = self.inner.lock().expect("registry lock");
+        let (input, io, terminal) = {
+            let inner = self.inner.lock().expect("registry lock");
             let task = inner
                 .tasks
-                .get_mut(id)
+                .get(id)
                 .filter(|task| !task.exited)
                 .ok_or_else(|| format!("session {id} is not running"))?;
             let input = task.input.clone().ok_or_else(|| {
@@ -1450,19 +1451,18 @@ impl BackgroundRegistry {
                      with bashsend, or stop it with bashkill"
                 )
             })?;
-            #[cfg(unix)]
-            let node_repl = task
-                .terminal
-                .as_ref()
-                .is_some_and(crate::pty::spawn::foreground_node_repl);
-            #[cfg(not(unix))]
-            let node_repl = false;
-            (
-                input,
-                Arc::clone(&task.io),
-                node_repl,
-                task.cut_long_lines(chunks),
-            )
+            (input, Arc::clone(&task.io), task.terminal.clone())
+        };
+        // Read off the process table, and so with no lock held.
+        let node_repl = terminal
+            .as_deref()
+            .is_some_and(crate::pty::spawn::foreground_node_repl);
+        let chunks = {
+            let mut inner = self.inner.lock().expect("registry lock");
+            match inner.tasks.get_mut(id) {
+                Some(task) => task.cut_long_lines(chunks),
+                None => chunks,
+            }
         };
         // Input starts a new redraw epoch. Node's REPL holds a submitted
         // line until its next prompt (`pty::session`).
@@ -1498,11 +1498,13 @@ impl BackgroundRegistry {
     pub fn reader(&self, id: &str) -> crate::pty::keys::Reader {
         #[cfg(unix)]
         {
-            let inner = self.inner.lock().expect("registry lock");
-            inner
-                .tasks
-                .get(id)
-                .and_then(|task| task.terminal.as_ref())
+            let terminal = {
+                let inner = self.inner.lock().expect("registry lock");
+                inner.tasks.get(id).and_then(|task| task.terminal.clone())
+            };
+            // Read off the process table, and so with no lock held.
+            terminal
+                .as_deref()
                 .and_then(crate::pty::spawn::foreground_program)
                 .map_or(crate::pty::keys::Reader::Unknown, |program| {
                     crate::pty::keys::Reader::of(&program)
@@ -1965,7 +1967,7 @@ enum Terminal {
     #[cfg(unix)]
     Tty {
         input: mpsc::Sender<WriteOp>,
-        terminal: File,
+        terminal: Arc<File>,
         /// Wakes the monitor ([`monitor_knock`]).
         knock: Box<dyn Fn() + Send + Sync>,
     },
@@ -1981,7 +1983,7 @@ struct MonitorHandle {
     /// A TTY session's terminal, to read how the program is reading it
     /// ([`MonitorHandle::refresh_line_mode`]).
     #[cfg(unix)]
-    terminal: Option<File>,
+    terminal: Option<Arc<File>>,
 }
 
 impl MonitorHandle {
@@ -2148,7 +2150,7 @@ impl MonitorHandle {
         #[cfg(unix)]
         if let Some(mode) = self
             .terminal
-            .as_ref()
+            .as_deref()
             .and_then(crate::pty::spawn::line_mode)
         {
             self.io.set_line_mode(mode);
@@ -2405,8 +2407,8 @@ fn signal_group(pgid: u32, signal: &str) {
 /// handle on the session's terminal, held by the caller until this returns
 /// ([`signal_session`]).
 #[cfg(unix)]
-fn kill_session(sid: u32, terminal: Option<&File>) {
-    let path = terminal.and_then(crate::pty::spawn::terminal_path);
+fn kill_session(sid: u32, terminal: &File) {
+    let path = crate::pty::spawn::terminal_path(terminal);
     kill_session_with(PKILL, sid, path.as_deref().and_then(terminal_name));
 }
 
@@ -2426,8 +2428,8 @@ fn kill_session_with(pkill: &[&str], sid: u32, terminal: Option<&str>) {
 /// returns: while it is open, the name it goes by cannot pass to a terminal
 /// another program opens.
 #[cfg(unix)]
-fn signal_session(sid: u32, terminal: Option<&File>, signal: &str) {
-    let path = terminal.and_then(crate::pty::spawn::terminal_path);
+fn signal_session(sid: u32, terminal: &File, signal: &str) {
+    let path = crate::pty::spawn::terminal_path(terminal);
     signal_session_with(PKILL, sid, path.as_deref().and_then(terminal_name), signal);
 }
 
@@ -3150,7 +3152,7 @@ mod tests {
         type_into(&reg, &id, &"x".repeat(128 * 1024));
         let unread = || {
             let inner = reg.inner.lock().expect("registry lock");
-            let queue = inner.tasks[&id].terminal.as_ref();
+            let queue = inner.tasks[&id].terminal.as_deref();
             queue
                 .and_then(crate::pty::spawn::InputQueue::of)
                 .and_then(|queue| queue.pending())
@@ -3704,6 +3706,28 @@ mod tests {
                 "an exit no report covered is there to claim"
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_session_is_stopped_through_the_handle_it_has() {
+        // A handle opened for the stop took one descriptor more. With none
+        // left there was no terminal to find the session's jobs by, where
+        // `pkill` cannot name a session (macOS).
+        let (reg, _rx) = registry();
+        let launch = reg
+            .launch_tty("sleep 30", None, None, true)
+            .expect("launches");
+        let shared = {
+            let inner = reg.inner.lock().expect("registry lock");
+            let task = &inner.tasks[&launch.task.id];
+            let StopTarget::Session { terminal, .. } = task.stop_target() else {
+                panic!("it has a terminal");
+            };
+            Arc::ptr_eq(&terminal, task.terminal.as_ref().expect("a terminal"))
+        };
+        reg.kill_all();
+        assert!(shared);
     }
 
     #[cfg(unix)]
