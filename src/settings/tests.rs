@@ -344,27 +344,32 @@ fn max_tool_calls_defaults_to_no_limit_and_cycles_the_offered_ceilings() {
     // 0 is the default *and* the "no limit" value: cutting a long agentic
     // task off part-way leaves its work half-done, and Esc is already the
     // stop button. The offered ceilings are for those who want a hard one.
+    // The page says so in words: a bare `0` reads as no calls at all.
     let s = SessionSettings::default();
     assert_eq!(s.max_tool_calls, 0, "uncapped by default");
-    assert_eq!(s.value_text(SettingKey::MaxToolCalls, MANUAL), "0");
+    assert_eq!(s.value_text(SettingKey::MaxToolCalls, MANUAL), "no limit");
 
     let seen = cycle_values(
         SessionSettings::default(),
         SettingKey::MaxToolCalls,
         TOOL_CALL_CHOICES.len(),
     );
-    assert_eq!(seen.first().unwrap(), "0");
+    assert_eq!(seen.first().unwrap(), "no limit");
     assert_eq!(
         seen.last().unwrap(),
-        "0",
+        "no limit",
         "the cycle wraps back to no limit"
     );
-    for choice in TOOL_CALL_CHOICES {
+    for choice in TOOL_CALL_CHOICES.iter().filter(|&&choice| choice > 0) {
         assert!(
             seen.contains(&choice.to_string()),
             "{choice} never appeared in {seen:?}"
         );
     }
+    // The ceiling counts calls, a parallel batch of them one round
+    // (docs/config/settings.md *The ceiling counts calls, not rounds*).
+    let description = SettingKey::MaxToolCalls.description();
+    assert!(!description.contains("rounds"), "{description:?}");
     assert!(
         TOOL_CALL_CHOICES.contains(&crate::llm::agent::MAX_TOOL_ITERATIONS),
         "the library's own backstop is one of the offered ceilings"

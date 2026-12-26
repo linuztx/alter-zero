@@ -73,7 +73,8 @@ release heading when a version is cut.
   You had to press **Enter** through them to find out. **←** and **→** move
   along them. A setting you can't change here reads `unavailable` and says
   why, and the line under the title says whether a change is saved for this
-  directory or for every one.
+  directory or for every one. **Max tool calls** reads `no limit` instead of
+  `0`, and the notice that a turn hit the limit says so too.
   [Change settings](docs/guides/configuration.md#change-settings)
 
 - **Every picker's search field says what it searches.** In `/mascot`,

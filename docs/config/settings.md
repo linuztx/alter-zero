@@ -61,7 +61,7 @@ menu never needs an edit mode.
 | **Image generation** | **`on`** / `off` | Whether the `imagegen` tool — images made with the ChatGPT Codex sign-in, whatever provider the chat runs on — and the built-in `imagegen` skill that teaches it are offered (`docs/tools/imagegen.md`). **On until a directory turns it off**, the MCP posture; it rides **Tools** like **Skills** does. Seeded from `ALTER_ZERO_IMAGEGEN`; **unavailable** without a ChatGPT Codex sign-in. |
 | **Tool search** | **`auto`** / `on` / `off` | Whether the MCP tools' schemas ride every request or wait for the model to search for them (`docs/tools/tool-search.md` *When tools defer*): `auto` leaves them out once they add up to more than 10,000 tokens or 5% of the context window, whichever is smaller, `on` always does, and `off` never does. The model then sees each tool's name in the `<system-reminder>` and loads the few a task needs with `toolsearch`. Where the provider loads a tool itself, anything but `off` also leaves out the built-in companions until a result names them, but on Anthropic, whose API refuses a result that loads one beside its text (`docs/tools/tool-search.md` *Built-in tools*). Cycling it rebuilds the backend, so the next request's `tools` change once, a prefix rewrite the user asked for, like a `/model` switch. Seeded from `ALTER_ZERO_TOOL_SEARCH` (`auto`, or a switch's on and off words); **unavailable** when no MCP server is declared and the model loads no tool itself (`SettingAvailability::native_tools`), since then it has nothing to change. With **Tools** off it stays available, as **Skills** and **Image generation** do, and waits. |
 | **Temperature** | **`default`** / `0.0` / `0.3` / `0.5` / `0.7` / `1.0` | The sampling temperature every request carries; `default` sends none and leaves it to the provider. Seeded from `ALTER_ZERO_TEMPERATURE`. |
-| **Max tool calls** | **`0`** / `5` / `10` / `20` / `50` / `100` | How many tool **calls** one turn may run before it gives up (`llm::agent::run_agent`'s cap). **`0` is no limit, and the default** — see below. |
+| **Max tool calls** | **`no limit`** / `5` / `10` / `20` / `50` / `100` | How many tool **calls** one turn may run before it stops (`llm::agent::run_agent`'s cap). **No limit is the default**, and `0` in `settings.json` — see below. |
 | **Ask timeout** | `5m` / **`10m`** / `20m` / `30m` / `1h` / `never` | How long an `AskUserQuestion` question waits on an **idle** user before it resolves unanswered and the agent keeps working on its own judgment (`docs/tools/ask.md`) — any key press or paste starts the wait over, and the modal's closing rule counts it down. `never` stops the clock. Seeded from `ALTER_ZERO_ASK_TIMEOUT_SECS` (seconds, `0` = never), whose odd values still read whole (`1m 30s`). Read where it is used: the draw tick reads it on every reading of the idle clock, so a new value applies to a wait already running and `never` stops it at once. |
 | **Show tips** | **`on`** / `off` | Whether a dim `⎿  Tip: …` row hangs off the status line once a turn has run three seconds — a key or command worth knowing, the next in the catalog each turn (`docs/screen/tips.md`; Claude Code's `spinnerTipsEnabled`). **Per user, not per directory**: persisted in `tips.json` beside the walk's position, never in `settings.json`. Seeded from `ALTER_ZERO_TIPS`, which — not being a privacy switch — never withdraws the row. Needs nothing from the host, so it is never unavailable. |
 | **Update check** | **`on`** / `off` | Whether the app asks the repository once a day whether a newer release is out and says so under the banner (`docs/distribution/update.md`: one `HEAD` of `/releases/latest`, answered by a redirect whose tag is the version — no body, no install id, nothing about you; the card names the release, `alter-zero update` and the off switch, once a day, never mid-reply). **Per user, not per directory**: persisted in `update.json`, never in `settings.json`. Seeded from `ALTER_ZERO_UPDATE_CHECK`; **unavailable** without a config home (nowhere to remember the day) **and whenever the variable forbids it** — the Telemetry rule, an environment that says no withdraws the row. `alter-zero update` on the command line is the user's own request and runs regardless. |
@@ -93,7 +93,7 @@ hint below:
 
 ```
 ● Stopped after 5 tool calls — this turn hit the "Max tool calls" limit before
-  the model finished. Run /settings to raise it, or set it to 0 for no limit.
+  the model finished. Run /settings to raise it, or set it to "no limit".
 ```
 
 What stopped, **why** (a ceiling the user set — not a model or provider
@@ -107,8 +107,8 @@ next turn's window already reads:
 ```
 user:
   [error] Stopped after 5 tool calls — this turn hit the "Max tool calls"
-  limit before the model finished. Run /settings to raise it, or set it to 0
-  for no limit.
+  limit before the model finished. Run /settings to raise it, or set it to
+  "no limit".
 ```
 
 Which is why the refused calls' own results stay one bare sentence. Putting the
@@ -132,9 +132,10 @@ model that loops forever, and that is the right default for an embedder with no
 one watching. It is the wrong one for this app: a cap that trips mid-task
 abandons the work half-done — files half-written, a migration half-applied —
 and the user is sitting right there with **Esc**, which stops a turn instantly
-and keeps everything that streamed. So the app ships uncapped (`0`), and the
-ceilings are there for anyone who wants a hard one. `0` renders in the dim
-"off" colour, like `off`: the limiter is switched off.
+and keeps everything that streamed. So the app ships uncapped, and the ceilings
+are there for anyone who wants a hard one. The row reads `no limit`, since the
+bare `0` that `settings.json` keeps says that a turn may run no tool at all, and
+renders in the dim "off" colour, like `off`: the limiter is switched off.
 
 ### Unavailable settings
 
@@ -194,9 +195,9 @@ has that a skill does not:
 - **A value reads as a state.** A switch is `✔ on` or `◯ off`, the marks the
   family gives anything that is on or off, and any other value sits under the
   words with no mark (`  120`), so the column reads down as one. A value that
-  leaves a feature unset or never run (`0`, `default`, `never`) is dim, as `off`
-  is. `settings.json` keeps `true` and `false`; only the words on screen, the
-  confirming toast's among them, are `on` and `off`.
+  leaves a feature unset or never run (`0`, `no limit`, `default`, `never`) is
+  dim, as `off` is. `settings.json` keeps `true` and `false`; only the words on
+  screen, the confirming toast's among them, are `on` and `off`.
 - **The values a setting offers** stand under its name in the preview, a chip
   each, the one in force lit (`model_view::chip`, the ask modal's and
   `/plugins`' chip) and the one a fresh directory starts on tagged

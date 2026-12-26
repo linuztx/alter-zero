@@ -29,6 +29,10 @@ pub const RETRY_CHOICES: &[u32] = &[0, 1, 2, 3, 5, 10];
 /// library's own backstop) is among them.
 pub const TOOL_CALL_CHOICES: &[usize] = &[0, 5, 10, 20, 50, 100];
 
+/// What the **Max tool calls** row reads for `0`, which on its own would say
+/// that a turn may run none.
+pub const NO_LIMIT_LABEL: &str = "no limit";
+
 /// The waits **Ask timeout** cycles through, in seconds: how long a question
 /// waits on an idle user before the agent goes on without an answer
 /// (`docs/tools/ask.md`). Ascending, with `0` — never — as the far end of them;
@@ -335,9 +339,7 @@ impl SettingKey {
                 "Offer the imagegen tool, which makes and edits images with your ChatGPT sign-in"
             }
             Self::Temperature => "The sampling temperature sent with every request",
-            Self::MaxToolCalls => {
-                "How many rounds of tool calls one turn may run before it gives up — 0 is no limit"
-            }
+            Self::MaxToolCalls => "How many tool calls one turn may run before it stops",
             Self::AskTimeout => {
                 "How long a question waits for your answer before the agent goes on without it — any key restarts the wait"
             }
@@ -785,7 +787,7 @@ impl SessionSettings {
             SettingKey::ImageWidth => self.image_width.to_string(),
             SettingKey::TerminalTitle => self.terminal_title.label().to_string(),
             SettingKey::PermissionMode => mode.unwrap_or_default().label().to_string(),
-            SettingKey::MaxToolCalls => self.max_tool_calls.to_string(),
+            SettingKey::MaxToolCalls => limit_text(self.max_tool_calls),
             SettingKey::AskTimeout => wait_text(self.ask_timeout_secs),
             SettingKey::ErrorRetry => self.error_retry.to_string(),
             SettingKey::Temperature => temperature_text(self.temperature),
@@ -1139,6 +1141,15 @@ fn wait_text(secs: u64) -> String {
         ASK_TIMEOUT_NEVER_LABEL.to_string()
     } else {
         crate::app::format_timeout(secs.saturating_mul(1000))
+    }
+}
+
+/// A ceiling's value text: the number, or `no limit` for `0`.
+fn limit_text(limit: usize) -> String {
+    if limit == 0 {
+        NO_LIMIT_LABEL.to_string()
+    } else {
+        limit.to_string()
     }
 }
 

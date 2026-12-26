@@ -1825,11 +1825,13 @@ pub(super) fn settings_value_off_color() -> Color {
 
 /// The values rendered in the dim "off" colour — `never` being the **Ask
 /// timeout** and **Auto recap** rows' (no clock runs, `docs/tools/ask.md`,
-/// `docs/slash-commands/recap.md`).
+/// `docs/slash-commands/recap.md`), `0` **Error retry**'s and `no limit`
+/// **Max tool calls**'.
 pub(super) const SETTINGS_OFF_VALUES: &[&str] = &[
     crate::settings::OFF_LABEL,
     SETTINGS_DEFAULT_VALUE,
     "0",
+    crate::settings::NO_LIMIT_LABEL,
     crate::settings::ASK_TIMEOUT_NEVER_LABEL,
 ];
 

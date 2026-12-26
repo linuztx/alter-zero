@@ -94,7 +94,7 @@ once and is kept.
 | Image generation | `on` | `off` | Offer image generation, which needs a ChatGPT sign-in |
 | Tool search | `auto` | `on`, `off` | Leave MCP tool descriptions out of requests until the agent searches for them: `auto` once they outgrow 10,000 tokens or 5% of the context window ([Using MCP servers](using-mcp-servers.md#when-your-servers-have-many-tools)). With a provider that loads tools itself, it also holds back a few built-in helper tools until the agent needs them |
 | Temperature | `default` | `0.0`, `0.3`, `0.5`, `0.7`, `1.0` | Sampling temperature; `default` sends none |
-| Max tool calls | `0` | `5`, `10`, `20`, `50`, `100` | Stop a turn after this many tool calls; `0` means no limit |
+| Max tool calls | `no limit` | `5`, `10`, `20`, `50`, `100` | Stop a turn after this many tool calls |
 | Ask timeout | `10m` | `5m`, `20m`, `30m`, `1h`, `never` | How long a question from the agent waits for you |
 | Show tips | `on` | `off` | A tip under the status line during long turns |
 | Update check | `on` | `off` | The daily check for a new release ([Updating](updating.md#the-update-notice)) |

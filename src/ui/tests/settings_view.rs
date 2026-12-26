@@ -441,10 +441,15 @@ fn a_switch_wears_its_mark_and_any_other_value_stands_under_the_words() {
 #[test]
 fn a_value_that_leaves_a_setting_doing_nothing_is_dim() {
     // `never` is the Ask timeout's off state (docs/tools/ask.md): no clock
-    // runs. `default` leaves the temperature to the provider.
+    // runs. `default` leaves the temperature to the provider, and with no
+    // limit nothing counts a turn's tool calls.
     let mut app = settings_app();
     app.settings_mut().ask_timeout_secs = 0;
-    for (search, value) in [("timeout", "never"), ("temperature", "default")] {
+    for (search, value) in [
+        ("timeout", "never"),
+        ("temperature", "default"),
+        ("max tool", "no limit"),
+    ] {
         app.settings_picker.as_mut().expect("open").query = search.to_string();
         let buf = render(&app, WIDE);
         assert_eq!(buf[(27, LIST_ROW)].fg, settings_value_off_color());
