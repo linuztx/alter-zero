@@ -60,3 +60,27 @@ expect_lacks "$paste_backspaced" -F "[Pasted Content" "one Backspace did not rem
 # (docs/llm/llm.md) — it used to be swallowed, so nothing happened at all.
 expect_has "$model_paste" -F "openai/gpt-4o-mini" "a bracketed paste into the /model search never reached the filter (swallowed paste regressed)"
 expect_has "$model_paste" -F "No provider set up yet" "the /model picker was not open when the paste landed (the phase tested nothing)"
+
+# In 87 columns the prompt takes two, the text 84 and the caret one.
+# Check the terminal's actual cursor, including the boundary shared by
+# two hard-wrapped rows (docs/input/textarea.md).
+edge="${S}_paste_edge"
+launch "$edge" 87 36
+prompt_row="$(tmux display-message -p -t "$edge" '#{cursor_y}')"
+cursor_at() {
+	[ "$(tmux display-message -p -t "$edge" '#{cursor_x} #{cursor_y}')" = "$1 $2" ]
+}
+line="$(printf '%084d' 0)"
+tmux set-buffer -- "$line"
+tmux paste-buffer -p -t "$edge"
+poll 3 cursor_at 86 "$prompt_row" || fail "a full pasted row lost its last caret cell"
+type_text "$edge" x
+poll 3 cursor_at 3 "$((prompt_row + 1))" || fail "the next character did not wrap"
+keys "$edge" BSpace
+poll 3 cursor_at 86 "$prompt_row" || fail "Backspace did not undo the wrap"
+tmux paste-buffer -p -t "$edge"
+poll 3 cursor_at 86 "$((prompt_row + 1))" || fail "the second row did not fill"
+keys "$edge" Up
+poll 3 cursor_at 85 "$prompt_row" || fail "Up missed the preceding visual row"
+keys "$edge" Down
+poll 3 cursor_at 86 "$((prompt_row + 1))" || fail "Down lost the preferred column"

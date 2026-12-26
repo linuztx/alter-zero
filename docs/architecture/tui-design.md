@@ -171,24 +171,23 @@ spinners' dots, bars and stars.
   for `/model` (`MODEL_MENU_MAX_ROWS`), eight for `/login`
   (`LOGIN_MENU_MAX_ROWS`), ten for `/theme` (`THEME_MENU_MAX_ROWS`), three
   on a compact page (`COMPACT_LIST_ROWS`).
-- **Columns hold still**: a column is sized from every row it could show,
-  never the visible window or one row's text (the `/settings` value column,
-  `/usage`'s one bar length). The `/model` tag is the exception so a long
-  off-screen id cannot force a wide gap. Every frame of a spinner, mascot
-  or ripple is one width.
-- **Width is display columns** (`wrap::cols`), never `chars().count()`, and
-  every painted cell goes through `term::visible_cells`
+- **Columns hold still.** Size them over all rows (`/settings` values,
+  `/usage` bars). Only `/model` ignores off-screen tag widths to avoid wide
+  gaps. Spinner, mascot and ripple frames each keep a fixed width.
+- Count display columns with `wrap::cols`, never `chars().count()`.
+  Paint through `term::visible_cells`
   (`docs/rendering/table-streaming.md`).
-- **Text a user must read whole wraps** (`model_view::model_wrapped_rows`,
-  titles and subtitles too); a one-row element is cut with a `…`
-  (`wrap::ellipsize`, `wrap::clamp_spans`; a path from its middle, keeping
-  its root and name, `wrap::ellipsize_path`, or from its start in a column,
-  `wrap::ellipsize_start`; a branch from its middle, `wrap::ellipsize_middle`),
-  never silently (`truncate_cols`), the `…` against
-  its word. A row too narrow gives up whole clauses in a fixed order.
-- Assistant markdown wraps with `wrap::wrap_text` (prefix-stable, AGENTS.md
-  invariant 2); what a user or a command typed keeps its spaces
-  (`wrap::wrap_output`); a field sizes through `layout::text_field_width`.
+- Wrap essential text, including titles and subtitles
+  (`model_view::model_wrapped_rows`). Cut a single row with `…` against
+  its word (`wrap::ellipsize`, `wrap::clamp_spans`). Keep a path's root
+  and name (`wrap::ellipsize_path`) or cut its start in a column
+  (`wrap::ellipsize_start`). Cut a branch in the middle
+  (`wrap::ellipsize_middle`). Drop clauses in a fixed order before
+  truncating. Never cut silently (`truncate_cols`).
+- `wrap::wrap_text` keeps reply prefixes stable (AGENTS.md invariant 2).
+  `wrap::wrap_output` preserves user and command spaces.
+- `layout::text_field_width` reserves the last column for the caret.
+  ↑/↓ move one visual row even within a word (`docs/input/textarea.md`).
 
 ## Pages
 

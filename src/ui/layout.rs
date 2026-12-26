@@ -1436,6 +1436,8 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
         return (x, y);
     }
     let row = bx.cursor_row.saturating_sub(bx.scroll) as u16;
-    let col = bx.cursor_col as u16;
-    (bx.text.x + BULLET_WIDTH + col, bx.text.y + row)
+    // A tiny pane may not fit even the prompt, one wide glyph and the
+    // reserved caret column. Keep the hardware cursor inside the pane.
+    let col = (usize::from(BULLET_WIDTH) + bx.cursor_col).min(usize::from(bx.text.width - 1));
+    (bx.text.x + col as u16, bx.text.y + row)
 }

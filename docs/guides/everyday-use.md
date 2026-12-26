@@ -18,6 +18,10 @@ start and end of the line, **Alt+B** and **Alt+F** move by word, **Ctrl+W**
 deletes the word before the cursor, and **Ctrl+U** and **Ctrl+K** delete to the
 start or end of the line.
 
+When a line fills the composer, the cursor stays beside the last character.
+Keep typing to wrap onto the next row. **↑** and **↓** move one displayed
+row at a time, even inside a long pasted word.
+
 A paste longer than 1,000 characters shows as a placeholder such as
 `[Pasted Content 4210 chars]`, so a log or a stack trace doesn't bury what you
 type around it. The whole text is sent, and one **Backspace** removes the

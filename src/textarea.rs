@@ -18,7 +18,7 @@
 //! motion reads the wrap cache the render path fills — which is what lets
 //! `App::on_key` stay width-agnostic.
 
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell};
 use std::ops::Range;
 
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
@@ -43,10 +43,9 @@ pub struct TextArea {
     ///
     /// [`text`]: TextArea::text
     cursor: usize,
-    /// Wrapped row ranges, recomputed only when the width changes (codex
-    /// technique #5). Cleared on every edit; filled lazily by [`wrapped_rows`].
-    ///
-    /// [`wrapped_rows`]: TextArea::wrapped_rows
+    /// Wrapped row ranges for the last field width. Edits invalidate the
+    /// rows but keep the width so an arrow before the next frame can still
+    /// move by a visual row.
     wrap_cache: RefCell<Option<WrapCache>>,
     /// The column a vertical move *wants*, so stepping up/down through lines of
     /// differing length doesn't snap left. Cleared by any horizontal move or edit.
@@ -128,8 +127,7 @@ impl TextArea {
         while pos > 0 && !self.text.is_char_boundary(pos) {
             pos -= 1;
         }
-        let mut gc = GraphemeCursor::new(pos, self.text.len(), true);
-        if !matches!(gc.is_boundary(&self.text, 0), Ok(true)) {
+        if !is_grapheme_boundary(&self.text, pos) {
             pos = prev_grapheme(&self.text, pos);
         }
         self.cursor = pos;
@@ -151,10 +149,16 @@ impl TextArea {
         text
     }
 
-    /// Mark derived state stale after a mutation: drop the wrap cache and the
-    /// remembered vertical column.
+    /// An edit can join graphemes across its right edge (e.g. a paste
+    /// before a combining mark). Keep the cursor after the joined cluster.
     fn dirty(&mut self) {
-        self.wrap_cache.replace(None);
+        if self.cursor < self.text.len() && !is_grapheme_boundary(&self.text, self.cursor) {
+            self.cursor = next_grapheme(&self.text, self.cursor);
+        }
+        // Even an empty draft wraps to one row, so no rows means stale.
+        if let Some(cache) = self.wrap_cache.get_mut() {
+            cache.rows = Vec::new();
+        }
         self.preferred_col = None;
     }
 
@@ -368,43 +372,10 @@ impl TextArea {
 
     // ===== vertical movement (across wrapped rows; logical-line fallback) =====
 
-    /// Move up one **visual** row (using the wrap cache the render path filled),
-    /// preserving the preferred column. Falls back to logical-line motion when the
-    /// cache is cold; from the first row, snaps to the very start.
+    /// Move up one **visual** row, preserving the preferred column. Before
+    /// the first draw, use logical lines. From the first row, go to the start.
     pub fn move_up(&mut self) {
-        if let Some(rows) = self.cached_rows() {
-            let row = row_of(&rows, self.cursor);
-            let target = self.target_col(rows[row].start);
-            if row == 0 {
-                self.cursor = 0;
-                self.preferred_col = None;
-                return;
-            }
-            self.preferred_col.get_or_insert(target);
-            let prev = &rows[row - 1];
-            let pos = self.pos_at_col(prev.start, prev.end, target);
-            // Byte-abutting rows (a hard-broken word's chunks) share their
-            // boundary byte with this row's start; clamping to `prev.end`
-            // would leave the cursor exactly where it was — and with
-            // `preferred_col` now pinned, every further ↑ would repeat the
-            // no-op. Step strictly into the previous row.
-            self.cursor = if pos == self.cursor {
-                prev_grapheme(&self.text, pos)
-            } else {
-                pos
-            };
-            return;
-        }
-        // Cache cold: logical-line fallback.
-        if let Some(prev_nl) = self.text[..self.cursor].rfind('\n') {
-            let target = self.target_col(self.line_start(self.cursor));
-            self.preferred_col.get_or_insert(target);
-            let start = self.text[..prev_nl].rfind('\n').map_or(0, |i| i + 1);
-            self.cursor = self.pos_at_col(start, prev_nl, target);
-        } else {
-            self.cursor = 0;
-            self.preferred_col = None;
-        }
+        (self.cursor, self.preferred_col) = self.vertical_target(-1);
     }
 
     /// Move down one **visual** row (see [`move_up`]); from the last row, snaps to
@@ -412,32 +383,28 @@ impl TextArea {
     ///
     /// [`move_up`]: TextArea::move_up
     pub fn move_down(&mut self) {
-        if let Some(rows) = self.cached_rows() {
-            let row = row_of(&rows, self.cursor);
-            let target = self.target_col(rows[row].start);
-            if row + 1 >= rows.len() {
-                self.cursor = self.text.len();
-                self.preferred_col = None;
-                return;
-            }
-            self.preferred_col.get_or_insert(target);
-            let next = &rows[row + 1];
-            self.cursor = self.pos_at_col(next.start, next.end, target);
-            return;
-        }
-        // Cache cold: logical-line fallback.
-        if let Some(next_nl) = self.text[self.cursor..].find('\n').map(|i| i + self.cursor) {
-            let target = self.target_col(self.line_start(self.cursor));
-            self.preferred_col.get_or_insert(target);
-            let start = next_nl + 1;
-            let end = self.text[start..]
-                .find('\n')
-                .map_or(self.text.len(), |i| i + start);
-            self.cursor = self.pos_at_col(start, end, target);
+        (self.cursor, self.preferred_col) = self.vertical_target(1);
+    }
+
+    /// The new cursor and preferred column after one visual step.
+    fn vertical_target(&self, step: isize) -> (usize, Option<usize>) {
+        let rows = self.movement_rows();
+        let (row, col) = self.cursor_in_rows(&rows);
+        let Some(to) = row.checked_add_signed(step).filter(|&i| i < rows.len()) else {
+            return (if step < 0 { 0 } else { self.text.len() }, None);
+        };
+        let target = self.preferred_col.unwrap_or(col);
+        let dest = &rows[to];
+        let pos = self.pos_at_col(dest.start, dest.end, target);
+        // A hard break shares a byte with the next row, which owns that
+        // position. Stop on the destination's last grapheme; otherwise ↑
+        // can stay on the same row and ↓ can skip a row altogether.
+        let cursor = if rows.get(to + 1).is_some_and(|next| next.start == pos) {
+            prev_grapheme(&self.text, pos)
         } else {
-            self.cursor = self.text.len();
-            self.preferred_col = None;
-        }
+            pos
+        };
+        (cursor, Some(target))
     }
 
     /// Is the cursor on the last **visual** row, where [`move_down`] has no
@@ -446,20 +413,9 @@ impl TextArea {
     /// [`move_down`]: TextArea::move_down
     #[must_use]
     pub fn on_last_row(&self) -> bool {
-        match self.cached_rows() {
-            Some(rows) => row_of(&rows, self.cursor) + 1 >= rows.len(),
-            // Cache cold: the last logical line.
-            None => !self.text[self.cursor..].contains('\n'),
-        }
-    }
-
-    /// The column a vertical move should aim for from a row starting at `line_start`:
-    /// the remembered [`preferred_col`] if set, else the cursor's current column.
-    ///
-    /// [`preferred_col`]: TextArea::preferred_col
-    fn target_col(&self, line_start: usize) -> usize {
-        self.preferred_col
-            .unwrap_or_else(|| cols(&self.text[line_start..self.cursor]))
+        self.movement_rows()
+            .last()
+            .is_none_or(|r| r.start <= self.cursor)
     }
 
     /// The byte position on `[start, end)` whose display column first exceeds
@@ -489,12 +445,20 @@ impl TextArea {
     // ===== wrapping / rendering geometry (width-parameterised) =====
 
     /// The wrapped row ranges at `width`, recomputing the cache only when the
-    /// width changes. Each range is the displayed byte slice of one visual row.
+    /// width or text changes. Each range is one visual row's displayed bytes.
     #[must_use]
     pub fn wrapped_rows(&self, width: u16) -> Vec<Range<usize>> {
+        self.rows_at_width(width).to_vec()
+    }
+
+    /// Read the ranges in place so moving or measuring the cursor does
+    /// not copy every row of a long draft.
+    fn rows_at_width(&self, width: u16) -> Ref<'_, [Range<usize>]> {
         {
             let mut cache = self.wrap_cache.borrow_mut();
-            let stale = cache.as_ref().is_none_or(|c| c.width != width);
+            let stale = cache
+                .as_ref()
+                .is_none_or(|c| c.width != width || c.rows.is_empty());
             if stale {
                 *cache = Some(WrapCache {
                     width,
@@ -502,20 +466,22 @@ impl TextArea {
                 });
             }
         }
-        self.wrap_cache.borrow().as_ref().unwrap().rows.clone()
+        Ref::map(self.wrap_cache.borrow(), |c| {
+            c.as_ref().unwrap().rows.as_slice()
+        })
     }
 
-    /// The cached wrapped rows *without* recomputing — `None` when the cache is
-    /// cold (between an edit and the next render). Vertical motion uses this so it
-    /// never needs to know the terminal width.
-    fn cached_rows(&self) -> Option<Vec<Range<usize>>> {
-        self.wrap_cache.borrow().as_ref().map(|c| c.rows.clone())
+    /// Rewrap lazily if an edit was followed by movement before the next
+    /// frame. A width of zero means logical lines before the first draw.
+    fn movement_rows(&self) -> Ref<'_, [Range<usize>]> {
+        let width = self.wrap_cache.borrow().as_ref().map_or(0, |c| c.width);
+        self.rows_at_width(width)
     }
 
     /// The visible text of each wrapped row at `width` (for rendering).
     #[must_use]
     pub fn display_rows(&self, width: u16) -> Vec<String> {
-        self.wrapped_rows(width)
+        self.rows_at_width(width)
             .iter()
             .map(|r| self.text[r.clone()].to_string())
             .collect()
@@ -524,7 +490,7 @@ impl TextArea {
     /// How many visual rows the input occupies at `width` (always at least one).
     #[must_use]
     pub fn row_count(&self, width: u16) -> usize {
-        self.wrapped_rows(width).len().max(1)
+        self.rows_at_width(width).len()
     }
 
     /// The cursor's `(visual row, display column)` at `width`. The row is the last
@@ -537,8 +503,11 @@ impl TextArea {
     /// below it.
     #[must_use]
     pub fn cursor_row_col(&self, width: u16) -> (usize, usize) {
-        let rows = self.wrapped_rows(width);
-        let row = row_of(&rows, self.cursor);
+        self.cursor_in_rows(&self.rows_at_width(width))
+    }
+
+    fn cursor_in_rows(&self, rows: &[Range<usize>]) -> (usize, usize) {
+        let row = row_of(rows, self.cursor);
         let r = &rows[row];
         let end = self.cursor.min(r.end);
         (row, cols(&self.text[r.start..end]))
@@ -555,6 +524,14 @@ fn row_of(rows: &[Range<usize>], pos: usize) -> usize {
 /// word kills jump between.
 fn is_word_grapheme(g: &str) -> bool {
     g.chars().any(char::is_alphanumeric)
+}
+
+/// Whether `pos`, a character boundary, is also a grapheme boundary.
+fn is_grapheme_boundary(text: &str, pos: usize) -> bool {
+    matches!(
+        GraphemeCursor::new(pos, text.len(), true).is_boundary(text, 0),
+        Ok(true)
+    )
 }
 
 /// The grapheme boundary strictly before `pos` (or 0).
@@ -733,21 +710,32 @@ fn place_word(
     }
 }
 
-/// Split `seg` into maximal runs of ASCII spaces / non-spaces, as `(range, is_space)`.
+/// A break space must be a whole grapheme. A space with a combining
+/// mark belongs to its word, or the mark could get a row of its own.
+fn break_space(text: &str, at: usize) -> bool {
+    let bytes = text.as_bytes();
+    (at == 0 || bytes[at - 1].is_ascii() || is_grapheme_boundary(text, at))
+        && (at + 1 == bytes.len() || bytes[at + 1].is_ascii() || is_grapheme_boundary(text, at + 1))
+}
+
+/// Split `seg` into runs of spaces and words without segmenting every
+/// word twice when a long one needs to be hard-wrapped.
 fn tokenize(text: &str, seg: Range<usize>) -> Vec<(Range<usize>, bool)> {
     let mut toks = Vec::new();
-    let s = &text[seg.clone()];
-    let mut idx = 0;
-    while idx < s.len() {
-        let is_space = s.as_bytes()[idx] == b' ';
-        let run = if is_space {
-            s[idx..].bytes().take_while(|b| *b == b' ').count()
-        } else {
-            s[idx..].find(' ').unwrap_or(s.len() - idx)
-        };
-        toks.push((seg.start + idx..seg.start + idx + run, is_space));
-        idx += run;
+    let mut start = seg.start;
+    let mut is_space = false;
+    for (i, c) in text[seg.clone()].bytes().enumerate() {
+        let at = seg.start + i;
+        let space = c == b' ' && break_space(text, at);
+        if space != is_space {
+            if start < at {
+                toks.push((start..at, is_space));
+            }
+            is_space = space;
+            start = at;
+        }
     }
+    toks.push((start..seg.end, is_space));
     toks
 }
 
@@ -821,6 +809,28 @@ mod tests {
         ta.insert_str("xy");
         assert_eq!(ta.text(), "(xy)");
         assert_eq!(ta.cursor(), 3);
+    }
+
+    #[test]
+    fn a_paste_that_joins_graphemes_leaves_the_cursor_after_the_cluster() {
+        let mut ta = at("\u{301}x", 0);
+        ta.insert_str("a");
+        assert_eq!(ta.cursor(), "a\u{301}".len());
+        ta.delete_backward();
+        assert_eq!(ta.text(), "x");
+
+        let mut ta = at("👩💻!", "👩".len());
+        ta.insert_char('\u{200d}');
+        assert_eq!(ta.cursor(), "👩‍💻".len());
+        ta.move_left();
+        assert_eq!(ta.cursor(), 0);
+    }
+
+    #[test]
+    fn joining_lines_cannot_leave_a_cursor_inside_a_grapheme() {
+        let mut ta = at("a\n\u{301}x", 1);
+        ta.delete_forward();
+        assert_eq!(ta.cursor(), "a\u{301}".len());
     }
 
     #[test]
@@ -958,6 +968,15 @@ mod tests {
     fn wrap_measures_wide_chars_as_two_columns() {
         let ta = TextArea::from_text("你好世界");
         assert_eq!(rows(&ta, 4), vec!["你好", "世界"]);
+    }
+
+    #[test]
+    fn a_space_and_its_combining_mark_wrap_as_one_grapheme() {
+        let mut ta = TextArea::from_text(" \u{301}界a");
+        assert_eq!(rows(&ta, 1), [" \u{301}", "界", "a"]);
+        ta.move_home();
+        ta.move_down();
+        assert_eq!(ta.cursor(), " \u{301}".len());
     }
 
     #[test]
@@ -1317,18 +1336,52 @@ mod tests {
     }
 
     #[test]
-    fn move_up_from_an_abutting_row_boundary_still_moves() {
-        // A hard-broken word's chunks abut byte-exactly: "abcdefghijklmno"
-        // at width 5 wraps to [0..5, 5..10, 10..15]. A cursor parked on a
-        // shared boundary byte with a pinned preferred_col at (or past) the
-        // previous row's width used to compute a "previous-row" position
-        // equal to itself, so every further ↑ was a permanent no-op.
-        let mut ta = at("abcdefghijklmno", 15); // row 2, the reserved column
-        let _ = ta.wrapped_rows(5); // warm the cache at width 5
-        ta.move_up(); // pins preferred_col 5: lands on byte 10, the boundary
-        assert_eq!(ta.cursor(), 10);
+    fn vertical_motion_visits_every_hard_wrap_from_the_reserved_column() {
+        // The byte after each hard-broken chunk belongs to the next row.
+        // Stop before its last grapheme, restoring the preferred column
+        // where the row really ends (a newline or the end of the draft).
+        for (word, last) in [("abcde", 4), ("abc界", 3), ("abcde\u{301}", 4)] {
+            let mut ta = TextArea::from_text(&format!("12345\n{}", word.repeat(3)));
+            assert_eq!(ta.cursor_row_col(5), (3, 5));
+            for seat in [(2, last), (1, last), (0, 5)] {
+                ta.move_up();
+                assert_eq!(ta.cursor_row_col(5), seat, "{word} ↑");
+            }
+            for seat in [(1, last), (2, last), (3, 5)] {
+                ta.move_down();
+                assert_eq!(ta.cursor_row_col(5), seat, "{word} ↓");
+            }
+        }
+    }
+
+    #[test]
+    fn down_does_not_skip_a_row_that_ends_before_a_wide_character() {
+        let mut ta = at("12345\nabcd界x", 5);
+        assert_eq!(ta.cursor_row_col(5), (0, 5));
+        ta.move_down();
+        assert_eq!(ta.cursor_row_col(5), (1, 3));
+        ta.move_down();
+        assert_eq!(ta.cursor_row_col(5), (2, 3));
+    }
+
+    #[test]
+    fn vertical_motion_uses_the_visible_column_inside_consumed_spaces() {
+        let mut ta = at("ab    cdef", 4);
+        assert_eq!(ta.cursor_row_col(5), (0, 2));
+        ta.move_down();
+        assert_eq!(ta.cursor_row_col(5), (1, 2));
+    }
+
+    #[test]
+    fn arrows_after_an_edit_use_the_last_drawn_width_before_the_next_frame() {
+        let mut ta = TextArea::new();
+        assert_eq!(ta.row_count(5), 1);
+        ta.insert_str("abcdefghijk");
         ta.move_up();
-        assert_ne!(ta.cursor(), 10, "↑ must move off the boundary");
-        assert!(ta.cursor() < 10, "and keeps climbing");
+        assert_eq!(ta.cursor(), 6, "one visual row up after a paste");
+        ta.insert_char('x');
+        assert!(!ta.on_last_row(), "there is a third row below the edit");
+        ta.move_down();
+        assert_eq!(ta.cursor(), 12);
     }
 }

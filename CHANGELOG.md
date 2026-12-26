@@ -53,6 +53,9 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Move through long pasted lines one row at a time.** Up and Down now
+  reach the adjacent row even at a hard wrap, after a wide character or
+  immediately after pasting.
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 

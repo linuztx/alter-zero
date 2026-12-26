@@ -65,6 +65,34 @@ fn cursor_sits_after_the_prompt_and_input() {
     assert_eq!(cursor_position(Rect::new(0, 0, 40, 4), &app), (4, 1));
 }
 
+#[test]
+fn paste_at_the_right_edge_wraps_only_when_more_text_arrives() {
+    let mut app = App::new();
+    let area = Rect::new(0, 0, 87, 4);
+    app.on_paste(&"l".repeat(84));
+    assert_eq!(cursor_position(area, &app), (86, 1));
+    app.on_paste("x");
+    assert_eq!(cursor_position(area, &app), (3, 2));
+    app.input.delete_backward();
+    assert_eq!(cursor_position(area, &app), (86, 1));
+    let narrow = Rect::new(0, 0, 45, 4);
+    assert_eq!(cursor_position(narrow, &app), (44, 2));
+    app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
+    assert_eq!(cursor_position(narrow, &app), (43, 1));
+    app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    assert_eq!(cursor_position(narrow, &app), (44, 2));
+}
+
+#[test]
+fn a_tiny_composer_keeps_the_cursor_inside_its_bounds() {
+    let mut app = App::new();
+    app.on_paste("界");
+    for width in 1..=5 {
+        let area = Rect::new(5, 9, width, 3);
+        assert_eq!(cursor_position(area, &app), (area.right() - 1, 10));
+    }
+}
+
 // --- growing input box: height + re-pin geometry ---
 
 #[test]
