@@ -369,6 +369,8 @@ impl SessionIo {
     /// Make a session quiet for `quiet` already, as if its last output, and
     /// what was last typed into it, came that long ago: the tests' seam for a
     /// quiet they need not wait out ([`unwatched_quiet`](Self::unwatched_quiet)).
+    /// A minute or two at most: Windows has no `Instant` from before it was
+    /// started, which on a CI machine was minutes ago.
     #[cfg(test)]
     pub(crate) fn quiet_for(&self, quiet: Duration) {
         let mut state = self.lock();
@@ -3363,14 +3365,12 @@ mod tests {
         assert!(first >= Duration::from_millis(375) && first < Duration::from_millis(400));
         let later = every(&io, Duration::from_secs(40)).expect("still running");
         assert!(later >= Duration::from_secs(5) && later < Duration::from_millis(5_100));
-        assert_eq!(
-            every(&io, Duration::from_secs(3_600)),
-            Some(UNWATCHED_PROBE_MAX)
-        );
+        let long = Duration::from_secs(100);
+        assert_eq!(every(&io, long), Some(UNWATCHED_PROBE_MAX));
         // A call that waits is answered by a fresh probe however long the
         // program has been quiet.
         let _since = io.begin_wait();
-        assert_eq!(every(&io, Duration::from_secs(3_600)), Some(PROBE_INTERVAL));
+        assert_eq!(every(&io, long), Some(PROBE_INTERVAL));
         let _ = io.end_wait();
         // Nothing to find out once the model knows that it waits…
         look_waiting(&io);

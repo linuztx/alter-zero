@@ -1020,7 +1020,6 @@ mod tests {
         assert_eq!(built_binary_beside(Path::new("alter_zero")), None);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_command_that_would_not_start_says_what_to_do_about_it() {
         let err = |kind: io::ErrorKind| io::Error::from(kind);
@@ -1037,6 +1036,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_tool_shell_is_the_first_bash_on_path() {
         let path = OsString::from("relative:/opt/none::/usr/local/bin:/usr/bin");
