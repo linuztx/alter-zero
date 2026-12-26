@@ -409,7 +409,9 @@ Whatever walks the parse recurses into every level, dropping it included, so
 20,000 links one in the other did; 8,000 `>` drew as many bars on every row,
 over 3 GB of them. How deep a line nests is settled by what it holds
 already, so rows go to scrollback as before
-(`a_line_nested_past_the_limit_streams_as_it_renders_whole`).
+(`a_line_nested_past_the_limit_streams_as_it_renders_whole`), and an opener is
+turned to text once, however many pairs after it have no room either
+(`a_pair_with_no_room_to_nest_is_turned_down_once`).
 
 One relaxation: CJK text puts no spaces between words, so a run whose outer
 neighbour is a CJK character is not held to the punctuation clause on that

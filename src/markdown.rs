@@ -16,6 +16,7 @@
 //! when the closing fence finally arrives.
 
 use std::borrow::Cow;
+use std::ops::Range;
 
 /// One structural block of an assistant reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1112,12 +1113,24 @@ thread_local! {
     /// How many bytes [`InlineScan::scan`] has been given on this thread —
     /// what a test reads to pin a cost by counting it.
     static SCANNED_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+
+    /// How many steps [`InlineScan::clear`] has taken on this thread: slots
+    /// cleared.
+    static STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// How many bytes [`InlineScan::scan`] has been given on this thread so far.
 #[cfg(test)]
 fn scanned_bytes() -> u64 {
     SCANNED_BYTES.with(std::cell::Cell::get)
+}
+
+/// How many [`STEPS`] parsing `line` takes.
+#[cfg(test)]
+fn steps_to_parse(line: &str) -> u64 {
+    let before = STEPS.with(std::cell::Cell::get);
+    let _ = parse_inline(line);
+    STEPS.with(std::cell::Cell::get) - before
 }
 
 impl InlineScan {
@@ -1351,6 +1364,8 @@ impl InlineScan {
     /// empty, which keeps a line full of unmatched markers linear.
     fn process_emphasis(&mut self) {
         let mut openers_bottom: Vec<((char, bool, usize), usize)> = Vec::new();
+        // Every slot before this one is cleared: an opener there had no room.
+        let mut floor = 0;
         let mut pos = 0;
         while pos < self.stack.len() {
             let Some(cid) = self.stack[pos] else {
@@ -1378,7 +1393,16 @@ impl InlineScan {
                             && !(opener.orig.is_multiple_of(3) && closer.orig.is_multiple_of(3)))
                 })
             });
-            let found = found.filter(|&op| self.has_room_between(op, cid));
+            let found = found.filter(|&op| {
+                let fits = self.has_room_between(op, cid);
+                if !fits {
+                    // The opener is text, and so is every one before it:
+                    // whatever closes those closes around this too.
+                    self.clear(floor..op + 1);
+                    floor = op + 1;
+                }
+                fits
+            });
             let Some(op) = found else {
                 match openers_bottom.iter_mut().find(|(k, _)| *k == key) {
                     Some((_, b)) => *b = pos,
@@ -1404,9 +1428,7 @@ impl InlineScan {
                 _ => Inline::Italic(children),
             };
             self.insert_between(oid, cid, Piece::Node(node));
-            for slot in &mut self.stack[op + 1..pos] {
-                *slot = None;
-            }
+            self.clear(op + 1..pos);
             if let Piece::Delim(d) = &mut self.pieces[oid] {
                 d.len -= used;
                 if d.len == 0 {
@@ -1425,9 +1447,8 @@ impl InlineScan {
 
     /// Whether one more node, around everything between the opener at `op` on
     /// the stack and the closer behind arena id `closer`, still nests no
-    /// deeper than `room`. If not the opener is text, and so is every one
-    /// before it: whatever closes those closes around this too.
-    fn has_room_between(&mut self, op: usize, closer: usize) -> bool {
+    /// deeper than `room`.
+    fn has_room_between(&self, op: usize, closer: usize) -> bool {
         let nested = std::iter::successors(self.stack[op], |&id| self.next[id])
             .take_while(|&id| id != closer)
             .map(|id| match &self.pieces[id] {
@@ -1436,11 +1457,14 @@ impl InlineScan {
             })
             .max()
             .unwrap_or(0);
-        let fits = nested < self.room;
-        if !fits {
-            self.stack[..=op].fill(None);
-        }
-        fits
+        nested < self.room
+    }
+
+    /// Take the runs in `slots` off the stack: what is left of them is text.
+    fn clear(&mut self, slots: Range<usize>) {
+        #[cfg(test)]
+        STEPS.with(|n| n.set(n.get() + slots.len() as u64));
+        self.stack[slots].fill(None);
     }
 
     /// Detach every piece strictly between arena ids `from` and `to`,
@@ -2871,6 +2895,21 @@ mod tests {
                 }]
             )])])]
         );
+    }
+
+    #[test]
+    fn a_pair_with_no_room_to_nest_is_turned_down_once() {
+        // Inside as many links as may nest, no pair of markers has room. Each
+        // that was turned down cleared the stack from its start, over all that
+        // the ones before it had cleared, so a long label of them took
+        // seconds to read.
+        for pairs in ["*a* ", "a*b", "**a**_b_", "*_a_* "] {
+            let label = pairs.repeat(1_000);
+            let line = "[".repeat(MAX_NESTING) + &label + &"](u)".repeat(MAX_NESTING);
+            assert_eq!(depth(&parse_inline(&line)), MAX_NESTING, "{pairs:?}");
+            let steps = steps_to_parse(&line);
+            assert!(steps <= label.len() as u64, "{pairs:?} took {steps}");
+        }
     }
 
     #[test]
