@@ -524,6 +524,14 @@ also hold a whole ASCII character and the start of a third, it drops the ASCII,
 so `слово и дело` cut inside the `и` read back as `слово идело`. It is handed
 whole characters only, the start of one kept for the read that finishes it.
 
+The transcript keeps a character in every column, and dropped the ones that
+have none: an accent written after its letter, which is how macOS spells the
+names of files, the vowel signs and tones of Thai and Hindi, the joiner in
+`👩‍💻`. `ls` in such a folder named files that are not there. A mark now goes on
+the letter before the cursor, and the letter's cell holds a stand-in for the
+two of them, a character of the last private plane (`Marked`), so columns stay
+one `char` wide. Anything over 64 bytes on one letter is let go of.
+
 A look delivers **every line that is new or whose text changed** since the
 previous look, in order, and nothing else: each line remembers (hashed) the
 text the model was last handed. The prompt the model answered comes back with

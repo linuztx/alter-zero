@@ -147,7 +147,9 @@ release heading when a version is cut.
 
 - **Text in other alphabets keeps its spaces.** Where the output was read in
   two pieces with the cut inside a letter, the space or mark after that letter
-  could vanish: `слово и дело` reached the agent as `слово идело`.
+  could vanish: `слово и дело` reached the agent as `слово идело`. Accents
+  written as a character of their own, as macOS does in file names, and the
+  vowel signs of Thai and Hindi were lost from a running program's output.
 
 - **The end of a long output keeps its last lines.** Where only the end fits,
   a line that began right at the cut was dropped, and a last line too long to

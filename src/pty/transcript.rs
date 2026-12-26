@@ -149,7 +149,7 @@ impl Transcript {
             if !std::mem::take(&mut row.touched) {
                 continue;
             }
-            let text = row.text();
+            let text = row.text(&lines.marked);
             let hash = hash_of(&text);
             if row.delivered != Some(hash) {
                 row.delivered = Some(hash);
@@ -221,7 +221,7 @@ impl Transcript {
         let mut settled = String::new();
         let from = lines.stream_from.max(lines.look).max(lines.first);
         for index in from..top {
-            let Some(text) = lines.rows[index - lines.first].drawn_text() else {
+            let Some(text) = lines.rows[index - lines.first].drawn_text(&lines.marked) else {
                 continue;
             };
             if !lines.stream_started && text.is_empty() {
@@ -233,7 +233,7 @@ impl Transcript {
         }
         lines.stream_from = lines.stream_from.max(top);
         let mut live: Vec<String> = (top.max(lines.first)..end)
-            .filter_map(|index| lines.rows[index - lines.first].drawn_text())
+            .filter_map(|index| lines.rows[index - lines.first].drawn_text(&lines.marked))
             .collect();
         if !lines.stream_started {
             let blank = live.iter().take_while(|text| text.is_empty()).count();
@@ -295,7 +295,7 @@ impl Transcript {
         } else {
             0
         };
-        let now = hash_of(&row.text());
+        let now = hash_of(&row.text(&lines.marked));
         let open = lines
             .burst_before
             .iter()
@@ -338,12 +338,7 @@ impl Transcript {
         else {
             return false;
         };
-        let text: String = row
-            .cells
-            .iter()
-            .take(lines.col)
-            .filter(|&&c| c != WIDE_PAD)
-            .collect();
+        let text = lines.marked.text(row.cells.iter().take(lines.col));
         let Some((prefix, percent)) = text
             .trim_end()
             .strip_suffix('%')
@@ -415,13 +410,7 @@ impl Transcript {
             .row
             .checked_sub(lines.first)
             .and_then(|at| lines.rows.get(at))
-            .map(|row| {
-                row.cells
-                    .iter()
-                    .take(lines.col)
-                    .filter(|&&c| c != WIDE_PAD)
-                    .collect()
-            })
+            .map(|row| lines.marked.text(row.cells.iter().take(lines.col)))
             .unwrap_or_default()
     }
 
@@ -432,7 +421,7 @@ impl Transcript {
             .row
             .checked_sub(self.lines.first + 1)
             .and_then(|at| self.lines.rows.get(at))
-            .map(Row::end)
+            .map(|row| row.end(&self.lines.marked))
     }
 
     /// The lines above the cursor, the latest first and at most `most`,
@@ -445,7 +434,10 @@ impl Transcript {
         let Some(at) = lines.row.checked_sub(lines.first) else {
             return Vec::new();
         };
-        let written = lines.rows.get(at).is_some_and(|row| !row.text().is_empty());
+        let written = lines
+            .rows
+            .get(at)
+            .is_some_and(|row| !row.text(&lines.marked).is_empty());
         if lines.alt || lines.col != 0 || written {
             return Vec::new();
         }
@@ -455,7 +447,7 @@ impl Transcript {
             .take(at)
             .rev()
             .take(most)
-            .map(Row::end)
+            .map(|row| row.end(&lines.marked))
             .collect()
     }
 
@@ -537,7 +529,8 @@ pub const ANIMATION_REDRAWS: u32 = 2;
 /// about it.
 #[derive(Default)]
 struct Row {
-    /// One `char` per column ([`WIDE_PAD`] for a wide character's right half).
+    /// One `char` per column ([`WIDE_PAD`] for a wide character's right half,
+    /// a stand-in for one with marks, [`Marked`]).
     cells: Vec<char>,
     /// Characters let go of after the first [`LINE_START`] columns, the line
     /// being longer than is held ([`Lines::slide`]).
@@ -570,23 +563,23 @@ impl Row {
 
     /// Its text: wide-character halves dropped, right-trimmed — and where
     /// characters were let go of, a line of its own that counts them.
-    fn text(&self) -> String {
+    fn text(&self, marked: &Marked) -> String {
         if self.gone == 0 {
-            return self.end();
+            return self.end(marked);
         }
-        let mut text = chars_of(&self.cells[..self.cut_at()]);
+        let mut text = marked.text(&self.cells[..self.cut_at()]);
         text.push('\n');
         text.push_str(&super::fold::cut_mark(0, self.gone, None));
         text.push('\n');
-        text.push_str(&self.end());
+        text.push_str(&self.end(marked));
         text
     }
 
     /// Its text from where characters were let go of — all of it where none
     /// were.
-    fn end(&self) -> String {
+    fn end(&self, marked: &Marked) -> String {
         let from = if self.gone == 0 { 0 } else { self.cut_at() };
-        let text = chars_of(&self.cells[from..]);
+        let text = marked.text(&self.cells[from..]);
         text.trim_end().to_string()
     }
 
@@ -603,14 +596,66 @@ impl Row {
     /// spinner cycling back to the frame the model was handed is a line
     /// still being drawn, and the next look leaving it out (it carries only
     /// what changed) is no reason to blank it on screen.
-    fn drawn_text(&self) -> Option<String> {
-        self.touched.then(|| self.text())
+    fn drawn_text(&self, marked: &Marked) -> Option<String> {
+        self.touched.then(|| self.text(marked))
     }
 }
 
-/// The characters in a stretch of a row.
-fn chars_of(cells: &[char]) -> String {
-    cells.iter().filter(|&&c| c != WIDE_PAD).collect()
+/// The characters drawn with marks that take no column of their own — an
+/// accent written after its letter, as a Mac spells a file's name, the vowel
+/// signs of Thai and Hindi, the joiner in `👩‍💻`. A cell holds one `char`: for
+/// one of these it holds a stand-in, and this what that stands for.
+#[derive(Default)]
+struct Marked {
+    texts: Vec<std::sync::Arc<str>>,
+    known: std::collections::HashMap<std::sync::Arc<str>, char>,
+}
+
+/// The first of the stand-ins: the last private-use plane, whose 65,534
+/// characters no program is expected to print. One that is printed gets a
+/// stand-in like any other.
+const FIRST_STAND_IN: char = '\u{100000}';
+const LAST_STAND_IN: char = '\u{10FFFD}';
+
+/// The most a character is given marks for, in bytes: more than any script
+/// needs, and an end to text that stacks them for show.
+const MARKED_MAX_BYTES: usize = 64;
+
+impl Marked {
+    /// What a cell holds for `text`, a character and its marks — `None` when
+    /// it is too long, or there is no stand-in left.
+    fn stand_in(&mut self, text: &str) -> Option<char> {
+        if let Some(&known) = self.known.get(text) {
+            return Some(known);
+        }
+        let next = u32::try_from(self.texts.len()).ok()?;
+        let next = char::from_u32(u32::from(FIRST_STAND_IN) + next)?;
+        if next > LAST_STAND_IN || text.len() > MARKED_MAX_BYTES {
+            return None;
+        }
+        let text: std::sync::Arc<str> = text.into();
+        self.texts.push(std::sync::Arc::clone(&text));
+        self.known.insert(text, next);
+        Some(next)
+    }
+
+    /// The characters in a stretch of a row.
+    fn text<'c>(&self, cells: impl IntoIterator<Item = &'c char>) -> String {
+        let mut text = String::new();
+        for &cell in cells {
+            if cell == WIDE_PAD {
+                continue;
+            }
+            let stands_for = u32::from(cell)
+                .checked_sub(u32::from(FIRST_STAND_IN))
+                .and_then(|at| self.texts.get(at as usize));
+            match stands_for {
+                Some(marked) => text.push_str(marked),
+                None => text.push(cell),
+            }
+        }
+        text
+    }
 }
 
 /// A line held for its answer ([`Transcript::hold_line`]).
@@ -629,6 +674,8 @@ struct Held {
 #[derive(Default)]
 struct Lines {
     rows: std::collections::VecDeque<Row>,
+    /// What the rows' stand-ins stand for.
+    marked: Marked,
     /// The absolute index of `rows[0]` — how many rows were let go before it.
     first: usize,
     /// The cursor: an absolute row and a column.
@@ -732,7 +779,7 @@ impl Lines {
         row.touched = true;
         if row.edited_in != Some(self.burst) {
             row.edited_in = Some(self.burst);
-            let before = row.text();
+            let before = row.text(&self.marked);
             if !before.is_empty() {
                 self.burst_before.push((index, hash_of(&before)));
             }
@@ -750,7 +797,7 @@ impl Lines {
             else {
                 continue;
             };
-            if hash_of(&row.text()) != before {
+            if hash_of(&row.text(&self.marked)) != before {
                 if row.epoch != self.epoch {
                     row.epoch = self.epoch;
                     row.redraws = 0;
@@ -783,7 +830,7 @@ impl Lines {
                 .checked_sub(self.first)
                 .and_then(|index| self.rows.get(index))
             {
-                out.push_str(&row.end());
+                out.push_str(&row.end(&self.marked));
             }
         }
         out
@@ -808,11 +855,12 @@ impl Lines {
             self.commit_left();
             let row = &self.rows[at];
             let from = if row.gone == 0 { 0 } else { from };
-            self.committed.push_str(&chars_of(&row.cells[from..to]));
+            let taken = self.marked.text(&row.cells[from..to]);
+            self.committed.push_str(&taken);
         }
         let row = &mut self.rows[at];
-        let gone = row.cells.drain(from..to).filter(|&c| c != WIDE_PAD);
-        row.gone += gone.count();
+        row.gone += self.marked.text(&row.cells[from..to]).chars().count();
+        row.cells.drain(from..to);
         self.col -= to - from;
         true
     }
@@ -852,9 +900,20 @@ impl Lines {
     fn put(&mut self, c: char) {
         use unicode_width::UnicodeWidthChar as _;
         let width = c.width().unwrap_or(0);
-        if width == 0 || (self.col + width > MAX_LINE_CHARS && !self.slide()) {
+        if width == 0 {
+            self.mark(c);
             return;
         }
+        if self.col + width > MAX_LINE_CHARS && !self.slide() {
+            return;
+        }
+        let c = if (FIRST_STAND_IN..=LAST_STAND_IN).contains(&c) {
+            self.marked
+                .stand_in(c.encode_utf8(&mut [0; 4]))
+                .unwrap_or(char::REPLACEMENT_CHARACTER)
+        } else {
+            c
+        };
         let col = self.col;
         let row = self.edit();
         if row.len() < col + width {
@@ -872,6 +931,28 @@ impl Lines {
             self.rows[self.row - self.first].live_output = true;
         }
         self.dirty = true;
+    }
+
+    /// Put `mark`, which takes no column, on the character before the cursor.
+    /// With none there it has nothing to sit on, and is dropped.
+    fn mark(&mut self, mark: char) {
+        let row = self
+            .row
+            .checked_sub(self.first)
+            .and_then(|at| self.rows.get(at));
+        let Some((row, before)) = row.zip(self.col.checked_sub(1)) else {
+            return;
+        };
+        let wide = row.cells.get(before) == Some(&WIDE_PAD);
+        let before = before.saturating_sub(usize::from(wide));
+        let Some(cell) = row.cells.get(before) else {
+            return;
+        };
+        let mut text = self.marked.text([cell]);
+        text.push(mark);
+        if let Some(marked) = self.marked.stand_in(&text) {
+            self.edit()[before] = marked;
+        }
     }
 
     /// Write `c` at the cursor — in insert mode after making room for it.
@@ -1800,6 +1881,67 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_mark_that_takes_no_column_stays_on_its_letter() {
+        // Accents of their own, as a Mac writes a file's name, Thai and Hindi
+        // vowel signs, an emoji joined of two: none of them has a column, and
+        // all were lost from the report and the log.
+        for text in [
+            "cafe\u{301}.txt",
+            "ที่นี่",
+            "हिन्दी में",
+            "👩\u{200d}💻 ok",
+            "⚠\u{fe0f} careful",
+            "a\u{300}\u{301}b",
+            "ends in e\u{301}",
+        ] {
+            let mut t = Transcript::new();
+            for byte in format!("{text}\r\n").as_bytes().chunks(1) {
+                t.feed(byte);
+            }
+            assert_eq!(t.take_stream().live, text);
+            assert_eq!(t.take_update().text, text);
+            assert_eq!(t.take_committed(), format!("{text}\n"));
+        }
+    }
+
+    #[test]
+    fn a_mark_goes_with_its_letter() {
+        let mut t = Transcript::new();
+        t.feed("e\u{301}e\u{301}\rx".as_bytes());
+        assert_eq!(t.take_update().text, "xe\u{301}", "overwritten with it");
+        t.feed("\x1b[D\u{300}\x1b[C\u{300}\r\n\u{301}y".as_bytes());
+        assert_eq!(
+            t.take_update().text,
+            "x\u{300}e\u{301}\ny",
+            "on the letter before the cursor, and nowhere without one"
+        );
+        // The cell's width is the letter's: what follows is where it was.
+        t.feed("\r\nn\u{303}o\x1b[3G!".as_bytes());
+        assert_eq!(t.cursor_prefix(), "n\u{303}o!");
+    }
+
+    #[test]
+    fn a_private_character_is_no_stand_in() {
+        // The cells hold stand-ins from the last private plane for letters
+        // with marks; a font's own characters there are characters.
+        let mut t = Transcript::new();
+        t.feed("e\u{301}\u{100000}\u{10FFFD}\u{F0001}".as_bytes());
+        assert_eq!(
+            t.take_update().text,
+            "e\u{301}\u{100000}\u{10FFFD}\u{F0001}"
+        );
+    }
+
+    #[test]
+    fn marks_without_end_cost_no_more_than_a_few() {
+        let mut t = Transcript::new();
+        t.feed(format!("e{}x", "\u{301}".repeat(100_000)).as_bytes());
+        let text = t.take_update().text;
+        assert!(text.starts_with("e\u{301}\u{301}") && text.ends_with('x'));
+        assert!(text.len() < 200, "{}", text.len());
+    }
+
     /// `n` characters that say where they are: `0000 0001 0002 …`.
     fn counted(n: usize) -> String {
         let mut text: String = (0..=n / 5).map(|i| format!("{i:04} ")).collect();
@@ -1875,10 +2017,11 @@ mod tests {
                     _ => next_random(&mut state) % 40_000,
                 };
                 for _ in 0..width {
-                    text.push(match next_random(&mut state) % 6 {
+                    text.push(match next_random(&mut state) % 7 {
                         0 => '日',
                         1 => ' ',
                         2 => 'é',
+                        3 if !text.is_empty() && !text.ends_with('\n') => '\u{301}',
                         _ => char::from(b'a' + (next_random(&mut state) % 26) as u8),
                     });
                 }
