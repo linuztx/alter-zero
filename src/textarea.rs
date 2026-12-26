@@ -138,8 +138,7 @@ impl TextArea {
         while pos > 0 && !self.text.is_char_boundary(pos) {
             pos -= 1;
         }
-        let mut gc = GraphemeCursor::new(pos, self.text.len(), true);
-        if !matches!(gc.is_boundary(&self.text, 0), Ok(true)) {
+        if !is_grapheme_boundary(&self.text, pos) {
             pos = prev_grapheme(&self.text, pos);
         }
         self.cursor = pos;
@@ -163,7 +162,15 @@ impl TextArea {
 
     /// Mark derived state stale after a mutation: drop the wrapped rows and the
     /// remembered vertical column.
+    ///
+    /// An edit can also join what stands either side of it into one grapheme
+    /// (a letter typed before a combining mark, the newline between them
+    /// deleted), and the cursor goes after the whole of it: left inside, the
+    /// next Backspace took the letter and left its mark.
     fn dirty(&mut self) {
+        if !is_grapheme_boundary(&self.text, self.cursor) {
+            self.cursor = next_grapheme(&self.text, self.cursor);
+        }
         if let Some(cache) = self.wrap_cache.get_mut() {
             cache.rows = None;
         }
@@ -605,6 +612,14 @@ fn is_word_grapheme(g: &str) -> bool {
     g.chars().any(char::is_alphanumeric)
 }
 
+/// Does a grapheme begin or end at `pos`, a char boundary of `text`?
+fn is_grapheme_boundary(text: &str, pos: usize) -> bool {
+    matches!(
+        GraphemeCursor::new(pos, text.len(), true).is_boundary(text, 0),
+        Ok(true)
+    )
+}
+
 /// The grapheme boundary strictly before `pos` (or 0).
 fn prev_grapheme(text: &str, pos: usize) -> usize {
     if pos == 0 {
@@ -787,23 +802,20 @@ fn place_word(
 }
 
 /// Split `seg` into maximal runs of blanks (spaces and tabs) and of anything
-/// else, as `(range, is_space)`.
+/// else, as `(range, is_space)`. A blank is a whole grapheme: one that carries
+/// a combining mark belongs to its word, or the mark would open the next row
+/// by itself.
 fn tokenize(text: &str, seg: Range<usize>) -> Vec<(Range<usize>, bool)> {
-    let blank = |c: char| c == ' ' || c == '\t';
-    let mut toks = Vec::new();
-    let s = &text[seg.clone()];
-    let mut idx = 0;
-    while idx < s.len() {
-        let rest = &s[idx..];
-        let is_space = rest.starts_with(blank);
-        let run = if is_space {
-            rest.find(|c| !blank(c))
-        } else {
-            rest.find(blank)
+    let whole = |at| is_grapheme_boundary(text, at) && is_grapheme_boundary(text, at + 1);
+    let mut toks: Vec<(Range<usize>, bool)> = Vec::new();
+    for (i, c) in text[seg.clone()].char_indices() {
+        let at = seg.start + i;
+        let end = at + c.len_utf8();
+        let is_space = matches!(c, ' ' | '\t') && whole(at);
+        match toks.last_mut() {
+            Some((run, spaces)) if *spaces == is_space => run.end = end,
+            _ => toks.push((at..end, is_space)),
         }
-        .unwrap_or(rest.len());
-        toks.push((seg.start + idx..seg.start + idx + run, is_space));
-        idx += run;
     }
     toks
 }
@@ -925,6 +937,50 @@ mod tests {
         let mut ta = TextArea::from_text("e\u{0301}");
         ta.delete_backward();
         assert_eq!(ta.text(), "", "the combining mark and its base go together");
+    }
+
+    #[test]
+    fn typing_before_a_combining_mark_puts_the_caret_after_both() {
+        // The accent joins the letter typed before it. Left between them, the
+        // caret's next Backspace took the letter and left the accent.
+        let mut ta = at("\u{301}x", 0);
+        ta.insert_str("a");
+        assert_eq!(ta.cursor(), "a\u{301}".len());
+        ta.delete_backward();
+        assert_eq!(ta.text(), "x");
+        // So does a joiner put between two emoji…
+        let mut ta = at("👩💻!", "👩".len());
+        ta.insert_char('\u{200d}');
+        assert_eq!(ta.cursor(), "👩\u{200d}💻".len());
+        ta.move_left();
+        assert_eq!(ta.cursor(), 0);
+        // …and the deletion of the newline that kept the two apart.
+        let mut ta = at("a\n\u{301}x", 1);
+        ta.delete_forward();
+        assert_eq!(ta.cursor(), "a\u{301}".len());
+    }
+
+    #[test]
+    fn an_edit_never_leaves_the_caret_inside_a_character() {
+        const EDITS: [fn(&mut TextArea, &str); 3] = [
+            |ta, typed| ta.insert_str(typed),
+            |ta, _| ta.delete_backward(),
+            |ta, _| ta.delete_forward(),
+        ];
+        for seed in 1..=400u64 {
+            let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let (text, typed) = (draft(&mut rng), draft(&mut rng));
+            for cursor in stops(&text) {
+                for (i, edit) in EDITS.iter().enumerate() {
+                    let mut ta = at(&text, cursor);
+                    edit(&mut ta, &typed);
+                    assert!(
+                        stops(ta.text()).contains(&ta.cursor()),
+                        "edit {i} of {text:?} at byte {cursor}, typing {typed:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -1128,7 +1184,18 @@ mod tests {
     }
 
     #[test]
-    fn no_row_is_wider_than_the_field() {
+    fn a_space_with_a_combining_mark_is_no_place_to_break() {
+        // The two are one character. Broken after the space, the row below
+        // opened on the mark alone.
+        let mut ta = TextArea::from_text(" \u{301}界a");
+        assert_eq!(rows(&ta, 1), [" \u{301}", "界", "a"]);
+        ta.move_home();
+        ta.move_down();
+        assert_eq!(ta.cursor(), " \u{301}".len());
+    }
+
+    #[test]
+    fn no_row_is_wider_than_the_field_or_cuts_a_character() {
         for seed in 1..=400u64 {
             let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
             let text = draft(&mut rng);
@@ -1141,6 +1208,13 @@ mod tests {
                     "row {i} of {text:?} at {width} columns: {row:?}"
                 );
                 assert!(!row.contains('\t'), "{row:?} is drawn, and a tab can't be");
+            }
+            let whole = stops(&text);
+            for row in ta.wrapped_rows(width) {
+                assert!(
+                    whole.contains(&row.start) && whole.contains(&row.end),
+                    "{row:?} of {text:?} at {width} columns"
+                );
             }
         }
     }
@@ -1330,9 +1404,10 @@ mod tests {
     }
 
     /// A draft as people leave one: words, runs of spaces, tabs, blank lines,
-    /// words too long for a row, and characters of every width.
+    /// words too long for a row, characters of every width, and marks that
+    /// join whatever they land beside.
     fn draft(seed: &mut u64) -> String {
-        const PIECES: [&str; 18] = [
+        const PIECES: [&str; 20] = [
             "a",
             "word",
             "longerword",
@@ -1351,6 +1426,8 @@ mod tests {
             "ｶ\u{ff9e}",
             "السلام",
             "-",
+            "\u{301}",
+            "\u{200d}",
         ];
         let mut next = |n: usize| {
             *seed ^= *seed << 13;

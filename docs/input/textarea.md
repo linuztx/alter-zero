@@ -32,7 +32,12 @@ state); the last is the `TextAreaState` it keeps beside one.
 
 - **`text` + `cursor`** — the cursor is a byte offset into `text`, kept on a
   grapheme-cluster boundary (so CJK, emoji-ZWJ sequences and combining marks
-  move as one). Editing inserts/deletes *at the cursor*, not at the end.
+  move as one). Editing inserts/deletes *at the cursor*, not at the end. An edit
+  can make one character of what stood either side of it: a letter typed before
+  a combining accent, a joiner put between two emoji, the newline that kept
+  them apart deleted. The cursor then goes after the whole of it (`dirty`). It
+  used to stay inside, where the next Backspace took the letter and left its
+  accent.
 - **`wrap_cache`** — codex technique #5. Wrapping the input to visual rows is
   recomputed only when the width changes; every edit drops the rows and keeps
   the width. It stores byte ranges per visual row so the cursor can be mapped
@@ -70,6 +75,9 @@ the byte offsets the cursor needs. The textarea instead wraps to **byte ranges**
   and the cursor stood still for a keystroke. Only the end of the draft gets
   that row, since only there is anything typed next: a pasted line that ends on
   a space right at the edge shows no empty row under it.
+- **A space that carries a combining mark is no place to break.** The two are
+  one character, and a row broken after the space opened the next one on the
+  mark alone.
 - Consecutive rows may have a byte *gap* between them — the whitespace consumed
   at a soft break — so the ranges are display ranges, not a strict tiling.
 - **A tab is drawn as four columns and stays a tab.** ratatui paints nothing for

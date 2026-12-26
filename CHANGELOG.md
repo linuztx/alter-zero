@@ -93,6 +93,10 @@ release heading when a version is cut.
   exactly one row: over a long unbroken word ↓ could skip one, and ↑ could do
   nothing.
 
+- **A letter and its accent stay one character.** Typed or pasted right before
+  an accent of its own, a letter left the cursor between the two, and
+  **Backspace** took the letter and left the accent.
+
 - **Pasted tabs stay tabs.** Each one in a short paste became a single space
   before the agent read it, so Go code and Makefiles lost their indentation.
 
