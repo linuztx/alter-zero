@@ -209,21 +209,21 @@ Connect to a supported subscription service, API provider, or local model server
 
 | Provider | How you connect | Good to know |
 | --- | --- | --- |
-| **Agent Zero API** | API key. | Accesses Venice.ai models through the Agent Zero proxy, with a free daily quota for [A0T](https://www.agent-zero.ai/p/token/) token holders. |
-| **Venice** | API key. | Venice.ai's private, uncensored models straight from [Venice's own API](https://venice.ai/settings/api) — the same catalog the Agent Zero API proxies, reached with your own account. |
-| **GitHub Copilot** | Subscription, using a one-time device code. | Model capabilities, including context window, vision, and reasoning levels, come from Copilot. |
 | **ChatGPT Codex** | Subscription, with a ChatGPT Plus or Pro account: a browser sign-in, or a one-time device code on a headless machine. | Uses the account sign-in flow; no API key to paste. |
+| **GitHub Copilot** | Subscription, using a one-time device code. | Model capabilities, including context window, vision, and reasoning levels, come from Copilot. |
 | **Anthropic** | API key or account sign-in through the Anthropic Console. | Usage is billed to your API organisation with either method. |
-| **Cline** | API key. | The models behind the Cline extension and CLI, through [Cline's OpenAI-compatible API](https://app.cline.bot) — Anthropic, OpenAI, Google and more, billed to your account's credits. |
-| **ClinePass** | Subscription ($9.99/month), with a Cline account sign-in. | 2-5x usage on Cline's curated open coding models — the plan's `cline-pass/…` models appear in `/model`. |
-| **Google Antigravity** | Google account sign-in in the browser. | Gemini, Claude and GPT-OSS on your Antigravity quota. Unofficial: Google may restrict accounts used outside Antigravity ([details](docs/providers/antigravity.md)). |
-| **Meta** | A [Meta Model API key](https://dev.meta.ai/api-keys). | [Muse](docs/providers/meta.md) chat models with image input, adjustable thinking and prompt caching. |
-| **Meta Muse** | Muse subscription, with a one-time device code. | The [unofficial account sign-in](docs/providers/meta.md#muse-subscription) renews the temporary Model API key automatically. |
-| **xAI Grok** | Subscription (SuperGrok), with an xAI account sign-in using a one-time device code. | Grok models with their context windows and reasoning levels from xAI's own API. Unofficial: xAI doesn't document this sign-in for other apps ([details](docs/providers/xai.md)). |
 | **OpenRouter** | API key. | Access models from multiple providers through one account. |
 | **Ollama** | Local model: enter your server's address, which is tested before it's saved; no key required. | Run inference on your own machine with locally hosted models. |
 | **LM Studio** | Local model: enter your server's address, tested the same way; a token only if the server requires one. | Run the models you downloaded in [LM Studio](https://lmstudio.ai/download); start its server first. |
 | **Ollama Cloud** | API key. | Use open models hosted by Ollama. |
+| **Google Antigravity** | Google account sign-in in the browser. | Gemini, Claude and GPT-OSS on your Antigravity quota. Unofficial: Google may restrict accounts used outside Antigravity ([details](docs/providers/antigravity.md)). |
+| **xAI Grok** | Subscription (SuperGrok), with an xAI account sign-in using a one-time device code. | Grok models with their context windows and reasoning levels from xAI's own API. Unofficial: xAI doesn't document this sign-in for other apps ([details](docs/providers/xai.md)). |
+| **Meta** | A [Meta Model API key](https://dev.meta.ai/api-keys). | [Muse](docs/providers/meta.md) chat models with image input, adjustable thinking and prompt caching. |
+| **Meta Muse** | Muse subscription, with a one-time device code. | The [unofficial account sign-in](docs/providers/meta.md#muse-subscription) renews the temporary Model API key automatically. |
+| **Cline** | API key. | The models behind the Cline extension and CLI, through [Cline's OpenAI-compatible API](https://app.cline.bot) — Anthropic, OpenAI, Google and more, billed to your account's credits. |
+| **ClinePass** | Subscription ($9.99/month), with a Cline account sign-in. | 2-5x usage on Cline's curated open coding models — the plan's `cline-pass/…` models appear in `/model`. |
+| **Venice** | API key. | Venice.ai's private, uncensored models straight from [Venice's own API](https://venice.ai/settings/api) — the same catalog the Agent Zero API proxies, reached with your own account. |
+| **Agent Zero API** | API key. | Accesses Venice.ai models through the Agent Zero proxy, with a free daily quota for [A0T](https://www.agent-zero.ai/p/token/) token holders. |
 
 The footer shows your active model, thinking mode, speed tier and context usage. **Ctrl+T** cycles the model's supported reasoning levels and **`/effort`** lays them out on a slider (←/→ to adjust), a ChatGPT model that lists speed tiers gets a command per tier (**`/fast`**, `/ultrafast`) that switches it to that processing (faster replies at increased plan usage), vision support is checked before sending images, and requests support prompt caching where the provider allows it.
 
