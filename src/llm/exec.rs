@@ -741,7 +741,7 @@ fn run_session(
         ));
     };
     let id = call.id.trim();
-    let Some(session) = registry.session(id) else {
+    let ended_session = |on_output: &mut dyn FnMut(ToolProgress<'_>)| {
         // Ended while the model was writing this call, before any note could
         // tell it: the call reports the exit, and that note is not owed.
         let caller = origin.map(|origin| origin.agent_id.as_str());
@@ -749,11 +749,14 @@ fn run_session(
             return claimed_exit_report(&call, id, &exit, on_output);
         }
         let ended = registry.ended(id);
-        return ToolOutcome::error(unknown_session_text(
+        ToolOutcome::error(unknown_session_text(
             id,
             &registry.sessions(),
             ended.as_ref().map(|ended| (ended, caller)),
-        ));
+        ))
+    };
+    let Some(session) = registry.session(id) else {
+        return ended_session(on_output);
     };
     let io = session.io;
     let mut parts = parse_input(call.input.as_deref().unwrap_or_default());
@@ -815,6 +818,17 @@ fn run_session(
     // causes — typing `exit`, a kill — is this call's to report
     // (`pty::session`).
     let since = io.begin_wait();
+    let finish_wait = || {
+        if let Some(observed) = io.end_wait() {
+            registry.finalize(id, observed);
+        }
+    };
+    // Input preparation and the title callback can outlive the session.
+    // Claim the exit as on the first lookup, without a second title.
+    if io.exit().is_some() {
+        finish_wait();
+        return ended_session(&mut |_| {});
+    }
     let cancelled = || cancel.is_cancelled();
     // Ctrl+B on a waiting call just ends the wait — the session is already
     // in the background; only the main turn's call answers the latch.
@@ -847,8 +861,9 @@ fn run_session(
             modes.reader = registry.reader(id);
             let chunks = encode(&parts, modes);
             if let Err(err) = registry.send_input(id, chunks) {
-                if let Some(observed) = io.end_wait() {
-                    registry.finalize(id, observed);
+                finish_wait();
+                if io.exit().is_some() {
+                    return ended_session(&mut |_| {});
                 }
                 return ToolOutcome::error(err);
             }
@@ -885,9 +900,7 @@ fn run_session(
     let spare = call.kill && typed && at_prompt;
     let status = match end {
         Some(WaitEnd::Cancelled) => {
-            if let Some(observed) = io.end_wait() {
-                registry.finalize(id, observed);
-            }
+            finish_wait();
             return ToolOutcome::error("Interrupted by user")
                 .with_error_kind(crate::stream::ToolErrorKind::Interrupted);
         }
@@ -931,9 +944,7 @@ fn run_session(
         .chain((!dropped.is_empty()).then(|| dropped_codes_note(&dropped)))
         .chain(note.map(str::to_string))
         .collect();
-    if let Some(observed) = io.end_wait() {
-        registry.finalize(id, observed);
-    }
+    finish_wait();
     ToolOutcome {
         ok: !matches!(status, Status::Exited(code) if code != Some(0)),
         context: (!notes.is_empty()).then(|| format!("{report}\n{}", notes.join("\n"))),
@@ -4823,6 +4834,58 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
             }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_session_exiting_during_the_title_update_is_reported_once() {
+        use crate::pty::keys::{encode, parse_input};
+        use crate::pty::report::{EXITED_BEFORE_INPUT_NOTE, EXITED_BEFORE_KILL_NOTE};
+        for (tool, note) in [
+            (BASH_SEND, Some(EXITED_BEFORE_INPUT_NOTE)),
+            (BASH_KILL, Some(EXITED_BEFORE_KILL_NOTE)),
+            (BASH_WAIT, None),
+        ] {
+            let (registry, mut rx) = test_registry();
+            let executor = RealToolExecutor::new().with_background(registry.clone());
+            let launch = exec_with(
+                &executor,
+                "bash",
+                r#"{"command":"read x; echo finished; exit 3","wait":0}"#,
+            );
+            let id = launch.background.expect("backgrounded");
+            let mut args = serde_json::json!({"session_id": id});
+            if tool == BASH_SEND {
+                args["input"] = "new<Enter>".into();
+            }
+            let mut titles = 0;
+            let out = executor.execute(
+                &call(tool, &args.to_string()),
+                &CancelToken::new(),
+                &mut |progress| {
+                    if matches!(progress, ToolProgress::Title(_)) {
+                        titles += 1;
+                        if titles == 1 {
+                            registry
+                                .send_input(&id, encode(&parse_input("go\n"), Default::default()))
+                                .unwrap();
+                            wait_for_unread_exit(&mut rx, &id);
+                        }
+                    }
+                },
+            );
+            assert_eq!(out.exit_code, Some(3), "{tool}: {}", out.output);
+            assert_eq!(titles, 1);
+            assert!(!out.ok);
+            assert!(out.output.contains("finished"));
+            if let Some(note) = note {
+                assert!(out.context_text().contains(note), "{}", out.context_text());
+            }
+            assert_eq!(
+                registry.post_exit_notice(&id, "duplicate".into(), true),
+                None
+            );
         }
     }
 

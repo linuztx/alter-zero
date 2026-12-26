@@ -1965,16 +1965,13 @@ impl MonitorHandle {
             self.absorb(chunk, &mut fold, file.as_mut(), &mut screen);
         });
         self.send_output(fold.finish());
+        self.send_screen(&mut screen, true);
         let code = status.and_then(|s| s.code());
-        let (rest, finish) = self.io.finish(code);
-        if self.input.is_some() {
-            if let Some(f) = file.as_mut() {
-                let _ = f.write_all(rest.as_bytes());
-            }
-            self.send_screen(&mut screen, true);
-        }
+        // A call that sees the finished session must be able to claim
+        // its exit immediately. Keep file and screen I/O outside the lock.
         let mut inner = self.registry.inner.lock().expect("registry lock");
-        match finish {
+        let (rest, finish) = self.io.finish(code);
+        let notify = match finish {
             // Nobody is waiting on the exit: report it now, unobserved.
             Finish::Now => {
                 let task = inner.tasks.remove(&self.id);
@@ -2004,15 +2001,7 @@ impl MonitorHandle {
                         },
                     );
                 }
-                drop(inner);
-                if self.io.announced() {
-                    let _ = self.registry.events.send(BgEvent::Exited {
-                        id: self.id,
-                        code,
-                        killed,
-                        observed: false,
-                    });
-                }
+                self.io.announced().then_some(killed)
             }
             // A `bash_session` call is waiting: it reports the exit and
             // finalizes it (`BackgroundRegistry::finalize`). Until then no
@@ -2021,7 +2010,22 @@ impl MonitorHandle {
                 if let Some(task) = inner.tasks.get_mut(&self.id) {
                     task.exited = true;
                 }
+                None
             }
+        };
+        drop(inner);
+        if self.input.is_some()
+            && let Some(f) = file.as_mut()
+        {
+            let _ = f.write_all(rest.as_bytes());
+        }
+        if let Some(killed) = notify {
+            let _ = self.registry.events.send(BgEvent::Exited {
+                id: self.id,
+                code,
+                killed,
+                observed: false,
+            });
         }
     }
 

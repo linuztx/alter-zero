@@ -141,6 +141,12 @@ since the model's previous look.
 
 ### One notice per exit
 
+A companion call checks again after preparing its input and publishing the
+title. If the command finished in the meantime the call claims that exit,
+including its final output, and says which action could no longer run.
+The monitor publishes an unobserved exit under the same lock as the finish
+so there is no gap between the running session and its claimable exit.
+
 A session can end **while the model is writing a call to it**: `bash` comes
 back at a `sudo` password prompt, the command then finishes by itself (a
 cached credential, a fingerprint), and the model's `bashsend` with the
@@ -332,6 +338,8 @@ happened each time, so none of them is silent:
 - **Output left at exit.** Both the pipe and terminal readers get a short
   grace period to finish, followed by one bounded batch of queued output.
   A separate session that inherited a descriptor cannot keep the call open.
+  Capped output keeps a whole line starting exactly at the byte limit,
+  or the last part of a longer final line even when it ends in a newline.
 - **Output streams.** A program that line-buffers only on a terminal
   (Python, most CLIs) shows its output as it goes.
 - **A job left behind is not always named.** `server & curl …` stops

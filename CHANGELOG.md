@@ -63,6 +63,10 @@ release heading when a version is cut.
   child holding an output pipe could keep the session open. Linux also
   stops jobs left in other process groups of the same terminal session.
 
+- **Bash reports the final output once.** A command ending as the agent
+  tried to send keys or stop it could lose its exit code. Long output now
+  keeps the last line even when the cut lands on a newline.
+
 - **Bash honours the requested wait.** A positive fraction of a second
   or an ampersand at the end of a comment could accidentally start a
   background job. A real trailing `&` still works before a comment.
