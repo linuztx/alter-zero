@@ -37,7 +37,7 @@ use crate::pty::keys::InputChunk;
 use crate::pty::session::{Finish, SessionIo};
 use crate::stream::CancelToken;
 #[cfg(unix)]
-use crate::subprocess::{Over, forward};
+use crate::subprocess::{Over, forward_terminal};
 use crate::subprocess::{ShellChild, read_output, rest_of_output};
 use crate::wake::{Armed, Wakes};
 
@@ -379,9 +379,16 @@ fn monitor_poll_interval(quiet: Option<Duration>) -> Duration {
     })
 }
 
+/// The quiet a monitor goes by ([`monitor_poll_interval`]) once something
+/// other than output has woken it: no longer than since then.
+fn quiet_since_woken(quiet: Option<Duration>, woken: Option<Duration>) -> Option<Duration> {
+    quiet.map(|quiet| woken.map_or(quiet, |woken| quiet.min(woken)))
+}
+
 /// What wakes a monitor blocked on `chunks`, its session's output channel
-/// ([`SessionIo::wake_monitor`]): an empty chunk, which no reader sends —
-/// a knock, not output. Through a weak handle, so the channel still ends
+/// ([`SessionIo::wake_monitor`]): an empty chunk — a knock, not output. The
+/// reader sends one of its own as the terminal is let go of
+/// ([`forward_terminal`]). Through a weak handle, so the channel still ends
 /// with the reader holding the one sender; a knock that finds the reader
 /// gone, or the monitor with output queued to fold (the channel full), is
 /// not needed. Only a terminal session is knocked, so only Unix has one.
@@ -985,15 +992,14 @@ impl BackgroundRegistry {
             };
             let reader = session.master.try_clone().map_err(no_terminal)?;
             // The terminal's output: one stream (stdout and stderr share the
-            // terminal), read until everyone lets go of it (`EIO`) or the
-            // session is over. A call that begins to wait knocks on it
-            // ([`monitor_knock`]).
+            // terminal), read until the session is over. A call that begins
+            // to wait knocks on it ([`monitor_knock`]).
             let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
             let chunk_tx = Arc::new(chunk_tx);
             let knock = monitor_knock(&chunk_tx);
             std::thread::spawn({
                 let over = over.clone();
-                move || forward(reader, &over, &chunk_tx)
+                move || forward_terminal(&reader, &over, &chunk_tx)
             });
             // Its input: a writer thread, since a terminal write blocks while
             // the program is not reading, and no call may block holding state.
@@ -2075,15 +2081,22 @@ impl MonitorHandle {
         if !prior.is_empty() {
             self.replay(&prior, &mut lines, file.as_mut());
         }
-        // When the readers let go of the output while the command ran on.
-        let mut closed: Option<std::time::Instant> = None;
+        // When it was last woken with nothing printed: a call began to wait,
+        // or everyone let go of the output, which an exit begins with. It
+        // looks often again from there on.
+        let mut woken: Option<std::time::Instant> = None;
+        let mut closed = false;
         let status = loop {
             // A few chunks at a time: a printer faster than the fold would
             // keep the channel from ever emptying, and the kill and the exit
             // below must still be looked at.
             for chunk in chunk_rx.try_iter().take(OUTPUT_QUEUE_CHUNKS) {
+                if chunk.is_empty() {
+                    woken = Some(std::time::Instant::now());
+                }
                 self.absorb(&chunk, &mut lines, file.as_mut(), &mut screen);
             }
+            let quiet = quiet_since_woken(self.io.unwatched_quiet(), woken.map(|at| at.elapsed()));
             if kill.is_cancelled() {
                 #[cfg(unix)]
                 kill_group(child.id());
@@ -2092,10 +2105,13 @@ impl MonitorHandle {
             }
             match child.try_wait() {
                 Ok(Some(status)) => break Some(status),
-                Ok(None) => match chunk_rx
-                    .recv_timeout(monitor_poll_interval(self.io.unwatched_quiet()))
-                {
-                    Ok(chunk) => self.absorb(&chunk, &mut lines, file.as_mut(), &mut screen),
+                Ok(None) => match chunk_rx.recv_timeout(monitor_poll_interval(quiet)) {
+                    Ok(chunk) => {
+                        if chunk.is_empty() {
+                            woken = Some(std::time::Instant::now());
+                        }
+                        self.absorb(&chunk, &mut lines, file.as_mut(), &mut screen);
+                    }
                     Err(mpsc::RecvTimeoutError::Timeout) => {
                         self.refresh_line_mode();
                         self.send_screen(&mut screen, true);
@@ -2116,13 +2132,12 @@ impl MonitorHandle {
                     // polled as a quiet session's is, the quiet counted from
                     // the close, so an exit right behind it is still seen
                     // at once.
-                    Err(mpsc::RecvTimeoutError::Disconnected) => {
-                        let closed = *closed.get_or_insert_with(std::time::Instant::now);
-                        let quiet = self
-                            .io
-                            .unwatched_quiet()
-                            .map(|quiet| quiet.min(closed.elapsed()));
+                    Err(mpsc::RecvTimeoutError::Disconnected) if closed => {
                         std::thread::sleep(monitor_poll_interval(quiet));
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        closed = true;
+                        woken = Some(std::time::Instant::now());
                     }
                 },
                 Err(_) => break None,
@@ -2703,6 +2718,19 @@ mod tests {
             monitor_poll_interval(Some(Duration::from_secs(3_600))),
             MONITOR_POLL_MAX
         );
+    }
+
+    #[test]
+    fn a_monitor_that_was_woken_looks_often_again() {
+        // An exit begins with everyone letting go of the terminal, a moment
+        // before the process is gone: seen by the next poll of a session
+        // quiet for an hour, it would be told a second late.
+        let (hour, moment) = (Duration::from_secs(3_600), Duration::from_millis(1));
+        assert_eq!(quiet_since_woken(Some(hour), None), Some(hour));
+        assert_eq!(quiet_since_woken(Some(hour), Some(moment)), Some(moment));
+        // Output since then ends the quiet as ever, and a call watches.
+        assert_eq!(quiet_since_woken(Some(moment), Some(hour)), Some(moment));
+        assert_eq!(quiet_since_woken(None, Some(hour)), None);
     }
 
     #[test]
@@ -3811,6 +3839,27 @@ mod tests {
             Err(mpsc::TryRecvError::Disconnected),
             "the reader's sender was the channel's last"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_printing_to_a_terminal_it_opened_again_is_not_held_up() {
+        // More than a terminal holds: with nobody reading it, the program
+        // waited for room for good.
+        let (reg, mut rx) = registry();
+        reg.launch_tty(
+            "exec </dev/null >/dev/null 2>&1; sleep 0.2; seq 1 20000 >/dev/tty; exit 7",
+            None,
+            None,
+            true,
+        )
+        .expect("launches");
+        let code = loop {
+            if let BgEvent::Exited { code, .. } = next(&mut rx) {
+                break code;
+            }
+        };
+        assert_eq!(code, Some(7));
     }
 
     #[cfg(target_os = "linux")]

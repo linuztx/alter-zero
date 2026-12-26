@@ -475,6 +475,20 @@ that prints on is let go of. macOS takes a terminal from everyone who has it
 once its session's leader exits, so there only the pipes need telling; on
 Windows the job object ends every process the command started.
 
+A terminal can read as ended too early as well. On Linux its reader gets the
+end of it whenever nobody in the session has it open, and that need not be for
+good: `nohup ssh-keygen …`, or a script that sends all it prints to a log,
+opens `/dev/tty` again to ask for a passphrase. The thread that read the
+terminal was gone by then, so nobody saw the question, and a program that
+printed more than a terminal holds waited for good. Once everyone has let go
+of the terminal the thread now holds it open itself, until there is something
+to read or the command is over (`forward_terminal`, `src/subprocess/output.rs`).
+Not from the start: a command's exit begins with that same end, and the thread
+tells the monitor of each, so that the exit of a session quiet for an hour is
+seen at once. The thread that types into the terminal does the same while it
+waits for room, or what was typed ahead would be cut where the terminal was
+full (`spawn::wait_for_room`).
+
 What else the command left running stops with it. That is not its process
 group alone: job control (`set -m` in a script, any interactive shell) gives
 each job a group of its own, and the kill of the command's group passed those

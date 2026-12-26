@@ -1223,13 +1223,13 @@ safe wrappers (the `pty` feature: `openpt`, `grantpt`, `unlockpt`, `ptsname` —
 Linux opens the peer with `TIOCGPTPEER`). The window size is set with
 `tcsetwinsize` before the child starts, the master is close-on-exec, and our
 copies of the slave are dropped the moment the child holds its own, so the
-master reads `EIO` (end of stream) when the last process lets go of it. The
-master is also where the session reads the program's **line mode**
-(`line_mode` — `ICANON`, `ECHO`, `OPOST`): the pair shares one line
-discipline on Linux and the BSDs, so no slave handle is kept. The writer opens
-one to ask what has been read (`InputQueue`) and closes it before it types on:
-held through a write, it would hide the end of the session from both threads
-on the master.
+master reads `EIO` when the last process lets go of it, which is not always
+the end (`docs/tools/bash-tools.md` *When the output ends*). The master is
+also where the session reads the program's **line mode** (`line_mode` —
+`ICANON`, `ECHO`, `OPOST`): the pair shares one line discipline on Linux and
+the BSDs, so no slave handle is kept for it. The writer opens one to ask what
+has been read (`InputQueue`) and closes it before it types on: held through a
+write, it would hide from the reader that everyone let go of the terminal.
 
 The child must make the slave its **controlling terminal**, or a `/dev/tty`
 prompt (`sudo`, `ssh`) would find no terminal at all. That needs

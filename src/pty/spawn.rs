@@ -134,8 +134,9 @@ pub struct PtyProcess {
     /// The session leader — `id()` is also its process group's and session's.
     pub child: Child,
     /// The terminal's master side: the program's output is read from it, its
-    /// input written to it. Reads end in `EIO` once the last process holding
-    /// the terminal lets go — the end of the stream.
+    /// input written to it. A read ends in `EIO` while no process has the
+    /// terminal open, which is not always the end of the program
+    /// (`docs/tools/bash-tools.md` *When the output ends*).
     pub master: std::fs::File,
 }
 
@@ -268,9 +269,9 @@ const READ_POLL: std::time::Duration = std::time::Duration::from_micros(250);
 
 /// A terminal's **input queue** — what has been typed into it and not yet
 /// read — asked of its slave side, opened for the question alone: a slave
-/// kept open would keep the master from reading end-of-stream when the
-/// session's processes let go of it. What paces typed keys at the rate the
-/// program reads them (`crate::background`).
+/// kept open would hide from the thread reading the master that the
+/// session's processes let go of it, which an exit begins with. What paces
+/// typed keys at the rate the program reads them (`crate::background`).
 #[cfg(unix)]
 #[derive(Debug)]
 pub struct InputQueue(rustix::fd::OwnedFd);
@@ -434,20 +435,26 @@ pub fn type_bytes(master: &mut std::fs::File, over: &Over, bytes: &[u8]) -> std:
 }
 
 /// Wait until the terminal behind `master` takes more input — an error when
-/// nobody is left to read it: it takes none and nobody has it open any more,
-/// or its session is over.
+/// nobody is left to read it: its session is over, or where that is not
+/// heard, it takes none and nobody has it open any more.
+///
+/// Nobody having it open is no end where the session's is heard: a program
+/// of it may open it again (`docs/tools/bash-tools.md` *When the output
+/// ends*). It is held open from here while there is no room, since the wait
+/// would return at once for as long as nobody has it.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn wait_for_room(master: &std::fs::File, over: &Over) -> std::io::Result<()> {
     use rustix::event::PollFlags;
+    let mut held = None;
     loop {
         let (seen, is_over) = over.wait_for(master, PollFlags::OUT)?;
-        let gone = seen.intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL);
-        if is_over || (gone && !seen.contains(PollFlags::OUT)) {
-            return Err(std::io::ErrorKind::BrokenPipe.into());
-        }
-        if seen.contains(PollFlags::OUT) {
+        if !is_over && seen.contains(PollFlags::OUT) {
             return Ok(());
         }
+        if is_over || held.is_some() || !over.is_told() {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        held = Some(open_slave(master)?);
     }
 }
 
@@ -549,9 +556,13 @@ fn open_terminal() -> std::io::Result<(std::os::fd::OwnedFd, std::os::fd::OwnedF
 
 /// The slave side of `master`: Linux opens it straight off the master
 /// (`TIOCGPTPEER` — no path, so no race over who opens it); elsewhere, or on
-/// a kernel older than 4.13, by the path `ptsname` names.
+/// a kernel older than 4.13, by the path `ptsname` names. While it is kept
+/// open the master reads no end, whoever of a session lets go of it.
+///
+/// # Errors
+/// The system will not open it.
 #[cfg(unix)]
-fn open_slave(master: &std::os::fd::OwnedFd) -> std::io::Result<std::os::fd::OwnedFd> {
+pub(crate) fn open_slave(master: &impl std::os::fd::AsFd) -> std::io::Result<std::os::fd::OwnedFd> {
     #[cfg(target_os = "linux")]
     {
         use rustix::pty::OpenptFlags;
@@ -703,6 +714,40 @@ mod tests {
             "raw through and through, the way a relay holds it"
         );
         crate::subprocess::kill_process_group(&mut session.child);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn typing_goes_on_after_everyone_let_go_of_the_terminal() {
+        // More than a terminal takes ahead (some 20 KB), for a program that
+        // sent its streams elsewhere and opens `/dev/tty` a while later.
+        use rustix::event::PollFlags;
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let mut session = spawn(
+            test_detach_helper(),
+            &format!(
+                "stty -echo; cd '{}'; exec </dev/null >/dev/null 2>&1; \
+                 until [ -e go ]; do sleep 0.01; done; \
+                 head -c 100000 </dev/tty | wc -c >count",
+                dir.path().display()
+            ),
+        )
+        .expect("spawns");
+        let over = Over::of(&mut session.child);
+        let none = PollFlags::empty();
+        let (seen, _) = over.wait_for(&session.master, none).expect("waits");
+        assert!(seen.contains(PollFlags::HUP), "nobody has it open");
+        let typed = std::thread::scope(|scope| {
+            let lines = format!("{:099}\n", 0).repeat(1_000);
+            let master = &mut session.master;
+            let typing = scope.spawn(move || type_bytes(master, &over, lines.as_bytes()));
+            std::fs::write(dir.path().join("go"), "").expect("writes");
+            typing.join().expect("types")
+        });
+        assert!(typed.is_ok(), "{typed:?}");
+        let _ = session.child.wait();
+        let count = std::fs::read_to_string(dir.path().join("count")).expect("counted");
+        assert_eq!(count.trim(), "100000");
     }
 
     /// A session running `command` that has printed `ready`, and its output.

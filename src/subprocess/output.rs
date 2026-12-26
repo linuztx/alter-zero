@@ -60,6 +60,12 @@ impl Over {
         Self::default()
     }
 
+    /// Will it be heard that the command is over?
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    pub(crate) fn is_told(&self) -> bool {
+        self.signal.is_some()
+    }
+
     /// Wait until `file` has one of `events`, or has ended, or the command is
     /// over: what the file has, and whether the command is over.
     ///
@@ -98,6 +104,17 @@ impl Over {
                 Ok((seen, true)) if seen.is_empty()
             )
     }
+
+    /// Wait for more on `terminal`: `false` once all it shows is read and
+    /// everyone has let go of it, or the command is over. It may be open again
+    /// by the time it is read, and a read with nothing to read would wait on,
+    /// deaf to the end of the command.
+    #[cfg(unix)]
+    fn more_on(&self, terminal: &impl std::os::fd::AsFd) -> bool {
+        use rustix::event::PollFlags;
+        self.wait_for(terminal, PollFlags::IN)
+            .is_ok_and(|(seen, _)| seen.contains(PollFlags::IN))
+    }
 }
 
 /// Read what `child` prints, its two pipes each on a thread of its own — so
@@ -124,17 +141,46 @@ pub fn read_output(child: &mut ShellChild) -> mpsc::Receiver<Vec<u8>> {
 /// Send what `output` holds to `tx` in chunks, until it ends — or the command
 /// is over, as far as `over` hears — or nobody takes them any more.
 #[cfg(unix)]
-pub(crate) fn forward(
-    output: impl Read + std::os::fd::AsFd,
-    over: &Over,
-    tx: &mpsc::SyncSender<Vec<u8>>,
-) {
+fn forward(output: impl Read + std::os::fd::AsFd, over: &Over, tx: &mpsc::SyncSender<Vec<u8>>) {
     send_chunks(output, |output| over.more(output), tx);
 }
 
 #[cfg(not(unix))]
-pub(crate) fn forward(output: impl Read, _over: &Over, tx: &mpsc::SyncSender<Vec<u8>>) {
+fn forward(output: impl Read, _over: &Over, tx: &mpsc::SyncSender<Vec<u8>>) {
     send_chunks(output, |_| true, tx);
+}
+
+/// Send what `terminal`, the master of a session's, shows to `tx` in chunks,
+/// until the session is over.
+///
+/// It reads as ended whenever everyone in the session has let go of it, and
+/// that need not be for good: a program whose streams all go elsewhere opens
+/// `/dev/tty` to ask for a password. So it is then held open from here until
+/// there is something to read again or the session is `over`. Not from the
+/// start, though: a session's exit begins with that same end, and an empty
+/// chunk tells the monitor to look for one at once, however long the session
+/// was quiet (`crate::background`). Where nothing tells of a session that is
+/// over, the end of its terminal does, as macOS takes the terminal from all
+/// who have it.
+#[cfg(unix)]
+pub(crate) fn forward_terminal(
+    terminal: &std::fs::File,
+    over: &Over,
+    tx: &mpsc::SyncSender<Vec<u8>>,
+) {
+    if over.signal.is_none() {
+        forward(terminal, over, tx);
+        return;
+    }
+    loop {
+        send_chunks(terminal, |terminal| over.more_on(terminal), tx);
+        let Ok(_held) = crate::pty::spawn::open_slave(terminal) else {
+            return;
+        };
+        if tx.send(Vec::new()).is_err() || !over.more_on(terminal) {
+            return;
+        }
+    }
 }
 
 /// [`forward`], with `more` waiting for what there is to read.
@@ -280,6 +326,63 @@ mod tests {
         rest_of_output(rx, |chunk| taken.extend_from_slice(chunk));
         assert_eq!(taken.len(), 4_000_003);
         assert!(taken.windows(3).any(|three| three == b"end"));
+    }
+
+    /// A session running `command`, and what hears that it is over.
+    #[cfg(target_os = "linux")]
+    fn session(command: &str) -> (crate::pty::spawn::PtyProcess, Over) {
+        let helper = crate::subprocess::test_detach_helper();
+        let mut session = crate::pty::spawn::spawn(helper, command).expect("starts");
+        let over = Over::of(&mut session.child);
+        (session, over)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_terminal_is_read_on_after_everyone_let_go_of_it() {
+        // `nohup ssh-keygen …`, or a script that sends all it prints to a log
+        // and then asks on `/dev/tty`: for a while nobody in the session has
+        // its terminal open, which reads as the end of it. Each time the
+        // monitor is knocked, since it may be the exit that is near.
+        const LONG: Duration = Duration::from_secs(10);
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let (mut session, over) = session(&format!(
+            "exec </dev/null >/dev/null 2>&1; cd '{}'; \
+             for n in 1 2; do until [ -e ask$n ]; do sleep 0.01; done; \
+             printf 'Passphrase %s: ' $n >/dev/tty; done; sleep 300",
+            dir.path().display()
+        ));
+        let (tx, rx) = mpsc::sync_channel(OUTPUT_QUEUE_CHUNKS);
+        let terminal = session.master.try_clone().expect("a handle");
+        std::thread::spawn(move || forward_terminal(&terminal, &over, &tx));
+        let next = || rx.recv_timeout(LONG).expect("read on");
+        assert_eq!(next(), b"", "a knock, as the streams were let go of");
+        for n in [1, 2] {
+            std::fs::write(dir.path().join(format!("ask{n}")), "").expect("asks");
+            assert_eq!(next(), format!("Passphrase {n}: ").as_bytes());
+            assert_eq!(next(), b"", "and again, as `/dev/tty` was");
+        }
+        crate::subprocess::kill_process_group(&mut session.child);
+        assert_eq!(
+            rx.recv_timeout(LONG),
+            Err(mpsc::RecvTimeoutError::Disconnected),
+            "the end of the session is the end of the reading"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_terminal_nobody_has_open_is_not_read() {
+        // It may be open again by the time it is, for the thread that types
+        // into it to say one, and the read then waits, deaf to the end of the
+        // session.
+        let (mut session, over) = session("echo there; exec </dev/null >/dev/null 2>&1; sleep 300");
+        assert!(over.more_on(&session.master), "what was printed");
+        let mut chunk = [0; 64];
+        let read = session.master.read(&mut chunk).expect("reads");
+        assert_eq!(&chunk[..read], b"there\r\n");
+        assert!(!over.more_on(&session.master), "and nothing after it");
+        crate::subprocess::kill_process_group(&mut session.child);
     }
 
     #[cfg(unix)]

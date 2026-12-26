@@ -139,6 +139,11 @@ release heading when a version is cut.
   good: the agent took the command for one still running. It is told within
   seconds now, as it is of any other question.
 
+- **A question on a terminal that nothing had open is seen.** A command whose
+  output all goes to a file, `nohup ssh-keygen …` for one, opens the terminal
+  again to ask for a passphrase, but the app had stopped reading it: the agent
+  saw a command at work, and one that printed much there never ended.
+
 - **A program that ends without reading its input is let go of.** When it had
   been typed more than about 20 KB, the app kept its terminal and two threads
   until you quit.

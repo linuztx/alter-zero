@@ -91,7 +91,7 @@ mod output;
 #[cfg(windows)]
 mod windows;
 #[cfg(unix)]
-pub(crate) use self::output::forward;
+pub(crate) use self::output::forward_terminal;
 pub use self::output::{Over, read_output, rest_of_output};
 #[cfg(windows)]
 pub use self::windows::{ShellChild, spawn_program_with};
