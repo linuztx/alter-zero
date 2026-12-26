@@ -2214,10 +2214,7 @@ impl MonitorHandle {
     fn send_lines(&self, chunk: &[u8], lines: &mut OutputLines) {
         lines.fold.feed(chunk);
         let settled = lines.fold.take_settled();
-        // Whole lines never hold a value back: one that ends with the text
-        // ends there, whatever comes next.
-        let whole = settled.ends_with('\n');
-        self.send_output(settled, &mut lines.held, whole);
+        self.send_output(settled, &mut lines.held, false);
     }
 
     /// The output is over: the line left unfinished.
@@ -2225,16 +2222,20 @@ impl MonitorHandle {
         self.send_output(lines.fold.finish(), &mut lines.held, true);
     }
 
-    /// Send the event loop the next piece of the output, redacted: `whole`,
-    /// or with more of its last line to come, whose end `held` keeps while a
-    /// value may go on in it (docs/slash-commands/secrets.md).
-    fn send_output(&self, text: String, held: &mut crate::secrets::StreamRedactor, whole: bool) {
+    /// Send the event loop the next piece of the output, redacted. Its end is
+    /// `held` back while a value may go on from there, in the next part of a
+    /// long line or on the next line, until the output is `over`
+    /// (docs/slash-commands/secrets.md). A line that merely ends in a letter
+    /// or two of a value is not kept waiting for the next.
+    fn send_output(&self, text: String, held: &mut crate::secrets::StreamRedactor, over: bool) {
         let chunk = match &self.registry.secrets {
             None => text,
             Some(secrets) => secrets.with(|store| {
                 let mut chunk = held.push(store, &text);
-                if whole {
+                if over {
                     chunk.push_str(&held.finish(store));
+                } else if text.ends_with('\n') {
+                    chunk.push_str(&held.show_short());
                 }
                 chunk
             }),
@@ -2257,7 +2258,7 @@ impl MonitorHandle {
 #[derive(Default)]
 struct OutputLines {
     fold: crate::pty::fold::Fold,
-    /// The end of a part, where a secret's value may go on in the next.
+    /// The end of what was sent, where a secret's value may go on in the next.
     held: crate::secrets::StreamRedactor,
 }
 
@@ -3636,6 +3637,50 @@ mod tests {
         assert!(parts > 4, "in parts, as it came: {parts}");
         let hidden = line.replace("hunter22", "<secret:ROOT_PASSWORD>");
         assert!(sent == format!("one\n{hidden}\nlast hunt"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_value_over_two_lines_is_hidden_however_they_come() {
+        // A script that prints a key line by line, on a pipe: each line comes
+        // on its own, and neither holds the value.
+        let mut secrets = test_secrets().snapshot();
+        secrets
+            .apply(&crate::secrets::SecretDraft {
+                original: None,
+                name: "KEY".into(),
+                value: Some(crate::secrets::SecretValue::new("one-two-three-four")),
+                context: String::new(),
+            })
+            .unwrap();
+        let (reg, mut rx) = registry();
+        let io = Arc::new(SessionIo::new(false));
+        io.announce();
+        let monitor = MonitorHandle {
+            registry: reg.with_secrets(crate::secrets::SecretRegistry::new(secrets)),
+            id: "lines".into(),
+            io,
+            input: None,
+            terminal: None,
+        };
+        let (mut lines, mut screen) = (OutputLines::default(), ScreenPacer::default());
+        let mut sent = |bytes: &[u8]| {
+            monitor.absorb(bytes, &mut lines, None, &mut screen);
+            let mut sent = String::new();
+            while let Ok(BgEvent::Output { chunk, .. }) = rx.try_recv() {
+                sent.push_str(&chunk);
+            }
+            sent
+        };
+        assert_eq!(sent(b"key:\none-two-\n"), "key:\n");
+        assert_eq!(sent(b"three-four\nready\n"), "<secret:KEY>\nready\n");
+        // Every other line comes as it ends, a letter like the value's first
+        // at its end or not.
+        assert_eq!(
+            sent(b"listening on localhost:3000, no\n"),
+            "listening on localhost:3000, no\n"
+        );
+        assert_eq!(sent(b"go\n"), "go\n");
     }
 
     #[cfg(unix)]

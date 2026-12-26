@@ -568,7 +568,9 @@ and says how many lines it left out. Like the background shell's output
 and completion notice, the byte cut advances to a UTF-8 boundary before
 searching for a newline (`report::tail_start`). A line that begins right at the
 cut is kept, and a last line too long to keep whole keeps its last whole
-characters, whether or not a line break finishes it.
+characters, whether or not a line break finishes it, under a line that counts
+the others: `[… 1536 characters omitted]`. What was printed before a full-screen
+program took over is kept to 16 KB the same way, and counted too.
 
 The transcript holds 8,192 columns of a line (`MAX_LINE_CHARS`). It dropped
 what came after them, from the report and from the session's log alike, and

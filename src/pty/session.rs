@@ -967,6 +967,7 @@ impl SessionIo {
             // one, so nothing is shown twice.
             Some(screen) if screen.alternate() => View::Screen {
                 before: update.text,
+                omitted: update.omitted_lines,
                 snapshot: screen.snapshot(),
             },
             // A program drawing on the main screen (`clear`, a `watch`-style
@@ -974,6 +975,7 @@ impl SessionIo {
             // already holds the recent lines.
             Some(screen) if screen_view => View::Screen {
                 before: String::new(),
+                omitted: 0,
                 snapshot: screen.snapshot(),
             },
             _ => View::Lines {

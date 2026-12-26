@@ -59,6 +59,10 @@ release heading when a version is cut.
   held only the line's first 8,192 characters. It now reads both ends with a
   count of what is missing between them, and the log holds the whole line.
 
+- **A stored secret printed over two lines stays hidden.** Where a background
+  command on Windows, or anywhere without a terminal, printed the lines one by
+  one, the ↓ manager and the notice when it ended showed the value.
+
 - **Output with no line break at its end is read in zsh and fish.** In a shell
   the agent had open, `cat api.json` or a `curl` whose answer ends without one
   came back as if it had printed nothing, because the shell's next prompt was

@@ -92,6 +92,21 @@ fn redact_text<'t>(store: &SecretStore, text: &'t str, truncated: bool) -> Cow<'
     }
 }
 
+/// The next `settled` piece of a running command's output, redacted the way
+/// [`redact_text`] redacts a whole one: a line that is cut in two is, by the
+/// mark that says so, whole in one piece.
+fn redact_settled(store: &SecretStore, stream: &mut StreamRedactor, text: &str) -> String {
+    let mut out = String::new();
+    let mut from = 0;
+    for cut in crate::pty::fold::line_cuts(text) {
+        out.push_str(&stream.push(store, &text[from..cut.start]));
+        out.push_str(&stream.cut(store));
+        out.push_str(&store.redact(&text[cut.clone()]));
+        from = cut.end;
+    }
+    out + &stream.push(store, &text[from..])
+}
+
 /// A permission request built from an expanded call, redacted before
 /// anything reads it: the target, the preview body and the detail line —
 /// so the prompt, the allowlist and the auto-mode classifier see the
@@ -143,11 +158,9 @@ pub fn run_with_secrets(
             // decided: it shows ahead of the live rows, masked when it is a
             // long enough piece of a value, until the next report decides it.
             let (settled, live) = secrets.with(|store| {
-                let settled = stream.push(store, settled);
-                let live = store
-                    .redact_cut_tail(&format!("{}{live}", stream.held()))
-                    .into_owned();
-                (settled, live)
+                let settled = redact_settled(store, &mut stream, settled);
+                let live = format!("{}{live}", stream.held());
+                (settled, redact_text(store, &live, true).into_owned())
             });
             on_output(ToolProgress::Screen {
                 settled: &settled,
@@ -315,6 +328,45 @@ mod tests {
             // The held piece rides the live rows — masked, never shown.
             assert!(!live.contains("sk-live-01"), "{live}");
         }
+    }
+
+    #[test]
+    fn a_running_line_cut_through_a_value_shows_neither_half_of_it() {
+        // A running program's line, too long to hold: the cell shows both
+        // its ends while it is still being written, and once it has ended.
+        let mark = "[… 3072 characters omitted]";
+        let row = format!("key: sk-live-012\n{mark}\n3456789, x: 1");
+        let hidden = format!("key: <secret:TOKEN>\n{mark}\n<secret:TOKEN>, x: 1");
+        let secrets = secrets();
+        let mut seen = Seen::default();
+        run_with_secrets(
+            Some(&secrets),
+            &call("bash", r#"{"command":"./serve"}"#),
+            &mut sink(&mut seen),
+            |_, on_output| {
+                for (settled, live) in [
+                    ("one\n", row.as_str()),
+                    (&format!("{row}\ntwo\n"), "sk-l"),
+                    // Too short a piece to give anything away; and one that
+                    // begins in the report before.
+                    ("9\nkey: sk-", ""),
+                    (&format!("live\n{mark}\n01\n"), ""),
+                ] {
+                    on_output(ToolProgress::Screen { settled, live });
+                }
+                ToolOutcome::ok("")
+            },
+        );
+        let owned = |settled: &str, live: &str| (settled.to_string(), live.to_string());
+        assert_eq!(
+            seen.screens,
+            [
+                owned("one\n", &hidden),
+                owned(&format!("{hidden}\ntwo\n"), "<secret:TOKEN>"),
+                owned("9\nkey: ", "sk-"),
+                owned(&format!("<secret:TOKEN>\n{mark}\n01\n"), ""),
+            ]
+        );
     }
 
     #[test]

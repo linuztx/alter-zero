@@ -79,8 +79,13 @@ pub enum View {
         at: String,
     },
     /// A full-screen program's current screen, under the lines printed
-    /// before it took over (`before` — empty when there were none).
-    Screen { before: String, snapshot: Snapshot },
+    /// before it took over (`before` — empty when there were none), of which
+    /// `omitted` were dropped unread.
+    Screen {
+        before: String,
+        omitted: usize,
+        snapshot: Snapshot,
+    },
     /// A command's whole output **as data** — tabs and trailing spaces as
     /// written, both ends kept past the cap (`pty::fold::HeadTail`,
     /// `docs/tools/bash-tools.md`): what a command that exits inside its own launch
@@ -286,16 +291,13 @@ fn body(view: &View) -> String {
     match view {
         View::Data { text } => text.clone(),
         View::Lines { text, omitted, .. } => {
-            let (kept, dropped) = keep_tail(text, SESSION_OUTPUT_MAX_BYTES);
-            let omitted = omitted + dropped;
-            if omitted == 0 {
-                kept.to_string()
-            } else {
-                let omitted = count(omitted, "earlier line");
-                format!("[… {omitted} not shown]\n{kept}")
-            }
+            printed_lines(text, *omitted, SESSION_OUTPUT_MAX_BYTES)
         }
-        View::Screen { before, snapshot } => {
+        View::Screen {
+            before,
+            omitted,
+            snapshot,
+        } => {
             let (rows, columns) = snapshot.size;
             let (line, column) = snapshot.cursor;
             // Where typing lands, quoted — or that nothing shows it.
@@ -314,14 +316,31 @@ fn body(view: &View) -> String {
                 screen.push('\n');
                 screen.push_str(&highlights_note(&snapshot.highlights));
             }
-            let (before, _) = keep_tail(before, SESSION_OUTPUT_MAX_BYTES / 2);
             if before.trim().is_empty() {
                 screen
             } else {
+                let before = printed_lines(before, *omitted, SESSION_OUTPUT_MAX_BYTES / 2);
                 format!("{before}\n{screen}")
             }
         }
     }
+}
+
+/// The end of `text` that fits in `max_bytes`, under a line that counts the
+/// lines above it, `omitted` more before `text` included — and, where the
+/// last line alone is too long, under one that counts what that lacks.
+fn printed_lines(text: &str, omitted: usize, max_bytes: usize) -> String {
+    let (kept, dropped, cut) = keep_tail(text, max_bytes);
+    let mut out = String::new();
+    if omitted + dropped > 0 {
+        let above = count(omitted + dropped, "earlier line");
+        out.push_str(&format!("[… {above} not shown]\n"));
+    }
+    if cut > 0 {
+        out.push_str(&super::fold::cut_mark(0, cut, None));
+        out.push('\n');
+    }
+    out + kept
 }
 
 /// What a screen highlights, under it: `[Highlighted: line 2 "banana"]` —
@@ -365,12 +384,20 @@ pub(crate) fn tail_start(text: &str, max_bytes: usize) -> usize {
         .map_or(cut, |nl| cut + nl + 1)
 }
 
-/// The tail of `text` that fits in `max_bytes`, and how many lines were
-/// left out in front of it.
-fn keep_tail(text: &str, max_bytes: usize) -> (&str, usize) {
+/// The tail of `text` that fits in `max_bytes`, how many lines were left out
+/// in front of it, and how many characters of its first line where that is
+/// cut. A mark for what a long line lacks stays with the end of the line,
+/// though that takes a few bytes more.
+fn keep_tail(text: &str, max_bytes: usize) -> (&str, usize, usize) {
+    let last_line = |text: &str| text.rfind('\n').map_or(0, |nl| nl + 1);
     let start = tail_start(text, max_bytes);
-    let dropped = text[..start].matches('\n').count();
-    (&text[start..], dropped)
+    let start = match text[..start].strip_suffix('\n').map(last_line) {
+        Some(above) if super::fold::line_cuts(&text[above..start]).next().is_some() => above,
+        _ => start,
+    };
+    let above = &text[..start];
+    let cut = above[last_line(above)..].chars().count();
+    (&text[start..], above.matches('\n').count(), cut)
 }
 
 /// Parse a report's first line back into its [`Frame`] — `None` for anything
@@ -602,22 +629,35 @@ mod tests {
 
     #[test]
     fn a_tail_cut_inside_a_character_preserves_the_next_line_or_the_last_line_end() {
-        assert_eq!(keep_tail("界界\nok", 4), ("ok", 1));
-        assert_eq!(keep_tail("界界", 4), ("界", 0));
+        assert_eq!(keep_tail("界界\nok", 4), ("ok", 1, 0));
+        assert_eq!(keep_tail("界界", 4), ("界", 0, 1));
     }
 
     #[test]
     fn a_tail_keeps_a_whole_line_that_begins_at_the_cut() {
-        assert_eq!(keep_tail("old\nabc\n", 4), ("abc\n", 1));
-        assert_eq!(keep_tail("old\nabc", 3), ("abc", 1));
+        assert_eq!(keep_tail("old\nabc\n", 4), ("abc\n", 1, 0));
+        assert_eq!(keep_tail("old\nabc", 3), ("abc", 1, 0));
+    }
+
+    #[test]
+    fn a_mark_stays_with_the_end_of_the_line_it_stands_in() {
+        // The end alone would read as a line of its own, and what a cut left
+        // of a secret's value there as nothing of one.
+        let mark = "[… 3072 characters omitted]\n";
+        let text = format!("one\nstart of it\n{mark}its end\ntwo");
+        for max in ["its end\ntwo".len(), "its end\ntwo".len() + 3] {
+            let kept = format!("{mark}its end\ntwo");
+            assert_eq!(keep_tail(&text, max), (kept.as_str(), 2, 0), "{max}");
+        }
+        assert_eq!(keep_tail(&text, "two".len()), ("two", 4, 0));
     }
 
     #[test]
     fn a_tail_keeps_the_end_of_a_long_last_line_that_is_finished() {
         // The line break that ends it is part of it: a tail that began after
         // it would be empty.
-        assert_eq!(keep_tail("old\nabcdef\n", 4), ("def\n", 1));
-        assert_eq!(keep_tail("界界\n", 5), ("界\n", 0));
+        assert_eq!(keep_tail("old\nabcdef\n", 4), ("def\n", 1, 3));
+        assert_eq!(keep_tail("界界\n", 5), ("界\n", 0, 1));
     }
 
     #[test]
@@ -649,9 +689,71 @@ mod tests {
     }
 
     #[test]
+    fn a_last_line_too_long_for_a_report_says_what_it_lacks() {
+        // Thai, with a vowel sign and a tone on every letter: nine bytes a
+        // column.
+        let line = format!("START{}END", "ที่".repeat(5_000));
+        let status = Status::Running {
+            waiting: Waiting::Input,
+        };
+        for (text, omitted, above) in [
+            (line.clone(), 0, ""),
+            (format!("one\n{line}"), 0, "[… 1 earlier line not shown]\n"),
+            (line.clone(), 3, "[… 3 earlier lines not shown]\n"),
+        ] {
+            let out = report(
+                "s1",
+                status,
+                &View::Lines {
+                    text,
+                    omitted,
+                    at: String::new(),
+                },
+            );
+            let rest = out
+                .strip_prefix(&format!("Running (session s1, waiting for input)\n{above}"))
+                .unwrap_or_else(|| panic!("{}", &out[..200.min(out.len())]));
+            let (mark, end) = rest.split_once('\n').expect("a mark on a line of its own");
+            assert!(end.ends_with("END") && line.ends_with(end));
+            assert!(end.len() <= SESSION_OUTPUT_MAX_BYTES);
+            let missing = line.chars().count() - end.chars().count();
+            assert_eq!(mark, format!("[… {missing} characters omitted]"));
+            // The mark says that the line was cut there: what may be left of
+            // a secret's value at the cut is masked (docs/slash-commands/secrets.md).
+            assert_eq!(super::super::fold::line_cuts(&out).count(), 1);
+        }
+    }
+
+    #[test]
+    fn a_full_screen_program_says_what_is_missing_above_its_screen() {
+        let printed: String = (0..4_000).map(|i| format!("line {i}\n")).collect();
+        let view = View::Screen {
+            before: printed.trim_end().to_string(),
+            omitted: 7,
+            snapshot: Snapshot {
+                rows: vec!["~".to_string()],
+                cursor: (1, 1),
+                size: (40, 120),
+                alternate: true,
+                highlights: Vec::new(),
+                cursor_text: None,
+                cursor_hidden: false,
+            },
+        };
+        let out = body(&view);
+        let (mark, rest) = out.split_once('\n').unwrap();
+        let (before, screen) = rest.split_once("\nScreen (").unwrap();
+        assert!(before.ends_with("line 3999"), "{before}");
+        assert!(screen.ends_with("\n~"));
+        let missing = 4_000 + 7 - before.lines().count();
+        assert_eq!(mark, format!("[… {missing} earlier lines not shown]"));
+    }
+
+    #[test]
     fn a_full_screen_program_shows_its_screen() {
         let view = View::Screen {
             before: String::new(),
+            omitted: 0,
             snapshot: Snapshot {
                 rows: vec!["~".to_string(), String::new(), "-- INSERT --".to_string()],
                 cursor: (1, 5),
@@ -679,6 +781,7 @@ mod tests {
     fn the_heading_quotes_the_cursors_line_or_says_it_is_hidden() {
         let screen = |cursor_text: Option<&str>, cursor_hidden| View::Screen {
             before: String::new(),
+            omitted: 0,
             snapshot: Snapshot {
                 rows: vec!["File Name to Write: notes.txt".to_string()],
                 cursor: (1, 30),
@@ -711,6 +814,7 @@ mod tests {
     fn menu(highlights: Vec<(u16, String)>) -> View {
         View::Screen {
             before: String::new(),
+            omitted: 0,
             snapshot: Snapshot {
                 rows: vec!["  apple".into(), "  banana".into(), "  cherry".into()],
                 cursor: (2, 3),
@@ -782,6 +886,7 @@ mod tests {
     fn an_empty_screen_says_so() {
         let view = View::Screen {
             before: String::new(),
+            omitted: 0,
             snapshot: Snapshot {
                 rows: Vec::new(),
                 cursor: (1, 1),
@@ -811,6 +916,7 @@ mod tests {
         // both, in the order they happened.
         let view = View::Screen {
             before: "hint: Waiting for your editor to close the file...".to_string(),
+            omitted: 0,
             snapshot: Snapshot {
                 rows: vec!["~".to_string()],
                 cursor: (1, 1),

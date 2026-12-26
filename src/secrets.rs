@@ -396,6 +396,8 @@ fn fit(text: &[u8], at: usize, value: &[u8], wraps: bool) -> Fit {
 struct Scanned<'t> {
     text: Cow<'t, str>,
     decided: usize,
+    /// How much of `text` comes before the first value replaced in it.
+    kept: usize,
     pending: Option<String>,
 }
 
@@ -714,16 +716,29 @@ impl SecretStore {
     /// characters that ends a value is masked as that value's placeholder.
     #[must_use]
     pub fn redact_piece<'a>(&self, text: &'a str, front: bool, tail: bool) -> Cow<'a, str> {
-        let left_behind = if front { self.value_end(text) } else { None };
-        let (name, from) = left_behind.map_or((None, 0), |(name, end)| (Some(name), end));
-        let rest = if tail {
-            self.redact_cut_tail(&text[from..])
-        } else {
-            self.redact(&text[from..])
+        let (end, text) = match front {
+            true => self.redact_cut_front(text),
+            false => (String::new(), text),
         };
-        match name {
-            Some(name) => Cow::Owned(placeholder(name) + &rest),
-            None => rest,
+        let rest = if tail {
+            self.redact_cut_tail(text)
+        } else {
+            self.redact(text)
+        };
+        if end.is_empty() {
+            rest
+        } else {
+            Cow::Owned(end + &rest)
+        }
+    }
+
+    /// The end of a value that a text whose start was cut off begins with, as
+    /// that value's placeholder — nothing where there is none — and the text
+    /// behind it, not redacted yet.
+    fn redact_cut_front<'a>(&self, text: &'a str) -> (String, &'a str) {
+        match self.value_end(text) {
+            Some((name, end)) => (placeholder(name), &text[end..]),
+            None => (String::new(), text),
         }
     }
 
@@ -766,6 +781,7 @@ impl SecretStore {
             return Scanned {
                 text: Cow::Borrowed(text),
                 decided: text.len(),
+                kept: text.len(),
                 pending: None,
             };
         }
@@ -773,6 +789,7 @@ impl SecretStore {
         let bytes = text.as_bytes();
         let mut out: Option<String> = None;
         let mut copied = 0;
+        let mut first = None;
         let mut i = 0;
         while i < text.len() {
             let mut hit = None;
@@ -788,6 +805,7 @@ impl SecretStore {
                         return Scanned {
                             text: finish_scan(out, text, copied, i),
                             decided: i,
+                            kept: first.unwrap_or(i),
                             pending: Some(secret.name.clone()),
                         };
                     }
@@ -795,6 +813,7 @@ impl SecretStore {
                 }
             }
             if let Some((secret, end)) = hit {
+                first = first.or(Some(i));
                 let buf = out.get_or_insert_with(|| String::with_capacity(text.len()));
                 buf.push_str(&text[copied..i]);
                 buf.push_str(&placeholder(&secret.name));
@@ -807,6 +826,7 @@ impl SecretStore {
         Scanned {
             text: finish_scan(out, text, copied, text.len()),
             decided: text.len(),
+            kept: first.unwrap_or(text.len()),
             pending: None,
         }
     }
@@ -963,16 +983,33 @@ fn expand_json(store: &SecretStore, value: &mut serde_json::Value) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StreamRedactor {
     held: String,
+    /// How much of it, from its start, was handed out all the same
+    /// ([`show_short`](Self::show_short)).
+    shown: usize,
+    /// The next piece begins behind a cut ([`cut`](Self::cut)).
+    behind_cut: bool,
 }
 
 impl StreamRedactor {
     /// Take the next piece: the decided text, redacted. What could still be
     /// the start of a value stays held.
     pub fn push(&mut self, store: &SecretStore, chunk: &str) -> String {
-        self.held.push_str(chunk);
-        let scanned = store.scan(&self.held, true);
+        if !self.behind_cut || chunk.is_empty() {
+            self.held.push_str(chunk);
+            return self.decide(store, true);
+        }
+        self.behind_cut = false;
+        let (end, chunk) = store.redact_cut_front(chunk);
+        end + &self.push(store, chunk)
+    }
+
+    /// Hand out what is decided of the text held back, redacted — all of it,
+    /// unless the value it could begin may still go on (`hold`).
+    fn decide(&mut self, store: &SecretStore, hold: bool) -> String {
+        let scanned = store.scan(&self.held, hold);
         let decided = scanned.decided;
-        let out = scanned.text.into_owned();
+        let out = scanned.text[self.shown.min(scanned.kept)..].to_string();
+        self.shown = self.shown.saturating_sub(decided);
         self.held.drain(..decided);
         out
     }
@@ -983,10 +1020,38 @@ impl StreamRedactor {
         &self.held
     }
 
+    /// What is held back, for a reader who would wait for it: the last letter
+    /// of a line may be the first of a value that goes on in the next. Too
+    /// short a piece to give a value away ([`MIN_SECRET_VALUE_CHARS`]) is
+    /// handed out, once, and stays held, so that the rest of a value behind
+    /// it is still redacted.
+    pub fn show_short(&mut self) -> String {
+        if self.held.trim_end().chars().count() >= MIN_SECRET_VALUE_CHARS {
+            return String::new();
+        }
+        let more = self.held[self.shown..].to_string();
+        self.shown = self.held.len();
+        more
+    }
+
+    /// A part of the text was left out here: the held text, redacted as the
+    /// end that it is ([`SecretStore::redact_cut_tail`]). What comes next is
+    /// redacted as the start that it is ([`SecretStore::redact_piece`]).
+    pub fn cut(&mut self, store: &SecretStore) -> String {
+        self.behind_cut = true;
+        let shown = std::mem::take(&mut self.shown);
+        let held = std::mem::take(&mut self.held);
+        let end = store.redact_cut_tail(&held);
+        if end == held {
+            held[shown..].to_string()
+        } else {
+            end.into_owned()
+        }
+    }
+
     /// The stream ended: the held text, redacted.
     pub fn finish(&mut self, store: &SecretStore) -> String {
-        let held = std::mem::take(&mut self.held);
-        store.redact(&held).into_owned()
+        self.decide(store, false)
     }
 }
 
@@ -1994,6 +2059,44 @@ mod tests {
         out.push_str(&stream.push(&secrets, "5 end"));
         out.push_str(&stream.finish(&secrets));
         assert_eq!(out, "id <secret:SHORT>5 end");
+    }
+
+    #[test]
+    fn a_short_start_of_a_value_can_be_shown_and_still_held() {
+        // A line that ends in the letter a long value begins with: the value
+        // may go on in the next line, and the reader waits for this one.
+        let secrets = store(&[("KEY", "sk-live-0123456789")]);
+        let mut stream = StreamRedactor::default();
+        assert_eq!(stream.push(&secrets, "all tests pass\n"), "all tests pas");
+        assert_eq!(stream.show_short(), "s\n");
+        assert_eq!(stream.show_short(), "", "once");
+        // It did not go on.
+        assert_eq!(stream.push(&secrets, "done\ns"), "done\n");
+        assert_eq!(stream.show_short(), "s");
+        // Here it does.
+        assert_eq!(stream.push(&secrets, "\nk-live-01"), "");
+        assert_eq!(stream.show_short(), "", "more of it than is shown");
+        assert_eq!(stream.push(&secrets, "23456789, x\n"), "<secret:KEY>, x\n");
+        // Of two starts one inside the other, the second is the value's.
+        let secrets = store(&[("KEY", "ababcdefghijkl")]);
+        assert_eq!(stream.push(&secrets, "aba\n"), "");
+        assert_eq!(stream.show_short(), "aba\n");
+        assert_eq!(stream.push(&secrets, "babcdefghijkl\n"), "<secret:KEY>\n");
+        // What was shown is not shown again where the text ends or is cut.
+        for (more, cut) in [("", ""), ("b", "b"), ("bab", "<secret:KEY>")] {
+            for ends in [true, false] {
+                let mut stream = StreamRedactor::default();
+                assert_eq!(stream.push(&secrets, "end a"), "end ");
+                assert_eq!(stream.show_short(), "a");
+                assert_eq!(stream.push(&secrets, more), "");
+                let rest = if ends {
+                    (stream.finish(&secrets), more)
+                } else {
+                    (stream.cut(&secrets), cut)
+                };
+                assert_eq!(rest.0, rest.1, "{more:?}");
+            }
+        }
     }
 
     #[test]
