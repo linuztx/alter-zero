@@ -53,6 +53,12 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Bash recognises more input prompts on Linux.** A wrapper shell could
+  hide a program waiting for input. The agent can now spot silent password
+  reads, refresh a quiet session's status and distinguish a busy child
+  behind a terminal relay from a prompt.
+  [Run things in the background](docs/guides/everyday-use.md#run-things-in-the-background)
+
 - **Stopping a Bash session releases its terminal.** A large paste or a
   child holding an output pipe could keep the session open. Linux also
   stops jobs left in other process groups of the same terminal session.

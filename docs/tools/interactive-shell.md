@@ -603,8 +603,14 @@ again.
 shape; the kernel knows. `/proc/PID/task/TID/syscall` names the system call a
 sleeping thread is blocked in, and for a read its first argument is the file
 descriptor, which `/proc/PID/fd/N` resolves to a path. So the monitor walks
-the session's process tree (`/proc/…/children`) and classifies every thread:
-blocked in `read` on the session's terminal — its `/dev/pts/N`, or
+the session's process tree and classifies every thread. On Linux kernels
+that expose `/proc/PID/task/TID/children`, it follows those lists directly.
+Where the kernel omits them, it builds a bounded index of parent PIDs from
+`/proc/PID/stat` once per walk. This also lets the foreground program and
+Node REPL checks see past a wrapper shell. An incomplete walk leaves the
+probe uncertain unless it sees a terminal read.
+
+A thread blocked in `read` on the session's terminal — its `/dev/pts/N`, or
 `/dev/tty`, where `ssh` and `git` read a password — is **reading**. Modern GNU
 `cat` can instead block in `splice`, copying terminal input into an internal
 pipe. The probe checks its input descriptor and wait channel
@@ -675,7 +681,11 @@ long as a server idles and its silence still ends a launch after
 back `Running` then, where a poll it could not read once made it a question
 half a second in. A process the probe may not inspect, or no `/proc` at all,
 is `Probe::Unknown`, which leaves the screen rules in charge, as `Polling`
-does. An answer read off the descriptors is
+does. A worker can become unreadable for a single sample as it exits,
+just before its parent prints the result. After a busy verdict the first
+blind sample keeps the wait open. A second blind sample restores the screen
+rules. Input, output or a confirmed terminal read takes effect immediately.
+An answer read off the descriptors is
 taken as read, though the thread may leave its wait while they are looked
 at: the next probe sees where it went. Doubting a wait that moved on — the
 probe once re-read the call and fell back to *may* when it had changed —
@@ -684,13 +694,20 @@ of times a second, a possible prompt again and again: a silent download
 behind `Downloading... ` read as waiting for input in three runs of nine.
 The files are readable only for the user's own processes, so
 `sudo` and everything it runs leave the probe blind: exactly where the relay
-rule above already applies. The monitor probes only a terminal a call is
-waiting on, once it has been quiet `PROBE_QUIET` (0.2 s), at most every
-`PROBE_INTERVAL` (0.2 s) — a handful of file reads — and any output or input
+rule above already applies. The monitor probes a terminal with a waiting call
+or an unseen prompt, once it has been quiet `PROBE_QUIET` (0.2 s), at most every
+`PROBE_INTERVAL` (0.2 s), and any output or input
 makes the verdict stale at once. The monitor records the session's activity
 epoch before reading the process tree and accepts the result only if that
 epoch is unchanged: output or input queued or delivered during the read
-cannot be overwritten by its older observation. (Ported from the alternative
+cannot be overwritten by its older observation. A list or a zero-second wait
+may run entirely between monitor polls. It samples a quiet terminal on demand
+outside the registry lock, using the same epoch check and CPU history as
+the monitor. A fresh history on each look would make a relay over a busy
+child look like a prompt on every check. This catches a silent
+read and clears a stale read that timed out without printing anything, while
+an idle background session still costs no periodic process walks.
+(Ported from the alternative
 design this one was compared against, *Compared with the terminal-sessions
 design*, below.)
 
@@ -707,6 +724,8 @@ of its own to settle on, so it rode out its whole timeout. Now a line read
 with echo off ends any call once the terminal has been quiet `PROMPT_QUIET`
 (0.5 s), as the kernel's read does, and the frame names it:
 `Running (session …, waiting for a password — only bashsend can type it)`.
+A confirmed read on that terminal with echo off counts even when the program
+printed nothing, including two consecutive silent `read -s` calls.
 The clause used to read `typed input is hidden`, which told the model why its
 answer would not echo but not who could give it one: a model that had no
 password told the user to "enter it in the terminal prompt" — a terminal the
@@ -1360,8 +1379,7 @@ Three of this design's choices were kept over it:
 - **A password prompt the terminal cannot show** — one that reads key by key
   to echo `*` for each (`sudo`'s `pwfeedback`) reads as `waiting for input`;
   one asked behind a relay (`sudo` inside `ssh`, a `docker run -it` shell)
-  sits on the relay's far terminal and is judged by the screen; one that
-  prints nothing before reading is a plain read to the probe; and a program
+  sits on the relay's far terminal and is judged by the screen; a program
   run as another user that turns echo off to swallow type-ahead, then goes
   quiet, reads as asking for a password — the probe that would veto it is
   blind there.

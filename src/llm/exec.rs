@@ -825,6 +825,10 @@ fn run_session(
     let end = if parts.is_empty() {
         // A bare kill has nothing to wait for before it; a bare wait waits.
         (!call.kill).then(|| {
+            #[cfg(target_os = "linux")]
+            if call.wait.is_zero() {
+                registry.refresh_input_status(id, &io);
+            }
             io.wait(
                 WaitKind::Wait,
                 since,
@@ -3160,6 +3164,87 @@ os.write(1, b"\n")'"#;
             listed.output
         );
         registry.kill_all();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn bashlist_and_zero_wait_refresh_quiet_background_readers() {
+        use crate::pty::probe::Probe;
+        for (command, stale, waiting) in [
+            ("sh -c 'echo ready; read value'; :", Probe::Unknown, true),
+            ("echo ready; sleep 30", Probe::Reading, false),
+        ] {
+            let (registry, _rx) = test_registry();
+            let executor = RealToolExecutor::new().with_background(registry.clone());
+            let launch = exec_with(
+                &executor,
+                "bash",
+                &serde_json::json!({"command": command, "wait": 0}).to_string(),
+            );
+            let id = launch.background.expect("backgrounded");
+            let io = registry.session(&id).expect("running").io;
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !io.screen_text().unwrap_or_default().contains("ready") {
+                assert!(Instant::now() < deadline, "never ready: {command}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            // Neither a silent read nor a timed read returning to work has
+            // to change the screen. Each check has to ask for itself.
+            io.quiet_for(Duration::from_secs(5));
+            io.set_probe(stale);
+            let listed = exec_with(&executor, BASH_LIST, "{}");
+            io.set_probe(stale);
+            let poll = exec_with(
+                &executor,
+                BASH_WAIT,
+                &serde_json::json!({"session_id": id, "wait": 0}).to_string(),
+            );
+            registry.kill_all();
+            assert_eq!(
+                listed.output.contains("waiting for input"),
+                waiting,
+                "{}",
+                listed.output
+            );
+            assert_eq!(
+                poll.output.contains("waiting for input"),
+                waiting,
+                "{}",
+                poll.output
+            );
+            assert!(poll.output.contains("ready"), "listing consumed the output");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn bash_identifies_silent_password_reads_even_after_an_answer() {
+        let (registry, _rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry.clone());
+        let first = exec_with(
+            &executor,
+            "bash",
+            r#"{"command":"read -s first; read -s second; echo done","wait":5}"#,
+        );
+        let id = session_of(&first.output);
+        let answer = |input: &str| {
+            exec_with(
+                &executor,
+                BASH_SEND,
+                &serde_json::json!({"session_id": id, "input": input}).to_string(),
+            )
+        };
+        let second = answer("one<Enter>");
+        let done = answer("two<Enter>");
+        registry.kill_all();
+        for prompt in [first, second] {
+            assert!(
+                prompt.output.contains("waiting for a password"),
+                "{}",
+                prompt.output
+            );
+        }
+        assert_eq!(done.output, "Exit code: 0\ndone");
     }
 
     #[cfg(unix)]

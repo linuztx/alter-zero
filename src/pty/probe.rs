@@ -792,6 +792,107 @@ pub fn is_session_terminal(target: &Path, terminal: &Path) -> bool {
 #[cfg(target_os = "linux")]
 const PROBE_MAX_TASKS: usize = 1024;
 
+/// Linux builds without CONFIG_CHECKPOINT_RESTORE omit every task's
+/// `children` file. On those kernels index the parent field of the process
+/// table once per walk. The index covers the host, so give unrelated
+/// processes room without letting a large host make the walk unbounded.
+#[cfg(target_os = "linux")]
+const MAX_PROC_ENTRIES: usize = 16_384;
+
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct Children {
+    by_parent: Option<std::collections::HashMap<u32, Vec<u32>>>,
+    incomplete: bool,
+}
+
+#[cfg(target_os = "linux")]
+impl Children {
+    fn new(root: &Path) -> Self {
+        // Ask about our own thread. A missing file on a thread being
+        // probed could just mean it exited in the middle of the walk.
+        let mut walk = Self::default();
+        if !matches!(root.join("thread-self/children").try_exists(), Ok(false)) {
+            return walk;
+        }
+        let index = walk.by_parent.insert(std::collections::HashMap::new());
+        let Ok(entries) = std::fs::read_dir(root) else {
+            walk.incomplete = true;
+            return walk;
+        };
+        for (i, entry) in entries.enumerate() {
+            if i >= MAX_PROC_ENTRIES {
+                walk.incomplete = true;
+                break;
+            }
+            let Ok(entry) = entry else {
+                walk.incomplete = true;
+                continue;
+            };
+            let Some(pid) = entry.file_name().to_str().and_then(|s| s.parse().ok()) else {
+                continue;
+            };
+            let stat = match std::fs::read(entry.path().join("stat")) {
+                Ok(stat) => stat,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => {
+                    walk.incomplete = true;
+                    continue;
+                }
+            };
+            // The parent (field 4) follows the state. Only the name can
+            // contain arbitrary bytes or parentheses.
+            let parent = String::from_utf8_lossy(&stat)
+                .rsplit_once(')')
+                .and_then(|(_, fields)| fields.split_whitespace().nth(1)?.parse().ok());
+            if let Some(parent) = parent {
+                index.entry(parent).or_default().push(pid);
+            } else {
+                walk.incomplete = true;
+            }
+        }
+        walk
+    }
+
+    /// The kernel lists a child under the particular thread that created
+    /// it. A stat line gives only its process, so take that list once.
+    fn take(&mut self, pid: u32, task: &Path) -> Vec<u32> {
+        if let Some(index) = &mut self.by_parent {
+            return index.remove(&pid).unwrap_or_default();
+        }
+        match std::fs::read_to_string(task.join("children")) {
+            Ok(children) => children
+                .split_whitespace()
+                .filter_map(|s| {
+                    let child = s.parse().ok();
+                    self.incomplete |= child.is_none();
+                    child
+                })
+                .collect(),
+            Err(_) => {
+                self.incomplete = true;
+                Vec::new()
+            }
+        }
+    }
+
+    fn in_group(&mut self, pid: u32, group: u32) -> Vec<u32> {
+        let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
+            return Vec::new();
+        };
+        tasks
+            .flatten()
+            .flat_map(|task| self.take(pid, &task.path()))
+            .filter(|child| {
+                std::fs::read(format!("/proc/{child}/stat"))
+                    .ok()
+                    .and_then(|stat| stat_group(&String::from_utf8_lossy(&stat)))
+                    == Some(group)
+            })
+            .collect()
+    }
+}
+
 /// What the processes of the tree rooted at `pid` are blocked in, with
 /// respect to the terminal at `terminal` (its `/dev/pts/N` path). `work` is
 /// what the last probe read of each process's CPU, which this one measures
@@ -803,6 +904,7 @@ pub fn probe(pid: u32, terminal: &Path, work: &mut Work) -> Probe {
         return Probe::Unknown;
     }
     let terminal = Terminal::of(terminal);
+    let mut children = Children::new(Path::new("/proc"));
     let mut samples = Vec::new();
     let mut blind = false;
     let mut todo = vec![(pid, None)];
@@ -811,9 +913,9 @@ pub fn probe(pid: u32, terminal: &Path, work: &mut Work) -> Probe {
         let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
             continue; // gone since it was listed
         };
-        let clock = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        let clock = std::fs::read(format!("/proc/{pid}/stat"))
             .ok()
-            .and_then(|stat| stat_clock(&stat));
+            .and_then(|stat| stat_clock(&String::from_utf8_lossy(&stat)));
         let mut threads = Vec::new();
         for task in tasks.flatten() {
             seen += 1;
@@ -835,17 +937,12 @@ pub fn probe(pid: u32, terminal: &Path, work: &mut Work) -> Probe {
                 Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => blind = true,
                 Err(_) => continue, // exited, or a zombie: waiting on nothing
             }
-            // A kernel without the `children` file hides the rest of the
-            // tree, and a busy parent says nothing of a child that reads.
-            match std::fs::read_to_string(dir.join("children")) {
-                Ok(children) => todo.extend(
-                    children
-                        .split_whitespace()
-                        .filter_map(|child| child.parse::<u32>().ok())
-                        .map(|child| (child, Some(pid))),
-                ),
-                Err(_) => blind = true,
-            }
+            todo.extend(
+                children
+                    .take(pid, &dir)
+                    .into_iter()
+                    .map(|child| (child, Some(pid))),
+            );
         }
         samples.push(ProcessSample {
             pid,
@@ -854,7 +951,7 @@ pub fn probe(pid: u32, terminal: &Path, work: &mut Work) -> Probe {
             threads,
         });
     }
-    let verdict = verdict(&samples, work, blind);
+    let verdict = verdict(&samples, work, blind || children.incomplete);
     *work = Work::of(&samples);
     verdict
 }
@@ -1083,12 +1180,7 @@ fn resolve_process_script(pid: u32, script: &str) -> Option<PathBuf> {
 #[cfg(target_os = "linux")]
 #[must_use]
 pub fn group_runs_node_repl(group: u32) -> bool {
-    let in_group = |pid: u32| {
-        std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .ok()
-            .and_then(|stat| stat_group(&stat))
-            == Some(group)
-    };
+    let mut children = Children::new(Path::new("/proc"));
     let mut pending = vec![group];
     let mut seen = 0;
     while let Some(pid) = pending.pop() {
@@ -1103,20 +1195,7 @@ pub fn group_runs_node_repl(group: u32) -> bool {
         }) {
             return true;
         }
-        let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
-            continue;
-        };
-        for children in tasks
-            .flatten()
-            .filter_map(|task| std::fs::read_to_string(task.path().join("children")).ok())
-        {
-            pending.extend(
-                children
-                    .split_whitespace()
-                    .filter_map(|child| child.parse::<u32>().ok())
-                    .filter(|&child| in_group(child)),
-            );
-        }
+        pending.extend(children.in_group(pid, group));
     }
     false
 }
@@ -1130,29 +1209,10 @@ pub fn group_runs_node_repl(group: u32) -> bool {
 #[cfg(target_os = "linux")]
 #[must_use]
 pub fn group_program(group: u32) -> Option<String> {
-    let in_group = |pid: u32| {
-        std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .ok()
-            .and_then(|stat| stat_group(&stat))
-            == Some(group)
-    };
+    let mut children = Children::new(Path::new("/proc"));
     let mut pid = group;
     for _ in 0..PROBE_MAX_DEPTH {
-        let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
-            break;
-        };
-        let child = tasks
-            .flatten()
-            .filter_map(|task| std::fs::read_to_string(task.path().join("children")).ok())
-            .flat_map(|children| {
-                children
-                    .split_whitespace()
-                    .filter_map(|child| child.parse::<u32>().ok())
-                    .collect::<Vec<_>>()
-            })
-            .filter(|&child| in_group(child))
-            .last();
-        match child {
+        match children.in_group(pid, group).pop() {
             Some(child) => pid = child,
             None => break,
         }
@@ -1168,6 +1228,87 @@ const PROBE_MAX_DEPTH: usize = 64;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn without_task_lists_each_child_is_found_once_by_its_parent() {
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for (pid, stat) in [
+            ("11", b"11 (wrap) S 10 10".as_slice()),
+            ("13", b"13 (reader) \xff) S 11 10"),
+            ("14", b"14 (other) S 1 14"),
+        ] {
+            fs::create_dir(root.join(pid)).unwrap();
+            fs::write(root.join(pid).join("stat"), stat).unwrap();
+        }
+        fs::create_dir(root.join("15")).unwrap(); // exited before stat
+        let mut children = Children::new(root);
+        assert_eq!(children.take(10, root), [11]);
+        assert!(children.take(10, root).is_empty(), "a second thread");
+        assert_eq!(children.take(11, root), [13]);
+        assert!(children.take(13, root).is_empty());
+        assert!(!children.incomplete);
+
+        fs::write(root.join("15/stat"), "unreadable").unwrap();
+        let mut partial = Children::new(root);
+        assert!(partial.incomplete);
+        assert_eq!(partial.take(11, root), [13], "retain known readers");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn task_lists_are_preferred_and_a_broken_list_leaves_the_probe_uncertain() {
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let task = root.join("thread-self");
+        fs::create_dir(&task).unwrap();
+        fs::write(task.join("children"), "11 12 ").unwrap();
+        let mut children = Children::new(root);
+        assert_eq!(children.take(10, &task), [11, 12]);
+        assert!(!children.incomplete);
+        fs::write(task.join("children"), "13 bad ").unwrap();
+        assert_eq!(children.take(10, &task), [13]);
+        assert!(children.incomplete);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_shell_wrapper_does_not_hide_its_foreground_repl() {
+        use std::io::{Read, Write};
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+
+        // A wrapper that cannot exec its last child. Give the child Node's
+        // argv without requiring Node, and wait for its own ready message.
+        let mut wrapper = Command::new("bash")
+            .args(["-c", "(exec -a node /bin/sh); :"])
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = wrapper.stdin.take().unwrap();
+        input.write_all(b"printf ready; read answer\n").unwrap();
+        let mut ready = [0; 5];
+        wrapper
+            .stdout
+            .take()
+            .unwrap()
+            .read_exact(&mut ready)
+            .unwrap();
+        let program = group_program(wrapper.id());
+        let repl = group_runs_node_repl(wrapper.id());
+        drop(input);
+        wrapper.wait().unwrap();
+        assert_eq!(ready, *b"ready");
+        assert_eq!(program.as_deref(), Some("sh"));
+        assert!(repl, "the foreground group's child runs the REPL");
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

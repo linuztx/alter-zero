@@ -131,7 +131,9 @@ simply no longer offers them.
   `/compact` or a `/resume` finds it without guessing. A session at a password
   prompt is listed with the report's own clause (`waiting for a password —
   only bashsend can type it`), so a model that learns of the prompt from the
-  list is told the same thing a report would tell it.
+  list is told the same thing a report would tell it. On Linux this list
+  and a zero-second `bashwait` refresh the status of quiet terminals. The
+  list leaves all unread output for the next report.
 
 Every result is the same small grammar: `Exit code: N`, `Running (session …)`
 with or without `waiting for input`, `Stopped (session …)`, and the output

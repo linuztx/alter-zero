@@ -1127,6 +1127,28 @@ impl BackgroundRegistry {
         }
     }
 
+    /// A list or a zero-second wait cannot rely on the monitor having
+    /// sampled a silent command. Never walk /proc under the registry lock.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn refresh_input_status(&self, id: &str, io: &SessionIo) {
+        let Some(epoch) = io.snapshot_probe_epoch() else {
+            return;
+        };
+        let (pid, terminal) = {
+            let inner = self.inner.lock().expect("registry lock");
+            let Some(task) = inner.tasks.get(id).filter(|task| !task.exited) else {
+                return;
+            };
+            let Some(terminal) = task.terminal.clone() else {
+                return;
+            };
+            (task.pgid, terminal)
+        };
+        if let Some(path) = crate::pty::spawn::terminal_path(&terminal) {
+            io.sample_probe(epoch, |work| crate::pty::probe::probe(pid, &path, work));
+        }
+    }
+
     /// Every running task as `(id, command)`, oldest id first — what an
     /// unknown-session error lists so the model can find the right one.
     #[must_use]
@@ -1197,11 +1219,18 @@ impl BackgroundRegistry {
         };
         let mut list: Vec<Listed> = tasks
             .into_iter()
-            .map(|(id, command, started, io)| Listed {
-                id,
-                command,
-                running_for: started.elapsed(),
-                waiting: Waiting::of(io.waiting(WaitKind::Input, io.mark()), io.password_prompt()),
+            .map(|(id, command, started, io)| {
+                #[cfg(target_os = "linux")]
+                self.refresh_input_status(&id, &io);
+                Listed {
+                    id,
+                    command,
+                    running_for: started.elapsed(),
+                    waiting: Waiting::of(
+                        io.waiting(WaitKind::Input, io.mark()),
+                        io.password_prompt(),
+                    ),
+                }
             })
             .collect();
         list.sort_by(|a, b| b.running_for.cmp(&a.running_for));
@@ -2082,7 +2111,6 @@ impl MonitorHandle {
                 pid,
                 terminal,
                 last: None,
-                work: crate::pty::probe::Work::default(),
             })
         }
         #[cfg(not(unix))]
@@ -2150,9 +2178,6 @@ struct Prober {
     terminal: PathBuf,
     /// When the last probe ran.
     last: Option<std::time::Instant>,
-    /// The CPU each process had used at the last probe, which the next one
-    /// measures work against ([`crate::pty::probe::Work`]).
-    work: crate::pty::probe::Work,
 }
 
 impl Prober {
@@ -2168,8 +2193,9 @@ impl Prober {
         }
         self.last = Some(std::time::Instant::now());
         let epoch = io.probe_epoch();
-        let probe = crate::pty::probe::probe(self.pid, &self.terminal, &mut self.work);
-        io.set_probe_for(epoch, probe);
+        io.sample_probe(epoch, |work| {
+            crate::pty::probe::probe(self.pid, &self.terminal, work)
+        });
     }
 }
 
@@ -3667,6 +3693,58 @@ mod tests {
             Err(mpsc::TryRecvError::Disconnected),
             "the reader's sender was the channel's last"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn successive_lists_see_a_busy_child_behind_a_relay() {
+        if !Command::new("script")
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+        {
+            return;
+        }
+        let (reg, _rx) = registry();
+        let launch = reg
+            .launch_tty(
+                r#"exec script -qfec 'printf "%s working" "$$"; while :; do :; done' /dev/null"#,
+                None,
+                None,
+                true,
+            )
+            .unwrap();
+        let io = launch.io;
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let pid = loop {
+            let text = io.screen_text().unwrap_or_default();
+            if let Some((pid, _)) = text.split_once(" working") {
+                break pid.trim().parse::<u32>().unwrap();
+            }
+            assert!(std::time::Instant::now() < deadline, "{text}");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        // A seen line disables the monitor's periodic prompt checks.
+        io.look(
+            &launch.task.id,
+            Status::Running {
+                waiting: Waiting::No,
+            },
+        );
+        io.quiet_for(Duration::from_secs(5));
+        let cpu = || {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+            crate::pty::probe::stat_clock(&stat).unwrap().cpu
+        };
+        let _first = reg.running();
+        let before = cpu();
+        while cpu() == before {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let listed = reg.running();
+        reg.kill_all();
+        assert_eq!(listed[0].waiting, Waiting::No);
     }
 
     #[cfg(unix)]

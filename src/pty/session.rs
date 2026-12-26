@@ -93,9 +93,19 @@ const STREAM_MAX_BYTES: usize = 64 * 1024;
 pub struct SessionIo {
     state: Mutex<IoState>,
     changed: Condvar,
+    /// CPU samples shared by the monitor and snapshot calls. A process
+    /// walk may take time, so it must never hold the output lock.
+    probes: Mutex<ProbeHistory>,
     /// What wakes the session's monitor out of its idle poll
     /// ([`SessionIo::wake_monitor`]), once the monitor has said how.
     monitor_wake: OnceLock<Box<dyn Fn() + Send + Sync>>,
+}
+
+#[derive(Default)]
+struct ProbeHistory {
+    work: super::probe::Work,
+    /// The previous sample saw a busy tree at this activity epoch.
+    busy_epoch: Option<u64>,
 }
 
 impl std::fmt::Debug for SessionIo {
@@ -261,6 +271,7 @@ impl SessionIo {
 
     fn with_waiters(tty: bool, waiters: usize) -> Self {
         Self {
+            probes: Mutex::default(),
             state: Mutex::new(IoState {
                 created: Instant::now(),
                 transcript: if tty {
@@ -597,6 +608,40 @@ impl SessionIo {
             && state.typing_calls == 0
             && state.last_activity().elapsed() >= PROBE_QUIET
             && (state.waiters > 0 || state.unseen_prompt_shape())
+    }
+
+    /// A snapshot call can finish before the monitor's next poll. Take
+    /// the activity epoch and check quiet together, even without a waiter.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn snapshot_probe_epoch(&self) -> Option<u64> {
+        let state = self.lock();
+        (state.screen.is_some()
+            && !state.finished
+            && state.typing_calls == 0
+            && state.last_activity().elapsed() >= settle::PROMPT_QUIET)
+            .then_some(state.probe_epoch)
+    }
+
+    /// Compare against the previous walk, whichever caller made it. Keep
+    /// concurrent samples ordered through publication of the verdict.
+    pub(crate) fn sample_probe(
+        &self,
+        epoch: u64,
+        sample: impl FnOnce(&mut super::probe::Work) -> Probe,
+    ) {
+        let mut history = self.probes.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.probe_epoch() != epoch {
+            return;
+        }
+        let probe = sample(&mut history.work);
+        // An exiting worker's syscall file can become unreadable just
+        // before its parent prints the result. Keep the last verdict for
+        // one blind sample only, and never across new input or output.
+        let was_busy = history.busy_epoch == Some(epoch);
+        history.busy_epoch = (probe == Probe::Idle).then_some(epoch);
+        if !(was_busy && probe == Probe::Unknown) {
+            self.set_probe_for(epoch, probe);
+        }
     }
 
     /// Record what the probe saw ([`super::probe::probe`]), waking a waiting
@@ -1183,9 +1228,13 @@ impl IoState {
     fn password_prompt(&self) -> bool {
         self.screen.is_some()
             && self.hidden_input
-            && self.seq > self.input_seq
-            && (self.probe == Probe::Reading || !self.answer_pending())
-            && !matches!(self.probe, Probe::Idle | Probe::Elsewhere)
+            && match self.probe {
+                Probe::Reading => true,
+                Probe::Idle | Probe::Elsewhere => false,
+                Probe::Unknown | Probe::Polling => {
+                    self.seq > self.input_seq && !self.answer_pending()
+                }
+            }
     }
 
     /// Has a submitted password received no visible answer yet? A line
@@ -2826,6 +2875,32 @@ mod tests {
     }
 
     #[test]
+    fn losing_a_busy_process_for_one_sample_does_not_end_the_wait() {
+        let io = SessionIo::new(true);
+        io.absorb(b"Compiling... ");
+        let sample = |probe| io.sample_probe(io.probe_epoch(), |_| probe);
+        // A worker can lose its readable syscall file during exit before
+        // its parent prints the summary. One blind sample is inconclusive.
+        sample(Probe::Idle);
+        sample(Probe::Unknown);
+        assert_eq!(io.lock().probe, Probe::Idle);
+        sample(Probe::Unknown);
+        assert_eq!(
+            io.lock().probe,
+            Probe::Unknown,
+            "persistent loss falls back"
+        );
+
+        sample(Probe::Idle);
+        sample(Probe::Reading);
+        assert_eq!(io.lock().probe, Probe::Reading, "a real read wins at once");
+        sample(Probe::Idle);
+        io.absorb(b"\r\nContinue? ");
+        sample(Probe::Unknown);
+        assert!(io.lock().awaiting_keys(), "new output discards old work");
+    }
+
+    #[test]
     fn a_probe_started_before_new_output_cannot_hide_its_question() {
         let io = SessionIo::new(true);
         io.absorb(b"Working...\r\n");
@@ -3130,6 +3205,22 @@ mod tests {
         );
         assert!(io.waiting(WaitKind::Wait, since));
         assert!(io.password_prompt());
+    }
+
+    #[test]
+    fn a_confirmed_hidden_read_needs_no_printed_prompt() {
+        let io = SessionIo::new(true);
+        io.set_line_mode(HIDDEN_LINE);
+        assert!(!io.password_prompt(), "a mode change alone asks nothing");
+        io.set_probe(Probe::Reading);
+        assert!(io.password_prompt(), "read -s with no output");
+        io.note_input(b"fixture\r");
+        assert!(!io.password_prompt(), "the answer is on its way");
+        assert!(io.lock().answer_pending());
+        io.set_probe(Probe::Reading);
+        assert!(io.password_prompt(), "a second silent hidden read");
+        io.set_line_mode(LINE_MODE);
+        assert!(!io.password_prompt(), "an ordinary read again");
     }
 
     #[test]

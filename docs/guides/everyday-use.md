@@ -231,6 +231,9 @@ footer counts it as `· 1 shell`.
   Press **x** in the list or details to stop the shell. This works even
   when the program has stopped reading a large paste. On Linux it also
   stops jobs left in the same terminal session when the shell exits.
+- On Linux the agent can check a quiet shell for input requests, even
+  when a command launches another program or asks for a password without
+  printing a prompt. Only the agent can type into that shell.
 - When it finishes, a line such as
   `● Background command "Run the dev server" completed (exit code 0)` says so,
   and the agent is told.
