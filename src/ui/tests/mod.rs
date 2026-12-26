@@ -698,11 +698,14 @@ pub(super) fn type_into(app: &mut App, text: &str) {
 /// The caret of a search-line picker `app` whose page on this terminal is
 /// `page` (plain rows) — painted in a region of the page's own height — sits
 /// on the search line, after `query`, never clamped onto a row of the list.
+/// With nothing typed it waits ahead of the field's suggestion.
 pub(super) fn assert_caret_on_search_line(app: &App, page: &[String], width: u16, query: &str) {
     let search = format!("  ❯ {query}");
     let row = page
         .iter()
-        .position(|t| t.trim_end() == search.trim_end())
+        .position(|t| {
+            t.trim_end() == search.trim_end() || query.is_empty() && t.starts_with(&search)
+        })
         .unwrap_or_else(|| panic!("the search line: {page:#?}"));
     let area = Rect::new(0, 0, width, u16::try_from(page.len()).expect("rows"));
     let col = u16::try_from(4 + crate::ui::wrap::cols(query)).expect("cols");

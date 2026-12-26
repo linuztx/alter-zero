@@ -7,8 +7,8 @@
 //! terminal keeps the shared compact picker's search, selection and controls.
 
 use super::model_view::{
-    RowStatus, StatusColumns, StatusListPage, StatusRow, model_placeholder_row, model_wrapped_rows,
-    search_field,
+    ListRows, RowStatus, StatusColumns, StatusListPage, StatusRow, model_placeholder_row,
+    model_wrapped_rows, search_field,
 };
 use super::theme::*;
 use super::wrap::cols;
@@ -163,6 +163,7 @@ pub(super) fn skills_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<
         .skill_menu_rows()
         .into_iter()
         .map(|row| StatusRow {
+            group: None,
             name: row.name,
             status: skills_value(row.enabled),
             title: row.typed,
@@ -180,7 +181,9 @@ pub(super) fn skills_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<
             name: names.max().unwrap_or(0),
             status: skills_value(false).cols(),
         },
-        max_rows: SETTINGS_MENU_MAX_ROWS,
+        listed: ListRows::fixed(SETTINGS_MENU_MAX_ROWS),
+        preview_cols: SKILLS_PREVIEW_MIN_COLS,
+        under_title: None,
         empty: skills_empty_lines(menu, width),
     }
     .lines(width, height)

@@ -107,12 +107,12 @@ fn mcp_is_on_until_a_directory_turns_it_off() {
     let s = SessionSettings::default();
     assert!(s.mcp, "MCP is on by default");
     assert!(s.mcp_active());
-    assert_eq!(s.value_text(SettingKey::Mcp, MANUAL), "true");
+    assert_eq!(s.value_text(SettingKey::Mcp, MANUAL), "on");
     assert_eq!(s.to_json().trim(), "{}");
     let mut off = s;
     assert!(off.cycle(SettingKey::Mcp));
     assert!(!off.mcp_active());
-    assert_eq!(off.value_text(SettingKey::Mcp, MANUAL), "false");
+    assert_eq!(off.value_text(SettingKey::Mcp, MANUAL), "off");
     let json = off.to_json();
     assert!(json.contains("\"mcp\": false"), "{json}");
     assert_eq!(SessionSettings::parse(&json), off);
@@ -168,7 +168,7 @@ fn a_tool_search_row_with_no_mcp_server_is_unavailable_and_keeps_its_value() {
     assert!(!s.is_available(SettingKey::ToolSearch, MANUAL));
     assert_eq!(
         s.value_text(SettingKey::ToolSearch, MANUAL),
-        format!("on{UNAVAILABLE_SUFFIX}")
+        UNAVAILABLE_LABEL
     );
     assert!(!s.cycle(SettingKey::ToolSearch), "unavailable rows refuse");
     assert_eq!(
@@ -231,10 +231,7 @@ fn an_mcp_row_with_no_servers_is_unavailable_and_keeps_its_preference() {
     s.availability.mcp = false;
     assert!(!s.is_available(SettingKey::Mcp, MANUAL));
     assert!(!s.mcp_active(), "the host's verdict wins");
-    assert_eq!(
-        s.value_text(SettingKey::Mcp, MANUAL),
-        format!("false{UNAVAILABLE_SUFFIX}")
-    );
+    assert_eq!(s.value_text(SettingKey::Mcp, MANUAL), UNAVAILABLE_LABEL);
     assert!(!s.cycle(SettingKey::Mcp), "unavailable rows refuse");
     assert!(s.mcp, "…and leave the value alone");
 }
@@ -285,7 +282,7 @@ fn verbose_output_is_off_so_reads_and_searches_collapse_by_default() {
     // directory's entry records.
     let s = SessionSettings::default();
     assert!(!s.verbose, "collapsed by default");
-    assert_eq!(s.value_text(SettingKey::Verbose, MANUAL), "false");
+    assert_eq!(s.value_text(SettingKey::Verbose, MANUAL), "off");
     assert_eq!(s.to_json().trim(), "{}");
     let mut on = s;
     assert!(on.cycle(SettingKey::Verbose));
@@ -320,7 +317,9 @@ fn a_cycled_verbose_row_is_what_the_directory_records() {
 }
 
 #[test]
-fn booleans_cycle_between_true_and_false() {
+fn a_switch_reads_on_or_off_and_goes_back_and_forth() {
+    // `Hide thinking  on`, not `true`: the words the family's switches take,
+    // and what Tool search and Terminal title already call their own ends.
     for key in [
         SettingKey::HideThinking,
         SettingKey::Verbose,
@@ -334,8 +333,8 @@ fn booleans_cycle_between_true_and_false() {
         assert_eq!(seen[0], seen[2], "{key:?} returns to where it started");
         assert_ne!(seen[0], seen[1], "{key:?} actually moved");
         assert!(
-            seen.iter().all(|v| v == "true" || v == "false"),
-            "{key:?} shows a boolean: {seen:?}"
+            seen.iter().all(|v| v == "on" || v == "off"),
+            "{key:?} is a switch: {seen:?}"
         );
     }
 }
@@ -438,14 +437,14 @@ fn the_permission_row_reads_the_mode_it_is_given_and_never_stores_one() {
 }
 
 #[test]
-fn the_permission_row_reads_disabled_and_unavailable_with_no_gate() {
+fn the_permission_row_is_unavailable_with_no_gate() {
     // ALTER_ZERO_PERMISSIONS=0 runs with no gate at all: App carries no mode,
     // so the row says so rather than pretending `manual` is in force.
     let s = SessionSettings::default();
     assert!(!s.is_available(SettingKey::PermissionMode, None));
     assert_eq!(
         s.value_text(SettingKey::PermissionMode, None),
-        format!("disabled{UNAVAILABLE_SUFFIX}")
+        UNAVAILABLE_LABEL
     );
     assert!(
         s.is_available(SettingKey::PermissionMode, MANUAL),
@@ -454,9 +453,10 @@ fn the_permission_row_reads_disabled_and_unavailable_with_no_gate() {
 }
 
 #[test]
-fn an_unavailable_checkpoint_row_shows_its_effective_value_not_the_stored_one() {
-    // The stored preference stays `true` (it applies again in a project the
-    // feature can serve), but this session's *effective* value is false.
+fn an_unavailable_checkpoint_row_says_so_whatever_is_stored() {
+    // The stored preference stays on (it applies again in a project the
+    // feature can serve), but nothing here can act on it, so the row says
+    // that and not `on`.
     let s = SessionSettings {
         checkpoints: true,
         availability: SettingAvailability {
@@ -476,7 +476,7 @@ fn an_unavailable_checkpoint_row_shows_its_effective_value_not_the_stored_one() 
     assert!(s.checkpoints, "the preference survives");
     assert_eq!(
         s.value_text(SettingKey::Checkpoints, MANUAL),
-        format!("false{UNAVAILABLE_SUFFIX}")
+        UNAVAILABLE_LABEL
     );
 }
 
@@ -503,7 +503,7 @@ fn an_unavailable_setting_says_so_and_refuses_to_cycle() {
     assert!(!s.is_available(SettingKey::Checkpoints, MANUAL));
     assert_eq!(
         s.value_text(SettingKey::Checkpoints, MANUAL),
-        format!("false{UNAVAILABLE_SUFFIX}")
+        UNAVAILABLE_LABEL
     );
     assert!(!s.cycle(SettingKey::Checkpoints));
     assert!(s.checkpoints, "the stored preference is left untouched");
@@ -816,10 +816,10 @@ fn the_telemetry_row_is_last_cycles_and_needs_a_config_home() {
     assert!(s.telemetry, "on by default");
     assert!(s.telemetry_active());
     assert_eq!(SettingKey::ALL.last(), Some(&SettingKey::Telemetry));
-    assert_eq!(s.value_text(SettingKey::Telemetry, MANUAL), "true");
+    assert_eq!(s.value_text(SettingKey::Telemetry, MANUAL), "on");
     assert!(s.cycle(SettingKey::Telemetry));
     assert!(!s.telemetry && !s.telemetry_active());
-    assert_eq!(s.value_text(SettingKey::Telemetry, MANUAL), "false");
+    assert_eq!(s.value_text(SettingKey::Telemetry, MANUAL), "off");
     assert!(s.cycle(SettingKey::Telemetry));
     assert!(s.telemetry, "a boolean: back on");
     s.availability.telemetry = false;
@@ -827,7 +827,7 @@ fn the_telemetry_row_is_last_cycles_and_needs_a_config_home() {
     assert!(!s.telemetry_active(), "a stored yes the host can't honour");
     assert_eq!(
         s.value_text(SettingKey::Telemetry, MANUAL),
-        format!("false{UNAVAILABLE_SUFFIX}"),
+        UNAVAILABLE_LABEL,
         "the effective value, not the stored one"
     );
     assert!(!s.cycle(SettingKey::Telemetry), "unavailable rows refuse");
@@ -869,10 +869,10 @@ fn the_update_check_row_sits_above_telemetry_cycles_and_needs_a_config_home() {
     let all = SettingKey::ALL;
     assert_eq!(all[all.len() - 2], SettingKey::UpdateCheck);
     assert_eq!(all.last(), Some(&SettingKey::Telemetry));
-    assert_eq!(s.value_text(SettingKey::UpdateCheck, MANUAL), "true");
+    assert_eq!(s.value_text(SettingKey::UpdateCheck, MANUAL), "on");
     assert!(s.cycle(SettingKey::UpdateCheck));
     assert!(!s.update_check && !s.update_check_active());
-    assert_eq!(s.value_text(SettingKey::UpdateCheck, MANUAL), "false");
+    assert_eq!(s.value_text(SettingKey::UpdateCheck, MANUAL), "off");
     assert!(s.cycle(SettingKey::UpdateCheck));
     assert!(s.update_check, "a boolean: back on");
     s.availability.update_check = false;
@@ -883,7 +883,7 @@ fn the_update_check_row_sits_above_telemetry_cycles_and_needs_a_config_home() {
     );
     assert_eq!(
         s.value_text(SettingKey::UpdateCheck, MANUAL),
-        format!("false{UNAVAILABLE_SUFFIX}")
+        UNAVAILABLE_LABEL
     );
     assert!(!s.cycle(SettingKey::UpdateCheck), "unavailable rows refuse");
     assert!(s.update_check, "…and leave the value alone");
@@ -929,10 +929,10 @@ fn the_show_tips_row_is_on_by_default_and_cycles_anywhere() {
     );
     assert!(s.is_available(SettingKey::Tips, MANUAL));
     assert!(s.is_available(SettingKey::Tips, None), "with no gate too");
-    assert_eq!(s.value_text(SettingKey::Tips, MANUAL), "true");
+    assert_eq!(s.value_text(SettingKey::Tips, MANUAL), "on");
     assert!(s.cycle(SettingKey::Tips));
     assert!(!s.tips);
-    assert_eq!(s.value_text(SettingKey::Tips, MANUAL), "false");
+    assert_eq!(s.value_text(SettingKey::Tips, MANUAL), "off");
     assert!(s.cycle(SettingKey::Tips));
     assert!(s.tips, "a boolean: back on");
 }
@@ -1036,15 +1036,13 @@ fn the_ask_timeout_persists_per_directory_and_its_override_never_sticks() {
 
 #[test]
 fn the_ask_timeout_row_follows_max_tool_calls() {
-    // Both say how a turn runs while nobody watches it — and the per-user
-    // rows keep the foot of the menu.
+    // Both say how a turn runs while nobody watches it.
     let all = SettingKey::ALL;
     let at = all
         .iter()
         .position(|k| *k == SettingKey::AskTimeout)
         .expect("listed");
     assert_eq!(all[at - 1], SettingKey::MaxToolCalls);
-    assert_eq!(all[at + 1], SettingKey::Tips);
 }
 
 // ===== the Animate mascot row (docs/screen/mascot-animation.md) =====
@@ -1058,7 +1056,7 @@ fn the_mascot_animates_until_a_directory_turns_it_off() {
     let s = SessionSettings::default();
     assert!(s.animate_mascot, "on by default");
     assert_eq!(SettingKey::AnimateMascot.label(), "Animate mascot");
-    assert_eq!(s.value_text(SettingKey::AnimateMascot, MANUAL), "true");
+    assert_eq!(s.value_text(SettingKey::AnimateMascot, MANUAL), "on");
     assert!(s.is_available(SettingKey::AnimateMascot, MANUAL));
     assert!(
         s.is_available(SettingKey::AnimateMascot, None),
@@ -1068,7 +1066,7 @@ fn the_mascot_animates_until_a_directory_turns_it_off() {
     let mut off = s;
     assert!(off.cycle(SettingKey::AnimateMascot));
     assert!(!off.animate_mascot);
-    assert_eq!(off.value_text(SettingKey::AnimateMascot, MANUAL), "false");
+    assert_eq!(off.value_text(SettingKey::AnimateMascot, MANUAL), "off");
     let json = off.to_json();
     assert!(json.contains("\"animate_mascot\": false"), "{json}");
     assert_eq!(SessionSettings::parse(&json), off);
@@ -1135,7 +1133,7 @@ fn a_conversation_is_titled_until_a_directory_turns_it_off() {
     let s = SessionSettings::default();
     assert!(s.thread_title, "on by default");
     assert_eq!(SettingKey::ThreadTitle.label(), "Thread title");
-    assert_eq!(s.value_text(SettingKey::ThreadTitle, MANUAL), "true");
+    assert_eq!(s.value_text(SettingKey::ThreadTitle, MANUAL), "on");
     assert!(s.is_available(SettingKey::ThreadTitle, MANUAL));
     assert!(
         s.is_available(SettingKey::ThreadTitle, None),
@@ -1145,7 +1143,7 @@ fn a_conversation_is_titled_until_a_directory_turns_it_off() {
     let mut off = s;
     assert!(off.cycle(SettingKey::ThreadTitle));
     assert!(!off.thread_title);
-    assert_eq!(off.value_text(SettingKey::ThreadTitle, MANUAL), "false");
+    assert_eq!(off.value_text(SettingKey::ThreadTitle, MANUAL), "off");
     let json = off.to_json();
     assert!(json.contains("\"thread_title\": false"), "{json}");
     assert_eq!(SessionSettings::parse(&json), off);
@@ -1286,7 +1284,6 @@ fn the_terminal_title_row_follows_thread_title_and_cycles_through_three_modes() 
     let key = SettingKey::TerminalTitle;
     assert_eq!(at(key), at(SettingKey::ThreadTitle) + 1);
     assert_eq!(key.label(), "Terminal title");
-    assert_eq!(at(SettingKey::ErrorRetry), at(key) + 1);
     assert_eq!(
         cycle_values(SessionSettings::default(), key, 3),
         ["thread + project", "thread only", "off", "thread + project"]
@@ -1305,10 +1302,7 @@ fn a_terminal_without_a_title_writer_keeps_its_saved_preference() {
     };
     let key = SettingKey::TerminalTitle;
     assert!(!s.is_available(key, MANUAL));
-    assert_eq!(
-        s.value_text(key, MANUAL),
-        format!("off{UNAVAILABLE_SUFFIX}")
-    );
+    assert_eq!(s.value_text(key, MANUAL), UNAVAILABLE_LABEL);
     assert!(!s.cycle(key));
     assert_eq!(s.terminal_title, TerminalTitleMode::Thread);
     assert!(s.is_available(SettingKey::ThreadTitle, MANUAL));
@@ -1351,7 +1345,7 @@ fn image_generation_is_on_until_a_directory_turns_it_off() {
     let s = SessionSettings::default();
     assert!(s.imagegen, "on by default");
     assert!(s.imagegen_active());
-    assert_eq!(s.value_text(SettingKey::ImageGen, MANUAL), "true");
+    assert_eq!(s.value_text(SettingKey::ImageGen, MANUAL), "on");
     assert_eq!(s.to_json().trim(), "{}", "the default writes nothing");
     let mut off = s;
     assert!(off.cycle(SettingKey::ImageGen));
@@ -1380,24 +1374,70 @@ fn image_generation_without_a_chatgpt_sign_in_is_unavailable_and_keeps_its_prefe
     assert!(!s.imagegen_active());
     assert_eq!(
         s.value_text(SettingKey::ImageGen, MANUAL),
-        format!("false{UNAVAILABLE_SUFFIX}")
+        UNAVAILABLE_LABEL
     );
     assert!(!s.cycle(SettingKey::ImageGen));
     assert!(s.imagegen);
 }
 
 #[test]
-fn only_the_image_generation_row_names_how_to_make_it_available() {
-    let reason = SettingKey::ImageGen.unavailable_reason().expect("a reason");
-    assert!(
-        reason.contains("ChatGPT") && reason.contains("/login"),
-        "{reason}"
-    );
-    for key in SettingKey::ALL {
-        if *key != SettingKey::ImageGen {
-            assert_eq!(key.unavailable_reason(), None, "{key:?}");
-        }
+fn a_row_that_can_be_unavailable_says_why_and_no_other_does() {
+    // The page puts the reason where the row's values would be, and the
+    // toast ends on it (docs/config/settings.md *Unavailable settings*).
+    let s = SessionSettings {
+        availability: SettingAvailability {
+            checkpoints: false,
+            hooks: false,
+            skills: false,
+            mcp: false,
+            native_tools: false,
+            imagegen: false,
+            images: false,
+            terminal_title: false,
+            telemetry: false,
+            update_check: false,
+        },
+        ..SessionSettings::default()
+    };
+    for &key in SettingKey::ALL {
+        let reason = key.unavailable_reason();
+        assert_eq!(
+            reason.is_some(),
+            !s.is_available(key, None),
+            "{key:?}: {reason:?}"
+        );
+        assert!(
+            reason.is_none_or(|reason| !reason.is_empty() && !reason.ends_with('.')),
+            "{key:?}: a clause, not a sentence: {reason:?}"
+        );
     }
+}
+
+#[test]
+fn a_reason_names_what_would_make_the_row_available() {
+    // Where that is something the user can do.
+    for (key, fix) in [
+        (SettingKey::ImageGen, "/login"),
+        (SettingKey::Hooks, "hooks.json"),
+        (SettingKey::Skills, "/skills"),
+        (SettingKey::Mcp, "/mcp"),
+        (SettingKey::ToolSearch, "/mcp"),
+        (SettingKey::PermissionMode, "ALTER_ZERO_PERMISSIONS"),
+        (SettingKey::Telemetry, "DO_NOT_TRACK"),
+        (SettingKey::UpdateCheck, "ALTER_ZERO_UPDATE_CHECK"),
+    ] {
+        let reason = key.unavailable_reason().expect("a reason");
+        assert!(reason.contains(fix), "{key:?}: {reason}");
+    }
+}
+
+#[test]
+fn a_refused_change_names_the_row_and_why() {
+    assert_eq!(
+        SettingKey::ImageGen.refusal(),
+        "Can't change Image generation: \
+         it needs a ChatGPT sign-in (/login, then Sign in with an account)"
+    );
 }
 
 #[test]
@@ -1429,4 +1469,232 @@ fn a_cycled_image_generation_row_is_what_the_directory_records() {
     file.record_value("/a", SettingKey::ImageGen, &live);
     assert!(!file.settings_for("/a").imagegen, "the cycled key is saved");
     assert!(file.settings_for("/b").imagegen);
+}
+
+// ===== the values a row offers (docs/config/settings.md *The shape*) =====
+
+/// What `key` offers in `s`, the value in force in brackets and the default
+/// one starred.
+fn strip(s: &SessionSettings, key: SettingKey) -> String {
+    s.choices(key, MANUAL)
+        .into_iter()
+        .map(|choice| {
+            let text = if choice.current {
+                format!("[{}]", choice.text)
+            } else {
+                choice.text
+            };
+            if choice.default {
+                format!("{text}*")
+            } else {
+                text
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn a_row_offers_its_values_in_order_with_the_one_in_force_and_the_default() {
+    let mut s = SessionSettings::default();
+    for (key, values) in [
+        (SettingKey::HideThinking, "[on]* off"),
+        (SettingKey::Verbose, "on [off]*"),
+        (SettingKey::ImageWidth, "60 80 [120]*"),
+        (
+            SettingKey::TerminalTitle,
+            "[thread + project]* thread only off",
+        ),
+        // The posture the session runs in, which is not the blob's to keep.
+        (SettingKey::PermissionMode, "[manual] edit auto* master"),
+        (SettingKey::AskTimeout, "5m [10m]* 20m 30m 1h never"),
+        (SettingKey::ErrorRetry, "0 1 2 [3]* 5 10"),
+        (SettingKey::Temperature, "[default]* 0.0 0.3 0.5 0.7 1.0"),
+        (SettingKey::AutoRecap, "5m 10m [30m]* 1h never"),
+        (SettingKey::ToolSearch, "[auto]* on off"),
+    ] {
+        assert_eq!(strip(&s, key), values, "{key:?}");
+    }
+    // A change moves the value in force and never the default.
+    assert!(s.cycle(SettingKey::HideThinking));
+    assert!(s.cycle(SettingKey::ImageWidth));
+    assert_eq!(strip(&s, SettingKey::HideThinking), "on* [off]");
+    assert_eq!(strip(&s, SettingKey::ImageWidth), "[60] 80 120*");
+}
+
+#[test]
+fn every_row_offers_distinct_values_with_one_in_force() {
+    let s = SessionSettings::default();
+    for &key in SettingKey::ALL {
+        let choices = s.choices(key, MANUAL);
+        let count = |keep: fn(&SettingChoice) -> bool| choices.iter().filter(|c| keep(c)).count();
+        assert!(choices.len() > 1, "{key:?} has something to change to");
+        assert_eq!(count(|c| c.current), 1, "{key:?}: {choices:?}");
+        assert_eq!(count(|c| c.default), 1, "{key:?}: {choices:?}");
+        let mut texts: Vec<&str> = choices.iter().map(|c| c.text.as_str()).collect();
+        texts.sort_unstable();
+        texts.dedup();
+        assert_eq!(texts.len(), choices.len(), "{key:?}: {choices:?}");
+    }
+}
+
+#[test]
+fn the_cycle_walks_the_values_in_the_order_the_row_offers_them() {
+    // Enter's cycle and the strip on screen are one list, so the lit value
+    // moves right with every press and comes back round at the end.
+    let s = SessionSettings::default();
+    for &key in SettingKey::ALL {
+        if key == SettingKey::PermissionMode {
+            continue;
+        }
+        let choices = s.choices(key, MANUAL);
+        let at = choices.iter().position(|c| c.current).expect("in force");
+        let expected: Vec<&str> = choices
+            .iter()
+            .cycle()
+            .skip(at)
+            .take(choices.len() + 1)
+            .map(|c| c.text.as_str())
+            .collect();
+        assert_eq!(cycle_values(s, key, choices.len()), expected, "{key:?}");
+    }
+    // Shift+Tab's cycle is the permission row's strip.
+    for (i, mode) in PermissionMode::ALL.iter().enumerate() {
+        let next = PermissionMode::ALL[(i + 1) % PermissionMode::ALL.len()];
+        assert_eq!(mode.cycled(), next);
+    }
+}
+
+#[test]
+fn a_value_the_menu_does_not_offer_leads_the_row_as_the_one_in_force() {
+    // `ALTER_ZERO_TEMPERATURE=0.42`, `ALTER_ZERO_ASK_TIMEOUT_SECS=90`: the
+    // session runs on it, so the strip shows it, ahead of the ones it
+    // offers and where → and Enter leave it for the first of them.
+    let s = SessionSettings {
+        temperature: Some(0.42),
+        ask_timeout_secs: 90,
+        ..SessionSettings::default()
+    };
+    assert_eq!(
+        strip(&s, SettingKey::Temperature),
+        "[0.4] default* 0.0 0.3 0.5 0.7 1.0"
+    );
+    assert_eq!(
+        strip(&s, SettingKey::AskTimeout),
+        "[1m 30s] 5m 10m* 20m 30m 1h never"
+    );
+}
+
+#[test]
+fn a_step_moves_one_value_either_way_and_stops_at_the_ends() {
+    let mut s = SessionSettings::default();
+    assert!(s.step(SettingKey::ErrorRetry, false));
+    assert_eq!(s.error_retry, 2, "back from 3");
+    for expected in [3, 5, 10] {
+        assert!(s.step(SettingKey::ErrorRetry, true));
+        assert_eq!(s.error_retry, expected);
+    }
+    assert!(!s.step(SettingKey::ErrorRetry, true), "nothing past 10");
+    assert_eq!(s.error_retry, 10, "…and it does not wrap to 0");
+    // A switch has two places, on before off.
+    assert!(!s.step(SettingKey::HideThinking, false), "on is its first");
+    assert!(s.hide_thinking);
+    assert!(s.step(SettingKey::HideThinking, true));
+    assert!(!s.hide_thinking);
+    assert!(!s.step(SettingKey::HideThinking, true), "off is its last");
+    assert!(!s.hide_thinking);
+}
+
+#[test]
+fn a_step_from_a_value_the_menu_does_not_offer_joins_the_row_at_its_front() {
+    let mut s = SessionSettings {
+        ask_timeout_secs: 90,
+        ..SessionSettings::default()
+    };
+    assert!(!s.step(SettingKey::AskTimeout, false), "it leads the row");
+    assert_eq!(s.ask_timeout_secs, 90);
+    assert!(s.step(SettingKey::AskTimeout, true));
+    assert_eq!(s.ask_timeout_secs, ASK_TIMEOUT_CHOICES[0]);
+}
+
+#[test]
+fn a_row_that_cannot_change_offers_nothing_and_takes_no_step() {
+    let mut s = SessionSettings::default();
+    s.availability.mcp = false;
+    assert_eq!(s.choices(SettingKey::Mcp, MANUAL), []);
+    assert!(!s.step(SettingKey::Mcp, true));
+    assert!(s.mcp, "the preference is untouched");
+    assert_eq!(s.choices(SettingKey::PermissionMode, None), []);
+    assert!(
+        !s.step(SettingKey::PermissionMode, true),
+        "the pure blob has no mode to move"
+    );
+}
+
+// ===== the groups the rows are listed under =====
+
+#[test]
+fn the_rows_are_listed_group_by_group() {
+    let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
+    for key in SettingKey::ALL {
+        let heading = key.group().label();
+        match groups.last_mut() {
+            Some((last, rows)) if *last == heading => rows.push(key.label()),
+            _ => groups.push((heading, vec![key.label()])),
+        }
+    }
+    assert_eq!(
+        groups,
+        [
+            (
+                "Display",
+                vec![
+                    "Hide thinking",
+                    "Verbose output",
+                    "Show images",
+                    "Image width",
+                    "Auto-resize images",
+                    "Animate mascot",
+                    "Thread title",
+                    "Terminal title",
+                ]
+            ),
+            (
+                "Agent",
+                vec![
+                    "Tools",
+                    "Permission mode",
+                    "Checkpoints",
+                    "Max tool calls",
+                    "Ask timeout",
+                    "Error retry",
+                    "Temperature",
+                ]
+            ),
+            (
+                "Context",
+                vec!["Auto compact", "Auto recap", "Project docs"]
+            ),
+            (
+                "Extensions",
+                vec!["Hooks", "Skills", "MCP", "Image generation", "Tool search"]
+            ),
+            ("App", vec!["Show tips", "Update check", "Telemetry"]),
+        ]
+    );
+}
+
+#[test]
+fn the_app_group_is_the_rows_that_are_the_users_own() {
+    // The three kept per user (`tips.json`, `update.json`, `telemetry.json`)
+    // hold in every directory; every other row is this directory's
+    // (docs/config/per-directory-state.md), and the page says which.
+    for key in SettingKey::ALL {
+        let own = matches!(
+            key,
+            SettingKey::Tips | SettingKey::UpdateCheck | SettingKey::Telemetry
+        );
+        assert_eq!(key.per_user(), own, "{key:?}");
+        assert_eq!(key.group() == SettingGroup::App, own, "{key:?}");
+    }
 }

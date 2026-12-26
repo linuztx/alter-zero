@@ -1061,12 +1061,12 @@ didn't — better evidence than the cell, which only shows what the TUI drew.
 ## Settings
 
 `/settings` gains a **Skills** row (`SettingKey::Skills`): on by default,
-`false` drops the tool and the listing at the next turn — the row reports
-`false (unavailable)` when no skill loaded, since there is nothing to turn on.
+`off` drops the tool and the listing at the next turn — the row reads
+`unavailable` when no skill loaded, since there is nothing to turn on.
 `ALTER_ZERO_SKILLS=0` seeds it off for the session. It is the session-wide
 switch; `/skills` is the per-skill one.
 
-`/settings` → **Tools** = `false` withdraws the whole tool set, `skill`
+`/settings` → **Tools** = `off` withdraws the whole tool set, `skill`
 included — so it withdraws the listing too. That is
 `SessionSettings::skills_offered`, the one gate the listing and the tool set
 share, and it is deliberately *not* `skills_active`: the **Skills** row keeps

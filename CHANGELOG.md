@@ -66,6 +66,16 @@ release heading when a version is cut.
   was still running when you quit, as `✘ stopped`.
   [Run things in the background](docs/guides/everyday-use.md#run-things-in-the-background)
 
+- **Settings you can read at a glance.** `/settings` lists its settings in
+  groups, nine rows at a time instead of five, and a switch says `✔ on` or
+  `◯ off` where it said `true` or `false`. Beside the list are the values the
+  highlighted setting can take, the one in force lit and the default marked.
+  You had to press **Enter** through them to find out. **←** and **→** move
+  along them. A setting you can't change here reads `unavailable` and says
+  why, and the line under the title says whether a change is saved for this
+  directory or for every one.
+  [Change settings](docs/guides/configuration.md#change-settings)
+
 ### Removed
 
 - **The `wave`, `dots`, `blocks`, `pulse` and `line` spinners.** If you had

@@ -126,17 +126,17 @@ dump "captured pane + scrollback (after a resize rebuild)" "$resized"
 expect_eq "$(grep -cxF "$CLAUSES146" <<<"$resized")" "1" "the resize rebuild did not paint the group as its one line"
 expect_lacks "$resized" -F "Read(about.py)" "the resize rebuild unfolded the group"
 
-# /settings → Verbose output → true: a cell per call again, at once.
+# /settings → Verbose output → on: a cell per call again, at once.
 type_text "$S146" "/settings"
 sleep 0.3
 keys "$S146" Enter
-wait_for 3 "$S146" -F "Type to search" || fail "/settings did not open"
+wait_for 3 "$S146" -F "Search by name or description" || fail "/settings did not open"
 type_text "$S146" "verbose"
-menu="$(wait_pane 3 "$S146" -E "→ Verbose output +false")" ||
-	fail "the Verbose output row does not read false in a session that never set it"
+menu="$(wait_pane 3 "$S146" -E "→ Verbose output +◯ off")" ||
+	fail "the Verbose output row does not read off in a session that never set it"
 dump "/settings filtered to the Verbose output row" "$menu"
 keys "$S146" Enter
-wait_for 3 "$S146" -F "Verbose output: true" || fail "no 'Verbose output: true' toast after Enter"
+wait_for 3 "$S146" -F "Verbose output: on" || fail "no 'Verbose output: on' toast after Enter"
 keys "$S146" Escape
 sleep 0.3
 keys "$S146" Escape
@@ -173,12 +173,12 @@ expect_has "$(pane "$S146b")" -F "Bash(ls -la)" "Verbose output on did not give 
 type_text "$S146b" "/settings"
 sleep 0.3
 keys "$S146b" Enter
-wait_for 3 "$S146b" -F "Type to search" || fail "/settings did not open mid-turn"
+wait_for 3 "$S146b" -F "Search by name or description" || fail "/settings did not open mid-turn"
 type_text "$S146b" "verbose"
-wait_pane 3 "$S146b" -E "→ Verbose output +true" >/dev/null ||
-	fail "the Verbose output row does not read true in a verbose session"
+wait_pane 3 "$S146b" -E "→ Verbose output +✔ on" >/dev/null ||
+	fail "the Verbose output row does not read on in a verbose session"
 keys "$S146b" Enter
-wait_for 3 "$S146b" -F "Verbose output: false" || fail "no 'Verbose output: false' toast after Enter"
+wait_for 3 "$S146b" -F "Verbose output: off" || fail "no 'Verbose output: off' toast after Enter"
 # The first Esc clears the query, the second closes the menu; neither reaches
 # the running turn.
 keys "$S146b" Escape

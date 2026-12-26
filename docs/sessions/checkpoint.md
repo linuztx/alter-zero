@@ -225,7 +225,7 @@ ALTER_ZERO_CHECKPOINT_MAX_BYTES=0     # no byte ceiling
 
 Every refusal raises a one-row `Checkpoints off — {reason}` toast on the first
 frame (`CheckpointRefusal`'s `Display`), and `/settings` shows **Checkpoints**
-as `false (unavailable)`. The toast is suppressed when the user had already
+as `unavailable`, with what they need. The toast is suppressed when the user had already
 turned checkpoints off — a refusal is only news when it took something away.
 Disabling itself in silence is what made this hard to place: "alter-zero takes
 seconds to boot in `/tmp`" and "checkpoints do nothing here" were the same

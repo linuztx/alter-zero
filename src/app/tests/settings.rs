@@ -65,7 +65,7 @@ fn the_rows_show_the_live_values() {
             .map(|r| r.value.clone())
             .unwrap()
     };
-    assert_eq!(value(SettingKey::HideThinking), "true");
+    assert_eq!(value(SettingKey::HideThinking), "on");
     assert_eq!(value(SettingKey::ErrorRetry), "3");
     assert_eq!(value(SettingKey::PermissionMode), "manual");
 
@@ -158,9 +158,10 @@ fn the_permission_row_routes_through_the_shift_tab_path() {
 }
 
 #[test]
-fn cycling_an_unavailable_setting_explains_itself_instead() {
-    // The host can't run checkpoints — the row says `(unavailable)` and the
-    // press raises a toast rather than silently doing nothing.
+fn changing_an_unavailable_setting_says_why_it_cannot_instead() {
+    // The host can't run checkpoints — the row says `unavailable`, and a press
+    // of any key that would change it raises a toast rather than silently
+    // doing nothing.
     let mut app = settings_app();
     // The directory had turned checkpoints on; this host can't serve them.
     app.settings_mut().checkpoints = true;
@@ -179,10 +180,18 @@ fn cycling_an_unavailable_setting_explains_itself_instead() {
     type_query(&mut app, "checkpoint");
     let row = app.highlighted_setting().unwrap();
     assert!(!row.available);
-    assert!(row.value.contains("unavailable"), "{}", row.value);
-    match app.on_key(key(KeyCode::Enter)) {
-        Action::Toast(text) => assert!(text.contains("Checkpoints"), "{text}"),
-        other => panic!("expected an explanatory toast, got {other:?}"),
+    assert_eq!(row.value, "unavailable");
+    let reason = row.key.unavailable_reason().expect("a reason");
+    for press in [
+        key(KeyCode::Enter),
+        space(),
+        key(KeyCode::Left),
+        key(KeyCode::Right),
+    ] {
+        assert_eq!(
+            app.on_key(press),
+            Action::Toast(format!("Can't change Checkpoints: {reason}"))
+        );
     }
     assert!(app.settings().checkpoints, "the preference is untouched");
 }
@@ -355,25 +364,99 @@ fn auto_compaction_obeys_the_setting() {
 }
 
 #[test]
-fn an_unavailable_image_generation_row_says_how_to_make_it_available() {
-    // The one unavailable row whose reason the user can act on: sign in
-    // with ChatGPT (docs/tools/imagegen.md). The others keep the plain toast.
+fn the_permission_row_with_no_gate_says_why_it_cannot_change() {
+    // `ALTER_ZERO_PERMISSIONS=0`: there is no mode to change, so the row
+    // answers as any unavailable one does and names what turned it off.
     let mut app = settings_app();
-    app.set_setting_availability(SettingAvailability {
-        imagegen: false,
-        ..SettingAvailability::default()
-    });
-    type_query(&mut app, "generation");
-    let row = app.highlighted_setting().unwrap();
-    assert_eq!(row.key, SettingKey::ImageGen);
-    match app.on_key(key(KeyCode::Enter)) {
-        Action::Toast(text) => {
-            assert!(text.starts_with("Can't change Image generation"), "{text}");
-            assert!(
-                text.contains("ChatGPT") && text.contains("/login"),
-                "{text}"
-            );
+    app.set_permission_mode(None);
+    type_query(&mut app, "permission");
+    for press in [key(KeyCode::Enter), key(KeyCode::Right)] {
+        match app.on_key(press) {
+            Action::Toast(text) => {
+                assert!(text.starts_with("Can't change Permission mode: "), "{text}");
+                assert!(text.contains("ALTER_ZERO_PERMISSIONS"), "{text}");
+            }
+            other => panic!("expected an explanatory toast, got {other:?}"),
         }
-        other => panic!("expected an explanatory toast, got {other:?}"),
+    }
+    assert_eq!(app.permission_mode(), None);
+}
+
+// --- ←/→ along the values a row offers (docs/config/settings.md *Keys*) ---
+
+#[test]
+fn left_and_right_move_the_highlighted_setting_and_stop_at_its_ends() {
+    // The strip on screen has ends, as the /effort slider does; Enter is the
+    // key that comes round.
+    let mut app = settings_app();
+    type_query(&mut app, "retry");
+    let changed = Action::SettingChanged(SettingKey::ErrorRetry);
+    assert_eq!(app.on_key(key(KeyCode::Right)), changed);
+    assert_eq!(app.settings().error_retry, 5, "on from 3");
+    assert_eq!(app.on_key(key(KeyCode::Right)), changed);
+    assert_eq!(app.settings().error_retry, 10);
+    assert_eq!(app.on_key(key(KeyCode::Right)), Action::None, "the end");
+    assert_eq!(app.settings().error_retry, 10);
+    assert_eq!(app.on_key(key(KeyCode::Left)), changed, "and back");
+    assert_eq!(app.settings().error_retry, 5);
+    assert_eq!(app.on_key(key(KeyCode::Enter)), changed);
+    assert_eq!(app.on_key(key(KeyCode::Enter)), changed);
+    assert_eq!(app.settings().error_retry, 0, "Enter wraps past 10");
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None, "the start");
+    assert_eq!(app.settings().error_retry, 0);
+    assert_eq!(labels(&app), vec!["Error retry"], "the search is untouched");
+}
+
+#[test]
+fn left_from_manual_never_reaches_master() {
+    // The posture steps through the same Shift+Tab path the cycle does, and
+    // an arrow that wrapped would hand the session every permission at once.
+    let mut app = settings_app();
+    type_query(&mut app, "permission");
+    assert_eq!(app.on_key(key(KeyCode::Left)), Action::None);
+    assert_eq!(app.permission_mode(), Some(PermissionMode::Manual));
+    for mode in [
+        PermissionMode::Edit,
+        PermissionMode::Auto,
+        PermissionMode::Master,
+    ] {
+        assert_eq!(
+            app.on_key(key(KeyCode::Right)),
+            Action::SetPermissionMode(mode)
+        );
+        assert_eq!(app.permission_mode(), Some(mode));
+    }
+    assert_eq!(app.on_key(key(KeyCode::Right)), Action::None, "the end");
+    assert_eq!(
+        app.on_key(key(KeyCode::Left)),
+        Action::SetPermissionMode(PermissionMode::Auto)
+    );
+}
+
+#[test]
+fn an_arrow_moves_verbose_output_as_whole_as_enter_does() {
+    // The row has work to do in the pure core whichever key moved it: the
+    // open group's reads are cells of their own from here
+    // (docs/tools/tool-groups.md).
+    let mut app = settings_app();
+    app.start_tool("Read", "a.rs", None);
+    app.end_tool("1 a", true);
+    app.place_resolved_tool();
+    assert!(app.tool_group_range().is_some(), "a group is open");
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(
+        app.on_key(key(KeyCode::Left)),
+        Action::SettingChanged(SettingKey::Verbose)
+    );
+    assert!(app.settings().verbose);
+    assert_eq!(app.tool_group_range(), None, "let go");
+}
+
+#[test]
+fn arrows_with_nothing_listed_are_inert() {
+    let mut app = settings_app();
+    type_query(&mut app, "zzz");
+    for code in [KeyCode::Left, KeyCode::Right] {
+        assert_eq!(app.on_key(key(code)), Action::None);
     }
 }

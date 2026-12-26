@@ -147,7 +147,7 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 | `⏵⏵` | a permission mode follows: `⏵⏵ auto` | `FOOTER_MODE_MARK` |
 | `—` | before a consequence or next step, spaced: `Checkpoints off — {reason}` | |
 | `✓` | the active model, the current level | `MODEL_ACTIVE_MARK` |
-| `✔` `◯` `✘` | on and off, configured and not; `✔` done, `✘` failed or stopped | `LOGIN_CONFIGURED_MARK`, `LOGIN_UNCONFIGURED_MARK`, `PLUGINS_BROKEN_MARK` |
+| `✔` `◯` `✘` `–` | on and off, configured and not; `✔` done, `✘` failed or stopped; `–` unavailable | `LOGIN_CONFIGURED_MARK`, `LOGIN_UNCONFIGURED_MARK`, `PLUGINS_BROKEN_MARK`, `PLUGINS_UNAVAILABLE_MARK` |
 | `⚠` | caution: `⚠ not trusted` | `HOOKS_UNTRUSTED_BADGE` |
 | `↑` `↓` | rows a window hides (`↑ 3 more above`); in the status line, tokens in and out | `HOOKS_UP_MARKER`, `HOOKS_DOWN_MARKER` |
 | `✻` | a turn is over, dim (`sparkle`'s is lit) | `SUMMARY_MARK` |
@@ -172,13 +172,13 @@ spinners' dots, bars and stars.
   (`menu::centered_window`): five rows (`SETTINGS_MENU_MAX_ROWS`,
   `HOOKS_MENU_MAX_ROWS`, `MENU_MAX_COMMANDS`, `FILE_MENU_MAX_ROWS`), seven
   for `/model` (`MODEL_MENU_MAX_ROWS`), eight for `/login`
-  (`LOGIN_MENU_MAX_ROWS`), ten for `/theme` (`THEME_MENU_MAX_ROWS`), three
-  on a compact page (`COMPACT_LIST_ROWS`).
+  (`LOGIN_MENU_MAX_ROWS`), nine for a wide `/settings`
+  (`SETTINGS_BESIDE_MAX_ROWS`), ten for `/theme` (`THEME_MENU_MAX_ROWS`),
+  three on a compact page (`COMPACT_LIST_ROWS`).
 - **Columns hold still**: a column is sized from every row it could show,
   never the visible window or one row's text (the `/settings` value column,
-  `/usage`'s one bar length). The `/model` tag is the exception so a long
-  off-screen id cannot force a wide gap. Every frame of a spinner, mascot
-  or ripple is one width.
+  `/usage`'s one bar length). Only `/model`'s tags follow the ids in view.
+  Every frame of a spinner, mascot or ripple is one width.
 - **Width is display columns** (`wrap::cols`), never `chars().count()`, and
   every painted cell goes through `term::visible_cells`
   (`docs/rendering/table-streaming.md`).
@@ -199,24 +199,25 @@ spinners' dots, bars and stars.
 
 ## Pages
 
-A composer-replacing page — picker, menu, confirmation, form, read-only
-page — is drawn in the composer's place.
+A page — picker, menu, confirmation, form or read-only — is drawn in the
+composer's place.
 
 ```
-──────────────────────────────────────────────
-  Settings                                     title, in the title dress
-  Changes take effect at once and persist …    what a choice changes, dim
-                                               one blank row between blocks
-  ❯                                            the search line, if it filters
+────────────────────────────────────────────
+  Settings                                 title, in the title dress
+  Changes apply at once and are saved …    what a choice changes, dim
+                                           one blank row between blocks
+  ❯ Search by name or description          the search line, if it filters
 
-  → Hide thinking        true                  the window: `→` under the `❯`
-    Verbose output       false
-    (1/26)                                     the counter, under the names
+  → Hide thinking        ✔ on              the window: `→` under the `❯`
+    Verbose output       ◯ off
+    (1/26)                                 the counter, under the names
 
-    Hide the model's chain-of-thought …        the highlighted row's detail
+  Hide thinking                            the highlighted row's detail
+   on (default)   off
 
-  Type to search · Enter/Space to change …     the hint, always last
-──────────────────────────────────────────────
+  ↑/↓ to navigate · ←/→ or Enter/Space …   the hint, always last
+────────────────────────────────────────────
 ```
 
 - **One line builder; its length is the height.** `<name>_view_lines`
@@ -227,16 +228,16 @@ page — is drawn in the composer's place.
 - **The frame hugs its content** (`docs/architecture/view-flow.md`):
   `model_view::model_rule` above and below, blocks joined by exactly one
   blank row — none against a rule, none stacked.
-- **A header names the page**: a picker's title over one dim line saying what
-  a choice changes and how far it reaches; the boxed and menu pages' title
-  over a blurb one blank row down. Both wrap, never cut.
+- **A header names the page**: a picker's title over a one-line dim subtitle
+  (*Copy*); the boxed and menu pages' title over a blurb one blank row down.
+  Both wrap, never cut.
 - **The selection is one colour**: marker, number and label in
   `model_selected_color()`, the label bold; other rows a marker-wide blank
   and `model_id_color()`; numbers, descriptions and meta
   `model_meta_color()`.
-- **Detail goes under the list**: the `(n/total)` counter and the highlighted
-  row's description, never a description per row. Where the width allows, the
-  description, or a preview drawn by the real renderer, sits beside the list.
+- **Detail goes under the list**: the `(n/total)` counter, then the highlighted
+  row's description or a preview by the real renderer, beside the list where
+  the width allows. Never a description per row.
 - **Nothing to choose** is a dim placeholder in the list's place
   (`THEME_NO_MATCH`, `MODEL_LOADING`, `model_view::placeholder_window`).
   Never open an empty page: a command with nothing to show raises an info
@@ -257,7 +258,7 @@ page — is drawn in the composer's place.
 | a placeholder; a fitted hint | `model_view::model_placeholder_row`; `model_view::terse_hint_row`, `model_view::spoken_hint_row` |
 | a rule; blocks between rules | `model_view::model_rule`; `model_view::framed_page` |
 | shedding | `model_view::first_page_that_fits`, `model_view::compact_page_with_header`, `model_view::model_overflow_slot` |
-| a preview beside the list | `model_view::PreviewLayout`, `model_view::caption_lines` |
+| a preview beside the list; a chip | `model_view::PreviewLayout`, `model_view::caption_lines`; `model_view::chip` |
 | a window with no search line | `menu::centered_window` |
 | numbered rows over boxed values | `donate_view::boxed_list_page`, `donate_view::value_box` |
 | a command or its output in a labelled box | `model_view::titled_box` |
@@ -270,17 +271,17 @@ page — is drawn in the composer's place.
 
 ### The families
 
-- **Search-line pickers** — `/model`, `/settings`, `/skills`, `/login`'s
-  lists, `/logout`, `/plugins`' list, and the previewed `/theme`, `/mascot`, `/spinner`:
+- **Search-line pickers** — `/model`, `/plugins`' list, the previewed
+  `/theme`, `/mascot` and `/spinner`, and one page (`StatusListPage`) for
+  `/skills`, `/settings`, `/login`'s lists and `/logout`:
   `model_view::picker_page` over `picker_header`, the `❯` search line, the
-  window, counter, detail and hint. Typing filters. `/skills`, `/login`'s
-  lists and `/logout` are one page (`StatusListPage`). Their search field and
-  `/model`'s suggest what to type; they and `/settings` match a row's
-  description too. `/model` aligns dim provider tags four spaces past the
-  longest visible id, narrows that gap before cutting an id in the middle,
-  and keeps its capability facts whole as the window shrinks to three.
-  **Terminal title** follows **Thread title** in `/settings`
-  (`docs/screen/terminal-title.md`).
+  window, counter, detail and hint. Typing filters; that page matches
+  descriptions too, and its field and `/model`'s say what to type.
+  `/settings` groups its rows under bold headings and lists a row's values,
+  the one in force on a chip, over what it does. `/model` aligns dim provider
+  tags four spaces past the longest visible id, narrows that gap before
+  cutting an id in the middle, and keeps its capability facts whole as the
+  window shrinks.
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
   `/worktree`, the ↓ manager, `/login`'s questions: no search line, the `❯`
   on the highlighted row, short answer lists numbered (`1. Yes`).
@@ -365,8 +366,8 @@ it.
 
 - Opening a page closes the bands (`shortcuts_open`, `command_menu`,
   `file_search`, `skill_picker`) and any primed backtrack.
-- ↑/↓ move and wrap at the ends of a list; Home/End jump; a slider stops at
-  its ends.
+- ↑/↓ move and wrap at the ends of a list; Home/End jump; ←/→ along a slider
+  or a row's values stop at its ends.
 - Enter acts on the highlighted row; Space toggles a switch (on a page of
   switches Enter does too); a digit on a numbered list picks its row.
 - Typing filters a search-line picker, so its own actions take Ctrl (Ctrl+R
@@ -568,7 +569,7 @@ Each page's sibling, hint and doc page; a new page adds its row.
 | `plugins_view` | `/plugins` | picker, ask chips; pages `mcp_view` | mixed; pages spoken | `docs/extensions/plugins.md` |
 | `resume_view` | `/resume` | pager picker | keyed | `docs/sessions/resume.md` |
 | `secrets_view` | `/secrets` | menu and form, `donate_view` | terse | `docs/slash-commands/secrets.md` |
-| `settings_view` | `/settings` | picker, `model_view` | spoken | `docs/config/settings.md` |
+| `settings_view` | `/settings` | previewed picker, `skills_view` | spoken | `docs/config/settings.md` |
 | `skills_view` | `/skills` | previewed picker | mixed | `docs/extensions/skills.md` |
 | `spinner_view` | `/spinner` | previewed picker, `theme_view` | spoken | `docs/screen/spinner.md` |
 | `sponsor_view` | `/sponsor` | boxed, `donate_view` | terse | `docs/slash-commands/sponsor.md` |

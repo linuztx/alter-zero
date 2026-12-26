@@ -886,8 +886,8 @@ never did. Like every shell child, a hook runs without the herdr pane id
 (`docs/cli/herdr.md`).
 
 The `/settings` menu carries a **Hooks** row. It is a plain on/off toggle,
-which is all a cycling menu with no free-text field can ever offer, and it
-reports `false (unavailable)` when no config file resolved. It is **on by
+which is all a menu with no free-text field can ever offer, and it reads
+`unavailable`, naming the file, when no config file resolved. It is **on by
 default** and **per working directory** (`docs/config/per-directory-state.md`) —
 the startup review being the gate the old opt-in stood in for — so a
 directory that should not run them opts out: one cycle records

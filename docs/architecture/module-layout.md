@@ -78,7 +78,7 @@ widened for the split.
 | `resume.rs` | The `/resume` picker. |
 | `model_picker.rs` | The inline `/model` picker. |
 | `login.rs` | The inline `/login` onboarding and `/logout` picker and confirmation. |
-| `settings.rs` | The inline `/settings` menu: its search and selection, the rows derived from the live session, and the cycle Enter/Space performs (`docs/config/settings.md`). |
+| `settings.rs` | The inline `/settings` menu: its search and selection, the rows derived from the live session, and the changes ←/→ and Enter/Space make (`docs/config/settings.md`). |
 | `hooks_menu.rs` | The `/hooks` browser's level stack and key map (`docs/extensions/hooks-menu.md`). |
 | `skills_menu.rs` | The `/skills` menu — `/settings`' twin over the discovered skills, each turned on or off (`docs/extensions/skills.md`). |
 | `mcp_menu.rs` | The `/mcp` manager's page walk (servers → server → tools → tool, and the same two pages for its prompts), its auth page and client form (`docs/extensions/mcp.md`). |
@@ -176,7 +176,7 @@ widened for the split.
 | `classifier_view.rs` | The Ctrl+D view's classifier page body (`docs/tools/permissions.md`). |
 | `context_view.rs` | The Ctrl+D context-debug overlay. |
 | `diff_view.rs` | The `/diff` workbench: a file navigator beside a numbered unified patch (`docs/slash-commands/diff.md`). |
-| `model_view.rs` | The inline `/model` picker, and the kit every page is built from: the header, search line, window, detail, hint and shedding ladder, and `StatusListPage`, the one list `/skills`, `/login` and `/logout` show (`docs/architecture/view-flow.md`). |
+| `model_view.rs` | The inline `/model` picker, and the kit every page is built from: the header, search line, window, detail, hint and shedding ladder, and `StatusListPage`, the one list `/skills`, `/settings`, `/login` and `/logout` show (`docs/architecture/view-flow.md`). |
 | `login_view.rs` | The `/login` flow's pages — its two questions, its three lists, the sign-in, key and server pages — and `/logout`'s list and confirmation (`docs/llm/llm.md`, `docs/providers/copilot.md`, `docs/providers/logout.md`). |
 | `resume_view.rs`, `background_view.rs` | The session picker and the manager band. |
 | `permission_view.rs` | The tool-permission modal (`docs/tools/permissions.md`). |

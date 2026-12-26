@@ -181,7 +181,7 @@ Some pages add their own:
 | --- | --- |
 | `/model` | **Ctrl+R** fetches the model lists again |
 | `/resume` | **Tab** then **←/→** switches between this directory, this repository (inside a git checkout) and all sessions, between active and archived conversations, and between sorting by update and creation time; **Ctrl+A** archives the highlighted conversation, or puts an archived one back; **Ctrl+O** shows two lines per conversation, or one; **Ctrl+E** expands the highlighted conversation with its details and last lines; **Ctrl+T** shows the whole conversation before you resume it; **Ctrl+P**/**Ctrl+N** move like **↑**/**↓** |
-| `/settings` | **Enter** or **Space** changes the highlighted setting |
+| `/settings` | **←/→** move the highlighted setting along its values, **Enter** or **Space** goes on to the next one |
 | `/skills` | **Enter** or **Space** turns the highlighted skill on or off for this directory |
 | `/effort` | **←/→** move the slider, **d** goes back to the model's default |
 | `/usage` | **r** refreshes, **c** copies the link to the provider's usage page |

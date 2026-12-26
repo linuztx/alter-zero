@@ -286,16 +286,16 @@ expect_verbose() { # TITLE CAPTURE
 	expect_lacks "$2" -F "$LINE178" "$1: the collapsed line is still on screen"
 }
 
-# /settings → Verbose output → true: the rebuild unfolds it at once.
+# /settings → Verbose output → on: the rebuild unfolds it at once.
 type_text "$S178" "/settings"
 sleep 0.3
 keys "$S178" Enter
-wait_for 3 "$S178" -F "Type to search" || fail "/settings did not open"
+wait_for 3 "$S178" -F "Search by name or description" || fail "/settings did not open"
 type_text "$S178" "verbose"
-wait_pane 3 "$S178" -E "→ Verbose output +false" >/dev/null ||
-	fail "the Verbose output row does not read false in a session that never set it"
+wait_pane 3 "$S178" -E "→ Verbose output +◯ off" >/dev/null ||
+	fail "the Verbose output row does not read off in a session that never set it"
 keys "$S178" Enter
-wait_for 3 "$S178" -F "Verbose output: true" || fail "no 'Verbose output: true' toast after Enter"
+wait_for 3 "$S178" -F "Verbose output: on" || fail "no 'Verbose output: on' toast after Enter"
 keys "$S178" Escape
 sleep 0.3
 keys "$S178" Escape

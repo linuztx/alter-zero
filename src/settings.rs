@@ -53,13 +53,56 @@ pub const TEMPERATURE_CHOICES: &[Option<f32>] =
 /// The label a `default` (provider-chosen) temperature shows.
 pub const TEMPERATURE_DEFAULT_LABEL: &str = "default";
 
-/// The suffix a row wears when the boundary says the feature can't run at all
-/// in this session (see [`SettingAvailability`]).
-pub const UNAVAILABLE_SUFFIX: &str = " (unavailable)";
+/// What a switch reads as on screen. `settings.json` keeps `true` and `false`.
+pub const ON_LABEL: &str = "on";
+/// [`ON_LABEL`]'s other side.
+pub const OFF_LABEL: &str = "off";
 
-/// What the **Permission mode** row reads when the session has no gate at all
-/// (`ALTER_ZERO_PERMISSIONS=0`) — the mode is not `manual`, it is absent.
-pub const PERMISSIONS_DISABLED_LABEL: &str = "disabled";
+/// What a row reads as when the boundary says the feature can't run at all in
+/// this session (see [`SettingAvailability`]), whatever its stored value is:
+/// [`SettingKey::unavailable_reason`] says why.
+pub const UNAVAILABLE_LABEL: &str = "unavailable";
+
+/// The headings `/settings` lists its rows under, in menu order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingGroup {
+    /// What the screen shows.
+    Display,
+    /// How a turn runs.
+    Agent,
+    /// What fills the context window and what happens as it fills.
+    Context,
+    /// What the user adds to the agent, and its tools beside the built-in ones.
+    Extensions,
+    /// The app itself. Its rows are the user's own rather than a directory's
+    /// ([`SettingKey::per_user`]).
+    App,
+}
+
+impl SettingGroup {
+    /// The heading.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Display => "Display",
+            Self::Agent => "Agent",
+            Self::Context => "Context",
+            Self::Extensions => "Extensions",
+            Self::App => "App",
+        }
+    }
+}
+
+/// One of the values a row offers ([`SessionSettings::choices`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingChoice {
+    /// The value, in the words the value column has for it.
+    pub text: String,
+    /// Whether it is the one in force.
+    pub current: bool,
+    /// Whether it is the app's own default.
+    pub default: bool,
+}
 
 /// One row of the `/settings` menu. The order here is the order they list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -136,7 +179,7 @@ pub enum SettingKey {
 }
 
 impl SettingKey {
-    /// Every setting, in menu order.
+    /// Every setting, in menu order: one [`SettingGroup`] after another.
     pub const ALL: &'static [Self] = &[
         Self::HideThinking,
         Self::Verbose,
@@ -146,10 +189,13 @@ impl SettingKey {
         Self::AnimateMascot,
         Self::ThreadTitle,
         Self::TerminalTitle,
-        Self::ErrorRetry,
         Self::Tools,
         Self::PermissionMode,
         Self::Checkpoints,
+        Self::MaxToolCalls,
+        Self::AskTimeout,
+        Self::ErrorRetry,
+        Self::Temperature,
         Self::AutoCompact,
         Self::AutoRecap,
         Self::ProjectDocs,
@@ -158,13 +204,44 @@ impl SettingKey {
         Self::Mcp,
         Self::ImageGen,
         Self::ToolSearch,
-        Self::Temperature,
-        Self::MaxToolCalls,
-        Self::AskTimeout,
         Self::Tips,
         Self::UpdateCheck,
         Self::Telemetry,
     ];
+
+    /// The heading this row is listed under.
+    #[must_use]
+    pub const fn group(self) -> SettingGroup {
+        match self {
+            Self::HideThinking
+            | Self::Verbose
+            | Self::ShowImages
+            | Self::ImageWidth
+            | Self::AutoResizeImages
+            | Self::AnimateMascot
+            | Self::ThreadTitle
+            | Self::TerminalTitle => SettingGroup::Display,
+            Self::Tools
+            | Self::PermissionMode
+            | Self::Checkpoints
+            | Self::MaxToolCalls
+            | Self::AskTimeout
+            | Self::ErrorRetry
+            | Self::Temperature => SettingGroup::Agent,
+            Self::AutoCompact | Self::AutoRecap | Self::ProjectDocs => SettingGroup::Context,
+            Self::Hooks | Self::Skills | Self::Mcp | Self::ImageGen | Self::ToolSearch => {
+                SettingGroup::Extensions
+            }
+            Self::Tips | Self::UpdateCheck | Self::Telemetry => SettingGroup::App,
+        }
+    }
+
+    /// Whether the row is the user's own, holding in every directory, rather
+    /// than this directory's (`docs/config/per-directory-state.md`).
+    #[must_use]
+    pub const fn per_user(self) -> bool {
+        matches!(self.group(), SettingGroup::App)
+    }
 
     /// The name shown in the menu's left column.
     #[must_use]
@@ -271,30 +348,56 @@ impl SettingKey {
                 "Ask GitHub once a day whether a newer release is out and say so under the banner — one request that carries nothing about you"
             }
             Self::Telemetry => {
-                "Send one anonymous ping a day (app version, OS, country) so Alter Zero's users can be counted — never your prompts, files or keys"
+                "Send one anonymous ping a day (app version, OS, country) to count Alter Zero's users — never your prompts, files or keys"
             }
         }
     }
 
-    /// What would make an unavailable row available, when it is something
-    /// the user can do — said after the toast's `Can't change …`. The rows
-    /// whose reason is the host's own (no `git`, no config home) have none.
+    /// Why the row is unavailable when it is
+    /// ([`SessionSettings::is_available`]), and what would change that where
+    /// the user can: what the page shows where the row's values would be, and
+    /// what the toast's `Can't change …` ends on. `None` for a row every
+    /// session can change.
     #[must_use]
     pub const fn unavailable_reason(self) -> Option<&'static str> {
-        match self {
-            Self::ImageGen => {
-                Some("it needs a ChatGPT sign-in (/login, then Sign in with an account)")
+        Some(match self {
+            Self::ShowImages | Self::ImageWidth => "this terminal can't draw pictures",
+            Self::TerminalTitle => {
+                "titles can't be set from GNU Screen, or from Herdr with its reports off"
             }
-            _ => None,
-        }
+            Self::PermissionMode => "tool permissions are off (ALTER_ZERO_PERMISSIONS=0)",
+            Self::Checkpoints if cfg!(windows) => "they are not supported on Windows",
+            Self::Checkpoints => "they need git, and a project directory small enough to snapshot",
+            Self::Hooks => "no hook is configured (~/.alter-zero/hooks.json)",
+            Self::Skills => "no skill is installed (/skills says where one goes)",
+            Self::Mcp => "no MCP server is configured (/mcp says where one goes)",
+            Self::ToolSearch => "no MCP server has tools to search for (/mcp says where one goes)",
+            Self::ImageGen => "it needs a ChatGPT sign-in (/login, then Sign in with an account)",
+            Self::UpdateCheck => {
+                "ALTER_ZERO_UPDATE_CHECK turned it off, or there is no home directory"
+            }
+            Self::Telemetry => {
+                "DO_NOT_TRACK or ALTER_ZERO_TELEMETRY turned it off, or there is no home directory"
+            }
+            _ => return None,
+        })
+    }
+
+    /// The toast that refuses to change the row while it is unavailable.
+    #[must_use]
+    pub fn refusal(self) -> String {
+        // Phrased around the label rather than after it, so it reads for a
+        // singular row and a plural one alike.
+        let reason = self.unavailable_reason().unwrap_or_default();
+        format!("Can't change {}: {reason}", self.label())
     }
 }
 
 /// Whether a feature can run in this session **at all** — the boundary's
 /// verdict, injected at bootstrap (the `set_clock` pattern). A knob the host
-/// can't honour (no `git` for checkpoints, no config home) shows `false
-/// (unavailable)`, refuses to cycle, and is never persisted, so a session that
-/// happened to run somewhere unsuitable doesn't teach the file a lie.
+/// can't honour (no `git` for checkpoints, no config home) reads
+/// [`UNAVAILABLE_LABEL`], refuses to change, and is never persisted, so a session
+/// that happened to run somewhere unsuitable doesn't teach the file a lie.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SettingAvailability {
     /// Whether the checkpoint store is capable (root present, `git` on PATH,
@@ -302,16 +405,16 @@ pub struct SettingAvailability {
     /// construction).
     pub checkpoints: bool,
     /// Whether a `hooks.json` resolved **and** had something runnable in it
-    /// (`docs/extensions/hooks.md`). Without one the row reports `false (unavailable)`
-    /// rather than offering a toggle that can never do anything.
+    /// (`docs/extensions/hooks.md`). Without one the row reports itself
+    /// unavailable rather than offering a toggle that can never do anything.
     pub hooks: bool,
     /// Whether **any** skill loaded (`docs/extensions/skills.md`). With none the row
-    /// reports `false (unavailable)` rather than offering a toggle over an
-    /// empty set.
+    /// reports itself unavailable rather than offering a toggle over an empty
+    /// set.
     pub skills: bool,
     /// Whether **any** MCP server was declared — the user's `mcp.json` or a
     /// project's (`docs/extensions/mcp.md`). With none there is nothing to connect, so
-    /// the row reports `false (unavailable)`, the **Skills** rule.
+    /// the row reports itself unavailable, the **Skills** rule.
     pub mcp: bool,
     /// Whether the active model loads a deferred tool itself
     /// (`docs/tools/tool-search.md` *Per wire*). Its built-in companions
@@ -320,11 +423,11 @@ pub struct SettingAvailability {
     pub native_tools: bool,
     /// Whether a ChatGPT Codex sign-in is stored for the `imagegen` tool to
     /// make images with (`docs/tools/imagegen.md`). Without one there is no tool to
-    /// offer, so the row reports `false (unavailable)`.
+    /// offer, so the row reports itself unavailable.
     pub imagegen: bool,
     /// Whether this terminal can draw a picture at all (`docs/rendering/images.md`) —
     /// the boundary's `ImageStore`. Without one the display rows report
-    /// `false (unavailable)`; **Auto-resize images** stays available either
+    /// themselves unavailable; **Auto-resize images** stays available either
     /// way, since it is about the request, not the screen.
     pub images: bool,
     /// Whether the session can write a terminal title
@@ -332,12 +435,12 @@ pub struct SettingAvailability {
     pub terminal_title: bool,
     /// Whether there is a config home to keep an install id in
     /// (`docs/distribution/telemetry.md`). Without one a fresh random id per launch would
-    /// count one person as many, so the row reports `false (unavailable)`
-    /// rather than offering a toggle that would miscount.
+    /// count one person as many, so the row reports itself unavailable rather
+    /// than offering a toggle that would miscount.
     pub telemetry: bool,
     /// Whether there is a config home to remember the day a check ran in
     /// (`docs/distribution/update.md`), and the environment did not forbid the check.
-    /// Without one the row reports `false (unavailable)`.
+    /// Without one the row reports itself unavailable.
     pub update_check: bool,
 }
 
@@ -670,103 +773,180 @@ impl SessionSettings {
         }
     }
 
-    /// The value column's text for `key` — the **effective** value, not
-    /// necessarily the stored preference: a session that can't run checkpoints
-    /// reads `false` however the file has it. An unavailable row wears
-    /// [`UNAVAILABLE_SUFFIX`] so the menu never advertises a toggle that does
-    /// nothing.
+    /// The value column's text for `key`, or [`UNAVAILABLE_LABEL`] for a row
+    /// this session can't act on, whatever its stored preference is, so the
+    /// menu never advertises a toggle that does nothing.
     #[must_use]
     pub fn value_text(&self, key: SettingKey, mode: Mode) -> String {
-        let text = match key {
-            SettingKey::HideThinking => bool_text(self.hide_thinking),
-            SettingKey::Verbose => bool_text(self.verbose),
-            SettingKey::ShowImages => bool_text(self.images_active()),
+        if !self.is_available(key, mode) {
+            return UNAVAILABLE_LABEL.to_string();
+        }
+        match key {
             SettingKey::ImageWidth => self.image_width.to_string(),
-            SettingKey::AutoResizeImages => bool_text(self.auto_resize_images),
-            SettingKey::AnimateMascot => bool_text(self.animate_mascot),
-            SettingKey::ThreadTitle => bool_text(self.thread_title),
-            SettingKey::TerminalTitle if !self.availability.terminal_title => {
-                TerminalTitleMode::Off.label().to_string()
-            }
             SettingKey::TerminalTitle => self.terminal_title.label().to_string(),
-            SettingKey::ErrorRetry => self.error_retry.to_string(),
-            SettingKey::Tools => bool_text(self.tools),
-            SettingKey::PermissionMode => mode.map_or_else(
-                || PERMISSIONS_DISABLED_LABEL.to_string(),
-                |m| m.label().to_string(),
-            ),
-            SettingKey::Checkpoints => bool_text(self.checkpoints_active()),
-            SettingKey::AutoCompact => bool_text(self.auto_compact),
-            SettingKey::AutoRecap => wait_text(self.auto_recap_secs),
-            SettingKey::ProjectDocs => bool_text(self.project_docs),
-            SettingKey::Hooks => bool_text(self.hooks_active()),
-            SettingKey::Skills => bool_text(self.skills_active()),
-            SettingKey::Mcp => bool_text(self.mcp_active()),
-            SettingKey::ToolSearch => self.tool_search.label().to_string(),
-            SettingKey::ImageGen => bool_text(self.imagegen_active()),
-            SettingKey::Temperature => temperature_text(self.temperature),
+            SettingKey::PermissionMode => mode.unwrap_or_default().label().to_string(),
             SettingKey::MaxToolCalls => self.max_tool_calls.to_string(),
             SettingKey::AskTimeout => wait_text(self.ask_timeout_secs),
-            SettingKey::Tips => bool_text(self.tips),
-            SettingKey::UpdateCheck => bool_text(self.update_check_active()),
-            SettingKey::Telemetry => bool_text(self.telemetry_active()),
-        };
-        if self.is_available(key, mode) {
-            text
-        } else {
-            format!("{text}{UNAVAILABLE_SUFFIX}")
+            SettingKey::ErrorRetry => self.error_retry.to_string(),
+            SettingKey::Temperature => temperature_text(self.temperature),
+            SettingKey::AutoRecap => wait_text(self.auto_recap_secs),
+            SettingKey::ToolSearch => self.tool_search.label().to_string(),
+            // Every other row is a switch.
+            _ if self.switch(key) == Some(true) => ON_LABEL.to_string(),
+            _ => OFF_LABEL.to_string(),
         }
     }
 
-    /// Advance `key` to its next value, returning `true` when something moved.
-    /// [`SettingKey::PermissionMode`] is **not** handled here — it lives on
-    /// `App` and the caller routes it through the existing Ctrl+A path — and an
-    /// unavailable setting refuses.
+    /// The values `key` offers, in the order [`cycle`](Self::cycle) and
+    /// [`step`](Self::step) walk them, with the one in force and the app's
+    /// default marked. A value the menu does not offer (a hand-edited file, an
+    /// `ALTER_ZERO_*` override) comes first, so there is always one in force.
+    /// None for an unavailable row, which has nothing to change to.
+    #[must_use]
+    pub fn choices(&self, key: SettingKey, mode: Mode) -> Vec<SettingChoice> {
+        if !self.is_available(key, mode) {
+            return Vec::new();
+        }
+        let current = self.value_text(key, mode);
+        let default = Self::default().value_text(key, Some(PermissionMode::default()));
+        let mut texts: Vec<String> = if key == SettingKey::PermissionMode {
+            PermissionMode::ALL.map(|m| m.label().to_string()).into()
+        } else {
+            let offered = self.offered(key);
+            offered.iter().map(|s| s.value_text(key, mode)).collect()
+        };
+        if !texts.contains(&current) {
+            texts.insert(0, current.clone());
+        }
+        texts
+            .into_iter()
+            .map(|text| SettingChoice {
+                current: text == current,
+                default: text == default,
+                text,
+            })
+            .collect()
+    }
+
+    /// Advance `key` to its next value, from the last back to the first,
+    /// returning `true` when something moved. [`SettingKey::PermissionMode`] is
+    /// **not** handled here — it lives on `App` and the caller routes it
+    /// through Shift+Tab's path — and an unavailable setting refuses.
     pub fn cycle(&mut self, key: SettingKey) -> bool {
-        if !self.is_available(key, Some(PermissionMode::default())) {
+        self.take_offered(key, |len, at| Some(at.map_or(0, |at| (at + 1) % len)))
+    }
+
+    /// Move `key` one value along the ones it offers, `forward` or back, and
+    /// stop at either end: the page's strip has ends, where Enter's
+    /// [`cycle`](Self::cycle) comes round. Returns whether anything moved, and
+    /// refuses what the cycle refuses.
+    pub fn step(&mut self, key: SettingKey, forward: bool) -> bool {
+        self.take_offered(key, |len, at| step_along(len, at, forward))
+    }
+
+    /// Put `key` on the offered value `next` picks, handed how many there are
+    /// and where the one in force stands among them: by the text the page
+    /// shows for it, `None` for one the menu does not offer. `false`, with
+    /// nothing changed, for a row this blob can't change and a `next` of
+    /// `None`.
+    fn take_offered(
+        &mut self,
+        key: SettingKey,
+        next: impl Fn(usize, Option<usize>) -> Option<usize>,
+    ) -> bool {
+        let mode = Some(PermissionMode::default());
+        if !self.is_available(key, mode) {
             return false;
         }
-        match key {
-            SettingKey::HideThinking => self.hide_thinking = !self.hide_thinking,
-            SettingKey::Verbose => self.verbose = !self.verbose,
-            SettingKey::ShowImages => self.show_images = !self.show_images,
-            SettingKey::ImageWidth => {
-                self.image_width = next_in(IMAGE_WIDTH_CHOICES, &self.image_width);
-            }
-            SettingKey::AutoResizeImages => self.auto_resize_images = !self.auto_resize_images,
-            SettingKey::AnimateMascot => self.animate_mascot = !self.animate_mascot,
-            SettingKey::ThreadTitle => self.thread_title = !self.thread_title,
-            SettingKey::TerminalTitle => self.terminal_title = self.terminal_title.next(),
-            SettingKey::ErrorRetry => self.error_retry = next_in(RETRY_CHOICES, &self.error_retry),
-            SettingKey::Tools => self.tools = !self.tools,
-            SettingKey::PermissionMode => return false,
-            SettingKey::Checkpoints => self.checkpoints = !self.checkpoints,
-            SettingKey::AutoCompact => self.auto_compact = !self.auto_compact,
-            SettingKey::AutoRecap => {
-                self.auto_recap_secs = next_in(AUTO_RECAP_CHOICES, &self.auto_recap_secs);
-            }
-            SettingKey::ProjectDocs => self.project_docs = !self.project_docs,
-            SettingKey::Hooks => self.hooks = !self.hooks,
-            SettingKey::Skills => self.skills = !self.skills,
-            SettingKey::Mcp => self.mcp = !self.mcp,
-            SettingKey::ToolSearch => {
-                self.tool_search = next_in(&ToolSearchMode::ALL, &self.tool_search);
-            }
-            SettingKey::ImageGen => self.imagegen = !self.imagegen,
-            SettingKey::Temperature => {
-                self.temperature = next_temperature(self.temperature);
-            }
-            SettingKey::MaxToolCalls => {
-                self.max_tool_calls = next_in(TOOL_CALL_CHOICES, &self.max_tool_calls);
-            }
-            SettingKey::AskTimeout => {
-                self.ask_timeout_secs = next_in(ASK_TIMEOUT_CHOICES, &self.ask_timeout_secs);
-            }
-            SettingKey::Tips => self.tips = !self.tips,
-            SettingKey::UpdateCheck => self.update_check = !self.update_check,
-            SettingKey::Telemetry => self.telemetry = !self.telemetry,
-        }
+        let offered = self.offered(key);
+        let current = self.value_text(key, mode);
+        let at = offered
+            .iter()
+            .position(|settings| settings.value_text(key, mode) == current);
+        let Some(next) = next(offered.len(), at).and_then(|next| offered.get(next)) else {
+            return false;
+        };
+        *self = *next;
         true
+    }
+
+    /// The flag behind a row that is a switch, or `None` for one that offers
+    /// more than on and off.
+    const fn switch_mut(&mut self, key: SettingKey) -> Option<&mut bool> {
+        Some(match key {
+            SettingKey::HideThinking => &mut self.hide_thinking,
+            SettingKey::Verbose => &mut self.verbose,
+            SettingKey::ShowImages => &mut self.show_images,
+            SettingKey::AutoResizeImages => &mut self.auto_resize_images,
+            SettingKey::AnimateMascot => &mut self.animate_mascot,
+            SettingKey::ThreadTitle => &mut self.thread_title,
+            SettingKey::Tools => &mut self.tools,
+            SettingKey::Checkpoints => &mut self.checkpoints,
+            SettingKey::AutoCompact => &mut self.auto_compact,
+            SettingKey::ProjectDocs => &mut self.project_docs,
+            SettingKey::Hooks => &mut self.hooks,
+            SettingKey::Skills => &mut self.skills,
+            SettingKey::Mcp => &mut self.mcp,
+            SettingKey::ImageGen => &mut self.imagegen,
+            SettingKey::Tips => &mut self.tips,
+            SettingKey::UpdateCheck => &mut self.update_check,
+            SettingKey::Telemetry => &mut self.telemetry,
+            SettingKey::ImageWidth
+            | SettingKey::TerminalTitle
+            | SettingKey::PermissionMode
+            | SettingKey::MaxToolCalls
+            | SettingKey::AskTimeout
+            | SettingKey::ErrorRetry
+            | SettingKey::Temperature
+            | SettingKey::AutoRecap
+            | SettingKey::ToolSearch => return None,
+        })
+    }
+
+    /// What a switch is at ([`switch_mut`](Self::switch_mut)).
+    fn switch(&self, key: SettingKey) -> Option<bool> {
+        let mut settings = *self;
+        settings.switch_mut(key).copied()
+    }
+
+    /// These settings with `key` at each value it offers, in the menu's order:
+    /// the one list the strip, the cycle and the step all read. Empty for
+    /// [`SettingKey::PermissionMode`], whose value `App` keeps.
+    fn offered(&self, key: SettingKey) -> Vec<Self> {
+        fn each<T: Copy>(
+            settings: &SessionSettings,
+            values: &[T],
+            set: impl Fn(&mut SessionSettings, T),
+        ) -> Vec<SessionSettings> {
+            values
+                .iter()
+                .map(|&value| {
+                    let mut offered = *settings;
+                    set(&mut offered, value);
+                    offered
+                })
+                .collect()
+        }
+        match key {
+            SettingKey::PermissionMode => Vec::new(),
+            SettingKey::ImageWidth => each(self, IMAGE_WIDTH_CHOICES, |s, v| s.image_width = v),
+            SettingKey::TerminalTitle => {
+                each(self, &TerminalTitleMode::ALL, |s, v| s.terminal_title = v)
+            }
+            SettingKey::MaxToolCalls => each(self, TOOL_CALL_CHOICES, |s, v| s.max_tool_calls = v),
+            SettingKey::AskTimeout => {
+                each(self, ASK_TIMEOUT_CHOICES, |s, v| s.ask_timeout_secs = v)
+            }
+            SettingKey::ErrorRetry => each(self, RETRY_CHOICES, |s, v| s.error_retry = v),
+            SettingKey::Temperature => each(self, TEMPERATURE_CHOICES, |s, v| s.temperature = v),
+            SettingKey::AutoRecap => each(self, AUTO_RECAP_CHOICES, |s, v| s.auto_recap_secs = v),
+            SettingKey::ToolSearch => each(self, &ToolSearchMode::ALL, |s, v| s.tool_search = v),
+            _ => each(self, &[true, false], |s, on| {
+                if let Some(flag) = s.switch_mut(key) {
+                    *flag = on;
+                }
+            }),
+        }
     }
 
     /// Copy **one** setting's value out of `live` — the read-modify-write the
@@ -942,11 +1122,6 @@ const fn on() -> bool {
     true
 }
 
-/// `true`/`false`, the value column's boolean spelling.
-fn bool_text(on: bool) -> String {
-    if on { "true" } else { "false" }.to_string()
-}
-
 /// A wait of `secs` seconds — or none for `0`, the **Ask timeout** and
 /// **Auto recap** rows' `never`.
 const fn wait(secs: u64) -> Option<std::time::Duration> {
@@ -975,27 +1150,17 @@ fn temperature_text(t: Option<f32>) -> String {
     )
 }
 
-/// The entry after `current` in `choices`, wrapping — and starting from the
-/// front when `current` isn't one of them (a hand-edited file, or an
-/// `ALTER_ZERO_*` override with a value the menu doesn't offer).
-fn next_in<T: Copy + PartialEq>(choices: &[T], current: &T) -> T {
-    let next = choices
-        .iter()
-        .position(|c| c == current)
-        .map_or(0, |i| (i + 1) % choices.len());
-    choices[next]
-}
-
-/// [`next_in`] for the temperature list, which can't derive `PartialEq`
-/// meaningfully on floats: compare within a hair so `0.30000001` from a
-/// round-tripped file still finds its slot.
-fn next_temperature(current: Option<f32>) -> Option<f32> {
-    let at = TEMPERATURE_CHOICES.iter().position(|c| match (c, current) {
-        (None, None) => true,
-        (Some(a), Some(b)) => (a - b).abs() < f32::EPSILON,
-        _ => false,
-    });
-    TEMPERATURE_CHOICES[at.map_or(0, |i| (i + 1) % TEMPERATURE_CHOICES.len())]
+/// One step along a strip of `len` values from the one at `at`, or `None` at
+/// the end it would leave by. A value the strip does not offer is shown ahead
+/// of it, so a step forward joins it at the front.
+pub(crate) const fn step_along(len: usize, at: Option<usize>, forward: bool) -> Option<usize> {
+    let next = match (at, forward) {
+        (Some(at), true) => at + 1,
+        (None, true) => 0,
+        (Some(at), false) if at > 0 => at - 1,
+        (_, false) => return None,
+    };
+    if next < len { Some(next) } else { None }
 }
 
 #[cfg(test)]

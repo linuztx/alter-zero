@@ -232,7 +232,7 @@ blocks.
 In a container, pass your terminal's identity into `docker exec` with
 `-e TERM -e COLORTERM -e TERM_PROGRAM -e KITTY_WINDOW_ID -e TMUX`. The
 [container guide](../../docker/README.md#pictures-in-your-terminal) covers
-both cases in detail. To turn pictures off, set **Show images** to `false` in
+both cases in detail. To turn pictures off, set **Show images** to `off` in
 `/settings`.
 
 ### Ctrl+V doesn't paste an image

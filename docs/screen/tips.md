@@ -136,7 +136,7 @@ of a catalog that shrank simply wraps.
 
 ## Turning tips off
 
-- **`/settings` → Show tips** — `true`/`false`, persisted to `tips.json`
+- **`/settings` → Show tips** — `on`/`off`, persisted to `tips.json`
   (never `settings.json`: `SessionSettings::tips` is `#[serde(skip)]` and
   `copy_value` never moves it — the Telemetry row's pattern). Toggled
   mid-turn, the row goes (or comes) at the next frame.

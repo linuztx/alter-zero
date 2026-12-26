@@ -52,6 +52,10 @@ pub enum PermissionMode {
 }
 
 impl PermissionMode {
+    /// Every mode, in increasing autonomy: the order [`cycled`](Self::cycled)
+    /// walks them and `/settings` lists them.
+    pub const ALL: [Self; 4] = [Self::Manual, Self::Edit, Self::Auto, Self::Master];
+
     /// The footer / permissions-file label.
     #[must_use]
     pub const fn label(self) -> &'static str {

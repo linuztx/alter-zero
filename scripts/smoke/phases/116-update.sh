@@ -133,15 +133,15 @@ fi
 up_open_row
 up_menu="$(tmux capture-pane -t "$S116" -p)"
 dump "/settings filtered to the Update check row" "$up_menu"
-if ! printf '%s' "$up_menu" | grep -qE "Update check +true"; then
-	fail "the Update check row did not read true"
+if ! printf '%s' "$up_menu" | grep -qE "Update check +✔ on"; then
+	fail "the Update check row did not read on"
 fi
 tmux send-keys -t "$S116" Space
 sleep 0.5
 up_toggled="$(tmux capture-pane -t "$S116" -p)"
 dump "after Space on the Update check row" "$up_toggled"
-if ! printf '%s' "$up_toggled" | grep -qF "Update check: false"; then
-	fail "no 'Update check: false' toast after Space"
+if ! printf '%s' "$up_toggled" | grep -qF "Update check: off"; then
+	fail "no 'Update check: off' toast after Space"
 fi
 if [ "$(up_field "$UP_TMP/home/update.json" enabled)" != "false" ]; then
 	fail "update.json did not record enabled: false"
@@ -173,7 +173,7 @@ fi
 up_open_row
 up_off_row="$(tmux capture-pane -t "$S116" -p)"
 dump "the row under ALTER_ZERO_UPDATE_CHECK=0" "$up_off_row"
-if ! printf '%s' "$up_off_row" | grep -qE "Update check +false \\(unavailable\\)"; then
+if ! printf '%s' "$up_off_row" | grep -qE "Update check +– unavailable"; then
 	fail "the Update check row is not unavailable under ALTER_ZERO_UPDATE_CHECK=0"
 fi
 tmux send-keys -t "$S116" Escape

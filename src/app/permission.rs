@@ -54,13 +54,29 @@ impl App {
     /// the toast says so (the `cycle_thinking` pattern).
     pub(super) fn toggle_permission_mode(&mut self) -> Action {
         match self.permission_mode {
-            Some(mode) => {
-                let next = mode.cycled();
-                self.permission_mode = Some(next);
-                Action::SetPermissionMode(next)
-            }
+            Some(mode) => self.enter_permission_mode(mode.cycled()),
             None => Action::Toast("Tool permissions are disabled".to_string()),
         }
+    }
+
+    /// ←/→ on `/settings`' **Permission mode** row: one mode along, `forward`
+    /// or back, through [`toggle_permission_mode`]'s door but stopping at the
+    /// ends, so ← from `manual` can never hand the session `master`.
+    ///
+    /// [`toggle_permission_mode`]: Self::toggle_permission_mode
+    pub(super) fn step_permission_mode(&mut self, forward: bool) -> Action {
+        let modes = PermissionMode::ALL;
+        let at = modes.iter().position(|m| Some(*m) == self.permission_mode);
+        match crate::settings::step_along(modes.len(), at, forward) {
+            Some(next) => self.enter_permission_mode(modes[next]),
+            None => Action::None,
+        }
+    }
+
+    /// Take `mode` and tell the loop to mirror it.
+    const fn enter_permission_mode(&mut self, mode: PermissionMode) -> Action {
+        self.permission_mode = Some(mode);
+        Action::SetPermissionMode(mode)
     }
 
     /// Requests that arrived while another was open, oldest first — each opens

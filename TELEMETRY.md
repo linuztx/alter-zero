@@ -144,9 +144,9 @@ Any one of these is enough:
 | **`DO_NOT_TRACK=1`** | that run — the [cross-tool convention](https://consoledonottrack.com), and it outranks the variable above |
 
 When either variable turns telemetry off, the `/settings` row goes with it:
-it reads `false (unavailable)` and will not cycle, so nothing running in the
-app can quietly opt you back in. Turning it *off* from the row always works,
-whatever the environment says.
+it reads `unavailable`, says why, and will not change, so nothing running in
+the app can quietly opt you back in. Turning it *off* from the row always
+works, whatever the environment says.
 
 ```bash
 ALTER_ZERO_TELEMETRY=0 alter-zero        # this run
@@ -156,8 +156,7 @@ export DO_NOT_TRACK=1                    # every tool that honours it, including
 There is also a case where it never runs at all: **no config home**. Without
 `~/.alter-zero` (or `ALTER_ZERO_CONFIG_DIR`) there is nowhere to keep an
 install id, and inventing a fresh one each launch would count one person as
-many — so nothing is sent, and the `/settings` row reads
-`false (unavailable)`.
+many — so nothing is sent, and the `/settings` row reads `unavailable`.
 
 Turning it off stops the sending; it does not delete what has already been
 counted, since a row of `(day, random id, country)` has nothing in it to
@@ -201,7 +200,7 @@ nothing, because there is nothing to disclose.
 }
 ```
 
-Setting `"enabled": false` by hand is the same as cycling the `/settings` row.
+Setting `"enabled": false` by hand is the same as turning the `/settings` row off.
 Deleting the file resets the install: a new id, and the notice once more.
 
 ## What is kept on the server
@@ -299,8 +298,8 @@ one you may not want:
 | **`/settings` → Update check** | permanent, for your user, in every directory |
 | **`ALTER_ZERO_UPDATE_CHECK=0`** | that run (`0`/`false`/`no`/`off`; `=1` turns it on for a run) |
 
-As with Telemetry, the variable withdraws the `/settings` row (`false
-(unavailable)`) so nothing in the app can quietly turn it back on, and without
+As with Telemetry, the variable withdraws the `/settings` row, which then reads
+`unavailable`, so nothing in the app can quietly turn it back on, and without
 a config home nothing runs at all. What is kept is
 `~/.alter-zero/update.json`: the switch, the last day a check was attempted,
 the newest version the last check found, and the last day the notice was

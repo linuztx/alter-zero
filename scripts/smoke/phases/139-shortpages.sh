@@ -32,7 +32,7 @@ submit "$S139" "/settings"
 short_settings="$(wait_pane 5 "$S139" -F "Enter/Space to change")"
 echo "==== Phase 139: /settings on 12 rows ===="
 printf '%s\n' "$short_settings"
-expect_has "$short_settings" -E '^  ❯ *$' "/settings lost its search line on 12 rows"
+expect_has "$short_settings" -E '^  ❯ Search by name or description *$' "/settings lost its search line on 12 rows"
 expect_has "$short_settings" -E '^  Settings *$' "/settings lost its title on 12 rows"
 expect_has "$short_settings" -E '^  → Hide thinking +' "/settings lost its highlighted row on 12 rows"
 expect_has "$short_settings" -E '^  ↓ [0-9]+ more below$' "/settings does not name the rows under its window"
@@ -237,7 +237,7 @@ for picker in "/settings:→ Hide thinking:Enter/Space to change" "/mascot:→ c
 	printf '%s\n' "$tiny"
 	expect_has "$tiny" -F "$row" "$cmd on 7 rows lost its highlighted row"
 	placeholder=""
-	if [ "$cmd" = "/skills" ]; then placeholder="Search by name or description"; fi
+	case "$cmd" in /settings | /skills) placeholder="Search by name or description" ;; esac
 	caret_on_search_line "$cmd on 7 rows" "$tiny" "" "$placeholder"
 	close_picker "$cmd"
 done

@@ -114,7 +114,7 @@ sleep 0.5
 tmux send-keys -t "$S107" -l "images"
 sleep 0.3
 img_row_seen=0
-if tmux capture-pane -t "$S107" -p | grep -qE '→ Show images +true'; then
+if tmux capture-pane -t "$S107" -p | grep -qE '→ Show images +✔ on'; then
 	img_row_seen=1
 fi
 tmux send-keys -t "$S107" Enter
@@ -144,7 +144,7 @@ sleep 0.5
 tmux send-keys -t "$S107" -l "images"
 sleep 0.3
 img_row_off=0
-if tmux capture-pane -t "$S107" -p | grep -qE '→ Show images +false'; then
+if tmux capture-pane -t "$S107" -p | grep -qE '→ Show images +◯ off'; then
 	img_row_off=1
 fi
 tmux send-keys -t "$S107" Enter
@@ -182,7 +182,7 @@ if [ "$img_cell_kept" != 1 ]; then
 	fail "the rebuild lost the tool cell along with the picture"
 fi
 if [ "$img_row_off" != 1 ]; then
-	fail "/settings did not show Show images as false after the toggle"
+	fail "/settings did not show Show images as off after the toggle"
 fi
 if [ "$img_back_rows" -ne 6 ]; then
 	fail "turning Show images back on did not redraw the picture (rows=$img_back_rows)"

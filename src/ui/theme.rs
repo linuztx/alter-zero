@@ -1745,26 +1745,45 @@ pub(super) const LOGOUT_IN_USE: &str = "in use";
 pub(super) const LOGOUT_TO_DEMO: &str =
     "The session runs on it, so it switches to the offline demo.";
 
-// --- The inline `/settings` menu (docs/config/settings.md). The `/model` picker's
-// framed shape with one extra row — the key hint under the description — and a
-// value column instead of a `[provider]` tag. Every colour is borrowed from the
-// `MODEL_*` set so the three inline pickers read as one family. ---
+// --- The inline `/settings` menu (docs/config/settings.md): the page `/skills`
+// and `/login` share (`model_view::StatusListPage`), with the settings under
+// their groups' headings and, under the highlighted one's name, the values it
+// offers as the ask modal's chips. Every mark and colour is the family's. ---
 
 /// The `/settings` page's title, in the pages' title dress.
 pub(super) const SETTINGS_TITLE: &str = "Settings";
 
-/// The dim line under the title: what a change does. Every row takes effect
-/// at once and is saved — most per directory, the tips, the update check and
-/// telemetry per user (`docs/config/per-directory-state.md`) — so the line says
-/// what holds for all of them.
-pub(super) const SETTINGS_SUBTITLE: &str =
-    "Changes take effect at once and persist across sessions";
+/// The dim line under the title: what a change does and how far it reaches.
+/// Most rows are the directory's; the tips, the update check and telemetry
+/// are the user's (`docs/config/per-directory-state.md`), and the line says
+/// so while one of them is highlighted.
+pub(super) const SETTINGS_SUBTITLE: &str = "Changes apply at once and are saved for this directory";
+pub(super) const SETTINGS_SUBTITLE_PER_USER: &str =
+    "Changes apply at once and are saved for every directory";
 
-/// The most setting rows shown at once; a longer (or unfiltered) list scrolls
-/// to keep the selection **centered**, like the `/model` list. Five: the
-/// counter under them says how many more there are, and a search finds any
-/// of them by its label or its description.
+/// What the empty search field says a search finds a setting by.
+pub(super) const SETTINGS_SEARCH_PLACEHOLDER: &str = SKILLS_SEARCH_PLACEHOLDER;
+
+/// The most setting rows shown at once over a preview stacked under them; a
+/// longer (or unfiltered) list scrolls to keep the selection **centered**,
+/// like the `/model` list. Five: the counter under them says how many more
+/// there are, and a search finds any of them by its label or its description.
 pub(super) const SETTINGS_MENU_MAX_ROWS: u16 = 5;
+
+/// …and with the preview beside them, where a list half its height would
+/// leave a hole under itself: with the counter, as tall as the tallest
+/// preview there is, so the page keeps one height at every setting. It is
+/// also the first group whole under its heading, which the page opens on.
+pub(super) const SETTINGS_BESIDE_MAX_ROWS: u16 = 9;
+
+/// The narrowest preview laid beside the list: with the list's 43 columns
+/// and the gap, a terminal of 80.
+pub(super) const SETTINGS_PREVIEW_MIN_COLS: usize = 33;
+
+/// The value column: a mark, its gap, and the longest value there is
+/// (`thread + project`), so no change, search or scroll moves the preview
+/// beside it. A longer value is `…`-cut there and whole in the preview.
+pub(super) const SETTINGS_VALUE_COLS: usize = 2 + 16;
 
 /// The list rows a **compact** page shows — the page a picker builds instead
 /// of its whole one on a terminal too short for that. codex's minimum result
@@ -1774,18 +1793,31 @@ pub(super) const SETTINGS_MENU_MAX_ROWS: u16 = 5;
 /// every short page reads the same (`docs/architecture/view-flow.md`).
 pub(super) const COMPACT_LIST_ROWS: u16 = 3;
 
+/// The fewest list rows that have room for the groups' headings among them
+/// (`/settings`). A shorter window lists its rows bare.
+pub(super) const GROUPED_LIST_MIN_ROWS: u16 = 5;
+
 /// Columns between the longest visible label and the value column, so the
 /// values line up in a block (the palette's `MENU_DESC_COL` idea, sized to the
 /// visible rows rather than pinned).
 pub(super) const SETTINGS_VALUE_GAP: usize = 3;
 
-/// Light grey — a value that is *on* (`true`, a retry count, a temperature):
-/// readable, and the same weight an unselected model id carries.
+/// The marks a value stands behind, `/skills`' for one that is on or off and
+/// `/plugins`' for one this session can't have. Any other value has a blank,
+/// so its words line up under theirs.
+pub(super) const SETTINGS_ON_MARK: &str = SKILLS_ON_MARK;
+pub(super) const SETTINGS_OFF_MARK: &str = SKILLS_OFF_MARK;
+pub(super) const SETTINGS_UNAVAILABLE_MARK: &str = PLUGINS_UNAVAILABLE_MARK;
+pub(super) const SETTINGS_BLANK_MARK: &str = " ";
+
+/// Light grey — a value that is doing something (`on`, a retry count, a
+/// temperature): readable, and the same weight an unselected model id
+/// carries.
 pub(super) fn settings_value_color() -> Color {
     model_id_color()
 }
 
-/// Dim — a value that is *off* (`false`, `default`) or unavailable, so a
+/// Dim — a value that is *off*, unset (`default`) or unavailable, so a
 /// glance down the column shows what is actually doing something.
 pub(super) fn settings_value_off_color() -> Color {
     model_meta_color()
@@ -1795,15 +1827,27 @@ pub(super) fn settings_value_off_color() -> Color {
 /// timeout** and **Auto recap** rows' (no clock runs, `docs/tools/ask.md`,
 /// `docs/slash-commands/recap.md`).
 pub(super) const SETTINGS_OFF_VALUES: &[&str] = &[
-    "false",
-    "default",
+    crate::settings::OFF_LABEL,
+    SETTINGS_DEFAULT_VALUE,
     "0",
-    "disabled",
     crate::settings::ASK_TIMEOUT_NEVER_LABEL,
 ];
 
-/// The key hint pinned under the description — the menu's whole grammar.
-pub(super) const SETTINGS_HINT: &str = "Type to search · Enter/Space to change · Esc to cancel";
+/// The value that is itself called `default` (**Temperature**'s), which the
+/// tag would only say twice.
+pub(super) const SETTINGS_DEFAULT_VALUE: &str = "default";
+
+/// The dim tag on the chip of the value a fresh directory starts on.
+pub(super) const SETTINGS_DEFAULT_TAG: &str = "(default)";
+
+/// What stands where the chips would, before why there are none
+/// (`SettingKey::unavailable_reason`).
+pub(super) const SETTINGS_UNAVAILABLE_LEAD: &str = "Unavailable — ";
+
+/// What the keys do to the highlighted setting, and the shorter form a
+/// narrow terminal has room for beside the key that closes.
+pub(super) const SETTINGS_CHANGE_HINT: (&str, u8) = ("←/→ or Enter/Space to change", 1);
+pub(super) const SETTINGS_CHANGE_HINT_SHORT: (&str, u8) = ("Enter/Space to change", 1);
 
 /// The list placeholder when the search matches no setting.
 pub(super) const SETTINGS_NO_MATCH: &str = "No matching settings";
@@ -1822,9 +1866,8 @@ pub(super) const SKILLS_PREVIEW_MIN_COLS: usize = 36;
 /// (`header::page_title_line`) — the headline `/hooks` and `/mcp` open on.
 pub(super) const SKILLS_TITLE: &str = "Skills";
 
-/// The value column's two states. `disabled` is already in
-/// [`SETTINGS_OFF_VALUES`], so it dims through the same rule that dims a
-/// `false` knob — one look down the column shows what is live.
+/// The value column's two states, the second dim as a setting's `off` is —
+/// one look down the column shows what is live.
 pub(super) const SKILLS_ON_VALUE: &str = "enabled";
 pub(super) const SKILLS_OFF_VALUE: &str = "disabled";
 
