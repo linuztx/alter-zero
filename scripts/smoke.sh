@@ -21,6 +21,7 @@
 #   scripts/smoke.sh 50-60 permission     # a range, a name substring
 #   scripts/smoke.sh --skip 115           # everything but
 #   scripts/smoke.sh --failed             # re-run what failed last time
+#   scripts/smoke.sh --shard 1/3          # the first third (CI: one per machine)
 #   scripts/smoke.sh --sweep-leaked       # list (then --yes: delete) rollouts old runs leaked into ~/.alter-zero
 #   scripts/smoke.sh --list               # the phases, their tags, last timings
 #   scripts/smoke.sh -v                   # print every phase's log, not just failures
@@ -43,6 +44,7 @@ usage: scripts/smoke.sh [BIN] [options] [SELECTOR…]
   -o, --only SPEC     select phases (same grammar as SELECTOR; comma-separated)
   -s, --skip SPEC     deselect phases
       --failed        run only the phases that failed in the previous run
+      --shard K/N     run only the Kth of N equal parts of the selection
       --sweep-leaked  list the rollouts older runs of this suite left in your own
                       sessions dir (they show up in /resume); --yes deletes them
   -l, --list          list the phases and exit
@@ -65,6 +67,7 @@ VERBOSE=0
 KEEP="${SMOKE_KEEP:-}"
 TIMEOUT="${SMOKE_TIMEOUT:-600}"
 FAILED_ONLY=0
+SHARD="1/1"
 SWEEP=0
 YES=0
 BIN_ARG=""
@@ -93,6 +96,10 @@ while [ $# -gt 0 ]; do
 	--failed)
 		FAILED_ONLY=1
 		shift
+		;;
+	--shard)
+		SHARD="${2:-}"
+		shift $(($# > 1 ? 2 : 1))
 		;;
 	--sweep-leaked)
 		SWEEP=1
@@ -263,9 +270,29 @@ if [ "$FAILED_ONLY" -eq 1 ]; then
 	while IFS= read -r id; do [ -n "$id" ] && ONLY+=("$id"); done <"$SMOKE_FAILED"
 fi
 
+# smoke_shard_valid SPEC — is SPEC a `K/N` with K in 1..N? A shard that names
+# no phases would pass having run none.
+smoke_shard_valid() {
+	printf '%s\n' "$1" | grep -qE '^[1-9][0-9]*/[1-9][0-9]*$' || return 1
+	[ "${1%/*}" -le "${1#*/}" ]
+}
+# smoke_in_shard INDEX K/N — does the INDEXth selected phase (from 0) belong to
+# the Kth of N shards? Dealt out in turn rather than cut into runs: neighbours
+# are about one feature, and cost alike.
+smoke_in_shard() {
+	[ $(($1 % ${2#*/})) -eq $((${2%/*} - 1)) ]
+}
+if ! smoke_shard_valid "$SHARD"; then
+	echo "smoke: --shard takes K/N with K from 1 to N, not '$SHARD'" >&2
+	exit 2
+fi
+
 PHASES=()
+index=0
 for f in "${ALL_PHASES[@]}"; do
-	smoke_selected "$f" && PHASES+=("$f")
+	smoke_selected "$f" || continue
+	smoke_in_shard "$index" "$SHARD" && PHASES+=("$f")
+	index=$((index + 1))
 done
 if [ "${#PHASES[@]}" -eq 0 ]; then
 	echo "smoke: no phase matches the selection" >&2

@@ -52,6 +52,7 @@ scripts/smoke.sh 55 66 107b              # only these phases
 scripts/smoke.sh 50-60 permission        # a range; a slug/title substring
 scripts/smoke.sh --skip 115              # everything but
 scripts/smoke.sh --failed                # re-run what failed last time
+scripts/smoke.sh --shard 1/3             # the first of three equal parts
 scripts/smoke.sh --list                  # phases, tags, last durations
 scripts/smoke.sh -v                      # every phase's whole log
 scripts/smoke.sh target/release/alter-zero
@@ -333,6 +334,13 @@ gain. A phase
 that measures time (a latency, a byte count over a window) can tag itself
 `# smoke: tags=serial` to run alone after the pool drains — none needed it at
 `-j 8` on four cores, but the door is there for one that does.
+
+**Across machines**, `--shard K/N` runs the Kth of N parts of the selection.
+Phases are dealt out in turn, since neighbours are usually about one feature
+and cost alike. CI splits the suite in three (`docs/distribution/release.md`
+*CI*): one runner took 12 minutes, and from its phase times the parts come to
+4 to 5 each. The selftest holds the parts to covering every phase exactly
+once, because a phase in none of them would fail nothing.
 
 ## What the runner catches that a phase cannot
 

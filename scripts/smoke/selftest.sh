@@ -151,5 +151,36 @@ else
 		"$(smoke_selected "$PHASE"; echo $?)"
 fi
 
+# ---------------------------------------------------------------------------
+# `--shard K/N` splits the suite across CI machines. A phase that falls
+# through every shard is one nothing runs, and the job stays green: so the
+# shards are checked to cover each phase exactly once.
+# ---------------------------------------------------------------------------
+section "shards cover every phase exactly once"
+eval "$(sed -n '/^smoke_shard_valid()/,/^}/p' "$SMOKE_LIB_DIR/../smoke.sh")" 2>/dev/null
+eval "$(sed -n '/^smoke_in_shard()/,/^}/p' "$SMOKE_LIB_DIR/../smoke.sh")" 2>/dev/null
+if ! declare -F smoke_shard_valid >/dev/null || ! declare -F smoke_in_shard >/dev/null; then
+	flunk "smoke_shard_valid/smoke_in_shard could not be loaded from scripts/smoke.sh"
+else
+	for total in 1 2 3 4; do
+		covered=""
+		for ((index = 0; index < 10; index++)); do
+			count=0
+			for ((shard = 1; shard <= total; shard++)); do
+				smoke_in_shard "$index" "$shard/$total" && count=$((count + 1))
+			done
+			covered="$covered$count"
+		done
+		expect_eq "$total shard(s) hold each of ten phases once" "1111111111" "$covered"
+	done
+	for spec in 1/1 1/3 3/3 10/12; do
+		expect_eq "$spec is a shard" "0" "$(smoke_shard_valid "$spec"; echo $?)"
+	done
+	# Each would select nothing, or not what was meant.
+	for spec in "" 0/3 4/3 1/0 1 /3 1/ a/b 1/2/3 -1/3 08/9; do
+		expect_eq "'$spec' is no shard" "1" "$(smoke_shard_valid "$spec"; echo $?)"
+	done
+fi
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAILED"
 [ "$FAILED" -eq 0 ]
