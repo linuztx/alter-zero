@@ -535,9 +535,9 @@ impl StopTarget {
     fn kill(&self) {
         match self {
             #[cfg(unix)]
-            Self::Group(pgid) => crate::subprocess::kill_whole_session(*pgid),
-            #[cfg(unix)]
-            Self::Session { sid, terminal } => kill_session(*sid, terminal),
+            Self::Group(leader) | Self::Session { sid: leader, .. } => {
+                crate::subprocess::kill_whole_session(*leader);
+            }
             #[cfg(windows)]
             Self::Job(job) => {
                 let _ = job.terminate(1);
@@ -1601,12 +1601,6 @@ impl BackgroundRegistry {
     /// agent's [`stopping`](Self::stopping) came first — and SIGKILL its whole
     /// session synchronously, with the monitor's kill token as the portable
     /// backstop. The monitor then reports `Exited {killed: true}`.
-    ///
-    /// The token is tripped only once the kill is done: the monitor answers
-    /// it within a poll by killing the leader's group, and where a session
-    /// is found by its terminal (macOS), a dead leader's session has none —
-    /// a sweep that came after it found nothing, and a shell's jobs in
-    /// process groups of their own lived on.
     pub fn kill(&self, id: &str) {
         let (target, backstop) = {
             let mut inner = self.inner.lock().expect("registry lock");
@@ -1625,8 +1619,7 @@ impl BackgroundRegistry {
 
     /// Stop every running task — the quit and `/clear` sweep. Synchronous, so
     /// the quit path can't orphan a `ping`: nothing of the app runs on to look
-    /// for what is left. Each task's kill token is tripped after its kill, as
-    /// in [`kill`](Self::kill).
+    /// for what is left.
     pub fn kill_all(&self) {
         let targets: Vec<(StopTarget, CancelToken)> = {
             let mut inner = self.inner.lock().expect("registry lock");
@@ -2535,27 +2528,6 @@ fn signal_group(pgid: u32, signal: &str) {
         .status();
 }
 
-/// SIGKILL everything in the **session** `sid` — a TTY session's jobs, which
-/// an interactive shell puts in process groups of their own, where the group
-/// kill cannot reach them — and then its leader's group. `terminal` is a
-/// handle on the session's terminal, held by the caller until this returns
-/// ([`signal_session`]).
-#[cfg(unix)]
-fn kill_session(sid: u32, terminal: &File) {
-    let path = crate::pty::spawn::terminal_path(terminal);
-    kill_session_with(PKILL, sid, path.as_deref().and_then(terminal_name));
-}
-
-/// [`kill_session`] with `pkill` the command run as `pkill`. The session goes
-/// first: where its terminal is what names it (macOS), it does so only while
-/// the leader is alive — a dead leader's session has no terminal — so a
-/// group kill first would leave every other job running.
-#[cfg(unix)]
-fn kill_session_with(pkill: &[&str], sid: u32, terminal: Option<&str>) {
-    signal_session_with(pkill, sid, terminal, "KILL");
-    kill_group(sid);
-}
-
 /// Send `signal` to everything in the **session** `sid` — a stop request
 /// reaching a TTY session's jobs too (`docs/tools/bash-tools.md`). `terminal` is a
 /// handle on the session's terminal, which the caller holds until this
@@ -3180,50 +3152,6 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_kill_reaches_a_sessions_jobs_where_pkill_cannot_name_sessions() {
-        // A shell with job control gives each job a process group of its own,
-        // out of the group kill's reach: the session sweep is what ends it.
-        // Where `pkill` cannot name a session (macOS), the terminal names it
-        // only while the session's leader still holds it.
-        let mut session = crate::pty::spawn::spawn(
-            crate::subprocess::test_detach_helper(),
-            "set -m; sleep 300 & echo \"job=$!\"; wait",
-        )
-        .expect("spawns");
-        let rx = master_reader(&session.master);
-        let out = master_read_until(&rx, |out| {
-            out.split("job=")
-                .nth(1)
-                .is_some_and(|rest| rest.contains('\n'))
-        });
-        let job = out
-            .split("job=")
-            .nth(1)
-            .and_then(|rest| rest.lines().next())
-            .and_then(|pid| pid.trim().parse().ok())
-            .and_then(rustix::process::Pid::from_raw)
-            .expect("the job's pid");
-        let leader = rustix::process::Pid::from_child(&session.child);
-        assert_ne!(
-            rustix::process::getpgid(Some(job)).ok(),
-            Some(leader),
-            "the job has a process group of its own"
-        );
-        let path = crate::pty::spawn::terminal_path(&session.master).expect("a terminal path");
-        kill_session_with(SESSIONLESS_PKILL, session.child.id(), terminal_name(&path));
-        let gone = gone_within(
-            job.as_raw_nonzero().get().unsigned_abs(),
-            Duration::from_secs(5),
-        );
-        if !gone {
-            let _ = rustix::process::kill_process(job, rustix::process::Signal::KILL);
-        }
-        let _ = session.child.wait();
-        assert!(gone, "the job was killed with the session: {out:?}");
-    }
-
-    #[cfg(unix)]
-    #[test]
     fn a_session_that_left_a_job_running_is_remembered_with_it() {
         // Started by a script and deaf to the terminal's hangup: nothing in
         // the command's words says so, only what the monitor finds.
@@ -3245,14 +3173,10 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_registry_kill_sweeps_the_session_before_the_monitor_ends_its_leader() {
-        // The kill as `bashkill` and the quit sweep make it, monitor and all:
-        // the monitor answers the kill token by ending the leader's group,
-        // and a leader that dies before the sweep takes its session's
-        // terminal with it — on macOS, where the terminal is what names the
-        // session, its jobs then outlived the kill. With `pkill` standing in
-        // as macOS's, this failed 19 runs in 20 before the token was tripped
-        // after the kill.
+    fn a_kill_reaches_the_jobs_of_a_session() {
+        // The kill as `bashkill` and the quit sweep make it, monitor and all.
+        // A shell with job control gives each job a process group of its own,
+        // out of the reach of a kill of the leader's.
         let dir = tempfile::tempdir().expect("a temp dir");
         let job_file = dir.path().join("job");
         let (reg, _rx) = registry();
@@ -3279,15 +3203,17 @@ mod tests {
             assert!(std::time::Instant::now() < deadline, "the job started");
             std::thread::sleep(Duration::from_millis(20));
         };
-        reg.kill(&task.id);
-        let gone = gone_within(job, Duration::from_secs(5));
-        if let Some(job) = i32::try_from(job)
+        let its = i32::try_from(job)
             .ok()
             .and_then(rustix::process::Pid::from_raw)
-            .filter(|_| !gone)
-        {
-            let _ = rustix::process::kill_process(job, rustix::process::Signal::KILL);
+            .expect("the job's id");
+        let group = rustix::process::getpgid(Some(its));
+        reg.kill(&task.id);
+        let gone = gone_within(job, Duration::from_secs(5));
+        if !gone {
+            let _ = rustix::process::kill_process(its, rustix::process::Signal::KILL);
         }
+        assert_eq!(group, Ok(its), "it had a group of its own");
         assert!(gone, "the job was killed with its session");
     }
 

@@ -197,6 +197,9 @@ release heading when a version is cut.
   had started under job control (`set -m`) ran on after a stop in the ↓
   manager, and after the app had closed.
 
+- **Quitting stops a command that has only just started.** One launched in the
+  last moment before you quit ran on, with nothing left to stop it.
+
 - **`&` in a comment starts nothing in the background.** A command that ended
   in a comment, a quote or a heredoc with `&` as its last character was started
   in the background, so the agent never waited for its result. One that does

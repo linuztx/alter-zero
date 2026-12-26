@@ -1261,16 +1261,15 @@ and `{1..3}` fail.
 
 Both tiers keep the invariant every kill relies on — `child.id()` is the
 session leader, its process group and its session. Ending a session kills
-every process left in the session and then that group, so a shell's own
-background jobs go too. `pkill -s` finds the session's processes where
-`pkill` can name a session; macOS's `pkill` cannot (Apple builds it without
-`-s`), so there they are found by the session's terminal instead: `ps -t`
-lists them (macOS's own `pkill -t` matches nothing, on macOS 26 at least,
-though `ps -t` lists the terminal's processes). A terminal names its session
-only while the leader lives — hence the session first, the group after
-(`background::signal_session`), and the monitor's kill token, which ends the
-leader too, tripped only once both are done (`BackgroundRegistry::kill`). The
-jobs still running in a session whose leader exited by itself are ended by
+every process left in it, a shell's own background jobs, each in a process
+group of its own, included (`subprocess::kill_whole_session`). The signals
+that ask it to stop first reach them all too (`background::signal_session`):
+`pkill -s` finds the session's processes where `pkill` can name a session;
+macOS's `pkill` cannot (Apple builds it without `-s`), so there they are found
+by the session's terminal instead: `ps -t` lists them for as long as the
+leader lives (macOS's own `pkill -t` matches nothing, on macOS 26 at least,
+though `ps -t` lists the terminal's processes). The jobs still running in a
+session whose leader exited by itself are ended by
 `subprocess::kill_process_group` (`docs/tools/bash-tools.md` *When the output
 ends*).
 

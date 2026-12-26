@@ -271,7 +271,7 @@ impl Drop for Outsider {
 
 /// Does `held` come true within `limit`?
 #[cfg(all(test, unix))]
-pub(crate) fn within(limit: std::time::Duration, held: impl Fn() -> bool) -> bool {
+pub(crate) fn within(limit: std::time::Duration, mut held: impl FnMut() -> bool) -> bool {
     let deadline = std::time::Instant::now() + limit;
     while !held() {
         if std::time::Instant::now() >= deadline {
@@ -612,6 +612,10 @@ const GROUP_LOOKS: usize = 8;
 /// the process it is just forking, and a group started meanwhile is found by
 /// the next look: there is one for as long as the last found something. Was
 /// anything beside `leader` running, that a `kill` could reach?
+///
+/// `leader` itself is in no other group than its own. A look that finds it in
+/// one caught it as it began its session: that is the group it was started in,
+/// this process's own, and killing it would end the app.
 #[cfg(unix)]
 fn kill_groups(
     leader: Pid,
@@ -630,8 +634,8 @@ fn kill_groups(
         if found.is_empty() {
             break;
         }
-        for (_, group) in found {
-            if !killed.contains(&group) {
+        for (pid, group) in found {
+            if pid != leader && !killed.contains(&group) {
                 left |= kill(group);
                 killed.push(group);
             }
@@ -652,6 +656,8 @@ pub(crate) fn kill_whole_session(leader: u32) {
     let Some(leader) = i32::try_from(leader).ok().and_then(Pid::from_raw) else {
         return;
     };
+    // By itself first: one that is only starting leads nothing yet.
+    let _ = rustix::process::kill_process(leader, Signal::KILL);
     kill_groups(
         leader,
         |killed| {
@@ -1659,6 +1665,23 @@ ctypes.CDLL(None).pthread_exit(None)
         assert_eq!(of(&[&[(13, 12)], &[(13, 12)]]), (true, 2, vec![12]));
         // What cannot be stopped was not.
         assert_eq!(of(&[&[(99, 99)], &[(99, 99)]]), (false, 2, vec![12, 99]));
+        // Listed just before it began its session, and looked up just after:
+        // the 7 it is said to be in is the group it was started from, ours.
+        assert_eq!(of(&[&[(12, 7)], &[(12, 12)]]), (false, 2, vec![12]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_command_is_stopped_before_it_leads_a_group() {
+        // What starts it takes a moment to give it a session of its own.
+        let mut child = Command::new("sleep").arg("60").spawn().expect("spawns");
+        kill_whole_session(child.id());
+        let stopped = within(std::time::Duration::from_secs(5), || {
+            child.try_wait().expect("waits").is_some()
+        });
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(stopped, "it was left to start");
     }
 
     #[cfg(unix)]
