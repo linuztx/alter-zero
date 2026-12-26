@@ -458,9 +458,12 @@ differences. It is **announced** (`BgEvent::Started`) only if it outlives its
 launching call, so a command that finishes inside its call never shows up
 here. Its monitor sends `BgEvent::Screen` (the emulated screen, throttled)
 instead of line output, which the details page shows in place of a tail. An
-exit the model *saw* — a companion result framed `Exit code: N` or
+exit its own conversation *saw* — a companion result framed `Exit code: N` or
 `Stopped` — arrives as `Exited { observed: true }`, which posts no completion
-notice and starts no follow-up turn. At most `MAX_TTY_SESSIONS` (16)
+notice and starts no follow-up turn. One an agent's `bashkill` brought about
+starts none either, though the conversation whose session it was gets its
+notice (`docs/tools/bash-tools.md` *One notice per exit*). At most
+`MAX_TTY_SESSIONS` (16)
 announced sessions run at once. And a session nobody waits on that stops to
 **ask for input** arrives as `BgEvent::Waiting`, which the loop reports the
 way it reports an exit — the note posted for the model (naming the session,
@@ -481,7 +484,9 @@ exit*).
 
 - `ToolRecord` gains `backgrounded: bool` (skipped when false — old files
   parse unchanged) mapping to `ToolStatus::Backgrounded`.
-- A new `background` line record round-trips `BackgroundNotice`. Old builds
+- A new `background` line record round-trips `BackgroundNotice`. `killed` says
+  that the shell was stopped, and `by_agent`, omitted when false, that an
+  agent's `bashkill` did it rather than the user. Old builds
   skip unknown record types (the forward-compatibility contract).
 
 ## Invariant notes

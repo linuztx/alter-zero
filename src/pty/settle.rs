@@ -54,7 +54,9 @@
 //! A [`WaitKind::Stop`] settles on an exit, a prompt or its timeout alone. A
 //! shell takes the signal for a cancelled line and prompts again, `less`
 //! heeds it not at all, and neither has anything to wind down — where one
-//! that says nothing more may well have.
+//! that says nothing more may well have. A [`WaitKind::Killed`] settles on
+//! the exit or its timeout: a prompt left on the screen says nothing of a
+//! program that was killed.
 
 use std::time::Duration;
 
@@ -130,6 +132,9 @@ pub enum WaitKind {
     Wait,
     /// Asked it to stop with a signal (`bashkill`), and gives it time to.
     Stop,
+    /// Killed it: there is nothing left to answer, and only the exit is still
+    /// to come.
+    Killed,
 }
 
 impl WaitKind {
@@ -213,7 +218,9 @@ pub fn settle(kind: WaitKind, timeout: Duration, seen: &Observation) -> Option<S
     if seen.exited {
         return Some(Settle::Exited);
     }
-    if seen.typing {
+    // What a killed program left on its screen says nothing any more: a
+    // prompt there is not asking.
+    if seen.typing || kind == WaitKind::Killed {
         return (seen.elapsed >= timeout).then_some(Settle::Timeout);
     }
     if (seen.reading || seen.secret) && seen.quiet >= PROMPT_QUIET {
@@ -369,6 +376,29 @@ mod tests {
         }
         assert_eq!(
             settle(WaitKind::Stop, GRACE, &seen(5_000, 5_000, true, false)),
+            Some(Settle::Timeout)
+        );
+    }
+
+    #[test]
+    fn a_killed_program_has_only_its_exit_to_give() {
+        // The screen it leaves shows its prompt, and the probe's last word
+        // was that it reads: neither is news of a program that is gone.
+        const LIMIT: Duration = Duration::from_secs(3);
+        let left = Observation {
+            reading: true,
+            key_by_key: true,
+            ..seen(2_900, 60_000, true, true)
+        };
+        assert_eq!(settle(WaitKind::Killed, LIMIT, &left), None);
+        let gone = Observation {
+            exited: true,
+            ..left
+        };
+        assert_eq!(settle(WaitKind::Killed, LIMIT, &gone), Some(Settle::Exited));
+        let stuck = seen(3_000, 60_000, true, true);
+        assert_eq!(
+            settle(WaitKind::Killed, LIMIT, &stuck),
             Some(Settle::Timeout)
         );
     }

@@ -82,10 +82,10 @@ pub enum BgEvent {
     /// once more when it goes quiet.
     Screen { id: String, text: String },
     /// The shell exited: its `code` (`None` when a signal killed it),
-    /// whether the registry's own [`BackgroundRegistry::kill`] did it, and
-    /// whether the model already **observed** the exit — a `bash_session`
-    /// call reported it — in which case no completion notice is owed
-    /// (`docs/tools/interactive-shell.md`).
+    /// whether it was stopped — by whom, [`BackgroundRegistry::ended`] says —
+    /// and whether the conversation it belongs to already **observed** the
+    /// exit — a call of its own reported it — in which case no completion
+    /// notice is owed (`docs/tools/bash-tools.md` *One notice per exit*).
     Exited {
         id: String,
         code: Option<i32>,
@@ -194,7 +194,7 @@ struct UnreadExit {
     io: Arc<SessionIo>,
     command: String,
     code: Option<i32>,
-    killed: bool,
+    stopper: Option<Stopper>,
     /// The subagent that launched the session — `None` for the lead — whose
     /// queue the note is bound for until the loop posts or routes it.
     owner: Option<String>,
@@ -237,23 +237,32 @@ pub struct ClaimedExit {
     pub command: String,
     /// The exit code — `None` when a signal ended it.
     pub code: Option<i32>,
-    /// Whether the registry's own kill ended it — the user's `x`.
-    pub killed: bool,
+    /// Who stopped it, when somebody did.
+    pub stopper: Option<Stopper>,
+}
+
+/// Who stopped a shell that did not end by itself: the first to ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stopper {
+    /// The user: `x` in the ↓ manager, or the sweep of a `/clear` or a quit
+    /// ([`BackgroundRegistry::kill`], [`BackgroundRegistry::kill_all`]).
+    User,
+    /// An agent, the lead or a subagent, with `bashkill`
+    /// ([`BackgroundRegistry::stopping`]).
+    Agent,
 }
 
 /// How a shell ended, in the words its notice and a companion call naming it
 /// share: `completed (exit code 0)`, `failed (exit code 2)`, `was terminated
-/// by a signal` (no code), `was stopped by the user` (the registry's own
-/// kill).
+/// by a signal` (no code) — or who stopped it, which says more than any code.
 #[must_use]
-pub fn exit_outcome(code: Option<i32>, killed: bool) -> String {
-    if killed {
-        return "was stopped by the user".to_string();
-    }
-    match code {
-        Some(0) => "completed (exit code 0)".to_string(),
-        Some(code) => format!("failed (exit code {code})"),
-        None => "was terminated by a signal".to_string(),
+pub fn exit_outcome(code: Option<i32>, stopper: Option<Stopper>) -> String {
+    match (stopper, code) {
+        (Some(Stopper::User), _) => "was stopped by the user".to_string(),
+        (Some(Stopper::Agent), _) => "was stopped by an agent".to_string(),
+        (None, Some(0)) => "completed (exit code 0)".to_string(),
+        (None, Some(code)) => format!("failed (exit code {code})"),
+        (None, None) => "was terminated by a signal".to_string(),
     }
 }
 
@@ -265,14 +274,23 @@ pub fn exit_outcome(code: Option<i32>, killed: bool) -> String {
 pub struct EndedSession {
     /// The exit code — `None` when a signal ended it.
     pub code: Option<i32>,
-    /// Whether the registry's own kill ended it.
-    pub killed: bool,
-    /// Whether a call's report covered the exit (`Exit code: N` in a
-    /// `bashwait`) — no note was owed.
-    pub observed: bool,
+    /// Who stopped it, when somebody did.
+    pub stopper: Option<Stopper>,
+    /// The conversations a call of their own told of the end (`Exit code: N`
+    /// in a `bashwait`), a subagent by its id and the lead as `None`.
+    pub told: Vec<Option<String>>,
     /// Whose note it is: the launching subagent's, or `None` — the lead's,
     /// which a launcher that could no longer hear it also leaves to.
     pub reader: Option<String>,
+}
+
+impl EndedSession {
+    /// Does `caller` have the session's end — from a call of its own, or from
+    /// the note, which was its to read?
+    #[must_use]
+    pub fn reported_to(&self, caller: Option<&str>) -> bool {
+        self.reader.as_deref() == caller || self.told.iter().any(|told| told.as_deref() == caller)
+    }
 }
 
 /// How many [`EndedSession`]s the registry keeps — the newest, a few times
@@ -393,9 +411,12 @@ struct Task {
     /// Tripped by [`BackgroundRegistry::kill`]; the monitor polls it and
     /// kills the group — the portable path beside the direct unix group kill.
     kill: CancelToken,
-    /// Set by [`BackgroundRegistry::kill`] before the process dies, so the
-    /// monitor reports `killed: true` (a user stop, not a failure).
-    killed: bool,
+    /// Who asked it to stop first, set before the process dies, so its exit
+    /// reads as a stop, not a failure.
+    stopper: Option<Stopper>,
+    /// The conversations whose calls told their model that it is over
+    /// ([`Joined::tell_exit`]): the one it belongs to is owed no note.
+    told: Vec<Option<String>>,
     /// The process has exited — its exit waiting to be finalized by a
     /// `bash_session` call — so no kill may target the (reusable) group id.
     exited: bool,
@@ -577,10 +598,25 @@ impl std::fmt::Debug for SessionHandle {
 pub struct Joined {
     registry: BackgroundRegistry,
     id: String,
+    /// Whose call it is: a subagent's, by its id, or the lead's (`None`).
+    caller: Option<String>,
     /// The shared output views and exit handshake.
     pub io: Arc<SessionIo>,
     /// The command it runs — what the call's header names.
     pub command: String,
+}
+
+impl Joined {
+    /// The call's result says that the session is over — that it exited, or
+    /// that the call stopped it — so the conversation it goes to is owed no
+    /// note of that (`docs/tools/bash-tools.md` *One notice per exit*). Every
+    /// other one still is.
+    pub fn tell_exit(&self) {
+        let mut inner = self.registry.inner.lock().expect("registry lock");
+        if let Some(task) = inner.tasks.get_mut(&self.id) {
+            task.told.push(self.caller.clone());
+        }
+    }
 }
 
 impl Drop for Joined {
@@ -651,20 +687,21 @@ impl Inner {
     }
 
     /// Drop session `id`, which has ended. What its exit is still owed is
-    /// kept: a note, unless it was `observed` — a call's report covered it.
-    /// Returns its `Exited`, to be sent once the lock is let go of; none when
-    /// the event loop never knew of the session.
-    fn finalize(&mut self, id: &str, observed: bool) -> Option<BgEvent> {
+    /// kept: a note, unless a call of the conversation it belongs to told it
+    /// ([`Joined::tell_exit`]). Returns its `Exited`, to be sent once the lock
+    /// is let go of; none when the event loop never knew of the session.
+    fn finalize(&mut self, id: &str) -> Option<BgEvent> {
         let task = self.tasks.remove(id).filter(|task| task.io.announced())?;
         let code = task.io.exit().flatten();
-        let killed = task.killed;
+        let stopper = task.stopper;
         let owner = task.launch.origin.map(|origin| origin.agent_id);
+        let observed = task.told.contains(&owner);
         self.remember_ended(
             id,
             EndedSession {
                 code,
-                killed,
-                observed,
+                stopper,
+                told: task.told,
                 reader: owner.clone(),
             },
         );
@@ -675,7 +712,7 @@ impl Inner {
                     io: task.io,
                     command: task.launch.command,
                     code,
-                    killed,
+                    stopper,
                     owner,
                     note: ExitNote::Unposted,
                 },
@@ -684,7 +721,7 @@ impl Inner {
         Some(BgEvent::Exited {
             id: id.to_string(),
             code,
-            killed,
+            killed: stopper.is_some(),
             observed,
         })
     }
@@ -1128,7 +1165,8 @@ impl BackgroundRegistry {
                     #[cfg(windows)]
                     job: child.job(),
                     kill: kill.clone(),
-                    killed: false,
+                    stopper: None,
+                    told: Vec::new(),
                     exited: false,
                     io: Arc::clone(&io),
                     input: input.clone(),
@@ -1214,7 +1252,8 @@ impl BackgroundRegistry {
         }
     }
 
-    /// Join the calls waiting on session `id`, for one about to act on it —
+    /// Join the calls waiting on session `id`, for one of `caller`'s (a
+    /// subagent's, by its id, or the lead's: `None`) about to act on it —
     /// `None` when no task has this id (it ended, or never existed). Found
     /// and joined under the lock its monitor records its exit under
     /// (`end`): an exit is either left to the call, however soon
@@ -1222,13 +1261,14 @@ impl BackgroundRegistry {
     /// and the model reads of it once (`docs/tools/bash-tools.md` *One notice
     /// per exit*).
     #[must_use]
-    pub fn join(&self, id: &str) -> Option<Joined> {
+    pub fn join(&self, id: &str, caller: Option<&str>) -> Option<Joined> {
         let inner = self.inner.lock().expect("registry lock");
         let task = inner.tasks.get(id)?;
         let _ = task.io.begin_wait();
         Some(Joined {
             registry: self.clone(),
             id: id.to_string(),
+            caller: caller.map(str::to_string),
             io: Arc::clone(&task.io),
             command: task.launch.command.clone(),
         })
@@ -1241,8 +1281,7 @@ impl BackgroundRegistry {
     pub fn leave(&self, id: &str, io: &SessionIo) {
         let exited = {
             let mut inner = self.inner.lock().expect("registry lock");
-            io.end_wait()
-                .and_then(|observed| inner.finalize(id, observed))
+            io.end_wait().then(|| inner.finalize(id)).flatten()
         };
         self.report_exit(exited);
     }
@@ -1255,7 +1294,7 @@ impl BackgroundRegistry {
         let exited = {
             let mut inner = self.inner.lock().expect("registry lock");
             match io.finish(code) {
-                Finish::Now => inner.finalize(id, false),
+                Finish::Now => inner.finalize(id),
                 Finish::Waiter => {
                     if let Some(task) = inner.tasks.get_mut(id) {
                         task.exited = true;
@@ -1410,22 +1449,27 @@ impl BackgroundRegistry {
         list
     }
 
+    /// An agent's `bashkill` is about to stop session `id`, with `signal`
+    /// (Unix only) and then [`kill`](Self::kill): its exit is that stop, not
+    /// a failure, and not the user's doing (`docs/tools/bash-tools.md`).
+    pub fn stopping(&self, id: &str) {
+        let mut inner = self.inner.lock().expect("registry lock");
+        if let Some(task) = inner.tasks.get_mut(id).filter(|task| !task.exited) {
+            task.stopper.get_or_insert(Stopper::Agent);
+        }
+    }
+
     /// Ask every process of a running task to stop with `signal` (a name
     /// `kill -s` takes: `INT`, `TERM`, `HUP`) — a TTY session's whole session, a
-    /// pipe task's Unix process group — and mark it stopped by request, so
-    /// its exit reads as a stop, not a failure (`docs/tools/bash-tools.md`).
+    /// pipe task's Unix process group.
     #[cfg(unix)]
     pub fn signal(&self, id: &str, signal: &str) {
         let target = {
-            let mut inner = self.inner.lock().expect("registry lock");
-            let Some(task) = inner.tasks.get_mut(id) else {
-                return;
-            };
-            if task.exited {
-                return;
+            let inner = self.inner.lock().expect("registry lock");
+            match inner.tasks.get(id).filter(|task| !task.exited) {
+                Some(task) => task.stop_target(),
+                None => return,
             }
-            task.killed = true;
-            task.stop_target()
         };
         target.signal(signal);
     }
@@ -1531,7 +1575,8 @@ impl BackgroundRegistry {
         signal_group(pgid, "INT");
     }
 
-    /// Stop a background task: mark it user-killed and SIGKILL its whole
+    /// Stop a background task: mark it stopped — by the user, unless an
+    /// agent's [`stopping`](Self::stopping) came first — and SIGKILL its whole
     /// process group — a TTY session's whole session — synchronously, with
     /// the monitor's kill token as the portable backstop. The monitor then
     /// reports `Exited {killed: true}`.
@@ -1550,7 +1595,7 @@ impl BackgroundRegistry {
             if task.exited {
                 return;
             }
-            task.killed = true;
+            task.stopper.get_or_insert(Stopper::User);
             (task.stop_target(), task.kill.clone())
         };
         target.kill();
@@ -1569,7 +1614,7 @@ impl BackgroundRegistry {
                 .values_mut()
                 .filter(|task| !task.exited)
                 .map(|task| {
-                    task.killed = true;
+                    task.stopper.get_or_insert(Stopper::User);
                     (task.stop_target(), task.kill.clone())
                 })
                 .collect()
@@ -1658,34 +1703,46 @@ impl BackgroundRegistry {
     }
 
     /// Post the note of session `id`'s exit — the event loop, as it handles
-    /// the `Exited` event no call observed — tagged with the session, so a
-    /// companion call that reports the exit first takes it back
-    /// ([`claim_exit`](Self::claim_exit)). Its number, or `None` when such a
-    /// call already reported it: no note is owed, and no notice cell either.
-    /// Under the registry lock, as the claim is, so the two never cross.
+    /// the `Exited` event its conversation has not observed — tagged with the
+    /// session, so a companion call that reports the exit first takes it back
+    /// ([`claim_exit`](Self::claim_exit)). Its number, or `None` when the lead,
+    /// who reads this board, has the exit from a call already: no note is
+    /// owed, and no notice cell either. Under the registry lock, as the claim
+    /// is, so the two never cross.
+    ///
+    /// A `from_model` note no agent reads starts a turn of its own, except
+    /// where an agent stopped the session: whoever asked for that is not
+    /// waiting to hear of it.
     pub fn post_exit_notice(&self, id: &str, context: String, from_model: bool) -> Option<u64> {
-        let mut inner = self.inner.lock().expect("registry lock");
-        if inner
-            .unread_exits
-            .get(id)
-            .is_some_and(|exit| exit.note == ExitNote::Claimed)
-        {
+        let mut guard = self.inner.lock().expect("registry lock");
+        let inner = &mut *guard;
+        let ended = inner.ended.iter_mut().rev().find(|(ended, _)| ended == id);
+        let ended = ended.map(|(_, ended)| ended);
+        // A subagent's session the lead waited on, its launcher gone: the
+        // note comes here, and the lead's own call has said it.
+        let told = ended
+            .as_ref()
+            .is_some_and(|ended| ended.told.contains(&None));
+        let claimed = |exit: &UnreadExit| exit.note == ExitNote::Claimed;
+        if told || inner.unread_exits.get(id).is_some_and(claimed) {
             inner.unread_exits.remove(id);
             return None;
         }
+        let mut by_agent = false;
+        if let Some(ended) = ended {
+            // On the board, the lead reads it — a subagent's too, when its
+            // launcher could no longer hear it.
+            ended.reader = None;
+            by_agent = ended.stopper == Some(Stopper::Agent);
+        }
         let seq = inner.push_notice(PendingNotice {
             context,
-            from_model,
+            from_model: from_model && !by_agent,
             shell: Some(id.to_string()),
             ..PendingNotice::default()
         });
         if let Some(exit) = inner.unread_exits.get_mut(id) {
             exit.note = ExitNote::Posted(seq);
-        }
-        // On the board, the lead reads it — a subagent's too, when its
-        // launcher could no longer hear it.
-        if let Some((_, ended)) = inner.ended.iter_mut().rev().find(|(ended, _)| ended == id) {
-            ended.reader = None;
         }
         Some(seq)
     }
@@ -1739,7 +1796,7 @@ impl BackgroundRegistry {
                     io: exit.io,
                     command: exit.command,
                     code: exit.code,
-                    killed: exit.killed,
+                    stopper: exit.stopper,
                 }),
                 None => None,
             }
@@ -1795,7 +1852,7 @@ impl BackgroundRegistry {
             io: Arc::clone(&exit.io),
             command: exit.command.clone(),
             code: exit.code,
-            killed: exit.killed,
+            stopper: exit.stopper,
         };
         if note == ExitNote::Unposted {
             // The loop posts later, finds it claimed, and posts nothing.
@@ -1822,13 +1879,13 @@ impl BackgroundRegistry {
             .map(|(_, ended)| ended.clone())
     }
 
-    /// Was session `id` ended by the registry's own kill — the user's `x`?
-    /// For a call that is with it as it ends: once the last of those has left,
-    /// [`ended`](Self::ended) says so.
+    /// Who stopped session `id`, if anybody did — for a call that is with it
+    /// as it ends: once the last of those has left, [`ended`](Self::ended)
+    /// says so.
     #[must_use]
-    pub fn stopped(&self, id: &str) -> bool {
+    pub fn stopper(&self, id: &str) -> Option<Stopper> {
         let inner = self.inner.lock().expect("registry lock");
-        inner.tasks.get(id).is_some_and(|task| task.killed)
+        inner.tasks.get(id).and_then(|task| task.stopper)
     }
 
     /// Forget session `id`'s unread exit: no note will ever be posted for it
@@ -3771,7 +3828,7 @@ mod tests {
             ),
             format!("Running (session {}, waiting for input)\nName?", task.id)
         );
-        assert_eq!(io.end_wait(), None);
+        assert!(!io.end_wait());
 
         let since = io.begin_wait();
         type_into(&reg, &task.id, "World\n");
@@ -3802,7 +3859,8 @@ mod tests {
                 .launch_tty("read -r line", None, None, true)
                 .expect("launches");
             let id = launch.task.id;
-            let (one, other) = (reg.join(&id).expect("runs"), reg.join(&id).expect("runs"));
+            let join = || reg.join(&id, None).expect("runs");
+            let (one, other) = (join(), join());
             assert_eq!(one.command, "read -r line");
             type_into(&reg, &id, "x\n");
             assert!(
@@ -3810,7 +3868,7 @@ mod tests {
                 "it never exited"
             );
             if looked {
-                let _ = one.io.look(&id, Status::Exited(one.io.exit().flatten()));
+                one.tell_exit();
             }
             let told = |events: Vec<BgEvent>| {
                 let exits = events.into_iter().filter_map(|event| match event {
@@ -3824,7 +3882,7 @@ mod tests {
             assert!(reg.session(&id).is_some(), "a call is still on it");
             drop(other);
             assert_eq!(told(drain(&mut rx, Duration::from_millis(100))), [looked]);
-            assert!(reg.join(&id).is_none(), "and then it is gone");
+            assert!(reg.join(&id, None).is_none(), "and then it is gone");
             assert_eq!(
                 reg.claim_exit(&id, None).is_some(),
                 !looked,
@@ -4052,12 +4110,13 @@ mod tests {
             .launch_tty("read line; echo got-$line", None, None, true)
             .expect("launches");
         let (task, io) = (launch.task, launch.io);
-        let since = io.begin_wait();
+        let call = reg.join(&task.id, None).expect("runs");
+        let since = io.mark();
         type_into(&reg, &task.id, "x\n");
         let end = io.wait(WaitKind::Input, since, LONG, &never, &never, &mut |_, _| {});
         assert_eq!(end, WaitEnd::Settled(Settle::Exited));
-        let _ = io.look(&task.id, Status::Exited(io.exit().flatten()));
-        reg.leave(&task.id, &io);
+        call.tell_exit();
+        drop(call);
         let events = drain(&mut rx, Duration::from_millis(300));
         assert!(
             events.iter().any(|e| matches!(
@@ -4142,7 +4201,7 @@ mod tests {
         let (reg, id) = exited_unread("echo removed");
         let exit = reg.claim_exit(&id, None).expect("an exit no call reported");
         assert_eq!(exit.code, Some(0));
-        assert!(!exit.killed);
+        assert_eq!(exit.stopper, None);
         let report = exit
             .io
             .look(&id, crate::pty::report::Status::Exited(exit.code));

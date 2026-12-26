@@ -120,6 +120,15 @@ release heading when a version is cut.
   `x` on it in the ↓ manager read as a crash, and the agent could start it
   again.
 
+- **An agent hears what became of a command it started.** When a subagent
+  waited on one of the main agent's, or stopped it, the main agent was never
+  told that it had ended. The notice of a command an agent stopped also says
+  so now, where it could say that you had.
+
+- **Esc no longer rushes a stop.** Pressed while the agent was stopping a
+  command, it left the command no time to clean up, and the agent was not told
+  that it had ended.
+
 - **A command too long to run says what to do.** One holding more than 128 KB,
   such as a big file written inside it, failed with `Argument list too long`.
   The agent is now told to put the text in a file and have the command read it.

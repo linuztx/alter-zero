@@ -138,7 +138,12 @@ simply no longer offers them.
   is winding nothing down and gets the next one half a second later
   (`settle::WaitKind::Stop`), so stopping a shell takes one second rather than
   two and a half; one that says nothing more may be cleaning up, and has all
-  its time. A container whose main process heeds no signal (`docker run …
+  its time. After the `SIGKILL` only the exit is waited for, whatever the
+  screen shows (`settle::WaitKind::Killed`), so `Stopped` is said of a session
+  that has ended. An Esc meanwhile answers the call `Interrupted by user` at
+  once, and the stop goes on behind it to its end: cut short, it sent every
+  signal in a row and left the program no time at all. A container whose main
+  process heeds no signal (`docker run …
   sleep 600`) runs on, as it does when a person closes the window. Each signal
   reaches every process in the session — found by the session's id, or on
   macOS, whose `pkill` has no `-s`, by the session's terminal
@@ -176,12 +181,13 @@ the look that covers it, what the command printed since the model's last look
 under `Exit code: N`, exactly as a call that saw the exit happen reports it —
 with a model-only note saying what became of the call
 (`pty::report::EXITED_BEFORE_INPUT_NOTE`: nothing was typed;
-`EXITED_BEFORE_KILL_NOTE`: nothing to stop), who ended the command when it
-was the user's `x` (`USER_STOPPED_NOTE`), and what the command left behind
-(`left_behind_note`). A call that is waiting as the user stops the session
-says so too: told only `killed by signal`, a model has every reason to take it
-for a crash and start the command again. The note that would have said the same
-is then not owed, by the agents' *One notice per answer* rules under one lock:
+`EXITED_BEFORE_KILL_NOTE`: nothing to stop), who stopped the command, when
+somebody did — the user's `x` (`USER_STOPPED_NOTE`) or an agent's `bashkill`
+(`AGENT_STOPPED_NOTE`) — or else what it left behind (`left_behind_note`). A
+call that is waiting as another stops the session says so too: told only
+`killed by signal`, a model has every reason to take it for a crash and start
+the command again. The note that would have said the same is then not owed, by
+the agents' *One notice per answer* rules under one lock:
 
 - the claim comes first — the loop's `post_exit_notice` finds the exit
   claimed and posts nothing, and no notice cell is recorded;
@@ -202,8 +208,26 @@ by itself. A call now joins the session's waiters in the step that looks it up
 exit under, so an exit is either there to claim or left to the call. One that
 lands before the call has acted is reported as a claimed one is, with the note
 saying what became of its keys or its kill. The call leaves in one step too
-(`BackgroundRegistry::leave`): the last one out reports an exit no call's
-report covered.
+(`BackgroundRegistry::leave`), and the last one out finalizes the exit.
+
+**A report counts for the conversation that reads it.** A subagent can wait on
+a session of the lead's, or stop it, and what its call says goes to the
+subagent alone. That used to settle the matter for everybody: the lead, whose
+server it was, never heard that it had ended. A call now says whose it is as
+it joins and marks that conversation told as it reports the end
+(`Joined::tell_exit`), and the note is owed unless the session's own
+conversation is among the told. A call the user interrupted tells nobody, as
+no model reads its answer: a `bashkill` cut off by an Esc is followed by the
+note of the exit it brought about.
+
+**Who stopped a session is said alike everywhere** (`background::Stopper`): it
+`was stopped by the user` (`x` in the ↓ manager) or `by an agent`
+(`bashkill`), in the cell, in the note, and in what a later call is told. One
+conversation's `bashkill` used to read as the user's doing in the other's. The
+first to ask is named, so an `x` pressed while `bashkill` waits changes
+nothing. Which agent it was is not said. A session that an agent stopped starts
+no follow-up turn (`post_exit_notice`): the one that asked for it is not
+waiting to hear.
 
 **Only a note's own reader claims it.** The board is the lead's: a subagent's
 call naming the lead's session — it learned the id somehow — must not take the
@@ -213,14 +237,13 @@ posted is its launcher's (`UnreadExit::claimable_by`).
 
 A call with no exit to claim is never told the session "has exited (its final
 output was already reported) or never existed" when the registry knows better.
-It remembers its newest endings — code, whether its own kill did it, whether
-a report covered it, and whose note it is (`background::EndedSession`, the
-last 64) — and says how the session ended and what that means for this call:
-the output was already reported, when the note was the caller's to read or a
-report covered the exit; otherwise `It is not this conversation's session: its
-exit is reported to the main conversation` (or `to agent {id}`), with nothing
-typed or stopped. A stop the model's own `bashkill` escalated to reads
-`was stopped`, never `by the user`.
+It remembers its newest endings — code, who stopped it, whom a call told, and
+whose note it is (`background::EndedSession`, the last 64) — and says how the
+session ended and what that means for this call: the output was already
+reported, when the note was the caller's to read or a call of its own reported
+the exit; otherwise `It is not this conversation's session: its exit is
+reported to the main conversation` (or `to agent {id}`), with nothing typed or
+stopped.
 
 A shell a **subagent** launched reports to that agent's own queue rather than
 the board, and the same race happens there — a subagent's `bashsend` into its

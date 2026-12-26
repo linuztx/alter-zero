@@ -1,6 +1,7 @@
 //! Background shells and the ↓ manager band (`docs/tools/background.md`).
 
 use super::*;
+use crate::background::Stopper;
 
 // --- `!` shell commands (docs/input/shell-command.md — codex's bang shell mode,
 // with the absorbed `!` prefix: the bang becomes the prompt, not text) ---
@@ -228,7 +229,7 @@ fn bg_exited_removes_the_shell_and_returns_its_completion() {
     );
     assert_eq!(completion.id, "bash_1");
     assert_eq!(completion.code, Some(0));
-    assert!(!completion.killed);
+    assert_eq!(completion.stopper, None);
     assert!(completion.from_model);
     assert_eq!(completion.output_tail, "64 bytes");
     assert_eq!(completion.display_description(), "Ping x");
@@ -242,7 +243,7 @@ fn completion_notice_headline_covers_every_outcome() {
         description: "Ping x".into(),
         id: "bash_1".into(),
         code: Some(0),
-        killed: false,
+        stopper: None,
         output_tail: String::new(),
         origin: None,
         waiting: false,
@@ -259,12 +260,20 @@ fn completion_notice_headline_covers_every_outcome() {
         notice.headline(),
         "Background command \"Ping x\" failed (exit code 2)"
     );
-    notice.killed = true;
+    notice.stopper = Some(Stopper::User);
     assert_eq!(
         notice.headline(),
         "Background command \"Ping x\" was stopped by the user"
     );
-    notice.killed = false;
+    notice.stopper = Some(Stopper::Agent);
+    assert_eq!(
+        notice.headline(),
+        "Background command \"Ping x\" was stopped by an agent"
+    );
+    // It heeded the signal and exited clean, which is no success of its own.
+    notice.code = Some(0);
+    assert!(!notice.ok());
+    notice.stopper = None;
     notice.code = None;
     assert_eq!(
         notice.headline(),
@@ -278,7 +287,7 @@ fn completion_notice_context_text_carries_the_tail() {
         description: "Ping x".into(),
         id: "bash_1".into(),
         code: Some(0),
-        killed: false,
+        stopper: None,
         output_tail: "line1\nline2".into(),
         origin: None,
         waiting: false,
@@ -294,6 +303,47 @@ fn completion_notice_context_text_carries_the_tail() {
         ..notice
     };
     assert!(silent.context_text().ends_with("(no output)"));
+}
+
+/// How the registry remembers a shell of the lead's that ended in `code`.
+fn ended(code: Option<i32>, stopper: Option<Stopper>) -> crate::background::EndedSession {
+    crate::background::EndedSession {
+        code,
+        stopper,
+        told: Vec::new(),
+        reader: None,
+    }
+}
+
+#[test]
+fn a_shell_an_agent_stopped_is_not_the_users_doing() {
+    // Its `Exited` says that it was stopped, and the registry by whom.
+    let mut app = App::new();
+    app.bg_started("b1", "npm run dev", Some("Dev server".into()), true, None);
+    let completion = app.bg_exited("b1", None, true).expect("completes");
+    let completion = completion.ended_as(&ended(None, Some(Stopper::Agent)));
+    let headline = "Background command \"Dev server\" was stopped by an agent";
+    assert_eq!(
+        completion.context_text(),
+        format!("[background] {headline}.\nFinal output (tail):\n(no output)")
+    );
+    let notice = app.record_background_notice(&completion);
+    assert_eq!(notice.headline(), headline);
+    assert!(!notice.ok());
+    assert_eq!(
+        notice.context_text(),
+        completion.context_text(),
+        "every later turn repeats the note word for word"
+    );
+
+    app.bg_started("b2", "npm run dev", None, true, None);
+    let completion = app.bg_exited("b2", None, true).expect("completes");
+    let completion = completion.ended_as(&ended(None, Some(Stopper::User)));
+    assert!(
+        completion
+            .context_text()
+            .contains("was stopped by the user")
+    );
 }
 
 #[test]

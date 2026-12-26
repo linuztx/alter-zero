@@ -857,7 +857,7 @@ mod tests {
             description: "npm run dev".into(),
             id: "b1".into(),
             code: Some(0),
-            killed: false,
+            stopper: None,
             output_tail: String::new(),
             origin: None,
             waiting: false,

@@ -108,6 +108,11 @@ impl Session<'_> {
     /// Tell the model what a background shell did — it exited, or stopped to
     /// ask for input — and hold its notice until the model reads it.
     fn report_bg_completion(&mut self, completion: BgCompletion) {
+        // The event says that the shell was stopped, the registry by whom.
+        let completion = match self.registry.ended(&completion.id) {
+            Some(ended) => completion.ended_as(&ended),
+            None => completion,
+        };
         // A subagent-launched shell reports to its launcher first: the note
         // queues onto that agent's seam and is heard at its next round
         // boundary — the same seam a user's chat message rides

@@ -14,10 +14,11 @@
 //! report said `Exit code: N` — a `[background] … completed` notice after it
 //! would be noise at best and an automatic follow-up turn at worst. So the
 //! party that finishes last **finalizes**: a monitor that finishes with no
-//! call waiting finalizes at once, unobserved ([`Finish::Now`]); one that
-//! finishes while a call waits leaves it to that call ([`Finish::Waiter`]),
-//! which finalizes on its way out ([`SessionIo::end_wait`]) — observed
-//! exactly when the report it composed covered the exit.
+//! call waiting finalizes at once ([`Finish::Now`]); one that finishes while a
+//! call waits leaves it to that call ([`Finish::Waiter`]), which finalizes on
+//! its way out ([`SessionIo::end_wait`]). Which conversations the calls told
+//! of it, and so who is still owed a notice, is the registry's to know
+//! (`crate::background::Joined::tell_exit`).
 //!
 //! No process here: the tests drive it from threads standing in for the
 //! monitor, the way the agent loop is tested with fake rounds.
@@ -128,8 +129,6 @@ struct IoState {
     code: Option<i32>,
     /// Calls blocked in [`SessionIo::wait`] (and not yet through `end_wait`).
     waiters: usize,
-    /// A report composed since the exit said so.
-    exit_reported: bool,
     /// The exit has been finalized (by the monitor or a waiter).
     finalized: bool,
     /// The event loop has been told about the session.
@@ -287,7 +286,6 @@ impl SessionIo {
                 finished: false,
                 code: None,
                 waiters,
-                exit_reported: false,
                 finalized: false,
                 announced: false,
                 reading_keys: false,
@@ -925,9 +923,7 @@ impl SessionIo {
     }
 
     /// The model's look: the report of everything since the previous look
-    /// (see [`super::report`]), for a session in `status`. A report that
-    /// covers the exit ([`Status::Exited`], [`Status::Stopped`]) is what makes
-    /// the exit *observed*.
+    /// (see [`super::report`]), for a session in `status`.
     pub fn look(&self, session: &str, status: Status) -> String {
         let mut state = self.lock();
         let screen_view = state.screen_view_now();
@@ -988,24 +984,18 @@ impl SessionIo {
                     .unwrap_or_default(),
             },
         };
-        if matches!(status, Status::Exited(_) | Status::Stopped) {
-            state.exit_reported = true;
-        }
         report::report(session, status, &view)
     }
 
-    /// A waiting call is done (its look taken). Returns `Some(observed)` when
-    /// this call must finalize the exit — the monitor left it to the calls,
-    /// and this is the last one out — `observed` saying whether a report
-    /// covered it.
-    pub fn end_wait(&self) -> Option<bool> {
+    /// A waiting call is done (its look taken). Must it finalize the exit:
+    /// the monitor left it to the calls, and this is the last one out?
+    #[must_use]
+    pub fn end_wait(&self) -> bool {
         let mut state = self.lock();
         state.waiters = state.waiters.saturating_sub(1);
-        if state.finished && !state.finalized && state.waiters == 0 {
-            state.finalized = true;
-            return Some(state.exit_reported);
-        }
-        None
+        let last = state.finished && !state.finalized && state.waiters == 0;
+        state.finalized |= last;
+        last
     }
 }
 
@@ -1405,7 +1395,7 @@ mod tests {
         io.lock().last_output = Some(Instant::now() - Duration::from_secs(5));
         let _since = io.begin_wait();
         assert_eq!(io.unwatched_quiet(), None, "the call is watching");
-        assert_eq!(io.end_wait(), None);
+        assert!(!io.end_wait());
         assert!(io.unwatched_quiet().is_some(), "and then nobody is");
         assert_eq!(
             SessionIo::waited(true).unwatched_quiet(),
@@ -1419,7 +1409,7 @@ mod tests {
         let io = SessionIo::new(true);
         // No monitor yet: nothing to wake.
         let _since = io.begin_wait();
-        assert_eq!(io.end_wait(), None);
+        assert!(!io.end_wait());
 
         let wakes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let count = Arc::clone(&wakes);
@@ -1455,7 +1445,7 @@ mod tests {
             ),
             "Running (session s1, waiting for input)\nPython 3\n>>>"
         );
-        assert_eq!(io.end_wait(), None, "nothing to finalize while it runs");
+        assert!(!io.end_wait(), "nothing to finalize while it runs");
     }
 
     #[test]
@@ -1597,7 +1587,7 @@ mod tests {
             ),
             WaitEnd::Settled(Settle::Timeout)
         );
-        assert_eq!(io.end_wait(), None);
+        assert!(!io.end_wait());
         assert!(!io.take_unseen_prompt(Duration::from_secs(1)));
         assert!(
             io.unwatched_quiet() >= Some(Duration::from_secs(5)),
@@ -2183,7 +2173,7 @@ mod tests {
     }
 
     #[test]
-    fn an_exit_a_waiting_call_reports_is_observed() {
+    fn an_exit_that_lands_during_a_call_is_the_calls_to_finalize() {
         let io = Arc::new(SessionIo::new(true));
         let since = io.begin_wait();
         let monitor = {
@@ -2202,25 +2192,18 @@ mod tests {
             io.look("s1", Status::Exited(Some(0))),
             "Exit code: 0\ndone\n"
         );
-        assert_eq!(io.end_wait(), Some(true), "the report covered the exit");
-        assert_eq!(io.end_wait(), None, "finalized once");
+        assert!(io.end_wait(), "left to the call");
+        assert!(!io.end_wait(), "finalized once");
     }
 
     #[test]
-    fn an_exit_the_report_missed_is_finalized_unobserved() {
-        // The monitor finishes while the call is between its settle and its
-        // look: the call reported the session running, so the exit still owes
-        // the model a notice.
+    fn an_exit_is_finalized_by_the_last_call_out() {
         let io = SessionIo::new(true);
         let _ = io.begin_wait();
+        let _ = io.begin_wait();
         assert_eq!(io.finish(Some(0)), Finish::Waiter);
-        let _ = io.look(
-            "s1",
-            Status::Running {
-                waiting: Waiting::No,
-            },
-        );
-        assert_eq!(io.end_wait(), Some(false));
+        assert!(!io.end_wait(), "another call is still on it");
+        assert!(io.end_wait());
     }
 
     #[test]
@@ -2233,7 +2216,7 @@ mod tests {
         let end = io.wait(WaitKind::Wait, since, LONG, &never, &never, &mut |_, _| {});
         assert_eq!(end, WaitEnd::Settled(Settle::Exited));
         let _ = io.look("s1", Status::Stopped);
-        assert_eq!(io.end_wait(), Some(true), "observed");
+        assert!(io.end_wait());
         // A launch is a waiter from birth.
         let launched = SessionIo::waited(true);
         assert_eq!(launched.finish(Some(0)), Finish::Waiter);
@@ -2637,7 +2620,7 @@ mod tests {
             started.elapsed() >= Duration::from_millis(1500),
             "waited for the answer, not the half second a prompt gets"
         );
-        io.end_wait();
+        let _ = io.end_wait();
     }
 
     #[test]

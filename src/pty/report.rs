@@ -164,8 +164,12 @@ pub const EXITED_BEFORE_KILL_NOTE: &str = "[Nothing to stop: the session had alr
      exited — its final output is above.]";
 
 /// Appended when the session the call named was stopped by the user (the ↓
-/// manager's `x`) before the call reached it.
+/// manager's `x`), before the call reached it or as it waited: killed by a
+/// signal, and no more said, reads as a crash.
 pub const USER_STOPPED_NOTE: &str = "[The user stopped this session.]";
+
+/// Appended when an agent's `bashkill` stopped it, the same way.
+pub const AGENT_STOPPED_NOTE: &str = "[An agent stopped this session with bashkill.]";
 
 /// Appended when the user pressed Ctrl+B on a call waiting on its session:
 /// the wait ended early, the command did not.
