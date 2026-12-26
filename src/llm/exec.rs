@@ -529,8 +529,7 @@ fn run_piped(
     // stops with the command. The model is told when there was one (`server
     // &`): it would otherwise go looking for what it started
     // (docs/tools/bash-tools.md).
-    let stranded = !timed_out && crate::subprocess::group_outlives(&child);
-    crate::subprocess::kill_process_group(&mut child);
+    let stranded = crate::subprocess::kill_process_group(&mut child) && !timed_out;
     // Take what the readers have not handed over yet, then settle the line
     // still being drawn (never newline-terminated) so `on_output` has seen it
     // all.
@@ -5790,6 +5789,44 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
             drop(Outsider::at(&pid_file));
             let out = out.unwrap_or_else(|_| panic!("{place}: the call never returned"));
             assert!(out.ok, "{place}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_job_in_a_group_of_its_own_stops_with_the_command_that_started_it() {
+        use crate::subprocess::{Outsider, within};
+        // Job control (`set -m`, `bash -i`) gives each job a process group of
+        // its own, out of reach of the kill of the command's group: it ran on
+        // unseen after the command, whose words say nothing of a job where a
+        // script started it.
+        for (place, executor) in on_a_pipe_and_in_a_terminal() {
+            let dir = tempfile::tempdir().expect("a temp dir");
+            let (script, pid_file) = (dir.path().join("start.sh"), dir.path().join("job"));
+            std::fs::write(
+                &script,
+                format!(
+                    "set -m\nsleep 60 &\necho $! > {}\necho started\n",
+                    pid_file.display()
+                ),
+            )
+            .expect("the script");
+            let out = exec_with(
+                &executor,
+                "bash",
+                &serde_json::json!({ "command": format!("bash {}", script.display()) }).to_string(),
+            );
+            let job = Outsider::at(&pid_file);
+            assert_eq!(out.output, "Exit code: 0\nstarted\n", "{place}");
+            assert!(
+                within(Duration::from_secs(3), || !job.runs()),
+                "{place}: the job outlived its command"
+            );
+            assert!(
+                out.context_text().ends_with(tools::REAPED_NOTE),
+                "{place}: {}",
+                out.context_text()
+            );
         }
     }
 

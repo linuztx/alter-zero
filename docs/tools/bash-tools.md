@@ -362,9 +362,9 @@ happened each time, so none of them is silent:
   to the job. Of 1,283 shell scripts it named the four that do leave one
   running. The note says *anything left running*, true of a job that had
   finished by then too. Where the monitor does find one (it ignored the
-  hangup), a group containing only exited, unreaped threads is not named as
-  running work on Linux; a live worker still counts even if its main thread
-  exited, and unreadable details stay uncertain.
+  hangup, or has a process group of its own), one that has exited and waits to
+  be reaped is not named as running work on Linux; a live worker still counts
+  even if its main thread exited, and unreadable details stay uncertain.
 
 The emulation's cost measured nothing on a trivial command: `echo hi` took
 0.00 s either way through the executor.
@@ -402,6 +402,29 @@ left at the exit: all of it, but no more than a command can have left behind
 that prints on is let go of. macOS takes a terminal from everyone who has it
 once its session's leader exits, so there only the pipes need telling; on
 Windows the job object ends every process the command started.
+
+What else the command left running stops with it. That is not its process
+group alone: job control (`set -m` in a script, any interactive shell) gives
+each job a group of its own, and the kill of the command's group passed those
+by, so `bash start.sh` could leave a server behind with nobody told.
+`subprocess::kill_process_group` looks for them in the command's session. It
+kills a whole group at a time, so that nothing is missed mid-fork, looks again
+for as long as it finds more, and says whether it found something, for the
+note above. The look reads each process's `stat` under `/proc`, some 5 µs
+each, and is made for every command that ends: less than the `sh -c kill` it
+replaces costs to start on a machine with 250 processes.
+
+A group that has let go of the command runs on: one that has neither the
+command's terminal nor one of its pipes as standard input, output or error
+(`at_a_stream`). That is how a tool starts a helper it means to find again.
+Lima, which Colima runs Docker on, starts the agent of its VM in a process
+group of its own, but not in a session of its own, with nothing to read and a
+log to print to; killing all of the session would have ended the VM at the end
+of every `limactl start`. A shell starts a job first and only then points it
+elsewhere, so a group seen at a stream is looked at again 50 ms later before it
+counts as a job. Off Linux nothing says which groups were set apart, since a
+terminal is taken from all who have it as the command exits: there the kill
+ends the command's own group and no other, as it always did.
 
 ## Wiring
 

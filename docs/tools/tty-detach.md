@@ -119,7 +119,9 @@ invariant below; `tests/detached_exec.rs` proves the helper tier's
 ## The load-bearing invariant: `child.id() == pgid`
 
 All three spawn sites kill the **whole process group** on timeout / Esc / a
-registry stop — `kill -KILL -<pgid>` — and every site computes `pgid` as
+registry stop — and with it, on Linux, the jobs with a group of their own in
+the session the child leads (`subprocess::kill_process_group`) — and every
+site computes `pgid` as
 `child.id()`, relying on the child leading its own group (`pgid == pid`). The
 pre-fix code guaranteed that with `process_group(0)`. Both detach tiers
 preserve it **for free**, but only if used correctly:

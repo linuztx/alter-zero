@@ -1298,6 +1298,14 @@ pub fn stat_group(stat: &str) -> Option<u32> {
     fields.split_whitespace().nth(2)?.parse().ok()
 }
 
+/// The session a `/proc/PID/stat` line names — its sixth field, counted the
+/// same way. 0 for one that began outside this process namespace.
+#[cfg(target_os = "linux")]
+pub(crate) fn stat_session(stat: &str) -> Option<u32> {
+    let (_, fields) = stat.rsplit_once(')')?;
+    fields.split_whitespace().nth(3)?.parse().ok()
+}
+
 /// The process that a `/proc/PID/stat` line says started it — its fourth
 /// field, counted the same way.
 #[cfg(target_os = "linux")]
@@ -1912,6 +1920,8 @@ mod tests {
         );
         // A name may hold spaces and parentheses: the fields follow the last.
         assert_eq!(stat_group("7 (a) b (c)) R 1 99 1 0 -1"), Some(99));
+        #[cfg(target_os = "linux")]
+        assert_eq!(stat_session("7 (a) b (c)) R 1 99 98 0 -1"), Some(98));
         assert_eq!(stat_group("garbage"), None);
     }
 

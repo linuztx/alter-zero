@@ -1142,7 +1142,7 @@ started in `top` — found more slips the tools refused or mistyped:
   `>&`, or one in a comment, a quote or a heredoc), and a plain call that left
   a process running says it was stopped, pointing at a launch of its own with
   `wait: 0` (`tools::REAPED_NOTE`;
-  `subprocess::group_outlives` finds one, and `left_behind::leaves_a_job` knows
+  `subprocess::kill_process_group` finds one, and `left_behind::leaves_a_job` knows
   it by the command's words where the terminal's hangup got there first,
   `docs/tools/bash-tools.md`). On Linux, signal 0 also finds unreaped
   zombies, so the warning checks `/proc` for live threads: an exited
@@ -1215,7 +1215,10 @@ lists them (macOS's own `pkill -t` matches nothing, on macOS 26 at least,
 though `ps -t` lists the terminal's processes). A terminal names its session
 only while the leader lives — hence the session first, the group after
 (`background::signal_session`), and the monitor's kill token, which ends the
-leader too, tripped only once both are done (`BackgroundRegistry::kill`).
+leader too, tripped only once both are done (`BackgroundRegistry::kill`). The
+jobs still running in a session whose leader exited by itself are ended by
+`subprocess::kill_process_group` (`docs/tools/bash-tools.md` *When the output
+ends*).
 
 The environment is the parent's plus `TERM=xterm-256color` (the terminal the
 emulator implements) and `PAGER=cat`/`GIT_PAGER=cat`/`MANPAGER=cat`/

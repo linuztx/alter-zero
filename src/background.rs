@@ -1920,15 +1920,7 @@ impl MonitorHandle {
                 crate::subprocess::kill_process_group(&mut child);
             }
             match child.try_wait() {
-                Ok(Some(status)) => {
-                    // A process the command started and left running (`server
-                    // & …`) stops with it below: the report tells the model
-                    // how to keep one running (docs/tools/bash-tools.md).
-                    if crate::subprocess::group_outlives(&child) {
-                        self.io.set_stranded();
-                    }
-                    break Some(status);
-                }
+                Ok(Some(status)) => break Some(status),
                 Ok(None) => match chunk_rx
                     .recv_timeout(monitor_poll_interval(self.io.unwatched_quiet()))
                 {
@@ -1965,10 +1957,14 @@ impl MonitorHandle {
                 Err(_) => break None,
             }
         };
-        // End what it left behind (the group kill is idempotent), then take
-        // what its readers have not handed over yet and the line left
+        // A process the command started and left running (`server & …`) stops
+        // with it: the report tells the model how to keep one running
+        // (docs/tools/bash-tools.md).
+        if crate::subprocess::kill_process_group(&mut child) {
+            self.io.set_stranded();
+        }
+        // What its readers have not handed over yet, and the line left
         // unfinished, before the exit is recorded.
-        crate::subprocess::kill_process_group(&mut child);
         rest_of_output(chunk_rx, |chunk| {
             self.absorb(chunk, &mut fold, file.as_mut(), &mut screen);
         });

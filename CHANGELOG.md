@@ -116,6 +116,13 @@ release heading when a version is cut.
   its result came only once the server ended, and elsewhere two threads and a
   terminal stayed behind.
 
+- **Jobs of a script with job control stop with it.** A script that runs `set
+  -m`, or an interactive shell, gives what it starts with `&` a process group
+  of its own, which ran on unseen after the command had ended. On Linux it now
+  stops with the command, as anything else left running does, and the agent is
+  told. A helper that has let go of the command's terminal runs on, as the one
+  behind Colima's Docker does.
+
 - **`&` in a comment starts nothing in the background.** A command that ended
   in a comment, a quote or a heredoc with `&` as its last character was started
   in the background, so the agent never waited for its result. One that does
