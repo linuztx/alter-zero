@@ -16,6 +16,8 @@
 //! when the closing fence finally arrives.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
+use std::ops::Range;
 
 /// One structural block of an assistant reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -701,9 +703,19 @@ pub enum Inline {
     },
 }
 
+/// How deep a line may nest: the quotes and list items its text is in, and
+/// the nodes of that text one inside the other. A marker or a link that would
+/// go deeper is text. Prose nests two or three, but a model stuck on one
+/// character can write a hundred thousand of it, and each would be one more
+/// bar on every row, or one more level for whatever walks the tree to recurse
+/// into, dropping it included. Such a line used to run the app out of memory
+/// or out of stack.
+pub(crate) const MAX_NESTING: usize = 32;
+
 /// Parse a prose `line` into inline nodes (`docs/rendering/markdown.md`). Left-to-right,
 /// line-local: an unclosed or non-flanking marker stays literal, so the result
-/// of a **complete** line is final (prefix-stable once the line ends).
+/// of a **complete** line is final (prefix-stable once the line ends). It
+/// nests `MAX_NESTING` deep at most.
 #[must_use]
 pub fn parse_inline(text: &str) -> Vec<Inline> {
     InlineScan::scan(text).into_inlines()
@@ -808,11 +820,6 @@ pub fn forming_link(text: &str) -> Option<FormingLink<'_>> {
 /// The characters that open and close emphasis, strikethrough and code spans.
 const MARKERS: [char; 4] = ['*', '_', '~', '`'];
 
-/// The most openers [`close_open_markers`] closes, innermost first. Real
-/// prose nests two or three; a line of nothing but openers would otherwise
-/// nest a node for each, and rendering recurses into every one.
-const MAX_CLOSED_OPENERS: usize = 8;
-
 /// `text` — the inline source of a line still streaming — closed where it
 /// stands, so it reads as it will once the markers it has open are closed
 /// (`docs/rendering/markdown.md` *A marker still open*):
@@ -822,8 +829,9 @@ const MAX_CLOSED_OPENERS: usize = 8;
 /// - a marker the text ends on, which the next character makes an opener, a
 ///   closer or plain text, is left out until that character arrives;
 /// - an opener that isn't at the start of a word — a product's `5*3`, a
-///   glob's `src/*.rs` — is taken for the text it nearly always turns out to
-///   be, and stays.
+///   glob's `src/*.rs` — or that is longer than any emphasis (`****1234`) is
+///   taken for the text it nearly always turns out to be, and stays;
+/// - so does one with no room left to nest in (`MAX_NESTING`).
 ///
 /// Only the strip previews with this: a line that has ended keeps an unclosed
 /// marker as the literal text CommonMark makes it, and no row of an open
@@ -867,9 +875,8 @@ pub fn close_open_markers(text: &str) -> Cow<'_, str> {
         None => closed.push_str(text),
     }
     let scan = InlineScan::scan(&closed);
-    let open: Vec<DelimRun> = scan.open_words(&closed).collect();
-    let open = &open[open.len().saturating_sub(MAX_CLOSED_OPENERS)..];
-    let Some(outermost) = open.first() else {
+    let open = scan.words_with_room(&closed);
+    let Some(outermost) = open.last() else {
         return if closed == text {
             Cow::Borrowed(text)
         } else {
@@ -898,7 +905,7 @@ pub fn close_open_markers(text: &str) -> Cow<'_, str> {
     if ends_escaping(&out) {
         out.pop();
     }
-    for run in open.iter().rev() {
+    for run in open {
         out.extend(std::iter::repeat_n(run.ch, run.len));
     }
     Cow::Owned(out)
@@ -1005,8 +1012,13 @@ impl DelimRun {
     /// — where emphasis opens in prose. The flanking rules let a run open in
     /// the middle of one too, which is a product or a power (`5*3`, `2**3`)
     /// far more often, and before a path's next part, which is a glob
-    /// (`src/*.rs`, `**/*.rs`): [`close_open_markers`] leaves those as text.
+    /// (`src/*.rs`, `**/*.rs`). A run longer than bold italic's three is a
+    /// masked number (`****1234`), or a blank to fill in.
+    /// [`close_open_markers`] leaves those as text.
     fn opens_a_word(&self, text: &str) -> bool {
+        if self.orig > 3 {
+            return false;
+        }
         let after = self.at + self.orig;
         let starts = match text[..self.at].chars().next_back() {
             None => true,
@@ -1080,6 +1092,9 @@ struct InlineScan {
     /// The last link or image whose destination no `)` closes — one still
     /// arriving ([`forming_link`]).
     forming: Option<Forming>,
+    /// How deep the nodes here may nest: [`MAX_NESTING`], less the links the
+    /// text is the label of.
+    room: usize,
 }
 
 /// Where a link or image with a destination still arriving sits in its line
@@ -1099,6 +1114,10 @@ thread_local! {
     /// How many bytes [`InlineScan::scan`] has been given on this thread —
     /// what a test reads to pin a cost by counting it.
     static SCANNED_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+
+    /// How many steps [`InlineScan::clear`] and [`backtick_runs`] have taken
+    /// on this thread: slots cleared, and bytes looked through.
+    static STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// How many bytes [`InlineScan::scan`] has been given on this thread so far.
@@ -1107,9 +1126,22 @@ fn scanned_bytes() -> u64 {
     SCANNED_BYTES.with(std::cell::Cell::get)
 }
 
+/// How many [`STEPS`] parsing `line` takes.
+#[cfg(test)]
+fn steps_to_parse(line: &str) -> u64 {
+    let before = STEPS.with(std::cell::Cell::get);
+    let _ = parse_inline(line);
+    STEPS.with(std::cell::Cell::get) - before
+}
+
 impl InlineScan {
     /// Tokenize `text` and resolve its emphasis.
     fn scan(text: &str) -> Self {
+        Self::scan_to(text, MAX_NESTING)
+    }
+
+    /// [`Self::scan`], its nodes nesting `room` deep at most.
+    fn scan_to(text: &str, room: usize) -> Self {
         #[cfg(test)]
         SCANNED_BYTES.with(|n| n.set(n.get() + text.len() as u64));
         let mut scan = Self {
@@ -1122,8 +1154,12 @@ impl InlineScan {
             open: false,
             open_code: None,
             forming: None,
+            room,
         };
         let brackets = Brackets::new(text);
+        // Where the last run of backticks of each length starts, read off the
+        // line when the first is met.
+        let mut last_runs = None;
         let mut plain = String::new();
         // The `!` of the last `![` no image was made from: its `[` is next.
         let mut bang = None;
@@ -1147,7 +1183,12 @@ impl InlineScan {
                     }
                 }
                 '`' => {
-                    if let Some((node, next)) = code_at(text, i) {
+                    let last_runs = last_runs.get_or_insert_with(|| {
+                        backtick_runs(text, i)
+                            .map(|(start, len)| (len, start))
+                            .collect::<HashMap<_, _>>()
+                    });
+                    if let Some((node, next)) = code_at(text, i, last_runs) {
                         scan.push_text(&mut plain);
                         scan.push(Piece::Node(node));
                         i = next;
@@ -1174,7 +1215,7 @@ impl InlineScan {
                     }
                 }
                 '[' => {
-                    if let Some((node, next)) = link_at(text, i, &brackets) {
+                    if let Some((node, next)) = link_at(text, i, &brackets, room) {
                         scan.push_text(&mut plain);
                         scan.push(Piece::Node(node));
                         i = next;
@@ -1263,6 +1304,30 @@ impl InlineScan {
         self.open_runs().filter(|run| run.opens_a_word(text))
     }
 
+    /// The [`Self::open_words`] of `text` that a closer each can still follow,
+    /// innermost first: as many as nest, one around the other and around the
+    /// nodes already inside them, within the room there is.
+    fn words_with_room(&self, text: &str) -> Vec<DelimRun> {
+        let mut open = self.open_words(text).collect::<Vec<_>>();
+        let mut words = Vec::new();
+        let mut nested = 0;
+        for id in std::iter::successors(self.tail, |&id| self.prev[id]) {
+            match &self.pieces[id] {
+                Piece::Node(node) => nested = nested.max(nesting(node)),
+                Piece::Delim(run) if open.last().is_some_and(|last| last.at == run.at) => {
+                    // One node for each pair of its markers, one for an odd one.
+                    nested += run.len.div_ceil(2);
+                    if nested > self.room {
+                        break;
+                    }
+                    words.extend(open.pop());
+                }
+                _ => {}
+            }
+        }
+        words
+    }
+
     /// Whether the line ends on a finished node: every marker it ends on
     /// closed something.
     fn ends_on_a_node(&self) -> bool {
@@ -1308,6 +1373,8 @@ impl InlineScan {
     /// empty, which keeps a line full of unmatched markers linear.
     fn process_emphasis(&mut self) {
         let mut openers_bottom: Vec<((char, bool, usize), usize)> = Vec::new();
+        // Every slot before this one is cleared: an opener there had no room.
+        let mut floor = 0;
         let mut pos = 0;
         while pos < self.stack.len() {
             let Some(cid) = self.stack[pos] else {
@@ -1335,6 +1402,16 @@ impl InlineScan {
                             && !(opener.orig.is_multiple_of(3) && closer.orig.is_multiple_of(3)))
                 })
             });
+            let found = found.filter(|&op| {
+                let fits = self.has_room_between(op, cid);
+                if !fits {
+                    // The opener is text, and so is every one before it:
+                    // whatever closes those closes around this too.
+                    self.clear(floor..op + 1);
+                    floor = op + 1;
+                }
+                fits
+            });
             let Some(op) = found else {
                 match openers_bottom.iter_mut().find(|(k, _)| *k == key) {
                     Some((_, b)) => *b = pos,
@@ -1360,9 +1437,7 @@ impl InlineScan {
                 _ => Inline::Italic(children),
             };
             self.insert_between(oid, cid, Piece::Node(node));
-            for slot in &mut self.stack[op + 1..pos] {
-                *slot = None;
-            }
+            self.clear(op + 1..pos);
             if let Piece::Delim(d) = &mut self.pieces[oid] {
                 d.len -= used;
                 if d.len == 0 {
@@ -1377,6 +1452,28 @@ impl InlineScan {
                 }
             }
         }
+    }
+
+    /// Whether one more node, around everything between the opener at `op` on
+    /// the stack and the closer behind arena id `closer`, still nests no
+    /// deeper than `room`.
+    fn has_room_between(&self, op: usize, closer: usize) -> bool {
+        let nested = std::iter::successors(self.stack[op], |&id| self.next[id])
+            .take_while(|&id| id != closer)
+            .map(|id| match &self.pieces[id] {
+                Piece::Node(node) => nesting(node),
+                _ => 0,
+            })
+            .max()
+            .unwrap_or(0);
+        nested < self.room
+    }
+
+    /// Take the runs in `slots` off the stack: what is left of them is text.
+    fn clear(&mut self, slots: Range<usize>) {
+        #[cfg(test)]
+        STEPS.with(|n| n.set(n.get() + slots.len() as u64));
+        self.stack[slots].fill(None);
     }
 
     /// Detach every piece strictly between arena ids `from` and `to`,
@@ -1421,6 +1518,18 @@ impl InlineScan {
     }
 }
 
+/// How many nodes stand one inside the other in `node`, itself included; none
+/// in one that holds no others.
+fn nesting(node: &Inline) -> usize {
+    match node {
+        Inline::Bold(inner)
+        | Inline::Italic(inner)
+        | Inline::Strike(inner)
+        | Inline::Link { text: inner, .. } => 1 + inner.iter().map(nesting).max().unwrap_or(0),
+        Inline::Text(_) | Inline::Code(_) | Inline::Image { .. } | Inline::Url { .. } => 0,
+    }
+}
+
 /// Append `piece` to `out` as inline nodes, merging text into a preceding text
 /// node: a delimiter run's unconsumed markers are literal text by now.
 fn push_piece_inline(out: &mut Vec<Inline>, piece: Piece) {
@@ -1442,24 +1551,32 @@ fn push_piece_inline(out: &mut Vec<Inline>, piece: Piece) {
 
 /// Parse a `` ` ``-delimited code span at byte `i`: a run of N backticks closed by
 /// the next run of **exactly** N. One leading/trailing space is stripped (unless
-/// the content is all spaces), per CommonMark.
-fn code_at(text: &str, i: usize) -> Option<(Inline, usize)> {
-    let run = text[i..].bytes().take_while(|&b| b == b'`').count();
-    let open_end = i + run;
+/// the content is all spaces), per CommonMark. `last_runs` is where the last run
+/// of each length starts, so a run nothing closes is known for one at once: each
+/// used to read the rest of the line to find out.
+fn code_at(text: &str, i: usize, last_runs: &HashMap<usize, usize>) -> Option<(Inline, usize)> {
+    let mut runs = backtick_runs(text, i);
+    let (_, run) = runs.next()?;
+    last_runs.get(&run).filter(|&&last| last > i)?;
+    let (close, _) = runs.find(|&(_, len)| len == run)?;
+    let code = strip_code_span(&text[i + run..close]);
+    Some((Inline::Code(code), close + run))
+}
+
+/// Every run of backticks from byte `from` of `text` on: where it starts, and how
+/// long it is.
+fn backtick_runs(text: &str, from: usize) -> impl Iterator<Item = (usize, usize)> {
     let bytes = text.as_bytes();
-    let mut j = open_end;
-    while j < text.len() {
-        if bytes[j] == b'`' {
-            let rlen = text[j..].bytes().take_while(|&b| b == b'`').count();
-            if rlen == run {
-                return Some((Inline::Code(strip_code_span(&text[open_end..j])), j + rlen));
-            }
-            j += rlen;
-        } else {
-            j += 1;
-        }
-    }
-    None
+    let mut at = from;
+    std::iter::from_fn(move || {
+        let before = bytes[at..].iter().take_while(|&&b| b != b'`').count();
+        let start = at + before;
+        let len = bytes[start..].iter().take_while(|&&b| b == b'`').count();
+        at = start + len;
+        #[cfg(test)]
+        STEPS.with(|n| n.set(n.get() + (before + len) as u64));
+        (len > 0).then_some((start, len))
+    })
 }
 
 /// Strip one leading and trailing space from a code span's content unless it is
@@ -1541,13 +1658,15 @@ impl Brackets {
     }
 }
 
-/// Parse a `[text](url)` link at byte `i` (`text[i] == '['`).
-fn link_at(text: &str, i: usize, brackets: &Brackets) -> Option<(Inline, usize)> {
+/// Parse a `[text](url)` link at byte `i` (`text[i] == '['`), nesting `room`
+/// deep at most, itself included. `None` where there is no room for it.
+fn link_at(text: &str, i: usize, brackets: &Brackets, room: usize) -> Option<(Inline, usize)> {
+    let room = room.checked_sub(1)?;
     let (label, after_label) = brackets.square(text, i)?;
     let (url, next) = brackets.round(text, after_label)?;
     Some((
         Inline::Link {
-            text: parse_inline(label),
+            text: InlineScan::scan_to(label, room).into_inlines(),
             url: link_destination(url),
         },
         next,
@@ -2439,6 +2558,22 @@ mod tests {
     }
 
     #[test]
+    fn a_run_of_backticks_nothing_closes_is_looked_for_once() {
+        // A run of N backticks opens code only if another N long follows. Each
+        // that had none read the rest of the line to find out, so a long line
+        // of them took over half a second to draw a frame of.
+        let every_length: String = (1..200).map(|n| "`".repeat(n) + " ").collect();
+        for line in ["```\\".repeat(1_000), "\\```".repeat(1_000), every_length] {
+            let steps = steps_to_parse(&line);
+            assert!(
+                steps <= 2 * line.len() as u64,
+                "{:?} took {steps}",
+                &line[..8]
+            );
+        }
+    }
+
+    #[test]
     fn parse_inline_stays_linear_on_a_line_of_unclosed_brackets() {
         // Every `[` that fails to open a link used to rescan the rest of the
         // line, twice (once to try the link, once to ask whether it could
@@ -2673,6 +2808,9 @@ mod tests {
             "**/*.rs files",
             "a *.rs file",
             "`code`*2 is",
+            // Longer than any emphasis: a masked number, a blank to fill in.
+            "ending ****1234 is",
+            "Name:________Date is",
         ] {
             assert!(
                 matches!(close_open_markers(settled), Cow::Borrowed(same) if same == settled),
@@ -2699,6 +2837,10 @@ mod tests {
                 "*a **/x",
                 vec![Inline::Italic(vec![Inline::Text("a **/x".into())])],
             ),
+            (
+                "**card ****1234",
+                vec![Inline::Bold(vec![Inline::Text("card ****1234".into())])],
+            ),
         ] {
             assert_eq!(
                 parse_inline(&close_open_markers(growing)),
@@ -2713,15 +2855,6 @@ mod tests {
         // The strip renders the growing line again on every chunk, so a line
         // of nothing but openers must not cost a scan for each of them, nor
         // leave a node inside a node for each.
-        fn depth(nodes: &[Inline]) -> usize {
-            let inside = |node: &Inline| match node {
-                Inline::Bold(nodes) | Inline::Italic(nodes) | Inline::Strike(nodes) => {
-                    1 + depth(nodes)
-                }
-                _ => 0,
-            };
-            nodes.iter().map(inside).max().unwrap_or(0)
-        }
         for unit in [
             "**a ", "`a ", "*a _b ", "``a `b", "~~a **", "a_ ", "` ", "`` ` ",
         ] {
@@ -2731,7 +2864,106 @@ mod tests {
             let scans = (scanned_bytes() - before) / line.len() as u64;
             assert!(scans <= 5, "{unit:?} was scanned {scans} times over");
             let nested = depth(&parse_inline(&closed));
-            assert!(nested <= MAX_CLOSED_OPENERS, "{unit:?} nests {nested} deep");
+            assert!(nested <= MAX_NESTING, "{unit:?} nests {nested} deep");
+        }
+    }
+
+    /// How many of `nodes` stand one inside the other, at their deepest.
+    fn depth(nodes: &[Inline]) -> usize {
+        let inside = |node: &Inline| match node {
+            Inline::Bold(nodes)
+            | Inline::Italic(nodes)
+            | Inline::Strike(nodes)
+            | Inline::Link { text: nodes, .. } => 1 + depth(nodes),
+            _ => 0,
+        };
+        nodes.iter().map(inside).max().unwrap_or(0)
+    }
+
+    #[test]
+    fn one_long_run_of_markers_is_text_and_not_a_nest_of_its_own() {
+        // Each pair in a run opens a node inside the last one's, so a model
+        // stuck on one character had the strip close thousands of them for a
+        // single opener. Drawing that tree recurses into every node, and ran
+        // out of stack.
+        for marker in ["*", "_"] {
+            for len in [100, 101, 2_000] {
+                let line = format!("a line {}word", marker.repeat(len));
+                assert_eq!(close_open_markers(&line), line, "{len} of {marker:?}");
+                // Nor does it stand in the way of what is open inside it.
+                let inside = format!("{line} and **bold");
+                assert_eq!(close_open_markers(&inside), format!("{inside}**"));
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_a_line_holds_nests_without_end() {
+        // Whoever walks the tree recurses into it, dropping it included, so
+        // a line that nested as deep as it was long could close the app.
+        for (open, close) in [
+            ("*", "*"),
+            ("_", "_"),
+            ("*a ", " a*"),
+            ("**a ", " a**"),
+            ("*a _b ", " b_ a*"),
+            ("~~a *b ", " b* a~~"),
+            ("[", "](u)"),
+            ("[*", "*](u)"),
+            ("**[a ", " a](u)**"),
+        ] {
+            let line = format!("{}word{}", open.repeat(1_000), close.repeat(1_000));
+            let nested = depth(&parse_inline(&line));
+            assert!(nested <= MAX_NESTING, "{open:?} nests {nested} deep");
+            let shown = depth(&parse_inline(&close_open_markers(&line)));
+            assert!(shown <= MAX_NESTING, "{open:?} previews {shown} deep");
+        }
+        // What people write is far from the limit.
+        assert_eq!(
+            parse_inline("***~~[deep](u)~~***"),
+            vec![Inline::Italic(vec![Inline::Bold(vec![Inline::Strike(
+                vec![Inline::Link {
+                    text: vec![Inline::Text("deep".into())],
+                    url: "u".into(),
+                }]
+            )])])]
+        );
+    }
+
+    #[test]
+    fn a_pair_with_no_room_to_nest_is_turned_down_once() {
+        // Inside as many links as may nest, no pair of markers has room. Each
+        // that was turned down cleared the stack from its start, over all that
+        // the ones before it had cleared, so a long label of them took
+        // seconds to read.
+        for pairs in ["*a* ", "a*b", "**a**_b_", "*_a_* "] {
+            let label = pairs.repeat(1_000);
+            let line = "[".repeat(MAX_NESTING) + &label + &"](u)".repeat(MAX_NESTING);
+            assert_eq!(depth(&parse_inline(&line)), MAX_NESTING, "{pairs:?}");
+            let steps = steps_to_parse(&line);
+            assert!(steps <= label.len() as u64, "{pairs:?} took {steps}");
+        }
+    }
+
+    #[test]
+    fn a_preview_closes_only_what_still_fits_around_what_is_closed() {
+        // Forty deep and closing again, a level at a time: what the closed
+        // ones hold already takes from the room there is, and a closer that
+        // finds none would show as a star after the text.
+        fn read(nodes: &[Inline]) -> String {
+            let one = |node: &Inline| match node {
+                Inline::Text(text) => text.clone(),
+                Inline::Bold(nodes) | Inline::Italic(nodes) => read(nodes),
+                other => panic!("no {other:?} in these lines"),
+            };
+            nodes.iter().map(one).collect()
+        }
+        for (open, close) in [("*a ", " a*"), ("**a ", " a**"), ("*a **b ", " b** a*")] {
+            for closed in 0..=40 {
+                let line = format!("{}word{} and", open.repeat(40), close.repeat(closed));
+                let shown = read(&parse_inline(&close_open_markers(&line)));
+                assert!(shown.ends_with(" and"), "{closed} of {open:?}: {shown:?}");
+            }
         }
     }
 

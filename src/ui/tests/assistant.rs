@@ -6,8 +6,8 @@ use crate::ui::assistant::{
     assistant_lines, code_content_head_rows, code_content_rows, code_content_tail_rows,
 };
 use crate::ui::theme::{
-    AI_BULLET, BULLET_WIDTH, CODE_TAB_WIDTH, THEMATIC_BREAK, ai_color, inline_code_color,
-    menu_dim_color, menu_selected_color,
+    AI_BULLET, BULLET_WIDTH, CODE_TAB_WIDTH, LIST_NEST_WIDTH, THEMATIC_BREAK, ai_color,
+    inline_code_color, menu_dim_color, menu_selected_color,
 };
 
 #[test]
@@ -589,6 +589,28 @@ fn a_blockquote_draws_a_bar_down_its_left_edge() {
         vec!["● ▎ ▎ nested", "  ▎ ▎ back out"],
         "a lazy line continues the nested quote's paragraph, both bars down it"
     );
+}
+
+#[test]
+fn a_line_opens_only_so_many_quotes_and_items_one_inside_the_other() {
+    // Each of them costs every row it holds a bar or an indent. A model stuck
+    // on `>` had thousands of bars drawn on each row until memory ran out,
+    // and one stuck on `1. ` asked for an indent no row can have. Either
+    // closed the app.
+    let deepest = " ".repeat(LIST_NEST_WIDTH * 31);
+    for (marker, opened, prefix) in [
+        (">", 32, "▎ ".repeat(32)),
+        ("> ", 32, "▎ ".repeat(32)),
+        ("- ", 32, format!("{deepest}• ")),
+        ("1. ", 32, format!("{deepest}1. ")),
+        ("> - ", 16, "▎ • ".repeat(16)),
+    ] {
+        let doc = format!("{}word", marker.repeat(1_000));
+        let row = plain(&message_lines(Role::Assistant, &doc, 8_000)[0]);
+        // What is past the last one that opens is the text it holds.
+        let text = marker.repeat(1_000 - opened);
+        assert_eq!(row, format!("● {prefix}{text}word"), "{marker:?}");
+    }
 }
 
 #[test]

@@ -397,7 +397,26 @@ Link and image brackets are paired the same way: `Brackets` matches a
 line's `[`/`]` and `(`/`)` once, in one stack pass, and every opener looks
 its closer up there — a scan per opener made a line of unclosed `![`, `[` or
 `[a](b` quadratic (a 25 KB one took 1.6 s to parse, now ~10 ms;
-`parse_inline_stays_linear_on_a_line_of_unclosed_brackets`).
+`parse_inline_stays_linear_on_a_line_of_unclosed_brackets`). A run of N
+backticks opens code only if another N long follows, so where the last run of
+each length starts is read off the line once: each run nothing closed used to
+read the rest of the line to find out
+(`a_run_of_backticks_nothing_closes_is_looked_for_once`).
+
+**A line nests `MAX_NESTING` (32) deep at most**, in its emphasis and links as
+in the quotes and items around them; a marker or a link that would go deeper is
+text, and so is every opener before it, since what closes those closes around
+the same nodes. Prose nests two or three, but a model stuck on one character
+writes a line of nothing else, and each marker of it was one more level.
+Whatever walks the parse recurses into every level, dropping it included, so
+100,000 `*` on both sides of a word ran out of stack and closed the app, as
+20,000 links one in the other did; 8,000 `>` drew as many bars on every row,
+over 3 GB of them. How deep a line nests is settled by what it holds
+already, so rows go to scrollback as before
+(`a_line_nested_past_the_limit_streams_as_it_renders_whole`), and an opener is
+turned to text once, however many pairs after it have no room either
+(`a_pair_with_no_room_to_nest_is_turned_down_once`).
+
 One relaxation: CJK text puts no spaces between words, so a run whose outer
 neighbour is a CJK character is not held to the punctuation clause on that
 side — `**标题：**内容` still renders bold, where strict CommonMark (and codex)
@@ -571,7 +590,8 @@ CommonMark's block parser does:
    `- item` then an unindented `more` is the item's text, `> a` then `b` the
    quote's. Anything else closes the unmatched containers, innermost first.
 3. **Open new containers** the rest starts — quotes and list items, as many as
-   it holds (`> - x`, `- > x`).
+   it holds (`> - x`, `- > x`), up to `MAX_NESTING` open at once; what is past
+   those is text.
 4. **Render the leaf** — what is left: a fence, indented code, a heading, a
    rule, a table header, or a paragraph line — under the containers' prefixes.
 
@@ -805,7 +825,8 @@ will read as once what it has open is closed
 - **Only an opener at the start of a word is read as one.** The flanking rules
   also let `5*3`, `2**3`, `src/*.rs` and `**/*.rs` open emphasis, and nothing
   ever closes those; they stay as written, and are escaped inside a span that
-  is being closed so its closer can't pair with them.
+  is being closed so its closer can't pair with them. So does a run of more
+  than three, a masked number (`****1234`) or a blank to fill in.
 
 Every character then arrives where it stays, in the dress it keeps, and the
 finished line is never narrower than its preview, so the strip only grows.
@@ -823,9 +844,10 @@ it closes counts as ended.
 
 A table row gets the same in its last cell, the one no `|` has closed yet
 (`ui::inline::preview_growing_in_row`), so a forming grid never fits a column
-to a marker. At most eight nested openers are closed, so a line of nothing
-but `**` can't build a tree a node deep for each. The Ctrl+O pager, open on a
-reply still streaming, shows its last line as written.
+to a marker. Openers are closed only while a closer has room to nest
+(`MAX_NESTING`), around the nodes inside it too, so none is left showing at the
+end of the line. The Ctrl+O pager, open on a reply still streaming, shows its
+last line as written.
 
 ### Scrollback and the strip share one frontier
 

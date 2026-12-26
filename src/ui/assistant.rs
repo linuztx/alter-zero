@@ -895,7 +895,8 @@ impl AssistantRenderer {
         let mut out = Vec::new();
         let mut rest = rest;
         let mut opened = false;
-        loop {
+        // Past the deepest a line may nest, a marker is text.
+        while self.containers.len() < markdown::MAX_NESTING {
             // A thematic break outranks a bullet (`- - -`, `* * *`).
             if markdown::thematic_break(rest).is_some() {
                 break;

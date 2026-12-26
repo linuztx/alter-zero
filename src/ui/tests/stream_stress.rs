@@ -304,6 +304,70 @@ fn fuzz_stream_render_agrees_with_batch_on_hostile_soup() {
     }
 }
 
+/// One line nested about as deep as a line may go, a few levels short of the
+/// limit or past it, its openers closed in order for the most part.
+fn deep_doc(rng: &mut Rng) -> String {
+    const KINDS: &[(&str, &str)] = &[
+        ("*a ", " a*"),
+        ("**b ", " b**"),
+        ("_c ", " c_"),
+        ("~~d ", " d~~"),
+        ("***e ", " e***"),
+        ("*", "*"),
+        ("[f ", " f](u)"),
+    ];
+    let mut doc = String::from("so ");
+    let mut closers = Vec::new();
+    for _ in 0..12 + rng.below(30) {
+        let (open, close) = KINDS[rng.below(KINDS.len())];
+        doc.push_str(open);
+        closers.push(close);
+    }
+    doc.push_str("word");
+    while let Some(close) = closers.pop() {
+        match rng.below(12) {
+            0 => {}
+            1 => doc.push_str(" and"),
+            _ => doc.push_str(close),
+        }
+    }
+    doc + " and *more* of it\n\nThe end."
+}
+
+/// Lines that open about as many quotes and list items as a line may, each
+/// going on from the one before it as far as their markers agree.
+fn deep_blocks(rng: &mut Rng) -> String {
+    const MARKERS: &[&str] = &["> ", ">", "- ", "1. ", "* ", "- [x] "];
+    let markers: Vec<&str> = (0..45)
+        .map(|_| MARKERS[if rng.below(4) > 0 { 0 } else { rng.below(6) }])
+        .collect();
+    let mut doc = String::new();
+    for _ in 0..4 {
+        doc.push_str(&markers[..24 + rng.below(21)].concat());
+        doc.push_str(["word", "a *b", "", "```"][rng.below(4)]);
+        doc.push_str(["\n", "\n\n"][rng.below(2)]);
+    }
+    doc + "The end."
+}
+
+#[test]
+fn a_line_nested_past_the_limit_streams_as_it_renders_whole() {
+    // Past `MAX_NESTING` a marker is text, and so is every one before it.
+    // That is decided as a closer arrives, on a line whose rows may be going
+    // to scrollback already, so nothing arriving later may decide it again.
+    let mut rng = Rng(0x5EED_CAFE_F00D_0002);
+    for case in 0..40 {
+        let doc = deep_doc(&mut rng);
+        for width in [11u16, 38] {
+            assert_stream_matches_batch(&doc, width, &format!("deep case {case}"));
+        }
+        if case < 15 {
+            let blocks = deep_blocks(&mut rng);
+            assert_stream_matches_batch(&blocks, 100, &format!("deep blocks {case}"));
+        }
+    }
+}
+
 /// The reply so far, whole ([`StreamRender::whole`]) — what the Ctrl+O pager
 /// shows of a reply still streaming — is the batch render of that prefix at
 /// each of `ends`: text, colour, modifiers and carriers, every row. One
