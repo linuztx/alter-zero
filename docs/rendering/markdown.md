@@ -222,6 +222,17 @@ partial and the overlay-time delta lands exactly once (repainting from history
 alone blanked the partial until its next chunk — the Ctrl+O
 disappear-then-flicker bug; `smoke.sh` Phases 35 and 82).
 
+### A reply that is still blank
+
+**The render starts over with every flush, committed or not**
+(`Session::flush_segment`). Its offsets count into the streaming buffer, and a
+flush takes the buffer even when the text is blank, or when a page or an agent's
+view keeps it off the screen. A notice landing on a blank run used to leave them
+as they were, and the next text was cut by the length of one that was gone: it
+lost its first letters, or, cut inside a character, took the app down. The two
+are one function now, so no caller can do the first and forget the second
+(`smoke.sh` Phase 211).
+
 ## Why this is safe while streaming (prefix-stability)
 
 `StreamRender` flushes every completed reply line to the terminal's real

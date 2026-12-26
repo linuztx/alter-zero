@@ -67,6 +67,11 @@ release heading when a version is cut.
   ends a column sooner, and the character that doesn't fit starts the next one
   and takes the cursor along.
 
+- **A notice in the middle of an answer can't crash the app.** When a line such
+  as the one `/goal` prints landed right after a blank line from the model, the
+  rest of the answer could lose its first letters, and if it went on in Chinese
+  or Japanese or with an emoji, Alter Zero closed.
+
 - **Bold text and code look finished from their first letter.** A reply still
   being written showed its raw `**` and backticks, and the line jumped and
   changed colour as the closing ones arrived.

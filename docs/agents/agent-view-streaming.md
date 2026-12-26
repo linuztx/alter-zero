@@ -305,6 +305,12 @@ view's scrollback, and `agent_render` stayed holding a prefix of a buffer
 `flush_segment` had already taken — which the next chat continuation's `Chunk`
 then committed against.
 
+The render starts over at every one of these points, whether or not anything is
+committed there (`Session::flush_agent_segment`). A blank run of text commits
+nothing, nor does one folded while a page covers the view, and the buffer the
+render's offsets count into is gone all the same
+(`docs/rendering/markdown.md` *A reply that is still blank*).
+
 **Three doors reach that settle**, and they all go through
 `Session::begin_local_agent_settle` now (`settle_agent_reasoning`, then the
 shared `flush_agent_segment`, then the transcript length its
