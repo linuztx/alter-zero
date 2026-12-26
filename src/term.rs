@@ -3040,4 +3040,44 @@ mod tests {
         assert!(keyboard_enhancement_disabled(Some("yes")));
         assert!(keyboard_enhancement_disabled(Some("  Yes  ")));
     }
+
+    #[test]
+    fn settling_a_preview_does_not_repaint_the_untouched_composer() {
+        // A fast reply replaces the top of the strip with its final text
+        // and spacer. Everything below stays on the same terminal rows.
+        let app = crate::app::App::new();
+        let (mut term, capture) = captured(80, 8);
+        let mut parser = vt100::Parser::new(8, 80, 0);
+        term.draw(
+            8,
+            |area, buf| {
+                buf.set_string(0, area.y, "Working", Style::default());
+                buf.set_string(0, area.y + 2, "Status 1", Style::default());
+                buf.set_string(0, area.y + 5, "Draft 界", Style::default());
+            },
+            &app,
+        )
+        .unwrap();
+        parser.process(&written(&capture));
+        term.set_view_height(6);
+        term.insert_before(vec!["Ready".into(), Default::default()]);
+        term.draw(
+            6,
+            |area, buf| {
+                buf.set_string(0, area.y, "Status 2", Style::default());
+                buf.set_string(0, area.y + 3, "Draft 界", Style::default());
+            },
+            &app,
+        )
+        .unwrap();
+        let frame = written(&capture);
+        parser.process(&frame);
+        let contents = parser.screen().contents();
+        let rows: Vec<_> = contents.lines().map(str::trim_end).collect();
+        assert_eq!(rows, ["Ready", "", "Status 2", "", "", "Draft 界", "", ""]);
+        assert!(
+            !String::from_utf8_lossy(&frame).contains("Draft"),
+            "an unchanged draft was sent to the terminal again"
+        );
+    }
 }
