@@ -208,13 +208,14 @@ interior newline — a long paragraph or a minified one-liner: its still-growing
 bounded by one line, and no worse than the old whole-reply render for the same
 input; real replies carry newlines, so it never bites in practice.)
 
-The boundary (`main.rs`) holds one `StreamRender` for the turn (replacing the old
+The boundary (`src/tui/`) holds one `StreamRender` for the turn (replacing the old
 `committed: usize`): `commit` on each `Chunk`, `finish` on `StreamDone`/tool
 split/interrupt, `preview` before each draw (its line handed to
-`ui::render_live_with_preview`), and `reset` at every turn boundary (turn end,
-tool split, interrupt, `/clear`) **and before every purge rebuild** (resize,
-`/clear`, a history rewind — the purge dropped every committed row, so the
-follow-up commit re-emits the whole reply at the new width). A mid-stream
+`ui::render_live_with_preview`), `reset` at every turn boundary (turn end,
+tool split, interrupt, `/clear`), and `recommit` in every purge rebuild (a
+resize, a page that flows into scrollback: the purge dropped every committed
+row, so the same frame writes them again at its width —
+`docs/architecture/flicker.md` *A rebuild writes the reply too*). A mid-stream
 **overlay return** doesn't touch it at all: the `Chunk` arm keeps committing
 while the overlay is up — the rows merely queue on the viewport — and the
 return's draw flushes them, so the restored screen keeps the already-streamed
@@ -727,9 +728,10 @@ the marker-at-end-of-line, forming-URL, headerless-table and
 fence-trailing-blank withholds were all fuzz finds.
 
 It also covers the paths the live-screen assertions cannot see. **The purge
-rebuild**: a resize, `/clear`, or history rewind re-renders scrollback from
-`committed_rows` while the strip repaints beside it, so
-`committed_rows ++ preview` must be the batch render too
+rebuild**: a resize or a history rewind writes the reply's finished rows again
+(`StreamRender::recommit`) while the strip repaints beside them, so the two
+must be the batch render too, and with a strip of one row nothing the terminal
+had may be missing
 (`a_purge_rebuild_plus_the_strip_still_shows_the_whole_reply`); a mid-stream
 width change must still reconstruct the reply at the new width
 (`a_mid_stream_width_change_reconstructs_the_reply`); and a 0- or 1-column

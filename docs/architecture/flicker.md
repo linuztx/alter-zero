@@ -73,8 +73,9 @@ shape in `main.rs` barely changes.
   the viewport at the top, `write_above(tail)`, and the live-region paint at
   the final viewport — in one synchronized update. A resize repaint or Ctrl+O
   return is now a single atomic frame including the box. Stale `pending`
-  lines are dropped first: everything queued is regenerated from `history`
-  (the caller resets `committed`), so flushing them too would duplicate.
+  lines are dropped first: everything queued is regenerated from `history`,
+  and from the buffer of a reply still streaming (*A rebuild writes the reply
+  too*, below), so flushing them too would duplicate.
 - **`restore` flushes leftovers.** A quit can land between queueing and the
   next tick (e.g. a notice, then an instant Ctrl+C); `restore` writes any
   pending lines before leaving raw mode so committed content is never lost.
@@ -231,6 +232,33 @@ written to the edge brings the spaces that filled it along. A row written
 over one the strip gave up is still written whole, having something to cover,
 and a message's bubble reaches the edge as before, its ground being no blank.
 
+## A rebuild writes the reply too (2026-12-26)
+
+A purge takes a streaming reply's committed rows with the rest of the
+scrollback, and no history holds them yet. The rebuild used to leave them for
+the draw after it: for one frame the screen had the conversation, the strip's
+few rows of the reply and nothing of what stood between, and it did at every
+step of a dragged window edge. Resized to 72×12 in a reply of twenty list items
+and a paragraph of 120 words, the frame that purged held 24 of those 140
+pieces. Under a page too tall for its window the rest stayed out until the page
+closed, since commits wait there (`docs/architecture/view-flow.md`).
+
+`ui::repaint_tail` now writes them under the history it renders, inside the
+same synchronized frame, for the main conversation and an agent's session view
+alike (`Session::reflow_transcript` is the half they share). The tail is built
+first and the strip measured after it: with the whole reply still unwritten the
+strip was as tall as the screen allowed, and shrank a frame later.
+
+A first `StreamRender::commit` of the text so far is not enough. A paragraph is
+one source line, and a line whose end is unsettled, by a `**` not yet closed or
+a word that may become a URL, is withheld whole
+(`docs/rendering/markdown.md`). The stream had written the paragraph's first
+rows before that marker came; a render that meets the text there for the first
+time writes none of them, and all 120 words of the example were gone again. So
+the render remembers how much of the text it had when its last line was last
+settled, and `StreamRender::recommit` takes the text in two steps, as far as
+that and then the rest, which is how it streamed.
+
 ## Known divergences from codex
 
 - Codex wraps pending lines itself (`HistoryLineWrapPolicy`, hyperlink-aware);
@@ -294,6 +322,9 @@ asserts at the **byte level** instead, where the property is exact:
   38 times), its footer only ever moves down, and what the terminal kept is row
   for row the same turn in a pane so tall that nothing scrolled, since rows that
   leave through a margin are the ones a terminal could drop on the way.
+- **Phase 212** stops a reply under a list, in a wrapped paragraph whose last
+  words have just opened a `**`, shrinks the window and reads the frame that
+  purged: all of the reply's 140 marks have to be in it, once each.
 - **Phase 94** captures both directions of Ctrl+O and checks for the screen
   switch and the destination text in that order inside the same update.
   In a Linux tmux run with frames up to 75 KB, all 24 entries and 24

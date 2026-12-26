@@ -67,6 +67,11 @@ release heading when a version is cut.
   ends a column sooner, and the character that doesn't fit starts the next one
   and takes the cursor along.
 
+- **An answer stays on screen while you resize the window.** All but its last
+  few lines blinked away at every step of the drag, in the main conversation
+  and in an agent's. Behind a page too tall for the window they were gone until
+  you closed it.
+
 - **A notice in the middle of an answer can't crash the app.** When a line such
   as the one `/goal` prints landed right after a blank line from the model, the
   rest of the answer could lose its first letters, and if it went on in Chinese

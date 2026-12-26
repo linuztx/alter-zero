@@ -379,56 +379,58 @@ fn repaint_lines_renders_only_the_items_its_rows_come_from() {
 }
 
 #[test]
-fn repaint_tail_repaints_the_partial_reply_rows_already_committed() {
-    // Mid-stream repaint (the Ctrl+O overlay return): the tail must carry
-    // the rows the stream had already committed to scrollback — repainting
-    // from history alone blanks the partial reply until the next chunk
-    // arrives (the disappear-then-flicker bug).
+fn repaint_tail_carries_the_replys_finished_rows_at_once() {
+    // A purge rebuild mid-reply: the rows the stream had committed went with
+    // the scrollback, and the strip shows only the ones after them. Queued
+    // for the next draw instead, they were missing from the rebuilt frame.
     let width = 30;
     let history = [msg(Role::User, "hi")];
     let partial = "first line of the reply\nsecond line still growing";
     let mut render = StreamRender::new();
     let committed: Vec<String> = render.commit(partial, width).iter().map(plain).collect();
-    assert!(!committed.is_empty(), "the completed first line is stable");
+    assert_eq!(committed, ["● first line of the reply"]);
 
-    let tail: Vec<String> = repaint_tail(
-        &history,
-        Some(partial),
-        &mut render,
-        width,
-        100,
-        &PathDisplay::VERBATIM,
-        true,
-    )
-    .iter()
-    .map(plain)
-    .collect();
+    let tail = |render: &mut StreamRender| -> Vec<String> {
+        repaint_tail(
+            &history,
+            Some(partial),
+            render,
+            width,
+            100,
+            &PathDisplay::VERBATIM,
+            true,
+        )
+        .iter()
+        .map(plain)
+        .collect()
+    };
     let mut expected: Vec<String> =
         repaint_lines(&history, width, 100, &PathDisplay::VERBATIM, true)
             .iter()
             .map(plain)
             .collect();
     expected.extend(committed);
-    assert_eq!(tail, expected);
+    assert_eq!(tail(&mut render), expected);
+    assert_eq!(
+        tail(&mut StreamRender::new()),
+        expected,
+        "whatever the render had committed before"
+    );
 }
 
 #[test]
-fn repaint_tail_then_commit_catches_up_without_duplicate_or_gap() {
-    // Chunks that arrived while the overlay was up commit right after the
-    // repaint: committed-before ++ committed-after ++ finish must
-    // reconstruct the whole reply exactly — no row lost, none inserted
-    // twice (the scrollback-duplication half of the bug).
+fn repaint_tail_leaves_the_stream_where_the_rebuild_put_it() {
+    // What the tail wrote is committed, so the preview beside it, the chunks
+    // that follow and the end of the reply carry on from there: no row lost,
+    // none written twice.
     let width = 24;
-    let before = "streamed before the overlay opened\nand a second line\n";
-    let full = format!("{before}plus lines that arrived\nwhile the overlay was up\nstill going");
+    let before = "streamed before the resize\nand a second line\nstill";
+    let full = format!("{before} going\nand on");
     let mut render = StreamRender::new();
-    let mut inserted: Vec<String> = render.commit(before, width).iter().map(plain).collect();
-
-    // The overlay round-trip: the tail repaints exactly what was already
-    // committed (empty history keeps the comparison direct)…
-    let tail: Vec<String> = repaint_tail(
+    let _ = render.commit(before, 60);
+    let mut written: Vec<String> = repaint_tail(
         &[],
-        Some(&full),
+        Some(before),
         &mut render,
         width,
         100,
@@ -438,16 +440,36 @@ fn repaint_tail_then_commit_catches_up_without_duplicate_or_gap() {
     .iter()
     .map(plain)
     .collect();
-    assert_eq!(tail, inserted, "the tail repaints the committed rows only");
-    // …and the follow-up commit emits just the overlay-time delta.
-    inserted.extend(render.commit(&full, width).iter().map(plain));
-    inserted.extend(render.finish(&full, width).iter().map(plain));
+    let preview: Vec<String> = render.preview(before, width, 8).iter().map(plain).collect();
+    assert_eq!(preview, ["  still"], "the strip shows what is left");
+    assert!(render.commit(before, width).is_empty(), "nothing is owed");
+    written.extend(render.commit(&full, width).iter().map(plain));
+    written.extend(render.finish(&full, width).iter().map(plain));
 
     let expected: Vec<String> = message_lines(Role::Assistant, &full, width)
         .iter()
         .map(plain)
         .collect();
-    assert_eq!(inserted, expected);
+    assert_eq!(written, expected);
+}
+
+#[test]
+fn repaint_tail_skips_a_reply_with_nothing_to_show() {
+    // Whitespace is no reply yet (`App::preview_text`), and an empty tail is
+    // what keeps the banner of an empty conversation repaintable.
+    for blank in ["", "\n\n  "] {
+        let mut render = StreamRender::new();
+        let tail = repaint_tail(
+            &[],
+            Some(blank),
+            &mut render,
+            40,
+            100,
+            &PathDisplay::VERBATIM,
+            true,
+        );
+        assert!(tail.is_empty(), "{blank:?}: {tail:?}");
+    }
 }
 
 #[test]
@@ -498,14 +520,11 @@ fn repaint_tail_cap_keeps_the_newest_rows_including_the_partial() {
 }
 
 #[test]
-fn repaint_tail_after_a_width_change_carries_no_stale_rows() {
-    // A width change rebuilt the render's cache: nothing is "already
-    // committed" at the new width, so the tail carries no stale-width rows
-    // and the follow-up commit re-emits the reply wrapped fresh.
+fn repaint_tail_wraps_the_reply_afresh_after_a_width_change() {
     let partial = "one two three four five six seven\nnext";
     let mut render = StreamRender::new();
     let _ = render.commit(partial, 20);
-    let tail = repaint_tail(
+    let mut rows: Vec<String> = repaint_tail(
         &[],
         Some(partial),
         &mut render,
@@ -513,14 +532,17 @@ fn repaint_tail_after_a_width_change_carries_no_stale_rows() {
         100,
         &PathDisplay::VERBATIM,
         true,
-    );
-    assert!(tail.is_empty(), "no stale-width rows repainted");
-    let recommitted: Vec<String> = render.commit(partial, 40).iter().map(plain).collect();
+    )
+    .iter()
+    .map(plain)
+    .collect();
+    assert_eq!(rows, ["● one two three four five six seven"]);
+    rows.extend(render.finish(partial, 40).iter().map(plain));
     let expected: Vec<String> = message_lines(Role::Assistant, partial, 40)
         .iter()
         .map(plain)
         .collect();
-    assert_eq!(recommitted[..], expected[..recommitted.len()]);
+    assert_eq!(rows, expected);
 }
 
 #[test]

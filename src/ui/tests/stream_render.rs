@@ -956,22 +956,61 @@ fn stream_render_trims_a_trailing_paragraph_break() {
 }
 
 #[test]
-fn repaint_tail_repaints_committed_rows_of_a_still_open_line() {
-    // The committed counter can point past `frozen` (wrapped rows of a
-    // prose line that hasn't seen its newline yet) — those rows reached
-    // scrollback too, so the repaint must reproduce them.
+fn repaint_tail_keeps_the_rows_a_line_had_before_its_end_unsettled() {
+    // A paragraph is one source line, and one that ends inside a marker or a
+    // word that may become a URL is withheld whole. The stream had written
+    // its first rows before that came, so a rebuild landing there writes them
+    // too: left to the strip, they were gone wherever it had no room.
+    let start = "a long prose line that wraps into a good number of rows, and then";
+    for end in [" **a bold wo", " `cargo te", " [a li", " see ht"] {
+        let text = format!("{start}{end}");
+        let mut render = StreamRender::new();
+        let mut live: Vec<String> = Vec::new();
+        for (at, _) in text.char_indices().chain([(text.len(), ' ')]) {
+            live.extend(render.commit(&text[..at], 18).iter().map(plain));
+        }
+        assert!(live.len() > 2, "{end:?}: {live:?}");
+        assert!(
+            StreamRender::new().commit(&text, 18).is_empty(),
+            "{end:?}: seen for the first time, the line is withheld"
+        );
+        let mut rebuilt = |width| -> Vec<String> {
+            repaint_tail(
+                &[],
+                Some(&text),
+                &mut render,
+                width,
+                100,
+                &PathDisplay::VERBATIM,
+                true,
+            )
+            .iter()
+            .map(plain)
+            .collect()
+        };
+        assert_eq!(rebuilt(18), live, "{end:?}");
+        assert!(!rebuilt(30).is_empty(), "{end:?}: nor at another width");
+        assert_eq!(rebuilt(18), live, "{end:?}: nor on the resize after that");
+    }
+}
+
+#[test]
+fn repaint_tail_carries_the_finished_rows_of_a_still_open_line() {
+    // A line with no newline yet has rows that won't change any more, its
+    // wrapped ones: they were in scrollback, so the rebuild writes them too
+    // and the strip keeps the last.
     let width = 18;
-    let before = "a long prose line that wraps into a good number of rows here";
-    let mut render = StreamRender::new();
-    let committed: Vec<String> = render.commit(before, width).iter().map(plain).collect();
+    let text = "a long prose line that wraps into a good number of rows here";
+    let mut live = StreamRender::new();
+    let committed: Vec<String> = live.commit(text, width).iter().map(plain).collect();
     assert!(
         committed.len() > 1,
         "several wrapped rows are stable: {committed:?}"
     );
-    let full = format!("{before} and more");
+    let mut render = StreamRender::new();
     let tail: Vec<String> = repaint_tail(
         &[],
-        Some(&full),
+        Some(text),
         &mut render,
         width,
         100,
@@ -982,6 +1021,11 @@ fn repaint_tail_repaints_committed_rows_of_a_still_open_line() {
     .map(plain)
     .collect();
     assert_eq!(tail, committed);
+    assert_eq!(
+        render.preview(text, width, 8),
+        live.preview(text, width, 8),
+        "beside the strip a live frame shows"
+    );
 }
 
 /// Whether `prefix` ends inside an OPEN GFM table — its last non-blank source

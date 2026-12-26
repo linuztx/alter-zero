@@ -184,7 +184,7 @@ impl Session<'_> {
         // attempt clean, and is rebuilt below once the fold has run.
         let retracted = if matches!(event, StreamEvent::Retrying { .. }) {
             self.agent_thinking_clocks.remove(id);
-            let shown = viewing && self.agent_render.has_committed();
+            let shown = self.agent_render_is_for(id) && self.agent_render.has_committed();
             let withdrawn = self.app.withdraw_agent_attempt(id);
             if self.agent_render_is_for(id) {
                 self.agent_render.reset();
@@ -257,12 +257,16 @@ impl Session<'_> {
         // What the withdrawal took had reached the view's scrollback: rebuild
         // it from the agent's transcript, which no longer holds any of it —
         // saying why the text went first, since the rebuild paints the live
-        // region at once (the main view's rule, `tui::stream`).
-        if viewing && let Some((withdrawn, shown)) = retracted {
+        // region at once (the main view's rule, `tui::stream`). A page over
+        // the view has that text above it all the same; an overlay's return
+        // rebuilds the view whatever went.
+        if self.agent_render_is_for(id)
+            && let Some((withdrawn, shown)) = retracted
+        {
             if withdrawn.anything() {
                 self.toast(CONNECTION_LOST_NOTICE, ToastKind::Info);
             }
-            if shown || withdrawn.records > 0 {
+            if self.app.view == View::Conversation && (shown || withdrawn.records > 0) {
                 let _ = self.repaint_agent_view();
             }
         }

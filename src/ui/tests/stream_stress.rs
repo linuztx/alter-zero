@@ -809,39 +809,70 @@ fn the_commit_amortizer_never_hides_rows_from_the_screen() {
     );
 }
 
+/// The rows a purge rebuild writes to scrollback of the reply streamed so far.
+fn rebuilt_reply(text: &str, render: &mut StreamRender, width: u16) -> Vec<String> {
+    repaint_tail(
+        &[],
+        Some(text),
+        render,
+        width,
+        usize::MAX,
+        &PathDisplay::VERBATIM,
+        true,
+    )
+    .iter()
+    .map(plain)
+    .collect()
+}
+
 #[test]
 fn a_purge_rebuild_plus_the_strip_still_shows_the_whole_reply() {
     // The resize path, which the on-screen frontier tests do not cover.
     // A purge rebuild (`/clear`, every resize, a history rewind) drops the
-    // terminal's scrollback and re-renders it from `committed_rows` — the
-    // rows that HAD been committed — while the strip repaints `preview`
-    // beside it. So the rebuilt screen is `committed_rows ++ preview`, and it
-    // must be the batch render just as the live screen is: a mismatch here
-    // means a resize mid-reply silently loses or doubles rows, which the
-    // live-streaming assertions cannot see (they never call `committed_rows`).
+    // terminal's scrollback and writes the reply's finished rows again
+    // (`repaint_tail`) while the strip paints `preview` beside them. So the
+    // rebuilt screen is `repaint_tail ++ preview`, and it must be the batch
+    // render just as the live screen is: a mismatch here means a resize
+    // mid-reply loses or doubles rows, which the live-streaming assertions
+    // cannot see (they never rebuild).
     //
-    // It bites: grafted onto the pre-frontier renderer (b98de61) it fails at
-    // case 0, the rebuilt screen short two blank rows the batch render keeps.
+    // The finished rows are the tail's, all of them: the strip's preview is
+    // capped to what a short terminal has room for, so a row left to it is a
+    // row that can be missing from the rebuilt frame.
     let mut rng = Rng(0xABCD_0000_1234_9999);
     for case in 0..60 {
         let doc = hostile_doc(&mut rng);
         for width in [3u16, 9, 30] {
             let mut render = StreamRender::new();
+            let mut written = 0;
             for end in 1..=doc.len() {
-                if !doc.is_char_boundary(end) {
+                if !doc.is_char_boundary(end) || doc[..end].trim().is_empty() {
                     continue;
                 }
                 let prefix = &doc[..end];
-                let _ = render.commit(prefix, width);
-                let _ = render.preview(prefix, width, usize::MAX);
-                // The rebuild, taken at this instant.
-                let mut screen: Vec<String> = render
-                    .committed_rows(prefix, width)
-                    .iter()
-                    .map(plain)
-                    .collect();
-                screen.extend(render.preview(prefix, width, usize::MAX).iter().map(plain));
                 let batch: Vec<String> = reply_so_far(prefix, width).iter().map(plain).collect();
+                let had = written + render.commit(prefix, width).len();
+                // The rebuild, taken at this instant, which the stream then
+                // carries on from.
+                let tail = rebuilt_reply(prefix, &mut render, width);
+                written = tail.len();
+                let beside = |rows: usize, render: &mut StreamRender| -> Vec<String> {
+                    let strip = render.preview(prefix, width, rows);
+                    tail.iter()
+                        .cloned()
+                        .chain(strip.iter().map(plain))
+                        .collect()
+                };
+                // On a terminal with room for one row of strip, the least it
+                // shows, every row the terminal had is still there…
+                let short = beside(1, &mut render);
+                assert!(
+                    short.starts_with(&batch[..had.min(batch.len())]),
+                    "case {case}: a rebuild at {prefix:?} (w={width}) drops rows \
+                     the terminal had: {short:?} vs {batch:?}"
+                );
+                // …and with room for all of it the reply is whole.
+                let screen = beside(usize::MAX, &mut render);
                 assert!(
                     matches_up_to_padding(&screen, &batch, |s| blank_text(s)),
                     "case {case}: a rebuild at {prefix:?} (w={width}) does not \
@@ -854,13 +885,11 @@ fn a_purge_rebuild_plus_the_strip_still_shows_the_whole_reply() {
 
 #[test]
 fn a_mid_stream_width_change_reconstructs_the_reply() {
-    // A real resize while the reply streams: the cache is width-keyed, so the
-    // first call at the new width rebuilds from scratch — `committed` resets
-    // and `committed_rows` is empty, which is exactly why the boundary
-    // re-commits the whole partial after a purge rebuild (`docs/architecture/flicker.md`).
-    // What must hold either way: once the stream continues and finishes at
-    // the new width, the rows that reached scrollback are the batch render at
-    // that width — no fragment rendered at the old width survives.
+    // A real resize while the reply streams: the purge rebuild writes the
+    // finished rows again at the new width and the stream carries on from
+    // them (`docs/architecture/flicker.md`). Once it finishes, the rows that
+    // reached scrollback are the batch render at that width — no fragment
+    // rendered at the old width survives, and no row is written twice.
     let doc = "intro paragraph that wraps\n\
                ```rust\n\
                fn wide_function_name(a: u32) -> u32 { a }\n\
@@ -886,17 +915,11 @@ fn a_mid_stream_width_change_reconstructs_the_reply() {
             let _ = render.commit(&doc[..end], before);
             let _ = render.preview(&doc[..end], before, 8);
         }
-        // The resize lands: the cache rebuilds at the new width, so nothing
-        // is considered committed any more and the boundary re-commits all
-        // of it. Collect from here as the rebuild does.
-        let mut committed: Vec<String> = render
-            .committed_rows(&doc[..end], after)
-            .iter()
-            .map(plain)
-            .collect();
+        // The resize lands. Collect from here, as the terminal does.
+        let mut committed = rebuilt_reply(&doc[..end], &mut render, after);
         assert!(
-            committed.is_empty(),
-            "a width change invalidates the committed frontier ({before}→{after})"
+            !committed.is_empty(),
+            "the finished rows are written in the rebuild itself ({before}→{after})"
         );
         // Stream the rest at the new width.
         while end < doc.len() {

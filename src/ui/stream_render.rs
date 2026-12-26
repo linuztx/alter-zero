@@ -29,8 +29,8 @@ use super::*;
 /// then flushed by [`finish`](Self::finish) when the reply ends.
 ///
 /// A width change (a resize) invalidates the cached rows; the next call rebuilds
-/// from scratch (the boundary also [`reset`](Self::reset)s and re-commits the
-/// reply, matching the old `committed = 0` behaviour).
+/// from scratch. The purge rebuild that answers one writes the reply's rows
+/// again ([`recommit`](Self::recommit)).
 pub struct StreamRender {
     /// The wrapping width the cache was built at; a change triggers a rebuild.
     pub(super) width: u16,
@@ -56,6 +56,10 @@ pub struct StreamRender {
     /// evaluation ran at — the state behind the huge-single-line amortizer
     /// (see [`commit`](Self::commit)).
     last_eval: (usize, usize),
+    /// The buffer's length when [`commit`](Self::commit) last found its
+    /// trailing line settled: how far [`recommit`](Self::recommit) can take
+    /// the text before a marker opened since holds that line back.
+    settled: usize,
     /// Memo of the last [`preview`](Self::preview): the [`PreviewKey`] it was
     /// computed for and its rows. The strip redraws every animation frame,
     /// most of which arrive with no new chunk — this makes those frames O(1)
@@ -108,13 +112,14 @@ impl StreamRender {
             committed: 0,
             nl_scanned: 0,
             last_eval: (0, 0),
+            settled: 0,
             preview_memo: None,
             preview_floor: 0,
         }
     }
 
     /// Discard all cached state — used at every turn boundary (turn end, tool
-    /// split, interrupt, `/clear`, resize) so the next reply starts clean.
+    /// split, interrupt, `/clear`) so the next reply starts clean.
     pub fn reset(&mut self) {
         *self = Self::new();
     }
@@ -228,6 +233,26 @@ impl StreamRender {
         out
     }
 
+    /// The reply's stable rows once more, wrapped at `width`, for a purge
+    /// rebuild: it took the ones in scrollback along with everything else
+    /// ([`repaint_tail`]). The render starts over and has committed them
+    /// again, so the next [`preview`](Self::preview) shows the rows after
+    /// them and the next [`commit`](Self::commit) what arrives later.
+    ///
+    /// Never fewer than scrollback had. A paragraph is one source line, and
+    /// `commit` withholds the whole of a line whose end is unsettled, but its
+    /// first rows were written before the `**` at its end was typed. So the
+    /// text is taken the way it streamed: as far as the line was last
+    /// settled, then the rest.
+    #[must_use]
+    pub fn recommit(&mut self, text: &str, width: u16) -> Vec<Line<'static>> {
+        let settled = text.get(..self.settled).unwrap_or_default();
+        self.reset();
+        let mut rows = self.commit(settled, width);
+        rows.extend(self.commit(text, width));
+        rows
+    }
+
     /// The body of [`commit`](Self::commit): the stable rows for `text`,
     /// before the preview floor is lowered by them.
     fn commit_rows(&mut self, text: &str, width: u16) -> Vec<Line<'static>> {
@@ -307,6 +332,7 @@ impl StreamRender {
             let stable = self.without_trailing_blanks(&[], stable);
             self.take_rows(&[], stable)
         } else {
+            self.settled = text.len();
             let tail = self.tail_rows(text);
             let total = self.frozen.len() + tail.len();
             // Withhold the **last non-blank row** (and any trailing blanks): it is
@@ -449,29 +475,6 @@ impl StreamRender {
             .owned_range(start.min(frozen)..total.min(frozen));
         rows.extend((start.max(frozen)..total).map(|i| tail[i - frozen].clone()));
         (rows, settled.min(total))
-    }
-
-    /// The rows this render has already handed to scrollback for `text` — the
-    /// first `committed` rows of the virtual `frozen ++ tail` concatenation —
-    /// re-rendered for a repaint (the Ctrl+O overlay return; see
-    /// [`repaint_tail`]). Advances the line cache over `text` first, so rows
-    /// committed from a since-completed trailing line are found in `frozen`;
-    /// `committed` itself is untouched, so a follow-up [`commit`](Self::commit)
-    /// still emits exactly the not-yet-committed rows. After a width change
-    /// there *are* no already-committed rows at the new width (the cache
-    /// rebuilt), so this returns nothing and the follow-up commit re-emits the
-    /// whole reply.
-    #[must_use]
-    pub fn committed_rows(&mut self, text: &str, width: u16) -> Vec<Line<'static>> {
-        self.advance(text, width);
-        let mut rows = self
-            .frozen
-            .owned_range(0..self.committed.min(self.frozen.len()));
-        if self.committed > self.frozen.len() {
-            let tail = self.tail_rows(text);
-            rows.extend(tail.into_iter().take(self.committed - self.frozen.len()));
-        }
-        rows
     }
 
     /// The strip's streaming preview for the current buffer: **every rendered

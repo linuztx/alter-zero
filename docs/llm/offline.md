@@ -286,7 +286,9 @@ first byte arrives.
   it over` — and the amber `retrying 1/3` says what is happening. The toast
   is raised on the view the text went from only: the main reply's never
   over an agent's session view, where it would blame the agent. Text that was
-  still blank had shown nothing, so losing it says nothing.
+  still blank had shown nothing, so losing it says nothing. A page open over
+  either view changes none of this: a flowed one has the reply above it in
+  scrollback, and that is rebuilt while the page stays open.
 - **Esc during the restart** is an ordinary interrupt. When the withdrawn
   attempt was all the turn had produced, nothing of the turn remains, and
   the undo hands the submission back to the composer (`docs/input/interrupt.md`).
@@ -396,8 +398,9 @@ first byte arrives.
   the socket mid-body. The turn shows `retrying 1/3` and the toast with the
   thought and the lines gone from the screen, the scrollback and the
   rollout, and the second answer streams the whole reply once. A second
-  half drops a foreground subagent's reply while its session view is open:
-  the view withdraws it the same way, and the lead's next request carries
+  half drops a foreground subagent's reply twice while its session view is
+  open: the view withdraws it the same way, the second time under a `/hooks`
+  page too tall for the window, and the lead's next request carries
   the agent's whole reply alone as its answer.
 
 ## Where the pieces live
