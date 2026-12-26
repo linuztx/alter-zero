@@ -366,9 +366,12 @@ PY
 
 # --- a sign-in that fails stays on its page with the whole reason ----------
 keys "$S163" 1 # Authenticate
-if ! wait_for 15 "$S163" -F "OAuth client for stub"; then
+# The earlier "Forgot the OAuth client for stub" notice can still be on
+# screen. Wait for the form itself before moving from the ID to the port.
+if ! wait_for 15 "$S163" -F "Client secret > optional"; then
 	dump "$S163"
 	fail "the sign-in did not ask for a client again once it was forgotten"
+	exit 1
 fi
 keys "$S163" Up
 keys "$S163" C-u
