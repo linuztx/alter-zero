@@ -182,7 +182,7 @@ Read them before touching the loop, `term.rs`, or the wrap/markdown renderers.
 
 ## Testing
 
-`cargo test` runs the unit tests (around 6,500, in `#[cfg(test)]` modules beside
+`cargo test` runs the unit tests (around 9,700, in `#[cfg(test)]` modules beside
 the code they cover) plus the integration tests in `tests/` that are not
 `#[ignore]`d. It is offline and deterministic — keep it that way.
 
@@ -235,10 +235,11 @@ and the rules that keep a phase from being flaky. The one to internalise:
 
 The suite's own machinery is tests too: `bash scripts/smoke/selftest.sh` covers
 the phase readers (`smoke_phase_title`, `smoke_phase_tags`, …) and the query
-selector over fixture headers, `--changed` and `--shard` included. Those readers decide *which* phases a query
-runs, so one that returns nothing runs the wrong suite instead of failing —
-which is exactly what a BSD-`sed` incompatibility did until it was caught. CI
-runs it under GNU `sed` in the smoke job and under BSD `sed` on macOS.
+selector over fixture headers, `--changed` and `--shard` included. Those readers
+decide *which* phases a query runs, so one that returns nothing runs the wrong
+suite instead of failing — which is exactly what a BSD-`sed` incompatibility did
+until it was caught. CI runs it under GNU `sed` in the smoke job, and on macOS
+under BSD `sed` and that system's bash 3.2.
 
 Each phase gets its own tmux server, config home, sessions root, `$HOME` and temp
 tree, and sanitizes the environment (every `*_API_KEY`, every `ALTER_ZERO_*`,

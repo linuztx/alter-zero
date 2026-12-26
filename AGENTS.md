@@ -15,8 +15,8 @@ a bug someone already paid for, and the page says which.
 test suites and the commit style.
 
 Alter Zero is an inline terminal coding agent: one Rust crate (edition 2024,
-toolchain pinned by `rust-toolchain.toml`) of over 400k lines, with ~8,000 unit
-tests beside the code and ~190 smoke phases. With no provider configured it runs
+toolchain pinned by `rust-toolchain.toml`) of over 400k lines, with ~9,700 unit
+tests beside the code and ~230 smoke phases. With no provider configured it runs
 an **offline demo** (`stream::dummy`), which most UI work and the whole smoke
 suite drive.
 
@@ -113,7 +113,8 @@ Also: `cargo run` (the offline demo, with no provider), `scripts/smoke.sh --list
 `examples/*_probe.rs` measurements, each named in the page it measures for.
 
 Tests run 16 at a time (`.cargo/config.toml`), since many wait on real
-seconds; `-- --test-threads=N` changes one run.
+seconds; `-- --test-threads=N` changes one run. What testing costs, and why:
+`docs/testing/test-time.md`.
 `cargo test` is offline and deterministic; keep it so. Every test that reaches
 the network, a real clipboard or an X server is `#[ignore]`d
 (`tests/live_*.rs`, `tests/clipboard_*.rs`, two in `tests/wire_history.rs`).
