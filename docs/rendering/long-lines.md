@@ -471,6 +471,9 @@ still shows every line whole, and you still see what you approve.
   `numbered_body_lines`) — you cannot approve what you cannot see. A prompt
   taller than the terminal already flows into real scrollback
   (`docs/architecture/view-flow.md`).
+- **The ↓ manager's output box** (`ui::background_view`) — a live view of a
+  shell's last ten lines, not a record of them. Each takes one row, cut with a
+  `…` (`docs/tools/background.md`).
 - **Assistant text** — a wrapped URL or a long prose line is the answer, not
   incidental output.
 

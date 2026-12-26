@@ -1061,8 +1061,8 @@ pub fn render_live_with_preview(
     // the strip first); `background_view_height` reserves the same sum. See
     // `docs/tools/background.md`.
     if app.background_view.is_some() {
-        let band_h =
-            u16::try_from(background_view_lines(app, area.width).len()).unwrap_or(u16::MAX);
+        let band_h = u16::try_from(background_view_lines(app, area.width, area.height).len())
+            .unwrap_or(u16::MAX);
         let [strip, band] = view_split(area, band_h);
         render_strip_above(strip, buf, app, stream_preview);
         render_background_view(band, buf, app);

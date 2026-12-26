@@ -35,6 +35,7 @@ use alter_zero::app::{
     BackgroundView,
     Backtrack,
     BgCompletion,
+    ShellEnd,
     CommandEffect,
     CommandMenu,
     Compaction,

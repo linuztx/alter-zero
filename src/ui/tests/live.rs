@@ -1144,8 +1144,8 @@ fn the_manager_band_replaces_the_composer_in_render_live() {
         .map(|y| row(&buf, y, 60))
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(all.contains("Background"), "the band renders: {all}");
-    assert!(all.contains("1 active shell"));
+    assert!(all.contains("Background shells"), "the band renders: {all}");
+    assert!(all.contains("1 running"));
     assert!(
         !all.contains('❯') || all.contains("❯ ping"),
         "no composer prompt — the band replaced it: {all}"
@@ -1179,15 +1179,9 @@ fn the_manager_band_keeps_the_running_tool_strip_above_it() {
         all.contains("esc to interrupt"),
         "the status line stays: {all}"
     );
-    assert!(
-        all.contains("1 active shell"),
-        "the band renders too: {all}"
-    );
+    assert!(all.contains("1 running"), "the band renders too: {all}");
     let cell = rows.iter().position(|r| r.contains("● Bash")).unwrap();
-    let band = rows
-        .iter()
-        .position(|r| r.contains("1 active shell"))
-        .unwrap();
+    let band = rows.iter().position(|r| r.contains("1 running")).unwrap();
     assert!(cell < band, "the strip sits above the band: {all}");
 }
 

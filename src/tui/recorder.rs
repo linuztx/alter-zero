@@ -31,12 +31,16 @@
 //! - **Goals belong to the conversation.** A changed goal appends a snapshot
 //!   or a clear even when the transcript stays still. A rewrite keeps only
 //!   the current goal (`docs/slash-commands/goal.md`).
+//! - **So do its finished background shells.** Each is appended once, as it
+//!   ends, and a rewrite keeps those still listed, a backtrack's included: a
+//!   shell ran whatever is rewound (`docs/tools/background.md`).
 
 use std::borrow::{Borrow, Cow};
+use std::collections::VecDeque;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
-use alter_zero::app::HistoryItem;
+use alter_zero::app::{BackgroundShell, HistoryItem};
 use alter_zero::checkpoint;
 use alter_zero::goal::Goal;
 use alter_zero::llm::ModelSelection;
@@ -103,6 +107,14 @@ pub(crate) struct SessionRecorder {
     usage: Vec<RequestUsage>,
     /// How many of [`usage`](Self::usage) are already on disk.
     usage_written: usize,
+    /// The background shells that have ended in this conversation, as the ↓
+    /// manager lists them, newest first (`docs/tools/background.md`) — the
+    /// `background_shell` lines' in-memory mirror, held like the checkpoints
+    /// so a rewrite can write them again and a fork can take them along.
+    shells: VecDeque<BackgroundShell>,
+    /// How many of [`shells`](Self::shells), from the newest, are not on disk
+    /// yet.
+    shells_pending: usize,
     /// The meta context of a *new* session file: the cwd once at startup, the
     /// model name as of the last [`set_model`](Self::set_model).
     cwd: String,
@@ -197,6 +209,8 @@ impl SessionRecorder {
             checkpoints_written: 0,
             usage: Vec::new(),
             usage_written: 0,
+            shells: VecDeque::new(),
+            shells_pending: 0,
             cwd: cwd.display().to_string(),
             model: model.to_string(),
             selection,
@@ -275,6 +289,24 @@ impl SessionRecorder {
         if self.goal.as_ref() != goal && goal.is_none_or(Goal::is_valid) {
             self.goal = goal.cloned();
             self.goal_pending = goal.is_some() || self.active.is_some();
+        }
+    }
+
+    /// The background shells that have ended, as the ↓ manager lists them
+    /// (`docs/tools/background.md`), handed over before every sync: the next
+    /// [`sync`](Self::sync) appends those that ended since the last. Just a
+    /// comparison when none has. With recording disabled nothing is held, as
+    /// for a request's usage ([`record_usage`](Self::record_usage)).
+    pub(crate) fn set_shells(&mut self, listed: &VecDeque<BackgroundShell>) {
+        if self.root.is_none() {
+            return;
+        }
+        let newest = self.shells.front().map(|shell| &shell.id);
+        let known = listed.iter().position(|shell| Some(&shell.id) == newest);
+        let ended = known.unwrap_or(listed.len());
+        if ended > 0 {
+            self.shells.clone_from(listed);
+            self.shells_pending += ended;
         }
     }
 
@@ -398,12 +430,14 @@ impl SessionRecorder {
         let checkpoints_pending = self.checkpoints.len() > self.checkpoints_written;
         let usage_pending = self.usage.len() > self.usage_written;
         // Nothing new to write — neither items, checkpoints, a request's
-        // usage (docs/sessions/rollout-records.md), a changed model selection
+        // usage (docs/sessions/rollout-records.md), a finished background
+        // shell (docs/tools/background.md), a changed model selection
         // (docs/sessions/session-model.md), title (docs/screen/thread-title.md)
         // or goal (docs/slash-commands/goal.md).
         if !items_grew
             && !checkpoints_pending
             && !usage_pending
+            && self.shells_pending == 0
             && !self.selection_pending()
             && !self.title_pending()
             && !self.goal_pending
@@ -429,7 +463,8 @@ impl SessionRecorder {
 
     /// [`sync`](Self::sync) for a write no use of the conversation brought
     /// about: the recap of one its user has left
-    /// (`docs/slash-commands/recap.md`). The file keeps the time it had, for
+    /// (`docs/slash-commands/recap.md`), or the shells a quit stops
+    /// (`docs/tools/background.md`). The file keeps the time it had, for
     /// that is when the conversation was last used: `--continue` and
     /// `/resume` go by it (`docs/sessions/resume.md`), and must not take one
     /// left open for the one worked in since.
@@ -459,9 +494,12 @@ impl SessionRecorder {
         self.repair_newline = false;
         self.checkpoints.clear();
         self.checkpoints_written = 0;
-        // …and so do the requests the old one paid for.
+        // …and so do the requests the old one paid for, and the shells that
+        // ended in it.
         self.usage.clear();
         self.usage_written = 0;
+        self.shells.clear();
+        self.shells_pending = 0;
         // The new conversation runs on the session's own model: its file
         // records that at creation, a kept record belonging to the old file.
         self.written = None;
@@ -569,8 +607,9 @@ impl SessionRecorder {
     /// (`docs/screen/thread-title.md`), the conversation's name already, not
     /// written again until it changes — or until the file's next write would
     /// leave it out of the listing's reach, which `title_reach` says how
-    /// near it is to (`session::Rollout::title_reach`). The file's goal is
-    /// already recorded. `lock` is the conversation's, taken before its file was read
+    /// near it is to (`session::Rollout::title_reach`). The file's goal and
+    /// its finished shells are already recorded. `lock` is the
+    /// conversation's, taken before its file was read
     /// (`docs/sessions/session-lock.md`).
     pub(crate) fn adopt(
         &mut self,
@@ -589,6 +628,7 @@ impl SessionRecorder {
             title,
             title_reach,
             goal,
+            shells,
             torn,
             ..
         } = rollout;
@@ -607,6 +647,8 @@ impl SessionRecorder {
         self.checkpoints = checkpoints;
         self.usage_written = usage.len();
         self.usage = usage;
+        self.shells = shells.into_iter().rev().collect();
+        self.shells_pending = 0;
         self.keep_record = !honoured && model.is_some();
         self.written = model;
         self.title.clone_from(&title);
@@ -682,6 +724,12 @@ impl SessionRecorder {
             push_line(&mut text, &session::checkpoint_line(checkpoint, &stamp));
         }
         self.checkpoints_written = self.checkpoints.len();
+        // …and the background shells that have ended since, in that order
+        // (docs/tools/background.md).
+        for shell in self.shells.iter().take(self.shells_pending).rev() {
+            push_line(&mut text, &session::background_shell_line(shell, &stamp));
+        }
+        self.shells_pending = 0;
         if self.goal_pending {
             push_line(&mut text, &session::goal_line(self.goal.as_ref(), &stamp));
             self.goal_pending = false;
@@ -775,13 +823,14 @@ impl SessionRecorder {
     ///
     /// The fork carries what the conversation carries: its checkpoint chain
     /// — history indices are unchanged, so a backtrack in the fork still
-    /// restores the tree to a turn before it — and a model record the session
-    /// could not honour ([`keep_record`](Self::keep_record)): it is the same
-    /// conversation. The usage lines stay the original's, whose requests they
-    /// were (`docs/sessions/rollout-records.md`); copied, each would count
-    /// twice. The fork's file is written at once, not at the next turn, so the
-    /// `SessionStart` that announces it names its transcript, and its meta
-    /// names the original ([`start_fork`](Self::start_fork)).
+    /// restores the tree to a turn before it — the background shells that
+    /// ended in it, still listed on the screen it keeps, and a model record
+    /// the session could not honour ([`keep_record`](Self::keep_record)): it
+    /// is the same conversation. The usage lines stay the original's, whose
+    /// requests they were (`docs/sessions/rollout-records.md`); copied, each
+    /// would count twice. The fork's file is written at once, not at the next
+    /// turn, so the `SessionStart` that announces it names its transcript, and
+    /// its meta names the original ([`start_fork`](Self::start_fork)).
     pub(crate) fn fork(
         &mut self,
         history: &[HistoryItem],
@@ -792,6 +841,7 @@ impl SessionRecorder {
         self.part_pictures(history, own);
         let original = self.session_id().map(str::to_string);
         let checkpoints = std::mem::take(&mut self.checkpoints);
+        let shells = std::mem::take(&mut self.shells);
         let kept = if self.keep_record {
             self.written.take()
         } else {
@@ -801,6 +851,8 @@ impl SessionRecorder {
         let goal = self.goal.take();
         self.start_fork(original);
         self.checkpoints = checkpoints;
+        self.shells_pending = shells.len();
+        self.shells = shells;
         self.keep_record = kept.is_some();
         self.written = kept;
         // The copy goes by the same name (docs/screen/thread-title.md).
@@ -910,6 +962,9 @@ impl SessionRecorder {
             for checkpoint in &self.checkpoints {
                 write_line(out, &session::checkpoint_line(checkpoint, &stamp))?;
             }
+            for shell in self.shells.iter().rev() {
+                write_line(out, &session::background_shell_line(shell, &stamp))?;
+            }
             if self.goal.is_some() {
                 write_line(out, &session::goal_line(self.goal.as_ref(), &stamp))?;
             }
@@ -919,6 +974,7 @@ impl SessionRecorder {
             Ok(())
         });
         self.written = selection;
+        self.shells_pending = 0;
         self.goal_pending = false;
         self.title_reach = title_line.map_or(0, |line| line.len() as u64 + 1);
         self.title_written.clone_from(&self.title);
@@ -1753,6 +1809,128 @@ mod tests {
         resumed.start_new();
         resumed.sync(&[message("new")], 3);
         assert_eq!(read_back(resumed.active_path().expect("new")).goal, None);
+    }
+
+    // --- finished background shells (docs/tools/background.md) ---
+
+    /// The ↓ manager's finished shells, newest first: one for each of `ids`.
+    fn listed(ids: &[&str]) -> VecDeque<BackgroundShell> {
+        let shell = |id: &&str| BackgroundShell {
+            id: (*id).into(),
+            command: "make".into(),
+            description: None,
+            from_model: false,
+            origin: None,
+            output: "built".into(),
+            output_trimmed: false,
+            is_screen: false,
+            most_lines: 1,
+            runtime: std::time::Duration::from_secs(5),
+            ended: Some(alter_zero::app::ShellEnd {
+                code: Some(0),
+                killed: false,
+                at: None,
+            }),
+        };
+        ids.iter().map(shell).collect()
+    }
+
+    /// The shells the file at `path` names, in the order they ended.
+    fn shell_ids(path: &Path) -> Vec<String> {
+        let shells = read_back(path).shells;
+        shells.into_iter().map(|shell| shell.id).collect()
+    }
+
+    /// A shell that ended is written by the next sync, once, whether or not
+    /// the history has grown. Alone it creates no file.
+    #[test]
+    fn a_finished_shell_is_appended_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        recorder.set_shells(&listed(&["a"]));
+        recorder.sync(&[], 0);
+        assert!(recorder.active_path().is_none(), "deferred create");
+
+        let history = [message("build it")];
+        recorder.sync(&history, 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        assert_eq!(shell_ids(&path), ["a"]);
+        let written = std::fs::read(&path).expect("read");
+        recorder.set_shells(&listed(&["a"]));
+        recorder.sync(&history, 0);
+        assert_eq!(std::fs::read(&path).expect("read"), written, "none ended");
+
+        recorder.set_shells(&listed(&["c", "b", "a"]));
+        recorder.sync(&history, 0);
+        assert_eq!(shell_ids(&path), ["a", "b", "c"], "as they ended");
+        let grown = std::fs::read(&path).expect("read");
+        assert!(grown.starts_with(&written), "appended to the same file");
+    }
+
+    /// The list lets its oldest go as another ends. Its line stays until a
+    /// rewrite, which writes what is listed.
+    #[test]
+    fn a_rewrite_writes_the_shells_that_are_listed() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let history = [message("one"), message("two")];
+        recorder.set_shells(&listed(&["b", "a"]));
+        recorder.sync(&history, 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        recorder.set_shells(&listed(&["c", "b"]));
+        recorder.sync(&history, 0);
+        assert_eq!(shell_ids(&path), ["a", "b", "c"]);
+        recorder.sync(&history[..1], 1);
+        assert_eq!(shell_ids(&path), ["b", "c"], "a rewind keeps the list");
+        recorder.set_shells(&listed(&["d", "c"]));
+        recorder.sync(&history[..1], 1);
+        assert_eq!(shell_ids(&path), ["b", "c", "d"]);
+    }
+
+    /// A fork's file has the list too, since the conversation on screen
+    /// goes on; a `/clear`'s conversation starts with none.
+    #[test]
+    fn a_fork_carries_the_finished_shells_and_a_clear_does_not() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let history = [message("one")];
+        recorder.set_shells(&listed(&["b", "a"]));
+        recorder.sync(&history, 0);
+        let original = recorder.active_path().expect("created").to_path_buf();
+        recorder.fork(&history, 0, |_| None);
+        let fork = recorder.active_path().expect("the fork's").to_path_buf();
+        assert_ne!(fork, original);
+        assert_eq!(shell_ids(&fork), ["a", "b"]);
+        assert_eq!(shell_ids(&original), ["a", "b"], "the original's stay");
+
+        recorder.start_new();
+        recorder.set_shells(&VecDeque::new());
+        recorder.sync(&[message("fresh")], 1);
+        let fresh = recorder.active_path().expect("a new file");
+        assert!(shell_ids(fresh).is_empty());
+    }
+
+    /// A resumed file's shells are on disk already.
+    #[test]
+    fn an_adopted_shell_is_not_written_again() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let history = [message("one")];
+        let mut first = recorder(dir.path());
+        first.set_shells(&listed(&["b", "a"]));
+        first.sync(&history, 0);
+        let path = first.active_path().expect("created").to_path_buf();
+        drop(first);
+
+        let saved = std::fs::read(&path).expect("read");
+        let mut resumed = recorder(dir.path());
+        let lock = session_lock::acquire(&path).expect("free");
+        resumed.adopt(path.clone(), read_back(&path), 1, 1, true, lock);
+        resumed.set_shells(&listed(&["b", "a"]));
+        resumed.sync(&history, 1);
+        assert_eq!(std::fs::read(&path).expect("read"), saved);
+        resumed.set_shells(&listed(&["c", "b", "a"]));
+        resumed.sync(&history, 1);
+        assert_eq!(shell_ids(&path), ["a", "b", "c"]);
     }
 
     /// A recap nobody asked for lands in a conversation its user has left

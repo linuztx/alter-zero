@@ -1356,6 +1356,69 @@ fn manager_list_keys_select_view_stop_and_close() {
 }
 
 #[test]
+fn the_managers_last_row_opens_the_finished_shells() {
+    let mut app = app_with_shells(&["a", "b", "c", "d"]);
+    app.bg_exited("bash_1", Some(0), false);
+    app.bg_exited("bash_2", Some(1), false);
+    let list = |selected| Some(BackgroundView::List { selected });
+    let earlier = |selected| Some(BackgroundView::Earlier { selected });
+    app.open_background_view();
+    // Its row is the stop after the last running shell, where ↑/↓ wrap.
+    for selected in [1, 2, 0] {
+        app.on_key(key(KeyCode::Down));
+        assert_eq!(app.background_view, list(selected));
+    }
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.background_view, list(2));
+    // Enter opens their page, on the one that ended last. ↑/↓ wrap there too.
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.background_view, earlier(0));
+    for (code, selected) in [(KeyCode::Down, 1), (KeyCode::Down, 0), (KeyCode::Up, 1)] {
+        app.on_key(key(code));
+        assert_eq!(app.background_view, earlier(selected));
+    }
+    // Nothing on it runs, so there is nothing to stop.
+    assert_eq!(app.on_key(key(KeyCode::Char('x'))), Action::None);
+    assert_eq!(app.background_view, earlier(1));
+    // Enter views one, and ← walks back the way it came.
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(
+        app.background_view,
+        Some(BackgroundView::Details {
+            id: "bash_1".into()
+        })
+    );
+    app.on_key(key(KeyCode::Left));
+    assert_eq!(app.background_view, earlier(1));
+    app.on_key(key(KeyCode::Left));
+    assert_eq!(app.background_view, list(2));
+    // Esc and Ctrl+C close from there as from any page.
+    for close in [key(KeyCode::Esc), ctrl('c')] {
+        app.background_view = earlier(0);
+        assert_eq!(app.on_key(close), Action::None);
+        assert!(app.background_view.is_none(), "{close:?}");
+    }
+}
+
+#[test]
+fn the_row_that_counts_no_finished_shell_is_passed_by() {
+    // `Earlier in this session (0)` has nothing behind it to open.
+    let mut app = app_with_shells(&["a", "b"]);
+    app.open_background_view();
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(
+        app.background_view,
+        Some(BackgroundView::List { selected: 1 }),
+        "wraps onto the last shell, not the row under it"
+    );
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(
+        app.background_view,
+        Some(BackgroundView::List { selected: 0 })
+    );
+}
+
+#[test]
 fn manager_details_keys_close_and_stop() {
     let mut app = app_with_shells(&["a"]);
     app.open_background_view();

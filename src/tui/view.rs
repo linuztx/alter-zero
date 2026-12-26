@@ -983,11 +983,9 @@ impl Session<'_> {
             return self.draw_banner_frame();
         }
         self.update_status_times();
-        // Inject each background shell's runtime (the boundary owns the started
-        // clocks — docs/tools/background.md), so the manager's details view ticks.
-        for (id, started) in &self.bg_clocks {
-            self.app.set_background_runtime(id, started.elapsed());
-        }
+        // Each background shell's runtime, so the manager's pages tick
+        // (docs/tools/background.md).
+        self.read_bg_clocks();
         // …and each running agent's, plus the linger sweep (docs/agents/agent-tool.md).
         self.tick_agent_roster();
         self.expire_toast();

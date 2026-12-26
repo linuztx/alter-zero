@@ -288,14 +288,15 @@ fn the_detail_page_shows_fields_the_boxed_command_and_the_note() {
         texts[6],
         "  Source:   User settings (~/.alter-zero/hooks.json)"
     );
-    let label = find(&texts, "Command:");
-    assert!(texts[label + 1].starts_with("  ╭") && texts[label + 1].ends_with('╮'));
+    let top = find(&texts, "╭─ Command ─");
+    assert_eq!(texts[top - 1], "", "one blank row under the fields");
+    assert!(texts[top].ends_with('╮'));
     assert!(
-        texts[label + 2].starts_with("  │ ./guard.sh"),
+        texts[top + 1].starts_with("  │ ./guard.sh"),
         "the box holds the REAL command, never the status message: {:?}",
-        texts[label + 2]
+        texts[top + 1]
     );
-    assert!(texts[label + 3].starts_with("  ╰") && texts[label + 3].ends_with('╯'));
+    assert!(texts[top + 2].starts_with("  ╰") && texts[top + 2].ends_with('╯'));
     assert!(
         texts
             .iter()

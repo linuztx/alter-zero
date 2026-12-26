@@ -341,9 +341,19 @@ pub(super) fn model_compact_list(
 /// the marker under the search line's `❯`. A caller with a name that may
 /// outrun its row `…`-cuts it first.
 pub(super) fn marked_row_head(name: &str, selected: bool) -> Vec<Span<'static>> {
+    marked_row_head_with(MODEL_MARKER, name, selected)
+}
+
+/// [`marked_row_head`] behind another `marker`: a menu's `❯`
+/// ([`HOOKS_MARKER`]), with no search line above its list to have one.
+pub(super) fn marked_row_head_with(
+    marker: &'static str,
+    name: &str,
+    selected: bool,
+) -> Vec<Span<'static>> {
     let (marker, marker_style, name_style) = if selected {
         (
-            MODEL_MARKER.to_string(),
+            marker.to_string(),
             Style::new().fg(model_selected_color()),
             Style::new()
                 .fg(model_selected_color())
@@ -351,7 +361,7 @@ pub(super) fn marked_row_head(name: &str, selected: bool) -> Vec<Span<'static>> 
         )
     } else {
         (
-            " ".repeat(cols(MODEL_MARKER)),
+            " ".repeat(cols(marker)),
             Style::default(),
             Style::new().fg(model_id_color()),
         )
@@ -925,6 +935,73 @@ fn inset_wrapped_rows(indent: &str, text: &str, color: Color, width: u16) -> Vec
             ])
         })
         .collect()
+}
+
+/// The columns inside a [`titled_box`] on a page `width` columns wide: what
+/// its rows are wrapped or cut to.
+pub(super) fn titled_box_cols(width: u16) -> u16 {
+    let walls = 2 * (cols(DEVICE_BOX_VERTICAL) + 1);
+    let taken = u16::try_from(2 * cols(MODEL_INDENT) + walls).unwrap_or(u16::MAX);
+    width.saturating_sub(taken).max(1)
+}
+
+/// `rows` in a rounded box across the page, a command or its output set apart
+/// from the page's own words: `label` dim in the top border, where a notice
+/// card has its heading ([`notice_card_lines`](super::header::notice_card_lines)),
+/// a `note` on the rows at the border's far end when there is one to make,
+/// and one column of padding inside each wall. The rows come wrapped or cut
+/// to [`titled_box_cols`], in `style`. A box too narrow for both words goes
+/// without the note, then without its label. The `/hooks` detail page's
+/// command and the ↓ manager's output.
+pub(super) fn titled_box(
+    label: &str,
+    note: Option<&str>,
+    rows: Vec<String>,
+    style: Style,
+    width: u16,
+) -> Vec<Line<'static>> {
+    let border = Style::new().fg(border_color());
+    let inner = usize::from(titled_box_cols(width));
+    // Between the corners: the rows and the padding either side of them.
+    let between = inner + 2;
+    let bar = |columns: usize| Span::styled(DEVICE_BOX_HORIZONTAL.repeat(columns), border);
+    let word = |text: &str| Span::styled(format!(" {text} "), Style::new().fg(model_meta_color()));
+    // The dashes left beside a word, or between the two: at least one, with
+    // one more outside each.
+    let rest = |words: &[&str]| {
+        let taken: usize = words.iter().map(|text| cols(text) + 3).sum();
+        between.checked_sub(taken).filter(|dashes| *dashes > 0)
+    };
+    let mut top = vec![
+        Span::raw(MODEL_INDENT),
+        Span::styled(DEVICE_BOX_TOP_LEFT, border),
+    ];
+    if let Some((note, dashes)) = note.and_then(|note| Some((note, rest(&[label, note])?))) {
+        top.extend([bar(1), word(label), bar(dashes), word(note), bar(1)]);
+    } else if let Some(dashes) = rest(&[label]) {
+        top.extend([bar(1), word(label), bar(dashes)]);
+    } else {
+        top.push(bar(between));
+    }
+    top.push(Span::styled(DEVICE_BOX_TOP_RIGHT, border));
+    let mut lines = vec![Line::from(top)];
+    lines.extend(rows.into_iter().map(|row| {
+        let pad = " ".repeat(inner.saturating_sub(cols(&row)));
+        Line::from(vec![
+            Span::raw(MODEL_INDENT),
+            Span::styled(format!("{DEVICE_BOX_VERTICAL} "), border),
+            Span::styled(row, style),
+            Span::raw(pad),
+            Span::styled(format!(" {DEVICE_BOX_VERTICAL}"), border),
+        ])
+    }));
+    lines.push(Line::from(vec![
+        Span::raw(MODEL_INDENT),
+        Span::styled(DEVICE_BOX_BOTTOM_LEFT, border),
+        bar(between),
+        Span::styled(DEVICE_BOX_BOTTOM_RIGHT, border),
+    ]));
+    lines
 }
 
 /// [`model_wrapped_rows`] with every bare URL in `text` made **clickable**

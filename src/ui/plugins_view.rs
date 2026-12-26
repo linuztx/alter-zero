@@ -104,8 +104,9 @@ fn shown_version(plugin: &CatalogPlugin) -> Option<&str> {
 }
 
 /// `text` with its runs of whitespace folded to single spaces — a
-/// description that wraps in its manifest still fits one row.
-fn flat(text: &str) -> String {
+/// description that wraps in its manifest, or a command of several lines,
+/// still fits one row.
+pub(super) fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

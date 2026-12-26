@@ -30,8 +30,9 @@ use std::time::{Duration, Instant};
 use ratatui::crossterm::event::EventStream;
 
 use alter_zero::app::{
-    Action, HistoryItem, SwitchConversation, ToastKind, WorktreeCheckout, WorktreeConversation,
-    WorktreeCreated, WorktreeRepo, WorktreeScreen, WorktreeSource, WorktreeSwitch,
+    Action, BackgroundShell, HistoryItem, SwitchConversation, ToastKind, WorktreeCheckout,
+    WorktreeConversation, WorktreeCreated, WorktreeRepo, WorktreeScreen, WorktreeSource,
+    WorktreeSwitch,
 };
 use alter_zero::checkpoint;
 use alter_zero::goal::Goal;
@@ -196,6 +197,9 @@ struct CarriedConversation {
     title: Option<String>,
     /// The objective and its progress (`docs/slash-commands/goal.md`).
     goal: Option<Goal>,
+    /// The background shells that ended in it, oldest first
+    /// (`docs/tools/background.md`).
+    shells: Vec<BackgroundShell>,
     /// The id of the file it was recorded in, which the copy names
     /// (`SessionMeta::forked_from`).
     original: Option<String>,
@@ -434,6 +438,7 @@ impl Session<'_> {
             model: self.recorder.conversation_model(),
             title: self.app.recorded_thread_title().map(str::to_string),
             goal: self.app.goal().cloned(),
+            shells: self.app.finished_shells().iter().rev().cloned().collect(),
             items: std::mem::take(&mut self.app.history),
         });
         let resumed = matches!(opening, Opening::Resume(_));
@@ -501,8 +506,8 @@ impl Session<'_> {
 
     /// Install `conversation` as a fork of the one left
     /// (`docs/sessions/fork.md`): pictures of its own, the model it ran
-    /// on, its title and goal, a new file recorded in this directory and naming
-    /// the original —
+    /// on, its title, goal and finished shells, a new file recorded in this
+    /// directory and naming the original —
     /// and, when the move happened, the `notice` for the model, whose
     /// history is full of the old checkout's paths. The checkpoint chain
     /// stays with the old directory's store; this session's start snapshot
@@ -513,6 +518,7 @@ impl Session<'_> {
             model,
             title,
             goal,
+            shells,
             original,
         } = conversation;
         let arrival = self
@@ -526,6 +532,7 @@ impl Session<'_> {
         // the sync below (docs/screen/thread-title.md).
         self.app.restore_thread_title(title);
         self.app.show_goal_snapshot(goal);
+        self.app.restore_finished_shells(shells);
         self.sync_task_registry();
         let restored = self.restore_session_model(model.as_ref());
         self.recorder.start_fork(original);

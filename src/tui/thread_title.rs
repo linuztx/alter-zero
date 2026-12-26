@@ -63,9 +63,10 @@ impl Session<'_> {
     }
 
     /// Mirror the conversation to its rollout (`docs/sessions/resume.md`).
-    /// Read the title and goal (`docs/slash-commands/goal.md`) off `App`
-    /// at every sync so a rewrite takes the latest state, including a
-    /// title taken back with its message. Just a comparison when unchanged.
+    /// Read the title, the goal (`docs/slash-commands/goal.md`) and the
+    /// finished background shells (`docs/tools/background.md`) off `App` at
+    /// every sync so a rewrite takes the latest state, including a title
+    /// taken back with its message. Just a comparison when unchanged.
     pub(crate) fn sync_rollout(&mut self) {
         // Do not publish an objective while an opening hook can still
         // reject it. The recorder already created the file for the hook.
@@ -78,6 +79,7 @@ impl Session<'_> {
         }
         self.recorder.set_title(self.app.recorded_thread_title());
         self.recorder.set_goal(self.app.goal());
+        self.recorder.set_shells(self.app.finished_shells());
         self.recorder
             .sync(&self.app.history, self.app.history_generation());
     }

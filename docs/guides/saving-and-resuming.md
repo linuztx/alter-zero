@@ -108,6 +108,10 @@ What a resumed conversation brings back:
   directory now uses another. `ALTER_ZERO_PROVIDER` or `ALTER_ZERO_MODEL` in
   the environment win over it. If its provider is no longer signed in, you're
   told to run `/login`, and the session continues on the current model.
+- The [background shells](everyday-use.md#run-things-in-the-background) that
+  finished, with how each ended and the last lines it printed. One still
+  running when you quit is listed as `✘ stopped`, and nothing is started again.
+  The list opens once a new one is running.
 - With checkpoints on, your files as the session left them. That restore
   overwrites anything changed since, so see
   [checkpoints](permissions-and-safety.md#undo-file-changes-with-checkpoints)
@@ -162,9 +166,10 @@ starts with everything said so far. Nothing on screen changes, and *Forked into
 a new conversation* confirms it. The original stays as it was when you forked,
 and `/resume` brings it back.
 
-The fork keeps what the conversation had: its model, its task list, and any
-shells or agents still running, which report to the fork. With checkpoints on,
-rewinding in the fork can still take your files back to a turn before it.
+The fork keeps what the conversation had: its model, its task list, its
+finished background shells, and any shells or agents still running, which
+report to the fork. With checkpoints on, rewinding in the fork can still take
+your files back to a turn before it.
 
 `/fork` works between turns, once you've sent a message. The two conversations
 start with the same message, so the `/resume` picker shows the same preview for

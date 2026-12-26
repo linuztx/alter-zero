@@ -33,8 +33,6 @@
 //! both audiences the same way (`docs/tools/bash-tools.md`) — the amber `● … is
 //! waiting for input` cell, a note naming the session — while it runs on.
 
-use std::time::Instant;
-
 use ratatui::text::Line;
 
 use alter_zero::app::BgCompletion;
@@ -64,27 +62,31 @@ impl Session<'_> {
                 description,
                 from_model,
                 origin,
+                started,
             } => {
-                self.bg_clocks.insert(id.clone(), Instant::now());
+                self.bg_clocks.insert(id.clone(), started);
                 self.app
                     .bg_started(&id, &command, description, from_model, origin);
             }
             BgEvent::Output { id, chunk } => self.app.bg_output(&id, &chunk),
             BgEvent::Screen { id, text } => self.app.bg_screen(&id, &text),
-            // An exit the model already read — a `bash_session` call reported
-            // it (docs/tools/interactive-shell.md): the shell leaves the list, and
-            // no notice is owed to anyone.
             BgEvent::Exited {
-                id, observed: true, ..
+                id,
+                code,
+                killed,
+                observed,
             } => {
-                self.bg_clocks.remove(&id);
-                let _ = self.app.bg_exited(&id, None, false);
-            }
-            BgEvent::Exited {
-                id, code, killed, ..
-            } => {
-                self.bg_clocks.remove(&id);
+                // Read once more: the ↓ manager goes on saying how long the
+                // shell ran, and the last frame that read its clock may be
+                // long past.
+                if let Some(started) = self.bg_clocks.remove(&id) {
+                    self.app.set_background_runtime(&id, started.elapsed());
+                }
                 match self.app.bg_exited(&id, code, killed) {
+                    // An exit the model already read — a `bash_session` call
+                    // reported it (docs/tools/interactive-shell.md): no notice
+                    // is owed to anyone.
+                    _ if observed => {}
                     Some(completion) => self.report_bg_completion(completion),
                     // Already swept (`/clear`): no note is owed, so the
                     // registry need not keep the exit claimable.
@@ -103,6 +105,29 @@ impl Session<'_> {
         if redraw {
             self.frame.schedule_frame();
         }
+    }
+
+    /// Give each running shell its runtime, off the clock its start handed
+    /// over: the pure core reads none.
+    pub(crate) fn read_bg_clocks(&mut self) {
+        for (id, started) in &self.bg_clocks {
+            self.app.set_background_runtime(id, started.elapsed());
+        }
+    }
+
+    /// The quit stops the shells still running, and no loop is left to hear
+    /// them end: record each as stopped, so a resume lists it with the rest
+    /// (`docs/tools/background.md` *Finished shells*). That is no use of the
+    /// conversation, whose file keeps its time.
+    pub(crate) fn record_stopped_shells(&mut self) {
+        if self.app.background().is_empty() {
+            return;
+        }
+        self.read_bg_clocks();
+        self.app.stop_background_shells();
+        self.recorder.set_shells(self.app.finished_shells());
+        self.recorder
+            .sync_unasked(&self.app.history, self.app.history_generation());
     }
 
     /// Tell the model what a background shell did — it exited, or stopped to
@@ -169,7 +194,7 @@ impl Session<'_> {
     }
 
     /// `x` in the ↓ manager: stop the task. The registry's `Exited` event then
-    /// removes the row and commits the stopped notice.
+    /// marks the shell stopped and commits the notice.
     pub(crate) fn kill_background(&self, id: &str) {
         self.registry.kill(id);
     }
