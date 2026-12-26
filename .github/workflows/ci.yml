@@ -132,17 +132,25 @@ jobs:
         run: cargo test --locked --test clipboard_macos -- --ignored --test-threads=1
 
   test-windows:
-    name: test (native Windows ${{ matrix.arch }})
+    # The x64 machine is the slowest of all to compile on, and the crate is
+    # compiled twice, for its unit tests and for everything that links it: so
+    # it is two machines, a build each. The ARM64 one does both in the time.
+    name: test (native Windows ${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - target: x86_64-pc-windows-msvc
             os: windows-latest
-            arch: x64
+            name: x64, unit
+            part: --unit
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            name: x64, the rest
+            part: --rest
           - target: aarch64-pc-windows-msvc
             os: windows-11-arm
-            arch: ARM64
+            name: ARM64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -158,7 +166,7 @@ jobs:
         id: tests
         shell: bash
         run: |
-          args="$(scripts/ci_test.sh --args)"
+          args="$(scripts/ci_test.sh ${{ matrix.part }} --args)"
           echo "args=$args" >> "$GITHUB_OUTPUT"
       - run: cargo test --locked --target ${{ matrix.target }} ${{ steps.tests.outputs.args }}
 

@@ -5,6 +5,8 @@
 #   scripts/ci_test.sh [cargo test options]   # e.g. --locked --target T
 #   scripts/ci_test.sh --args                 # the targets alone, for a caller
 #                                             # that runs cargo itself
+#   scripts/ci_test.sh --unit …               # the library's unit tests alone, or
+#   scripts/ci_test.sh --rest …               # all but them: for two machines
 #
 # Every file in tests/ is a program of its own, linked against the whole
 # crate, and `cargo test` builds the examples as well: some 70 links, whatever
@@ -25,7 +27,8 @@ set -euo pipefail
 os="${CI_TEST_OS:-$(uname -s)}"
 dir="${CI_TEST_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tests}"
 
-args=(--lib --bins)
+unit=(--lib)
+rest=(--bins)
 found=0
 for file in "$dir"/*.rs; do
 	[ -f "$file" ] || continue
@@ -34,13 +37,25 @@ for file in "$dir"/*.rs; do
 	live_*) continue ;;
 	*_memory) [ "$os" = Linux ] || continue ;;
 	esac
-	args+=(--test "$name")
+	rest+=(--test "$name")
 	found=1
 done
 if [ "$found" -eq 0 ]; then
 	echo "ci_test: no test files under $dir" >&2
 	exit 2
 fi
+
+case "${1:-}" in
+--unit)
+	args=("${unit[@]}")
+	shift
+	;;
+--rest)
+	args=("${rest[@]}")
+	shift
+	;;
+*) args=("${unit[@]}" "${rest[@]}") ;;
+esac
 
 if [ "${1:-}" = --args ]; then
 	echo "${args[*]}"

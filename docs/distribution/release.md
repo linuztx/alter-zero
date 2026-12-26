@@ -547,6 +547,15 @@ it ran in ten. So:
   `scripts/ci_test_selftest.sh` fails when a file breaks what its name
   promises, so a memory gate that learns to measure a Mac has to be renamed,
   or the rule changed, before it can go unrun.
+- **Windows x64 is two machines.** The crate compiles twice, for its own unit
+  tests and for everything that links it, and that machine takes longer over
+  it than any other. `scripts/ci_test.sh --unit` and `--rest` are the two
+  halves; the selftest holds them to being the whole. ARM64 does both in the
+  time x64 needs for one.
+- **One `cargo test` builds all a machine tests.** Compiling the library ahead
+  of its unit tests, to spare macOS's 7 GB, showed no gain. That job is now
+  often the last to finish, and its machines differ twofold in speed, so
+  compare two runs of it with care.
 - **The smoke suite is split by `--shard K/3`** rather than given more
   workers, for the reason above.
 - **The macOS pasteboard test runs in the macOS test job**, which has already

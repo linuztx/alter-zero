@@ -27,6 +27,11 @@ picked() {
 	CI_TEST_OS="$1" CI_TEST_DIR="$2" bash "$HERE/ci_test.sh" --args 2>/dev/null
 }
 
+# part OPTION DIR → the options one part of a Mac's tests comes to
+part() {
+	CI_TEST_OS=Darwin CI_TEST_DIR="$2" bash "$HERE/ci_test.sh" "$1" --args 2>/dev/null
+}
+
 mkdir -p "$T/tests/support" "$T/empty"
 touch "$T/tests/headless.rs" "$T/tests/live_mcp.rs" "$T/tests/read_memory.rs" \
 	"$T/tests/memory_words.rs" "$T/tests/support/x11_owner.rs"
@@ -38,6 +43,18 @@ expect_eq "macOS leaves out the memory gates too" \
 	"--lib --bins --test headless --test memory_words" "$(picked Darwin "$T/tests")"
 expect_eq "so does Windows, whatever Git Bash calls it" \
 	"--lib --bins --test headless --test memory_words" "$(picked MINGW64_NT-10.0-26100 "$T/tests")"
+
+# Windows x64 runs the two parts on a machine each. A program in neither would
+# go unrun with both jobs green.
+echo "the two parts are the whole between them"
+expect_eq "the unit tests alone" "--lib" "$(part --unit "$T/tests")"
+expect_eq "everything else" \
+	"--bins --test headless --test memory_words" "$(part --rest "$T/tests")"
+for os in Linux Darwin MINGW64_NT-10.0-26100; do
+	expect_eq "over this checkout's own tests, on $os" \
+		"$(picked "$os" "$HERE/../tests")" \
+		"$(CI_TEST_OS="$os" bash "$HERE/ci_test.sh" --unit --args) $(CI_TEST_OS="$os" bash "$HERE/ci_test.sh" --rest --args)"
+done
 
 echo "finding no tests is a failure, never an empty pass"
 CI_TEST_OS=Linux CI_TEST_DIR="$T/empty" bash "$HERE/ci_test.sh" --args >/dev/null 2>&1
@@ -51,6 +68,8 @@ chmod +x "$T/bin/cargo"
 expect_eq "the command, options passed on" \
 	"test --lib --bins --test headless --test memory_words --locked --target x" \
 	"$(PATH="$T/bin:$PATH" CI_TEST_OS=Darwin CI_TEST_DIR="$T/tests" bash "$HERE/ci_test.sh" --locked --target x 2>/dev/null)"
+expect_eq "one part of them, options passed on" "test --lib --locked" \
+	"$(PATH="$T/bin:$PATH" CI_TEST_OS=Darwin CI_TEST_DIR="$T/tests" bash "$HERE/ci_test.sh" --unit --locked 2>/dev/null)"
 PATH="$T/bin:$PATH" FAKE_CARGO_STATUS=101 CI_TEST_OS=Darwin CI_TEST_DIR="$T/tests" \
 	bash "$HERE/ci_test.sh" >/dev/null 2>&1
 expect_eq "a red run stays red" "101" "$?"
