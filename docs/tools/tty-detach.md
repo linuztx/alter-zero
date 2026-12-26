@@ -137,10 +137,10 @@ preserve it **for free**, but only if used correctly:
   [`subprocess::command_for`](../../src/subprocess.rs) deliberately does **not**
   set `process_group(0)` on the detached tiers — only the attached tier
   claims its own group.
-- **It holds from `setsid` on, not from the spawn.** Until then — for the
-  helper on a Mac some tens of milliseconds — the child is in the app's own
-  process group. A stop in that moment finds no group to signal, so the child
-  is signalled by itself as well. Nor may a listing be believed that has it in
+- **It holds from `setsid` on, not from the spawn.** Until then the child is in
+  the app's own process group, and the helper has a whole program to load
+  first. A stop in that moment finds no group to signal, so the child is
+  signalled by itself as well. Nor may a listing be believed that has it in
   another group than its own: off Linux `ps` tells the group and the system,
   asked a moment later, the session, so that a child could be listed in the
   app's group and found to lead its session the next instant. The stop then
