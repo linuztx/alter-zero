@@ -268,10 +268,15 @@ pub fn terminal_path(master: &std::fs::File) -> Option<std::path::PathBuf> {
 const READ_POLL: std::time::Duration = std::time::Duration::from_micros(250);
 
 /// A terminal's **input queue** — what has been typed into it and not yet
-/// read — asked of its slave side, opened for the question alone: a slave
-/// kept open would hide from the thread reading the master that the
-/// session's processes let go of it, which an exit begins with. What paces
-/// typed keys at the rate the program reads them (`crate::background`).
+/// read. What paces typed keys at the rate the program reads them
+/// (`crate::background`).
+///
+/// It is asked of the slave side, opened for the question alone: a slave kept
+/// open would hide from the thread reading the master that the session's
+/// processes let go of it, which an exit begins with. macOS counts the same
+/// queue on the master, so there nothing is opened: the slave of a program
+/// that has just exited would start its terminal anew, and one open as a
+/// shell exits holds it up until all that was printed is read.
 #[cfg(unix)]
 #[derive(Debug)]
 pub struct InputQueue(rustix::fd::OwnedFd);
@@ -282,10 +287,11 @@ impl InputQueue {
     /// terminal cannot be opened (it is gone, or the system will not say).
     #[must_use]
     pub fn of(master: &std::fs::File) -> Option<Self> {
-        use rustix::fs::{Mode, OFlags};
-        let path = terminal_path(master)?;
-        let flags = OFlags::RDONLY | OFlags::NOCTTY | OFlags::NONBLOCK | OFlags::CLOEXEC;
-        rustix::fs::open(path, flags, Mode::empty()).ok().map(Self)
+        #[cfg(target_os = "macos")]
+        let side = master.try_clone().map(rustix::fd::OwnedFd::from);
+        #[cfg(not(target_os = "macos"))]
+        let side = open_slave(master);
+        side.ok().map(Self)
     }
 
     /// The bytes typed and not yet read — `None` when the terminal will not
@@ -300,12 +306,15 @@ impl InputQueue {
     /// before. What the poll answers is not needed, only that it ran.
     #[must_use]
     pub fn pending(&self) -> Option<u64> {
-        use rustix::event::{PollFd, PollFlags, Timespec, poll};
-        let now = Timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
-        let _ = poll(&mut [PollFd::new(&self.0, PollFlags::IN)], Some(&now));
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            use rustix::event::{PollFd, PollFlags, Timespec, poll};
+            let now = Timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
+            let _ = poll(&mut [PollFd::new(&self.0, PollFlags::IN)], Some(&now));
+        }
         rustix::io::ioctl_fionread(&self.0).ok()
     }
 
@@ -323,19 +332,6 @@ impl InputQueue {
                 Some(_) => std::thread::sleep(READ_POLL),
             }
         }
-    }
-
-    /// Make `byte` the terminal's end-of-line character (`VEOL`), and return
-    /// the one it had — `None` when the terminal will not say or take it.
-    /// Read and set each time, so a mode the program changes meanwhile is not
-    /// undone; and on this side of the terminal, since the BSDs throw away
-    /// what a program has printed when its master's settings are changed.
-    fn end_lines_at(&self, byte: u8) -> Option<u8> {
-        use rustix::termios::{OptionalActions, SpecialCodeIndex, tcgetattr, tcsetattr};
-        let mut termios = tcgetattr(&self.0).ok()?;
-        let had = std::mem::replace(&mut termios.special_codes[SpecialCodeIndex::VEOL], byte);
-        tcsetattr(&self.0, OptionalActions::Now, &termios).ok()?;
-        Some(had)
     }
 }
 
@@ -507,23 +503,37 @@ pub fn hand_over(master: &mut std::fs::File, over: &Over, piece: &[u8]) -> std::
         return type_bytes(master, over, &[piece, &[end_of_file]].concat());
     }
     type_bytes(master, over, rest)?;
+    let Ok(slave) = open_slave(master) else {
+        return type_bytes(master, over, &[*last]);
+    };
+    let queue = InputQueue(slave);
     // The count is of no use here; asking for it lets the terminal take in
     // what came before, so nothing but the last byte ends a line.
-    let end_of_line = InputQueue::of(master).and_then(|queue| {
-        let _ = queue.pending();
-        queue.end_lines_at(*last)
-    });
+    let _ = queue.pending();
+    let end_of_line = end_lines_at(&queue.0, *last);
     let typed = type_bytes(master, over, &[*last]);
-    if let Some(end_of_line) = end_of_line
-        && let Some(queue) = InputQueue::of(master)
-    {
+    if let Some(end_of_line) = end_of_line {
         if TAKEN_IN_LATER {
             // Read, or long enough ago for the terminal to have taken it in.
             let _ = queue.read_within(super::keys::KEY_PAUSE);
         }
-        let _ = queue.end_lines_at(end_of_line);
+        let _ = end_lines_at(&queue.0, end_of_line);
     }
     typed
+}
+
+/// Make `byte` the end-of-line character (`VEOL`) of the terminal `slave` is
+/// a side of, and return the one it had — `None` when the terminal will not
+/// say or take it. Read and set each time, so a mode the program changes
+/// meanwhile is not undone; and on the slave side, since the BSDs throw away
+/// what a program has printed when its master's settings are changed.
+#[cfg(unix)]
+fn end_lines_at(slave: &rustix::fd::OwnedFd, byte: u8) -> Option<u8> {
+    use rustix::termios::{OptionalActions, SpecialCodeIndex, tcgetattr, tcsetattr};
+    let mut termios = tcgetattr(slave).ok()?;
+    let had = std::mem::replace(&mut termios.special_codes[SpecialCodeIndex::VEOL], byte);
+    tcsetattr(slave, OptionalActions::Now, &termios).ok()?;
+    Some(had)
 }
 
 /// Allocate a pseudo-terminal: the master (close-on-exec, so no child
@@ -861,6 +871,24 @@ mod tests {
         }
         crate::subprocess::kill_process_group(&mut session.child);
         let _ = session.child.wait();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn asking_what_is_unread_does_not_open_a_terminal_again() {
+        // A key can be the last its program reads. Opened by its path, the
+        // terminal of a session that is over starts anew, and whoever reads
+        // it waits for more.
+        let mut session = spawn(test_detach_helper(), "true").expect("spawns");
+        let _ = session.child.wait();
+        let queue = InputQueue::of(&session.master).expect("asks");
+        let _ = queue.pending();
+        let rx = reader(&session.master);
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(10)),
+            Err(mpsc::RecvTimeoutError::Disconnected),
+            "over while it is asked, too"
+        );
     }
 
     #[cfg(target_os = "linux")]

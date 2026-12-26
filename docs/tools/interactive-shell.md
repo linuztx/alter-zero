@@ -400,7 +400,8 @@ one before: the writer asks the terminal's input queue
 (`pty::spawn::InputQueue` — `FIONREAD` on the slave side, after a
 zero-timeout poll, which waits for Linux's line discipline to take in a write
 it hands over from a worker thread; without it the count missed a key still
-on its way, nearly every time), for up to `KEY_READ_WAIT` (1 s) a write — a
+on its way, nearly every time; on macOS `FIONREAD` on the master, which counts
+the same queue there), for up to `KEY_READ_WAIT` (1 s) a write — a
 program that has read nothing in that long is not reading, and the rest go
 as typeahead, `KEY_PAUSE` (20 ms) apart. A fixed 20 ms gap used to stand in
 for the read, and a program that took 50 ms over each key got one key in ten.
@@ -1229,7 +1230,12 @@ also where the session reads the program's **line mode** (`line_mode` —
 `ICANON`, `ECHO`, `OPOST`): the pair shares one line discipline on Linux and
 the BSDs, so no slave handle is kept for it. The writer opens one to ask what
 has been read (`InputQueue`) and closes it before it types on: held through a
-write, it would hide from the reader that everyone let go of the terminal.
+write, it would hide from the reader that everyone let go of the terminal. On
+macOS it asks the master instead and opens nothing after a key, which may be
+the one the program exits on: opened again by its path, the terminal of a
+session that is over starts anew, and a shell that exits while it is open waits
+until all it printed is read. A piece of a long line does open it there, once,
+since the setting it needs can only be made from that side.
 
 The child must make the slave its **controlling terminal**, or a `/dev/tty`
 prompt (`sudo`, `ssh`) would find no terminal at all. That needs
