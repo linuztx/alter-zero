@@ -42,7 +42,9 @@ Three pieces, all reusable, so the answer stays checkable:
   (`DummyAi::with_chunk_delay`, `tui::config::chunk_delay`, the one
   `replay`/`pace` pair in `stream::dummy`). `ALTER_ZERO_CHUNK_DELAY_MS=400
   alter-zero` then `stream some markdown` is the interactive form of this
-  document.
+  document. `0` is for a run nobody watches (`tests/headless.rs`): it takes
+  the demo's other pauses out too, its thinking and the tool that "runs"
+  included, and only the startup delay stays.
 - **`stream::tokens`** — the stress twin of `chunks`: token-sized pieces that
   walk a cycle of lengths averaging three characters (`TOKEN_LENGTHS`, one-
   and two-character pieces included), cut short wherever a run of marker
