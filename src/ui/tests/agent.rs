@@ -727,6 +727,20 @@ const FORMING_TABLE: &str = "\
 | Go";
 
 #[test]
+fn whitespace_only_agent_chunks_do_not_flash_a_bullet_in_either_view() {
+    let mut app = streaming_agent_view("\n  ");
+    assert_eq!(preview_rows(&app, 60), 0);
+    assert_eq!(
+        agent_transcript(&app, 60).unwrap().entries.len(),
+        1,
+        "only the prompt"
+    );
+    app.apply_agent_event("a1", &crate::stream::StreamEvent::Chunk("Hello".into()));
+    assert_eq!(preview_rows(&app, 60), 1);
+    assert_eq!(agent_transcript(&app, 60).unwrap().entries.len(), 2);
+}
+
+#[test]
 fn an_agent_views_strip_previews_the_rows_its_commits_withheld() {
     // The reported bug (docs/agents/agent-view-streaming.md): the view's commits go
     // through a `StreamRender`, which withholds a forming table WHOLE — so

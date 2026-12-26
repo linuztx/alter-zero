@@ -363,13 +363,7 @@ impl Session<'_> {
     /// scrollback and left the render stale for the chat continuation that
     /// follows (`docs/agents/agent-view-streaming.md`).
     fn flush_agent_segment(&mut self, committing: bool, width: u16) {
-        if committing
-            && let Some(text) = self
-                .app
-                .viewed_agent()
-                .and_then(|run| run.streaming.as_deref())
-                .filter(|text| !text.is_empty())
-        {
+        if committing && let Some(text) = self.app.preview_text() {
             self.term
                 .insert_before(self.agent_render.finish(text, width));
             self.term.insert_before(vec![Line::default()]);
@@ -610,11 +604,7 @@ impl Session<'_> {
     /// inline by design (`docs/extensions/hooks.md`).
     fn commit_agent_view_event(&mut self, event: &StreamEvent, width: u16, recorded: usize) {
         if matches!(event, StreamEvent::Chunk(_)) {
-            if let Some(text) = self
-                .app
-                .viewed_agent()
-                .and_then(|run| run.streaming.as_deref())
-            {
+            if let Some(text) = self.app.preview_text() {
                 let lines = self.agent_render.commit(text, width);
                 self.term.insert_before(lines);
             }

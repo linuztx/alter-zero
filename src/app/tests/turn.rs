@@ -144,6 +144,29 @@ fn fail_stream_with_no_partial_records_only_the_error() {
 }
 
 #[test]
+fn fail_stream_keeps_no_blank_partial() {
+    // The rule a turn that ends well already has: whitespace is no reply.
+    let mut app = App::new();
+    app.begin_stream();
+    app.push_chunk("\n\n");
+    let failure = app.fail_stream("died early").expect("was streaming");
+    assert_eq!(failure.partial, None);
+    assert_eq!(roles(&app), vec![Role::Error]);
+}
+
+#[test]
+fn a_blank_reply_still_lets_esc_give_the_prompt_back() {
+    // Nothing was on screen yet, so the interrupt is an undo.
+    let mut app = App::new();
+    app.record_user_message("Hi");
+    app.begin_stream();
+    app.push_chunk("  \n");
+    assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
+    assert_eq!(app.input.text(), "Hi");
+    assert!(app.history.is_empty());
+}
+
+#[test]
 fn fail_stream_when_idle_returns_none_and_records_nothing() {
     let mut app = App::new();
     assert!(app.fail_stream("ignored").is_none());
@@ -1923,6 +1946,17 @@ fn a_retry_withdraws_the_reply_the_failed_attempt_streamed() {
     // The next attempt streams onto a clean buffer: nothing to duplicate.
     stream_event(&mut app, StreamEvent::Chunk("The whole reply.".into()));
     assert_eq!(app.streaming_text(), Some("The whole reply."));
+}
+
+#[test]
+fn a_retry_over_a_blank_reply_takes_nothing_off_the_screen() {
+    // The strip shows a reply from its first letter, so a connection that
+    // drops after a blank line alone lost nothing the user saw, and no toast
+    // says it did.
+    let mut app = streaming_turn();
+    stream_event(&mut app, StreamEvent::Chunk("\n\n".into()));
+    assert_eq!(app.withdraw_attempt(), Withdrawn::default());
+    assert_eq!(app.streaming_text(), Some(""));
 }
 
 #[test]

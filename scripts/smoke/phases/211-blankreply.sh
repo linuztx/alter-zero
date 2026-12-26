@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Phase 211 — a notice landing on a reply that is only a newline doesn't cut the text after it
+# Phase 211 — a reply that is only a newline shows nothing, and the text after it starts clean
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
 # A provider trims the whitespace a reply opens on, once per request. A
-# newline after a thought in the middle of one opens a second run of text, and
-# it is no message: a notice landing on it took the text and committed nothing,
-# and left the renderer counting bytes of a text that was gone. The next words
-# were cut by that many, and inside a character that is a panic
-# (docs/rendering/markdown.md *A reply that is still blank*).
+# newline after a thought in the middle of one opens a second run of text, so
+# it reached the screen: a bullet beside nothing over a blank row, with the
+# composer pushed down two rows to make room for them.
+#
+# It is no message at all, so a notice landing on it took the text and
+# committed nothing, and left the renderer counting bytes of a text that was
+# gone. The next words were cut by that many, and inside a character that is a
+# panic (docs/rendering/markdown.md *A reply that is still blank*).
 #
 # The stub holds the newline there until /goal has printed its notice, then
 # sends a word that opens on a three-byte character.
@@ -70,7 +73,24 @@ BLANK_APP="env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 $CFG_ENV_NOHIST ALTER_ZERO_
 launch -c "$(work_dir blankreply)" "$S211" 87 38 "$BLANK_APP"
 tmux set-option -t "$S211" remain-on-exit on
 submit "$S211" "say something"
-wait_for 15 "$S211" -F "Thought for " || fail "the thought never settled"
+blank="$(wait_pane 15 "$S211" -F "Thought for ")" || fail "the thought never settled"
+# The newline came with the thought's end; give a bullet the time to show.
+sleep 0.5
+blank="$(pane "$S211")"
+dump "a newline after the thought" "$blank"
+expect_has "$blank" -F "● Starting here." "the text before the thought is gone"
+expect_lacks "$blank" -E '^● *$' "a bullet stands beside no text"
+thought="$(grep -nF "Thought for " <<<"$blank" | cut -d: -f1)"
+under="$(grep -nF "esc to interrupt" <<<"$blank" | cut -d: -f1)"
+expect_eq "$under" "$((thought + 2))" "the status line should sit one blank row under the thought"
+
+keys "$S211" C-o
+overlay="$(wait_pane 10 "$S211" -F "Short thought")" || fail "Ctrl+O never opened"
+dump "the same moment in the Ctrl+O transcript" "$overlay"
+expect_lacks "$overlay" -E '^● *$' "the transcript shows a bullet beside no text"
+keys "$S211" C-o
+wait_for 10 "$S211" -F "esc to interrupt" || fail "Ctrl+O never closed"
+
 submit "$S211" "/goal"
 wait_for 10 "$S211" -F "No goal is currently set" || fail "the notice never printed"
 touch "$SMOKE_TMP/go"

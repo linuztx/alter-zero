@@ -72,6 +72,9 @@ release heading when a version is cut.
   rest of the answer could lose its first letters, and if it went on in Chinese
   or Japanese or with an emoji, Alter Zero closed.
 
+- **No empty dot before an answer.** A blank line that a model sent after a
+  thought showed as a dot beside nothing and pushed the input box down two rows.
+
 - **Bold text and code look finished from their first letter.** A reply still
   being written showed its raw `**` and backticks, and the line jumped and
   changed colour as the closing ones arrived.

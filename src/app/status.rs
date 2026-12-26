@@ -558,8 +558,8 @@ impl App {
         self.stream_preview_rows = rows;
     }
     /// The boundary-injected streaming-preview row count (see
-    /// [`set_stream_preview_rows`]; 0 until a draw injects one — consumers
-    /// floor at 1, the single-row preview).
+    /// [`set_stream_preview_rows`]). A turn starts it at 1, the single-row
+    /// preview; a draw that finds no room for the slot injects 0.
     ///
     /// [`set_stream_preview_rows`]: App::set_stream_preview_rows
     #[must_use]

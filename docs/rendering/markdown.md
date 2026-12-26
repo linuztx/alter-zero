@@ -224,6 +224,16 @@ disappear-then-flicker bug; `smoke.sh` Phases 35 and 82).
 
 ### A reply that is still blank
 
+A provider trims the whitespace a reply opens on, once per request. A newline
+after a thought in the middle of one opens a second run of text, and that one
+arrives. It says nothing yet, so it shows nothing: `App::preview_text` is the
+reply only once a letter has come, and the strip, the region's height and the
+Ctrl+O transcript all go by that. Drawn, it was a `●` beside no text over a blank
+row, and the box went down two rows to make room for it. It leaves no message
+either, so Esc on it is still an undo (`docs/input/interrupt.md`), and a retry
+that voids it has taken nothing off the screen to explain
+(`docs/llm/offline.md`).
+
 **The render starts over with every flush, committed or not**
 (`Session::flush_segment`). Its offsets count into the streaming buffer, and a
 flush takes the buffer even when the text is blank, or when a page or an agent's

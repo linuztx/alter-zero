@@ -393,10 +393,10 @@ sits flush on its output), each opening on its bullet's two columns and
 wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
 - **Messages** (`ui::message_lines`): the user's words as typed on the muted
-  bubble behind `❯`; the reply's markdown behind `●`, a quote in it behind
-  a dim `▎` bar (`docs/rendering/markdown.md`); a system notice behind the
-  accent `●`; a failure behind the red `●`; a `!` command behind the red
-  `!`.
+  bubble behind `❯`; the reply's markdown, once it says something, behind
+  `●`, a quote in it behind a dim `▎` bar (`docs/rendering/markdown.md`); a
+  system notice behind the accent `●`; a failure behind the red `●`; a `!`
+  command behind the red `!`.
 - **Goal cells** (`ui::message_lines`, `docs/slash-commands/goal.md`) use
   the system notice's accent `●` and a bold heading. `Goal set` and
   `Goal updated` hang the literal objective below it in the `⎿`

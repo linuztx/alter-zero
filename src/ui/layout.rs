@@ -17,8 +17,9 @@ use super::*;
 ///   shell turn — a shell run hides the spinner status entirely, showing its
 ///   elapsed in the `⎿ Running… (Ns)` preview instead, see [`strip_has_status`]
 ///   and `docs/input/shell-command.md`);
-/// - the **preview** (`preview_rows` content rows: a reply whose buffer is
-///   non-empty previews one row; a running backend tool previews its *whole*
+/// - the **preview** (`preview_rows` content rows: a reply previews the rows
+///   scrollback doesn't hold yet, from its first letter on
+///   ([`App::preview_text`]); a running backend tool previews its *whole*
 ///   collapsed cell — the wrapped `● name(args)` header **plus** its `⎿ Running…`
 ///   row, so a long command isn't clipped and the running state is visible; a
 ///   running `!` shell command previews one `⎿ Running… (Ns)` row — see
@@ -85,8 +86,9 @@ pub(super) fn held_preview_rows(app: &App) -> u16 {
 }
 
 /// The preview rows the strip's **content** fills (0 during the pre-stream
-/// pause / when idle, so the strip drops the preview slot and its gap rather
-/// than leaving a stray blank — codex's behaviour). A running backend tool
+/// pause, while a reply is only whitespace and when idle, so the strip drops
+/// the preview slot and its gap rather than leaving a stray blank — codex's
+/// behaviour). A running backend tool
 /// previews its *whole* collapsed cell (the wrapped header + `⎿ Running…`) so
 /// a long command isn't clipped live and the running state shows; a running
 /// `!` shell command and a streaming reply preview a single row.
@@ -114,11 +116,7 @@ pub(super) fn content_preview_rows(app: &App, width: u16) -> u16 {
     // pre-stream pause / idle reserve none. An agent session view previews
     // the *viewed agent's* reply the same way, through the render its
     // commits go through (docs/agents/agent-view-streaming.md).
-    let streaming = match app.viewed_agent() {
-        Some(run) => run.streaming.as_deref(),
-        None => app.streaming_text(),
-    };
-    if streaming.is_some_and(|text| !text.is_empty()) {
+    if app.preview_text().is_some() {
         app.stream_preview_rows()
     } else {
         0

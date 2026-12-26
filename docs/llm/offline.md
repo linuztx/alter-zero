@@ -285,7 +285,8 @@ first byte arrives.
   dim toast says why the text went — `Connection lost mid-reply — starting
   it over` — and the amber `retrying 1/3` says what is happening. The toast
   is raised on the view the text went from only: the main reply's never
-  over an agent's session view, where it would blame the agent.
+  over an agent's session view, where it would blame the agent. Text that was
+  still blank had shown nothing, so losing it says nothing.
 - **Esc during the restart** is an ordinary interrupt. When the withdrawn
   attempt was all the turn had produced, nothing of the turn remains, and
   the undo hands the submission back to the composer (`docs/input/interrupt.md`).

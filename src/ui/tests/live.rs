@@ -230,6 +230,20 @@ fn the_pre_stream_pause_shows_up_tokens_and_no_preview_bullet() {
 }
 
 #[test]
+fn whitespace_only_chunks_do_not_open_a_preview_before_a_tool() {
+    let mut app = App::new();
+    app.begin_stream();
+    for piece in ["\n", "\n", "  "] {
+        app.push_chunk(piece);
+        assert_eq!(preview_rows(&app, 60), 0, "no bullet and gap for {piece:?}");
+        assert!(preview_lines(&app, 60, None, 1).is_empty());
+    }
+    assert_eq!(app.flush_streaming_segment(), None);
+    app.start_tool("Bash", "pwd", None);
+    assert!(preview_rows(&app, 60) > 0, "a real cell takes the slot");
+}
+
+#[test]
 fn render_live_grows_the_box_and_wraps_input_across_rows() {
     let mut app = App::new();
     app.input = TextArea::from_text("first\nsecond");

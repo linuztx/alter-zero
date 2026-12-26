@@ -109,17 +109,18 @@ impl Session<'_> {
                 self.app.push_chunk(&chunk);
                 // A reply that says something ends the open collapsed group
                 // — its line lands above the reply's first row. Whitespace
-                // records nothing, so it ends nothing (docs/tools/tool-groups.md).
+                // records nothing, so it ends nothing (docs/tools/tool-groups.md)
+                // and no row of it is due yet.
                 if self
                     .app
                     .streaming_text()
-                    .is_some_and(|text| !text.trim().is_empty())
+                    .is_some_and(|text| !text.trim_start().is_empty())
                 {
                     self.close_tool_group(committing, width);
-                }
-                if committing && let Some(text) = self.app.streaming_text() {
-                    let lines = self.render.commit(text, width);
-                    self.term.insert_before(lines);
+                    if committing && let Some(text) = self.app.streaming_text() {
+                        let lines = self.render.commit(text, width);
+                        self.term.insert_before(lines);
+                    }
                 }
                 false
             }

@@ -1617,7 +1617,10 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   read can't delay the terminal restore — the interrupt-lag fix in
   `docs/input/interrupt.md`).
 - On `Chunk`: append to the streaming buffer; commit any newly-stable lines to
-  scrollback; redraw (preview row shows the partial last line).
+  scrollback; redraw (preview row shows the partial last line). A reply that is
+  only whitespace so far has nothing to show, and shows nothing
+  (`App::preview_text`, `docs/rendering/markdown.md` *A reply that is still
+  blank*).
 - On `ToolStart{name,args}`: `flush_streaming_segment` finalises the run of text
   before the tool (so it slots ahead of the tool in order) and commits its
   remainder; `start_tool` shows the tool running (blinking grey) in the preview row.
@@ -1647,10 +1650,11 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   final commit replaces the strip's rows in place and the box stays flush at the
   bottom rather than rising and leaving blank rows beneath it (see the
   streaming-strip note under *Known limitations*).
-- On `Error(msg)`: `App::fail_stream` records any non-empty partial reply, flushes
-  it, resolves every tool call still in flight as failed (`Interrupted by a
-  backend error` — the contract allows an error mid-tool, `ToolEnd` still owed;
-  a batch's `⎿ Waiting…` siblings included) and flushes them collapsed
+- On `Error(msg)`: `App::fail_stream` records any partial reply that says
+  something, flushes it, resolves every tool call still in flight as failed
+  (`Interrupted by a backend error` — the contract allows an error mid-tool,
+  `ToolEnd` still owed; a batch's `⎿ Waiting…` siblings included) and flushes
+  them collapsed
   (`ui::resolved_tools_commit_lines`), then commits a red `Role::Error` notice (and records it all in
   `history` so it repaints on resize); clears streaming state. Like `StreamDone`
   it reseats the viewport height first so the box doesn't rise as the strip
