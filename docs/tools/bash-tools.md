@@ -369,6 +369,40 @@ happened each time, so none of them is silent:
 The emulation's cost measured nothing on a trivial command: `echo hi` took
 0.00 s either way through the executor.
 
+## When the output ends
+
+A pipe or a terminal ends when the last process holding it lets go, and that
+need not be one of the command's. `setsid server &` starts one in a session of
+its own, out of reach of every signal the command's end sends: the one way to
+leave something running, and left alone. It has the command's output open for
+as long as it runs, though, and whatever read that output to its end waited
+for the *server*:
+
+- on a pipe, the call: `setsid sleep 20 & echo done` took twenty seconds;
+- in a terminal, no call, since the monitor gave its reader 150 ms — but the
+  thread reading the terminal, the one typing into it if it waited for room,
+  and the terminal itself, all kept until the server ended;
+- behind a server that never stops printing (`setsid yes &`), whatever read
+  on for as long as there was more to read.
+
+So the threads on a command's output are told by the command that it is over
+(`subprocess::Over`). The signal is a pipe that closes. Its writing end sits in
+the child's own `stdin` slot, which is free, since a command reads `/dev/null`
+or a terminal: the child lets go of what is there as it is waited for, the last
+step of `subprocess::kill_process_group`, and it goes wherever the child goes,
+so a Ctrl+B hands it to the background with the rest. A reader waits on both,
+its output and the signal, and ends once the command is over and what it left
+is read; the terminal's writer hears it while it waits for room. Only the
+signal says so, never a silence, so that a slow reader loses nothing.
+
+`subprocess::read_output` is that reader for every command on a pipe, the
+model's and the `!` shell's, and `subprocess::rest_of_output` takes what is
+left at the exit: all of it, but no more than a command can have left behind
+(4 MB: the queue, the readers' hands and the pipes), which is where a process
+that prints on is let go of. macOS takes a terminal from everyone who has it
+once its session's leader exits, so there only the pipes need telling; on
+Windows the job object ends every process the command started.
+
 ## Wiring
 
 - **Permissions** (`llm::approval::permission_request`): `bash` asks as a

@@ -22,7 +22,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::PathBuf;
 #[cfg(unix)]
 use std::process::Command;
@@ -36,7 +36,9 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::pty::keys::InputChunk;
 use crate::pty::session::{Finish, SessionIo};
 use crate::stream::CancelToken;
-use crate::subprocess::ShellChild;
+#[cfg(unix)]
+use crate::subprocess::{Over, forward};
+use crate::subprocess::{ShellChild, read_output, rest_of_output};
 use crate::wake::{Armed, Wakes};
 
 /// Where a background shell was launched from, when not the main
@@ -808,20 +810,7 @@ impl BackgroundRegistry {
         )
         .map_err(|err| crate::subprocess::launch_error(&err, command))?;
 
-        // Drain both pipes on their own threads (a chatty command must never
-        // block on a full pipe), forwarding raw chunks for the monitor to
-        // merge in arrival order — the same shape as `llm::exec::run_bash`.
-        let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
-        if let Some(pipe) = child.stdout.take() {
-            let tx = chunk_tx.clone();
-            std::thread::spawn(move || drain_pipe(pipe, &tx));
-        }
-        if let Some(pipe) = child.stderr.take() {
-            let tx = chunk_tx.clone();
-            std::thread::spawn(move || drain_pipe(pipe, &tx));
-        }
-        drop(chunk_tx);
-
+        let chunk_rx = read_output(&mut child);
         Ok(self
             .register(
                 Launch {
@@ -882,22 +871,36 @@ impl BackgroundRegistry {
                     "failed to start the command in a terminal: {err}"
                 ))
             };
-            let session =
+            let mut session =
                 crate::pty::spawn::spawn(self.detach.as_deref(), command).map_err(no_terminal)?;
+            // A process outside the session may keep its terminal open
+            // (`setsid server &`), so the threads on it hear from the session
+            // that it is over. Only Linux needs telling: elsewhere a terminal
+            // is taken from everyone who has it once its session's leader
+            // exits.
+            let over = if cfg!(target_os = "linux") {
+                Over::of(&mut session.child)
+            } else {
+                Over::default()
+            };
             let reader = session.master.try_clone().map_err(no_terminal)?;
             // The terminal's output: one stream (stdout and stderr share the
-            // terminal), read until the session lets go of it (`EIO`). A call
-            // that begins to wait knocks on it ([`monitor_knock`]).
+            // terminal), read until everyone lets go of it (`EIO`) or the
+            // session is over. A call that begins to wait knocks on it
+            // ([`monitor_knock`]).
             let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
             let chunk_tx = Arc::new(chunk_tx);
             let knock = monitor_knock(&chunk_tx);
-            std::thread::spawn(move || drain_pipe(reader, &chunk_tx));
+            std::thread::spawn({
+                let over = over.clone();
+                move || forward(reader, &over, &chunk_tx)
+            });
             // Its input: a writer thread, since a terminal write blocks while
             // the program is not reading, and no call may block holding state.
             let (input_tx, input_rx) = mpsc::channel::<WriteOp>();
             let probe = session.master.try_clone().map_err(no_terminal)?;
             let writer = session.master;
-            std::thread::spawn(move || write_terminal(writer, &input_rx));
+            std::thread::spawn(move || write_terminal(writer, &over, &input_rx));
             let registered = self.register(
                 Launch {
                     command: command.to_string(),
@@ -1962,24 +1965,13 @@ impl MonitorHandle {
                 Err(_) => break None,
             }
         };
-        // Reap any straggler holding the pipes (the group kill is idempotent),
-        // then flush what the readers still buffered plus the line left
-        // unfinished. A terminal's last output can trail the exit by a
-        // moment — its reader drains the master after the program closed it —
-        // so a TTY session gives it that moment before the exit is recorded.
+        // End what it left behind (the group kill is idempotent), then take
+        // what its readers have not handed over yet and the line left
+        // unfinished, before the exit is recorded.
         crate::subprocess::kill_process_group(&mut child);
-        let settle_until = std::time::Instant::now() + TTY_DRAIN_GRACE;
-        loop {
-            match chunk_rx.recv_timeout(MONITOR_POLL_INTERVAL) {
-                Ok(chunk) => self.absorb(&chunk, &mut fold, file.as_mut(), &mut screen),
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    if self.input.is_none() || std::time::Instant::now() >= settle_until {
-                        break;
-                    }
-                }
-            }
-        }
+        rest_of_output(chunk_rx, |chunk| {
+            self.absorb(chunk, &mut fold, file.as_mut(), &mut screen);
+        });
         self.send_output(fold.finish());
         let code = status.and_then(|s| s.code());
         let (rest, finish) = self.io.finish(code);
@@ -2219,19 +2211,17 @@ struct ScreenPacer {
     dirty: bool,
 }
 
-/// How long a TTY session's monitor keeps reading after the exit for output
-/// still in the terminal — the master drains after the program has gone.
-const TTY_DRAIN_GRACE: Duration = Duration::from_millis(150);
-
 /// A TTY session's writer thread: every [`WriteOp`] in order, until the
 /// session's task is dropped (the channel closes) or the terminal refuses a
-/// write (the session is gone).
+/// write (the session is gone, or as `over` hears it, over).
 #[cfg(unix)]
-fn write_terminal(mut terminal: File, ops: &mpsc::Receiver<WriteOp>) {
+fn write_terminal(mut terminal: File, over: &Over, ops: &mpsc::Receiver<WriteOp>) {
     while let Ok(op) = ops.recv() {
         let written = match op {
-            WriteOp::Bytes(bytes) => crate::pty::spawn::type_bytes(&mut terminal, &bytes).is_ok(),
-            WriteOp::Keys(keys) => type_keys(&mut terminal, &keys.chunks),
+            WriteOp::Bytes(bytes) => {
+                crate::pty::spawn::type_bytes(&mut terminal, over, &bytes).is_ok()
+            }
+            WriteOp::Keys(keys) => type_keys(&mut terminal, over, &keys.chunks),
         };
         if !written {
             break;
@@ -2256,15 +2246,15 @@ fn write_terminal(mut terminal: File, ops: &mpsc::Receiver<WriteOp>) {
 /// [`KEY_READ_WAIT`]: crate::pty::keys::KEY_READ_WAIT
 /// [`ESC_PAUSE`]: crate::pty::keys::ESC_PAUSE
 #[cfg(unix)]
-fn type_keys(terminal: &mut File, chunks: &[InputChunk]) -> bool {
+fn type_keys(terminal: &mut File, over: &Over, chunks: &[InputChunk]) -> bool {
     use crate::pty::keys::{ESC_PAUSE, KEY_PAUSE, KEY_READ_WAIT, Pace};
     use crate::pty::spawn::{InputQueue, LineMode, hand_over, line_mode, type_bytes};
     let mut reads = true;
     for chunk in chunks {
         let typed = if chunk.then == Pace::HandOver {
-            hand_over(terminal, &chunk.bytes)
+            hand_over(terminal, over, &chunk.bytes)
         } else {
-            type_bytes(terminal, &chunk.bytes)
+            type_bytes(terminal, over, &chunk.bytes)
         };
         if typed.is_err() {
             return false;
@@ -2286,24 +2276,6 @@ fn type_keys(terminal: &mut File, chunks: &[InputChunk]) -> bool {
         }
     }
     true
-}
-
-/// Read `pipe` to EOF, forwarding raw chunks (the `llm::exec` shape). Stops
-/// early if the receiver hung up.
-fn drain_pipe(mut pipe: impl Read, tx: &mpsc::SyncSender<Vec<u8>>) {
-    let mut chunk = vec![0u8; 64 * 1024];
-    loop {
-        match pipe.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => {
-                if tx.send(chunk[..n].to_vec()).is_err() {
-                    break;
-                }
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(_) => break,
-        }
-    }
 }
 
 /// How many chunks of a command's output may wait for the monitor that folds
@@ -2818,6 +2790,7 @@ mod tests {
     /// process holding the terminal has let go of it.
     #[cfg(unix)]
     fn master_reader(master: &File) -> mpsc::Receiver<Vec<u8>> {
+        use std::io::Read;
         let mut master = master.try_clone().expect("clones");
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -3051,6 +3024,60 @@ mod tests {
         assert!(gone, "the job was killed with its session");
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_stopped_sessions_writer_does_not_wait_for_a_process_outside_it() {
+        use crate::subprocess::{Outsider, within};
+        // More typed than the terminal holds, at a program that reads none of
+        // it: the writer waits for room. The session is stopped, and a
+        // process outside it keeps the terminal open, so that room never
+        // comes — nor does the end of the terminal.
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let pid_file = dir.path().join("outsider");
+        let (reg, _rx) = registry();
+        let launch = reg
+            .launch_tty(
+                &format!(
+                    "stty raw -echo; {}; echo ready; exec sleep 60",
+                    Outsider::start("sleep 60", &pid_file)
+                ),
+                None,
+                None,
+                true,
+            )
+            .expect("launches");
+        let (id, io) = (launch.task.id, launch.io);
+        assert!(
+            within(LONG, || io
+                .screen_text()
+                .is_some_and(|text| text.contains("ready"))),
+            "it never began"
+        );
+        let outsider = Outsider::at(&pid_file);
+        type_into(&reg, &id, &"x".repeat(128 * 1024));
+        let unread = || {
+            let inner = reg.inner.lock().expect("registry lock");
+            let queue = inner.tasks[&id].terminal.as_ref();
+            queue
+                .and_then(crate::pty::spawn::InputQueue::of)
+                .and_then(|queue| queue.pending())
+        };
+        assert!(
+            within(LONG, || unread().is_some_and(|bytes| bytes > 0)),
+            "the writer never began"
+        );
+        reg.kill(&id);
+        assert!(
+            within(LONG, || reg.session(&id).is_none()),
+            "the session never ended"
+        );
+        assert!(outsider.runs(), "it is not the session's to stop");
+        assert!(
+            within(Duration::from_secs(3), || !outsider.output_held_here()),
+            "the reader or the writer still waits on the terminal"
+        );
+    }
+
     #[test]
     fn posted_notices_are_taken_once_in_order() {
         // The completion notice board (docs/tools/background.md): the loop posts a
@@ -3250,16 +3277,7 @@ mod tests {
             cmd.process_group(0);
         }
         let mut child = cmd.spawn().expect("spawns");
-        let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
-        if let Some(pipe) = child.stdout.take() {
-            let tx = chunk_tx.clone();
-            std::thread::spawn(move || drain_pipe(pipe, &tx));
-        }
-        if let Some(pipe) = child.stderr.take() {
-            let tx = chunk_tx.clone();
-            std::thread::spawn(move || drain_pipe(pipe, &tx));
-        }
-        drop(chunk_tx);
+        let chunk_rx = read_output(&mut child);
 
         let task = reg.adopt("demo", None, false, child, chunk_rx, b"earlier\n".to_vec());
         assert!(matches!(next(&mut rx), BgEvent::Started { .. }));
@@ -3350,12 +3368,7 @@ mod tests {
             cmd.process_group(0);
         }
         let mut child = cmd.spawn().expect("spawns");
-        let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
-        if let Some(pipe) = child.stdout.take() {
-            let tx = chunk_tx.clone();
-            std::thread::spawn(move || drain_pipe(pipe, &tx));
-        }
-        drop(chunk_tx);
+        let chunk_rx = read_output(&mut child);
         let task = reg.adopt(
             "fetch",
             None,
@@ -4177,6 +4190,7 @@ mod tests {
         // writer held the program's side of the terminal open besides, to ask
         // what had been read, so the thread reading it never saw it close.
         use crate::pty::keys::{InputChunk, Pace};
+        use std::io::Read;
         let session =
             crate::pty::spawn::spawn(crate::subprocess::test_detach_helper(), "sleep 0.5")
                 .expect("spawns");
@@ -4194,7 +4208,7 @@ mod tests {
                 bytes: "a line nobody reads\r".repeat(20_000).into_bytes(),
                 then: Pace::Last,
             };
-            type_keys(&mut terminal, &[chunk]);
+            type_keys(&mut terminal, &Over::default(), &[chunk]);
             let _ = ended.send("writer");
         });
         let _ = child.wait();

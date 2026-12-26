@@ -84,8 +84,12 @@ use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::process::{Command, Stdio};
 
+mod output;
 #[cfg(windows)]
 mod windows;
+#[cfg(unix)]
+pub(crate) use self::output::forward;
+pub use self::output::{Over, read_output, rest_of_output};
 #[cfg(windows)]
 pub use self::windows::{ShellChild, spawn_program_with};
 #[cfg(windows)]
@@ -185,6 +189,78 @@ pub(crate) fn test_detach_helper() -> Option<&'static Path> {
             built_binary_beside(&test_exe).filter(|bin| is_executable_file(bin))
         })
         .as_deref()
+}
+
+/// A process a command started in a **session of its own** (`setsid server
+/// &`), for the tests of what such a process may hold on to: it keeps the
+/// command's output open and is nobody's to stop but the test's, which ends
+/// it with this.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) struct Outsider(rustix::process::Pid);
+
+#[cfg(all(test, target_os = "linux"))]
+impl Outsider {
+    /// The words that start `program` outside the command's session and wait
+    /// until it runs, its id in `pid_file`.
+    pub(crate) fn start(program: &str, pid_file: &Path) -> String {
+        format!(
+            "setsid sh -c 'echo $$ > {0}; exec {program}' & until [ -s {0} ]; do sleep 0.01; done",
+            pid_file.display()
+        )
+    }
+
+    /// The one [`start`](Self::start)ed with `pid_file`.
+    pub(crate) fn at(pid_file: &Path) -> Self {
+        let pid = std::fs::read_to_string(pid_file).expect("the outsider's id");
+        let pid = pid.trim().parse().expect("a process id");
+        Self(rustix::process::Pid::from_raw(pid).expect("a process id"))
+    }
+
+    pub(crate) fn runs(&self) -> bool {
+        rustix::process::test_kill_process(self.0).is_ok()
+    }
+
+    /// Does this process still have the other end of the outsider's output
+    /// open — the pipe it prints to, or the master of its terminal?
+    pub(crate) fn output_held_here(&self) -> bool {
+        let pid = self.0.as_raw_nonzero();
+        let output = std::fs::read_link(format!("/proc/{pid}/fd/1")).expect("its output");
+        let terminal = output.strip_prefix("/dev/pts").ok();
+        std::fs::read_dir("/proc/self/fd")
+            .expect("our own files")
+            .flatten()
+            .any(|fd| match terminal {
+                None => std::fs::read_link(fd.path()).is_ok_and(|path| path == output),
+                Some(index) => {
+                    let info = Path::new("/proc/self/fdinfo").join(fd.file_name());
+                    std::fs::read_to_string(info).is_ok_and(|info| {
+                        info.lines()
+                            .filter_map(|line| line.strip_prefix("tty-index:"))
+                            .any(|n| Path::new(n.trim()) == index)
+                    })
+                }
+            })
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+impl Drop for Outsider {
+    fn drop(&mut self) {
+        let _ = rustix::process::kill_process(self.0, rustix::process::Signal::KILL);
+    }
+}
+
+/// Does `held` come true within `limit`?
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn within(limit: std::time::Duration, held: impl Fn() -> bool) -> bool {
+    let deadline = std::time::Instant::now() + limit;
+    while !held() {
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    true
 }
 
 /// Where cargo leaves the `alter-zero` binary for the test binary at

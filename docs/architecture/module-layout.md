@@ -27,6 +27,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | Module | Holds |
 | --- | --- |
 | `src/env_paths.rs` | The path-valued environment variables, read through `var`: a relative one against the directory the run started in, which `anchor` pins after `-C`, so a `/worktree` switch moves none of them (`docs/sessions/worktree.md`). |
+| `src/subprocess/output.rs` | Reading a command's output on threads that end with the command, whoever else has it open, and taking what is left at its exit (`docs/tools/bash-tools.md`). |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
 | `src/goal.rs` | The conversation goal, its status, usage and continuation prompt (`docs/slash-commands/goal.md`). |
 | `src/llm/device.rs` | Shared OAuth device-code grant, secure links, polling and cancellation for xAI and Meta Muse (`docs/providers/xai.md`, `docs/providers/meta.md`). |

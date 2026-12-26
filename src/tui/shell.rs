@@ -9,26 +9,26 @@
 //!
 //! Three rules the runner obeys, each learned from a bug:
 //!
-//! - **Never block on a pipe.** Both pipes drain on their own threads
-//!   ([`drain_shell_pipe`]) so a chatty command can't fill a buffer and hang
-//!   forever instead of exiting.
+//! - **Never block on a pipe.** Both pipes are read on threads of their own
+//!   ([`read_output`]), so a chatty command can't fill a buffer and hang
+//!   forever instead of exiting, and a process that outlives it with a pipe
+//!   still open holds nobody up.
 //! - **Bound the memory.** What the wait loop *keeps* is capped as it arrives
 //!   ([`append_capped`]), so `! tree ~/` can't spike RSS — the dropped tail is
 //!   gone, and the cell says so with a `…`.
-//! - **Kill the group, not the child.** A command that backgrounded something
-//!   holds the pipes open, so every exit path goes through
-//!   [`kill_shell_group`].
+//! - **Kill the group, not the child.** What a command backgrounded stops with
+//!   it, so every exit path goes through [`kill_process_group`].
 //!
 //! This is I/O boundary code, verified by `scripts/smoke.sh` (Phase 19) — with
-//! one exception: the drain/cap pair at the bottom is reader-generic and pure
-//! enough to unit-test, and it is (see the tests module).
+//! one exception: the cap at the bottom is pure enough to unit-test, and it is
+//! (see the tests module).
 
-use std::io;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use alter_zero::background::BackgroundRegistry;
 use alter_zero::stream::{CancelToken, StreamEvent};
+use alter_zero::subprocess::{kill_process_group, read_output, rest_of_output};
 
 /// Run `command` under `sh -c` on a background thread, streaming the result back
 /// on the reply channel as a `ToolEnd`/`StreamDone` pair (the command was
@@ -105,25 +105,12 @@ pub(crate) fn spawn_shell_command(
             }
         };
 
-        // Drain both pipes on their own threads so a command that writes more
-        // than the pipe buffer can't block (and thus never exit) while we
-        // wait; the loop below *caps* what it retains so a command with huge
-        // output (e.g. `tree ~/`) can't spike memory.
+        // Both pipes are read on threads of their own, so a command that
+        // writes more than a pipe holds can't block (and thus never exit)
+        // while we wait; the loop below *caps* what it retains so a command
+        // with huge output (e.g. `tree ~/`) can't spike memory.
         let cap = SHELL_OUTPUT_MAX_BYTES;
-        // A few chunks deep, like the model's own commands: a Ctrl+B hands
-        // this channel to the background monitor, whose fold a flood of
-        // output can out-run (`docs/performance/memory.md`).
-        let (chunk_tx, chunk_rx) =
-            std::sync::mpsc::sync_channel::<Vec<u8>>(alter_zero::background::OUTPUT_QUEUE_CHUNKS);
-        if let Some(pipe) = child.stdout.take() {
-            let tx = chunk_tx.clone();
-            std::thread::spawn(move || drain_shell_pipe(pipe, &tx));
-        }
-        if let Some(pipe) = child.stderr.take() {
-            let tx = chunk_tx.clone();
-            std::thread::spawn(move || drain_shell_pipe(pipe, &tx));
-        }
-        drop(chunk_tx);
+        let chunk_rx = read_output(&mut child);
 
         // The command's runtime, from its spawn to its exit — what the
         // rollout's `tool` line records (docs/sessions/rollout-records.md).
@@ -143,11 +130,11 @@ pub(crate) fn spawn_shell_command(
             if cancel.is_cancelled() {
                 // The interrupt path (App::interrupt_turn) owns the UI from
                 // here — resolve the tool failed, commit the notice. Kill the
-                // whole group (a reparented grandchild would otherwise hold
-                // the pipe open), send nothing, and return at once so the
-                // quit path's bounded wait unblocks promptly. The detached
-                // readers finish at EOF on their own.
-                alter_zero::subprocess::kill_process_group(&mut child);
+                // whole group (a reparented grandchild would otherwise run
+                // on), send nothing, and return at once so the quit path's
+                // bounded wait unblocks promptly. The readers end with the
+                // command.
+                kill_process_group(&mut child);
                 return;
             }
             // Ctrl+B: hand the run to the background registry mid-flight —
@@ -178,7 +165,7 @@ pub(crate) fn spawn_shell_command(
                     }
                 },
                 Err(err) => {
-                    alter_zero::subprocess::kill_process_group(&mut child);
+                    kill_process_group(&mut child);
                     let _ = tx.send(StreamEvent::ToolEnd {
                         output: format!("error waiting on command: {err}"),
                         ok: false,
@@ -195,14 +182,13 @@ pub(crate) fn spawn_shell_command(
                 }
             }
         };
-        // Even on a clean exit, reap any process the command backgrounded —
-        // it holds the pipes open, which used to delay the cell until the
-        // straggler died; then absorb whatever the readers still buffered
-        // (they hit EOF once the group is gone).
-        alter_zero::subprocess::kill_process_group(&mut child);
-        while let Ok(chunk) = chunk_rx.recv_timeout(SHELL_POLL_INTERVAL) {
-            append_capped(&mut combined, &chunk, cap, &mut truncated);
-        }
+        // Even on a clean exit, reap any process the command backgrounded: it
+        // stops with the command. Then take whatever the readers have not
+        // handed over yet.
+        kill_process_group(&mut child);
+        rest_of_output(chunk_rx, |chunk| {
+            append_capped(&mut combined, chunk, cap, &mut truncated);
+        });
 
         // What a terminal would have shown (`pty::fold`): a `\r` progress bar
         // once, finished, and no colour escapes — the cell and the model's
@@ -247,24 +233,6 @@ pub(crate) fn spawn_shell_command(
     })
 }
 
-/// Read `pipe` to EOF, forwarding raw chunks for the wait loop to merge (the
-/// `llm::exec` drain shape). Stops early if the receiver hung up.
-fn drain_shell_pipe(mut pipe: impl io::Read, tx: &std::sync::mpsc::SyncSender<Vec<u8>>) {
-    let mut chunk = vec![0u8; 64 * 1024];
-    loop {
-        match pipe.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => {
-                if tx.send(chunk[..n].to_vec()).is_err() {
-                    break;
-                }
-            }
-            Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
-            Err(_) => break,
-        }
-    }
-}
-
 /// Append `chunk` to the capped `buf`, marking `truncated` when the cap bites —
 /// bounds peak memory regardless of how much a command emits (codex's
 /// `append_capped` pattern; see `docs/input/shell-command.md`).
@@ -300,138 +268,49 @@ const SHELL_OUTPUT_MAX_BYTES: usize = 100_000;
 
 #[cfg(test)]
 mod tests {
-    use std::io;
+    use super::append_capped;
 
-    use super::{append_capped, drain_shell_pipe};
-
-    /// Serves its chunks one per `read` call (each far smaller than the
-    /// drain's 64 KiB buffer, so every chunk arrives whole), then EOF —
-    /// letting a test control exactly how the input splits across reads.
-    struct ChunkedReader {
-        chunks: Vec<Vec<u8>>,
-        served: usize,
-    }
-
-    impl ChunkedReader {
-        fn new(chunks: &[&[u8]]) -> Self {
-            Self {
-                chunks: chunks.iter().map(|c| c.to_vec()).collect(),
-                served: 0,
-            }
-        }
-    }
-
-    impl io::Read for ChunkedReader {
-        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            let Some(chunk) = self.chunks.get(self.served) else {
-                return Ok(0); // past the last chunk: EOF
-            };
-            self.served += 1;
-            let n = chunk.len().min(buf.len());
-            buf[..n].copy_from_slice(&chunk[..n]);
-            Ok(n)
-        }
-    }
-
-    /// Fails with `ErrorKind::Interrupted` on the first read (a signal landed
-    /// mid-`read`), serves its data on the second, then EOF.
-    struct InterruptedOnce {
-        data: Vec<u8>,
-        calls: usize,
-    }
-
-    impl io::Read for InterruptedOnce {
-        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            self.calls += 1;
-            match self.calls {
-                1 => Err(io::Error::from(io::ErrorKind::Interrupted)),
-                2 => {
-                    let n = self.data.len().min(buf.len());
-                    buf[..n].copy_from_slice(&self.data[..n]);
-                    Ok(n)
-                }
-                _ => Ok(0),
-            }
-        }
-    }
-
-    /// Run `reader` through the drain + cap pair the runner's wait loop uses:
-    /// the drain on a thread of its own, as in the runner, since the channel
-    /// holds only a few chunks for the loop to take.
-    fn drain_capped(reader: impl io::Read + Send, cap: usize) -> (Vec<u8>, bool) {
-        let (tx, rx) = std::sync::mpsc::sync_channel(alter_zero::background::OUTPUT_QUEUE_CHUNKS);
-        let mut buf = Vec::new();
+    /// What the runner keeps of an output read as `chunks`, and whether it
+    /// left any of it out.
+    fn capped(chunks: &[&[u8]], cap: usize) -> (Vec<u8>, bool) {
+        let mut kept = Vec::new();
         let mut truncated = false;
-        std::thread::scope(|scope| {
-            scope.spawn(move || drain_shell_pipe(reader, &tx));
-            for chunk in rx {
-                append_capped(&mut buf, &chunk, cap, &mut truncated);
-            }
-        });
-        (buf, truncated)
+        for chunk in chunks {
+            append_capped(&mut kept, chunk, cap, &mut truncated);
+        }
+        (kept, truncated)
     }
 
     #[test]
-    fn empty_input_reads_nothing_and_is_not_truncated() {
-        let (out, truncated) = drain_capped(io::Cursor::new(Vec::<u8>::new()), 10);
-        assert!(out.is_empty());
-        assert!(!truncated);
-    }
-
-    #[test]
-    fn output_landing_exactly_at_the_cap_is_not_truncated() {
+    fn an_output_landing_exactly_at_the_cap_is_not_truncated() {
         // Nothing was dropped, so the cell must not gain a `…` marker.
-        let (out, truncated) = drain_capped(io::Cursor::new(vec![b'a'; 10]), 10);
-        assert_eq!(out, vec![b'a'; 10]);
-        assert!(!truncated);
+        assert_eq!(capped(&[], 10), (vec![], false));
+        assert_eq!(capped(&[&[b'a'; 10]], 10), (vec![b'a'; 10], false));
+        assert_eq!(
+            capped(&[b"abcd", b"", b"ef"], 6),
+            (b"abcdef".to_vec(), false)
+        );
     }
 
     #[test]
     fn one_byte_over_the_cap_truncates_to_exactly_the_cap() {
-        let (out, truncated) = drain_capped(io::Cursor::new(vec![b'a'; 11]), 10);
-        assert_eq!(out.len(), 10);
-        assert!(truncated);
+        assert_eq!(capped(&[&[b'a'; 11]], 10), (vec![b'a'; 10], true));
     }
 
     #[test]
     fn a_mid_chunk_cut_keeps_the_head_and_marks_truncation() {
-        // One read serves 8 bytes but only 5 fit under the cap: the head is
+        // One read brings 8 bytes but only 5 fit under the cap: the head is
         // retained byte-for-byte and the cut inside the chunk flags truncated.
-        let (out, truncated) = drain_capped(io::Cursor::new(b"abcdefgh".to_vec()), 5);
-        assert_eq!(out, b"abcde");
-        assert!(truncated);
+        assert_eq!(capped(&[b"abcdefgh"], 5), (b"abcde".to_vec(), true));
     }
 
     #[test]
-    fn chunks_past_the_cap_are_drained_but_retain_nothing() {
+    fn chunks_past_the_cap_retain_nothing() {
         // The first chunk lands exactly at the cap (no mid-chunk cut), so only
-        // the keep-draining loop can flag the later chunks as dropped.
-        let mut reader = ChunkedReader::new(&[b"abcd", b"efgh", b"ijkl"]);
-        let (out, truncated) = drain_capped(&mut reader, 4);
-        assert_eq!(out, b"abcd");
-        assert!(truncated);
-        // … and the reader really was drained to EOF (so the child can't block
-        // on a full pipe), not abandoned once the cap filled.
-        assert_eq!(reader.served, 3);
-    }
-
-    #[test]
-    fn input_larger_than_the_read_buffer_drains_across_reads() {
-        // Bigger than the drain's 64 KiB chunk, so it spans several real
-        // reads; only the first `cap` bytes are retained.
-        let (out, truncated) = drain_capped(io::Cursor::new(vec![b'x'; 200_000]), 100);
-        assert_eq!(out, vec![b'x'; 100]);
-        assert!(truncated);
-    }
-
-    #[test]
-    fn an_interrupted_read_is_retried_not_treated_as_eof() {
-        let reader = InterruptedOnce {
-            data: b"abc".to_vec(),
-            calls: 0,
-        };
-        let (out, truncated) = drain_capped(reader, 10);
-        assert_eq!(out, b"abc");
-        assert!(!truncated);
+        // the later chunks can flag that something was dropped.
+        assert_eq!(
+            capped(&[b"abcd", b"efgh", b"ijkl"], 4),
+            (b"abcd".to_vec(), true)
+        );
     }
 }

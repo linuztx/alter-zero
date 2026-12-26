@@ -411,9 +411,8 @@ fn run_piped(
     // Group + terminal membership come from `subprocess::spawn_detached_in`
     // (stdio too — stdin null, stdout/stderr piped): the child leads its own
     // process group (pgid == pid — a command that forks or backgrounds a
-    // grandchild leaves it holding the stdout/stderr pipe, and only a
-    // **group** kill reaps the whole tree, so the reader-thread joins can't
-    // hang) and has **no controlling terminal** — a `/dev/tty` password
+    // grandchild leaves it running, and only a **group** kill reaps the whole
+    // tree) and has **no controlling terminal** — a `/dev/tty` password
     // prompt (`sudo`) errors at once instead of hijacking the TUI (see
     // `crate::subprocess`, docs/tools/tools.md).
     let mut child = match crate::subprocess::spawn_detached_in(
@@ -425,31 +424,11 @@ fn run_piped(
         Err(err) => return ToolOutcome::error(crate::subprocess::launch_error(&err, command)),
     };
 
-    // Drain both pipes on their own threads (so a chatty command can't deadlock
-    // on a full pipe), forwarding raw chunks over a channel; the poll loop below
-    // folds them in arrival order ([`PipeOutput`]) and streams the running
-    // cell through `on_output`.
-    let cap = TOOL_OUTPUT_MAX_BYTES;
-    // A few chunks deep: a command printing faster than the fold waits for
-    // room rather than queueing the difference (`docs/performance/memory.md`).
-    let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
-    let out_pipe = child.stdout.take();
-    let out_tx = chunk_tx.clone();
-    let out_reader = std::thread::spawn(move || {
-        if let Some(pipe) = out_pipe {
-            drain_pipe(pipe, &out_tx);
-        }
-    });
-    let err_pipe = child.stderr.take();
-    let err_tx = chunk_tx.clone();
-    let err_reader = std::thread::spawn(move || {
-        if let Some(pipe) = err_pipe {
-            drain_pipe(pipe, &err_tx);
-        }
-    });
-    drop(chunk_tx); // only the readers hold senders now, so the channel ends at EOF
+    // The poll loop below folds the output's chunks in arrival order
+    // ([`PipeOutput`]) and streams the running cell through `on_output`.
+    let chunk_rx = crate::subprocess::read_output(&mut child);
 
-    let mut output = PipeOutput::new(cap);
+    let mut output = PipeOutput::new(TOOL_OUTPUT_MAX_BYTES);
     let start = Instant::now();
     let mut timed_out = false;
     let status = loop {
@@ -462,15 +441,15 @@ fn run_piped(
         if cancel.is_cancelled() {
             crate::subprocess::kill_process_group(&mut child);
             // The interrupt path owns the UI; return a terse outcome (the loop
-            // discards it — the channel is already swapped). The group kill has
-            // reaped any straggler, so the detached readers finish on their own.
+            // discards it — the channel is already swapped). The readers end
+            // with the command.
             return ToolOutcome::error("Interrupted by user")
                 .with_error_kind(crate::stream::ToolErrorKind::Interrupted);
         }
         // Ctrl+B — or the model's own `wait` passing: hand the run off to
         // the background registry mid-flight. It replays what we already read
-        // (as read) and keeps streaming from our pipe channel; the detached
-        // reader threads keep feeding it and exit at EOF on their own. A
+        // (as read) and keeps streaming from our pipe channel, which the
+        // reader threads keep feeding. A
         // subagent's executor never consumes the Ctrl+B latch — that targets
         // the main turn's command (or its agent group's wait loop), not
         // whatever bash a subagent happens to be running concurrently.
@@ -546,21 +525,16 @@ fn run_piped(
             }
         }
     };
-    // Even on a clean exit, reap any process the command backgrounded — it holds
-    // the pipe open, so joining the readers below would otherwise block on it.
-    // The model is told when there was one (`server &`): it would otherwise go
-    // looking for what it started (docs/tools/bash-tools.md).
+    // Even on a clean exit, reap any process the command backgrounded: it
+    // stops with the command. The model is told when there was one (`server
+    // &`): it would otherwise go looking for what it started
+    // (docs/tools/bash-tools.md).
     let stranded = !timed_out && crate::subprocess::group_outlives(&child);
     crate::subprocess::kill_process_group(&mut child);
-    // Drain what the readers still hold until they end at EOF — before the
-    // joins, since a reader can be waiting for room in the channel — then
-    // settle the line still being drawn (never newline-terminated) so
-    // `on_output` has seen it all.
-    while let Ok(chunk) = chunk_rx.recv() {
-        output.absorb(&chunk, on_output);
-    }
-    let _ = out_reader.join();
-    let _ = err_reader.join();
+    // Take what the readers have not handed over yet, then settle the line
+    // still being drawn (never newline-terminated) so `on_output` has seen it
+    // all.
+    crate::subprocess::rest_of_output(chunk_rx, |chunk| output.absorb(chunk, on_output));
     let combined = output.finish(on_output);
 
     if timed_out {
@@ -1178,26 +1152,6 @@ fn unknown_session_text(
         .map(|(id, command)| format!("{id} ({command})"))
         .collect();
     format!("{head} Running sessions: {}.", list.join(", "))
-}
-
-/// Read `pipe` to EOF in chunks, forwarding each raw chunk over `tx` so the
-/// caller can merge and stream it. Draining to EOF (rather than stopping at a
-/// cap) keeps a chatty command from blocking on a full pipe; the caller bounds
-/// what it *retains*. Stops early if the receiver has hung up.
-fn drain_pipe(mut pipe: impl Read, tx: &mpsc::SyncSender<Vec<u8>>) {
-    let mut chunk = vec![0u8; 64 * 1024];
-    loop {
-        match pipe.read(&mut chunk) {
-            Ok(0) => break, // EOF
-            Ok(n) => {
-                if tx.send(chunk[..n].to_vec()).is_err() {
-                    break; // receiver gone — stop draining
-                }
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(_) => break,
-        }
-    }
 }
 
 /// How often a plain command's running cell is sent its output while it
@@ -5771,6 +5725,72 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
                 .is_some_and(|context| context.contains(tools::REAPED_NOTE)),
             "the job outlived the command and was stopped"
         );
+    }
+
+    /// The executor in both the ways a command runs: on a pipe, with nothing
+    /// to hold a session, and in a terminal.
+    #[cfg(target_os = "linux")]
+    fn on_a_pipe_and_in_a_terminal() -> [(&'static str, RealToolExecutor); 2] {
+        let (registry, _rx) = test_registry();
+        [
+            ("on a pipe", RealToolExecutor::new()),
+            (
+                "in a terminal",
+                RealToolExecutor::new().with_background(registry),
+            ),
+        ]
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_outside_the_command_holds_neither_the_call_nor_its_readers() {
+        use crate::subprocess::{Outsider, within};
+        // `setsid server &`: in a session of its own it is not the command's
+        // to stop, and it has the command's output open for as long as it
+        // runs. On a pipe the call waited for it to let go; in a terminal the
+        // call came back, and the thread reading the terminal waited on.
+        for (place, executor) in on_a_pipe_and_in_a_terminal() {
+            let dir = tempfile::tempdir().expect("a temp dir");
+            let pid_file = dir.path().join("outsider");
+            let command = format!("{}; echo done", Outsider::start("sleep 20", &pid_file));
+            let began = Instant::now();
+            let out = exec_with(
+                &executor,
+                "bash",
+                &serde_json::json!({ "command": command }).to_string(),
+            );
+            let took = began.elapsed();
+            let outsider = Outsider::at(&pid_file);
+            assert_eq!(out.output, "Exit code: 0\ndone\n", "{place}");
+            assert!(took < Duration::from_secs(10), "{place}: {took:?}");
+            assert!(outsider.runs(), "{place}: it is not the command's to stop");
+            assert!(
+                within(Duration::from_secs(3), || !outsider.output_held_here()),
+                "{place}: a reader still waits for it to let go"
+            );
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_outside_the_command_that_prints_on_does_not_hold_the_call() {
+        use crate::subprocess::Outsider;
+        // The same, and it never stops printing: there was always more to
+        // read, so the end of the command's own output never came.
+        for (place, executor) in on_a_pipe_and_in_a_terminal() {
+            let dir = tempfile::tempdir().expect("a temp dir");
+            let pid_file = dir.path().join("outsider");
+            let command = format!("{}; echo done", Outsider::start("yes", &pid_file));
+            let args = serde_json::json!({ "command": command }).to_string();
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(exec_with(&executor, "bash", &args));
+            });
+            let out = rx.recv_timeout(Duration::from_secs(20));
+            drop(Outsider::at(&pid_file));
+            let out = out.unwrap_or_else(|_| panic!("{place}: the call never returned"));
+            assert!(out.ok, "{place}");
+        }
     }
 
     #[cfg(unix)]

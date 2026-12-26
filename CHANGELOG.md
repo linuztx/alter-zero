@@ -110,6 +110,12 @@ release heading when a version is cut.
   been typed more than about 20 KB, the app kept its terminal and two threads
   until you quit.
 
+- **A server you mean to keep running doesn't hold its command.** One started
+  with `setsid`, which outlives the command on purpose, kept the app reading
+  the command's output for as long as it ran: where a command has no terminal,
+  its result came only once the server ended, and elsewhere two threads and a
+  terminal stayed behind.
+
 - **`&` in a comment starts nothing in the background.** A command that ended
   in a comment, a quote or a heredoc with `&` as its last character was started
   in the background, so the agent never waited for its result. One that does

@@ -136,7 +136,7 @@ preserve it **for free**, but only if used correctly:
   claims its own group.
 
 Because the invariant holds identically in every tier, the group-kill helpers
-(`exec::kill_process_group`, `main::kill_shell_group`, `background::kill_group`)
+(`subprocess::kill_process_group`, `background::kill_group`)
 and the Ctrl+B adopt (`docs/tools/background.md`) are **unchanged**. Exit status
 also propagates unchanged: both detach tiers `exec` (no fork), so
 `child.wait()` yields the command's real status (`exit 7` → `Some(7)`), which

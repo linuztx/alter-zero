@@ -24,6 +24,8 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 use super::screen::{COLUMNS, ROWS};
+#[cfg(unix)]
+use crate::subprocess::Over;
 
 /// What a session's environment says about its terminal — the one it
 /// actually has — and the pagers turned into plain printing, so `git log`,
@@ -403,13 +405,15 @@ pub fn line_mode(master: &std::fs::File) -> Option<LineMode> {
 /// Linux waits inside the write, and goes on waiting there once nobody has
 /// the terminal open any more: more than it takes ahead (some 20 KB) typed at
 /// a program that exits without reading would hold the writer for good. So
-/// there each write waits for its room first, and hears of the end.
+/// there each write waits for its room first, and hears of the end — the
+/// terminal's, or as `over` tells it, the session's, where a process outside
+/// it still has the terminal open.
 ///
 /// # Errors
 /// The terminal refused the write, or nobody is left to make room: the
 /// session is gone.
 #[cfg(unix)]
-pub fn type_bytes(master: &mut std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
+pub fn type_bytes(master: &mut std::fs::File, over: &Over, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
@@ -417,32 +421,32 @@ pub fn type_bytes(master: &mut std::fs::File, bytes: &[u8]) -> std::io::Result<(
         // buffers by the half page.
         const PIECE: usize = 1024;
         for piece in bytes.chunks(PIECE) {
-            wait_for_room(master)?;
+            wait_for_room(master, over)?;
             master.write_all(piece)?;
         }
         Ok(())
     }
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
-    master.write_all(bytes)
+    {
+        let _ = over;
+        master.write_all(bytes)
+    }
 }
 
 /// Wait until the terminal behind `master` takes more input — an error when
-/// it takes none and nobody has it open any more.
+/// nobody is left to read it: it takes none and nobody has it open any more,
+/// or its session is over.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn wait_for_room(master: &std::fs::File) -> std::io::Result<()> {
-    use rustix::event::{PollFd, PollFlags, poll};
+fn wait_for_room(master: &std::fs::File, over: &Over) -> std::io::Result<()> {
+    use rustix::event::PollFlags;
     loop {
-        let mut asked = [PollFd::new(master, PollFlags::OUT)];
-        match poll(&mut asked, None) {
-            Ok(_) | Err(rustix::io::Errno::INTR) => {}
-            Err(err) => return Err(err.into()),
+        let (seen, is_over) = over.wait_for(master, PollFlags::OUT)?;
+        let gone = seen.intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL);
+        if is_over || (gone && !seen.contains(PollFlags::OUT)) {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
         }
-        let seen = asked[0].revents();
         if seen.contains(PollFlags::OUT) {
             return Ok(());
-        }
-        if seen.intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL) {
-            return Err(std::io::ErrorKind::BrokenPipe.into());
         }
     }
 }
@@ -481,28 +485,28 @@ const TAKEN_IN_LATER: bool = cfg!(any(target_os = "linux", target_os = "android"
 /// # Errors
 /// The terminal refused the write: the session is gone.
 #[cfg(unix)]
-pub fn hand_over(master: &mut std::fs::File, piece: &[u8]) -> std::io::Result<()> {
+pub fn hand_over(master: &mut std::fs::File, over: &Over, piece: &[u8]) -> std::io::Result<()> {
     use rustix::termios::{LocalModes, SpecialCodeIndex};
     let line = rustix::termios::tcgetattr(&*master)
         .ok()
         .filter(|termios| termios.local_modes.contains(LocalModes::ICANON));
     let (Some(termios), Some((last, rest))) = (line, piece.split_last()) else {
-        return type_bytes(master, piece);
+        return type_bytes(master, over, piece);
     };
     let end_of_file = termios.special_codes[SpecialCodeIndex::VEOF];
     // `_POSIX_VDISABLE`, turned off: 0 on Linux, 0xff on macOS and the BSDs.
     let has_end_of_file = !matches!(end_of_file, 0 | 0xff);
     if has_end_of_file && DROPS_END_OF_FILE {
-        return type_bytes(master, &[piece, &[end_of_file]].concat());
+        return type_bytes(master, over, &[piece, &[end_of_file]].concat());
     }
-    type_bytes(master, rest)?;
+    type_bytes(master, over, rest)?;
     // The count is of no use here; asking for it lets the terminal take in
     // what came before, so nothing but the last byte ends a line.
     let end_of_line = InputQueue::of(master).and_then(|queue| {
         let _ = queue.pending();
         queue.end_lines_at(*last)
     });
-    let typed = type_bytes(master, &[*last]);
+    let typed = type_bytes(master, over, &[*last]);
     if let Some(end_of_line) = end_of_line
         && let Some(queue) = InputQueue::of(master)
     {
@@ -720,7 +724,7 @@ mod tests {
                  echo \"[$(dd bs=64 count=1 2>/dev/null)]\"; read -r rest; \
                  echo \"[$rest]\"; [ \"$(stty -g)\" = \"$before\" ] && echo unchanged; echo done"
             ));
-            hand_over(&mut session.master, b"a piece,").expect("types");
+            hand_over(&mut session.master, &Over::default(), b"a piece,").expect("types");
             let out = read_until(&rx, "]");
             assert!(out.contains("[a piece,]"), "{setup}: {out:?}");
             session.master.write_all(b"of a line\r").expect("types");
@@ -748,7 +752,7 @@ mod tests {
             ));
             let queue = InputQueue::of(&session.master).expect("the terminal opens");
             for piece in [b"one ", b"two!"] {
-                hand_over(&mut session.master, piece).expect("types");
+                hand_over(&mut session.master, &Over::default(), piece).expect("types");
                 if begins.is_empty() {
                     assert!(queue.read_within(Duration::from_secs(10)), "{setup}");
                 }
@@ -766,7 +770,7 @@ mod tests {
         let (mut session, rx) =
             ready("stty -icanon -echo; echo ready; echo \"[$(dd bs=1 count=5 2>/dev/null)]\"");
         for piece in [&b"abc"[..], b"de"] {
-            hand_over(&mut session.master, piece).expect("types");
+            hand_over(&mut session.master, &Over::default(), piece).expect("types");
         }
         let out = read_until(&rx, "]");
         crate::subprocess::kill_process_group(&mut session.child);

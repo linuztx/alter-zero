@@ -1259,7 +1259,9 @@ attribution and the completion notice for free; what the registry gains is:
   fit (`spawn::type_bytes`). The kernel never fails a write that already waits
   in the master, not even once the last process has let go of the terminal, so
   more than it takes ahead (some 20 KB), typed at a program that exited without
-  reading it, kept the thread and the terminal until the app quit;
+  reading it, kept the thread and the terminal until the app quit. The writer
+  and the reader both end with the session, whoever else still has its terminal
+  open (`docs/tools/bash-tools.md` *When the output ends*);
 - **the two views** — the monitor feeds every chunk to the session's screen and
   transcript under one lock (`pty::session::SessionIo`), refreshes the line
   mode, and a waiting call blocks on a condvar beside it;
