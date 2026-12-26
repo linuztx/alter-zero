@@ -384,8 +384,8 @@ fn run_piped(
             // A trailing `&` would background it twice: the task's shell
             // would exit at once and its reap stop what it started.
             return match registry.launch_from(
-                if cfg!(windows) {
-                    &args.command
+                &if cfg!(windows) {
+                    std::borrow::Cow::Borrowed(args.command.as_str())
                 } else {
                     args.command()
                 },
@@ -411,9 +411,8 @@ fn run_piped(
     // Group + terminal membership come from `subprocess::spawn_detached_in`
     // (stdio too — stdin null, stdout/stderr piped): the child leads its own
     // process group (pgid == pid — a command that forks or backgrounds a
-    // grandchild leaves it holding the stdout/stderr pipe, and only a
-    // **group** kill reaps the whole tree, so the reader-thread joins can't
-    // hang) and has **no controlling terminal** — a `/dev/tty` password
+    // grandchild leaves it running, and only a **group** kill reaps the whole
+    // tree) and has **no controlling terminal** — a `/dev/tty` password
     // prompt (`sudo`) errors at once instead of hijacking the TUI (see
     // `crate::subprocess`, docs/tools/tools.md).
     let mut child = match crate::subprocess::spawn_detached_in(
@@ -422,34 +421,14 @@ fn run_piped(
         command,
     ) {
         Ok(child) => child,
-        Err(err) => return ToolOutcome::error(format!("failed to run command: {err}")),
+        Err(err) => return ToolOutcome::error(crate::subprocess::launch_error(&err, command)),
     };
 
-    // Drain both pipes on their own threads (so a chatty command can't deadlock
-    // on a full pipe), forwarding raw chunks over a channel; the poll loop below
-    // folds them in arrival order ([`PipeOutput`]) and streams the running
-    // cell through `on_output`.
-    let cap = TOOL_OUTPUT_MAX_BYTES;
-    // A few chunks deep: a command printing faster than the fold waits for
-    // room rather than queueing the difference (`docs/performance/memory.md`).
-    let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
-    let out_pipe = child.stdout.take();
-    let out_tx = chunk_tx.clone();
-    let out_reader = std::thread::spawn(move || {
-        if let Some(pipe) = out_pipe {
-            drain_pipe(pipe, &out_tx);
-        }
-    });
-    let err_pipe = child.stderr.take();
-    let err_tx = chunk_tx.clone();
-    let err_reader = std::thread::spawn(move || {
-        if let Some(pipe) = err_pipe {
-            drain_pipe(pipe, &err_tx);
-        }
-    });
-    drop(chunk_tx); // only the readers hold senders now, so the channel ends at EOF
+    // The poll loop below folds the output's chunks in arrival order
+    // ([`PipeOutput`]) and streams the running cell through `on_output`.
+    let chunk_rx = crate::subprocess::read_output(&mut child);
 
-    let mut output = PipeOutput::new(cap);
+    let mut output = PipeOutput::new(TOOL_OUTPUT_MAX_BYTES);
     let start = Instant::now();
     let mut timed_out = false;
     let status = loop {
@@ -462,15 +441,15 @@ fn run_piped(
         if cancel.is_cancelled() {
             crate::subprocess::kill_process_group(&mut child);
             // The interrupt path owns the UI; return a terse outcome (the loop
-            // discards it — the channel is already swapped). The group kill has
-            // reaped any straggler, so the detached readers finish on their own.
+            // discards it — the channel is already swapped). The readers end
+            // with the command.
             return ToolOutcome::error("Interrupted by user")
                 .with_error_kind(crate::stream::ToolErrorKind::Interrupted);
         }
         // Ctrl+B — or the model's own `wait` passing: hand the run off to
         // the background registry mid-flight. It replays what we already read
-        // (as read) and keeps streaming from our pipe channel; the detached
-        // reader threads keep feeding it and exit at EOF on their own. A
+        // (as read) and keeps streaming from our pipe channel, which the
+        // reader threads keep feeding. A
         // subagent's executor never consumes the Ctrl+B latch — that targets
         // the main turn's command (or its agent group's wait loop), not
         // whatever bash a subagent happens to be running concurrently.
@@ -549,21 +528,15 @@ fn run_piped(
             }
         }
     };
-    // Even on a clean exit, reap any process the command backgrounded — it holds
-    // the pipe open, so joining the readers below would otherwise block on it.
-    // The model is told when there was one (`server &`): it would otherwise go
-    // looking for what it started (docs/tools/bash-tools.md).
-    let stranded = !timed_out && crate::subprocess::group_outlives(&child);
-    crate::subprocess::kill_process_group(&mut child);
-    // Drain what the readers still hold until they end at EOF — before the
-    // joins, since a reader can be waiting for room in the channel — then
-    // settle the line still being drawn (never newline-terminated) so
-    // `on_output` has seen it all.
-    while let Ok(chunk) = chunk_rx.recv() {
-        output.absorb(&chunk, on_output);
-    }
-    let _ = out_reader.join();
-    let _ = err_reader.join();
+    // Even on a clean exit, reap any process the command backgrounded: it
+    // stops with the command. The model is told when there was one (`server
+    // &`): it would otherwise go looking for what it started
+    // (docs/tools/bash-tools.md).
+    let stranded = crate::subprocess::kill_process_group(&mut child) && !timed_out;
+    // Take what the readers have not handed over yet, then settle the line
+    // still being drawn (never newline-terminated) so `on_output` has seen it
+    // all.
+    crate::subprocess::rest_of_output(chunk_rx, |chunk| output.absorb(chunk, on_output));
     let combined = output.finish(on_output);
 
     if timed_out {
@@ -625,8 +598,9 @@ fn run_tty(
     use crate::pty::session::WaitEnd;
     use crate::pty::settle::{Settle, WaitKind};
     let background = args.background();
+    let command = args.command();
     let launch = match registry.launch_tty(
-        args.command(),
+        &command,
         args.description.clone(),
         origin.cloned(),
         background,
@@ -670,11 +644,8 @@ fn run_tty(
         WaitEnd::Settled(Settle::Exited) => {
             let code = io.exit().flatten();
             let report = io.look(&task.id, Status::Exited(code));
-            // A process the command left running (`server & …`), stopped with
-            // it: the model is told how to keep one running.
-            let context = io
-                .stranded()
-                .then(|| format!("{}\n\n{}", report.trim_end(), tools::REAPED_NOTE));
+            let context = super::left_behind::note(&command, io.stranded())
+                .map(|note| format!("{}\n\n{note}", report.trim_end()));
             ToolOutcome {
                 ok: code == Some(0),
                 context,
@@ -699,10 +670,25 @@ fn run_tty(
             ToolOutcome::ok(report).with_context(context)
         }
     };
-    if let Some(observed) = io.end_wait() {
-        registry.finalize(&task.id, observed);
-    }
+    registry.leave(&task.id, &io);
     Some(outcome)
+}
+
+/// What the model is told of the end of a session a call finds over, beyond
+/// its exit code: who stopped it, or else what its `command` left behind
+/// (`left_behind::note`).
+fn ended_note(
+    stopper: Option<crate::background::Stopper>,
+    io: &crate::pty::session::SessionIo,
+    command: &str,
+) -> Option<&'static str> {
+    use crate::background::Stopper;
+    use crate::pty::report::{AGENT_STOPPED_NOTE, USER_STOPPED_NOTE};
+    match stopper {
+        Some(Stopper::User) => Some(USER_STOPPED_NOTE),
+        Some(Stopper::Agent) => Some(AGENT_STOPPED_NOTE),
+        None => super::left_behind::note(command, io.stranded()),
+    }
 }
 
 /// One call to a running session, whichever tool made it
@@ -790,12 +776,25 @@ fn run_session(
         ));
     };
     let id = call.id.trim();
-    let Some(session) = registry.session(id) else {
+    let caller = origin.map(|origin| origin.agent_id.as_str());
+    // The header names the command the call goes to
+    // (docs/tools/interactive-shell.md).
+    let title = |command: &str| {
+        tools::session_title(
+            command,
+            call.input.as_deref(),
+            call.kill && call.input.is_some(),
+        )
+    };
+    // A waiter from here on, before anything is done to the session: its exit
+    // is this call's to report, be it the command's own or brought about by
+    // what the call does — typing `exit`, a kill (`pty::session`).
+    let Some(session) = registry.join(id, caller) else {
         // Ended while the model was writing this call, before any note could
         // tell it: the call reports the exit, and that note is not owed.
-        let caller = origin.map(|origin| origin.agent_id.as_str());
         if let Some(exit) = registry.claim_exit(id, caller) {
-            return claimed_exit_report(&call, id, &exit, on_output);
+            on_output(ToolProgress::Title(&title(&exit.command)));
+            return exit_report(&call, id, &exit);
         }
         let ended = registry.ended(id);
         return ToolOutcome::error(unknown_session_text(
@@ -804,7 +803,7 @@ fn run_session(
             ended.as_ref().map(|ended| (ended, caller)),
         ));
     };
-    let io = session.io;
+    let io = &session.io;
     let mut parts = parse_input(call.input.as_deref().unwrap_or_default());
     // A key named alone with its brackets forgotten (`F3`, `Esc`) is that
     // key to a full-screen program, which reads every keystroke as a command
@@ -844,15 +843,35 @@ fn run_session(
             return ToolOutcome::error(refusal);
         }
     }
-    // The header names the command the keys go to
-    // (docs/tools/interactive-shell.md).
-    on_output(ToolProgress::Title(&tools::session_title(
-        &session.command,
-        call.input.as_deref(),
-        call.kill && call.input.is_some(),
-    )));
+    on_output(ToolProgress::Title(&title(&session.command)));
     let on_output =
         &mut |settled: &str, live: &str| on_output(ToolProgress::Screen { settled, live });
+    let cancelled = || cancel.is_cancelled();
+    // The report says that the session is over, and so owes the caller no
+    // note of it — unless the user interrupted the call, whose answer no
+    // model then reads (docs/tools/bash-tools.md *One notice per exit*).
+    let tell_exit = || {
+        if !cancelled() {
+            session.tell_exit();
+        }
+    };
+    // It exited before the call has done a thing to it, and the call reports
+    // that, as one that finds it gone does.
+    let over = || {
+        let exit = crate::background::ClaimedExit {
+            io: std::sync::Arc::clone(io),
+            command: session.command.clone(),
+            code: io.exit()?,
+            stopper: registry.stopper(id),
+        };
+        let report = exit_report(&call, id, &exit);
+        tell_exit();
+        registry.retract_shell_notices(id, caller);
+        Some(report)
+    };
+    if let Some(report) = over() {
+        return report;
+    }
     if !parts.is_empty() && !io.is_tty() && !is_interrupt(&parts) {
         return ToolOutcome::error(format!(
             "session {id} has no terminal to type into — it runs on a pipe (its stdin is \
@@ -860,11 +879,7 @@ fn run_session(
              or stop it with bashkill"
         ));
     }
-    // A waiter before anything is done to the session, so an exit the call
-    // causes — typing `exit`, a kill — is this call's to report
-    // (`pty::session`).
-    let since = io.begin_wait();
-    let cancelled = || cancel.is_cancelled();
+    let since = io.mark();
     // Ctrl+B on a waiting call just ends the wait — the session is already
     // in the background; only the main turn's call answers the latch.
     if origin.is_none() {
@@ -872,8 +887,10 @@ fn run_session(
     }
     let handoff = || origin.is_none() && registry.take_background_request();
     let end = if parts.is_empty() {
-        // A bare kill has nothing to wait for before it; a bare wait waits.
+        // A bare kill has nothing to wait for before it; a bare wait waits —
+        // from where the session stands now, not where it was last seen.
         (!call.kill).then(|| {
+            registry.look_again(Some(id));
             io.wait(
                 WaitKind::Wait,
                 since,
@@ -892,10 +909,7 @@ fn run_session(
             modes.reader = registry.reader(id);
             let chunks = encode(&parts, modes);
             if let Err(err) = registry.send_input(id, chunks) {
-                if let Some(observed) = io.end_wait() {
-                    registry.finalize(id, observed);
-                }
-                return ToolOutcome::error(err);
+                return over().unwrap_or_else(|| ToolOutcome::error(err));
             }
         } else {
             #[cfg(unix)]
@@ -928,34 +942,39 @@ fn run_session(
     // not carried out: the program is waiting on the model, not done.
     let typed = !parts.is_empty();
     let spare = call.kill && typed && at_prompt;
+    let interrupted = || {
+        ToolOutcome::error("Interrupted by user")
+            .with_error_kind(crate::stream::ToolErrorKind::Interrupted)
+    };
     let status = match end {
-        Some(WaitEnd::Cancelled) => {
-            if let Some(observed) = io.end_wait() {
-                registry.finalize(id, observed);
-            }
-            return ToolOutcome::error("Interrupted by user")
-                .with_error_kind(crate::stream::ToolErrorKind::Interrupted);
-        }
+        Some(WaitEnd::Cancelled) => return interrupted(),
         Some(WaitEnd::Settled(Settle::Exited)) => Status::Exited(io.exit().flatten()),
         _ if call.kill && !spare => {
-            stop_session(registry, id, &io, &cancelled, on_output);
+            stop_session(registry, id, io, on_output);
+            if cancelled() {
+                return interrupted();
+            }
             Status::Stopped
         }
         _ => Status::Running { waiting },
     };
     let report = io.look(id, status);
+    if !matches!(status, Status::Running { .. }) {
+        tell_exit();
+    }
     // The look showed the model whatever the session was asking: a `… is
     // waiting for input` note still on the board would only reach it after
     // this answer. After the look, not before it — a note the loop posts
     // later finds the prompt seen and is not posted at all
     // (docs/tools/bash-tools.md *One notice per exit*).
-    registry.retract_shell_notices(id, origin.map(|origin| origin.agent_id.as_str()));
+    registry.retract_shell_notices(id, caller);
     // What the model is told beyond the report — never the cell, which shows
     // what happened (its state row says where the session stands).
     let note = match status {
         Status::Running { .. } if spare => Some(NOT_KILLED_NOTE),
         Status::Running { .. } if matches!(end, Some(WaitEnd::Handoff)) => Some(WAIT_ENDED_NOTE),
         Status::Running { .. } if call.input.as_deref() == Some("") => Some(EMPTY_INPUT_NOTE),
+        Status::Exited(_) => ended_note(registry.stopper(id), io, &session.command),
         // Typed text without its Enter, still sitting on the line being
         // edited: a terminal in line mode holds it for the program, and a
         // line editor (a REPL's readline, in raw mode) shows it echoed at its
@@ -976,9 +995,6 @@ fn run_session(
         .chain((!dropped.is_empty()).then(|| dropped_codes_note(&dropped)))
         .chain(note.map(str::to_string))
         .collect();
-    if let Some(observed) = io.end_wait() {
-        registry.finalize(id, observed);
-    }
     ToolOutcome {
         ok: !matches!(status, Status::Exited(code) if code != Some(0)),
         context: (!notes.is_empty()).then(|| format!("{report}\n{}", notes.join("\n"))),
@@ -991,31 +1007,19 @@ fn run_session(
     }
 }
 
-/// A call to a session that exited before it could act — the session ended
-/// while the model was writing the call, so no note had told the model yet
-/// (`docs/tools/bash-tools.md` *One notice per exit*). The look covers the exit, as
-/// a call that saw it happen reports it: what the command printed since the
-/// model's last look under its exit code — and, for the model alone, what
-/// became of the call's own keys or kill, and who stopped the session when
-/// the user did.
-fn claimed_exit_report(
-    call: &SessionCall,
-    id: &str,
-    exit: &crate::background::ClaimedExit,
-    on_output: &mut dyn FnMut(ToolProgress<'_>),
-) -> ToolOutcome {
-    use crate::pty::report::{
-        EXITED_BEFORE_INPUT_NOTE, EXITED_BEFORE_KILL_NOTE, Status, USER_STOPPED_NOTE,
-    };
-    on_output(ToolProgress::Title(&tools::session_title(
-        &exit.command,
-        call.input.as_deref(),
-        call.kill && call.input.is_some(),
-    )));
+/// A call to a session whose `exit` came before it could act — it ended while
+/// the model was writing the call, so no note had told the model yet, or as
+/// the call named it (`docs/tools/bash-tools.md` *One notice per exit*). The look
+/// covers the exit, as a call that saw it happen reports it: what the command
+/// printed since the model's last look under its exit code — and, for the
+/// model alone, who stopped the session, or what the command left behind, and
+/// what became of the call's own keys or kill.
+fn exit_report(call: &SessionCall, id: &str, exit: &crate::background::ClaimedExit) -> ToolOutcome {
+    use crate::pty::report::{EXITED_BEFORE_INPUT_NOTE, EXITED_BEFORE_KILL_NOTE, Status};
     let report = exit.io.look(id, Status::Exited(exit.code));
     let typed = call.input.as_deref().is_some_and(|input| !input.is_empty());
     let notes: Vec<&str> = [
-        exit.killed.then_some(USER_STOPPED_NOTE),
+        ended_note(exit.stopper, &exit.io, &exit.command),
         typed.then_some(EXITED_BEFORE_INPUT_NOTE),
         (call.kill && !typed).then_some(EXITED_BEFORE_KILL_NOTE),
     ]
@@ -1032,47 +1036,56 @@ fn claimed_exit_report(
 
 /// How long a stop gives the command to end by itself (`docs/tools/bash-tools.md`):
 /// half after the `SIGINT` a person's Ctrl+C sends, half after the `SIGTERM`
-/// every daemon handles, before whatever is left is killed. A `docker compose
+/// every daemon handles, before its terminal is hung up. A `docker compose
 /// up` stopped with `SIGKILL` alone leaves its containers running.
 pub const KILL_GRACE: Duration = Duration::from_secs(2);
 
+/// How long the `SIGHUP` of a closing terminal gets, sent to what ignored the
+/// two before it. An interactive shell heeds nothing else, and `docker run
+/// -it … bash` passes that on: killed outright, it leaves the container
+/// running. Last, and on its own, because a Go program dies of one where it
+/// stands — `docker compose` halfway through stopping its containers.
+#[cfg(unix)]
+const HANGUP_GRACE: Duration = Duration::from_millis(500);
+
 /// Stop a session the way a person would, then make sure
 /// (`docs/tools/bash-tools.md`): `SIGINT` to everything in it, then `SIGTERM`, each
-/// given half of [`KILL_GRACE`] to end it — a program still waiting at a
-/// prompt after one gets the next at once — and `SIGKILL` for whatever is
-/// left, the session's whole process tree included.
+/// given half of [`KILL_GRACE`] to end it, then the `SIGHUP` a closed terminal
+/// sends — a program seen waiting at a prompt after one, winding nothing down,
+/// gets the next half a second later (`WaitKind::Stop`) — and `SIGKILL` for
+/// whatever is left, the session's whole process tree included.
+///
+/// Esc does not cut it short: the program has had its signal, and one rushed
+/// through the rest of them loses the time it needs to clean up.
 fn stop_session(
     registry: &BackgroundRegistry,
     id: &str,
     io: &crate::pty::session::SessionIo,
-    cancelled: &dyn Fn() -> bool,
     on_output: &mut dyn FnMut(&str, &str),
 ) {
     use crate::pty::settle::WaitKind;
     #[cfg(unix)]
     use crate::pty::{session::WaitEnd, settle::Settle};
     let never = || false;
+    registry.stopping(id);
     #[cfg(unix)]
-    for signal in ["INT", "TERM"] {
+    for (signal, grace) in [
+        ("INT", KILL_GRACE / 2),
+        ("TERM", KILL_GRACE / 2),
+        ("HUP", HANGUP_GRACE),
+    ] {
         registry.signal(id, signal);
-        let end = io.wait(
-            WaitKind::Wait,
-            io.mark(),
-            KILL_GRACE / 2,
-            cancelled,
-            &never,
-            on_output,
-        );
+        let end = io.wait(WaitKind::Stop, io.mark(), grace, &never, &never, on_output);
         if end == WaitEnd::Settled(Settle::Exited) {
             return;
         }
     }
     registry.kill(id);
     let _ = io.wait(
-        WaitKind::Wait,
+        WaitKind::Killed,
         io.mark(),
         SESSION_STOP_WAIT,
-        cancelled,
+        &never,
         &never,
         on_output,
     );
@@ -1086,7 +1099,10 @@ const SESSION_STOP_WAIT: Duration = Duration::from_secs(3);
 /// that lost an id to a `/compact` or a `/resume` finds it without guessing.
 fn run_list(background: Option<&BackgroundRegistry>) -> ToolOutcome {
     let running = background
-        .map(BackgroundRegistry::running)
+        .map(|registry| {
+            registry.look_again(None);
+            registry.running()
+        })
         .unwrap_or_default();
     ToolOutcome::ok(crate::pty::report::list(&running))
 }
@@ -1098,9 +1114,9 @@ fn run_list(background: Option<&BackgroundRegistry>) -> ToolOutcome {
 /// A session the registry remembers ending (`ended`, with the calling
 /// subagent — `None` for the lead) is said to have ended, and how: its final
 /// output was already reported when the note was the caller's to read, or a
-/// report covered the exit; otherwise the session is another conversation's,
-/// which its exit is reported to. "Already reported or never existed" sent a
-/// model looking for an output it had never been shown
+/// call of its own reported the exit; otherwise the session is another
+/// conversation's, which its exit is reported to. "Already reported or never
+/// existed" sent a model looking for an output it had never been shown
 /// (`docs/tools/bash-tools.md` *One notice per exit*).
 fn unknown_session_text(
     id: &str,
@@ -1122,14 +1138,8 @@ fn unknown_session_text(
     }
     let head = match ended {
         Some((ended, caller)) => {
-            // The registry's kill under a watching call may have been the
-            // model's own `bashkill`: stopped, not by whom.
-            let outcome = if ended.killed && ended.observed {
-                "was stopped".to_string()
-            } else {
-                crate::background::exit_outcome(ended.code, ended.killed)
-            };
-            if ended.observed || ended.reader.as_deref() == caller {
+            let outcome = crate::background::exit_outcome(ended.code, ended.stopper);
+            if ended.reported_to(caller) {
                 format!(
                     "Session {id} is no longer running — it {outcome}, and its final output \
                      was already reported."
@@ -1159,26 +1169,6 @@ fn unknown_session_text(
         .map(|(id, command)| format!("{id} ({command})"))
         .collect();
     format!("{head} Running sessions: {}.", list.join(", "))
-}
-
-/// Read `pipe` to EOF in chunks, forwarding each raw chunk over `tx` so the
-/// caller can merge and stream it. Draining to EOF (rather than stopping at a
-/// cap) keeps a chatty command from blocking on a full pipe; the caller bounds
-/// what it *retains*. Stops early if the receiver has hung up.
-fn drain_pipe(mut pipe: impl Read, tx: &mpsc::SyncSender<Vec<u8>>) {
-    let mut chunk = vec![0u8; 64 * 1024];
-    loop {
-        match pipe.read(&mut chunk) {
-            Ok(0) => break, // EOF
-            Ok(n) => {
-                if tx.send(chunk[..n].to_vec()).is_err() {
-                    break; // receiver gone — stop draining
-                }
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(_) => break,
-        }
-    }
 }
 
 /// How often a plain command's running cell is sent its output while it
@@ -1222,7 +1212,7 @@ struct PipeOutput {
 impl PipeOutput {
     fn new(cap: usize) -> Self {
         Self {
-            fold: crate::pty::fold::Fold::with_line_cap(cap),
+            fold: crate::pty::fold::Fold::new(),
             kept: crate::pty::fold::HeadTail::new(),
             pending: String::new(),
             streamed: 0,
@@ -1934,6 +1924,52 @@ os.write(1, b"\n")'"#;
         assert!(
             !out.truncated,
             "the marker is in the text, not a trailing `…`"
+        );
+    }
+
+    /// One line longer than all the model is given, then another.
+    #[cfg(unix)]
+    const LONG_LINE: &str = "seq 1 40000 | tr '\\n' ,; echo; echo after";
+
+    /// What [`LONG_LINE`] prints.
+    #[cfg(unix)]
+    fn long_line() -> String {
+        let line: String = (1..=40_000).map(|n| format!("{n},")).collect();
+        line + "\nafter\n"
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_plain_commands_long_line_keeps_both_ends_and_says_so() {
+        // A one-line JSON file, a minified bundle: past the cap its end was
+        // dropped without a word, and a short line after it left nothing of
+        // the line at all (docs/tools/bash-tools.md).
+        let mut cell = LiveCell::default();
+        let out = RealToolExecutor::new().execute(
+            &call(
+                "bash",
+                &serde_json::json!({ "command": LONG_LINE }).to_string(),
+            ),
+            &CancelToken::new(),
+            &mut |progress| cell.take(progress),
+        );
+        assert!(out.output.starts_with("Exit code: 0\n1,2,3,"));
+        let (start, end) = out
+            .output
+            .split_once(" characters omitted]\n")
+            .expect("the cut is marked");
+        assert!(end.ends_with(",39999,40000,\nafter\n"));
+        let (start, omitted) = start.rsplit_once("\n[… ").expect("the mark opens");
+        let start = start.strip_prefix("Exit code: 0\n").expect("the frame");
+        let whole = long_line();
+        assert!(whole.starts_with(start) && whole.ends_with(end));
+        assert_eq!(
+            start.len() + omitted.parse::<usize>().expect("a count") + end.len(),
+            whole.len()
+        );
+        assert!(
+            whole.starts_with(&cell.view),
+            "the running cell showed the line as one line"
         );
     }
 
@@ -3160,6 +3196,29 @@ os.write(1, b"\n")'"#;
 
     #[cfg(unix)]
     #[test]
+    fn a_long_line_in_a_terminal_is_whole_in_the_log_its_cut_names() {
+        // The report named a file for the rest of the line, and the file
+        // held its first 8,192 columns.
+        let (registry, _rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry);
+        let out = exec_with(
+            &executor,
+            "bash",
+            &serde_json::json!({ "command": LONG_LINE }).to_string(),
+        );
+        assert!(out.output.starts_with("Exit code: 0\n1,2,3,"));
+        assert!(out.output.ends_with(",39999,40000,\nafter\n"));
+        let log = out
+            .output
+            .split_once(" characters omitted — the full output is in ")
+            .and_then(|(_, rest)| rest.split_once("]\n"))
+            .map(|(log, _)| log)
+            .expect("the cut names the log");
+        assert!(std::fs::read_to_string(log).expect("the log") == long_line());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_trailing_ampersand_starts_the_command_in_the_background() {
         let (registry, _rx) = test_registry();
         let executor = RealToolExecutor::new().with_background(registry.clone());
@@ -3193,6 +3252,90 @@ os.write(1, b"\n")'"#;
             listed.output
         );
         registry.kill_all();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_list_and_a_look_say_where_a_quiet_session_stands_now() {
+        use crate::pty::probe::Probe;
+        // Nobody waits on a background session, and its monitor asks what it
+        // is doing less and less often: a read that shows nothing, or one
+        // that has ended without a word, was told of as the last look had it.
+        for (command, last_seen, waiting) in [
+            ("echo ready; read -r line; echo $line", Probe::Unknown, true),
+            ("echo ready; exec sleep 30", Probe::Reading, false),
+        ] {
+            let (registry, _rx) = test_registry();
+            let executor = RealToolExecutor::new().with_background(registry.clone());
+            let id = exec_with(
+                &executor,
+                "bash",
+                &serde_json::json!({ "command": command, "wait": 0 }).to_string(),
+            )
+            .background
+            .expect("backgrounded");
+            let io = registry.session(&id).expect("running").io;
+            assert!(
+                crate::subprocess::within(Duration::from_secs(10), || io
+                    .screen_text()
+                    .is_some_and(|text| text.contains("ready"))),
+                "{command}: it never began"
+            );
+            // Told of already, and quiet for a while: its monitor leaves it
+            // be.
+            io.look(
+                &id,
+                crate::pty::report::Status::Running {
+                    waiting: crate::pty::report::Waiting::No,
+                },
+            );
+            io.quiet_for(Duration::from_secs(5));
+            io.set_probe(last_seen);
+            let listed = exec_with(&executor, BASH_LIST, "{}");
+            io.set_probe(last_seen);
+            let looked = exec_with(
+                &executor,
+                BASH_WAIT,
+                &serde_json::json!({ "session_id": id, "wait": 0 }).to_string(),
+            );
+            registry.kill_all();
+            for said in [listed.output, looked.output] {
+                assert_eq!(
+                    said.contains("waiting for input"),
+                    waiting,
+                    "{command}: {said}"
+                );
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_password_read_with_no_prompt_is_named_one_and_so_is_the_next() {
+        // `read -s` asks without a word, and its terminal hides what is typed:
+        // nothing on the screen says so, before the answer or after it.
+        let (registry, _rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry.clone());
+        let first = exec_with(
+            &executor,
+            "bash",
+            r#"{"command":"read -s a; read -s b; echo \"$a $b\"","wait":10}"#,
+        );
+        let id = session_of(&first.output);
+        let answer = |input: &str| {
+            exec_with(
+                &executor,
+                BASH_SEND,
+                &serde_json::json!({ "session_id": id, "input": input }).to_string(),
+            )
+        };
+        let second = answer("one<Enter>");
+        let done = answer("two<Enter>");
+        registry.kill_all();
+        for asked in [first.output, second.output] {
+            assert!(asked.contains("waiting for a password"), "{asked}");
+        }
+        assert_eq!(done.output, "Exit code: 0\none two");
     }
 
     #[cfg(unix)]
@@ -3484,6 +3627,115 @@ os.write(1, b"\n")'"#;
         );
     }
 
+    /// What a terminal in line mode keeps of a line until its Enter.
+    #[cfg(unix)]
+    const LINE_HOLDS: usize = if cfg!(target_os = "linux") {
+        4095
+    } else {
+        1023
+    };
+
+    /// The report of the last of `answers`, typed a call each into `command`
+    /// once it reads.
+    #[cfg(unix)]
+    fn typed_into(command: &str, answers: &[String]) -> String {
+        let (registry, _rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry.clone());
+        let launch = serde_json::json!({"command": command, "wait": 10}).to_string();
+        let id = session_of(&exec_with(&executor, "bash", &launch).output);
+        let mut report = String::new();
+        for answer in answers {
+            let send = serde_json::json!({"session_id": id, "input": answer}).to_string();
+            report = exec_with(&executor, BASH_SEND, &send).output;
+        }
+        registry.kill_all();
+        report
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_line_the_terminal_holds_arrives_in_one_read() {
+        // A program may take its answer in one read and look no further, as
+        // Node's `once('data')` does: a line that fits must not be parted.
+        let line = "x".repeat(LINE_HOLDS);
+        let read = format!("{}", LINE_HOLDS + 1);
+        for answers in [
+            vec![format!("{line}\n")],
+            vec![format!("{line}<Enter>")],
+            vec!["x".repeat(LINE_HOLDS - 100), "x".repeat(100) + "<Enter>"],
+        ] {
+            let report = typed_into(
+                "printf 'Token: '; dd bs=65536 count=1 2>/dev/null | wc -c",
+                &answers,
+            );
+            assert!(
+                report.lines().any(|line| line.trim() == read),
+                "{}",
+                &report[report.len().saturating_sub(200)..]
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_line_longer_than_the_terminal_holds_arrives_whole() {
+        // In line mode a terminal drops what a line holds past 4,095 bytes
+        // (1,023 on macOS): a token or a one-line JSON typed at a prompt
+        // reached the program cut, and nobody was told.
+        let shell = "printf 'Token: '; read -r x; echo; echo \"got ${#x} ${x: -6}\"";
+        // A byte at a time, as Python's `input()` and zsh's `read` do: the
+        // end of the input is wherever a read comes back empty.
+        let bytes = "printf 'Token: '; x=$(dd bs=1 count=10001 2>/dev/null); echo; \
+                     echo \"got ${#x} ${x: -6}\"";
+        for (setup, reader) in [
+            ("", shell),
+            ("", bytes),
+            // A terminal with no end-of-file character to hand a line over.
+            ("stty eof undef; ", shell),
+            ("stty eof undef; ", bytes),
+        ] {
+            let line = format!("{}-final\n", "x".repeat(9_994));
+            let command = format!("{setup}{reader}");
+            let report = typed_into(&command, std::slice::from_ref(&line));
+            assert!(
+                report.contains("got 10000 -final"),
+                "{command}: {}",
+                &report[report.len().saturating_sub(200)..]
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_line_typed_in_two_calls_counts_what_the_first_left_on_it() {
+        let half = "x".repeat(LINE_HOLDS - 100);
+        let report = typed_into(
+            "printf 'Token: '; read -r x; echo; echo \"got ${#x} ${x: -6}\"",
+            &[half.clone(), format!("{half}-final\n")],
+        );
+        let whole = format!("got {} -final", 2 * half.len() + 6);
+        assert!(
+            report.contains(&whole),
+            "{whole}: {}",
+            &report[report.len().saturating_sub(200)..]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_long_line_leaves_the_terminals_settings_as_they_were() {
+        let report = typed_into(
+            "stty eof undef; before=$(stty -g); printf 'Token: '; read -r x; echo; \
+             [ \"$(stty -g)\" = \"$before\" ] && echo \"${#x}, unchanged\"",
+            &[format!("{}\n", "x".repeat(3 * LINE_HOLDS))],
+        );
+        assert!(
+            report.contains(&format!("{}, unchanged", 3 * LINE_HOLDS)),
+            "{}",
+            &report[report.len().saturating_sub(200)..]
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn kill_asks_the_command_to_stop_before_it_insists() {
@@ -3543,6 +3795,73 @@ os.write(1, b"\n")'"#;
         );
         assert!(registry.session(&id).is_none(), "gone");
         registry.kill_all();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_kill_hangs_up_on_what_heeds_nothing_else() {
+        // An interactive shell ignores SIGINT and SIGTERM and ends when its
+        // terminal goes: `docker run -it … bash` killed outright leaves its
+        // container running.
+        let (registry, _rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry.clone());
+        let marker = temp_path("hung-up");
+        std::fs::remove_file(&marker).ok();
+        let command = format!(
+            "trap '' INT TERM; trap 'echo hung up > {}; exit 0' HUP; echo up; \
+             while :; do sleep 0.1; done",
+            marker.display()
+        );
+        let out = exec_with(
+            &executor,
+            "bash",
+            &serde_json::json!({"command": command, "wait": 0}).to_string(),
+        );
+        let id = out.background.clone().expect("backgrounded");
+        std::thread::sleep(Duration::from_millis(400));
+        let stopped = exec_with(
+            &executor,
+            BASH_KILL,
+            &serde_json::json!({"session_id": id}).to_string(),
+        );
+        assert!(
+            stopped.output.starts_with("Stopped (session"),
+            "{}",
+            stopped.output
+        );
+        assert_eq!(
+            std::fs::read_to_string(&marker).unwrap_or_default().trim(),
+            "hung up",
+            "the hangup reached it"
+        );
+        std::fs::remove_file(&marker).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_back_at_its_prompt_is_not_given_the_whole_grace() {
+        // It took the Ctrl+C for a cancelled line and prompts again: nothing
+        // is winding down, so the next signal need not wait.
+        let (registry, _rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry.clone());
+        let out = exec_with(
+            &executor,
+            "bash",
+            r#"{"command":"bash --norc --noprofile -i","wait":10}"#,
+        );
+        let id = session_of(&out.output);
+        let started = std::time::Instant::now();
+        let stopped = exec_with(
+            &executor,
+            BASH_KILL,
+            &serde_json::json!({"session_id": id}).to_string(),
+        );
+        assert!(started.elapsed() < KILL_GRACE, "{:?}", started.elapsed());
+        assert!(
+            stopped.output.starts_with("Stopped (session"),
+            "{}",
+            stopped.output
+        );
     }
 
     #[cfg(unix)]
@@ -4634,6 +4953,31 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
         registry.kill_all();
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_command_too_long_to_start_says_how_to_run_it() {
+        // Linux takes 128 KB in one argument. `Argument list too long (os
+        // error 7)` names a list the model never wrote.
+        let (registry, _rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry);
+        let command = format!("cat > /dev/null <<'EOF'\n{}\nEOF", "x".repeat(140_000));
+        for wait in [1, 0] {
+            let out = exec_with(
+                &executor,
+                "bash",
+                &serde_json::json!({"command": command, "wait": wait}).to_string(),
+            );
+            assert!(!out.ok);
+            assert_eq!(
+                out.output,
+                "failed to run command: it is 137 KB long, more than the system lets one \
+                 command be. Put the text in a file with the write tool, and have the \
+                 command read it.",
+                "wait {wait}"
+            );
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_process_left_running_with_an_ampersand_is_named_to_the_model() {
@@ -4659,8 +5003,36 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
             out.context_text(),
             format!("Exit code: 0\nstarted\n\n{}", tools::REAPED_NOTE)
         );
+        // The terminal's hangup usually ends the job before anyone can look,
+        // and the command's own words still say there was one.
+        let server = r#"{"command":"sleep 30 & sleep 0.1; echo up"}"#;
+        let out = exec_with(&executor, "bash", server);
+        assert_eq!(
+            out.context_text(),
+            format!("Exit code: 0\nup\n\n{}", tools::REAPED_NOTE)
+        );
+        // The same from a later call, when that is the one to see the exit.
+        let asking = r#"{"command":"sleep 30 & read -p 'Go? ' x; echo went","wait":10}"#;
+        let id = session_of(&exec_with(&executor, "bash", asking).output);
+        let out = exec_with(
+            &executor,
+            BASH_SEND,
+            &serde_json::json!({"session_id": id, "input": "y\n"}).to_string(),
+        );
+        assert!(out.output.starts_with("Exit code: 0"), "{}", out.output);
+        assert!(
+            out.context_text().ends_with(tools::REAPED_NOTE),
+            "{}",
+            out.context_text()
+        );
         // Nothing left behind, nothing said — a pipeline included.
-        for command in ["echo done", "yes | head -n 1", "sleep 0.1"] {
+        for command in [
+            "echo done",
+            "yes | head -n 1",
+            "sleep 0.1",
+            "sleep 0.1 & wait",
+            "echo 'a & b' 2>&1",
+        ] {
             let out = exec_with(
                 &executor,
                 "bash",
@@ -4668,6 +5040,102 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
             );
             assert_eq!(out.context, None, "{command}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn output_sent_through_a_substitution_is_said_to_be_cut_off() {
+        // The shell does not wait for what a `>(…)` runs, and the terminal's
+        // hangup stops that with it: `make > >(tee log)` came back empty, the
+        // log too, and the model was left to wonder.
+        let (registry, _rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry);
+        let run = |command: &str| {
+            let args = serde_json::json!({ "command": command }).to_string();
+            exec_with(&executor, "bash", &args)
+        };
+        let out = run("echo hi > >(cat); exit 3");
+        assert!(out.output.starts_with("Exit code: 3\n"), "{}", out.output);
+        assert_eq!(
+            out.context,
+            Some(format!(
+                "{}\n\n{}",
+                out.output.trim_end(),
+                tools::SUBSTITUTION_NOTE
+            ))
+        );
+        assert_eq!(run("echo hi | cat").context, None);
+        // Both left behind: a server that is gone matters more.
+        assert!(
+            run("sleep 30 & echo hi > >(cat)")
+                .context_text()
+                .ends_with(tools::REAPED_NOTE)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_call_that_finds_the_command_over_names_the_job_left_behind() {
+        // As the call that sees it end does: the model's server is just as
+        // gone when the command ended a moment before the call.
+        let (registry, mut rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry);
+        let launched = exec_with(
+            &executor,
+            "bash",
+            r#"{"command":"sleep 30 & sleep 0.1; echo up","wait":0}"#,
+        );
+        let id = launched.background.expect("backgrounded");
+        wait_for_unread_exit(&mut rx, &id);
+        let out = exec_with(
+            &executor,
+            BASH_WAIT,
+            &serde_json::json!({ "session_id": id }).to_string(),
+        );
+        assert_eq!(out.output, "Exit code: 0\nup\n");
+        assert_eq!(
+            out.context_text(),
+            format!("Exit code: 0\nup\n\n{}", tools::REAPED_NOTE)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_wait_on_a_session_the_user_stops_says_who_stopped_it() {
+        // `x` in the ↓ manager while the model waits on it. A command that a
+        // signal killed, and no more said, reads as a crash: something to
+        // start again.
+        let (registry, _rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry.clone());
+        let id = exec_with(&executor, "bash", r#"{"command":"sleep 30","wait":0}"#)
+            .background
+            .expect("backgrounded");
+        let io = registry.session(&id).expect("running").io;
+        let out = std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| {
+                let args = serde_json::json!({ "session_id": id, "wait": 20 });
+                exec_with(&executor, BASH_WAIT, &args.to_string())
+            });
+            assert!(
+                crate::subprocess::within(Duration::from_secs(10), || io
+                    .unwatched_quiet()
+                    .is_none()),
+                "the call never began to wait"
+            );
+            registry.kill(&id);
+            waiting.join().expect("the wait returns")
+        });
+        assert!(
+            out.output.starts_with("Exit code: killed by signal\n"),
+            "{}",
+            out.output
+        );
+        assert!(
+            out.context_text()
+                .ends_with(crate::pty::report::USER_STOPPED_NOTE),
+            "{}",
+            out.context_text()
+        );
     }
 
     #[cfg(unix)]
@@ -4819,6 +5287,77 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
 
     #[cfg(unix)]
     #[test]
+    fn a_session_that_ends_as_a_call_names_it_is_reported_by_that_call_alone() {
+        use crate::pty::report::{EXITED_BEFORE_INPUT_NOTE, EXITED_BEFORE_KILL_NOTE};
+        // The command exits once the call has found its session and before it
+        // has done a thing to it — here, as the call's header is drawn. No
+        // call was waiting then, so the exit was told of by a note as well;
+        // keys were refused as if the session had never been, and a kill said
+        // it had stopped what had ended by itself.
+        for (tool, extra, note) in [
+            (BASH_WAIT, None, None),
+            (BASH_SEND, Some("on<Enter>"), Some(EXITED_BEFORE_INPUT_NOTE)),
+            (BASH_KILL, None, Some(EXITED_BEFORE_KILL_NOTE)),
+        ] {
+            let dir = tempfile::tempdir().expect("a temp dir");
+            let go = dir.path().join("go");
+            let (registry, mut rx) = test_registry();
+            let executor = RealToolExecutor::new().with_background(registry.clone());
+            let command = format!(
+                "until [ -e {} ]; do sleep 0.01; done; echo bye; exit 3",
+                go.display()
+            );
+            let id = exec_with(
+                &executor,
+                "bash",
+                &serde_json::json!({ "command": command, "wait": 0 }).to_string(),
+            )
+            .background
+            .expect("backgrounded");
+            let io = registry.session(&id).expect("running").io;
+            let mut args = serde_json::json!({ "session_id": id });
+            if let Some(input) = extra {
+                args["input"] = input.into();
+            }
+            let out = executor.execute(
+                &call(tool, &args.to_string()),
+                &CancelToken::new(),
+                &mut |progress| {
+                    if matches!(progress, ToolProgress::Title(_)) {
+                        std::fs::write(&go, "").expect("lets it go");
+                        let deadline = Instant::now() + Duration::from_secs(10);
+                        while io.exit().is_none() {
+                            assert!(Instant::now() < deadline, "{tool}: it never exited");
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                    }
+                },
+            );
+            assert_eq!(out.output, "Exit code: 3\nbye\n", "{tool}");
+            assert_eq!(out.exit_code, Some(3), "{tool}");
+            assert_eq!(
+                out.context,
+                note.map(|note| format!("Exit code: 3\nbye\n\n{note}")),
+                "{tool}"
+            );
+            assert!(registry.session(&id).is_none(), "{tool}: it is over");
+            assert!(
+                registry.claim_exit(&id, None).is_none(),
+                "{tool}: the call reported the exit, and nothing of it is owed"
+            );
+            let exits: Vec<bool> = events_within(&mut rx, Duration::from_millis(200))
+                .iter()
+                .filter_map(|event| match event {
+                    crate::background::BgEvent::Exited { observed, .. } => Some(*observed),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(exits, [true], "{tool}: one exit, seen by the call");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_subagents_call_into_its_session_that_just_ended_reports_its_exit() {
         // The same race inside a subagent: its shell's note went to the
         // subagent's own queue, unread, so its call claims the exit there
@@ -4882,6 +5421,250 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
         assert!(
             told.contains(crate::pty::report::EXITED_BEFORE_KILL_NOTE),
             "{told}"
+        );
+    }
+
+    /// The `observed` of every exit event of `id`'s that arrives within
+    /// `window`.
+    #[cfg(unix)]
+    fn exits_of(
+        rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::background::BgEvent>,
+        id: &str,
+        window: Duration,
+    ) -> Vec<bool> {
+        events_within(rx, window)
+            .into_iter()
+            .filter_map(|event| match event {
+                crate::background::BgEvent::Exited {
+                    id: exited,
+                    observed,
+                    ..
+                } if exited == id => Some(observed),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The tools as a subagent runs them, over the lead's `registry`.
+    #[cfg(unix)]
+    fn subagent_executor(registry: &BackgroundRegistry, agent: &str) -> RealToolExecutor {
+        RealToolExecutor::new()
+            .with_background(registry.clone())
+            .with_background_origin(crate::background::BgOrigin {
+                agent_id: agent.to_string(),
+                agent_type: crate::agents::GENERAL_PURPOSE.to_string(),
+            })
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_kill_of_a_program_that_heeds_no_signal_reports_its_exit_once() {
+        // It sits at a prompt through all three signals, so each wait ends on
+        // the prompt — and so did the one after the `SIGKILL`, before the
+        // exit was in. The report said `Stopped`, and then the exit was told
+        // of again, in a turn of its own.
+        let (registry, mut rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry.clone());
+        let launched = exec_with(
+            &executor,
+            "bash",
+            r#"{"command":"trap '' INT TERM HUP; read -r -p 'Name? ' name","wait":0}"#,
+        );
+        let id = launched.background.expect("backgrounded");
+        let io = registry.session(&id).expect("running").io;
+        assert!(
+            crate::subprocess::within(Duration::from_secs(10), || io
+                .screen_text()
+                .is_some_and(|text| text.contains("Name?"))),
+            "it never asked"
+        );
+        let killed = exec_with(
+            &executor,
+            BASH_KILL,
+            &serde_json::json!({"session_id": id}).to_string(),
+        );
+        assert!(killed.output.starts_with("Stopped"), "{}", killed.output);
+        assert!(io.exit().is_some(), "the report is of a session that ended");
+        assert_eq!(
+            exits_of(&mut rx, &id, Duration::from_secs(1)),
+            [true],
+            "one exit, which the call reported"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_kill_the_user_interrupts_is_carried_out_and_told_of_without_a_turn() {
+        // Esc while `bashkill` waits for a program to clean up: the call is
+        // answered `Interrupted by user` at once, so what it says is read by
+        // nobody. The program still gets its time — cut short, the signals
+        // came one after another and the `SIGKILL` behind them — and its end
+        // is a note. The model asked for it, so the note starts no turn.
+        let done = temp_path("kill-interrupted");
+        let _ = std::fs::remove_file(&done);
+        let (registry, mut rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry.clone());
+        let command = format!(
+            "trap 'sleep 0.5; echo cleaned >{}; exit 0' INT; echo up; while :; do sleep 0.1; done",
+            done.display()
+        );
+        let launched = exec_with(
+            &executor,
+            "bash",
+            &serde_json::json!({"command": command, "wait": 0}).to_string(),
+        );
+        let id = launched.background.expect("backgrounded");
+        let io = registry.session(&id).expect("running").io;
+        assert!(
+            crate::subprocess::within(Duration::from_secs(10), || io
+                .screen_text()
+                .is_some_and(|text| text.contains("up"))),
+            "it never began"
+        );
+        let cancel = CancelToken::new();
+        let killed = std::thread::scope(|scope| {
+            let killing = scope.spawn(|| {
+                let args = serde_json::json!({"session_id": id}).to_string();
+                executor.execute(&call(BASH_KILL, &args), &cancel, &mut |_| {})
+            });
+            std::thread::sleep(Duration::from_millis(100));
+            cancel.cancel();
+            killing.join().expect("the kill returns")
+        });
+        assert_eq!(killed.output, "Interrupted by user");
+        assert_eq!(
+            std::fs::read_to_string(&done).unwrap_or_default(),
+            "cleaned\n",
+            "it had its time to clean up"
+        );
+        let _ = std::fs::remove_file(&done);
+        assert_eq!(
+            exits_of(&mut rx, &id, Duration::from_secs(1)),
+            [false],
+            "one exit, which no model has read of"
+        );
+        registry
+            .post_exit_notice(&id, "[background] note".into(), true)
+            .expect("owed");
+        let notes = registry.take_pending_notices();
+        assert_eq!(notes.len(), 1);
+        assert!(!notes[0].from_model, "it asked for the stop itself");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_exit_another_conversation_saw_is_still_told_to_the_sessions_own() {
+        // `bashlist` names every conversation's sessions, so a subagent can
+        // wait on the lead's build. The subagent's report covered the exit,
+        // and the lead, who waits for the note, was never told.
+        let (registry, mut rx) = test_registry();
+        let lead = RealToolExecutor::new().with_background(registry.clone());
+        let subagent = subagent_executor(&registry, "a1");
+        let launched = exec_with(
+            &lead,
+            "bash",
+            r#"{"command":"sleep 0.5; echo built","wait":0}"#,
+        );
+        let id = launched.background.expect("backgrounded");
+        let args = serde_json::json!({"session_id": id, "wait": 10}).to_string();
+        let seen = exec_with(&subagent, BASH_WAIT, &args);
+        assert!(seen.output.starts_with("Exit code: 0"), "{}", seen.output);
+        assert_eq!(
+            exits_of(&mut rx, &id, Duration::from_millis(300)),
+            [false],
+            "the lead has yet to hear of it"
+        );
+        assert!(
+            registry
+                .post_exit_notice(&id, "[background] note".into(), true)
+                .is_some(),
+            "and is owed its note"
+        );
+        // Each is told what it has: the subagent its own report, the lead
+        // its note, a third neither.
+        assert_eq!(registry.take_pending_notices().len(), 1, "the lead read it");
+        let own = "was already reported";
+        let of_the_lead = "It is not this conversation's session: its exit is reported to the \
+                           main conversation.";
+        for (executor, told) in [
+            (&lead, own),
+            (&subagent, own),
+            (&subagent_executor(&registry, "a2"), of_the_lead),
+        ] {
+            let again = exec_with(executor, BASH_WAIT, &args);
+            assert!(again.output.contains(told), "{}", again.output);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_exit_the_lead_saw_owes_it_no_note_for_a_subagent_that_is_gone() {
+        // The other way round: the lead waited on a subagent's session, and
+        // the subagent is done. Its note would go to the lead instead, who
+        // has it from the call.
+        let (registry, mut rx) = test_registry();
+        let launched = exec_with(
+            &subagent_executor(&registry, "a1"),
+            "bash",
+            r#"{"command":"sleep 0.5; echo built","wait":0}"#,
+        );
+        let id = launched.background.expect("backgrounded");
+        let lead = RealToolExecutor::new().with_background(registry.clone());
+        let seen = exec_with(
+            &lead,
+            BASH_WAIT,
+            &serde_json::json!({"session_id": id, "wait": 10}).to_string(),
+        );
+        assert!(seen.output.starts_with("Exit code: 0"), "{}", seen.output);
+        assert_eq!(
+            exits_of(&mut rx, &id, Duration::from_millis(300)),
+            [false],
+            "a subagent still running would have to be told"
+        );
+        assert_eq!(
+            registry.post_exit_notice(&id, "[background] note".into(), true),
+            None,
+            "the lead has it from its call"
+        );
+        assert!(registry.take_pending_notices().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_wait_on_a_session_another_agent_stops_does_not_blame_the_user() {
+        // Killed by a signal, and by whom: a `bashkill` is no more the user's
+        // `x` than it is a crash.
+        let (registry, _rx) = test_registry();
+        let lead = RealToolExecutor::new().with_background(registry.clone());
+        let id = exec_with(&lead, "bash", r#"{"command":"sleep 30","wait":0}"#)
+            .background
+            .expect("backgrounded");
+        let io = registry.session(&id).expect("running").io;
+        let waited = std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| {
+                let args = serde_json::json!({"session_id": id, "wait": 20});
+                exec_with(&lead, BASH_WAIT, &args.to_string())
+            });
+            assert!(
+                crate::subprocess::within(Duration::from_secs(10), || io
+                    .unwatched_quiet()
+                    .is_none()),
+                "the call never began to wait"
+            );
+            let killed = exec_with(
+                &subagent_executor(&registry, "a1"),
+                BASH_KILL,
+                &serde_json::json!({"session_id": id}).to_string(),
+            );
+            assert!(killed.output.starts_with("Stopped"), "{}", killed.output);
+            waiting.join().expect("the wait returns")
+        });
+        assert!(
+            waited
+                .context_text()
+                .ends_with(crate::pty::report::AGENT_STOPPED_NOTE),
+            "{}",
+            waited.context_text()
         );
     }
 
@@ -5034,9 +5817,9 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
     #[test]
     fn a_session_whose_exit_a_report_covered_says_so() {
         // A `bashwait` reported `Exit code: 0` — no note was owed — so a later
-        // call naming the session is told the output was reported, whoever
-        // asks, and a stop the model's own `bashkill` escalated to is not
-        // blamed on the user.
+        // call of the same conversation naming the session is told the output
+        // was reported, and a stop the model's own `bashkill` escalated to is
+        // not blamed on the user.
         let (registry, _rx) = test_registry();
         let executor = RealToolExecutor::new().with_background(registry.clone());
         let launched = exec_with(&executor, "bash", r#"{"command":"sleep 1","wait":0}"#);
@@ -5051,14 +5834,8 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
             "{}",
             waited.output
         );
-        let subagent = RealToolExecutor::new()
-            .with_background(registry.clone())
-            .with_background_origin(crate::background::BgOrigin {
-                agent_id: "a1".to_string(),
-                agent_type: crate::agents::GENERAL_PURPOSE.to_string(),
-            });
         let again = exec_with(
-            &subagent,
+            &executor,
             BASH_WAIT,
             &serde_json::json!({"session_id": id}).to_string(),
         );
@@ -5089,8 +5866,8 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
         );
         assert!(
             after.output.starts_with(&format!(
-                "Session {stubborn} is no longer running — it was stopped, and its final \
-                 output was already reported."
+                "Session {stubborn} is no longer running — it was stopped by an agent, and its \
+                 final output was already reported."
             )),
             "{}",
             after.output
@@ -5533,6 +6310,141 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
                 .is_some_and(|context| context.contains(tools::REAPED_NOTE)),
             "the job outlived the command and was stopped"
         );
+    }
+
+    /// The executor in both the ways a command runs: on a pipe, with nothing
+    /// to hold a session, and in a terminal.
+    #[cfg(target_os = "linux")]
+    fn on_a_pipe_and_in_a_terminal() -> [(&'static str, RealToolExecutor); 2] {
+        let (registry, _rx) = test_registry();
+        [
+            ("on a pipe", RealToolExecutor::new()),
+            (
+                "in a terminal",
+                RealToolExecutor::new().with_background(registry),
+            ),
+        ]
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_outside_the_command_holds_neither_the_call_nor_its_readers() {
+        use crate::subprocess::{Outsider, within};
+        // `setsid server &`: in a session of its own it is not the command's
+        // to stop, and it has the command's output open for as long as it
+        // runs. On a pipe the call waited for it to let go; in a terminal the
+        // call came back, and the thread reading the terminal waited on.
+        for (place, executor) in on_a_pipe_and_in_a_terminal() {
+            let dir = tempfile::tempdir().expect("a temp dir");
+            let pid_file = dir.path().join("outsider");
+            let command = format!("{}; echo done", Outsider::start("sleep 20", &pid_file));
+            let began = Instant::now();
+            let out = exec_with(
+                &executor,
+                "bash",
+                &serde_json::json!({ "command": command }).to_string(),
+            );
+            let took = began.elapsed();
+            let outsider = Outsider::at(&pid_file);
+            assert_eq!(out.output, "Exit code: 0\ndone\n", "{place}");
+            assert!(took < Duration::from_secs(10), "{place}: {took:?}");
+            assert!(outsider.runs(), "{place}: it is not the command's to stop");
+            assert!(
+                within(Duration::from_secs(3), || !outsider.output_held_here()),
+                "{place}: a reader still waits for it to let go"
+            );
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_outside_the_command_that_prints_on_does_not_hold_the_call() {
+        use crate::subprocess::Outsider;
+        // The same, and it never stops printing: there was always more to
+        // read, so the end of the command's own output never came.
+        for (place, executor) in on_a_pipe_and_in_a_terminal() {
+            let dir = tempfile::tempdir().expect("a temp dir");
+            let pid_file = dir.path().join("outsider");
+            let command = format!("{}; echo done", Outsider::start("yes", &pid_file));
+            let args = serde_json::json!({ "command": command }).to_string();
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(exec_with(&executor, "bash", &args));
+            });
+            let out = rx.recv_timeout(Duration::from_secs(20));
+            drop(Outsider::at(&pid_file));
+            let out = out.unwrap_or_else(|_| panic!("{place}: the call never returned"));
+            assert!(out.ok, "{place}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_a_job_that_was_stopped_is_said_to_be() {
+        use crate::subprocess::{Outsider, within};
+        // Its words turn job control on: whether the job stopped is seen, and
+        // one that let go of the command's streams runs on.
+        for (place, executor) in on_a_pipe_and_in_a_terminal() {
+            for (streams, stops) in [("", true), ("</dev/null >/dev/null 2>&1", false)] {
+                let dir = tempfile::tempdir().expect("a temp dir");
+                let pid_file = dir.path().join("job");
+                let command = format!(
+                    "set -m; sleep 60 {streams} & echo $! > {}; sleep 0.2; echo ok",
+                    pid_file.display()
+                );
+                let out = exec_with(
+                    &executor,
+                    "bash",
+                    &serde_json::json!({ "command": command }).to_string(),
+                );
+                let job = Outsider::at(&pid_file);
+                assert_eq!(out.output, "Exit code: 0\nok\n", "{place}");
+                let stopped = within(Duration::from_secs(if stops { 3 } else { 0 }), || {
+                    !job.runs()
+                });
+                assert_eq!(stopped, stops, "{place}: {command}");
+                let told = out.context_text().ends_with(tools::REAPED_NOTE);
+                assert_eq!(told, stops, "{place}: {}", out.context_text());
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_job_in_a_group_of_its_own_stops_with_the_command_that_started_it() {
+        use crate::subprocess::{Outsider, within};
+        // Job control (`set -m`, `bash -i`) gives each job a process group of
+        // its own, out of reach of the kill of the command's group: it ran on
+        // unseen after the command, whose words say nothing of a job where a
+        // script started it.
+        for (place, executor) in on_a_pipe_and_in_a_terminal() {
+            let dir = tempfile::tempdir().expect("a temp dir");
+            let (script, pid_file) = (dir.path().join("start.sh"), dir.path().join("job"));
+            std::fs::write(
+                &script,
+                format!(
+                    "set -m\nsleep 60 &\necho $! > {}\necho started\n",
+                    pid_file.display()
+                ),
+            )
+            .expect("the script");
+            let out = exec_with(
+                &executor,
+                "bash",
+                &serde_json::json!({ "command": format!("bash {}", script.display()) }).to_string(),
+            );
+            let job = Outsider::at(&pid_file);
+            assert_eq!(out.output, "Exit code: 0\nstarted\n", "{place}");
+            assert!(
+                within(Duration::from_secs(3), || !job.runs()),
+                "{place}: the job outlived its command"
+            );
+            assert!(
+                out.context_text().ends_with(tools::REAPED_NOTE),
+                "{place}: {}",
+                out.context_text()
+            );
+        }
     }
 
     #[cfg(unix)]

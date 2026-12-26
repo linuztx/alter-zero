@@ -22,7 +22,8 @@
 //! is a terminal is on something else ([`Probe::Elsewhere`]): an event loop
 //! between network calls or timers, the way every Go, Node, libuv and asyncio
 //! program idles — `gh run watch` between redraws — or a parent reading a
-//! child's pipes. A `poll` or `select` over no descriptors is a sleep. Every
+//! child's pipes. So is a server blocked in `accept` until someone connects.
+//! A `poll` or `select` over no descriptors is a sleep. Every
 //! other state (running, sleeping, reading a pipe, waiting on a child) is
 //! work, and when every thread of every process is at work the program is
 //! busy however much its screen looks like a prompt ([`Probe::Idle`]):
@@ -35,9 +36,11 @@
 //! in silence, npm's event loop waits on webpack's, and neither is at a
 //! prompt. So does a relay's: a wait on the terminal and a terminal's master
 //! at once (`script`, `sudo`'s own terminal), passing keys on to a program in
-//! a terminal of its own, where that program's prompt is seen. A wait on a terminal is never work, whatever the children do — bash
-//! at its prompt over a job in the background, a REPL over the child it
-//! started — nor is a read on one, nor a wait the probe could not see into.
+//! a terminal of its own, where that program's prompt is seen — and a read of
+//! that terminal is a read of what is typed here ([`Thread::ReadingBehind`]).
+//! A wait on a terminal is never work, whatever the children do — bash at its
+//! prompt over a job in the background, a REPL over the child it started —
+//! nor is a read on one, nor a wait the probe could not see into.
 //!
 //! A tree with a thread waiting on a terminal, or in a wait the probe could
 //! not see into, and no reader is [`Probe::Polling`]: it may be at a prompt,
@@ -46,6 +49,17 @@
 //! long quiet, where [`Probe::Idle`]'s never does. A tree waiting elsewhere
 //! asks nothing, but may wait on the network as long as a server idles, so
 //! its silence ends a launch the same way.
+//!
+//! A read is a question only while nothing else of the program is under way.
+//! One with threads may keep one on the terminal as it works — docker's CLI
+//! passing keys on, a watcher waiting for a `q` — so a read beside threads at
+//! work says that the terminal is watched, and no more ([`weigh_reads`]).
+//!
+//! None of it holds for a process what is typed cannot reach
+//! ([`Standing`]). A shell with job control gives the terminal to one job at
+//! a time: `cat &` is stopped the moment it reads, and the kernel goes on
+//! showing the read it was stopped in; a dev server started with `&` watches
+//! for keys that go to the job in front. Neither is asking anything.
 //!
 //! The files are readable only for the user's own processes, so a
 //! `sudo`-elevated program leaves the probe blind — its prompts are judged
@@ -74,8 +88,9 @@ pub enum Probe {
     Polling,
     /// Every thread was seen, none reads the terminal or waits on anything
     /// that could be it, and one waits on something else — a socket, a pipe,
-    /// a timer: an event loop between network calls or redraws, a parent
-    /// reading a child's output. Not waiting for input; but a network wait
+    /// a timer: an event loop between network calls or redraws, a server
+    /// waiting for a connection, a parent reading a child's output. Not
+    /// waiting for input; but a network wait
     /// may last as long as a server idles, so not busy the way
     /// [`Probe::Idle`] is either.
     Elsewhere,
@@ -128,10 +143,11 @@ impl Arch {
 
     /// What `call` waits on, when it is a wait the probe knows: `read`,
     /// `readv` or `pread64`; `splice`; `poll` or `ppoll`; `select` or `pselect6`;
-    /// `epoll_wait` or a `pwait` sibling.
+    /// `epoll_wait` or a `pwait` sibling; `accept` or `accept4`; `futex` or a
+    /// sibling; `io_uring_enter`.
     #[must_use]
     pub fn wait(self, call: Syscall) -> Option<Wait> {
-        let [first, second, ..] = call.args;
+        let [first, second, _, fourth, ..] = call.args;
         match (self, call.number) {
             (Self::X86_64, 0 | 17 | 19) | (Self::Aarch64, 63 | 65 | 67) => {
                 Some(Wait::Read { fd: first })
@@ -145,9 +161,21 @@ impl Arch {
                 count: first,
                 read_set: second,
             }),
-            (Self::X86_64, 232 | 281 | 441) | (Self::Aarch64, 22 | 441) => {
-                Some(Wait::Epoll { epfd: first })
-            }
+            // Milliseconds in an `int`, -1 for none — in a register whose
+            // upper half is whatever the program left there.
+            (Self::X86_64, 232 | 281) | (Self::Aarch64, 22) => Some(Wait::Epoll {
+                epfd: first,
+                endless: (fourth as u32).cast_signed() < 0,
+            }),
+            // `epoll_pwait2`: the address of a timeout.
+            (Self::X86_64 | Self::Aarch64, 441) => Some(Wait::Epoll {
+                epfd: first,
+                endless: fourth == 0,
+            }),
+            // `futex`, `futex_waitv`, `futex_wait`.
+            (Self::X86_64, 202 | 449 | 455) | (Self::Aarch64, 98 | 449 | 455) => Some(Wait::Futex),
+            (Self::X86_64, 43 | 288) | (Self::Aarch64, 202 | 242) => Some(Wait::Accept),
+            (Self::X86_64 | Self::Aarch64, 426) => Some(Wait::Ring),
             _ => None,
         }
     }
@@ -167,8 +195,15 @@ pub enum Wait {
     /// waits to read marked in the set at address `read_set` (none, at 0) —
     /// a sleep, over none.
     Select { count: u64, read_set: u64 },
-    /// An epoll wait on the instance at descriptor `epfd`.
-    Epoll { epfd: u64 },
+    /// An epoll wait on the instance at descriptor `epfd` — `endless` with no
+    /// timeout to end it.
+    Epoll { epfd: u64, endless: bool },
+    /// A futex: a lock, a condition, an idle thread of a pool.
+    Futex,
+    /// An `accept` or `accept4`: a server waiting for someone to connect.
+    Accept,
+    /// An `io_uring_enter`: until something it asked for is done.
+    Ring,
 }
 
 /// A file as the kernel knows it: its inode and its filesystem's device —
@@ -391,21 +426,34 @@ impl Terminal {
 pub enum Thread {
     /// Blocked in a read on the session's terminal.
     Reading,
+    /// Blocked in a read on another terminal, `N` of its `/dev/pts/N`: the
+    /// session's input all the same when a relay passes it on to there
+    /// ([`verdict`]).
+    ReadingBehind(u32),
     /// Waiting on a terminal — the session's, or the one a relay runs its
-    /// program in — in a `poll`, `select` or epoll wait, or reading one a
-    /// relay runs: a prompt, perhaps, whatever else is at work.
+    /// program in — in a `poll`, `select` or epoll wait, or reading one in a
+    /// thread that listens beside others at work ([`weigh_reads`]): a prompt,
+    /// perhaps, whatever else is at work.
     Terminal,
     /// Waiting on a terminal and on a terminal's master side at once: a
     /// relay (`script`, `sudo`'s own terminal) passing keys on to a program
     /// in a terminal of its own, whose prompt, if any, is that program's.
-    Relay,
+    /// Names that terminal, `N` of its `/dev/pts/N`, where the kernel does.
+    Relay(Option<u32>),
     /// In a wait the probe could not see into: it may be on the terminal.
     Maybe,
     /// Waiting on files none of which is a terminal — pipes, sockets, the
-    /// program's own wakeups.
+    /// program's own wakeups — or for someone to connect.
     Elsewhere,
     /// Anything else: running, sleeping, reading a pipe, waiting on a child.
     Busy,
+}
+
+impl Thread {
+    /// Is it blocked in a read on a terminal, the session's or another?
+    fn reads(self) -> bool {
+        matches!(self, Self::Reading | Self::ReadingBehind(_))
+    }
 }
 
 /// Classify one thread's syscall `line`, on `arch`, asking `fds` about its
@@ -416,11 +464,11 @@ pub fn classify(arch: Arch, line: &str, fds: &impl Descriptors, terminal: &Termi
         Some(wait @ (Wait::Read { fd } | Wait::Splice { fd })) => {
             let reading = match fds.link(fd) {
                 Some(link) if terminal.leads_here(&link) => Thread::Reading,
-                Some(link) if is_terminal_slave(&link) => Thread::Terminal,
-                _ => Thread::Busy,
+                Some(link) => terminal_index(&link).map_or(Thread::Busy, Thread::ReadingBehind),
+                None => Thread::Busy,
             };
             match (wait, reading) {
-                (Wait::Splice { .. }, Thread::Reading | Thread::Terminal) => {
+                (Wait::Splice { .. }, Thread::Reading | Thread::ReadingBehind(_)) => {
                     // Linux checks the output pipe's capacity before reading
                     // from the terminal. Only its terminal-read wait proves
                     // input is wanted; a hidden or unfamiliar channel does not.
@@ -438,8 +486,89 @@ pub fn classify(arch: Arch, line: &str, fds: &impl Descriptors, terminal: &Termi
         Some(Wait::Select { count, read_set }) => {
             select_watch(fds, terminal, count, read_set).thread()
         }
-        Some(Wait::Epoll { epfd }) => epoll_watch(fds, terminal, epfd, EPOLL_MAX_DEPTH).thread(),
+        Some(Wait::Epoll { epfd, .. }) => {
+            epoll_watch(fds, terminal, epfd, EPOLL_MAX_DEPTH).thread()
+        }
+        Some(Wait::Accept) => Thread::Elsewhere,
+        // Asked for in memory it shares with the kernel: it may be a read of
+        // the terminal.
+        Some(Wait::Ring) => Thread::Maybe,
+        Some(Wait::Futex) => Thread::Busy,
     }
+}
+
+/// Where a descriptor of an eventfd leads: how a runtime wakes its own event
+/// loop.
+const EVENTFD_LINK: &str = "anon_inode:[eventfd]";
+
+/// Is the thread blocked in `line` **parked** — with nothing to wake it but
+/// another thread of its own process? One in a futex is: a lock, a
+/// condition, the idle threads of a runtime's pool. So is an event loop with
+/// nothing due and nothing to hear from, an epoll wait with no timeout on the
+/// program's own wakeups alone, which is how tokio's poller idles. Anything
+/// the probe cannot tell is not.
+#[must_use]
+pub fn parked(arch: Arch, line: &str, fds: &impl Descriptors) -> bool {
+    match parse_syscall(line).and_then(|call| arch.wait(call)) {
+        Some(Wait::Futex) => true,
+        Some(Wait::Epoll {
+            epfd,
+            endless: true,
+        }) => fds
+            .fdinfo(epfd)
+            .and_then(|info| epoll_targets(&info))
+            .is_some_and(|targets| {
+                targets.iter().all(|target| {
+                    // A number reused since would name another file.
+                    fds.link(target.fd).as_deref() == Some(EVENTFD_LINK)
+                        && (target.file.is_none() || target.file == fds.file(target.fd))
+                })
+            }),
+        _ => false,
+    }
+}
+
+/// One thread of a process as a probe found it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Found {
+    /// What its wait says about the terminal.
+    pub thread: Thread,
+    /// Is it the process's first, the one `main` runs on in most languages?
+    pub first: bool,
+    /// Has it nothing to wait for but its own process ([`parked`])?
+    pub parked: bool,
+}
+
+/// What the threads of one process say about the terminal, with its reads of
+/// it weighed against the rest of what it is doing.
+///
+/// A read is a question when the program is waiting for its answer, and a
+/// program may keep a thread on the terminal while it works: docker's CLI
+/// passes keys on to a container, `esbuild --watch` waits for its input to
+/// end, a script's thread listens for a `q`. Its silence then is work, and
+/// the read says no more than that the terminal is watched
+/// ([`Thread::Terminal`]): whether what is on the screen is a prompt — the
+/// container's shell's — is the screen's to say.
+///
+/// So a read is a question when every other thread of the process is parked,
+/// with nothing under way — or when it is the first thread's, on which `main`
+/// itself runs, whatever its helpers do meanwhile. Not in a program that
+/// `roams`, running its code on whatever thread is free, as Go does
+/// (`pty::go`): which thread reads says nothing there. It is asked only when
+/// the answer hangs on it.
+#[must_use]
+pub fn weigh_reads(found: &[Found], roams: impl FnOnce() -> bool) -> Vec<Thread> {
+    let reads = |found: &Found| found.thread.reads();
+    let at_work = found.iter().any(|found| !reads(found) && !found.parked);
+    let main_reads = found.iter().any(|found| found.first && reads(found));
+    let listens = found.iter().any(reads) && at_work && (!main_reads || roams());
+    found
+        .iter()
+        .map(|found| match found.thread {
+            thread if listens && thread.reads() => Thread::Terminal,
+            thread => thread,
+        })
+        .collect()
 }
 
 /// What a wait's files say about terminals, in the order a set of them takes
@@ -454,39 +583,56 @@ enum Watch {
     Terminal,
 }
 
-/// What a wait's files come to: the strongest word of them, and whether one
-/// is a terminal's master side.
+/// What a wait's files come to: the strongest word of them, whether one is a
+/// terminal's master side, and which terminal's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Watched {
     watch: Watch,
     master: bool,
+    /// The terminal that master is of, `N` of its `/dev/pts/N`, where the
+    /// kernel says. The first, of several.
+    behind: Option<u32>,
 }
 
 impl Watched {
     const ELSEWHERE: Self = Self {
         watch: Watch::Elsewhere,
         master: false,
+        behind: None,
     };
     const UNKNOWN: Self = Self {
         watch: Watch::Unknown,
         master: false,
+        behind: None,
     };
     const TERMINAL: Self = Self {
         watch: Watch::Terminal,
         master: false,
+        behind: None,
     };
-    /// A terminal's master side: what the program in that terminal prints
-    /// comes out of it, and what a relay passes on goes in.
-    const MASTER: Self = Self {
-        watch: Watch::Elsewhere,
-        master: true,
-    };
+
+    /// A terminal's master side, at descriptor `fd`: what the program in that
+    /// terminal prints comes out of it, and what a relay passes on goes in.
+    /// Its fdinfo names the terminal, since Linux 4.14.
+    fn master(fds: &impl Descriptors, fd: u64) -> Self {
+        let index = |info: String| {
+            info.lines()
+                .find_map(|line| line.strip_prefix("tty-index:"))
+                .and_then(|index| index.trim().parse().ok())
+        };
+        Self {
+            watch: Watch::Elsewhere,
+            master: true,
+            behind: fds.fdinfo(fd).and_then(index),
+        }
+    }
 
     /// The word over both sets of files.
     fn and(self, other: Self) -> Self {
         Self {
             watch: self.watch.max(other.watch),
             master: self.master || other.master,
+            behind: self.behind.or(other.behind),
         }
     }
 
@@ -500,7 +646,7 @@ impl Watched {
     /// it, as on a pipe.
     fn thread(self) -> Thread {
         match self.watch {
-            Watch::Terminal if self.master => Thread::Relay,
+            Watch::Terminal if self.master => Thread::Relay(self.behind),
             Watch::Terminal => Thread::Terminal,
             Watch::Unknown => Thread::Maybe,
             Watch::Elsewhere => Thread::Elsewhere,
@@ -530,7 +676,7 @@ fn epoll_watch(fds: &impl Descriptors, terminal: &Terminal, epfd: u64, depth: us
     for target in targets.iter().filter(|target| target.reads()) {
         watched = watched.and(match target.file {
             Some(file) if terminal.files.contains(&file) => Watched::TERMINAL,
-            Some(file) if terminal.masters.contains(&file) => Watched::MASTER,
+            Some(file) if terminal.masters.contains(&file) => Watched::master(fds, target.fd),
             Some(file) if Some(file.dev) == terminal.slaves => Watched::TERMINAL,
             Some(file) if file != anonymous => Watched::ELSEWHERE,
             _ => target_watch(fds, terminal, target, depth),
@@ -568,8 +714,10 @@ fn descriptor_watch(fds: &impl Descriptors, terminal: &Terminal, fd: u64, depth:
             Some(depth) => epoll_watch(fds, terminal, fd, depth),
             None => Watched::UNKNOWN,
         },
-        Some(link) if terminal.leads_here(&link) || is_terminal_slave(&link) => Watched::TERMINAL,
-        Some(link) if is_terminal_master(&link) => Watched::MASTER,
+        Some(link) if terminal.leads_here(&link) || terminal_index(&link).is_some() => {
+            Watched::TERMINAL
+        }
+        Some(link) if is_terminal_master(&link) => Watched::master(fds, fd),
         Some(_) => Watched::ELSEWHERE,
     }
 }
@@ -620,11 +768,13 @@ fn select_watch(fds: &impl Descriptors, terminal: &Terminal, count: u64, read_se
     }
 }
 
-/// Does `link` name a terminal's slave side, `/dev/pts/N` — the session's
-/// kind of terminal, as the program behind a relay has it?
-fn is_terminal_slave(link: &str) -> bool {
-    link.strip_prefix("/dev/pts/")
-        .is_some_and(|name| !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit()))
+/// `N` of a `link` to a terminal's slave side, `/dev/pts/N` — the session's
+/// kind of terminal, as the program behind a relay has it.
+fn terminal_index(link: &str) -> Option<u32> {
+    let name = link.strip_prefix("/dev/pts/")?;
+    name.bytes()
+        .all(|byte| byte.is_ascii_digit())
+        .then(|| name.parse().ok())?
 }
 
 /// Does `link` name a terminal's master side — `/dev/ptmx`, or
@@ -645,10 +795,12 @@ pub fn combine(threads: &[Thread], blind: bool) -> Probe {
         Probe::Reading
     } else if blind || threads.is_empty() {
         Probe::Unknown
-    } else if threads
-        .iter()
-        .any(|thread| matches!(thread, Thread::Terminal | Thread::Relay | Thread::Maybe))
-    {
+    } else if threads.iter().any(|thread| {
+        matches!(
+            thread,
+            Thread::ReadingBehind(_) | Thread::Terminal | Thread::Relay(_) | Thread::Maybe
+        )
+    }) {
         Probe::Polling
     } else if threads.contains(&Thread::Elsewhere) {
         Probe::Elsewhere
@@ -668,6 +820,24 @@ pub struct ProcessClock {
     pub cpu: u64,
 }
 
+/// Where a process stands with the terminal it belongs to: does what is
+/// typed there reach it?
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Standing {
+    /// In the group the terminal is given to — or with no terminal to be in
+    /// the background of.
+    #[default]
+    Foreground,
+    /// In another group than that one, a job a shell runs behind its prompt
+    /// (`server &`): what is typed goes to the job in front, and a read of
+    /// its own would only stop it.
+    Background,
+    /// Stopped — by Ctrl+Z, by a debugger, or for reading the terminal from
+    /// the background. The kernel still shows the call it was stopped in,
+    /// but it waits for nothing until it is continued.
+    Stopped,
+}
+
 /// One process of a session's tree as a probe found it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessSample {
@@ -676,6 +846,8 @@ pub struct ProcessSample {
     pub parent: Option<u32>,
     /// Its clock — `None` when its stat line could not be read.
     pub clock: Option<ProcessClock>,
+    /// Does what is typed reach it?
+    pub standing: Standing,
     /// What each of its threads is blocked in.
     pub threads: Vec<Thread>,
 }
@@ -730,6 +902,17 @@ impl Work {
 /// could not see into, nor a read on the terminal. Only a process *above* the
 /// one at work counts: a program whose own thread works, or one beside a busy
 /// sibling, waits on nothing of theirs.
+///
+/// A read of a terminal a relay passes the session's keys on to is a read of
+/// what is typed here, as good as one on the session's own: `cat` under
+/// `sudo`, run as root, where every process can be looked at. One of a
+/// terminal nothing in the tree feeds from this one may be fed by anyone — a
+/// test that types into its own child — and is left to the screen.
+///
+/// Where a process stands with its terminal comes first ([`Standing`]): a
+/// stopped one waits for nothing, so it says nothing, and one in the
+/// background cannot be typed to, so none of its waits is on what is typed
+/// ([`Thread::Elsewhere`]).
 #[must_use]
 pub fn verdict(samples: &[ProcessSample], before: &Work, blind: bool) -> Probe {
     let parents: std::collections::HashMap<u32, Option<u32>> = samples
@@ -752,13 +935,42 @@ pub fn verdict(samples: &[ProcessSample], before: &Work, blind: bool) -> Probe {
             above = parents.get(&pid).copied().flatten();
         }
     }
+    // The terminals what is typed is passed on to. A relay inside another is
+    // fed by that one.
+    let relayed: std::collections::HashSet<u32> = samples
+        .iter()
+        .filter(|sample| sample.standing == Standing::Foreground)
+        .flat_map(|sample| &sample.threads)
+        .filter_map(|thread| match thread {
+            Thread::Relay(terminal) => *terminal,
+            _ => None,
+        })
+        .collect();
     let threads: Vec<Thread> = samples
         .iter()
+        .filter(|sample| sample.standing != Standing::Stopped)
         .flat_map(|sample| {
-            let watching = watching.contains(&sample.pid);
-            sample.threads.iter().map(move |&thread| match thread {
-                Thread::Elsewhere | Thread::Relay if watching => Thread::Busy,
-                other => other,
+            let (watching, relayed) = (watching.contains(&sample.pid), &relayed);
+            sample.threads.iter().map(move |&thread| {
+                let wait = match thread {
+                    Thread::Reading
+                    | Thread::ReadingBehind(_)
+                    | Thread::Terminal
+                    | Thread::Relay(_)
+                    | Thread::Maybe
+                        if sample.standing == Standing::Background =>
+                    {
+                        Thread::Elsewhere
+                    }
+                    wait => wait,
+                };
+                match wait {
+                    Thread::ReadingBehind(terminal) if relayed.contains(&terminal) => {
+                        Thread::Reading
+                    }
+                    Thread::Elsewhere | Thread::Relay(_) if watching => Thread::Busy,
+                    other => other,
+                }
             })
         })
         .collect();
@@ -777,6 +989,45 @@ pub fn stat_clock(stat: &str) -> Option<ProcessClock> {
         start: field(22)?,
         cpu: field(14)?.checked_add(field(15)?)?,
     })
+}
+
+/// A process's [`Standing`] off its `/proc/PID/stat` line — fields 3 (its
+/// state), 5 (its process group) and 8 (the group its terminal is given to:
+/// -1 with no terminal of its own, 0 with that group in another namespace),
+/// counted after the parenthesised name, which may hold anything.
+#[must_use]
+pub fn stat_standing(stat: &str) -> Option<Standing> {
+    let (_, fields) = stat.rsplit_once(')')?;
+    let mut fields = fields.split_whitespace();
+    let state = fields.next()?;
+    let group: i64 = fields.nth(1)?.parse().ok()?;
+    let front: i64 = fields.nth(2)?.parse().ok()?;
+    Some(if matches!(state, "T" | "t") {
+        Standing::Stopped
+    } else if front > 0 && front != group {
+        Standing::Background
+    } else {
+        Standing::Foreground
+    })
+}
+
+/// Is the task of a `/proc/PID/stat` or `/proc/PID/task/TID/stat` line **on
+/// its way out** — by its state (field 3: `Z` for a zombie, `X` for one gone
+/// from the table) or, before it is either, by the kernel's flag for a task
+/// that is exiting (field 9)? It is in no call, and never will be again.
+#[must_use]
+pub fn stat_exiting(stat: &str) -> bool {
+    /// `PF_EXITING`.
+    const EXITING: u64 = 0x4;
+    let Some((_, fields)) = stat.rsplit_once(')') else {
+        return false;
+    };
+    let mut fields = fields.split_whitespace();
+    matches!(fields.next(), Some("Z" | "X" | "x"))
+        || fields
+            .nth(5)
+            .and_then(|flags| flags.parse::<u64>().ok())
+            .is_some_and(|flags| flags & EXITING != 0)
 }
 
 /// Does the descriptor link `target` name the session's terminal — its own
@@ -803,6 +1054,7 @@ pub fn probe(pid: u32, terminal: &Path, work: &mut Work) -> Probe {
         return Probe::Unknown;
     }
     let terminal = Terminal::of(terminal);
+    let mut children = Children::now();
     let mut samples = Vec::new();
     let mut blind = false;
     let mut todo = vec![(pid, None)];
@@ -811,10 +1063,10 @@ pub fn probe(pid: u32, terminal: &Path, work: &mut Work) -> Probe {
         let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
             continue; // gone since it was listed
         };
-        let clock = std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .ok()
-            .and_then(|stat| stat_clock(&stat));
-        let mut threads = Vec::new();
+        let stat = stat_line(Path::new(&format!("/proc/{pid}/stat"))).ok();
+        let clock = stat.as_deref().and_then(stat_clock);
+        let standing = stat.as_deref().and_then(stat_standing).unwrap_or_default();
+        let mut calls = Vec::new();
         for task in tasks.flatten() {
             seen += 1;
             if seen > PROBE_MAX_TASKS {
@@ -829,34 +1081,170 @@ pub fn probe(pid: u32, terminal: &Path, work: &mut Work) -> Probe {
                 // prompt again and again.
                 Ok(line) => {
                     let fds = TaskDescriptors { dir: &dir };
-                    threads.push(classify(Arch::HOST, &line, &fds, &terminal));
+                    let thread = classify(Arch::HOST, &line, &fds, &terminal);
+                    calls.push((task.file_name(), line, thread));
                 }
-                // Another user's process — `sudo` and what it runs.
-                Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => blind = true,
-                Err(_) => continue, // exited, or a zombie: waiting on nothing
+                // Another user's process — `sudo` and what it runs — or one
+                // that has let go of its memory on its way out, a zombie
+                // too, which nobody may look into any more: it waits on
+                // nothing.
+                Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+                    blind |= !stat_line(&dir.join("stat")).is_ok_and(|stat| stat_exiting(&stat));
+                }
+                Err(_) => continue, // gone
             }
-            // A kernel without the `children` file hides the rest of the
-            // tree, and a busy parent says nothing of a child that reads.
-            match std::fs::read_to_string(dir.join("children")) {
-                Ok(children) => todo.extend(
-                    children
-                        .split_whitespace()
-                        .filter_map(|child| child.parse::<u32>().ok())
-                        .map(|child| (child, Some(pid))),
-                ),
-                Err(_) => blind = true,
-            }
+            let started = children.of(pid, &dir);
+            todo.extend(started.into_iter().map(|child| (child, Some(pid))));
         }
         samples.push(ProcessSample {
             pid,
             parent,
             clock,
-            threads,
+            standing,
+            threads: threads_of(pid, &calls),
         });
     }
-    let verdict = verdict(&samples, work, blind);
+    // A child that is missed may be the one that reads, and a busy parent
+    // says nothing of it.
+    let verdict = verdict(&samples, work, blind || children.incomplete);
     *work = Work::of(&samples);
     verdict
+}
+
+/// Who each process started, for one walk down a session's tree.
+///
+/// The kernel lists that under the thread that did it
+/// (`/proc/PID/task/TID/children`), if it was built to
+/// (`CONFIG_PROC_CHILDREN`). One that was not still names every process's
+/// parent, so there one pass over the process table answers for all of them.
+#[cfg(target_os = "linux")]
+struct Children {
+    /// Each process's children by the parent they name — `None` where the
+    /// kernel lists them itself.
+    by_parent: Option<std::collections::HashMap<u32, Vec<u32>>>,
+    /// Some may be missing: a list or a process that could not be read, or a
+    /// table longer than [`PROCESS_TABLE_MAX`].
+    incomplete: bool,
+}
+
+/// The most processes [`Children`] goes through for their parents. The table
+/// is the whole machine's, so there is room for many that are no part of the
+/// session, and a bound all the same.
+#[cfg(target_os = "linux")]
+const PROCESS_TABLE_MAX: usize = 16 * 1024;
+
+#[cfg(target_os = "linux")]
+impl Children {
+    fn now() -> Self {
+        Self::listed_under(Path::new("/proc"))
+    }
+
+    fn listed_under(proc_root: &Path) -> Self {
+        let mut found = Self {
+            by_parent: None,
+            incomplete: false,
+        };
+        // Asked of this very thread: a list missing for one that is looked
+        // at may only say that it is gone.
+        if !matches!(
+            proc_root.join("thread-self/children").try_exists(),
+            Ok(false)
+        ) {
+            return found;
+        }
+        let by_parent = found.by_parent.insert(std::collections::HashMap::new());
+        let Ok(entries) = std::fs::read_dir(proc_root) else {
+            found.incomplete = true;
+            return found;
+        };
+        let mut seen = 0usize;
+        for entry in entries {
+            let Ok(entry) = entry else {
+                found.incomplete = true;
+                continue;
+            };
+            let name = entry.file_name();
+            let Some(pid) = name.to_str().and_then(|name| name.parse::<u32>().ok()) else {
+                continue; // no process
+            };
+            seen += 1;
+            if seen > PROCESS_TABLE_MAX {
+                found.incomplete = true;
+                break;
+            }
+            match stat_line(&entry.path().join("stat")).map(|stat| stat_parent(&stat)) {
+                Ok(Some(parent)) => by_parent.entry(parent).or_default().push(pid),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {} // gone
+                Ok(None) | Err(_) => found.incomplete = true,
+            }
+        }
+        found
+    }
+
+    /// The children of process `pid` that its thread at `task` started —
+    /// all of them, for the first thread asked, where only the parent is
+    /// known.
+    fn of(&mut self, pid: u32, task: &Path) -> Vec<u32> {
+        if let Some(by_parent) = &mut self.by_parent {
+            return by_parent.remove(&pid).unwrap_or_default();
+        }
+        let Ok(listed) = std::fs::read_to_string(task.join("children")) else {
+            self.incomplete = true;
+            return Vec::new();
+        };
+        listed
+            .split_whitespace()
+            .filter_map(|child| child.parse().ok())
+            .collect()
+    }
+
+    /// The children of process `pid` in process group `group`.
+    fn in_group(&mut self, pid: u32, group: u32) -> Vec<u32> {
+        let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        for task in tasks.flatten() {
+            found.extend(self.of(pid, &task.path()));
+        }
+        found.retain(|child| {
+            stat_line(Path::new(&format!("/proc/{child}/stat")))
+                .is_ok_and(|stat| stat_group(&stat) == Some(group))
+        });
+        found
+    }
+}
+
+/// The `/proc/PID/stat` line at `path`. The name in it is whatever fifteen
+/// bytes the kernel kept of the program's, which need not be text.
+///
+/// # Errors
+/// The file could not be read: the process is gone, or hidden.
+#[cfg(target_os = "linux")]
+pub(crate) fn stat_line(path: &Path) -> std::io::Result<String> {
+    std::fs::read(path).map(|stat| String::from_utf8_lossy(&stat).into_owned())
+}
+
+/// What the threads of process `pid` say, off the call each was found in —
+/// its directory's name under `/proc/PID/task`, the line and what that says
+/// alone. The rest is looked up only for a process with a thread reading a
+/// terminal beside others ([`weigh_reads`]).
+#[cfg(target_os = "linux")]
+fn threads_of(pid: u32, calls: &[(std::ffi::OsString, String, Thread)]) -> Vec<Thread> {
+    if calls.len() < 2 || !calls.iter().any(|(.., thread)| thread.reads()) {
+        return calls.iter().map(|(.., thread)| *thread).collect();
+    }
+    let process = PathBuf::from(format!("/proc/{pid}"));
+    let first = pid.to_string();
+    let found: Vec<Found> = calls
+        .iter()
+        .map(|(tid, line, thread)| Found {
+            thread: *thread,
+            first: tid.as_os_str() == first.as_str(),
+            parked: parked(Arch::HOST, line, &TaskDescriptors { dir: &process }),
+        })
+        .collect();
+    weigh_reads(&found, || crate::pty::go::built_by_go(&process.join("exe")))
 }
 
 /// A thread's descriptors, read off its `/proc/PID/task/TID` directory.
@@ -908,6 +1296,22 @@ pub fn probe(_pid: u32, _terminal: &Path, _work: &mut Work) -> Probe {
 pub fn stat_group(stat: &str) -> Option<u32> {
     let (_, fields) = stat.rsplit_once(')')?;
     fields.split_whitespace().nth(2)?.parse().ok()
+}
+
+/// The session a `/proc/PID/stat` line names — its sixth field, counted the
+/// same way. 0 for one that began outside this process namespace.
+#[cfg(target_os = "linux")]
+pub(crate) fn stat_session(stat: &str) -> Option<u32> {
+    let (_, fields) = stat.rsplit_once(')')?;
+    fields.split_whitespace().nth(3)?.parse().ok()
+}
+
+/// The process that a `/proc/PID/stat` line says started it — its fourth
+/// field, counted the same way.
+#[cfg(target_os = "linux")]
+fn stat_parent(stat: &str) -> Option<u32> {
+    let (_, fields) = stat.rsplit_once(')')?;
+    fields.split_whitespace().nth(1)?.parse().ok()
 }
 
 /// Is `argv` **Node's own REPL** — `node` starting no script, or ts-node's
@@ -1083,12 +1487,7 @@ fn resolve_process_script(pid: u32, script: &str) -> Option<PathBuf> {
 #[cfg(target_os = "linux")]
 #[must_use]
 pub fn group_runs_node_repl(group: u32) -> bool {
-    let in_group = |pid: u32| {
-        std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .ok()
-            .and_then(|stat| stat_group(&stat))
-            == Some(group)
-    };
+    let mut children = Children::now();
     let mut pending = vec![group];
     let mut seen = 0;
     while let Some(pid) = pending.pop() {
@@ -1103,20 +1502,7 @@ pub fn group_runs_node_repl(group: u32) -> bool {
         }) {
             return true;
         }
-        let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
-            continue;
-        };
-        for children in tasks
-            .flatten()
-            .filter_map(|task| std::fs::read_to_string(task.path().join("children")).ok())
-        {
-            pending.extend(
-                children
-                    .split_whitespace()
-                    .filter_map(|child| child.parse::<u32>().ok())
-                    .filter(|&child| in_group(child)),
-            );
-        }
+        pending.extend(children.in_group(pid, group));
     }
     false
 }
@@ -1130,35 +1516,23 @@ pub fn group_runs_node_repl(group: u32) -> bool {
 #[cfg(target_os = "linux")]
 #[must_use]
 pub fn group_program(group: u32) -> Option<String> {
-    let in_group = |pid: u32| {
-        std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .ok()
-            .and_then(|stat| stat_group(&stat))
-            == Some(group)
-    };
+    let mut children = Children::now();
     let mut pid = group;
     for _ in 0..PROBE_MAX_DEPTH {
-        let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
-            break;
-        };
-        let child = tasks
-            .flatten()
-            .filter_map(|task| std::fs::read_to_string(task.path().join("children")).ok())
-            .flat_map(|children| {
-                children
-                    .split_whitespace()
-                    .filter_map(|child| child.parse::<u32>().ok())
-                    .collect::<Vec<_>>()
-            })
-            .filter(|&child| in_group(child))
-            .last();
-        match child {
+        match children.in_group(pid, group).pop() {
             Some(child) => pid = child,
             None => break,
         }
     }
-    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
-    Some(comm.trim_end().to_string())
+    program_name(pid)
+}
+
+/// The name of the program process `pid` runs — not text, where it was cut
+/// ([`stat_line`]).
+#[cfg(target_os = "linux")]
+fn program_name(pid: u32) -> Option<String> {
+    let comm = std::fs::read(format!("/proc/{pid}/comm")).ok()?;
+    Some(String::from_utf8_lossy(&comm).trim_end().to_string())
 }
 
 /// How far down a process group [`group_program`] follows it.
@@ -1168,6 +1542,140 @@ const PROBE_MAX_DEPTH: usize = 64;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Wait until the first child of `pid` has exited, unreaped.
+    #[cfg(target_os = "linux")]
+    fn await_zombie_of(pid: u32) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let children = std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"));
+            let exited = children.is_ok_and(|children| {
+                children.split_whitespace().next().is_some_and(|child| {
+                    std::fs::read_to_string(format!("/proc/{child}/stat"))
+                        .is_ok_and(|stat| stat.contains(") Z "))
+                })
+            });
+            if exited {
+                return;
+            }
+            assert!(std::time::Instant::now() < deadline, "no child exited");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_child_that_exited_and_was_not_reaped_hides_nothing() {
+        // `sleep` never asks after the child the shell before it started.
+        // What an exited process was blocked in is nobody's to read — but
+        // for root, who sees that it is in no call — and it is in none.
+        let mut parent = std::process::Command::new("sh")
+            .args(["-c", "(exit 0) & exec sleep 30"])
+            .spawn()
+            .unwrap();
+        await_zombie_of(parent.id());
+        let probe = probe(
+            parent.id(),
+            Path::new("/dev/pts/none"),
+            &mut Work::default(),
+        );
+        let _ = parent.kill();
+        parent.wait().unwrap();
+        assert_eq!(probe, Probe::Idle);
+    }
+
+    #[test]
+    fn a_task_is_on_its_way_out_by_its_state_or_its_flags() {
+        for (stat, exiting) in [
+            ("7 (cc1) R 1 7 7 0 -1 4194304 0", false),
+            ("7 (cc1) S 1 7 7 0 -1 4194304 0", false),
+            ("7 (cc1) Z 1 7 7 0 -1 4227084 0", true),
+            ("7 (cc1) X 1 7 7 0 -1 4227084 0", true),
+            // Letting go of its memory, before it is a zombie.
+            ("7 (cc1) R 1 7 7 0 -1 4194308 0", true),
+            // A name may hold anything, a zombie's line among it.
+            ("7 (a) Z 1 7 7 0 -1 4) S 1 7 7 0 -1 4194304 0", false),
+            ("7 (cc1) S", false),
+            ("", false),
+        ] {
+            assert_eq!(stat_exiting(stat), exiting, "{stat}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_name_cut_inside_a_character_is_read_all_the_same() {
+        // The kernel keeps fifteen bytes of a name, wherever that falls.
+        let dir = tempfile::tempdir().unwrap();
+        let odd = dir.path().join("abcdefghijklmn界");
+        std::fs::copy("/bin/sleep", &odd).unwrap();
+        let mut program = std::process::Command::new(&odd).arg("30").spawn().unwrap();
+        let comm = format!("/proc/{}/comm", program.id());
+        while std::fs::read(&comm).is_ok_and(|name| !name.starts_with(b"abcdef")) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let stat = stat_line(Path::new(&format!("/proc/{}/stat", program.id())));
+        let named = program_name(program.id());
+        let _ = program.kill();
+        program.wait().unwrap();
+        let stat = stat.unwrap();
+        assert!(stat_clock(&stat).is_some(), "{stat}");
+        assert_eq!(named.as_deref(), Some("abcdefghijklmn\u{fffd}"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn without_child_lists_each_child_is_found_once_under_its_parent() {
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for (pid, stat) in [
+            ("11", b"11 (wrap) S 10 10".as_slice()),
+            ("12", b"12 (a) S 9) R 10 10"),
+            ("13", b"13 (reader) \xff) S 11 10"),
+            ("14", b"14 (other) S 1 14"),
+        ] {
+            fs::create_dir(root.join(pid)).unwrap();
+            fs::write(root.join(pid).join("stat"), stat).unwrap();
+        }
+        fs::create_dir(root.join("15")).unwrap(); // gone before it was read
+        fs::create_dir(root.join("sys")).unwrap();
+        let mut children = Children::listed_under(root);
+        let mut of_ten = children.of(10, root);
+        of_ten.sort_unstable();
+        assert_eq!(of_ten, [11, 12]);
+        assert!(children.of(10, root).is_empty(), "a second thread of 10");
+        assert_eq!(children.of(11, root), [13]);
+        assert!(children.of(13, root).is_empty());
+        assert!(!children.incomplete);
+
+        // One that says nothing of its parent may be anyone's.
+        fs::write(root.join("15/stat"), "unreadable").unwrap();
+        let mut partial = Children::listed_under(root);
+        assert!(partial.incomplete);
+        assert_eq!(partial.of(11, root), [13], "what is known still counts");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_task_that_lists_its_children_is_taken_at_its_word() {
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let task = root.join("thread-self");
+        fs::create_dir(&task).unwrap();
+        fs::write(task.join("children"), "11 12 ").unwrap();
+        // Not looked at: the lists are there.
+        fs::create_dir(root.join("13")).unwrap();
+        fs::write(root.join("13/stat"), "13 (other) S 10 10").unwrap();
+        let mut children = Children::listed_under(root);
+        assert_eq!(children.of(10, &task), [11, 12]);
+        assert!(!children.incomplete);
+        assert!(children.of(10, &root.join("gone")).is_empty());
+        assert!(children.incomplete, "a list that cannot be read hides some");
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
@@ -1412,6 +1920,8 @@ mod tests {
         );
         // A name may hold spaces and parentheses: the fields follow the last.
         assert_eq!(stat_group("7 (a) b (c)) R 1 99 1 0 -1"), Some(99));
+        #[cfg(target_os = "linux")]
+        assert_eq!(stat_session("7 (a) b (c)) R 1 99 98 0 -1"), Some(98));
         assert_eq!(stat_group("garbage"), None);
     }
 
@@ -1449,8 +1959,130 @@ mod tests {
                 start: u64::from(pid) * 10,
                 cpu,
             }),
+            standing: Standing::Foreground,
             threads: threads.to_vec(),
         }
+    }
+
+    /// `process`, standing where `standing` says.
+    fn standing(standing: Standing, process: ProcessSample) -> ProcessSample {
+        ProcessSample {
+            standing,
+            ..process
+        }
+    }
+
+    #[test]
+    fn a_stat_line_says_where_a_process_stands_with_its_terminal() {
+        // A shell with job control over `cat &` and `sleep 9`, seen live: the
+        // terminal is given to sleep's group, and cat, stopped for reading
+        // it, still shows the read it was stopped in.
+        let stat = |state: char, group: i32, foreground: i32| {
+            format!(
+                "812 (cat (x) y) {state} 800 {group} 800 34820 {foreground} 1077936128 95 0 0 0 \
+                 0 0 0 0 20 0 1 0 8765432 5832704 384"
+            )
+        };
+        assert_eq!(
+            stat_standing(&stat('S', 813, 813)),
+            Some(Standing::Foreground)
+        );
+        assert_eq!(
+            stat_standing(&stat('S', 812, 813)),
+            Some(Standing::Background)
+        );
+        assert_eq!(stat_standing(&stat('T', 812, 813)), Some(Standing::Stopped));
+        assert_eq!(
+            stat_standing(&stat('t', 813, 813)),
+            Some(Standing::Stopped),
+            "held by a debugger, in front or not"
+        );
+        assert_eq!(
+            stat_standing(&stat('S', 812, -1)),
+            Some(Standing::Foreground),
+            "no terminal of its own: job control has no say in what it reads"
+        );
+        assert_eq!(
+            stat_standing(&stat('S', 812, 0)),
+            Some(Standing::Foreground),
+            "a group out of this namespace's sight: nothing said against it"
+        );
+        assert_eq!(stat_standing("812 (cat) S 800"), None, "cut short");
+        assert_eq!(stat_standing("garbage"), None);
+    }
+
+    #[test]
+    fn a_stopped_job_asks_nothing_whatever_it_was_stopped_in() {
+        // `cat &` in a shell with job control, then a job in front: the read
+        // cat was stopped in is no question, and sleep is at work.
+        let tree = |cat: Standing| {
+            vec![
+                sample(1, None, 5, &[Thread::Busy]),
+                standing(cat, sample(2, Some(1), 0, &[Thread::Reading])),
+                sample(3, Some(1), 0, &[Thread::Busy]),
+            ]
+        };
+        let verdict = |tree: &[ProcessSample]| verdict(tree, &Work::default(), false);
+        assert_eq!(verdict(&tree(Standing::Stopped)), Probe::Idle);
+        assert_eq!(
+            verdict(&tree(Standing::Foreground)),
+            Probe::Reading,
+            "a reader in front is still one"
+        );
+        // Its other waits count for nothing either: a stopped server beside
+        // work leaves only the work.
+        let stopped = [
+            sample(1, None, 5, &[Thread::Busy]),
+            standing(
+                Standing::Stopped,
+                sample(2, Some(1), 9, &[Thread::Elsewhere, Thread::Terminal]),
+            ),
+        ];
+        assert_eq!(verdict(&stopped), Probe::Idle);
+        let nothing_left = [standing(
+            Standing::Stopped,
+            sample(1, None, 5, &[Thread::Reading]),
+        )];
+        assert_eq!(
+            verdict(&nothing_left),
+            Probe::Unknown,
+            "nothing running, nothing seen"
+        );
+    }
+
+    #[test]
+    fn a_job_in_the_background_waits_on_no_keys() {
+        // A dev server started with `&` watches the terminal for its
+        // shortcuts, which go to whatever is in front: it is an event loop
+        // waiting on its own business.
+        let tree = |thread: Thread| {
+            vec![
+                sample(1, None, 5, &[Thread::Busy]),
+                standing(
+                    Standing::Background,
+                    sample(2, Some(1), 60, &[thread, Thread::Busy]),
+                ),
+                sample(3, Some(1), 0, &[Thread::Busy]),
+            ]
+        };
+        for wait in [
+            Thread::Reading,
+            Thread::ReadingBehind(4),
+            Thread::Terminal,
+            Thread::Relay(Some(4)),
+            Thread::Maybe,
+            Thread::Elsewhere,
+        ] {
+            assert_eq!(
+                verdict(&tree(wait), &Work::default(), false),
+                Probe::Elsewhere,
+                "{wait:?}"
+            );
+        }
+        // The shell's own prompt over it stands.
+        let mut prompt = tree(Thread::Terminal);
+        prompt[0].threads = vec![Thread::Terminal];
+        assert_eq!(verdict(&prompt, &Work::default(), false), Probe::Polling);
     }
 
     #[test]
@@ -1629,7 +2261,7 @@ mod tests {
         // works.
         let relayed = |cpu| {
             vec![
-                sample(1, None, 2, &[Thread::Relay]),
+                sample(1, None, 2, &[Thread::Relay(Some(4))]),
                 sample(2, Some(1), 1, &[Thread::Busy]),
                 sample(3, Some(2), cpu, &[Thread::Busy]),
             ]
@@ -1645,13 +2277,52 @@ mod tests {
         // `script`, over a background job at work.
         let prompt = |cpu| {
             vec![
-                sample(1, None, 2, &[Thread::Relay]),
+                sample(1, None, 2, &[Thread::Relay(Some(4))]),
                 sample(2, Some(1), 3, &[Thread::Terminal]),
                 sample(3, Some(2), cpu, &[Thread::Busy]),
             ]
         };
         let before = Work::of(&prompt(400));
         assert_eq!(verdict(&prompt(440), &before, false), Probe::Polling);
+    }
+
+    #[test]
+    fn a_read_behind_a_relay_is_a_read_of_what_is_typed() {
+        // `sudo cat` as root, seen live: sudo waits on the terminal and on
+        // the master of the one it runs cat in, and cat reads that one.
+        let tree = |relay: Thread, read: Thread| {
+            vec![
+                sample(1, None, 2, &[relay]),
+                sample(2, Some(1), 1, &[Thread::Busy]),
+                sample(3, Some(2), 1, &[read]),
+            ]
+        };
+        let verdict = |tree: &[ProcessSample]| verdict(tree, &Work::default(), false);
+        let (relay, read) = (Thread::Relay(Some(4)), Thread::ReadingBehind(4));
+        assert_eq!(verdict(&tree(relay, read)), Probe::Reading);
+        // Whatever works beside it: a read is a question.
+        let mut busy = tree(relay, read);
+        busy.push(sample(4, Some(3), 400, &[Thread::Busy]));
+        assert_eq!(verdict(&busy), Probe::Reading);
+        // One relay inside another passes on what the first one passes it.
+        let mut nested = tree(relay, Thread::Relay(Some(7)));
+        nested.push(sample(4, Some(3), 1, &[Thread::ReadingBehind(7)]));
+        assert_eq!(verdict(&nested), Probe::Reading);
+        // A terminal nothing passes keys on to may be fed by anyone: tmux's
+        // server, a test that types into its own child.
+        for nobodys in [
+            tree(Thread::Relay(Some(5)), read),
+            tree(Thread::Relay(None), read),
+            tree(Thread::Elsewhere, read),
+        ] {
+            assert_eq!(verdict(&nobodys), Probe::Polling);
+        }
+        // A relay stopped, or behind another job, passes nothing on.
+        for standing_ in [Standing::Stopped, Standing::Background] {
+            let mut idle = tree(relay, read);
+            idle[0].standing = standing_;
+            assert_eq!(verdict(&idle), Probe::Polling, "{standing_:?}");
+        }
     }
 
     #[test]
@@ -1709,8 +2380,23 @@ mod tests {
             count: 3,
             read_set: 5,
         });
-        let epoll = Some(Wait::Epoll { epfd: 3 });
+        let epoll = Some(Wait::Epoll {
+            epfd: 3,
+            endless: false,
+        });
+        // `epoll_pwait2` takes the address of its timeout: none, at 0.
+        let endless = Some(Wait::Epoll {
+            epfd: 3,
+            endless: true,
+        });
+        let accept = Some(Wait::Accept);
+        let futex = Some(Wait::Futex);
         for (number, wait) in [
+            (202, futex),
+            (449, futex),
+            (455, futex),
+            (43, accept),
+            (288, accept),
             (0, read),
             (17, read),
             (19, read),
@@ -1720,24 +2406,47 @@ mod tests {
             (270, select),
             (232, epoll),
             (281, epoll),
-            (441, epoll),
-            (202, None), // a futex: parked on no descriptor
+            (441, endless),
         ] {
             assert_eq!(Arch::X86_64.wait(call(number)), wait, "x86_64 {number}");
         }
         for (number, wait) in [
+            (202, accept), // x86_64's futex: another call here
+            (242, accept),
             (63, read),
             (65, read),
             (67, read),
             (73, poll),
             (72, select),
             (22, epoll),
-            (441, epoll),
+            (441, endless),
+            (98, futex),
+            (449, futex),
+            (455, futex),
             (7, None), // poll's x86_64 number: another call here
         ] {
             assert_eq!(Arch::Aarch64.wait(call(number)), wait, "aarch64 {number}");
         }
         assert_eq!(Arch::Other.wait(call(0)), None);
+    }
+
+    #[test]
+    fn an_epoll_wait_without_a_timeout_is_endless() {
+        let wait = |number, timeout| match Arch::X86_64.wait(Syscall {
+            number,
+            args: [3, 5, 128, timeout, 0, 8],
+        }) {
+            Some(Wait::Epoll { endless, .. }) => endless,
+            other => panic!("{other:?}"),
+        };
+        for number in [232, 281] {
+            assert!(wait(number, u64::MAX), "-1, as Go passes it");
+            assert!(wait(number, 0xffff_ffff), "-1 in half the register");
+            assert!(!wait(number, 0x752f), "29 999 ms");
+            assert!(!wait(number, 0));
+        }
+        assert!(wait(441, 0));
+        assert!(!wait(441, 0x7ffd_3a0c_6d37), "a timeout to read there");
     }
 
     /// The files of a session seen live: its terminal, `/dev/tty`, the one
@@ -1802,6 +2511,15 @@ mod tests {
         fn memory(mut self, address: u64, bytes: Vec<u8>) -> Self {
             self.memory.insert(address, bytes);
             self
+        }
+
+        /// The master side of `/dev/pts/{index}` at `fd`.
+        fn master(self, fd: u64, index: u32) -> Self {
+            let mut table = self.fd(fd, "/dev/ptmx", PTMX);
+            let info =
+                format!("pos:\t0\nflags:\t02000002\nmnt_id:\t23\nino:\t87\ntty-index:\t{index}\n");
+            table.infos.insert(fd, info);
+            table
         }
 
         /// An epoll instance at `fd` whose interest list is `lines`.
@@ -2021,6 +2739,37 @@ mod tests {
                 &asyncio
             ),
             Thread::Elsewhere
+        );
+    }
+
+    #[test]
+    fn a_wait_on_a_ring_may_be_on_the_terminal() {
+        // `io_uring_enter` until a completion comes, seen live: what it was
+        // asked for is in memory shared with the kernel, a read of the
+        // terminal perhaps.
+        let ring = process().fd(3, "anon_inode:[io_uring]", ANON);
+        let line = "426 0x3 0x0 0x1 0x1 0x0 0x0 0x7faf 0x7faf";
+        for arch in [Arch::X86_64, Arch::Aarch64] {
+            assert_eq!(classify(arch, line, &ring, &terminal()), Thread::Maybe);
+        }
+    }
+
+    #[test]
+    fn a_server_waiting_for_a_connection_waits_elsewhere() {
+        // A loop over a blocking `accept`, seen live in Python and in Rust's
+        // `TcpListener`: nothing is under way until someone connects, as
+        // surely as in a server that polls its socket first.
+        let server = process().fd(3, "socket:[9]", SOCKET);
+        for line in [
+            "288 0x3 0x7ffd 0x7ffd 0x80000 0x0 0x0 0x7ffd 0x7f",
+            "43 0x3 0x7ffd 0x7ffd 0x0 0x0 0x0 0x7ffd 0x7f",
+        ] {
+            assert_eq!(classify_x86(line, &server), Thread::Elsewhere, "{line}");
+        }
+        assert_eq!(
+            classify_x86("0 0x3 0x7ffd 0x1000 0x0 0x0 0x0 0x7ffd 0x7f", &server),
+            Thread::Busy,
+            "a client reading its answer is at work"
         );
     }
 
@@ -2300,21 +3049,24 @@ mod tests {
         // `script`, seen live: a poll on its signalfd, the master of the
         // terminal it runs its command in, and the session's terminal.
         let script = process()
-            .fd(3, "/dev/ptmx", PTMX)
+            .master(3, 4)
             .fd(5, "anon_inode:[signalfd]", ANON)
             .memory(0x7ffd_3000, pollfds(&[(5, 0x1), (3, 0x1), (0, 0x1)]));
         assert_eq!(
             classify_x86(&poll_on(0x7ffd_3000, 3), &script),
-            Thread::Relay
+            Thread::Relay(Some(4))
         );
         // sudo's own terminal, seen live: a socket, the master, and the
         // session's terminal as /dev/tty.
         let sudo = Table::default()
             .fd(7, "/dev/tty", DEV_TTY)
-            .fd(8, "/dev/ptmx", PTMX)
+            .master(8, 12)
             .fd(10, "socket:[9]", SOCKET)
             .memory(0x7ffd_4000, pollfds(&[(10, 0x1), (8, 0x1), (7, 0x1)]));
-        assert_eq!(classify_x86(&poll_on(0x7ffd_4000, 3), &sudo), Thread::Relay);
+        assert_eq!(
+            classify_x86(&poll_on(0x7ffd_4000, 3), &sudo),
+            Thread::Relay(Some(12))
+        );
         // A master alone is a wait on the program behind it, like a pipe.
         let unbuffer = Table::default()
             .fd(3, "/dev/ptmx", PTMX)
@@ -2325,14 +3077,25 @@ mod tests {
         );
         // An event loop's relay: its instance watches the terminal and a
         // master, named by their files.
-        let relay = process().epoll(
+        let relay = process().master(6, 9).epoll(
             3,
             &[
                 "tfd:        0 events:       19 data:               0  pos:0 ino:3 sdev:1b",
                 "tfd:        6 events:       19 data:               6  pos:0 ino:57 sdev:6",
             ],
         );
-        assert_eq!(classify_x86(&epoll_wait_on(3), &relay), Thread::Relay);
+        assert_eq!(
+            classify_x86(&epoll_wait_on(3), &relay),
+            Thread::Relay(Some(9))
+        );
+        // A kernel older than 4.14 does not say whose master it is.
+        let old = process()
+            .fd(3, "/dev/ptmx", PTMX)
+            .memory(0x7ffd_3000, pollfds(&[(3, 0x1), (0, 0x1)]));
+        assert_eq!(
+            classify_x86(&poll_on(0x7ffd_3000, 2), &old),
+            Thread::Relay(None)
+        );
     }
 
     #[test]
@@ -2348,7 +3111,7 @@ mod tests {
         );
         assert_eq!(
             classify_x86("0 0x0 0x7ffd 0x1 0x0 0x0 0x0 0x7ffd 0x7f2d", &inner),
-            Thread::Terminal,
+            Thread::ReadingBehind(1),
             "a read on it"
         );
         // Node's REPL behind a relay: an epoll naming that terminal's file.
@@ -2385,6 +3148,149 @@ mod tests {
             classify_x86(&poll_on(0x7ffd_8000, many as u64), &long),
             Thread::Maybe,
             "more descriptors than the probe looks up"
+        );
+    }
+
+    #[test]
+    fn a_parked_thread_waits_for_nothing_but_its_own_process() {
+        let parked = |line: &str, fds: &Table| parked(Arch::X86_64, line, fds);
+        let endless =
+            |epfd: u64| format!("281 {epfd:#x} 0x7f1c 0x80 0xffffffffffffffff 0x0 0x8 0x7f 0x46");
+        // How the idle threads of every runtime wait: a lock, a condition.
+        let futex = "202 0x7f1c 0x80 0x0 0x0 0x0 0x0 0x7ffd 0x7f";
+        assert!(parked(futex, &process()));
+        // tokio's poller while a program does nothing but read its terminal,
+        // seen live: no timer due, and its own eventfd all it watches.
+        const WAKE: &str = "tfd: 4 events: 80000001 data: 0  pos:0 ino:80e sdev:10";
+        const LINK: &str = "anon_inode:[eventfd]";
+        let own = process().fd(4, LINK, ANON).epoll(3, &[WAKE]);
+        assert!(parked(&endless(3), &own));
+        // Asleep in the same wait: a timer is due.
+        assert!(!parked(&epoll_wait_on(3), &own), "for 29 999 ms");
+        // On the network: a socket beside its eventfd.
+        const TCP: &str = "tfd: 6 events: 80000001 data: 1  pos:0 ino:303c sdev:9";
+        let network = process()
+            .fd(4, LINK, ANON)
+            .fd(6, "socket:[9]", SOCKET)
+            .epoll(3, &[WAKE, TCP]);
+        assert!(!parked(&endless(3), &network));
+        // A timer, a child or a signal it was given a file for is something
+        // to hear from, too.
+        for link in [
+            "anon_inode:[timerfd]",
+            "anon_inode:[pidfd]",
+            "anon_inode:[signalfd]",
+        ] {
+            let other = process().fd(4, link, ANON).epoll(3, &[WAKE]);
+            assert!(!parked(&endless(3), &other), "{link}");
+        }
+        // Nor does it vouch for what it cannot see: a descriptor closed
+        // since, one reused since, no instance there at all.
+        let closed = process().epoll(3, &[WAKE]);
+        assert!(!parked(&endless(3), &closed));
+        let reused = process().fd(4, LINK, ANON).epoll(
+            3,
+            &["tfd: 4 events: 80000001 data: 1  pos:0 ino:303c sdev:9"],
+        );
+        assert!(!parked(&endless(3), &reused));
+        assert!(!parked(&endless(9), &own));
+        for line in [
+            "running",
+            "230 0x1 0x0 0x7ffc 0x0 0x0 0x0 0x7ffc 0x7f", // clock_nanosleep
+            "61 0xffffffffffffffff 0x7ffc 0x0 0x0 0x0 0x0 0x7ffc 0x7f", // wait4
+            "0 0x6 0x7ffd 0x1000 0x0 0x0 0x0 0x7ffd 0x7f", // a socket's answer
+        ] {
+            assert!(!parked(line, &network), "{line}");
+        }
+    }
+
+    /// A thread for [`weigh_reads`]: whether it is its process's first, what
+    /// it waits on, and whether it is parked.
+    fn found(first: bool, thread: Thread, parked: bool) -> Found {
+        Found {
+            thread,
+            first,
+            parked,
+        }
+    }
+
+    #[test]
+    fn a_read_beside_nothing_at_work_is_a_question() {
+        // Go's `Scanln`, Java's `Scanner`, tokio's `stdin()`: the read is on
+        // some thread of a pool, and the rest of it is parked. What language
+        // it is written in does not matter.
+        let never = || -> bool { panic!("nothing to ask it for") };
+        for first in [true, false] {
+            let threads = weigh_reads(
+                &[
+                    found(first, Thread::Reading, false),
+                    found(!first, Thread::Busy, true),
+                    found(false, Thread::Elsewhere, true),
+                ],
+                never,
+            );
+            assert_eq!(threads, [Thread::Reading, Thread::Busy, Thread::Elsewhere]);
+        }
+        // One thread and no other: `cat`, `read x`.
+        assert_eq!(
+            weigh_reads(&[found(true, Thread::Reading, false)], never),
+            [Thread::Reading]
+        );
+        // No read at all: nothing is weighed, nothing asked.
+        assert_eq!(
+            weigh_reads(
+                &[
+                    found(true, Thread::Terminal, false),
+                    found(false, Thread::Busy, false),
+                ],
+                never
+            ),
+            [Thread::Terminal, Thread::Busy]
+        );
+    }
+
+    #[test]
+    fn a_read_beside_threads_at_work_only_listens() {
+        // docker's CLI over a container at work, seen live: one thread passes
+        // keys on, one waits on the daemon's socket. The terminal may be at a
+        // prompt of the container's or at nothing: the screen says which.
+        let docker = |first: bool| {
+            [
+                found(first, Thread::Reading, false),
+                found(!first, Thread::Busy, true),
+                found(false, Thread::Elsewhere, false),
+            ]
+        };
+        let listens = [Thread::Terminal, Thread::Busy, Thread::Elsewhere];
+        assert_eq!(weigh_reads(&docker(false), || true), listens);
+        assert_eq!(
+            weigh_reads(&docker(true), || true),
+            listens,
+            "Go reads on any thread, the first one included"
+        );
+        // A Python program listening for a `q` beside its main loop.
+        let python = [
+            found(true, Thread::Busy, false),
+            found(false, Thread::Reading, false),
+        ];
+        assert_eq!(
+            weigh_reads(&python, || false),
+            [Thread::Busy, Thread::Terminal]
+        );
+    }
+
+    #[test]
+    fn a_program_whose_main_reads_is_asking_whatever_its_other_threads_do() {
+        // `input()` beside a thread that keeps a connection open: where
+        // `main` runs on the first thread, the program itself is waiting.
+        let threads = [
+            found(true, Thread::Reading, false),
+            found(false, Thread::Elsewhere, false),
+            found(false, Thread::Busy, false),
+        ];
+        assert_eq!(
+            weigh_reads(&threads, || false),
+            [Thread::Reading, Thread::Elsewhere, Thread::Busy]
         );
     }
 
@@ -2495,7 +3401,7 @@ mod tests {
             "a wait on a terminal"
         );
         assert_eq!(
-            combine(&[Thread::Busy, Thread::Relay], false),
+            combine(&[Thread::Busy, Thread::Relay(Some(4))], false),
             Probe::Polling,
             "a relay: the program behind it may be at its prompt"
         );
@@ -2571,6 +3477,11 @@ mod tests {
                 "python3",
                 "python3 -c 'import select, sys; select.select([sys.stdin], [], [])'",
                 Probe::Polling,
+            ),
+            (
+                "python3",
+                "python3 -c 'import socket; socket.create_server((\"127.0.0.1\", 0)).accept()'",
+                Probe::Elsewhere,
             ),
             (
                 "perl",
@@ -2707,6 +3618,57 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
+    fn a_live_job_behind_the_one_in_front_asks_nothing() {
+        // A shell with job control: `cat &` is stopped the moment it reads
+        // the terminal, in a read the kernel goes on showing — and the
+        // command in front sleeps, waiting for no one.
+        assert_eq!(
+            settled_verdicts("set -m; cat & sleep 30", ""),
+            [Probe::Idle; 5]
+        );
+        if !on_path("python3") {
+            eprintln!("skipped, no python3");
+            return;
+        }
+        // One that only watches the terminal is not stopped, but the keys go
+        // to the job in front all the same.
+        assert_eq!(
+            settled_verdicts(
+                "set -m; python3 -c 'import select, sys; select.select([sys.stdin], [], [])' & \
+                 sleep 30",
+                ""
+            ),
+            [Probe::Elsewhere; 5]
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_live_thread_listening_for_keys_beside_work_is_no_question() {
+        if !on_path("python3") {
+            eprintln!("skipped, no python3");
+            return;
+        }
+        let python = |body: &str| {
+            format!(
+                "exec python3 -c 'import sys, threading, time\nask = sys.stdin.readline\n{body}'"
+            )
+        };
+        // A thread waiting for a `q` while the program works: silence there
+        // is work, and only the screen can tell a prompt from it.
+        let listens = python("threading.Thread(target=ask, daemon=True).start()\ntime.sleep(30)");
+        assert_eq!(settled_verdicts(&listens, ""), [Probe::Polling; 5]);
+        // The same thread with nothing else under way is the question.
+        let asks = python("t = threading.Thread(target=ask)\nt.start()\nt.join()");
+        assert_eq!(settled_verdicts(&asks, ""), [Probe::Reading; 5]);
+        // And so is the program's own read, whatever its threads do.
+        let main =
+            python("threading.Thread(target=time.sleep, args=(30,), daemon=True).start()\nask()");
+        assert_eq!(settled_verdicts(&main, ""), [Probe::Reading; 5]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
     fn a_live_relay_over_a_program_at_work_is_at_work_and_one_over_a_prompt_is_not() {
         // `script` running a command in a terminal of its own: over one that
         // computes it is at work; over a shell reading that terminal, with a
@@ -2725,6 +3687,31 @@ mod tests {
         assert_eq!(
             settled_verdicts(
                 r#"script -qfc "bash --norc --noprofile -c 'timeout 10 python3 -c \"while True: pass\" & read x'" /dev/null"#,
+                ""
+            ),
+            [Probe::Reading; 5]
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_live_read_behind_a_relay_is_a_read_and_one_nobody_feeds_is_not() {
+        if !on_path("script") || !on_path("python3") {
+            eprintln!("skipped, no script or python3");
+            return;
+        }
+        for relay in [
+            "script -qc cat /dev/null",
+            "python3 -c 'import pty; pty.spawn([\"cat\"])'",
+            "script -qc \"script -qc cat /dev/null\" /dev/null",
+        ] {
+            assert_eq!(settled_verdicts(relay, ""), [Probe::Reading; 5], "{relay}");
+        }
+        // A program with a child in a terminal of its own that it types into
+        // itself, and is not reading the session's.
+        assert_eq!(
+            settled_verdicts(
+                "python3 -c 'import os, pty, time\nif pty.fork()[0] == 0: os.execvp(\"cat\", [\"cat\"])\ntime.sleep(30)'",
                 ""
             ),
             [Probe::Polling; 5]

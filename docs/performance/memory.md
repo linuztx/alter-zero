@@ -960,9 +960,8 @@ The channel is now a few chunks deep (`OUTPUT_QUEUE_CHUNKS`, sixteen, at most
 a megabyte), so a printer that out-runs the fold waits for room, the way a
 terminal holds back a program it cannot draw fast enough; the output is the
 same, only paced. Each pass folds at most that many chunks before it looks
-at the kill, the exit and the wait, and the pipe runner drains the channel
-to its end before it joins the readers, since a reader can be waiting for
-room in it. `tests/output_flood_memory.rs` runs 300 MB through a pipe
+at the kill, the exit and the wait, and what is left in it at the exit is
+taken to its end, since a reader can be waiting for room in it. `tests/output_flood_memory.rs` runs 300 MB through a pipe
 (**+3.4 MB** of peak), an endless printer with a three-second `wait`
 (stopped at 3.0 s) and 60 MB through a terminal session (**+1.1 MB**).
 

@@ -32,9 +32,13 @@
 
 pub mod charset;
 pub mod fold;
+#[cfg(target_os = "linux")]
+pub mod go;
 pub mod keys;
 pub mod pace;
+mod parser;
 pub mod probe;
+pub mod question;
 pub mod report;
 pub mod screen;
 pub mod session;

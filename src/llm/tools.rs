@@ -19,6 +19,8 @@
 //! The boundary that actually runs a command and touches the filesystem is
 //! [`crate::llm::exec`]; the loop that drives it is [`crate::llm::agent`].
 
+use std::borrow::Cow;
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -1370,7 +1372,7 @@ impl BashArgs {
     pub fn background(&self) -> bool {
         self.wait == Some(0)
             || self.run_in_background
-            || without_trailing_ampersand(&self.command) != self.command
+            || super::left_behind::without_last_ampersand(&self.command).is_some()
     }
 
     /// Did the call ask for the background in so many words — `wait: 0`,
@@ -1384,7 +1386,7 @@ impl BashArgs {
     /// The command as it runs: a lone trailing `&` dropped, since the call
     /// is then a background launch ([`BashArgs::background`]).
     #[must_use]
-    pub fn command(&self) -> &str {
+    pub fn command(&self) -> Cow<'_, str> {
         without_trailing_ampersand(&self.command)
     }
 
@@ -1398,27 +1400,30 @@ impl BashArgs {
 
 /// What a `bash` call's model-facing result gains when the command left a
 /// process running — `server & …` — that stopped with the command
-/// (docs/tools/bash-tools.md).
-pub const REAPED_NOTE: &str = "Note: a process this command started in the background (`&`) \
-    was stopped when the command finished. To keep one running, start it in its own bash \
-    call with wait: 0.";
+/// (docs/tools/bash-tools.md). Worded to hold for a job that had already
+/// finished too, which the command's words alone cannot tell apart
+/// (`left_behind::leaves_a_job`).
+pub const REAPED_NOTE: &str = "Note: anything this command left running in the background (`&`) \
+    was stopped when it finished. To keep a process running, start it in its own bash call \
+    with wait: 0.";
+
+/// What it gains when the command sent output through a `>(…)` that was
+/// stopped with it (`left_behind::cuts_a_substitution`): the pipe it could
+/// have used is waited for. Not `; wait`, which never ends behind an
+/// `exec > >(…)`, whose reader waits for the shell.
+pub const SUBSTITUTION_NOTE: &str = "Note: what a `>(…)` runs is stopped when the command \
+    finishes, so output sent through it may be missing. Use a pipe instead (`| tee log`).";
 
 /// `command` without a trailing `&` — for a command about to run in the
 /// background anyway, where the `&` would background it a second time: the
 /// task's own shell would exit at once and the task's reap would stop what
-/// it started. Only a lone `&` at the very end; `&&`, an escaped `\&` and a
-/// redirection's `>&` are left as they are.
+/// it started. Only a lone `&` that the shell would take for the end of the
+/// command (`left_behind::without_last_ampersand`); `&&`, an escaped `\&`, a
+/// redirection's `>&` and one in a comment, a quote or a heredoc are left as
+/// they are.
 #[must_use]
-pub fn without_trailing_ampersand(command: &str) -> &str {
-    let trimmed = command.trim_end();
-    let Some(rest) = trimmed.strip_suffix('&') else {
-        return command;
-    };
-    let rest = rest.trim_end();
-    if rest.is_empty() || rest.ends_with(['&', '\\', '>', '<', '|']) {
-        return command;
-    }
-    rest
+pub fn without_trailing_ampersand(command: &str) -> Cow<'_, str> {
+    super::left_behind::without_last_ampersand(command).unwrap_or(Cow::Borrowed(command))
 }
 
 /// The one rule behind every `bash` wait: the model's `wait` in seconds,
@@ -1674,7 +1679,8 @@ mod lenient {
     use serde_json::Value;
 
     /// A count (milliseconds, a line number) written as `5000`, `5000.0` or
-    /// `"5000"`; `null` or absent is none. A fraction rounds.
+    /// `"5000"`; `null` or absent is none. A fraction rounds up: a `wait` of
+    /// 0.3 s must not become the 0 that starts a command in the background.
     pub fn count<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
         let number = match Option::<Value>::deserialize(deserializer)? {
             None => return Ok(None),
@@ -1687,7 +1693,7 @@ mod lenient {
             // Past u64's range the cast saturates; every count is clamped
             // far below that anyway.
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            Some(n) if n.is_finite() && n >= 0.0 => Ok(Some(n.round() as u64)),
+            Some(n) if n.is_finite() && n >= 0.0 => Ok(Some(n.ceil() as u64)),
             _ => Err(D::Error::custom("expected a non-negative number")),
         }
     }
@@ -3302,9 +3308,9 @@ mod tests {
         let bash: BashArgs = parse_args(r#"{"command":"ls","timeout":2500.0}"#).unwrap();
         assert_eq!(bash.timeout, Some(2500), "the old spelling too");
         let wait: WaitArgs = parse_args(r#"{"session_id":"b1","wait":1.4}"#).unwrap();
-        assert_eq!(wait.wait, Some(1));
+        assert_eq!(wait.wait, Some(2), "a fraction rounds up");
         let session: SessionArgs = parse_args(r#"{"session_id":"b1","timeout":1500.4}"#).unwrap();
-        assert_eq!(session.timeout, Some(1500));
+        assert_eq!(session.timeout, Some(1501));
         let read: ReadArgs = parse_args(r#"{"path":"a.txt","offset":10.0,"limit":"20"}"#).unwrap();
         assert_eq!((read.offset, read.limit), (Some(10), Some(20)));
         assert_eq!(
@@ -3312,6 +3318,20 @@ mod tests {
             90_000,
             "the running cell's clock reads the same number"
         );
+    }
+
+    #[test]
+    fn a_wait_under_a_second_is_no_background_launch() {
+        // `wait: 0` starts the command in the background, so a wait must
+        // never round down to it.
+        for short in ["0.3", "\"0.5\"", "0.001"] {
+            let args = format!(r#"{{"command":"ls","wait":{short}}}"#);
+            let bash: BashArgs = parse_args(&args).unwrap();
+            assert!(!bash.background(), "{short}");
+            assert_eq!(bash_wait_ms(Some(&args)), 1_000, "{short}");
+        }
+        let bash: BashArgs = parse_args(r#"{"command":"npm run dev","wait":0.0}"#).unwrap();
+        assert!(bash.background());
     }
 
     #[test]
@@ -3368,6 +3388,8 @@ mod tests {
             "a &&",
             "cmd 2>&",
             "echo 'a &'",
+            "echo a # then b &",
+            "cat <<'END&'\ntext\nEND&",
         ] {
             assert_eq!(without_trailing_ampersand(kept), kept, "{kept}");
         }
@@ -3381,9 +3403,17 @@ mod tests {
         let bash: BashArgs = parse_args(r#"{"command":"npm run dev &"}"#).unwrap();
         assert!(bash.background());
         assert_eq!(bash.command(), "npm run dev");
+        // With a comment behind it, it still ends the command.
+        let noted: BashArgs = parse_args(r#"{"command":"npm run dev & # serve"}"#).unwrap();
+        assert!(noted.background());
+        assert_eq!(noted.command(), "npm run dev");
         let chained: BashArgs = parse_args(r#"{"command":"make && make test"}"#).unwrap();
         assert!(!chained.background());
         assert_eq!(chained.command(), "make && make test");
+        // In a comment it is no `&` at all: the call waits for the command.
+        let told: BashArgs = parse_args(r#"{"command":"make # not `make &`, &"}"#).unwrap();
+        assert!(!told.background());
+        assert_eq!(told.command(), "make # not `make &`, &");
     }
 
     #[test]

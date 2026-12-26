@@ -277,6 +277,18 @@ impl Screen {
         self.parser.screen().cursor_position().1 > 0
     }
 
+    /// The cursor's row up to the cursor: the prompt it was left at, or what
+    /// the program was saying when it stopped.
+    #[must_use]
+    pub fn before_cursor(&self) -> String {
+        let screen = self.parser.screen();
+        let (row, column) = screen.cursor_position();
+        screen
+            .rows(0, column)
+            .nth(usize::from(row))
+            .unwrap_or_default()
+    }
+
     /// Has the program hidden the terminal's cursor? This alone does not
     /// distinguish a progress display from a question drawn by a library.
     #[must_use]
@@ -1552,6 +1564,24 @@ mod tests {
         assert!(!s.cursor_mid_line(), "a display, the cursor under its text");
         s.feed(b"Name: ");
         assert!(s.cursor_mid_line(), "a prompt on the alternate screen");
+    }
+
+    #[test]
+    fn the_text_before_the_cursor_is_what_it_was_left_at() {
+        let mut s = screen();
+        assert_eq!(s.before_cursor(), "");
+        s.feed(b"one\r\nName: ");
+        assert_eq!(s.before_cursor(), "Name: ");
+        // A prompt library's placeholder is drawn past it.
+        s.feed("\x1b[2mtype a name…\x1b[0m\x1b[7G".as_bytes());
+        assert_eq!(s.before_cursor(), "Name: ");
+        s.feed("\r\n名前: ".as_bytes());
+        assert_eq!(s.before_cursor(), "名前: ", "wide characters");
+        s.feed(b"\r\n");
+        assert_eq!(s.before_cursor(), "");
+        // The alternate screen has a cursor of its own.
+        s.feed(b"\x1b[?1049h\x1b[HChoose: ");
+        assert_eq!(s.before_cursor(), "Choose: ");
     }
 
     #[test]

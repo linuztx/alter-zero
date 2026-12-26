@@ -119,7 +119,10 @@ invariant below; `tests/detached_exec.rs` proves the helper tier's
 ## The load-bearing invariant: `child.id() == pgid`
 
 All three spawn sites kill the **whole process group** on timeout / Esc / a
-registry stop — `kill -KILL -<pgid>` — and every site computes `pgid` as
+registry stop — and with it, on Linux, the jobs with a group of their own in
+the session the child leads (`subprocess::kill_process_group`), or at a
+registry stop, on macOS too, all of that session
+(`subprocess::kill_whole_session`) — and every site computes `pgid` as
 `child.id()`, relying on the child leading its own group (`pgid == pid`). The
 pre-fix code guaranteed that with `process_group(0)`. Both detach tiers
 preserve it **for free**, but only if used correctly:
@@ -134,10 +137,19 @@ preserve it **for free**, but only if used correctly:
   [`subprocess::command_for`](../../src/subprocess.rs) deliberately does **not**
   set `process_group(0)` on the detached tiers — only the attached tier
   claims its own group.
+- **It holds from `setsid` on, not from the spawn.** Until then the child is in
+  the app's own process group, and the helper has a whole program to load
+  first. A stop in that moment finds no group to signal, so the child is
+  signalled by itself as well. Nor may a listing be believed that has it in
+  another group than its own: off Linux `ps` tells the group and the system,
+  asked a moment later, the session, so that a child could be listed in the
+  app's group and found to lead its session the next instant. The stop then
+  killed the app's group, on CI's Mac the runner with it
+  (`subprocess::kill_groups`).
 
 Because the invariant holds identically in every tier, the group-kill helpers
-(`exec::kill_process_group`, `main::kill_shell_group`, `background::kill_group`)
-and the Ctrl+B adopt (`docs/tools/background.md`) are **unchanged**. Exit status
+(`subprocess::kill_process_group` and `kill_whole_session`,
+`background::kill_group`) and the Ctrl+B adopt (`docs/tools/background.md`) are **unchanged**. Exit status
 also propagates unchanged: both detach tiers `exec` (no fork), so
 `child.wait()` yields the command's real status (`exit 7` → `Some(7)`), which
 the `Exit code: N` framing the model reads depends on.

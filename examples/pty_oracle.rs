@@ -102,7 +102,7 @@ fn main() {
                 // enough to record a program's answer to its keys.
                 match chunk.then {
                     Pace::Last => {}
-                    Pace::Read => std::thread::sleep(KEY_PAUSE),
+                    Pace::Read | Pace::HandOver => std::thread::sleep(KEY_PAUSE),
                     Pace::Esc => std::thread::sleep(KEY_PAUSE + ESC_PAUSE),
                 }
             }
