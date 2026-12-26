@@ -56,18 +56,29 @@ pub(super) fn without_last_ampersand(command: &str) -> Option<Cow<'_, str>> {
     })
 }
 
+/// A word with commands in the middle of it, which goes on after them:
+/// `$(date)#1` holds no comment.
+#[derive(Clone, Copy)]
+struct Word {
+    began: usize,
+    /// How many heredocs the line had named by then: one that the commands
+    /// name has its text among them, or none.
+    heredocs: usize,
+}
+
 /// What is open around the character being read.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 enum Open {
     /// `"`: only an escape, an expansion and the closing quote count in it.
     Quote,
     /// `${`: the same, up to its `}`.
     Brace,
-    /// `(`, `$(`, `<(` or `>(`, the one `sent_through`: commands again, up to
-    /// its `)`.
-    Paren { sent_through: bool },
+    /// `(`: commands again, up to its `)`.
+    List,
+    /// `$(`, `<(` or `>(`, the one `sent_through`: the same.
+    Substitution { word: Word, sent_through: bool },
     /// A backtick: commands again, up to the next one.
-    Tick,
+    Tick(Word),
 }
 
 /// A heredoc named on the line being read: its text starts on the next.
@@ -97,6 +108,9 @@ struct Scan<'a> {
     /// Where the last word, or the bracket that closed a list, ended — `None`
     /// after an operator, with nothing yet for a `&` to put in the background.
     said: Option<usize>,
+    /// Where the last operator's character ended: the next one may belong to
+    /// it (`>&`), as it can't to one that was escaped (`\;&`).
+    operator: Option<usize>,
     last: Option<Ampersand>,
     job: bool,
     seen_to: bool,
@@ -114,6 +128,7 @@ impl<'a> Scan<'a> {
             heredocs: Vec::new(),
             word: None,
             said: None,
+            operator: None,
             last: None,
             job: false,
             seen_to: false,
@@ -131,6 +146,7 @@ impl<'a> Scan<'a> {
         let text = self.command.as_bytes();
         let next = text.get(self.at + 1).copied();
         let open = self.open.last().copied();
+        let quoted = matches!(open, Some(Open::Quote | Open::Brace));
         let mut taken = 1;
         match text[self.at] {
             // A line continued on the next, in the middle of a word or not.
@@ -139,68 +155,84 @@ impl<'a> Scan<'a> {
                 self.begin_word();
                 taken = 2;
             }
-            b'"' if open == Some(Open::Quote) => {
-                self.begin_word();
-                self.open.pop();
-            }
             b'"' => {
                 self.begin_word();
-                self.open.push(Open::Quote);
+                if matches!(open, Some(Open::Quote)) {
+                    self.open.pop();
+                } else {
+                    self.open.push(Open::Quote);
+                }
             }
-            b'}' if open == Some(Open::Brace) => {
+            b'}' if matches!(open, Some(Open::Brace)) => {
                 self.open.pop();
             }
-            b'$' if next == Some(b'{') => {
+            b'$' => {
                 self.begin_word();
-                self.open.push(Open::Brace);
-                taken = 2;
-            }
-            b'$' if next == Some(b'(') => {
-                self.at += 1;
-                return self.parenthesis();
+                match next {
+                    // The shell's own id: a bracket or quote after it is one.
+                    Some(b'$') => taken = 2,
+                    Some(b'{') => {
+                        self.open.push(Open::Brace);
+                        taken = 2;
+                    }
+                    Some(b'[') => {
+                        let end = self.closed(self.at + 1, b'[', b']');
+                        taken = end.map_or(1, |end| end + 1 - self.at);
+                    }
+                    Some(b'(') => return self.substitution(),
+                    Some(b'\'') if !quoted => {
+                        self.at += 1;
+                        return self.single_quotes(true);
+                    }
+                    _ => {}
+                }
             }
             b'`' => {
-                self.operator();
-                if open == Some(Open::Tick) {
-                    self.open.pop();
-                    self.said = Some(self.at + 1);
+                if let Some(Open::Tick(word)) = open {
+                    self.operator();
+                    self.resume(word);
                 } else {
-                    self.open.push(Open::Tick);
+                    let word = self.interrupt();
+                    self.open.push(Open::Tick(word));
                 }
             }
-            _ if matches!(open, Some(Open::Quote | Open::Brace)) => {}
-            b'\'' => return self.single_quotes(),
+            _ if quoted => {}
+            b'\'' => return self.single_quotes(false),
             b'#' if self.word.is_none() => {
+                // In backticks, up to the one that closes them at the most.
+                let ticks = self.open.iter().any(|o| matches!(o, Open::Tick(_)));
                 let rest = &self.command[self.at..];
-                taken = rest.find('\n').unwrap_or(rest.len());
+                taken = rest
+                    .find(|c| c == '\n' || (ticks && c == '`'))
+                    .unwrap_or(rest.len());
             }
-            b'(' => return self.parenthesis(),
+            b'<' | b'>' if next == Some(b'(') => return self.substitution(),
+            b'(' => {
+                self.operator();
+                if let Some(end) = self.arithmetic() {
+                    self.said = Some(end);
+                    taken = end - self.at;
+                } else {
+                    self.open.push(Open::List);
+                }
+            }
             b')' => {
                 self.operator();
-                if let Some(Open::Paren { sent_through }) = open {
-                    self.open.pop();
-                    self.sent_through |= sent_through;
+                match open {
+                    Some(Open::Substitution { word, sent_through }) => {
+                        self.resume(word);
+                        self.sent_through |= sent_through;
+                    }
+                    Some(Open::List) => {
+                        self.open.pop();
+                        self.said = Some(self.at + 1);
+                    }
+                    // A pattern's, in a `case`.
+                    _ => self.said = Some(self.at + 1),
                 }
-                self.said = Some(self.at + 1);
             }
             b'<' if next == Some(b'<') => return self.heredoc(),
-            b'&' => {
-                let said = self.operator();
-                match next {
-                    Some(b'&') => taken = 2,
-                    // `&>`, then `>&`, `<&`, `|&` and `;&`: one operator each.
-                    Some(b'>') => {}
-                    _ if self.at > 0 && matches!(text[self.at - 1], b'>' | b'<' | b'|' | b';') => {}
-                    _ => {
-                        self.job = true;
-                        self.last = said.map(|said| Ampersand {
-                            at: self.at,
-                            said,
-                            has_text: false,
-                        });
-                    }
-                }
-            }
+            b'&' => taken = self.ampersand(next),
             b'\n' => return self.line_break(),
             b' ' | b'\t' => self.end_word(),
             b';' | b'|' | b'<' | b'>' => {
@@ -214,6 +246,23 @@ impl<'a> Scan<'a> {
     fn begin_word(&mut self) {
         self.last = None;
         self.word.get_or_insert(self.at);
+    }
+
+    /// Commands begin at `self.at` in the middle of a word, or start one.
+    fn interrupt(&mut self) -> Word {
+        self.begin_word();
+        self.said = None;
+        Word {
+            began: self.word.take().unwrap_or(self.at),
+            heredocs: self.heredocs.len(),
+        }
+    }
+
+    /// The commands in the middle of `word` end at `self.at`.
+    fn resume(&mut self, word: Word) {
+        self.open.pop();
+        self.word = Some(word.began);
+        self.heredocs.truncate(word.heredocs);
     }
 
     /// The word being read ends before `self.at`.
@@ -240,43 +289,87 @@ impl<'a> Scan<'a> {
     fn operator(&mut self) -> Option<usize> {
         self.end_word();
         self.last = None;
+        self.operator = Some(self.at + 1);
         self.said.take()
     }
 
-    /// The `(` at `self.at`: commands until its `)`, or an arithmetic, whose
-    /// `&` is an operator — `((` closed by a `))`, as bash tells the two apart.
-    fn parenthesis(&mut self) {
-        self.operator();
-        let text = self.command.as_bytes();
-        let mut depth = 0;
-        let mut arithmetic = None;
-        if text.get(self.at + 1) == Some(&b'(') {
-            for (at, byte) in text.iter().enumerate().skip(self.at) {
-                match byte {
-                    b'(' => depth += 1,
-                    b')' => depth -= 1,
-                    _ => continue,
+    /// The `&` at `self.at`, before `next`: how many characters it takes.
+    fn ampersand(&mut self, next: Option<u8>) -> usize {
+        let of = (self.operator == Some(self.at)).then(|| self.command.as_bytes()[self.at - 1]);
+        let said = self.operator();
+        match (of, next) {
+            (_, Some(b'&')) => return 2,
+            // `&>`, then `|&` and `;&`: one operator each.
+            (_, Some(b'>')) | (Some(b'|' | b';'), _) => {}
+            // `>&` and `<&`, too; a `-` after one, which closes, is a word
+            // whatever follows it.
+            (Some(b'>' | b'<'), _) => {
+                let rest = &self.command[self.at + 1..];
+                let word = rest.trim_start_matches([' ', '\t']);
+                if word.starts_with('-') {
+                    let taken = 2 + rest.len() - word.len();
+                    self.said = Some(self.at + taken);
+                    return taken;
                 }
-                if *byte == b')' && depth == 1 {
-                    arithmetic = (text.get(at + 1) == Some(&b')')).then_some(at + 2);
-                    break;
+            }
+            _ => {
+                self.job = true;
+                self.last = said.map(|said| Ampersand {
+                    at: self.at,
+                    said,
+                    has_text: false,
+                });
+            }
+        }
+        1
+    }
+
+    /// The `$(`, `<(` or `>(` at `self.at`: commands until its `)`, or, after a
+    /// `$`, an arithmetic.
+    fn substitution(&mut self) {
+        let kind = self.command.as_bytes()[self.at];
+        let word = self.interrupt();
+        self.at += 1;
+        if let Some(end) = self.arithmetic().filter(|_| kind == b'$') {
+            self.word = Some(word.began);
+            self.at = end;
+        } else {
+            let sent_through = kind == b'>';
+            self.open.push(Open::Substitution { word, sent_through });
+            self.at += 1;
+        }
+    }
+
+    /// Where the arithmetic ends that the `(` at `self.at` starts, whose `&`
+    /// is an operator: `((` closed by a `))`, as bash tells it from a list.
+    fn arithmetic(&self) -> Option<usize> {
+        let text = self.command.as_bytes();
+        let inner = self.at + 1;
+        let end = (text.get(inner) == Some(&b'(')).then(|| self.closed(inner, b'(', b')'))??;
+        (text.get(end + 1) == Some(&b')')).then_some(end + 2)
+    }
+
+    /// Where the bracket at `from` is closed.
+    fn closed(&self, from: usize, opening: u8, closing: u8) -> Option<usize> {
+        let mut depth = 0;
+        for (at, byte) in self.command.bytes().enumerate().skip(from) {
+            if byte == opening {
+                depth += 1;
+            } else if byte == closing {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(at);
                 }
             }
         }
-        let sent_through = self.at > 0 && text[self.at - 1] == b'>';
-        self.said = arithmetic;
-        self.at = arithmetic.unwrap_or_else(|| {
-            self.open.push(Open::Paren { sent_through });
-            self.at + 1
-        });
+        None
     }
 
     /// The `'` at `self.at` up to the one that closes it: in `$'…'` a
-    /// backslash escapes one.
-    fn single_quotes(&mut self) {
+    /// backslash `escapes` one.
+    fn single_quotes(&mut self, escapes: bool) {
         self.begin_word();
         let text = self.command.as_bytes();
-        let escapes = self.at > 0 && text[self.at - 1] == b'$';
         self.at += 1;
         while self.at < text.len() && text[self.at] != b'\'' {
             self.at += if escapes && text[self.at] == b'\\' {
@@ -299,14 +392,27 @@ impl<'a> Scan<'a> {
         }
         let tabs = rest.starts_with('-');
         let named = rest[usize::from(tabs)..].trim_start_matches([' ', '\t']);
-        let length = named
-            .find([' ', '\t', '\n', ';', '|', '&', '<', '>', '(', ')'])
-            .unwrap_or(named.len());
-        self.heredocs.push(Heredoc {
-            end: named[..length].replace(['\'', '"', '\\'], ""),
-            tabs,
+        let mut end = String::new();
+        let mut quote = None;
+        let mut escaped = false;
+        let length = named.find(|c| {
+            if std::mem::take(&mut escaped) {
+                end.push(c);
+            } else if c == '\\' && quote != Some('\'') {
+                escaped = true;
+            } else if quote == Some(c) {
+                quote = None;
+            } else if quote.is_none() && matches!(c, '\'' | '"') {
+                quote = Some(c);
+            } else if quote.is_none() && " \t\n;|&<>()".contains(c) {
+                return true;
+            } else {
+                end.push(c);
+            }
+            false
         });
-        self.at = self.command.len() - named.len() + length;
+        self.heredocs.push(Heredoc { end, tabs });
+        self.at = self.command.len() - named.len() + length.unwrap_or(named.len());
         self.said = Some(self.at);
     }
 
@@ -508,6 +614,148 @@ mod tests {
         ] {
             assert_eq!(without_last_ampersand(kept), None, "{kept}");
         }
+    }
+
+    #[test]
+    fn an_escaped_character_is_no_half_of_an_operator() {
+        for (command, launched) in [
+            (
+                r"find . -name '*.log' -exec ./pack {} \;&",
+                r"find . -name '*.log' -exec ./pack {} \;",
+            ),
+            (r"echo a\>&", r"echo a\>"),
+            (r"echo a\<&", r"echo a\<"),
+            (r"echo a\|&", r"echo a\|"),
+        ] {
+            assert_eq!(
+                without_last_ampersand(command).as_deref(),
+                Some(launched),
+                "{command}"
+            );
+        }
+        assert!(leaves_a_job(r"find . -exec ./pack {} \;& echo started"));
+    }
+
+    #[test]
+    fn a_word_goes_on_after_a_substitution_in_it() {
+        for launched in [
+            "sleep 1; echo $(date)#1",
+            "sleep 1; echo `date`#1",
+            "sleep 1; echo $((1 + 2))#1",
+            "sleep 1; echo \"$(date)\"#1",
+            "sleep 1; diff <(sort a)#1",
+            "sleep 1; echo a$(date)b$(date)#1",
+            "sleep 1; echo ${x:-$(date)#1}#1",
+        ] {
+            assert_eq!(
+                without_last_ampersand(&format!("{launched} &")).as_deref(),
+                Some(launched)
+            );
+        }
+        // After a list in brackets a new word begins, and with it a comment.
+        for ended in ["(sleep 1)# &", "((1 + 2))# &", "x=$(a) # &"] {
+            assert_eq!(without_last_ampersand(ended), None, "{ended}");
+        }
+        assert!(
+            leaves_a_job("./server & wait$(cat suffix)"),
+            "`wait` is only the start of the word"
+        );
+    }
+
+    #[test]
+    fn a_comment_in_backticks_ends_with_them() {
+        assert_eq!(
+            without_last_ampersand("sleep 1; echo `date # now` &").as_deref(),
+            Some("sleep 1; echo `date # now`")
+        );
+        assert_eq!(without_last_ampersand("echo `date # now &` # &"), None);
+    }
+
+    #[test]
+    fn an_arithmetic_in_square_brackets_holds_no_operator() {
+        assert_eq!(
+            without_last_ampersand("echo $[1<<2]#1 $[a[1] & 3] &").as_deref(),
+            Some("echo $[1<<2]#1 $[a[1] & 3]")
+        );
+        assert!(!leaves_a_job("echo $[6 & 3] \"$[6 & 3]\"; echo on"));
+        assert!(
+            leaves_a_job("echo $[ & echo on"),
+            "never closed, so no arithmetic"
+        );
+    }
+
+    #[test]
+    fn a_descriptor_that_is_closed_ends_the_word_there() {
+        for (command, launched) in [
+            ("./server <&- >&- 2>&- &", "./server <&- >&- 2>&-"),
+            ("./server <&-&", "./server <&-"),
+            ("./server <& - &", "./server <& -"),
+        ] {
+            assert_eq!(
+                without_last_ampersand(command).as_deref(),
+                Some(launched),
+                "{command}"
+            );
+        }
+        assert_eq!(without_last_ampersand("./server <&-# &"), None);
+        assert!(!leaves_a_job("./server <&-# & on"));
+    }
+
+    #[test]
+    fn a_dollar_that_is_spoken_for_starts_no_escaped_quote() {
+        for launched in [
+            r"echo $$'\'",
+            r"echo \$'\'",
+            r"echo $'\''",
+            r"echo $$$'\''",
+            "echo \"$$(not a command\"",
+        ] {
+            assert_eq!(
+                without_last_ampersand(&format!("{launched} &")).as_deref(),
+                Some(launched)
+            );
+        }
+    }
+
+    #[test]
+    fn a_heredoc_ends_at_the_whole_of_its_quoted_name() {
+        for named in ["'END OF FILE'", "\"END OF FILE\"", r"END\ OF\ FILE"] {
+            let script = format!("cat > run.sh <<{named}\nEND\n./server &\nEND OF FILE\nsh run.sh");
+            assert!(!leaves_a_job(&script), "{script}");
+            assert_eq!(
+                without_last_ampersand(&format!("{script} &")).as_deref(),
+                Some(script.as_str())
+            );
+        }
+    }
+
+    #[test]
+    fn a_list_in_a_substitution_is_no_arithmetic() {
+        assert!(cuts_a_substitution("make > >((cat; date))"));
+        assert_eq!(
+            without_last_ampersand("diff <((sort a) & (sort b)) &").as_deref(),
+            Some("diff <((sort a) & (sort b))")
+        );
+    }
+
+    #[test]
+    fn a_heredoc_named_in_a_substitution_has_its_text_there() {
+        for whole in ["cat <(cat <<EOF)", "cat $(cat <<EOF)", "cat `cat <<EOF`"] {
+            // The next lines are commands, so the `&` does not end this one.
+            assert_eq!(
+                without_last_ampersand(&format!("{whole} &\necho on\nEOF")),
+                None,
+                "{whole}"
+            );
+        }
+        assert_eq!(
+            without_last_ampersand("cat <<A <(cat <<EOF) &\none &\nA").as_deref(),
+            Some("cat <<A <(cat <<EOF) \none &\nA")
+        );
+        assert_eq!(
+            without_last_ampersand("echo $(cat <<EOF\na &\nEOF\n)#1 &").as_deref(),
+            Some("echo $(cat <<EOF\na &\nEOF\n)#1")
+        );
     }
 
     #[test]
