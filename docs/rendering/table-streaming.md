@@ -149,6 +149,13 @@ itself, last, so it lands whole on the terminals that do render it wide. This is
 insurance rather than a fix for anything reproducible here: measured via cursor
 position, tmux 3.6b draws ⚠️ at two columns, agreeing with `unicode-width`.
 
+A row that lands on a blank one is given to `visible_cells` only as far as its
+last cell that isn't blank (`written_part`). That cuts off the shadow of a wide
+glyph the row ends on, so the scrub goes no further than the cells it was
+given: under a blank shadow on a blank row there is nothing stale. Reaching for
+the missing cell closed the app on any line that ended in ⚠️ or ❤️
+(`a_line_is_written_whole_whatever_character_it_ends_on`).
+
 This was never table-specific — every emoji and CJK character in prose was drawn
 a column too wide too (the doubled space after `✅`). A table just makes it
 visible, because a grid has a right edge to tear.

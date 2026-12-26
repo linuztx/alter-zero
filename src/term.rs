@@ -2172,9 +2172,13 @@ fn visible_cells(
             // cell's symbol is the whole escape sequence, hundreds of bytes
             // wide as text and exactly one column on screen, and only the
             // `Cell` impl honours the `ForcedWidth` that says so.
+            // Nor does the shadow reach past the cells given: a row cut to its
+            // written part leaves out the blank half of a glyph it ends on,
+            // over a blank row with nothing stale to scrub.
             let shadow = (cell.cell_width() as usize)
                 .saturating_sub(1)
-                .min(width - 1 - col);
+                .min(width - 1 - col)
+                .min(cells.len() - 1 - i);
             if shadow > 0 && cell.symbol().contains('\u{FE0F}') {
                 queued.extend(i + 1..=i + shadow); // scrub the shadow first…
             }
@@ -2185,7 +2189,8 @@ fn visible_cells(
 }
 
 /// A row's cells as far as the last one that isn't blank — what of it has to
-/// be written where the screen's row is blank already.
+/// be written where the screen's row is blank already. A wide glyph at the end
+/// loses its second cell, a blank one ([`visible_cells`]).
 fn written_part(row: &[Cell]) -> &[Cell] {
     let blank = row.iter().rev().take_while(|cell| **cell == Cell::EMPTY);
     &row[..row.len() - blank.count()]
@@ -2677,6 +2682,46 @@ mod tests {
                     shown_as(&whole[(x, i as u16)]),
                     "committed row {i}, column {x}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_is_written_whole_whatever_character_it_ends_on() {
+        // A row that lands on a blank one is written as far as its last cell
+        // that isn't blank, and the second cell of a wide character is blank.
+        // The scrub that goes before an emoji like `⚠️` reached for that cell
+        // all the same, so a reply with one at the end of a line closed the
+        // app — as it was committed, and again whenever the screen was
+        // rebuilt.
+        let app = crate::app::App::new();
+        for end in [
+            "⚠\u{FE0F}",
+            "❤\u{FE0F}",
+            "1\u{FE0F}\u{20E3}",
+            "❤\u{FE0F}\u{200D}🔥",
+            "🔥",
+            "你",
+            "ｶ\u{FF9E}",
+            "e\u{301}",
+            "x",
+        ] {
+            let line = format!("careful {end}");
+            // Ending on the window's last column, a column short of it, and
+            // well inside.
+            for width in [10, 11, 40] {
+                let (mut term, capture) = captured(width, 10);
+                let shows = |what: &str| {
+                    let bytes = String::from_utf8(written(&capture)).expect("utf-8");
+                    assert!(bytes.contains(end), "{end:?} at {width}, {what}: {bytes:?}");
+                };
+                term.insert_before(vec![line.clone().into()]);
+                term.draw(3, region_reading("hello"), &app)
+                    .expect("the commit");
+                shows("committed");
+                term.reflow(vec![line.clone().into()], 3, region_reading("hello"), &app)
+                    .expect("the rebuild");
+                shows("rebuilt");
             }
         }
     }
