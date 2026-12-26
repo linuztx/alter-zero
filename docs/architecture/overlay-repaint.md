@@ -93,7 +93,9 @@ anyway.
 `Buffer::diff` skips wide-glyph shadow cells itself, which is the same rule
 `visible_cells` enforces on the full-paint path, so the diff path inherits the
 table-tearing fix rather than reopening it (`docs/rendering/table-streaming.md` *Wide
-glyphs*).
+glyphs*). What it gets wrong are characters made of several, like `⚠️`: a row
+that holds one, or held one, is written whole once anything on it changes
+(`changed_cells`), and a selection on that row goes with it.
 
 ### 2. The clock chain stops under an overlay — a CPU saving, not part of the fix
 

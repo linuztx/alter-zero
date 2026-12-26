@@ -2108,7 +2108,8 @@ the backend's cell→ANSI `draw`, `append_lines` (scroll-up-into-scrollback),
   buffer is kept in `prev` and, when the geometry didn't move (no scroll, no
   vacated rows, same rect), only the cells that **changed** since the last draw are
   emitted (`Buffer::diff`) — so a keystroke ships a couple of cells (~35 bytes),
-  not the whole region (~700 bytes). A frame that moves the region's rows
+  not the whole region (~700 bytes). A changed row with an emoji like `⚠️` on it
+  is emitted whole (`changed_cells`). A frame that moves the region's rows
   moves `prev` with them (`Moves::carry`), so a commit or a height change
   is a diff as well; `prev` is dropped (full repaint next) by what leaves the
   screen unknown: `reflow`, the overlay, a resize, a whole-screen scroll.

@@ -156,6 +156,22 @@ given: under a blank shadow on a blank row there is nothing stale. Reaching for
 the missing cell closed the app on any line that ended in ⚠️ or ❤️
 (`a_line_is_written_whole_whatever_character_it_ends_on`).
 
+A frame that writes only what changed owes these characters the same care, and
+`Buffer::diff` doesn't take it. It sends `⚠️` and *then* the blank behind it,
+and writing over either half of a wide character ends it: where the emoji is two
+columns wide (measured in xterm.js), one that landed on text was gone as soon as
+it was drawn. Nor can it know what a character made of several left on screen.
+tmux 3.4 marks the column *after* the two `⚠️` takes as the emoji's own, hides
+what stood there until it is written again, and blanks the column before it when
+it is: a hole in the next border drawn over the row. It also keeps the frame of
+`1️⃣`, or the second half of `ｶﾞ`, in the second column, which is blank in the
+buffer before and after, so clearing the input box left the mark behind. So
+`term::changed_cells` takes the diff's word for *which* rows changed, and writes
+a row that holds a wide character made of several, or held one, whole, in the
+full paint's order (`a_character_made_of_several_leaves_nothing_behind`,
+`both_screens_draw_an_emoji_sequence_after_the_blank_behind_it`; Phase 213). A
+row that didn't change is still left alone.
+
 This was never table-specific — every emoji and CJK character in prose was drawn
 a column too wide too (the doubled space after `✅`). A table just makes it
 visible, because a grid has a right edge to tear.

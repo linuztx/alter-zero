@@ -103,6 +103,11 @@ release heading when a version is cut.
   on one line closed Alter Zero, by crashing it or by using up the computer's
   memory. Such a line now shows as plain text once it goes too deep.
 
+- **Emoji such as ⚠️ and 1️⃣ stay whole.** When the text on a row changed into
+  one, some terminals drew the emoji and lost it again. In tmux it could leave
+  a gap in the line around the input box or in a table, or a mark in the box
+  after you deleted it.
+
 - **No empty dot before an answer.** A blank line that a model sent after a
   thought showed as a dot beside nothing and pushed the input box down two rows.
 

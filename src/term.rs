@@ -1040,7 +1040,7 @@ impl InlineViewport {
             Some(prev)
                 if repin.scroll_up == 0 && repin.clear_below == 0 && prev.area == buf.area =>
             {
-                let updates = prev.diff(buf);
+                let updates = changed_cells(prev, buf);
                 if !updates.is_empty() {
                     self.draw_cells(updates.into_iter())?;
                 }
@@ -2035,6 +2035,109 @@ impl InlineViewport {
     }
 }
 
+/// What one alternate-screen frame has to write, given the frame the overlay
+/// last painted there (`prev`) and the one being drawn (`next`).
+///
+/// The alternate screen's answer to the inline region's diff
+/// ([`InlineViewport::paint_frame`]), and it exists for the same reason plus a
+/// sharper one. The overlay used to repaint in full on **every** frame, and
+/// while a turn streams underneath the loop schedules up to 120 of those a
+/// second (every reply event asks for one). Terminals drop an in-progress
+/// mouse selection when cells inside it are **written**, not when their
+/// content changes — so re-sending an identical screen at that rate made the
+/// text physically unselectable: nothing could be copied out of Ctrl+O /
+/// Ctrl+D until the turn finished. Ctrl+D was the plainest case, its
+/// `ContextSig` ignoring the streaming length, so the page it repainted was
+/// byte-identical every time.
+///
+/// Hence [`Unchanged`], which short-circuits [`InlineViewport::draw_overlay`]
+/// before it touches the backend at all: not one cell, and none of the
+/// synchronized-update or cursor-seat escapes either. A [`Full`] paint is the
+/// answer whenever no comparable frame is on screen — none recorded (the
+/// first paint after [`InlineViewport::enter_overlay`]), or
+/// a geometry that no longer matches (`Buffer::diff` needs equal areas).
+///
+/// Pure, so the decision is unit-tested while the surrounding terminal I/O is
+/// only smoke-covered. The diff is [`changed_cells`]', which sends a row with
+/// an emoji on it as the full paint does, so a partial repaint cannot tear a
+/// table the full paint gets right.
+/// See `docs/architecture/overlay-repaint.md`.
+///
+/// [`Unchanged`]: OverlayPaint::Unchanged
+/// [`Full`]: OverlayPaint::Full
+fn overlay_paint<'a>(prev: Option<&Buffer>, next: &'a Buffer) -> OverlayPaint<'a> {
+    match prev {
+        Some(prev) if prev.area == next.area => {
+            let updates = changed_cells(prev, next);
+            if updates.is_empty() {
+                OverlayPaint::Unchanged
+            } else {
+                OverlayPaint::Diff(updates)
+            }
+        }
+        _ => OverlayPaint::Full,
+    }
+}
+
+/// The cells of `next` to write over a screen that shows `prev`: what
+/// [`Buffer::diff`] finds, except that a changed row is written whole
+/// ([`visible_cells`]) when it holds a character terminals disagree on
+/// ([`is_joined`]), or held one.
+///
+/// Which columns such a character fills is the terminal's to say, so what
+/// changed on screen isn't only what changed in the buffer. `Buffer::diff`
+/// also sends `⚠️` before the blank behind it, and a terminal that draws the
+/// emoji two columns wide takes that blank as the end of it. And tmux 3.4
+/// marks the column after those two as the emoji's own: not written again,
+/// it is hidden, and the next border drawn there loses a cell
+/// (`docs/rendering/table-streaming.md` *Wide glyphs*).
+fn changed_cells<'a>(prev: &Buffer, next: &'a Buffer) -> Vec<(u16, u16, &'a Cell)> {
+    let width = usize::from(next.area.width);
+    let mut cells = Vec::new();
+    for changed in prev.diff(next).chunk_by(|a, b| a.1 == b.1) {
+        let y = changed[0].1;
+        let start = usize::from(y - next.area.y) * width;
+        let row = &next.content[start..start + width];
+        let old = &prev.content[start..start + width];
+        if old.iter().chain(row).any(is_joined) {
+            cells.extend(visible_cells(row, width, Position::new(next.area.x, y)));
+        } else {
+            cells.extend_from_slice(changed);
+        }
+    }
+    cells
+}
+
+/// Whether `cell` holds one wide character made of several (`⚠️`, `1️⃣`, a
+/// flag, `ｶﾞ`), which terminals disagree on: how many columns it takes, and
+/// which of them holds what.
+fn is_joined(cell: &Cell) -> bool {
+    cell.symbol().chars().nth(1).is_some() && cell.cell_width() > 1
+}
+
+/// What one inline frame paints ([`InlineViewport::draw`]).
+enum LiveFrame<R> {
+    /// The region as `draw` rendered it before it queued a byte — a frame
+    /// with no line to flush, so the region sits where it was rendered.
+    Rendered(Buffer),
+    /// The render to run once the frame's commit is written: a flush moves
+    /// the region, so it is rendered where the flush leaves it.
+    Pending(R),
+}
+
+/// The verdict of [`overlay_paint`]: how much of an overlay frame reaches the
+/// terminal.
+enum OverlayPaint<'a> {
+    /// Identical to the frame already on the alternate screen — write nothing,
+    /// so a mouse selection over it survives.
+    Unchanged,
+    /// Only these cells differ from the frame on screen.
+    Diff(Vec<(u16, u16, &'a Cell)>),
+    /// No comparable frame on screen — emit every visible cell
+    /// ([`visible_cells`]).
+    Full,
+}
+
 /// The cells of a rendered buffer that should actually reach the terminal: each
 /// `width`-column row's cells at their `origin`-offset coordinates, **minus the
 /// cells shadowed by a preceding wide glyph** — the blank continuation cells
@@ -2068,73 +2171,6 @@ impl InlineViewport {
 /// `/resume` picker and Ctrl+D context view). Missing any one of them leaves the
 /// tear alive in that view alone, which is why `smoke.sh` Phase 41 now checks
 /// the inline pane *and* the Ctrl+O overlay.
-/// What one alternate-screen frame has to write, given the frame the overlay
-/// last painted there (`prev`) and the one being drawn (`next`).
-///
-/// The alternate screen's answer to the inline region's diff
-/// ([`InlineViewport::paint_frame`]), and it exists for the same reason plus a
-/// sharper one. The overlay used to repaint in full on **every** frame, and
-/// while a turn streams underneath the loop schedules up to 120 of those a
-/// second (every reply event asks for one). Terminals drop an in-progress
-/// mouse selection when cells inside it are **written**, not when their
-/// content changes — so re-sending an identical screen at that rate made the
-/// text physically unselectable: nothing could be copied out of Ctrl+O /
-/// Ctrl+D until the turn finished. Ctrl+D was the plainest case, its
-/// `ContextSig` ignoring the streaming length, so the page it repainted was
-/// byte-identical every time.
-///
-/// Hence [`Unchanged`], which short-circuits [`InlineViewport::draw_overlay`]
-/// before it touches the backend at all: not one cell, and none of the
-/// synchronized-update or cursor-seat escapes either. A [`Full`] paint is the
-/// answer whenever no comparable frame is on screen — none recorded (the
-/// first paint after [`InlineViewport::enter_overlay`]), or
-/// a geometry that no longer matches (`Buffer::diff` needs equal areas).
-///
-/// Pure, so the decision is unit-tested while the surrounding terminal I/O is
-/// only smoke-covered. The diff is [`Buffer::diff`]'s, which is where
-/// [`visible_cells`] took its wide-glyph and VS16 handling from, so a partial
-/// repaint cannot tear a table the full paint gets right.
-/// See `docs/architecture/overlay-repaint.md`.
-///
-/// [`Unchanged`]: OverlayPaint::Unchanged
-/// [`Full`]: OverlayPaint::Full
-fn overlay_paint<'a>(prev: Option<&Buffer>, next: &'a Buffer) -> OverlayPaint<'a> {
-    match prev {
-        Some(prev) if prev.area == next.area => {
-            let updates = prev.diff(next);
-            if updates.is_empty() {
-                OverlayPaint::Unchanged
-            } else {
-                OverlayPaint::Diff(updates)
-            }
-        }
-        _ => OverlayPaint::Full,
-    }
-}
-
-/// What one inline frame paints ([`InlineViewport::draw`]).
-enum LiveFrame<R> {
-    /// The region as `draw` rendered it before it queued a byte — a frame
-    /// with no line to flush, so the region sits where it was rendered.
-    Rendered(Buffer),
-    /// The render to run once the frame's commit is written: a flush moves
-    /// the region, so it is rendered where the flush leaves it.
-    Pending(R),
-}
-
-/// The verdict of [`overlay_paint`]: how much of an overlay frame reaches the
-/// terminal.
-enum OverlayPaint<'a> {
-    /// Identical to the frame already on the alternate screen — write nothing,
-    /// so a mouse selection over it survives.
-    Unchanged,
-    /// Only these cells differ from the frame on screen.
-    Diff(Vec<(u16, u16, &'a Cell)>),
-    /// No comparable frame on screen — emit every visible cell
-    /// ([`visible_cells`]).
-    Full,
-}
-
 fn visible_cells(
     cells: &[Cell],
     width: usize,
@@ -2380,7 +2416,7 @@ mod tests {
     use ratatui::style::Style;
 
     use super::{
-        HEADLESS_SIZE, InlineViewport, OverlayPaint, SCROLL_MARGINS_ENV,
+        HEADLESS_SIZE, InlineViewport, OverlayPaint, SCROLL_MARGINS_ENV, changed_cells,
         keyboard_enhancement_disabled, margins_keep_scrollback, next_slice, overlay_paint,
         visible_cells,
     };
@@ -3038,6 +3074,96 @@ mod tests {
             !updates.iter().any(|(x, _, _)| *x == 1),
             "the shadowed column is never emitted: {updates:?}"
         );
+    }
+
+    /// What [`changed_cells`] writes to turn `prev` into `next`, one row each,
+    /// as `(column, symbol)` in the order it goes out.
+    fn rewritten(prev: &str, next: &str, width: u16) -> Vec<(u16, String)> {
+        let (prev, next) = frames(&[prev], &[next], width);
+        changed_cells(&prev, &next)
+            .into_iter()
+            .map(|(x, _, cell)| (x, cell.symbol().to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn an_emoji_sequence_is_drawn_after_the_blank_behind_it() {
+        // `Buffer::diff` sends `⚠️` and then the blank its second cell became.
+        // A terminal that draws the emoji two columns wide takes a write to
+        // either of them as the end of it, so an emoji that landed on text
+        // was gone from the screen the moment it was drawn. The full paint
+        // sends the blank first (`visible_cells_scrubs_then_redraws_a_vs16_shadow`).
+        assert_eq!(
+            rewritten("abcde", "a⚠\u{FE0F}de", 5),
+            drawn("a⚠\u{FE0F}de", 5)
+        );
+    }
+
+    #[test]
+    fn the_column_after_an_emoji_sequence_is_written_though_it_did_not_change() {
+        // tmux 3.4 marks the column *after* the two `⚠️` takes as the
+        // emoji's own. Left at that, what stood there is hidden, and the next
+        // border drawn over the row gets a hole where the emoji was. Writing
+        // the column again is what puts it right.
+        let columns: Vec<u16> = rewritten("a⚠ de", "a⚠\u{FE0F}de", 5)
+            .into_iter()
+            .map(|(x, _)| x)
+            .collect();
+        assert!(columns.contains(&3), "{columns:?}");
+    }
+
+    #[test]
+    fn a_character_made_of_several_leaves_nothing_behind() {
+        // Its second cell is blank in the buffer, and so is what follows once
+        // it is gone: nothing there to write, by the buffers. On the screen
+        // that column may hold a part of it, as tmux 3.4 puts the frame of
+        // `1️⃣` there and the second half of `ｶﾞ`.
+        for glyph in ["1\u{FE0F}\u{20E3}", "⚠\u{FE0F}", "🇵🇭", "ｶ\u{FF9E}"] {
+            assert_eq!(rewritten(glyph, "a", 4), drawn("a", 4), "{glyph:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_changed_row_is_written_whole_for_the_emoji_on_it() {
+        // A row that didn't change is left alone whatever it holds, so a
+        // selection over it survives, and a row of plain text, or of
+        // characters every terminal draws alike, is still sent by the cell.
+        let (prev, next) = frames(
+            &["⚠\u{FE0F} ok", "你 one", "e\u{301} one"],
+            &["⚠\u{FE0F} ok", "你 onE", "e\u{301} onE"],
+            6,
+        );
+        let cells: Vec<(u16, u16)> = changed_cells(&prev, &next)
+            .into_iter()
+            .map(|(x, y, _)| (x, y))
+            .collect();
+        assert_eq!(cells, [(5, 1), (4, 2)]);
+    }
+
+    #[test]
+    fn both_screens_draw_an_emoji_sequence_after_the_blank_behind_it() {
+        // The two paints that send only what changed: the live region's and
+        // the overlays'.
+        let app = crate::app::App::new();
+        let drawn = "a\x1b[1;3H \x1b[1;2H⚠\u{FE0F}\x1b[1;4Hde";
+        let (mut term, capture) = captured(5, 10);
+        for text in ["abcde", "a⚠\u{FE0F}de"] {
+            written(&capture);
+            term.draw(3, region_reading(text), &app)
+                .expect("an inline frame");
+        }
+        let bytes = String::from_utf8(written(&capture)).expect("utf-8");
+        assert!(bytes.contains(drawn), "the live region: {bytes:?}");
+
+        let (mut term, capture) = captured(5, 10);
+        term.enter_overlay().expect("enter");
+        for text in ["abcde", "a⚠\u{FE0F}de"] {
+            written(&capture);
+            term.draw_overlay(region_reading(text))
+                .expect("an overlay frame");
+        }
+        let bytes = String::from_utf8(written(&capture)).expect("utf-8");
+        assert!(bytes.contains(drawn), "the overlay: {bytes:?}");
     }
 
     #[test]
