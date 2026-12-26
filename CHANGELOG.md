@@ -74,6 +74,161 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **A very long line of output is no longer cut without a word.** Of a one-line
+  JSON file or a minified bundle the agent read the middle, or nothing at all
+  when another line came after it, and the log it was sent to for the rest
+  held only the line's first 8,192 characters. It now reads both ends with a
+  count of what is missing between them, and the log holds the whole line.
+
+- **A stored secret printed over two lines stays hidden.** Where a background
+  command on Windows, or anywhere without a terminal, printed the lines one by
+  one, the ↓ manager and the notice when it ended showed the value.
+
+- **Output with no line break at its end is read in zsh and fish.** In a shell
+  the agent had open, `cat api.json` or a `curl` whose answer ends without one
+  came back as if it had printed nothing, because the shell's next prompt was
+  drawn over it.
+
+- **A command at work is no longer taken for one asking you something.**
+  `docker run -it`, `esbuild --watch` and other programs that listen for keys
+  while they work were reported as waiting for input within half a second of
+  going quiet, and waiting on them returned at once. So was every command run
+  in a shell with a stopped or background job, such as `cat &`.
+
+- **Starting a small server no longer holds the agent for two minutes.** One
+  that blocks until somebody connects, as a first server in Python or Rust
+  does, looked busy, so the call that started it ran out its whole wait. It
+  now comes back after ten quiet seconds, as other servers do.
+
+- **A question that ends its line is seen as one.** `Continue? [y/N]` with
+  the cursor on the next line looked like any other output behind `sudo`,
+  `ssh` or `docker run -it`, and everywhere on a Mac, so the agent waited for
+  a program that was waiting for it. It now reads the words, and answers.
+
+- **`Reading package lists... ` is not a question.** Under `sudo`, behind
+  `docker run -it` or `ssh`, and everywhere on a Mac, a command that paused
+  with its line unfinished was reported as waiting for input half a second
+  later, and the agent could type an answer nobody had asked for.
+
+- **A program reading behind `sudo` or `script` is seen waiting at once.** Run
+  as root, `sudo` gives a command a terminal of its own, and one that read it
+  without a prompt was reported as still running, ten seconds later.
+
+- **A long line typed into a program arrives whole.** The terminal keeps 4,095
+  characters of a line (1,023 on macOS) and dropped the rest, so a long token
+  or a one-line JSON answer reached the program cut short, and neither it nor
+  the agent was told.
+
+- **A wait of less than a second waits.** Asked to give a command 0.3 seconds,
+  the app rounded that to 0 and started it in the background instead.
+
+- **Stopping a shell in a container stops the container.** A shell ignores the
+  signals a command is asked to stop with, so `docker run -it … bash` was
+  killed outright and its container ran on. It is hung up on first now, as a
+  closed terminal does. Stopping a program back at its prompt also takes one
+  second rather than two.
+
+- **The agent hears that a server it started with `&` was stopped.** What a
+  command leaves running stops with it, and the agent was meant to be told, but
+  the terminal nearly always ended the server first and nothing was said: the
+  next `curl` just failed. The notice of a command that ended in the background
+  never said it at all, and does now.
+
+- **Output lost in a `>(…)` is mentioned.** `make > >(tee build.log)` ends
+  without waiting for `tee`, so the last lines, or all of them, were missing
+  with no reason given. The agent is now told, and to use a pipe instead.
+
+- **The agent knows when you stopped the command it was waiting on.** Pressing
+  `x` on it in the ↓ manager read as a crash, and the agent could start it
+  again.
+
+- **An agent hears what became of a command it started.** When a subagent
+  waited on one of the main agent's, or stopped it, the main agent was never
+  told that it had ended. The notice of a command an agent stopped also says
+  so now, where it could say that you had.
+
+- **Esc no longer rushes a stop.** Pressed while the agent was stopping a
+  command, it left the command no time to clean up, and the agent was not told
+  that it had ended.
+
+- **A command too long to run says what to do.** One holding more than 128 KB,
+  such as a big file written inside it, failed with `Argument list too long`.
+  The agent is now told to put the text in a file and have the command read it.
+
+- **A background command that asks without a prompt is noticed.** A bare
+  `read`, or one that comes up long after the command started, waited for
+  good: the agent took the command for one still running. It is told within
+  seconds now, as it is of any other question.
+
+- **A question on a terminal that nothing had open is seen.** A command whose
+  output all goes to a file, `nohup ssh-keygen …` for one, opens the terminal
+  again to ask for a passphrase, but the app had stopped reading it: the agent
+  saw a command at work, and one that printed much there never ended.
+
+- **A program that ends without reading its input is let go of.** When it had
+  been typed more than about 20 KB, the app kept its terminal and two threads
+  until you quit.
+
+- **A server you mean to keep running doesn't hold its command.** One started
+  with `setsid`, which outlives the command on purpose, kept the app reading
+  the command's output for as long as it ran: where a command has no terminal,
+  its result came only once the server ended, and elsewhere two threads and a
+  terminal stayed behind.
+
+- **`bashlist` says where a session stands now.** A session nobody waits on is
+  checked less and less often, and the list, like a `bashwait` of zero seconds,
+  went by the last check: it missed a program that had begun to read without a
+  prompt, and named one that had given up reading. Both now look for
+  themselves.
+
+- **A session's exit is told once.** One that ended just as a call named it was
+  reported by the call and again by a note, its keys were refused as if it had
+  never run, and `bashkill` said it had stopped it. The call now reports the
+  exit, and says that nothing was typed or stopped.
+
+- **Jobs of a script with job control stop with it.** A script that runs `set
+  -m`, or an interactive shell, gives what it starts with `&` a process group
+  of its own, which ran on unseen after the command had ended. On Linux it now
+  stops with the command, as anything else left running does, and the agent is
+  told. A helper that has let go of the command's terminal runs on, as the one
+  behind Colima's Docker does.
+
+- **Stopping a `!` command in the background stops all of it.** What its script
+  had started under job control (`set -m`) ran on after a stop in the ↓
+  manager, and after the app had closed.
+
+- **`&` in a comment starts nothing in the background.** A command that ended
+  in a comment, a quote or a heredoc with `&` as its last character was started
+  in the background, so the agent never waited for its result. One that does
+  end in `&`, with a comment behind it, is started there now.
+
+- **Text in other alphabets keeps its spaces.** Where the output was read in
+  two pieces with the cut inside a letter, the space or mark after that letter
+  could vanish: `слово и дело` reached the agent as `слово идело`. Accents
+  written as a character of their own, as macOS does in file names, and the
+  vowel signs of Thai and Hindi were lost from a running program's output.
+
+- **The end of a long output keeps its last lines.** Where only the end fits,
+  a line that began right at the cut was dropped, and a last line too long to
+  fit came back empty.
+
+- **A finished program no longer hides a working one.** Until its parent has
+  collected it, a program that has ended can't be looked into, and a quiet
+  build beside one could be reported as waiting for input. So could one beside
+  a program whose name was cut inside a letter such as `é`.
+
+- **Programs that wait or work are told apart on more Linux systems.** Some
+  kernels don't list which programs a shell has started, and there a shell
+  running a silent one looked like it might be asking something.
+
+- **A password asked for without a prompt is named as one.** `read -s` prints
+  nothing, so the agent was told that a program waited for input, not for a
+  password, and right after the first of two it was told nothing at all.
+
+- **A long paste is typed to its end.** A program that takes its time reading
+  was reported as waiting for input while the rest of what the agent had typed
+  was still on its way, so the agent could answer the same question twice.
+
 - **The input box stands still while the agent works.** On a quick turn of
   short messages and tool calls the box flickered. Every new line scrolled the
   whole screen and drew the box again, and the box rose each time a thought or

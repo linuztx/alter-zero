@@ -3,11 +3,12 @@
 //! See `docs/tools/background.md`.
 
 use super::*;
+use crate::background::Stopper;
 use crate::pty::report::tail_start;
 
 /// One background shell's completion, committed to history as a one-line
 /// notice cell (`● Background command "{description}" completed (exit code
-/// 0)` — green bullet on success, red on failure or a user stop). The
+/// 0)` — green bullet on success, red on failure or a stop). The
 /// `output_tail` rides the item for the model's context
 /// ([`crate::context::context_messages`]) but is never rendered — the model
 /// summarises it in the automatic follow-up turn. See `docs/tools/background.md`.
@@ -22,10 +23,15 @@ pub struct BackgroundNotice {
     pub id: String,
     /// The exit code, or `None` when the process died to a signal.
     pub code: Option<i32>,
-    /// Whether the user stopped it (the manager's `x` / a `/clear` sweep).
-    pub killed: bool,
+    /// Who stopped it, when somebody did: the user (the manager's `x`), or
+    /// an agent's `bashkill`.
+    pub stopper: Option<Stopper>,
     /// The last lines of output at exit — context-only, never rendered.
     pub output_tail: String,
+    /// What else the model is told of the end, like the output never
+    /// rendered: that the command left something running, which stopped with
+    /// it (`docs/tools/bash-tools.md`).
+    pub note: Option<String>,
     /// The launching subagent's **type label** (`general-purpose`), when a
     /// subagent launched the shell — the headline's ` · from the {type}
     /// agent` suffix and the context note's attribution
@@ -34,7 +40,7 @@ pub struct BackgroundNotice {
     /// The session did not end: it **stopped to ask for input** nobody was
     /// there to see (`docs/tools/bash-tools.md`). Still running, so the note names
     /// its session for `bashsend`/`bashkill`, and `output_tail` is its
-    /// screen; `code` and `killed` say nothing.
+    /// screen; `code` and `stopper` say nothing.
     pub waiting: bool,
     /// Wall-clock stamp of when the completion was recorded. Recorded but not
     /// displayed, like tool stamps. See `docs/rendering/timestamps.md`.
@@ -42,12 +48,12 @@ pub struct BackgroundNotice {
 }
 
 impl BackgroundNotice {
-    /// Did the command succeed (exit code 0, not stopped by the user)? Picks
+    /// Did the command succeed (exit code 0, and nobody stopped it)? Picks
     /// the notice bullet colour: green for success, red otherwise — amber for
     /// a session [`waiting`](Self::waiting) for input, which has not ended.
     #[must_use]
     pub fn ok(&self) -> bool {
-        !self.waiting && !self.killed && self.code == Some(0)
+        !self.waiting && self.stopper.is_none() && self.code == Some(0)
     }
 
     /// The rendered one-liner: `Background command "{description}" {outcome}`
@@ -71,7 +77,7 @@ impl BackgroundNotice {
         if self.waiting {
             return "is waiting for input".to_string();
         }
-        crate::background::exit_outcome(self.code, self.killed)
+        crate::background::exit_outcome(self.code, self.stopper)
     }
 
     /// The model-facing context note: the headline plus the output tail (the
@@ -105,10 +111,12 @@ impl BackgroundNotice {
                 self.id,
             );
         }
+        let note = self.note.as_ref().map(|note| format!("\n\n{note}"));
         format!(
-            "[background] Background command \"{}\"{origin} {}.\nFinal output (tail):\n{tail}",
+            "[background] Background command \"{}\"{origin} {}.\nFinal output (tail):\n{tail}{}",
             self.description,
             self.outcome_phrase(),
+            note.unwrap_or_default(),
         )
     }
 }
@@ -260,11 +268,13 @@ pub struct BgCompletion {
     pub origin: Option<crate::background::BgOrigin>,
     /// Exit code, or `None` when the process died to a signal.
     pub code: Option<i32>,
-    /// Whether the user stopped it (`x` in the manager, or a kill sweep).
-    pub killed: bool,
+    /// Who stopped it, when somebody did.
+    pub stopper: Option<Stopper>,
     /// The output tail at exit (already capped for the notice) — or, for a
     /// session [`waiting`](Self::waiting), its screen as it asks.
     pub output_tail: String,
+    /// What else the model is told of the end ([`BackgroundNotice::note`]).
+    pub note: Option<String>,
     /// Not an exit: the session stopped to ask for input nobody saw
     /// ([`App::bg_waiting`], `docs/tools/bash-tools.md`), and runs on.
     pub waiting: bool,
@@ -278,6 +288,25 @@ impl BgCompletion {
         self.description.as_deref().unwrap_or(&self.command)
     }
 
+    /// This completion with what the registry remembers of the shell's end
+    /// ([`BackgroundRegistry::ended`]), more than its `Exited` says: who
+    /// stopped it, or else what it left running or cut off, which the model
+    /// is told of as in a call's own report.
+    ///
+    /// [`BackgroundRegistry::ended`]: crate::background::BackgroundRegistry::ended
+    #[must_use]
+    pub fn ended_as(self, ended: &crate::background::EndedSession) -> Self {
+        let left = match ended.stopper {
+            Some(_) => None,
+            None => crate::llm::left_behind::note(&self.command, ended.stranded),
+        };
+        Self {
+            stopper: ended.stopper,
+            note: left.map(str::to_string),
+            ..self
+        }
+    }
+
     /// The model-facing context note — byte-identical to the
     /// [`BackgroundNotice::context_text`] the settle later records for this
     /// completion, so the note the in-flight agent injects mid-turn and the
@@ -289,8 +318,9 @@ impl BgCompletion {
             description: self.display_description().to_string(),
             id: self.id.clone(),
             code: self.code,
-            killed: self.killed,
+            stopper: self.stopper,
             output_tail: self.output_tail.clone(),
+            note: self.note.clone(),
             origin: self.origin_label(),
             waiting: self.waiting,
             timestamp: String::new(),
@@ -533,7 +563,10 @@ impl App {
             from_model: shell.from_model,
             origin: shell.origin.clone(),
             code,
-            killed,
+            // Which of the two that can stop one, the registry knows
+            // ([`BgCompletion::ended_as`]).
+            stopper: killed.then_some(Stopper::User),
+            note: None,
             output_tail: notice_tail(&shell.output),
             waiting: false,
         };
@@ -611,8 +644,9 @@ impl App {
             from_model: shell.from_model,
             origin: shell.origin.clone(),
             code: None,
-            killed: false,
+            stopper: None,
             output_tail: notice_tail(&shell.output),
+            note: None,
             waiting: true,
         })
     }
@@ -654,8 +688,9 @@ impl App {
             description: completion.display_description().to_string(),
             id: completion.id.clone(),
             code: completion.code,
-            killed: completion.killed,
+            stopper: completion.stopper,
             output_tail: completion.output_tail.clone(),
+            note: completion.note.clone(),
             origin: completion.origin_label(),
             waiting: completion.waiting,
             timestamp: self.now_stamp(),

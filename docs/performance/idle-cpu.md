@@ -255,13 +255,15 @@ output arrives on. A call that begins to wait wakes it too
 (`SessionIo::begin_wait` → `SessionIo::wake_monitor`), so a wait's probe and
 line mode are as fresh as before however long the session sat quiet: a
 terminal session's monitor is knocked through its own output channel, with
-an empty chunk no reader sends (`monitor_knock`). The knock goes through a
-`Weak` handle on the reader's one sender, so the channel still closes when
-the reader lets go — the monitor's sign that the output is over. A pipe
-task's monitor is not knocked: nothing a call waits for on a pipe depends on
-the poll but an exit behind a process holding the pipes. Once the output is
-over and the command runs on, its exit is polled the same way, the quiet
-counted from the close, so an exit right behind it is still seen within
+an empty chunk (`monitor_knock`). The knock goes through a `Weak` handle on
+the reader's one sender, so the channel still closes when the reader lets go
+— the monitor's sign that the output is over. A pipe task's monitor is not
+knocked: nothing a call waits for on a pipe depends on the poll but an exit
+behind a process holding the pipes. The reader knocks too, each time everyone
+in the session has let go of the terminal (`forward_terminal`), which is how
+an exit begins. A monitor that was woken counts the quiet from there
+(`quiet_since_woken`), as it does from the close of an output that is over
+while the command runs on, so an exit right behind either is seen within
 20 ms.
 
 ### Hidden shell output
@@ -347,7 +349,12 @@ running and checks that the command also exits (`vendor/README.md`).
   that page does over the network by design (`docs/slash-commands/usage.md`).
 - **A background shell**: a look a second once it has been quiet eight
   seconds — the price of noticing an exit that nothing announces, and a
-  terminal mode switched without a word, within a second.
+  terminal mode switched without a word, within a second. One look in ten
+  also asks the kernel what the shell's processes are blocked in, once it has
+  been quiet for eighty seconds — a few reads of `/proc` for each of their
+  threads — which is what notices a command that asks for input without
+  printing a thing (`SessionIo::probe_interval`). It stops once the model has
+  been told.
 - **A subagent's permission prompt**: the lead's live agent tree stays on
   screen above it, and its bullet blinks — a frame at each turn of the
   blink, two a second. Its counters move only when the agent does, and the

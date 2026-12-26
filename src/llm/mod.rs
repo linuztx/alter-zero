@@ -38,6 +38,7 @@ mod goal;
 pub mod hooks;
 pub mod imagegen;
 pub mod keystore;
+pub(crate) mod left_behind;
 pub mod local;
 mod loopback;
 pub mod mcp;

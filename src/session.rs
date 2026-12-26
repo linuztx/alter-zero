@@ -737,7 +737,15 @@ struct BackgroundRecord {
     id: String,
     code: Option<i32>,
     killed: bool,
+    /// An agent's `bashkill` stopped it, not the user — omitted when false,
+    /// as every record from before the two were told apart has it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    by_agent: bool,
     output_tail: String,
+    /// What else the model was told of the end — omitted when there was
+    /// nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
     /// The launching subagent's type label, when a subagent launched the
     /// shell (`docs/agents/agent-tool.md`) — omitted when absent so old rollouts
     /// keep their shape and still parse.
@@ -749,6 +757,18 @@ struct BackgroundRecord {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     waiting: bool,
     timestamp: String,
+}
+
+impl BackgroundRecord {
+    /// Who stopped the shell, when somebody did.
+    fn stopper(&self) -> Option<crate::background::Stopper> {
+        use crate::background::Stopper;
+        self.killed.then_some(if self.by_agent {
+            Stopper::Agent
+        } else {
+            Stopper::User
+        })
+    }
 }
 
 /// A [`Checkpoint`] on disk (`docs/sessions/checkpoint.md`): the isolated-store commit
@@ -1089,7 +1109,9 @@ fn item_record(item: &HistoryItem) -> ItemRecord {
             description: notice.description.clone(),
             id: notice.id.clone(),
             code: notice.code,
-            killed: notice.killed,
+            killed: notice.stopper.is_some(),
+            by_agent: notice.stopper == Some(crate::background::Stopper::Agent),
+            note: notice.note.clone(),
             output_tail: notice.output_tail.clone(),
             origin: notice.origin.clone(),
             waiting: notice.waiting,
@@ -1853,11 +1875,12 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
         })),
         ItemRecord::Background(notice) => {
             items.push(HistoryItem::Background(crate::app::BackgroundNotice {
+                stopper: notice.stopper(),
                 description: notice.description,
                 id: notice.id,
                 code: notice.code,
-                killed: notice.killed,
                 output_tail: notice.output_tail,
+                note: notice.note,
                 origin: notice.origin,
                 waiting: notice.waiting,
                 timestamp: notice.timestamp,
@@ -3981,8 +4004,9 @@ mod tests {
             description: "Ping x.com 200 times".into(),
             id: "bash_1".into(),
             code: Some(0),
-            killed: false,
+            stopper: None,
             output_tail: "64 bytes from x.com\n200 packets transmitted".into(),
+            note: None,
             origin: None,
             waiting: false,
             timestamp: "03:21 PM".into(),
@@ -4007,8 +4031,9 @@ mod tests {
             description: "Count 1-100".into(),
             id: "b12345678".into(),
             code: Some(0),
-            killed: false,
+            stopper: None,
             output_tail: "100".into(),
+            note: None,
             origin: Some("general-purpose".into()),
             waiting: false,
             timestamp: String::new(),
@@ -4026,12 +4051,41 @@ mod tests {
             description: "sleep 100".into(),
             id: "bash_2".into(),
             code: None,
-            killed: true,
+            stopper: Some(crate::background::Stopper::User),
             output_tail: String::new(),
+            note: None,
             origin: None,
             waiting: false,
             timestamp: String::new(),
         });
+        let line = item_line(&notice, "t");
+        assert!(
+            !line.contains("by_agent") && !line.contains("note"),
+            "the record it always had: {line}"
+        );
+        let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&notice))).expect("parses");
+        assert_eq!(parsed, vec![notice]);
+    }
+
+    #[test]
+    fn a_notice_keeps_who_stopped_its_shell_and_what_the_model_was_told() {
+        // Both are in the note the model read, which a resumed conversation
+        // repeats word for word.
+        let notice = HistoryItem::Background(crate::app::BackgroundNotice {
+            description: "npm run dev".into(),
+            id: "b1".into(),
+            code: None,
+            stopper: Some(crate::background::Stopper::Agent),
+            output_tail: "ready".into(),
+            note: Some("Note: it left something running.".into()),
+            origin: None,
+            waiting: false,
+            timestamp: String::new(),
+        });
+        let line = item_line(&notice, "t");
+        let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
+        assert_eq!(value["payload"]["killed"], true);
+        assert_eq!(value["payload"]["by_agent"], true);
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&notice))).expect("parses");
         assert_eq!(parsed, vec![notice]);
     }
@@ -4044,8 +4098,9 @@ mod tests {
             description: "npm create vite".into(),
             id: "b1".into(),
             code: None,
-            killed: false,
+            stopper: None,
             output_tail: "Ok to proceed? (y)".into(),
+            note: None,
             origin: None,
             waiting: true,
             timestamp: String::new(),
@@ -4056,8 +4111,9 @@ mod tests {
             description: "sleep 1".into(),
             id: "b2".into(),
             code: Some(0),
-            killed: false,
+            stopper: None,
             output_tail: String::new(),
+            note: None,
             origin: None,
             waiting: false,
             timestamp: String::new(),
@@ -4928,8 +4984,9 @@ mod tests {
                 description: "Ping x.com 200 times".into(),
                 id: "bash_1".into(),
                 code: None,
-                killed: true,
+                stopper: Some(crate::background::Stopper::User),
                 output_tail: "64 bytes from x.com".into(),
+                note: None,
                 origin: Some("general-purpose".into()),
                 waiting: false,
                 timestamp: "03:21 PM".into(),

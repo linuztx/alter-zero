@@ -163,6 +163,9 @@ waits out the clock. Here the call returns when the command **settles**
   screen with the terminal out of line mode (*a display*, below, is not one), or the
   program reads the terminal **key by key** (a menu, an editor, a readline
   prompt), which is what `waiting for input` says;
+- it **asked something on a line of its own** (`Continue? [y/N]` and a line
+  feed) and has been quiet for `LINE_QUIET` (2 s), where nothing says whether
+  it is at work (*A question on a line of its own*, below);
 - it is **drawing a screen that never goes quiet** and has had `SCREEN_BUSY`
   (2 s) since the call's last key — or since its first frame, for a screen
   switched to since and drawn late (*A screen not yet drawn*, below) — a
@@ -181,7 +184,7 @@ waits out the clock. Here the call returns when the command **settles**
   the process probe nor the progress-display check still indicates work;
 - the call's `timeout` passed.
 
-Five things look like a prompt and are not (`SessionIo`'s `awaiting_keys`):
+Six things look like a prompt and are not (`SessionIo`'s `awaiting_keys`):
 
 - **a busy program.** `Compiling foo... ` left open while the compiler runs,
   `Working... ` before a `sleep`, a download stalled mid-bar: the cursor sits
@@ -191,6 +194,19 @@ Five things look like a prompt and are not (`SessionIo`'s `awaiting_keys`):
   so too when it sees the only waits on things other than the terminal —
   an event loop's socket or timer, `Fetching... ` left open while a Go,
   Node or asyncio program waits on the network (*The kernel's word*, below);
+- **work that says so.** Where the kernel cannot tell — under `sudo`, behind
+  `docker run -it` or `ssh`, off Linux — the text the cursor was left behind
+  often can (`question::under_way`): an ellipsis after words (`checking for
+  gcc... `, `HTTP request sent, awaiting response... `), a percentage beside a
+  count, a rate or what it is busy with (`45% (450/1000)`, apt's `0%
+  [Working]`), a bar, a spinner's frame. `sudo apt install` came back `waiting
+  for input` at `Reading package lists... `, and on a Mac so did any build
+  that paused there. A line that asks is a prompt however it ends (`Press any
+  key to continue...`), as are a REPL's bare `... `, a pager's
+  `--More--(45%)` and a shell that shows its battery; and a program reading
+  key by key is asking for keys whatever it says. Of 2,890 strings the
+  programs of a machine leave open at the cursor the rule took 42 for work,
+  none of them a prompt;
 - **a display.** `gh run watch` switches to the alternate screen, redraws its
   status every few seconds and sleeps in between, reading no key — and a
   quiet alternate screen used to be the surest prompt there was: a wait on it
@@ -257,9 +273,8 @@ wait returns only on an exit, a prompt, or its timeout. That is what lets the
 model wait for a long command in one call instead of polling it. A wait also
 asks more of a prompt: one that appears during it must stay quiet for
 `WAIT_PROMPT_QUIET` (3 s), not 0.5 — the model waits because it believes the
-command busy, and a line a busy command leaves open while it works
-(`Reading package lists... `) looks just like a question. A real question
-still ends the wait within seconds.
+command busy, and a line a busy command leaves open while it works can look
+just like a question. A real question still ends the wait within seconds.
 
 **A screen not yet drawn** (`Screen::undrawn`, `Observation::undrawn`). btop
 1.4 switches to the alternate screen, then probes its GPU for seconds before
@@ -399,15 +414,47 @@ key, since the `sudo` a shell was just typed may start one mid-call. A paste,
 text for a program reading whole lines, and longer text (code typed into an
 editor, which any program that takes that much reads as input, not as a key)
 still go in one write; a character is never split, and `\r\n` is still one
-Enter. How long typing takes is up to the program, so the call records the
-most it could take (`typing_bound`) and the writer says when the last key is
-out (`SessionIo::typed` — once every call's keys are, should one call end
-while its keys are still going): the call settles on nothing but an exit or
-its timeout until then, and counts the program's quiet from then
+Enter. How long typing takes is up to the program, so the writer says when
+the last key is out (`SessionIo::typed` — once every call's keys are, should
+one call end while its keys are still going): the call settles on nothing but
+an exit or its timeout until then, and counts the program's quiet from then
 (`Observation::typing`) — a menu that answered the first key and went quiet
 has not answered the rest. The probe waits for the last key too — a program
 between two of them is blocked reading the next, and asked then the kernel
-would say it waits for input before it has had the last.
+would say it waits for input before it has had the last. Nothing else stands
+in for the writer's word: the most the pauses between keys could add up to
+once did, and a program that read a long paste a little at a time, leaving no
+room for the rest, was reported `waiting for input` at the prompt the paste
+was still answering.
+
+**A line longer than the terminal holds goes in pieces**
+(`keys::cut_long_lines`). In line mode the terminal keeps a line until Enter
+ends it, and drops what comes once it is full: past 4,095 bytes on Linux, 1,023
+on macOS (`LINE_HOLDS`). A token of 10,000 characters typed at `read -p 'Token:
+'` reached the program as its first 4,095, and neither it nor the model was
+told. So where a line runs on past that, what an earlier call left on it
+without an Enter counted in (`Task::on_line`), the write stops, the program is
+handed what there is, and the rest waits until it has read. A line that fits is
+never parted: a program may take its answer in one read and look no further,
+as Node's `once('data')` does.
+
+A terminal gives up a line early for two characters (`spawn::hand_over`). Its
+**end-of-file** one (Ctrl+D), typed after some of a line, ends nothing — only
+on an empty line does it mean the end of the input — and Linux drops it with
+the piece it ended. macOS and the BSDs leave it where the program's read
+stopped right before it, and the next read comes back empty: the end of the
+input, to a program that reads a byte at a time, as Python's `input()`, zsh's
+`read` and Go's `fmt.Scanln` do. Its **end-of-line** one (`VEOL`, which nearly
+every terminal leaves unset) is a character of the line like any other and can
+end nothing, so there the piece's last byte is made one while it is typed, and
+so it is on a terminal whose Ctrl+D was turned off (`stty eof undef`). Linux
+keeps to Ctrl+D where it can: it takes in what is typed a moment later, and
+with enough of it unread the setting would be back too soon. The setting is
+made from the program's side of the terminal, because the BSDs throw away
+output nobody has read yet when it is made from the other. Both ways were
+driven on Linux with two dozen readers — shells, Python, Perl, Ruby, Node, Go
+and Java, by the line, by the byte and by the block — and lines up to 10,000
+bytes. Only `mawk` hung on one past 4,096, as it does at any terminal.
 
 **Code is pasted, not typed** (`pty::keys::encode`). An editor's or a REPL's
 auto-indent adds its own indentation to every line typed after a line break,
@@ -470,6 +517,39 @@ parsers (`pty::screen` and `pty::transcript`):
   and every other escape vanish. It is what an ordinary program returns: the
   model gets the output since its last look, not a 40-row window of it.
 
+The transcript, and the fold a plain command's output goes through (below),
+read the stream through `pty::parser`. A read can end inside a character, and
+`vte` 0.15 finishes that one from the three bytes that come next: where they
+also hold a whole ASCII character and the start of a third, it drops the ASCII,
+so `слово и дело` cut inside the `и` read back as `слово идело`. It is handed
+whole characters only, the start of one kept for the read that finishes it.
+
+The transcript keeps a character in every column, and dropped the ones that
+have none: an accent written after its letter, which is how macOS spells the
+names of files, the vowel signs and tones of Thai and Hindi, the joiner in
+`👩‍💻`. `ls` in such a folder named files that are not there. A mark now goes on
+the letter before the cursor, and the letter's cell holds a stand-in for the
+two of them, a character of the last private plane (`Marked`), so columns stay
+one `char` wide. Anything over 64 bytes on one letter is let go of.
+
+A line of the transcript is as long as the program made it, and its rows are not
+kept: a progress line longer than a row is still one line, drawn again from its
+start. Two things a shell sends mean a **row**, and are read as such
+(`Lines::carriage_return`):
+
+- Before a prompt, zsh and fish make sure of a line of their own. They print a
+  mark (`%`, `⏎`) and blanks a row wide, and return: on an empty line that ends
+  where it began, and after output that did not end its line it goes on to the
+  next row. The prompt was drawn over that output, so `cat api.json` of a file
+  with no newline at its end came back as nothing at all. The output stays as a
+  line of its own now, without the mark.
+- zsh gets to the next row of a long command by writing one character there and
+  returning. A command typed past the 120th column lost its start in the echo.
+  Only the line last typed into is read this way.
+
+fish moves up inside a long command to colour it, over the line above in the
+transcript: that echo, and it alone, can still be garbled.
+
 A look delivers **every line that is new or whose text changed** since the
 previous look, in order, and nothing else: each line remembers (hashed) the
 text the model was last handed. The prompt the model answered comes back with
@@ -486,7 +566,24 @@ delivery keeps the **tail** when it is over `SESSION_OUTPUT_MAX_BYTES` (32 KB),
 since the newest lines and the prompt are what an interactive step is about,
 and says how many lines it left out. Like the background shell's output
 and completion notice, the byte cut advances to a UTF-8 boundary before
-searching for a newline. A lone long line keeps its last whole characters.
+searching for a newline (`report::tail_start`). A line that begins right at the
+cut is kept, and a last line too long to keep whole keeps its last whole
+characters, whether or not a line break finishes it, under a line that counts
+the others: `[… 1536 characters omitted]`. What was printed before a full-screen
+program took over is kept to 16 KB the same way, and counted too.
+
+The transcript holds 8,192 columns of a line (`MAX_LINE_CHARS`). It dropped
+what came after them, from the report and from the session's log alike, and
+said nothing: a server that logs a request's body on one line showed its first
+8,192 characters as if they were all. Of a longer line it keeps the first
+quarter and its latest end now, letting go of the older half of what lies
+between each time it is full (`Lines::slide`). The stream takes that first, so
+the log holds the whole line, and a look shows the start and the end around the
+mark a long output has: `[… 12288 characters omitted]`. A tab at the end of the
+line leaves blanks there, as the character after it would, so that a row of a
+table with most of its fields empty is one long line like any other. A long line
+drawn over from its start is a new one to the stream, which ends the one it had
+begun: the log has them both.
 
 **What a full-screen program looks like** (`pty::screen`). Driving `htop`,
 `mc`, `dialog`, `whiptail` and `nano` through the tools showed the screen
@@ -603,7 +700,9 @@ again.
 shape; the kernel knows. `/proc/PID/task/TID/syscall` names the system call a
 sleeping thread is blocked in, and for a read its first argument is the file
 descriptor, which `/proc/PID/fd/N` resolves to a path. So the monitor walks
-the session's process tree (`/proc/…/children`) and classifies every thread:
+the session's process tree (`/proc/…/children`; a kernel built without those
+lists is asked who each process's parent is instead, one pass over its table
+for the whole walk, `probe::Children`) and classifies every thread:
 blocked in `read` on the session's terminal — its `/dev/pts/N`, or
 `/dev/tty`, where `ssh` and `git` read a password — is **reading**. Modern GNU
 `cat` can instead block in `splice`, copying terminal input into an internal
@@ -636,10 +735,21 @@ a terminal and a master at once is a **relay** (`script`, `sudo`'s own
 terminal — a master alone is a wait on the program behind it, like a pipe);
 one on no terminal waits **elsewhere**; and one the probe cannot read — an
 address no longer mapped, a descriptor closed since, more than
-`WAIT_LIST_MAX` (1024) descriptors — stays a may. That is how every Go, Node,
-libuv, asyncio and tokio program idles: `gh run watch` between redraws is six
-threads parked in futexes and one in `epoll_pwait` on the runtime's own
-eventfd. A `poll` or `select` over no descriptors is a sleep. And a wait no
+`WAIT_LIST_MAX` (1024) descriptors, an io_uring, whose requests are in memory
+it shares with the kernel — stays a may. A **read** of the terminal a relay
+runs its program in is a read of what is typed here: the relay's master names
+that terminal (`tty-index` in its fdinfo, since Linux 4.14), so `sudo cat` run
+as root, or `read x` under `script`, is known as exactly as without one, where
+it once came back `Running` ten seconds later. A read of a terminal nothing in
+the tree feeds from this one is a may: a test types into its own child.
+Waiting elsewhere is how every Go, Node, libuv, asyncio and tokio program
+idles: `gh run watch` between redraws is six threads parked in futexes and one
+in `epoll_pwait` on the runtime's own eventfd. A server blocked in `accept`
+waits elsewhere too, for a connection that may never come. Counted as work, a
+small Python or Rust one (`for stream in listener.incoming()`) held its launch
+for the whole `wait`, two minutes by default, where one that polls its socket
+came back in ten seconds. A `poll` or `select` over no descriptors is a sleep.
+And a wait no
 prompt can be in is **work** in a process with a descendant at work — one
 whose CPU grew since the last probe, read off `/proc/PID/stat` and kept
 between probes by the monitor (`probe::Work`, keyed by pid and start time so
@@ -666,7 +776,8 @@ nothing. Node's REPL `await`ing a child at work stays beyond that kernel
 distinction: it keeps the terminal in its wait, raw, exactly as it does at
 its prompt. The submitted-line hold described above supplements the probe
 for recognised foreground REPLs. One reader anywhere is `Probe::Reading`, whatever the
-children do; a tree all at work is `Probe::Idle`; a tree with a wait on a
+children do (a thread that only listens is not one, *A thread that listens*,
+below); a tree all at work is `Probe::Idle`; a tree with a wait on a
 terminal, or one the probe could not read, is `Probe::Polling`, and one whose
 waits are all elsewhere `Probe::Elsewhere` — which asks nothing (no prompt, no
 password), yet is not at work the way `Idle` is, since a network wait lasts as
@@ -684,15 +795,80 @@ of times a second, a possible prompt again and again: a silent download
 behind `Downloading... ` read as waiting for input in three runs of nine.
 The files are readable only for the user's own processes, so
 `sudo` and everything it runs leave the probe blind: exactly where the relay
-rule above already applies. The monitor probes only a terminal a call is
-waiting on, once it has been quiet `PROBE_QUIET` (0.2 s), at most every
-`PROBE_INTERVAL` (0.2 s) — a handful of file reads — and any output or input
-makes the verdict stale at once. The monitor records the session's activity
+rule above already applies. A program that has exited is as closed to the user
+who ran it, from the moment it lets go of its memory until its parent collects
+it, and taken for somebody else's it left everything beside it unknown: a
+build whose shell had one finished job to collect was a possible question for
+as long as it said nothing. Its `stat`, which anyone may read, tells it apart
+(`probe::stat_exiting`), and it is waiting on nothing. (Root may still look, and
+sees it in no call, which is how testing as root never showed it.) The name in
+that file is fifteen bytes of the program's, cut wherever that falls, so it is
+read as bytes: a name cut inside a character made the whole line unreadable.
+The monitor probes a terminal a call is waiting
+on, once it has been quiet `PROBE_QUIET` (0.2 s), at most every
+`PROBE_INTERVAL` (0.2 s) — a handful of file reads — and one nobody waits on
+far less often (*a question nobody saw*, below); any output or input makes
+the verdict stale at once. The monitor records the session's activity
 epoch before reading the process tree and accepts the result only if that
 epoch is unchanged: output or input queued or delivered during the read
 cannot be overwritten by its older observation. (Ported from the alternative
 design this one was compared against, *Compared with the terminal-sessions
 design*, below.)
+
+**A thread that listens is not a question** (`probe::weigh_reads`). A read of
+the terminal means the program waits for its answer, unless another thread is
+getting on with the work: docker's CLI keeps a thread on the terminal to pass
+keys on to the container, `esbuild --watch` to see its input end, a script to
+catch a `q`. `docker run -it … make` therefore came back `waiting for input`
+half a second after it went quiet, and every wait on it returned at once. The
+threads beside the reader tell the two apart. At a question the rest of the
+program is **parked** (`probe::parked`), with nothing to wake it but itself: in
+a futex, where the idle threads of Go, Java and tokio sit, or in an epoll wait
+with no timeout over nothing but the program's own eventfd, tokio's poller.
+Beside a listener one of them sleeps, computes, waits on a socket or a child,
+or polls with a timer due. The read then says only that the terminal is
+watched, `Polling`, and the screen decides, so the prompt of a shell inside
+the container is still seen the moment it is drawn. One read is a question
+whatever the other threads do: the first thread's, which is where `main` runs.
+Go is the exception, since its goroutines run on any thread (`docker`'s reader
+was on the first in half the runs), so for a first thread that reads beside
+work the probe looks for the section every Go program carries, `.gopclntab`
+(`pty::go`).
+
+**Keys go to the job in front** (`probe::Standing`). A shell with job control
+gives the terminal to one process group at a time, and only that group may
+read it. `cat &` is stopped the moment it tries, and the kernel goes on
+showing the `read` it was stopped in: a `sleep 60` run in front of one came
+back `waiting for input` half a second in, and so did every wait on it. A dev
+server started with `&` is not stopped, since watching the terminal is not
+reading it, but the keys it watches for go to whatever is in front. So the
+probe reads each process's state and groups off its `/proc/PID/stat`. A
+stopped process says nothing, and no wait of one in the background is on what
+is typed, so each counts as a wait elsewhere. The shell's own prompt over
+either stands, and a process with no terminal of its own (`setsid`), which job
+control has no say in, is read as before.
+
+**A question on a line of its own** (`pty::question`). `echo "Continue?
+[y/N]"` and then `read`, Python's `print("Your name:")` and then `input()`:
+the question ends its line, so the cursor waits where any line of log would
+leave it. The kernel's read settles those at once, but behind `sudo`, `ssh`
+or `docker run -it`, and off Linux, there is no such read to see: a launch
+came back `Running` after ten seconds, and a wait sat out its whole budget
+under a question already on the screen. What is left is what the program
+said, so `question::asks` reads it: a line that ends in a question mark, a
+choice that offers a *no* (`[y/N]`, `(yes/no/[fingerprint])`), a line asking
+for something to be entered (`Enter the port:`, `Please choose…`,
+`Password:`), or `Press any key…` — the last line printed, or the one above
+the choices it lists. It counts only where the probe is blind or sees no more
+than a wait on the terminal: a tree at work, or waiting elsewhere, has asked
+nothing. Words prove less than a cursor left behind them, so they take a
+line's quiet (`settle::question_quiet`: 2 s, or a wait's 3), and only output
+newer than the last answer counts, so a program that took `y` without an echo
+is not asked about again. The rules lean towards missing a question over
+seeing one in a log: `press h + enter to show help`, `Press Ctrl+C to quit`,
+`Did you mean 'status'?`, `(12/25)` and `Next steps:` are output. They were
+measured on the help text and logs of some 350 programs, and what they took
+for a question by mistake is in the module's tests.
 
 **A password prompt says so itself** (`LineMode::hides_input`). A program
 asking for a password turns the terminal's echo off and reads a whole line —
@@ -717,12 +893,14 @@ keeps its state row. Two
 guards keep the signal honest (`IoState::password_prompt`). An answer —
 keys that end the line, an Enter or a signal key (`keys::reaches_line_reader`)
 — reaches a program still in its mode, so the mode counts only once the
-program has replied with output — visible text after a submitted password,
-unless the probe sees a terminal read — which is also what makes `sudo`'s
-retry a new prompt; text typed without its Enter has not reached it at all, and the
-prompt stands, with the report's note about the missing Enter. And when the
-probe sees the whole tree at work, the mode asks nothing: a script that turns
-echo off to swallow type-ahead while it works is busy. The monitor reads the
+program has replied with output — visible text after a submitted password —
+which is also what makes `sudo`'s retry a new prompt; text typed without its
+Enter has not reached it at all, and the prompt stands, with the report's note
+about the missing Enter. A read the probe sees needs no such reply: `read -s`
+prints nothing, and a second one comes right behind the first one's answer,
+where the mode alone would call either a program checking a password. And when
+the probe sees the whole tree at work, the mode asks nothing: a script that
+turns echo off to swallow type-ahead while it works is busy. The monitor reads the
 mode after each chunk of output and on every idle poll (`refresh_line_mode`),
 so a mode switched after the prompt was printed is seen within 20 ms while a
 call waits on the session — a call that begins to wait wakes the monitor —
@@ -810,8 +988,8 @@ on one line. `Fold` replays the stream one line at a time: `\r` returns to
 the line's start, backspace and the cursor-column escapes (`CSI G`/`C`/`D`)
 move along it, all overwriting; erase-in-line applies; every other escape
 vanishes. Unlike the transcript it is built for data the model may copy back:
-a tab stays a tab, trailing spaces stay, and a line is kept whole up to the
-output cap rather than a terminal's width. A plain `bash` call streams its
+a tab stays a tab, trailing spaces stay, and a line is handed out whole however
+long it is, in parts past 64 Ki characters. A plain `bash` call streams its
 ended lines as `settled` and the line still being drawn as `live`, paced like
 a session (`PipeOutput`, `PIPE_STREAM_INTERVAL`); its result is the folded
 text. A background shell's event stream — the ↓ manager's view and the
@@ -966,7 +1144,8 @@ started in `top` — found more slips the tools refused or mistyped:
 - **Numbers written as floats.** `grok-4.5` writes every number as a float
   (`"timeout": 5000.0`), which the schemas' `number` allows and a strict
   integer refused — twenty calls in a row on the one error. Counts now take
-  any JSON number, or one in a string, a fraction rounding; flags take
+  any JSON number, or one in a string, a fraction rounding up (a `wait` of 0.3
+  rounded to 0 would be a background launch); flags take
   `"true"`/`"false"` (`tools::lenient`). Anything else is refused with the
   reason.
 - **A key copied from a help bar.** `glm-5.3` read nano's `^O Write Out` and
@@ -1007,10 +1186,13 @@ started in `top` — found more slips the tools refused or mistyped:
   `kimi-k2-6` and `nemotron-3-super` both retried with `run_in_background`
   and kept the `&`: the task's shell exited at once, and the task's reap
   stopped the script again. A background launch now drops a lone trailing
-  `&` (`tools::without_trailing_ampersand` — never `&&`, an escaped `\&` or a
-  `>&`), and a plain call that left a process running says it was stopped,
-  pointing at `run_in_background` without the `&` (`tools::REAPED_NOTE`,
-  `subprocess::group_outlives`). On Linux, signal 0 also finds unreaped
+  `&` (`tools::without_trailing_ampersand` — never `&&`, an escaped `\&`, a
+  `>&`, or one in a comment, a quote or a heredoc), and a plain call that left
+  a process running says it was stopped, pointing at a launch of its own with
+  `wait: 0` (`tools::REAPED_NOTE`;
+  `subprocess::kill_process_group` finds one, and `left_behind::leaves_a_job` knows
+  it by the command's words where the terminal's hangup got there first,
+  `docs/tools/bash-tools.md`). On Linux, signal 0 also finds unreaped
   zombies, so the warning checks `/proc` for live threads: an exited
   helper alone is no work that was stopped, while workers surviving an
   exited main thread still count. Unreadable process or task state keeps
@@ -1041,10 +1223,13 @@ safe wrappers (the `pty` feature: `openpt`, `grantpt`, `unlockpt`, `ptsname` —
 Linux opens the peer with `TIOCGPTPEER`). The window size is set with
 `tcsetwinsize` before the child starts, the master is close-on-exec, and our
 copies of the slave are dropped the moment the child holds its own, so the
-master reads `EIO` (end of stream) when the last process lets go of it. The
-master is also where the session reads the program's **line mode**
-(`line_mode` — `ICANON`, `ECHO`, `OPOST`): the pair shares one line
-discipline on Linux and the BSDs, so no slave handle is kept.
+master reads `EIO` when the last process lets go of it, which is not always
+the end (`docs/tools/bash-tools.md` *When the output ends*). The master is
+also where the session reads the program's **line mode** (`line_mode` —
+`ICANON`, `ECHO`, `OPOST`): the pair shares one line discipline on Linux and
+the BSDs, so no slave handle is kept for it. The writer opens one to ask what
+has been read (`InputQueue`) and closes it before it types on: held through a
+write, it would hide from the reader that everyone let go of the terminal.
 
 The child must make the slave its **controlling terminal**, or a `/dev/tty`
 prompt (`sudo`, `ssh`) would find no terminal at all. That needs
@@ -1078,7 +1263,10 @@ lists them (macOS's own `pkill -t` matches nothing, on macOS 26 at least,
 though `ps -t` lists the terminal's processes). A terminal names its session
 only while the leader lives — hence the session first, the group after
 (`background::signal_session`), and the monitor's kill token, which ends the
-leader too, tripped only once both are done (`BackgroundRegistry::kill`).
+leader too, tripped only once both are done (`BackgroundRegistry::kill`). The
+jobs still running in a session whose leader exited by itself are ended by
+`subprocess::kill_process_group` (`docs/tools/bash-tools.md` *When the output
+ends*).
 
 The environment is the parent's plus `TERM=xterm-256color` (the terminal the
 emulator implements) and `PAGER=cat`/`GIT_PAGER=cat`/`MANPAGER=cat`/
@@ -1117,7 +1305,14 @@ attribution and the completion notice for free; what the registry gains is:
 
 - **input** — each TTY task has a writer thread fed by a channel (a pty write
   blocks when the program is not reading, and nothing may block while the
-  task's state is locked); the monitor's query replies ride the same channel;
+  task's state is locked); the monitor's query replies ride the same channel.
+  On Linux the writer waits for room with a `poll` and types what is sure to
+  fit (`spawn::type_bytes`). The kernel never fails a write that already waits
+  in the master, not even once the last process has let go of the terminal, so
+  more than it takes ahead (some 20 KB), typed at a program that exited without
+  reading it, kept the thread and the terminal until the app quit. The writer
+  and the reader both end with the session, whoever else still has its terminal
+  open (`docs/tools/bash-tools.md` *When the output ends*);
 - **the two views** — the monitor feeds every chunk to the session's screen and
   transcript under one lock (`pty::session::SessionIo`), refreshes the line
   mode, and a waiting call blocks on a condvar beside it;
@@ -1131,7 +1326,8 @@ attribution and the completion notice for free; what the registry gains is:
   notice is posted: the model already has the result, and a `[background] …
   completed` note after it would be noise, or worse, an automatic follow-up
   turn. Who reports an exit is a small handshake (`SessionIo::finish`/
-  `end_wait`): a call registers as a waiter *before* it acts on the session,
+  `end_wait`, under the registry's lock): a call registers as a waiter as it
+  looks the session up (`BackgroundRegistry::join`), *before* it acts on it,
   so an exit its own input or kill caused is its to report — and an exit no
   call saw stays claimable until its note is read, so a call that arrives
   just after it reports it too (`docs/tools/bash-tools.md` *One notice per exit*);
@@ -1145,14 +1341,30 @@ attribution and the completion notice for free; what the registry gains is:
   with the list of the running ones, rather than letting forgotten REPLs pile
   up unseen;
 - **a question nobody saw** — a session no call waits on that stops at a
-  prompt it printed since the model last looked posts `BgEvent::Waiting`
+  prompt it printed since the model last looked, or that the kernel sees
+  reading its terminal without the model knowing, posts `BgEvent::Waiting`
   once it has been quiet for `WAITING_NOTICE_QUIET` (3 s), and not again
   until the model looks: the amber `● Background command "…" is waiting for
   input` cell, and a note naming the session for `bashsend`
-  (`docs/tools/bash-tools.md`). Only a line shaped like a prompt is probed for it,
-  so an idle server's log never is. Its quiet interval uses the same latest
-  input-or-output clock as reports and probing: queued keys can answer the
-  question, and the interval begins only after their final delivery.
+  (`docs/tools/bash-tools.md`). What looks like a question — by its cursor,
+  or by its words — is probed as soon as a session a call waits on is. Any
+  other quiet session is probed for a read nothing on the screen gives away,
+  after those 3 s and then ever less often: an eighth of its quiet apart, at
+  most `UNWATCHED_PROBE_MAX` (10 s) (`SessionIo::probe_interval`), and not at
+  all once the model knows that it waits. The quiet interval uses the same
+  latest input-or-output clock as reports and probing: queued keys can answer
+  the question, and the interval begins only after their final delivery;
+- **a look at a quiet session** — what the monitor saw last can therefore be
+  minutes old, and a program can begin to read without a word, or give up
+  reading (`read -t 60`) and get on with its work. `bashlist` and `bashwait`
+  took its word, so a list named a question that had passed and missed one
+  that showed nothing. On Linux both now ask the kernel themselves first
+  (`BackgroundRegistry::look_again`), of the sessions quiet long enough for the
+  answer to say where they stand. One probe settles a read of the terminal, or
+  a wait on something else. A wait that may be on the terminal is told from one
+  on another program's work by the CPU used between two, so there a second
+  follows a tenth of a second later (`LOOK_SPAN`), for all the sessions listed
+  after the one pause.
 
 The interim-output file (`{tasks}/{id}.output`) of a TTY session holds the
 cleaned transcript, not the raw escape stream, so `read`ing it is useful too.
@@ -1310,12 +1522,14 @@ Three of this design's choices were kept over it:
   process run as another user (`sudo` and what it runs), and behind a wait on
   the terminal itself (a REPL's, a relay's — seen, but a question and a pause
   look alike from the kernel), the screen decides alone, a password prompt
-  aside (the terminal's mode names that one). There a program that prints
-  its question, a newline, and then waits in canonical mode looks like one
-  between lines of output — on the alternate screen too, where a program in
-  line mode is judged like the main screen: it settles on `LINE_QUIET` and reports `Running`
-  rather than `waiting for input` (the output still shows the question); and
-  a busy command that leaves a line open (`Reading package lists... `) can
+  aside (the terminal's mode names that one). There a question that ends its
+  line is known only by its words (*A question on a line of its own*): one
+  put another way, or on the alternate screen with the terminal in line mode,
+  reports `Running` rather than `waiting for input` (the output still shows
+  it), and a log line worded like a question, from a program that then goes
+  quiet, reads as one; and
+  a busy command that leaves a line open without saying that it is at work
+  (`Fetching the index `) can
   read as a prompt to a launch or an input call after 0.5 s of quiet, and
   to a wait after 3 s. Hiding the cursor alone does not change that: a
   hidden question and a paused status line can look identical. A real
@@ -1328,8 +1542,14 @@ Three of this design's choices were kept over it:
   Live relay testing still misses Clack prompts and the initial select from
   the `prompts` library when their cursor rests at column zero; subsequent
   `prompts` questions with a cursor on the input line are recognized.
-- **A reader that is not waiting** — a program whose key-listening thread
-  sits in `read` while another thread works reads as waiting to the probe.
+- **A question asked beside threads at work** — a thread reading the terminal
+  while another waits on the network may be asking or only listening, and the
+  kernel shows the same for both. Such a program that prints no prompt (`docker
+  run -i … cat`, a Go program with a connection open) comes back `Running`
+  after `LAUNCH_QUIET` rather than `waiting for input` at once.
+- **A Java program asleep beside a listener** — `Thread.sleep` waits in a
+  futex, as Java's idle threads do, so a thread reading the terminal next to it
+  still reads as a question.
 - **A silent asynchronous reader in Node's REPL** — a submitted expression
   that logs a whole line, then waits for stdin without a prompt or uses an
   empty `readline.question`, can report `Running`. Its event loop watches the same
@@ -1374,8 +1594,8 @@ Three of this design's choices were kept over it:
   once.
 - **Behind a relay** — under `sudo`, `ssh` or `docker run -it` the terminal's
   raw mode says nothing, so a program there waiting for a key with its cursor
-  at the start of a line is not recognised as waiting (one with its prompt
-  text before its cursor can be, even when the cursor is hidden).
+  at the start of a line is recognised only by the words above it (one with
+  its prompt text before its cursor can be, even when the cursor is hidden).
 - **A display behind a relay** — `ssh host gh run watch`, or `gh run watch`
   under a `sudo` that relays: the relay holds the terminal raw, so the line
   mode says nothing of the display behind it, and the relay's own wait on the
@@ -1397,6 +1617,16 @@ Three of this design's choices were kept over it:
   terminal would; a program that flushes pending input before a prompt loses
   them. The description steers models to one answer per call instead of
   pacing input line by line.
+- **Inside an attached `tmux`** — the terminal is read by tmux's server, which
+  runs outside the session's process tree; the client left in it waits on a
+  socket alone. A prompt in there reports `Running`, with the screen showing
+  it, and a wait on it runs to its timeout. Typing into it works, and so does a
+  detached one (`new-session -d`, `send-keys`, `capture-pane`), where each
+  command is one like any other.
+- **A long line behind a relay is still cut** — under `sudo`, `ssh` or `docker
+  run -it` the line is kept by the relay's far terminal, which holds as little
+  and cannot be asked from here to give it up early. A program reading whole
+  lines there gets the first 4,095 bytes of one.
 - **Keys behind a relay go 20 ms apart** — the input queue says only that the
   relay read a key, not that the program at its far end did, so a program
   there slower than `KEY_PAUSE` over each key can still see two in one read.

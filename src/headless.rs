@@ -932,7 +932,7 @@ fn item_body(item: &HistoryItem) -> Option<ItemBody<'_>> {
             shell_id: &notice.id,
             description: &notice.description,
             exit_code: notice.code,
-            killed: notice.killed,
+            killed: notice.stopper.is_some(),
             waiting: notice.waiting,
         },
         HistoryItem::AgentNotice(notice) => ItemBody::AgentNotice {
@@ -1006,7 +1006,7 @@ fn trailing_line(item: &HistoryItem) -> Option<String> {
         HistoryItem::Background(notice) => {
             let outcome = if notice.waiting {
                 "is waiting for input".to_string()
-            } else if notice.killed {
+            } else if notice.stopper.is_some() {
                 "was stopped".to_string()
             } else {
                 match notice.code {
@@ -1667,8 +1667,9 @@ mod tests {
             description: "npm test".to_string(),
             id: "b1".to_string(),
             code: Some(0),
-            killed: false,
+            stopper: None,
             output_tail: String::new(),
+            note: None,
             origin: None,
             waiting: false,
             timestamp: String::new(),

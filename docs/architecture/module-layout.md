@@ -27,11 +27,13 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | Module | Holds |
 | --- | --- |
 | `src/env_paths.rs` | The path-valued environment variables, read through `var`: a relative one against the directory the run started in, which `anchor` pins after `-C`, so a `/worktree` switch moves none of them (`docs/sessions/worktree.md`). |
+| `src/subprocess/output.rs` | Reading a command's output on threads that end with the command, whoever else has it open, and taking what is left at its exit (`docs/tools/bash-tools.md`). |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
 | `src/columns.rs` | `cols`, the terminal columns a string is painted into, and `expand_tabs`, a tab as it is drawn (`docs/rendering/table-streaming.md` *What is measured is what is painted*). |
 | `src/goal.rs` | The conversation goal, its status, usage and continuation prompt (`docs/slash-commands/goal.md`). |
 | `src/llm/device.rs` | Shared OAuth device-code grant, secure links, polling and cancellation for xAI and Meta Muse (`docs/providers/xai.md`, `docs/providers/meta.md`). |
 | `src/llm/goal.rs` | The main agent's goal tool definitions and requests to the session (`docs/slash-commands/goal.md`). |
+| `src/llm/left_behind.rs` | What a `bash` command's words start and leave behind: a job with `&` that nothing in it sees to, output sent through a `>(…)` (`docs/tools/bash-tools.md`). |
 | `src/term/` | The inline viewport's parts: `anchor` (the banner while its mascot moves, `docs/screen/mascot-animation.md`), `moves` (the rows a frame has the terminal shift, and what they show after it, `docs/architecture/flicker.md`), `output` (a frame in one write, `docs/performance/input-latency.md`), `query` (the startup read, `docs/rendering/images.md`). |
 | `src/terminal_title.rs` | Terminal title modes, safe project and thread labels, and the save, update and restore escapes (`docs/screen/terminal-title.md`). |
 | `src/terminal_title/tests.rs` | Title text, control filtering, mode changes and exact escape bytes (`docs/screen/terminal-title.md`). |
@@ -387,17 +389,20 @@ cores carry no process and are unit-tested alone; `spawn` is the I/O.
 | Module | Holds |
 |--------|-------|
 | `mod.rs` | The module list. |
-| `keys.rs` | The `input` notation — `<Enter>`, `<C-c>`, `<Up>` — parsed, encoded to terminal bytes, shown on one line; the double-escape undo. |
+| `keys.rs` | The `input` notation — `<Enter>`, `<C-c>`, `<Up>` — parsed, encoded to terminal bytes, shown on one line; the double-escape undo; a line longer than a terminal holds, cut into pieces. |
+| `parser.rs` | `vte`'s parser handed whole characters only, for output read in pieces (`docs/tools/interactive-shell.md`). |
 | `transcript.rs` | The output as lines of text (`vte::Perform`): what an ordinary program reports. |
 | `fold.rs` | Piped output folded the way a terminal would show it — `\r` and backspace overwrite, escapes vanish — and the head-and-tail cut of a long output (`docs/tools/interactive-shell.md`). |
 | `charset.rs` | DEC Special Graphics, the character set a box is drawn in when a program is not told its terminal is UTF-8 (`docs/tools/interactive-shell.md`). |
 | `screen.rs` | The output as a screen (`vt100`): what a full-screen program reports, and the terminal-query replies. |
 | `settle.rs` | When a waiting call returns — exit, prompt, line quiet, timeout. |
 | `probe.rs` | Linux's `/proc` answer to *is the program waiting for input*: the system call each of the session's threads is blocked in (`docs/tools/interactive-shell.md`). |
+| `go.rs` | Linux: was a program built by Go, whose reader may be any of its threads? Read off its ELF section names. |
+| `question.rs` | What a line says where neither the cursor nor the kernel can: does it ask for an answer (a question mark, `[y/N]`, `Enter …:`, `Press any key`), or is work under way behind it (`Working... `, `45% (450/1000)`)? (`docs/tools/interactive-shell.md` *A question on a line of its own*). |
 | `pace.rs` | When the running cell is sent its next update — every interval, in a pause between two frames of the output. |
 | `report.rs` | What the model reads: the `Running`/`Stopped` frames over the output or the screen, and the model-only notes. |
 | `session.rs` | `SessionIo` — the two views, the wait, the look, the exit handshake the monitor and the calls share, and the knock that wakes a backed-off monitor when a call begins to wait. |
-| `spawn.rs` | The boundary: the pseudo-terminal, the controlling-terminal tiers, the session environment, the line mode. |
+| `spawn.rs` | The boundary: the pseudo-terminal, the controlling-terminal tiers, the session environment, the line mode, what has been typed and not yet read, handing over a piece of a long line. |
 
 ### `src/plugins/` — the plugin system's pure half and its store
 

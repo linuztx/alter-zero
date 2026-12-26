@@ -24,6 +24,8 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 use super::screen::{COLUMNS, ROWS};
+#[cfg(unix)]
+use crate::subprocess::Over;
 
 /// What a session's environment says about its terminal — the one it
 /// actually has — and the pagers turned into plain printing, so `git log`,
@@ -132,8 +134,9 @@ pub struct PtyProcess {
     /// The session leader — `id()` is also its process group's and session's.
     pub child: Child,
     /// The terminal's master side: the program's output is read from it, its
-    /// input written to it. Reads end in `EIO` once the last process holding
-    /// the terminal lets go — the end of the stream.
+    /// input written to it. A read ends in `EIO` while no process has the
+    /// terminal open, which is not always the end of the program
+    /// (`docs/tools/bash-tools.md` *When the output ends*).
     pub master: std::fs::File,
 }
 
@@ -260,11 +263,15 @@ pub fn terminal_path(master: &std::fs::File) -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(name))
 }
 
+/// How often [`InputQueue::read_within`] asks.
+#[cfg(unix)]
+const READ_POLL: std::time::Duration = std::time::Duration::from_micros(250);
+
 /// A terminal's **input queue** — what has been typed into it and not yet
 /// read — asked of its slave side, opened for the question alone: a slave
-/// kept open would keep the master from reading end-of-stream when the
-/// session's processes let go of it. What paces typed keys at the rate the
-/// program reads them (`crate::background`).
+/// kept open would hide from the thread reading the master that the
+/// session's processes let go of it, which an exit begins with. What paces
+/// typed keys at the rate the program reads them (`crate::background`).
 #[cfg(unix)]
 #[derive(Debug)]
 pub struct InputQueue(rustix::fd::OwnedFd);
@@ -300,6 +307,35 @@ impl InputQueue {
         };
         let _ = poll(&mut [PollFd::new(&self.0, PollFlags::IN)], Some(&now));
         rustix::io::ioctl_fionread(&self.0).ok()
+    }
+
+    /// Wait until the program has read all it was typed — the queue empty
+    /// again (a key still on its way to it counts as in it) — `false` when it
+    /// has not within `wait`, or the terminal will not say.
+    #[must_use]
+    pub fn read_within(&self, wait: std::time::Duration) -> bool {
+        let typed = std::time::Instant::now();
+        loop {
+            match self.pending() {
+                None => return false,
+                Some(0) => return true,
+                Some(_) if typed.elapsed() >= wait => return false,
+                Some(_) => std::thread::sleep(READ_POLL),
+            }
+        }
+    }
+
+    /// Make `byte` the terminal's end-of-line character (`VEOL`), and return
+    /// the one it had — `None` when the terminal will not say or take it.
+    /// Read and set each time, so a mode the program changes meanwhile is not
+    /// undone; and on this side of the terminal, since the BSDs throw away
+    /// what a program has printed when its master's settings are changed.
+    fn end_lines_at(&self, byte: u8) -> Option<u8> {
+        use rustix::termios::{OptionalActions, SpecialCodeIndex, tcgetattr, tcsetattr};
+        let mut termios = tcgetattr(&self.0).ok()?;
+        let had = std::mem::replace(&mut termios.special_codes[SpecialCodeIndex::VEOL], byte);
+        tcsetattr(&self.0, OptionalActions::Now, &termios).ok()?;
+        Some(had)
     }
 }
 
@@ -364,6 +400,132 @@ pub fn line_mode(master: &std::fs::File) -> Option<LineMode> {
     })
 }
 
+/// Type `bytes` into the terminal behind `master`, waiting for as long as its
+/// program leaves no room for them.
+///
+/// Linux waits inside the write, and goes on waiting there once nobody has
+/// the terminal open any more: more than it takes ahead (some 20 KB) typed at
+/// a program that exits without reading would hold the writer for good. So
+/// there each write waits for its room first, and hears of the end — the
+/// terminal's, or as `over` tells it, the session's, where a process outside
+/// it still has the terminal open.
+///
+/// # Errors
+/// The terminal refused the write, or nobody is left to make room: the
+/// session is gone.
+#[cfg(unix)]
+pub fn type_bytes(master: &mut std::fs::File, over: &Over, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        // Any room at all is room for this much: Linux makes a terminal's
+        // buffers by the half page.
+        const PIECE: usize = 1024;
+        for piece in bytes.chunks(PIECE) {
+            wait_for_room(master, over)?;
+            master.write_all(piece)?;
+        }
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        let _ = over;
+        master.write_all(bytes)
+    }
+}
+
+/// Wait until the terminal behind `master` takes more input — an error when
+/// nobody is left to read it: its session is over, or where that is not
+/// heard, it takes none and nobody has it open any more.
+///
+/// Nobody having it open is no end where the session's is heard: a program
+/// of it may open it again (`docs/tools/bash-tools.md` *When the output
+/// ends*). It is held open from here while there is no room, since the wait
+/// would return at once for as long as nobody has it.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn wait_for_room(master: &std::fs::File, over: &Over) -> std::io::Result<()> {
+    use rustix::event::PollFlags;
+    let mut held = None;
+    loop {
+        let (seen, is_over) = over.wait_for(master, PollFlags::OUT)?;
+        if !is_over && seen.contains(PollFlags::OUT) {
+            return Ok(());
+        }
+        if is_over || held.is_some() || !over.is_told() {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        held = Some(open_slave(master)?);
+    }
+}
+
+/// Does a terminal drop the end-of-file character (`VEOF`) with the piece of
+/// a line it ended? Linux does; the BSDs may leave it for the next read
+/// ([`hand_over`]).
+#[cfg(unix)]
+const DROPS_END_OF_FILE: bool = cfg!(any(target_os = "linux", target_os = "android"));
+
+/// Does a terminal take in what is typed a moment after the write that typed
+/// it? Linux does; on the BSDs it is in once the write returns.
+#[cfg(unix)]
+const TAKEN_IN_LATER: bool = cfg!(any(target_os = "linux", target_os = "android"));
+
+/// Type `piece` into the terminal behind `master` and hand its program what
+/// there is of the line it is part of, leaving the line going — how a line
+/// longer than the terminal holds arrives whole
+/// ([`super::keys::cut_long_lines`]). A terminal out of line mode
+/// ([`LineMode::canonical`]) keeps no line, and is typed to as ever.
+///
+/// Line mode gives up a line early for two characters. The end-of-file one
+/// (`VEOF`, Ctrl+D), typed after the piece, ends nothing there, and Linux
+/// drops it with the piece it ended. The BSDs, macOS among them, leave it
+/// where the program's read stopped right before it — as every read of a
+/// program taking a byte at a time does — and the next read, empty, is the
+/// end of its input. The end-of-line one (`VEOL`) is a character of the line
+/// like any other and can end nothing: there, and on a terminal without a
+/// `VEOF`, the piece's last byte is made one while it is typed. Linux keeps
+/// to `VEOF` where it can: it takes in what is typed a moment later, and with
+/// enough of it unread the setting would be back too soon. The BSDs take it
+/// in at once, and there the setting must not stay: a read stops at every
+/// character that ends a line as the program reads, whatever ended one as it
+/// was typed, and would part an answer waiting to be read.
+///
+/// # Errors
+/// The terminal refused the write: the session is gone.
+#[cfg(unix)]
+pub fn hand_over(master: &mut std::fs::File, over: &Over, piece: &[u8]) -> std::io::Result<()> {
+    use rustix::termios::{LocalModes, SpecialCodeIndex};
+    let line = rustix::termios::tcgetattr(&*master)
+        .ok()
+        .filter(|termios| termios.local_modes.contains(LocalModes::ICANON));
+    let (Some(termios), Some((last, rest))) = (line, piece.split_last()) else {
+        return type_bytes(master, over, piece);
+    };
+    let end_of_file = termios.special_codes[SpecialCodeIndex::VEOF];
+    // `_POSIX_VDISABLE`, turned off: 0 on Linux, 0xff on macOS and the BSDs.
+    let has_end_of_file = !matches!(end_of_file, 0 | 0xff);
+    if has_end_of_file && DROPS_END_OF_FILE {
+        return type_bytes(master, over, &[piece, &[end_of_file]].concat());
+    }
+    type_bytes(master, over, rest)?;
+    // The count is of no use here; asking for it lets the terminal take in
+    // what came before, so nothing but the last byte ends a line.
+    let end_of_line = InputQueue::of(master).and_then(|queue| {
+        let _ = queue.pending();
+        queue.end_lines_at(*last)
+    });
+    let typed = type_bytes(master, over, &[*last]);
+    if let Some(end_of_line) = end_of_line
+        && let Some(queue) = InputQueue::of(master)
+    {
+        if TAKEN_IN_LATER {
+            // Read, or long enough ago for the terminal to have taken it in.
+            let _ = queue.read_within(super::keys::KEY_PAUSE);
+        }
+        let _ = queue.end_lines_at(end_of_line);
+    }
+    typed
+}
+
 /// Allocate a pseudo-terminal: the master (close-on-exec, so no child
 /// inherits it) and its slave, already sized to [`ROWS`] × [`COLUMNS`].
 #[cfg(unix)]
@@ -394,9 +556,13 @@ fn open_terminal() -> std::io::Result<(std::os::fd::OwnedFd, std::os::fd::OwnedF
 
 /// The slave side of `master`: Linux opens it straight off the master
 /// (`TIOCGPTPEER` — no path, so no race over who opens it); elsewhere, or on
-/// a kernel older than 4.13, by the path `ptsname` names.
+/// a kernel older than 4.13, by the path `ptsname` names. While it is kept
+/// open the master reads no end, whoever of a session lets go of it.
+///
+/// # Errors
+/// The system will not open it.
 #[cfg(unix)]
-fn open_slave(master: &std::os::fd::OwnedFd) -> std::io::Result<std::os::fd::OwnedFd> {
+pub(crate) fn open_slave(master: &impl std::os::fd::AsFd) -> std::io::Result<std::os::fd::OwnedFd> {
     #[cfg(target_os = "linux")]
     {
         use rustix::pty::OpenptFlags;
@@ -548,6 +714,113 @@ mod tests {
             "raw through and through, the way a relay holds it"
         );
         crate::subprocess::kill_process_group(&mut session.child);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn typing_goes_on_after_everyone_let_go_of_the_terminal() {
+        // More than a terminal takes ahead (some 20 KB), for a program that
+        // sent its streams elsewhere and opens `/dev/tty` a while later.
+        use rustix::event::PollFlags;
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let mut session = spawn(
+            test_detach_helper(),
+            &format!(
+                "stty -echo; cd '{}'; exec </dev/null >/dev/null 2>&1; \
+                 until [ -e go ]; do sleep 0.01; done; \
+                 head -c 100000 </dev/tty | wc -c >count",
+                dir.path().display()
+            ),
+        )
+        .expect("spawns");
+        let over = Over::of(&mut session.child);
+        let none = PollFlags::empty();
+        let (seen, _) = over.wait_for(&session.master, none).expect("waits");
+        assert!(seen.contains(PollFlags::HUP), "nobody has it open");
+        let typed = std::thread::scope(|scope| {
+            let lines = format!("{:099}\n", 0).repeat(1_000);
+            let master = &mut session.master;
+            let typing = scope.spawn(move || type_bytes(master, &over, lines.as_bytes()));
+            std::fs::write(dir.path().join("go"), "").expect("writes");
+            typing.join().expect("types")
+        });
+        assert!(typed.is_ok(), "{typed:?}");
+        let _ = session.child.wait();
+        let count = std::fs::read_to_string(dir.path().join("count")).expect("counted");
+        assert_eq!(count.trim(), "100000");
+    }
+
+    /// A session running `command` that has printed `ready`, and its output.
+    fn ready(command: &str) -> (PtyProcess, mpsc::Receiver<Vec<u8>>) {
+        let session = spawn(test_detach_helper(), command).expect("spawns");
+        let rx = reader(&session.master);
+        read_until(&rx, "ready");
+        (session, rx)
+    }
+
+    #[test]
+    fn a_piece_of_a_line_is_handed_over_as_its_terminal_allows() {
+        // The program has the piece at once and nothing it was not typed,
+        // the line goes on, and every setting is as it was. The piece ends on
+        // a byte it holds once: a BSD's read looks at the setting too.
+        for setup in ["true", "stty eof ^E", "stty eof undef", "stty eol ';'"] {
+            let (mut session, rx) = ready(&format!(
+                "stty -echo; {setup}; before=$(stty -g); echo ready; \
+                 echo \"[$(dd bs=64 count=1 2>/dev/null)]\"; read -r rest; \
+                 echo \"[$rest]\"; [ \"$(stty -g)\" = \"$before\" ] && echo unchanged; echo done"
+            ));
+            hand_over(&mut session.master, &Over::default(), b"a piece,").expect("types");
+            let out = read_until(&rx, "]");
+            assert!(out.contains("[a piece,]"), "{setup}: {out:?}");
+            session.master.write_all(b"of a line\r").expect("types");
+            let out = read_until(&rx, "done");
+            crate::subprocess::kill_process_group(&mut session.child);
+            let _ = session.child.wait();
+            assert!(out.contains("[of a line]"), "{setup}: {out:?}");
+            assert!(out.contains("unchanged"), "{setup}: {out:?}");
+        }
+    }
+
+    #[test]
+    fn a_piece_handed_over_never_ends_the_input() {
+        // To a program that reads a byte at a time the BSDs leave the Ctrl+D
+        // for the next read, which comes back empty: the end of its input.
+        // Typed ahead of a program not reading yet, the pieces wait for it.
+        for (setup, begins) in [
+            ("true", ""),
+            ("true", "sleep 0.3; "),
+            ("stty eof undef", ""),
+        ] {
+            let (mut session, rx) = ready(&format!(
+                "stty -echo; {setup}; echo ready; {begins}\
+                 echo \"[$(dd bs=1 count=8 2>/dev/null)]\""
+            ));
+            let queue = InputQueue::of(&session.master).expect("the terminal opens");
+            for piece in [b"one ", b"two!"] {
+                hand_over(&mut session.master, &Over::default(), piece).expect("types");
+                if begins.is_empty() {
+                    assert!(queue.read_within(Duration::from_secs(10)), "{setup}");
+                }
+            }
+            drop(queue);
+            let out = read_until(&rx, "]");
+            crate::subprocess::kill_process_group(&mut session.child);
+            let _ = session.child.wait();
+            assert!(out.contains("[one two!]"), "{setup}; {begins}: {out:?}");
+        }
+    }
+
+    #[test]
+    fn a_program_reading_key_by_key_is_typed_the_text_alone() {
+        let (mut session, rx) =
+            ready("stty -icanon -echo; echo ready; echo \"[$(dd bs=1 count=5 2>/dev/null)]\"");
+        for piece in [&b"abc"[..], b"de"] {
+            hand_over(&mut session.master, &Over::default(), piece).expect("types");
+        }
+        let out = read_until(&rx, "]");
+        crate::subprocess::kill_process_group(&mut session.child);
+        let _ = session.child.wait();
+        assert!(out.contains("[abcde]"), "{out:?}");
     }
 
     #[test]

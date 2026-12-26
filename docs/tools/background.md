@@ -141,9 +141,13 @@ executor (`llm::exec`), and the `!` shell runner:
   wait that sleeps instead of polling (a foreground agent group's, a waiting
   `agentoutput`'s) arms its waker with `on_background_request`, which the
   raise wakes (`docs/performance/idle-cpu.md`).
-- `kill(id)` / `kill_all()` send `SIGKILL` to the process **group** directly
-  (synchronously — quit must not depend on monitor-thread scheduling) after
-  marking the task killed, so the monitor reports `killed: true`.
+- `kill(id)` / `kill_all()` send `SIGKILL` to all that runs in the task's
+  **session** directly (synchronously — quit must not depend on monitor-thread
+  scheduling) after marking the task killed, so the monitor reports `killed:
+  true`. The kill of the task's process group alone passed by the jobs of a
+  script with job control (`set -m`), which has a group for each, and after a
+  quit there is no monitor left to find them
+  (`subprocess::kill_whole_session`).
 - The **completion notice board** (`PendingNotice { seq, context,
   from_model, agent, shell }`, `post_exit_notice`/`post_waiting_notice`/
   `post_agent_notice`/`take_pending_notices`): the event loop posts a finished
@@ -593,9 +597,9 @@ keeps the finished ones too.
   (`model_view::RowStatus`): `✔ exit 0`, `✘ exit 101`, `✘ stopped` or, for a
   signal, `✘ terminated`. Only the mark is coloured, as in every such column.
   The words are dropped on a narrow terminal, once the commands have given way
-  down to `BG_MIN_COMMAND_COLS`, and the mark alone answers. `stopped` never
-  says by whom: the user's `x`, the model's `bashkill` and an interrupted wait
-  all reach the registry as one kill.
+  down to `BG_MIN_COMMAND_COLS`, and the mark alone answers. `stopped` does not
+  say by whom, the user (`x`, an interrupted wait) or an agent (`bashkill`):
+  the shell's notice in the conversation does.
 - **The page of one** says the same in full, `✘ Exit 101 after 1m 30s ·
   3:58 PM · started by the main agent`, its rows hanging beside the mark. A
   page that was open as its shell ended **settles in place**: the state turns,
@@ -681,9 +685,12 @@ differences. It is **announced** (`BgEvent::Started`) only if it outlives its
 launching call, so a command that finishes inside its call never shows up
 here. Its monitor sends `BgEvent::Screen` (the emulated screen, throttled)
 instead of line output, which the details page shows in place of a tail. An
-exit the model *saw* — a companion result framed `Exit code: N` or
+exit its own conversation *saw* — a companion result framed `Exit code: N` or
 `Stopped` — arrives as `Exited { observed: true }`, which posts no completion
-notice and starts no follow-up turn. At most `MAX_TTY_SESSIONS` (16)
+notice and starts no follow-up turn. One an agent's `bashkill` brought about
+starts none either, though the conversation whose session it was gets its
+notice (`docs/tools/bash-tools.md` *One notice per exit*). At most
+`MAX_TTY_SESSIONS` (16)
 announced sessions run at once. And a session nobody waits on that stops to
 **ask for input** arrives as `BgEvent::Waiting`, which the loop reports the
 way it reports an exit — the note posted for the model (naming the session,
@@ -691,7 +698,8 @@ so `bashsend` can answer it), the amber `● Background command "…" is waiting
 for input` cell settled at the next safe boundary, the idle follow-up turn
 started for a model launch — while the shell keeps its row
 (`docs/tools/bash-tools.md`). Ending one (`bashkill`) sends `SIGINT`, then
-`SIGTERM`, then kills everything left in its session and its process group —
+`SIGTERM`, then `SIGHUP`, then kills everything left in its session and its
+process group —
 the session found by its id, or, where `pkill` has no `-s` (macOS), by its
 terminal (`docs/tools/interactive-shell.md`).
 A session that ends with **no call waiting** — its note unread — stays
@@ -703,7 +711,10 @@ exit*).
 
 - `ToolRecord` gains `backgrounded: bool` (skipped when false — old files
   parse unchanged) mapping to `ToolStatus::Backgrounded`.
-- A new `background` line record round-trips `BackgroundNotice`. Old builds
+- A new `background` line record round-trips `BackgroundNotice`. `killed` says
+  that the shell was stopped, and `by_agent`, omitted when false, that an
+  agent's `bashkill` did it rather than the user. `note` is what else the
+  model was told (`docs/tools/bash-tools.md`), omitted when nothing. Old builds
   skip unknown record types (the forward-compatibility contract).
 - A `background_shell` line round-trips a finished `BackgroundShell`, for the
   ↓ manager alone (*Finished shells*).

@@ -129,7 +129,7 @@ The paths:
 | path | where it is redacted |
 | --- | --- |
 | a tool's result — `ToolEnd`, `ToolAnswered`, `ToolRejected`, the model's `tool` message, the `PostToolUse` payload | `run_with_secrets`, on `output` and `context` |
-| a running command's live cell (`ToolProgress::Screen`) | `run_with_secrets`: `settled` through a `StreamRedactor`, `live` with the held tail |
+| a running command's live cell (`ToolProgress::Screen`) | `run_with_secrets`: `settled` through a `StreamRedactor`, `live` with the held tail, and both sides of a cut in either |
 | a refined header (`ToolProgress::Title`) — built from the expanded input | `run_with_secrets` |
 | a background task's output, screen, command, description | `BackgroundRegistry` (`with_secrets`): `send_output`, `send_screen`, the stored `Launch` — the description too, which the executor expanded with the rest of the call and which the ↓ manager, the completion notice and the model's completion note all name |
 | the permission prompt's preview | `approval::approve_call` (see below) |
@@ -143,12 +143,31 @@ text would be — pinned by a test that splits a stream at every byte. The
 held tail is shown with the live row, masked if it is a long enough piece of
 a value.
 
+A background task on a pipe has no live row: the ↓ manager and the completion
+notice read what is sent, and nothing sent is taken back. It held a value back
+within a line only, so a key printed line by line, or a token folded onto two
+lines, was shown when its lines came in separate reads. What is held back now
+goes on over the end of a line (`OutputLines`). A line that merely ends in a
+letter or two of a value is not kept waiting for the next: up to three
+characters are shown and held all the same (`StreamRedactor::show_short`), so
+the rest of a value behind them is still masked.
+
 **Truncation.** Three tools cut their output at the end — `read`, MCP, and
 the `!` shell's cap — and mark it `truncated`. A cut through a value would
 leave its first half behind, so a truncated output is redacted with
 `redact_cut_tail`: a trailing piece of four or more characters that begins a
-value is masked as that value's placeholder. `HeadTail`, the bash tools'
-middle cut, keeps whole lines and needs nothing.
+value is masked as that value's placeholder. The bash tools cut the middle out
+instead. Between whole lines that splits no value on one line, but a line too
+long to keep is cut by the character, and marked so (`[… 12288 characters
+omitted]`, `docs/tools/bash-tools.md`). `redact_outcome` finds those marks
+(`pty::fold::line_cuts`) and redacts each piece between them with
+`redact_piece`: its end as a cut tail, and its start the same way, a leading
+piece of four or more characters that ends a value masked too. So does a
+running command's cell, which shows such a line while it is being written
+(`StreamRedactor::cut` for one that has ended). A report that keeps only the
+end of its last line marks that cut in the same words (`pty::report`), and a
+mark stays with the end it stands before. A background task on a pipe sends
+such a line to the ↓ manager in parts, held back like any other text.
 
 **What it cannot see.** Redaction is textual: a value the tool transforms —
 base64-encoded, reversed, split by something other than a line break — comes
@@ -380,7 +399,8 @@ under four characters or a duplicate name is skipped on load.
 
 - `secrets` (pure): `SecretStore` (`apply`, `remove`, `expand`,
   `expand_checked`, `unknown_placeholders`, `unknown_refusal`, `redact`,
-  `redact_cut_tail`, `redact_message`, `listing`), `RedactedMessage`,
+  `redact_cut_tail`, `redact_piece`, `redact_message`, `listing`),
+  `RedactedMessage`,
   `SecretRegistry` (`redactor`), `SecretRedactor`, `SecretDraft`,
   `SecretMeta`, `SecretValue`, `StreamRedactor`, `expand_arguments`,
   `check_arguments`, `expands_placeholders`, `secret_section`,

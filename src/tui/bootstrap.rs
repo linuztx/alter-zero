@@ -1422,7 +1422,7 @@ impl<'t> Session<'t> {
         self.cancel_plugin_job();
         self.cancel_worktree_job();
         // Kill every background shell on the way out — the sweep is synchronous
-        // (direct process-group kills), so quitting can't orphan a `ping`
+        // (each command's whole session), so quitting can't orphan a `ping`
         // (docs/tools/background.md) — and cancel every subagent (their threads observe
         // the token and die with the process either way; the cancel stops their
         // in-flight requests promptly — docs/agents/agent-tool.md).

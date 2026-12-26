@@ -22,7 +22,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::PathBuf;
 #[cfg(unix)]
 use std::process::Command;
@@ -36,7 +36,9 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::pty::keys::InputChunk;
 use crate::pty::session::{Finish, SessionIo};
 use crate::stream::CancelToken;
-use crate::subprocess::ShellChild;
+#[cfg(unix)]
+use crate::subprocess::{Over, forward_terminal};
+use crate::subprocess::{ShellChild, read_output, rest_of_output};
 use crate::wake::{Armed, Wakes};
 
 /// Where a background shell was launched from, when not the main
@@ -74,8 +76,8 @@ pub enum BgEvent {
     },
     /// A running shell's completed lines — folded the way a terminal shows
     /// them, so a `\r` progress bar arrives once, finished, with no escapes
-    /// (`docs/tools/interactive-shell.md`); the line a command left unfinished
-    /// arrives at its exit.
+    /// (`docs/tools/interactive-shell.md`); a line too long to hold arrives in
+    /// parts, and the one a command left unfinished at its exit.
     Output { id: String, chunk: String },
     /// A **TTY session's** screen as it now stands — the whole of it, not a
     /// delta: the ↓ manager shows what a terminal would
@@ -83,21 +85,21 @@ pub enum BgEvent {
     /// once more when it goes quiet.
     Screen { id: String, text: String },
     /// The shell exited: its `code` (`None` when a signal killed it),
-    /// whether the registry's own [`BackgroundRegistry::kill`] did it, and
-    /// whether the model already **observed** the exit — a `bash_session`
-    /// call reported it — in which case no completion notice is owed
-    /// (`docs/tools/interactive-shell.md`).
+    /// whether it was stopped — by whom, [`BackgroundRegistry::ended`] says —
+    /// and whether the conversation it belongs to already **observed** the
+    /// exit — a call of its own reported it — in which case no completion
+    /// notice is owed (`docs/tools/bash-tools.md` *One notice per exit*).
     Exited {
         id: String,
         code: Option<i32>,
         killed: bool,
         observed: bool,
     },
-    /// A TTY session nobody is waiting on stopped to **ask for input** it
-    /// printed since the model last looked — quiet for
-    /// [`WAITING_NOTICE_QUIET`] at a prompt — and runs on
-    /// (`docs/tools/bash-tools.md`). Sent once, and not again until the model has
-    /// looked at the session ([`SessionIo::take_unseen_prompt`]).
+    /// A TTY session nobody is waiting on stopped to **ask for input** the
+    /// model does not know of — quiet for [`WAITING_NOTICE_QUIET`] at a prompt
+    /// printed since it last looked, or in a read of its terminal — and runs
+    /// on (`docs/tools/bash-tools.md`). Sent once, and not again until the model
+    /// has looked at the session ([`SessionIo::take_unseen_prompt`]).
     Waiting { id: String },
 }
 
@@ -211,7 +213,7 @@ struct UnreadExit {
     io: Arc<SessionIo>,
     command: String,
     code: Option<i32>,
-    killed: bool,
+    stopper: Option<Stopper>,
     /// The subagent that launched the session — `None` for the lead — whose
     /// queue the note is bound for until the loop posts or routes it.
     owner: Option<String>,
@@ -254,23 +256,32 @@ pub struct ClaimedExit {
     pub command: String,
     /// The exit code — `None` when a signal ended it.
     pub code: Option<i32>,
-    /// Whether the registry's own kill ended it — the user's `x`.
-    pub killed: bool,
+    /// Who stopped it, when somebody did.
+    pub stopper: Option<Stopper>,
+}
+
+/// Who stopped a shell that did not end by itself: the first to ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stopper {
+    /// The user: `x` in the ↓ manager, or the sweep of a `/clear` or a quit
+    /// ([`BackgroundRegistry::kill`], [`BackgroundRegistry::kill_all`]).
+    User,
+    /// An agent, the lead or a subagent, with `bashkill`
+    /// ([`BackgroundRegistry::stopping`]).
+    Agent,
 }
 
 /// How a shell ended, in the words its notice and a companion call naming it
 /// share: `completed (exit code 0)`, `failed (exit code 2)`, `was terminated
-/// by a signal` (no code), `was stopped by the user` (the registry's own
-/// kill).
+/// by a signal` (no code) — or who stopped it, which says more than any code.
 #[must_use]
-pub fn exit_outcome(code: Option<i32>, killed: bool) -> String {
-    if killed {
-        return "was stopped by the user".to_string();
-    }
-    match code {
-        Some(0) => "completed (exit code 0)".to_string(),
-        Some(code) => format!("failed (exit code {code})"),
-        None => "was terminated by a signal".to_string(),
+pub fn exit_outcome(code: Option<i32>, stopper: Option<Stopper>) -> String {
+    match (stopper, code) {
+        (Some(Stopper::User), _) => "was stopped by the user".to_string(),
+        (Some(Stopper::Agent), _) => "was stopped by an agent".to_string(),
+        (None, Some(0)) => "completed (exit code 0)".to_string(),
+        (None, Some(code)) => format!("failed (exit code {code})"),
+        (None, None) => "was terminated by a signal".to_string(),
     }
 }
 
@@ -282,14 +293,26 @@ pub fn exit_outcome(code: Option<i32>, killed: bool) -> String {
 pub struct EndedSession {
     /// The exit code — `None` when a signal ended it.
     pub code: Option<i32>,
-    /// Whether the registry's own kill ended it.
-    pub killed: bool,
-    /// Whether a call's report covered the exit (`Exit code: N` in a
-    /// `bashwait`) — no note was owed.
-    pub observed: bool,
+    /// Who stopped it, when somebody did.
+    pub stopper: Option<Stopper>,
+    /// The conversations a call of their own told of the end (`Exit code: N`
+    /// in a `bashwait`), a subagent by its id and the lead as `None`.
+    pub told: Vec<Option<String>>,
     /// Whose note it is: the launching subagent's, or `None` — the lead's,
     /// which a launcher that could no longer hear it also leaves to.
     pub reader: Option<String>,
+    /// Did something it started still run as it ended, and stop with it
+    /// ([`SessionIo::stranded`])?
+    pub stranded: bool,
+}
+
+impl EndedSession {
+    /// Does `caller` have the session's end — from a call of its own, or from
+    /// the note, which was its to read?
+    #[must_use]
+    pub fn reported_to(&self, caller: Option<&str>) -> bool {
+        self.reader.as_deref() == caller || self.told.iter().any(|told| told.as_deref() == caller)
+    }
 }
 
 /// How many [`EndedSession`]s the registry keeps — the newest, a few times
@@ -375,9 +398,16 @@ fn monitor_poll_interval(quiet: Option<Duration>) -> Duration {
     })
 }
 
+/// The quiet a monitor goes by ([`monitor_poll_interval`]) once something
+/// other than output has woken it: no longer than since then.
+fn quiet_since_woken(quiet: Option<Duration>, woken: Option<Duration>) -> Option<Duration> {
+    quiet.map(|quiet| woken.map_or(quiet, |woken| quiet.min(woken)))
+}
+
 /// What wakes a monitor blocked on `chunks`, its session's output channel
-/// ([`SessionIo::wake_monitor`]): an empty chunk, which no reader sends —
-/// a knock, not output. Through a weak handle, so the channel still ends
+/// ([`SessionIo::wake_monitor`]): an empty chunk — a knock, not output. The
+/// reader sends one of its own as the terminal is let go of
+/// ([`forward_terminal`]). Through a weak handle, so the channel still ends
 /// with the reader holding the one sender; a knock that finds the reader
 /// gone, or the monitor with output queued to fold (the channel full), is
 /// not needed. Only a terminal session is knocked, so only Unix has one.
@@ -410,9 +440,12 @@ struct Task {
     /// Tripped by [`BackgroundRegistry::kill`]; the monitor polls it and
     /// kills the group — the portable path beside the direct unix group kill.
     kill: CancelToken,
-    /// Set by [`BackgroundRegistry::kill`] before the process dies, so the
-    /// monitor reports `killed: true` (a user stop, not a failure).
-    killed: bool,
+    /// Who asked it to stop first, set before the process dies, so its exit
+    /// reads as a stop, not a failure.
+    stopper: Option<Stopper>,
+    /// The conversations whose calls told their model that it is over
+    /// ([`Joined::tell_exit`]): the one it belongs to is owed no note.
+    told: Vec<Option<String>>,
     /// The process has exited — its exit waiting to be finalized by a
     /// `bash_session` call — so no kill may target the (reusable) group id.
     exited: bool,
@@ -424,15 +457,38 @@ struct Task {
     input: Option<mpsc::Sender<WriteOp>>,
     /// A TTY session's terminal (a handle on its master), kept to read the
     /// program's [`LineMode`](crate::pty::spawn::LineMode) — whether what the
-    /// model typed has reached it yet.
+    /// model typed has reached it yet. Shared with whoever needs it past the
+    /// registry lock, which a handle of their own could be refused.
     #[cfg(unix)]
-    terminal: Option<File>,
+    terminal: Option<Arc<File>>,
+    /// How much of a line, in bytes, has been typed into a TTY session with
+    /// no Enter after it, while its terminal keeps whole lines
+    /// (`pty::keys::cut_long_lines`).
+    #[cfg(unix)]
+    on_line: usize,
     /// The launch facts, kept for an announcement made later (a `tty` call
     /// announces its session only once it outlives the call).
     launch: Launch,
 }
 
 impl Task {
+    /// `chunks` as this session's terminal can take them: while it keeps
+    /// whole lines it has room for only so much of one
+    /// (`pty::keys::cut_long_lines`).
+    #[cfg(unix)]
+    fn cut_long_lines(&mut self, chunks: Vec<InputChunk>) -> Vec<InputChunk> {
+        let mode = self
+            .terminal
+            .as_deref()
+            .and_then(crate::pty::spawn::line_mode);
+        if mode.is_some_and(|mode| mode.canonical) {
+            crate::pty::keys::cut_long_lines(chunks, &mut self.on_line)
+        } else {
+            self.on_line = 0;
+            chunks
+        }
+    }
+
     /// Where a stop request for this task goes — taken under the registry
     /// lock and carried out after it is let go.
     fn stop_target(&self) -> StopTarget {
@@ -441,7 +497,7 @@ impl Task {
             match &self.terminal {
                 Some(terminal) => StopTarget::Session {
                     sid: self.pgid,
-                    terminal: terminal.try_clone().ok(),
+                    terminal: Arc::clone(terminal),
                 },
                 None => StopTarget::Group(self.pgid),
             }
@@ -455,12 +511,13 @@ impl Task {
 
 /// Where a stop goes ([`BackgroundRegistry::kill`]).
 enum StopTarget {
-    /// A pipe task: its process group.
+    /// A pipe task: the process group it leads, and with a kill what else
+    /// runs in its session.
     #[cfg(unix)]
     Group(u32),
     /// A TTY session and a reference to its terminal while the stop runs.
     #[cfg(unix)]
-    Session { sid: u32, terminal: Option<File> },
+    Session { sid: u32, terminal: Arc<File> },
     /// A captured Windows process tree.
     #[cfg(windows)]
     Job(Arc<windows_spawn::Job>),
@@ -471,16 +528,16 @@ impl StopTarget {
     fn signal(&self, signal: &str) {
         match self {
             Self::Group(pgid) => signal_group(*pgid, signal),
-            Self::Session { sid, terminal } => signal_session(*sid, terminal.as_ref(), signal),
+            Self::Session { sid, terminal } => signal_session(*sid, terminal, signal),
         }
     }
 
     fn kill(&self) {
         match self {
             #[cfg(unix)]
-            Self::Group(pgid) => kill_group(*pgid),
+            Self::Group(pgid) => crate::subprocess::kill_whole_session(*pgid),
             #[cfg(unix)]
-            Self::Session { sid, terminal } => kill_session(*sid, terminal.as_ref()),
+            Self::Session { sid, terminal } => kill_session(*sid, terminal),
             #[cfg(windows)]
             Self::Job(job) => {
                 let _ = job.terminate(1);
@@ -510,16 +567,33 @@ enum WriteOp {
     #[cfg(unix)]
     Bytes(Vec<u8>),
     #[cfg(unix)]
-    Keys {
-        chunks: Vec<InputChunk>,
-        io: Arc<SessionIo>,
-    },
+    Keys(Typing),
 }
 
-/// How often the writer asks whether the program has read the key it typed
-/// ([`type_keys`]).
+/// Keys a call typed, on their way to the program: still being typed for the
+/// session ([`SessionIo::typing`]) until this is dropped — typed, or never to
+/// be, with the terminal gone.
 #[cfg(unix)]
-const KEY_READ_POLL: Duration = Duration::from_micros(250);
+#[derive(Debug)]
+struct Typing {
+    chunks: Vec<InputChunk>,
+    io: Arc<SessionIo>,
+}
+
+#[cfg(unix)]
+impl Typing {
+    fn new(chunks: Vec<InputChunk>, io: Arc<SessionIo>) -> Self {
+        io.typing();
+        Self { chunks, io }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Typing {
+    fn drop(&mut self) {
+        self.io.typed();
+    }
+}
 
 /// The most TTY sessions that may run at once. One more is refused with the
 /// list of the running ones, rather than letting forgotten REPLs pile up
@@ -546,6 +620,39 @@ impl std::fmt::Debug for SessionHandle {
         f.debug_struct("SessionHandle")
             .field("command", &self.command)
             .finish_non_exhaustive()
+    }
+}
+
+/// A call's place among those waiting on a session
+/// ([`BackgroundRegistry::join`]), until it drops: an exit that lands
+/// meanwhile is this call's to report.
+pub struct Joined {
+    registry: BackgroundRegistry,
+    id: String,
+    /// Whose call it is: a subagent's, by its id, or the lead's (`None`).
+    caller: Option<String>,
+    /// The shared output views and exit handshake.
+    pub io: Arc<SessionIo>,
+    /// The command it runs — what the call's header names.
+    pub command: String,
+}
+
+impl Joined {
+    /// The call's result says that the session is over — that it exited, or
+    /// that the call stopped it — so the conversation it goes to is owed no
+    /// note of that (`docs/tools/bash-tools.md` *One notice per exit*). Every
+    /// other one still is.
+    pub fn tell_exit(&self) {
+        let mut inner = self.registry.inner.lock().expect("registry lock");
+        if let Some(task) = inner.tasks.get_mut(&self.id) {
+            task.told.push(self.caller.clone());
+        }
+    }
+}
+
+impl Drop for Joined {
+    fn drop(&mut self) {
+        self.registry.leave(&self.id, &self.io);
     }
 }
 
@@ -608,6 +715,47 @@ impl Inner {
             self.ended.pop_front();
         }
         self.ended.push_back((id.to_string(), ended));
+    }
+
+    /// Drop session `id`, which has ended. What its exit is still owed is
+    /// kept: a note, unless a call of the conversation it belongs to told it
+    /// ([`Joined::tell_exit`]). Returns its `Exited`, to be sent once the lock
+    /// is let go of; none when the event loop never knew of the session.
+    fn finalize(&mut self, id: &str) -> Option<BgEvent> {
+        let task = self.tasks.remove(id).filter(|task| task.io.announced())?;
+        let code = task.io.exit().flatten();
+        let stopper = task.stopper;
+        let owner = task.launch.origin.map(|origin| origin.agent_id);
+        let observed = task.told.contains(&owner);
+        self.remember_ended(
+            id,
+            EndedSession {
+                code,
+                stopper,
+                told: task.told,
+                reader: owner.clone(),
+                stranded: task.io.stranded(),
+            },
+        );
+        if !observed {
+            self.unread_exits.insert(
+                id.to_string(),
+                UnreadExit {
+                    io: task.io,
+                    command: task.launch.command,
+                    code,
+                    stopper,
+                    owner,
+                    note: ExitNote::Unposted,
+                },
+            );
+        }
+        Some(BgEvent::Exited {
+            id: id.to_string(),
+            code,
+            killed: stopper.is_some(),
+            observed,
+        })
     }
 
     /// [`retract`](Self::retract) every note of session `id`'s.
@@ -787,22 +935,9 @@ impl BackgroundRegistry {
             crate::subprocess::tool_shell(),
             command,
         )
-        .map_err(|err| format!("failed to run command: {err}"))?;
+        .map_err(|err| crate::subprocess::launch_error(&err, command))?;
 
-        // Drain both pipes on their own threads (a chatty command must never
-        // block on a full pipe), forwarding raw chunks for the monitor to
-        // merge in arrival order — the same shape as `llm::exec::run_bash`.
-        let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
-        if let Some(pipe) = child.stdout.take() {
-            let tx = chunk_tx.clone();
-            std::thread::spawn(move || drain_pipe(pipe, &tx));
-        }
-        if let Some(pipe) = child.stderr.take() {
-            let tx = chunk_tx.clone();
-            std::thread::spawn(move || drain_pipe(pipe, &tx));
-        }
-        drop(chunk_tx);
-
+        let chunk_rx = read_output(&mut child);
         Ok(self
             .register(
                 Launch {
@@ -864,22 +999,35 @@ impl BackgroundRegistry {
                     "failed to start the command in a terminal: {err}"
                 ))
             };
-            let session =
+            let mut session =
                 crate::pty::spawn::spawn(self.detach.as_deref(), command).map_err(no_terminal)?;
+            // A process outside the session may keep its terminal open
+            // (`setsid server &`), so the threads on it hear from the session
+            // that it is over. Only Linux needs telling: elsewhere a terminal
+            // is taken from everyone who has it once its session's leader
+            // exits.
+            let over = if cfg!(target_os = "linux") {
+                Over::of(&mut session.child)
+            } else {
+                Over::default()
+            };
             let reader = session.master.try_clone().map_err(no_terminal)?;
             // The terminal's output: one stream (stdout and stderr share the
-            // terminal), read until the session lets go of it (`EIO`). A call
-            // that begins to wait knocks on it ([`monitor_knock`]).
+            // terminal), read until the session is over. A call that begins
+            // to wait knocks on it ([`monitor_knock`]).
             let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
             let chunk_tx = Arc::new(chunk_tx);
             let knock = monitor_knock(&chunk_tx);
-            std::thread::spawn(move || drain_pipe(reader, &chunk_tx));
+            std::thread::spawn({
+                let over = over.clone();
+                move || forward_terminal(&reader, &over, &chunk_tx)
+            });
             // Its input: a writer thread, since a terminal write blocks while
             // the program is not reading, and no call may block holding state.
             let (input_tx, input_rx) = mpsc::channel::<WriteOp>();
             let probe = session.master.try_clone().map_err(no_terminal)?;
             let writer = session.master;
-            std::thread::spawn(move || write_terminal(writer, &input_rx));
+            std::thread::spawn(move || write_terminal(writer, &over, &input_rx));
             let registered = self.register(
                 Launch {
                     command: command.to_string(),
@@ -893,7 +1041,7 @@ impl BackgroundRegistry {
                 Vec::new(),
                 Terminal::Tty {
                     input: input_tx,
-                    terminal: probe,
+                    terminal: Arc::new(probe),
                     knock,
                 },
                 announce,
@@ -994,10 +1142,10 @@ impl BackgroundRegistry {
             None::<Box<dyn Fn() + Send + Sync>>,
             false,
         );
-        // The monitor reads the terminal's line mode as output arrives; a
-        // handle of its own, so it never takes the registry lock to do it.
+        // The monitor reads the terminal's line mode as output arrives, and
+        // never takes the registry lock to do it.
         #[cfg(unix)]
-        let monitor_terminal = terminal.as_ref().and_then(|t| t.try_clone().ok());
+        let monitor_terminal = terminal.clone();
         // A TTY session its launching call waits on is a waiter from birth,
         // so an exit before the call reaches its wait is still the call's to
         // report (`pty::session`).
@@ -1039,12 +1187,15 @@ impl BackgroundRegistry {
                     #[cfg(windows)]
                     job: child.job(),
                     kill: kill.clone(),
-                    killed: false,
+                    stopper: None,
+                    told: Vec::new(),
                     exited: false,
                     io: Arc::clone(&io),
                     input: input.clone(),
                     #[cfg(unix)]
                     terminal,
+                    #[cfg(unix)]
+                    on_line: 0,
                     launch: launch.clone(),
                 },
             );
@@ -1123,8 +1274,71 @@ impl BackgroundRegistry {
         }
     }
 
-    /// A running session, for the model-tool executor's `bash_session` —
-    /// `None` when no task has this id (it ended, or never existed).
+    /// Join the calls waiting on session `id`, for one of `caller`'s (a
+    /// subagent's, by its id, or the lead's: `None`) about to act on it —
+    /// `None` when no task has this id (it ended, or never existed). Found
+    /// and joined under the lock its monitor records its exit under
+    /// (`end`): an exit is either left to the call, however soon
+    /// it lands, or there for it to claim ([`claim_exit`](Self::claim_exit)),
+    /// and the model reads of it once (`docs/tools/bash-tools.md` *One notice
+    /// per exit*).
+    #[must_use]
+    pub fn join(&self, id: &str, caller: Option<&str>) -> Option<Joined> {
+        let inner = self.inner.lock().expect("registry lock");
+        let task = inner.tasks.get(id)?;
+        let _ = task.io.begin_wait();
+        Some(Joined {
+            registry: self.clone(),
+            id: id.to_string(),
+            caller: caller.map(str::to_string),
+            io: Arc::clone(&task.io),
+            command: task.launch.command.clone(),
+        })
+    }
+
+    /// A call that waited on session `id` is done with it — one that
+    /// [`join`](Self::join)ed, or the one that launched it, which waits from
+    /// the start. An exit left to the calls is reported by the last one out
+    /// (`pty::session::SessionIo::end_wait`).
+    pub fn leave(&self, id: &str, io: &SessionIo) {
+        let exited = {
+            let mut inner = self.inner.lock().expect("registry lock");
+            io.end_wait().then(|| inner.finalize(id)).flatten()
+        };
+        self.report_exit(exited);
+    }
+
+    /// The monitor of session `id` has seen it exit, its output drained: the
+    /// exit is reported now when no call waits on it, and otherwise left to
+    /// those that do ([`leave`](Self::leave)) — until then no kill may reach
+    /// the group id, which the system may reuse.
+    fn end(&self, id: &str, io: &SessionIo, code: Option<i32>) {
+        let exited = {
+            let mut inner = self.inner.lock().expect("registry lock");
+            match io.finish(code) {
+                Finish::Now => inner.finalize(id),
+                Finish::Waiter => {
+                    if let Some(task) = inner.tasks.get_mut(id) {
+                        task.exited = true;
+                    }
+                    None
+                }
+            }
+        };
+        self.report_exit(exited);
+    }
+
+    /// Send the `Exited` of a session just dropped ([`Inner::finalize`]),
+    /// where one is due.
+    fn report_exit(&self, exited: Option<BgEvent>) {
+        if let Some(exited) = exited {
+            let _ = self.events.send(exited);
+        }
+    }
+
+    /// A running session, to look at — `None` when no task has this id (it
+    /// ended, or never existed). A call that acts on one, or waits on it,
+    /// [`join`](Self::join)s it.
     #[must_use]
     pub fn session(&self, id: &str) -> Option<SessionHandle> {
         let inner = self.inner.lock().expect("registry lock");
@@ -1132,6 +1346,31 @@ impl BackgroundRegistry {
             io: Arc::clone(&task.io),
             command: task.launch.command.clone(),
         })
+    }
+
+    /// Ask the kernel anew what the programs of quiet sessions are blocked in
+    /// — session `id`'s, or every one's — for a call about to say where they
+    /// stand: [`running`](Self::running), or a wait's report. Takes `LOOK_SPAN`
+    /// at most, so never on the event loop.
+    pub fn look_again(&self, id: Option<&str>) {
+        #[cfg(target_os = "linux")]
+        {
+            let sessions: Vec<(Prober, Arc<SessionIo>)> = {
+                let inner = self.inner.lock().expect("registry lock");
+                inner
+                    .tasks
+                    .iter()
+                    .filter(|(named, task)| !task.exited && id.is_none_or(|id| id == *named))
+                    .filter_map(|(_, task)| {
+                        let prober = Prober::of(task.pgid, task.terminal.as_ref()?)?;
+                        Some((prober, Arc::clone(&task.io)))
+                    })
+                    .collect()
+            };
+            look_again(sessions);
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = id;
     }
 
     /// How a TTY session's program is reading its terminal
@@ -1197,8 +1436,8 @@ impl BackgroundRegistry {
     }
 
     /// Every running task as `bashlist` names it (`docs/tools/bash-tools.md`): id,
-    /// command, how long it has run, and whether it sits at a prompt —
-    /// oldest id first.
+    /// command, how long it has run, and whether it sits at a prompt, as it
+    /// was last seen ([`look_again`](Self::look_again)) — oldest id first.
     #[must_use]
     pub fn running(&self) -> Vec<crate::pty::report::Listed> {
         use crate::pty::report::{Listed, Waiting};
@@ -1232,34 +1471,39 @@ impl BackgroundRegistry {
         list
     }
 
+    /// An agent's `bashkill` is about to stop session `id`, with `signal`
+    /// (Unix only) and then [`kill`](Self::kill): its exit is that stop, not
+    /// a failure, and not the user's doing (`docs/tools/bash-tools.md`).
+    pub fn stopping(&self, id: &str) {
+        let mut inner = self.inner.lock().expect("registry lock");
+        if let Some(task) = inner.tasks.get_mut(id).filter(|task| !task.exited) {
+            task.stopper.get_or_insert(Stopper::Agent);
+        }
+    }
+
     /// Ask every process of a running task to stop with `signal` (a name
-    /// `kill -s` takes: `INT`, `TERM`) — a TTY session's whole session, a
-    /// pipe task's Unix process group — and mark it stopped by request, so
-    /// its exit reads as a stop, not a failure (`docs/tools/bash-tools.md`).
+    /// `kill -s` takes: `INT`, `TERM`, `HUP`) — a TTY session's whole session, a
+    /// pipe task's Unix process group.
     #[cfg(unix)]
     pub fn signal(&self, id: &str, signal: &str) {
         let target = {
-            let mut inner = self.inner.lock().expect("registry lock");
-            let Some(task) = inner.tasks.get_mut(id) else {
-                return;
-            };
-            if task.exited {
-                return;
+            let inner = self.inner.lock().expect("registry lock");
+            match inner.tasks.get(id).filter(|task| !task.exited) {
+                Some(task) => task.stop_target(),
+                None => return,
             }
-            task.killed = true;
-            task.stop_target()
         };
         target.signal(signal);
     }
 
     /// Type into a TTY session: `chunks` in order, pausing where a chunk asks
-    /// to (`pty::keys`).
+    /// to, a line longer than the terminal holds in pieces (`pty::keys`).
     ///
     /// # Errors
     /// The model-facing reason when the session is gone or has no terminal.
     #[cfg(unix)]
     pub fn send_input(&self, id: &str, chunks: Vec<InputChunk>) -> Result<(), String> {
-        let (input, io, node_repl) = {
+        let (input, io, terminal) = {
             let inner = self.inner.lock().expect("registry lock");
             let task = inner
                 .tasks
@@ -1273,14 +1517,18 @@ impl BackgroundRegistry {
                      with bashsend, or stop it with bashkill"
                 )
             })?;
-            #[cfg(unix)]
-            let node_repl = task
-                .terminal
-                .as_ref()
-                .is_some_and(crate::pty::spawn::foreground_node_repl);
-            #[cfg(not(unix))]
-            let node_repl = false;
-            (input, Arc::clone(&task.io), node_repl)
+            (input, Arc::clone(&task.io), task.terminal.clone())
+        };
+        // Read off the process table, and so with no lock held.
+        let node_repl = terminal
+            .as_deref()
+            .is_some_and(crate::pty::spawn::foreground_node_repl);
+        let chunks = {
+            let mut inner = self.inner.lock().expect("registry lock");
+            match inner.tasks.get_mut(id) {
+                Some(task) => task.cut_long_lines(chunks),
+                None => chunks,
+            }
         };
         // Input starts a new redraw epoch. Node's REPL holds a submitted
         // line until its next prompt (`pty::session`).
@@ -1293,16 +1541,9 @@ impl BackgroundRegistry {
         } else {
             io.note_input(&typed);
         }
-        io.typing_for(crate::pty::keys::typing_bound(&chunks));
-        let keys = WriteOp::Keys {
-            chunks,
-            io: Arc::clone(&io),
-        };
-        if input.send(keys).is_err() {
-            io.typed();
-            return Err(format!("session {id} is no longer accepting input"));
-        }
-        Ok(())
+        input
+            .send(WriteOp::Keys(Typing::new(chunks, io)))
+            .map_err(|_| format!("session {id} is no longer accepting input"))
     }
 
     /// Captured Windows jobs have no terminal or input channel.
@@ -1323,11 +1564,13 @@ impl BackgroundRegistry {
     pub fn reader(&self, id: &str) -> crate::pty::keys::Reader {
         #[cfg(unix)]
         {
-            let inner = self.inner.lock().expect("registry lock");
-            inner
-                .tasks
-                .get(id)
-                .and_then(|task| task.terminal.as_ref())
+            let terminal = {
+                let inner = self.inner.lock().expect("registry lock");
+                inner.tasks.get(id).and_then(|task| task.terminal.clone())
+            };
+            // Read off the process table, and so with no lock held.
+            terminal
+                .as_deref()
                 .and_then(crate::pty::spawn::foreground_program)
                 .map_or(crate::pty::keys::Reader::Unknown, |program| {
                     crate::pty::keys::Reader::of(&program)
@@ -1354,55 +1597,10 @@ impl BackgroundRegistry {
         signal_group(pgid, "INT");
     }
 
-    /// Finalize an exit a waiting call was left to report
-    /// (`pty::session::SessionIo::end_wait`): drop the task and — if the
-    /// event loop knew of it — send its `Exited`, `observed` saying whether
-    /// the model already read it.
-    pub fn finalize(&self, id: &str, observed: bool) {
-        let mut inner = self.inner.lock().expect("registry lock");
-        let Some(task) = inner.tasks.remove(id) else {
-            return;
-        };
-        if !task.io.announced() {
-            return;
-        }
-        let code = task.io.exit().flatten();
-        let owner = task.launch.origin.as_ref().map(|o| o.agent_id.clone());
-        inner.remember_ended(
-            id,
-            EndedSession {
-                code,
-                killed: task.killed,
-                observed,
-                reader: owner,
-            },
-        );
-        if !observed {
-            inner.unread_exits.insert(
-                id.to_string(),
-                UnreadExit {
-                    io: Arc::clone(&task.io),
-                    command: task.launch.command.clone(),
-                    code,
-                    killed: task.killed,
-                    owner: task.launch.origin.as_ref().map(|o| o.agent_id.clone()),
-                    note: ExitNote::Unposted,
-                },
-            );
-        }
-        drop(inner);
-        let _ = self.events.send(BgEvent::Exited {
-            id: id.to_string(),
-            code,
-            killed: task.killed,
-            observed,
-        });
-    }
-
-    /// Stop a background task: mark it user-killed and SIGKILL its whole
-    /// process group — a TTY session's whole session — synchronously, with
-    /// the monitor's kill token as the portable backstop. The monitor then
-    /// reports `Exited {killed: true}`.
+    /// Stop a background task: mark it stopped — by the user, unless an
+    /// agent's [`stopping`](Self::stopping) came first — and SIGKILL its whole
+    /// session synchronously, with the monitor's kill token as the portable
+    /// backstop. The monitor then reports `Exited {killed: true}`.
     ///
     /// The token is tripped only once the kill is done: the monitor answers
     /// it within a poll by killing the leader's group, and where a session
@@ -1418,17 +1616,17 @@ impl BackgroundRegistry {
             if task.exited {
                 return;
             }
-            task.killed = true;
+            task.stopper.get_or_insert(Stopper::User);
             (task.stop_target(), task.kill.clone())
         };
         target.kill();
         backstop.cancel();
     }
 
-    /// Stop every running task — the quit and `/clear` sweep. Synchronous
-    /// (direct group kills), so the quit path can't orphan a `ping`. Each
-    /// task's kill token is tripped after its kill, as in
-    /// [`kill`](Self::kill).
+    /// Stop every running task — the quit and `/clear` sweep. Synchronous, so
+    /// the quit path can't orphan a `ping`: nothing of the app runs on to look
+    /// for what is left. Each task's kill token is tripped after its kill, as
+    /// in [`kill`](Self::kill).
     pub fn kill_all(&self) {
         let targets: Vec<(StopTarget, CancelToken)> = {
             let mut inner = self.inner.lock().expect("registry lock");
@@ -1437,7 +1635,7 @@ impl BackgroundRegistry {
                 .values_mut()
                 .filter(|task| !task.exited)
                 .map(|task| {
-                    task.killed = true;
+                    task.stopper.get_or_insert(Stopper::User);
                     (task.stop_target(), task.kill.clone())
                 })
                 .collect()
@@ -1526,34 +1724,46 @@ impl BackgroundRegistry {
     }
 
     /// Post the note of session `id`'s exit — the event loop, as it handles
-    /// the `Exited` event no call observed — tagged with the session, so a
-    /// companion call that reports the exit first takes it back
-    /// ([`claim_exit`](Self::claim_exit)). Its number, or `None` when such a
-    /// call already reported it: no note is owed, and no notice cell either.
-    /// Under the registry lock, as the claim is, so the two never cross.
+    /// the `Exited` event its conversation has not observed — tagged with the
+    /// session, so a companion call that reports the exit first takes it back
+    /// ([`claim_exit`](Self::claim_exit)). Its number, or `None` when the lead,
+    /// who reads this board, has the exit from a call already: no note is
+    /// owed, and no notice cell either. Under the registry lock, as the claim
+    /// is, so the two never cross.
+    ///
+    /// A `from_model` note no agent reads starts a turn of its own, except
+    /// where an agent stopped the session: whoever asked for that is not
+    /// waiting to hear of it.
     pub fn post_exit_notice(&self, id: &str, context: String, from_model: bool) -> Option<u64> {
-        let mut inner = self.inner.lock().expect("registry lock");
-        if inner
-            .unread_exits
-            .get(id)
-            .is_some_and(|exit| exit.note == ExitNote::Claimed)
-        {
+        let mut guard = self.inner.lock().expect("registry lock");
+        let inner = &mut *guard;
+        let ended = inner.ended.iter_mut().rev().find(|(ended, _)| ended == id);
+        let ended = ended.map(|(_, ended)| ended);
+        // A subagent's session the lead waited on, its launcher gone: the
+        // note comes here, and the lead's own call has said it.
+        let told = ended
+            .as_ref()
+            .is_some_and(|ended| ended.told.contains(&None));
+        let claimed = |exit: &UnreadExit| exit.note == ExitNote::Claimed;
+        if told || inner.unread_exits.get(id).is_some_and(claimed) {
             inner.unread_exits.remove(id);
             return None;
         }
+        let mut by_agent = false;
+        if let Some(ended) = ended {
+            // On the board, the lead reads it — a subagent's too, when its
+            // launcher could no longer hear it.
+            ended.reader = None;
+            by_agent = ended.stopper == Some(Stopper::Agent);
+        }
         let seq = inner.push_notice(PendingNotice {
             context,
-            from_model,
+            from_model: from_model && !by_agent,
             shell: Some(id.to_string()),
             ..PendingNotice::default()
         });
         if let Some(exit) = inner.unread_exits.get_mut(id) {
             exit.note = ExitNote::Posted(seq);
-        }
-        // On the board, the lead reads it — a subagent's too, when its
-        // launcher could no longer hear it.
-        if let Some((_, ended)) = inner.ended.iter_mut().rev().find(|(ended, _)| ended == id) {
-            ended.reader = None;
         }
         Some(seq)
     }
@@ -1607,7 +1817,7 @@ impl BackgroundRegistry {
                     io: exit.io,
                     command: exit.command,
                     code: exit.code,
-                    killed: exit.killed,
+                    stopper: exit.stopper,
                 }),
                 None => None,
             }
@@ -1663,7 +1873,7 @@ impl BackgroundRegistry {
             io: Arc::clone(&exit.io),
             command: exit.command.clone(),
             code: exit.code,
-            killed: exit.killed,
+            stopper: exit.stopper,
         };
         if note == ExitNote::Unposted {
             // The loop posts later, finds it claimed, and posts nothing.
@@ -1688,6 +1898,15 @@ impl BackgroundRegistry {
             .rev()
             .find(|(ended, _)| ended == id)
             .map(|(_, ended)| ended.clone())
+    }
+
+    /// Who stopped session `id`, if anybody did — for a call that is with it
+    /// as it ends: once the last of those has left, [`ended`](Self::ended)
+    /// says so.
+    #[must_use]
+    pub fn stopper(&self, id: &str) -> Option<Stopper> {
+        let inner = self.inner.lock().expect("registry lock");
+        inner.tasks.get(id).and_then(|task| task.stopper)
     }
 
     /// Forget session `id`'s unread exit: no note will ever be posted for it
@@ -1835,7 +2054,7 @@ enum Terminal {
     #[cfg(unix)]
     Tty {
         input: mpsc::Sender<WriteOp>,
-        terminal: File,
+        terminal: Arc<File>,
         /// Wakes the monitor ([`monitor_knock`]).
         knock: Box<dyn Fn() + Send + Sync>,
     },
@@ -1851,7 +2070,7 @@ struct MonitorHandle {
     /// A TTY session's terminal, to read how the program is reading it
     /// ([`MonitorHandle::refresh_line_mode`]).
     #[cfg(unix)]
-    terminal: Option<File>,
+    terminal: Option<Arc<File>>,
 }
 
 impl MonitorHandle {
@@ -1867,21 +2086,28 @@ impl MonitorHandle {
         kill: CancelToken,
         mut file: Option<File>,
     ) {
-        let mut fold = crate::pty::fold::Fold::new();
+        let mut lines = OutputLines::default();
         let mut screen = ScreenPacer::default();
         let mut probe = self.prober(child.id());
         if !prior.is_empty() {
-            self.replay(&prior, &mut fold, file.as_mut());
+            self.replay(&prior, &mut lines, file.as_mut());
         }
-        // When the readers let go of the output while the command ran on.
-        let mut closed: Option<std::time::Instant> = None;
+        // When it was last woken with nothing printed: a call began to wait,
+        // or everyone let go of the output, which an exit begins with. It
+        // looks often again from there on.
+        let mut woken: Option<std::time::Instant> = None;
+        let mut closed = false;
         let status = loop {
             // A few chunks at a time: a printer faster than the fold would
             // keep the channel from ever emptying, and the kill and the exit
             // below must still be looked at.
             for chunk in chunk_rx.try_iter().take(OUTPUT_QUEUE_CHUNKS) {
-                self.absorb(&chunk, &mut fold, file.as_mut(), &mut screen);
+                if chunk.is_empty() {
+                    woken = Some(std::time::Instant::now());
+                }
+                self.absorb(&chunk, &mut lines, file.as_mut(), &mut screen);
             }
+            let quiet = quiet_since_woken(self.io.unwatched_quiet(), woken.map(|at| at.elapsed()));
             if kill.is_cancelled() {
                 #[cfg(unix)]
                 kill_group(child.id());
@@ -1889,19 +2115,14 @@ impl MonitorHandle {
                 crate::subprocess::kill_process_group(&mut child);
             }
             match child.try_wait() {
-                Ok(Some(status)) => {
-                    // A process the command started and left running (`server
-                    // & …`) stops with it below: the report tells the model
-                    // how to keep one running (docs/tools/bash-tools.md).
-                    if crate::subprocess::group_outlives(&child) {
-                        self.io.set_stranded();
+                Ok(Some(status)) => break Some(status),
+                Ok(None) => match chunk_rx.recv_timeout(monitor_poll_interval(quiet)) {
+                    Ok(chunk) => {
+                        if chunk.is_empty() {
+                            woken = Some(std::time::Instant::now());
+                        }
+                        self.absorb(&chunk, &mut lines, file.as_mut(), &mut screen);
                     }
-                    break Some(status);
-                }
-                Ok(None) => match chunk_rx
-                    .recv_timeout(monitor_poll_interval(self.io.unwatched_quiet()))
-                {
-                    Ok(chunk) => self.absorb(&chunk, &mut fold, file.as_mut(), &mut screen),
                     Err(mpsc::RecvTimeoutError::Timeout) => {
                         self.refresh_line_mode();
                         self.send_screen(&mut screen, true);
@@ -1922,106 +2143,48 @@ impl MonitorHandle {
                     // polled as a quiet session's is, the quiet counted from
                     // the close, so an exit right behind it is still seen
                     // at once.
-                    Err(mpsc::RecvTimeoutError::Disconnected) => {
-                        let closed = *closed.get_or_insert_with(std::time::Instant::now);
-                        let quiet = self
-                            .io
-                            .unwatched_quiet()
-                            .map(|quiet| quiet.min(closed.elapsed()));
+                    Err(mpsc::RecvTimeoutError::Disconnected) if closed => {
                         std::thread::sleep(monitor_poll_interval(quiet));
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        closed = true;
+                        woken = Some(std::time::Instant::now());
                     }
                 },
                 Err(_) => break None,
             }
         };
-        // Reap any straggler holding the pipes (the group kill is idempotent),
-        // then flush what the readers still buffered plus the line left
-        // unfinished. A terminal's last output can trail the exit by a
-        // moment — its reader drains the master after the program closed it —
-        // so a TTY session gives it that moment before the exit is recorded.
-        crate::subprocess::kill_process_group(&mut child);
-        let settle_until = std::time::Instant::now() + TTY_DRAIN_GRACE;
-        loop {
-            match chunk_rx.recv_timeout(MONITOR_POLL_INTERVAL) {
-                Ok(chunk) => self.absorb(&chunk, &mut fold, file.as_mut(), &mut screen),
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    if self.input.is_none() || std::time::Instant::now() >= settle_until {
-                        break;
-                    }
-                }
-            }
+        // A process the command started and left running (`server & …`) stops
+        // with it: the report tells the model how to keep one running
+        // (docs/tools/bash-tools.md).
+        if crate::subprocess::kill_process_group(&mut child) {
+            self.io.set_stranded();
         }
-        self.send_output(fold.finish());
-        let code = status.and_then(|s| s.code());
-        let (rest, finish) = self.io.finish(code);
+        // What its readers have not handed over yet, and the line left
+        // unfinished, before the exit is recorded.
+        rest_of_output(chunk_rx, |chunk| {
+            self.absorb(chunk, &mut lines, file.as_mut(), &mut screen);
+        });
+        self.send_rest(lines);
         if self.input.is_some() {
+            let rest = self.io.end_output();
             if let Some(f) = file.as_mut() {
                 let _ = f.write_all(rest.as_bytes());
             }
             self.send_screen(&mut screen, true);
         }
-        let mut inner = self.registry.inner.lock().expect("registry lock");
-        match finish {
-            // Nobody is waiting on the exit: report it now, unobserved.
-            Finish::Now => {
-                let task = inner.tasks.remove(&self.id);
-                let killed = task.as_ref().is_some_and(|task| task.killed);
-                // In the same lock as the task leaves: a companion call can
-                // never find the session gone with its exit nowhere to be
-                // claimed.
-                if let Some(task) = task.filter(|_| self.io.announced()) {
-                    inner.remember_ended(
-                        &self.id,
-                        EndedSession {
-                            code,
-                            killed,
-                            observed: false,
-                            reader: task.launch.origin.as_ref().map(|o| o.agent_id.clone()),
-                        },
-                    );
-                    inner.unread_exits.insert(
-                        self.id.clone(),
-                        UnreadExit {
-                            io: Arc::clone(&self.io),
-                            command: task.launch.command,
-                            code,
-                            killed,
-                            owner: task.launch.origin.map(|o| o.agent_id),
-                            note: ExitNote::Unposted,
-                        },
-                    );
-                }
-                drop(inner);
-                if self.io.announced() {
-                    let _ = self.registry.events.send(BgEvent::Exited {
-                        id: self.id,
-                        code,
-                        killed,
-                        observed: false,
-                    });
-                }
-            }
-            // A `bash_session` call is waiting: it reports the exit and
-            // finalizes it (`BackgroundRegistry::finalize`). Until then no
-            // kill may reach the group id, which the system may reuse.
-            Finish::Waiter => {
-                if let Some(task) = inner.tasks.get_mut(&self.id) {
-                    task.exited = true;
-                }
-            }
-        }
+        let code = status.and_then(|s| s.code());
+        self.registry.end(&self.id, &self.io, code);
     }
 
     /// An adopted command's output so far — already in the session
     /// ([`BackgroundRegistry::register`]) — to the tee file and the event
     /// loop's stream, as [`absorb`](Self::absorb) sends a pipe task's output.
-    fn replay(&self, chunk: &[u8], fold: &mut crate::pty::fold::Fold, file: Option<&mut File>) {
+    fn replay(&self, chunk: &[u8], lines: &mut OutputLines, file: Option<&mut File>) {
         if let Some(f) = file {
             let _ = f.write_all(chunk);
         }
-        fold.feed(chunk);
-        self.send_output(fold.take_settled());
+        self.send_lines(chunk, lines);
     }
 
     /// Fold one chunk in: both views (answering the terminal's queries on a
@@ -2029,7 +2192,7 @@ impl MonitorHandle {
     fn absorb(
         &self,
         chunk: &[u8],
-        fold: &mut crate::pty::fold::Fold,
+        lines: &mut OutputLines,
         file: Option<&mut File>,
         screen: &mut ScreenPacer,
     ) {
@@ -2046,8 +2209,7 @@ impl MonitorHandle {
             if let Some(f) = file {
                 let _ = f.write_all(chunk);
             }
-            fold.feed(chunk);
-            self.send_output(fold.take_settled());
+            self.send_lines(chunk, lines);
             return;
         };
         // A TTY session: the terminal owes the program its query replies,
@@ -2082,25 +2244,19 @@ impl MonitorHandle {
         #[cfg(unix)]
         if let Some(mode) = self
             .terminal
-            .as_ref()
+            .as_deref()
             .and_then(crate::pty::spawn::line_mode)
         {
             self.io.set_line_mode(mode);
         }
     }
 
-    /// A TTY session's [`Prober`]: its program's process and the path of its
-    /// terminal. `None` for a pipe task, or a terminal with no path to name.
+    /// A TTY session's [`Prober`] — `None` for a pipe task, or a terminal with
+    /// no path to name.
     fn prober(&self, pid: u32) -> Option<Prober> {
         #[cfg(unix)]
         {
-            let terminal = crate::pty::spawn::terminal_path(self.terminal.as_ref()?)?;
-            Some(Prober {
-                pid,
-                terminal,
-                last: None,
-                work: crate::pty::probe::Work::default(),
-            })
+            Prober::of(pid, self.terminal.as_ref()?)
         }
         #[cfg(not(unix))]
         {
@@ -2140,26 +2296,62 @@ impl MonitorHandle {
         pacer.sent = Some(std::time::Instant::now());
     }
 
-    fn send_output(&self, chunk: String) {
+    /// Fold a chunk of a pipe task's output in, and send the event loop the
+    /// lines it ended.
+    fn send_lines(&self, chunk: &[u8], lines: &mut OutputLines) {
+        lines.fold.feed(chunk);
+        let settled = lines.fold.take_settled();
+        self.send_output(settled, &mut lines.held, false);
+    }
+
+    /// The output is over: the line left unfinished.
+    fn send_rest(&self, mut lines: OutputLines) {
+        self.send_output(lines.fold.finish(), &mut lines.held, true);
+    }
+
+    /// Send the event loop the next piece of the output, redacted. Its end is
+    /// `held` back while a value may go on from there, in the next part of a
+    /// long line or on the next line, until the output is `over`
+    /// (docs/slash-commands/secrets.md). A line that merely ends in a letter
+    /// or two of a value is not kept waiting for the next.
+    fn send_output(&self, text: String, held: &mut crate::secrets::StreamRedactor, over: bool) {
+        let chunk = match &self.registry.secrets {
+            None => text,
+            Some(secrets) => secrets.with(|store| {
+                let mut chunk = held.push(store, &text);
+                if over {
+                    chunk.push_str(&held.finish(store));
+                } else if text.ends_with('\n') {
+                    chunk.push_str(&held.show_short());
+                }
+                chunk
+            }),
+        };
         if chunk.is_empty() || !self.io.announced() {
             return;
         }
-        // Folded output arrives as whole lines, so a value inside one never
-        // straddles two sends (docs/slash-commands/secrets.md).
         let _ = self.registry.events.send(BgEvent::Output {
             id: self.id.clone(),
-            chunk: self.registry.redact(chunk),
+            chunk,
         });
     }
 }
 
-/// How often a monitor probes what a quiet session's program is blocked in
-/// while a call waits on it ([`crate::pty::probe`]) — a handful of `/proc`
-/// reads each time.
-const PROBE_INTERVAL: Duration = Duration::from_millis(200);
+/// A pipe task's output on its way to the event loop: its lines, each once it
+/// ends, as a terminal would show it — one too long to hold in parts
+/// ([`Fold::take_settled`]).
+///
+/// [`Fold::take_settled`]: crate::pty::fold::Fold::take_settled
+#[derive(Default)]
+struct OutputLines {
+    fold: crate::pty::fold::Fold,
+    /// The end of what was sent, where a secret's value may go on in the next.
+    held: crate::secrets::StreamRedactor,
+}
 
-/// What a TTY session's monitor needs to ask the kernel what its program is
-/// blocked in (`docs/tools/interactive-shell.md`).
+/// What it takes to ask the kernel what a TTY session's program is blocked in
+/// (`docs/tools/interactive-shell.md`): for its monitor, which asks again and
+/// again, or for a call that says where the session stands ([`look_again`]).
 struct Prober {
     /// The session leader — the root of the process tree walked.
     pid: u32,
@@ -2173,20 +2365,71 @@ struct Prober {
 }
 
 impl Prober {
-    /// Probe, if the session wants it ([`SessionIo::wants_probe`]) and the
-    /// last probe is [`PROBE_INTERVAL`] old, and record what it saw.
+    /// Of the session that process `pid` leads in `terminal` — `None` when the
+    /// system will not name the terminal.
+    #[cfg(unix)]
+    fn of(pid: u32, terminal: &File) -> Option<Self> {
+        Some(Self {
+            pid,
+            terminal: crate::pty::spawn::terminal_path(terminal)?,
+            last: None,
+            work: crate::pty::probe::Work::default(),
+        })
+    }
+
+    /// Probe, if the session wants it and the last probe is as old as it asks
+    /// ([`SessionIo::probe_interval`]), and record what it saw.
     fn refresh(&mut self, io: &SessionIo) {
-        if !io.wants_probe()
-            || self
-                .last
-                .is_some_and(|last| last.elapsed() < PROBE_INTERVAL)
-        {
+        let Some(interval) = io.probe_interval() else {
+            return;
+        };
+        if self.last.is_some_and(|last| last.elapsed() < interval) {
             return;
         }
+        self.probe(io);
+    }
+
+    /// Probe now, and record what it saw.
+    fn probe(&mut self, io: &SessionIo) -> crate::pty::probe::Probe {
         self.last = Some(std::time::Instant::now());
         let epoch = io.probe_epoch();
         let probe = crate::pty::probe::probe(self.pid, &self.terminal, &mut self.work);
         io.set_probe_for(epoch, probe);
+        probe
+    }
+}
+
+/// How far apart a look's two probes of a session are ([`look_again`]): a
+/// program at work uses the CPU meanwhile, counted in hundredths of a second.
+#[cfg(target_os = "linux")]
+const LOOK_SPAN: Duration = Duration::from_millis(100);
+
+/// Ask what the programs of `sessions` are blocked in **now**, where one is
+/// quiet enough for that to say where it stands ([`SessionIo::at_rest`]). With
+/// nobody waiting on it a session's monitor asks less and less often, and
+/// stops once the model knows that it waits for input: what it saw last can
+/// be minutes old, and a program can begin to read, or give up reading,
+/// without a word to say so (`docs/tools/interactive-shell.md`).
+///
+/// A wait that may be on the terminal is told from one on the work of another
+/// by the CPU used between two probes, so those sessions are probed a second
+/// time ([`LOOK_SPAN`]), all of them after one pause.
+#[cfg(target_os = "linux")]
+fn look_again(sessions: Vec<(Prober, Arc<SessionIo>)>) {
+    use crate::pty::probe::Probe;
+    let mut unsure: Vec<(Prober, Arc<SessionIo>)> = sessions
+        .into_iter()
+        .filter(|(_, io)| io.at_rest())
+        .filter_map(|(mut prober, io)| {
+            (prober.probe(&io) == Probe::Polling).then_some((prober, io))
+        })
+        .collect();
+    if unsure.is_empty() {
+        return;
+    }
+    std::thread::sleep(LOOK_SPAN);
+    for (prober, io) in &mut unsure {
+        prober.probe(io);
     }
 }
 
@@ -2197,32 +2440,20 @@ struct ScreenPacer {
     dirty: bool,
 }
 
-/// How long a TTY session's monitor keeps reading after the exit for output
-/// still in the terminal — the master drains after the program has gone.
-const TTY_DRAIN_GRACE: Duration = Duration::from_millis(150);
-
 /// A TTY session's writer thread: every [`WriteOp`] in order, until the
 /// session's task is dropped (the channel closes) or the terminal refuses a
-/// write (the session is gone).
+/// write (the session is gone, or as `over` hears it, over).
 #[cfg(unix)]
-fn write_terminal(mut terminal: File, ops: &mpsc::Receiver<WriteOp>) {
+fn write_terminal(mut terminal: File, over: &Over, ops: &mpsc::Receiver<WriteOp>) {
     while let Ok(op) = ops.recv() {
         let written = match op {
-            WriteOp::Bytes(bytes) => terminal.write_all(&bytes).is_ok(),
-            WriteOp::Keys { chunks, io } => {
-                let typed = type_keys(&mut terminal, &chunks);
-                io.typed();
-                typed
+            WriteOp::Bytes(bytes) => {
+                crate::pty::spawn::type_bytes(&mut terminal, over, &bytes).is_ok()
             }
+            WriteOp::Keys(keys) => type_keys(&mut terminal, over, &keys.chunks),
         };
         if !written {
             break;
-        }
-    }
-    // Keys that will never be typed are not being typed either.
-    for op in ops.try_iter() {
-        if let WriteOp::Keys { io, .. } = op {
-            io.typed();
         }
     }
 }
@@ -2236,36 +2467,36 @@ fn write_terminal(mut terminal: File, ops: &mpsc::Receiver<WriteOp>) {
 /// and handing it to a program out of sight. A program that has not read a
 /// write within [`KEY_READ_WAIT`] is not reading: the rest go as typeahead,
 /// [`KEY_PAUSE`] apart. A lone Esc that more keys follow is held
-/// [`ESC_PAUSE`] past its read. `false` when the terminal refused a write —
-/// the session is gone.
+/// [`ESC_PAUSE`] past its read. A piece of a long line is handed over as it
+/// is typed (`pty::spawn::hand_over`), or the program could not read it.
+/// `false` when the terminal refused a write — the session is gone.
 ///
 /// [`KEY_PAUSE`]: crate::pty::keys::KEY_PAUSE
 /// [`KEY_READ_WAIT`]: crate::pty::keys::KEY_READ_WAIT
 /// [`ESC_PAUSE`]: crate::pty::keys::ESC_PAUSE
 #[cfg(unix)]
-fn type_keys(terminal: &mut File, chunks: &[InputChunk]) -> bool {
-    use crate::pty::keys::{ESC_PAUSE, KEY_PAUSE, Pace};
-    #[cfg(unix)]
-    let mut queue = crate::pty::spawn::InputQueue::of(terminal);
+fn type_keys(terminal: &mut File, over: &Over, chunks: &[InputChunk]) -> bool {
+    use crate::pty::keys::{ESC_PAUSE, KEY_PAUSE, KEY_READ_WAIT, Pace};
+    use crate::pty::spawn::{InputQueue, LineMode, hand_over, line_mode, type_bytes};
+    let mut reads = true;
     for chunk in chunks {
-        if terminal.write_all(&chunk.bytes).is_err() {
+        let typed = if chunk.then == Pace::HandOver {
+            hand_over(terminal, over, &chunk.bytes)
+        } else {
+            type_bytes(terminal, over, &chunk.bytes)
+        };
+        if typed.is_err() {
             return false;
         }
         if chunk.then == Pace::Last {
             continue;
         }
         let written = std::time::Instant::now();
-        #[cfg(unix)]
-        let seen = {
-            if queue.as_ref().is_some_and(|queue| !read_in_time(queue)) {
-                queue = None;
-            }
-            queue.is_some()
-                && !crate::pty::spawn::line_mode(terminal)
-                    .is_some_and(crate::pty::spawn::LineMode::relays)
-        };
-        #[cfg(not(unix))]
-        let seen = false;
+        // Asked anew each time: with the queue still open, the next write
+        // would outlast a program that exits without reading it.
+        reads =
+            reads && InputQueue::of(terminal).is_some_and(|queue| queue.read_within(KEY_READ_WAIT));
+        let seen = reads && !line_mode(terminal).is_some_and(LineMode::relays);
         if !seen {
             std::thread::sleep(KEY_PAUSE.saturating_sub(written.elapsed()));
         }
@@ -2274,42 +2505,6 @@ fn type_keys(terminal: &mut File, chunks: &[InputChunk]) -> bool {
         }
     }
     true
-}
-
-/// Wait until the program has read what was just typed into `queue`'s
-/// terminal — the queue empty again (a key still on its way to it counts as
-/// in it) — `false` when it has not within
-/// [`KEY_READ_WAIT`](crate::pty::keys::KEY_READ_WAIT), or the terminal will
-/// not say.
-#[cfg(unix)]
-fn read_in_time(queue: &crate::pty::spawn::InputQueue) -> bool {
-    let typed = std::time::Instant::now();
-    loop {
-        match queue.pending() {
-            None => return false,
-            Some(0) => return true,
-            Some(_) if typed.elapsed() >= crate::pty::keys::KEY_READ_WAIT => return false,
-            Some(_) => std::thread::sleep(KEY_READ_POLL),
-        }
-    }
-}
-
-/// Read `pipe` to EOF, forwarding raw chunks (the `llm::exec` shape). Stops
-/// early if the receiver hung up.
-fn drain_pipe(mut pipe: impl Read, tx: &mpsc::SyncSender<Vec<u8>>) {
-    let mut chunk = vec![0u8; 64 * 1024];
-    loop {
-        match pipe.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => {
-                if tx.send(chunk[..n].to_vec()).is_err() {
-                    break;
-                }
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(_) => break,
-        }
-    }
 }
 
 /// How many chunks of a command's output may wait for the monitor that folds
@@ -2346,8 +2541,8 @@ fn signal_group(pgid: u32, signal: &str) {
 /// handle on the session's terminal, held by the caller until this returns
 /// ([`signal_session`]).
 #[cfg(unix)]
-fn kill_session(sid: u32, terminal: Option<&File>) {
-    let path = terminal.and_then(crate::pty::spawn::terminal_path);
+fn kill_session(sid: u32, terminal: &File) {
+    let path = crate::pty::spawn::terminal_path(terminal);
     kill_session_with(PKILL, sid, path.as_deref().and_then(terminal_name));
 }
 
@@ -2367,8 +2562,8 @@ fn kill_session_with(pkill: &[&str], sid: u32, terminal: Option<&str>) {
 /// returns: while it is open, the name it goes by cannot pass to a terminal
 /// another program opens.
 #[cfg(unix)]
-fn signal_session(sid: u32, terminal: Option<&File>, signal: &str) {
-    let path = terminal.and_then(crate::pty::spawn::terminal_path);
+fn signal_session(sid: u32, terminal: &File, signal: &str) {
+    let path = crate::pty::spawn::terminal_path(terminal);
     signal_session_with(PKILL, sid, path.as_deref().and_then(terminal_name), signal);
 }
 
@@ -2534,6 +2729,19 @@ mod tests {
             monitor_poll_interval(Some(Duration::from_secs(3_600))),
             MONITOR_POLL_MAX
         );
+    }
+
+    #[test]
+    fn a_monitor_that_was_woken_looks_often_again() {
+        // An exit begins with everyone letting go of the terminal, a moment
+        // before the process is gone: seen by the next poll of a session
+        // quiet for an hour, it would be told a second late.
+        let (hour, moment) = (Duration::from_secs(3_600), Duration::from_millis(1));
+        assert_eq!(quiet_since_woken(Some(hour), None), Some(hour));
+        assert_eq!(quiet_since_woken(Some(hour), Some(moment)), Some(moment));
+        // Output since then ends the quiet as ever, and a call watches.
+        assert_eq!(quiet_since_woken(Some(moment), Some(hour)), Some(moment));
+        assert_eq!(quiet_since_woken(None, Some(hour)), None);
     }
 
     #[test]
@@ -2828,6 +3036,7 @@ mod tests {
     /// process holding the terminal has let go of it.
     #[cfg(unix)]
     fn master_reader(master: &File) -> mpsc::Receiver<Vec<u8>> {
+        use std::io::Read;
         let mut master = master.try_clone().expect("clones");
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -3015,6 +3224,27 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_session_that_left_a_job_running_is_remembered_with_it() {
+        // Started by a script and deaf to the terminal's hangup: nothing in
+        // the command's words says so, only what the monitor finds.
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let script = dir.path().join("up.sh");
+        std::fs::write(&script, "trap '' HUP\nsleep 300 &\n").expect("writes");
+        let (reg, mut rx) = registry();
+        let launch = |command: &str| reg.launch_tty(command, None, None, true);
+        let left = launch(&format!("sh '{}'", script.display())).expect("launches");
+        let alone = launch("sleep 0.1").expect("launches");
+        let mut ended = 0;
+        while ended < 2 {
+            ended += usize::from(matches!(next(&mut rx), BgEvent::Exited { .. }));
+        }
+        let stranded = |id: &str| reg.ended(id).expect("remembered").stranded;
+        assert!(stranded(&left.task.id));
+        assert!(!stranded(&alone.task.id));
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_registry_kill_sweeps_the_session_before_the_monitor_ends_its_leader() {
         // The kill as `bashkill` and the quit sweep make it, monitor and all:
         // the monitor answers the kill token by ending the leader's group,
@@ -3059,6 +3289,90 @@ mod tests {
             let _ = rustix::process::kill_process(job, rustix::process::Signal::KILL);
         }
         assert!(gone, "the job was killed with its session");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_stop_leaves_nothing_of_a_command_on_a_pipe() {
+        // `!bash start.sh` sent to the background: a job in a process group
+        // of its own, which the kill of the command's group passes by, and
+        // which has let go of the command's output, so nothing but the stop
+        // itself would end it.
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let job_file = dir.path().join("job");
+        let (reg, _rx) = registry();
+        reg.launch(
+            &format!(
+                "set -m; sleep 300 </dev/null >/dev/null 2>&1 & echo $! > '{}'; sleep 300",
+                job_file.display()
+            ),
+            None,
+            false,
+        )
+        .expect("launches");
+        let written = || std::fs::read_to_string(&job_file).is_ok_and(|id| id.ends_with('\n'));
+        assert!(crate::subprocess::within(LONG, written), "the job started");
+        let job = crate::subprocess::Outsider::at(&job_file);
+        // As a quit does it: nothing of the app runs on to look again.
+        reg.kill_all();
+        assert!(
+            crate::subprocess::within(Duration::from_secs(3), || !job.runs()),
+            "the job outlived the stop"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_stopped_sessions_writer_does_not_wait_for_a_process_outside_it() {
+        use crate::subprocess::{Outsider, within};
+        // More typed than the terminal holds, at a program that reads none of
+        // it: the writer waits for room. The session is stopped, and a
+        // process outside it keeps the terminal open, so that room never
+        // comes — nor does the end of the terminal.
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let pid_file = dir.path().join("outsider");
+        let (reg, _rx) = registry();
+        let launch = reg
+            .launch_tty(
+                &format!(
+                    "stty raw -echo; {}; echo ready; exec sleep 60",
+                    Outsider::start("sleep 60", &pid_file)
+                ),
+                None,
+                None,
+                true,
+            )
+            .expect("launches");
+        let (id, io) = (launch.task.id, launch.io);
+        assert!(
+            within(LONG, || io
+                .screen_text()
+                .is_some_and(|text| text.contains("ready"))),
+            "it never began"
+        );
+        let outsider = Outsider::at(&pid_file);
+        type_into(&reg, &id, &"x".repeat(128 * 1024));
+        let unread = || {
+            let inner = reg.inner.lock().expect("registry lock");
+            let queue = inner.tasks[&id].terminal.as_deref();
+            queue
+                .and_then(crate::pty::spawn::InputQueue::of)
+                .and_then(|queue| queue.pending())
+        };
+        assert!(
+            within(LONG, || unread().is_some_and(|bytes| bytes > 0)),
+            "the writer never began"
+        );
+        reg.kill(&id);
+        assert!(
+            within(LONG, || reg.session(&id).is_none()),
+            "the session never ended"
+        );
+        assert!(outsider.runs(), "it is not the session's to stop");
+        assert!(
+            within(Duration::from_secs(3), || !outsider.output_held_here()),
+            "the reader or the writer still waits on the terminal"
+        );
     }
 
     #[test]
@@ -3260,16 +3574,7 @@ mod tests {
             cmd.process_group(0);
         }
         let mut child = cmd.spawn().expect("spawns");
-        let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
-        if let Some(pipe) = child.stdout.take() {
-            let tx = chunk_tx.clone();
-            std::thread::spawn(move || drain_pipe(pipe, &tx));
-        }
-        if let Some(pipe) = child.stderr.take() {
-            let tx = chunk_tx.clone();
-            std::thread::spawn(move || drain_pipe(pipe, &tx));
-        }
-        drop(chunk_tx);
+        let chunk_rx = read_output(&mut child);
 
         // It ran in the foreground for a minute and a half first, and both
         // lists of what runs count from there: the ↓ manager's off the event,
@@ -3385,12 +3690,7 @@ mod tests {
             cmd.process_group(0);
         }
         let mut child = cmd.spawn().expect("spawns");
-        let (chunk_tx, chunk_rx) = mpsc::sync_channel::<Vec<u8>>(OUTPUT_QUEUE_CHUNKS);
-        if let Some(pipe) = child.stdout.take() {
-            let tx = chunk_tx.clone();
-            std::thread::spawn(move || drain_pipe(pipe, &tx));
-        }
-        drop(chunk_tx);
+        let chunk_rx = read_output(&mut child);
         let task = reg.adopt(
             "fetch",
             None,
@@ -3473,9 +3773,9 @@ mod tests {
             input: None,
             terminal: None,
         };
-        let mut fold = crate::pty::fold::Fold::new();
+        let mut lines = OutputLines::default();
         let mut screen = ScreenPacer::default();
-        monitor.absorb(&knock, &mut fold, None, &mut screen);
+        monitor.absorb(&knock, &mut lines, None, &mut screen);
         let quiet = io.unwatched_quiet().expect("nobody waits");
         assert!(
             quiet >= Duration::from_secs(5),
@@ -3483,9 +3783,87 @@ mod tests {
         );
 
         // What does end it: output.
-        monitor.absorb(b"done\r\n", &mut fold, None, &mut screen);
+        monitor.absorb(b"done\r\n", &mut lines, None, &mut screen);
         let quiet = io.unwatched_quiet().expect("nobody waits");
         assert!(quiet < Duration::from_secs(5), "output ends the quiet");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_line_too_long_to_hold_is_sent_whole_and_redacted() {
+        // One line of JSON from a task on a pipe: past 64 Ki characters its
+        // end was dropped, and the ↓ manager and the notice showed its middle
+        // for its end. It is sent in parts now, and a value that a part ends
+        // in the middle of is hidden all the same.
+        let (reg, mut rx) = registry();
+        let io = Arc::new(SessionIo::new(false));
+        io.announce();
+        let monitor = MonitorHandle {
+            registry: reg.with_secrets(test_secrets()),
+            id: "long".into(),
+            io,
+            input: None,
+            terminal: None,
+        };
+        let line = "-------hunter22".repeat(20_000);
+        let (mut lines, mut screen) = (OutputLines::default(), ScreenPacer::default());
+        for chunk in format!("one\n{line}\nlast hunt").as_bytes().chunks(9_999) {
+            monitor.absorb(chunk, &mut lines, None, &mut screen);
+        }
+        monitor.send_rest(lines);
+        let mut sent = String::new();
+        let mut parts = 0;
+        while let Ok(BgEvent::Output { chunk, .. }) = rx.try_recv() {
+            sent.push_str(&chunk);
+            parts += 1;
+        }
+        assert!(parts > 4, "in parts, as it came: {parts}");
+        let hidden = line.replace("hunter22", "<secret:ROOT_PASSWORD>");
+        assert!(sent == format!("one\n{hidden}\nlast hunt"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_value_over_two_lines_is_hidden_however_they_come() {
+        // A script that prints a key line by line, on a pipe: each line comes
+        // on its own, and neither holds the value.
+        let mut secrets = test_secrets().snapshot();
+        secrets
+            .apply(&crate::secrets::SecretDraft {
+                original: None,
+                name: "KEY".into(),
+                value: Some(crate::secrets::SecretValue::new("one-two-three-four")),
+                context: String::new(),
+            })
+            .unwrap();
+        let (reg, mut rx) = registry();
+        let io = Arc::new(SessionIo::new(false));
+        io.announce();
+        let monitor = MonitorHandle {
+            registry: reg.with_secrets(crate::secrets::SecretRegistry::new(secrets)),
+            id: "lines".into(),
+            io,
+            input: None,
+            terminal: None,
+        };
+        let (mut lines, mut screen) = (OutputLines::default(), ScreenPacer::default());
+        let mut sent = |bytes: &[u8]| {
+            monitor.absorb(bytes, &mut lines, None, &mut screen);
+            let mut sent = String::new();
+            while let Ok(BgEvent::Output { chunk, .. }) = rx.try_recv() {
+                sent.push_str(&chunk);
+            }
+            sent
+        };
+        assert_eq!(sent(b"key:\none-two-\n"), "key:\n");
+        assert_eq!(sent(b"three-four\nready\n"), "<secret:KEY>\nready\n");
+        // Every other line comes as it ends, a letter like the value's first
+        // at its end or not.
+        assert_eq!(
+            sent(b"listening on localhost:3000, no\n"),
+            "listening on localhost:3000, no\n"
+        );
+        assert_eq!(sent(b"go\n"), "go\n");
     }
 
     #[cfg(unix)]
@@ -3504,6 +3882,68 @@ mod tests {
             Err(mpsc::TryRecvError::Disconnected),
             "the reader's sender was the channel's last"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_printing_to_a_terminal_it_opened_again_is_not_held_up() {
+        // More than a terminal holds: with nobody reading it, the program
+        // waited for room for good.
+        let (reg, mut rx) = registry();
+        reg.launch_tty(
+            "exec </dev/null >/dev/null 2>&1; sleep 0.2; seq 1 20000 >/dev/tty; exit 7",
+            None,
+            None,
+            true,
+        )
+        .expect("launches");
+        let code = loop {
+            if let BgEvent::Exited { code, .. } = next(&mut rx) {
+                break code;
+            }
+        };
+        assert_eq!(code, Some(7));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_list_sees_a_program_at_work_behind_a_relay() {
+        // `script` passes keys on to a program in a terminal of its own, and
+        // waits on both: a wait that may be on what is typed, unless the
+        // program is at work — which the first look has to find out, with no
+        // earlier one to measure against.
+        let relays = Command::new("script").arg("--version").output();
+        if !relays.is_ok_and(|output| output.status.success()) {
+            return;
+        }
+        let (reg, _rx) = registry();
+        let launch = reg
+            .launch_tty(
+                "exec script -qfec 'printf working; while :; do :; done' /dev/null",
+                None,
+                None,
+                true,
+            )
+            .expect("launches");
+        let (task, io) = (launch.task, launch.io);
+        assert!(
+            crate::subprocess::within(Duration::from_secs(10), || io
+                .screen_text()
+                .is_some_and(|text| text.contains("working"))),
+            "it never began"
+        );
+        // Told of, so that its monitor leaves it be.
+        let _ = io.look(
+            &task.id,
+            Status::Running {
+                waiting: Waiting::No,
+            },
+        );
+        io.quiet_for(Duration::from_secs(5));
+        reg.look_again(None);
+        let listed = reg.running();
+        reg.kill_all();
+        assert_eq!(listed[0].waiting, Waiting::No);
     }
 
     #[cfg(unix)]
@@ -3535,7 +3975,7 @@ mod tests {
             ),
             format!("Running (session {}, waiting for input)\nName?", task.id)
         );
-        assert_eq!(io.end_wait(), None);
+        assert!(!io.end_wait());
 
         let since = io.begin_wait();
         type_into(&reg, &task.id, "World\n");
@@ -3546,14 +3986,78 @@ mod tests {
             io.look(&task.id, Status::Exited(code)),
             "Exit code: 0\nName? World\nhi World"
         );
-        let observed = io.end_wait().expect("this call finalizes");
-        assert!(observed);
-        reg.finalize(&task.id, observed);
+        reg.leave(&task.id, &io);
         assert!(reg.session(&task.id).is_none(), "the task is gone");
         assert!(
             drain(&mut rx, Duration::from_millis(200)).is_empty(),
             "never announced, so never reported"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_exit_is_left_to_the_calls_that_joined_and_told_of_once() {
+        // Two calls at once name a session, and it exits before either has
+        // looked at it. The exit is theirs: the first one out leaves it to
+        // the other, and nobody is told of it before then.
+        for looked in [false, true] {
+            let (reg, mut rx) = registry();
+            let launch = reg
+                .launch_tty("read -r line", None, None, true)
+                .expect("launches");
+            let id = launch.task.id;
+            let join = || reg.join(&id, None).expect("runs");
+            let (one, other) = (join(), join());
+            assert_eq!(one.command, "read -r line");
+            type_into(&reg, &id, "x\n");
+            assert!(
+                crate::subprocess::within(Duration::from_secs(10), || one.io.exit().is_some()),
+                "it never exited"
+            );
+            if looked {
+                one.tell_exit();
+            }
+            let told = |events: Vec<BgEvent>| {
+                let exits = events.into_iter().filter_map(|event| match event {
+                    BgEvent::Exited { observed, .. } => Some(observed),
+                    _ => None,
+                });
+                exits.collect::<Vec<bool>>()
+            };
+            drop(one);
+            assert!(told(drain(&mut rx, Duration::from_millis(100))).is_empty());
+            assert!(reg.session(&id).is_some(), "a call is still on it");
+            drop(other);
+            assert_eq!(told(drain(&mut rx, Duration::from_millis(100))), [looked]);
+            assert!(reg.join(&id, None).is_none(), "and then it is gone");
+            assert_eq!(
+                reg.claim_exit(&id, None).is_some(),
+                !looked,
+                "an exit no report covered is there to claim"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_session_is_stopped_through_the_handle_it_has() {
+        // A handle opened for the stop took one descriptor more. With none
+        // left there was no terminal to find the session's jobs by, where
+        // `pkill` cannot name a session (macOS).
+        let (reg, _rx) = registry();
+        let launch = reg
+            .launch_tty("sleep 30", None, None, true)
+            .expect("launches");
+        let shared = {
+            let inner = reg.inner.lock().expect("registry lock");
+            let task = &inner.tasks[&launch.task.id];
+            let StopTarget::Session { terminal, .. } = task.stop_target() else {
+                panic!("it has a terminal");
+            };
+            Arc::ptr_eq(&terminal, task.terminal.as_ref().expect("a terminal"))
+        };
+        reg.kill_all();
+        assert!(shared);
     }
 
     #[cfg(unix)]
@@ -3586,6 +4090,38 @@ mod tests {
         assert_eq!(waiting, [asking.id.as_str()], "{events:?}");
         reg.kill(&asking.id);
         reg.kill(&logging.id);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_background_session_that_reads_without_a_question_is_reported_too() {
+        // A bare `read` prints nothing, and a label on a line of its own could
+        // be any line of log: only the read says that they wait, and nobody
+        // was looking for one (docs/tools/bash-tools.md).
+        let (reg, mut rx) = registry();
+        let launch = |command| {
+            reg.launch_tty(command, None, None, true)
+                .expect("launches")
+                .task
+                .id
+        };
+        let mut asking = [
+            launch("read answer; sleep 30"),
+            launch("echo 'Project settings'; read answer; sleep 30"),
+        ];
+        let working = launch("echo 'Project settings'; sleep 30");
+        let events = drain(&mut rx, WAITING_NOTICE_QUIET + Duration::from_secs(2));
+        let mut waiting: Vec<&str> = events
+            .iter()
+            .filter_map(|event| match event {
+                BgEvent::Waiting { id } => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
+        waiting.sort_unstable();
+        asking.sort_unstable();
+        assert_eq!(waiting, asking, "each once, and not {working}: {events:?}");
+        reg.kill_all();
     }
 
     /// A stand-in for `gh run watch`: the alternate screen, redrawn after
@@ -3726,13 +4262,13 @@ mod tests {
             .launch_tty("read line; echo got-$line", None, None, true)
             .expect("launches");
         let (task, io) = (launch.task, launch.io);
-        let since = io.begin_wait();
+        let call = reg.join(&task.id, None).expect("runs");
+        let since = io.mark();
         type_into(&reg, &task.id, "x\n");
         let end = io.wait(WaitKind::Input, since, LONG, &never, &never, &mut |_, _| {});
         assert_eq!(end, WaitEnd::Settled(Settle::Exited));
-        let _ = io.look(&task.id, Status::Exited(io.exit().flatten()));
-        let observed = io.end_wait().expect("the call finalizes");
-        reg.finalize(&task.id, observed);
+        call.tell_exit();
+        drop(call);
         let events = drain(&mut rx, Duration::from_millis(300));
         assert!(
             events.iter().any(|e| matches!(
@@ -3817,7 +4353,7 @@ mod tests {
         let (reg, id) = exited_unread("echo removed");
         let exit = reg.claim_exit(&id, None).expect("an exit no call reported");
         assert_eq!(exit.code, Some(0));
-        assert!(!exit.killed);
+        assert_eq!(exit.stopper, None);
         let report = exit
             .io
             .look(&id, crate::pty::report::Status::Exited(exit.code));
@@ -4010,9 +4546,7 @@ mod tests {
         assert_eq!(end, WaitEnd::Settled(Settle::Exited));
         let look = io.look(&task.id, Status::Exited(io.exit().flatten()));
         assert!(look.contains("reply 1;3R"), "{look}");
-        if let Some(observed) = io.end_wait() {
-            reg.finalize(&task.id, observed);
-        }
+        reg.leave(&task.id, &io);
     }
 
     #[cfg(unix)]
@@ -4036,9 +4570,7 @@ mod tests {
             &never,
             &mut |_, _| {},
         );
-        if let Some(observed) = io.end_wait() {
-            reg.finalize(&task.id, observed);
-        }
+        reg.leave(&task.id, &io);
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         loop {
             let text = std::fs::read_to_string(&task.output_path).unwrap_or_default();
@@ -4180,6 +4712,41 @@ mod tests {
         reg.kill_all();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn typing_ends_with_a_program_that_never_read_it() {
+        // More than the terminal takes ahead (some 20 KB on Linux), typed at
+        // a program that exited without reading it, waited for good. The
+        // writer held the program's side of the terminal open besides, to ask
+        // what had been read, so the thread reading it never saw it close.
+        use crate::pty::keys::{InputChunk, Pace};
+        use std::io::Read;
+        let session =
+            crate::pty::spawn::spawn(crate::subprocess::test_detach_helper(), "sleep 0.5")
+                .expect("spawns");
+        let (mut child, mut terminal) = (session.child, session.master);
+        let mut output = terminal.try_clone().expect("a second handle");
+        let (ended, threads) = mpsc::channel();
+        let reader = ended.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0; 4096];
+            while matches!(output.read(&mut buf), Ok(read) if read > 0) {}
+            let _ = reader.send("reader");
+        });
+        std::thread::spawn(move || {
+            let chunk = InputChunk {
+                bytes: "a line nobody reads\r".repeat(20_000).into_bytes(),
+                then: Pace::Last,
+            };
+            type_keys(&mut terminal, &Over::default(), &[chunk]);
+            let _ = ended.send("writer");
+        });
+        for _ in 0..2 {
+            threads.recv_timeout(LONG).expect("both threads end");
+        }
+        let _ = child.wait();
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn a_sessions_reader_is_its_terminals_foreground_program() {
@@ -4233,9 +4800,7 @@ mod tests {
             &mut |_, _| {},
         );
         assert_eq!(end, WaitEnd::Settled(Settle::Exited));
-        if let Some(observed) = io.end_wait() {
-            reg.finalize(&task.id, observed);
-        }
+        reg.leave(&task.id, &io);
         reg.kill_all();
     }
 
@@ -4319,9 +4884,7 @@ mod tests {
             "a prompt, not the line-quiet fallback: {:?}",
             started.elapsed()
         );
-        if let Some(observed) = io.end_wait() {
-            reg.finalize(&task.id, observed);
-        }
+        reg.leave(&task.id, &io);
         reg.kill_all();
     }
 }

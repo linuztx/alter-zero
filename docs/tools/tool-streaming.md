@@ -87,8 +87,9 @@ even if an update was dropped.
 `ToolExecutor::execute` takes an `on_output: &mut dyn FnMut(ToolProgress<'_>)`
 sink; `run_agent` maps `ToolProgress::Screen` onto `ToolScreen` (and
 `ToolProgress::Title`, a companion call's refined header, onto
-`ToolTitle`). `run_bash` drains both pipes on reader threads (so a chatty
-command can't deadlock a full pipe); each reader sends raw byte chunks over an
+`ToolTitle`). `subprocess::read_output` reads both pipes on threads of their
+own (so a chatty command can't deadlock a full pipe), which end with the command
+(`docs/tools/bash-tools.md` *When the output ends*); each sends raw byte chunks over an
 `mpsc` channel a few chunks deep (`background::OUTPUT_QUEUE_CHUNKS`, at most a
 megabyte), so a command printing faster than the fold waits for room the way a
 terminal holds back a program it cannot draw fast enough, and the poll loop

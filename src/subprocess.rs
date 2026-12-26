@@ -84,8 +84,15 @@ use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::process::{Command, Stdio};
 
+#[cfg(unix)]
+use rustix::process::{Pid, Signal, kill_process_group as kill_group};
+
+mod output;
 #[cfg(windows)]
 mod windows;
+#[cfg(unix)]
+pub(crate) use self::output::forward_terminal;
+pub use self::output::{Over, read_output, rest_of_output};
 #[cfg(windows)]
 pub use self::windows::{ShellChild, spawn_program_with};
 #[cfg(windows)]
@@ -185,6 +192,86 @@ pub(crate) fn test_detach_helper() -> Option<&'static Path> {
             built_binary_beside(&test_exe).filter(|bin| is_executable_file(bin))
         })
         .as_deref()
+}
+
+/// A process a command started in a **session of its own** (`setsid server
+/// &`), for the tests of what such a process may hold on to: it keeps the
+/// command's output open and is nobody's to stop but the test's, which ends
+/// it with this.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) struct Outsider(rustix::process::Pid);
+
+#[cfg(all(test, target_os = "linux"))]
+impl Outsider {
+    /// The words that start `program` outside the command's session and wait
+    /// until it runs, its id in `pid_file`.
+    pub(crate) fn start(program: &str, pid_file: &Path) -> String {
+        format!(
+            "setsid sh -c 'echo $$ > {0}; exec {program}' & until [ -s {0} ]; do sleep 0.01; done",
+            pid_file.display()
+        )
+    }
+
+    /// The one [`start`](Self::start)ed with `pid_file`.
+    pub(crate) fn at(pid_file: &Path) -> Self {
+        let pid = std::fs::read_to_string(pid_file).expect("the outsider's id");
+        let pid = pid.trim().parse().expect("a process id");
+        Self(rustix::process::Pid::from_raw(pid).expect("a process id"))
+    }
+
+    pub(crate) fn runs(&self) -> bool {
+        rustix::process::test_kill_process(self.0).is_ok()
+    }
+
+    /// Does it lead a process group, as a job under job control does?
+    pub(crate) fn leads_a_group(&self) -> bool {
+        rustix::process::getpgid(Some(self.0)) == Ok(self.0)
+    }
+
+    /// Does this process still have the other end of the outsider's output
+    /// open — the pipe it prints to, or the master of its terminal?
+    pub(crate) fn output_held_here(&self) -> bool {
+        let pid = self.0.as_raw_nonzero();
+        let output = std::fs::read_link(format!("/proc/{pid}/fd/1")).expect("its output");
+        let terminal = output.strip_prefix("/dev/pts").ok();
+        std::fs::read_dir("/proc/self/fd")
+            .expect("our own files")
+            .flatten()
+            .any(|fd| match terminal {
+                None => std::fs::read_link(fd.path()).is_ok_and(|path| path == output),
+                Some(index) => {
+                    let info = Path::new("/proc/self/fdinfo").join(fd.file_name());
+                    std::fs::read_to_string(info).is_ok_and(|info| {
+                        info.lines()
+                            .filter_map(|line| line.strip_prefix("tty-index:"))
+                            .any(|n| Path::new(n.trim()) == index)
+                    })
+                }
+            })
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+impl Drop for Outsider {
+    fn drop(&mut self) {
+        use rustix::process::{Signal, kill_process, kill_process_group};
+        // With what it started, where it leads a group.
+        let _ = kill_process_group(self.0, Signal::KILL);
+        let _ = kill_process(self.0, Signal::KILL);
+    }
+}
+
+/// Does `held` come true within `limit`?
+#[cfg(all(test, unix))]
+pub(crate) fn within(limit: std::time::Duration, held: impl Fn() -> bool) -> bool {
+    let deadline = std::time::Instant::now() + limit;
+    while !held() {
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    true
 }
 
 /// Where cargo leaves the `alter-zero` binary for the test binary at
@@ -345,6 +432,22 @@ fn push_shell_arg(cmd: &mut Command, shell: &Path) {
     }
 }
 
+/// Why `command` could not be started, as the model reads it
+/// (`docs/tools/bash-tools.md`). Linux takes 128 KB in one argument, and a
+/// command is one: `Argument list too long` names a list nobody wrote, where
+/// the model needs to hear what to do instead.
+#[must_use]
+pub fn launch_error(err: &io::Error, command: &str) -> String {
+    if err.kind() == io::ErrorKind::ArgumentListTooLong {
+        return format!(
+            "failed to run command: it is {} KB long, more than the system lets one command \
+             be. Put the text in a file with the write tool, and have the command read it.",
+            command.len().div_ceil(1024)
+        );
+    }
+    format!("failed to run command: {err}")
+}
+
 /// Spawn a command under the host's default shell, detached from the app's
 /// terminal. Stdin is null and stdout/stderr are piped. On Unix the child
 /// leads its process group; on Windows it owns a Job Object.
@@ -440,123 +543,284 @@ fn spawn_tiers(
     build(last).spawn()
 }
 
-/// Kill `child`'s entire process group and reap it. Because every child here
-/// is spawned through [`spawn_detached_shell`] / [`spawn_shell_with`], it
-/// leads its own group (pgid == pid — via `setsid` in the detached tiers or
-/// `process_group(0)` in the attached one), so a **negative pid** targets the
-/// whole tree — reaping any process the command forked or backgrounded, which
-/// would otherwise keep the stdout/stderr pipe open and hang a reader-thread
-/// join (defeating the timeout). Best-effort; errors are ignored.
+/// SIGKILL what `child` started and still runs with it, and reap `child`.
+/// Because every child here is spawned through [`spawn_detached_shell`] /
+/// [`spawn_shell_with`], it leads its own process group (pgid == pid — via
+/// `setsid` in the detached tiers or `process_group(0)` in the attached one),
+/// where whatever it forks or backgrounds is too. Detached, it leads a
+/// **session** as well, where job control (`set -m`, an interactive shell)
+/// gives each job a group of its own, which the kill of the one group left
+/// running, unseen: on Linux those go with it. What was set apart from the
+/// command runs on — a process in a session of its own (`setsid server &`),
+/// or in a group of its own with none of the command's streams
+/// (`ending_with`; `docs/tools/bash-tools.md` *When the output ends*).
+/// Best-effort; errors are ignored.
 ///
-/// This crate `forbid`s `unsafe`, so it can't call `libc::kill(-pid, …)`
-/// directly; instead it uses the shell's POSIX `kill` builtin, which treats a
-/// negative operand as a process group (`sh -c "kill -KILL -<pgid>"`). The
-/// helper `sh` starts in its own group, so it never signals itself.
+/// `true` when something beside `child` was still running: for a command that
+/// has exited, what it left behind.
 ///
 /// Shared by the `bash` tool's timeout/cancel path ([`crate::llm::exec`]) and
 /// the hooks runner's ([`crate::llm::hooks`]) — the same invariant, so the
 /// same reaper rather than two copies that can drift.
 #[cfg(unix)]
-pub fn kill_process_group(child: &mut Child) {
-    let pgid = child.id();
-    let _ = Command::new("sh")
-        .arg("-c")
-        .arg(format!("kill -KILL -{pgid} 2>/dev/null"))
-        .status();
+pub fn kill_process_group(child: &mut Child) -> bool {
+    let left = kill_command(Pid::from_child(child));
     let _ = child.kill(); // reap the direct child too (no-op if already gone)
     let _ = child.wait();
+    left
 }
 
-/// Does `child`'s process group still hold a process once `child` itself
-/// has exited — one the command started and left running (`sleep 30 &`)?
-/// The group is the command's alone ([`kill_process_group`]), so anything
-/// still running in it is what [`kill_process_group`] is about to stop. A
-/// probe with signal 0 sends nothing, but also finds unreaped zombies. On
-/// Linux, check their threads before calling the group live: an exited
-/// helper alone is no background work, while a process whose main thread
-/// called `pthread_exit` can still have workers. Unreadable state retains
-/// the conservative signal-0 result. Cleanup does not depend on this hint.
-#[cfg(unix)]
-#[must_use]
-pub fn group_outlives(child: &Child) -> bool {
-    i32::try_from(child.id())
-        .ok()
-        .and_then(rustix::process::Pid::from_raw)
-        .is_some_and(|pgid| {
-            rustix::process::test_kill_process_group(pgid).is_ok() && group_runs(child.id())
-        })
-}
-
+/// SIGKILL every process that ends with the command `leader` leads. Was one
+/// beside `leader` running?
 #[cfg(target_os = "linux")]
-fn group_runs(pgid: u32) -> bool {
-    group_runs_in(Path::new("/proc"), pgid)
-}
-
-/// Only a fully observed group of exited threads can disprove signal 0.
-/// A vanished stat entry is an ordinary exit race; other read failures or
-/// malformed records can hide a live member and keep the warning.
-#[cfg(target_os = "linux")]
-fn group_runs_in(proc_root: &Path, pgid: u32) -> bool {
-    let Ok(mut processes) = std::fs::read_dir(proc_root) else {
-        return true;
-    };
-    processes.any(|entry| {
-        let Ok(entry) = entry else {
-            return true;
-        };
-        if entry
-            .file_name()
-            .to_str()
-            .and_then(|name| name.parse::<u32>().ok())
-            .is_none()
-        {
-            return false;
-        }
-        let stat = match std::fs::read_to_string(entry.path().join("stat")) {
-            Ok(stat) => stat,
-            Err(error) => return error.kind() != io::ErrorKind::NotFound,
-        };
-        match crate::pty::probe::stat_group(&stat) {
-            Some(group) if group != pgid => return false,
-            None => return true,
-            Some(_) => {}
-        }
-        if !thread_exited(&stat) {
-            return true;
-        }
-        let Ok(tasks) = std::fs::read_dir(entry.path().join("task")) else {
-            return true;
-        };
-        let mut saw_exited_thread = false;
-        for task in tasks {
-            let Ok(task) = task else {
-                return true;
-            };
-            match std::fs::read_to_string(task.path().join("stat")) {
-                Ok(stat) if thread_exited(&stat) => saw_exited_thread = true,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                _ => return true,
-            }
-        }
-        // A dead group leader can make its task directory unavailable or
-        // empty even while workers survive. Neither proves the group dead.
-        !saw_exited_thread
-    })
-}
-
-#[cfg(target_os = "linux")]
-fn thread_exited(stat: &str) -> bool {
-    matches!(
-        stat.rsplit_once(')')
-            .and_then(|(_, fields)| fields.split_whitespace().next()),
-        Some("Z" | "X")
+fn kill_command(leader: Pid) -> bool {
+    kill_groups(
+        leader,
+        |killed| ending_with(leader, killed),
+        |group| kill_group(group, Signal::KILL).is_ok(),
     )
 }
 
-/// Elsewhere no process table confirms the group contains only zombies.
+/// Elsewhere nothing says which of the other groups were set apart: a
+/// terminal is taken from all who have it as its session's leader exits. The
+/// command's own group goes, and the others run on.
 #[cfg(all(unix, not(target_os = "linux")))]
-fn group_runs(_pgid: u32) -> bool {
-    true
+fn kill_command(leader: Pid) -> bool {
+    let left = rustix::process::test_kill_process_group(leader).is_ok();
+    let _ = kill_group(leader, Signal::KILL);
+    left
+}
+
+/// How often [`kill_groups`] looks for more: a program that never stops
+/// starting groups cannot keep it.
+#[cfg(unix)]
+const GROUP_LOOKS: usize = 8;
+
+/// `kill` the process group of `leader`, then each that `look` finds: the
+/// processes to stop, each with its group, but for those in the groups it is
+/// handed, which were killed already. A group takes the signal as one, with
+/// the process it is just forking, and a group started meanwhile is found by
+/// the next look: there is one for as long as the last found something. Was
+/// anything beside `leader` running, that a `kill` could reach?
+#[cfg(unix)]
+fn kill_groups(
+    leader: Pid,
+    mut look: impl FnMut(&[Pid]) -> Vec<(Pid, Pid)>,
+    mut kill: impl FnMut(Pid) -> bool,
+) -> bool {
+    let mut found = look(&[]);
+    let mut left = found
+        .iter()
+        .any(|(pid, group)| *group == leader && *pid != leader);
+    // Whatever was found: where processes cannot be listed, this is all there
+    // is to go by.
+    kill(leader);
+    let mut killed = vec![leader];
+    for _ in 1..GROUP_LOOKS {
+        if found.is_empty() {
+            break;
+        }
+        for (_, group) in found {
+            if !killed.contains(&group) {
+                left |= kill(group);
+                killed.push(group);
+            }
+        }
+        found = look(&killed);
+    }
+    left
+}
+
+/// SIGKILL all that the command `leader` leads still runs, what was set apart
+/// from it too: a stop that was asked for leaves nothing, and a quit has
+/// nobody to look again after it
+/// ([`BackgroundRegistry::kill`](crate::background::BackgroundRegistry::kill)).
+/// Where `leader` shares its session with this process (the attached tier),
+/// only the group it leads is its own.
+#[cfg(unix)]
+pub(crate) fn kill_whole_session(leader: u32) {
+    let Some(leader) = i32::try_from(leader).ok().and_then(Pid::from_raw) else {
+        return;
+    };
+    kill_groups(
+        leader,
+        |killed| {
+            let mut running = running_of(leader);
+            running.retain(|(_, group)| !killed.contains(group));
+            running
+        },
+        |group| kill_group(group, Signal::KILL).is_ok(),
+    );
+}
+
+/// How long a job seen at a stream of its command has to let go of it: a
+/// shell starts the job and only then points it elsewhere, and `nohup` does
+/// so in its turn.
+#[cfg(target_os = "linux")]
+const JOB_SETTLES: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// What runs of the command `leader` leads and ends with it, but for the
+/// groups in `killed`.
+#[cfg(target_os = "linux")]
+fn ending_with(leader: Pid, killed: &[Pid]) -> Vec<(Pid, Pid)> {
+    let mut running = running_of(leader);
+    running.retain(|(_, group)| !killed.contains(group));
+    without_set_apart(leader, running, at_a_stream, || {
+        std::thread::sleep(JOB_SETTLES);
+    })
+}
+
+/// `running` without what was set apart from the command `leader` leads. The
+/// command's own group is not, nor is a job: a group with a process
+/// `at_a_stream` of the command's, now and once it had the time to `settle`.
+/// One that let go of them all is meant to outlive the command, as a tool
+/// starts a helper to find again: Lima the agent of its VM, and with it
+/// Colima what runs Docker.
+#[cfg(target_os = "linux")]
+fn without_set_apart(
+    leader: Pid,
+    mut running: Vec<(Pid, Pid)>,
+    at_a_stream: impl Fn(Pid) -> bool,
+    settle: impl FnOnce(),
+) -> Vec<(Pid, Pid)> {
+    let mut jobs = running.clone();
+    jobs.retain(|(pid, group)| *group != leader && at_a_stream(*pid));
+    if !jobs.is_empty() {
+        settle();
+        jobs.retain(|(pid, _)| at_a_stream(*pid));
+    }
+    running.retain(|(_, group)| *group == leader || jobs.iter().any(|(_, job)| job == group));
+    running
+}
+
+/// Has `pid`, of the session a command leads, one of the command's streams
+/// for its own: the terminal it runs in, or a pipe that this process has the
+/// other end of? One that cannot be looked at has none to show.
+#[cfg(target_os = "linux")]
+fn at_a_stream(pid: Pid) -> bool {
+    let of_ours = |pipe: &Path| {
+        let ours = std::fs::read_dir("/proc/self/fd").into_iter().flatten();
+        ours.flatten()
+            .any(|fd| std::fs::read_link(fd.path()).is_ok_and(|file| file == pipe))
+    };
+    (0..3)
+        .map(|stream| format!("/proc/{}/fd/{stream}", pid.as_raw_nonzero()))
+        .filter_map(|stream| std::fs::read_link(stream).ok())
+        .any(|file| match file.to_str() {
+            Some(name) if name.starts_with("pipe:") => of_ours(&file),
+            _ => file.starts_with("/dev/pts") || file == Path::new("/dev/tty"),
+        })
+}
+
+/// The processes of the command `leader` leads that still run, each with its
+/// process group: the leader's own, or another of the session it leads.
+///
+/// Read off `/proc` rather than asked of the kernel one by one: its answer
+/// for a process of its own, or one whose session began outside this
+/// container, is 0, which `rustix` takes to be impossible.
+#[cfg(target_os = "linux")]
+fn running_of(leader: Pid) -> Vec<(Pid, Pid)> {
+    use crate::pty::probe::{stat_group, stat_line, stat_session};
+    let id = |id: u32| Pid::from_raw(i32::try_from(id).ok()?);
+    let processes = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+    processes
+        .filter_map(|process| {
+            let pid = id(process.file_name().to_str()?.parse().ok()?)?;
+            let stat = stat_line(&process.path().join("stat")).ok()?;
+            let group = id(stat_group(&stat)?)?;
+            let its = group == leader || stat_session(&stat).and_then(id) == Some(leader);
+            (its && runs_in(&process.path())).then_some((pid, group))
+        })
+        .collect()
+}
+
+/// Elsewhere `ps` lists the processes and their groups, and the system says
+/// which session each is in. One that has exited and waits to be reaped
+/// cannot be told from one that runs.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn running_of(leader: Pid) -> Vec<(Pid, Pid)> {
+    let listing = Command::new("ps")
+        .args(["-A", "-o", "pid=", "-o", "pgid="])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    let listing = listing.map(|listing| listing.stdout).unwrap_or_default();
+    listed_of(&String::from_utf8_lossy(&listing), leader, |pid| {
+        rustix::process::getsid(Some(pid)).ok()
+    })
+}
+
+/// [`running_of`], off a listing of process and group ids, a process a line.
+/// The kernel's own processes are in group 0 and session 0, which a [`Pid`]
+/// cannot hold, so `session_of` is not asked about them. Nor is any other
+/// process in session 0 on a Mac: `launchd`, which starts them all, leads a
+/// session itself.
+#[cfg(all(unix, any(test, not(target_os = "linux"))))]
+fn listed_of(
+    listing: &str,
+    leader: Pid,
+    session_of: impl Fn(Pid) -> Option<Pid>,
+) -> Vec<(Pid, Pid)> {
+    listing
+        .lines()
+        .filter_map(|line| {
+            let mut ids = line.split_whitespace().map(|id| id.parse().ok());
+            let (pid, group) = (ids.next()??, ids.next()??);
+            Some((Pid::from_raw(pid)?, Pid::from_raw(group)?))
+        })
+        .filter(|(pid, group)| *group == leader || session_of(*pid) == Some(leader))
+        .collect()
+}
+
+/// Does a process that `child` started still run once `child` itself has
+/// exited (`sleep 30 &`) — what [`kill_process_group`] is about to stop? What
+/// has exited and waits to be reaped is no work; where only signal 0 can be
+/// asked (off Linux), it cannot be told from a process at work, and counts.
+/// Cleanup does not depend on this hint.
+#[cfg(unix)]
+#[must_use]
+pub fn group_outlives(child: &Child) -> bool {
+    let leader = Pid::from_child(child);
+    #[cfg(target_os = "linux")]
+    {
+        !ending_with(leader, &[]).is_empty()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        rustix::process::test_kill_process_group(leader).is_ok()
+    }
+}
+
+/// Does the process whose `/proc` directory is `process` run — or has it
+/// exited, and waits to be reaped? A thread of it may run on though its main
+/// one has exited (`pthread_exit`). Only a process seen to have exited whole
+/// counts as over: a file that vanished is one just reaped, and any other
+/// that cannot be read may hide a thread at work.
+#[cfg(target_os = "linux")]
+fn runs_in(process: &Path) -> bool {
+    use crate::pty::probe::{stat_exiting, stat_line};
+    match stat_line(&process.join("stat")) {
+        Ok(stat) if stat_exiting(&stat) => {}
+        Err(error) => return error.kind() != io::ErrorKind::NotFound,
+        Ok(_) => return true,
+    }
+    let Ok(tasks) = std::fs::read_dir(process.join("task")) else {
+        return true;
+    };
+    let mut saw_exited_thread = false;
+    for task in tasks {
+        let Ok(task) = task else {
+            return true;
+        };
+        match stat_line(&task.path().join("stat")) {
+            Ok(stat) if stat_exiting(&stat) => saw_exited_thread = true,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            _ => return true,
+        }
+    }
+    // An exited main thread can leave the task directory unavailable or
+    // empty even while workers survive. Neither proves the process over.
+    !saw_exited_thread
 }
 
 /// Windows doesn't infer stranded work from a process-group query. The job
@@ -568,9 +832,11 @@ pub fn group_outlives(_child: &ShellChild) -> bool {
 }
 
 /// Terminate the Windows child's Job Object and wait for the direct child.
+/// Nothing says what it left running ([`group_outlives`]).
 #[cfg(windows)]
-pub fn kill_process_group(child: &mut ShellChild) {
+pub fn kill_process_group(child: &mut ShellChild) -> bool {
     child.stop();
+    false
 }
 
 /// The `main()` hook for the helper mode: when the process was invoked as
@@ -752,6 +1018,22 @@ mod tests {
             Some(PathBuf::from("/w/bin").join(&bin))
         );
         assert_eq!(built_binary_beside(Path::new("alter_zero")), None);
+    }
+
+    #[test]
+    fn a_command_that_would_not_start_says_what_to_do_about_it() {
+        let err = |kind: io::ErrorKind| io::Error::from(kind);
+        let long = "x".repeat(130 * 1024 + 1);
+        assert_eq!(
+            launch_error(&err(io::ErrorKind::ArgumentListTooLong), &long),
+            "failed to run command: it is 131 KB long, more than the system lets one command \
+             be. Put the text in a file with the write tool, and have the command read it."
+        );
+        let gone = err(io::ErrorKind::NotFound);
+        assert_eq!(
+            launch_error(&gone, "ls"),
+            format!("failed to run command: {gone}")
+        );
     }
 
     #[cfg(unix)]
@@ -1156,7 +1438,7 @@ ctypes.CDLL(None).pthread_exit(None)
         let main_exited = loop {
             let stat = std::fs::read_to_string(format!("/proc/{}/stat", child.id()))
                 .expect("fixture remains alive");
-            if thread_exited(&stat) {
+            if crate::pty::probe::stat_exiting(&stat) {
                 break true;
             }
             if Instant::now() >= deadline {
@@ -1180,37 +1462,215 @@ ctypes.CDLL(None).pthread_exit(None)
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn unreadable_group_members_and_tasks_remain_possibly_running() {
+    fn a_process_that_cannot_be_read_remains_possibly_running() {
         let proc_root = tempfile::tempdir().expect("proc fixture");
         let process = proc_root.path().join("11");
         let task = process.join("task/11");
         std::fs::create_dir_all(&task).expect("task directory");
-        // A comm can contain spaces and closing parentheses.
-        let exited = "11 (helper ) name) Z 1 55 55 0";
-        std::fs::write(process.join("stat"), exited).expect("process stat");
-        std::fs::write(task.join("stat"), exited).expect("task stat");
-        assert!(!group_runs_in(proc_root.path(), 55));
-        assert!(!group_runs_in(proc_root.path(), 66));
+        // A comm can contain spaces and closing parentheses, and be cut
+        // inside a character.
+        for exited in [
+            &b"11 (helper ) name) Z 1 55 55 0"[..],
+            b"11 (caf\xc3) Z 1 55 55 0",
+        ] {
+            std::fs::write(process.join("stat"), exited).expect("process stat");
+            std::fs::write(task.join("stat"), exited).expect("task stat");
+            assert!(!runs_in(&process));
+        }
 
         std::fs::write(task.join("stat"), "11 (helper) S 1 55 55 0").expect("live task stat");
-        assert!(group_runs_in(proc_root.path(), 55));
+        assert!(runs_in(&process));
         std::fs::write(task.join("stat"), "unreadable fields").expect("bad task stat");
-        assert!(group_runs_in(proc_root.path(), 55));
+        assert!(runs_in(&process));
 
         // A directory in place of a stat file fails to read even as root,
         // unlike a chmod-based permission fixture.
         std::fs::remove_file(task.join("stat")).expect("remove task stat");
         std::fs::create_dir(task.join("stat")).expect("unreadable task stat");
-        assert!(group_runs_in(proc_root.path(), 55));
+        assert!(runs_in(&process));
         std::fs::remove_dir_all(process.join("task")).expect("hide tasks");
-        assert!(group_runs_in(proc_root.path(), 55));
+        assert!(runs_in(&process));
         std::fs::create_dir(process.join("task")).expect("empty task directory");
-        assert!(group_runs_in(proc_root.path(), 55));
+        assert!(runs_in(&process));
 
         std::fs::remove_file(process.join("stat")).expect("remove process stat");
         std::fs::create_dir(process.join("stat")).expect("unreadable process stat");
-        assert!(group_runs_in(proc_root.path(), 55));
-        assert!(group_runs_in(&proc_root.path().join("missing"), 55));
+        assert!(runs_in(&process));
+        assert!(
+            !runs_in(&proc_root.path().join("reaped")),
+            "one just reaped is over"
+        );
+    }
+
+    /// Start `command` with job control and read the first byte it prints.
+    /// Under bash, since dash has none without a terminal: `None` where this
+    /// machine has no bash.
+    #[cfg(target_os = "linux")]
+    fn spawn_with_jobs(command: &str) -> Option<ShellChild> {
+        if tool_shell() == Path::new(DEFAULT_SHELL) {
+            return None;
+        }
+        let command = format!("set -m; {command}");
+        let mut child =
+            spawn_detached_in(test_detach_helper(), tool_shell(), &command).expect("spawns");
+        let output = child.stdout.as_mut().expect("piped");
+        std::io::Read::read_exact(output, &mut [0]).expect("it says that it started them");
+        Some(child)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_kill_of_a_command_reaches_every_group_of_its_session() {
+        // Job control gives each job a process group: the shell's own takes
+        // neither of these with it.
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let files = ["one", "two"].map(|name| dir.path().join(name));
+        let Some(mut child) = spawn_with_jobs(&format!(
+            "sleep 60 & echo $! > {}; sleep 60 & echo $! > {}; echo; wait",
+            files[0].display(),
+            files[1].display()
+        )) else {
+            return;
+        };
+        let jobs = files.map(|file| Outsider::at(&file));
+        assert!(jobs.iter().all(Outsider::leads_a_group));
+        assert!(kill_process_group(&mut child), "it had jobs running");
+        assert!(
+            within(std::time::Duration::from_secs(3), || !jobs
+                .iter()
+                .any(Outsider::runs)),
+            "a job outlived the kill of its command"
+        );
+        assert!(!group_outlives(&child));
+        assert!(!kill_process_group(&mut child), "nothing is left to stop");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_helper_set_apart_from_its_command_outlives_it() {
+        // Lima starts its VM's agent so, and with the VM goes Colima's Docker:
+        // in a process group of its own, with nothing to read and a log to
+        // print to. The job beside it prints to the command's output.
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let files = ["helper", "job"].map(|name| dir.path().join(name));
+        // The helper's own word says that it runs, its streams let go. What
+        // it starts has a pipe of its own to print to.
+        let helper = format!(
+            "sh -c 'echo $$; sleep 60 | sleep 60' </dev/null >'{0}' 2>&1 & \
+             until [ -s '{0}' ]; do sleep 0.01; done;",
+            files[0].display()
+        );
+        let job = format!("sleep 60 & echo $! > '{}';", files[1].display());
+        let Some(mut child) = spawn_with_jobs(&format!("{helper} {job} echo")) else {
+            return;
+        };
+        let [helper_runs, job] = files.each_ref().map(|file| Outsider::at(file));
+        assert!(helper_runs.leads_a_group() && job.leads_a_group());
+        assert!(kill_process_group(&mut child), "the job was left running");
+        assert!(
+            within(std::time::Duration::from_secs(3), || !job.runs()),
+            "the job outlived the command it prints for"
+        );
+        assert!(
+            helper_runs.runs(),
+            "the helper was stopped with the command"
+        );
+
+        std::fs::remove_file(&files[0]).expect("the first helper's log");
+        let mut child = spawn_with_jobs(&format!("{helper} echo")).expect("bash is here");
+        let helper = Outsider::at(&files[0]);
+        assert!(
+            !kill_process_group(&mut child),
+            "a helper is not left behind"
+        );
+        assert!(helper.runs());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_job_is_told_from_a_helper_once_it_had_time_to_let_go() {
+        let pid = |id| Pid::from_raw(id).expect("a process id");
+        let ids = |of: &[(i32, i32)]| -> Vec<(Pid, Pid)> {
+            of.iter()
+                .map(|(it, group)| (pid(*it), pid(*group)))
+                .collect()
+        };
+        // The command 12 and what it left in its own group, a job in the
+        // group 15 with one process at the terminal, a helper in the group 20.
+        let running = [(12, 12), (13, 12), (15, 15), (16, 15), (20, 20)];
+        let of = |first: &[i32], then: &[i32]| {
+            let settled = std::cell::Cell::new(false);
+            let at_a_stream = |it: Pid| {
+                let at = if settled.get() { then } else { first };
+                at.contains(&it.as_raw_nonzero().get())
+            };
+            let left = without_set_apart(pid(12), ids(&running), at_a_stream, || settled.set(true));
+            (left, settled.get())
+        };
+        let job = ids(&[(12, 12), (13, 12), (15, 15), (16, 15)]);
+        assert_eq!(of(&[12, 16], &[12, 16]), (job.clone(), true));
+        // The helper had just been started, and was yet to be pointed away.
+        assert_eq!(of(&[16, 20], &[16]), (job, true));
+        // Nothing to wait for where no other group is at a stream.
+        assert_eq!(of(&[12, 13], &[]), (ids(&[(12, 12), (13, 12)]), false));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn groups_are_looked_for_until_no_new_one_is_found() {
+        let pid = |id| Pid::from_raw(id).expect("a process id");
+        let of = |looks: &[&[(i32, i32)]]| {
+            let mut looks = looks.iter();
+            let mut looked = 0;
+            let mut killed = Vec::new();
+            let left = kill_groups(
+                pid(12),
+                |killed| {
+                    looked += 1;
+                    let found = looks.next().copied().unwrap_or_default().iter();
+                    found
+                        .map(|(it, group)| (pid(*it), pid(*group)))
+                        .filter(|(_, group)| !killed.contains(group))
+                        .collect()
+                },
+                |group| {
+                    killed.push(group.as_raw_nonzero().get());
+                    group != pid(99) // another user's
+                },
+            );
+            (left, looked, killed)
+        };
+        // A command that left nothing is looked at once.
+        assert_eq!(of(&[&[]]), (false, 1, vec![12]));
+        // One stopped while it runs may be starting a job as it is.
+        let started = of(&[&[(12, 12)], &[(12, 12), (15, 15), (16, 15)], &[(15, 15)]]);
+        assert_eq!(started, (true, 3, vec![12, 15]));
+        // What it left in its own group, and what is still ending.
+        assert_eq!(of(&[&[(13, 12)], &[(13, 12)]]), (true, 2, vec![12]));
+        // What cannot be stopped was not.
+        assert_eq!(of(&[&[(99, 99)], &[(99, 99)]]), (false, 2, vec![12, 99]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_listing_names_the_processes_of_a_command_in_whatever_group() {
+        // What `ps -o pid= -o pgid=` prints on a Mac, where there is no
+        // `/proc`: the command 12 leads its group and its session, whose job
+        // 15 has a group of its own; 20 and 21 are another session's.
+        let pid = |id| Pid::from_raw(id).expect("a process id");
+        let listing = "    0     0\n    1     1\n   12    12\n   13    12\n   15    15\n\
+                       \x20  16    15\n   20    20\n   21    21\n  PID  PGID\n";
+        let session_of = |of: Pid| match of.as_raw_nonzero().get() {
+            12..=16 => Some(pid(12)),
+            20 | 21 => Some(pid(20)),
+            1 => Some(pid(1)),
+            other => panic!("asked of {other}"),
+        };
+        assert_eq!(
+            listed_of(listing, pid(12), session_of),
+            [(12, 12), (13, 12), (15, 15), (16, 15)].map(|(it, group)| (pid(it), pid(group)))
+        );
+        assert_eq!(listed_of("", pid(12), session_of), []);
     }
 
     /// pgid == `child.id()` in the detached tiers too, so `kill -KILL -pgid`
