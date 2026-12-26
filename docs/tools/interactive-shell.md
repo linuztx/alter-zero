@@ -649,7 +649,9 @@ again.
 shape; the kernel knows. `/proc/PID/task/TID/syscall` names the system call a
 sleeping thread is blocked in, and for a read its first argument is the file
 descriptor, which `/proc/PID/fd/N` resolves to a path. So the monitor walks
-the session's process tree (`/proc/…/children`) and classifies every thread:
+the session's process tree (`/proc/…/children`; a kernel built without those
+lists is asked who each process's parent is instead, one pass over its table
+for the whole walk, `probe::Children`) and classifies every thread:
 blocked in `read` on the session's terminal — its `/dev/pts/N`, or
 `/dev/tty`, where `ssh` and `git` read a password — is **reading**. Modern GNU
 `cat` can instead block in `splice`, copying terminal input into an internal

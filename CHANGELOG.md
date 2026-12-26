@@ -124,6 +124,10 @@ release heading when a version is cut.
   build beside one could be reported as waiting for input. So could one beside
   a program whose name was cut inside a letter such as `é`.
 
+- **Programs that wait or work are told apart on more Linux systems.** Some
+  kernels don't list which programs a shell has started, and there a shell
+  running a silent one looked like it might be asking something.
+
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 
