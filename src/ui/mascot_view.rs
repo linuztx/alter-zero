@@ -175,7 +175,7 @@ pub(super) fn mascot_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<
     };
     let rows = app.mascot_rows();
     let header = picker_header(MASCOT_TITLE, MASCOT_SUBTITLE, width);
-    let search = search_line(&picker.query);
+    let search = search_line(&picker.query, width);
     let hint = model_placeholder_row(MASCOT_HINT, model_meta_color(), width);
     let tail = std::slice::from_ref(&hint);
     let page = |mut body: Vec<Line<'static>>| {

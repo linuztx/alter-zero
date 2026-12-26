@@ -185,7 +185,7 @@ to a new conversation as codex's command center does:
 | `q`, Ctrl+C | `Action::Quit`. No resume hint is printed: this process recorded nothing |
 | Ctrl+O, Ctrl+D | The transcript and context views, as from the modals (`App::on_key_overlay_toggle`). They are a look: the transcript's Esc closes it rather than beginning the edit-previous rewind (`App::overlay_esc_backtracks`), which would cut the holder's conversation on screen, recall one of its messages over the held draft and delete the pictures of the messages after it, files the holder still sends |
 
-A paste is swallowed (`Session::on_paste`), and so is every other key. Retry is
+A paste is swallowed (`App::on_paste`), and so is every other key. Retry is
 only ever a key press: no timer polls the lock, so a read-only session costs no
 wakeups (`docs/performance/idle-cpu.md`), as codex's doesn't.
 

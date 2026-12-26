@@ -801,17 +801,19 @@ impl App {
             .filter(|draft| self.is_group_draft(draft))
     }
 
-    /// Whether a write still being generated ends the open group: one whose
-    /// path is out and lies outside every scratchpad. Until its path is out
-    /// nothing says where it writes, so the group stays open over its cell
-    /// (`docs/tools/tool-groups.md` *Scratchpad edits*).
+    /// Whether a write still being generated ends the open group: the
+    /// round's first call, once its path is out and lies outside every
+    /// scratchpad. Until then nothing says where it writes, so the group
+    /// stays open over its cell (`docs/tools/tool-groups.md` *Scratchpad
+    /// edits*). Behind another call it ends nothing yet: that one runs
+    /// first, and may join (*What closes a group*).
     #[must_use]
     pub fn draft_ends_group(&self) -> bool {
-        self.tool_drafts.previews().any(|draft| {
-            draft
-                .path()
-                .is_some_and(|path| !self.path_display.in_scratchpad(path))
-        })
+        self.tool_drafts
+            .first()
+            .filter(|draft| draft.is_previewed())
+            .and_then(ToolDraft::path)
+            .is_some_and(|path| !self.path_display.in_scratchpad(path))
     }
 
     /// Step the open group's `⎿` row on the boundary's frame clock `now`

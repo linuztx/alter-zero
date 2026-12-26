@@ -69,7 +69,11 @@ The file row under the title names the file the way that cell will too —
 relative under the cwd, `~`-relative under home, absolute elsewhere
 (`docs/tools/tools.md` *Path display*, through `App::path_display`); the request's
 own `target` stays the model's verbatim path, which is what the rule engine
-and the model see.
+and the model see. That row and the question that names the file **wrap**
+(`permission_view::whole_rows`): which file it is *is* the question, and cut at
+the width both stopped short of the name (`Do you want to create w`) with
+nothing to say so. Only a path too long for `PERMISSION_OPTION_MAX_ROWS` rows
+loses its middle to a `…`, keeping its root and its name.
 
 The body is the same numbered, syntax-highlighted, `+`/`-`-tinted block the
 finished `write`/`edit` cell renders (`ui/file_cell.rs`'s
@@ -311,7 +315,10 @@ Plus, on the hint row:
 - **Tab** — amend: the option list is replaced by the composer, so you can type
   what the model should do instead. Enter rejects **with that feedback**
   attached to the tool result *and* recorded on the cell; Esc goes back to the
-  options. See [What the amend feedback is worth](#what-the-amend-feedback-is-worth).
+  options. It takes a paste as the composer does, a large one as a placeholder
+  the model reads whole, and on the options a paste goes nowhere
+  (`docs/input/paste.md` *Where a paste goes*). See
+  [What the amend feedback is worth](#what-the-amend-feedback-is-worth).
 - **ctrl+e** (`bash` only) — explain: reject with an instruction to explain what
   the command does and ask again, instead of running it.
 
@@ -1393,6 +1400,14 @@ tail block closes the page, so the bottom anchor keeps it flush against the
 closing rule at every body size — a flowing page and a fitting one seat the
 cursor identically.
 
+The amend field grows with the feedback while the question over it and that
+tail still fit the terminal, then scrolls inside the rows it has
+(`permission_view::amend_field`, the composer's window over a long draft,
+`docs/input/textarea.md` *A draft taller than its field*). The renderer and the
+seat both read those rows. The seat used to count from the field's first row
+wherever the paint had left it, so once the feedback outgrew the terminal the
+caret stood rows below the text it was in, on the closing rule at the end of it.
+
 ## Nobody to ask: a headless run
 
 A headless run (`alter-zero -p`, `docs/cli/headless.md`) has no screen to put a
@@ -1522,7 +1537,7 @@ explains itself with a toast instead of pretending to toggle anything, and
   (↑/↓/1/2/3/Tab/Esc/ctrl+e — a bare `a` now does nothing; Shift+Tab takes the
   remember option on a file prompt, toggles the mode on a bash prompt and
   from the composer both ways, and explains itself when permissions are
-  disabled), the amend field, the queue — plus the whole
+  disabled), the amend field and what is pasted into it, the queue — plus the whole
   amend round trip (real gate, real keys) asserting the recorded call and the
   derived context carry exactly what the model was told; and the two keys the
   prompt lets through — Ctrl+O/Ctrl+D open and close over an open prompt
@@ -1537,7 +1552,9 @@ explains itself with a toast instead of pretending to toggle anything, and
   workspace row (flush at the row's edge, in its four colours, `⏵⏵` before
   every mode, the path and branch truncating first at narrow widths; absent
   when no mode is injected).
-- `ui/tests/permission_view.rs` — a long remember rule wraps instead of
+- `ui/tests/permission_view.rs` — a path and a question that names a long file
+  wrap whole at every width, over the options and over Tab's field; a long
+  remember rule wraps instead of
   hiding its tail (every token survives, continuations aligned and
   marker-free), a pathological one caps at `PERMISSION_OPTION_MAX_ROWS` with
   the `…` (the options and hints stay on screen), every wrapped row of the

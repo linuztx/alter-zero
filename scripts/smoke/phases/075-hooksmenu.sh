@@ -76,7 +76,7 @@ echo "==== Phase 75: the detail page ===="
 printf '%s\n' "$hooks_detail"
 for expect in "Hook details" "Event:    PreToolUse" "Matcher:  Bash" \
 	"Type:     command" "Source:   User settings (" "Trust:    ✔ trusted" \
-	"Command:" "│ jq -re" "To modify or remove this hook" \
+	"╭─ Command ─" "│ jq -re" "To modify or remove this hook" \
 	"Enter to stop trusting · Esc to go back"; do
 	expect_has "$hooks_detail" -F "$expect" "the detail page is missing '$expect'"
 done

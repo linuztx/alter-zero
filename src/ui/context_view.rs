@@ -415,10 +415,9 @@ fn counted(n: usize, noun: &str) -> String {
 /// A token estimate as a header fact: `≈1.2k tokens` — the app's estimate
 /// in the provider's tokens, marked the way the `/context` page marks its own.
 fn token_estimate(tokens: usize) -> String {
-    let noun = if tokens == 1 { "token" } else { "tokens" };
     format!(
-        "{CONTEXT_USAGE_ESTIMATE_MARK}{} {noun}",
-        format_token_count(tokens)
+        "{CONTEXT_USAGE_ESTIMATE_MARK}{}",
+        super::status::tokens_text(tokens)
     )
 }
 

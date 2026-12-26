@@ -339,6 +339,79 @@ fn esc_in_the_amend_field_goes_back_to_the_options() {
     assert_eq!(app.input.text(), "", "the abandoned feedback is dropped");
 }
 
+/// Type nothing, paste `pasted` into the open prompt's amend field.
+fn amend_with_a_paste(app: &mut App, pasted: &str) {
+    app.open_permission(write_request("p1"));
+    app.on_key(key(KeyCode::Tab));
+    app.on_paste(pasted);
+}
+
+#[test]
+fn a_paste_into_the_amend_field_is_feedback_whatever_it_opens_with() {
+    // The field is free text, and typed `!ls` is already just that: pasted it
+    // must not switch the hidden composer to shell mode and lose its `!`, nor
+    // open a band for a command, a file or a skill.
+    for pasted in ["!ls", "/clear", "@src", "$pdf"] {
+        let mut app = App::new();
+        amend_with_a_paste(&mut app, pasted);
+        assert_eq!(app.input.text(), pasted);
+        assert!(!app.shell_mode, "{pasted:?}");
+        assert!(
+            app.command_menu.is_none() && app.file_search.is_none() && app.skill_picker.is_none(),
+            "{pasted:?} opened a band under the prompt"
+        );
+        assert_eq!(
+            app.on_key(key(KeyCode::Enter)),
+            Action::ResolvePermission {
+                request: write_request("p1"),
+                decision: PermissionDecision::Deny(Some(pasted.to_string())),
+            }
+        );
+    }
+}
+
+#[test]
+fn a_large_paste_in_the_amend_field_reaches_the_model_whole() {
+    // The field shows the placeholder, as the composer does. The model reads
+    // what was pasted, and the draft's own paste under the prompt is left for
+    // the draft's own send (`docs/input/paste.md`).
+    let (draft, feedback) = ("d".repeat(1200), "f".repeat(1500));
+    let mut app = App::new();
+    app.on_paste(&draft);
+    amend_with_a_paste(&mut app, &feedback);
+    assert_eq!(app.input.text(), "[Pasted Content 1500 chars]");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::ResolvePermission {
+            request: write_request("p1"),
+            decision: PermissionDecision::Deny(Some(feedback)),
+        }
+    );
+    assert_eq!(app.input.text(), "[Pasted Content 1200 chars]");
+    assert_eq!(app.take_input(), draft);
+}
+
+#[test]
+fn a_paste_goes_with_the_feedback_it_was_in() {
+    // Esc drops the feedback, and what it had pasted: the draft's pairs are
+    // the only ones left.
+    let mut app = App::new();
+    app.on_paste(&"d".repeat(1200));
+    amend_with_a_paste(&mut app, &"f".repeat(1500));
+    assert_eq!(app.pasted.len(), 2, "precondition");
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(app.input.text(), "");
+    assert_eq!(app.pasted.len(), 1);
+
+    // So does an answer from elsewhere while the field is open.
+    app.on_key(key(KeyCode::Tab));
+    app.on_paste(&"f".repeat(1500));
+    app.drain_covered_permissions(&|_| true);
+    assert!(app.permission().is_none(), "precondition: answered");
+    assert_eq!(app.pasted.len(), 1);
+    assert_eq!(app.input.text(), "[Pasted Content 1200 chars]");
+}
+
 #[test]
 fn an_empty_amend_field_rejects_with_no_feedback() {
     let mut app = App::new();

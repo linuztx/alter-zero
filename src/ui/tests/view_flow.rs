@@ -378,8 +378,8 @@ fn the_background_managers_details_page_flows_its_top() {
     // into a headless box. They flow into real scrollback now, like every
     // other framed view (`docs/architecture/view-flow.md`).
     let app = tall_background_app();
-    let (width, height) = (60u16, 20u16);
-    let lines = crate::ui::background_view_lines(&app, width);
+    let (width, height) = (60u16, 12u16);
+    let lines = crate::ui::background_view_lines(&app, width, height);
     assert!(lines.len() > usize::from(height), "the page overflows");
     let flow = view_flow(&app, width, height, NO_CAP).expect("the details page overflows");
     let flowed: Vec<String> = flow.lines.iter().map(plain).collect();
@@ -406,13 +406,13 @@ fn the_background_managers_details_page_flows_its_top() {
 #[test]
 fn the_details_pages_flowed_top_freezes_while_the_shell_ticks() {
     // The details page live-tails: its runtime advances every second and its
-    // output box grows with each piece of output, each on a frame of its own
+    // output box follows each piece of output, each on a frame of its own
     // (`ui::animation_frame_in`). Signing those rows would purge-rebuild the
     // whole screen on every one of those frames, so this one page
     // signs the **shell it describes** instead: the rows committed above the
     // region freeze there, which is what scrollback holds anyway.
     let mut app = tall_background_app();
-    let (width, height) = (60u16, 19u16);
+    let (width, height) = (60u16, 10u16);
     let flowed: Vec<String> = view_flow(&app, width, height, NO_CAP)
         .expect("overflows")
         .lines
@@ -420,7 +420,7 @@ fn the_details_pages_flowed_top_freezes_while_the_shell_ticks() {
         .map(plain)
         .collect();
     assert!(
-        flowed.iter().any(|r| r.contains("Runtime:")),
+        flowed.iter().any(|r| r.contains("Running for 1m 4s")),
         "the ticking runtime row is inside the flow at this height: {flowed:?}"
     );
     let before = view_flow_signature(&app, width, height, NO_CAP).expect("overflows");
@@ -431,22 +431,71 @@ fn the_details_pages_flowed_top_freezes_while_the_shell_ticks() {
 }
 
 #[test]
+fn a_flowing_details_page_holds_its_height_as_its_first_lines_arrive() {
+    // The box is as tall as its output, and the flow's signature counts the
+    // rows it flows: were the box still filling while its page flows, a
+    // shell's first lines would each cost a purge rebuild.
+    let mut app = App::new();
+    app.bg_started("bash_1", "npm run dev", None, true, None);
+    app.open_background_view();
+    app.background_view = Some(BackgroundView::Details {
+        id: "bash_1".to_string(),
+    });
+    let (width, height) = (60u16, 10u16);
+    let silent = view_flow_signature(&app, width, height, NO_CAP).expect("overflows");
+    for line in 1..=12 {
+        app.bg_output("bash_1", &format!("{line}\n"));
+        assert_eq!(
+            view_flow_signature(&app, width, height, NO_CAP),
+            Some(silent),
+            "after line {line}"
+        );
+    }
+}
+
+#[test]
+fn a_details_page_re_signs_its_flow_once_as_its_shell_ends() {
+    // What froze above the region said `Running for 1m 4s`. The end rewrites
+    // it, once: after that nothing on the page moves, so it signs its rows
+    // like any other.
+    let mut app = tall_background_app();
+    let (width, height) = (60u16, 10u16);
+    let running = view_flow_signature(&app, width, height, NO_CAP).expect("overflows");
+    app.set_unix_clock(|| 1_797_609_480);
+    app.bg_exited("bash_1", Some(0), false);
+    let flow = view_flow(&app, width, height, NO_CAP).expect("still overflows");
+    assert_ne!(flow.signature, running, "the rows above the region are old");
+    let flowed: Vec<String> = flow.lines.iter().map(plain).collect();
+    assert!(
+        flowed.iter().any(|r| r.contains("✔ Exit 0 after 1m 4s")),
+        "{flowed:?}"
+    );
+    app.bg_output("bash_1", "late\n");
+    app.set_background_runtime("bash_1", std::time::Duration::from_secs(99));
+    assert_eq!(
+        view_flow_signature(&app, width, height, NO_CAP),
+        Some(flow.signature)
+    );
+}
+
+#[test]
 fn a_real_move_off_the_details_page_re_signs_the_flow() {
     // Freezing is only for the tick: everything that actually moves the page
     // re-signs, and the boundary's purge rebuild re-flows it — a different
     // shell, a walk back to the list, a resize.
-    let (width, height) = (60u16, 20u16);
+    let (width, height) = (60u16, 12u16);
     let mut app = tall_background_app();
     let details = view_flow_signature(&app, width, height, NO_CAP).expect("overflows");
 
     let mut other = tall_background_app();
     other.bg_started("bash_2", "ping x.com", None, true, None);
+    other.bg_output("bash_2", "1\n2\n3\n");
     other.background_view = Some(BackgroundView::Details {
         id: "bash_2".to_string(),
     });
+    let ping = view_flow_signature(&other, width, height, NO_CAP).expect("overflows too");
     assert_ne!(
-        Some(details),
-        view_flow_signature(&other, width, height, NO_CAP),
+        details, ping,
         "a different shell's page is a different flow"
     );
 
@@ -465,50 +514,43 @@ fn a_real_move_off_the_details_page_re_signs_the_flow() {
 }
 
 #[test]
-fn the_managers_list_page_signs_its_rows_like_every_other_menu() {
-    // Only the details page ticks. The list changes on a keystroke, so it
-    // keeps the ordinary rule — a selection move inside the flowed top
-    // re-signs, and the rebuild re-flows the moved `❯`.
+fn the_managers_list_pages_never_flow() {
+    // The runtimes tick, so rows of them in scrollback would go stale or cost
+    // a purge rebuild a second. The list sheds down to its title instead, the
+    // `/worktree` page's rule, and the finished shells' page with it — and so
+    // does a Details view whose shell has gone, which renders the list
+    // (`background_view_lines`' fallback).
     let mut app = App::new();
-    for i in 0..3 {
+    for i in 0..8 {
         app.bg_started(
             &format!("bash_{i}"),
             &format!("sleep {i}"),
-            None,
+            Some("Wait a while".to_string()),
             true,
             None,
         );
     }
+    app.bg_exited("bash_6", Some(1), false);
+    app.bg_exited("bash_7", None, true);
     app.open_background_view();
-    let (width, height) = (60u16, 5u16);
-    let flowed: Vec<String> = view_flow(&app, width, height, NO_CAP)
-        .expect("the list overflows a 5-row terminal")
-        .lines
-        .iter()
-        .map(plain)
-        .collect();
-    assert!(
-        flowed.iter().any(|r| r.contains("❯ sleep 0")),
-        "the selected row is inside the flow at this height: {flowed:?}"
-    );
-    let before = view_flow_signature(&app, width, height, NO_CAP).expect("overflows");
-    app.background_view = Some(BackgroundView::List { selected: 1 });
-    let after = view_flow_signature(&app, width, height, NO_CAP).expect("still overflows");
-    assert_ne!(before, after, "a selection move re-signs the list's flow");
-
-    // …and so does a Details view whose shell has gone: it renders the LIST
-    // (`background_view_lines`' defensive fallback), a page that moves — so
-    // freezing it on the dead id would strand the roster mid-exit.
-    app.background_view = Some(BackgroundView::Details {
-        id: "ghost".to_string(),
-    });
-    let ghost = view_flow_signature(&app, width, height, NO_CAP).expect("the fallback list flows");
-    app.bg_exited("bash_2", Some(0), false);
-    assert_ne!(
-        Some(ghost),
-        view_flow_signature(&app, width, height, NO_CAP),
-        "the fallback list re-signs as its rows change"
-    );
+    for view in [
+        BackgroundView::List { selected: 0 },
+        BackgroundView::List { selected: 5 },
+        BackgroundView::List { selected: 6 }, // the finished ones' row
+        BackgroundView::Earlier { selected: 0 },
+        BackgroundView::Earlier { selected: 1 },
+        BackgroundView::Details {
+            id: "ghost".to_string(),
+        },
+    ] {
+        app.background_view = Some(view.clone());
+        for height in 1..=20u16 {
+            assert!(
+                view_flow(&app, 60, height, NO_CAP).is_none(),
+                "{view:?} at {height} rows"
+            );
+        }
+    }
 }
 
 /// A turn with a `bash` call streaming its output — the strip content the

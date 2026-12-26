@@ -19,15 +19,13 @@
 //! visible at once, Claude-Code style (`docs/tools/permissions.md`).
 //!
 //! Everything that commits mid-turn flushes the in-flight streamed segment
-//! first ([`App::flush_streaming_segment`]), which is what makes a notice slot
+//! first ([`Session::flush_segment`]), which is what makes a notice slot
 //! *after* the text it interrupted in both scrollback and history — the same
 //! ordering trick a tool call uses (invariant 4).
 //!
 //! The alternative to committing is [`Session::toast`]: a one-row,
 //! self-clearing line above the box for confirmations and soft rejections the
 //! user should see but never keep (`docs/screen/toast.md`). It never enters history.
-//!
-//! [`App::flush_streaming_segment`]: alter_zero::app::App::flush_streaming_segment
 
 use std::time::{Duration, Instant};
 
@@ -214,13 +212,7 @@ impl Session<'_> {
         let committing = self.commits_allowed();
         // A notice is no part of an open collapsed group (docs/tools/tool-groups.md).
         self.close_tool_group(committing, width);
-        if let Some(segment) = self.app.flush_streaming_segment()
-            && committing
-        {
-            self.term.insert_before(self.render.finish(&segment, width));
-            self.term.insert_before(vec![Line::default()]);
-            self.render.reset();
-        }
+        self.flush_segment(committing, width);
         record(&mut self.app, text);
         if committing {
             self.term

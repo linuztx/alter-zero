@@ -149,7 +149,7 @@ pub(super) fn settings_view_lines(app: &App, width: u16, height: u16) -> Vec<Lin
     };
     let rows = app.setting_rows();
     let header = picker_header(SETTINGS_TITLE, SETTINGS_SUBTITLE, width);
-    let search = search_line(&picker.query);
+    let search = search_line(&picker.query, width);
     let hint = model_placeholder_row(SETTINGS_HINT, model_meta_color(), width);
     let page = |mut body: Vec<Line<'static>>| {
         body.push(hint.clone());

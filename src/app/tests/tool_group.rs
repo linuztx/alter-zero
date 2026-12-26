@@ -1094,6 +1094,37 @@ fn a_streaming_write_ends_the_group_only_once_its_path_is_no_scratch_work() {
 }
 
 #[test]
+fn a_streaming_write_behind_the_round_s_other_calls_ends_no_group_yet() {
+    // The model asks for a command, a read and a write in one round. The two
+    // ahead of the write have yet to run, and join the group when they do:
+    // closed as soon as the write's path was out, the run went to scrollback
+    // as two lines, and the next resize redrew it as the one it is.
+    let piece = |index: usize, name: &str, arguments: &str| crate::stream::ToolCallFragment {
+        index,
+        name: name.to_string(),
+        arguments: arguments.to_string(),
+    };
+    let project = write_draft_arguments(PROJECT_FILE);
+    let scratch = write_draft_arguments(&pad_file("g.py"));
+    for first in [
+        piece(0, "bash", r#"{"command":"cargo test"}"#),
+        piece(0, "read", r#"{"file_path":"/x/a.rs"}"#),
+        piece(0, "write", &scratch),
+    ] {
+        let mut app = App::new();
+        app.set_path_display(pad_paths());
+        app.begin_stream();
+        app.push_tool_call_fragment(&first);
+        app.push_tool_call_fragment(&piece(1, "write", &project));
+        assert!(!app.draft_ends_group(), "{} goes first", first.name);
+        // The write that ends it is the next round's first call.
+        app.start_tool_batch(&[]);
+        app.push_tool_call_fragment(&piece(0, "write", &project));
+        assert!(app.draft_ends_group(), "and then nothing does");
+    }
+}
+
+#[test]
 fn verbose_output_leaves_a_scratchpad_write_its_own_cell() {
     let mut app = App::new();
     app.set_path_display(pad_paths());

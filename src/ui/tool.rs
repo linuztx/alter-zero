@@ -6,6 +6,7 @@ use super::assistant::expand_code_tabs;
 use super::file_cell::{
     diff_line_color, file_cell_lines, gutter_row, gutter_row_spans, gutter_row_styled, is_diff_tool,
 };
+use super::mcp_view::count_noun;
 use super::theme::*;
 use super::wrap::{WrapMode, cols, truncate_cols, wrap_output, wrap_output_hanging, wrap_verbatim};
 use super::*;
@@ -523,7 +524,7 @@ pub(super) fn more_hint_line(hidden: usize) -> Line<'static> {
     let dim = Style::new().fg(tool_dim_color());
     Line::from(vec![
         Span::styled(TOOL_MORE_PREFIX.to_string(), dim),
-        Span::styled(format!("+{hidden} lines{EXPAND_HINT}"), dim),
+        Span::styled(format!("+{}{EXPAND_HINT}", count_noun(hidden, "line")), dim),
     ])
 }
 
@@ -963,7 +964,7 @@ pub(super) fn running_command_lines(
     // the output fits. A continuation row (index ≥ 1) so it indents under
     // the content column; it is meta, so it stays the dim `result_row`.
     let footer = if hidden > 0 {
-        format!("+{hidden} lines {clock}")
+        format!("+{} {clock}", count_noun(hidden, "line"))
     } else {
         clock
     };

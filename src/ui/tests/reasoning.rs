@@ -34,6 +34,15 @@ fn the_collapsed_line_reads_thought_for_elapsed_tokens_and_the_expand_hint() {
 }
 
 #[test]
+fn a_thought_of_one_token_is_not_plural() {
+    let lines = reasoning_lines(&thought("…", 1, 1), 80);
+    assert_eq!(
+        plain(&lines[0]),
+        "Thought for 1s · 1 token (ctrl+o to expand)"
+    );
+}
+
+#[test]
 fn the_collapsed_line_hides_an_unknown_token_count() {
     // A backend that reported no usage and estimated nothing (an old rollout)
     // keeps the bare shape rather than claiming `· 0 tokens`.

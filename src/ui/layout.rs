@@ -17,8 +17,9 @@ use super::*;
 ///   shell turn — a shell run hides the spinner status entirely, showing its
 ///   elapsed in the `⎿ Running… (Ns)` preview instead, see [`strip_has_status`]
 ///   and `docs/input/shell-command.md`);
-/// - the **preview** (`preview_rows` content rows: a reply whose buffer is
-///   non-empty previews one row; a running backend tool previews its *whole*
+/// - the **preview** (`preview_rows` content rows: a reply previews the rows
+///   scrollback doesn't hold yet, from its first letter on
+///   ([`App::preview_text`]); a running backend tool previews its *whole*
 ///   collapsed cell — the wrapped `● name(args)` header **plus** its `⎿ Running…`
 ///   row, so a long command isn't clipped and the running state is visible; a
 ///   running `!` shell command previews one `⎿ Running… (Ns)` row — see
@@ -57,21 +58,41 @@ pub(super) const fn strip_rows(has_status: bool, preview_rows: u16, hang_rows: u
     preview + status
 }
 
-/// The number of **preview** content rows the streaming strip's content
-/// *wants* for `app` at `width` (0 during the pre-stream pause / when idle, so
-/// the strip drops the preview slot and its gap rather than leaving a stray
-/// blank — codex's behaviour). A running backend tool previews its *whole*
-/// collapsed cell (the wrapped header + `⎿ Running…`) so a long command isn't
-/// clipped live and the running state shows; a running `!` shell command and a
-/// streaming reply preview a single row.
+/// The number of **preview** rows the streaming strip *wants* for `app` at
+/// `width`: its content's (`content_preview_rows`), and never fewer than the
+/// rows held open for the next cell (`held_preview_rows`).
 ///
-/// This is what the content asks for, which on a small terminal is more than
+/// This is what the strip asks for, which on a small terminal is more than
 /// the region can give: the conversation view sizes itself from
 /// [`fitted_preview_rows`] instead, which is this clamped to
 /// [`preview_budget`]. Must match exactly what `preview_lines` builds before
-/// its own trim (they share this walk, so they agree by construction).
+/// its own trim (they share these walks, so they agree by construction).
 #[must_use]
 pub fn preview_rows(app: &App, width: u16) -> u16 {
+    content_preview_rows(app, width).max(held_preview_rows(app))
+}
+
+/// The rows the preview slot keeps open under its content while a turn runs
+/// ([`StripFloor`]), so a cell that settles shorter than it ran leaves the
+/// composer where it was. They are held for the turn's next cell, so there
+/// are none without a status line — the frame that ends the turn lets go of
+/// them whatever the last one held.
+pub(super) fn held_preview_rows(app: &App) -> u16 {
+    if strip_has_status(app) {
+        app.strip_floor()
+    } else {
+        0
+    }
+}
+
+/// The preview rows the strip's **content** fills (0 during the pre-stream
+/// pause, while a reply is only whitespace and when idle, so the strip drops
+/// the preview slot and its gap rather than leaving a stray blank — codex's
+/// behaviour). A running backend tool
+/// previews its *whole* collapsed cell (the wrapped header + `⎿ Running…`) so
+/// a long command isn't clipped live and the running state shows; a running
+/// `!` shell command and a streaming reply preview a single row.
+pub(super) fn content_preview_rows(app: &App, width: u16) -> u16 {
     // Live cells — a running or queued call, a live agent group, a `write`
     // still being generated, the open collapsed group, an open thinking
     // phase, in the main conversation or the viewed agent's — preview whole:
@@ -95,11 +116,7 @@ pub fn preview_rows(app: &App, width: u16) -> u16 {
     // pre-stream pause / idle reserve none. An agent session view previews
     // the *viewed agent's* reply the same way, through the render its
     // commits go through (docs/agents/agent-view-streaming.md).
-    let streaming = match app.viewed_agent() {
-        Some(run) => run.streaming.as_deref(),
-        None => app.streaming_text(),
-    };
-    if streaming.is_some_and(|text| !text.is_empty()) {
+    if app.preview_text().is_some() {
         app.stream_preview_rows()
     } else {
         0
@@ -254,8 +271,8 @@ pub fn hang_rows(app: &App, width: u16) -> u16 {
 }
 
 /// Columns the input field's text occupies: the box spans the full width (no side
-/// borders) minus the prompt/indent that prefixes every text row, minus the
-/// caret's own column ([`text_field_width`]).
+/// borders) minus the prompt/indent that prefixes every text row, minus what
+/// is kept for the caret ([`text_field_width`]).
 fn field_width(width: u16) -> u16 {
     text_field_width(width.saturating_sub(BULLET_WIDTH))
 }
@@ -274,18 +291,63 @@ pub(super) fn caret_gaze(app: &App, width: u16) -> crate::app::Gaze {
     crate::app::Gaze::toward(caret, 0..app.mascot().art_width())
 }
 
-/// The text width of a field painted into `cells` columns: one less, kept for
-/// the caret ([`CURSOR_COLUMN`]). The textarea lets a row fill every column
-/// it is given, and the caret at the end of a full row sits one past it — so
-/// the last cell is spoken for, that seat exists, and a word that would have
-/// landed in it wraps to the next row instead (Claude Code's rule). The
-/// alternative was the text flush against the terminal's edge with the caret
-/// dropped to an empty row below, which read as a newline the user never
-/// typed (`docs/input/textarea.md`). Every field that renders the textarea sizes
-/// itself through here — the composer, the ask modal's entries, Tab's amend
-/// field — so the three cannot disagree.
+/// The text width of a field painted into `cells` columns: two less, the
+/// caret's own ([`CURSOR_COLUMN`]) and an empty one past it ([`FIELD_EDGE`]).
+/// The textarea lets a row fill every column it is given, and the caret at
+/// the end of a full row sits one past it — so that seat exists, it is never
+/// the terminal's last column, and the character that would have taken it
+/// moves to the next row with the caret after it. The alternatives were a
+/// draft run up to the terminal's edge with the caret wedged in the last
+/// cell, and the caret alone on an empty row below a full one, which read as
+/// a newline the user never typed (`docs/input/textarea.md`). Every field
+/// that renders the textarea sizes itself through here — the composer, the
+/// ask modal's entries, Tab's amend field, `/secrets`' form, `/plugins`' add
+/// page — so none can disagree.
 pub(super) fn text_field_width(cells: u16) -> u16 {
-    cells.saturating_sub(CURSOR_COLUMN).max(1)
+    cells.saturating_sub(CURSOR_COLUMN + FIELD_EDGE).max(1)
+}
+
+/// The end of a one-line field's `text` that shows on a row `width` columns
+/// wide, past the `lead` columns of its inset and prompt: all of it while it
+/// fits [`text_field_width`], so the last character typed is always in sight
+/// with the caret in a cell of its own after it. The paint and the caret's
+/// seat read this one slice.
+pub(super) fn field_tail(text: &str, lead: usize, width: u16) -> &str {
+    let lead = u16::try_from(lead).unwrap_or(u16::MAX);
+    let room = usize::from(text_field_width(width.saturating_sub(lead)));
+    let (shown, _) = super::mcp_view::field_window(text, text.len(), room);
+    &text[shown]
+}
+
+/// What a page's text field shows of the draft in it: its rows, and the
+/// caret's `(row, column)` among them.
+pub(super) struct FieldRows {
+    pub(super) rows: Vec<String>,
+    pub(super) caret: (usize, usize),
+}
+
+/// `input` wrapped at `width` in a field at most `max` rows tall: the whole
+/// draft while it fits, else the window the composer keeps over a draft
+/// taller than its box (`docs/input/textarea.md` *A draft taller than its
+/// field*). The rows and the caret come from one place, so a page can't paint
+/// one and seat the other.
+pub(super) fn field_rows(input: &TextArea, width: u16, max: usize) -> FieldRows {
+    let max = max.max(1);
+    let mut rows = input.display_rows(width);
+    let (row, column) = input.cursor_row_col(width);
+    // A page is built at several heights a frame (`ask_build`'s ladder): only
+    // the one that has to scroll may move the window.
+    let first = if rows.len() > max {
+        input.scroll(width, max)
+    } else {
+        0
+    };
+    rows.drain(..first);
+    rows.truncate(max);
+    FieldRows {
+        rows,
+        caret: (row - first, column),
+    }
 }
 
 /// Height of the bottom live region for the current `input` at this terminal
@@ -543,13 +605,14 @@ pub fn permission_height(app: &App, width: u16, term_height: u16) -> Option<u16>
 /// line, the queued messages, the toast) keeps its rows **above** the band,
 /// so opening the manager mid-turn never hides what is executing (the
 /// user-reported fix, `docs/tools/background.md`). The band's own height is the
-/// built line count ([`background_view_lines`]) **at the terminal's real
-/// width** — the details page's Command field wraps, so the count is
-/// width-dependent — the sum clamped to the terminal.
+/// built line count ([`background_view_lines`]) at the terminal's own size —
+/// the details page wraps its command and its output box fits the height — the
+/// sum clamped to the terminal.
 #[must_use]
 pub fn background_view_height(app: &App, width: u16, term_height: u16) -> Option<u16> {
     app.background_view.as_ref()?;
-    let band = u16::try_from(background_view_lines(app, width).len()).unwrap_or(u16::MAX);
+    let band =
+        u16::try_from(background_view_lines(app, width, term_height).len()).unwrap_or(u16::MAX);
     Some(view_height(app, width, band, term_height))
 }
 
@@ -776,15 +839,14 @@ pub(super) struct InputBox {
     pub(super) frame: Rect,
     /// The inner area that holds the text rows (the box minus its two rules).
     pub(super) text: Rect,
-    /// Every wrapped input row's displayed text (always at least one, possibly empty).
-    pub(super) rows: Vec<String>,
-    /// Each row's byte range into the input text (parallel to `rows`) — what
-    /// maps the Ctrl+R search-highlight byte ranges onto row columns.
-    pub(super) row_ranges: Vec<Range<usize>>,
+    /// Every wrapped input row's byte range into the input text (always at
+    /// least one, possibly empty) — what maps the Ctrl+R search-highlight
+    /// byte ranges onto rows.
+    pub(super) rows: Vec<Range<usize>>,
     /// The cursor's wrapped-row index and display column (from the [`TextArea`]).
     cursor_row: usize,
     cursor_col: usize,
-    /// Index of the first wrapped row shown — the window follows the cursor.
+    /// Index of the first wrapped row shown ([`TextArea::scroll`]).
     pub(super) scroll: usize,
 }
 
@@ -814,31 +876,15 @@ pub(super) fn input_box(
     );
     let text = frame.inner(Margin::new(0, 1)); // inset past the top & bottom rules
     let field = field_width(area.width);
-    let rows = input.display_rows(field);
-    let row_ranges = input.wrapped_rows(field);
     let (cursor_row, cursor_col) = input.cursor_row_col(field);
-    let scroll = input_scroll(rows.len(), cursor_row, text.height as usize);
     InputBox {
         frame,
         text,
-        rows,
-        row_ranges,
+        rows: input.wrapped_rows(field),
         cursor_row,
         cursor_col,
-        scroll,
+        scroll: input.scroll(field, usize::from(text.height)),
     }
-}
-
-/// First visible input row so the cursor stays on screen: 0 while the rows fit,
-/// otherwise the window shifts down just enough to keep `cursor_row` visible
-/// (codex's `effective_scroll`, recomputed from the cursor each draw rather than
-/// persisted). Clamped so the last window sits flush with the end.
-fn input_scroll(total: usize, cursor_row: usize, height: usize) -> usize {
-    if height == 0 || total <= height {
-        return 0;
-    }
-    let max = total - height;
-    (cursor_row + 1).saturating_sub(height).min(max)
 }
 
 /// Whether this frame shows a hardware cursor at all.
@@ -1091,9 +1137,14 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     // kitty cursor-trail animation draws every jump it makes.
     if let Some(prompt) = app.permission() {
         let (row, ccol) = if prompt.amend {
-            let field = super::permission_view::amend_field_width(area.width);
-            let (crow, ccol) = app.input.cursor_row_col(field);
-            let rows = app.input.row_count(field) as u16;
+            let field = super::permission_view::amend_field(
+                &app.input,
+                &prompt.request,
+                area.width,
+                area.height,
+            );
+            let (crow, ccol) = field.caret;
+            let rows = field.rows.len() as u16;
             (
                 area.height
                     .saturating_sub(PERMISSION_TAIL_ROWS.saturating_add(rows))
@@ -1152,39 +1203,40 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     let search_line = if let Some(picker) = &app.model_picker {
         Some((
             super::model_view::model_view_lines(picker, area.width, area.height),
-            super::model_view::visible_query(&picker.query, area.width),
+            &picker.query,
         ))
     } else if let Some(picker) = &app.settings_picker {
         Some((
             super::settings_view::settings_view_lines(app, area.width, area.height),
-            picker.query.as_str(),
+            &picker.query,
         ))
     } else if let Some(picker) = &app.mascot_picker {
         Some((
             super::mascot_view::mascot_view_lines(app, area.width, area.height),
-            picker.query.as_str(),
+            &picker.query,
         ))
     } else if let Some(picker) = &app.spinner_picker {
         Some((
             super::spinner_view::spinner_view_lines(app, area.width, area.height),
-            picker.query.as_str(),
+            &picker.query,
         ))
     } else if let Some(picker) = &app.theme_picker {
         Some((
             super::theme_view::theme_view_lines(app, area.width, area.height),
-            picker.query.as_str(),
+            &picker.query,
         ))
     } else {
         app.skills_menu.as_ref().map(|menu| {
             (
                 super::skills_view::skills_view_lines(app, area.width, area.height),
-                super::model_view::visible_query(&menu.query, area.width),
+                &menu.query,
             )
         })
     };
     if let Some((lines, query)) = search_line {
         let rows = u16::try_from(lines.len()).unwrap_or(u16::MAX);
         let [_, body] = view_split(area, rows);
+        let query = super::model_view::visible_query(query, area.width);
         let x = cols(MODEL_INDENT) + cols(MODEL_PROMPT) + cols(query);
         let x = area.x + (x.min(usize::from(area.width.saturating_sub(1))) as u16);
         let search = super::model_view::view_prompt_row(&lines).unwrap_or(0);
@@ -1287,14 +1339,11 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
             // column its builder reports, else the `URL >` paste field.
             let (prompt, x) = match &menu.auth.client {
                 Some(form) => super::mcp_view::client_caret(form, area.width),
-                None => (
-                    super::theme::MCP_AUTH_PROMPT,
-                    cols(MODEL_INDENT)
-                        + cols(super::theme::MCP_AUTH_PROMPT)
-                        + cols(&menu.auth.input).min(usize::from(area.width).saturating_sub(
-                            cols(MODEL_INDENT) + cols(super::theme::MCP_AUTH_PROMPT) + 1,
-                        )),
-                ),
+                None => {
+                    let prompt = super::theme::MCP_AUTH_PROMPT;
+                    let shown = super::mcp_view::shown_redirect(&menu.auth.input, area.width);
+                    (prompt, cols(MODEL_INDENT) + cols(prompt) + cols(shown))
+                }
             };
             let x = area.x + (x.min(usize::from(area.width.saturating_sub(1))) as u16);
             let rows = u16::try_from(lines.len()).unwrap_or(u16::MAX);
@@ -1319,13 +1368,12 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
         let row = anchored_view_row(rows, body, u16::try_from(row).unwrap_or(u16::MAX));
         return (x, view_cursor_y(area, body, row));
     }
-    // The ↓ background manager band has no text entry at all — park the
-    // (shown-once-per-frame) cursor in the band's far corner where it reads
-    // as chrome, not input.
+    // The ↓ background manager: the hidden cursor on its list's highlighted
+    // `❯`, or just past the hint of a shell's details
+    // (docs/tools/background.md).
     if app.background_view.is_some() {
-        let x = area.x + area.width.saturating_sub(1);
-        let y = area.y + area.height.saturating_sub(1);
-        return (x, y);
+        let lines = background_view_lines(app, area.width, area.height);
+        return menu_marker_seat(&lines, area);
     }
     // The inline `/login` flow parks the cursor at the end of its active `❯`
     // line — a list's filter, the masked key field, a server's address — or,
@@ -1349,9 +1397,12 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
             // frame's top, off the code and out of the way of the countdown's
             // redraws.
             KeyStep::Device => (0, DEVICE_CURSOR_ROW),
-            // One mask glyph per key character sits after the prompt.
+            // The mask glyphs the field shows sit after the prompt.
             KeyStep::Key => (
-                onboarding.key_input.chars().count(),
+                cols(&super::login_view::masked(
+                    &onboarding.key_input,
+                    area.width,
+                )),
                 prompt.unwrap_or(DEVICE_CURSOR_ROW),
             ),
             // After what the search line shows: a long query scrolls there.
@@ -1359,14 +1410,14 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
                 let shown = super::model_view::visible_query(&onboarding.query, area.width);
                 (cols(shown), prompt.unwrap_or(DEVICE_CURSOR_ROW))
             }
-            // After what was typed: the address as typed, or one mask glyph
-            // per token character.
+            // After what the field shows: the address as typed, or the
+            // token's mask.
             KeyStep::Server => {
                 let typed = onboarding.server.as_ref().map_or(0, |page| {
                     if page.asks_for_token() {
-                        page.token.chars().count()
+                        cols(&super::login_view::masked(&page.token, area.width))
                     } else {
-                        cols(&page.address)
+                        cols(super::model_view::visible_query(&page.address, area.width))
                     }
                 });
                 (typed, prompt.unwrap_or(DEVICE_CURSOR_ROW))
@@ -1408,7 +1459,8 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
             agent_rows,
         );
         if footer_area.height > 0 && footer_area.width > 0 {
-            let x = (cols(FOOTER_INDENT) + cols(SEARCH_PROMPT) + cols(&search.query))
+            let query = super::footer::shown_search(search, footer_area.width);
+            let x = (cols(FOOTER_INDENT) + cols(SEARCH_PROMPT) + cols(query))
                 .min(usize::from(footer_area.width.saturating_sub(1))) as u16;
             return (footer_area.x.saturating_add(x), footer_area.y);
         }
@@ -1435,7 +1487,10 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
         let y = area.y + area.height.saturating_sub(1);
         return (x, y);
     }
+    // A window too narrow for the prompt, a wide character and the caret's own
+    // column holds the caret at its edge, as every field above does.
     let row = bx.cursor_row.saturating_sub(bx.scroll) as u16;
-    let col = bx.cursor_col as u16;
-    (bx.text.x + BULLET_WIDTH + col, bx.text.y + row)
+    let col = usize::from(BULLET_WIDTH) + bx.cursor_col;
+    let x = bx.text.x + col.min(usize::from(bx.text.width.saturating_sub(1))) as u16;
+    (x, bx.text.y + row)
 }

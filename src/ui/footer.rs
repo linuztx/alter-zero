@@ -6,6 +6,7 @@
 //! See `docs/screen/footer.md`, `docs/screen/toast.md`, `docs/input/queue.md`.
 //! Goal controls and status follow `docs/slash-commands/goal.md`.
 
+use super::layout::field_tail;
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize_middle, ellipsize_path, truncate_cols};
 use super::*;
@@ -254,7 +255,7 @@ impl Occupant<'_> {
     fn line(&self, app: &App, width: u16) -> Line<'static> {
         match self {
             Occupant::GoalEditor => super::goal_view::editor_hint(width),
-            Occupant::Search(search) => search_line(search),
+            Occupant::Search(search) => search_line(search, width),
             Occupant::Shell => shell_mode_line(),
             Occupant::Backtrack => backtrack_hint_line(),
             Occupant::Roster => agent_hint_line(app),
@@ -739,13 +740,23 @@ pub fn shell_mode_line() -> Line<'static> {
     ])
 }
 
-/// The Ctrl+R search's footer-slot line — codex's
+/// What the Ctrl+R line shows of the query at `width`: the end of one too
+/// long for the row ([`field_tail`]). The caret's seat reads it too.
+pub(super) fn shown_search(search: &HistorySearch, width: u16) -> &str {
+    field_tail(
+        &search.query,
+        cols(FOOTER_INDENT) + cols(SEARCH_PROMPT),
+        width,
+    )
+}
+
+/// The Ctrl+R search's footer-slot line at `width` — codex's
 /// `history_search_footer_line`: the dim `reverse-i-search: ` prompt behind
 /// the `FOOTER_INDENT`, the query cyan, then per state the accept/cancel
 /// hints (keys cyan **bold**, labels dim) or the red no-match notice. The
 /// hardware cursor sits at the end of the query ([`cursor_position`]).
 #[must_use]
-pub fn search_line(search: &HistorySearch) -> Line<'static> {
+pub fn search_line(search: &HistorySearch, width: u16) -> Line<'static> {
     let dim = Style::new().fg(footer_color());
     let key = Style::new()
         .fg(search_query_color())
@@ -753,7 +764,10 @@ pub fn search_line(search: &HistorySearch) -> Line<'static> {
     let mut spans = vec![
         Span::raw(FOOTER_INDENT),
         Span::styled(SEARCH_PROMPT, dim),
-        Span::styled(search.query.clone(), Style::new().fg(search_query_color())),
+        Span::styled(
+            shown_search(search, width).to_string(),
+            Style::new().fg(search_query_color()),
+        ),
     ];
     match search.state {
         SearchState::Idle => {}

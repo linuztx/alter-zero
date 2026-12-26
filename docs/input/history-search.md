@@ -111,8 +111,9 @@ so with session info the slot keeps its two rows. `footer_rows` counts the
 search row whenever a search is active (even with no session info injected —
 unlike the model row it must always show), `footer_lines` puts `search_line`
 where `footer_model_line` would go, and `cursor_position` moves the hardware
-cursor to the end of the query in the slot's first row (clamped inside the
-width, codex's `history_search_cursor_pos`). No band can be open during a
+cursor to the end of the query in the slot's first row (codex's
+`history_search_cursor_pos`). A query longer than the row shows its end, where
+the caret is (`ui::layout::field_tail`, `docs/input/textarea.md`). No band can be open during a
 search (opening closes the palette; the band keys never reach the band), so
 the slot is free by construction. Geometry (`live_height`/`live_layout`) is
 untouched: the search row *is* the model row.

@@ -445,7 +445,7 @@ impl App {
     /// underneath — routing it here keeps that draft untouched *and* makes
     /// the key work. No-op if the picker was closed meanwhile. See
     /// `docs/llm/llm.md`.
-    pub fn paste_into_model_filter(&mut self, pasted: &str) {
+    pub(super) fn paste_into_model_filter(&mut self, pasted: &str) {
         let flat = pasted.split_whitespace().collect::<Vec<_>>().join(" ");
         if flat.is_empty() {
             return;

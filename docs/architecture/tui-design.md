@@ -70,6 +70,9 @@ never repainted; only the live region at the bottom is redrawn.
   `ui::menu_rows`, `live::strip_lines`), counted by the builder that paints
   it, so reserved and painted rows agree; the box keeps `LIVE_MIN_HEIGHT` and
   the preview gives way first (`docs/architecture/strip-flow.md`).
+- While a turn runs the strip keeps the rows it has taken (`ui::strip_floor`):
+  what leaves it leaves blanks; the box goes down, never up
+  (`docs/architecture/slow-stream.md`).
 
 ## Tokens
 
@@ -109,7 +112,7 @@ Reach for the role, then for the accessor a sibling already uses.
   for (`✔` green; its word and `◯` dim). A gauge or bar turns amber, then red
   (`USAGE_WARN_PERCENT`, `USAGE_FULL_PERCENT`).
 - **Only a resolution lands as colour, and only on the bullet.** A running
-  bullet is dim and blinks, in the strip alone, at one width
+  bullet is dim and blinks, opening lit, in the strip alone, at one width
   (`docs/rendering/tool-pulse.md`); a message's text keeps its ink whatever
   its bullet says. A toast's failure is the softened `toast_error_color()`,
   a page's is `error_color()`.
@@ -144,7 +147,7 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 | `⏵⏵` | a permission mode follows: `⏵⏵ auto` | `FOOTER_MODE_MARK` |
 | `—` | before a consequence or next step, spaced: `Checkpoints off — {reason}` | |
 | `✓` | the active model, the current level | `MODEL_ACTIVE_MARK` |
-| `✔` `◯` | on and off, configured and not; `✔` done | `LOGIN_CONFIGURED_MARK`, `LOGIN_UNCONFIGURED_MARK` |
+| `✔` `◯` `✘` | on and off, configured and not; `✔` done, `✘` failed or stopped | `LOGIN_CONFIGURED_MARK`, `LOGIN_UNCONFIGURED_MARK`, `PLUGINS_BROKEN_MARK` |
 | `⚠` | caution: `⚠ not trusted` | `HOOKS_UNTRUSTED_BADGE` |
 | `↑` `↓` | rows a window hides (`↑ 3 more above`); in the status line, tokens in and out | `HOOKS_UP_MARKER`, `HOOKS_DOWN_MARKER` |
 | `✻` | a turn is over, dim (`sparkle`'s is lit) | `SUMMARY_MARK` |
@@ -183,12 +186,16 @@ spinners' dots, bars and stars.
   titles and subtitles too); a one-row element is cut with a `…`
   (`wrap::ellipsize`, `wrap::clamp_spans`; a path from its middle, keeping
   its root and name, `wrap::ellipsize_path`, or from its start in a column,
-  `wrap::ellipsize_start`; a branch from its middle, `wrap::ellipsize_middle`),
-  never silently (`truncate_cols`), the `…` against
+  `wrap::ellipsize_start`; a branch or a log line from its middle,
+  `wrap::ellipsize_middle`), never silently (`truncate_cols`), the `…` against
   its word. A row too narrow gives up whole clauses in a fixed order.
 - Assistant markdown wraps with `wrap::wrap_text` (prefix-stable, AGENTS.md
   invariant 2); what a user or a command typed keeps its spaces
-  (`wrap::wrap_output`); a field sizes through `layout::text_field_width`.
+  (`wrap::wrap_output`).
+- **A field keeps its caret in sight**, off the last column
+  (`layout::text_field_width`): one row shows the end being typed
+  (`layout::field_tail`), several scroll (`layout::field_rows`,
+  `docs/input/textarea.md`).
 
 ## Pages
 
@@ -246,13 +253,14 @@ page — is drawn in the composer's place.
 | a picker's frame; a header | `model_view::picker_page`; `model_view::picker_header`, or the title alone, `ui::header::page_title_line` |
 | search line, window, counter | `model_view::search_line`, `model_view::list_window`, `model_view::list_counter_line` |
 | names, their states, the highlighted one described | `model_view::StatusListPage` |
-| a row's marker and name; its detail | `model_view::marked_row_head`; `model_view::model_description_rows`, `model_view::model_wrapped_rows` |
+| a row's marker and name; its detail | `model_view::marked_row_head`, a menu's `model_view::marked_row_head_with`; `model_view::model_description_rows`, `model_view::model_wrapped_rows` |
 | a placeholder; a fitted hint | `model_view::model_placeholder_row`; `model_view::terse_hint_row`, `model_view::spoken_hint_row` |
 | a rule; blocks between rules | `model_view::model_rule`; `model_view::framed_page` |
 | shedding | `model_view::first_page_that_fits`, `model_view::compact_page_with_header`, `model_view::model_overflow_slot` |
 | a preview beside the list | `model_view::PreviewLayout`, `model_view::caption_lines` |
 | a window with no search line | `menu::centered_window` |
 | numbered rows over boxed values | `donate_view::boxed_list_page`, `donate_view::value_box` |
+| a command or its output in a labelled box | `model_view::titled_box` |
 | a numbered answer; a confirmation | `archive_view::answer_line`; `archive_view::confirmation_lines` |
 | painting a framed page, its flow | `view_flow::render_framed_tail`, `view_flow::view_body_skip` |
 | the cursor's seat | `model_view::view_prompt_row`, `layout::menu_marker_seat`, `layout::glyph_seat` |
@@ -267,11 +275,10 @@ page — is drawn in the composer's place.
   `model_view::picker_page` over `picker_header`, the `❯` search line, the
   window, counter, detail and hint. Typing filters. `/skills`, `/login`'s
   lists and `/logout` are one page (`StatusListPage`). Their search field and
-  `/model`'s suggest what to type and scroll with the caret; they and
-  `/settings` match a row's description too. `/model` aligns dim provider
-  tags four spaces past the longest visible id, narrows that gap before
-  cutting an id in the middle, and keeps its capability facts whole as the
-  window shrinks to three.
+  `/model`'s suggest what to type; they and `/settings` match a row's
+  description too. `/model` aligns dim provider tags four spaces past the
+  longest visible id, narrows that gap before cutting an id in the middle,
+  and keeps its capability facts whole as the window shrinks to three.
   **Terminal title** follows **Thread title** in `/settings`
   (`docs/screen/terminal-title.md`).
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
@@ -316,14 +323,16 @@ page — is drawn in the composer's place.
   page flows, commits wait (AGENTS.md invariant 4).
 - A page **sheds rows before it would flow** where its family does
   (`model_view::first_page_that_fits`): the pickers, the boxed and info
-  pages, `/secrets`, `/worktree`, the startup review and the open-elsewhere
+  pages, `/secrets`, `/worktree`, the ↓ manager's lists, the startup review
+  and the open-elsewhere
   notice. A picker's descriptions go to one row, then description, preview
   and counter go and the list becomes `COMPACT_LIST_ROWS` between `↑`/`↓`
   overflow slots (`model_view::compact_page_with_header`), then the header,
   then the `compact_page` ladder (`COMPACT_RUNGS`) down to the search line
   alone — or, on a page with no search line, its title in that seat.
-  `/hooks`, `/mcp`, `/export`, `/archive`, goal replacement and the ↓ manager
-  flow without shedding.
+  `/hooks`, `/mcp`, `/export`, `/archive` and goal replacement
+  flow without shedding; the ↓ manager's details shrink their output box
+  first, and a page that ticks holds its height while it flows.
 - A page that opens on the first frame (the startup review, the
   open-elsewhere notice, the goal resume prompt) never flows — a purge
   rebuild then would wipe the terminal's own scrollback — so it sheds.
@@ -364,7 +373,7 @@ it.
   refreshes `/model`, Ctrl+U updates a plugin); a page without one binds
   letters (`c` copy, `r` refresh, `x` stop) only to what it shows.
 - Esc clears a search first, then goes back one screen, then closes; a modal
-  takes it as no. The ↓ manager's details page closes on Esc and goes back
+  takes it as no. The ↓ manager's pages close on Esc and go back
   on ← (`docs/tools/background.md`).
 - Ctrl+C closes a page rather than quit; the permission prompt takes it as
   Esc. Two quit: the startup review opened at startup, and the
@@ -375,7 +384,7 @@ it.
   meaning: a page passes them on or leaves them inert, never gives them its
   own.
 - A paste follows the keys: a page's field takes it, and a page without one
-  swallows it in its arm of `Session::on_paste`, so it never reaches the
+  swallows it in its arm of `App::on_paste`, so it never reaches the
   hidden draft.
 - The page returns an `Action` for the boundary to run; it starts no work
   itself, and using it mid-turn leaves the turn running.
@@ -387,10 +396,10 @@ sits flush on its output), each opening on its bullet's two columns and
 wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
 - **Messages** (`ui::message_lines`): the user's words as typed on the muted
-  bubble behind `❯`; the reply's markdown behind `●`, a quote in it behind
-  a dim `▎` bar (`docs/rendering/markdown.md`); a system notice behind the
-  accent `●`; a failure behind the red `●`; a `!` command behind the red
-  `!`.
+  bubble behind `❯`; the reply's markdown, once it says something, behind
+  `●`, a quote in it behind a dim `▎` bar (`docs/rendering/markdown.md`); a
+  system notice behind the accent `●`; a failure behind the red `●`; a `!`
+  command behind the red `!`.
 - **Goal cells** (`ui::message_lines`, `docs/slash-commands/goal.md`) use
   the system notice's accent `●` and a bold heading. `Goal set` and
   `Goal updated` hang the literal objective below it in the `⎿`
@@ -475,7 +484,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   row, left out where it would grow the cell or cut its clock
   (`docs/tools/background.md`).
 - The region is never blanked to repaint it: commits ride inside the
-  synchronized frame (`docs/architecture/flicker.md`).
+  synchronized frame and leave the box unwritten
+  (`docs/architecture/flicker.md`).
 
 ## Copy
 
@@ -577,31 +587,24 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
 - Hints: `/skills` and the `/plugins` list join terse words with ` · ` and
   capitalised keys; the permission prompt (`ctrl+e` after `Esc` and `Tab`)
   and the open-elsewhere notice (`r to retry` beside `r retry`) mix two
-  spellings; `MCP_SERVER_HINT` reads `Esc to back`; `/diff` paints its keys
-  in `ai_color()`; ↑/↓'s verb varies (`navigate`, `select`, `move`); the ↓
-  manager's empty list offers keys it doesn't take (`BG_EMPTY_HINTS`).
+  spellings; `/diff` paints its keys in `ai_color()`; ↑/↓'s verb varies
+  (`navigate`, `select`, `move`).
 - Respelled consts that should alias: `WORKTREE_MENU_HINT` repeats
   `EXPORT_HINT`, `WORKTREE_ACTIONS_HINT` repeats
   `LOGIN_PROVIDER_HINT`, `WORKTREE_READING_HINT` repeats `USAGE_HINT_CLOSE`.
 - `/skills`, `/plugins` and `/worktree` paint page errors in
   `toast_error_color()`; the modals use `Color::Reset` for text.
-- The ↓ manager and `/mcp`'s actions don't bold the selected label, and the ↓
-  manager seats its cursor in the far corner.
+- `/mcp`'s actions don't bold the selected label.
 - `/plugins`' removals open on the action, not the safe answer (as codex's
   do; `docs/extensions/plugins.md`).
 - Literals that belong in `theme.rs`: words in `/worktree`, `/resume`, the
   ask modal, `/diff`, `/plugins`' confirm page, `/hooks`' field labels and
-  the permission mode toasts (`src/tui/permission.rs`); box corners in
-  `hooks_view` and `background_view`. Colour outside the palette:
+  the permission mode toasts (`src/tui/permission.rs`). Colour outside the
+  palette:
   `wrap::legible_on` walks to `Color::Rgb` white or black, and
   `OPEN_ELSEWHERE_MARK` is a colour emoji no theme colours.
-- Pastes reach the hidden draft under `/skills`, `/hooks`, the startup
-  review and the ↓ manager, which have no `Session::on_paste` arm; `/resume`
-  gives Ctrl+O (density) and Ctrl+T (a preview) meanings of its own.
-- Silent `truncate_cols` cuts in the modals, `ui::menu` and
-  `background_view`; `wrap::ellipsize` keeps a space before its `…`
-  (`live::composer_rule_label` trims it); `+1 lines` and `1 tokens` are
-  reachable.
+- `/resume` gives Ctrl+O (density) and Ctrl+T (a preview) meanings of its
+  own.
 - Seven copies of the frame's block-join loop wait for
   `model_view::framed_page`, four keyed-hint builders for a shared helper.
 - Terse hints outside the confirmations, `/login` and `/logout` cut on a `…`
@@ -610,8 +613,7 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   period.
 - `/diff` marks its selected file with the quote's `▎` (`DIFF_SELECTED`),
   where a highlighted row takes `❯` or `→`.
-- Comments that lag: `ToolStatus::Running` says blue, `BG_MARKER` calls
-  itself the resume picker's `❯`.
+- Comments that lag: `ToolStatus::Running` says blue.
 
 ## Keeping this page true
 

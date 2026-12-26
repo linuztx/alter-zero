@@ -20,6 +20,7 @@ mod archive_view;
 mod ask_view;
 mod assistant;
 mod background_view;
+mod blink;
 mod classifier_view;
 mod compaction_row;
 mod config_review_view;
@@ -65,6 +66,7 @@ mod sponsor_view;
 mod status;
 mod stream_render;
 mod stream_stress;
+mod strip_floor;
 mod table;
 mod tasks;
 mod theme_view;
@@ -198,8 +200,10 @@ pub(super) fn batch(texts: &[&str]) -> QueuedTurn {
 /// and the strip together must show — with its last line rendered the way
 /// the strip renders a line still growing: a URL running to its end may yet
 /// grow, so it carries a target only if one was interned already
-/// (`docs/rendering/links.md` *A URL still forming*), and a link whose target
-/// is still arriving reads as its label (*A link still forming*).
+/// (`docs/rendering/links.md` *A URL still forming*), a link whose target is
+/// still arriving reads as its label (*A link still forming*), and a marker
+/// still open is closed where the text stands (`docs/rendering/markdown.md`
+/// *A marker still open*).
 pub(super) fn reply_so_far(prefix: &str, width: u16) -> Vec<Line<'static>> {
     let growing = prefix.rsplit('\n').next().unwrap_or_default();
     crate::links::rendering_growing_line(growing, || {
@@ -292,6 +296,62 @@ pub(super) fn status(
 }
 
 // --- render_live (against a plain Buffer) ---
+
+/// Type `line 00`, `line 01`, … into whatever field has the keys: `lines` of
+/// them, the caret left after the last.
+pub(super) fn type_numbered_lines(app: &mut App, lines: usize) {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    for n in 0..lines {
+        if n > 0 {
+            app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT));
+        }
+        for c in format!("line {n:02}").chars() {
+            app.on_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        }
+    }
+}
+
+/// Walk the caret from the last of [`type_numbered_lines`]' `lines` up to the
+/// first and back down, painting the open modal on a `width` × `height`
+/// terminal at every step: the caret stands after the line it is in, on a row
+/// that shows it. `held` sees each screen too.
+pub(super) fn assert_the_caret_walks_its_lines(
+    app: &mut App,
+    width: u16,
+    height: u16,
+    lines: usize,
+    held: impl Fn(&[String]),
+) {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let up = (0..lines).rev();
+    let down = 1..lines;
+    let mut at = lines - 1;
+    for n in up.chain(down) {
+        let key = match n.cmp(&at) {
+            std::cmp::Ordering::Less => Some(KeyCode::Up),
+            std::cmp::Ordering::Greater => Some(KeyCode::Down),
+            std::cmp::Ordering::Equal => None,
+        };
+        if let Some(key) = key {
+            app.on_key(KeyEvent::new(key, KeyModifiers::NONE));
+        }
+        at = n;
+        let region = permission_height(app, width, height)
+            .or_else(|| ask_height(app, width, height))
+            .expect("a modal is open");
+        let area = Rect::new(0, 0, width, region);
+        let mut buf = buffer(area.width, area.height);
+        render_live(area, &mut buf, app);
+        let rows: Vec<String> = (0..area.height).map(|y| row(&buf, y, width)).collect();
+        let (x, y) = cursor_position(area, app);
+        let before: String = rows[usize::from(y)].chars().take(usize::from(x)).collect();
+        assert!(
+            before.ends_with(&format!("line {n:02}")),
+            "{width}×{height}: the caret of line {n} stands at {x}, {y}: {rows:#?}"
+        );
+        held(&rows);
+    }
+}
 
 pub(super) fn buffer(width: u16, height: u16) -> Buffer {
     Buffer::empty(Rect::new(0, 0, width, height))
@@ -592,6 +652,46 @@ pub(super) fn assert_sheds_to_its_search_line(
             hugs(texts.last(), texts.iter().rev().nth(1)),
             "{height} rows: a blank row hugs the bottom rule: {texts:#?}"
         );
+    }
+}
+
+/// A page's one-line field with a long text typed into it, whose last
+/// characters read `end` on screen: at every width the caret stands right
+/// after them in a cell of its own, and the terminal's last column stays
+/// empty past it — the composer's edge (`docs/input/textarea.md` *The edge of
+/// the field*).
+pub(super) fn assert_field_ends_at_its_caret(what: &str, app: &App, end: &str) {
+    for width in [24_u16, 40, 87] {
+        let area = Rect::new(0, 0, width, 40);
+        let mut buf = buffer(width, area.height);
+        render_live(area, &mut buf, app);
+        let (x, y) = cursor_position(area, app);
+        let field = row(&buf, y, width);
+        let before: String = field.chars().take(usize::from(x)).collect();
+        assert!(
+            before.ends_with(end),
+            "{what} at {width}: the caret at {x} is not after {end:?}: {field:?}"
+        );
+        assert!(
+            x + 1 < width,
+            "{what} at {width}: the caret is in the last column: {field:?}"
+        );
+        assert_eq!(
+            field.trim_end(),
+            before,
+            "{what} at {width}: text past the caret"
+        );
+    }
+}
+
+/// A hundred columns of text, more than any width a field is tested at.
+pub(super) const LONG_TEXT: &str = "abcdefghijklmnopqrstuvwxyz0123456789-abcdefghijklmnopqrstuvwxyz0123456789-abcdefghijklmnopqrst-6789";
+
+/// Type `text` a key at a time into whatever has the keys.
+pub(super) fn type_into(app: &mut App, text: &str) {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    for c in text.chars() {
+        app.on_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
     }
 }
 

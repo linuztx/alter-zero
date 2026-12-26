@@ -8,6 +8,7 @@
 //! paints either page. See `docs/tools/permissions.md`.
 
 use super::context_view::{DebugBody, body_width, dim_rows, push_entry, text_rows};
+use super::mcp_view::count_noun;
 use super::theme::*;
 use super::wrap::{cols, ellipsize};
 use super::*;
@@ -157,7 +158,10 @@ pub fn classifier_body(app: &App, width: u16) -> DebugBody {
                 PromptRow::Blank => rows.push(Vec::new()),
                 PromptRow::Text(text) => rows.extend(text_rows(&text, text_width)),
                 PromptRow::Elided(hidden) => rows.extend(dim_rows(
-                    &format!("{CLASSIFIER_PROMPT_MORE_PREFIX}+{hidden} lines"),
+                    &format!(
+                        "{CLASSIFIER_PROMPT_MORE_PREFIX}+{}",
+                        count_noun(hidden, "line")
+                    ),
                     text_width,
                 )),
             }

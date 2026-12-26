@@ -1287,7 +1287,7 @@ impl AgentRun {
         let live = self
             .streaming
             .as_deref()
-            .is_some_and(|text| !text.is_empty())
+            .is_some_and(|text| !text.trim_start().is_empty())
             || self.reasoning.is_some()
             || self.drafts.previews().next().is_some();
         self.streaming = None;
@@ -1453,12 +1453,13 @@ impl AgentRun {
     }
 
     /// Finalise the streamed run of text into the transcript (the
-    /// `flush_streaming_segment` shape) and return it. Its newest paragraph
-    /// stays on the activity row until the next call starts.
+    /// `flush_streaming_segment` shape, which records no blank one) and return
+    /// it. Its newest paragraph stays on the activity row until the next call
+    /// starts.
     fn flush_segment(&mut self) -> Option<String> {
         let text = self.streaming.take()?;
         let paragraph = std::mem::take(&mut self.paragraph);
-        if text.is_empty() {
+        if text.trim().is_empty() {
             return None;
         }
         if let Some(update) = paragraph.head(&text) {
@@ -5508,6 +5509,20 @@ mod tests {
     }
 
     #[test]
+    fn a_blank_run_of_text_leaves_no_message_and_no_result() {
+        // Main parity (`App::finish_stream`): a newline between a thought and
+        // a call, or at the end of a run, is nothing the agent said.
+        let mut run = AgentRun::new("a1", "d", GENERAL_PURPOSE, "p", false);
+        run.apply(&StreamEvent::Chunk("\n  ".into()));
+        run.apply(&StreamEvent::StreamDone);
+        assert_eq!(run.result, None);
+        assert!(matches!(
+            run.history.as_slice(),
+            [HistoryItem::Message(_), HistoryItem::Summary(_)]
+        ));
+    }
+
+    #[test]
     fn every_flush_point_is_declared() {
         // `AgentRun::will_flush_segment` is the boundary's only source of
         // truth for where the session view must finish + reset its
@@ -5801,6 +5816,16 @@ mod tests {
             format!("{AGENT_UPDATE_LABEL}: The whole reply."),
             "the row reads the new attempt from its start"
         );
+    }
+
+    #[test]
+    fn a_retry_over_an_agents_blank_reply_takes_nothing_off_the_screen() {
+        // Main parity: the view shows a reply from its first letter, so no
+        // toast says a blank line was lost.
+        let mut run = AgentRun::new("a1", "d", GENERAL_PURPOSE, "p", false);
+        run.apply(&chunk("\n\n"));
+        assert!(!run.withdraw_attempt().anything());
+        assert_eq!(run.streaming, None);
     }
 
     #[test]

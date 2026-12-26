@@ -1109,7 +1109,7 @@ impl App {
     /// form's focused one, else the `URL >` field (the redirect URL is long —
     /// pasting is the point). A failed page takes none, and neither does a
     /// lookup's.
-    pub fn paste_into_mcp_auth(&mut self, text: &str) -> bool {
+    pub(super) fn paste_into_mcp_auth(&mut self, text: &str) -> bool {
         if let Some(menu) = &mut self.mcp_menu
             && menu.page == McpPage::Auth
             && menu.auth.failed.is_none()

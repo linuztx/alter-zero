@@ -183,6 +183,7 @@ pub mod builtins;
 pub mod checkpoint;
 pub mod cli;
 pub mod clipboard;
+mod columns;
 pub mod compaction;
 pub mod context;
 pub mod context_usage;

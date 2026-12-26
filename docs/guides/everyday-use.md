@@ -226,9 +226,19 @@ hint is hidden. The command keeps running, the agent carries on, and the
 footer counts it as `· 1 shell`.
 
 - **↓** on an empty composer highlights that count, and **Enter** opens the
-  list. Pick a shell to see its latest output as it arrives. Close the
-  details to keep typing without each new line redrawing the prompt.
-  Press **x** in the list or details to stop the shell.
+  list: each shell's command and how long it has been running, with what the
+  highlighted one is for and who started it underneath: you, the main agent
+  or a subagent.
+- Shells that have finished are behind the list's last row,
+  `Earlier in this session (3)`. **Enter** on it shows how each ended:
+  `✔ exit 0`, `✘ exit 101` or `✘ stopped`. The list opens only while a shell
+  is running, so once the last one has finished you can get back to them when
+  the next one starts.
+- **Enter** on a shell shows its whole command and its last ten lines of
+  output, as they arrive while it runs. A line too long for the box keeps its
+  start and its end. **←** goes back to the page before, and **Esc** closes
+  the list so you can keep typing.
+- Press **x** in the list or on a shell's page to stop the shell.
 - When it finishes, a line such as
   `● Background command "Run the dev server" completed (exit code 0)` says so,
   and the agent is told.
@@ -236,7 +246,9 @@ footer counts it as `· 1 shell`.
   `● Background command "Set up the project" is waiting for input` says so,
   and the agent is told so that it can answer. You can't type into it yourself.
 - **Ctrl+B** also sends a running group of subagents to the background.
-- Background shells end when you quit or run `/clear`.
+- Background shells end when you quit or run `/clear`. The list is saved with
+  the conversation, so resuming it brings the finished ones back, with any
+  that were still running when you quit as `✘ stopped`.
 
 ## Answer the agent's questions
 

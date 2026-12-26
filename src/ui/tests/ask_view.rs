@@ -5,6 +5,7 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::super::theme::ask_chip_current_bg;
+use super::super::wrap::cols;
 use super::*;
 use crate::ask::{AskOption, AskQuestion, AskRequest};
 
@@ -20,7 +21,7 @@ fn option(label: &str, desc: &str) -> AskOption {
     }
 }
 
-fn coffee_question() -> AskQuestion {
+pub(super) fn coffee_question() -> AskQuestion {
     AskQuestion {
         question: "What's your favorite way to drink coffee?".to_string(),
         header: "Coffee style".to_string(),
@@ -45,7 +46,7 @@ fn topics_question() -> AskQuestion {
     }
 }
 
-fn preview_question() -> AskQuestion {
+pub(super) fn preview_question() -> AskQuestion {
     AskQuestion {
         question: "Which code style do you prefer?".to_string(),
         header: "Code style".to_string(),
@@ -65,7 +66,7 @@ fn preview_question() -> AskQuestion {
     }
 }
 
-fn open(app: &mut App, questions: Vec<AskQuestion>) {
+pub(super) fn open(app: &mut App, questions: Vec<AskQuestion>) {
     app.open_ask(AskRequest {
         id: "ask_0".to_string(),
         questions,
@@ -333,7 +334,7 @@ fn a_huge_review_answer_previews_capped_with_an_ellipsis() {
     let mut app = App::new();
     open(&mut app, vec![coffee_question(), topics_question()]);
     app.on_key(key(KeyCode::Char('4'))); // the Other entry
-    app.paste_into_ask(&"w".repeat(1400));
+    app.on_paste(&"w".repeat(1400));
     app.on_key(key(KeyCode::Enter)); // accept → advances to topics
     app.on_key(key(KeyCode::Right)); // → Submit page
     assert!(app.ask().unwrap().on_submit_tab());
@@ -487,7 +488,7 @@ fn a_pasted_placeholder_renders_in_the_entry_field() {
     let mut app = App::new();
     open(&mut app, vec![coffee_question()]);
     app.on_key(key(KeyCode::Char('4')));
-    app.paste_into_ask(&"x".repeat(2253));
+    app.on_paste(&"x".repeat(2253));
     let text = all_text(&ask_lines(&app, 80, TALL));
     assert!(
         text.contains("[Pasted Content 2253 chars]"),
@@ -682,6 +683,46 @@ fn a_full_entry_row_keeps_the_caret_inside_the_width() {
     }
 }
 
+#[test]
+fn an_entry_taller_than_the_terminal_scrolls_in_its_field() {
+    // The composer's rule (docs/input/textarea.md *A draft taller than its
+    // field*). The entry used to push the page off the top a row at a time
+    // and take the caret with it: walked up into the rows that had left, it
+    // was parked in the far corner, on the closing rule.
+    let mut app = App::new();
+    open(&mut app, vec![coffee_question()]);
+    app.on_key(key(KeyCode::Char('4'))); // the Other row
+    type_numbered_lines(&mut app, 40);
+    for height in [10, 14, 24, 40] {
+        assert_the_caret_walks_its_lines(&mut app, 80, height, 40, |rows| {
+            assert!(
+                rows.iter().any(|r| r.contains("favorite way to drink")),
+                "{height}: the question went: {rows:#?}"
+            );
+            assert!(
+                rows.iter().any(|r| r.contains("Enter to accept")),
+                "{height}: the hint went: {rows:#?}"
+            );
+        });
+    }
+}
+
+#[test]
+fn notes_taller_than_the_terminal_scroll_in_their_field() {
+    let mut app = App::new();
+    open(&mut app, vec![preview_question()]);
+    app.on_key(key(KeyCode::Char('n')));
+    type_numbered_lines(&mut app, 40);
+    for height in [12, 16, 24, 44] {
+        assert_the_caret_walks_its_lines(&mut app, 90, height, 40, |rows| {
+            assert!(
+                rows.iter().any(|r| r.contains("Enter/Esc to save")),
+                "{height}: the hint went: {rows:#?}"
+            );
+        });
+    }
+}
+
 // ===== The idle timeout's countdown (docs/tools/ask.md) =====
 
 /// The closing rule's countdown chip — the span carrying the label text.
@@ -804,6 +845,51 @@ fn a_rule_too_narrow_for_the_countdown_stays_plain_and_the_height_holds() {
     };
     app.set_ask_remaining(Some(std::time::Duration::from_secs(581)));
     assert_eq!(ask_lines(&app, 80, TALL).len(), wide_before);
+}
+
+#[test]
+fn whatever_a_question_page_cuts_ends_on_the_mark() {
+    // An answer is chosen by its words. A chip, a label, a line of a preview
+    // or a saved answer that just stopped at the edge read as the whole of it.
+    const WORDY: &str = "supercalifragilisticexpialidocious in every single file";
+    let row = |app: &App, needle: &str| {
+        let rows = page_at(app, 44, TALL);
+        let found = rows.iter().find(|row| row.contains(needle));
+        found
+            .unwrap_or_else(|| panic!("{needle}: {rows:#?}"))
+            .clone()
+    };
+
+    let mut app = App::new();
+    let mut question = preview_question();
+    question.options[0].label = WORDY.to_string();
+    question.options[0].preview = Some(WORDY.repeat(2));
+    open(
+        &mut app,
+        vec![question, coffee_question(), topics_question()],
+    );
+    let chips = row(&app, "Code style");
+    assert!(chips.ends_with('…'), "the chips: {chips}");
+    assert!(cols(&chips) <= 44, "the chips: {chips}");
+    let label = row(&app, "1. ");
+    let label = label.split(['┌', '│']).next().unwrap().trim_end();
+    assert!(label.ends_with('…'), "a label beside the panel: {label}");
+    let preview = row(&app, "│ super");
+    assert!(preview.ends_with("… │"), "a preview's line: {preview}");
+
+    app.on_key(key(KeyCode::Char('n')));
+    app.on_paste(WORDY);
+    app.on_key(key(KeyCode::Enter));
+    let notes = row(&app, "Notes: ");
+    assert!(notes.ends_with('…'), "the saved note: {notes}");
+
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Char('4')));
+    app.on_paste(WORDY);
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Left));
+    let answer = row(&app, "4. ");
+    assert!(answer.ends_with("… ✔"), "the saved answer: {answer}");
 }
 
 // ===== A terminal too short for the whole page (docs/tools/ask.md) =====

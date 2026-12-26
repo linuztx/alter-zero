@@ -714,6 +714,8 @@ impl<'t> Session<'t> {
             models,
             render: ui::StreamRender::new(),
             agent_render: ui::StreamRender::new(),
+            strip_floor: ui::StripFloor::default(),
+            blink: ui::BulletBlink::default(),
             transcript: ui::TranscriptCache::new(),
             transcript_worker,
             transcript_rx,
@@ -1369,8 +1371,9 @@ impl<'t> Session<'t> {
             self.abandon_inflight();
         }
         // The quit arms break before the loop-bottom sync — catch the last
-        // change.
+        // change, and what the sweep of the shells below will end.
         self.sync_rollout();
+        self.record_stopped_shells();
         // …and let the conversation go, its last record written: another
         // alter-zero's R takes it now, not after the hooks and teardown below
         // (docs/sessions/session-lock.md).

@@ -432,7 +432,7 @@ between models with different capabilities.
   `Action::SelectModel { provider, id }`, `Esc` clears the query then closes,
   `Ctrl+C` closes, `Ctrl+R` refreshes every list (`Action::RefreshModels`,
   `docs/llm/model-cache.md`). A **bracketed paste** extends the filter too
-  (`App::paste_into_model_filter`, routed from the loop's `Event::Paste` arm):
+  (`App::paste_into_model_filter`, through `App::on_paste`):
   a model id is copied from a provider's dashboard far more often than it is
   typed. It was previously swallowed outright — dropped to keep it out of the
   composer draft underneath the picker, which left the key doing nothing at

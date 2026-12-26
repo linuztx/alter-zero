@@ -25,14 +25,9 @@ pub(super) fn scanned_lines() -> u64 {
     SCANNED_LINES.with(std::cell::Cell::get)
 }
 
-/// Display width of `s` in terminal columns.
-///
-/// All width math in this module goes through this instead of `chars().count()`:
-/// CJK and many emoji are two columns wide and combining marks are zero, so a
-/// raw char count would wrap and pad non-ASCII text incorrectly.
-pub(super) fn cols(s: &str) -> usize {
-    s.width()
-}
+/// The columns `s` is painted into. All width math in this module goes
+/// through this instead of `chars().count()`.
+pub(super) use crate::columns::cols;
 
 /// Greedy word-wrap `text` to `width` columns.
 ///
@@ -482,7 +477,7 @@ pub(super) fn lerp_color(a: Color, b: Color, t: f32) -> Color {
 /// Clamp a run of spans to `width` display columns, appending a dim `…` when
 /// they overflow — the header metadata rows, and a footer row too narrow
 /// for even what it pins ([`footer_model_line`]). Preserves each kept span's
-/// style.
+/// style, and puts the `…` against the last word kept, as [`ellipsize`] does.
 pub(super) fn clamp_spans(spans: Vec<Span<'static>>, width: usize) -> Line<'static> {
     let total: usize = spans.iter().map(|s| cols(&s.content)).sum();
     if total <= width {
@@ -504,6 +499,17 @@ pub(super) fn clamp_spans(spans: Vec<Span<'static>>, width: usize) -> Line<'stat
             break;
         }
     }
+    if out.iter().any(|span| !span.content.trim().is_empty()) {
+        while out
+            .last()
+            .is_some_and(|span| span.content.trim().is_empty())
+        {
+            out.pop();
+        }
+        if let Some(last) = out.last_mut() {
+            last.content = last.content.trim_end().to_string().into();
+        }
+    }
     out.push(Span::styled(
         STATUS_ELLIPSIS.to_string(),
         Style::new().fg(header_meta_color()),
@@ -513,8 +519,9 @@ pub(super) fn clamp_spans(spans: Vec<Span<'static>>, width: usize) -> Line<'stat
 
 /// `text` cut to `max` display columns with a trailing `…` when anything was
 /// cut — the **honest** [`truncate_cols`]: a row that had to lose text says
-/// so in its last column instead of just ending, so a clipped path, command,
-/// name, or description is never mistaken for the whole thing. The shared
+/// so where it ends instead of just ending, so a clipped path, command,
+/// name, or description is never mistaken for the whole thing. The `…` sits
+/// against the last word kept, never after a space of its own. The shared
 /// primitive every single-row truncation in the inline views routes through
 /// (wrapping is preferred where the page's height is content-driven —
 /// `docs/architecture/view-flow.md`; this is the floor for the rows that must stay one
@@ -525,7 +532,10 @@ pub(super) fn ellipsize(text: &str, max: usize) -> String {
     } else if max == 0 {
         String::new()
     } else {
-        format!("{}…", truncate_cols(text, max - 1))
+        let kept = truncate_cols(text, max - 1);
+        let word = kept.trim_end();
+        // Cut inside its own indent, a row keeps that much of it.
+        format!("{}…", if word.is_empty() { &kept } else { word })
     }
 }
 

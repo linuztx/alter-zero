@@ -130,7 +130,13 @@ park until the user decides.
   `Notes: press n to add notes` line first (the key hint still offers `n`;
   typed notes and the open field stay on every page), then cuts the panel
   to the option column's height, then drops the chip strip. The review page
-  keeps its one shape, its choices already at the bottom. A page taller
+  keeps its one shape, its choices already at the bottom. The text being
+  typed gives way last: an entry too tall for the smallest page keeps the
+  rows that page leaves it and scrolls inside them, the window the composer
+  keeps over a long draft (`ui::layout::field_rows`, `docs/input/textarea.md`
+  *A draft taller than its field*). It used to push the page off the top a
+  row at a time, the question first, and ↑ into the rows that had left
+  parked the caret in the far corner, on the closing rule. A page taller
   than even the last of those is a framed view like the rest: the paint
   **bottom-anchors** — the options, the hints and the closing rule stay on
   screen — and the skipped top (the chip strip, the question, the first
@@ -145,7 +151,9 @@ park until the user decides.
   unanswered `☐`, the Submit tab `✔`, and lights the **current** chip on the
   cyan selection background. A question with option previews renders
   side-by-side: options left, the focused option's preview in a bordered
-  panel right, the `Notes: …` line beneath it. The hardware cursor hides on
+  panel right, the `Notes: …` line beneath it. Whatever a row there has no
+  room for (a label beside the panel, a line of the preview, a saved answer or
+  note, the chips) is cut on a `…`. The hardware cursor hides on
   the option menu (`ui::cursor_visible`, the permission rule) **while its
   seat tracks the highlighted `❯` row at the option text's column** — the
   permission prompt's seat, recorded by the builder with the rows so the two

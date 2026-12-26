@@ -13,6 +13,7 @@ use crate::hooks::{HookReport, HookSaid};
 
 use super::assistant::expand_code_tabs;
 use super::file_cell::gutter_row;
+use super::mcp_view::count_noun;
 use super::theme::*;
 use super::wrap::{cols, wrap_output};
 use super::*;
@@ -148,7 +149,7 @@ fn fold_line(hidden: usize) -> Line<'static> {
     let dim = Style::new().fg(tool_dim_color());
     Line::from(vec![
         Span::styled(TOOL_MORE_PREFIX.to_string(), dim),
-        Span::styled(format!("+{hidden} lines"), dim),
+        Span::styled(format!("+{}", count_noun(hidden, "line")), dim),
     ])
 }
 

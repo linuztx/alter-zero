@@ -203,7 +203,7 @@ impl App {
     }
 
     /// Bracketed paste belongs only to the filename search, never the composer.
-    pub fn paste_into_diff_search(&mut self, text: &str) {
+    pub(super) fn paste_into_diff_search(&mut self, text: &str) {
         if let Some(review) = self.diff_review.as_mut().filter(|review| review.searching) {
             review
                 .query

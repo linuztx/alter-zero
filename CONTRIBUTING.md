@@ -260,8 +260,8 @@ The ones that come up in review:
   new role on `Palette`, filled in *every* theme table, plus its accessor. Never
   write a literal `Color::Rgb` outside `palette.rs` — a literal is a colour that
   ignores the theme.
-- **All width math goes through `cols()`** (display columns via `unicode-width`),
-  never `chars().count()`. A wide glyph also owns blank shadow cells, so every
+- **All width math goes through `cols()`** (the columns a string is painted
+  into, `src/columns.rs`), never `chars().count()` or `str::width`. A wide glyph also owns blank shadow cells, so every
   paint that hands cells to the backend goes through `term::visible_cells`; miss
   one and the bug lives on in that view alone.
 - **The input line is a `textarea::TextArea`, not a `String`.** Route editing

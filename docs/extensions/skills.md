@@ -919,10 +919,11 @@ discovered skills' names and Tab/Enter insert the `$<name>` mention.
 ## Turning one skill off: the `/skills` menu
 
 `/skills` replaces the composer with a searchable list of the skills discovered
-for the current directory. Typing filters names and descriptions. Up and Down
-move the selection. Enter or Space toggles the selected skill immediately and
-keeps the menu open. Esc clears a search and closes the menu when the field is
-empty. The footer shows the actions available with the current results.
+for the current directory. Typing or pasting filters names and descriptions. Up
+and Down move the selection. Enter or Space toggles the selected skill
+immediately and keeps the menu open. Esc clears a search and closes the menu
+when the field is empty. The footer shows the actions available with the current
+results.
 
 The whole page shows up to five skills. A `→` marks the selection, and the
 counter below the names gives its position among the search results. The

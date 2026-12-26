@@ -51,6 +51,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use ratatui::crossterm::event::Event;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio_stream::StreamExt;
 
@@ -120,6 +121,11 @@ pub(crate) async fn run(
 /// Run `session`'s loop until it ends: `None` for a quit, or the session a
 /// `/worktree` switch asked for.
 async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
+    // A resize from while the app was starting, before the EventStream was
+    // there to hear it: answered as any other.
+    if let Some((width, height)) = session.term.unheard_resize() {
+        session.on_terminal_event(Event::Resize(width, height))?;
+    }
     // Keys typed while `InlineViewport::init`'s startup read waited on the
     // terminal: that read took them in, so they go first — through the same
     // handler, and ahead of anything the EventStream reads (`term::query`).

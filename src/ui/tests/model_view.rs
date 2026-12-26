@@ -1010,7 +1010,7 @@ fn a_tiny_terminal_keeps_the_model_search_line() {
     let mut app = App::new();
     app.open_model_picker("vendor/model-00");
     app.set_models(picker.models);
-    app.paste_into_model_filter("vendor");
+    app.on_paste("vendor");
     for height in 1..=10 {
         let page = page_at(app.model_picker.as_ref().expect("open"), 70, height);
         assert_caret_on_search_line(&app, &page, 70, "vendor");
@@ -1337,7 +1337,7 @@ fn model_search_explains_the_filter_and_keeps_the_end_of_a_paste_at_the_caret() 
     assert_eq!(x, 4);
     assert_eq!(buf[(x, y)].fg, model_meta_color());
 
-    app.paste_into_model_filter("too-long界界界");
+    app.on_paste("too-long界界界");
     let picker = app.model_picker.as_ref().unwrap();
     let page = page_at(picker, 10, 12);
     assert_caret_on_search_line(&app, &page, 10, "界界");

@@ -160,6 +160,13 @@ pub(crate) struct Session<'t> {
     /// The same, for an open agent session view's own transcript
     /// (`docs/agents/agent-tool.md`).
     agent_render: ui::StreamRender,
+    /// The rows the last frame's streaming strip stood at, which the next one
+    /// keeps so the composer never rises mid-turn
+    /// (`docs/architecture/slow-stream.md`).
+    strip_floor: ui::StripFloor,
+    /// Which live cells blinked in the last frame, so a cell that opens does
+    /// it on a lit bullet (`docs/rendering/tool-pulse.md`).
+    blink: ui::BulletBlink,
     /// The Ctrl+O overlay's incrementally-built transcript, retained across
     /// closes and warmed at the loop bottom so it never opens cold
     /// (`docs/rendering/tool-view-performance.md`).
@@ -187,8 +194,8 @@ pub(crate) struct Session<'t> {
     /// questions unanswered on [`Self::ask`] when it runs out — on this
     /// thread, so an answer and the expiry can never race.
     ask_timer: alter_zero::ask::AskTimer,
-    /// When each background shell started, so the manager's Runtime ticks
-    /// (`docs/tools/background.md`).
+    /// When each background shell's command started, so the manager's
+    /// runtimes tick (`docs/tools/background.md`).
     bg_clocks: HashMap<String, Instant>,
     /// When each running subagent started, so the roster's elapsed ticks.
     agent_clocks: HashMap<String, Instant>,

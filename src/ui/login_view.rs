@@ -20,13 +20,14 @@ use super::model_view::{
     RowStatus, StatusColumns, StatusListPage, StatusRow, compact_page, first_page_that_fits,
     framed_page, list_window, model_linked_rows, model_placeholder_row, model_rule,
     model_wrapped_rows, picker_header, search_field, spoken_hint_row, terse_hint_row,
+    visible_query,
 };
 use super::theme::*;
-use super::wrap::{cols, ellipsize, truncate_cols};
+use super::wrap::{cols, ellipsize, spans_cols};
 use super::*;
 
-/// The `/login` `>` line: the cyan prompt then `text` (the current step's
-/// filter, or the masked key). Shared shape with the `/model` search line.
+/// A `/login` field's `❯` line: the prompt then `text` (the masked key, a
+/// server's address or token), in the search line's shape.
 fn login_prompt_line(text: Line<'static>) -> Line<'static> {
     let Line { mut spans, .. } = text;
     let mut out = vec![
@@ -208,9 +209,16 @@ pub(super) fn login_key_prompt(name: &str) -> String {
     }
 }
 
-/// The `/login` key field: the secret rendered as [`LOGIN_MASK_CHAR`] dots
-/// (one per character, truncated to width) over a dim placeholder when empty
-/// — the plaintext key never touches the screen.
+/// A secret as its `❯` field shows it: a [`LOGIN_MASK_CHAR`] per character,
+/// as many as the row holds beside the caret ([`visible_query`]) — a key is
+/// longer than most terminals are wide.
+pub(super) fn masked(secret: &str, width: u16) -> String {
+    let dots = LOGIN_MASK_CHAR.to_string().repeat(secret.chars().count());
+    visible_query(&dots, width).to_string()
+}
+
+/// The `/login` key field: the secret [`masked`], or a dim placeholder when
+/// empty — the plaintext key never touches the screen.
 fn login_key_field(onboarding: &KeyOnboarding, width: u16) -> Line<'static> {
     let room = (width as usize)
         .saturating_sub(cols(MODEL_INDENT) + cols(MODEL_PROMPT))
@@ -221,11 +229,8 @@ fn login_key_field(onboarding: &KeyOnboarding, width: u16) -> Line<'static> {
             Style::new().fg(model_meta_color()),
         )
     } else {
-        let dots: String = (0..onboarding.key_input.chars().count())
-            .map(|_| LOGIN_MASK_CHAR)
-            .collect();
         Span::styled(
-            truncate_cols(&dots, room),
+            masked(&onboarding.key_input, width),
             Style::new().fg(model_id_color()),
         )
     };
@@ -382,7 +387,7 @@ fn answer_rows(answers: &[Answer], selected: usize, width: u16) -> Vec<Line<'sta
     let whole = widest(&|answer| answer.status.as_ref().map_or(0, RowStatus::cols));
     let mark = widest(&|answer| answer.status.as_ref().map_or(0, |s| cols(s.mark)));
     // What is left of a row past its marker, its number and the labels.
-    let head = answer_line(0, "", false, width).width();
+    let head = spans_cols(&answer_line(0, "", false, width).spans);
     let room = usize::from(width).saturating_sub(head + label);
     let form = if room >= SETTINGS_VALUE_GAP + whole {
         Some((SETTINGS_VALUE_GAP, true))
@@ -647,13 +652,10 @@ fn server_field(choice: &LocalChoice, page: &ServerPage, width: u16) -> Line<'st
         if page.token.is_empty() {
             Span::styled(ellipsize(LOGIN_TOKEN_PLACEHOLDER, room), placeholder)
         } else {
-            let dots: String = (0..page.token.chars().count())
-                .map(|_| LOGIN_MASK_CHAR)
-                .collect();
-            Span::styled(truncate_cols(&dots, room), typed)
+            Span::styled(masked(&page.token, width), typed)
         }
     } else if !page.address.is_empty() {
-        Span::styled(truncate_cols(&page.address, room), typed)
+        Span::styled(visible_query(&page.address, width).to_string(), typed)
     } else if choice.host_env.is_none() {
         Span::styled(ellipsize(&choice.host, room), typed)
     } else {

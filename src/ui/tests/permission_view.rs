@@ -12,7 +12,7 @@ use super::*;
 use crate::permission::{PermissionKind, PermissionRequest};
 use crate::stream::{AgentSpec, ToolCallSummary};
 
-fn request(kind: PermissionKind, target: &str, body: &str) -> PermissionRequest {
+pub(super) fn request(kind: PermissionKind, target: &str, body: &str) -> PermissionRequest {
     PermissionRequest {
         id: "perm_0".to_string(),
         kind,
@@ -26,7 +26,7 @@ fn request(kind: PermissionKind, target: &str, body: &str) -> PermissionRequest 
 }
 
 /// An app with `request` open, ready to render.
-fn app_with(request: PermissionRequest) -> App {
+pub(super) fn app_with(request: PermissionRequest) -> App {
     let mut app = App::new();
     app.open_permission(request);
     app
@@ -1552,6 +1552,106 @@ fn a_full_amend_row_keeps_the_caret_inside_the_width() {
         let (x, _) = cursor_position(area, &app);
         assert!(x < 70, "{n} chars: the caret sits at column {x}");
     }
+}
+
+#[test]
+fn feedback_taller_than_the_terminal_scrolls_in_its_field() {
+    // The composer's rule (docs/input/textarea.md *A draft taller than its
+    // field*): the caret stands where the next key lands, in sight, with the
+    // question above it and the hint below. The seat used to be counted from
+    // the field's first row, which the paint had pushed off the top.
+    let mut app = app_with(request(PermissionKind::Write, "hello.py", WRITE_BODY));
+    app.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    type_numbered_lines(&mut app, 40);
+    for height in [7, 10, 24, 38] {
+        assert_the_caret_walks_its_lines(&mut app, 70, height, 40, |rows| {
+            assert!(
+                rows.iter().any(|r| r.contains("Do you want to")),
+                "{height}: the question went: {rows:#?}"
+            );
+            assert!(
+                rows.iter().any(|r| r.contains("Enter to reject")),
+                "{height}: the hint went: {rows:#?}"
+            );
+        });
+    }
+}
+
+/// A path whose name is past the edge of a narrow prompt.
+const DEEP_PATH: &str =
+    "/srv/projects/a-long-way-down/the/tree/what-the-name-says-it-does-to-you.sh";
+
+/// `rows` joined back into the text they were wrapped from.
+fn unwrapped(rows: &[String]) -> String {
+    rows.iter().map(|row| row.trim()).collect()
+}
+
+#[test]
+fn a_file_prompt_shows_the_whole_path_it_asks_about() {
+    // Which file is the question. Cut at the width, the path stopped short of
+    // its own name, and so did the question, with nothing to say so.
+    for kind in [PermissionKind::Write, PermissionKind::Edit] {
+        let app = app_with(request(kind, DEEP_PATH, WRITE_BODY));
+        for width in [30, 40, 60, 78] {
+            let rows = rows(&app, width, 60);
+            assert!(
+                rows.iter().all(|row| cols(row) <= usize::from(width)),
+                "{width}: {rows:#?}"
+            );
+            assert!(unwrapped(&rows).contains(DEEP_PATH), "{width}: {rows:#?}");
+            let asks = rows.iter().position(|row| row.contains("Do you want"));
+            let first = rows.iter().position(|row| row.contains("1. Yes"));
+            let question = unwrapped(&rows[asks.unwrap()..first.unwrap()]);
+            assert!(
+                question.ends_with("what-the-name-says-it-does-to-you.sh?"),
+                "{width}: {rows:#?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_question_of_several_rows_keeps_its_place_over_the_feedback() {
+    let mut app = app_with(request(PermissionKind::Write, DEEP_PATH, WRITE_BODY));
+    app.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    type_numbered_lines(&mut app, 40);
+    for height in [9, 12, 24] {
+        assert_the_caret_walks_its_lines(&mut app, 30, height, 40, |rows| {
+            let shown = unwrapped(rows);
+            assert!(
+                shown.contains("Do you want to create") && shown.contains("does-to-you.sh?"),
+                "{height}: the question went: {rows:#?}"
+            );
+        });
+    }
+}
+
+#[test]
+fn a_path_past_reading_keeps_its_root_and_its_name() {
+    // A file system takes a path of thousands of characters. Whole, it would
+    // be a page of its own over the body.
+    let path = format!("/srv/{}/the-name.sh", "deeper/".repeat(300));
+    let app = app_with(request(PermissionKind::Write, &path, WRITE_BODY));
+    let rows = rows(&app, 40, 60);
+    let title = rows.iter().position(|row| row.contains("Create file"));
+    let body = rows.iter().position(|row| row.contains('╌'));
+    let target = &rows[title.unwrap() + 1..body.unwrap()];
+    assert!(target.len() <= PERMISSION_OPTION_MAX_ROWS, "{target:#?}");
+    let shown = unwrapped(target);
+    assert!(
+        shown.starts_with("/srv/") && shown.contains('…') && shown.ends_with("/the-name.sh"),
+        "{target:#?}"
+    );
+}
+
+#[test]
+fn a_prompt_says_where_it_cut_a_line() {
+    let mut asked = request(PermissionKind::Bash, "ls", "");
+    asked.agent = Some("a-type-with-a-long-name".into());
+    let rows = rows(&app_with(asked), 24, 60);
+    let title = rows.iter().find(|row| row.contains(" · from")).unwrap();
+    assert!(title.trim_end().ends_with('…'), "{rows:#?}");
+    assert!(cols(title) <= 24, "{rows:#?}");
 }
 
 #[test]

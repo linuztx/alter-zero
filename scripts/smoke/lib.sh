@@ -147,6 +147,10 @@ smoke_sanitize_env() {
 	# launches (28, 169), so a suite run from an SSH login or inside screen
 	# copies the way a run from a desktop does.
 	unset SSH_CONNECTION SSH_CLIENT SSH_TTY STY
+	# In Zellij the app scrolls its whole screen for every line it commits
+	# (docs/architecture/flicker.md), and a tmux server started there hands
+	# the variable on to panes that Zellij never sees.
+	unset ZELLIJ
 	# Telemetry (docs/distribution/telemetry.md) is opt-out and pings a real collector once
 	# a day per config home — off for the suite, both exported (the tmux
 	# server inherits it) and spelled out in every launch string.

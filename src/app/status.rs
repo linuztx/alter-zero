@@ -463,6 +463,21 @@ impl App {
     pub const fn pulse(&self) -> Duration {
         self.pulse
     }
+
+    /// Start the live bullets' blink over at the frame clock's current
+    /// reading: they are lit now, and for half a period
+    /// (`ui::BulletBlink`, `docs/rendering/tool-pulse.md` *A cell opens lit*).
+    pub fn restart_blink(&mut self) {
+        self.blink_since = self.pulse;
+    }
+
+    /// The phase the live bullets blink on: how long the blink has run since
+    /// it last started over ([`restart_blink`](App::restart_blink)), and the
+    /// frame clock itself until it has.
+    #[must_use]
+    pub fn blink(&self) -> Duration {
+        self.pulse.saturating_sub(self.blink_since)
+    }
     /// The running command's elapsed **as the Ctrl+B hint's gate** — the
     /// injected [`command_elapsed`](App::command_elapsed), or `None` wherever
     /// the `(ctrl+b to run in background)` hint it delays must not show.
@@ -543,12 +558,27 @@ impl App {
         self.stream_preview_rows = rows;
     }
     /// The boundary-injected streaming-preview row count (see
-    /// [`set_stream_preview_rows`]; 0 until a draw injects one — consumers
-    /// floor at 1, the single-row preview).
+    /// [`set_stream_preview_rows`]). A turn starts it at 1, the single-row
+    /// preview; a draw that finds no room for the slot injects 0.
     ///
     /// [`set_stream_preview_rows`]: App::set_stream_preview_rows
     #[must_use]
     pub const fn stream_preview_rows(&self) -> u16 {
         self.stream_preview_rows
+    }
+
+    /// Record how many rows the strip's preview slot must keep open for the
+    /// frame about to be drawn (`ui::StripFloor::settle`): the rows a cell
+    /// that just settled gave back, held blank so the composer does not rise
+    /// (`docs/architecture/slow-stream.md`).
+    pub fn set_strip_floor(&mut self, rows: u16) {
+        self.strip_floor = rows;
+    }
+
+    /// The rows the preview slot keeps open, as last injected by
+    /// [`set_strip_floor`](Self::set_strip_floor); 0 until a frame holds any.
+    #[must_use]
+    pub const fn strip_floor(&self) -> u16 {
+        self.strip_floor
     }
 }

@@ -62,7 +62,11 @@ release before replacing the running copy and its short name in place
     to interrupt)`, a
     codex/Claude-Code-style indicator (see *Status indicator* below) — then
     another blank gap row so the status clears the box's top rule. Idle, that
-    strip collapses and the box sits directly under the chat.
+    strip collapses and the box sits directly under the chat. While the turn
+    runs the box only ever goes down: a cell that settles shorter than it ran
+    leaves its rows to the strip until something else takes them
+    (`ui::StripFloor`, `docs/architecture/slow-stream.md` *The strip never
+    gives the composer's rows back*).
 - Type a message, press **Enter** to send. The user message is flushed to
   scrollback, then the dummy AI streams a reply.
 - **Streaming → scrollback, line by line.** As the reply grows, each wrapped
@@ -123,16 +127,24 @@ release before replacing the running copy and its short name in place
   only computed `Duration`s (`App::set_status_times`; the same value drives the
   displayed seconds and both animation phases). See `docs/screen/status-indicator.md`.
 - **Responsive:** every draw re-wraps to the current terminal width, measured in
-  **display columns** (`unicode-width`) so CJK/emoji wrap and pad correctly.
+  **display columns**, the cells ratatui paints the text into
+  (`columns::cols`), so CJK, emoji, Arabic and a draft's tabs all wrap and pad
+  correctly.
 - **Growing input box.** The input field is multi-line and grows downward as the
   text wraps (or as explicit newlines are added with **Ctrl+J / Alt+Enter /
   Shift+Enter** — `docs/input/shift-enter.md`), so a long message is never lost off the
-  right edge. The live region height is
+  right edge. A row's text ends two columns short of the terminal's: one for
+  the caret after it and one that stays blank, so the caret never sits in the
+  last column and the character that fills the row brings it to the next one
+  (`docs/input/textarea.md` *The edge of the field*). The live region height is
   therefore dynamic: `LIVE_MIN_HEIGHT` (a one-row box, no preview strip) at rest,
   growing one row per wrapped input line up to the terminal height (plus a preview
-  + gap row while a reply streams), after which the box scrolls internally to keep
-  the cursor's wrapped row in view (`ui::input_scroll` follows the cursor,
-  wherever the textarea has it). The box is
+  + gap row while a reply streams), after which the box scrolls internally: its
+  window stays put and moves only as far as it takes to keep the cursor's row in
+  view (`TextArea::scroll`; `docs/input/textarea.md` *A draft taller than its
+  field*). A page's own text field scrolls the same way, and a one-line field
+  shows the end being typed (`ui::layout`'s `field_rows` and `field_tail`). The
+  box is
   **content-anchored** like Claude Code / codex — its top stays put and it grows
   *downward*, only scrolling the chat up once it reaches the screen bottom (never
   jumping to the bottom). Geometry is pure (`ui::live_height`, `ui::repin`) and
@@ -147,10 +159,9 @@ release before replacing the running copy and its short name in place
   insert viewport into the new screen; we follow it). So `App` retains a
   `history` of finished messages and, on **any** dimension change,
   `term::resized` re-clamps the tracked viewport inside the new screen and the
-  loop repaints from history: the viewport is seated at the top and the tail
-  that fits above the live region is rewritten in place — re-wrapped to the new
-  width, wider or narrower (`term::reflow`). Lines that had already scrolled
-  into the terminal's own scrollback keep their original wrapping. Guarded by
+  loop rebuilds from history: the screen and its scrollback are purged and the
+  conversation written again, a reply still streaming included, re-wrapped to
+  the new width, wider or narrower (`term::reflow`). Guarded by
   `smoke.sh` Phase 17 (a height-only shrink, a grow back, and a mid-stream
   shrink must each leave exactly one input box with the conversation tail in
   view).
@@ -1226,13 +1237,13 @@ logic is unit-testable without a real terminal.
 | `markdown.rs` | The **pure markdown parser for assistant replies** (`docs/rendering/markdown.md`): `BlockScanner` (the incremental fence/indented-code state machine; `parse_blocks` its test-only batch twin), `fence_lang`, `heading_level` (ATX, closing `#`s dropped), `list_item`/`task_box`/`block_quote` (the container markers the renderer's block layout opens), `expand_prefix_tabs` (a line's block-prefix tabs read at four-column stops), GFM table rows, the streaming withholds (`has_unsettled_block_prefix`, `has_open_inline`), and `parse_inline` — CommonMark's delimiter-run emphasis plus code spans, links, images, autolinks, escapes and entities. `ui::AssistantRenderer` renders these codex's way: `#`s kept, `•` bullets, `☐`/`☑` tasks, renumbered `N.`, one blank row between blocks, code byte-for-byte. | Yes |
 | `highlight.rs` | **Syntax highlighting** for code blocks (`docs/rendering/markdown.md`): `syntect` over `two_face`'s grammars with oniguruma regexes, the active theme's code theme resolving scopes to styles; `Highlighter` carries a block's parse state line to line (prefix-stable, `Clone` for the streaming peek), a line over 4 KB stays plain, and an unknown language renders in the theme's plain style. | Yes |
 | `links.rs` | **Clickable links** (`docs/rendering/links.md`): `find_urls` (bare `http(s)://` detection with boundary/trim/paren-balance rules, control bytes excluded), the process-global URL **interner** (same URL → same 24-bit id for the process's life), the `Style::underline_color` id **carrier** (`linked` stamps, `carrier_id`/`link_url`/`style_link` decode — nothing else sets an underline colour, id 0 reserved), the OSC 8 **framing** (`osc8_open` percent-encodes every unsafe byte, `OSC8_CLOSE`), `file_url` (a file tool header's `file://` target — cwd-resolved, lexically normalized, percent-encoded), `is_whole_url` (a text that *is* one `http(s)://` URL, linked verbatim — the `/mcp` sign-in page's authorize URL), the `ALTER_ZERO_HYPERLINKS` predicate, and **how a labelled link shows its target** — `TargetDisplay` (`Shown`/`Hidden`), its per-thread cell, and `detect_target_display`, the pure decision over the terminal's own variables and the name it answered the startup read with, with the `ALTER_ZERO_LINK_TARGETS` override. `ui::inline` marks prose and renders a link as its label alone where the target is hidden, `ui::tool` stamps the header's file target, `ui::model_view`'s builders link the sign-in pages' URLs, `term::draw_cells` strips + brackets. | Yes |
-| `ui/`       | Pure rendering, split one module per area (`docs/architecture/module-layout.md`; every styling/geometry `const` lives in `ui/theme.rs`, the colours as accessor functions over the active theme's palette in `ui/palette.rs` — `docs/rendering/theme.md`): `wrap_text` (display-width via `cols`, for **messages**), `message_lines`, `tool_lines` (collapsed inline) / `transcript_lines` (full conversation + expanded tools), `stable_commit`/`final_commit`, `conversation_lines`/`repaint_lines`, the growing-input geometry (`live_height`, `repin`, `cursor_position` + `cursor_visible`, `restore_cursor_row`, `input_scroll` — follows the textarea cursor), the **command-palette band** (`menu_rows`, `centered_window_rows`, `command_menu_lines`), the **`?` shortcuts band** sharing its slot (`shortcuts_rows`, `shortcuts_lines`), the **`@` file picker** sharing it too (`file_menu_rows`, `file_menu_lines`, `file_menu_row` — selected row cyan, query-matched chars bolded; `docs/input/file-search.md`), the **queued messages** rendered above the box in user-message style (`queued_rows`, `queued_lines`), the **session footer** on the region's last two rows (`footer_rows`, `footer_lines` — `footer_model_line` over `footer_workspace_line` — and `display_cwd`), the **Ctrl+R search line** taking the model row's place while a search is open (`search_line`, the query-end cursor in `cursor_position`, `highlight_row_spans` for the reversed match preview), the **`!` shell-mode hint** taking the same slot (`shell_mode_line`; the red `SHELL_BULLET` composer prompt; `message_lines(Role::Shell…)` exec-cell headers, headerless shell `tool_lines`, and `conversation_lines`' flush shell cells), `render_live`, `render_tool_view`, the **`/resume` picker overlay** (`render_resume_picker` — the page title, the Filter/Status/Sort toolbar, two-line or one-line session rows, the expanded row's details and latest messages, and the `rule_with_label` count; `docs/sessions/resume.md`), and the **view flow** (`view_flow` — `view_body_skip`'s bottom anchor for every content-driven framed view plus `view_flow`/`view_flow_signature`, the decision that flows a screen-tall `/mcp`/`/hooks` page's top into real scrollback and the signature the boundary tracks; `docs/architecture/view-flow.md`), and the **inline image blocks** (`image_block_lines`/`image_lines` — the rows a picture reserves under the cell that produced it, marked for the boundary to draw into, and `item_image_paths`, the files the boundary looks for again before it lays history out; `docs/rendering/images.md`). | Yes |
+| `ui/`       | Pure rendering, split one module per area (`docs/architecture/module-layout.md`; every styling/geometry `const` lives in `ui/theme.rs`, the colours as accessor functions over the active theme's palette in `ui/palette.rs` — `docs/rendering/theme.md`): `wrap_text` (display-width via `cols`, for **messages**), `message_lines`, `tool_lines` (collapsed inline) / `transcript_lines` (full conversation + expanded tools), `stable_commit`/`final_commit`, `conversation_lines`/`repaint_lines`, the growing-input geometry (`live_height`, `repin`, `cursor_position` + `cursor_visible`, `restore_cursor_row`), the **command-palette band** (`menu_rows`, `centered_window_rows`, `command_menu_lines`), the **`?` shortcuts band** sharing its slot (`shortcuts_rows`, `shortcuts_lines`), the **`@` file picker** sharing it too (`file_menu_rows`, `file_menu_lines`, `file_menu_row` — selected row cyan, query-matched chars bolded; `docs/input/file-search.md`), the **queued messages** rendered above the box in user-message style (`queued_rows`, `queued_lines`), the **session footer** on the region's last two rows (`footer_rows`, `footer_lines` — `footer_model_line` over `footer_workspace_line` — and `display_cwd`), the **Ctrl+R search line** taking the model row's place while a search is open (`search_line`, the query-end cursor in `cursor_position`, `highlight_row_spans` for the reversed match preview), the **`!` shell-mode hint** taking the same slot (`shell_mode_line`; the red `SHELL_BULLET` composer prompt; `message_lines(Role::Shell…)` exec-cell headers, headerless shell `tool_lines`, and `conversation_lines`' flush shell cells), `render_live`, `render_tool_view`, the **`/resume` picker overlay** (`render_resume_picker` — the page title, the Filter/Status/Sort toolbar, two-line or one-line session rows, the expanded row's details and latest messages, and the `rule_with_label` count; `docs/sessions/resume.md`), and the **view flow** (`view_flow` — `view_body_skip`'s bottom anchor for every content-driven framed view plus `view_flow`/`view_flow_signature`, the decision that flows a screen-tall `/mcp`/`/hooks` page's top into real scrollback and the signature the boundary tracks; `docs/architecture/view-flow.md`), and the **inline image blocks** (`image_block_lines`/`image_lines` — the rows a picture reserves under the cell that produced it, marked for the boundary to draw into, and `item_image_paths`, the files the boundary looks for again before it lays history out; `docs/rendering/images.md`). | Yes |
 | `frame.rs`  | Frame scheduling (codex-style): `FrameRateLimiter` (120 fps floor) + `soonest` request-coalescing (pure), and the async `FrameRequester`/`run_scheduler` task that turns a flood of `schedule_frame` calls into one rate-limited draw tick; `FrameLedger` tells the ticks only the banner mascot asked for, which repaint the banner alone (`docs/screen/mascot-animation.md`). | Pure parts: yes (async task: smoke) |
 | `paste.rs`  | Two pure paste jobs (`docs/input/paste.md`): **burst detection** — `PasteBurst`, a pure state machine (a run of characters within `BURST_CHAR_INTERVAL` is a burst once `BURST_MIN_CHARS` pile up, so the loop relaxes the run's redraws) — and the **paste placeholders** — `LARGE_PASTE_CHAR_THRESHOLD` + `next_paste_placeholder` (`[Pasted Content N chars]`, collision-suffixed), `next_image_placeholder` (`[Image #N]`) + `annotate_image_placeholders` (the wire form `[Image #N: {path}]`, `docs/input/image-paste.md`), `expand_pastes` (splice the real text back on send), and `placeholder_to_delete` (Backspace removes a placeholder atomically). | Yes |
 | `clipboard.rs` (+ `clipboard/copy.rs`, `clipboard/linux.rs`, `clipboard/macos.rs`) | Clipboard I/O — the boundary for **Ctrl+V image paste** (`read_clipboard_image`: clipboard image or copied image file → the session's paste folder, `{config_home}/image-cache/{session}/N.{ext}`, numbered in paste order and staged + header-checked before it takes its number — the path the backend reads and the model is told, `docs/input/image-paste.md`; on Linux `linux.rs` streams the owner's own encoded bytes into that folder before arboard is constructed — `image/png` then `jpeg`/`gif`/`webp`, a Wayland pipe or 1 MiB X11 property slices with `INCR` segments, capped at 256 MiB — so a paste decodes nothing — `docs/performance/memory.md`; on macOS `macos.rs` is the fallback for the one shape arboard cannot read — a 16-bit floating-point `public.tiff`, i.e. a screenshot copied with ⌃⇧⌘4 — which AppKit coerces to PNG through `osascript` because `objc2-app-kit`'s PNG export is `unsafe` and this crate forbids it, the paste keeping only the chunks that draw the picture (`store_png_without_metadata`, never a decode) — `docs/input/image-paste.md`) and **`/copy`** (`copy_to_clipboard`, `clipboard/copy.rs`: arboard, then the user's terminal — `tmux load-buffer -w` inside tmux, an OSC 52 escape elsewhere — always inside a multiplexer and over SSH, else as the fallback — `docs/slash-commands/copy.md`). The copy's routing and the `base64`/OSC 52 framing are a tested pure core; the clipboard/filesystem I/O is smoke-covered like `term.rs`. | Pure parts: yes (I/O: smoke) |
 | `images/` | **Inline pictures** (`docs/rendering/images.md`), split five ways: `geometry` (pure — the cell footprint a picture takes at the terminal's cell size under the **Image width** cap, reproducing `ratatui_image`'s own `Resize::Fit` arithmetic so the reservation and the encoder agree to the cell, plus the per-cell carrier that marks a block's rows and packs `(placement id, row)` into the top half of `links`' `underline_color` channel), `registry` (the process-global render policy and the `(path, cols, rows)` placement interner, so pure line builders can reserve a block without a new argument on every signature, plus what the boundary last found at each picture's path — a paste's size, or no picture at all, which reserves nothing: the look a `--resume` load and every purge rebuild take first, `recheck_pictures`, so a `/tmp` screenshot gone after a reboot is no blank block, `docs/rendering/images.md` *A picture whose file is gone*), `payload` (the boundary that downscales a picture for the **model** — `/settings` **Auto-resize images** — and keeps the result on disk for the session so a re-sent attachment is never decoded twice), `attachment` (the wire's copy of a picture — its base64 `data:` URL — encoded once per session, streamed from the file or the sidecar, and shared by reference by every request that re-sends it, so a turn allocates nothing picture-sized; `docs/performance/memory.md`), `fitted` (pure — a PNG decoded at the size it will be shown or sent, its rows streamed through an area-average shrink so the whole picture is never held; `fit_box` reproduces the encoder's `Resize::Fit` arithmetic — `docs/performance/memory.md`), and `store` (the paint boundary: the env + `TIOCGWINSZ` capability detection, the encoded pictures under a byte budget, and the one `stamp` pass every paint path runs). | Pure parts: yes (I/O: smoke, Phase 107; `tests/clipboard_linux.rs` under Xvfb) |
 | `history.rs` | The **pure core of cross-session input-history persistence** (`docs/input/history-persistence.md`): the recall-buffer JSONL format — `history_line` (codex's `{session_id, ts, text}` on a serde'd module-local record, app types stay serde-free) and the forward-compatible reader, `read_history_tail` (a line at a time, each lossy-decoded, the newest kept and every entry counted; malformed / blank / empty-text lines skip) with `parse_history` its view of a string. Opening the file, the append, and the `InputHistoryStore` cap/compaction are the boundary's (`tui::history_store`). | Yes |
-| `session.rs` | The **pure core of `/resume`** (`docs/sessions/resume.md`): the rollout JSONL format (`meta_line`/`item_line` on serde'd module-local record types — the app types stay serde-free), the forward-compatible one-pass reader `parse_rollout` (a line at a time over any `BufRead`; malformed/unknown lines skip; `parse_session` its view of a whole text), the four sidecars that ride the file without being history items — `checkpoint_line`/`parse_checkpoints` (`docs/sessions/checkpoint.md`), `model_line`/`parse_model`, the session's own model selection whose newest record a resume runs on (`docs/sessions/session-model.md`), `usage_line`/`parse_usage`, one model request's provider-reported usage placed among the items where it finished by `history_lines` (`docs/sessions/rollout-records.md`), and `thread_title_line`/`parse_thread_title`, the conversation's title whose newest record a resume shows and the picker names a row by, kept within `TITLE_REACH` of the file's end (`docs/screen/thread-title.md`) — the picker's `scan_head` (a listing row's meta and preview from a file's head, only those records parsed, stopping once it has both), `newest_title` (a row's title, from a rollout's tail) and `preview_of` (first user/shell message, flattened) and `relative_age` (`now`/`Ns`/`Nm`/`Nh`/`Nd ago`, one unit each, spelled out by `relative_age_long`), `recent_lines` (the expanded picker row's newest message lines, from a rollout's tail), `rollout_rel_path` (the dated layout) and `rollout_day_dir` (a name's dated folder, where an archived session goes back), and the `SessionMeta`/`SessionSummary` types. The recorder + dir scan are the boundary's (`tui::recorder::SessionRecorder`/`list_sessions`). | Yes |
+| `session.rs` | The **pure core of `/resume`** (`docs/sessions/resume.md`): the rollout JSONL format (`meta_line`/`item_line` on serde'd module-local record types — the app types stay serde-free), the forward-compatible one-pass reader `parse_rollout` (a line at a time over any `BufRead`; malformed/unknown lines skip; `parse_session` its view of a whole text), the sidecars that ride the file without being history items — `checkpoint_line`/`parse_checkpoints` (`docs/sessions/checkpoint.md`), `model_line`/`parse_model`, the session's own model selection whose newest record a resume runs on (`docs/sessions/session-model.md`), `usage_line`/`parse_usage`, one model request's provider-reported usage placed among the items where it finished by `history_lines` (`docs/sessions/rollout-records.md`), `background_shell_line`, a shell that ended for the ↓ manager's list (`docs/tools/background.md`), and `thread_title_line`/`parse_thread_title`, the conversation's title whose newest record a resume shows and the picker names a row by, kept within `TITLE_REACH` of the file's end (`docs/screen/thread-title.md`) — the picker's `scan_head` (a listing row's meta and preview from a file's head, only those records parsed, stopping once it has both), `newest_title` (a row's title, from a rollout's tail) and `preview_of` (first user/shell message, flattened) and `relative_age` (`now`/`Ns`/`Nm`/`Nh`/`Nd ago`, one unit each, spelled out by `relative_age_long`), `recent_lines` (the expanded picker row's newest message lines, from a rollout's tail), `rollout_rel_path` (the dated layout) and `rollout_day_dir` (a name's dated folder, where an archived session goes back), and the `SessionMeta`/`SessionSummary` types. The recorder + dir scan are the boundary's (`tui::recorder::SessionRecorder`/`list_sessions`). | Yes |
 | `scratchpad.rs` | The **session's own temp layout** (`docs/tools/scratchpad.md`): `session_root` (`{tmp}/alter-zero-{uid}/{session}` — Claude Code's per-user root, one directory per live session), its two leaves `scratchpad_dir` (the agent's temp files, named in its system prompt), `tasks_dir` (the background shells' `{id}.output`, `docs/tools/background.md`) and `images_dir` (the backend's downscaled-payload cache, `docs/rendering/images.md`), and `contains` — the strict lexical containment test behind the permission gate's scratchpad exemption (absolute only, no `..`, component-wise). The temp dir/uid/session id are injected at the boundary, which also creates the directories (`tui::config::prepare_scratchpad`). | Yes |
 | `project_doc.rs` | **AGENTS.md project-doc discovery** (`docs/context/project-doc.md`) — codex's `agents_md`: the pure `doc_chain` (project root → cwd, root first), `budget_docs` (the total byte budget, char-boundary truncation, blanks skipped — the docs kept separate, one `ProjectDoc { path, text }` each), `doc_budget` (the `ALTER_ZERO_PROJECT_DOC_MAX_BYTES` override; `0` disables), `doc_heading` (`Contents of {path} (project instructions, checked into the codebase):`, the override captioned `not checked in`) and `instructions_section` (the reference's override paragraph over one heading + text per file — the `<system-reminder>`'s first section, the codex `<INSTRUCTIONS>` fragment retired), over a thin fs probe (`find_project_root` — nearest `.git` dir *or* worktree gitfile; `load_user_instructions` — the first of `AGENTS.override.md`/`AGENTS.md` per directory, read **capped at the budget** and decoded lossily). `App::user_instructions` carries the section; `context::context_messages_full` wraps it into the block the derived context leads with. | Pure core: yes (fs probes: temp dirs) |
 | `reminder.rs` | **The `<system-reminder>` the context leads with** (`docs/context/context.md`): `reminder_message` (the tags and the `Use the following contexts and instructions:` preamble over the non-blank sections, blank-line separated; empty when no section says anything, so a session with nothing to remind the model of sends no block) and `join_sections` (the shared join). The sections come from `project_doc::instructions_section`, `skills::skill_section` and `subagents::agent_section` (the latter two joined into `App::listings` by `subagents::listing_sections`, beside the secrets' `secrets::secret_section`, the MCP servers' `mcp::instructions_section` and, last, the deferred tools' `tool_search::listing`); `context::context_messages_full` composes the block at derivation, `skills::listing_message` wraps the skills section alone as a subagent's briefing. | Pure core: yes |
@@ -1299,6 +1310,8 @@ of each.
    trims them too, both gated on `!in_code` so a blank inside an open fence
    survives), `StreamRender::preview` renders
    just that last line for the strip (cheap enough to redraw every animation frame),
+   a marker still open in it closed where the text stands
+   (`docs/rendering/markdown.md` *A marker still open*),
    and `StreamRender::finish` flushes the remainder on `StreamDone`. The tests
    `ui::tests::incremental_commits_reconstruct_the_whole_reply`,
    `stream_render_is_prefix_stable_over_every_prefix`, and
@@ -1344,7 +1357,9 @@ of each.
    coincide with a flush *mid-stream* too — a forming table's whole block commits
    at its close while the multi-row preview drops to one row — `term::paint_live`
    syncs the tracked height to the frame's height before `flush_pending` whenever
-   lines are pending, `docs/rendering/table-streaming.md`, guarded by Phase 41). (`insert_before` itself only
+   lines are pending, `docs/rendering/table-streaming.md`, guarded by Phase 41; a frame
+   that moves its rows inside margins, `term::moves`, plans from both heights at
+   once and needs neither). (`insert_before` itself only
    **queues**: the next `term::draw` writes the lines and repaints the live region
    inside one synchronized update, so a commit can never flash a boxless frame —
    `docs/architecture/flicker.md`, guarded by `smoke.sh` Phase 15.) On **any** size change the
@@ -1352,7 +1367,15 @@ of each.
    a height-only change moves the screen contents out from under the tracked
    viewport row (the emulator scrolls/clips to fit; repainting at the stale row
    leaves phantom input boxes — `term::resized` re-clamps the viewport like codex,
-   and the repaint reseats it; guarded by `smoke.sh` Phase 17). `App` retains a
+   and the repaint reseats it; guarded by `smoke.sh` Phase 17). A resize is heard
+   only once the `EventStream` exists, and a terminal is often sized moments after
+   the program in it starts (`docker run -it`, a window manager tiling the window
+   it has just opened), so the size is read after the startup read's answers
+   rather than before the question, and once more ahead of the loop's first read
+   (`InlineViewport::unheard_resize`): a size that landed in between is answered
+   as any resize. Read once and too early, it held until the next resize — a box
+   of the wrong width, or a blank screen in a terminal that began at no size
+   (Phase 210). `App` retains a
    `history: Vec<HistoryItem>` of finished messages *and
    tool calls* (kept for two reasons: this repaint, and listing tools in the Ctrl+O
    view) and `term::reflow` **purges scrollback + clears the whole screen** first
@@ -1378,10 +1401,10 @@ of each.
    the emulator reflowed the main screen underneath and the queued lines carry
    the stale width). A mid-stream purge rebuild must not lose the in-flight
    partial reply (it lives in the streaming buffer, not `history`): the purge
-   dropped its committed rows with everything else, so the render resets and
-   the whole partial is re-committed right after via the normal `insert_before`
-   pipeline, reaching scrollback exactly once (guarded by `smoke.sh` Phases 35
-   and 82).
+   dropped its committed rows with everything else, so `ui::repaint_tail`
+   writes them again under the history, in the rebuild's own frame, and the
+   strip carries on after them (`docs/architecture/flicker.md` *A rebuild
+   writes the reply too*; guarded by `smoke.sh` Phases 35, 82 and 212).
 
 4. **Tool calls interleave with text, and Ctrl+O opens a separate overlay.** A
    tool call splits the assistant text around it: `App::flush_streaming_segment`
@@ -1547,8 +1570,10 @@ itself and never queries the cursor.)
 
 Rendering is **tick-driven**: visible changes call `frame.schedule_frame()`.
 Background output updates its buffer on every event and requests a draw
-only for the shell whose details are visible. A spinner search with no
-matches has no preview to animate.
+only for the shell whose details are visible. The ↓ manager shows how long
+each shell has run, so a page of it with a running one books a draw for when
+its clock next turns (`docs/tools/background.md`). A spinner search with no matches has no
+preview to animate.
 The scheduler coalesces a burst of requests into a single draw, rate-limited to
 120 fps (`MIN_FRAME_INTERVAL` = 8.33 ms). A paste / fast-type run is recognised by
 `PasteBurst`, so its characters request *relaxed* frames (`schedule_frame_in` — no
@@ -1593,7 +1618,10 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   read can't delay the terminal restore — the interrupt-lag fix in
   `docs/input/interrupt.md`).
 - On `Chunk`: append to the streaming buffer; commit any newly-stable lines to
-  scrollback; redraw (preview row shows the partial last line).
+  scrollback; redraw (preview row shows the partial last line). A reply that is
+  only whitespace so far has nothing to show, and shows nothing
+  (`App::preview_text`, `docs/rendering/markdown.md` *A reply that is still
+  blank*).
 - On `ToolStart{name,args}`: `flush_streaming_segment` finalises the run of text
   before the tool (so it slots ahead of the tool in order) and commits its
   remainder; `start_tool` shows the tool running (blinking grey) in the preview row.
@@ -1623,10 +1651,11 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   final commit replaces the strip's rows in place and the box stays flush at the
   bottom rather than rising and leaving blank rows beneath it (see the
   streaming-strip note under *Known limitations*).
-- On `Error(msg)`: `App::fail_stream` records any non-empty partial reply, flushes
-  it, resolves every tool call still in flight as failed (`Interrupted by a
-  backend error` — the contract allows an error mid-tool, `ToolEnd` still owed;
-  a batch's `⎿ Waiting…` siblings included) and flushes them collapsed
+- On `Error(msg)`: `App::fail_stream` records any partial reply that says
+  something, flushes it, resolves every tool call still in flight as failed
+  (`Interrupted by a backend error` — the contract allows an error mid-tool,
+  `ToolEnd` still owed; a batch's `⎿ Waiting…` siblings included) and flushes
+  them collapsed
   (`ui::resolved_tools_commit_lines`), then commits a red `Role::Error` notice (and records it all in
   `history` so it repaints on resize); clears streaming state. Like `StreamDone`
   it reseats the viewport height first so the box doesn't rise as the strip
@@ -2062,10 +2091,14 @@ the backend's cell→ANSI `draw`, `append_lines` (scroll-up-into-scrollback),
 `clear`, and cursor ops:
 
 - `insert_before(lines)` — commit finished lines into real scrollback above the
-  viewport. A direct port of ratatui's portable (no-`scrolling-regions`)
-  `insert_before` scroll math: it pushes the viewport *down* while there's room
-  and scrolls only once the screen is full, including the tmux-safe "don't
-  full-clear then scroll" ordering.
+  viewport. It queues them; the next `draw` writes them, pushing the viewport
+  *down* while there's room and scrolling only once the screen is full. The
+  terminal does the moving: the conversation scrolls inside margins that end
+  where the region starts, and a region with room under it is pushed down
+  whole, so a line committed above the box neither moves nor rewrites it
+  (`term::moves`, `docs/architecture/flicker.md` *The box is never
+  rewritten*). Where a terminal can't, the whole screen scrolls and the
+  region is painted over it, by ratatui's portable `insert_before` math.
 - `draw(height, render, cursor)` — repaint the live region at its new `height`,
   keeping its **top anchored** so it grows *downward* in place. It scrolls the
   screen up (via `append_lines`, oldest chat into scrollback) only when the box
@@ -2075,9 +2108,11 @@ the backend's cell→ANSI `draw`, `append_lines` (scroll-up-into-scrollback),
   buffer is kept in `prev` and, when the geometry didn't move (no scroll, no
   vacated rows, same rect), only the cells that **changed** since the last draw are
   emitted (`Buffer::diff`) — so a keystroke ships a couple of cells (~35 bytes),
-  not the whole region (~700 bytes). `prev` is invalidated (full repaint next) by
-  anything that moves the screen under it: `insert_before`, `reflow`, the overlay,
-  a resize. This is what keeps typing crisp on latency-bound terminals. The whole
+  not the whole region (~700 bytes). A frame that moves the region's rows
+  moves `prev` with them (`Moves::carry`), so a commit or a height change
+  is a diff as well; `prev` is dropped (full repaint next) by what leaves the
+  screen unknown: `reflow`, the overlay, a resize, a whole-screen scroll.
+  This is what keeps typing crisp on latency-bound terminals. The whole
   frame (prepare + cells + cursor, factored into `paint_frame`) is bracketed in a
   **synchronized update** (`BeginSynchronizedUpdate`/`EndSynchronizedUpdate`, DEC
   mode 2026), so the terminal swaps it in atomically and a fast keystroke burst
@@ -2151,7 +2186,8 @@ the backend's cell→ANSI `draw`, `append_lines` (scroll-up-into-scrollback),
 rather than unit tests; all the geometry it consumes is pure and tested in `ui`,
 and its own pure corners — the `visible_cells` wide-glyph emitter, the
 `keyboard_enhancement_disabled` predicate, the anchored block's bookkeeping
-(`term::anchor`) — are unit-tested in place.
+(`term::anchor`), what a frame moves (`term::moves`, run into a terminal
+emulator and read back after every escape) — are unit-tested in place.
 
 One block of committed rows is repainted after it is written: the startup
 banner, **while the conversation under it is empty**, so its mascot can
@@ -2243,22 +2279,10 @@ stream for their own reasons).
   `insert_before` over-scroll and the box rises off the bottom, leaving blank rows
   beneath. Covered by `scripts/smoke.sh` Phase 5 (a short terminal where one
   exchange overflows the screen, asserting no blank rows below the settled box).
-- On resize the on-screen chat is repainted (any dimension — a width change
-  re-wraps, a height change reseats the box; `smoke.sh` Phase 17), but lines
-  already in the terminal's own scrollback keep their original wrapping (so
-  after resizing a long chat, boundary messages can appear twice — once
-  old-width above, once new-width below; codex shares this edge — terminal
-  scrollback can't be rewritten, only re-emitted below). Guarded against panics
-  at every size by `ui::tests::render_pipeline_survives_extreme_terminal_sizes`.
-- Resizing *mid-stream* recovers by re-committing the in-progress reply, but the
-  partial reply's already-committed lines are absent from the rebuilt screen until
-  the next chunk re-commits them (the reflow frame itself is atomic — the box never
-  flashes; the reply text just lands a beat later).
-- Returning from the tool-output view repaints the inline conversation from
-  `history` (the same path as a resize), so it shares the same edge: anything that
-  had already scrolled into the terminal's own scrollback before the overlay
-  opened keeps its old position, and a reply segment that was *partially* committed
-  when the overlay opened is re-committed on return a chunk later (no data loss).
+- A resize writes the newest 10,000 rows of the conversation again
+  (`RESIZE_REFLOW_MAX_ROWS`), so a longer one loses its oldest rows from the
+  terminal's scrollback; Ctrl+O still has them. No size can panic a draw
+  (`ui::tests::render_pipeline_survives_extreme_terminal_sizes`).
 - Terminal sessions (every `bash` call, `docs/tools/bash-tools.md`) decide *waiting for input* first
   by asking Linux's `/proc` what the session's processes are blocked in (a
   `read` on the terminal is waiting, as is a `splice` from it whose wait

@@ -344,6 +344,17 @@ fn format_token_count_humanizes_thousands_and_millions() {
 }
 
 #[test]
+fn a_single_token_is_not_plural() {
+    // A one-word message is often one token, so the line read `↑ 1 tokens`
+    // for as long as its first answer took.
+    let text = plain(&status_line(&status(1, TokenArrow::Up, 1, None), 200));
+    assert!(text.contains("(1s · ↑ 1 token · esc"), "{text:?}");
+    // Humanized, a thousand is no longer one of anything.
+    let text = plain(&status_line(&status(1_000, TokenArrow::Up, 1, None), 200));
+    assert!(text.contains("↑ 1k tokens"), "{text:?}");
+}
+
+#[test]
 fn status_line_humanizes_a_large_token_tally() {
     // Once the real usage snaps the tally past a thousand, the status
     // shows the compact form (the small-estimate case stays bare).
@@ -393,6 +404,12 @@ fn summary_lines_append_the_real_token_usage() {
         plain(&summary_lines(&summary, 80)[0]),
         "✻ Done for 12s · 8.2k tokens",
         "no parenthetical when nothing was cached or written"
+    );
+    summary.tokens = 1;
+    assert_eq!(
+        plain(&summary_lines(&summary, 80)[0]),
+        "✻ Done for 12s · 1 token",
+        "one is not plural"
     );
     summary.tokens = 0;
     assert_eq!(

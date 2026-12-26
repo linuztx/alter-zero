@@ -471,6 +471,31 @@ fn file_menu_highlight(
     }
 }
 
+/// [`file_menu_highlight`] for a `piece` of a path with `room` columns to
+/// itself: a wider one is cut ([`ellipsize`]), its `…` no character of the
+/// path and so never bold. Returns the columns taken.
+fn file_menu_piece(
+    spans: &mut Vec<Span<'static>>,
+    piece: &str,
+    room: usize,
+    base_off: usize,
+    indices: &[usize],
+    normal: Style,
+    matched: Style,
+) -> usize {
+    let shown = ellipsize(piece, room);
+    let kept = if shown == piece {
+        piece
+    } else {
+        shown.trim_end_matches(TOOL_HEADER_ELLIPSIS)
+    };
+    file_menu_highlight(spans, kept, base_off, indices, normal, matched);
+    if kept.len() < shown.len() {
+        spans.push(Span::styled(TOOL_HEADER_ELLIPSIS, normal));
+    }
+    cols(&shown)
+}
+
 /// One file-picker row — the codex-style columns:
 ///
 /// ```text
@@ -507,14 +532,22 @@ fn file_menu_row(
     let mut spans = vec![Span::styled(marker, base)];
     let avail = (width as usize).saturating_sub(cols(marker));
     if avail < name_col + FILE_MENU_TYPE_WIDTH {
-        // Too narrow for the parent/kind columns: just the (truncated) name.
-        let name = truncate_cols(m.name(), avail);
-        file_menu_highlight(&mut spans, &name, m.name_start(), indices, base, matched);
+        // Too narrow for the parent/kind columns: just the name.
+        let start = m.name_start();
+        file_menu_piece(&mut spans, m.name(), avail, start, indices, base, matched);
         return Line::from(spans);
     }
-    let name = truncate_cols(m.name(), name_col);
-    file_menu_highlight(&mut spans, &name, m.name_start(), indices, base, matched);
-    spans.push(Span::styled(" ".repeat(name_col - cols(&name)), base));
+    let start = m.name_start();
+    let named = file_menu_piece(
+        &mut spans,
+        m.name(),
+        name_col,
+        start,
+        indices,
+        base,
+        matched,
+    );
+    spans.push(Span::styled(" ".repeat(name_col - named), base));
     let dir_w = avail - name_col - FILE_MENU_TYPE_WIDTH;
     let parent = m.parent();
     if parent.is_empty() {
@@ -523,9 +556,10 @@ fn file_menu_row(
         let pad = " ".repeat(dir_w - cols(&root));
         spans.push(Span::styled(format!("{root}{pad}"), base));
     } else {
-        let shown = truncate_cols(parent, dir_w);
-        file_menu_highlight(&mut spans, &shown, 0, indices, base, matched);
-        spans.push(Span::styled(" ".repeat(dir_w - cols(&shown)), base));
+        // Clear of the kind beside it.
+        let room = dir_w.saturating_sub(FILE_MENU_GAP);
+        let shown = file_menu_piece(&mut spans, parent, room, 0, indices, base, matched);
+        spans.push(Span::styled(" ".repeat(dir_w - shown), base));
     }
     let kind = if m.is_dir() {
         FILE_MENU_DIR_LABEL

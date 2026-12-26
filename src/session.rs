@@ -5,7 +5,8 @@
 //! [`HistoryItem`] as it lands in [`App::history`] — completed items only,
 //! never streaming deltas (codex's persistence policy, `rollout/src/policy.rs`).
 //! The `/resume` picker lists those files and loads one back, including
-//! the conversation's current goal (`docs/slash-commands/goal.md`).
+//! the conversation's current goal (`docs/slash-commands/goal.md`) and the
+//! background shells that ended in it (`docs/tools/background.md`).
 //!
 //! This module owns the on-disk format (serde on its **own** record types —
 //! the app types stay serde-free), the parse-back (malformed/unknown lines are
@@ -18,18 +19,21 @@
 //!
 //! [`App::history`]: crate::app::App::history
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::io::{self, BufRead};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::de::{self, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
 use crate::agents::AgentStatus;
 use crate::app::{
-    AgentGroup, AgentGroupEntry, AgentNotice, HistoryItem, Message, Role, STATUS_VERBS, ToolCall,
-    ToolStatus, TurnSummary,
+    AgentGroup, AgentGroupEntry, AgentNotice, BG_FINISHED_MAX, BackgroundShell, HistoryItem,
+    Message, Role, STATUS_VERBS, ShellEnd, ToolCall, ToolStatus, TurnSummary,
 };
+use crate::background::BgOrigin;
 use crate::checkpoint::Checkpoint;
 use crate::goal::Goal;
 use crate::llm::ModelSelection;
@@ -231,6 +235,13 @@ enum ItemRecord {
     /// Only this explicit record clears a saved goal. A damaged snapshot
     /// leaves the last valid one in effect.
     GoalCleared,
+    /// A background shell that ended, as the ↓ manager lists it
+    /// (`docs/tools/background.md` *Finished shells*), so a resume lists it
+    /// again. Not a [`HistoryItem`]: the transcript's record of the end is
+    /// the [`Background`](Self::Background) notice, which not every shell
+    /// leaves. Skipped by [`parse_session`], and as an unknown record type
+    /// by a build from before it.
+    BackgroundShell(BackgroundShellRecord),
     /// A bounded prefix for the picker when a user message could exceed
     /// the head scan. Older readers skip it and read the full message.
     MessagePreview {
@@ -768,6 +779,93 @@ struct CheckpointRecord {
     after: usize,
 }
 
+/// A finished [`BackgroundShell`] on disk (`docs/sessions/rollout-records.md`),
+/// what it lacks left out.
+#[derive(Serialize, Deserialize)]
+struct BackgroundShellRecord {
+    id: String,
+    command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
+    /// The model started it, not the user's `!`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    from_model: bool,
+    /// The subagent that started it, by the id its `agent_group` entry
+    /// carries, and that agent's type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    agent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    agent_type: Option<String>,
+    /// None when a signal ended it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    killed: bool,
+    duration_ms: u64,
+    /// When it ended, in Unix seconds, as a `summary` line has a turn's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    finished_at: Option<i64>,
+    /// The last lines it printed, those its page shows…
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    output: String,
+    /// …whether there were more…
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    truncated: bool,
+    /// …and whether they are a terminal session's screen.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    screen: bool,
+}
+
+impl From<&BackgroundShell> for BackgroundShellRecord {
+    fn from(shell: &BackgroundShell) -> Self {
+        let origin = shell.origin.as_ref();
+        let end = shell.ended;
+        Self {
+            id: shell.id.clone(),
+            command: shell.command.clone(),
+            description: shell.description.clone(),
+            from_model: shell.from_model,
+            agent: origin.map(|origin| origin.agent_id.clone()),
+            agent_type: origin.map(|origin| origin.agent_type.clone()),
+            exit_code: end.and_then(|end| end.code),
+            killed: end.is_some_and(|end| end.killed),
+            duration_ms: u64::try_from(shell.runtime.as_millis()).unwrap_or(u64::MAX),
+            finished_at: end.and_then(|end| end.at),
+            output: shell.output.clone(),
+            truncated: shell.output_trimmed,
+            screen: shell.is_screen,
+        }
+    }
+}
+
+impl BackgroundShellRecord {
+    fn into_shell(self) -> BackgroundShell {
+        let origin = self.agent.zip(self.agent_type);
+        let mut shell = BackgroundShell {
+            id: self.id,
+            command: self.command,
+            description: self.description,
+            from_model: self.from_model,
+            origin: origin.map(|(agent_id, agent_type)| BgOrigin {
+                agent_id,
+                agent_type,
+            }),
+            output: self.output,
+            output_trimmed: self.truncated,
+            is_screen: self.screen,
+            most_lines: 0,
+            runtime: Duration::from_millis(self.duration_ms),
+            ended: Some(ShellEnd {
+                code: self.exit_code,
+                killed: self.killed,
+                at: self.finished_at,
+            }),
+        };
+        shell.count_lines();
+        shell
+    }
+}
+
 /// A [`TurnSummary`] on disk. `verb` maps back to its static on load — a
 /// [`STATUS_VERBS`] past tense, a [`RETIRED_STATUS_VERBS`] or a
 /// [`LEGACY_DONE_VERBS`] entry, `Done` for a verb this build doesn't know —
@@ -1137,6 +1235,13 @@ pub fn checkpoint_line(checkpoint: &Checkpoint, stamp: &str) -> String {
     )
 }
 
+/// Serialize a background shell that ended as a rollout line
+/// (`docs/sessions/rollout-records.md`), read back into [`Rollout::shells`].
+#[must_use]
+pub fn background_shell_line(shell: &BackgroundShell, stamp: &str) -> String {
+    line(stamp, ItemRecord::BackgroundShell(shell.into()))
+}
+
 /// Serialize one model request's usage as a rollout line
 /// (`docs/sessions/rollout-records.md`). `stamp` is the write-time line stamp.
 #[must_use]
@@ -1258,8 +1363,9 @@ pub fn retain_usage(usage: &mut Vec<RequestUsage>, len: usize) {
 /// (`docs/sessions/checkpoint.md`), each request's usage where it finished
 /// (`docs/sessions/rollout-records.md`), the newest model selection
 /// (`docs/sessions/session-model.md`), the newest thread title
-/// (`docs/screen/thread-title.md`) and the goal (`docs/slash-commands/goal.md`)
-/// — and whether the file's last line lost its newline.
+/// (`docs/screen/thread-title.md`), the goal (`docs/slash-commands/goal.md`)
+/// and the background shells that ended (`docs/tools/background.md`) — and
+/// whether the file's last line lost its newline.
 #[derive(Debug, PartialEq)]
 pub struct Rollout {
     /// The file's first parseable `session_meta` record (codex: the file's
@@ -1283,6 +1389,10 @@ pub struct Rollout {
     pub title_reach: u64,
     /// The last valid `goal` after the most recent `goal_cleared` record.
     pub goal: Option<Goal>,
+    /// The background shells that ended in the conversation, in file order:
+    /// the newest, as many as the ↓ manager lists
+    /// ([`App::finished_shells`](crate::app::App::finished_shells)).
+    pub shells: Vec<BackgroundShell>,
     /// The file's last line lost its newline (a torn write): the recorder
     /// terminates it before its first append, rather than gluing the next
     /// item onto it.
@@ -1301,6 +1411,7 @@ struct Records {
     model: Option<ModelSelection>,
     title: Option<String>,
     goal: Option<Goal>,
+    shells: VecDeque<BackgroundShell>,
     /// Where the newest `thread_title` line starts, in bytes from the
     /// start of the read.
     title_start: Option<u64>,
@@ -1357,6 +1468,14 @@ impl Records {
                 }
                 Some(ItemRecord::Goal(goal)) if goal.is_valid() => records.goal = Some(goal),
                 Some(ItemRecord::GoalCleared) => records.goal = None,
+                // Every shell that ended has a line, and only so many are
+                // listed: the oldest give way as the file is read.
+                Some(ItemRecord::BackgroundShell(shell)) => {
+                    if records.shells.len() == BG_FINISHED_MAX {
+                        records.shells.pop_front();
+                    }
+                    records.shells.push_back(shell.into_shell());
+                }
                 Some(record) => push_history_item(&mut records.items, record),
                 None => {} // malformed or unknown-type line: skip, don't fail
             }
@@ -1376,13 +1495,14 @@ impl Records {
 }
 
 /// Read a rollout file back in **one pass**: its meta, history items,
-/// checkpoints, usage, model selection, title, goal and torn tail (`docs/sessions/resume.md`,
-/// `docs/performance/memory.md`) — what the `/resume` picker's load and `--resume` /
-/// `--continue` hand the conversation and the recorder. `reader` is read a
-/// line at a time, so the file is never held whole. `Ok(None)` when no valid
-/// `session_meta` line exists (an empty or foreign file); `Err` when reading
-/// fails or a line isn't UTF-8, exactly where reading the file into a string
-/// failed.
+/// checkpoints, usage, model selection, title, goal, finished background
+/// shells and torn tail (`docs/sessions/resume.md`,
+/// `docs/performance/memory.md`) — what the `/resume` picker's load and
+/// `--resume` / `--continue` hand the conversation and the recorder. `reader`
+/// is read a line at a time, so the file is never held whole. `Ok(None)` when
+/// no valid `session_meta` line exists (an empty or foreign file); `Err` when
+/// reading fails or a line isn't UTF-8, exactly where reading the file into a
+/// string failed.
 pub fn parse_rollout(reader: impl BufRead) -> io::Result<Option<Rollout>> {
     let records = Records::read(reader)?;
     let title_reach = records.title_reach();
@@ -1394,6 +1514,7 @@ pub fn parse_rollout(reader: impl BufRead) -> io::Result<Option<Rollout>> {
         model,
         title,
         goal,
+        shells,
         torn,
         ..
     } = records;
@@ -1406,6 +1527,7 @@ pub fn parse_rollout(reader: impl BufRead) -> io::Result<Option<Rollout>> {
         title,
         title_reach,
         goal,
+        shells: shells.into(),
         torn,
     }))
 }
@@ -1872,8 +1994,9 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
         // session's model record is the same kind of sidecar
         // (`parse_model`, docs/sessions/session-model.md), and so are a request's usage
         // (`parse_usage`, docs/sessions/rollout-records.md), the thread title
-        // (`parse_thread_title`, docs/screen/thread-title.md) and the goal
-        // (docs/slash-commands/goal.md). The meta is the caller's.
+        // (`parse_thread_title`, docs/screen/thread-title.md), the goal
+        // (docs/slash-commands/goal.md) and the finished background shells
+        // (docs/tools/background.md). The meta is the caller's.
         ItemRecord::SessionMeta(_)
         | ItemRecord::Checkpoint(_)
         | ItemRecord::Model(_)
@@ -1881,6 +2004,7 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
         | ItemRecord::ThreadTitle(_)
         | ItemRecord::Goal(_)
         | ItemRecord::GoalCleared
+        | ItemRecord::BackgroundShell(_)
         | ItemRecord::MessagePreview { .. } => {}
     }
 }
@@ -4559,6 +4683,116 @@ mod tests {
         assert_eq!(newest_title(blank.as_bytes(), false), None);
     }
 
+    // ===== finished background shells (docs/tools/background.md) =====
+
+    /// A subagent's test run that failed, with something to say in every
+    /// field of its record.
+    fn finished_shell() -> BackgroundShell {
+        BackgroundShell {
+            id: "bvyo7tkbe".into(),
+            command: "cargo test --lib \\\n  -- \"parser\"".into(),
+            description: Some("Run the parser's tests".into()),
+            from_model: true,
+            origin: Some(BgOrigin {
+                agent_id: "a7k2m9x4q".into(),
+                agent_type: "explore".into(),
+            }),
+            output: "running 3 tests\n\ntest parser::empty ... FAILED".into(),
+            output_trimmed: true,
+            is_screen: true,
+            most_lines: 3,
+            runtime: Duration::from_millis(90_250),
+            ended: Some(ShellEnd {
+                code: Some(101),
+                killed: false,
+                at: Some(1_766_677_000),
+            }),
+        }
+    }
+
+    /// The shells a resume of the file `text` brings back.
+    fn shells_in(text: &str) -> Vec<BackgroundShell> {
+        parse_rollout(text.as_bytes())
+            .expect("reads")
+            .expect("a meta line")
+            .shells
+    }
+
+    #[test]
+    fn a_finished_shell_round_trips_through_its_line() {
+        let line = background_shell_line(&finished_shell(), "t9");
+        assert!(!line.contains('\n'), "one line of JSONL: {line}");
+        let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
+        assert_eq!(value["type"], "background_shell");
+        assert_eq!(value["timestamp"], "t9");
+        assert_eq!(value["payload"]["exit_code"], 101);
+        assert_eq!(value["payload"]["duration_ms"], 90_250);
+        assert_eq!(value["payload"]["agent"], "a7k2m9x4q");
+        let text = format!("{}{line}\n", file_of(&[]));
+        assert_eq!(shells_in(&text), [finished_shell()]);
+    }
+
+    #[test]
+    fn a_shells_line_leaves_out_what_there_is_none_of() {
+        // A `!` command stopped before it printed anything.
+        let stopped = BackgroundShell {
+            description: None,
+            from_model: false,
+            origin: None,
+            output: String::new(),
+            output_trimmed: false,
+            is_screen: false,
+            most_lines: 0,
+            ended: Some(ShellEnd {
+                code: None,
+                killed: true,
+                at: None,
+            }),
+            ..finished_shell()
+        };
+        let line = background_shell_line(&stopped, "t");
+        let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
+        let payload = value["payload"].as_object().expect("an object");
+        let mut keys: Vec<&str> = payload.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["command", "duration_ms", "id", "killed"]);
+        let text = format!("{}{line}\n", file_of(&[]));
+        assert_eq!(shells_in(&text), [stopped]);
+    }
+
+    #[test]
+    fn a_rollout_brings_back_the_newest_shells_as_many_as_are_listed() {
+        // Every shell that ended has a line, and the ↓ manager lists 64: a
+        // resume holds no more than those.
+        let mut text = file_of(&[message(Role::User, "hi")]);
+        for i in 0..70 {
+            let shell = BackgroundShell {
+                id: format!("b{i}"),
+                ..finished_shell()
+            };
+            text.push_str(&background_shell_line(&shell, "t"));
+            text.push('\n');
+        }
+        let ids: Vec<String> = shells_in(&text).into_iter().map(|s| s.id).collect();
+        let newest: Vec<String> = (6..70).map(|i| format!("b{i}")).collect();
+        assert_eq!(ids, newest, "in file order");
+    }
+
+    #[test]
+    fn shell_lines_are_invisible_to_the_transcript_and_the_other_sidecars() {
+        let items = vec![message(Role::User, "hi"), message(Role::Assistant, "yo")];
+        let mut text = file_of(&items);
+        text.push_str(&background_shell_line(&finished_shell(), "t"));
+        text.push('\n');
+        assert_eq!(shells_in(&text).len(), 1);
+        let (_, parsed) = parse_session(&text).expect("parses");
+        assert_eq!(parsed, items, "the shell doesn't leak into the transcript");
+        assert!(parse_checkpoints(&text).is_empty());
+        assert!(parse_usage(&text).is_empty());
+        assert_eq!(parse_model(&text), None);
+        assert_eq!(parse_thread_title(&text), None);
+    }
+
     // ===== one pass over the file (docs/performance/memory.md) =====
 
     /// The four readers exactly as they were before [`parse_rollout`]: each
@@ -4613,6 +4847,17 @@ mod tests {
                     _ => None,
                 }
             })
+        }
+
+        /// Nor is this one, for the shells came later still.
+        pub(super) fn parse_shells(text: &str) -> Vec<BackgroundShell> {
+            text.lines()
+                .filter_map(|line| serde_json::from_str::<LineRecord>(line.trim()).ok())
+                .filter_map(|record| match record.item {
+                    ItemRecord::BackgroundShell(shell) => Some(shell.into_shell()),
+                    _ => None,
+                })
+                .collect()
         }
 
         /// How far from the end of `text` its newest title line starts — a
@@ -4815,6 +5060,7 @@ mod tests {
             thread_title_line("Fix the login timeout", "t"),
             goal_line(Some(&Goal::new("Check timeouts".into())), "t"),
             goal_line(None, "t"),
+            background_shell_line(&finished_shell(), "t"),
             checkpoint_line(
                 &Checkpoint {
                     after: 0,
@@ -4928,6 +5174,7 @@ mod tests {
                 "t",
             ),
             usage_line(&request(3, 99, 9), "t"),
+            background_shell_line(&finished_shell(), "t"),
             thread_title_line("Say hello", "t"),
             item_line(&items[3], "t"),
             model_line(&selection(), "t"),
@@ -4963,6 +5210,7 @@ mod tests {
             assert_eq!(rollout.usage, before::parse_usage(text), "{text:?}");
             assert_eq!(rollout.model, before::parse_model(text), "{text:?}");
             assert_eq!(rollout.title, before::parse_thread_title(text), "{text:?}");
+            assert_eq!(rollout.shells, before::parse_shells(text), "{text:?}");
             assert_eq!(rollout.title_reach, before::title_reach(text), "{text:?}");
             assert_eq!(rollout.torn, before::torn(text), "{text:?}");
         }

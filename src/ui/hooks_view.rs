@@ -7,7 +7,7 @@
 //! make the height content-driven, so it falls out as `lines.len()` and
 //! [`hooks_menu_height`] / [`render_hooks_menu`] can never disagree about it.
 
-use super::model_view::model_rule;
+use super::model_view::{model_rule, titled_box, titled_box_cols};
 use super::theme::*;
 use super::wrap::{cols, ellipsize, wrap_output};
 use super::*;
@@ -420,39 +420,21 @@ fn detail_lines(
         lines.push(field_line("Trust:", value, Style::new().fg(color), width));
     }
     lines.push(Line::default());
-    lines.push(dim_line("Command:", width));
 
-    // The rounded box: dim borders, one padding column, the real command
-    // word-wrapped inside (`wrap_output` — spaces preserved, nothing cut).
-    let box_width = (width as usize)
-        .saturating_sub(2 * cols(MODEL_INDENT))
-        .max(4);
-    let inner = box_width - 4;
-    let border = Style::new().fg(border_color());
-    let horizontal = "─".repeat(box_width - 2);
-    lines.push(Line::from(vec![
-        Span::raw(MODEL_INDENT),
-        Span::styled(format!("╭{horizontal}╮"), border),
-    ]));
-    let content = if hook.content.is_empty() {
-        crate::hooks::HOOK_NO_CONTENT_LABEL.to_string()
+    // The real command, word-wrapped in the box (`wrap_output` — spaces
+    // preserved, nothing cut).
+    let command = if hook.content.is_empty() {
+        crate::hooks::HOOK_NO_CONTENT_LABEL
     } else {
-        hook.content.clone()
+        &hook.content
     };
-    for row in wrap_output(&content, inner as u16) {
-        let pad = inner.saturating_sub(cols(&row));
-        lines.push(Line::from(vec![
-            Span::raw(MODEL_INDENT),
-            Span::styled("│ ".to_string(), border),
-            Span::styled(row, value),
-            Span::raw(" ".repeat(pad)),
-            Span::styled(" │".to_string(), border),
-        ]));
-    }
-    lines.push(Line::from(vec![
-        Span::raw(MODEL_INDENT),
-        Span::styled(format!("╰{horizontal}╯"), border),
-    ]));
+    lines.extend(titled_box(
+        HOOKS_COMMAND_LABEL,
+        None,
+        wrap_output(command, titled_box_cols(width)),
+        value,
+        width,
+    ));
 
     if let Some(message) = &hook.status_message {
         lines.push(Line::default());

@@ -275,14 +275,15 @@ matching nothing sheds the same way, keeping what was typed.
 | ↑/↓, PageUp/PageDown, Home/End | Move the selection (↑/↓ wrap at the ends — ↓ past the last row lands on the first, ↑ from the first on the last; the jumps clamp) |
 | **Enter** / **Space** | Cycle the highlighted setting to its next value |
 | printable characters | Type into the search (Space is *not* one of them — it's the cycle key) |
+| a paste | Goes into the search on one line, spaces and all (`docs/input/paste.md`) |
 | Backspace | Pop the search |
 | Esc | Clear a non-empty search, else close |
 | Ctrl+C | Close |
 
-Space cycling is why the search can't contain a space; that's fine — the labels
-are matched case-insensitively as substrings against the label *and* the
+Space cycling is why a space can't be typed into the search. One word is
+enough: it is matched case-insensitively as a substring of the label *and* the
 description, so `perm` finds `Permission mode` and `agents` finds `Project
-docs`.
+docs`. A label copied whole, `Verbose output`, is pasted.
 
 ## What happens on a change
 

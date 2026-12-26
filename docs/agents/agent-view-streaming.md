@@ -96,10 +96,13 @@ still agree by construction (the strip's `debug_assert`).
 the `None` fallback, which is what the pure unit tests and any caller without a
 render use — the *same* shape `preview_lines` already had for the main branch.
 
-`repaint_agent_view` computes the preview **before** `live_region_height()`
-(the count feeds the height) and passes it to the render closure; it passed
-`None`, so every purge rebuild of the view — a resize, an overlay return, a
-flow exit — collapsed a multi-row preview to one row for that frame.
+`repaint_agent_view` and `repaint_conversation` each build their own tail, the
+reply's finished rows included (`ui::repaint_tail`), and hand it to one
+`Session::reflow_transcript`. That computes the preview **before**
+`live_region_height()` (the count feeds the height) and passes it to the render
+closure. The agent's rebuild passed `None` once, so every purge rebuild of the
+view — a resize, an overlay return, a flow exit — collapsed a multi-row preview
+to one row for that frame.
 
 ### 2. One renderer for a live tool cell
 
@@ -304,6 +307,12 @@ agent's thought and its partial reply's withheld tail were dropped from the
 view's scrollback, and `agent_render` stayed holding a prefix of a buffer
 `flush_segment` had already taken — which the next chat continuation's `Chunk`
 then committed against.
+
+The render starts over at every one of these points, whether or not anything is
+committed there (`Session::flush_agent_segment`). A blank run of text commits
+nothing, nor does one folded while a page covers the view, and the buffer the
+render's offsets count into is gone all the same
+(`docs/rendering/markdown.md` *A reply that is still blank*).
 
 **Three doors reach that settle**, and they all go through
 `Session::begin_local_agent_settle` now (`settle_agent_reasoning`, then the

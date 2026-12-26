@@ -646,9 +646,14 @@ no-op with none open):
   line; and a member that does not end as one — a command refused at its
   prompt, cut by Esc, or moved to the background with Ctrl+B — closes the
   group at its resolution, its own cell landing after the line;
-- a **subagent launch**, a **`write` with a path outside the scratchpad**,
-  a **steered message** landing, or a **notice** (an error notice, a
-  background shell's or an agent's completion);
+- a **subagent launch**, a **steered message** landing, or a **notice** (an
+  error notice, a background shell's or an agent's completion);
+- a **`write` with a path outside the scratchpad**, as soon as the path has
+  streamed in, when it is its round's first call. Behind a command or a read it
+  closes nothing yet: those run first and join the group, and the write closes
+  it when it starts. Closed on the path alone, the run settled as two lines
+  (`Ran 1 shell command` over `Ran 1 shell command, read 1 file`) that the next
+  rebuild drew as one;
 - a **permission prompt** about a call that is no member, so the line
   commits above the question; a prompt about a *member* — manual mode asking
   about `ls`, any mode asking about `cargo test`, a `bashsend` or an MCP

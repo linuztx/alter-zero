@@ -156,10 +156,13 @@ tmux kill-session -t "$S145" 2>/dev/null
 # The lead launches one foreground agent; the agent's first request streams
 # two finished lines and is held there while the script opens the agent's
 # session view, then loses its connection the same way. The view withdraws
-# the partial and says why, the retry streams the agent's whole reply once —
-# and the lead's next request carries exactly that reply as the agent's
-# answer: the forwarder's record is withdrawn too, never the partial glued
-# to the reply that replaced it.
+# the partial and says why, and the retry drops as well, this time under a
+# page too tall for the window: the page's top is in scrollback and so is the
+# reply above it, which goes from there while the page is still open. The
+# third attempt streams the agent's whole reply once — and the lead's next
+# request carries exactly that reply as the agent's answer: the forwarder's
+# record is withdrawn too, never the partial glued to the reply that replaced
+# it.
 S145B="${S}_droppedagent"
 AGENT_WORK="$(work_dir droppedagent)"
 AGENT_LOG="$SMOKE_TMP/droppedagent.log"
@@ -228,20 +231,20 @@ class Stub(BaseHTTPRequestHandler):
             with lock:
                 agent_posts += 1
                 n = agent_posts
-            if n == 1:
+            if n <= 2:
                 # Two finished lines and the start of a third, held until
                 # the script has read them in the session view — then the
                 # connection dies under the reply.
+                draft = "Agent draft %s:" % ("one", "two")[n - 1]
                 self.send_response(200)
                 self.send_header("content-type", "text/event-stream")
                 self.send_header("transfer-encoding", "chunked")
                 self.end_headers()
-                for words in ["Agent draft one: line A.\n", "Agent draft one: line B.\n",
-                              "Agent draft one: and"]:
-                    self.chunk(("data: %s\n\n" % json.dumps(said(words))).encode())
-                open(held, "w").close()
+                for words in [" line A.\n", " line B.\n", " and"]:
+                    self.chunk(("data: %s\n\n" % json.dumps(said(draft + words))).encode())
+                open("%s.%d" % (held, n), "w").close()
                 deadline = time.time() + 60
-                while not os.path.exists(go) and time.time() < deadline:
+                while not os.path.exists("%s.%d" % (go, n)) and time.time() < deadline:
                     time.sleep(0.05)
                 return
             time.sleep(1.5)
@@ -275,7 +278,7 @@ EOF
 AGENT_APP="env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 $CFG_ENV_NOHIST ALTER_ZERO_PERMISSIONS=0 ALTER_ZERO_PROVIDERS_FILE=$AGENT_PROVIDERS ALTER_ZERO_PROVIDER=stub ALTER_ZERO_MODEL=stub-model STUB_API_KEY=stand-in $BIN_ABS"
 launch -c "$AGENT_WORK" "$S145B" 120 40 "$AGENT_APP"
 submit "$S145B" "smoke145 agent"
-poll 30 test -e "$HELD" || fail "the agent's first request never reached the stub"
+poll 30 test -e "$HELD.1" || fail "the agent's first request never reached the stub"
 # ↓ opens the roster on `● main`, a second ↓ steps onto the agent, Enter
 # opens its session view (Phase 141's walk).
 keys "$S145B" Down
@@ -287,10 +290,26 @@ viewing="$(wait_pane 10 "$S145B" -F "Agent draft one: line B.")" ||
 	fail "the agent's session view never showed its partial reply"
 dump "the agent's session view, its reply streaming" "$viewing"
 expect_has "$viewing" -E '^❯ Survey the parser\.' "the agent's session view did not open"
-touch "$GO"
+touch "$GO.1"
 agent_retrying="$(wait_pane 15 "$S145B" -F "retrying 1/3")" ||
 	fail "the agent's dropped reply was never retried"
 dump "the agent's connection lost: its partial withdrawn" "$agent_retrying"
+poll 30 test -e "$HELD.2" || fail "the agent's second request never reached the stub"
+wait_for 10 "$S145B" -F "Agent draft two: line B." ||
+	fail "the agent's second attempt never reached its session view"
+tmux resize-window -t "$S145B" -x 120 -y 12
+submit "$S145B" "/hooks"
+wait_for 10 "$S145B" -F "Enter to confirm · Esc to cancel" ||
+	fail "the hooks page never opened over the agent's session view"
+paged="$(pane "$S145B" -S -400)"
+dump "a page too tall for the window, the reply above it" "$paged"
+touch "$GO.2"
+second_gone() { ! pane_has "$S145B" -S -400 -- -F "Agent draft two"; }
+poll 15 second_gone || fail "the withdrawn reply stayed above the page"
+unpaged="$(pane "$S145B" -S -400)"
+dump "the second attempt withdrawn, the page still open" "$unpaged"
+keys "$S145B" Escape
+tmux resize-window -t "$S145B" -x 120 -y 40
 answered="$(wait_pane 15 "$S145B" -F "The agent's whole reply.")" ||
 	fail "the agent's retried reply never reached its session view"
 dump "the agent's whole reply" "$answered"
@@ -304,7 +323,9 @@ note "a subagent's reply whose connection drops mid-stream starts over"
 expect_lacks "$agent_retrying" -F "Agent draft one" "the withdrawn reply stayed in the agent's session view"
 expect_has "$agent_retrying" -F "Connection lost mid-reply — starting it over" \
 	"no toast said why the agent's reply went"
-expect_lacks "$agent_history" -F "Agent draft one" "the withdrawn reply survived in the session view's scrollback"
+expect_has "$paged" -F "Agent draft two: line A." "the reply's finished rows are missing above the page"
+expect_has "$unpaged" -F "Enter to confirm · Esc to cancel" "the page did not stay open"
+expect_lacks "$agent_history" -F "Agent draft" "the withdrawn reply survived in the session view's scrollback"
 expect_eq "$(grep -cF "The agent's whole reply." <<<"$agent_history")" "1" \
 	"the agent's reply should appear exactly once in its session view"
 expect_lacks "$lead_done" -F "request failed" "an error reached the lead's conversation"
@@ -320,15 +341,15 @@ def text(message):
     return content or ""
 
 agent_requests = [r for r in requests if not r["lead"]]
-if len(agent_requests) != 2:
-    print("FAIL: the agent's request should be sent exactly twice, got %d" % len(agent_requests))
+if len(agent_requests) != 3:
+    print("FAIL: the agent's request should be sent exactly three times, got %d" % len(agent_requests))
     sys.exit(1)
 answers = [text(m) for r in requests if r["lead"] for m in r["messages"]
            if m.get("role") == "tool" and "The agent's whole reply." in text(m)]
 if not answers:
     print("FAIL: no lead request carried the agent's answer")
     sys.exit(1)
-if "draft one" in answers[-1]:
+if "Agent draft" in answers[-1]:
     print("FAIL: the lead was handed the withdrawn partial: %r" % answers[-1])
     sys.exit(1)
 PY

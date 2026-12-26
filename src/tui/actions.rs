@@ -737,95 +737,16 @@ impl Session<'_> {
         Ok(())
     }
 
-    /// A bracketed paste, routed to whatever field the user is looking at. The
-    /// `/login` flow takes pastes (an API key is always pasted) and so does the
-    /// `/model` filter (a model id is copied from a provider's dashboard far more
-    /// often than it is typed), so both route to their own handler and the paste
-    /// never reaches the composer draft underneath. The `/resume` picker's
-    /// type-to-search accepts pastes too (codex normalizes them into the query);
-    /// only the overlays ignore them, like typing there.
+    /// A bracketed paste. [`App::on_paste`] takes it to whatever has the keys;
+    /// what is left here is the work a changed field can ask of a worker.
     fn on_paste(&mut self, pasted: &str) {
-        match self.app.view {
-            // The ask modal owns every key, so it owns pastes too: the live
-            // entry field takes them (placeholder-collapsed over the
-            // threshold), the option pages swallow them (docs/tools/ask.md).
-            View::Conversation if self.app.ask().is_some() => {
-                self.app.paste_into_ask(pasted);
-            }
-            // The open-elsewhere notice owns every key, so it swallows pastes
-            // too: nothing reaches the draft out of sight under it
-            // (docs/sessions/session-lock.md).
-            View::Conversation if self.app.open_elsewhere.is_some() => {}
-            View::Conversation if self.app.key_onboarding.is_some() => {
-                self.app.paste_into_key_onboarding(pasted);
-            }
-            View::Conversation if self.app.model_picker.is_some() => {
-                self.app.paste_into_model_filter(pasted);
-            }
-            // The `/settings` menu has a search field too, but nothing anyone
-            // pastes is a setting name — swallow it rather than letting it
-            // reach the composer draft underneath (docs/config/settings.md).
-            View::Conversation if self.app.settings_picker.is_some() => {}
-            // …and neither is a mascot name (docs/screen/mascot.md)…
-            View::Conversation if self.app.mascot_picker.is_some() => {}
-            // …nor a spinner style (docs/screen/spinner.md).
-            View::Conversation if self.app.spinner_picker.is_some() => {}
-            // …nor a theme name (docs/rendering/theme.md)…
-            View::Conversation if self.app.theme_picker.is_some() => {}
-            // …and the read-only `/donate` page has no field at all
-            // (docs/slash-commands/donate.md)…
-            View::Conversation if self.app.donate_picker.is_some() => {}
-            // …nor the `/sponsor` page, its twin (docs/slash-commands/sponsor.md)…
-            View::Conversation if self.app.sponsor_page.is_some() => {}
-            // …nor the `/discord` page, the `/sponsor` page's twin
-            // (docs/slash-commands/discord.md)…
-            View::Conversation if self.app.discord_page.is_some() => {}
-            // …nor does the `/export` page, its sibling (docs/slash-commands/export.md)…
-            View::Conversation if self.app.export_picker.is_some() => {}
-            // …nor the `/archive` confirmation, its sibling (docs/sessions/archive.md)…
-            View::Conversation if self.app.archive_confirm.is_some() => {}
-            // …nor the `/effort` slider (docs/slash-commands/effort.md)…
-            View::Conversation if self.app.effort_picker.is_some() => {}
-            // …nor the `/context` page (docs/context/context-usage.md).
-            View::Conversation if self.app.context_usage.is_some() => {}
-            // …nor the `/usage` page (docs/slash-commands/usage.md)…
-            View::Conversation if self.app.usage_page.is_some() => {}
-            // …nor the `/worktree` page (docs/sessions/worktree.md).
-            View::Conversation if self.app.worktree_page.is_some() => {}
-            // The `/secrets` form takes pastes — a credential is pasted far
-            // more often than typed — into its focused field, never the
-            // composer draft underneath (docs/slash-commands/secrets.md).
-            View::Conversation
-                if self.app.goal_page.is_some() || self.app.secrets_page.is_some() =>
-            {
-                self.app.on_paste(pasted);
-            }
-            // The `/mcp` manager: the auth page's `URL >` field takes pastes
-            // (the redirect URL is always pasted — that is the field's whole
-            // point); every other page swallows them (docs/extensions/mcp.md).
-            View::Conversation if self.app.mcp_menu.is_some() => {
-                let _ = self.app.paste_into_mcp_auth(pasted);
-            }
-            // The `/plugins` page: a marketplace's address into its add
-            // field, or into the list's search (docs/extensions/plugins.md).
-            View::Conversation if self.app.plugins_menu.is_some() => {
-                self.app.on_paste(pasted);
-            }
-            View::Conversation => {
-                self.app.on_paste(pasted);
-                // The paste may have changed the active `@token`.
-                self.dispatch_file_search();
-            }
-            View::ResumePicker => {
-                self.app.paste_into_resume_search(pasted);
-                // The paste can move the highlight onto a session the
-                // expanded row has not read yet.
-                if let Some(path) = self.app.resume_excerpt_request() {
-                    self.load_resume_excerpt(path);
-                }
-            }
-            View::DiffReview => self.app.paste_into_diff_search(pasted),
-            View::ToolOutput | View::ContextDebug => {}
+        self.app.on_paste(pasted);
+        // The active `@token` may have changed…
+        self.dispatch_file_search();
+        // …or the `/resume` highlight moved onto a session the expanded row
+        // has not read yet.
+        if let Some(path) = self.app.resume_excerpt_request() {
+            self.load_resume_excerpt(path);
         }
         self.burst.reset();
         // A paste is the user's own input, shown at once like a key

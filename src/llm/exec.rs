@@ -15,7 +15,7 @@ use super::tools::{
     self, BashArgs, EditArgs, ReadArgs, TOOL_OUTPUT_MAX_BYTES, ToolCallRequest, ToolOutcome,
     WriteArgs,
 };
-use crate::background::{BackgroundRegistry, BgOrigin, OUTPUT_QUEUE_CHUNKS};
+use crate::background::{BackgroundRegistry, BgOrigin, Handoff, OUTPUT_QUEUE_CHUNKS};
 use crate::stream::CancelToken;
 
 /// Runs the model's tool calls. Implemented by [`RealToolExecutor`] in
@@ -463,9 +463,12 @@ fn run_piped(
                 command,
                 args.description.clone(),
                 (true, origin.cloned()),
-                child,
-                chunk_rx,
-                output.into_raw(),
+                Handoff {
+                    child,
+                    chunk_rx,
+                    prior: output.into_raw(),
+                    started: start,
+                },
             );
             if handoff {
                 return ToolOutcome::backgrounded(task.id.clone(), background_handoff_text(&task));
@@ -2781,7 +2784,7 @@ os.write(1, b"\n")'"#;
         let (registry, mut rx) = test_registry();
         let executor = RealToolExecutor::new().with_background(registry.clone());
         let mut cell = LiveCell::default();
-        let mut pressed = false;
+        let mut pressed = None;
         let out = executor.execute(
             &call(
                 "bash",
@@ -2790,13 +2793,15 @@ os.write(1, b"\n")'"#;
             &CancelToken::new(),
             &mut |progress| {
                 cell.take(progress);
-                if !pressed && cell.view.contains("early") {
+                if pressed.is_none() && cell.view.contains("early") {
+                    pressed = Some(Instant::now());
                     registry.request_background();
-                    pressed = true;
                 }
             },
         );
-        assert!(pressed, "the first line reached the cell: {}", out.output);
+        let Some(pressed) = pressed else {
+            panic!("the first line reached the cell: {}", out.output);
+        };
         assert!(out.ok, "got {}", out.output);
         let task_id = out
             .background
@@ -2830,6 +2835,9 @@ os.write(1, b"\n")'"#;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
             match rx.try_recv() {
+                Ok(crate::background::BgEvent::Started { started, .. }) => {
+                    assert!(started <= pressed, "it ran before the press");
+                }
                 Ok(crate::background::BgEvent::Exited { code, .. }) => {
                     assert_eq!(code, Some(0));
                     break;
@@ -2862,7 +2870,7 @@ os.write(1, b"\n")'"#;
         let registry = registry.without_terminals();
         let executor = RealToolExecutor::new().with_background(registry.clone());
         let mut cell = LiveCell::default();
-        let mut pressed = false;
+        let mut pressed = None;
         let out = executor.execute(
             &call(
                 "bash",
@@ -2871,13 +2879,15 @@ os.write(1, b"\n")'"#;
             &CancelToken::new(),
             &mut |progress| {
                 cell.take(progress);
-                if !pressed && cell.view.contains("early") {
+                if pressed.is_none() && cell.view.contains("early") {
+                    pressed = Some(Instant::now());
                     registry.request_background();
-                    pressed = true;
                 }
             },
         );
-        assert!(pressed, "the first line reached the cell: {}", out.output);
+        let Some(pressed) = pressed else {
+            panic!("the first line reached the cell: {}", out.output);
+        };
         let task_id = out.background.clone().expect("backgrounded");
         assert!(
             out.output
@@ -2892,6 +2902,9 @@ os.write(1, b"\n")'"#;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
             match rx.try_recv() {
+                Ok(crate::background::BgEvent::Started { started, .. }) => {
+                    assert!(started <= pressed, "it ran before the press");
+                }
                 Ok(crate::background::BgEvent::Output { chunk, .. }) => replayed.push_str(&chunk),
                 Ok(crate::background::BgEvent::Exited { code, .. }) => {
                     assert_eq!(code, Some(0));

@@ -166,14 +166,26 @@ pub(super) fn preview_forming_link(text: &str) -> Cow<'_, str> {
     Cow::Owned(preview)
 }
 
-/// [`preview_forming_link`] for a table row still streaming: only its last
-/// cell, the one no `|` has closed yet, can hold a destination still
-/// arriving ([`markdown::split_last_cell`]).
-pub(super) fn preview_forming_link_in_row(row: &str) -> Cow<'_, str> {
+/// `text` — the inline source of a line still streaming — as the strip
+/// previews it: a link whose destination is still arriving as the link it is
+/// so far ([`preview_forming_link`]), then every marker still open closed
+/// where the text stands ([`markdown::close_open_markers`]). Both show only
+/// what the finished line will, so each character lands where it stays.
+pub(super) fn preview_growing(text: &str) -> Cow<'_, str> {
+    match preview_forming_link(text) {
+        Cow::Borrowed(text) => markdown::close_open_markers(text),
+        Cow::Owned(linked) => Cow::Owned(markdown::close_open_markers(&linked).into_owned()),
+    }
+}
+
+/// [`preview_growing`] for a table row still streaming: only its last cell,
+/// the one no `|` has closed yet, can hold a destination still arriving or a
+/// marker still open ([`markdown::split_last_cell`]).
+pub(super) fn preview_growing_in_row(row: &str) -> Cow<'_, str> {
     let (before, cell) = markdown::split_last_cell(row);
-    match preview_forming_link(cell) {
-        Cow::Borrowed(_) => Cow::Borrowed(row),
-        Cow::Owned(cell) => Cow::Owned(format!("{before}{cell}")),
+    match preview_growing(cell) {
+        Cow::Borrowed(kept) if kept.len() == cell.len() => Cow::Borrowed(row),
+        previewed => Cow::Owned(format!("{before}{previewed}")),
     }
 }
 

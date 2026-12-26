@@ -642,7 +642,7 @@ fn agent_transcript_into<R: RowSink>(
         entries,
         walk,
     };
-    if let Some(text) = run.streaming.as_deref().filter(|text| !text.is_empty()) {
+    if let Some(text) = app.preview_text() {
         out.cell(message_lines(Role::Assistant, text, width), 0);
     }
     // The agent's open thinking phase, whole — the main tail's order and its
@@ -1482,7 +1482,11 @@ impl TranscriptCache {
         // The reply so far: each of its lines rendered once, and the rows of
         // the finished ones left where the last rebuild put them
         // ([`LiveReply`]) — the page is cut back to those, not to the prefix.
-        let reply = match app.streaming_text().filter(|text| !text.is_empty()) {
+        // None of it shows before its first letter, as in the strip.
+        let reply = match app
+            .streaming_text()
+            .filter(|text| !text.trim_start().is_empty())
+        {
             Some(text) => {
                 let live = self.live.get_or_insert_with(|| LiveReply::new(width));
                 Some(live.rows(text, width, self.live_kept))

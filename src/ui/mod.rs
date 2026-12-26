@@ -21,7 +21,6 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Widget};
 use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
 
 use crate::app::{
     App, BackgroundShell, BackgroundView, CommandEffect, DeviceLogin, DeviceStatus, HistoryItem,
@@ -43,6 +42,7 @@ mod archive_view;
 mod ask_view;
 mod assistant;
 mod background_view;
+mod blink;
 mod cached_lines;
 mod classifier_view;
 mod compaction_row;
@@ -91,6 +91,7 @@ mod spinner_view;
 mod sponsor_view;
 mod status;
 mod stream_render;
+mod strip_floor;
 mod table;
 mod tasks;
 mod theme;
@@ -112,6 +113,7 @@ pub use self::animation::animation_frame_in;
 pub use self::archive_view::{archive_confirm_height, archive_view_lines, render_archive_confirm};
 pub use self::ask_view::{ask_height, ask_lines, render_ask};
 pub use self::background_view::{background_view_lines, render_background_view};
+pub use self::blink::BulletBlink;
 pub use self::classifier_view::{classifier_body, classifier_lines};
 pub use self::config_review_view::{
     config_review_height, config_review_lines, render_config_review,
@@ -185,6 +187,7 @@ pub use self::status::{
     status_line_with_verb, styled_status_line, summary_lines,
 };
 pub use self::stream_render::StreamRender;
+pub use self::strip_floor::StripFloor;
 pub use self::tasks::{checklist_lines, idle_task_lines, task_rows};
 pub use self::theme::{
     COMPACTED_NOTICE, LIVE_MIN_HEIGHT, REVIEW_PLUGIN_SCOPE, STATUS_FRAME_INTERVAL,

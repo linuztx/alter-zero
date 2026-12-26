@@ -36,7 +36,7 @@ use crate::app::elapsed_change_in;
 ///   line is on screen, and for the `/spinner` picker's preview of it.
 /// - **Otherwise the soonest change on screen**: the next blink of a bullet,
 ///   the next turn of a running command's `(Ns)`, of a running agent's roster
-///   counter or of the watched shell's runtime, the moment the Ctrl+B hint
+///   counter or of a runtime the ↓ manager shows, the moment the Ctrl+B hint
 ///   joins a running command, and the second an open `/model` picker's lists
 ///   read older (`updated 2h ago`).
 #[must_use]
@@ -51,7 +51,7 @@ pub fn animation_frame_in(app: &App) -> Option<Duration> {
     if strip_has_status(app) || app.highlighted_spinner().is_some() {
         return Some(STATUS_FRAME_INTERVAL);
     }
-    let blink = strip_blinks(app).then(|| tool_pulse_edge_in(app.pulse()));
+    let blink = strip_blinks(app).then(|| tool_pulse_edge_in(app.blink()));
     [
         blink,
         command_tick_in(app),
@@ -75,7 +75,7 @@ fn permission_frame_in(app: &App) -> Option<Duration> {
     if app.viewed_agent().is_some() {
         return None;
     }
-    let blink = live_agent_group_shown(app).then(|| tool_pulse_edge_in(app.pulse()));
+    let blink = live_agent_group_shown(app).then(|| tool_pulse_edge_in(app.blink()));
     let step = app.group_hint_step_in(false, app.pulse());
     blink.into_iter().chain(step).min()
 }
@@ -145,9 +145,11 @@ fn roster_tick_in(app: &App) -> Option<Duration> {
         .min()
 }
 
-/// The next turn of the Runtime the ↓ manager's details page shows for the
-/// shell it watches (`docs/tools/background.md`). The list page is still.
+/// The next turn of a runtime the ↓ manager shows: its details page's one, or
+/// the first of the rows' in the list's window. A finished shell's is stopped
+/// (`docs/tools/background.md`).
 fn shell_tick_in(app: &App) -> Option<Duration> {
-    app.watched_background_shell()
-        .map(|shell| elapsed_change_in(shell.runtime))
+    super::background_view::ticking_runtimes(app)
+        .map(elapsed_change_in)
+        .min()
 }

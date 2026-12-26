@@ -1405,7 +1405,7 @@ impl App {
     /// whitespace collapsed. Questions and waits ignore a paste.
     ///
     /// [`paste_into_resume_search`]: App::paste_into_resume_search
-    pub fn paste_into_key_onboarding(&mut self, pasted: &str) {
+    pub(super) fn paste_into_key_onboarding(&mut self, pasted: &str) {
         let Some(onboarding) = self.key_onboarding.as_mut() else {
             return;
         };

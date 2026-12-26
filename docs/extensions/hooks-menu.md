@@ -24,7 +24,8 @@ The **fourth composer-replacing inline picker**, beside `/model`, `/login`
 and `/settings`: it renders between the `/model` picker's rules in place of
 the composer, keeps the streaming strip above itself (`ui::layout`'s
 `strip_above_rows` / `view_split` — opening it mid-turn never hides the
-running turn), owns every key while open, and closes back to the composer.
+running turn), owns every key while open, swallows a paste
+(`docs/input/paste.md` *Where a paste goes*), and closes back to the composer.
 Like the ↓ background manager band it has **no text entry**, and there is
 no type-to-search: navigation is the whole grammar. So the frame shows **no
 hardware cursor** while the menu is up — the permission prompt's rule
@@ -72,9 +73,10 @@ A tiny stack machine (`app::HooksLevel`), Esc popping one frame at a time:
 4. **Hook details** — `Hook details` over an aligned field block (`Event:` /
    `Matcher:` (only when the event matches on something) / `Type:` /
    `Source:  User settings ({hooks.json path})` / `Trust:` — `✔ trusted`, or
-   `⚠ not trusted — it does not run` — for a hook that can run), the
-   `Command:` label over
-   a rounded dim-bordered box holding the **real** command word-wrapped
+   `⚠ not trusted — it does not run` — for a hook that can run), a rounded
+   dim-bordered box labelled `Command` in its top border
+   (`model_view::titled_box`, the ↓ manager's output box) holding the
+   **real** command word-wrapped
    (`ui::wrap_output`, spaces preserved — `statusMessage` never stands in
    here), a `Status message:` line when one is set, and the closing
    direction to edit `hooks.json`. **Enter toggles the hook's trust**
