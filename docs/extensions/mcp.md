@@ -44,6 +44,8 @@ loads here unchanged:
 {
   "mcpServers": {
     "deepwiki":  { "type": "http",  "url": "https://mcp.deepwiki.com/mcp" },
+    "health-vietnam": { "type": "http", "url": "https://healthvietnam.com/mcp",
+                        "headers": { "User-Agent": "alter-zero-mcp/1.0" } },
     "everything": { "type": "stdio", "command": "npx",
                     "args": ["-y", "@modelcontextprotocol/server-everything"],
                     "env": { "KEY": "value" } },
