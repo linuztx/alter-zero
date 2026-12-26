@@ -269,9 +269,10 @@ microseconds.
   scroll (`docs/architecture/flicker.md`); the frames it brackets are tiny (under 300
   bytes, never split across a pty read), so a terminal without synchronized
   output cannot present the hidden state in practice.
-- **A commit repaints the region in full** (`prev` is dropped, since the
-  rows moved). The region's rows at its new position never overlap its old
-  ones, so there is no diff to take; 1.6 KB a committed line is the cost.
+- **A commit that moves the box** repaints the region in full. When the
+  commit simply replaces the preview and its gap in place, the unchanged
+  rows underneath remain a valid diff baseline (`docs/architecture/flicker.md`).
+  The terminal then receives only the changed cells of those rows.
 - **The partial states themselves** — a `**` shown literal until it closes, a
   `##` styled as its level settles, a header row shown as prose until the
   delimiter confirms it — are the strip's, never scrollback's, and they are

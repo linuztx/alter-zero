@@ -1352,7 +1352,11 @@ of each.
    lines are pending, `docs/rendering/table-streaming.md`, guarded by Phase 41). (`insert_before` itself only
    **queues**: the next `term::draw` writes the lines and repaints the live region
    inside one synchronized update, so a commit can never flash a boxless frame —
-   `docs/architecture/flicker.md`, guarded by `smoke.sh` Phase 15.) On **any** size change the
+   `docs/architecture/flicker.md`, guarded by `smoke.sh` Phase 15.)
+   When the commit replaces exactly the top rows of the live region
+   without scrolling, keep the unchanged rows below as the diff baseline.
+   Settling the reply can then leave the draft untouched.
+   On **any** size change the
    conversation repaints from source — a width change stales every wrapped line, and
    a height-only change moves the screen contents out from under the tracked
    viewport row (the emulator scrolls/clips to fit; repainting at the stale row

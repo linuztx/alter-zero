@@ -67,7 +67,13 @@ shape in `main.rs` barely changes.
   region, then place the cursor — one flush at the end. Scrollback growth and
   the box repaint land as a single atomic update; there is no longer any
   flushed state without the box. Frames with nothing pending keep the `prev`
-  diff fast path (a keystroke still ships only changed cells).
+  diff fast path (a keystroke still ships only changed cells). A commit
+  can also leave part of the region untouched. When the new live region
+  equals the old one minus exactly the rows just committed at its top,
+  `write_above_chunk` discards those rows from `prev` and diffs the rest.
+  A reply settling in its preview slot can then change the status while
+  leaving the draft alone. A scroll or any other geometry still requires
+  a full paint.
 - **`reflow` paints the live region too.** It takes the render closure + `App`
   (like `draw`) and brackets the whole rebuild — the empty-tail clear, seating
   the viewport at the top, `write_above(tail)`, and the live-region paint at
@@ -164,7 +170,7 @@ renders whatever it has parsed when its refresh comes due, and a commit frame
 of a few KB can straddle a pty read with the clear in the first half: a
 presented frame with no box, once per committed line. A slow model makes that
 a blink a second (`docs/architecture/slow-stream.md`, which measured it). The region is
-now repainted **in place** — the blit overwrites every cell — and
+now repainted **in place** and
 `paint_frame` blanks only the rows the previous region left below the new
 one, so no frame ever holds a boxless state, bracketed or not. Phase 121 pins
 the count of region clears at zero.

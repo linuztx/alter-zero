@@ -119,7 +119,7 @@ pub struct InlineViewport {
     /// The live-region buffer last painted, kept so a follow-up [`draw`] at the
     /// same geometry can send only the cells that changed (a one-char edit ships a
     /// couple of cells, not the whole region). Invalidated (`None`) by anything
-    /// that moves what's on screen out from under it — `insert_before`, `reflow`,
+    /// that moves what's on screen out from under it — a scroll, `reflow`,
     /// the overlay, a resize — after which the next draw repaints in full.
     ///
     /// [`draw`]: InlineViewport::draw
@@ -1192,19 +1192,22 @@ impl InlineViewport {
         drawn += remaining - scroll;
 
         self.view.y = drawn as u16;
-        // The rows the region now occupies hold stale cells — the previous
-        // region's lower rows, shifted up by the scroll — and they are
-        // deliberately NOT blanked here: the live-region paint that follows
-        // in this same frame overwrites every one of them in place, and
-        // [`paint_frame`] blanks whatever the previous region left *below*
-        // the new one. The `ESC[J` that used to sit here was the one
-        // presentable boxless state left in a commit frame (it also needed
-        // ordering care around a tmux bug that spilled a full clear followed
-        // by a scroll into scrollback — moot with no full clear at all).
-        // `docs/architecture/slow-stream.md`.
-        //
-        // [`paint_frame`]: InlineViewport::paint_frame
-        self.prev = None; // the region's cells on screen are stale, not last-drawn
+        // A settled reply can replace exactly the preview and its gap
+        // without scrolling. The rows underneath have not moved, so keep
+        // them as the diff baseline. In all other cases the live paint
+        // overwrites the region in place. Never clear it between writes
+        // (`docs/architecture/slow-stream.md`).
+        if let Some(prev) = &mut self.prev
+            && prev.area.width == self.view.width
+            && prev.area.y.checked_add(height) == Some(self.view.y)
+            && prev.area.height.checked_sub(height) == Some(self.view.height)
+        {
+            prev.content
+                .drain(..usize::from(height) * usize::from(prev.area.width));
+            prev.area = self.view;
+        } else {
+            self.prev = None;
+        }
         Ok(())
     }
 
@@ -2428,6 +2431,46 @@ mod tests {
         move |area, buf| {
             buf.set_string(area.x, area.y, text, Style::default());
         }
+    }
+
+    #[test]
+    fn settling_a_preview_does_not_repaint_the_untouched_composer() {
+        // A fast reply replaces the top of the strip with its final text
+        // and spacer. Everything below stays on the same terminal rows.
+        let app = crate::app::App::new();
+        let (mut term, capture) = captured(80, 8);
+        let mut parser = vt100::Parser::new(8, 80, 0);
+        term.draw(
+            8,
+            |area, buf| {
+                buf.set_string(0, area.y, "Working", Style::default());
+                buf.set_string(0, area.y + 2, "Status 1", Style::default());
+                buf.set_string(0, area.y + 5, "Draft 界", Style::default());
+            },
+            &app,
+        )
+        .unwrap();
+        parser.process(&written(&capture));
+        term.set_view_height(6);
+        term.insert_before(vec!["Ready".into(), Default::default()]);
+        term.draw(
+            6,
+            |area, buf| {
+                buf.set_string(0, area.y, "Status 2", Style::default());
+                buf.set_string(0, area.y + 3, "Draft 界", Style::default());
+            },
+            &app,
+        )
+        .unwrap();
+        let frame = written(&capture);
+        parser.process(&frame);
+        let contents = parser.screen().contents();
+        let rows: Vec<_> = contents.lines().map(str::trim_end).collect();
+        assert_eq!(rows, ["Ready", "", "Status 2", "", "", "Draft 界", "", ""]);
+        assert!(
+            !String::from_utf8_lossy(&frame).contains("Draft"),
+            "an unchanged draft was sent to the terminal again"
+        );
     }
 
     #[test]
