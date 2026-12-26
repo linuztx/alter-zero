@@ -65,6 +65,16 @@ fn cursor_sits_after_the_prompt_and_input() {
     assert_eq!(cursor_position(Rect::new(0, 0, 40, 4), &app), (4, 1));
 }
 
+#[test]
+fn a_window_too_narrow_for_the_text_keeps_the_caret_at_its_edge() {
+    let mut app = App::new();
+    app.on_paste("界");
+    for width in 1..=5 {
+        let area = Rect::new(5, 9, width, 3);
+        assert_eq!(cursor_position(area, &app), (area.right() - 1, 10));
+    }
+}
+
 // --- growing input box: height + re-pin geometry ---
 
 #[test]

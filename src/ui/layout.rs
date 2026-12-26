@@ -1487,7 +1487,10 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
         let y = area.y + area.height.saturating_sub(1);
         return (x, y);
     }
+    // A window too narrow for the prompt, a wide character and the caret's own
+    // column holds the caret at its edge, as every field above does.
     let row = bx.cursor_row.saturating_sub(bx.scroll) as u16;
-    let col = bx.cursor_col as u16;
-    (bx.text.x + BULLET_WIDTH + col, bx.text.y + row)
+    let col = usize::from(BULLET_WIDTH) + bx.cursor_col;
+    let x = bx.text.x + col.min(usize::from(bx.text.width.saturating_sub(1))) as u16;
+    (x, bx.text.y + row)
 }

@@ -136,6 +136,10 @@ Three things follow. `ui::tests::live` holds each of them at every width, and
   next one. The character with no room takes the caret to the next row with
   it, so the draft visibly turns the corner on the keystroke that does it.
 
+A window of a few columns has no room for the prompt, a wide character and
+those two cells. There the caret waits in the window's last column rather than
+past it (`ui::cursor_position`), as it does in every page's field.
+
 The other way out is codex's `+1` sentinel, which this textarea used to
 re-derive: let the text fill the row, and seat the caret alone on an empty row
 under it. That row reads as a newline nobody typed, and the box grows a row
