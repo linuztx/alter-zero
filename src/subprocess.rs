@@ -751,7 +751,10 @@ fn running_of(leader: Pid) -> Vec<(Pid, Pid)> {
 }
 
 /// [`running_of`], off a listing of process and group ids, a process a line.
-/// The kernel's own processes are in group 0, and in no session to ask of.
+/// The kernel's own processes are in group 0 and session 0, which a [`Pid`]
+/// cannot hold, so `session_of` is not asked about them. Nor is any other
+/// process in session 0 on a Mac: `launchd`, which starts them all, leads a
+/// session itself.
 #[cfg(all(unix, any(test, not(target_os = "linux"))))]
 fn listed_of(
     listing: &str,
