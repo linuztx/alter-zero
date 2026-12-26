@@ -5,10 +5,6 @@
 //! deterministic: a marketplace kept in a directory is read in place, so no
 //! command here clones anything.
 
-#[cfg(unix)]
-#[path = "support/stuck.rs"]
-mod stuck;
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -16,8 +12,6 @@ use alter_zero::cli::{self, HelpPage, HelpStyle};
 
 /// The TUI binary this test run just built.
 fn bin() -> PathBuf {
-    #[cfg(unix)]
-    stuck::watch();
     PathBuf::from(env!("CARGO_BIN_EXE_alter-zero"))
 }
 

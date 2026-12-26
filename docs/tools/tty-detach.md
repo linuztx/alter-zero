@@ -189,18 +189,6 @@ a terminal?" saw non-tty fds before and after. The new session only removes
   `PATH`. `cargo test` builds the binary before it runs anything;
   `cargo test --lib` alone does not, so on a Mac a fresh checkout needs a
   `cargo build` first, and a change to the helper itself a rebuild.
-- **A test that hangs on CI** ends its test program instead of holding the job
-  (`tests/support/stuck.rs`). A test of real processes can wait for good on one
-  the system does not let end, `cargo test` has no limit of its own, and a job's
-  log cannot be read before the job is over: one that hung on the macOS job
-  alone took the machine with it after an hour, and left no word of which it
-  was. So the unit tests, and each test program that runs the built binary, have
-  ten minutes where `CI` is set, as GitHub does. Then they print the processes
-  still running, on a Mac with what each thread of theirs waits in (`sample`),
-  and end; the harness has named the test by then, as it does each that takes
-  over a minute. At a desk there is no limit: a test held at a breakpoint is not
-  stuck. A new test program that starts processes calls `stuck::watch()` where
-  it names the binary.
 - **Smoke** — `scripts/smoke.sh` Phase 44 drives a `!`-shell command that
   writes to `/dev/tty` inside a real tmux pty and asserts it fails fast
   inside the cell (`No such device or address`) with nothing printed over

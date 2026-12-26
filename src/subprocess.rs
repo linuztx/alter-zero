@@ -88,9 +88,6 @@ use std::process::{Command, Stdio};
 use rustix::process::{Pid, Signal, kill_process_group as kill_group};
 
 mod output;
-#[cfg(all(test, unix))]
-#[path = "../tests/support/stuck.rs"]
-mod stuck;
 #[cfg(windows)]
 mod windows;
 #[cfg(unix)]
@@ -185,14 +182,9 @@ pub fn is_executable_file(path: &Path) -> bool {
 /// itself: its `main` is libtest's, which would run the suite instead of the
 /// command. `None` until the binary is built — `cargo test` builds it,
 /// `cargo test --lib` alone does not (`docs/tools/tty-detach.md` *Testing*).
-///
-/// A test that asks for it is about to start a process: from there on CI does
-/// not wait for good ([`stuck`]).
 #[cfg(test)]
 #[must_use]
 pub(crate) fn test_detach_helper() -> Option<&'static Path> {
-    #[cfg(unix)]
-    stuck::watch();
     static HELPER: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     HELPER
         .get_or_init(|| {
@@ -534,8 +526,6 @@ fn spawn_tiers(
     command: &str,
     configure: impl Fn(&mut Command),
 ) -> io::Result<Child> {
-    #[cfg(test)]
-    stuck::watch();
     let order = tiers(detach_helper);
     let (last, rest) = order.split_last().expect("tiers is never empty");
     let build = |tier: &DetachTier<'_>| {
