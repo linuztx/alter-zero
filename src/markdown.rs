@@ -16,6 +16,7 @@
 //! when the closing fence finally arrives.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::ops::Range;
 
 /// One structural block of an assistant reply.
@@ -1114,8 +1115,8 @@ thread_local! {
     /// what a test reads to pin a cost by counting it.
     static SCANNED_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 
-    /// How many steps [`InlineScan::clear`] has taken on this thread: slots
-    /// cleared.
+    /// How many steps [`InlineScan::clear`] and [`backtick_runs`] have taken
+    /// on this thread: slots cleared, and bytes looked through.
     static STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
@@ -1156,6 +1157,9 @@ impl InlineScan {
             room,
         };
         let brackets = Brackets::new(text);
+        // Where the last run of backticks of each length starts, read off the
+        // line when the first is met.
+        let mut last_runs = None;
         let mut plain = String::new();
         // The `!` of the last `![` no image was made from: its `[` is next.
         let mut bang = None;
@@ -1179,7 +1183,12 @@ impl InlineScan {
                     }
                 }
                 '`' => {
-                    if let Some((node, next)) = code_at(text, i) {
+                    let last_runs = last_runs.get_or_insert_with(|| {
+                        backtick_runs(text, i)
+                            .map(|(start, len)| (len, start))
+                            .collect::<HashMap<_, _>>()
+                    });
+                    if let Some((node, next)) = code_at(text, i, last_runs) {
                         scan.push_text(&mut plain);
                         scan.push(Piece::Node(node));
                         i = next;
@@ -1542,24 +1551,32 @@ fn push_piece_inline(out: &mut Vec<Inline>, piece: Piece) {
 
 /// Parse a `` ` ``-delimited code span at byte `i`: a run of N backticks closed by
 /// the next run of **exactly** N. One leading/trailing space is stripped (unless
-/// the content is all spaces), per CommonMark.
-fn code_at(text: &str, i: usize) -> Option<(Inline, usize)> {
-    let run = text[i..].bytes().take_while(|&b| b == b'`').count();
-    let open_end = i + run;
+/// the content is all spaces), per CommonMark. `last_runs` is where the last run
+/// of each length starts, so a run nothing closes is known for one at once: each
+/// used to read the rest of the line to find out.
+fn code_at(text: &str, i: usize, last_runs: &HashMap<usize, usize>) -> Option<(Inline, usize)> {
+    let mut runs = backtick_runs(text, i);
+    let (_, run) = runs.next()?;
+    last_runs.get(&run).filter(|&&last| last > i)?;
+    let (close, _) = runs.find(|&(_, len)| len == run)?;
+    let code = strip_code_span(&text[i + run..close]);
+    Some((Inline::Code(code), close + run))
+}
+
+/// Every run of backticks from byte `from` of `text` on: where it starts, and how
+/// long it is.
+fn backtick_runs(text: &str, from: usize) -> impl Iterator<Item = (usize, usize)> {
     let bytes = text.as_bytes();
-    let mut j = open_end;
-    while j < text.len() {
-        if bytes[j] == b'`' {
-            let rlen = text[j..].bytes().take_while(|&b| b == b'`').count();
-            if rlen == run {
-                return Some((Inline::Code(strip_code_span(&text[open_end..j])), j + rlen));
-            }
-            j += rlen;
-        } else {
-            j += 1;
-        }
-    }
-    None
+    let mut at = from;
+    std::iter::from_fn(move || {
+        let before = bytes[at..].iter().take_while(|&&b| b != b'`').count();
+        let start = at + before;
+        let len = bytes[start..].iter().take_while(|&&b| b == b'`').count();
+        at = start + len;
+        #[cfg(test)]
+        STEPS.with(|n| n.set(n.get() + (before + len) as u64));
+        (len > 0).then_some((start, len))
+    })
 }
 
 /// Strip one leading and trailing space from a code span's content unless it is
@@ -2538,6 +2555,22 @@ mod tests {
             "took {:?}",
             started.elapsed()
         );
+    }
+
+    #[test]
+    fn a_run_of_backticks_nothing_closes_is_looked_for_once() {
+        // A run of N backticks opens code only if another N long follows. Each
+        // that had none read the rest of the line to find out, so a long line
+        // of them took over half a second to draw a frame of.
+        let every_length: String = (1..200).map(|n| "`".repeat(n) + " ").collect();
+        for line in ["```\\".repeat(1_000), "\\```".repeat(1_000), every_length] {
+            let steps = steps_to_parse(&line);
+            assert!(
+                steps <= 2 * line.len() as u64,
+                "{:?} took {steps}",
+                &line[..8]
+            );
+        }
     }
 
     #[test]

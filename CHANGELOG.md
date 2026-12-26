@@ -101,7 +101,8 @@ release heading when a version is cut.
 - **A model stuck on one character can't crash the app.** Some models get
   caught writing the same thing over and over. Thousands of `>`, `*` or `1. `
   on one line closed Alter Zero, by crashing it or by using up the computer's
-  memory. Such a line now shows as plain text once it goes too deep.
+  memory. Such a line now shows as plain text once it goes too deep. A long
+  line of backticks that nothing closes no longer slows the app down either.
 
 - **Emoji such as ⚠️ and 1️⃣ stay whole.** When the text on a row changed into
   one, some terminals drew the emoji and lost it again. In tmux it could leave

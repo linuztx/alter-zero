@@ -397,7 +397,11 @@ Link and image brackets are paired the same way: `Brackets` matches a
 line's `[`/`]` and `(`/`)` once, in one stack pass, and every opener looks
 its closer up there — a scan per opener made a line of unclosed `![`, `[` or
 `[a](b` quadratic (a 25 KB one took 1.6 s to parse, now ~10 ms;
-`parse_inline_stays_linear_on_a_line_of_unclosed_brackets`).
+`parse_inline_stays_linear_on_a_line_of_unclosed_brackets`). A run of N
+backticks opens code only if another N long follows, so where the last run of
+each length starts is read off the line once: each run nothing closed used to
+read the rest of the line to find out
+(`a_run_of_backticks_nothing_closes_is_looked_for_once`).
 
 **A line nests `MAX_NESTING` (32) deep at most**, in its emphasis and links as
 in the quotes and items around them; a marker or a link that would go deeper is
