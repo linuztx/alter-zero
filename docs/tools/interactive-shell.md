@@ -517,6 +517,13 @@ parsers (`pty::screen` and `pty::transcript`):
   and every other escape vanish. It is what an ordinary program returns: the
   model gets the output since its last look, not a 40-row window of it.
 
+The transcript, and the fold a plain command's output goes through (below),
+read the stream through `pty::parser`. A read can end inside a character, and
+`vte` 0.15 finishes that one from the three bytes that come next: where they
+also hold a whole ASCII character and the start of a third, it drops the ASCII,
+so `слово и дело` cut inside the `и` read back as `слово идело`. It is handed
+whole characters only, the start of one kept for the read that finishes it.
+
 A look delivers **every line that is new or whose text changed** since the
 previous look, in order, and nothing else: each line remembers (hashed) the
 text the model was last handed. The prompt the model answered comes back with

@@ -386,6 +386,7 @@ cores carry no process and are unit-tested alone; `spawn` is the I/O.
 |--------|-------|
 | `mod.rs` | The module list. |
 | `keys.rs` | The `input` notation — `<Enter>`, `<C-c>`, `<Up>` — parsed, encoded to terminal bytes, shown on one line; the double-escape undo; a line longer than a terminal holds, cut into pieces. |
+| `parser.rs` | `vte`'s parser handed whole characters only, for output read in pieces (`docs/tools/interactive-shell.md`). |
 | `transcript.rs` | The output as lines of text (`vte::Perform`): what an ordinary program reports. |
 | `fold.rs` | Piped output folded the way a terminal would show it — `\r` and backspace overwrite, escapes vanish — and the head-and-tail cut of a long output (`docs/tools/interactive-shell.md`). |
 | `charset.rs` | DEC Special Graphics, the character set a box is drawn in when a program is not told its terminal is UTF-8 (`docs/tools/interactive-shell.md`). |

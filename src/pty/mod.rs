@@ -36,6 +36,7 @@ pub mod fold;
 pub mod go;
 pub mod keys;
 pub mod pace;
+mod parser;
 pub mod probe;
 pub mod question;
 pub mod report;

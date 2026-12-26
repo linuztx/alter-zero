@@ -76,7 +76,7 @@ pub struct Stream {
 
 /// See the module docs.
 pub struct Transcript {
-    parser: vte::Parser,
+    parser: super::parser::Parser,
     lines: Lines,
 }
 
@@ -96,7 +96,7 @@ impl Transcript {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            parser: vte::Parser::new(),
+            parser: super::parser::Parser::default(),
             lines: Lines {
                 reach: usize::from(super::screen::ROWS),
                 ..Lines::default()
@@ -1328,6 +1328,14 @@ mod tests {
         t.feed(b"\xe6\x97");
         t.feed(b"\xa5\r\n");
         assert_eq!(t.take_update().text, "日");
+    }
+
+    #[test]
+    fn what_follows_a_character_split_across_chunks_survives() {
+        let mut t = Transcript::new();
+        t.feed(b"\xd0");
+        t.feed("\u{438} \u{432}\r\n".as_bytes().split_at(1).1);
+        assert_eq!(t.take_committed(), "и в\n");
     }
 
     #[test]

@@ -28,7 +28,7 @@ const DEFAULT_LINE_CAP: usize = crate::llm::tools::TOOL_OUTPUT_MAX_BYTES;
 
 /// See the module docs.
 pub struct Fold {
-    parser: vte::Parser,
+    parser: super::parser::Parser,
     line: Line,
 }
 
@@ -65,7 +65,7 @@ impl Fold {
     #[must_use]
     pub fn with_line_cap(cap: usize) -> Self {
         Self {
-            parser: vte::Parser::new(),
+            parser: super::parser::Parser::default(),
             line: Line {
                 cap,
                 ..Line::default()
@@ -461,6 +461,14 @@ mod tests {
         fold.feed(b"\xe6\x97");
         fold.feed(b"\xa5\n");
         assert_eq!(fold.take_settled(), "日\n");
+    }
+
+    #[test]
+    fn what_follows_a_character_split_across_feeds_survives() {
+        let mut fold = Fold::new();
+        fold.feed(b"\xd0");
+        fold.feed("\u{438} \u{432}\n".as_bytes().split_at(1).1);
+        assert_eq!(fold.take_settled(), "и в\n");
     }
 
     #[test]
