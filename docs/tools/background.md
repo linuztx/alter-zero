@@ -136,9 +136,13 @@ executor (`llm::exec`), and the `!` shell runner:
   wait that sleeps instead of polling (a foreground agent group's, a waiting
   `agentoutput`'s) arms its waker with `on_background_request`, which the
   raise wakes (`docs/performance/idle-cpu.md`).
-- `kill(id)` / `kill_all()` send `SIGKILL` to the process **group** directly
-  (synchronously — quit must not depend on monitor-thread scheduling) after
-  marking the task killed, so the monitor reports `killed: true`.
+- `kill(id)` / `kill_all()` send `SIGKILL` to all that runs in the task's
+  **session** directly (synchronously — quit must not depend on monitor-thread
+  scheduling) after marking the task killed, so the monitor reports `killed:
+  true`. The kill of the task's process group alone passed by the jobs of a
+  script with job control (`set -m`), which has a group for each, and after a
+  quit there is no monitor left to find them
+  (`subprocess::kill_whole_session`).
 - The **completion notice board** (`PendingNotice { seq, context,
   from_model, agent, shell }`, `post_exit_notice`/`post_waiting_notice`/
   `post_agent_notice`/`take_pending_notices`): the event loop posts a finished

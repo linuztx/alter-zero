@@ -120,8 +120,9 @@ invariant below; `tests/detached_exec.rs` proves the helper tier's
 
 All three spawn sites kill the **whole process group** on timeout / Esc / a
 registry stop — and with it, on Linux, the jobs with a group of their own in
-the session the child leads (`subprocess::kill_process_group`) — and every
-site computes `pgid` as
+the session the child leads (`subprocess::kill_process_group`), or at a
+registry stop, on macOS too, all of that session
+(`subprocess::kill_whole_session`) — and every site computes `pgid` as
 `child.id()`, relying on the child leading its own group (`pgid == pid`). The
 pre-fix code guaranteed that with `process_group(0)`. Both detach tiers
 preserve it **for free**, but only if used correctly:
@@ -138,8 +139,8 @@ preserve it **for free**, but only if used correctly:
   claims its own group.
 
 Because the invariant holds identically in every tier, the group-kill helpers
-(`subprocess::kill_process_group`, `background::kill_group`)
-and the Ctrl+B adopt (`docs/tools/background.md`) are **unchanged**. Exit status
+(`subprocess::kill_process_group` and `kill_whole_session`,
+`background::kill_group`) and the Ctrl+B adopt (`docs/tools/background.md`) are **unchanged**. Exit status
 also propagates unchanged: both detach tiers `exec` (no fork), so
 `child.wait()` yields the command's real status (`exit 7` → `Some(7)`), which
 the `Exit code: N` framing the model reads depends on.

@@ -487,7 +487,8 @@ impl Task {
 
 /// Where a stop goes ([`BackgroundRegistry::kill`]).
 enum StopTarget {
-    /// A pipe task: its process group.
+    /// A pipe task: the process group it leads, and with a kill what else
+    /// runs in its session.
     #[cfg(unix)]
     Group(u32),
     /// A TTY session and a reference to its terminal while the stop runs.
@@ -510,7 +511,7 @@ impl StopTarget {
     fn kill(&self) {
         match self {
             #[cfg(unix)]
-            Self::Group(pgid) => kill_group(*pgid),
+            Self::Group(pgid) => crate::subprocess::kill_whole_session(*pgid),
             #[cfg(unix)]
             Self::Session { sid, terminal } => kill_session(*sid, terminal),
             #[cfg(windows)]
@@ -1581,9 +1582,8 @@ impl BackgroundRegistry {
 
     /// Stop a background task: mark it stopped — by the user, unless an
     /// agent's [`stopping`](Self::stopping) came first — and SIGKILL its whole
-    /// process group — a TTY session's whole session — synchronously, with
-    /// the monitor's kill token as the portable backstop. The monitor then
-    /// reports `Exited {killed: true}`.
+    /// session synchronously, with the monitor's kill token as the portable
+    /// backstop. The monitor then reports `Exited {killed: true}`.
     ///
     /// The token is tripped only once the kill is done: the monitor answers
     /// it within a poll by killing the leader's group, and where a session
@@ -1606,10 +1606,10 @@ impl BackgroundRegistry {
         backstop.cancel();
     }
 
-    /// Stop every running task — the quit and `/clear` sweep. Synchronous
-    /// (direct group kills), so the quit path can't orphan a `ping`. Each
-    /// task's kill token is tripped after its kill, as in
-    /// [`kill`](Self::kill).
+    /// Stop every running task — the quit and `/clear` sweep. Synchronous, so
+    /// the quit path can't orphan a `ping`: nothing of the app runs on to look
+    /// for what is left. Each task's kill token is tripped after its kill, as
+    /// in [`kill`](Self::kill).
     pub fn kill_all(&self) {
         let targets: Vec<(StopTarget, CancelToken)> = {
             let mut inner = self.inner.lock().expect("registry lock");
@@ -3246,6 +3246,36 @@ mod tests {
             let _ = rustix::process::kill_process(job, rustix::process::Signal::KILL);
         }
         assert!(gone, "the job was killed with its session");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_stop_leaves_nothing_of_a_command_on_a_pipe() {
+        // `!bash start.sh` sent to the background: a job in a process group
+        // of its own, which the kill of the command's group passes by, and
+        // which has let go of the command's output, so nothing but the stop
+        // itself would end it.
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let job_file = dir.path().join("job");
+        let (reg, _rx) = registry();
+        reg.launch(
+            &format!(
+                "set -m; sleep 300 </dev/null >/dev/null 2>&1 & echo $! > '{}'; sleep 300",
+                job_file.display()
+            ),
+            None,
+            false,
+        )
+        .expect("launches");
+        let written = || std::fs::read_to_string(&job_file).is_ok_and(|id| id.ends_with('\n'));
+        assert!(crate::subprocess::within(LONG, written), "the job started");
+        let job = crate::subprocess::Outsider::at(&job_file);
+        // As a quit does it: nothing of the app runs on to look again.
+        reg.kill_all();
+        assert!(
+            crate::subprocess::within(Duration::from_secs(3), || !job.runs()),
+            "the job outlived the stop"
+        );
     }
 
     #[cfg(target_os = "linux")]

@@ -167,6 +167,10 @@ release heading when a version is cut.
   told. A helper that has let go of the command's terminal runs on, as the one
   behind Colima's Docker does.
 
+- **Stopping a `!` command in the background stops all of it.** What its script
+  had started under job control (`set -m`) ran on after a stop in the ↓
+  manager, and after the app had closed.
+
 - **`&` in a comment starts nothing in the background.** A command that ended
   in a comment, a quote or a heredoc with `&` as its last character was started
   in the background, so the agent never waited for its result. One that does

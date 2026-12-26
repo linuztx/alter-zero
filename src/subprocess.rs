@@ -593,7 +593,7 @@ fn kill_command(leader: Pid) -> bool {
 
 /// How often [`kill_groups`] looks for more: a program that never stops
 /// starting groups cannot keep it.
-#[cfg(any(target_os = "linux", all(test, unix)))]
+#[cfg(unix)]
 const GROUP_LOOKS: usize = 8;
 
 /// `kill` the process group of `leader`, then each that `look` finds: the
@@ -602,7 +602,7 @@ const GROUP_LOOKS: usize = 8;
 /// the process it is just forking, and a group started meanwhile is found by
 /// the next look: there is one for as long as the last found something. Was
 /// anything beside `leader` running, that a `kill` could reach?
-#[cfg(any(target_os = "linux", all(test, unix)))]
+#[cfg(unix)]
 fn kill_groups(
     leader: Pid,
     mut look: impl FnMut(&[Pid]) -> Vec<(Pid, Pid)>,
@@ -629,6 +629,28 @@ fn kill_groups(
         found = look(&killed);
     }
     left
+}
+
+/// SIGKILL all that the command `leader` leads still runs, what was set apart
+/// from it too: a stop that was asked for leaves nothing, and a quit has
+/// nobody to look again after it
+/// ([`BackgroundRegistry::kill`](crate::background::BackgroundRegistry::kill)).
+/// Where `leader` shares its session with this process (the attached tier),
+/// only the group it leads is its own.
+#[cfg(unix)]
+pub(crate) fn kill_whole_session(leader: u32) {
+    let Some(leader) = i32::try_from(leader).ok().and_then(Pid::from_raw) else {
+        return;
+    };
+    kill_groups(
+        leader,
+        |killed| {
+            let mut running = running_of(leader);
+            running.retain(|(_, group)| !killed.contains(group));
+            running
+        },
+        |group| kill_group(group, Signal::KILL).is_ok(),
+    );
 }
 
 /// How long a job seen at a stream of its command has to let go of it: a
@@ -709,6 +731,41 @@ fn running_of(leader: Pid) -> Vec<(Pid, Pid)> {
             let its = group == leader || stat_session(&stat).and_then(id) == Some(leader);
             (its && runs_in(&process.path())).then_some((pid, group))
         })
+        .collect()
+}
+
+/// Elsewhere `ps` lists the processes and their groups, and the system says
+/// which session each is in. One that has exited and waits to be reaped
+/// cannot be told from one that runs.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn running_of(leader: Pid) -> Vec<(Pid, Pid)> {
+    let listing = Command::new("ps")
+        .args(["-A", "-o", "pid=", "-o", "pgid="])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    let listing = listing.map(|listing| listing.stdout).unwrap_or_default();
+    listed_of(&String::from_utf8_lossy(&listing), leader, |pid| {
+        rustix::process::getsid(Some(pid)).ok()
+    })
+}
+
+/// [`running_of`], off a listing of process and group ids, a process a line.
+/// The kernel's own processes are in group 0, and in no session to ask of.
+#[cfg(all(unix, any(test, not(target_os = "linux"))))]
+fn listed_of(
+    listing: &str,
+    leader: Pid,
+    session_of: impl Fn(Pid) -> Option<Pid>,
+) -> Vec<(Pid, Pid)> {
+    listing
+        .lines()
+        .filter_map(|line| {
+            let mut ids = line.split_whitespace().map(|id| id.parse().ok());
+            let (pid, group) = (ids.next()??, ids.next()??);
+            Some((Pid::from_raw(pid)?, Pid::from_raw(group)?))
+        })
+        .filter(|(pid, group)| *group == leader || session_of(*pid) == Some(leader))
         .collect()
 }
 
@@ -1589,6 +1646,28 @@ ctypes.CDLL(None).pthread_exit(None)
         assert_eq!(of(&[&[(13, 12)], &[(13, 12)]]), (true, 2, vec![12]));
         // What cannot be stopped was not.
         assert_eq!(of(&[&[(99, 99)], &[(99, 99)]]), (false, 2, vec![12, 99]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_listing_names_the_processes_of_a_command_in_whatever_group() {
+        // What `ps -o pid= -o pgid=` prints on a Mac, where there is no
+        // `/proc`: the command 12 leads its group and its session, whose job
+        // 15 has a group of its own; 20 and 21 are another session's.
+        let pid = |id| Pid::from_raw(id).expect("a process id");
+        let listing = "    0     0\n    1     1\n   12    12\n   13    12\n   15    15\n\
+                       \x20  16    15\n   20    20\n   21    21\n  PID  PGID\n";
+        let session_of = |of: Pid| match of.as_raw_nonzero().get() {
+            12..=16 => Some(pid(12)),
+            20 | 21 => Some(pid(20)),
+            1 => Some(pid(1)),
+            other => panic!("asked of {other}"),
+        };
+        assert_eq!(
+            listed_of(listing, pid(12), session_of),
+            [(12, 12), (13, 12), (15, 15), (16, 15)].map(|(it, group)| (pid(it), pid(group)))
+        );
+        assert_eq!(listed_of("", pid(12), session_of), []);
     }
 
     /// pgid == `child.id()` in the detached tiers too, so `kill -KILL -pgid`
