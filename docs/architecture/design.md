@@ -1381,12 +1381,12 @@ of each.
    (`Session::overlay_return_repaint`; a resize that landed *while* the overlay
    was up is the exception that forces the purge rebuild — `overlay_resized`,
    the emulator reflowed the main screen underneath and the queued lines carry
-   the stale width). A mid-stream purge rebuild must not lose the in-flight
-   partial reply (it lives in the streaming buffer, not `history`): the purge
-   dropped its committed rows with everything else, so the render resets and
-   the whole partial is re-committed right after via the normal `insert_before`
-   pipeline, reaching scrollback exactly once (guarded by `smoke.sh` Phases 35
-   and 82).
+   the stale width). A mid-stream purge rebuild resets the renderer and
+   takes the stable rows of the partial reply from the streaming buffer at
+   the new width. These rows count toward the same 10,000-row limit as
+   history. The strip shows the remaining preview in that same frame, in
+   the conversation or an agent session. Phase 207 checks the first frame
+   after a resize, including the rows above the new, shorter preview.
 
 4. **Tool calls interleave with text, and Ctrl+O opens a separate overlay.** A
    tool call splits the assistant text around it: `App::flush_streaming_segment`
@@ -2248,22 +2248,10 @@ stream for their own reasons).
   `insert_before` over-scroll and the box rises off the bottom, leaving blank rows
   beneath. Covered by `scripts/smoke.sh` Phase 5 (a short terminal where one
   exchange overflows the screen, asserting no blank rows below the settled box).
-- On resize the on-screen chat is repainted (any dimension — a width change
-  re-wraps, a height change reseats the box; `smoke.sh` Phase 17), but lines
-  already in the terminal's own scrollback keep their original wrapping (so
-  after resizing a long chat, boundary messages can appear twice — once
-  old-width above, once new-width below; codex shares this edge — terminal
-  scrollback can't be rewritten, only re-emitted below). Guarded against panics
-  at every size by `ui::tests::render_pipeline_survives_extreme_terminal_sizes`.
-- Resizing *mid-stream* recovers by re-committing the in-progress reply, but the
-  partial reply's already-committed lines are absent from the rebuilt screen until
-  the next chunk re-commits them (the reflow frame itself is atomic — the box never
-  flashes; the reply text just lands a beat later).
-- Returning from the tool-output view repaints the inline conversation from
-  `history` (the same path as a resize), so it shares the same edge: anything that
-  had already scrolled into the terminal's own scrollback before the overlay
-  opened keeps its old position, and a reply segment that was *partially* committed
-  when the overlay opened is re-committed on return a chunk later (no data loss).
+- A resize rebuilds scrollback and the screen together (invariant 3).
+  Scrollback older than the last `RESIZE_REFLOW_MAX_ROWS` rows drops out of
+  the terminal. The transcript still holds the conversation. Returning from
+  Ctrl+O without a resize in the main conversation keeps terminal scrollback.
 - Terminal sessions (every `bash` call, `docs/tools/bash-tools.md`) decide *waiting for input* first
   by asking Linux's `/proc` what the session's processes are blocked in (a
   `read` on the terminal is waiting, as is a `splice` from it whose wait

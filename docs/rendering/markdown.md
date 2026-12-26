@@ -213,8 +213,9 @@ The boundary (`main.rs`) holds one `StreamRender` for the turn (replacing the ol
 split/interrupt, `preview` before each draw (its line handed to
 `ui::render_live_with_preview`), and `reset` at every turn boundary (turn end,
 tool split, interrupt, `/clear`) **and before every purge rebuild** (resize,
-`/clear`, a history rewind — the purge dropped every committed row, so the
-follow-up commit re-emits the whole reply at the new width). A mid-stream
+`/clear`, a history rewind). The rebuild takes the stable rows returned by
+`commit` at the new width and includes them alongside the preview in the
+same synchronized frame (`scripts/smoke.sh` Phase 207). An ordinary
 **overlay return** doesn't touch it at all: the `Chunk` arm keeps committing
 while the overlay is up — the rows merely queue on the viewport — and the
 return's draw flushes them, so the restored screen keeps the already-streamed
@@ -710,8 +711,8 @@ the marker-at-end-of-line, forming-URL, headerless-table and
 fence-trailing-blank withholds were all fuzz finds.
 
 It also covers the paths the live-screen assertions cannot see. **The purge
-rebuild**: a resize, `/clear`, or history rewind re-renders scrollback from
-`committed_rows` while the strip repaints beside it, so
+rebuild** takes the stable rows from a fresh commit while the strip
+repaints beside them. The test reads the same rows via `committed_rows`, so
 `committed_rows ++ preview` must be the batch render too
 (`a_purge_rebuild_plus_the_strip_still_shows_the_whole_reply`); a mid-stream
 width change must still reconstruct the reply at the new width

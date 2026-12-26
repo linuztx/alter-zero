@@ -71,10 +71,14 @@ shape in `main.rs` barely changes.
 - **`reflow` paints the live region too.** It takes the render closure + `App`
   (like `draw`) and brackets the whole rebuild — the empty-tail clear, seating
   the viewport at the top, `write_above(tail)`, and the live-region paint at
-  the final viewport — in one synchronized update. A resize repaint or Ctrl+O
-  return is now a single atomic frame including the box. Stale `pending`
-  lines are dropped first: everything queued is regenerated from `history`
-  (the caller resets `committed`), so flushing them too would duplicate.
+  the final viewport — in one synchronized update. Stale `pending`
+  lines are dropped first. Both the main and agent views regenerate them
+  from history and the current reply buffer. `rebuild_tail` resets the
+  renderer, commits the stable rows at the new width and fits history in
+  the remaining budget. The preview can now tail-follow a shorter terminal
+  without briefly losing the earlier rows. Phase 207 reads the first
+  synchronized update containing the purge to catch that one-frame gap.
+  An ordinary main-view Ctrl+O return needs only a draw.
 - **`restore` flushes leftovers.** A quit can land between queueing and the
   next tick (e.g. a notice, then an instant Ctrl+C); `restore` writes any
   pending lines before leaving raw mode so committed content is never lost.

@@ -469,7 +469,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - A clipped command in a collapsed group makes room before its `…` for
   the clock and line count or the result (`docs/tools/tool-groups.md`).
 - A reply's bullet and gap wait for non-whitespace. No room means zero
-  preview rows.
+  preview rows. A resize restores the rewrapped reply and preview together.
 - Keep a tool's delayed Ctrl+B hint dim on its last preview row. Omit it
   if it would add a row or cut the clock (`docs/tools/background.md`).
 - Commit and repaint in one synchronized frame without blanking the

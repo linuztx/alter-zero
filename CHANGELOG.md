@@ -53,6 +53,9 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Keep streaming replies visible during a resize.** Earlier lines now
+  rewrap in the same frame as the live preview in both conversations and
+  subagent views.
 - **Blank reply chunks no longer flash an empty bullet.** The composer
   stays in place until there is text to show, including in subagent views.
   A notice between chunks can no longer cause a crash when the next

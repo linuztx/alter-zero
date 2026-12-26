@@ -20,8 +20,8 @@
 //!   rendered at the stale width).
 //!
 //! A repaint must not lose the in-flight partial reply — it lives in the
-//! streaming buffer, not `history` — so the rebuild re-commits it through the
-//! normal `insert_before` pipeline right after the reflow (`docs/architecture/flicker.md`).
+//! streaming buffer, outside `history`. Both views restore its stable rows in
+//! the reflow frame beside the preview (`docs/architecture/flicker.md`).
 //! Nor may it reserve rows for a picture it can no longer draw: the purge
 //! drops every encoded picture with the scrollback, so each rebuild first
 //! looks again for the pictures' files ([`recheck_pictures`]).
@@ -644,58 +644,51 @@ impl Session<'_> {
     /// The purge drops the terminal's scrollback, so the **whole** history is
     /// repainted (bounded by [`RESIZE_REFLOW_MAX_ROWS`]) — otherwise older
     /// turns would be lost from the purged scrollback.
-    ///
-    /// A mid-stream rebuild must not lose the in-flight partial reply — it
-    /// lives in `App`'s streaming buffer, not `history`. The purge dropped its
-    /// committed rows with everything else, so the renderer resets and the
-    /// whole partial is re-committed right after via `ui::StreamRender::commit`
-    /// — the standard `insert_before` pipeline, landing in the next draw's
-    /// synchronized update. (`reflow` cleared the pending queue first, so the
-    /// re-commit can never double up with pre-rebuild leftovers.)
     pub(crate) fn repaint_conversation(&mut self) -> io::Result<()> {
-        let screen = self.term.screen();
-        // The purge takes the encoded pictures with it, so a picture whose
-        // file has gone since it was drawn — or since the conversation was
-        // recorded — must not reserve its rows again (`docs/rendering/images.md`).
+        // Only the cells that reached scrollback. The strip still holds
+        // the open collapsed group and any parallel MCP run in flight.
         let held = self.app.tool_group_range().map(|range| range.start);
-        recheck_pictures(ui::committed_history(
-            &self.app.history,
-            self.app.tool_queue(),
-            held,
-            self.app.settings().verbose,
-        ));
-        // The purge drops every committed row (screen and scrollback alike),
-        // so nothing is "already committed" any more: reset, and let the
-        // catch-up below re-commit the whole partial at the current width.
-        self.render.reset();
-        // The rebuild's own frame, opened once the pictures have been looked
-        // for: the height, the flow and the paint share one build of the
-        // strip's live cells (`ui::frame`, `docs/performance/input-latency.md`).
-        ui::frame(|| -> io::Result<()> {
-            // The preview comes FIRST: it injects the strip's preview row
-            // count (`set_stream_preview_rows` — a forming table previews
-            // multi-row) that `live_region_height` below must reserve
-            // (docs/rendering/table-streaming.md).
+        let verbose = self.app.settings().verbose;
+        let history =
+            ui::committed_history(&self.app.history, self.app.tool_queue(), held, verbose);
+        let tail = rebuild_tail(
+            history,
+            self.app.streaming_text(),
+            &mut self.render,
+            self.term.screen().width,
+            self.app.path_display(),
+            verbose,
+        );
+        self.reflow_transcript(tail)
+    }
+
+    /// An agent session keeps one cell per call and has its own stream
+    /// frontier. Everything else follows the main view's rebuild rules
+    /// (`docs/agents/agent-view-streaming.md`).
+    pub(crate) fn repaint_agent_view(&mut self) -> io::Result<()> {
+        let Some(run) = self.app.viewed_agent() else {
+            return Ok(());
+        };
+        let tail = rebuild_tail(
+            ui::committed_history(&run.history, &run.tool_queue, None, true),
+            run.streaming.as_deref(),
+            &mut self.agent_render,
+            self.term.screen().width,
+            self.app.path_display(),
+            true,
+        );
+        self.reflow_transcript(tail)
+    }
+
+    /// Paint the tail, any flowed page and the live region in one update.
+    /// The renderer has already committed the stable rows at this width,
+    /// so the preview measures only the remaining frontier before we size
+    /// the region. Nothing has to be inserted beneath a flowed page later.
+    fn reflow_transcript(&mut self, tail: Vec<Line<'static>>) -> io::Result<()> {
+        let screen = self.term.screen();
+        ui::frame(|| {
             let preview = self.stream_preview_lines();
             let height = self.live_region_height();
-            let tail = ui::repaint_tail(
-                // Only what has actually reached scrollback: the open
-                // collapsed group, or a parallel MCP run still in flight,
-                // has cells recorded but held, and the strip is showing them
-                // (`docs/tools/tool-groups.md`, `docs/extensions/mcp.md`).
-                ui::committed_history(
-                    &self.app.history,
-                    self.app.tool_queue(),
-                    held,
-                    self.app.settings().verbose,
-                ),
-                self.app.streaming_text(),
-                &mut self.render,
-                screen.width,
-                RESIZE_REFLOW_MAX_ROWS,
-                self.app.path_display(),
-                self.app.settings().verbose,
-            );
             // Re-emit the header banner atop the rebuilt tail — it lives
             // outside `history` and would otherwise be lost (docs/screen/header.md).
             // A rebuild of an empty conversation writes the banner and
@@ -728,105 +721,39 @@ impl Session<'_> {
                 self.term.anchor_above(banner);
             }
             Ok(())
-        })?;
-        // Catch scrollback up on the in-flight partial the purge dropped:
-        // exactly the rows live streaming would have committed, queued for
-        // the next draw. Suppressed while a flow is active — the queued rows
-        // would flush between the flowed page and the region, tearing it
-        // (commits pause under a flow, `Session::commits_allowed`); the
-        // partial stays in the streaming buffer and the first un-flowed
-        // rebuild re-commits it whole.
-        if self.flowed_view.is_none()
-            && let Some(text) = self.app.streaming_text().filter(|text| !text.is_empty())
-        {
-            let lines = self.render.commit(text, screen.width);
-            self.term.insert_before(lines);
-        }
-        Ok(())
+        })
     }
+}
 
-    /// Rebuild the screen as an **agent session view** (`docs/agents/agent-tool.md`):
-    /// purge scrollback + screen (the `/clear` shape — the main conversation
-    /// returns the same way), then the banner over the agent's own transcript,
-    /// with the live region (the agent's strip + the labelled composer + footer +
-    /// roster) painted below in the same synchronized frame. The in-flight
-    /// partial commits through `agent_render` so later chunks append seamlessly.
-    pub(crate) fn repaint_agent_view(&mut self) -> io::Result<()> {
-        let screen = self.term.screen();
-        self.agent_render.reset();
-        let Some(run) = self.app.viewed_agent() else {
-            return Ok(());
-        };
-        // Only the agent's committed cells, the main view's rule
-        // (`ui::committed_history`, `docs/extensions/mcp.md`) over a cell per call, as
-        // Verbose output draws them (docs/tools/tool-groups.md) — and its pictures
-        // looked for again, the main rebuild's rule.
-        recheck_pictures(ui::committed_history(
-            &run.history,
-            &run.tool_queue,
-            None,
-            true,
-        ));
-        // The rebuild's own frame, as in `repaint_conversation`.
-        ui::frame(|| {
-            // The preview comes FIRST, as in `repaint_conversation`: it
-            // injects the strip's row count (`set_stream_preview_rows`) that
-            // `live_region_height` below must reserve — a rebuild that
-            // skipped it squeezed a multi-row frontier back to one row for
-            // that frame (`docs/agents/agent-view-streaming.md`).
-            let preview = self.stream_preview_lines();
-            let height = self.live_region_height();
-            // The agent's run is read where it is — borrowed beside
-            // `agent_render`, never copied — and its tail is the main view's:
-            // the newest `RESIZE_REFLOW_MAX_ROWS` rows, rendered from the end
-            // (`ui::repaint_tail`, `docs/performance/memory.md`).
-            let Some(run) = self.app.viewed_agent() else {
-                return Ok(());
-            };
-            // An agent's session view keeps a cell per call: its commits are
-            // keyed on the records its own run makes (docs/tools/tool-groups.md).
-            let tail = ui::repaint_tail(
-                ui::committed_history(&run.history, &run.tool_queue, None, true),
-                run.streaming.as_deref(),
-                &mut self.agent_render,
-                screen.width,
-                RESIZE_REFLOW_MAX_ROWS,
-                self.app.path_display(),
-                true,
-            );
-            let mut tail = ui::banner_tail(ui::header_lines(&self.app, screen.width), tail);
-            // A framed view opened from the agent view's own palette renders
-            // over it and flows the same way (`docs/architecture/view-flow.md`) — the
-            // rebuild is this view's, so the flow rides this tail.
-            let flow = self.current_view_flow();
-            self.flowed_view = flow.as_ref().map(|flow| flow.signature);
-            if let Some(flow) = flow {
-                tail.extend(flow.lines);
-            }
-            let app = &self.app;
-            self.term.reflow(
-                tail,
-                height,
-                |area, buf| ui::render_live_with_preview(area, buf, app, preview.as_deref()),
-                app,
-            )
-        })?;
-        // Catch scrollback up on the agent's in-flight partial the purge
-        // dropped — `repaint_conversation`'s catch-up over `agent_render`, so
-        // a rebuild mid-reply leaves the same rows behind here as it does in
-        // the main view (suppressed under a flow, for the same reason).
-        if self.flowed_view.is_none()
-            && let Some(text) = self
-                .app
-                .viewed_agent()
-                .and_then(|run| run.streaming.as_deref())
-                .filter(|text| !text.is_empty())
-        {
-            let lines = self.agent_render.commit(text, screen.width);
-            self.term.insert_before(lines);
-        }
-        Ok(())
+/// A purge clears pending rows along with the screen. Restore the stable
+/// prefix of the in-flight reply here, before its preview can be clipped to
+/// the new height. Share the reflow budget with history, newest rows first.
+fn rebuild_tail(
+    history: &[HistoryItem],
+    streaming: Option<&str>,
+    render: &mut ui::StreamRender,
+    width: u16,
+    paths: &alter_zero::app::PathDisplay,
+    verbose: bool,
+) -> Vec<Line<'static>> {
+    recheck_pictures(history);
+    render.reset();
+    let partial = streaming
+        .filter(|text| !text.trim_start().is_empty())
+        .map_or_else(Vec::new, |text| render.commit(text, width));
+    if partial.len() >= RESIZE_REFLOW_MAX_ROWS {
+        let skip = partial.len() - RESIZE_REFLOW_MAX_ROWS;
+        return partial.into_iter().skip(skip).collect();
     }
+    let mut tail = ui::repaint_lines(
+        history,
+        width,
+        RESIZE_REFLOW_MAX_ROWS - partial.len(),
+        paths,
+        verbose,
+    );
+    tail.extend(partial);
+    tail
 }
 
 /// Look again for the file behind every picture `history` shows, before it is

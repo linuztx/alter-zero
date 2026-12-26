@@ -200,11 +200,9 @@ fn conversation_tail(
     keep_last_rows(lines, max_rows)
 }
 
-/// The last `max_rows` lines of the conversation — i.e. the tail that fits on
-/// screen above the live region. After a width shrink ratatui clears the visible
-/// screen (older lines survive in the terminal's own scrollback), so we only
-/// need to repaint what was on screen; capping at `max_rows` also avoids
-/// re-scrolling content the terminal already kept.
+/// The last `max_rows` lines of the finished conversation at this width.
+/// A purge rebuild reserves room for the stable rows of the in-flight
+/// reply first, then uses this function for the remaining history budget.
 #[must_use]
 pub fn repaint_lines(
     history: &[HistoryItem],
@@ -216,15 +214,14 @@ pub fn repaint_lines(
     conversation_tail(history, width, max_rows, paths, verbose)
 }
 
-/// The repaint tail for a mid-stream conversation rebuild
-/// (`main.rs::repaint_conversation`): the finished history plus the rows of
-/// the in-flight partial reply that were **already committed** to scrollback
-/// ([`StreamRender::committed_rows`]), re-rendered in place. Repainting from
-/// history alone blanks the partial until its next chunk arrives (the Ctrl+O
-/// disappear-then-flicker bug). The rows still to come are deliberately *not*
-/// included — the caller queues them right after via [`StreamRender::commit`]
-/// (the standard `insert_before` pipeline), so rows that streamed while the
-/// overlay was up reach scrollback exactly once, however many there are.
+/// Render finished history and just the rows of the partial reply that
+/// have already been committed ([`StreamRender::committed_rows`]). This
+/// preserves the commit frontier at the same width. A caller can follow
+/// with [`StreamRender::commit`] to take only the outstanding rows.
+///
+/// A purge rebuild in the TUI starts fresh instead. It takes the stable
+/// rows from a new commit and combines them with [`repaint_lines`] in one
+/// frame, even when the terminal changed width.
 #[must_use]
 pub fn repaint_tail(
     history: &[HistoryItem],

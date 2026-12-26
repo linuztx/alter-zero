@@ -101,10 +101,12 @@ still agree by construction (the strip's `debug_assert`).
 the `None` fallback, which is what the pure unit tests and any caller without a
 render use — the *same* shape `preview_lines` already had for the main branch.
 
-`repaint_agent_view` computes the preview **before** `live_region_height()`
-(the count feeds the height) and passes it to the render closure; it passed
-`None`, so every purge rebuild of the view — a resize, an overlay return, a
-flow exit — collapsed a multi-row preview to one row for that frame.
+Both views run `tui::view::rebuild_tail` before sizing the preview on a
+purge. The renderer starts fresh at the new width and hands the stable
+rows directly to the rebuild. `Session::reflow_transcript` measures the
+remaining preview before `live_region_height()`. The first frame therefore
+contains both parts of the reply, with any flowed page below the stable
+rows and no follow-up insertion between the page and the live region.
 
 ### 2. One renderer for a live tool cell
 

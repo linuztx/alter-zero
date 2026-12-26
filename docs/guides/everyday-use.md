@@ -250,6 +250,10 @@ nobody answers times out after 10 minutes; change that with **Ask timeout** in
 
 ## Follow its progress
 
+You can resize the terminal while a reply streams. The reply rewraps
+immediately, including the part above the live preview. This also works
+when you're following a subagent.
+
 While a turn runs, the status line above the composer shows how long it has
 been working, the tokens moving each way, and `esc to interrupt`. Multi-step
 work gets a checklist under it: `◼` marks the step in progress, `◻` the steps
