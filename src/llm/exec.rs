@@ -384,8 +384,8 @@ fn run_piped(
             // A trailing `&` would background it twice: the task's shell
             // would exit at once and its reap stop what it started.
             return match registry.launch_from(
-                if cfg!(windows) {
-                    &args.command
+                &if cfg!(windows) {
+                    std::borrow::Cow::Borrowed(args.command.as_str())
                 } else {
                     args.command()
                 },
@@ -622,8 +622,9 @@ fn run_tty(
     use crate::pty::session::WaitEnd;
     use crate::pty::settle::{Settle, WaitKind};
     let background = args.background();
+    let command = args.command();
     let launch = match registry.launch_tty(
-        args.command(),
+        &command,
         args.description.clone(),
         origin.cloned(),
         background,
@@ -669,7 +670,7 @@ fn run_tty(
             let report = io.look(&task.id, Status::Exited(code));
             // A process the command left running (`server & …`), stopped with
             // it: the model is told how to keep one running.
-            let context = left_a_job(&io, args.command())
+            let context = left_a_job(&io, &command)
                 .then(|| format!("{}\n\n{}", report.trim_end(), tools::REAPED_NOTE));
             ToolOutcome {
                 ok: code == Some(0),

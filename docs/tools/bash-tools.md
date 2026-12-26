@@ -76,7 +76,12 @@ directory. The call returns when the first of these happens:
 with the session id and the path of its log, and the completion notice
 follows when it exits. A command that ends in a lone `&` is taken the same
 way — the `&` dropped — since that is what the model asked for, and `&` in a
-command whose shell then exits would otherwise stop what it started.
+command whose shell then exits would otherwise stop what it started. The
+shell's reading of the command says whether one ends it
+(`left_behind::without_last_ampersand`), not its last character: `npm run dev &
+# serve` ends in one, and a comment, a quote or a heredoc whose text happens to
+end in `&` does not. Going by the character, `make # not make &` was started in
+the background and its result never waited for.
 
 A command is one argument to the shell, and Linux takes 128 KB in one: a file
 of more than that written inside a heredoc cannot start. The error says so and

@@ -110,6 +110,11 @@ release heading when a version is cut.
   been typed more than about 20 KB, the app kept its terminal and two threads
   until you quit.
 
+- **`&` in a comment starts nothing in the background.** A command that ended
+  in a comment, a quote or a heredoc with `&` as its last character was started
+  in the background, so the agent never waited for its result. One that does
+  end in `&`, with a comment behind it, is started there now.
+
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 

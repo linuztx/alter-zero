@@ -19,6 +19,8 @@
 //! The boundary that actually runs a command and touches the filesystem is
 //! [`crate::llm::exec`]; the loop that drives it is [`crate::llm::agent`].
 
+use std::borrow::Cow;
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -1370,7 +1372,7 @@ impl BashArgs {
     pub fn background(&self) -> bool {
         self.wait == Some(0)
             || self.run_in_background
-            || without_trailing_ampersand(&self.command) != self.command
+            || super::left_behind::without_last_ampersand(&self.command).is_some()
     }
 
     /// Did the call ask for the background in so many words — `wait: 0`,
@@ -1384,7 +1386,7 @@ impl BashArgs {
     /// The command as it runs: a lone trailing `&` dropped, since the call
     /// is then a background launch ([`BashArgs::background`]).
     #[must_use]
-    pub fn command(&self) -> &str {
+    pub fn command(&self) -> Cow<'_, str> {
         without_trailing_ampersand(&self.command)
     }
 
@@ -1408,19 +1410,13 @@ pub const REAPED_NOTE: &str = "Note: anything this command left running in the b
 /// `command` without a trailing `&` — for a command about to run in the
 /// background anyway, where the `&` would background it a second time: the
 /// task's own shell would exit at once and the task's reap would stop what
-/// it started. Only a lone `&` at the very end; `&&`, an escaped `\&` and a
-/// redirection's `>&` are left as they are.
+/// it started. Only a lone `&` that the shell would take for the end of the
+/// command (`left_behind::without_last_ampersand`); `&&`, an escaped `\&`, a
+/// redirection's `>&` and one in a comment, a quote or a heredoc are left as
+/// they are.
 #[must_use]
-pub fn without_trailing_ampersand(command: &str) -> &str {
-    let trimmed = command.trim_end();
-    let Some(rest) = trimmed.strip_suffix('&') else {
-        return command;
-    };
-    let rest = rest.trim_end();
-    if rest.is_empty() || rest.ends_with(['&', '\\', '>', '<', '|']) {
-        return command;
-    }
-    rest
+pub fn without_trailing_ampersand(command: &str) -> Cow<'_, str> {
+    super::left_behind::without_last_ampersand(command).unwrap_or(Cow::Borrowed(command))
 }
 
 /// The one rule behind every `bash` wait: the model's `wait` in seconds,
@@ -3385,6 +3381,8 @@ mod tests {
             "a &&",
             "cmd 2>&",
             "echo 'a &'",
+            "echo a # then b &",
+            "cat <<'END&'\ntext\nEND&",
         ] {
             assert_eq!(without_trailing_ampersand(kept), kept, "{kept}");
         }
@@ -3398,9 +3396,17 @@ mod tests {
         let bash: BashArgs = parse_args(r#"{"command":"npm run dev &"}"#).unwrap();
         assert!(bash.background());
         assert_eq!(bash.command(), "npm run dev");
+        // With a comment behind it, it still ends the command.
+        let noted: BashArgs = parse_args(r#"{"command":"npm run dev & # serve"}"#).unwrap();
+        assert!(noted.background());
+        assert_eq!(noted.command(), "npm run dev");
         let chained: BashArgs = parse_args(r#"{"command":"make && make test"}"#).unwrap();
         assert!(!chained.background());
         assert_eq!(chained.command(), "make && make test");
+        // In a comment it is no `&` at all: the call waits for the command.
+        let told: BashArgs = parse_args(r#"{"command":"make # not `make &`, &"}"#).unwrap();
+        assert!(!told.background());
+        assert_eq!(told.command(), "make # not `make &`, &");
     }
 
     #[test]

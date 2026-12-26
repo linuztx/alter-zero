@@ -1120,9 +1120,10 @@ started in `top` — found more slips the tools refused or mistyped:
   `kimi-k2-6` and `nemotron-3-super` both retried with `run_in_background`
   and kept the `&`: the task's shell exited at once, and the task's reap
   stopped the script again. A background launch now drops a lone trailing
-  `&` (`tools::without_trailing_ampersand` — never `&&`, an escaped `\&` or a
-  `>&`), and a plain call that left a process running says it was stopped,
-  pointing at a launch of its own with `wait: 0` (`tools::REAPED_NOTE`;
+  `&` (`tools::without_trailing_ampersand` — never `&&`, an escaped `\&`, a
+  `>&`, or one in a comment, a quote or a heredoc), and a plain call that left
+  a process running says it was stopped, pointing at a launch of its own with
+  `wait: 0` (`tools::REAPED_NOTE`;
   `subprocess::group_outlives` finds one, and `left_behind::leaves_a_job` knows
   it by the command's words where the terminal's hangup got there first,
   `docs/tools/bash-tools.md`). On Linux, signal 0 also finds unreaped

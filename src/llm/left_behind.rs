@@ -1,8 +1,9 @@
-//! Does a `bash` command start a job with `&` that nothing in it sees to
-//! (`docs/tools/bash-tools.md`)?
+//! What a `bash` command starts with `&` (`docs/tools/bash-tools.md`): a job
+//! that nothing in it sees to ([`leaves_a_job`]), or — the `&` at its very
+//! end — all of itself ([`without_last_ampersand`]).
 //!
-//! Such a job stops with the command. The kernel hangs up the terminal the
-//! moment the command's shell exits, which usually ends the job before the
+//! A job left behind stops with the command. The kernel hangs up the terminal
+//! the moment the command's shell exits, which usually ends the job before the
 //! monitor can look for one left running; the command's own words still say
 //! there was one, and that is what tells the model its server is gone
 //! (`tools::REAPED_NOTE`).
@@ -11,7 +12,10 @@
 //! quote, a comment, a heredoc, a URL in quotes or an arithmetic. The lexer
 //! in `src/read_only/lex.rs` flags a `&` too, but knows no heredoc and no quote
 //! inside a substitution: a miss there costs a call to the classifier, here
-//! it would tell the model something untrue.
+//! it would tell the model something untrue, or run a command another way
+//! than it was written.
+
+use std::borrow::Cow;
 
 /// Does `command` leave a job running when it ends, by its words? Not when a
 /// word after the job says that the command sees to it (`wait`, `kill`), nor
@@ -19,20 +23,28 @@
 /// on the way out (`trap`): said of those, the note would be wrong, and one
 /// left out costs only a hint.
 pub(super) fn leaves_a_job(command: &str) -> bool {
-    let mut scan = Scan {
-        command,
-        at: 0,
-        open: Vec::new(),
-        heredocs: Vec::new(),
-        word: None,
-        job: false,
-        seen_to: false,
-    };
-    while scan.at < command.len() {
-        scan.step();
-    }
-    scan.end_word();
+    let scan = Scan::of(command);
     scan.job && !scan.seen_to
+}
+
+/// `command` without the lone `&` that ends it, which asks for all of it to
+/// run in the background — `None` for a command that ends otherwise: on a
+/// comment, a quote or a heredoc whose last character is one, or a job in a
+/// list still open (`(server &)`). Only comments may follow the `&`, and go
+/// with it, or the text of a heredoc its line names, which stays.
+pub(super) fn without_last_ampersand(command: &str) -> Option<Cow<'_, str>> {
+    if !command.contains('&') {
+        return None;
+    }
+    let scan = Scan::of(command);
+    let last = scan.last.filter(|_| scan.open.is_empty())?;
+    let launched = &command[..last.said];
+    Some(if last.has_text {
+        // A blank in its place: `<<EOF&# note` names `EOF`.
+        Cow::Owned(format!("{launched} {}", &command[last.at + 1..]))
+    } else {
+        Cow::Borrowed(launched)
+    })
 }
 
 /// What is open around the character being read.
@@ -55,6 +67,16 @@ struct Heredoc {
     tabs: bool,
 }
 
+/// A lone `&` that nothing of the command has come after.
+#[derive(Clone, Copy)]
+struct Ampersand {
+    at: usize,
+    /// Where what it puts in the background ends.
+    said: usize,
+    /// The text of a heredoc has come after it.
+    has_text: bool,
+}
+
 struct Scan<'a> {
     command: &'a str,
     at: usize,
@@ -62,11 +84,35 @@ struct Scan<'a> {
     heredocs: Vec<Heredoc>,
     /// Where the word being read began, its quotes included.
     word: Option<usize>,
+    /// Where the last word, or the bracket that closed a list, ended — `None`
+    /// after an operator, with nothing yet for a `&` to put in the background.
+    said: Option<usize>,
+    last: Option<Ampersand>,
     job: bool,
     seen_to: bool,
 }
 
-impl Scan<'_> {
+impl<'a> Scan<'a> {
+    /// All of `command`, read.
+    fn of(command: &'a str) -> Self {
+        let mut scan = Self {
+            command,
+            at: 0,
+            open: Vec::new(),
+            heredocs: Vec::new(),
+            word: None,
+            said: None,
+            last: None,
+            job: false,
+            seen_to: false,
+        };
+        while scan.at < command.len() {
+            scan.step();
+        }
+        scan.end_word();
+        scan
+    }
+
     /// Read one character, or one construct that holds no `&` of its own.
     fn step(&mut self) {
         let text = self.command.as_bytes();
@@ -74,6 +120,8 @@ impl Scan<'_> {
         let open = self.open.last().copied();
         let mut taken = 1;
         match text[self.at] {
+            // A line continued on the next, in the middle of a word or not.
+            b'\\' if next == Some(b'\n') => taken = 2,
             b'\\' => {
                 self.begin_word();
                 taken = 2;
@@ -99,9 +147,10 @@ impl Scan<'_> {
                 return self.parenthesis();
             }
             b'`' => {
-                self.end_word();
+                self.operator();
                 if open == Some(Open::Tick) {
                     self.open.pop();
+                    self.said = Some(self.at + 1);
                 } else {
                     self.open.push(Open::Tick);
                 }
@@ -114,51 +163,71 @@ impl Scan<'_> {
             }
             b'(' => return self.parenthesis(),
             b')' => {
-                self.end_word();
+                self.operator();
                 if open == Some(Open::Paren) {
                     self.open.pop();
                 }
+                self.said = Some(self.at + 1);
             }
             b'<' if next == Some(b'<') => return self.heredoc(),
             b'&' => {
-                self.end_word();
+                let said = self.operator();
                 match next {
                     Some(b'&') => taken = 2,
                     // `&>`, then `>&`, `<&`, `|&` and `;&`: one operator each.
                     Some(b'>') => {}
                     _ if self.at > 0 && matches!(text[self.at - 1], b'>' | b'<' | b'|' | b';') => {}
-                    _ => self.job = true,
+                    _ => {
+                        self.job = true;
+                        self.last = said.map(|said| Ampersand {
+                            at: self.at,
+                            said,
+                            has_text: false,
+                        });
+                    }
                 }
             }
             b'\n' => return self.line_break(),
-            b' ' | b'\t' | b';' | b'|' | b'<' | b'>' => self.end_word(),
+            b' ' | b'\t' => self.end_word(),
+            b';' | b'|' | b'<' | b'>' => {
+                self.operator();
+            }
             _ => self.begin_word(),
         }
         self.at += taken;
     }
 
     fn begin_word(&mut self) {
+        self.last = None;
         self.word.get_or_insert(self.at);
     }
 
     /// The word being read ends before `self.at`.
     fn end_word(&mut self) {
+        let Some(start) = self.word.take() else {
+            return;
+        };
         let end = self.at.min(self.command.len());
-        let word = self
-            .word
-            .take()
-            .and_then(|start| self.command.get(start..end));
-        match word {
+        self.said = Some(end);
+        match self.command.get(start..end) {
             Some("setsid" | "trap") => self.seen_to = true,
             Some("wait" | "fg" | "kill" | "pkill" | "killall") => self.job = false,
             _ => {}
         }
     }
 
+    /// An operator begins at `self.at`: what was [`said`](Self::said) before
+    /// it, which nothing after it adds to.
+    fn operator(&mut self) -> Option<usize> {
+        self.end_word();
+        self.last = None;
+        self.said.take()
+    }
+
     /// The `(` at `self.at`: commands until its `)`, or an arithmetic, whose
     /// `&` is an operator — `((` closed by a `))`, as bash tells the two apart.
     fn parenthesis(&mut self) {
-        self.end_word();
+        self.operator();
         let text = self.command.as_bytes();
         let mut depth = 0;
         let mut arithmetic = None;
@@ -175,6 +244,7 @@ impl Scan<'_> {
                 }
             }
         }
+        self.said = arithmetic;
         self.at = arithmetic.unwrap_or_else(|| {
             self.open.push(Open::Paren);
             self.at + 1
@@ -201,7 +271,7 @@ impl Scan<'_> {
     /// The `<<` at `self.at` and the word that will end its text, quotes off
     /// — or a here-string, whose text is the word that follows.
     fn heredoc(&mut self) {
-        self.end_word();
+        self.operator();
         let rest = &self.command[self.at + 2..];
         if rest.starts_with('<') {
             self.at += 3;
@@ -217,12 +287,17 @@ impl Scan<'_> {
             tabs,
         });
         self.at = self.command.len() - named.len() + length;
+        self.said = Some(self.at);
     }
 
     /// The line break at `self.at`, and the text of every heredoc the line
     /// named.
     fn line_break(&mut self) {
         self.end_word();
+        self.said = None;
+        if let Some(last) = &mut self.last {
+            last.has_text |= !self.heredocs.is_empty();
+        }
         let mut rest = &self.command[self.at + 1..];
         for heredoc in std::mem::take(&mut self.heredocs) {
             while !rest.is_empty() {
@@ -305,6 +380,84 @@ mod tests {
             assert!(!leaves_a_job(none), "{none}");
         }
         assert!(leaves_a_job("grep x <<< 'a & b'\n./server & echo ok"));
+    }
+
+    #[test]
+    fn an_ampersand_that_ends_the_command_is_told_from_the_text_that_does() {
+        for (command, launched) in [
+            ("sleep 30 &", "sleep 30"),
+            ("sleep 30&  ", "sleep 30"),
+            ("sleep 30 & # run it", "sleep 30"),
+            ("sleep 30 &\n# run it &\n", "sleep 30"),
+            ("sleep 30 \\\n  &", "sleep 30"),
+            ("yes > /dev/null 2>&1 &", "yes > /dev/null 2>&1"),
+            ("(cd app && npm start) &", "(cd app && npm start)"),
+            ("sleep 1 & sleep 2 &", "sleep 1 & sleep 2"),
+            (
+                "while :; do date; sleep 1; done &",
+                "while :; do date; sleep 1; done",
+            ),
+            ("`which node` app.js `date` &", "`which node` app.js `date`"),
+            (
+                "PORT=$(cat port) ./server $((1 & 3)) &",
+                "PORT=$(cat port) ./server $((1 & 3))",
+            ),
+            ("printf '世界' &", "printf '世界'"),
+            ("echo '# text' &", "echo '# text'"),
+            ("echo arg#text&", "echo arg#text"),
+            (r"echo \& &", r"echo \&"),
+            (r"echo \\&", r"echo \\"),
+            (r"echo arg\   &", r"echo arg\ "),
+            (
+                "cat > s.py <<'EOF'\nprint('a & b')\nEOF\npython3 s.py &\n",
+                "cat > s.py <<'EOF'\nprint('a & b')\nEOF\npython3 s.py",
+            ),
+            // The text a heredoc names comes after the `&`, and stays.
+            (
+                "python3 - <<'EOF' & # serve\nprint(1)\nEOF\n",
+                "python3 - <<'EOF'  # serve\nprint(1)\nEOF\n",
+            ),
+        ] {
+            assert_eq!(
+                without_last_ampersand(command).as_deref(),
+                Some(launched),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_ampersand_that_does_not_end_the_command_stays() {
+        for kept in [
+            "sleep 1",
+            "make && make test",
+            "printf ok # not a background job &",
+            "printf ok\n# then two &",
+            "printf ok # one & # two",
+            "printf ok & echo done # &",
+            "cat <<'END&'\nhello\nEND&",
+            "cat <<EOF\na &\nEOF",
+            "cat <<EOF\nno end &",
+            "echo 'a &'",
+            "echo \\&",
+            "(sleep 1 &)",
+            "{ sleep 1 & }",
+            "if true; then sleep 1 & fi",
+            // Not commands: for the shell to say so.
+            "&",
+            "a &&",
+            "printf ok\n&",
+            "printf ok |&",
+            "printf ok > &",
+            "read x < &",
+            "cmd 2>&",
+            "printf ok 2>& &",
+            "printf 'unfinished &",
+            "printf \"unfinished &",
+            "echo $(sleep 1 &",
+        ] {
+            assert_eq!(without_last_ampersand(kept), None, "{kept}");
+        }
     }
 
     #[test]
