@@ -608,6 +608,18 @@ impl SessionIo {
                 || (drawing && state.awaiting_keys()))
     }
 
+    /// Is the session quiet enough that what its program is blocked in says
+    /// where it stands ([`waiting`](Self::waiting))? Never a pipe, one that
+    /// has exited, or one whose keys are still going in.
+    #[must_use]
+    pub fn at_rest(&self) -> bool {
+        let state = self.lock();
+        state.screen.is_some()
+            && !state.finished
+            && state.typing_calls == 0
+            && state.quiet() >= settle::PROMPT_QUIET
+    }
+
     /// How long after its last probe should the monitor ask the kernel again
     /// what the program is blocked in ([`super::probe`])? `None` for not at
     /// all: a pipe, a session that has exited, or one with nothing to find

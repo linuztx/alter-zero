@@ -862,8 +862,10 @@ fn run_session(
     }
     let handoff = || origin.is_none() && registry.take_background_request();
     let end = if parts.is_empty() {
-        // A bare kill has nothing to wait for before it; a bare wait waits.
+        // A bare kill has nothing to wait for before it; a bare wait waits —
+        // from where the session stands now, not where it was last seen.
         (!call.kill).then(|| {
+            registry.look_again(Some(id));
             io.wait(
                 WaitKind::Wait,
                 since,
@@ -1077,7 +1079,10 @@ const SESSION_STOP_WAIT: Duration = Duration::from_secs(3);
 /// that lost an id to a `/compact` or a `/resume` finds it without guessing.
 fn run_list(background: Option<&BackgroundRegistry>) -> ToolOutcome {
     let running = background
-        .map(BackgroundRegistry::running)
+        .map(|registry| {
+            registry.look_again(None);
+            registry.running()
+        })
         .unwrap_or_default();
     ToolOutcome::ok(crate::pty::report::list(&running))
 }
@@ -3154,6 +3159,61 @@ os.write(1, b"\n")'"#;
             listed.output
         );
         registry.kill_all();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_list_and_a_look_say_where_a_quiet_session_stands_now() {
+        use crate::pty::probe::Probe;
+        // Nobody waits on a background session, and its monitor asks what it
+        // is doing less and less often: a read that shows nothing, or one
+        // that has ended without a word, was told of as the last look had it.
+        for (command, last_seen, waiting) in [
+            ("echo ready; read -r line; echo $line", Probe::Unknown, true),
+            ("echo ready; exec sleep 30", Probe::Reading, false),
+        ] {
+            let (registry, _rx) = test_registry();
+            let executor = RealToolExecutor::new().with_background(registry.clone());
+            let id = exec_with(
+                &executor,
+                "bash",
+                &serde_json::json!({ "command": command, "wait": 0 }).to_string(),
+            )
+            .background
+            .expect("backgrounded");
+            let io = registry.session(&id).expect("running").io;
+            assert!(
+                crate::subprocess::within(Duration::from_secs(10), || io
+                    .screen_text()
+                    .is_some_and(|text| text.contains("ready"))),
+                "{command}: it never began"
+            );
+            // Told of already, and quiet for a while: its monitor leaves it
+            // be.
+            io.look(
+                &id,
+                crate::pty::report::Status::Running {
+                    waiting: crate::pty::report::Waiting::No,
+                },
+            );
+            io.quiet_for(Duration::from_secs(5));
+            io.set_probe(last_seen);
+            let listed = exec_with(&executor, BASH_LIST, "{}");
+            io.set_probe(last_seen);
+            let looked = exec_with(
+                &executor,
+                BASH_WAIT,
+                &serde_json::json!({ "session_id": id, "wait": 0 }).to_string(),
+            );
+            registry.kill_all();
+            for said in [listed.output, looked.output] {
+                assert_eq!(
+                    said.contains("waiting for input"),
+                    waiting,
+                    "{command}: {said}"
+                );
+            }
+        }
     }
 
     #[cfg(unix)]

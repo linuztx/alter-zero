@@ -1305,7 +1305,18 @@ attribution and the completion notice for free; what the registry gains is:
   most `UNWATCHED_PROBE_MAX` (10 s) (`SessionIo::probe_interval`), and not at
   all once the model knows that it waits. The quiet interval uses the same
   latest input-or-output clock as reports and probing: queued keys can answer
-  the question, and the interval begins only after their final delivery.
+  the question, and the interval begins only after their final delivery;
+- **a look at a quiet session** — what the monitor saw last can therefore be
+  minutes old, and a program can begin to read without a word, or give up
+  reading (`read -t 60`) and get on with its work. `bashlist` and `bashwait`
+  took its word, so a list named a question that had passed and missed one
+  that showed nothing. On Linux both now ask the kernel themselves first
+  (`BackgroundRegistry::look_again`), of the sessions quiet long enough for the
+  answer to say where they stand. One probe settles a read of the terminal, or
+  a wait on something else. A wait that may be on the terminal is told from one
+  on another program's work by the CPU used between two, so there a second
+  follows a tenth of a second later (`LOOK_SPAN`), for all the sessions listed
+  after the one pause.
 
 The interim-output file (`{tasks}/{id}.output`) of a TTY session holds the
 cleaned transcript, not the raw escape stream, so `read`ing it is useful too.

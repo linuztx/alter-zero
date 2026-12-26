@@ -1286,6 +1286,31 @@ impl BackgroundRegistry {
         })
     }
 
+    /// Ask the kernel anew what the programs of quiet sessions are blocked in
+    /// — session `id`'s, or every one's — for a call about to say where they
+    /// stand: [`running`](Self::running), or a wait's report. Takes `LOOK_SPAN`
+    /// at most, so never on the event loop.
+    pub fn look_again(&self, id: Option<&str>) {
+        #[cfg(target_os = "linux")]
+        {
+            let sessions: Vec<(Prober, Arc<SessionIo>)> = {
+                let inner = self.inner.lock().expect("registry lock");
+                inner
+                    .tasks
+                    .iter()
+                    .filter(|(named, task)| !task.exited && id.is_none_or(|id| id == *named))
+                    .filter_map(|(_, task)| {
+                        let prober = Prober::of(task.pgid, task.terminal.as_ref()?)?;
+                        Some((prober, Arc::clone(&task.io)))
+                    })
+                    .collect()
+            };
+            look_again(sessions);
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = id;
+    }
+
     /// How a TTY session's program is reading its terminal
     /// (`pty::spawn::line_mode`) — `None` for a pipe task, or a session gone.
     #[must_use]
@@ -1349,8 +1374,8 @@ impl BackgroundRegistry {
     }
 
     /// Every running task as `bashlist` names it (`docs/tools/bash-tools.md`): id,
-    /// command, how long it has run, and whether it sits at a prompt —
-    /// oldest id first.
+    /// command, how long it has run, and whether it sits at a prompt, as it
+    /// was last seen ([`look_again`](Self::look_again)) — oldest id first.
     #[must_use]
     pub fn running(&self) -> Vec<crate::pty::report::Listed> {
         use crate::pty::report::{Listed, Waiting};
@@ -2130,18 +2155,12 @@ impl MonitorHandle {
         }
     }
 
-    /// A TTY session's [`Prober`]: its program's process and the path of its
-    /// terminal. `None` for a pipe task, or a terminal with no path to name.
+    /// A TTY session's [`Prober`] — `None` for a pipe task, or a terminal with
+    /// no path to name.
     fn prober(&self, pid: u32) -> Option<Prober> {
         #[cfg(unix)]
         {
-            let terminal = crate::pty::spawn::terminal_path(self.terminal.as_ref()?)?;
-            Some(Prober {
-                pid,
-                terminal,
-                last: None,
-                work: crate::pty::probe::Work::default(),
-            })
+            Prober::of(pid, self.terminal.as_ref()?)
         }
         #[cfg(not(unix))]
         {
@@ -2194,8 +2213,9 @@ impl MonitorHandle {
     }
 }
 
-/// What a TTY session's monitor needs to ask the kernel what its program is
-/// blocked in (`docs/tools/interactive-shell.md`).
+/// What it takes to ask the kernel what a TTY session's program is blocked in
+/// (`docs/tools/interactive-shell.md`): for its monitor, which asks again and
+/// again, or for a call that says where the session stands ([`look_again`]).
 struct Prober {
     /// The session leader — the root of the process tree walked.
     pid: u32,
@@ -2209,6 +2229,18 @@ struct Prober {
 }
 
 impl Prober {
+    /// Of the session that process `pid` leads in `terminal` — `None` when the
+    /// system will not name the terminal.
+    #[cfg(unix)]
+    fn of(pid: u32, terminal: &File) -> Option<Self> {
+        Some(Self {
+            pid,
+            terminal: crate::pty::spawn::terminal_path(terminal)?,
+            last: None,
+            work: crate::pty::probe::Work::default(),
+        })
+    }
+
     /// Probe, if the session wants it and the last probe is as old as it asks
     /// ([`SessionIo::probe_interval`]), and record what it saw.
     fn refresh(&mut self, io: &SessionIo) {
@@ -2218,10 +2250,50 @@ impl Prober {
         if self.last.is_some_and(|last| last.elapsed() < interval) {
             return;
         }
+        self.probe(io);
+    }
+
+    /// Probe now, and record what it saw.
+    fn probe(&mut self, io: &SessionIo) -> crate::pty::probe::Probe {
         self.last = Some(std::time::Instant::now());
         let epoch = io.probe_epoch();
         let probe = crate::pty::probe::probe(self.pid, &self.terminal, &mut self.work);
         io.set_probe_for(epoch, probe);
+        probe
+    }
+}
+
+/// How far apart a look's two probes of a session are ([`look_again`]): a
+/// program at work uses the CPU meanwhile, counted in hundredths of a second.
+#[cfg(target_os = "linux")]
+const LOOK_SPAN: Duration = Duration::from_millis(100);
+
+/// Ask what the programs of `sessions` are blocked in **now**, where one is
+/// quiet enough for that to say where it stands ([`SessionIo::at_rest`]). With
+/// nobody waiting on it a session's monitor asks less and less often, and
+/// stops once the model knows that it waits for input: what it saw last can
+/// be minutes old, and a program can begin to read, or give up reading,
+/// without a word to say so (`docs/tools/interactive-shell.md`).
+///
+/// A wait that may be on the terminal is told from one on the work of another
+/// by the CPU used between two probes, so those sessions are probed a second
+/// time ([`LOOK_SPAN`]), all of them after one pause.
+#[cfg(target_os = "linux")]
+fn look_again(sessions: Vec<(Prober, Arc<SessionIo>)>) {
+    use crate::pty::probe::Probe;
+    let mut unsure: Vec<(Prober, Arc<SessionIo>)> = sessions
+        .into_iter()
+        .filter(|(_, io)| io.at_rest())
+        .filter_map(|(mut prober, io)| {
+            (prober.probe(&io) == Probe::Polling).then_some((prober, io))
+        })
+        .collect();
+    if unsure.is_empty() {
+        return;
+    }
+    std::thread::sleep(LOOK_SPAN);
+    for (prober, io) in &mut unsure {
+        prober.probe(io);
     }
 }
 
@@ -3500,6 +3572,47 @@ mod tests {
             Err(mpsc::TryRecvError::Disconnected),
             "the reader's sender was the channel's last"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_list_sees_a_program_at_work_behind_a_relay() {
+        // `script` passes keys on to a program in a terminal of its own, and
+        // waits on both: a wait that may be on what is typed, unless the
+        // program is at work — which the first look has to find out, with no
+        // earlier one to measure against.
+        let relays = Command::new("script").arg("--version").output();
+        if !relays.is_ok_and(|output| output.status.success()) {
+            return;
+        }
+        let (reg, _rx) = registry();
+        let launch = reg
+            .launch_tty(
+                "exec script -qfec 'printf working; while :; do :; done' /dev/null",
+                None,
+                None,
+                true,
+            )
+            .expect("launches");
+        let (task, io) = (launch.task, launch.io);
+        assert!(
+            crate::subprocess::within(Duration::from_secs(10), || io
+                .screen_text()
+                .is_some_and(|text| text.contains("working"))),
+            "it never began"
+        );
+        // Told of, so that its monitor leaves it be.
+        let _ = io.look(
+            &task.id,
+            Status::Running {
+                waiting: Waiting::No,
+            },
+        );
+        io.quiet_for(Duration::from_secs(5));
+        reg.look_again(None);
+        let listed = reg.running();
+        reg.kill_all();
+        assert_eq!(listed[0].waiting, Waiting::No);
     }
 
     #[cfg(unix)]

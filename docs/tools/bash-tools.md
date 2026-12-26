@@ -141,11 +141,13 @@ simply no longer offers them.
   macOS, whose `pkill` has no `-s`, by the session's terminal
   (`docs/tools/interactive-shell.md`).
 - `bashlist` names every running session — its id, its command, how long it
-  has run, and whether it waits for input — so a model that lost an id to a
-  `/compact` or a `/resume` finds it without guessing. A session at a password
-  prompt is listed with the report's own clause (`waiting for a password —
-  only bashsend can type it`), so a model that learns of the prompt from the
-  list is told the same thing a report would tell it.
+  has run, and whether it waits for input, on Linux asked of the kernel as the
+  list is made (*a look at a quiet session*, `docs/tools/interactive-shell.md`)
+  — so a model that lost an id to a `/compact` or a `/resume` finds it without
+  guessing. A session at a password prompt is listed with the report's own
+  clause (`waiting for a password — only bashsend can type it`), so a model
+  that learns of the prompt from the list is told the same thing a report would
+  tell it.
 
 Every result is the same small grammar: `Exit code: N`, `Running (session …)`
 with or without `waiting for input`, `Stopped (session …)`, and the output
