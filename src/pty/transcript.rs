@@ -532,9 +532,8 @@ struct Row {
     /// One `char` per column ([`WIDE_PAD`] for a wide character's right half,
     /// a stand-in for one with marks, [`Marked`]).
     cells: Vec<char>,
-    /// Characters let go of after the first [`LINE_START`] columns, the line
-    /// being longer than is held ([`Lines::slide`]).
-    gone: usize,
+    /// What it lacks, being longer than is held ([`Lines::slide`]).
+    cut: Option<Cut>,
     /// Reached by printed text or a line feed and not subsequently erased.
     /// Allocation alone is not output: collapsed menus retain blank rows.
     live_output: bool,
@@ -552,6 +551,17 @@ struct Row {
     epoch: u64,
 }
 
+/// Characters that a line longer than is held let go of, after its first
+/// [`LINE_START`] columns.
+#[derive(Clone, Copy)]
+struct Cut {
+    chars: usize,
+    /// The stream has them, and the line's start: all it lacks is the end.
+    streamed: bool,
+    /// The program went back before them, and is drawing the line again.
+    redrawn: bool,
+}
+
 impl Row {
     /// A line the output just reached — news for the next look.
     fn new_line() -> Self {
@@ -564,23 +574,33 @@ impl Row {
     /// Its text: wide-character halves dropped, right-trimmed — and where
     /// characters were let go of, a line of its own that counts them.
     fn text(&self, marked: &Marked) -> String {
-        if self.gone == 0 {
-            return self.end(marked);
-        }
-        let mut text = marked.text(&self.cells[..self.cut_at()]);
-        text.push('\n');
-        text.push_str(&super::fold::cut_mark(0, self.gone, None));
-        text.push('\n');
-        text.push_str(&self.end(marked));
-        text
+        self.start(marked) + &self.end(marked)
     }
 
-    /// Its text from where characters were let go of — all of it where none
-    /// were.
+    /// Its text up to where characters were let go of, and the line that
+    /// counts them — nothing where none were.
+    fn start(&self, marked: &Marked) -> String {
+        let Some(cut) = self.cut else {
+            return String::new();
+        };
+        let start = marked.text(&self.cells[..self.cut_at()]);
+        format!("{start}\n{}\n", super::fold::cut_mark(0, cut.chars, None))
+    }
+
+    /// Its text from there on — all of it where none were.
     fn end(&self, marked: &Marked) -> String {
-        let from = if self.gone == 0 { 0 } else { self.cut_at() };
+        let from = self.cut.map_or(0, |_| self.cut_at());
         let text = marked.text(&self.cells[from..]);
         text.trim_end().to_string()
+    }
+
+    /// What the stream lacks of it.
+    fn unstreamed(&self, marked: &Marked) -> String {
+        if self.cut.is_some_and(|cut| cut.streamed) {
+            self.end(marked)
+        } else {
+            self.text(marked)
+        }
     }
 
     /// Where its characters are let go of: past its start, and past a wide
@@ -765,7 +785,50 @@ impl Lines {
 
     /// The cursor's row, to edit ([`edit_row`](Self::edit_row)).
     fn edit(&mut self) -> &mut Vec<char> {
-        self.edit_row(self.row)
+        self.edit_row(self.row);
+        self.draw_again();
+        &mut self.rows[self.row - self.first].cells
+    }
+
+    /// The cursor's line is about to change where it is. Of one that lacks
+    /// characters the stream has begun: with the cursor back before them the
+    /// program is drawing the line again, so the stream ends the line as it
+    /// was. Where the new drawing gets to them, the old one has no more to
+    /// say.
+    fn draw_again(&mut self) {
+        let row = &mut self.rows[self.row - self.first];
+        let at = row.cut_at();
+        let Some(cut) = &mut row.cut else {
+            return;
+        };
+        if self.col < at {
+            cut.redrawn = true;
+            self.end_streamed(self.row);
+        } else if cut.redrawn && self.col <= at + 1 {
+            row.cells.truncate(self.col);
+            row.cut = None;
+        }
+    }
+
+    /// The line in row `index` (absolute) that the stream has begun is about
+    /// to be another: end it as it stands.
+    fn end_streamed(&mut self, index: usize) {
+        let row = &mut self.rows[index - self.first];
+        let begun = row
+            .cut
+            .as_mut()
+            .is_some_and(|cut| std::mem::take(&mut cut.streamed));
+        if begun && index >= self.commit {
+            self.committed.push_str(&row.end(&self.marked));
+            self.committed.push('\n');
+        }
+    }
+
+    /// What the line in row `index` (absolute) lacks is erased with what is
+    /// around it.
+    fn drop_cut(&mut self, index: usize) {
+        self.end_streamed(index);
+        self.rows[index - self.first].cut = None;
     }
 
     /// Row `index` (absolute), to edit: created when missing, its text from
@@ -830,7 +893,7 @@ impl Lines {
                 .checked_sub(self.first)
                 .and_then(|index| self.rows.get(index))
             {
-                out.push_str(&row.end(&self.marked));
+                out.push_str(&row.unstreamed(&self.marked));
             }
         }
         out
@@ -844,22 +907,40 @@ impl Lines {
         let Some(row) = self.rows.get(at) else {
             return false;
         };
-        // A tab moves the cursor too, and is written like a character.
-        if row.cells.len() + TAB_WIDTH < self.col {
+        if row.cells.len() < self.col {
             return false;
         }
         let from = row.cut_at();
-        let to = from + (MAX_LINE_CHARS - from) / 2;
-        let to = to + usize::from(row.cells.get(to) == Some(&WIDE_PAD));
-        if self.row >= self.commit {
+        // By whole tab stops, so that those to come stay where they are —
+        // unless each of a few near the half is in the middle of a character.
+        let half = from + (MAX_LINE_CHARS - from) / 2 / TAB_WIDTH * TAB_WIDTH;
+        let to = (half..half + 8 * TAB_WIDTH)
+            .step_by(TAB_WIDTH)
+            .find(|&to| row.cells[to] != WIDE_PAD)
+            .unwrap_or(half + 1);
+        let streamed = self.row >= self.commit;
+        if streamed {
             self.commit_left();
             let row = &self.rows[at];
-            let from = if row.gone == 0 { 0 } else { from };
-            let taken = self.marked.text(&row.cells[from..to]);
-            self.committed.push_str(&taken);
+            let lacks = match row.cut {
+                None => 0..to,
+                Some(cut) => {
+                    if !cut.streamed {
+                        self.committed.push_str(&row.start(&self.marked));
+                    }
+                    from..to
+                }
+            };
+            self.committed
+                .push_str(&self.marked.text(&row.cells[lacks]));
         }
         let row = &mut self.rows[at];
-        row.gone += self.marked.text(&row.cells[from..to]).chars().count();
+        let taken = self.marked.text(&row.cells[from..to]).chars().count();
+        row.cut = Some(Cut {
+            chars: row.cut.map_or(0, |cut| cut.chars) + taken,
+            streamed,
+            redrawn: false,
+        });
         row.cells.drain(from..to);
         self.col -= to - from;
         true
@@ -955,6 +1036,22 @@ impl Lines {
         }
     }
 
+    /// A tab: on to the next stop, over what is written there. Past the end
+    /// of the line it leaves blanks, as the character after it would.
+    fn tab(&mut self) {
+        let next = |col: usize| (col / TAB_WIDTH + 1) * TAB_WIDTH;
+        if next(self.col) > MAX_LINE_CHARS {
+            self.slide();
+        }
+        let stop = next(self.col).min(MAX_LINE_CHARS);
+        self.ensure(self.row);
+        let cells = &mut self.rows[self.row - self.first].cells;
+        if (self.col..stop).contains(&cells.len()) {
+            cells.resize(stop, ' ');
+        }
+        self.col = stop;
+    }
+
     /// Write `c` at the cursor — in insert mode after making room for it.
     fn write(&mut self, c: char) {
         use unicode_width::UnicodeWidthChar as _;
@@ -989,6 +1086,16 @@ impl Lines {
     /// Erase in line: 0 cursor→end, 1 start→cursor, 2 the whole line.
     fn erase_in_line(&mut self, mode: u16) {
         let col = self.col;
+        self.edit_row(self.row);
+        // What was let go of is erased with what is around it.
+        let at = self.rows[self.row - self.first].cut_at();
+        if match mode {
+            0 => col <= at,
+            1 => col >= at,
+            _ => true,
+        } {
+            self.drop_cut(self.row);
+        }
         let row = self.edit();
         match mode {
             0 => {
@@ -1001,14 +1108,6 @@ impl Lines {
                 row[..upto].fill(' ');
             }
             _ => row.clear(),
-        }
-        // What was let go of is erased with what is around it.
-        if match mode {
-            0 => col <= LINE_START,
-            1 => col >= LINE_START,
-            _ => true,
-        } {
-            self.rows[self.row - self.first].gone = 0;
         }
         self.discard_erased_output();
         self.dirty = true;
@@ -1038,9 +1137,10 @@ impl Lines {
             0 => {
                 self.erase_in_line(0);
                 for index in self.row + 1..self.first + self.rows.len() {
-                    self.edit_row(index).clear();
+                    self.edit_row(index);
+                    self.drop_cut(index);
                     let row = &mut self.rows[index - self.first];
-                    row.gone = 0;
+                    row.cells.clear();
                     row.live_output = false;
                 }
             }
@@ -1201,7 +1301,7 @@ impl vte::Perform for Lines {
                 self.col = self.col.saturating_sub(1);
                 self.edited = true;
             }
-            b'\t' => self.col = ((self.col / TAB_WIDTH + 1) * TAB_WIDTH).min(MAX_LINE_CHARS),
+            b'\t' => self.tab(),
             _ => {}
         }
     }
@@ -2103,6 +2203,100 @@ mod tests {
         let mut t = Transcript::new();
         t.feed(format!("{}\x1b[100D\x1b[K", counted(20_000)).as_bytes());
         assert!(t.take_update().text.contains(" characters omitted]\n"));
+    }
+
+    /// All that `output` leaves in the stream, read as it comes.
+    fn streamed(output: &str) -> String {
+        let mut t = Transcript::new();
+        let mut log = String::new();
+        for chunk in output.as_bytes().chunks(777) {
+            t.feed(chunk);
+            log.push_str(&t.take_committed());
+        }
+        log + &t.take_rest()
+    }
+
+    #[test]
+    fn a_long_line_of_fields_keeps_each_of_them() {
+        // One row of a table, tabs between its fields and most of them empty.
+        for (tabs, count) in [(1, 6_000), (2, 6_000), (4, 3_000), (1_100, 20)] {
+            let fields: Vec<String> = (0..count).map(|i| i.to_string()).collect();
+            let line = fields.join(&"\t".repeat(tabs));
+            let log = streamed(&line);
+            assert!(log.split_whitespace().eq(&fields), "{tabs} tabs between");
+            let mut t = Transcript::new();
+            t.feed(line.as_bytes());
+            let text = t.take_update().text;
+            let (start, omitted, end) = both_ends(&text);
+            assert!(log.starts_with(start) && log.trim_end().ends_with(end));
+            assert_eq!(start.len() + omitted + end.len(), log.trim_end().len());
+        }
+    }
+
+    #[test]
+    fn what_is_let_go_of_is_half_wherever_wide_characters_fall() {
+        // Behind one narrow character, every wide one sits across the tab
+        // stops up to the next.
+        let line = format!("{}a{}b", "漢".repeat(1_500), "漢".repeat(2_580));
+        let mut t = Transcript::new();
+        t.feed(format!("{line}{}", "漢".repeat(40)).as_bytes());
+        let text = t.take_update().text;
+        let (_, _, end) = both_ends(&text);
+        assert!(end.chars().count() >= 1_500, "{}", end.chars().count());
+    }
+
+    #[test]
+    fn a_tab_in_the_last_column_held_is_a_gap_too() {
+        let line = counted(MAX_LINE_CHARS);
+        let mut t = Transcript::new();
+        t.feed(format!("{line}\tnext").as_bytes());
+        assert_eq!(t.take_rest(), format!("{line}        next\n"));
+    }
+
+    #[test]
+    fn a_long_line_drawn_over_from_its_start_is_in_the_stream_as_it_was() {
+        let line = counted(9_000);
+        let cut = format!(
+            "DONE{}\n[… 3072 characters omitted]\n{}",
+            &line[4..2_048],
+            &line[5_120..]
+        );
+        for (over, left) in [
+            ("\rDONE", cut.as_str()),
+            ("\r\x1b[KDONE", "DONE"),
+            ("\x1b[2K\rDONE", "DONE"),
+            ("\x1b[1K\rDONE", "DONE"),
+            ("\x1b[1000G\x1b[K", &line[..999]),
+            ("\x1b[2049G\x1b[K", line[..2_048].trim_end()),
+        ] {
+            let mut t = Transcript::new();
+            t.feed(format!("{line}{over}").as_bytes());
+            assert_eq!(t.take_update().text, left, "{over:?}");
+            assert_eq!(
+                streamed(&format!("one\r\n{line}{over}\r\ntwo")),
+                format!("one\n{line}\n{left}\ntwo\n"),
+                "{over:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_long_line_drawn_again_counts_what_it_lacks_once() {
+        let line = counted(9_000);
+        let mut t = Transcript::new();
+        t.feed([line.as_str(); 10].join("\r").as_bytes());
+        let text = t.take_update().text;
+        let (start, omitted, end) = both_ends(&text);
+        assert_eq!(start.len() + omitted + end.len(), line.len());
+        assert!(line.starts_with(start) && line.ends_with(end));
+        assert_eq!(
+            streamed(&[line.as_str(); 10].join("\r")),
+            format!("{line}\n").repeat(10)
+        );
+        // A shorter one leaves nothing behind of the one before.
+        let mut t = Transcript::new();
+        t.feed(format!("{line}\r{}", counted(3_000)).as_bytes());
+        assert_eq!(t.take_update().text, counted(3_000));
     }
 
     /// The next of a sequence of pseudo-random numbers (SplitMix64).

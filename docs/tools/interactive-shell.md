@@ -559,7 +559,11 @@ said nothing: a server that logs a request's body on one line showed its first
 quarter and its latest end now, letting go of the older half of what lies
 between each time it is full (`Lines::slide`). The stream takes that first, so
 the log holds the whole line, and a look shows the start and the end around the
-mark a long output has: `[… 12288 characters omitted]`.
+mark a long output has: `[… 12288 characters omitted]`. A tab at the end of the
+line leaves blanks there, as the character after it would, so that a row of a
+table with most of its fields empty is one long line like any other. A long line
+drawn over from its start is a new one to the stream, which ends the one it had
+begun: the log has them both.
 
 **What a full-screen program looks like** (`pty::screen`). Driving `htop`,
 `mc`, `dialog`, `whiptail` and `nano` through the tools showed the screen
