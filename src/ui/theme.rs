@@ -1918,9 +1918,8 @@ pub(super) const MASCOT_TITLE: &str = "Select mascot";
 /// kept (`docs/config/per-directory-state.md`).
 pub(super) const MASCOT_SUBTITLE: &str = "The startup banner's art — saved for this directory";
 
-/// The key hint pinned under the list and its preview — the picker's whole
-/// grammar, led by the navigation like the `/theme` picker's.
-pub(super) const MASCOT_HINT: &str = THEME_HINT;
+/// What the empty search field matches, the `/theme` picker's words.
+pub(super) const MASCOT_SEARCH_PLACEHOLDER: &str = THEME_SEARCH_PLACEHOLDER;
 
 /// The list placeholder when the search matches no mascot.
 pub(super) const MASCOT_NO_MATCH: &str = "No matching mascots";
@@ -1958,9 +1957,8 @@ pub(super) const SPINNER_TITLE: &str = "Select spinner";
 /// kept (`docs/config/per-directory-state.md`).
 pub(super) const SPINNER_SUBTITLE: &str = "The status line's animation — saved for this directory";
 
-/// The key hint pinned under the list and its preview — the picker's whole
-/// grammar, led by the navigation like the `/theme` picker's.
-pub(super) const SPINNER_HINT: &str = THEME_HINT;
+/// What the empty search field matches, the `/theme` picker's words.
+pub(super) const SPINNER_SEARCH_PLACEHOLDER: &str = THEME_SEARCH_PLACEHOLDER;
 
 /// The list placeholder when the search matches no style.
 pub(super) const SPINNER_NO_MATCH: &str = "No matching spinners";
@@ -2098,10 +2096,14 @@ pub(super) const THEME_TITLE: &str = "Select theme";
 /// theirs per directory (`docs/rendering/theme.md`).
 pub(super) const THEME_SUBTITLE: &str = "The interface's colours — applies in every directory";
 
-/// The key hint pinned under the list and its preview — the picker's whole
-/// grammar, led by the navigation the `/mcp` list's hint leads with.
-pub(super) const THEME_HINT: &str =
-    "↑/↓ to navigate · Type to search · Enter to choose · Esc to cancel";
+/// What the empty search field matches, the `/skills` menu's words.
+pub(super) const THEME_SEARCH_PLACEHOLDER: &str = SKILLS_SEARCH_PLACEHOLDER;
+
+/// The hint's clauses of its own (`model_view::choosing_hint`), which the
+/// `/mascot` and `/spinner` pickers share: Enter chooses the highlighted row
+/// and closes, and Esc leaves things as they were.
+pub(super) const THEME_CHOOSE_HINT: (&str, u8) = ("Enter to choose", 1);
+pub(super) const THEME_CANCEL_HINT: (&str, u8) = ("Esc to cancel", 0);
 
 /// The list placeholder when the search matches no theme.
 pub(super) const THEME_NO_MATCH: &str = "No matching themes";
@@ -3068,6 +3070,10 @@ pub(super) const PLUGINS_TITLE: &str = "Plugins";
 pub(super) const PLUGINS_TAB_ALL: &str = "All";
 pub(super) const PLUGINS_TAB_INSTALLED: &str = "Installed";
 pub(super) const PLUGINS_TAB_ADD: &str = "+ Add";
+
+/// What the empty search field matches on every tab but the add tab, whose
+/// field takes a source instead ([`PLUGINS_ADD_PLACEHOLDER`]).
+pub(super) const PLUGINS_SEARCH_PLACEHOLDER: &str = SKILLS_SEARCH_PLACEHOLDER;
 
 /// The marks a strip too wide for the terminal shows where tabs are hidden
 /// (codex's): `‹` at its left, `›` at its right.

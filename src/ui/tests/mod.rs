@@ -695,6 +695,49 @@ pub(super) fn type_into(app: &mut App, text: &str) {
     }
 }
 
+/// The foreground of the first span of `line` containing `needle`.
+pub(super) fn span_fg(line: &Line, needle: &str) -> Option<ratatui::style::Color> {
+    line.spans
+        .iter()
+        .find(|s| s.content.contains(needle))
+        .and_then(|s| s.style.fg)
+}
+
+/// The empty search line of a picker that matches names and descriptions.
+pub(super) const EMPTY_NAME_SEARCH: &str = "  ❯ Search by name or description";
+
+/// `line` is [`EMPTY_NAME_SEARCH`], its words dim, so they read as a
+/// suggestion and not as something typed.
+pub(super) fn assert_suggests_a_name_search(line: &Line) {
+    assert_eq!(plain(line), EMPTY_NAME_SEARCH);
+    assert_eq!(
+        span_fg(line, "Search by name"),
+        Some(crate::ui::theme::model_meta_color()),
+        "{line:?}"
+    );
+}
+
+/// The hint of a picker whose Enter chooses the highlighted row and closes
+/// (`/theme`, `/mascot`, `/spinner`): it names what the keys do *now*, says
+/// nothing of typing — the search field's own text does — and gives way
+/// clause by clause on a narrow terminal, never dropping or cutting the key
+/// that closes. `hint(query, width)` is the page's hint with `query` typed;
+/// `one_match` a query that leaves one row.
+pub(super) fn assert_choosing_hint(hint: impl Fn(&str, u16) -> String, one_match: &str) {
+    assert_eq!(
+        hint("", 80),
+        "  ↑/↓ to navigate · Enter to choose · Esc to cancel"
+    );
+    assert_eq!(
+        hint(one_match, 80),
+        "  Enter to choose · Esc to clear",
+        "nowhere to move, and Esc empties the field first"
+    );
+    assert_eq!(hint("zzz", 80), "  Esc to clear", "nothing to choose");
+    assert_eq!(hint("", 40), "  Enter to choose · Esc to cancel");
+    assert_eq!(hint("", 20), "  Esc to cancel");
+}
+
 /// The caret of a search-line picker `app` whose page on this terminal is
 /// `page` (plain rows) — painted in a region of the page's own height — sits
 /// on the search line, after `query`, never clamped onto a row of the list.

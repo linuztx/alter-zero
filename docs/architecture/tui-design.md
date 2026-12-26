@@ -25,8 +25,8 @@ Nothing on screen is designed twice. Before building a page, cell or band:
    sibling and what it lends (`archive_view`: *"The `/export` page's frame"*).
 5. **Reuse; never fork.** Widen a helper or give it a parameter; never copy a
    builder to change three lines (*The kit*). Where a page says what a
-   sibling says, alias its const so one edit moves both, as `MASCOT_HINT`
-   aliases `THEME_HINT`. A family's look changes in every member or in none.
+   sibling says, alias its const so one edit moves both, as `ARCHIVE_HINT`
+   aliases `EXPORT_HINT`. A family's look changes in every member or in none.
 6. **New vocabulary is a decision.** A glyph, colour role, size, key or hint
    wording no sibling has gets its reason in the feature's doc page and its
    rule here, in the same commit. Where codex or Claude Code has the same
@@ -252,7 +252,7 @@ composer's place.
 | need | helper |
 | --- | --- |
 | a picker's frame; a header | `model_view::picker_page`; `model_view::picker_header`, or the title alone, `ui::header::page_title_line` |
-| search line, window, counter | `model_view::search_line`, `model_view::list_window`, `model_view::list_counter_line` |
+| search line, window, counter | `model_view::search_field`, `model_view::list_window`, `model_view::list_counter_line` |
 | names, their states, the highlighted one described | `model_view::StatusListPage` |
 | a row's marker and name; its detail | `model_view::marked_row_head`, a menu's `model_view::marked_row_head_with`; `model_view::model_description_rows`, `model_view::model_wrapped_rows` |
 | a placeholder; a fitted hint | `model_view::model_placeholder_row`; `model_view::terse_hint_row`, `model_view::spoken_hint_row` |
@@ -275,13 +275,12 @@ composer's place.
   `/theme`, `/mascot` and `/spinner`, and one page (`StatusListPage`) for
   `/skills`, `/settings`, `/login`'s lists and `/logout`:
   `model_view::picker_page` over `picker_header`, the `❯` search line, the
-  window, counter, detail and hint. Typing filters; that page matches
-  descriptions too, and its field and `/model`'s say what to type.
-  `/settings` groups its rows under bold headings and lists a row's values,
-  the one in force on a chip, over what it does. `/model` aligns dim provider
-  tags four spaces past the longest visible id, narrows that gap before
-  cutting an id in the middle, and keeps its capability facts whole as the
-  window shrinks.
+  window, counter, detail and hint. Typing filters, and the empty field says
+  by what, dim (`Search by name or description`). `/settings` groups its rows
+  under bold headings and lists a row's values, the one in force on a chip,
+  over what it does. `/model` aligns dim provider tags four spaces past the
+  longest visible id, narrows that gap before cutting an id in the middle,
+  and keeps its capability facts whole as the window shrinks.
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
   `/worktree`, the ↓ manager, `/login`'s questions: no search line, the `❯`
   on the highlighted row, short answer lists numbered (`1. Yes`).

@@ -205,7 +205,7 @@ columns over this catalog — the preview sits **beside** the list:
   Select theme
   The interface's colours — applies in every directory
 
-  ❯
+  ❯ Search by name or description
 
   → mocha       ●●●●● ✓    Catppuccin Mocha
     macchiato   ●●●●●      The darkest flavour, and the default
@@ -220,7 +220,7 @@ columns over this catalog — the preview sits **beside** the list:
 
                              greet("Alter Zero")  # Hello, Alter Zero
 
-  ↑/↓ to navigate · Type to search · Enter to choose · Esc to cancel
+  ↑/↓ to navigate · Enter to choose · Esc to cancel
 ────────────────────────────────────────────────────────────────────────────────
 ```
 
@@ -232,7 +232,7 @@ the end of the catalog, the window riding the selection):
   Select theme
   The interface's colours — applies in every directory
 
-  ❯
+  ❯ Search by name or description
 
     nord        ●●●●●
     gruvbox     ●●●●●
@@ -254,7 +254,7 @@ the end of the catalog, the window riding the selection):
 
     greet("Alter Zero")  # Hello, Alter Zero
 
-  ↑/↓ to navigate · Type to search · Enter to choose · Esc to…
+  ↑/↓ to navigate · Enter to choose · Esc to cancel
 ──────────────────────────────────────────────────────────────
 ```
 
@@ -374,13 +374,13 @@ line: *"optional gaps and previews yield first"*:
   Select theme
   The interface's colours — applies in every directory
 
-  ❯
+  ❯ Search by name or description
   ↑ 4 more above
     onedark     ●●●●●
   → dracula     ●●●●●
     nord        ●●●●●
   ↓ 4 more below
-  ↑/↓ to navigate · Type to search · Enter to choose · Es…
+  ↑/↓ to navigate · Enter to choose · Esc to cancel
 ──────────────────────────────────────────────────────────
 ```
 
@@ -421,11 +421,11 @@ still in place:
 
 ```
 ──────────────────────────────────────────────────────────
-  ❯
+  ❯ Search by name or description
     onedark     ●●●●●
   → dracula     ●●●●●
     nord        ●●●●●
-  ↑/↓ to navigate · Type to search · Enter to choose · Es…
+  ↑/↓ to navigate · Enter to choose · Esc to cancel
 ──────────────────────────────────────────────────────────
 ```
 

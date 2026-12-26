@@ -17,9 +17,10 @@
 
 use super::header::{header_lines_for, header_lines_posed};
 use super::model_view::{
-    PreviewLayout, capitalized, caption_lines, compact_page, compact_page_with_header,
-    first_page_that_fits, list_counter_line, list_window, marked_row_head, model_placeholder_row,
-    picker_header, picker_page, placeholder_window, search_line,
+    PreviewLayout, capitalized, caption_lines, choosing_hint, compact_page,
+    compact_page_with_header, first_page_that_fits, list_counter_line, list_window,
+    marked_row_head, model_placeholder_row, picker_header, picker_page, placeholder_window,
+    search_field,
 };
 use super::theme::*;
 use super::wrap::{clamp_spans, spans_cols};
@@ -175,8 +176,8 @@ pub(super) fn mascot_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<
     };
     let rows = app.mascot_rows();
     let header = picker_header(MASCOT_TITLE, MASCOT_SUBTITLE, width);
-    let search = search_line(&picker.query, width);
-    let hint = model_placeholder_row(MASCOT_HINT, model_meta_color(), width);
+    let search = search_field(&picker.query, MASCOT_SEARCH_PLACEHOLDER, width);
+    let hint = choosing_hint(&picker.query, rows.len(), width);
     let tail = std::slice::from_ref(&hint);
     let page = |mut body: Vec<Line<'static>>| {
         body.push(hint.clone());

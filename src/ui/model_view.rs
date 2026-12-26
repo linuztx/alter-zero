@@ -139,16 +139,6 @@ pub(super) fn age_text(seconds: i64) -> String {
     }
 }
 
-/// A picker's `❯` search line, carrying what was typed — the end of it on
-/// a row too narrow for it all ([`visible_query`]).
-pub(super) fn search_line(query: &str, width: u16) -> Line<'static> {
-    Line::from(vec![
-        Span::raw(MODEL_INDENT),
-        Span::styled(MODEL_PROMPT, Style::new().fg(model_selected_color())),
-        Span::raw(visible_query(query, width).to_string()),
-    ])
-}
-
 /// What a `❯` field shows of the text typed into it at `width` — a search,
 /// a server's address, a key's dots. The paint and the cursor seat use the
 /// same slice on a narrow terminal.
@@ -156,10 +146,16 @@ pub(super) fn visible_query(query: &str, width: u16) -> &str {
     field_tail(query, cols(MODEL_INDENT) + cols(MODEL_PROMPT), width)
 }
 
-/// The `/skills` and `/model` search field. A dim suggestion occupies
-/// the empty field without counting towards the cursor position.
+/// A picker's `❯` search line: what was typed — the end of it on a row too
+/// narrow for it all ([`visible_query`]) — or, while that is nothing, the
+/// dim `placeholder` saying what typing matches, which the cursor's seat
+/// doesn't count.
 pub(super) fn search_field(query: &str, placeholder: &str, width: u16) -> Line<'static> {
-    let mut line = search_line(query, width);
+    let mut line = Line::from(vec![
+        Span::raw(MODEL_INDENT),
+        Span::styled(MODEL_PROMPT, Style::new().fg(model_selected_color())),
+        Span::raw(visible_query(query, width).to_string()),
+    ]);
     if query.is_empty() {
         let room = usize::from(width).saturating_sub(spans_cols(&line.spans));
         line.push_span(Span::styled(
@@ -191,6 +187,28 @@ pub(super) fn chip(text: &str, current: bool) -> Span<'static> {
 /// key that closes the page.
 pub(super) fn fitted_hint(clauses: &[(&str, u8)], width: u16) -> Line<'static> {
     fit_clauses(clauses, FOOTER_SEPARATOR, width)
+}
+
+/// The hint of a picker whose Enter chooses the highlighted row and closes
+/// (`/theme`, `/mascot`, `/spinner`), over the `rows` that match `query`. It
+/// says what the keys do now: a move while there is somewhere to go, a choice
+/// while there is one to make, and what Esc does, which empties the search
+/// before it closes the page. That typing searches is the empty field's to
+/// say ([`search_field`]).
+pub(super) fn choosing_hint(query: &str, rows: usize, width: u16) -> Line<'static> {
+    let mut clauses = Vec::with_capacity(3);
+    if rows > 1 {
+        clauses.push(MODEL_MOVE_HINT);
+    }
+    if rows > 0 {
+        clauses.push(THEME_CHOOSE_HINT);
+    }
+    clauses.push(if query.is_empty() {
+        THEME_CANCEL_HINT
+    } else {
+        MODEL_CLEAR_HINT
+    });
+    fitted_hint(&clauses, width)
 }
 
 /// [`fitted_hint`]'s fit, with the dialect's `separator` between clauses.

@@ -4,12 +4,12 @@ use super::*;
 use crate::app::{Mascot, Theme};
 use crate::ui::mascot_view::{mascot_menu_rows, mascot_view_lines};
 use crate::ui::palette::palette_of;
+use crate::ui::theme::MASCOT_SEARCH_PLACEHOLDER;
 use crate::ui::wrap::cols;
 
 /// A standard terminal: wide enough for the side-by-side page.
 const WIDE: u16 = 80;
-/// A terminal too narrow for it: the preview stacks under the list (the
-/// hint still reads as far as `Enter to choose`).
+/// A terminal too narrow for it: the preview stacks under the list.
 const NARROW: u16 = 54;
 /// A terminal tall enough for the whole page at any of these widths.
 const TALL: u16 = 200;
@@ -95,7 +95,7 @@ fn the_page_is_titled_and_its_five_rows_wear_the_pickers_arrow() {
         );
         let search = texts
             .iter()
-            .position(|t| t == "  ❯")
+            .position(|t| t == EMPTY_NAME_SEARCH)
             .expect("the search line");
         assert_eq!(texts[search + 1], "", "a gap under it: {texts:#?}");
         let first = search + 2;
@@ -136,7 +136,7 @@ fn the_page_is_framed_with_search_rows_preview_and_hint() {
             "the title sits straight under the top rule: {texts:#?}"
         );
         assert_eq!(
-            texts[4], "  ❯",
+            texts[4], EMPTY_NAME_SEARCH,
             "the ❯ search line under the header: {texts:#?}"
         );
         for mascot in Mascot::ALL.iter().take(5) {
@@ -171,7 +171,7 @@ fn the_page_is_framed_with_search_rows_preview_and_hint() {
         assert!(
             texts
                 .iter()
-                .any(|t| t.trim().starts_with("↑/↓ to navigate · Type to search")),
+                .any(|t| t == "  ↑/↓ to navigate · Enter to choose · Esc to cancel"),
             "the key hint leads with navigation: {texts:#?}"
         );
         assert!(
@@ -534,7 +534,7 @@ fn an_unmatched_search_collapses_to_placeholder_and_hint() {
         "the placeholder: {texts:?}"
     );
     assert_eq!(texts[7], "", "one gap under the placeholder: {texts:?}");
-    assert!(texts[8].contains("Type to search"), "the hint: {texts:?}");
+    assert_eq!(texts[8], "  Esc to clear", "the hint: {texts:?}");
     assert!(is_rule(&texts[9]), "{texts:?}");
 }
 
@@ -658,7 +658,7 @@ fn a_short_terminal_keeps_the_mascot_choices_on_screen() {
         assert_eq!(texts.len(), 12, "{width}x{height}: {texts:#?}");
         assert_eq!(texts[1], "  Select mascot", "the header: {texts:#?}");
         assert!(
-            texts.iter().any(|t| t == "  ❯"),
+            texts.iter().any(|t| t == EMPTY_NAME_SEARCH),
             "the search line: {texts:#?}"
         );
         assert!(
@@ -687,7 +687,7 @@ fn the_compact_mascot_page_is_the_familys_short_page() {
     let texts = page_at(&open_app(), WIDE, 11);
     assert_eq!(texts.len(), 9, "{texts:#?}");
     assert!(is_rule(&texts[0]), "{texts:#?}");
-    assert_eq!(texts[1], "  ❯", "{texts:#?}");
+    assert_eq!(texts[1], EMPTY_NAME_SEARCH, "{texts:#?}");
     assert_eq!(texts[2], "", "{texts:#?}");
     assert_eq!(texts[3], "  → crest ✓", "{texts:#?}");
     assert_eq!(texts[4], "    bloom", "{texts:#?}");
@@ -748,6 +748,36 @@ fn the_cursor_sits_on_the_compact_mascot_search_line() {
     );
 }
 
+// --- what the field and the hint say ---
+
+#[test]
+fn the_mascot_search_field_says_what_it_matches_until_it_is_typed_in() {
+    let mut app = open_app();
+    let field = |app: &App| {
+        mascot_view_lines(app, WIDE, TALL)
+            .into_iter()
+            .find(|line| plain(line).starts_with("  ❯"))
+            .expect("the search line")
+    };
+    assert_suggests_a_name_search(&field(&app));
+    assert_caret_on_search_line(&app, &page_at(&app, WIDE, TALL), WIDE, "");
+    app.mascot_picker.as_mut().expect("open").query = "f".to_string();
+    assert_eq!(plain(&field(&app)), "  ❯ f");
+}
+
+#[test]
+fn the_mascot_hint_says_what_the_keys_do_now() {
+    assert_choosing_hint(
+        |query, width| {
+            let mut app = open_app();
+            app.mascot_picker.as_mut().expect("open").query = query.to_string();
+            let texts = texts(&app, width);
+            texts[texts.len() - 2].clone()
+        },
+        "bloom",
+    );
+}
+
 // --- a terminal shorter than the compact page keeps the search line ---
 
 #[test]
@@ -756,7 +786,7 @@ fn a_tiny_terminal_keeps_the_mascot_search_line() {
     for width in [WIDE, NARROW] {
         assert_sheds_to_its_search_line(
             |height| page_at(&app, width, height),
-            "",
+            MASCOT_SEARCH_PLACEHOLDER,
             "→ crest",
             "Enter to choose",
         );
@@ -770,7 +800,7 @@ fn a_tiny_terminal_keeps_the_mascot_search_line() {
         |height| page_at(&app, 80, height),
         "zzz",
         "No matching mascots",
-        "Enter to choose",
+        "Esc to clear",
     );
 }
 

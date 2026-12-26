@@ -76,6 +76,14 @@ release heading when a version is cut.
   directory or for every one.
   [Change settings](docs/guides/configuration.md#change-settings)
 
+- **Every picker's search field says what it searches.** In `/mascot`,
+  `/theme`, `/spinner` and `/plugins` the line beside `❯` was blank until you
+  typed. It now reads `Search by name or description`, or `owner/repo` on
+  `/plugins`' **+ Add** tab. In the first three the keys at the foot of the page
+  follow what you type: `Esc to clear` once there is something to clear, and no
+  `Enter to choose` where nothing matches.
+  [Change how it looks](docs/guides/configuration.md#change-how-it-looks)
+
 ### Removed
 
 - **The `wave`, `dots`, `blocks`, `pulse` and `line` spinners.** If you had

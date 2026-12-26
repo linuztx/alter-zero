@@ -61,7 +61,8 @@ for expect in "Select theme" "The interface's colours — applies in every direc
 	"❯ Rename the greeting in greet.py" "● Edit(greet.py)" "Updated greet.py (+1 -1)" \
 	'-    print("Hello, world")' '+    print(f"Hello, {name}")' "● Done — greet.py greets by name now:" \
 	"Catppuccin Mocha" "The darkest flavour, and the default" \
-	"↑/↓ to navigate · Type to search · Enter to choose · Esc to cancel"; do
+	"❯ Search by name or description" \
+	"↑/↓ to navigate · Enter to choose · Esc to cancel"; do
 	expect_has "$theme_open" -F -- "$expect" "the open picker is missing '$expect'"
 done
 # Every listed row wears its five-swatch palette sample — ten of them, the
@@ -111,10 +112,10 @@ sleep 0.6
 theme_short="$(tmux capture-pane -t "$S111" -p)"
 echo "==== Phase 111: a 14-row terminal keeps the theme choices on screen ===="
 printf '%s\n' "$theme_short"
-for expect in "Select theme" "→ macchiato" "mocha" "frappe" "↓ 8 more below" "↑/↓ to navigate · Type to search"; do
+for expect in "Select theme" "→ macchiato" "mocha" "frappe" "↓ 8 more below" "↑/↓ to navigate · Enter to choose · Esc to cancel"; do
 	expect_has "$theme_short" -F -- "$expect" "the short page is missing '$expect'"
 done
-expect_has "$theme_short" -E '^  ❯ *$' "the short page lost its search line"
+expect_has "$theme_short" -E '^  ❯ Search by name or description *$' "the short page lost its search line"
 expect_lacks "$theme_short" -F "● Edit(greet.py)" "the short page still shows the preview"
 if [ "$(printf '%s\n' "$theme_short" | grep -c '●●●●●')" -ne 3 ]; then
 	fail "the short page does not show exactly three theme rows"

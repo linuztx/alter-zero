@@ -134,7 +134,7 @@ fn the_list_shows_the_tabs_the_rows_and_the_highlighted_plugins_facts() {
         ),
         "{texts:#?}"
     );
-    assert!(texts.iter().any(|t| t == "  ❯"), "{texts:#?}");
+    assert!(texts.iter().any(|t| t == EMPTY_NAME_SEARCH), "{texts:#?}");
     let hookify = texts
         .iter()
         .find(|t| t.contains("→ hookify"))
@@ -690,7 +690,7 @@ fn a_short_terminal_sheds_rows_down_to_the_search_line() {
     let app = plugins_app();
     assert_sheds_to_its_search_line(
         |height| page_at(&app, 80, height),
-        "",
+        crate::ui::theme::PLUGINS_SEARCH_PLACEHOLDER,
         "→ hookify",
         "←/→ tabs",
     );
@@ -1136,6 +1136,38 @@ fn the_add_tab_offers_the_official_marketplaces_under_its_field() {
     assert!(typed.contains("Press Enter to add it"), "{typed}");
     // The typed source is that row now.
     assert!(!has(&texts, "Add a marketplace…"), "{texts:#?}");
+}
+
+#[test]
+fn the_field_says_what_each_tab_takes_until_it_is_typed_in() {
+    let mut app = plugins_app();
+    let field = |app: &App| {
+        crate::ui::plugins_view::plugins_view_lines(app, 80, TALL)
+            .into_iter()
+            .find(|line| plain(line).starts_with("  ❯"))
+            .expect("the search line")
+    };
+    // Under the plugins it filters them; on the add tab it takes a source,
+    // in the add page's own words.
+    assert_eq!(
+        app.plugins_menu.as_ref().unwrap().tab,
+        PluginsTab::Installed
+    );
+    assert_suggests_a_name_search(&field(&app));
+    press(&mut app, KeyCode::Left);
+    assert_eq!(app.plugins_menu.as_ref().unwrap().tab, PluginsTab::All);
+    assert_suggests_a_name_search(&field(&app));
+    press(&mut app, KeyCode::Left);
+    assert_eq!(app.plugins_menu.as_ref().unwrap().tab, PluginsTab::Add);
+    let source = field(&app);
+    assert_eq!(plain(&source), "  ❯ owner/repo");
+    assert_eq!(
+        span_fg(&source, "owner/repo"),
+        Some(crate::ui::theme::model_meta_color()),
+        "{source:?}"
+    );
+    press(&mut app, KeyCode::Char('a'));
+    assert_eq!(plain(&field(&app)), "  ❯ a");
 }
 
 #[test]

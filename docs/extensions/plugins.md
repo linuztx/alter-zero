@@ -468,7 +468,7 @@ mid-turn like every other — codex's `/plugins`, a tab per marketplace.
 
    All (382)    Installed (3)    claude-plugins-official (317)  ›
 
-  ❯
+  ❯ Search by name or description
 
   → context7   ✔ enabled   Upstash Context7 MCP server for up-to-date documenta…
     github     ✔ enabled   Inspect repositories, triage pull requests and issue…
@@ -559,7 +559,7 @@ The *+ Add* tab of a page with nothing added yet:
 
    All (0)    Installed (0)    + Add
 
-  ❯
+  ❯ owner/repo
 
   → anthropics/claude-plugins-official   Claude Code's official plugin directory
     openai/plugins                       Codex's official plugin directory

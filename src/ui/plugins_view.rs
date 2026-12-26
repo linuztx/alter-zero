@@ -34,7 +34,7 @@ use super::model_view::{
     Description, age_text, chip, compact_page, compact_page_with_header, first_page_that_fits,
     fitted_hint, list_counter_line, list_window, marked_row_head, model_description_rows,
     model_linked_rows, model_placeholder_row, model_rule, model_wrapped_rows, picker_page,
-    placeholder_window, row_head_cols, search_line, view_prompt_row, visible_query,
+    placeholder_window, row_head_cols, search_field, view_prompt_row, visible_query,
 };
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize, spans_cols};
@@ -789,7 +789,12 @@ fn placeholder_lines(menu: &PluginsMenu, width: u16) -> Vec<Line<'static>> {
 fn list_page(menu: &PluginsMenu, width: u16, height: u16) -> Vec<Line<'static>> {
     let header = header_lines(menu, width);
     let tabs = [tab_strip(menu, width)];
-    let search = search_line(&menu.query, width);
+    let placeholder = if menu.tab == PluginsTab::Add {
+        PLUGINS_ADD_PLACEHOLDER
+    } else {
+        PLUGINS_SEARCH_PLACEHOLDER
+    };
+    let search = search_field(&menu.query, placeholder, width);
     let hint = list_hint(menu, width);
     let mut tail = error_lines(menu, width);
     if !tail.is_empty() {

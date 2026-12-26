@@ -38,7 +38,8 @@ printf '%s\n' "$mascot_open"
 for expect in "Select mascot" "The startup banner's art — saved for this directory" \
 	"→ crest ✓" "sprout" "skiter" "(1/6)" "Crest" \
 	"A crested hatchling flaring its frill" \
-	"↑/↓ to navigate · Type to search · Enter to choose · Esc to cancel"; do
+	"❯ Search by name or description" \
+	"↑/↓ to navigate · Enter to choose · Esc to cancel"; do
 	expect_has "$mascot_open" -F "$expect" "the open picker is missing '$expect'"
 done
 expect_lacks "$mascot_open" -E "^ +gem" "the five-row window shows the sixth mascot"
