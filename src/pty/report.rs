@@ -341,13 +341,22 @@ fn highlights_note(highlights: &[(u16, String)]) -> String {
 
 /// Where a byte-capped shell output tail begins, in reports, the background
 /// manager and completion notices. Round up to a character boundary before
-/// looking for a whole line. If the last line alone is too long, keep its end.
+/// looking for a whole line, which may begin right there. If the last line
+/// alone is too long, keep its end: the line break that finishes it, when
+/// there is one, is no place to begin.
 pub(crate) fn tail_start(text: &str, max_bytes: usize) -> usize {
     if text.len() <= max_bytes {
         return 0;
     }
     let cut = text.ceil_char_boundary(text.len() - max_bytes);
-    text[cut..].find('\n').map_or(cut, |nl| cut + nl + 1)
+    if text[..cut].ends_with('\n') {
+        return cut;
+    }
+    let tail = &text[cut..];
+    tail.strip_suffix('\n')
+        .unwrap_or(tail)
+        .find('\n')
+        .map_or(cut, |nl| cut + nl + 1)
 }
 
 /// The tail of `text` that fits in `max_bytes`, and how many lines were
@@ -579,6 +588,20 @@ mod tests {
     fn a_tail_cut_inside_a_character_preserves_the_next_line_or_the_last_line_end() {
         assert_eq!(keep_tail("界界\nok", 4), ("ok", 1));
         assert_eq!(keep_tail("界界", 4), ("界", 0));
+    }
+
+    #[test]
+    fn a_tail_keeps_a_whole_line_that_begins_at_the_cut() {
+        assert_eq!(keep_tail("old\nabc\n", 4), ("abc\n", 1));
+        assert_eq!(keep_tail("old\nabc", 3), ("abc", 1));
+    }
+
+    #[test]
+    fn a_tail_keeps_the_end_of_a_long_last_line_that_is_finished() {
+        // The line break that ends it is part of it: a tail that began after
+        // it would be empty.
+        assert_eq!(keep_tail("old\nabcdef\n", 4), ("def\n", 1));
+        assert_eq!(keep_tail("界界\n", 5), ("界\n", 0));
     }
 
     #[test]

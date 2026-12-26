@@ -115,6 +115,10 @@ release heading when a version is cut.
   in the background, so the agent never waited for its result. One that does
   end in `&`, with a comment behind it, is started there now.
 
+- **The end of a long output keeps its last lines.** Where only the end fits,
+  a line that began right at the cut was dropped, and a last line too long to
+  fit came back empty.
+
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 
