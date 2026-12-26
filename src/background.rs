@@ -570,6 +570,24 @@ impl std::fmt::Debug for SessionHandle {
     }
 }
 
+/// A call's place among those waiting on a session
+/// ([`BackgroundRegistry::join`]), until it drops: an exit that lands
+/// meanwhile is this call's to report.
+pub struct Joined {
+    registry: BackgroundRegistry,
+    id: String,
+    /// The shared output views and exit handshake.
+    pub io: Arc<SessionIo>,
+    /// The command it runs — what the call's header names.
+    pub command: String,
+}
+
+impl Drop for Joined {
+    fn drop(&mut self) {
+        self.registry.leave(&self.id, &self.io);
+    }
+}
+
 struct Inner {
     /// The launch counter — mixed into each id roll's entropy seed so two
     /// launches inside one clock tick still differ.
@@ -629,6 +647,45 @@ impl Inner {
             self.ended.pop_front();
         }
         self.ended.push_back((id.to_string(), ended));
+    }
+
+    /// Drop session `id`, which has ended. What its exit is still owed is
+    /// kept: a note, unless it was `observed` — a call's report covered it.
+    /// Returns its `Exited`, to be sent once the lock is let go of; none when
+    /// the event loop never knew of the session.
+    fn finalize(&mut self, id: &str, observed: bool) -> Option<BgEvent> {
+        let task = self.tasks.remove(id).filter(|task| task.io.announced())?;
+        let code = task.io.exit().flatten();
+        let killed = task.killed;
+        let owner = task.launch.origin.map(|origin| origin.agent_id);
+        self.remember_ended(
+            id,
+            EndedSession {
+                code,
+                killed,
+                observed,
+                reader: owner.clone(),
+            },
+        );
+        if !observed {
+            self.unread_exits.insert(
+                id.to_string(),
+                UnreadExit {
+                    io: task.io,
+                    command: task.launch.command,
+                    code,
+                    killed,
+                    owner,
+                    note: ExitNote::Unposted,
+                },
+            );
+        }
+        Some(BgEvent::Exited {
+            id: id.to_string(),
+            code,
+            killed,
+            observed,
+        })
     }
 
     /// [`retract`](Self::retract) every note of session `id`'s.
@@ -1156,8 +1213,70 @@ impl BackgroundRegistry {
         }
     }
 
-    /// A running session, for the model-tool executor's `bash_session` —
-    /// `None` when no task has this id (it ended, or never existed).
+    /// Join the calls waiting on session `id`, for one about to act on it —
+    /// `None` when no task has this id (it ended, or never existed). Found
+    /// and joined under the lock its monitor records its exit under
+    /// (`end`): an exit is either left to the call, however soon
+    /// it lands, or there for it to claim ([`claim_exit`](Self::claim_exit)),
+    /// and the model reads of it once (`docs/tools/bash-tools.md` *One notice
+    /// per exit*).
+    #[must_use]
+    pub fn join(&self, id: &str) -> Option<Joined> {
+        let inner = self.inner.lock().expect("registry lock");
+        let task = inner.tasks.get(id)?;
+        let _ = task.io.begin_wait();
+        Some(Joined {
+            registry: self.clone(),
+            id: id.to_string(),
+            io: Arc::clone(&task.io),
+            command: task.launch.command.clone(),
+        })
+    }
+
+    /// A call that waited on session `id` is done with it — one that
+    /// [`join`](Self::join)ed, or the one that launched it, which waits from
+    /// the start. An exit left to the calls is reported by the last one out
+    /// (`pty::session::SessionIo::end_wait`).
+    pub fn leave(&self, id: &str, io: &SessionIo) {
+        let exited = {
+            let mut inner = self.inner.lock().expect("registry lock");
+            io.end_wait()
+                .and_then(|observed| inner.finalize(id, observed))
+        };
+        self.report_exit(exited);
+    }
+
+    /// The monitor of session `id` has seen it exit, its output drained: the
+    /// exit is reported now when no call waits on it, and otherwise left to
+    /// those that do ([`leave`](Self::leave)) — until then no kill may reach
+    /// the group id, which the system may reuse.
+    fn end(&self, id: &str, io: &SessionIo, code: Option<i32>) {
+        let exited = {
+            let mut inner = self.inner.lock().expect("registry lock");
+            match io.finish(code) {
+                Finish::Now => inner.finalize(id, false),
+                Finish::Waiter => {
+                    if let Some(task) = inner.tasks.get_mut(id) {
+                        task.exited = true;
+                    }
+                    None
+                }
+            }
+        };
+        self.report_exit(exited);
+    }
+
+    /// Send the `Exited` of a session just dropped ([`Inner::finalize`]),
+    /// where one is due.
+    fn report_exit(&self, exited: Option<BgEvent>) {
+        if let Some(exited) = exited {
+            let _ = self.events.send(exited);
+        }
+    }
+
+    /// A running session, to look at — `None` when no task has this id (it
+    /// ended, or never existed). A call that acts on one, or waits on it,
+    /// [`join`](Self::join)s it.
     #[must_use]
     pub fn session(&self, id: &str) -> Option<SessionHandle> {
         let inner = self.inner.lock().expect("registry lock");
@@ -1383,51 +1502,6 @@ impl BackgroundRegistry {
             }
         };
         signal_group(pgid, "INT");
-    }
-
-    /// Finalize an exit a waiting call was left to report
-    /// (`pty::session::SessionIo::end_wait`): drop the task and — if the
-    /// event loop knew of it — send its `Exited`, `observed` saying whether
-    /// the model already read it.
-    pub fn finalize(&self, id: &str, observed: bool) {
-        let mut inner = self.inner.lock().expect("registry lock");
-        let Some(task) = inner.tasks.remove(id) else {
-            return;
-        };
-        if !task.io.announced() {
-            return;
-        }
-        let code = task.io.exit().flatten();
-        let owner = task.launch.origin.as_ref().map(|o| o.agent_id.clone());
-        inner.remember_ended(
-            id,
-            EndedSession {
-                code,
-                killed: task.killed,
-                observed,
-                reader: owner,
-            },
-        );
-        if !observed {
-            inner.unread_exits.insert(
-                id.to_string(),
-                UnreadExit {
-                    io: Arc::clone(&task.io),
-                    command: task.launch.command.clone(),
-                    code,
-                    killed: task.killed,
-                    owner: task.launch.origin.as_ref().map(|o| o.agent_id.clone()),
-                    note: ExitNote::Unposted,
-                },
-            );
-        }
-        drop(inner);
-        let _ = self.events.send(BgEvent::Exited {
-            id: id.to_string(),
-            code,
-            killed: task.killed,
-            observed,
-        });
     }
 
     /// Stop a background task: mark it user-killed and SIGKILL its whole
@@ -1969,64 +2043,15 @@ impl MonitorHandle {
             self.absorb(chunk, &mut fold, file.as_mut(), &mut screen);
         });
         self.send_output(fold.finish());
-        let code = status.and_then(|s| s.code());
-        let (rest, finish) = self.io.finish(code);
         if self.input.is_some() {
+            let rest = self.io.end_output();
             if let Some(f) = file.as_mut() {
                 let _ = f.write_all(rest.as_bytes());
             }
             self.send_screen(&mut screen, true);
         }
-        let mut inner = self.registry.inner.lock().expect("registry lock");
-        match finish {
-            // Nobody is waiting on the exit: report it now, unobserved.
-            Finish::Now => {
-                let task = inner.tasks.remove(&self.id);
-                let killed = task.as_ref().is_some_and(|task| task.killed);
-                // In the same lock as the task leaves: a companion call can
-                // never find the session gone with its exit nowhere to be
-                // claimed.
-                if let Some(task) = task.filter(|_| self.io.announced()) {
-                    inner.remember_ended(
-                        &self.id,
-                        EndedSession {
-                            code,
-                            killed,
-                            observed: false,
-                            reader: task.launch.origin.as_ref().map(|o| o.agent_id.clone()),
-                        },
-                    );
-                    inner.unread_exits.insert(
-                        self.id.clone(),
-                        UnreadExit {
-                            io: Arc::clone(&self.io),
-                            command: task.launch.command,
-                            code,
-                            killed,
-                            owner: task.launch.origin.map(|o| o.agent_id),
-                            note: ExitNote::Unposted,
-                        },
-                    );
-                }
-                drop(inner);
-                if self.io.announced() {
-                    let _ = self.registry.events.send(BgEvent::Exited {
-                        id: self.id,
-                        code,
-                        killed,
-                        observed: false,
-                    });
-                }
-            }
-            // A `bash_session` call is waiting: it reports the exit and
-            // finalizes it (`BackgroundRegistry::finalize`). Until then no
-            // kill may reach the group id, which the system may reuse.
-            Finish::Waiter => {
-                if let Some(task) = inner.tasks.get_mut(&self.id) {
-                    task.exited = true;
-                }
-            }
-        }
+        let code = status.and_then(|s| s.code());
+        self.registry.end(&self.id, &self.io, code);
     }
 
     /// An adopted command's output so far — already in the session
@@ -3517,14 +3542,55 @@ mod tests {
             io.look(&task.id, Status::Exited(code)),
             "Exit code: 0\nName? World\nhi World"
         );
-        let observed = io.end_wait().expect("this call finalizes");
-        assert!(observed);
-        reg.finalize(&task.id, observed);
+        reg.leave(&task.id, &io);
         assert!(reg.session(&task.id).is_none(), "the task is gone");
         assert!(
             drain(&mut rx, Duration::from_millis(200)).is_empty(),
             "never announced, so never reported"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_exit_is_left_to_the_calls_that_joined_and_told_of_once() {
+        // Two calls at once name a session, and it exits before either has
+        // looked at it. The exit is theirs: the first one out leaves it to
+        // the other, and nobody is told of it before then.
+        for looked in [false, true] {
+            let (reg, mut rx) = registry();
+            let launch = reg
+                .launch_tty("read -r line", None, None, true)
+                .expect("launches");
+            let id = launch.task.id;
+            let (one, other) = (reg.join(&id).expect("runs"), reg.join(&id).expect("runs"));
+            assert_eq!(one.command, "read -r line");
+            type_into(&reg, &id, "x\n");
+            assert!(
+                crate::subprocess::within(Duration::from_secs(10), || one.io.exit().is_some()),
+                "it never exited"
+            );
+            if looked {
+                let _ = one.io.look(&id, Status::Exited(one.io.exit().flatten()));
+            }
+            let told = |events: Vec<BgEvent>| {
+                let exits = events.into_iter().filter_map(|event| match event {
+                    BgEvent::Exited { observed, .. } => Some(observed),
+                    _ => None,
+                });
+                exits.collect::<Vec<bool>>()
+            };
+            drop(one);
+            assert!(told(drain(&mut rx, Duration::from_millis(100))).is_empty());
+            assert!(reg.session(&id).is_some(), "a call is still on it");
+            drop(other);
+            assert_eq!(told(drain(&mut rx, Duration::from_millis(100))), [looked]);
+            assert!(reg.join(&id).is_none(), "and then it is gone");
+            assert_eq!(
+                reg.claim_exit(&id, None).is_some(),
+                !looked,
+                "an exit no report covered is there to claim"
+            );
+        }
     }
 
     #[cfg(unix)]
@@ -3729,8 +3795,7 @@ mod tests {
         let end = io.wait(WaitKind::Input, since, LONG, &never, &never, &mut |_, _| {});
         assert_eq!(end, WaitEnd::Settled(Settle::Exited));
         let _ = io.look(&task.id, Status::Exited(io.exit().flatten()));
-        let observed = io.end_wait().expect("the call finalizes");
-        reg.finalize(&task.id, observed);
+        reg.leave(&task.id, &io);
         let events = drain(&mut rx, Duration::from_millis(300));
         assert!(
             events.iter().any(|e| matches!(
@@ -4008,9 +4073,7 @@ mod tests {
         assert_eq!(end, WaitEnd::Settled(Settle::Exited));
         let look = io.look(&task.id, Status::Exited(io.exit().flatten()));
         assert!(look.contains("reply 1;3R"), "{look}");
-        if let Some(observed) = io.end_wait() {
-            reg.finalize(&task.id, observed);
-        }
+        reg.leave(&task.id, &io);
     }
 
     #[cfg(unix)]
@@ -4034,9 +4097,7 @@ mod tests {
             &never,
             &mut |_, _| {},
         );
-        if let Some(observed) = io.end_wait() {
-            reg.finalize(&task.id, observed);
-        }
+        reg.leave(&task.id, &io);
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         loop {
             let text = std::fs::read_to_string(&task.output_path).unwrap_or_default();
@@ -4266,9 +4327,7 @@ mod tests {
             &mut |_, _| {},
         );
         assert_eq!(end, WaitEnd::Settled(Settle::Exited));
-        if let Some(observed) = io.end_wait() {
-            reg.finalize(&task.id, observed);
-        }
+        reg.leave(&task.id, &io);
         reg.kill_all();
     }
 
@@ -4352,9 +4411,7 @@ mod tests {
             "a prompt, not the line-quiet fallback: {:?}",
             started.elapsed()
         );
-        if let Some(observed) = io.end_wait() {
-            reg.finalize(&task.id, observed);
-        }
+        reg.leave(&task.id, &io);
         reg.kill_all();
     }
 }

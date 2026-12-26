@@ -262,7 +262,7 @@ impl Drop for Outsider {
 }
 
 /// Does `held` come true within `limit`?
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, unix))]
 pub(crate) fn within(limit: std::time::Duration, held: impl Fn() -> bool) -> bool {
     let deadline = std::time::Instant::now() + limit;
     while !held() {

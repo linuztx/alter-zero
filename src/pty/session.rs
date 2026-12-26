@@ -463,18 +463,22 @@ impl SessionIo {
         (replies, committed)
     }
 
+    /// The monitor: nothing more comes. Returns the transcript's unfinished
+    /// tail, for the interim-output file — a second time, nothing.
+    pub fn end_output(&self) -> String {
+        self.lock().end_output()
+    }
+
     /// The monitor: the process exited (`code`, `None` for a signal) and its
-    /// output is drained. Returns the transcript's unfinished tail (for the
-    /// interim-output file) and who finalizes the exit.
-    pub fn finish(&self, code: Option<i32>) -> (String, Finish) {
+    /// output is drained. Returns who finalizes the exit. Called under the
+    /// registry's lock, as [`begin_wait`](Self::begin_wait) is for a call:
+    /// one that names the session as it ends either waits on it here, or
+    /// finds it gone (`BackgroundRegistry::join`).
+    pub fn finish(&self, code: Option<i32>) -> Finish {
         let mut state = self.lock();
+        let _ = state.end_output();
         state.finished = true;
         state.code = code;
-        if let Some(data) = state.data.as_mut() {
-            let rest = std::mem::take(&mut data.fold).finish();
-            data.kept.push(&rest);
-        }
-        let rest = state.transcript_rest();
         let finish = if state.waiters == 0 {
             state.finalized = true;
             Finish::Now
@@ -483,7 +487,7 @@ impl SessionIo {
         };
         drop(state);
         self.changed.notify_all();
-        (rest, finish)
+        finish
     }
 
     /// The exit code once the process has finished — `Some(None)` for a
@@ -1324,8 +1328,13 @@ impl IoState {
         self.seq > from
     }
 
-    /// The transcript's unfinished tail — the last line, never newline-ended.
-    fn transcript_rest(&mut self) -> String {
+    /// Settle the line each view was left in the middle of. Returns the
+    /// transcript's ([`SessionIo::end_output`]).
+    fn end_output(&mut self) -> String {
+        if let Some(data) = self.data.as_mut() {
+            let rest = std::mem::take(&mut data.fold).finish();
+            data.kept.push(&rest);
+        }
         self.transcript.take_rest()
     }
 }
@@ -2136,10 +2145,27 @@ mod tests {
     fn an_exit_with_nobody_waiting_is_finalized_by_the_monitor() {
         let io = SessionIo::new(true);
         io.absorb(b"bye\r\n");
-        let (rest, finish) = io.finish(Some(0));
-        assert_eq!(finish, Finish::Now);
-        assert_eq!(rest, "", "the finished line went to the stream already");
+        assert_eq!(
+            io.end_output(),
+            "",
+            "the finished line went to the stream already"
+        );
+        assert_eq!(io.exit(), None, "its output is over, and not yet its exit");
+        assert_eq!(io.finish(Some(0)), Finish::Now);
         assert_eq!(io.exit(), Some(Some(0)));
+    }
+
+    #[test]
+    fn a_line_left_unfinished_is_handed_over_once_and_kept_for_the_report() {
+        let io = SessionIo::new(true);
+        io.absorb(b"one\r\ntwo");
+        assert_eq!(io.end_output(), "two\n");
+        assert_eq!(io.end_output(), "");
+        let _ = io.finish(Some(0));
+        assert_eq!(
+            io.look("s1", Status::Exited(Some(0))),
+            "Exit code: 0\none\ntwo"
+        );
     }
 
     #[test]
@@ -2151,7 +2177,7 @@ mod tests {
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(30));
                 io.absorb(b"done\r\n");
-                io.finish(Some(0)).1
+                io.finish(Some(0))
             })
         };
         let end = io.wait(WaitKind::Input, since, LONG, &never, &never, &mut |_, _| {});
@@ -2173,7 +2199,7 @@ mod tests {
         // the model a notice.
         let io = SessionIo::new(true);
         let _ = io.begin_wait();
-        assert_eq!(io.finish(Some(0)).1, Finish::Waiter);
+        assert_eq!(io.finish(Some(0)), Finish::Waiter);
         let _ = io.look(
             "s1",
             Status::Running {
@@ -2189,14 +2215,14 @@ mod tests {
         // the call reaches its wait. Registered first, the call still owns it.
         let io = SessionIo::new(true);
         let since = io.begin_wait();
-        assert_eq!(io.finish(None).1, Finish::Waiter, "left to the call");
+        assert_eq!(io.finish(None), Finish::Waiter, "left to the call");
         let end = io.wait(WaitKind::Wait, since, LONG, &never, &never, &mut |_, _| {});
         assert_eq!(end, WaitEnd::Settled(Settle::Exited));
         let _ = io.look("s1", Status::Stopped);
         assert_eq!(io.end_wait(), Some(true), "observed");
         // A launch is a waiter from birth.
         let launched = SessionIo::waited(true);
-        assert_eq!(launched.finish(Some(0)).1, Finish::Waiter);
+        assert_eq!(launched.finish(Some(0)), Finish::Waiter);
     }
 
     #[test]

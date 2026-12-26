@@ -116,6 +116,11 @@ release heading when a version is cut.
   its result came only once the server ended, and elsewhere two threads and a
   terminal stayed behind.
 
+- **A session's exit is told once.** One that ended just as a call named it was
+  reported by the call and again by a note, its keys were refused as if it had
+  never run, and `bashkill` said it had stopped it. The call now reports the
+  exit, and says that nothing was typed or stopped.
+
 - **Jobs of a script with job control stop with it.** A script that runs `set
   -m`, or an interactive shell, gives what it starts with `&` a process group
   of its own, which ran on unseen after the command had ended. On Linux it now

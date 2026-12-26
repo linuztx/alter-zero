@@ -669,9 +669,7 @@ fn run_tty(
             ToolOutcome::ok(report).with_context(context)
         }
     };
-    if let Some(observed) = io.end_wait() {
-        registry.finalize(&task.id, observed);
-    }
+    registry.leave(&task.id, &io);
     Some(outcome)
 }
 
@@ -768,12 +766,25 @@ fn run_session(
         ));
     };
     let id = call.id.trim();
-    let Some(session) = registry.session(id) else {
+    let caller = origin.map(|origin| origin.agent_id.as_str());
+    // The header names the command the call goes to
+    // (docs/tools/interactive-shell.md).
+    let title = |command: &str| {
+        tools::session_title(
+            command,
+            call.input.as_deref(),
+            call.kill && call.input.is_some(),
+        )
+    };
+    // A waiter from here on, before anything is done to the session: its exit
+    // is this call's to report, be it the command's own or brought about by
+    // what the call does — typing `exit`, a kill (`pty::session`).
+    let Some(session) = registry.join(id) else {
         // Ended while the model was writing this call, before any note could
         // tell it: the call reports the exit, and that note is not owed.
-        let caller = origin.map(|origin| origin.agent_id.as_str());
         if let Some(exit) = registry.claim_exit(id, caller) {
-            return claimed_exit_report(&call, id, &exit, on_output);
+            on_output(ToolProgress::Title(&title(&exit.command)));
+            return exit_report(&call, id, &exit.io, exit.code, exit.killed);
         }
         let ended = registry.ended(id);
         return ToolOutcome::error(unknown_session_text(
@@ -782,7 +793,7 @@ fn run_session(
             ended.as_ref().map(|ended| (ended, caller)),
         ));
     };
-    let io = session.io;
+    let io = &session.io;
     let mut parts = parse_input(call.input.as_deref().unwrap_or_default());
     // A key named alone with its brackets forgotten (`F3`, `Esc`) is that
     // key to a full-screen program, which reads every keystroke as a command
@@ -822,15 +833,19 @@ fn run_session(
             return ToolOutcome::error(refusal);
         }
     }
-    // The header names the command the keys go to
-    // (docs/tools/interactive-shell.md).
-    on_output(ToolProgress::Title(&tools::session_title(
-        &session.command,
-        call.input.as_deref(),
-        call.kill && call.input.is_some(),
-    )));
+    on_output(ToolProgress::Title(&title(&session.command)));
     let on_output =
         &mut |settled: &str, live: &str| on_output(ToolProgress::Screen { settled, live });
+    // It exited before the call has done a thing to it, and the call reports
+    // that, as one that finds it gone does.
+    let over = || {
+        let report = exit_report(&call, id, io, io.exit()?, false);
+        registry.retract_shell_notices(id, caller);
+        Some(report)
+    };
+    if let Some(report) = over() {
+        return report;
+    }
     if !parts.is_empty() && !io.is_tty() && !is_interrupt(&parts) {
         return ToolOutcome::error(format!(
             "session {id} has no terminal to type into — it runs on a pipe (its stdin is \
@@ -838,10 +853,7 @@ fn run_session(
              or stop it with bashkill"
         ));
     }
-    // A waiter before anything is done to the session, so an exit the call
-    // causes — typing `exit`, a kill — is this call's to report
-    // (`pty::session`).
-    let since = io.begin_wait();
+    let since = io.mark();
     let cancelled = || cancel.is_cancelled();
     // Ctrl+B on a waiting call just ends the wait — the session is already
     // in the background; only the main turn's call answers the latch.
@@ -870,10 +882,7 @@ fn run_session(
             modes.reader = registry.reader(id);
             let chunks = encode(&parts, modes);
             if let Err(err) = registry.send_input(id, chunks) {
-                if let Some(observed) = io.end_wait() {
-                    registry.finalize(id, observed);
-                }
-                return ToolOutcome::error(err);
+                return over().unwrap_or_else(|| ToolOutcome::error(err));
             }
         } else {
             #[cfg(unix)]
@@ -908,15 +917,12 @@ fn run_session(
     let spare = call.kill && typed && at_prompt;
     let status = match end {
         Some(WaitEnd::Cancelled) => {
-            if let Some(observed) = io.end_wait() {
-                registry.finalize(id, observed);
-            }
             return ToolOutcome::error("Interrupted by user")
                 .with_error_kind(crate::stream::ToolErrorKind::Interrupted);
         }
         Some(WaitEnd::Settled(Settle::Exited)) => Status::Exited(io.exit().flatten()),
         _ if call.kill && !spare => {
-            stop_session(registry, id, &io, &cancelled, on_output);
+            stop_session(registry, id, io, &cancelled, on_output);
             Status::Stopped
         }
         _ => Status::Running { waiting },
@@ -927,14 +933,14 @@ fn run_session(
     // this answer. After the look, not before it — a note the loop posts
     // later finds the prompt seen and is not posted at all
     // (docs/tools/bash-tools.md *One notice per exit*).
-    registry.retract_shell_notices(id, origin.map(|origin| origin.agent_id.as_str()));
+    registry.retract_shell_notices(id, caller);
     // What the model is told beyond the report — never the cell, which shows
     // what happened (its state row says where the session stands).
     let note = match status {
         Status::Running { .. } if spare => Some(NOT_KILLED_NOTE),
         Status::Running { .. } if matches!(end, Some(WaitEnd::Handoff)) => Some(WAIT_ENDED_NOTE),
         Status::Running { .. } if call.input.as_deref() == Some("") => Some(EMPTY_INPUT_NOTE),
-        Status::Exited(_) if left_a_job(&io, &session.command) => Some(tools::REAPED_NOTE),
+        Status::Exited(_) if left_a_job(io, &session.command) => Some(tools::REAPED_NOTE),
         // Typed text without its Enter, still sitting on the line being
         // edited: a terminal in line mode holds it for the program, and a
         // line editor (a REPL's readline, in raw mode) shows it echoed at its
@@ -955,9 +961,6 @@ fn run_session(
         .chain((!dropped.is_empty()).then(|| dropped_codes_note(&dropped)))
         .chain(note.map(str::to_string))
         .collect();
-    if let Some(observed) = io.end_wait() {
-        registry.finalize(id, observed);
-    }
     ToolOutcome {
         ok: !matches!(status, Status::Exited(code) if code != Some(0)),
         context: (!notes.is_empty()).then(|| format!("{report}\n{}", notes.join("\n"))),
@@ -970,31 +973,27 @@ fn run_session(
     }
 }
 
-/// A call to a session that exited before it could act — the session ended
-/// while the model was writing the call, so no note had told the model yet
-/// (`docs/tools/bash-tools.md` *One notice per exit*). The look covers the exit, as
-/// a call that saw it happen reports it: what the command printed since the
-/// model's last look under its exit code — and, for the model alone, what
-/// became of the call's own keys or kill, and who stopped the session when
-/// the user did.
-fn claimed_exit_report(
+/// A call to a session that exited before it could act — it ended, with
+/// `code`, while the model was writing the call, so no note had told the model
+/// yet, or as the call named it (`docs/tools/bash-tools.md` *One notice per
+/// exit*). The look covers the exit, as a call that saw it happen reports it:
+/// what the command printed since the model's last look under its exit code —
+/// and, for the model alone, what became of the call's own keys or kill, and
+/// who stopped the session when the user did (`user_stopped`).
+fn exit_report(
     call: &SessionCall,
     id: &str,
-    exit: &crate::background::ClaimedExit,
-    on_output: &mut dyn FnMut(ToolProgress<'_>),
+    io: &crate::pty::session::SessionIo,
+    code: Option<i32>,
+    user_stopped: bool,
 ) -> ToolOutcome {
     use crate::pty::report::{
         EXITED_BEFORE_INPUT_NOTE, EXITED_BEFORE_KILL_NOTE, Status, USER_STOPPED_NOTE,
     };
-    on_output(ToolProgress::Title(&tools::session_title(
-        &exit.command,
-        call.input.as_deref(),
-        call.kill && call.input.is_some(),
-    )));
-    let report = exit.io.look(id, Status::Exited(exit.code));
+    let report = io.look(id, Status::Exited(code));
     let typed = call.input.as_deref().is_some_and(|input| !input.is_empty());
     let notes: Vec<&str> = [
-        exit.killed.then_some(USER_STOPPED_NOTE),
+        user_stopped.then_some(USER_STOPPED_NOTE),
         typed.then_some(EXITED_BEFORE_INPUT_NOTE),
         (call.kill && !typed).then_some(EXITED_BEFORE_KILL_NOTE),
     ]
@@ -1002,9 +1001,9 @@ fn claimed_exit_report(
     .flatten()
     .collect();
     ToolOutcome {
-        ok: exit.code == Some(0),
+        ok: code == Some(0),
         context: (!notes.is_empty()).then(|| format!("{report}\n{}", notes.join("\n"))),
-        exit_code: exit.code,
+        exit_code: code,
         ..ToolOutcome::ok(report)
     }
 }
@@ -5006,6 +5005,77 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
             None,
             "the call reported the exit: no note is owed"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_session_that_ends_as_a_call_names_it_is_reported_by_that_call_alone() {
+        use crate::pty::report::{EXITED_BEFORE_INPUT_NOTE, EXITED_BEFORE_KILL_NOTE};
+        // The command exits once the call has found its session and before it
+        // has done a thing to it — here, as the call's header is drawn. No
+        // call was waiting then, so the exit was told of by a note as well;
+        // keys were refused as if the session had never been, and a kill said
+        // it had stopped what had ended by itself.
+        for (tool, extra, note) in [
+            (BASH_WAIT, None, None),
+            (BASH_SEND, Some("on<Enter>"), Some(EXITED_BEFORE_INPUT_NOTE)),
+            (BASH_KILL, None, Some(EXITED_BEFORE_KILL_NOTE)),
+        ] {
+            let dir = tempfile::tempdir().expect("a temp dir");
+            let go = dir.path().join("go");
+            let (registry, mut rx) = test_registry();
+            let executor = RealToolExecutor::new().with_background(registry.clone());
+            let command = format!(
+                "until [ -e {} ]; do sleep 0.01; done; echo bye; exit 3",
+                go.display()
+            );
+            let id = exec_with(
+                &executor,
+                "bash",
+                &serde_json::json!({ "command": command, "wait": 0 }).to_string(),
+            )
+            .background
+            .expect("backgrounded");
+            let io = registry.session(&id).expect("running").io;
+            let mut args = serde_json::json!({ "session_id": id });
+            if let Some(input) = extra {
+                args["input"] = input.into();
+            }
+            let out = executor.execute(
+                &call(tool, &args.to_string()),
+                &CancelToken::new(),
+                &mut |progress| {
+                    if matches!(progress, ToolProgress::Title(_)) {
+                        std::fs::write(&go, "").expect("lets it go");
+                        let deadline = Instant::now() + Duration::from_secs(10);
+                        while io.exit().is_none() {
+                            assert!(Instant::now() < deadline, "{tool}: it never exited");
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                    }
+                },
+            );
+            assert_eq!(out.output, "Exit code: 3\nbye\n", "{tool}");
+            assert_eq!(out.exit_code, Some(3), "{tool}");
+            assert_eq!(
+                out.context,
+                note.map(|note| format!("Exit code: 3\nbye\n\n{note}")),
+                "{tool}"
+            );
+            assert!(registry.session(&id).is_none(), "{tool}: it is over");
+            assert!(
+                registry.claim_exit(&id, None).is_none(),
+                "{tool}: the call reported the exit, and nothing of it is owed"
+            );
+            let exits: Vec<bool> = events_within(&mut rx, Duration::from_millis(200))
+                .iter()
+                .filter_map(|event| match event {
+                    crate::background::BgEvent::Exited { observed, .. } => Some(*observed),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(exits, [true], "{tool}: one exit, seen by the call");
+        }
     }
 
     #[cfg(unix)]

@@ -1278,7 +1278,8 @@ attribution and the completion notice for free; what the registry gains is:
   notice is posted: the model already has the result, and a `[background] …
   completed` note after it would be noise, or worse, an automatic follow-up
   turn. Who reports an exit is a small handshake (`SessionIo::finish`/
-  `end_wait`): a call registers as a waiter *before* it acts on the session,
+  `end_wait`, under the registry's lock): a call registers as a waiter as it
+  looks the session up (`BackgroundRegistry::join`), *before* it acts on it,
   so an exit its own input or kill caused is its to report — and an exit no
   call saw stays claimable until its note is read, so a call that arrives
   just after it reports it too (`docs/tools/bash-tools.md` *One notice per exit*);

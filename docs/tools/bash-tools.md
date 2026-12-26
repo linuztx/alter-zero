@@ -184,6 +184,19 @@ owed, by the agents' *One notice per answer* rules under one lock:
   session ended, how, and that its final output was already reported, which
   is true again.
 
+A session can also end **as the call names it**, once the call has found it
+and before it has done a thing to it. The call used to begin its wait only
+then, so an exit in between found nobody waiting and owed a note, and the call
+reported it all the same: the model read of it twice. Keys were refused as if
+the session had never been, and a `bashkill` said `Stopped` of what had ended
+by itself. A call now joins the session's waiters in the step that looks it up
+(`BackgroundRegistry::join`), under the registry lock its monitor records an
+exit under, so an exit is either there to claim or left to the call. One that
+lands before the call has acted is reported as a claimed one is, with the note
+saying what became of its keys or its kill. The call leaves in one step too
+(`BackgroundRegistry::leave`): the last one out reports an exit no call's
+report covered.
+
 **Only a note's own reader claims it.** The board is the lead's: a subagent's
 call naming the lead's session — it learned the id somehow — must not take the
 lead's note back, or the lead never hears how its own command ended. So an
