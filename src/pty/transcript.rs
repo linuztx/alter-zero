@@ -37,17 +37,24 @@
 //! ([`Transcript::cursor_line_animated`]).
 //!
 //! Bounded: at most [`MAX_RETAINED_LINES`] lines are kept (older unread ones
-//! are counted into the next update's `omitted_lines`), and a line stops
-//! growing at [`MAX_LINE_CHARS`] columns.
+//! are counted into the next update's `omitted_lines`), and
+//! [`MAX_LINE_CHARS`] columns of a line. Of a longer one — a line of JSON in
+//! a server's log — its start and its latest end are held: the look shows
+//! both around a mark that counts what is missing, and the stream has taken
+//! what went.
 
 /// How many lines a transcript keeps at most. Lines both readers have passed
 /// are let go sooner (minus a small reach-back window a cursor-up redraw can
 /// still land in); past this, the oldest are dropped and counted.
 pub const MAX_RETAINED_LINES: usize = 2000;
 
-/// The widest a single line may grow, in columns — a program writing a
-/// megabyte with no newline keeps a bounded line, not a bounded process.
+/// The most of a single line that is held, in columns — a program writing a
+/// megabyte with no newline costs a bounded line.
 pub const MAX_LINE_CHARS: usize = 8192;
+
+/// How much of a line longer than that is held from its start: a quarter, as
+/// of a whole output (`pty::fold::HEAD_BYTES`).
+const LINE_START: usize = MAX_LINE_CHARS / 4;
 
 /// What the model is handed at a look: the lines new or changed since its
 /// previous one, and how many unread lines were dropped by the retention cap
@@ -110,7 +117,7 @@ impl Transcript {
     /// feed here also returns to the left edge: VT's new-line mode. Read as
     /// a terminal's line feed, every line began where the one before it
     /// ended, and once that passed [`MAX_LINE_CHARS`] the newest lines were
-    /// dropped whole.
+    /// lost.
     #[must_use]
     pub fn for_pipe() -> Self {
         let mut transcript = Self::new();
@@ -162,18 +169,13 @@ impl Transcript {
     }
 
     /// The lines the cursor has left since the previous call, each ending in
-    /// `\n` — the append-only stream.
+    /// `\n` — the append-only stream — and, of one longer than is held, what
+    /// a redraw no longer reaches, while the cursor is on it still.
     pub fn take_committed(&mut self) -> String {
         let lines = &mut self.lines;
-        let start = lines.commit.max(lines.first);
-        if start >= lines.row {
-            return String::new();
-        }
-        let mut out = lines.render(start, lines.row);
-        out.push('\n');
-        lines.commit = lines.row;
+        lines.commit_left();
         lines.trim();
-        out
+        std::mem::take(&mut lines.committed)
     }
 
     /// Everything the stream has not taken yet, the cursor's own line
@@ -183,14 +185,12 @@ impl Transcript {
         let start = lines.commit.max(lines.first);
         let end = lines.end();
         lines.commit = end;
-        if start >= end {
-            return String::new();
+        let mut text = std::mem::take(&mut lines.committed);
+        text.push_str(trim_trailing_blank_lines(&lines.render(start, end)));
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
         }
-        let text = trim_trailing_blank_lines(&lines.render(start, end));
-        if text.is_empty() {
-            return text;
-        }
-        text + "\n"
+        text
     }
 
     /// A transcript whose screen is `reach` rows tall — how far back the
@@ -432,7 +432,7 @@ impl Transcript {
             .row
             .checked_sub(self.lines.first + 1)
             .and_then(|at| self.lines.rows.get(at))
-            .map(Row::text)
+            .map(Row::end)
     }
 
     /// The lines above the cursor, the latest first and at most `most`,
@@ -455,7 +455,7 @@ impl Transcript {
             .take(at)
             .rev()
             .take(most)
-            .map(Row::text)
+            .map(Row::end)
             .collect()
     }
 
@@ -496,14 +496,14 @@ impl Transcript {
 
 /// `text` without the blank lines a trailing newline (or an erased tail)
 /// leaves at its end.
-fn trim_trailing_blank_lines(text: &str) -> String {
-    text.trim_end_matches(['\n', ' ']).to_string()
+fn trim_trailing_blank_lines(text: &str) -> &str {
+    text.trim_end_matches(['\n', ' '])
 }
 
 /// `text` without blank lines at either end — a look's lines are what
 /// changed, and a blank line opening them says nothing.
 fn trim_blank_lines(text: &str) -> String {
-    trim_trailing_blank_lines(text.trim_start_matches('\n'))
+    trim_trailing_blank_lines(text.trim_start_matches('\n')).to_string()
 }
 
 /// A line's text, reduced to what a look compares it by.
@@ -539,6 +539,9 @@ pub const ANIMATION_REDRAWS: u32 = 2;
 struct Row {
     /// One `char` per column ([`WIDE_PAD`] for a wide character's right half).
     cells: Vec<char>,
+    /// Characters let go of after the first [`LINE_START`] columns, the line
+    /// being longer than is held ([`Lines::slide`]).
+    gone: usize,
     /// Reached by printed text or a line feed and not subsequently erased.
     /// Allocation alone is not output: collapsed menus retain blank rows.
     live_output: bool,
@@ -565,10 +568,33 @@ impl Row {
         }
     }
 
-    /// Its text: wide-character halves dropped, right-trimmed.
+    /// Its text: wide-character halves dropped, right-trimmed — and where
+    /// characters were let go of, a line of its own that counts them.
     fn text(&self) -> String {
-        let text: String = self.cells.iter().filter(|&&c| c != WIDE_PAD).collect();
+        if self.gone == 0 {
+            return self.end();
+        }
+        let mut text = chars_of(&self.cells[..self.cut_at()]);
+        text.push('\n');
+        text.push_str(&super::fold::cut_mark(0, self.gone, None));
+        text.push('\n');
+        text.push_str(&self.end());
+        text
+    }
+
+    /// Its text from where characters were let go of — all of it where none
+    /// were.
+    fn end(&self) -> String {
+        let from = if self.gone == 0 { 0 } else { self.cut_at() };
+        let text = chars_of(&self.cells[from..]);
         text.trim_end().to_string()
+    }
+
+    /// Where its characters are let go of: past its start, and past a wide
+    /// character that ends there.
+    fn cut_at(&self) -> usize {
+        let at = LINE_START.min(self.cells.len());
+        at + usize::from(self.cells.get(at) == Some(&WIDE_PAD))
     }
 
     /// Its text if the program has drawn on it since the model's last look
@@ -580,6 +606,11 @@ impl Row {
     fn drawn_text(&self) -> Option<String> {
         self.touched.then(|| self.text())
     }
+}
+
+/// The characters in a stretch of a row.
+fn chars_of(cells: &[char]) -> String {
+    cells.iter().filter(|&&c| c != WIDE_PAD).collect()
 }
 
 /// A line held for its answer ([`Transcript::hold_line`]).
@@ -614,6 +645,9 @@ struct Lines {
     look: usize,
     /// The stream's cursor: the first row not yet taken.
     commit: usize,
+    /// What the stream takes next: the rows before `commit` and, of the one
+    /// there, what was let go of.
+    committed: String,
     /// Did any content change since the model's last look?
     dirty: bool,
     /// Rows the model had not read that the retention cap let go.
@@ -726,7 +760,19 @@ impl Lines {
         }
     }
 
-    /// Rows `start..end` (absolute) as text, joined by newlines.
+    /// The rows the cursor has left go to the stream.
+    fn commit_left(&mut self) {
+        let start = self.commit.max(self.first);
+        if start < self.row {
+            let left = self.render(start, self.row);
+            self.committed.push_str(&left);
+            self.committed.push('\n');
+            self.commit = self.row;
+        }
+    }
+
+    /// Rows `start..end` (absolute) as text the stream has not taken, joined
+    /// by newlines.
     fn render(&self, start: usize, end: usize) -> String {
         let mut out = String::new();
         for absolute in start..end {
@@ -737,10 +783,38 @@ impl Lines {
                 .checked_sub(self.first)
                 .and_then(|index| self.rows.get(index))
             {
-                out.push_str(&row.text());
+                out.push_str(&row.end());
             }
         }
         out
+    }
+
+    /// The cursor's line is as long as is held of one: let go of the older
+    /// half of what follows its start, once the stream has it. `false` where
+    /// the cursor was only moved there, past the end of the line.
+    fn slide(&mut self) -> bool {
+        let at = self.row.saturating_sub(self.first);
+        let Some(row) = self.rows.get(at) else {
+            return false;
+        };
+        // A tab moves the cursor too, and is written like a character.
+        if row.cells.len() + TAB_WIDTH < self.col {
+            return false;
+        }
+        let from = row.cut_at();
+        let to = from + (MAX_LINE_CHARS - from) / 2;
+        let to = to + usize::from(row.cells.get(to) == Some(&WIDE_PAD));
+        if self.row >= self.commit {
+            self.commit_left();
+            let row = &self.rows[at];
+            let from = if row.gone == 0 { 0 } else { from };
+            self.committed.push_str(&chars_of(&row.cells[from..to]));
+        }
+        let row = &mut self.rows[at];
+        let gone = row.cells.drain(from..to).filter(|&c| c != WIDE_PAD);
+        row.gone += gone.count();
+        self.col -= to - from;
+        true
     }
 
     /// Let go of what nobody can read any more, and of the oldest rows past
@@ -778,7 +852,7 @@ impl Lines {
     fn put(&mut self, c: char) {
         use unicode_width::UnicodeWidthChar as _;
         let width = c.width().unwrap_or(0);
-        if width == 0 || self.col + width > MAX_LINE_CHARS {
+        if width == 0 || (self.col + width > MAX_LINE_CHARS && !self.slide()) {
             return;
         }
         let col = self.col;
@@ -847,6 +921,14 @@ impl Lines {
             }
             _ => row.clear(),
         }
+        // What was let go of is erased with what is around it.
+        if match mode {
+            0 => col <= LINE_START,
+            1 => col >= LINE_START,
+            _ => true,
+        } {
+            self.rows[self.row - self.first].gone = 0;
+        }
         self.discard_erased_output();
         self.dirty = true;
     }
@@ -876,7 +958,9 @@ impl Lines {
                 self.erase_in_line(0);
                 for index in self.row + 1..self.first + self.rows.len() {
                     self.edit_row(index).clear();
-                    self.rows[index - self.first].live_output = false;
+                    let row = &mut self.rows[index - self.first];
+                    row.gone = 0;
+                    row.live_output = false;
                 }
             }
             1 => self.erase_in_line(1),
@@ -1716,13 +1800,174 @@ mod tests {
         );
     }
 
+    /// `n` characters that say where they are: `0000 0001 0002 …`.
+    fn counted(n: usize) -> String {
+        let mut text: String = (0..=n / 5).map(|i| format!("{i:04} ")).collect();
+        text.truncate(n - 1);
+        text + "."
+    }
+
+    /// A cut line's start, how many characters it says are missing, its end.
+    fn both_ends(text: &str) -> (&str, usize, &str) {
+        let (start, rest) = text.split_once("\n[… ").expect("a mark");
+        let (count, end) = rest
+            .split_once(" characters omitted]\n")
+            .expect("the characters counted");
+        (start, count.parse().expect("a number"), end)
+    }
+
     #[test]
-    fn an_endless_line_stops_growing() {
+    fn a_line_longer_than_is_held_shows_both_its_ends() {
+        // One line of JSON in a server's log: all past its 8,192nd column
+        // was dropped, and nothing said so.
+        let line = counted(30_000);
         let mut t = Transcript::new();
-        let chunk = vec![b'x'; 4096];
-        for _ in 0..8 {
-            t.feed(&chunk);
+        t.feed(format!("before\r\n{line}\r\nafter").as_bytes());
+        let update = t.take_update();
+        let text = update
+            .text
+            .strip_prefix("before\n")
+            .and_then(|text| text.strip_suffix("\nafter"))
+            .expect("the lines around it");
+        let (start, omitted, end) = both_ends(text);
+        assert!(line.starts_with(start) && line.ends_with(end), "{text}");
+        assert_eq!(start.len() + omitted + end.len(), line.len());
+        assert!(start.len() >= 1_000 && end.len() >= 3_000, "of both");
+        assert!(start.len() + end.len() <= MAX_LINE_CHARS, "no more is held");
+        assert_eq!(update.omitted_lines, 0);
+    }
+
+    #[test]
+    fn a_line_just_as_long_as_is_held_is_whole() {
+        for n in [MAX_LINE_CHARS - 1, MAX_LINE_CHARS] {
+            let line = counted(n);
+            let mut t = Transcript::new();
+            t.feed(format!("{line}\r\n").as_bytes());
+            assert_eq!(t.take_update().text, line);
         }
-        assert_eq!(t.take_update().text.len(), MAX_LINE_CHARS);
+    }
+
+    #[test]
+    fn a_long_line_that_goes_on_is_news() {
+        // The same characters at both its ends, and more of them between.
+        let mut t = Transcript::new();
+        t.feed(&[b'x'; 40_000]);
+        let first = t.take_update().text;
+        t.feed(&[b'x'; 40_000]);
+        let second = t.take_update().text;
+        for (text, written) in [(first, 40_000), (second, 80_000)] {
+            let (start, omitted, end) = both_ends(&text);
+            assert_eq!(start.len() + omitted + end.len(), written);
+        }
+        assert_eq!(t.take_update(), Update::default(), "and only then");
+    }
+
+    #[test]
+    fn the_stream_has_every_character_of_a_long_line() {
+        // The log a report sends the model to for the rest of it.
+        let mut state = 0x10_6EED;
+        for case in 0..30 {
+            let mut text = String::new();
+            for _ in 0..1 + next_random(&mut state) % 4 {
+                let width = match next_random(&mut state) % 3 {
+                    0 => next_random(&mut state) % 100,
+                    1 => MAX_LINE_CHARS as u64 - 4 + next_random(&mut state) % 8,
+                    _ => next_random(&mut state) % 40_000,
+                };
+                for _ in 0..width {
+                    text.push(match next_random(&mut state) % 6 {
+                        0 => '日',
+                        1 => ' ',
+                        2 => 'é',
+                        _ => char::from(b'a' + (next_random(&mut state) % 26) as u8),
+                    });
+                }
+                text.push_str(".\r\n");
+            }
+            let mut t = Transcript::new();
+            let mut log = String::new();
+            for chunk in text
+                .as_bytes()
+                .chunks(1 + (next_random(&mut state) % 9_000) as usize)
+            {
+                t.feed(chunk);
+                log.push_str(&t.take_committed());
+            }
+            log.push_str(&t.take_rest());
+            assert_eq!(log, text.replace('\r', ""), "case {case}");
+            // Whole characters at the cut, wide ones included.
+            assert!(
+                t.take_update()
+                    .text
+                    .lines()
+                    .all(|line| line.starts_with("[… ") || text.contains(line)),
+                "case {case}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_last_line_reaches_the_stream_as_it_comes() {
+        // A program that never ends its line: what is out of reach of a
+        // redraw is taken, not held until it exits.
+        let mut t = Transcript::new();
+        let mut taken = 0;
+        for _ in 0..50 {
+            t.feed(&[b'x'; 4096]);
+            taken += t.take_committed().len();
+        }
+        assert!(taken + MAX_LINE_CHARS >= 50 * 4096, "{taken}");
+        taken += t.take_rest().len();
+        assert_eq!(taken, 50 * 4096 + 1);
+    }
+
+    #[test]
+    fn a_long_line_redrawn_after_the_stream_took_it_is_not_streamed_again() {
+        let mut t = Transcript::new();
+        t.feed(format!("{}\r\n$ ", counted(20_000)).as_bytes());
+        assert_eq!(t.take_committed().len(), 20_001);
+        // Back up to it, and on where it ended.
+        t.feed(format!("\x1b[A\x1b[8000C{}", counted(20_000)).as_bytes());
+        assert_eq!(t.take_committed(), "");
+        t.feed(b"\r\n\r\n");
+        assert_eq!(t.take_committed(), "$\n");
+    }
+
+    #[test]
+    fn text_moved_past_the_longest_line_is_no_long_line() {
+        // `ESC[9999G`: a jump, with nothing written on the way.
+        let mut t = Transcript::new();
+        t.feed(b"left\x1b[9999Gright\rLEFT\r\n");
+        assert_eq!(t.take_update().text, "LEFT");
+        // A tab at the very end is a gap like any other.
+        let line = counted(MAX_LINE_CHARS - 2);
+        let mut t = Transcript::new();
+        t.feed(format!("{line}\tnext").as_bytes());
+        assert_eq!(t.take_rest(), format!("{line}  next\n"));
+    }
+
+    #[test]
+    fn an_erased_long_line_leaves_no_mark() {
+        let mut t = Transcript::new();
+        t.feed(format!("{}\r\x1b[Kshort", counted(20_000)).as_bytes());
+        assert_eq!(t.take_update().text, "short");
+        for erase in ["\x1b[2K", "\x1b[1K"] {
+            let mut t = Transcript::new();
+            t.feed(format!("{}{erase}\rshort", counted(20_000)).as_bytes());
+            assert_eq!(t.take_update().text, "short", "{erase:?}");
+        }
+        // Erased from its end only, it is a long line still.
+        let mut t = Transcript::new();
+        t.feed(format!("{}\x1b[100D\x1b[K", counted(20_000)).as_bytes());
+        assert!(t.take_update().text.contains(" characters omitted]\n"));
+    }
+
+    /// The next of a sequence of pseudo-random numbers (SplitMix64).
+    fn next_random(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
     }
 }

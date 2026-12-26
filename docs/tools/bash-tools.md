@@ -322,9 +322,10 @@ also have broken quiet commands. What came with the flip:
    head and its end the tail, and the mark counts what is missing:
    `[… 163348 characters omitted — the full output is in …]`, or `2 lines and
    812 characters` where lines went too. `Fold` hands a line longer than it
-   holds out in parts (`Fold::take_settled`), the front half at a time. A cut
-   that goes through a stored secret's value shows neither half
-   (`docs/slash-commands/secrets.md`).
+   holds out in parts (`Fold::take_settled`), the front half at a time. The
+   log, which held the first 8,192 columns of a line, has all of it
+   (`docs/tools/interactive-shell.md`). A cut that goes through a stored
+   secret's value shows neither half (`docs/slash-commands/secrets.md`).
 4. **A background session that stops to ask something says so.** Before, a
    notice was posted only at an exit; a dev server asking `Port 3000 is in
    use. Use another? (Y/n)` would have waited unseen. The monitor now posts a

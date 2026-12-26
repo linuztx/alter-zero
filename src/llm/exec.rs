@@ -3172,6 +3172,29 @@ os.write(1, b"\n")'"#;
 
     #[cfg(unix)]
     #[test]
+    fn a_long_line_in_a_terminal_is_whole_in_the_log_its_cut_names() {
+        // The report named a file for the rest of the line, and the file
+        // held its first 8,192 columns.
+        let (registry, _rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry);
+        let out = exec_with(
+            &executor,
+            "bash",
+            &serde_json::json!({ "command": LONG_LINE }).to_string(),
+        );
+        assert!(out.output.starts_with("Exit code: 0\n1,2,3,"));
+        assert!(out.output.ends_with(",39999,40000,\nafter\n"));
+        let log = out
+            .output
+            .split_once(" characters omitted — the full output is in ")
+            .and_then(|(_, rest)| rest.split_once("]\n"))
+            .map(|(log, _)| log)
+            .expect("the cut names the log");
+        assert!(std::fs::read_to_string(log).expect("the log") == long_line());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn a_trailing_ampersand_starts_the_command_in_the_background() {
         let (registry, _rx) = test_registry();
         let executor = RealToolExecutor::new().with_background(registry.clone());

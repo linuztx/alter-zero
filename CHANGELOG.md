@@ -53,6 +53,12 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **A very long line of output is no longer cut without a word.** Of a one-line
+  JSON file or a minified bundle the agent read the middle, or nothing at all
+  when another line came after it, and the log it was sent to for the rest
+  held only the line's first 8,192 characters. It now reads both ends with a
+  count of what is missing between them, and the log holds the whole line.
+
 - **A command at work is no longer taken for one asking you something.**
   `docker run -it`, `esbuild --watch` and other programs that listen for keys
   while they work were reported as waiting for input within half a second of

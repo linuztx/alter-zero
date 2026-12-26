@@ -2340,7 +2340,7 @@ mod tests {
         // A server's log in the background: read as a terminal's line feed,
         // a pipe's bare `\n` kept the column, so each line began where the
         // one before it ended — and once that passed MAX_LINE_CHARS the
-        // newest lines were dropped whole.
+        // newest lines were lost.
         let io = SessionIo::new(false);
         let log: String = (1..=400)
             .map(|n| format!("127.0.0.1 - - \"GET /{n} HTTP/1.1\" 200 -\n"))
@@ -3051,6 +3051,31 @@ mod tests {
             "{report}"
         );
         assert!(report.ends_with("\n19999\n20000\n"), "{report}");
+    }
+
+    #[test]
+    fn a_running_programs_long_line_shows_both_ends_and_is_logged_whole() {
+        // A server logs one long line of JSON: the report, and the log behind
+        // it, stopped at its 8,192nd column.
+        for tty in [true, false] {
+            let io = SessionIo::new(tty);
+            let line: String = (0..5_000).map(|n| format!("{n:04} ")).collect();
+            let mut log = String::new();
+            for chunk in format!("{line}.\r\nnext\r\n").as_bytes().chunks(1_000) {
+                log.push_str(&io.absorb(chunk).1);
+            }
+            log.push_str(&io.end_output());
+            assert!(log == format!("{line}.\nnext\n"), "tty {tty}");
+            let report = io.look(
+                "s1",
+                Status::Running {
+                    waiting: Waiting::No,
+                },
+            );
+            assert!(report.starts_with("Running (session s1)\n0000 0001 "));
+            assert!(report.contains(" characters omitted]\n"), "{report}");
+            assert!(report.ends_with(" 4998 4999 .\nnext"), "{report}");
+        }
     }
 
     #[test]

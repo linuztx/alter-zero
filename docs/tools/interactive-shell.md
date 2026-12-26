@@ -544,6 +544,15 @@ searching for a newline (`report::tail_start`). A line that begins right at the
 cut is kept, and a last line too long to keep whole keeps its last whole
 characters, whether or not a line break finishes it.
 
+The transcript holds 8,192 columns of a line (`MAX_LINE_CHARS`). It dropped
+what came after them, from the report and from the session's log alike, and
+said nothing: a server that logs a request's body on one line showed its first
+8,192 characters as if they were all. Of a longer line it keeps the first
+quarter and its latest end now, letting go of the older half of what lies
+between each time it is full (`Lines::slide`). The stream takes that first, so
+the log holds the whole line, and a look shows the start and the end around the
+mark a long output has: `[… 12288 characters omitted]`.
+
 **What a full-screen program looks like** (`pty::screen`). Driving `htop`,
 `mc`, `dialog`, `whiptail` and `nano` through the tools showed the screen
 view wrong in three ways, each fixed where the bytes come in, for the screen
