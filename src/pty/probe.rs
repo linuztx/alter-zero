@@ -1043,7 +1043,7 @@ pub fn probe(pid: u32, terminal: &Path, work: &mut Work) -> Probe {
         let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
             continue; // gone since it was listed
         };
-        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok();
+        let stat = stat_line(Path::new(&format!("/proc/{pid}/stat"))).ok();
         let clock = stat.as_deref().and_then(stat_clock);
         let standing = stat.as_deref().and_then(stat_standing).unwrap_or_default();
         let mut calls = Vec::new();
@@ -1091,6 +1091,16 @@ pub fn probe(pid: u32, terminal: &Path, work: &mut Work) -> Probe {
     let verdict = verdict(&samples, work, blind);
     *work = Work::of(&samples);
     verdict
+}
+
+/// The `/proc/PID/stat` line at `path`. The name in it is whatever fifteen
+/// bytes the kernel kept of the program's, which need not be text.
+///
+/// # Errors
+/// The file could not be read: the process is gone, or hidden.
+#[cfg(target_os = "linux")]
+pub(crate) fn stat_line(path: &Path) -> std::io::Result<String> {
+    std::fs::read(path).map(|stat| String::from_utf8_lossy(&stat).into_owned())
 }
 
 /// What the threads of process `pid` say, off the call each was found in —
@@ -1340,10 +1350,8 @@ fn resolve_process_script(pid: u32, script: &str) -> Option<PathBuf> {
 #[must_use]
 pub fn group_runs_node_repl(group: u32) -> bool {
     let in_group = |pid: u32| {
-        std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .ok()
-            .and_then(|stat| stat_group(&stat))
-            == Some(group)
+        stat_line(Path::new(&format!("/proc/{pid}/stat")))
+            .is_ok_and(|stat| stat_group(&stat) == Some(group))
     };
     let mut pending = vec![group];
     let mut seen = 0;
@@ -1387,10 +1395,8 @@ pub fn group_runs_node_repl(group: u32) -> bool {
 #[must_use]
 pub fn group_program(group: u32) -> Option<String> {
     let in_group = |pid: u32| {
-        std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .ok()
-            .and_then(|stat| stat_group(&stat))
-            == Some(group)
+        stat_line(Path::new(&format!("/proc/{pid}/stat")))
+            .is_ok_and(|stat| stat_group(&stat) == Some(group))
     };
     let mut pid = group;
     for _ in 0..PROBE_MAX_DEPTH {
@@ -1413,8 +1419,15 @@ pub fn group_program(group: u32) -> Option<String> {
             None => break,
         }
     }
-    let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
-    Some(comm.trim_end().to_string())
+    program_name(pid)
+}
+
+/// The name of the program process `pid` runs — not text, where it was cut
+/// ([`stat_line`]).
+#[cfg(target_os = "linux")]
+fn program_name(pid: u32) -> Option<String> {
+    let comm = std::fs::read(format!("/proc/{pid}/comm")).ok()?;
+    Some(String::from_utf8_lossy(&comm).trim_end().to_string())
 }
 
 /// How far down a process group [`group_program`] follows it.
@@ -1424,6 +1437,27 @@ const PROBE_MAX_DEPTH: usize = 64;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_name_cut_inside_a_character_is_read_all_the_same() {
+        // The kernel keeps fifteen bytes of a name, wherever that falls.
+        let dir = tempfile::tempdir().unwrap();
+        let odd = dir.path().join("abcdefghijklmn界");
+        std::fs::copy("/bin/sleep", &odd).unwrap();
+        let mut program = std::process::Command::new(&odd).arg("30").spawn().unwrap();
+        let comm = format!("/proc/{}/comm", program.id());
+        while std::fs::read(&comm).is_ok_and(|name| !name.starts_with(b"abcdef")) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let stat = stat_line(Path::new(&format!("/proc/{}/stat", program.id())));
+        let named = program_name(program.id());
+        let _ = program.kill();
+        program.wait().unwrap();
+        let stat = stat.unwrap();
+        assert!(stat_clock(&stat).is_some(), "{stat}");
+        assert_eq!(named.as_deref(), Some("abcdefghijklmn\u{fffd}"));
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

@@ -513,6 +513,7 @@ fn group_runs(pgid: u32) -> bool {
 /// malformed records can hide a live member and keep the warning.
 #[cfg(target_os = "linux")]
 fn group_runs_in(proc_root: &Path, pgid: u32) -> bool {
+    use crate::pty::probe::{stat_group, stat_line};
     let Ok(mut processes) = std::fs::read_dir(proc_root) else {
         return true;
     };
@@ -528,11 +529,11 @@ fn group_runs_in(proc_root: &Path, pgid: u32) -> bool {
         {
             return false;
         }
-        let stat = match std::fs::read_to_string(entry.path().join("stat")) {
+        let stat = match stat_line(&entry.path().join("stat")) {
             Ok(stat) => stat,
             Err(error) => return error.kind() != io::ErrorKind::NotFound,
         };
-        match crate::pty::probe::stat_group(&stat) {
+        match stat_group(&stat) {
             Some(group) if group != pgid => return false,
             None => return true,
             Some(_) => {}
@@ -548,7 +549,7 @@ fn group_runs_in(proc_root: &Path, pgid: u32) -> bool {
             let Ok(task) = task else {
                 return true;
             };
-            match std::fs::read_to_string(task.path().join("stat")) {
+            match stat_line(&task.path().join("stat")) {
                 Ok(stat) if thread_exited(&stat) => saw_exited_thread = true,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 _ => return true,
@@ -1223,6 +1224,12 @@ ctypes.CDLL(None).pthread_exit(None)
         std::fs::write(task.join("stat"), exited).expect("task stat");
         assert!(!group_runs_in(proc_root.path(), 55));
         assert!(!group_runs_in(proc_root.path(), 66));
+        // A process of another group whose name was cut inside a character
+        // hides no member of this one.
+        let other = proc_root.path().join("12");
+        std::fs::create_dir(&other).expect("another process");
+        std::fs::write(other.join("stat"), b"12 (caf\xc3) S 1 66 66 0").expect("its stat");
+        assert!(!group_runs_in(proc_root.path(), 55));
 
         std::fs::write(task.join("stat"), "11 (helper) S 1 55 55 0").expect("live task stat");
         assert!(group_runs_in(proc_root.path(), 55));
