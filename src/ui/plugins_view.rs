@@ -34,7 +34,7 @@ use super::model_view::{
     Description, age_text, compact_page, compact_page_with_header, first_page_that_fits,
     fitted_hint, list_counter_line, list_window, marked_row_head, model_description_rows,
     model_linked_rows, model_placeholder_row, model_rule, model_wrapped_rows, picker_page,
-    placeholder_window, row_head_cols, search_line, view_prompt_row,
+    placeholder_window, row_head_cols, search_line, view_prompt_row, visible_query,
 };
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize};
@@ -793,7 +793,7 @@ fn placeholder_lines(menu: &PluginsMenu, width: u16) -> Vec<Line<'static>> {
 fn list_page(menu: &PluginsMenu, width: u16, height: u16) -> Vec<Line<'static>> {
     let header = header_lines(menu, width);
     let tabs = [tab_strip(menu, width)];
-    let search = search_line(&menu.query);
+    let search = search_line(&menu.query, width);
     let hint = list_hint(menu, width);
     let mut tail = error_lines(menu, width);
     if !tail.is_empty() {
@@ -1308,7 +1308,8 @@ pub(super) fn plugins_build(app: &App, width: u16, height: u16) -> PluginsBuild 
     let list = || {
         let lines = list_page(menu, width, height);
         let cursor = view_prompt_row(&lines).map(|row| {
-            let col = cols(MODEL_INDENT) + cols(MODEL_PROMPT) + cols(&menu.query);
+            let query = visible_query(&menu.query, width);
+            let col = cols(MODEL_INDENT) + cols(MODEL_PROMPT) + cols(query);
             (u16::try_from(col).unwrap_or(u16::MAX), usize::from(row))
         });
         PluginsBuild { lines, cursor }

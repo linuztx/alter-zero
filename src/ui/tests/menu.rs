@@ -1702,6 +1702,29 @@ fn file_menu_pins_the_kind_column_under_a_truncated_parent() {
 }
 
 #[test]
+fn the_file_picker_marks_the_name_or_folder_it_cuts() {
+    // Two long paths alike up to the edge read as the same file.
+    let long = "a-name-that-goes-on-well-past-the-column-it-has.rs";
+    let deep = format!("{}x.rs", "aa/".repeat(30));
+    for (path, width) in [(long, 14), (long, 40), (&deep, 40)] {
+        let app = file_picker("a", vec![fmatch(path)], 0);
+        let line = &file_menu_lines(&app, width)[0];
+        let row = plain(line);
+        assert!(cols(&row) <= usize::from(width), "{width}: {row}");
+        let shown = row.split("File").next().unwrap().trim_end();
+        assert!(shown.ends_with('…'), "{width}: {row}");
+        assert!(
+            !row.contains("…File"),
+            "{width}: it ran into its kind: {row}"
+        );
+        assert!(
+            !bold_runs(line).iter().any(|run| run.contains('…')),
+            "the mark is no character of the path: {line:?}"
+        );
+    }
+}
+
+#[test]
 fn file_menu_degrades_to_marker_and_name_on_narrow_widths() {
     // Too narrow for the parent/kind columns → just the marker and the name.
     let app = file_picker("cv", vec![fmatch("public/assets/cv.pdf")], 0);

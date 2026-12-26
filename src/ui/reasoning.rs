@@ -19,7 +19,7 @@
 //! collapsed-inline / expanded-in-Ctrl+O contract a tool call has.
 
 use super::file_cell::gutter_row_styled;
-use super::status::shimmer_spans_from;
+use super::status::{shimmer_spans_from, tokens_text};
 use super::theme::*;
 use super::tool::bullet_span;
 use super::wrap::{cols, wrap_output};
@@ -87,7 +87,7 @@ fn thought_metrics(reasoning: &Reasoning) -> String {
     if reasoning.tokens == 0 {
         return String::new();
     }
-    format!(" · {} tokens", format_token_count(reasoning.tokens))
+    format!(" · {}", tokens_text(reasoning.tokens))
 }
 
 /// The settled thinking phase as **committed** lines: one dim, **bullet-less**

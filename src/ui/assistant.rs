@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 
 use super::inline::{
-    inline_spans, linkify_code_segments, preview_forming_link, preview_forming_link_in_row,
+    inline_spans, linkify_code_segments, preview_growing, preview_growing_in_row,
     wrap_inline_hanging,
 };
 use super::table::{join_wrapped_table_row, table_block_rows};
@@ -29,20 +29,10 @@ fn heading_style(level: u8) -> Style {
     Style::new().add_modifier(modifier)
 }
 
-/// Expand tabs in a single code line to spaces **for display** (see
-/// [`CODE_TAB_WIDTH`]). A tab is zero display columns, so tab-indented code
-/// rendered verbatim would collapse flush-left; this substitutes a fixed run of
-/// spaces (not tab-stop alignment) so the indentation survives, matching codex's
-/// `expand_tabs`. Borrows unchanged in the common (tab-free) case. Applied only
-/// on the render path — the stored message text keeps its tabs, so `/copy` is
-/// byte-exact.
-pub(super) fn expand_code_tabs(line: &str) -> Cow<'_, str> {
-    if line.contains('\t') {
-        Cow::Owned(line.replace('\t', &" ".repeat(CODE_TAB_WIDTH)))
-    } else {
-        Cow::Borrowed(line)
-    }
-}
+/// A code line as it is drawn, its tabs expanded to [`CODE_TAB_WIDTH`]
+/// spaces. Applied only on the render path — the stored message text keeps
+/// its tabs, so `/copy` is byte-exact.
+pub(super) use crate::columns::expand_tabs as expand_code_tabs;
 
 /// Hard-break a code line's **styled** segments into display rows of at most
 /// `width` columns, preserving each run's style across the break — the verbatim,
@@ -437,10 +427,10 @@ pub(super) struct AssistantRenderer {
     /// that does not continue it, or end-of-message via [`Self::flush`]).
     pub(super) table: TableState,
     /// Whether the line being fed is a reply's trailing line, **still
-    /// streaming** ([`Self::feed_growing_line`]): a link whose destination is
-    /// still arriving then reads as its label alone ([`Self::previewed`]).
-    /// Only that line's own text — never a table it flushes, which was
-    /// buffered from lines that had ended.
+    /// streaming** ([`Self::feed_growing_line`]): what it has open — a
+    /// marker, a link's destination, a closing fence — then reads as it will
+    /// once closed ([`Self::previewed`]). Only that line's own text — never a
+    /// table it flushes, which was buffered from lines that had ended.
     growing: bool,
 }
 
@@ -617,45 +607,61 @@ impl AssistantRenderer {
     }
 
     /// [`Self::feed_line`] for a reply's **trailing line, still streaming** —
-    /// what the strip previews ([`StreamRender::preview`]). A link or image
-    /// whose destination is still arriving (`[label](https://exa`) reads as
-    /// what the finished one shows so far — its label alone, or a link with
-    /// no label to show its address so far — instead of the raw source: the
-    /// target streaming there is text the finished link never shows beside a
-    /// label where the terminal opens hyperlinks, and a forming table re-fit
-    /// its columns around it, then shrank when the `)` landed — the blank
-    /// rows the strip's floor kept (`docs/rendering/links.md` *A link still
-    /// forming*). The finished link is never narrower than its preview, so
-    /// the strip only grows when it lands. None of this reaches
-    /// scrollback: a line with an open link is withheld whole
-    /// (`markdown::has_open_inline`) and committed as it ends.
+    /// what the strip previews ([`StreamRender::preview`]). It reads as it
+    /// will once what it has open is closed, never as its raw source, so
+    /// each character lands where it stays, in the dress it keeps:
+    ///
+    /// - A code span, bold or italics still open is closed where the text
+    ///   stands, and a marker that just arrived waits for the character that
+    ///   says what it is (`docs/rendering/markdown.md` *A marker still
+    ///   open*). A model's short updates are full of these, and each one
+    ///   used to jump a column and change colour as its closer landed.
+    /// - A link or image whose destination is still arriving
+    ///   (`[label](https://exa`) reads as what the finished one shows so far
+    ///   — its label alone, or a link with no label to show its address so
+    ///   far — instead of the raw source: the target streaming there is text
+    ///   the finished link never shows beside a label where the terminal
+    ///   opens hyperlinks, and a forming table re-fit its columns around it,
+    ///   then shrank when the `)` landed — the blank rows the strip's floor
+    ///   kept (`docs/rendering/links.md` *A link still forming*).
+    ///
+    /// The finished line is never narrower than its preview, so the strip
+    /// only grows. None of this reaches scrollback: a line with a marker or
+    /// a link open is withheld whole (`markdown::has_open_inline`) and
+    /// committed as it ends. A `\r` is the first half of a line's ending, so
+    /// the line it closes is read as one that has ended.
     pub(super) fn feed_growing_line(&mut self, line: &str) -> Vec<Line<'static>> {
-        self.growing = true;
-        let rows = self.feed_line(line);
+        self.growing = !line.ends_with('\r');
+        let decided = if self.growing && !self.in_code() {
+            markdown::without_undecided_opening(line)
+        } else {
+            line
+        };
+        let rows = self.feed_line(decided);
         self.growing = false;
         rows
     }
 
     /// The inline `text` of the line being fed, as it renders: on the line
     /// still streaming ([`Self::feed_growing_line`]), with a link whose
-    /// destination is still arriving as the link it is so far
-    /// (`inline::preview_forming_link`); untouched on any other.
+    /// destination is still arriving as the link it is so far and every
+    /// marker still open closed where the text stands
+    /// (`inline::preview_growing`); untouched on any other.
     fn previewed<'a>(&self, text: &'a str) -> Cow<'a, str> {
         if self.growing {
-            preview_forming_link(text)
+            preview_growing(text)
         } else {
             Cow::Borrowed(text)
         }
     }
 
     /// [`Self::previewed`] for a table row about to be buffered: on the line
-    /// still streaming, its last cell's link whose destination is still
-    /// arriving as the link it is so far (`inline::preview_forming_link_in_row`).
+    /// still streaming, in its last cell (`inline::preview_growing_in_row`).
     fn previewed_row(&self, row: String) -> String {
         if !self.growing {
             return row;
         }
-        match preview_forming_link_in_row(&row) {
+        match preview_growing_in_row(&row) {
             Cow::Owned(previewed) => previewed,
             Cow::Borrowed(_) => row,
         }
@@ -721,6 +727,10 @@ impl AssistantRenderer {
         }
         let rest = strip_indent(rest, self.fence_indent);
         let rest: &str = &rest;
+        if self.growing && self.scanner.may_be_closing(rest) {
+            // The closing fence shows as nothing, and so does its start.
+            return Vec::new();
+        }
         match self.scanner.classify(rest) {
             markdown::LineKind::CodeEnd => {
                 self.highlighter = None;

@@ -531,7 +531,8 @@ page of one nor the page that lists them books any.
   shell's end, once, since the frozen rows above still say `Running for`:
   from there nothing on the page moves, and it signs its rows.
 - A paste is swallowed: no page has a field, and the draft it used to
-  land in is out of sight under them (`Session::on_paste`).
+  land in is out of sight under them (`docs/input/paste.md` *Where a paste
+  goes*).
 - `x` returns `Action::KillBackground(id)`; the loop kills via the registry
   and the resulting `Exited` event settles the shell. On a finished one it
   does nothing.

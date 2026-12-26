@@ -74,6 +74,89 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **The input box stands still while the agent works.** On a quick turn of
+  short messages and tool calls the box flickered. Every new line scrolled the
+  whole screen and drew the box again, and the box rose each time a thought or
+  a call finished, then dropped as the next one started. New lines now come in
+  above a box that isn't touched, and until the turn ends it only moves down.
+  If your terminal turns out to miss lines when you scroll up, there is a
+  switch for it.
+  [Lines are missing when you scroll up](docs/guides/troubleshooting.md#lines-are-missing-when-you-scroll-up)
+
+- **A full row of your message turns the corner.** Text ran right up to the
+  edge of the window, with the cursor wedged in the last column. A row now
+  ends a column sooner, and the character that doesn't fit starts the next one
+  and takes the cursor along.
+
+- **An answer stays on screen while you resize the window.** All but its last
+  few lines blinked away at every step of the drag, in the main conversation
+  and in an agent's. Behind a page too tall for the window they were gone until
+  you closed it.
+
+- **A notice in the middle of an answer can't crash the app.** When a line such
+  as the one `/goal` prints landed right after a blank line from the model, the
+  rest of the answer could lose its first letters, and if it went on in Chinese
+  or Japanese or with an emoji, Alter Zero closed.
+
+- **No empty dot before an answer.** A blank line that a model sent after a
+  thought showed as a dot beside nothing and pushed the input box down two rows.
+
+- **Bold text and code look finished from their first letter.** A reply still
+  being written showed its raw `**` and backticks, and the line jumped and
+  changed colour as the closing ones arrived.
+
+- **A call shows its dot for as long as it runs.** The dot blinks, and a quick
+  call could come and go in the half when it was off.
+
+- **A long message stays put while you move through it.** Once it outgrew the
+  box, the cursor was stuck on the last row and ↑ scrolled the text under it.
+  Now the text moves only when the cursor reaches the edge. ↑ and ↓ also go
+  exactly one row: over a long unbroken word ↓ could skip one, and ↑ could do
+  nothing.
+
+- **A letter and its accent stay one character.** Typed or pasted right before
+  an accent of its own, a letter left the cursor between the two, and
+  **Backspace** took the letter and left the accent.
+
+- **Pasted tabs stay tabs.** Each one in a short paste became a single space
+  before the agent read it, so Go code and Makefiles lost their indentation.
+
+- **A paste goes where you are typing.** On a page with nothing to type in,
+  such as `/hooks` or an approval prompt, it landed in the message hidden
+  behind it. In every list with a search it is searched for, so
+  `Verbose output` copied from the docs finds the setting. Pasted feedback on
+  a request you turn down reaches the agent as you wrote it: over 1,000
+  characters it arrived as `[Pasted Content 1500 chars]`, and a leading `!`
+  was dropped.
+
+- **You can see what you are typing in every field.** A long search, API key,
+  server address or token showed its start and hid the end you were typing.
+  Long feedback and long answers scroll in their own field, so the question
+  above them stays on screen.
+
+- **An approval prompt names the whole file.** A long path, and the question
+  about it, were cut at the edge of the window with nothing to say so. Both
+  wrap now, and what is cut short in the question prompt and the `@` list ends
+  on `…`.
+
+- **Arabic, Hebrew, Khmer and half-width Japanese keep their last letters.** A
+  full line could lose them past the right edge.
+
+- **A window resized while Alter Zero starts.** Under `docker run -it` or a
+  tiling window manager the first resize went unnoticed, and the box had the
+  wrong width, or the screen stayed blank, until the next one.
+
+- **Copied lines bring far fewer trailing spaces.** Every line in the
+  scrollback used to carry the blanks that filled its row.
+
+- **One line for one run of commands and reads.** When the agent asked for a
+  command and a file change together, the commands before them were summed up
+  too soon: `Ran 1 shell command` showed twice in a row, until a resize made
+  it `Ran 2 shell commands`.
+
+- **Counts that agree with what they count.** One token is `1 token` and one
+  hidden line is `+1 line`.
+
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 

@@ -24,7 +24,8 @@ The **fourth composer-replacing inline picker**, beside `/model`, `/login`
 and `/settings`: it renders between the `/model` picker's rules in place of
 the composer, keeps the streaming strip above itself (`ui::layout`'s
 `strip_above_rows` / `view_split` — opening it mid-turn never hides the
-running turn), owns every key while open, and closes back to the composer.
+running turn), owns every key while open, swallows a paste
+(`docs/input/paste.md` *Where a paste goes*), and closes back to the composer.
 Like the ↓ background manager band it has **no text entry**, and there is
 no type-to-search: navigation is the whole grammar. So the frame shows **no
 hardware cursor** while the menu is up — the permission prompt's rule

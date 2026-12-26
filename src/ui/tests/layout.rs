@@ -65,6 +65,16 @@ fn cursor_sits_after_the_prompt_and_input() {
     assert_eq!(cursor_position(Rect::new(0, 0, 40, 4), &app), (4, 1));
 }
 
+#[test]
+fn a_window_too_narrow_for_the_text_keeps_the_caret_at_its_edge() {
+    let mut app = App::new();
+    app.on_paste("界");
+    for width in 1..=5 {
+        let area = Rect::new(5, 9, width, 3);
+        assert_eq!(cursor_position(area, &app), (area.right() - 1, 10));
+    }
+}
+
 // --- growing input box: height + re-pin geometry ---
 
 #[test]
@@ -479,6 +489,191 @@ fn the_search_cursor_clamps_inside_a_narrow_terminal() {
     let area = Rect::new(0, 0, 20, h);
     let (x, _) = cursor_position(area, &app);
     assert!(x < 20, "clamped inside the width (codex clamps the same)");
+}
+
+#[test]
+fn a_long_history_search_keeps_its_end_at_the_caret() {
+    // Ctrl+R's row under the box: a query longer than it ran past the edge,
+    // the caret pinned in the last column.
+    for (what, history) in [("a match", LONG_TEXT), ("no match", "git status")] {
+        let app = searching(&[history], LONG_TEXT);
+        for width in [24_u16, 40, 87] {
+            let (field, x) = painted_caret_row(&app, width);
+            let before: String = field.chars().take(usize::from(x)).collect();
+            assert!(
+                before.ends_with("89"),
+                "{what} at {width}: the caret at {x}: {field:?}"
+            );
+            assert!(x + 1 < width, "{what} at {width}: {field:?}");
+        }
+    }
+}
+
+/// The row the caret stands on in the live region of a `width`-column
+/// terminal, and its column there.
+fn painted_caret_row(app: &App, width: u16) -> (String, u16) {
+    let area = Rect::new(0, 0, width, 40);
+    let mut buf = buffer(width, area.height);
+    render_live(area, &mut buf, app);
+    let (x, y) = cursor_position(area, app);
+    (row(&buf, y, width), x)
+}
+
+#[test]
+fn every_search_line_keeps_the_end_of_a_long_query_at_its_caret() {
+    // `/model` and `/skills` scrolled a query wider than its row. The others
+    // cut it at the terminal's edge, with the caret on the last character
+    // that fitted and everything typed after it out of sight.
+    type Open = fn(&mut App);
+    let pickers: [(&str, Open); 6] = [
+        ("/model", |app| {
+            app.open_model_picker("x");
+            app.set_models(three_models());
+        }),
+        ("/settings", App::open_settings),
+        ("/theme", App::open_theme_picker),
+        ("/mascot", App::open_mascot_picker),
+        ("/spinner", App::open_spinner_picker),
+        ("/plugins", |app| {
+            app.open_plugins_menu(true, crate::plugins::PluginCatalog::default());
+        }),
+    ];
+    for (what, open) in pickers {
+        let mut app = App::new();
+        open(&mut app);
+        type_into(&mut app, LONG_TEXT);
+        assert_field_ends_at_its_caret(what, &app, "-6789");
+    }
+    for (what, mut app) in [
+        ("/login's providers", login_app_provider()),
+        ("/login's subscriptions", login_app_subscription()),
+    ] {
+        type_into(&mut app, LONG_TEXT);
+        assert_field_ends_at_its_caret(what, &app, "-6789");
+    }
+}
+
+/// Every field the app takes text in, empty, on the page it belongs to. A
+/// new one joins this list.
+fn empty_fields() -> Vec<(&'static str, App)> {
+    use super::{ask_view, login_view, mcp_view, permission_view, secrets_view};
+    use crate::app::{GoalPage, PluginsPage, TokenAsk};
+    use crate::permission::PermissionKind;
+    use KeyCode::{Char, Enter, Tab};
+
+    let opened = |open: fn(&mut App)| {
+        let mut app = App::new();
+        open(&mut app);
+        app
+    };
+    let press = |mut app: App, keys: &[KeyCode]| {
+        for &code in keys {
+            app.on_key(KeyEvent::new(code, KeyModifiers::NONE));
+        }
+        app
+    };
+    let asked = |question, key| {
+        let mut app = App::new();
+        ask_view::open(&mut app, vec![question]);
+        press(app, &[Char(key)])
+    };
+    let mut token = login_view::login_app_server("lmstudio");
+    login_view::server_mut(&mut token).token_for = Some(TokenAsk {
+        host: "gpu-box".into(),
+        reason: "It wants an API token.".into(),
+    });
+    let client = || mcp_view::client_form_app(&mcp_view::client_request());
+    let write = permission_view::request(PermissionKind::Write, "hello.py", "+hi");
+    vec![
+        ("the message", App::new()),
+        ("a goal", opened(|app| app.goal_page = Some(GoalPage::Edit))),
+        (
+            "Ctrl+R",
+            opened(|app| {
+                app.on_key(KeyEvent::new(Char('r'), KeyModifiers::CONTROL));
+            }),
+        ),
+        (
+            "/model",
+            opened(|app| {
+                app.open_model_picker("x");
+                app.set_models(three_models());
+            }),
+        ),
+        ("/settings", opened(App::open_settings)),
+        (
+            "/skills",
+            opened(|app| {
+                app.open_skills_menu(Vec::new(), Default::default(), true, Vec::new());
+            }),
+        ),
+        ("/theme", opened(App::open_theme_picker)),
+        ("/mascot", opened(App::open_mascot_picker)),
+        ("/spinner", opened(App::open_spinner_picker)),
+        (
+            "/plugins",
+            opened(|app| app.open_plugins_menu(true, Default::default())),
+        ),
+        (
+            "a marketplace",
+            opened(|app| {
+                app.open_plugins_menu(true, Default::default());
+                app.plugins_menu.as_mut().expect("open").page = PluginsPage::Add;
+            }),
+        ),
+        ("/login's accounts", login_app_subscription()),
+        ("/login's providers", login_app_provider()),
+        ("/login's servers", login_view::login_app_local()),
+        ("an API key", login_view::login_app_key()),
+        ("an address", login_view::login_app_server("lmstudio")),
+        ("an access token", token),
+        (
+            "/logout",
+            opened(|app| app.open_logout(Vec::new(), "~/.alter-zero/.env")),
+        ),
+        (
+            "a redirect URL",
+            press(mcp_view::mcp_app(), &[Enter, Enter]),
+        ),
+        ("an OAuth client's id", client()),
+        ("an OAuth client's next field", press(client(), &[Tab])),
+        ("an OAuth client's last field", press(client(), &[Tab, Tab])),
+        (
+            "a secret's name",
+            press(secrets_view::form_with("", ""), &[Tab, Tab]),
+        ),
+        ("a secret's value", secrets_view::form_with("KEY", "")),
+        (
+            "a secret's context",
+            press(secrets_view::form_with("KEY", ""), &[Tab]),
+        ),
+        ("an answer", asked(ask_view::coffee_question(), '4')),
+        ("a note", asked(ask_view::preview_question(), 'n')),
+        ("feedback", press(permission_view::app_with(write), &[Tab])),
+    ]
+}
+
+#[test]
+fn every_field_keeps_its_caret_off_the_edge() {
+    // The row that is exactly full is the one that goes wrong, so the text
+    // goes in a character at a time (`docs/input/textarea.md` *The edge of
+    // the field*). Under 26 columns a note has no room beside its preview.
+    let widths = [26_u16, 40, 87];
+    for (what, mut app) in empty_fields() {
+        for (i, c) in LONG_TEXT.char_indices() {
+            app.on_paste(&c.to_string());
+            assert!(cursor_visible(&app), "{what} is typed into");
+            for width in widths {
+                let (x, _) = cursor_position(Rect::new(0, 0, width, 40), &app);
+                assert!(x + 1 < width, "{what} at {width}, {} typed", i + 1);
+            }
+        }
+        for width in widths {
+            let (field, x) = painted_caret_row(&app, width);
+            let under = field.chars().nth(usize::from(x));
+            assert_eq!(under, Some(' '), "{what} at {width}: {field:?}");
+        }
+    }
 }
 
 #[test]

@@ -1099,7 +1099,7 @@ fn running_command_lines_tail_window_counts_display_rows_when_lines_wrap() {
     assert_eq!(body[3].trim(), "x".repeat(35), "…across the window's rows");
     assert_eq!(
         body.last().unwrap().trim(),
-        "+1 lines (7s · wait 2m)",
+        "+1 line (7s · wait 2m)",
         "the footer counts the one fully hidden line: {body:?}"
     );
 }
@@ -3165,7 +3165,7 @@ fn an_edit_of_a_long_line_shows_both_versions_inside_the_peek() {
         lines
             .last()
             .unwrap()
-            .contains(&format!("+1 lines{EXPAND_HINT}")),
+            .contains(&format!("+1 line{EXPAND_HINT}")),
         "only the trailing context waits behind the hint: {lines:?}"
     );
 }
@@ -5188,7 +5188,7 @@ fn the_running_window_never_hides_rows_that_fit() {
         body[2].contains("extra") && body[3].contains("multilib"),
         "the rows after the moving one fill the window: {body:?}"
     );
-    assert_eq!(body[4].trim(), "+1 lines (50s · wait 2m)", "{body:?}");
+    assert_eq!(body[4].trim(), "+1 line (50s · wait 2m)", "{body:?}");
 }
 
 #[test]

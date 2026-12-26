@@ -10,6 +10,7 @@ use crate::ui::theme::{
     tool_running_color,
 };
 use crate::ui::wrap::cols;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 #[test]
 fn render_live_tails_a_running_bash_tool_with_its_streamed_output() {
@@ -229,6 +230,20 @@ fn the_pre_stream_pause_shows_up_tokens_and_no_preview_bullet() {
 }
 
 #[test]
+fn whitespace_only_chunks_do_not_open_a_preview_before_a_tool() {
+    let mut app = App::new();
+    app.begin_stream();
+    for piece in ["\n", "\n", "  "] {
+        app.push_chunk(piece);
+        assert_eq!(preview_rows(&app, 60), 0, "no bullet and gap for {piece:?}");
+        assert!(preview_lines(&app, 60, None, 1).is_empty());
+    }
+    assert_eq!(app.flush_streaming_segment(), None);
+    app.start_tool("Bash", "pwd", None);
+    assert!(preview_rows(&app, 60) > 0, "a real cell takes the slot");
+}
+
+#[test]
 fn render_live_grows_the_box_and_wraps_input_across_rows() {
     let mut app = App::new();
     app.input = TextArea::from_text("first\nsecond");
@@ -272,6 +287,48 @@ fn render_live_scrolls_input_to_keep_the_end_visible() {
     let text: String = (1..5).map(|y| row(&buf, y, 20)).collect();
     assert!(text.contains("line5"), "last line is visible: {text:?}");
     assert!(!text.contains("line0"), "first line scrolled off: {text:?}");
+}
+
+#[test]
+fn the_caret_moves_through_a_draft_taller_than_the_box_and_the_text_stands_still() {
+    // Six lines in a box of four rows. ↑ used to keep the caret on the box's
+    // last row and scroll the text under it, so whatever follows the caret was
+    // out of sight while it was being edited (`TextArea::scroll`).
+    let mut app = App::new();
+    app.input = TextArea::from_text("line0\nline1\nline2\nline3\nline4\nline5");
+    let area = Rect::new(0, 0, 20, 6);
+    let draw = |app: &App| {
+        let mut buf = Buffer::empty(area);
+        render_live(area, &mut buf, app);
+        let shown: Vec<String> = (1..5)
+            .map(|y| row(&buf, y, 20).trim().trim_start_matches("❯ ").to_string())
+            .collect();
+        (shown, cursor_position(area, app).1)
+    };
+    let end = ["line2", "line3", "line4", "line5"];
+    assert_eq!(draw(&app), (end.map(str::to_string).to_vec(), 4));
+    let up = KeyEvent::new(KeyCode::Up, KeyModifiers::NONE);
+    for y in [3, 2, 1] {
+        app.on_key(up);
+        assert_eq!(draw(&app), (end.map(str::to_string).to_vec(), y));
+    }
+    app.on_key(up);
+    let above = ["line1", "line2", "line3", "line4"].map(str::to_string);
+    assert_eq!(draw(&app), (above.to_vec(), 1), "one row more, no further");
+}
+
+#[test]
+fn a_tab_in_the_draft_is_drawn_and_the_caret_stands_after_the_text() {
+    // ratatui paints nothing for a tab, so a draft that held one (a long paste
+    // recalled with ↑) lost its indentation on screen and left the caret a
+    // column past the text for each.
+    let mut app = App::new();
+    app.input = TextArea::from_text("if x {\n\treturn");
+    let area = Rect::new(0, 0, 40, 4);
+    let mut buf = Buffer::empty(area);
+    render_live(area, &mut buf, &app);
+    assert_eq!(row(&buf, 2, 40).trim_end(), "      return");
+    assert_eq!(cursor_position(area, &app), (12, 2));
 }
 
 #[test]
@@ -602,6 +659,20 @@ fn the_previewed_match_highlights_the_query_reversed() {
 }
 
 #[test]
+fn a_match_past_a_tab_highlights_the_match() {
+    // A tab is one byte of the draft and four columns of its row.
+    let app = searching(&["\tgo\tbuild"], "build");
+    let h = live_height(&app.input, 60, 24, false, 0, 0, 0, 0, 0, 1, 0);
+    let mut buf = buffer(60, h);
+    render_live(buf.area, &mut buf, &app);
+    assert_eq!(row(&buf, 1, 60).trim_end(), "❯     go    build");
+    let lit: Vec<u16> = (0..60)
+        .filter(|&x| buf[(x, 1)].modifier.contains(Modifier::REVERSED))
+        .collect();
+    assert_eq!(lit, [12, 13, 14, 15, 16], "the five columns of `build`");
+}
+
+#[test]
 fn a_long_shell_output_shows_every_row_inline() {
     // Past what a `bash` cell would fold, the `!` shell cell keeps going:
     // every row inline, continuation rows aligned under the corner, and no
@@ -868,6 +939,25 @@ fn the_ctrl_b_hint_does_not_move_the_composer_as_a_silent_command_finishes() {
                 .all(|line| !plain(line).contains(TOOL_BACKGROUND_HINT))
         );
     }
+}
+
+#[test]
+fn the_ctrl_b_hint_is_left_out_of_a_row_it_would_be_cut_on() {
+    // Whether it fits is asked of the columns the row is painted into. The
+    // command's lam-alefs take two each, and a string's own width counts one.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("Bash", "echo لا لا لا لا لا لا", None);
+    app.set_command_elapsed(Some(Duration::from_secs(5)));
+    let mut shown = 0;
+    for width in 30..=90 {
+        for line in preview_tool_lines(&app, width) {
+            let line = plain(&line);
+            assert!(cols(&line) <= usize::from(width), "at {width}: {line:?}");
+            shown += usize::from(line.contains(TOOL_BACKGROUND_HINT));
+        }
+    }
+    assert!(shown > 0, "it shows where it fits");
 }
 
 #[test]
@@ -1255,13 +1345,13 @@ fn every_band_and_terminal_size_keeps_the_composer() {
 
 #[test]
 fn a_word_that_would_touch_the_box_edge_wraps_instead() {
-    // Claude Code's rule: one column of the field is the caret's, so a draft
-    // never fills a row to the terminal's edge — `who` moves to the next row
-    // and the caret sits after it. Filling the row used to leave the caret
-    // no cell, and the wrap added an empty row for it, which read as a
-    // newline the user never typed.
+    // Two columns of the field are kept past its text: the caret's, and one
+    // more so the caret is never in the terminal's last. `who` moves to the
+    // next row and the caret sits after it. Filling the row used to leave
+    // the caret no cell, and the wrap added an empty row for it, which read
+    // as a newline the user never typed.
     let mut app = App::new();
-    app.input.insert_str(&format!("{} who", ".".repeat(66)));
+    app.input.insert_str(&format!("{} who", ".".repeat(65)));
     assert_eq!(
         live_height(&app.input, 72, 24, false, 0, 0, 0, 0, 0, 0, 0),
         4,
@@ -1270,22 +1360,96 @@ fn a_word_that_would_touch_the_box_edge_wraps_instead() {
     let area = Rect::new(0, 0, 72, 4);
     let mut buf = Buffer::empty(area);
     render_live(area, &mut buf, &app);
-    assert_eq!(row(&buf, 1, 72).trim_end(), format!("❯ {}", ".".repeat(66)));
+    assert_eq!(row(&buf, 1, 72).trim_end(), format!("❯ {}", ".".repeat(65)));
     assert_eq!(row(&buf, 2, 72).trim_end(), "  who");
     assert_eq!(cursor_position(area, &app), (5, 2), "right after `who`");
 }
 
+/// The composer's text rows and its caret, painted at `width` with nothing
+/// around them but its rules — none of them reaching the terminal's last two
+/// columns, whatever the draft.
+fn composer(app: &App, width: u16) -> (Vec<String>, (u16, u16)) {
+    let height = live_height(&app.input, width, 200, false, 0, 0, 0, 0, 0, 0, 0);
+    let area = Rect::new(0, 0, width, height);
+    let mut buf = Buffer::empty(area);
+    render_live(area, &mut buf, app);
+    let rows: Vec<String> = (1..height - 1)
+        .map(|y| row(&buf, y, width).trim_end().to_string())
+        .collect();
+    for y in 1..height - 1 {
+        for x in width - 2..width {
+            assert_eq!(buf[(x, y)].symbol(), " ", "w={width}: {:?}", rows);
+        }
+    }
+    let (x, y) = cursor_position(area, app);
+    (rows, (x, y - 1))
+}
+
 #[test]
-fn the_caret_never_leaves_the_box_while_typing() {
-    // Every draft length — the exact fits included — seats the caret inside
-    // the 72 columns: a full row keeps its last column for the caret.
+fn a_draft_that_reaches_the_box_edge_takes_its_caret_to_the_next_row() {
+    // The reported paste: 84 characters in an 87-column terminal, exactly
+    // what the box could hold. The caret stayed on the row, in the
+    // terminal's very last column. The last character now brings it down,
+    // and one character less leaves a free column on its right.
     let mut app = App::new();
-    for n in 1..=200 {
-        app.input.insert_char('x');
-        let height = live_height(&app.input, 72, 40, false, 0, 0, 0, 0, 0, 0, 0);
-        let area = Rect::new(0, 0, 72, height);
-        let (x, _) = cursor_position(area, &app);
-        assert!(x < 72, "{n} chars: the caret sits at column {x}");
+    app.input.insert_str(&"l".repeat(83));
+    assert_eq!(
+        composer(&app, 87),
+        (vec![format!("❯ {}", "l".repeat(83))], (85, 0)),
+        "a full row: the caret, then the terminal's last column"
+    );
+    app.input.insert_char('.');
+    assert_eq!(
+        composer(&app, 87),
+        (
+            vec![format!("❯ {}", "l".repeat(83)), "  .".to_string()],
+            (3, 1)
+        ),
+        "never an empty row under a full one"
+    );
+}
+
+#[test]
+fn the_caret_never_reaches_the_last_column_while_typing() {
+    // Every draft length, the exact fits included, solid and in words,
+    // narrow and wide characters.
+    for width in [10u16, 23, 72] {
+        for unit in ["x", "word ", "ab c", "\u{4f60}\u{597d}", "\u{4f60} a"] {
+            let mut app = App::new();
+            for (n, c) in unit.chars().cycle().take(200).enumerate() {
+                app.input.insert_char(c);
+                let (rows, (x, y)) = composer(&app, width);
+                assert!(
+                    x < width - 1,
+                    "w={width} {unit:?}, {n} typed: the caret sits at column {x}"
+                );
+                assert_eq!(usize::from(y), rows.len() - 1, "on the last row");
+            }
+        }
+    }
+}
+
+#[test]
+fn every_character_typed_moves_the_caret_on() {
+    // A word that ends on the box's edge used to take the space after it to
+    // the next row as an indent, one column in; the next word's first letter
+    // then dropped the space and landed on it, so the caret stood still for
+    // a keystroke. A space past the edge is where the wrap breaks: the caret
+    // goes to the start of the row the next word will take.
+    let prose = "the quick brown fox jumps over the lazy dog while it is busy typing";
+    for width in 8u16..60 {
+        let mut app = App::new();
+        let mut last = composer(&app, width).1;
+        for c in prose.chars() {
+            app.input.insert_char(c);
+            let (rows, caret) = composer(&app, width);
+            assert!(
+                (caret.1, caret.0) > (last.1, last.0),
+                "w={width}: {c:?} moved the caret from {last:?} to {caret:?}\n{}",
+                rows.join("\n")
+            );
+            last = caret;
+        }
     }
 }
 

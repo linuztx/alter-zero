@@ -33,6 +33,21 @@ fn transcript_lines_interleaves_messages_and_full_tool_output_in_order() {
 }
 
 #[test]
+fn whitespace_only_chunks_do_not_add_a_pager_entry() {
+    let mut app = App::new();
+    app.record_user_message("q");
+    app.begin_stream();
+    let mut cache = TranscriptCache::new();
+    let before = cache.line_count(&app, 60);
+    app.push_chunk("\n  ");
+    assert_eq!(cache.line_count(&app, 60), before);
+    assert_eq!(cache.entries(&app, 60).len(), 1);
+    app.push_chunk("Hello");
+    assert_eq!(cache.entries(&app, 60).len(), 2);
+    assert_eq!(app.finish_stream().as_deref(), Some("\n  Hello"));
+}
+
+#[test]
 fn transcript_lines_shows_the_in_progress_reply_and_running_tool() {
     // The live tail (not yet in history) is included so the view updates live.
     let mut app = App::new();

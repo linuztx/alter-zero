@@ -714,6 +714,8 @@ impl<'t> Session<'t> {
             models,
             render: ui::StreamRender::new(),
             agent_render: ui::StreamRender::new(),
+            strip_floor: ui::StripFloor::default(),
+            blink: ui::BulletBlink::default(),
             transcript: ui::TranscriptCache::new(),
             transcript_worker,
             transcript_rx,

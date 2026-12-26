@@ -29,8 +29,8 @@ use super::*;
 /// then flushed by [`finish`](Self::finish) when the reply ends.
 ///
 /// A width change (a resize) invalidates the cached rows; the next call rebuilds
-/// from scratch (the boundary also [`reset`](Self::reset)s and re-commits the
-/// reply, matching the old `committed = 0` behaviour).
+/// from scratch. The purge rebuild that answers one writes the reply's rows
+/// again ([`recommit`](Self::recommit)).
 pub struct StreamRender {
     /// The wrapping width the cache was built at; a change triggers a rebuild.
     pub(super) width: u16,
@@ -56,6 +56,10 @@ pub struct StreamRender {
     /// evaluation ran at — the state behind the huge-single-line amortizer
     /// (see [`commit`](Self::commit)).
     last_eval: (usize, usize),
+    /// The buffer's length when [`commit`](Self::commit) last found its
+    /// trailing line settled: how far [`recommit`](Self::recommit) can take
+    /// the text before a marker opened since holds that line back.
+    settled: usize,
     /// Memo of the last [`preview`](Self::preview): the [`PreviewKey`] it was
     /// computed for and its rows. The strip redraws every animation frame,
     /// most of which arrive with no new chunk — this makes those frames O(1)
@@ -68,12 +72,11 @@ pub struct StreamRender {
     /// content and the region is content-anchored, so a preview that shrinks
     /// by more than what committed lifts the box — and drops it again a
     /// token later, once the next line lands. A slow model makes that a
-    /// visible bounce (`docs/architecture/slow-stream.md`): a fence marker renders no row
-    /// where its first two backticks did, a wrapped table header collapses
-    /// into a shorter grid or record when its delimiter confirms. So the
-    /// preview
-    /// is **padded with blank rows up to this floor** — the rows the next
-    /// content will land on — and the invariant every prefix holds is
+    /// visible bounce (`docs/architecture/slow-stream.md`): a closing fence leaves
+    /// nothing to show, a wrapped table header collapses into a shorter grid
+    /// or record when its delimiter confirms. So the preview is **padded with
+    /// blank rows up to this floor** — the rows the next content will land
+    /// on — and the invariant every prefix holds is
     /// `preview.len() + committed_now >= previous preview.len()`.
     preview_floor: usize,
 }
@@ -109,13 +112,14 @@ impl StreamRender {
             committed: 0,
             nl_scanned: 0,
             last_eval: (0, 0),
+            settled: 0,
             preview_memo: None,
             preview_floor: 0,
         }
     }
 
     /// Discard all cached state — used at every turn boundary (turn end, tool
-    /// split, interrupt, `/clear`, resize) so the next reply starts clean.
+    /// split, interrupt, `/clear`) so the next reply starts clean.
     pub fn reset(&mut self) {
         *self = Self::new();
     }
@@ -229,6 +233,26 @@ impl StreamRender {
         out
     }
 
+    /// The reply's stable rows once more, wrapped at `width`, for a purge
+    /// rebuild: it took the ones in scrollback along with everything else
+    /// ([`repaint_tail`]). The render starts over and has committed them
+    /// again, so the next [`preview`](Self::preview) shows the rows after
+    /// them and the next [`commit`](Self::commit) what arrives later.
+    ///
+    /// Never fewer than scrollback had. A paragraph is one source line, and
+    /// `commit` withholds the whole of a line whose end is unsettled, but its
+    /// first rows were written before the `**` at its end was typed. So the
+    /// text is taken the way it streamed: as far as the line was last
+    /// settled, then the rest.
+    #[must_use]
+    pub fn recommit(&mut self, text: &str, width: u16) -> Vec<Line<'static>> {
+        let settled = text.get(..self.settled).unwrap_or_default();
+        self.reset();
+        let mut rows = self.commit(settled, width);
+        rows.extend(self.commit(text, width));
+        rows
+    }
+
     /// The body of [`commit`](Self::commit): the stable rows for `text`,
     /// before the preview floor is lowered by them.
     fn commit_rows(&mut self, text: &str, width: u16) -> Vec<Line<'static>> {
@@ -308,6 +332,7 @@ impl StreamRender {
             let stable = self.without_trailing_blanks(&[], stable);
             self.take_rows(&[], stable)
         } else {
+            self.settled = text.len();
             let tail = self.tail_rows(text);
             let total = self.frozen.len() + tail.len();
             // Withhold the **last non-blank row** (and any trailing blanks): it is
@@ -452,29 +477,6 @@ impl StreamRender {
         (rows, settled.min(total))
     }
 
-    /// The rows this render has already handed to scrollback for `text` — the
-    /// first `committed` rows of the virtual `frozen ++ tail` concatenation —
-    /// re-rendered for a repaint (the Ctrl+O overlay return; see
-    /// [`repaint_tail`]). Advances the line cache over `text` first, so rows
-    /// committed from a since-completed trailing line are found in `frozen`;
-    /// `committed` itself is untouched, so a follow-up [`commit`](Self::commit)
-    /// still emits exactly the not-yet-committed rows. After a width change
-    /// there *are* no already-committed rows at the new width (the cache
-    /// rebuilt), so this returns nothing and the follow-up commit re-emits the
-    /// whole reply.
-    #[must_use]
-    pub fn committed_rows(&mut self, text: &str, width: u16) -> Vec<Line<'static>> {
-        self.advance(text, width);
-        let mut rows = self
-            .frozen
-            .owned_range(0..self.committed.min(self.frozen.len()));
-        if self.committed > self.frozen.len() {
-            let tail = self.tail_rows(text);
-            rows.extend(tail.into_iter().take(self.committed - self.frozen.len()));
-        }
-        rows
-    }
-
     /// The strip's streaming preview for the current buffer: **every rendered
     /// row [`commit`](Self::commit) has not handed to scrollback** — the
     /// uncommitted tail of the same virtual `frozen ++ tail` sequence the
@@ -520,6 +522,11 @@ impl StreamRender {
     #[must_use]
     pub fn preview(&mut self, text: &str, width: u16, max_rows: usize) -> Vec<Line<'static>> {
         self.advance(text, width);
+        // A terminal too short for the slot reserves none of it, so a row
+        // here would be one more than the region counted.
+        if max_rows == 0 {
+            return Vec::new();
+        }
         // The strip redraws every animation frame (~30/s), most with no new
         // chunk: serve those from the memo instead of re-rendering the
         // trailing line each time (O(line) per frame starved the loop on a
@@ -565,7 +572,8 @@ impl StreamRender {
         // The line is still growing, on every chunk: a URL running to its end
         // is looked up, never interned (`docs/rendering/links.md` *A URL still forming*),
         // and a link whose target is still arriving reads as its label
-        // (*A link still forming*).
+        // (*A link still forming*). `feed_growing_line` closes the markers it
+        // has open (`docs/rendering/markdown.md` *A marker still open*).
         let tail = crate::links::rendering_growing_line(tail_src, || {
             let mut tail = if tail_src.is_empty() && clone.in_table() {
                 Vec::new()
@@ -616,19 +624,18 @@ impl StreamRender {
         // Never fewer rows than the strip held a token ago, less what has
         // moved to scrollback since (`preview_floor`) — nor none at all
         // while rows have committed. Padded with blank rows, the rows the
-        // next content will land on. Three shapes used to shrink here and
-        // each lifted the box, then dropped it a token later — one frame at
-        // a fast stream, a visible bounce at a slow model's pace
-        // (`docs/architecture/slow-stream.md`): a closing ``` left nothing to preview, so
-        // the strip dropped its slot *and* its gap (two rows); an opener
-        // streamed a backtick at a time rendered no row where its `` `` ``
-        // prose had (one row); and a table header wrapped as prose collapsed
-        // into a shorter grid or record the moment its delimiter confirmed,
-        // or its grid into records when its first row arrived, at a narrow
-        // width. The padding is geometry, not content: the next content
-        // takes its rows, `finish` never sees it, and the batch render's
-        // trailing-blank trim is why the differential harness tolerates
-        // trailing blank rows beyond the batch render and nothing else.
+        // next content will land on. Two shapes are shorter than what stood
+        // here, and each used to lift the box, then drop it a token later —
+        // one frame at a fast stream, a visible bounce at a slow model's pace
+        // (`docs/architecture/slow-stream.md`): a closing ``` leaves nothing to preview,
+        // so the strip dropped its slot *and* its gap (two rows); and a table
+        // header wrapped as prose collapses into a shorter grid or record the
+        // moment its delimiter confirms, or its grid into records when its
+        // first row arrives, at a narrow width. The padding is geometry, not
+        // content: the next content takes its rows, `finish` never sees it,
+        // and the batch render's trailing-blank trim is why the differential
+        // harness tolerates trailing blank rows beyond the batch render and
+        // nothing else.
         let floor = self.preview_floor.min(max_rows).max(1);
         while rows.len() < floor {
             rows.push(Line::from(vec![Span::raw(INDENT.to_string())]));

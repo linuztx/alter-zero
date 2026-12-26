@@ -164,6 +164,32 @@ of a ZWJ sequence is not portable, and Claude Code has the same limit — which 
 why `cols_measures_emoji_clusters_as_two_columns` pins the policy we *do*
 control rather than pretending to solve it.
 
+### What is measured is what is painted
+
+`cols()` (`src/columns.rs`) is the one measure every wrap, pad, cut and caret
+goes by, and it sums what ratatui paints: a string goes down one grapheme
+cluster at a time, each in a cell as wide as itself, and a cluster with a
+control character in it goes nowhere.
+
+It used to be `str::width`, which measures the string whole and knows of glyphs
+a font may draw across two clusters. An Arabic lam-alef is one column to it and
+two cells to the row; so are pairs in Hebrew, Khmer, Tifinagh and Lisu, and
+halfwidth kana's voicing marks go the other way. A line wrapped by that measure
+could be painted past the edge, where its last letters were cut off, and a
+control character counted as a column nothing was drawn in.
+
+Outside those few ranges the two agree, and measuring the string whole is
+several times faster, so `measured_by_cluster` picks the text that needs the
+walk. Two tests hold the pair together:
+`a_width_is_the_columns_the_text_is_painted_into` puts every character of the
+first two planes and sixteen lines of text through both, and
+`no_script_loses_a_letter_at_the_edge` wraps and paints those lines at every
+width from 4 to 40.
+
+A tab is a control character, so text that may hold one is expanded before it
+is measured (`columns::expand_tabs`, four spaces each), and the composer, which
+keeps the tab in the draft, counts it as those four (`docs/input/textarea.md`).
+
 ### Why this is prefix-stable by construction
 
 `StreamRender::commit` withholds the trailing line while the renderer is inside

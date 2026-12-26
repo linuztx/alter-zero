@@ -198,6 +198,17 @@ fn resume_search_line_shows_the_placeholder_then_the_query() {
 }
 
 #[test]
+fn a_resume_search_longer_than_its_row_shows_the_end_being_typed() {
+    let mut app = resume_app(&["hello wrap"]);
+    app.resume_picker.as_mut().unwrap().query = LONG_TEXT.into();
+    for width in [40, 87] {
+        let search = rows(&render(&app, width, 24))[4].clone();
+        assert!(search.starts_with("  Search: "), "{search:?}");
+        assert!(search.ends_with("-6789"), "{width}: {search:?}");
+    }
+}
+
+#[test]
 fn resume_toolbar_sits_on_its_own_row_with_every_value() {
     let buf = render(&resume_app(&["hello"]), 80, 24);
     assert_eq!(
@@ -325,7 +336,7 @@ fn a_refusal_takes_the_search_lines_place_in_red() {
     let buf = render(&app, 80, 24);
     assert_eq!(rows(&buf)[4], "  This conversation is open in another app");
     assert_eq!(buf[(2, 4)].fg, error_color());
-    assert_eq!(rows(&render(&app, 24, 24))[4], "  This conversation is …");
+    assert_eq!(rows(&render(&app, 24, 24))[4], "  This conversation is…");
 }
 
 #[test]

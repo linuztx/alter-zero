@@ -78,9 +78,12 @@ view text survives anywhere (the `/clear` machinery; `term::reflow`). While a
 flow is active, scrollback **commits pause** (`Session::commits_allowed`, the
 agent-session-view pattern): a cell committed between the flowed rows and the
 region would tear the framed content in half, so it waits in history and the
-flow-exit rebuild regenerates it. The in-flight partial reply survives the
-same way it survives every purge: it lives in the streaming buffer, and the
-first un-flowed rebuild re-commits it (`docs/architecture/flicker.md`).
+flow-exit rebuild regenerates it. A reply in flight is written above the
+flowed page as far as it has come, as in every purge
+(`docs/architecture/flicker.md` *A rebuild writes the reply too*); what arrives
+after that waits in the streaming buffer for the next one. An attempt whose
+connection drops under the page takes the rows above it back
+(`docs/llm/offline.md`, `smoke.sh` Phase 145).
 
 The flow's tail contribution is capped like every rebuild write
 (`RESIZE_REFLOW_MAX_ROWS`, keeping the rows nearest the region) so a

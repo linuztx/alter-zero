@@ -466,6 +466,21 @@ impl ImageStore {
         })
     }
 
+    /// Whether this terminal's pictures are drawn **over** the cells rather
+    /// than made of them: sixel and iTerm2 paint pixels on the screen, where
+    /// a kitty picture is placeholder characters and a half-block one plain
+    /// cells. False in a session that has shown no picture.
+    #[must_use]
+    pub fn draws_over_cells(&self) -> bool {
+        super::any_placements()
+            && self.picker.as_ref().is_some_and(|picker| {
+                matches!(
+                    picker.protocol_type(),
+                    ProtocolType::Sixel | ProtocolType::Iterm2
+                )
+            })
+    }
+
     /// Drop every encoded picture.
     ///
     /// Called whenever the terminal's scrollback is purged: a kitty image is

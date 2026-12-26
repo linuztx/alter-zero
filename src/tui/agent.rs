@@ -184,9 +184,9 @@ impl Session<'_> {
         // attempt clean, and is rebuilt below once the fold has run.
         let retracted = if matches!(event, StreamEvent::Retrying { .. }) {
             self.agent_thinking_clocks.remove(id);
-            let shown = viewing && self.agent_render.has_committed();
+            let shown = self.agent_render_is_for(id) && self.agent_render.has_committed();
             let withdrawn = self.app.withdraw_agent_attempt(id);
-            if viewing {
+            if self.agent_render_is_for(id) {
                 self.agent_render.reset();
             }
             Some((withdrawn, shown))
@@ -225,19 +225,14 @@ impl Session<'_> {
         // is the boundary's. The fold's answer is asked of the run itself,
         // because one boundary is a matter of state: the piece that opens a
         // previewed `write` (docs/tools/write-streaming.md).
-        if viewing
+        if self.agent_render_is_for(id)
             && (opening
                 || self
                     .app
                     .agent(id)
                     .is_some_and(|run| run.will_flush_segment(&event)))
-            && let Some(text) = self
-                .app
-                .viewed_agent()
-                .and_then(|run| run.streaming.clone())
-                .filter(|text| !text.is_empty())
         {
-            self.flush_agent_segment(&text, width);
+            self.flush_agent_segment(viewing, width);
         }
         // A phase opening records the flushed segment on the agent's own
         // transcript and opens the buffer — the `ThinkingStart` dance, so the
@@ -262,12 +257,16 @@ impl Session<'_> {
         // What the withdrawal took had reached the view's scrollback: rebuild
         // it from the agent's transcript, which no longer holds any of it —
         // saying why the text went first, since the rebuild paints the live
-        // region at once (the main view's rule, `tui::stream`).
-        if viewing && let Some((withdrawn, shown)) = retracted {
+        // region at once (the main view's rule, `tui::stream`). A page over
+        // the view has that text above it all the same; an overlay's return
+        // rebuilds the view whatever went.
+        if self.agent_render_is_for(id)
+            && let Some((withdrawn, shown)) = retracted
+        {
             if withdrawn.anything() {
                 self.toast(CONNECTION_LOST_NOTICE, ToastKind::Info);
             }
-            if shown || withdrawn.records > 0 {
+            if self.app.view == View::Conversation && (shown || withdrawn.records > 0) {
                 let _ = self.repaint_agent_view();
             }
         }
@@ -354,9 +353,11 @@ impl Session<'_> {
         }
     }
 
-    /// Commit the run of streamed text `text` finalises — the tail
-    /// `agent_render` withheld, then the spacer — and reset the render so the
-    /// next segment starts clean.
+    /// Commit the viewed agent's run of streamed text before it is finalised
+    /// — the tail `agent_render` withheld, then the spacer — and start the
+    /// render over. The render starts over even when nothing is committed, a
+    /// blank run or one a page covers, since the buffer its offsets count into
+    /// goes either way ([`Session::flush_segment`]'s rule).
     ///
     /// One helper for both kinds of segment boundary: the event fold's flush
     /// block above, and the **local** settles that carry no event at all
@@ -365,10 +366,12 @@ impl Session<'_> {
     /// settled agent's partial reply lost its withheld tail from the view's
     /// scrollback and left the render stale for the chat continuation that
     /// follows (`docs/agents/agent-view-streaming.md`).
-    fn flush_agent_segment(&mut self, text: &str, width: u16) {
-        self.term
-            .insert_before(self.agent_render.finish(text, width));
-        self.term.insert_before(vec![Line::default()]);
+    fn flush_agent_segment(&mut self, committing: bool, width: u16) {
+        if committing && let Some(text) = self.app.preview_text() {
+            self.term
+                .insert_before(self.agent_render.finish(text, width));
+            self.term.insert_before(vec![Line::default()]);
+        }
         self.agent_render.reset();
     }
 
@@ -395,14 +398,8 @@ impl Session<'_> {
     fn begin_local_agent_settle(&mut self, id: &str, width: u16) -> usize {
         let on_screen = self.viewing_agent(id);
         self.settle_agent_reasoning(id, on_screen, width);
-        if on_screen
-            && let Some(text) = self
-                .app
-                .agent(id)
-                .and_then(|run| run.streaming.clone())
-                .filter(|text| !text.is_empty())
-        {
-            self.flush_agent_segment(&text, width);
+        if self.agent_render_is_for(id) {
+            self.flush_agent_segment(on_screen, width);
         }
         self.app.agent(id).map_or(0, |run| run.history.len())
     }
@@ -501,8 +498,14 @@ impl Session<'_> {
     /// the transcript from its history, exactly like the view's own returns.
     fn viewing_agent(&self, id: &str) -> bool {
         self.app.view == View::Conversation
-            && self.app.agent_view.as_deref() == Some(id)
+            && self.agent_render_is_for(id)
             && self.flowed_view.is_none()
+    }
+
+    /// Is `id` the agent whose session view is open, and so the one whose
+    /// reply `agent_render` holds — on screen, or under an overlay or a page?
+    fn agent_render_is_for(&self, id: &str) -> bool {
+        self.app.agent_view.as_deref() == Some(id)
     }
 
     /// Commit whatever was just appended to the **viewed** agent's transcript
@@ -605,11 +608,7 @@ impl Session<'_> {
     /// inline by design (`docs/extensions/hooks.md`).
     fn commit_agent_view_event(&mut self, event: &StreamEvent, width: u16, recorded: usize) {
         if matches!(event, StreamEvent::Chunk(_)) {
-            if let Some(text) = self
-                .app
-                .viewed_agent()
-                .and_then(|run| run.streaming.as_deref())
-            {
+            if let Some(text) = self.app.preview_text() {
                 let lines = self.agent_render.commit(text, width);
                 self.term.insert_before(lines);
             }

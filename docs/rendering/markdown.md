@@ -111,11 +111,11 @@ their own grammars). Both the opening and
 closing ` ``` ` fences are hidden, and the info-string language is used only to
 pick the grammar — it is **not** shown as a label.
 
-**Tabs are expanded to spaces** on the render path (`expand_code_tabs`, a fixed
-`CODE_TAB_WIDTH`-space substitution, like codex's `expand_tabs`). A tab is zero
-display columns (unicode-width treats it as a control char), so tab-indented
-code — Go, Makefiles — would otherwise collapse flush-left, losing all its
-indentation. The substitution is display-only: the stored message text keeps its
+**Tabs are expanded to spaces** on the render path (`columns::expand_tabs`, a
+fixed `CODE_TAB_WIDTH`-space substitution, like codex's `expand_tabs`). ratatui
+paints nothing for a tab (`docs/rendering/table-streaming.md` *What is measured
+is what is painted*), so tab-indented code — Go, Makefiles — would otherwise
+collapse flush-left, losing all its indentation. The substitution is display-only: the stored message text keeps its
 tabs, so `/copy` is byte-exact. It is a pure per-line transform applied in the
 one `AssistantRenderer` core, so batch and streaming stay identical and
 prefix-stable (a tab-indented block is in the differential corpus).
@@ -208,19 +208,41 @@ interior newline — a long paragraph or a minified one-liner: its still-growing
 bounded by one line, and no worse than the old whole-reply render for the same
 input; real replies carry newlines, so it never bites in practice.)
 
-The boundary (`main.rs`) holds one `StreamRender` for the turn (replacing the old
+The boundary (`src/tui/`) holds one `StreamRender` for the turn (replacing the old
 `committed: usize`): `commit` on each `Chunk`, `finish` on `StreamDone`/tool
 split/interrupt, `preview` before each draw (its line handed to
-`ui::render_live_with_preview`), and `reset` at every turn boundary (turn end,
-tool split, interrupt, `/clear`) **and before every purge rebuild** (resize,
-`/clear`, a history rewind — the purge dropped every committed row, so the
-follow-up commit re-emits the whole reply at the new width). A mid-stream
+`ui::render_live_with_preview`), `reset` at every turn boundary (turn end,
+tool split, interrupt, `/clear`), and `recommit` in every purge rebuild (a
+resize, a page that flows into scrollback: the purge dropped every committed
+row, so the same frame writes them again at its width —
+`docs/architecture/flicker.md` *A rebuild writes the reply too*). A mid-stream
 **overlay return** doesn't touch it at all: the `Chunk` arm keeps committing
 while the overlay is up — the rows merely queue on the viewport — and the
 return's draw flushes them, so the restored screen keeps the already-streamed
 partial and the overlay-time delta lands exactly once (repainting from history
 alone blanked the partial until its next chunk — the Ctrl+O
 disappear-then-flicker bug; `smoke.sh` Phases 35 and 82).
+
+### A reply that is still blank
+
+A provider trims the whitespace a reply opens on, once per request. A newline
+after a thought in the middle of one opens a second run of text, and that one
+arrives. It says nothing yet, so it shows nothing: `App::preview_text` is the
+reply only once a letter has come, and the strip, the region's height and the
+Ctrl+O transcript all go by that. Drawn, it was a `●` beside no text over a blank
+row, and the box went down two rows to make room for it. It leaves no message
+either, so Esc on it is still an undo (`docs/input/interrupt.md`), and a retry
+that voids it has taken nothing off the screen to explain
+(`docs/llm/offline.md`).
+
+**The render starts over with every flush, committed or not**
+(`Session::flush_segment`). Its offsets count into the streaming buffer, and a
+flush takes the buffer even when the text is blank, or when a page or an agent's
+view keeps it off the screen. A notice landing on a blank run used to leave them
+as they were, and the next text was cut by the length of one that was gone: it
+lost its first letters, or, cut inside a character, took the app down. The two
+are one function now, so no caller can do the first and forget the second
+(`smoke.sh` Phase 211).
 
 ## Why this is safe while streaming (prefix-stability)
 
@@ -652,6 +674,8 @@ already consults to keep an in-progress *code* line out of scrollback):
   run the next char **extends** (`` `x` `` + `` ` `` → `` `x`` `` breaks the
   exact-run match and the settled-looking span reverts to literal) — so
   `has_open_inline` also flags a line ending in `*`/`_`/`~`/`!`/`` ` ``.
+  The strip shows the withheld line all along, closed where it stands
+  (*A marker still open*, below).
 - **Bare URLs — the autolink withhold (`docs/rendering/links.md`).** URL detection flips
   on retroactively (`ht` is prose, `http://e` is a link — the whole word
   restyles blue+underlined), and a URL body reaching the line's end keeps
@@ -704,9 +728,10 @@ the marker-at-end-of-line, forming-URL, headerless-table and
 fence-trailing-blank withholds were all fuzz finds.
 
 It also covers the paths the live-screen assertions cannot see. **The purge
-rebuild**: a resize, `/clear`, or history rewind re-renders scrollback from
-`committed_rows` while the strip repaints beside it, so
-`committed_rows ++ preview` must be the batch render too
+rebuild**: a resize or a history rewind writes the reply's finished rows again
+(`StreamRender::recommit`) while the strip repaints beside them, so the two
+must be the batch render too, and with a strip of one row nothing the terminal
+had may be missing
 (`a_purge_rebuild_plus_the_strip_still_shows_the_whole_reply`); a mid-stream
 width change must still reconstruct the reply at the new width
 (`a_mid_stream_width_change_reconstructs_the_reply`); and a 0- or 1-column
@@ -741,6 +766,67 @@ real providers' chunk framing, and `scripts/live_smoke.sh` drives the built
 binary through a live torture reply, a mid-stream Esc, and mid-stream resizes
 in tmux.
 
+### A marker still open
+
+A withheld line is still on screen: the strip previews it, a token at a time.
+It used to be drawn from its raw source, so every code span of a reply passed
+through the same three frames:
+
+```
+● Run `
+● Run `cargo te
+● Run cargo test
+```
+
+The backtick was drawn in the reply's own colour and the words after it were
+plain text; when the closer landed the span jumped a column to the left and
+turned the code colour, and anything after a wrap moved with it. `**bold**`
+jumped two columns and turned bold. A long reply shows this at its last line
+only, but the short updates an agent writes between tool calls *are* their
+last line, and they are full of spans: `Checking `src/ui/live.rs` for the
+**preview** rows.` flickered once for each.
+
+So on the line still growing, and only there, the strip shows what the line
+will read as once what it has open is closed
+(`markdown::close_open_markers`, through `ui::inline::preview_growing`):
+
+- **An open span is closed where the text stands**, innermost first:
+  ``Run `cargo te`` previews as ``Run `cargo te` `` and `**bold and *both` as
+  `**bold and *both***`. A code span is read before emphasis, so a `*` inside
+  one stays a character of it. Spaces the text ends on go first, since a
+  closer after a space closes nothing.
+- **A marker that has just arrived is left out** until the next character says
+  whether it opens, closes or is text. That covers the start of a line too
+  (`markdown::without_undecided_opening`), where one character more decides
+  between a list item, bold text and a rule across the page, or between a
+  code span and a fence, and an item's `[x]` before it folds into its box. A
+  closing fence's first backticks are left out the same way
+  (`BlockScanner::may_be_closing`).
+- **Only an opener at the start of a word is read as one.** The flanking rules
+  also let `5*3`, `2**3`, `src/*.rs` and `**/*.rs` open emphasis, and nothing
+  ever closes those; they stay as written, and are escaped inside a span that
+  is being closed so its closer can't pair with them.
+
+Every character then arrives where it stays, in the dress it keeps, and the
+finished line is never narrower than its preview, so the strip only grows.
+`a_growing_line_only_ever_gains_text_as_its_markers_close` holds exactly that
+over paragraphs, items, quotes, headings and CJK text, character by
+character.
+
+What it costs is a marker that never closes: `Pass *args to it` previews with
+`args to it` in italics until the line ends, then shows its star. Prose does
+that far less often than it closes a span, and scrollback never sees it. The
+committer withholds on the raw source (`has_open_inline`), as before, and a
+line that has ended renders as CommonMark reads it, in the strip as in
+scrollback. A trailing `\r` is the first half of a line's ending, so the line
+it closes counts as ended.
+
+A table row gets the same in its last cell, the one no `|` has closed yet
+(`ui::inline::preview_growing_in_row`), so a forming grid never fits a column
+to a marker. At most eight nested openers are closed, so a line of nothing
+but `**` can't build a tree a node deep for each. The Ctrl+O pager, open on a
+reply still streaming, shows its last line as written.
+
 ### Scrollback and the strip share one frontier
 
 The strip previews **exactly the rows `commit` is withholding** from scrollback:
@@ -749,9 +835,10 @@ sequence `committed` indexes. That one shared frontier is the whole contract —
 `committed ++ preview == assistant_lines(prefix)` at every instant, so the reply
 is always fully on screen, split between scrollback and the strip, with nothing
 shown twice. The line still growing is rendered the way the strip renders it,
-which never draws what its finished form won't: a bare URL running to its end
-carries no target yet, and a link whose target is still arriving reads as its
-label, or a link with no label as its address so far
+which never draws what its finished form won't: a marker still open is closed
+where the text stands (*A marker still open*, above), a bare URL running to
+its end carries no target yet, and a link whose target is still arriving
+reads as its label, or a link with no label as its address so far
 (`docs/rendering/links.md` *A URL still forming*, *A link still forming*). The streaming tests hold the screen to that render of the reply so
 far (`ui::tests::reply_so_far`).
 

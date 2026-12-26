@@ -440,11 +440,11 @@ same way, keeping what was typed over the placeholder.
 Keys: ↑/↓ move, **wrapping at the ends** (the shared `wrap_step` grammar);
 PageUp/PageDown/Home/End jump (clamping); printable keys filter (Backspace
 pops, a keystroke reseats the highlight on the first match); **Enter or
-Space chooses and closes** (so a space never reaches the search — one word
-per query); Esc clears the query first, then closes; Ctrl+C closes. The
-picker owns every key while open (routed at the top of `App::on_key`,
-before the composer's global Ctrl+C/Ctrl+O), pastes are swallowed (nothing
-anyone pastes is a theme name), and the running cell's `(ctrl+b to run in
+Space chooses and closes** (so a space can't be typed into the search);
+Esc clears the query first, then closes; Ctrl+C closes. The picker owns
+every key while open (routed at the top of `App::on_key`, before the
+composer's global Ctrl+C/Ctrl+O), a paste goes into the search
+(`docs/input/paste.md`), and the running cell's `(ctrl+b to run in
 background)` hint is blanked while it is open (`App::background_hint_elapsed`, the
 rule every composer-replacing picker follows). It works **mid-turn** like
 `/mascot`: it only replaces the composer, the streaming strip keeps its rows

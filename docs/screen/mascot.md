@@ -178,7 +178,7 @@ every menu follows); PageUp/PageDown/Home/End jump (clamping); printable
 keys filter (Backspace pops); **Enter or Space chooses and closes**; Esc
 clears the query first, then closes; Ctrl+C closes. The picker owns every key while open (routed at
 the top of `App::on_key`, before the composer's global Ctrl+C/Ctrl+O), and
-pastes are swallowed (nothing anyone pastes is a mascot name). It works
+a paste goes into the search (`docs/input/paste.md`). It works
 **mid-turn** like `/settings` — it only replaces the composer, and the
 streaming strip keeps its rows above it.
 

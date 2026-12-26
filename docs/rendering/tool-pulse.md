@@ -113,6 +113,40 @@ One clock, deliberately, rather than each bullet on its own timer:
 reading, and stamping it implicitly would let a stray `default()` silently
 restart every blink mid-session.
 
+What a bullet reads is not that clock itself but its **blink**:
+`App::blink()`, the clock since the cycle last started over
+(`App::restart_blink`), which is the next section's.
+
+## A cell opens lit
+
+The clock runs from the start of the loop, so a cell used to open wherever in
+the cycle it happened to be. A tool that answers in a tenth of a second was
+as likely as not on screen without its bullet for the whole of it, and through
+a fast turn the dots came and went at random: a cell appeared as an indented
+line of text, or flashed its dot for one frame. The blink is there to say
+"still going", which is worth nothing to a call that has already finished.
+
+So the cycle starts over, lit, on the frame a cell opens. `ui::BulletBlink`
+hashes what is blinking — which conversation is on screen, how many cells it
+has committed, whether a call runs, how many `write`s are being generated,
+whether a thought is open, the live agents, a loading prompt, a recap — and
+`settle`, called once a frame after the clock is injected and before anything
+is drawn, restarts the blink when that changes. A cell is told from the one
+before it by the length of the history it will join, so two identical calls in
+a row are two cells.
+
+- **All of them restart together**, so cells that are up at once still blink in
+  step.
+- **What streams under a cell never restarts it**: a command's output, a
+  counter, the next line of a thought. A bullet that restarted on each of
+  those would never go out.
+- **The collapsed group is one cell** from its first call to its last
+  (`docs/tools/tool-groups.md`), told by where its first record landed. The
+  calls joining it change its words, never its rhythm.
+
+A call that lasts under half a second is therefore lit from its first frame
+to its last, and one that runs longer blinks exactly as it did.
+
 ## Which bullets blink
 
 Every live `●` that means "running", through the one `bullet_span`:
@@ -178,6 +212,10 @@ its own value and the two simply parted ways.
   injected phase, and moving `App::set_pulse` half a period visibly blanks the
   painted cell while the header text stays where it was.
 - `ui/tests/agent.rs` — the live agent group's bullet blinks on the same clock.
+- `ui/tests/blink.rs` — a call, each call of a batch, two identical calls in a
+  row, a thought, a `write` being generated and a viewed agent's call each open
+  lit whatever the clock read; the calls joining a group keep its rhythm; and
+  the frame the draw tick books lands on the restarted cycle's edge.
 - `ui/tests/reasoning.rs` — the live `● Thinking…` bullet blinks, the committed
   one never does.
 - `smoke.sh` Phase 57 — in a real terminal, a batch's running cell is sampled

@@ -47,6 +47,25 @@ tmux paste-buffer -p -t "$S23"
 model_paste="$(wait_pane 2.5 "$S23" -F "openai/gpt-4o-mini")" # up to ~2.5s for the filter row to redraw
 echo "==== captured pane (bracketed paste into the /model search) ===="
 printf '%s\n' "$model_paste"
+
+# A page with nothing to type into swallows a paste (docs/input/paste.md *Where
+# a paste goes*): under /hooks it used to land in the draft behind the page,
+# out of sight, and go out with the next message. The box is back once a row
+# opens on its `❯`: a page's own marker is indented.
+tmux send-keys -t "$S23" C-c
+wait_pane 2.5 "$S23" -E '^❯' >/dev/null
+tmux send-keys -t "$S23" -l "/hooks"
+sleep 0.3
+tmux send-keys -t "$S23" Enter
+hooks_open="$(wait_pane 2.5 "$S23" -F "PreToolUse")"
+tmux set-buffer -- "stray paste"
+tmux paste-buffer -p -t "$S23"
+tmux send-keys -t "$S23" Escape
+wait_pane 2.5 "$S23" -E '^❯' >/dev/null
+tmux send-keys -t "$S23" -l "typed after"
+hooks_paste="$(wait_pane 2.5 "$S23" -F "typed after")"
+echo "==== captured pane (a paste under /hooks, then typing) ===="
+printf '%s\n' "$hooks_paste"
 tmux kill-session -t "$S23" 2>/dev/null
 
 # Phase 26: a large bracketed paste collapses to the "[Pasted Content N chars]"
@@ -60,3 +79,7 @@ expect_lacks "$paste_backspaced" -F "[Pasted Content" "one Backspace did not rem
 # (docs/llm/llm.md) — it used to be swallowed, so nothing happened at all.
 expect_has "$model_paste" -F "openai/gpt-4o-mini" "a bracketed paste into the /model search never reached the filter (swallowed paste regressed)"
 expect_has "$model_paste" -F "No provider set up yet" "the /model picker was not open when the paste landed (the phase tested nothing)"
+# … and one under a page with no field reaches nothing.
+expect_has "$hooks_open" -F "PreToolUse" "the /hooks menu was not open when the paste landed (the phase tested nothing)"
+expect_has "$hooks_paste" -E '^❯ typed after' "the draft behind /hooks holds more than what was typed after it"
+expect_lacks "$hooks_paste" -F "stray paste" "a paste under /hooks landed in the hidden draft"

@@ -28,9 +28,11 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | --- | --- |
 | `src/env_paths.rs` | The path-valued environment variables, read through `var`: a relative one against the directory the run started in, which `anchor` pins after `-C`, so a `/worktree` switch moves none of them (`docs/sessions/worktree.md`). |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
+| `src/columns.rs` | `cols`, the terminal columns a string is painted into, and `expand_tabs`, a tab as it is drawn (`docs/rendering/table-streaming.md` *What is measured is what is painted*). |
 | `src/goal.rs` | The conversation goal, its status, usage and continuation prompt (`docs/slash-commands/goal.md`). |
 | `src/llm/device.rs` | Shared OAuth device-code grant, secure links, polling and cancellation for xAI and Meta Muse (`docs/providers/xai.md`, `docs/providers/meta.md`). |
 | `src/llm/goal.rs` | The main agent's goal tool definitions and requests to the session (`docs/slash-commands/goal.md`). |
+| `src/term/` | The inline viewport's parts: `anchor` (the banner while its mascot moves, `docs/screen/mascot-animation.md`), `moves` (the rows a frame has the terminal shift, and what they show after it, `docs/architecture/flicker.md`), `output` (a frame in one write, `docs/performance/input-latency.md`), `query` (the startup read, `docs/rendering/images.md`). |
 | `src/terminal_title.rs` | Terminal title modes, safe project and thread labels, and the save, update and restore escapes (`docs/screen/terminal-title.md`). |
 | `src/terminal_title/tests.rs` | Title text, control filtering, mode changes and exact escape bytes (`docs/screen/terminal-title.md`). |
 | `src/thread_title.rs` | The thread title's pure core: the request's window and escaping, the prompt, the lenient parse of `{"title": …}`, the cleaning an answer and a restored title go through, and `same_title` (`docs/screen/thread-title.md`). |
@@ -59,7 +61,7 @@ widened for the split.
 | `status.rs` | `TurnStatus`, `TurnSummary`, `TokenArrow`, `RetryInfo` and the token tally the spinner line renders. |
 | `action.rs` | `Action`: what a key press asks the loop to do. |
 | `keys.rs` | `on_key` (dispatch by `View`) and the conversation view's key map. |
-| `composer.rs` | Paste placeholders, Ctrl+V image attachments, the `!` shell mode, the draft an open modal keeps. |
+| `composer.rs` | Where a paste goes and its placeholders (`docs/input/paste.md`), Ctrl+V image attachments, the `!` shell mode, the draft an open modal keeps. |
 | `commands.rs` | The `COMMANDS` registry, the rows of the skills a user may start (`docs/input/slash-skills.md`) and of MCP servers' prompts, the `/token` filter, running the highlighted command and `/goal` argument completion. |
 | `file_picker.rs` | The `@` picker's query round-trip and path insertion. |
 | `goal.rs` | `/goal` commands, the editor, confirmations, accounting and turn decisions (`docs/slash-commands/goal.md`). |
@@ -166,6 +168,8 @@ widened for the split.
 | `open_elsewhere_view.rs` | The open-elsewhere notice's framed page (the `🔒` title with `r to retry` flush right, the message, the key hint) and its shed ladder, so it never flows (`docs/sessions/session-lock.md`). |
 | `view_flow.rs` | The bottom anchor and the scrollback flow for a framed page taller than its region (`docs/architecture/view-flow.md`). |
 | `live.rs` | `render_live` — the streaming strip, the box, the band; the box's top-rule label, an agent view's name or the conversation's title (`composer_rule_label`, `docs/screen/thread-title.md`). |
+| `strip_floor.rs` | `StripFloor` — how tall the strip stood on the last frame, and so the rows it keeps open while a turn runs so the composer never rises (`docs/architecture/slow-stream.md`). |
+| `blink.rs` | `BulletBlink` — which live cells were blinking on the last frame, and so when the blink starts over, lit, for one that has just opened (`docs/rendering/tool-pulse.md`). |
 | `animation.rs` | `animation_frame_in` — when the live region next changes with the clock alone, the frame the draw tick re-arms: the status cadence, a bullet's blink edge, a counter's next turn, a list's age reading older, or none for a still screen (`docs/performance/idle-cpu.md`). |
 | `transcript.rs` | The Ctrl+O overlay and `TranscriptCache`: the transcript's entries, the header pinned over a window inside a cell, and the chrome both overlays share (`overlay_header`, `view_title`; `docs/rendering/transcript-navigation.md`); `SessionTranscript`, a saved session's transcript for the `/resume` preview (`docs/sessions/resume.md`). |
 | `cached_lines.rs` | Compact storage for the transcript's already-rendered rows — one text slab, interned styles (`docs/rendering/tool-view-performance.md`). |
@@ -197,7 +201,7 @@ opening the viewport, running the loop — and everything else lives here:
 |--------|-------|
 | `mod.rs` | The `Session` struct and `StatusClocks` — the loop's state. |
 | `event_loop.rs` | `run`: a session after another, one more for each `/worktree` switch (`docs/sessions/worktree.md`); `drive`: the `select!` over every source that wakes the loop — input first, then a due frame, then one event off any data channel (`next_wake`) — one handler call per branch (`docs/performance/input-latency.md`). |
-| `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/archive` (`docs/sessions/archive.md`), `/copy`, the resize and paste routing. |
+| `actions.rs` | The `Action` dispatch — one arm per key-press outcome — plus `Flow`, `/clear`, `/archive` (`docs/sessions/archive.md`), `/copy`, the resize routing and what a paste asks of the boundary. |
 | `turn.rs` | Turn lifecycle including `start_turn`, `run_mcp_prompt`, `run_shell`, background and goal follow-ups, `/compact`, `dispatch_after_turn` and `abandon_inflight`. |
 | `terminal_title.rs` | Writing a changed title between frames and restoring the terminal title at shutdown (`docs/screen/terminal-title.md`). |
 | `thread_title.rs` | The thread title at the boundary: asking the backend beside each user message, cancelling the request a newer one replaces, applying the answer off its own channel, and handing the title to the rollout with every sync (`sync_rollout`, `docs/screen/thread-title.md`). |
@@ -437,8 +441,9 @@ Born as a directory too: two questions over one tokenizer
 — none were scattered to the module that uses them. Retheme or re-size there, as
 before; the other modules `use super::theme::*`.
 
-**All width math still goes through `cols`.** It lives in `ui/wrap.rs` now, and
-the modules that measure import it explicitly.
+**All width math still goes through `cols`.** It lives in `src/columns.rs`, which
+the composer's textarea measures by too, and the `ui` modules import it from
+`ui/wrap.rs` explicitly.
 
 ## The facade
 

@@ -278,6 +278,7 @@ there when `/worktree` moves the session to another checkout.
 | `ALTER_ZERO_HYPERLINKS=0` | Don't make links clickable |
 | `ALTER_ZERO_LINK_TARGETS` | `show` to always print link addresses, `hide` to show only their labels |
 | `ALTER_ZERO_DISABLE_KEYBOARD_ENHANCEMENT=1` | Don't ask the terminal to report Shift+Enter; use it if keys misbehave |
+| `ALTER_ZERO_SCROLL_MARGINS` | `0` to scroll the whole screen for every new line, for a terminal whose scrollback is missing some; `1` to keep the input box still in Zellij too |
 
 Alter Zero also follows `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and
 `NO_PROXY` for its network requests, `SSL_CERT_FILE` for extra certificates,

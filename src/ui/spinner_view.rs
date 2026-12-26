@@ -235,7 +235,7 @@ pub(super) fn spinner_view_lines(app: &App, width: u16, height: u16) -> Vec<Line
     let elapsed = app.spinner_preview_elapsed();
     let first_verb = app.first_status_verb();
     let header = picker_header(SPINNER_TITLE, SPINNER_SUBTITLE, width);
-    let search = search_line(&picker.query);
+    let search = search_line(&picker.query, width);
     let hint = model_placeholder_row(SPINNER_HINT, model_meta_color(), width);
     let tail = std::slice::from_ref(&hint);
     let page = |mut body: Vec<Line<'static>>| {

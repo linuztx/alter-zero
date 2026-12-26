@@ -379,6 +379,10 @@ pub struct App {
     /// [`set_stream_preview_rows`]: App::set_stream_preview_rows
     /// [`set_status_times`]: App::set_status_times
     stream_preview_rows: u16,
+    /// The rows the strip's preview slot keeps open whatever it shows, so the
+    /// composer under it never rises mid-turn — injected each frame by
+    /// `ui::StripFloor` (`docs/architecture/slow-stream.md`).
+    strip_floor: u16,
     /// The live tool calls of the current turn, front-first: the front is the
     /// running (status [`ToolStatus::Running`]) or about-to-run call, and any
     /// calls behind it are [`ToolStatus::Waiting`] siblings of a **parallel
@@ -1068,6 +1072,9 @@ pub struct App {
     /// live region's running bullets blink against it, in unison, and nothing
     /// ever displays it. See `docs/rendering/tool-pulse.md`.
     pulse: Duration,
+    /// The [`pulse`](Self::pulse) reading the bullets' blink last started
+    /// over at ([`restart_blink`](App::restart_blink)).
+    blink_since: Duration,
     /// The subagent roster (`docs/agents/agent-tool.md`): one [`AgentRun`] per
     /// launched agent, created at its [`StreamEvent::AgentBatch`]
     /// announcement and updated from the dedicated agent channel

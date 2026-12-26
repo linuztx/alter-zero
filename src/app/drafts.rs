@@ -653,6 +653,13 @@ impl ToolDrafts {
         self.generating.iter().filter(|draft| draft.is_previewed())
     }
 
+    /// The round's first call still being generated, previewed or not: the
+    /// one that runs ahead of every other.
+    #[must_use]
+    pub fn first(&self) -> Option<&ToolDraft> {
+        self.generating.first()
+    }
+
     /// The previewed calls the queue holds, front first: the k-th queued
     /// previewed cell's draft is the k-th.
     pub fn queued(&self) -> impl Iterator<Item = &ToolDraft> {

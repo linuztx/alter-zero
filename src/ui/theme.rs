@@ -55,6 +55,13 @@ pub(super) const BULLET_WIDTH: u16 = 2;
 /// (`layout::text_field_width`, `docs/input/textarea.md`).
 pub(super) const CURSOR_COLUMN: u16 = 1;
 
+/// The column every text field leaves empty past the caret's own
+/// ([`CURSOR_COLUMN`]), so the caret is never in the terminal's last one: a
+/// draft that filled the box read as text run into the window's edge, with
+/// its caret still on the row though nothing more fits there
+/// (`docs/input/textarea.md`).
+pub(super) const FIELD_EDGE: u16 = 1;
+
 // --- Assistant markdown rendering (fenced code blocks + ATX headings;
 // `docs/rendering/markdown.md`). Code sits under the bullet (no gutter, no language
 // label), rendered VERBATIM (indentation preserved, no word-wrap) — the fix
@@ -69,7 +76,7 @@ pub(super) const CURSOR_COLUMN: u16 = 1;
 /// collapse flush-left). A fixed substitution — not tab-stop alignment — keeps
 /// it simple and prefix-stable, matching codex's `expand_tabs`. Copy is
 /// unaffected: `/copy` reads the raw message text, not the rendered rows.
-pub(super) const CODE_TAB_WIDTH: usize = 4;
+pub(super) const CODE_TAB_WIDTH: usize = crate::columns::TAB_COLS;
 
 /// A markdown thematic break (`---` / `***` / `___`) renders as this em-dash rule,
 /// a direct port of codex's `Event::Rule` (`Line::from("———")` — three U+2014 EM
@@ -2884,7 +2891,7 @@ pub(super) const REVIEW_CAPPED_DETAIL_ROWS: usize = 3;
 /// The list page's title + hint.
 pub(super) const MCP_TITLE: &str = "Manage MCP servers";
 pub(super) const MCP_LIST_HINT: &str = "↑/↓ to navigate · Enter to confirm · Esc to cancel";
-pub(super) const MCP_SERVER_HINT: &str = "↑/↓ to navigate · Enter to select · Esc to back";
+pub(super) const MCP_SERVER_HINT: &str = "↑/↓ to navigate · Enter to select · Esc to go back";
 /// The empty list names both config files — "why isn't my server here?" is
 /// its only question (the skills empty-state posture).
 pub(super) const MCP_NONE_FOUND: &str = "No MCP servers configured. Add one at:";
@@ -4334,7 +4341,8 @@ pub(super) const PERMISSION_TAIL_ROWS: u16 = 3;
 /// its tail, but a *pathological* one (kilobytes on a line) must not stack
 /// the option block taller than the terminal and push `3. No` and the hints
 /// off the bottom (the region clamps to the screen and paints top-down).
-/// Four ~100-column rows show any realistic command whole.
+/// Four ~100-column rows show any realistic command whole — and any path or
+/// file name, which wrap under the same cap.
 pub(super) const PERMISSION_OPTION_MAX_ROWS: usize = 4;
 
 /// The body rows a permission prompt is guaranteed even when a big parallel

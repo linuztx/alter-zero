@@ -206,6 +206,13 @@ doing on that path — so an exit never leaves a torn box behind. The tmux
 ordering bug the old clear stepped around ("a full clear immediately followed
 by a scroll spills garbage to scrollback") is moot with no full clear at all.
 
+That left every committed line repainting the whole region, 1.6 KB of it, a
+row from where it had just been. It no longer does: the terminal moves the
+rows itself and the box is not written at all
+(`docs/architecture/flicker.md` *The box is never rewritten*). What this
+section describes is the path a frame takes where the terminal can't, and the
+rows below the region are blanked by the same rule on both.
+
 Phase 15's liveness self-check moved with it: it used to fail on a recording
 with no clears, as proof the meter had seen the commit path; it now fails on
 one with no synchronized frames, and Phase 121 pins `clears=0` as the design.
@@ -222,8 +229,9 @@ amount only the layout knows), so `StreamRender` keeps a **floor**: the
 height of the last preview, lowered by every row `commit` moves to
 scrollback, and `preview` pads its rows with blank ones up to it — the
 rows the next content will land on. The closer's case keeps the slot and
-its gap; the opener's case keeps the row the `` `` `` prose held a token
-earlier; the table's case keeps the wrapped header's rows until its data
+its gap; the opener's case kept the row the `` `` `` prose held a token
+earlier (that prose is no longer drawn, `docs/rendering/markdown.md` *A marker
+still open*); the table's case keeps the wrapped header's rows until its data
 rows fill them. The padding is geometry, not content: the next content
 takes those rows rather than stacking under them, the tail-follow cap
 spends its rows on content first, the bullet-home case is untouched (a
@@ -262,6 +270,63 @@ half-parsed — the screen scrolled, the region not yet repainted, the old
 footer a row up — and a real hop lasts a token where a torn frame lasts
 microseconds.
 
+## The strip never gives the composer's rows back
+
+The rule above holds inside one streamed reply. A turn is more than one: a
+thought, a sentence, a round of calls, another sentence. What is live in the
+strip settles **shorter than it ran**, and each time it does the region loses
+rows that never moved to scrollback. A thinking block of four rows commits
+one line and its spacer, so the composer rose three rows; the next words or
+the next call took them back, and it dropped again. Recorded from a turn that
+thinks, says a line and runs a tool, over and over, the way a model narrates
+its steps, with the thinking shown:
+
+| step | the composer | how long it stayed there |
+| --- | --- | --- |
+| the thought settles | 3 rows up | 25 ms |
+| the reply's first words | 3 rows down | until the next thought |
+
+Once a step, at whatever pace the model works. On a fast one it is a frame or
+two, which is a flicker of the whole box, its rules and the footer; on a slow
+one the box sits up there until the model has something to say. A lost
+connection's row, a queued call resolving into fewer rows than it waited in
+and a group's cell losing its hint did it too.
+
+So the invariant covers the turn: **while a turn runs, the composer never
+rises.** `ui::StripFloor` keeps how tall the strip stood on the last painted
+frame. Each frame, once the reply's preview has said its height and before
+anything is sized, the boundary calls `settle` with the rows waiting to
+commit: the strip must stay as tall as it was less what moves to scrollback,
+and the difference becomes `App::strip_floor`, the fewest rows
+`ui::preview_rows` may reserve. `ui::live::preview_lines` draws the rows it
+has and blank ones under them.
+
+- **They are held above the status line**, in the preview slot, so the status
+  line stands still with the box, and what comes next lands on them rather
+  than stacking under them. At most they are the last cell's rows, for as long
+  as the model takes to start the next one.
+- **One row to hold costs two.** The slot comes with its gap, so a strip one
+  row short opens the slot and steps down by one. Down is what a growing
+  region does anyway; the box never steps up.
+- **The rows above the box that come and go on their own aren't counted.** A
+  toast and a queued message sit straight above the composer, under the
+  status line, and leave when their time or their turn comes. Holding rows
+  for them would keep a hole where the user has just watched something go.
+- **It lets go** when the turn ends (the region is reseated under the turn's
+  last rows, `term::set_view_height`), under a modal, which paints no strip,
+  and on every purge rebuild (`StripFloor::restart`), whose box has no last
+  place to keep. Between turns it is always 0.
+- **A short terminal comes first.** The held rows are part of what
+  `ui::fitted_preview_rows` clamps, so they are the first to go when the
+  region has no room, and they never flow into scrollback: they are not
+  content (`docs/architecture/strip-flow.md`).
+
+It is one number about the frame, not about any cell, which is why it is not
+in the cells: each builder knows how tall it is, and none knows what stood in
+the strip before it or what has committed since. `StreamRender` keeps its own
+floor for the same reason one level down, where only it knows what it
+answered a token ago.
+
 ## What stays as it was, and why
 
 - **Every frame hides and re-shows the cursor.** 2 184 hides in the run. The
@@ -269,14 +334,14 @@ microseconds.
   scroll (`docs/architecture/flicker.md`); the frames it brackets are tiny (under 300
   bytes, never split across a pty read), so a terminal without synchronized
   output cannot present the hidden state in practice.
-- **A commit repaints the region in full** (`prev` is dropped, since the
-  rows moved). The region's rows at its new position never overlap its old
-  ones, so there is no diff to take; 1.6 KB a committed line is the cost.
-- **The partial states themselves** — a `**` shown literal until it closes, a
-  `##` styled as its level settles, a header row shown as prose until the
-  delimiter confirms it — are the strip's, never scrollback's, and they are
-  what any streaming renderer shows at a slow pace. Hiding them would mean
-  showing nothing for the line, which is worse.
+- **Some partial states** — a `##` styled as its level settles, a header row
+  shown as prose until the delimiter confirms it, a `[label]` in its brackets
+  until its `(` arrives — are the strip's, never scrollback's: what the text
+  is so far, with nothing yet to say it will be anything else. A marker is
+  not one of them any more. A `**` or a backtick used to be drawn too, on the
+  reasoning that hiding it would mean showing nothing for the line; it only
+  means showing the line without it, which is what the finished line does
+  (`docs/rendering/markdown.md` *A marker still open*).
 
 ## Testing
 
@@ -297,13 +362,20 @@ microseconds.
   `the_strip_never_shrinks_between_two_tokens_without_a_commit` (two
   fenced blocks between paragraphs and a two-row table, every prefix,
   three widths) and `a_fence_line_previews_one_blank_placeholder_row` (the
-  closer's one blank row, the opener's break-plus-placeholder, the next
+  closer's one blank row, the opener keeping the row the strip had, the next
   line replacing it, the bullet home untouched);
   `a_forming_table_of_labelled_links_never_pads_the_strip` and
   `a_labelled_link_still_forming_never_pads_the_strip` (no padding row while
   a link's target streams, in a table or in prose).
 - `ui::tests::stream_stress`: the two tour tests above, and the no-shrink
   invariant inside `assert_stream_matches_batch` over the fuzz corpus.
+- `ui::tests::strip_floor`: a turn driven a frame at a time in the boundary's
+  order (an event, the commit, the preview, `settle`, the geometry): each way
+  a cell settles shorter, the row held above a single one, what lets go, and
+  `no_turn_ever_lifts_the_composer`, four hundred random turns of thoughts,
+  replies, calls and batches.
+  `held_rows_never_squeeze_or_flow_a_short_terminal` walks the heights.
 - `scripts/smoke.sh` Phase 121: the three watches, the settled transcript,
   the narrow session; Phase 15: the synchronized-update rule, its liveness
-  check on the frames.
+  check on the frames; Phase 208: the box never rises while a turn runs
+  (`docs/architecture/flicker.md` *Testing*).

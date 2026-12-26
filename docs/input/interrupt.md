@@ -105,7 +105,9 @@ pub enum InterruptedTurn {
 ```
 
 `interrupt_turn(elapsed_secs)` — the turn's wall clock comes from the
-boundary, like `end_turn`'s — takes the partial buffer first, then branches:
+boundary, like `end_turn`'s — takes the partial buffer first (whitespace alone
+is no partial reply: nothing of it was on screen, `docs/rendering/markdown.md`
+*A reply that is still blank*), then branches:
 
 **Undo path** — `partial.is_none() && current_tool.is_none() && queued.is_empty()
 && steered.is_empty() && !steered_this_turn` (nothing was produced, nothing
@@ -135,7 +137,7 @@ Then:
 
 **Keep path** — something streamed (or a queue is waiting):
 
-- Keeps any non-empty partial as a normal `Role::Assistant` history message
+- Keeps a partial reply as a normal `Role::Assistant` history message
   (codex keeps partial output).
 - **Every call in flight** is resolved as `ToolStatus::Failed` with output
   `INTERRUPT_TOOL_OUTPUT` (`"Interrupted by user"`) via the existing

@@ -51,7 +51,7 @@ pub fn animation_frame_in(app: &App) -> Option<Duration> {
     if strip_has_status(app) || app.highlighted_spinner().is_some() {
         return Some(STATUS_FRAME_INTERVAL);
     }
-    let blink = strip_blinks(app).then(|| tool_pulse_edge_in(app.pulse()));
+    let blink = strip_blinks(app).then(|| tool_pulse_edge_in(app.blink()));
     [
         blink,
         command_tick_in(app),
@@ -75,7 +75,7 @@ fn permission_frame_in(app: &App) -> Option<Duration> {
     if app.viewed_agent().is_some() {
         return None;
     }
-    let blink = live_agent_group_shown(app).then(|| tool_pulse_edge_in(app.pulse()));
+    let blink = live_agent_group_shown(app).then(|| tool_pulse_edge_in(app.blink()));
     let step = app.group_hint_step_in(false, app.pulse());
     blink.into_iter().chain(step).min()
 }

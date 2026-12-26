@@ -77,7 +77,6 @@ impl Session<'_> {
                 // (docs/tools/tool-groups.md).
                 self.close_tool_group(committing, width);
                 self.flush_segment(committing, width);
-                self.render.reset();
                 self.app.start_agent_group(background, &agents);
                 // The delayed Ctrl+B hint clock — a foreground group can be moved
                 // to the background like a running command (docs/tools/background.md).
@@ -110,17 +109,18 @@ impl Session<'_> {
                 self.app.push_chunk(&chunk);
                 // A reply that says something ends the open collapsed group
                 // — its line lands above the reply's first row. Whitespace
-                // records nothing, so it ends nothing (docs/tools/tool-groups.md).
+                // records nothing, so it ends nothing (docs/tools/tool-groups.md)
+                // and no row of it is due yet.
                 if self
                     .app
                     .streaming_text()
-                    .is_some_and(|text| !text.trim().is_empty())
+                    .is_some_and(|text| !text.trim_start().is_empty())
                 {
                     self.close_tool_group(committing, width);
-                }
-                if committing && let Some(text) = self.app.streaming_text() {
-                    let lines = self.render.commit(text, width);
-                    self.term.insert_before(lines);
+                    if committing && let Some(text) = self.app.streaming_text() {
+                        let lines = self.render.commit(text, width);
+                        self.term.insert_before(lines);
+                    }
                 }
                 false
             }
@@ -141,7 +141,6 @@ impl Session<'_> {
                 // ToolStart flips its front `Waiting` to `Running`. See
                 // `docs/tools/parallel-tools.md`.
                 self.flush_segment(committing, width);
-                self.render.reset();
                 self.app.start_tool_batch(&items);
                 // A batch led by a call that is no member closes the open
                 // group; one led by a read, a command, a session step or an
@@ -164,7 +163,6 @@ impl Session<'_> {
                 // `start_tool` flips the front `Waiting` to `Running`; a lone
                 // call (dummy/shell, no batch) pushes a fresh running call.
                 self.flush_segment(committing, width);
-                self.render.reset();
                 self.app.start_tool(&name, &args, arguments.as_deref());
                 // A call that is no member closes the open group before it
                 // runs, so the group's line sits above its cell
@@ -281,7 +279,6 @@ impl Session<'_> {
                 // scrollback commit** — the call has no cell; the checklist
                 // under the status line is its whole display.
                 self.flush_segment(committing, width);
-                self.render.reset();
                 self.app
                     .record_task_call(&name, &args, &arguments, &output, ok, tasks);
                 false
@@ -330,7 +327,6 @@ impl Session<'_> {
                     }
                 } else {
                     self.flush_segment(committing, width);
-                    self.render.reset();
                     self.commit_hook_note(&label, &text, report, committing, width);
                 }
                 false
@@ -349,7 +345,6 @@ impl Session<'_> {
                 // the open collapsed group (docs/tools/tool-groups.md).
                 self.flush_segment(committing, width);
                 self.close_tool_group(committing, width);
-                self.render.reset();
                 self.app.deliver_steered(&text);
                 if committing {
                     // The strip loses the pending row as the bubble lands, so
@@ -384,7 +379,6 @@ impl Session<'_> {
                 // it (the HookNote rule).
                 if !self.app.is_compacting() {
                     self.flush_segment(committing, width);
-                    self.render.reset();
                     self.settle_delivered_notice(seq);
                 }
                 false
@@ -458,7 +452,6 @@ impl Session<'_> {
                     // only ever opens a phase holding a reasoning delta
                     // (`llm::backend`).
                     self.flush_segment(committing, width);
-                    self.render.reset();
                     self.app.begin_reasoning();
                 }
                 false
@@ -484,12 +477,12 @@ impl Session<'_> {
                 // the blank spacer the committed cell will keep.
                 if self.app.push_tool_call_fragment(&piece) {
                     self.flush_segment(committing, width);
-                    self.render.reset();
                 }
                 // A `write` is no read — but one into the scratchpad is part
                 // of the group (docs/tools/tool-groups.md *Scratchpad edits*), so
                 // the group closes above the write's cell only once its path
-                // says it writes somewhere else.
+                // says it writes somewhere else, and only when no call of its
+                // round runs ahead of it.
                 if self.app.draft_ends_group() {
                     self.close_tool_group(committing, width);
                 }
@@ -759,7 +752,6 @@ impl Session<'_> {
         // answers). It stays because this is also the settle point for an
         // Esc/error mid-phase, and for a phase whose block never showed.
         self.flush_segment(committing, width);
-        self.render.reset();
         let Some(reasoning) = self.app.finish_reasoning(secs) else {
             return;
         };
@@ -784,6 +776,12 @@ impl Session<'_> {
     /// (it records history); only the commit is view-gated. A no-op when the
     /// buffer is already empty — which is the common case for a batched call,
     /// whose batch event flushed first.
+    ///
+    /// The renderer starts over with every flush, whether or not anything was
+    /// committed: its byte offsets count into the buffer just taken, and a
+    /// blank run or a page over the conversation takes one without a commit.
+    /// Kept, they are wrong for the text that follows, and in the middle of a
+    /// character they are a panic (`docs/rendering/markdown.md`).
     pub(crate) fn flush_segment(&mut self, committing: bool, width: u16) {
         // Text is no part of an open collapsed group: the group closes
         // before the text is recorded behind it (docs/tools/tool-groups.md).
@@ -800,6 +798,7 @@ impl Session<'_> {
             self.term.insert_before(self.render.finish(&segment, width));
             self.term.insert_before(vec![Line::default()]);
         }
+        self.render.reset();
     }
 }
 

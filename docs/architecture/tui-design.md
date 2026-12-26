@@ -70,6 +70,9 @@ never repainted; only the live region at the bottom is redrawn.
   `ui::menu_rows`, `live::strip_lines`), counted by the builder that paints
   it, so reserved and painted rows agree; the box keeps `LIVE_MIN_HEIGHT` and
   the preview gives way first (`docs/architecture/strip-flow.md`).
+- While a turn runs the strip keeps the rows it has taken (`ui::strip_floor`):
+  what leaves it leaves blanks; the box goes down, never up
+  (`docs/architecture/slow-stream.md`).
 
 ## Tokens
 
@@ -109,7 +112,7 @@ Reach for the role, then for the accessor a sibling already uses.
   for (`✔` green; its word and `◯` dim). A gauge or bar turns amber, then red
   (`USAGE_WARN_PERCENT`, `USAGE_FULL_PERCENT`).
 - **Only a resolution lands as colour, and only on the bullet.** A running
-  bullet is dim and blinks, in the strip alone, at one width
+  bullet is dim and blinks, opening lit, in the strip alone, at one width
   (`docs/rendering/tool-pulse.md`); a message's text keeps its ink whatever
   its bullet says. A toast's failure is the softened `toast_error_color()`,
   a page's is `error_color()`.
@@ -188,7 +191,11 @@ spinners' dots, bars and stars.
   its word. A row too narrow gives up whole clauses in a fixed order.
 - Assistant markdown wraps with `wrap::wrap_text` (prefix-stable, AGENTS.md
   invariant 2); what a user or a command typed keeps its spaces
-  (`wrap::wrap_output`); a field sizes through `layout::text_field_width`.
+  (`wrap::wrap_output`).
+- **A field keeps its caret in sight**, off the last column
+  (`layout::text_field_width`): one row shows the end being typed
+  (`layout::field_tail`), several scroll (`layout::field_rows`,
+  `docs/input/textarea.md`).
 
 ## Pages
 
@@ -268,11 +275,10 @@ page — is drawn in the composer's place.
   `model_view::picker_page` over `picker_header`, the `❯` search line, the
   window, counter, detail and hint. Typing filters. `/skills`, `/login`'s
   lists and `/logout` are one page (`StatusListPage`). Their search field and
-  `/model`'s suggest what to type and scroll with the caret; they and
-  `/settings` match a row's description too. `/model` aligns dim provider
-  tags four spaces past the longest visible id, narrows that gap before
-  cutting an id in the middle, and keeps its capability facts whole as the
-  window shrinks to three.
+  `/model`'s suggest what to type; they and `/settings` match a row's
+  description too. `/model` aligns dim provider tags four spaces past the
+  longest visible id, narrows that gap before cutting an id in the middle,
+  and keeps its capability facts whole as the window shrinks to three.
   **Terminal title** follows **Thread title** in `/settings`
   (`docs/screen/terminal-title.md`).
 - **Menus** — `/hooks`, `/mcp`, the startup review, `/export`, `/secrets`,
@@ -378,7 +384,7 @@ it.
   meaning: a page passes them on or leaves them inert, never gives them its
   own.
 - A paste follows the keys: a page's field takes it, and a page without one
-  swallows it in its arm of `Session::on_paste`, so it never reaches the
+  swallows it in its arm of `App::on_paste`, so it never reaches the
   hidden draft.
 - The page returns an `Action` for the boundary to run; it starts no work
   itself, and using it mid-turn leaves the turn running.
@@ -390,10 +396,10 @@ sits flush on its output), each opening on its bullet's two columns and
 wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
 - **Messages** (`ui::message_lines`): the user's words as typed on the muted
-  bubble behind `❯`; the reply's markdown behind `●`, a quote in it behind
-  a dim `▎` bar (`docs/rendering/markdown.md`); a system notice behind the
-  accent `●`; a failure behind the red `●`; a `!` command behind the red
-  `!`.
+  bubble behind `❯`; the reply's markdown, once it says something, behind
+  `●`, a quote in it behind a dim `▎` bar (`docs/rendering/markdown.md`); a
+  system notice behind the accent `●`; a failure behind the red `●`; a `!`
+  command behind the red `!`.
 - **Goal cells** (`ui::message_lines`, `docs/slash-commands/goal.md`) use
   the system notice's accent `●` and a bold heading. `Goal set` and
   `Goal updated` hang the literal objective below it in the `⎿`
@@ -478,7 +484,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   row, left out where it would grow the cell or cut its clock
   (`docs/tools/background.md`).
 - The region is never blanked to repaint it: commits ride inside the
-  synchronized frame (`docs/architecture/flicker.md`).
+  synchronized frame and leave the box unwritten
+  (`docs/architecture/flicker.md`).
 
 ## Copy
 
@@ -580,8 +587,8 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
 - Hints: `/skills` and the `/plugins` list join terse words with ` · ` and
   capitalised keys; the permission prompt (`ctrl+e` after `Esc` and `Tab`)
   and the open-elsewhere notice (`r to retry` beside `r retry`) mix two
-  spellings; `MCP_SERVER_HINT` reads `Esc to back`; `/diff` paints its keys
-  in `ai_color()`; ↑/↓'s verb varies (`navigate`, `select`, `move`).
+  spellings; `/diff` paints its keys in `ai_color()`; ↑/↓'s verb varies
+  (`navigate`, `select`, `move`).
 - Respelled consts that should alias: `WORKTREE_MENU_HINT` repeats
   `EXPORT_HINT`, `WORKTREE_ACTIONS_HINT` repeats
   `LOGIN_PROVIDER_HINT`, `WORKTREE_READING_HINT` repeats `USAGE_HINT_CLOSE`.
@@ -596,13 +603,8 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   palette:
   `wrap::legible_on` walks to `Color::Rgb` white or black, and
   `OPEN_ELSEWHERE_MARK` is a colour emoji no theme colours.
-- Pastes reach the hidden draft under `/skills`, `/hooks` and the startup
-  review, which have no `Session::on_paste` arm; `/resume`
-  gives Ctrl+O (density) and Ctrl+T (a preview) meanings of its own.
-- Silent `truncate_cols` cuts in the modals and
-  `ui::menu`; `wrap::ellipsize` keeps a space before its `…`
-  (`live::composer_rule_label` trims it); `+1 lines` and `1 tokens` are
-  reachable.
+- `/resume` gives Ctrl+O (density) and Ctrl+T (a preview) meanings of its
+  own.
 - Seven copies of the frame's block-join loop wait for
   `model_view::framed_page`, four keyed-hint builders for a shared helper.
 - Terse hints outside the confirmations, `/login` and `/logout` cut on a `…`

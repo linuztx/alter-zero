@@ -200,11 +200,9 @@ fn conversation_tail(
     keep_last_rows(lines, max_rows)
 }
 
-/// The last `max_rows` lines of the conversation — i.e. the tail that fits on
-/// screen above the live region. After a width shrink ratatui clears the visible
-/// screen (older lines survive in the terminal's own scrollback), so we only
-/// need to repaint what was on screen; capping at `max_rows` also avoids
-/// re-scrolling content the terminal already kept.
+/// The last `max_rows` lines of the conversation, wrapped at `width`: what a
+/// resumed session opens on, and the finished half of a purge rebuild
+/// ([`repaint_tail`]).
 #[must_use]
 pub fn repaint_lines(
     history: &[HistoryItem],
@@ -216,15 +214,16 @@ pub fn repaint_lines(
     conversation_tail(history, width, max_rows, paths, verbose)
 }
 
-/// The repaint tail for a mid-stream conversation rebuild
-/// (`main.rs::repaint_conversation`): the finished history plus the rows of
-/// the in-flight partial reply that were **already committed** to scrollback
-/// ([`StreamRender::committed_rows`]), re-rendered in place. Repainting from
-/// history alone blanks the partial until its next chunk arrives (the Ctrl+O
-/// disappear-then-flicker bug). The rows still to come are deliberately *not*
-/// included — the caller queues them right after via [`StreamRender::commit`]
-/// (the standard `insert_before` pipeline), so rows that streamed while the
-/// overlay was up reach scrollback exactly once, however many there are.
+/// Everything a purge rebuild writes above the live region: the finished
+/// history, then the rows of the reply in flight that won't change any more.
+///
+/// The purge takes the rows the reply had committed along with the rest of the
+/// scrollback, so `render` writes them again ([`StreamRender::recommit`]) here,
+/// in the frame that rebuilds the screen. Queued for the draw after it instead,
+/// a reply taller than the strip lost its first rows for a frame on every
+/// resize (`docs/architecture/flicker.md`).
+///
+/// The reply's rows are the newest, so the cap takes from the history first.
 #[must_use]
 pub fn repaint_tail(
     history: &[HistoryItem],
@@ -235,11 +234,13 @@ pub fn repaint_tail(
     paths: &PathDisplay,
     verbose: bool,
 ) -> Vec<Line<'static>> {
-    let partial = match streaming.filter(|text| !text.is_empty()) {
-        Some(text) => render.committed_rows(text, width),
-        None => Vec::new(),
+    let partial = match streaming.filter(|text| !text.trim_start().is_empty()) {
+        Some(text) => render.recommit(text, width),
+        None => {
+            render.reset();
+            Vec::new()
+        }
     };
-    // The partial's rows are the newest, so the history keeps what is left.
     let mut lines = conversation_tail(
         history,
         width,

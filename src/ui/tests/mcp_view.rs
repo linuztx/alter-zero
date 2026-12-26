@@ -69,7 +69,7 @@ fn snapshot(name: &str, scope: McpScope, status: McpServerStatus) -> McpServerSn
     }
 }
 
-fn mcp_app() -> App {
+pub(super) fn mcp_app() -> App {
     let mut app = App::new();
     app.open_mcp_menu(vec![
         snapshot("linear", McpScope::Project, McpServerStatus::NeedsAuth),
@@ -417,7 +417,7 @@ fn the_server_page_counts_its_prompts_and_shows_them() {
             "  ❯ 1. args prompt",
             "    2. simple-prompt",
             "",
-            "  ↑/↓ to navigate · Enter to select · Esc to back",
+            "  ↑/↓ to navigate · Enter to select · Esc to go back",
         ]
     );
 }
@@ -751,6 +751,15 @@ fn the_menu_hides_the_cursor_seated_on_the_selection_and_auth_brings_it_back() {
     app.on_key(key(KeyCode::Enter)); // Authenticate
     assert_eq!(app.mcp_menu.as_ref().unwrap().page, McpPage::Auth);
     assert!(crate::ui::cursor_visible(&app));
+}
+
+#[test]
+fn a_long_redirect_url_leaves_its_caret_a_cell() {
+    let mut app = mcp_app();
+    app.on_key(key(KeyCode::Enter)); // linear
+    app.on_key(key(KeyCode::Enter)); // Authenticate
+    app.on_paste(LONG_TEXT);
+    assert_field_ends_at_its_caret("the redirect URL", &app, "-6789");
 }
 
 #[test]
@@ -1486,7 +1495,7 @@ fn a_failed_sign_in_shows_its_whole_reason_and_how_to_retry() {
 // --- the client form (`docs/extensions/mcp.md` *Pre-registered clients*) ---
 
 /// What a sign-in with no client to present asks for.
-fn client_request() -> McpClientRequest {
+pub(super) fn client_request() -> McpClientRequest {
     McpClientRequest {
         issuer: "https://login.example.com".to_string(),
         client_id: None,
@@ -1520,7 +1529,7 @@ fn the_redirect_uri_is_drawn_like_the_issuer_not_in_the_accent() {
 }
 
 /// linear's auth page turned into the client form over `request`.
-fn client_form_app(request: &McpClientRequest) -> App {
+pub(super) fn client_form_app(request: &McpClientRequest) -> App {
     let mut app = mcp_app();
     app.on_key(key(KeyCode::Enter)); // linear
     app.on_key(key(KeyCode::Enter)); // Authenticate
@@ -1990,10 +1999,7 @@ fn the_client_form_caret_ends_the_focused_field() {
     let lines = mcp_view_lines(&app, 40);
     let (row, text) = field_row(&lines, MCP_CLIENT_ID_PROMPT);
     assert!(cols(&text) <= 40, "{text:?}");
-    assert!(
-        text.trim_end().ends_with("googleusercontent.com"),
-        "{text:?}"
-    );
+    assert!(text.trim_end().ends_with("usercontent.com"), "{text:?}");
     let area = Rect::new(0, 0, 40, lines.len() as u16);
     let (x, y) = crate::ui::cursor_position(area, &app);
     assert_eq!(y, row as u16);
@@ -2046,10 +2052,7 @@ fn a_long_field_shows_the_part_around_the_caret() {
     };
     let value_col = 2 + cols(MCP_CLIENT_ID_PROMPT);
     let (text, x) = seat(&app);
-    assert!(
-        text.trim_end().ends_with("googleusercontent.com"),
-        "{text:?}"
-    );
+    assert!(text.trim_end().ends_with("usercontent.com"), "{text:?}");
     assert_eq!(x, cols(text.trim_end()), "the caret ends the shown text");
     app.on_key(key(KeyCode::Home));
     let (text, x) = seat(&app);
@@ -2061,6 +2064,15 @@ fn a_long_field_shows_the_part_around_the_caret() {
     let (again, x) = seat(&app);
     assert_eq!(again, text, "the row holds while the caret moves along it");
     assert_eq!(x, value_col + 3);
+}
+
+/// …and the caret at its end leaves the terminal's last column empty, as the
+/// composer's does.
+#[test]
+fn a_long_field_leaves_the_last_column_empty() {
+    let mut app = client_form_app(&client_request());
+    type_into(&mut app, LONG_TEXT);
+    assert_field_ends_at_its_caret("the client id", &app, "6789");
 }
 
 /// Every framed page is bottom-anchored, so on a terminal too short for the

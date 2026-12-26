@@ -547,7 +547,7 @@ impl App {
     /// `[Pasted Content N chars]` placeholder, expanded back to the real text
     /// when the entry closes. On the option pages a paste is not typing, so
     /// it is swallowed rather than smuggled into the hidden composer.
-    pub fn paste_into_ask(&mut self, pasted: &str) {
+    pub(super) fn paste_into_ask(&mut self, pasted: &str) {
         if self.ask.as_ref().is_some_and(AskPrompt::editing) {
             self.insert_paste_at_cursor(pasted);
         }

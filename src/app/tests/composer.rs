@@ -63,14 +63,19 @@ fn paste_normalises_crlf_newlines() {
 }
 
 #[test]
-fn paste_sanitises_tabs_to_spaces_in_the_composer() {
-    // unicode-width counts '\t' as one column but ratatui renders zero
-    // cells, so a tab in the composer drifts the hardware cursor one
-    // column right of the text. Pastes are the only way a tab can get in
-    // (the Tab key is intercepted); sanitise them to a space.
+fn a_pasted_tab_stays_a_tab() {
+    // Go and a Makefile are indented with them, and what the model reads is
+    // what was pasted: a short paste used to arrive with one space for each,
+    // where a long one kept them. The field draws a tab as columns
+    // (`textarea::tests`), so the caret keeps its place.
     let mut app = App::new();
-    app.on_paste("ab\tcd");
-    assert_eq!(app.input.text(), "ab cd");
+    app.on_paste("build:\n\tgo build ./...");
+    assert_eq!(app.input.text(), "build:\n\tgo build ./...");
+    let action = app.on_key(key(KeyCode::Enter));
+    assert_eq!(
+        action,
+        Action::Submit("build:\n\tgo build ./...".to_string())
+    );
 }
 
 #[test]
@@ -83,8 +88,12 @@ fn paste_sanitises_other_control_characters_too() {
 #[test]
 fn paste_keeps_newlines_while_sanitising() {
     let mut app = App::new();
-    app.on_paste("a\t\nb");
-    assert_eq!(app.input.text(), "a \nb", "'\\n' is the one control kept");
+    app.on_paste("a\u{7f}\nb");
+    assert_eq!(
+        app.input.text(),
+        "a \nb",
+        "a line break is no control to lose"
+    );
 }
 
 #[test]
@@ -958,4 +967,240 @@ fn cancelling_a_search_keeps_the_snapshot_drafts_attachments() {
         "the restored draft's own pair stays backed"
     );
     assert!(app.take_discarded_images().is_empty());
+}
+
+// ===== where a paste goes (docs/input/paste.md) =====
+
+/// Opens a page over an app.
+type OpenPage = fn(&mut App);
+
+/// Every page and modal that owns the keys and has no field for a paste.
+fn pages_without_a_field() -> Vec<(&'static str, OpenPage)> {
+    use crate::ask::{AskOption, AskQuestion, AskRequest};
+    use crate::permission::{PermissionKind, PermissionRequest};
+    use crate::trust::HookIdentity;
+    vec![
+        ("the permission prompt", |app| {
+            app.open_permission(PermissionRequest {
+                id: "p1".into(),
+                kind: PermissionKind::Bash,
+                target: "ls".into(),
+                body: String::new(),
+                detail: None,
+                agent: None,
+                agent_id: None,
+                check_failure: None,
+            });
+        }),
+        ("the question modal", |app| {
+            app.open_ask(AskRequest {
+                id: "ask_0".into(),
+                questions: vec![AskQuestion {
+                    question: "Which one?".into(),
+                    header: "Pick".into(),
+                    options: vec![AskOption {
+                        label: "This".into(),
+                        description: String::new(),
+                        preview: None,
+                    }],
+                    multi_select: false,
+                }],
+            });
+        }),
+        ("the startup review", |app| {
+            app.open_config_review(vec![ReviewPage::new(
+                ReviewKind::Hooks,
+                vec![ReviewSection {
+                    scope: None,
+                    path: "~/.alter-zero/hooks.json".into(),
+                    items: vec![ReviewItem {
+                        key: ReviewKey::Hook {
+                            source: "/home/u/.alter-zero/hooks.json".into(),
+                            identity: HookIdentity {
+                                event: "Stop".into(),
+                                matcher: String::new(),
+                                command: "./a.sh".into(),
+                            },
+                        },
+                        title: "Stop".into(),
+                        detail: vec!["./a.sh".into()],
+                        change: None,
+                        checked: true,
+                    }],
+                }],
+            )]);
+        }),
+        ("the open-elsewhere notice", App::show_open_elsewhere),
+        ("/donate", App::open_donate_picker),
+        ("/sponsor", App::open_sponsor_page),
+        ("/discord", App::open_discord_page),
+        ("/export", App::open_export_picker),
+        ("/archive", App::open_archive_confirm),
+        ("/worktree", |app| {
+            app.open_worktree_page();
+        }),
+        ("/effort", |app| {
+            let low = crate::llm::ThinkingMode::Effort(ReasoningEffort::Low);
+            app.set_thinking(Some((trio_support(), low)));
+            assert!(app.open_effort_picker(), "a thinking model opens the page");
+        }),
+        ("/context", App::open_context_usage),
+        ("/usage", |app| {
+            app.open_usage_page(vec![UsageTarget {
+                provider: "openai".into(),
+                name: "OpenAI".into(),
+                in_use: true,
+                dashboard: None,
+            }]);
+        }),
+        ("/mcp", |app| app.open_mcp_menu(Vec::new())),
+        ("/hooks", |app| {
+            app.open_hooks_menu(crate::hooks::HooksOverview::default(), None, true);
+        }),
+        ("the ↓ manager", App::open_background_view),
+    ]
+}
+
+#[test]
+fn a_page_without_a_field_swallows_a_paste() {
+    // The page owns every key, so it owns a paste: what lands in the draft
+    // behind it is text the user never sees go in, sent with their next
+    // message.
+    for (what, open) in pages_without_a_field() {
+        for pasted in ["stray", "/clear", "!ls", "@src", "$pdf"] {
+            let mut app = App::new();
+            open(&mut app);
+            app.on_paste(pasted);
+            assert_eq!(app.input.text(), "", "{what} let {pasted:?} through");
+            assert!(!app.shell_mode, "{what}: {pasted:?} is no shell command");
+            assert!(
+                app.command_menu.is_none()
+                    && app.file_search.is_none()
+                    && app.skill_picker.is_none(),
+                "{what}: {pasted:?} opened a band behind it"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_paste_with_the_skills_menu_open_joins_its_search() {
+    let mut app = App::new();
+    app.input = TextArea::from_text("the draft");
+    let skill = |name: &str| SkillMetadata {
+        name: name.to_string(),
+        description: String::new(),
+        dir: PathBuf::from("/skills").join(name),
+        path: PathBuf::from("/skills").join(name).join("SKILL.md"),
+        plugin: None,
+        invocation: SkillInvocation::default(),
+    };
+    app.open_skills_menu(
+        vec![skill("commit"), skill("pdf"), skill("pdf-forms")],
+        Default::default(),
+        true,
+        Vec::new(),
+    );
+    app.on_key(key(KeyCode::Down));
+    app.on_paste("  pdf\n");
+    let menu = app.skills_menu.as_ref().expect("still open");
+    assert_eq!(menu.query, "pdf", "one line, without the copy's own edges");
+    assert_eq!(menu.selected, 0, "the highlight re-seats, as on typing");
+    assert_eq!(app.input.text(), "the draft");
+    // Nothing but blanks is no search.
+    app.on_paste(" \n ");
+    assert_eq!(app.skills_menu.as_ref().unwrap().query, "pdf");
+}
+
+/// A picker's search, as `(query, selected)`.
+type Search = fn(&App) -> (&str, usize);
+
+#[test]
+fn a_paste_joins_the_search_of_a_picker_that_takes_space_as_a_key() {
+    let pickers: [(&str, OpenPage, Search); 4] = [
+        ("/settings", App::open_settings, |app| {
+            let picker = app.settings_picker.as_ref().expect("still open");
+            (&picker.query, picker.selected)
+        }),
+        ("/mascot", App::open_mascot_picker, |app| {
+            let picker = app.mascot_picker.as_ref().expect("still open");
+            (&picker.query, picker.selected)
+        }),
+        ("/spinner", App::open_spinner_picker, |app| {
+            let picker = app.spinner_picker.as_ref().expect("still open");
+            (&picker.query, picker.selected)
+        }),
+        ("/theme", App::open_theme_picker, |app| {
+            let picker = app.theme_picker.as_ref().expect("still open");
+            (&picker.query, picker.selected)
+        }),
+    ];
+    for (what, open, search) in pickers {
+        let mut app = App::new();
+        app.input = TextArea::from_text("the draft");
+        open(&mut app);
+        app.on_key(key(KeyCode::Down));
+        app.on_paste("  two\nwords\n");
+        assert_eq!(search(&app), ("two words", 0), "{what}");
+        app.on_paste(" \n ");
+        assert_eq!(search(&app).0, "two words", "{what}: blanks are no search");
+        assert_eq!(app.input.text(), "the draft", "{what}");
+    }
+}
+
+#[test]
+fn a_setting_is_found_by_its_pasted_name() {
+    // Typing it would change the setting at the space.
+    let mut app = App::new();
+    app.open_settings();
+    app.on_paste("Verbose output");
+    let found = app.highlighted_setting().expect("a row matches");
+    assert_eq!(found.key.label(), "Verbose output");
+}
+
+#[test]
+fn an_overlay_swallows_a_paste() {
+    for overlay in [ctrl('o'), ctrl('d')] {
+        let mut app = App::new();
+        app.input = TextArea::from_text("the draft");
+        app.on_key(overlay);
+        assert_ne!(app.view, View::Conversation, "precondition: {overlay:?}");
+        app.on_paste("stray");
+        assert_eq!(app.input.text(), "the draft");
+    }
+}
+
+#[test]
+fn a_paste_dismisses_the_footer_selection_and_goes_to_the_draft() {
+    // Typing does, and a highlight left lit over the pasted message takes
+    // its Enter: the manager opens and nothing is sent.
+    let mut app = app_with_shells(&["sleep 60"]);
+    app.on_key(key(KeyCode::Down));
+    assert!(app.background_focused(), "precondition: the chip is lit");
+    app.on_paste("fix the wrap bug");
+    assert!(!app.background_focused());
+    assert_eq!(app.input.text(), "fix the wrap bug");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Submit("fix the wrap bug".into())
+    );
+}
+
+#[test]
+fn a_paste_closes_the_shortcuts_band() {
+    let mut app = App::new();
+    app.on_key(key(KeyCode::Char('?')));
+    assert!(app.shortcuts_open, "precondition: the band is open");
+    app.on_paste("text");
+    assert!(!app.shortcuts_open);
+}
+
+#[test]
+fn a_paste_disarms_the_backtrack() {
+    let mut app = App::new();
+    exchange(&mut app, "hello", "hi");
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.backtrack.primed, "precondition: Esc armed it");
+    app.on_paste("text");
+    assert!(!app.backtrack.primed);
 }

@@ -8,10 +8,11 @@
 //! `docs/tools/tool-streaming.md`.
 
 use super::agent::agent_view_cell_lines;
+use super::assistant::expand_code_tabs;
 use super::file_cell::draft_cell_lines;
 use super::layout::{
-    fit_preview_rows, input_box, key_onboarding_rows, live_layout, model_picker_rows,
-    strip_other_rows, view_split,
+    content_preview_rows, fit_preview_rows, held_preview_rows, input_box, key_onboarding_rows,
+    live_layout, model_picker_rows, strip_other_rows, view_split,
 };
 use super::prompt_cell::{loading_prompt_line, under_way_line};
 use super::reasoning::live_reasoning_lines;
@@ -19,7 +20,7 @@ use super::theme::*;
 use super::tool::{
     ctrl_b_hint, is_command_tool, live_tool_lines, running_command_lines, shell_running_line,
 };
-use super::wrap::{cols, truncate_cols};
+use super::wrap::{cols, spans_cols, truncate_cols};
 use super::*;
 
 /// The composer's top-rule label — ` {text} ` — clipped to what the rule can
@@ -55,20 +56,20 @@ pub(super) fn composer_rule_label(text: &str, width: u16) -> Option<String> {
     (!head.is_empty()).then(|| format!(" {head}{TOOL_HEADER_ELLIPSIS} "))
 }
 
-/// Split one wrapped input row into spans, styling the parts inside
-/// `highlights` with [`SEARCH_HIGHLIGHT`] — the Ctrl+R match preview
-/// (codex highlights its textarea the same way). `row` is the text of the
-/// row whose byte range into the whole input is `range`; `highlights` are
-/// sorted, non-overlapping byte ranges into that same text
-/// ([`App::search_highlight_ranges`]). With no highlights the row comes back
-/// as one plain span.
+/// One wrapped input row — the bytes `range` of the draft `text` — as spans,
+/// its tabs drawn, the parts inside `highlights` styled with
+/// [`SEARCH_HIGHLIGHT`] — the Ctrl+R match preview (codex highlights its
+/// textarea the same way). `highlights` are sorted, non-overlapping byte
+/// ranges into that same text ([`App::search_highlight_ranges`]). With no
+/// highlights the row comes back as one plain span.
 fn highlight_row_spans(
-    row: &str,
+    text: &str,
     range: &Range<usize>,
     highlights: &[Range<usize>],
 ) -> Vec<Span<'static>> {
+    let drawn = |part: Range<usize>| expand_code_tabs(&text[part]).into_owned();
     if highlights.is_empty() {
-        return vec![Span::raw(row.to_string())];
+        return vec![Span::raw(drawn(range.clone()))];
     }
     let style = Style::new().add_modifier(SEARCH_HIGHLIGHT);
     let mut spans = Vec::new();
@@ -81,18 +82,13 @@ fn highlight_row_spans(
             continue;
         }
         if start > pos {
-            spans.push(Span::raw(
-                row[pos - range.start..start - range.start].to_string(),
-            ));
+            spans.push(Span::raw(drawn(pos..start)));
         }
-        spans.push(Span::styled(
-            row[start - range.start..end - range.start].to_string(),
-            style,
-        ));
+        spans.push(Span::styled(drawn(start..end), style));
         pos = end;
     }
     if pos < range.end {
-        spans.push(Span::raw(row[pos - range.start..].to_string()));
+        spans.push(Span::raw(drawn(pos..range.end)));
     }
     spans
 }
@@ -104,7 +100,7 @@ fn highlight_row_spans(
 /// across as many rows as `area` allows; the prompt marks its first line and
 /// continuation lines are indented to align under it. When the input is taller
 /// than the box, it scrolls internally to keep the **cursor's wrapped row** in
-/// view (`input_scroll` follows the cursor wherever the user has moved it).
+/// view ([`TextArea::scroll`]).
 pub fn render_live(area: Rect, buf: &mut Buffer, app: &App) {
     render_live_with_preview(area, buf, app, None);
 }
@@ -126,7 +122,8 @@ pub fn render_live(area: Rect, buf: &mut Buffer, app: &App) {
 /// which cannot be streaming while the model is still thinking; an open
 /// collapsed group's cell outranks it, so a thought between two reads opens
 /// no block at all (`docs/tools/tool-groups.md` *Thoughts*).
-/// Empty when there is nothing to preview (the pre-stream pause / idle).
+/// Empty when there is nothing to preview (the pre-stream pause, a reply that
+/// is only whitespace so far, idle).
 ///
 /// `rows` is the slot the caller reserved ([`fitted_preview_rows`], or the
 /// unclamped [`preview_rows`] where nothing squeezes it): the walk builds what
@@ -136,13 +133,31 @@ pub fn render_live(area: Rect, buf: &mut Buffer, app: &App) {
 /// arriving, `StreamRender::preview`'s own rule), while a queue of live cells
 /// or a thinking block keeps its head (the running call, the `● Thinking…`
 /// header — the rows that say what is happening).
+///
+/// Content shorter than the rows held open for it ([`held_preview_rows`])
+/// stands on their first ones, the blank rest between it and the status line:
+/// where the next cell lands (`docs/architecture/slow-stream.md`).
 pub(super) fn preview_lines(
     app: &App,
     width: u16,
     stream_preview: Option<&[Line<'static>]>,
     rows: u16,
 ) -> Vec<Line<'static>> {
-    let rows = usize::from(rows);
+    let mut lines = content_preview_lines(app, width, stream_preview, usize::from(rows));
+    let held = usize::from(rows.min(held_preview_rows(app)));
+    if lines.len() < held {
+        lines.resize(held, Line::default());
+    }
+    lines
+}
+
+/// [`preview_lines`]' content, trimmed to `rows`.
+fn content_preview_lines(
+    app: &App,
+    width: u16,
+    stream_preview: Option<&[Line<'static>]>,
+    rows: usize,
+) -> Vec<Line<'static>> {
     // Live cells keep their head: the running call, the `● Thinking…`
     // header — the rows that say what is happening.
     if let Some(cells) = live_cell_lines(app, width) {
@@ -156,13 +171,8 @@ pub(super) fn preview_lines(
     if let Some(lines) = stream_preview {
         return trim_preview(lines.to_vec(), rows, true);
     }
-    let streaming = match app.viewed_agent() {
-        Some(run) => run.streaming.as_deref(),
-        None => app.streaming_text(),
-    };
     trim_preview(
-        streaming
-            .filter(|text| !text.is_empty())
+        app.preview_text()
             .map(|text| {
                 message_lines(Role::Assistant, text, width)
                     .pop()
@@ -209,7 +219,7 @@ pub(super) fn live_cell_lines(app: &App, width: u16) -> super::frame_memo::Cells
 /// [`live_cell_lines`]' build — the precedence the strip renders by.
 fn build_live_cells(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
     if let Some(run) = app.viewed_agent() {
-        return agent_view_cell_lines(run, app.pulse(), width, app.path_display());
+        return agent_view_cell_lines(run, app.blink(), width, app.path_display());
     }
     if app.agent_group().is_some() || !app.tool_queue().is_empty() {
         return Some(preview_tool_lines(app, width));
@@ -222,12 +232,12 @@ fn build_live_cells(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
         return Some(group);
     }
     if let Some(server) = app.loading_prompt() {
-        return Some(vec![loading_prompt_line(server, app.pulse(), width)]);
+        return Some(vec![loading_prompt_line(server, app.blink(), width)]);
     }
     if app.recapping() {
-        return Some(vec![under_way_line(RECAP_LIVE, app.pulse(), width)]);
+        return Some(vec![under_way_line(RECAP_LIVE, app.blink(), width)]);
     }
-    strip_thought(app).map(|thought| live_reasoning_lines(thought, app.pulse(), width))
+    strip_thought(app).map(|thought| live_reasoning_lines(thought, app.blink(), width))
 }
 
 /// A short phase settles directly. Only its live indicators wait, so Ctrl+O,
@@ -242,7 +252,7 @@ fn thinking_ready(app: &App) -> bool {
 
 /// A group holds the preview through a thought. A hidden block must leave
 /// the group's frozen rows alone even when the strip overflows.
-fn strip_thought(app: &App) -> Option<&crate::app::LiveThought> {
+pub(super) fn strip_thought(app: &App) -> Option<&crate::app::LiveThought> {
     app.live_thought()
         .filter(|_| app.tool_group_range().is_none() && thinking_ready(app))
 }
@@ -250,7 +260,7 @@ fn strip_thought(app: &App) -> Option<&crate::app::LiveThought> {
 /// In the compact strip a write can still join the scratchpad group until
 /// its path closes. Keep that draft out of both the paint and the scrollback
 /// signature. Verbose cells and the agent view show every draft immediately.
-fn strip_drafts(app: &App) -> impl Iterator<Item = &crate::app::ToolDraft> {
+pub(super) fn strip_drafts(app: &App) -> impl Iterator<Item = &crate::app::ToolDraft> {
     let agent = app.viewed_agent();
     let drafts = agent.map_or_else(|| app.tool_drafts(), |run| run.drafts());
     let immediate = agent.is_some() || app.settings().verbose;
@@ -270,7 +280,7 @@ pub(super) fn drafting_lines(app: &App, width: u16) -> Vec<Line<'static>> {
         lines.extend(draft_cell_lines(
             draft,
             None,
-            Some(app.pulse()),
+            Some(app.blink()),
             width,
             app.path_display(),
             false,
@@ -284,7 +294,7 @@ pub(super) fn drafting_lines(app: &App, width: u16) -> Vec<Line<'static>> {
 /// `preview_rows` share for the branches the group shows in alone, so the
 /// rows reserved and the rows drawn agree (`docs/tools/tool-groups.md`).
 pub(super) fn open_group_lines(app: &App, width: u16) -> Vec<Line<'static>> {
-    super::tool_group::live_group_lines(app, width, Some(app.pulse()), true)
+    super::tool_group::live_group_lines(app, width, Some(app.blink()), true)
 }
 
 /// Trim built preview rows to the `rows` the strip reserved — from the front
@@ -384,7 +394,7 @@ pub(super) fn preview_tool_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     // The shared animation phase every running bullet in this strip blinks
     // against (`docs/rendering/tool-pulse.md`) — distinct from `elapsed`, which is a
     // measurement and is displayed.
-    let pulse = app.pulse();
+    let pulse = app.blink();
     let mut lines = Vec::new();
     // The round's live agent group leads the strip — its blue tree cell over
     // any ordinary tool cells of a mixed round (docs/agents/agent-tool.md).
@@ -460,7 +470,7 @@ fn append_ctrl_b_hint(app: &App, tool: &ToolCall, row: Option<&mut Line<'static>
             .background_hint_elapsed()
             .is_some_and(|elapsed| elapsed >= TOOL_BACKGROUND_HINT_DELAY)
         && let Some(row) = row
-        && row.width() + 1 + cols(hint) <= usize::from(width)
+        && spans_cols(&row.spans) + 1 + cols(hint) <= usize::from(width)
     {
         row.push_span(Span::styled(format!(" {hint}"), tool_dim_color()));
     }
@@ -626,12 +636,14 @@ fn render_strip(
 /// the frontier's dropped rows are not lost — they are the rows *about to be*
 /// committed — and flowing a frontier that grows on every chunk would re-sign
 /// the flow, and purge-rebuild the screen, once per chunk
-/// (`docs/architecture/strip-flow.md`).
+/// (`docs/architecture/strip-flow.md`). So are the rows **held** open under a
+/// cell: they say nothing, so a region without room for them drops them.
 pub(super) fn strip_content_preview_rows(app: &App, width: u16, term_height: u16) -> u16 {
+    let fitted = fitted_preview_rows(app, width, term_height);
     if strip_preview_is_live_cells(app) {
-        preview_rows(app, width)
+        content_preview_rows(app, width).max(fitted)
     } else {
-        fitted_preview_rows(app, width, term_height)
+        fitted
     }
 }
 
@@ -1154,11 +1166,10 @@ pub fn render_live_with_preview(
     let lines: Vec<Line> = bx
         .rows
         .iter()
-        .zip(&bx.row_ranges)
         .enumerate()
         .skip(bx.scroll)
         .take(bx.text.height as usize)
-        .map(|(i, (line, range))| {
+        .map(|(i, range)| {
             // The prompt prefixes the real first line; wrapped/continuation lines
             // get a matching-width indent so the text stays aligned under it. In
             // shell mode the absorbed `!` renders back as a red prompt (`! pwd`
@@ -1171,7 +1182,7 @@ pub fn render_live_with_preview(
                 (PROMPT, Style::new().fg(prompt_color()))
             };
             let mut spans = vec![Span::styled(prefix, style)];
-            spans.extend(highlight_row_spans(line, range, &highlights));
+            spans.extend(highlight_row_spans(app.input.text(), range, &highlights));
             Line::from(spans)
         })
         .collect();

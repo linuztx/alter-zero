@@ -201,6 +201,14 @@ report keys like Shift+Enter, which then sends, while **Ctrl+J** and
 **Alt+↑** (edit the queue) and **Alt+B**/**Alt+F** need the terminal to send
 Option as Meta. Turn that on in Terminal's or iTerm2's keyboard settings.
 
+### Lines are missing when you scroll up
+
+As lines arrive, Alter Zero has the terminal move the conversation up without
+touching the input box. Nearly every terminal keeps the lines that leave the
+top that way; if yours doesn't, start with `ALTER_ZERO_SCROLL_MARGINS=0`, which
+scrolls the whole screen instead. Nothing is lost either way: **Ctrl+O** always
+shows the whole conversation.
+
 ### Pictures show as coloured blocks
 
 Real images need a terminal with an image protocol, such as kitty, Ghostty,

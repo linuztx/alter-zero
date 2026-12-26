@@ -887,7 +887,7 @@ impl App {
     /// A bracketed paste while `/plugins` is open: into the add tab's field
     /// or the add page's — a marketplace URL is what gets pasted — or a
     /// plugin tab's search; never the composer underneath.
-    pub fn paste_into_plugins(&mut self, pasted: &str) {
+    pub(super) fn paste_into_plugins(&mut self, pasted: &str) {
         let Some(menu) = self.plugins_menu.as_mut() else {
             return;
         };

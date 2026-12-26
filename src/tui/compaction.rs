@@ -319,7 +319,6 @@ impl Session<'_> {
         // streaming, but whatever is goes ahead of the cell, as does the
         // collapsed group the turn has open (docs/tools/tool-groups.md).
         self.flush_segment(committing, width);
-        self.render.reset();
         self.close_tool_group(committing, width);
         // The compact hooks' trace sits above the `Context compacted` line,
         // as a compaction turn's does; their text reached the summarizer

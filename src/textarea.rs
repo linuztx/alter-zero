@@ -18,20 +18,23 @@
 //! motion reads the wrap cache the render path fills — which is what lets
 //! `App::on_key` stay width-agnostic.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
 
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
-use unicode_width::UnicodeWidthStr;
 
-/// Display width of `s` in terminal columns (CJK count as two, combining marks
-/// as zero) — all width math goes through this, never `chars().count()`.
+use crate::columns::{self, TAB_COLS};
+
+/// Columns the field draws `s` in: a tab as its [`TAB_COLS`] spaces, and the
+/// rest as wide as it is painted — all width math goes through this, never
+/// `chars().count()`.
 fn cols(s: &str) -> usize {
-    s.width()
+    columns::cols(s) + TAB_COLS * s.matches('\t').count()
 }
 
 /// The editable composer buffer: raw text plus a movable cursor, a width-keyed
-/// cache of wrapped row ranges, and the remembered column for vertical motion.
+/// cache of wrapped row ranges, the remembered column for vertical motion, and
+/// where the window over a draft taller than its field was left.
 /// `Clone` snapshots the whole draft — text *and* cursor — which is how the
 /// Ctrl+R history search restores it on cancel (codex's `ComposerDraft`
 /// snapshot/restore; see `docs/input/history-search.md`).
@@ -44,18 +47,23 @@ pub struct TextArea {
     /// [`text`]: TextArea::text
     cursor: usize,
     /// Wrapped row ranges, recomputed only when the width changes (codex
-    /// technique #5). Cleared on every edit; filled lazily by [`wrapped_rows`].
+    /// technique #5). An edit drops the rows and keeps the width; filled
+    /// lazily by [`wrapped_rows`].
     ///
     /// [`wrapped_rows`]: TextArea::wrapped_rows
     wrap_cache: RefCell<Option<WrapCache>>,
     /// The column a vertical move *wants*, so stepping up/down through lines of
     /// differing length doesn't snap left. Cleared by any horizontal move or edit.
     preferred_col: Option<usize>,
+    /// The first visual row the field last showed ([`scroll`]).
+    ///
+    /// [`scroll`]: TextArea::scroll
+    scroll: Cell<usize>,
 }
 
 /// Two editors are the same edit when their text and cursor are: the wrap
-/// cache and the remembered vertical column are derived from those, and say
-/// nothing of what was typed.
+/// cache, the remembered vertical column and the window's place say nothing
+/// of what was typed.
 impl PartialEq for TextArea {
     fn eq(&self, other: &Self) -> bool {
         self.text == other.text && self.cursor == other.cursor
@@ -66,8 +74,11 @@ impl Eq for TextArea {}
 
 #[derive(Debug, Clone)]
 struct WrapCache {
+    /// The width last wrapped to, which outlives the rows: a move made before
+    /// an edit is drawn still goes by the field's own rows.
     width: u16,
-    rows: Vec<Range<usize>>,
+    /// `None` once an edit has made them stale.
+    rows: Option<Vec<Range<usize>>>,
 }
 
 impl TextArea {
@@ -83,8 +94,7 @@ impl TextArea {
         Self {
             text: text.to_string(),
             cursor: text.len(),
-            wrap_cache: RefCell::new(None),
-            preferred_col: None,
+            ..Self::default()
         }
     }
 
@@ -128,8 +138,7 @@ impl TextArea {
         while pos > 0 && !self.text.is_char_boundary(pos) {
             pos -= 1;
         }
-        let mut gc = GraphemeCursor::new(pos, self.text.len(), true);
-        if !matches!(gc.is_boundary(&self.text, 0), Ok(true)) {
+        if !is_grapheme_boundary(&self.text, pos) {
             pos = prev_grapheme(&self.text, pos);
         }
         self.cursor = pos;
@@ -151,10 +160,20 @@ impl TextArea {
         text
     }
 
-    /// Mark derived state stale after a mutation: drop the wrap cache and the
+    /// Mark derived state stale after a mutation: drop the wrapped rows and the
     /// remembered vertical column.
+    ///
+    /// An edit can also join what stands either side of it into one grapheme
+    /// (a letter typed before a combining mark, the newline between them
+    /// deleted), and the cursor goes after the whole of it: left inside, the
+    /// next Backspace took the letter and left its mark.
     fn dirty(&mut self) {
-        self.wrap_cache.replace(None);
+        if !is_grapheme_boundary(&self.text, self.cursor) {
+            self.cursor = next_grapheme(&self.text, self.cursor);
+        }
+        if let Some(cache) = self.wrap_cache.get_mut() {
+            cache.rows = None;
+        }
         self.preferred_col = None;
     }
 
@@ -368,36 +387,24 @@ impl TextArea {
 
     // ===== vertical movement (across wrapped rows; logical-line fallback) =====
 
-    /// Move up one **visual** row (using the wrap cache the render path filled),
-    /// preserving the preferred column. Falls back to logical-line motion when the
-    /// cache is cold; from the first row, snaps to the very start.
+    /// Move up one **visual** row of the field as it was last drawn,
+    /// preserving the preferred column. Logical-line motion until a first
+    /// draw has said how wide the field is; from the first row, snaps to the
+    /// very start.
     pub fn move_up(&mut self) {
-        if let Some(rows) = self.cached_rows() {
+        if let Some(rows) = self.drawn_rows() {
             let row = row_of(&rows, self.cursor);
-            let target = self.target_col(rows[row].start);
             if row == 0 {
                 self.cursor = 0;
                 self.preferred_col = None;
-                return;
-            }
-            self.preferred_col.get_or_insert(target);
-            let prev = &rows[row - 1];
-            let pos = self.pos_at_col(prev.start, prev.end, target);
-            // Byte-abutting rows (a hard-broken word's chunks) share their
-            // boundary byte with this row's start; clamping to `prev.end`
-            // would leave the cursor exactly where it was — and with
-            // `preferred_col` now pinned, every further ↑ would repeat the
-            // no-op. Step strictly into the previous row.
-            self.cursor = if pos == self.cursor {
-                prev_grapheme(&self.text, pos)
             } else {
-                pos
-            };
+                self.move_to_row(&rows, row, row - 1);
+            }
             return;
         }
-        // Cache cold: logical-line fallback.
+        // Never drawn: logical-line fallback.
         if let Some(prev_nl) = self.text[..self.cursor].rfind('\n') {
-            let target = self.target_col(self.line_start(self.cursor));
+            let target = self.target_col(self.line_start(self.cursor)..self.cursor);
             self.preferred_col.get_or_insert(target);
             let start = self.text[..prev_nl].rfind('\n').map_or(0, |i| i + 1);
             self.cursor = self.pos_at_col(start, prev_nl, target);
@@ -412,22 +419,19 @@ impl TextArea {
     ///
     /// [`move_up`]: TextArea::move_up
     pub fn move_down(&mut self) {
-        if let Some(rows) = self.cached_rows() {
+        if let Some(rows) = self.drawn_rows() {
             let row = row_of(&rows, self.cursor);
-            let target = self.target_col(rows[row].start);
             if row + 1 >= rows.len() {
                 self.cursor = self.text.len();
                 self.preferred_col = None;
-                return;
+            } else {
+                self.move_to_row(&rows, row, row + 1);
             }
-            self.preferred_col.get_or_insert(target);
-            let next = &rows[row + 1];
-            self.cursor = self.pos_at_col(next.start, next.end, target);
             return;
         }
-        // Cache cold: logical-line fallback.
+        // Never drawn: logical-line fallback.
         if let Some(next_nl) = self.text[self.cursor..].find('\n').map(|i| i + self.cursor) {
-            let target = self.target_col(self.line_start(self.cursor));
+            let target = self.target_col(self.line_start(self.cursor)..self.cursor);
             self.preferred_col.get_or_insert(target);
             let start = next_nl + 1;
             let end = self.text[start..]
@@ -440,26 +444,49 @@ impl TextArea {
         }
     }
 
+    /// Take the caret from row `from` to the preferred column of row `to`.
+    ///
+    /// A row of a hard-broken word ends where the next one starts, and the
+    /// caret on that byte belongs to the next one: such a row's last place is
+    /// its last character. Aiming past it, ↓ skipped a row and ↑ never left
+    /// its own.
+    fn move_to_row(&mut self, rows: &[Range<usize>], from: usize, to: usize) {
+        // As the caret is drawn: in the run of spaces a break consumed, at
+        // the end of its row.
+        let shown = rows[from].start..self.cursor.min(rows[from].end);
+        let target = self.target_col(shown);
+        self.preferred_col.get_or_insert(target);
+        let Range { start, end } = rows[to].clone();
+        let abuts = rows.get(to + 1).is_some_and(|next| next.start == end);
+        let last = if abuts && end > start {
+            prev_grapheme(&self.text, end)
+        } else {
+            end
+        };
+        self.cursor = self.pos_at_col(start, last, target);
+    }
+
     /// Is the cursor on the last **visual** row, where [`move_down`] has no
     /// row to go to?
     ///
     /// [`move_down`]: TextArea::move_down
     #[must_use]
     pub fn on_last_row(&self) -> bool {
-        match self.cached_rows() {
+        match self.drawn_rows() {
             Some(rows) => row_of(&rows, self.cursor) + 1 >= rows.len(),
-            // Cache cold: the last logical line.
+            // Never drawn: the last logical line.
             None => !self.text[self.cursor..].contains('\n'),
         }
     }
 
-    /// The column a vertical move should aim for from a row starting at `line_start`:
-    /// the remembered [`preferred_col`] if set, else the cursor's current column.
+    /// The column a vertical move should aim for from the end of `before`, the
+    /// row's text up to the caret: the remembered [`preferred_col`] if set,
+    /// else the caret's own column.
     ///
     /// [`preferred_col`]: TextArea::preferred_col
-    fn target_col(&self, line_start: usize) -> usize {
+    fn target_col(&self, before: Range<usize>) -> usize {
         self.preferred_col
-            .unwrap_or_else(|| cols(&self.text[line_start..self.cursor]))
+            .unwrap_or_else(|| cols(&self.text[before]))
     }
 
     /// The byte position on `[start, end)` whose display column first exceeds
@@ -489,35 +516,41 @@ impl TextArea {
     // ===== wrapping / rendering geometry (width-parameterised) =====
 
     /// The wrapped row ranges at `width`, recomputing the cache only when the
-    /// width changes. Each range is the displayed byte slice of one visual row.
+    /// width or the text has changed. Each range is the displayed byte slice
+    /// of one visual row.
     #[must_use]
     pub fn wrapped_rows(&self, width: u16) -> Vec<Range<usize>> {
+        if let Some(WrapCache {
+            width: wrapped,
+            rows: Some(rows),
+        }) = self.wrap_cache.borrow().as_ref()
+            && *wrapped == width
         {
-            let mut cache = self.wrap_cache.borrow_mut();
-            let stale = cache.as_ref().is_none_or(|c| c.width != width);
-            if stale {
-                *cache = Some(WrapCache {
-                    width,
-                    rows: wrap_rows(&self.text, width),
-                });
-            }
+            return rows.clone();
         }
-        self.wrap_cache.borrow().as_ref().unwrap().rows.clone()
+        let rows = wrap_rows(&self.text, width);
+        self.wrap_cache.replace(Some(WrapCache {
+            width,
+            rows: Some(rows.clone()),
+        }));
+        rows
     }
 
-    /// The cached wrapped rows *without* recomputing — `None` when the cache is
-    /// cold (between an edit and the next render). Vertical motion uses this so it
-    /// never needs to know the terminal width.
-    fn cached_rows(&self) -> Option<Vec<Range<usize>>> {
-        self.wrap_cache.borrow().as_ref().map(|c| c.rows.clone())
+    /// The wrapped rows at the width last drawn — `None` before a first draw.
+    /// Vertical motion goes by these, so it never needs to know the terminal's
+    /// width.
+    fn drawn_rows(&self) -> Option<Vec<Range<usize>>> {
+        let width = self.wrap_cache.borrow().as_ref()?.width;
+        Some(self.wrapped_rows(width))
     }
 
-    /// The visible text of each wrapped row at `width` (for rendering).
+    /// The text of each wrapped row at `width` as it is drawn, its tabs
+    /// expanded.
     #[must_use]
     pub fn display_rows(&self, width: u16) -> Vec<String> {
         self.wrapped_rows(width)
-            .iter()
-            .map(|r| self.text[r.clone()].to_string())
+            .into_iter()
+            .map(|row| columns::expand_tabs(&self.text[row]).into_owned())
             .collect()
     }
 
@@ -525,6 +558,28 @@ impl TextArea {
     #[must_use]
     pub fn row_count(&self, width: u16) -> usize {
         self.wrapped_rows(width).len().max(1)
+    }
+
+    /// The first visual row to show of a draft wrapped at `width` in a field
+    /// `height` rows tall: the one shown last, moved only as far as it takes
+    /// to keep the caret in the field and the field full (codex's
+    /// `effective_scroll`). So the caret moves through the text on screen, and
+    /// the text moves only once the caret reaches an edge. 0 while the draft
+    /// fits.
+    #[must_use]
+    pub fn scroll(&self, width: u16, height: usize) -> usize {
+        let rows = self.row_count(width);
+        let first = if height == 0 || rows <= height {
+            0
+        } else {
+            let (caret, _) = self.cursor_row_col(width);
+            self.scroll
+                .get()
+                .min(rows - height)
+                .clamp((caret + 1).saturating_sub(height), caret)
+        };
+        self.scroll.set(first);
+        first
     }
 
     /// The cursor's `(visual row, display column)` at `width`. The row is the last
@@ -557,6 +612,14 @@ fn is_word_grapheme(g: &str) -> bool {
     g.chars().any(char::is_alphanumeric)
 }
 
+/// Does a grapheme begin or end at `pos`, a char boundary of `text`?
+fn is_grapheme_boundary(text: &str, pos: usize) -> bool {
+    matches!(
+        GraphemeCursor::new(pos, text.len(), true).is_boundary(text, 0),
+        Ok(true)
+    )
+}
+
 /// The grapheme boundary strictly before `pos` (or 0).
 fn prev_grapheme(text: &str, pos: usize) -> usize {
     if pos == 0 {
@@ -584,20 +647,19 @@ fn next_grapheme(text: &str, pos: usize) -> usize {
 /// Greedy word-wrap `text` to `width` columns, returning the **byte range** of the
 /// displayed slice of each visual row. Honours `'\n'` (a blank logical line is an
 /// empty range), preserves the user's exact characters (spaces included), consumes
-/// the run of spaces at a soft break, and hard-breaks an over-long word — or a
-/// leading/trailing space run — on grapheme boundaries, so no row grows wider
-/// than `width` (short of a single grapheme wider than the whole field).
-/// `width == 0` disables wrapping (split on `'\n'` only).
+/// the run of spaces at a soft break — one at the draft's very end included,
+/// whose next row starts empty, where the next word will — and hard-breaks an
+/// over-long word, or leading indentation, on grapheme boundaries, so no row
+/// grows wider than `width` (short of a single grapheme wider than the whole
+/// field). `width == 0` disables wrapping (split on `'\n'` only).
 ///
 /// Always returns at least one range (the empty draft is one empty row). A row
 /// exactly `width` wide gets **no** empty row after it: the cursor at its end
 /// sits at column `width`, the cell every caller keeps past its text width for
-/// the caret (`ui::layout::text_field_width`) — which is also why a word that
-/// would land in the field's last column wraps to the next row instead,
-/// Claude Code's rule. codex's `wrap_ranges` seats that cursor on an empty
-/// sentinel row instead, and so did this one: the text flush against the
-/// terminal's edge with the caret alone on the row below read as a newline
-/// the user never typed (`docs/input/textarea.md`).
+/// the caret (`ui::layout::text_field_width`). codex's `wrap_ranges` seats
+/// that cursor on an empty sentinel row instead, and so did this one: the text
+/// flush against the terminal's edge with the caret alone on the row below
+/// read as a newline the user never typed (`docs/input/textarea.md`).
 fn wrap_rows(text: &str, width: u16) -> Vec<Range<usize>> {
     let mut rows = Vec::new();
     let mut line_start = 0;
@@ -680,18 +742,24 @@ fn wrap_logical_line(text: &str, seg: Range<usize>, width: u16, rows: &mut Vec<R
         );
     }
     if let Some(sp) = pending.take() {
-        // Trailing spaces: show them (so the cursor after a trailing space is
-        // visible), wrapped like a word so the cursor column stays in the field.
-        place_word(
-            text,
-            sp,
-            width,
-            &mut row_start,
-            &mut cur_end,
-            &mut col,
-            &mut at_head,
-            rows,
-        );
+        // Trailing spaces show while they fit, so the cursor after one is
+        // seen to move. At the first that doesn't the wrap breaks, dropping
+        // the rest as it would before a word: drawn on the next row they were
+        // an indent the next word typed then replaced, one keystroke that
+        // moved the cursor nowhere. That row is only for typing on, so a line
+        // with another under it gets none.
+        for blank in text[sp.clone()].graphemes(true) {
+            col += cols(blank);
+            if col > width {
+                break;
+            }
+            cur_end += blank.len();
+        }
+        if cur_end < sp.end && seg.end == text.len() {
+            rows.push(row_start..cur_end);
+            row_start = sp.end;
+            cur_end = sp.end;
+        }
     }
     rows.push(row_start..cur_end);
 }
@@ -733,20 +801,21 @@ fn place_word(
     }
 }
 
-/// Split `seg` into maximal runs of ASCII spaces / non-spaces, as `(range, is_space)`.
+/// Split `seg` into maximal runs of blanks (spaces and tabs) and of anything
+/// else, as `(range, is_space)`. A blank is a whole grapheme: one that carries
+/// a combining mark belongs to its word, or the mark would open the next row
+/// by itself.
 fn tokenize(text: &str, seg: Range<usize>) -> Vec<(Range<usize>, bool)> {
-    let mut toks = Vec::new();
-    let s = &text[seg.clone()];
-    let mut idx = 0;
-    while idx < s.len() {
-        let is_space = s.as_bytes()[idx] == b' ';
-        let run = if is_space {
-            s[idx..].bytes().take_while(|b| *b == b' ').count()
-        } else {
-            s[idx..].find(' ').unwrap_or(s.len() - idx)
-        };
-        toks.push((seg.start + idx..seg.start + idx + run, is_space));
-        idx += run;
+    let whole = |at| is_grapheme_boundary(text, at) && is_grapheme_boundary(text, at + 1);
+    let mut toks: Vec<(Range<usize>, bool)> = Vec::new();
+    for (i, c) in text[seg.clone()].char_indices() {
+        let at = seg.start + i;
+        let end = at + c.len_utf8();
+        let is_space = matches!(c, ' ' | '\t') && whole(at);
+        match toks.last_mut() {
+            Some((run, spaces)) if *spaces == is_space => run.end = end,
+            _ => toks.push((at..end, is_space)),
+        }
     }
     toks
 }
@@ -871,6 +940,50 @@ mod tests {
     }
 
     #[test]
+    fn typing_before_a_combining_mark_puts_the_caret_after_both() {
+        // The accent joins the letter typed before it. Left between them, the
+        // caret's next Backspace took the letter and left the accent.
+        let mut ta = at("\u{301}x", 0);
+        ta.insert_str("a");
+        assert_eq!(ta.cursor(), "a\u{301}".len());
+        ta.delete_backward();
+        assert_eq!(ta.text(), "x");
+        // So does a joiner put between two emoji…
+        let mut ta = at("👩💻!", "👩".len());
+        ta.insert_char('\u{200d}');
+        assert_eq!(ta.cursor(), "👩\u{200d}💻".len());
+        ta.move_left();
+        assert_eq!(ta.cursor(), 0);
+        // …and the deletion of the newline that kept the two apart.
+        let mut ta = at("a\n\u{301}x", 1);
+        ta.delete_forward();
+        assert_eq!(ta.cursor(), "a\u{301}".len());
+    }
+
+    #[test]
+    fn an_edit_never_leaves_the_caret_inside_a_character() {
+        const EDITS: [fn(&mut TextArea, &str); 3] = [
+            |ta, typed| ta.insert_str(typed),
+            |ta, _| ta.delete_backward(),
+            |ta, _| ta.delete_forward(),
+        ];
+        for seed in 1..=400u64 {
+            let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let (text, typed) = (draft(&mut rng), draft(&mut rng));
+            for cursor in stops(&text) {
+                for (i, edit) in EDITS.iter().enumerate() {
+                    let mut ta = at(&text, cursor);
+                    edit(&mut ta, &typed);
+                    assert!(
+                        stops(ta.text()).contains(&ta.cursor()),
+                        "edit {i} of {text:?} at byte {cursor}, typing {typed:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn take_returns_the_text_and_resets() {
         let mut ta = at("hello", 5);
         assert_eq!(ta.take(), "hello");
@@ -967,13 +1080,50 @@ mod tests {
     }
 
     #[test]
-    fn trailing_spaces_wrap_instead_of_overflowing_the_row() {
-        // "hi" + 5 trailing spaces at width 5: the run must wrap onto a
-        // continuation row, not pin the cursor past the field edge.
+    fn a_trailing_space_past_the_width_is_where_the_next_row_starts() {
+        // "hi" + 5 trailing spaces at width 5: three fit, and the wrap breaks
+        // at the rest. The next word typed drops them, so they are never
+        // drawn as an indent it would then replace.
         let ta = TextArea::from_text("hi     ");
-        assert_eq!(rows(&ta, 5), vec!["hi   ", "  "]);
-        assert_eq!(ta.wrapped_rows(5), vec![0..5, 5..7], "every byte covered");
-        assert_eq!(ta.cursor_row_col(5), (1, 2), "col stays within the width");
+        assert_eq!(rows(&ta, 5), vec!["hi   ", ""]);
+        assert_eq!(ta.wrapped_rows(5), vec![0..5, 7..7]);
+        assert_eq!(ta.cursor_row_col(5), (1, 0), "where the next word lands");
+        let typed = TextArea::from_text("hi     x");
+        assert_eq!(rows(&typed, 5), vec!["hi", "x"]);
+        assert_eq!(typed.cursor_row_col(5), (1, 1));
+        // On the full row the first space past the edge does the same.
+        let ta = TextArea::from_text("abcde ");
+        assert_eq!(rows(&ta, 5), vec!["abcde", ""]);
+        assert_eq!(ta.cursor_row_col(5), (1, 0));
+    }
+
+    #[test]
+    fn a_cursor_among_the_spaces_a_wrap_dropped_waits_at_the_row_s_end() {
+        let ta = at("abcde   ", 5);
+        assert_eq!(ta.cursor_row_col(5), (0, 5), "before them");
+        let ta = at("abcde   ", 7);
+        assert_eq!(ta.cursor_row_col(5), (0, 5), "among them");
+        let mut ta = at("abcde   ", 8);
+        assert_eq!(ta.cursor_row_col(5), (1, 0), "after them");
+        ta.move_up();
+        assert_eq!(ta.cursor(), 0, "the row above, from its start");
+    }
+
+    #[test]
+    fn a_space_past_the_width_costs_a_line_with_another_under_it_no_row() {
+        // Only the end of the draft is typed at. A pasted line that ends on
+        // a space right at the edge would show an empty row under it.
+        let ta = at("abcde \nfg", 6);
+        assert_eq!(rows(&ta, 5), vec!["abcde", "fg"]);
+        assert_eq!(ta.cursor_row_col(5), (0, 5), "the reserved column");
+    }
+
+    #[test]
+    fn a_draft_of_spaces_alone_still_wraps_them() {
+        // No wrap drops these: they are the line's own indentation.
+        let ta = TextArea::from_text("       ");
+        assert_eq!(rows(&ta, 5), vec!["     ", "  "]);
+        assert_eq!(ta.cursor_row_col(5), (1, 2));
     }
 
     #[test]
@@ -983,11 +1133,90 @@ mod tests {
     }
 
     #[test]
-    fn trailing_spaces_after_wide_chars_wrap_too() {
-        // "世界" fills all 4 columns, so the 2 trailing spaces wrap.
+    fn trailing_spaces_after_wide_chars_break_the_row_too() {
+        // "世界" fills all 4 columns, so the wrap breaks at the 2 spaces.
         let ta = TextArea::from_text("世界  ");
-        assert_eq!(rows(&ta, 4), vec!["世界", "  "]);
-        assert_eq!(ta.cursor_row_col(4), (1, 2));
+        assert_eq!(rows(&ta, 4), vec!["世界", ""]);
+        assert_eq!(ta.cursor_row_col(4), (1, 0));
+        // One column short of the edge a space fits, and a wide character
+        // that doesn't takes the next row.
+        let ta = TextArea::from_text("世a ");
+        assert_eq!(rows(&ta, 4), vec!["世a "]);
+        let ta = TextArea::from_text("世a界");
+        assert_eq!(rows(&ta, 4), vec!["世a", "界"]);
+    }
+
+    // ===== tabs =====
+
+    #[test]
+    fn a_tab_is_drawn_as_four_columns_and_stays_a_tab() {
+        let ta = TextArea::from_text("\tif x\n\t\ty");
+        assert_eq!(rows(&ta, 20), ["    if x", "        y"]);
+        assert_eq!(ta.cursor_row_col(20), (1, 9), "the caret follows the text");
+        assert_eq!(ta.text(), "\tif x\n\t\ty", "what is sent keeps its tabs");
+    }
+
+    #[test]
+    fn a_tab_is_one_step_for_the_caret_and_one_character_to_delete() {
+        let mut ta = TextArea::from_text("a\tb");
+        assert_eq!(ta.cursor_row_col(20), (0, 6));
+        ta.move_left();
+        assert_eq!(ta.cursor_row_col(20), (0, 5));
+        ta.move_left();
+        assert_eq!(ta.cursor_row_col(20), (0, 1), "over the whole tab");
+        ta.move_right();
+        ta.delete_backward();
+        assert_eq!(ta.text(), "ab");
+    }
+
+    #[test]
+    fn a_row_breaks_at_a_tab_as_at_a_space() {
+        // The tab the row breaks at is consumed like the spaces there are…
+        let ta = TextArea::from_text("ab\tcd");
+        assert_eq!(ta.wrapped_rows(7), vec![0..2, 3..5]);
+        assert_eq!(ta.wrapped_rows(8), vec![0..5], "and shown where it fits");
+        // …and one typed at the edge starts the next row.
+        let ta = TextArea::from_text("ab\t");
+        assert_eq!(ta.wrapped_rows(6), vec![0..3]);
+        assert_eq!(ta.cursor_row_col(6), (0, 6));
+        assert_eq!(ta.wrapped_rows(5), vec![0..2, 3..3]);
+        assert_eq!(ta.cursor_row_col(5), (1, 0));
+    }
+
+    #[test]
+    fn a_space_with_a_combining_mark_is_no_place_to_break() {
+        // The two are one character. Broken after the space, the row below
+        // opened on the mark alone.
+        let mut ta = TextArea::from_text(" \u{301}界a");
+        assert_eq!(rows(&ta, 1), [" \u{301}", "界", "a"]);
+        ta.move_home();
+        ta.move_down();
+        assert_eq!(ta.cursor(), " \u{301}".len());
+    }
+
+    #[test]
+    fn no_row_is_wider_than_the_field_or_cuts_a_character() {
+        for seed in 1..=400u64 {
+            let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let text = draft(&mut rng);
+            // The widest character there is, a tab, fits every one of these.
+            let width = 4 + (seed % 11) as u16;
+            let ta = TextArea::from_text(&text);
+            for (i, row) in rows(&ta, width).iter().enumerate() {
+                assert!(
+                    cols(row) <= usize::from(width),
+                    "row {i} of {text:?} at {width} columns: {row:?}"
+                );
+                assert!(!row.contains('\t'), "{row:?} is drawn, and a tab can't be");
+            }
+            let whole = stops(&text);
+            for row in ta.wrapped_rows(width) {
+                assert!(
+                    whole.contains(&row.start) && whole.contains(&row.end),
+                    "{row:?} of {text:?} at {width} columns"
+                );
+            }
+        }
     }
 
     // ===== cursor <-> (row, col) =====
@@ -1155,6 +1384,98 @@ mod tests {
     }
 
     #[test]
+    fn a_vertical_move_crosses_exactly_one_row_of_a_hard_broken_word() {
+        // The end of a full line, over a word broken into full rows: the
+        // column to keep is the one past the text, and in a row whose last
+        // byte is the next row's first that is not a place of its own — the
+        // caret there belongs to the row below. ↓ skipped a row and ↑ stayed
+        // on its own.
+        let mut ta = at("abcde\nfghijklmno", 5);
+        assert_eq!(ta.wrapped_rows(5), vec![0..5, 6..11, 11..16]);
+        assert_eq!(ta.cursor_row_col(5), (0, 5));
+        ta.move_down();
+        assert_eq!(ta.cursor_row_col(5), (1, 4), "the row's last character");
+        ta.move_down();
+        assert_eq!(ta.cursor_row_col(5), (2, 5), "the column kept");
+        ta.move_up();
+        assert_eq!(ta.cursor_row_col(5), (1, 4));
+        ta.move_up();
+        assert_eq!(ta.cursor_row_col(5), (0, 5));
+    }
+
+    /// A draft as people leave one: words, runs of spaces, tabs, blank lines,
+    /// words too long for a row, characters of every width, and marks that
+    /// join whatever they land beside.
+    fn draft(seed: &mut u64) -> String {
+        const PIECES: [&str; 20] = [
+            "a",
+            "word",
+            "longerword",
+            "averyveryverylongtoken",
+            " ",
+            "  ",
+            "     ",
+            "\n",
+            "\n\n",
+            "\t",
+            "世界",
+            "日本語テキスト",
+            "👩\u{200d}🚀",
+            "❤\u{fe0f}",
+            "e\u{301}",
+            "ｶ\u{ff9e}",
+            "السلام",
+            "-",
+            "\u{301}",
+            "\u{200d}",
+        ];
+        let mut next = |n: usize| {
+            *seed ^= *seed << 13;
+            *seed ^= *seed >> 7;
+            *seed ^= *seed << 17;
+            (*seed % n as u64) as usize
+        };
+        (0..=next(14)).map(|_| PIECES[next(PIECES.len())]).collect()
+    }
+
+    /// Every place the caret can stand in `text`.
+    fn stops(text: &str) -> Vec<usize> {
+        text.grapheme_indices(true)
+            .map(|(i, _)| i)
+            .chain([text.len()])
+            .collect()
+    }
+
+    #[test]
+    fn a_vertical_move_crosses_one_row_wherever_the_caret_stands() {
+        for seed in 1..=400u64 {
+            let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let text = draft(&mut rng);
+            let width = 2 + (seed % 11) as u16;
+            for cursor in stops(&text) {
+                let ta = at(&text, cursor);
+                let last = ta.row_count(width) - 1;
+                let (row, _) = ta.cursor_row_col(width);
+                let context = || format!("{text:?} at {width} columns, from byte {cursor}");
+                let mut down = ta.clone();
+                down.move_down();
+                if row < last {
+                    assert_eq!(down.cursor_row_col(width).0, row + 1, "↓ in {}", context());
+                } else {
+                    assert_eq!(down.cursor(), text.len(), "↓ in {}", context());
+                }
+                let mut up = ta.clone();
+                up.move_up();
+                if row > 0 {
+                    assert_eq!(up.cursor_row_col(width).0, row - 1, "↑ in {}", context());
+                } else {
+                    assert_eq!(up.cursor(), 0, "↑ in {}", context());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_horizontal_move_resets_the_preferred_column() {
         let mut ta = at("aaaaa\nbb\nccccc", 3); // row 0, col 3
         let _ = ta.wrapped_rows(5);
@@ -1163,6 +1484,81 @@ mod tests {
         ta.move_left(); // now at col 1, and preferred_col is cleared
         ta.move_down(); // aims for the *current* column (1), not the old 3
         assert_eq!(ta.cursor_row_col(5), (2, 1));
+    }
+
+    // ===== the window over a draft taller than its field =====
+
+    /// Ten one-letter rows, `a` to `j`, the caret at the end.
+    fn ten_rows() -> TextArea {
+        TextArea::from_text("a\nb\nc\nd\ne\nf\ng\nh\ni\nj")
+    }
+
+    #[test]
+    fn a_draft_that_fits_its_field_never_scrolls() {
+        let ta = ten_rows();
+        assert_eq!(ta.scroll(20, 10), 0);
+        assert_eq!(ta.scroll(20, 12), 0);
+        assert_eq!(TextArea::new().scroll(20, 1), 0);
+        assert_eq!(ta.scroll(20, 0), 0, "no field to scroll");
+    }
+
+    #[test]
+    fn moving_the_caret_inside_the_window_leaves_the_window_where_it_is() {
+        // The window used to be placed by the caret alone, on its last row
+        // from the moment the draft outgrew the box: ↑ scrolled the text
+        // under a caret that stood still, and what follows the caret was
+        // never on screen while it was being edited.
+        let mut ta = ten_rows();
+        assert_eq!(ta.scroll(20, 4), 6, "the end: rows g to j");
+        for (row, first) in [(8, 6), (7, 6), (6, 6), (5, 5), (4, 4)] {
+            ta.move_up();
+            assert_eq!(ta.cursor_row_col(20).0, row);
+            assert_eq!(ta.scroll(20, 4), first, "the caret on row {row}");
+        }
+        for (row, first) in [(5, 4), (6, 4), (7, 4), (8, 5), (9, 6)] {
+            ta.move_down();
+            assert_eq!(ta.cursor_row_col(20).0, row);
+            assert_eq!(ta.scroll(20, 4), first, "the caret on row {row}");
+        }
+    }
+
+    #[test]
+    fn typing_in_the_middle_of_a_long_draft_keeps_what_follows_on_screen() {
+        let mut ta = ten_rows();
+        let _ = ta.scroll(20, 4);
+        for _ in 0..4 {
+            ta.move_up();
+        }
+        assert_eq!(ta.scroll(20, 4), 5, "rows f to i, the caret on the first");
+        ta.insert_char('x');
+        assert_eq!(ta.scroll(20, 4), 5, "an edit moves nothing");
+    }
+
+    #[test]
+    fn the_window_never_shows_rows_past_the_end() {
+        // Rows leave with the text under them: a kill, or a wider field.
+        let mut ta = ten_rows();
+        assert_eq!(ta.scroll(20, 4), 6);
+        ta.move_up();
+        ta.replace_range(ta.cursor()..ta.text().len(), "");
+        assert_eq!(ta.row_count(20), 9);
+        assert_eq!(ta.scroll(20, 4), 5, "the last four rows");
+        assert_eq!(ta.scroll(20, 7), 2, "a taller field shows more above");
+    }
+
+    #[test]
+    fn a_new_draft_opens_on_its_own_end() {
+        let mut ta = ten_rows();
+        let _ = ta.scroll(20, 4);
+        for _ in 0..9 {
+            ta.move_up();
+            let _ = ta.scroll(20, 4);
+        }
+        assert_eq!(ta.scroll(20, 4), 0);
+        ta.set_text("1\n2\n3\n4\n5\n6");
+        assert_eq!(ta.scroll(20, 4), 2);
+        assert_eq!(ta.take(), "1\n2\n3\n4\n5\n6");
+        assert_eq!(ta.scroll(20, 4), 0);
     }
 
     // ===== vertical movement with a cold cache (logical-line fallback) =====
@@ -1175,6 +1571,23 @@ mod tests {
         assert_eq!(ta.cursor(), 2, "up to col 2 of the first logical line");
         ta.move_down();
         assert_eq!(ta.cursor(), 6, "back down to col 2 of the second line");
+    }
+
+    #[test]
+    fn vertical_motion_after_an_edit_keeps_to_the_rows_the_field_wraps_to() {
+        // An edit and the ↑ after it can reach the draft before a frame does
+        // (keys held down, a slow terminal): the rows are the field's own,
+        // whether or not they have been drawn since.
+        let mut drawn = at("hello world again", 17);
+        let _ = drawn.wrapped_rows(6);
+        let mut undrawn = drawn.clone();
+        drawn.insert_char('s');
+        let _ = drawn.wrapped_rows(6);
+        drawn.move_up();
+        undrawn.insert_char('s');
+        undrawn.move_up();
+        assert_eq!(drawn.cursor(), 11, "the end of `world`");
+        assert_eq!(undrawn.cursor(), drawn.cursor());
     }
 
     #[test]
@@ -1317,18 +1730,29 @@ mod tests {
     }
 
     #[test]
-    fn move_up_from_an_abutting_row_boundary_still_moves() {
+    fn move_up_through_a_hard_broken_word_climbs_a_row_at_a_time() {
         // A hard-broken word's chunks abut byte-exactly: "abcdefghijklmno"
-        // at width 5 wraps to [0..5, 5..10, 10..15]. A cursor parked on a
-        // shared boundary byte with a pinned preferred_col at (or past) the
-        // previous row's width used to compute a "previous-row" position
-        // equal to itself, so every further ↑ was a permanent no-op.
+        // at width 5 wraps to [0..5, 5..10, 10..15]. The end of the last
+        // one is a column no row above has a place for, and aiming for it
+        // used to land on the shared byte — the head of the caret's own row.
         let mut ta = at("abcdefghijklmno", 15); // row 2, the reserved column
-        let _ = ta.wrapped_rows(5); // warm the cache at width 5
-        ta.move_up(); // pins preferred_col 5: lands on byte 10, the boundary
-        assert_eq!(ta.cursor(), 10);
+        assert_eq!(ta.cursor_row_col(5), (2, 5));
         ta.move_up();
-        assert_ne!(ta.cursor(), 10, "↑ must move off the boundary");
-        assert!(ta.cursor() < 10, "and keeps climbing");
+        assert_eq!(ta.cursor_row_col(5), (1, 4), "the last character");
+        ta.move_up();
+        assert_eq!(ta.cursor_row_col(5), (0, 4));
+        ta.move_up();
+        assert_eq!(ta.cursor(), 0, "and from the first row, the start");
+    }
+
+    #[test]
+    fn a_vertical_move_keeps_the_column_the_caret_is_drawn_at() {
+        // Three spaces consumed at the break, the caret among them: it is
+        // drawn at the end of its row, column 3, and that is what ↓ keeps.
+        let mut ta = at("abc   defgh", 5);
+        assert_eq!(ta.wrapped_rows(5), vec![0..3, 6..11]);
+        assert_eq!(ta.cursor_row_col(5), (0, 3));
+        ta.move_down();
+        assert_eq!(ta.cursor_row_col(5), (1, 3));
     }
 }

@@ -198,7 +198,8 @@ Home/End jump, **Space** toggles the highlighted item, **Enter** confirms the
 selection from an item or the first action row and declines from the second,
 **Esc** declines. On a servers page opened during a session, confirming
 an empty selection does nothing. Use **Disable all** or **Esc** to
-decline every server.
+decline every server. A paste goes nowhere
+(`docs/input/paste.md` *Where a paste goes*).
 
 At startup **Ctrl+C** quits without answering anything. Nothing the
 review asked about runs, and the next launch asks again. During a

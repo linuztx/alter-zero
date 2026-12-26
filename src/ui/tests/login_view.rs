@@ -257,7 +257,7 @@ fn model_picker_shows_a_login_hint_when_no_provider_is_configured() {
     assert!(!text.contains("Model Name"), "no model name: {text}");
 }
 
-fn login_app_key() -> App {
+pub(super) fn login_app_key() -> App {
     let mut app = login_app_provider();
     // Advance to the masked key step for the highlighted provider (index 0).
     let onboarding = app.key_onboarding.as_mut().unwrap();
@@ -1861,14 +1861,14 @@ fn the_key_fields_caret_follows_the_bottom_anchor() {
 // --- the local half: "Sign in with a local model" (docs/providers/local-models.md) ---
 
 /// The `/login` flow on its local server list.
-fn login_app_local() -> App {
+pub(super) fn login_app_local() -> App {
     let mut app = login_app();
     app.key_onboarding.as_mut().unwrap().step = KeyStep::Local;
     app
 }
 
 /// The `/login` flow on `id`'s server page, nothing typed.
-fn login_app_server(id: &str) -> App {
+pub(super) fn login_app_server(id: &str) -> App {
     let mut app = login_app_local();
     let onboarding = app.key_onboarding.as_mut().unwrap();
     onboarding.step = KeyStep::Server;
@@ -1879,7 +1879,7 @@ fn login_app_server(id: &str) -> App {
 }
 
 /// The open server page, to set its state up.
-fn server_mut(app: &mut App) -> &mut crate::app::ServerPage {
+pub(super) fn server_mut(app: &mut App) -> &mut crate::app::ServerPage {
     app.key_onboarding
         .as_mut()
         .and_then(|o| o.server.as_mut())
@@ -2137,6 +2137,27 @@ fn the_caret_follows_the_typed_address_then_the_token() {
 }
 
 #[test]
+fn a_long_key_address_or_token_keeps_its_end_at_the_caret() {
+    // An API key is longer than most terminals are wide: its dots ran to the
+    // last column with the caret on the last of them, and an address lost
+    // the end being typed.
+    let mut key = login_app_provider();
+    key.key_onboarding.as_mut().unwrap().step = KeyStep::Key;
+    type_into(&mut key, LONG_TEXT);
+    assert_field_ends_at_its_caret("the key", &key, "•••••");
+    let mut address = login_app_server("lmstudio");
+    type_into(&mut address, LONG_TEXT);
+    assert_field_ends_at_its_caret("the address", &address, "-6789");
+    let mut token = login_app_server("lmstudio");
+    server_mut(&mut token).token_for = Some(crate::app::TokenAsk {
+        host: "gpu-box".into(),
+        reason: "LM Studio at gpu-box:1234 wants an API token.".into(),
+    });
+    type_into(&mut token, LONG_TEXT);
+    assert_field_ends_at_its_caret("the token", &token, "•••••");
+}
+
+#[test]
 fn every_server_page_hugs_its_frame_and_never_stacks_blanks() {
     let mut testing = login_app_server("lmstudio");
     server_mut(&mut testing).testing = Some(crate::app::ServerTest::default());
@@ -2301,7 +2322,7 @@ fn logout_keeps_escape_visible_on_a_narrow_terminal() {
     let choices = LogoutChoice::from_providers(&ProvidersFile::builtin(), &store, |_| false);
     app.open_logout(choices, "~/.alter-zero/.env");
     assert!(login_page_at(&app, 20, 40).join("\n").contains("esc close"));
-    app.paste_into_key_onboarding("no-match");
+    app.on_paste("no-match");
     assert!(
         login_page_at(&app, 40, 30)
             .join("\n")
