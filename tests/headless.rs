@@ -104,9 +104,17 @@ impl World {
             .env("NO_PROXY", "127.0.0.1,localhost");
         #[cfg(unix)]
         command.env("no_proxy", "127.0.0.1,localhost");
+        // `PSModulePath` is where PowerShell looks a cmdlet up. Left to its
+        // default it reads the machine's modules one after another until it
+        // meets the cmdlet, some forty of them for `Set-Content`, and this
+        // world's empty profile holds no record of the last look: 11 to 30 s
+        // a call on a hosted runner, 0.3 s with the path the shell that
+        // started the tests has.
         #[cfg(windows)]
-        if let Some(root) = std::env::var_os("SystemRoot") {
-            command.env("SystemRoot", root);
+        for name in ["SystemRoot", "PSModulePath"] {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
         }
         command
     }
