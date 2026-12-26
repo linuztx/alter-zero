@@ -532,6 +532,24 @@ the letter before the cursor, and the letter's cell holds a stand-in for the
 two of them, a character of the last private plane (`Marked`), so columns stay
 one `char` wide. Anything over 64 bytes on one letter is let go of.
 
+A line of the transcript is as long as the program made it, and its rows are not
+kept: a progress line longer than a row is still one line, drawn again from its
+start. Two things a shell sends mean a **row**, and are read as such
+(`Lines::carriage_return`):
+
+- Before a prompt, zsh and fish make sure of a line of their own. They print a
+  mark (`%`, `⏎`) and blanks a row wide, and return: on an empty line that ends
+  where it began, and after output that did not end its line it goes on to the
+  next row. The prompt was drawn over that output, so `cat api.json` of a file
+  with no newline at its end came back as nothing at all. The output stays as a
+  line of its own now, without the mark.
+- zsh gets to the next row of a long command by writing one character there and
+  returning. A command typed past the 120th column lost its start in the echo.
+  Only the line last typed into is read this way.
+
+fish moves up inside a long command to colour it, over the line above in the
+transcript: that echo, and it alone, can still be garbled.
+
 A look delivers **every line that is new or whose text changed** since the
 previous look, in order, and nothing else: each line remembers (hashed) the
 text the model was last handed. The prompt the model answered comes back with

@@ -261,6 +261,7 @@ impl Transcript {
         self.new_burst();
         self.lines.epoch += 1;
         self.lines.drawn = false;
+        self.lines.typed = Some(self.lines.row);
     }
 
     /// Has the program printed any **visible** text since it was last typed
@@ -754,6 +755,10 @@ struct Lines {
     insert: bool,
     /// The last character printed — what REP (`CSI n b`) writes again.
     last: Option<char>,
+    /// How many blanks were printed last, with nothing else since.
+    blanks: usize,
+    /// The row where the program was last typed into: its echo's.
+    typed: Option<usize>,
     /// A line feed also returns to the left edge (new-line mode) — output
     /// that went through a pipe ([`Transcript::for_pipe`]).
     new_line: bool,
@@ -1052,6 +1057,32 @@ impl Lines {
         self.col = stop;
     }
 
+    /// A carriage return: back to the start of the line — but two are to that
+    /// of a row, which a shell with a line editor got to by writing past the
+    /// end of the one before it. Neither is one in a pipe, which has no rows.
+    fn carriage_return(&mut self) {
+        let columns = usize::from(super::screen::COLUMNS);
+        if self.new_line {
+            self.col = 0;
+        } else if self.blanks.abs_diff(columns) <= 1
+            && let Some(end) = self.col.checked_sub(columns)
+            && end > 0
+        {
+            // Before a prompt, zsh and fish make sure of a line of their own:
+            // a mark and blanks, a row wide, end on the next row where the
+            // output before them left its line open. It stays, less the mark.
+            self.edit().truncate(end);
+            self.line_feed();
+            self.col = 0;
+        } else if self.typed == Some(self.row) && self.col > columns && self.col % columns == 1 {
+            // The echo of a long command: zsh gets to the next row by
+            // writing one character there.
+            self.col -= 1;
+        } else {
+            self.col = 0;
+        }
+    }
+
     /// Write `c` at the cursor — in insert mode after making room for it.
     fn write(&mut self, c: char) {
         use unicode_width::UnicodeWidthChar as _;
@@ -1276,6 +1307,7 @@ impl vte::Perform for Lines {
     fn print(&mut self, c: char) {
         let c = self.charsets.map(c);
         self.last = Some(c);
+        self.blanks = if c == ' ' { self.blanks + 1 } else { 0 };
         self.drawn |= !c.is_whitespace();
         if !c.is_whitespace() {
             self.drew_visible();
@@ -1296,7 +1328,7 @@ impl vte::Perform for Lines {
                 }
                 self.line_feed();
             }
-            b'\r' => self.col = 0,
+            b'\r' => self.carriage_return(),
             0x08 => {
                 self.col = self.col.saturating_sub(1);
                 self.edited = true;
@@ -1304,6 +1336,7 @@ impl vte::Perform for Lines {
             b'\t' => self.tab(),
             _ => {}
         }
+        self.blanks = 0;
     }
 
     fn csi_dispatch(
@@ -1313,6 +1346,7 @@ impl vte::Perform for Lines {
         _ignore: bool,
         action: char,
     ) {
+        self.blanks = 0;
         if intermediates.first() == Some(&b'?') {
             match action {
                 'h' => self.private_mode(params, true),
@@ -1386,6 +1420,7 @@ impl vte::Perform for Lines {
     }
 
     fn esc_dispatch(&mut self, intermediates: &[u8], _ignore: bool, byte: u8) {
+        self.blanks = 0;
         if let [slot] = intermediates
             && self.charsets.designate(*slot, byte)
         {
@@ -2297,6 +2332,89 @@ mod tests {
         let mut t = Transcript::new();
         t.feed(format!("{line}\r{}", counted(3_000)).as_bytes());
         assert_eq!(t.take_update().text, counted(3_000));
+    }
+
+    /// What zsh and fish send before a prompt, to have a line to themselves:
+    /// a mark, blanks to the end of the row — onto the next one, when there
+    /// was output before the mark — and back to its start.
+    fn before_prompt() -> [String; 2] {
+        let blanks = " ".repeat(usize::from(crate::pty::screen::COLUMNS) - 1);
+        [
+            format!(
+                "\x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m{blanks}\r \r\
+                 \r\x1b[0m\x1b[27m\x1b[24m\x1b[Jhost% \x1b[K\x1b[?2004h"
+            ),
+            format!("\x1b[2m⏎\x1b(B\x1b[m{blanks}\r⏎ \r\x1b[Khost% \x1b[K"),
+        ]
+    }
+
+    #[test]
+    fn output_that_ends_no_line_stays_above_a_shells_prompt() {
+        for prompt in before_prompt() {
+            for output in ["{\"id\": 7}", "42%", &"x".repeat(120), &counted(300)] {
+                let mut t = Transcript::new();
+                t.feed(format!("host% cat it\r\n{output}{prompt}").as_bytes());
+                assert_eq!(
+                    t.take_update().text,
+                    format!("host% cat it\n{output}\nhost%")
+                );
+                assert_eq!(t.take_committed(), format!("host% cat it\n{output}\n"));
+            }
+            // After a line that did end there is no output to keep.
+            let mut t = Transcript::new();
+            t.feed(format!("host% ls\r\na  b\r\n{prompt}").as_bytes());
+            assert_eq!(t.take_update().text, "host% ls\na  b\nhost%");
+            // A line longer than is held.
+            let line = counted(20_000);
+            assert_eq!(
+                streamed(&format!("{line}{prompt}exit\r\n")),
+                format!("{line}\nhost% exit\n")
+            );
+        }
+    }
+
+    #[test]
+    fn blanks_that_clear_a_line_leave_it_to_be_drawn_again() {
+        for blanks in [100, 119, 120, 121, 300] {
+            let mut t = Transcript::new();
+            let blanks = " ".repeat(blanks);
+            t.feed(format!("working\r{blanks}\rdone").as_bytes());
+            assert_eq!(t.take_update().text, "done");
+        }
+        // A pipe has no rows.
+        let mut t = Transcript::for_pipe();
+        t.feed(format!("foo%{}\rbar", " ".repeat(119)).as_bytes());
+        assert_eq!(t.take_update().text, "bar%");
+    }
+
+    #[test]
+    fn a_command_typed_past_the_end_of_the_row_is_echoed_whole() {
+        // zsh goes on to the next row by writing a character there, and
+        // returns to its start.
+        let command: String = (0..40).map(|i| format!("word{i:02} ")).collect();
+        let columns = usize::from(crate::pty::screen::COLUMNS);
+        let mut echo = String::from("e\x08");
+        let mut rest = command.as_str();
+        let mut room = columns - "host% ".len();
+        while rest.len() > room {
+            let (row, after) = rest.split_at(room);
+            echo += &format!("{row} \r\x1b[K{}\r", &after[..1]);
+            rest = after;
+            room = columns;
+        }
+        echo += rest;
+        let mut t = Transcript::new();
+        t.feed(b"host% ");
+        t.new_input();
+        t.feed(format!("{echo}\x1b[?2004l\r\r\nout\r\n").as_bytes());
+        assert_eq!(
+            t.take_update().text,
+            format!("host% {}\nout", command.trim_end())
+        );
+        // What no one typed is redrawn from its start, however long it is.
+        let mut t = Transcript::new();
+        t.feed(format!("{}\r{}", "x".repeat(121), "y".repeat(121)).as_bytes());
+        assert_eq!(t.take_update().text, "y".repeat(121));
     }
 
     /// The next of a sequence of pseudo-random numbers (SplitMix64).

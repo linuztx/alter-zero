@@ -59,6 +59,11 @@ release heading when a version is cut.
   held only the line's first 8,192 characters. It now reads both ends with a
   count of what is missing between them, and the log holds the whole line.
 
+- **Output with no line break at its end is read in zsh and fish.** In a shell
+  the agent had open, `cat api.json` or a `curl` whose answer ends without one
+  came back as if it had printed nothing, because the shell's next prompt was
+  drawn over it.
+
 - **A command at work is no longer taken for one asking you something.**
   `docker run -it`, `esbuild --watch` and other programs that listen for keys
   while they work were reported as waiting for input within half a second of
