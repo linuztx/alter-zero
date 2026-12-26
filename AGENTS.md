@@ -110,6 +110,8 @@ Also: `cargo run` (the offline demo, with no provider), `scripts/smoke.sh --list
 `bash scripts/smoke/phases/<NNN-slug>.sh` (one phase, output live), and the
 `examples/*_probe.rs` measurements, each named in the page it measures for.
 
+Tests run 16 at a time (`.cargo/config.toml`), since many wait on real
+seconds; `-- --test-threads=N` changes one run.
 `cargo test` is offline and deterministic; keep it so. Every test that reaches
 the network, a real clipboard or an X server is `#[ignore]`d
 (`tests/live_*.rs`, `tests/clipboard_*.rs`, two in `tests/wire_history.rs`).

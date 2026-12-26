@@ -8,6 +8,7 @@ Which check to run after a change is [AGENTS.md](../../AGENTS.md)'s table.
 | Page | What it covers | Code |
 | --- | --- | --- |
 | [smoke.md](smoke.md) | The smoke suite: the runner, one file per phase, the shared vocabulary, selecting phases, the selftest | `scripts/smoke.sh`, `scripts/smoke/lib.sh`, `scripts/smoke/phases/`, `scripts/smoke/selftest.sh` |
+| [test-time.md](test-time.md) | What a change waits for before its tests answer, and what keeps that short | `.cargo/config.toml` |
 | [dummy-backend.md](dummy-backend.md) | The offline `DummyAi` and its scenario registry: which demo a prompt plays, and how to add one | `src/stream/dummy/` |
 
 Memory gates (`tests/*_memory.rs`) are described in
