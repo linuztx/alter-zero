@@ -3216,6 +3216,35 @@ os.write(1, b"\n")'"#;
         }
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_password_read_with_no_prompt_is_named_one_and_so_is_the_next() {
+        // `read -s` asks without a word, and its terminal hides what is typed:
+        // nothing on the screen says so, before the answer or after it.
+        let (registry, _rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry.clone());
+        let first = exec_with(
+            &executor,
+            "bash",
+            r#"{"command":"read -s a; read -s b; echo \"$a $b\"","wait":10}"#,
+        );
+        let id = session_of(&first.output);
+        let answer = |input: &str| {
+            exec_with(
+                &executor,
+                BASH_SEND,
+                &serde_json::json!({ "session_id": id, "input": input }).to_string(),
+            )
+        };
+        let second = answer("one<Enter>");
+        let done = answer("two<Enter>");
+        registry.kill_all();
+        for asked in [first.output, second.output] {
+            assert!(asked.contains("waiting for a password"), "{asked}");
+        }
+        assert_eq!(done.output, "Exit code: 0\none two");
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_prompt_returns_a_session_the_next_call_answers() {
