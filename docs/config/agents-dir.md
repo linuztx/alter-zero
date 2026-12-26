@@ -104,7 +104,7 @@ found**. Codex finds two (`marketplace.rs`, `discover_marketplace_paths_from_roo
 Alter Zero finds the same two, with the same catalog locations it reads in an
 added marketplace (`plugins::find_marketplaces`). A found marketplace is
 **listed, never installed**. It appears in `/plugins` as a tab of its own after
-the added ones, its header saying `found in this project, not added` over its
+the added ones, its header saying `Found in this project, not added` before its
 directory, and in `alter-zero plugin list --available` and
 `plugin marketplace list`. Its hint offers no Ctrl+R, since there is nothing
 to remove, and Ctrl+R says so. Codex does the same; nothing it finds is

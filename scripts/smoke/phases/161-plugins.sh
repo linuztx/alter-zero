@@ -17,9 +17,10 @@ smoke_begin
 # server runs under Claude Code's scoped name — `/mcp` shows its tool as
 # `mcp__plugin_guard_probe__…` — and its skill is live (its `$hello:`
 # mention completes), that the install PERSISTED for a second process, that
-# neither moving through the list (guard's description is three rows long,
-# hello's one) nor toggling a plugin MOVES THE PAGE (the flicker: no clear,
-# no toast row over the page, the bottom rule on the same row throughout),
+# neither moving through the list (guard's description is longer than its
+# rows, hello's one row) nor toggling a plugin MOVES THE PAGE (the flicker: no
+# clear, no toast row over the page, the bottom rule on the same row
+# throughout),
 # and that the `plugin` subcommand reads the same store.
 S161="${S}_plugins"
 PL_CFG="$(mktemp -d)"
@@ -73,9 +74,12 @@ pl_empty="$(wait_pane 5 "$S161" -F "anthropics/claude-plugins-official")"
 dump "the page on an empty config home" "$pl_empty"
 expect_has "$pl_empty" -E "^  Plugins *$" "the page does not open on its title"
 expect_has "$pl_empty" -F " All (0)    Installed (0)    + Add" "the tab strip is not All / Installed / + Add"
-expect_has "$pl_empty" -E "^  → anthropics/claude-plugins-official +Claude Code's official plugin directory" "an empty page does not offer Claude Code's catalog first"
-expect_has "$pl_empty" -E "^    openai/plugins +Codex's official plugin directory" "an empty page does not offer Codex's catalog"
-expect_has "$pl_empty" -E "^    Add a marketplace… +owner/repo, git URL or path *$" "an empty page offers no way to add any other marketplace"
+expect_has "$pl_empty" -E "^  ❯ Type owner/repo, a git URL or a path *$" "the add tab's field does not say what it takes"
+expect_has "$pl_empty" -E "^  → anthropics/claude-plugins-official *$" "an empty page does not offer Claude Code's catalog first"
+expect_has "$pl_empty" -E "^  Claude Code's official plugin directory *$" "the highlighted catalog is not described"
+expect_has "$pl_empty" -E "^    openai/plugins *$" "an empty page does not offer Codex's catalog"
+expect_has "$pl_empty" -E "^    Add a marketplace… *$" "an empty page offers no way to add any other marketplace"
+expect_has "$pl_empty" -F "Enter to add" "the hint does not say what Enter does to a catalog"
 
 # Add the marketplace by typing its folder into the add row's field: the
 # page lands on its tab, and says nothing more.
@@ -91,9 +95,13 @@ keys "$S161" Enter
 pl_added="$(wait_pane 10 "$S161" -F " demo (2) ")"
 dump "the marketplace added" "$pl_added"
 expect_has "$pl_added" -F " All (2)    Installed (0)    demo (2)    + Add" "the new marketplace has no tab"
-expect_has "$pl_added" -E "^  → guard +\+ available +Refuses dangerous shell commands" "guard is not listed as available"
-expect_has "$pl_added" -E "^    hello +\+ available +Greets people" "hello is not listed as available"
-expect_has "$pl_added" -F "Ctrl+R remove · ←/→ tabs · Enter to open" "a marketplace's tab does not offer its own keys in the hint's row"
+expect_has "$pl_added" -E "^  0 of 2 installed · updated " "the new marketplace's tab does not count its plugins"
+expect_has "$pl_added" -E "^  Not installed +guard *$" "the plugins are not under a heading, the highlighted one beside them"
+expect_has "$pl_added" -E "^  → guard " "guard is not listed first"
+expect_has "$pl_added" -F "Refuses dangerous shell commands" "the highlighted plugin is not described"
+expect_has "$pl_added" -F "Adds 1 hook · 1 MCP server" "the highlighted plugin does not say what it adds"
+expect_has "$pl_added" -E "^    hello *$" "hello is not listed"
+expect_has "$pl_added" -F "Enter to open · Ctrl+R to remove · Esc to close" "a marketplace's tab does not offer its own keys in the hint's row"
 expect_lacks "$pl_added" -F "Added demo" "the page said what the add did"
 
 # Install hello from its page: it loads in place.
@@ -182,13 +190,14 @@ launch "$S161" 100 40 "$APP_PL"
 type_text "$S161" "/plugins"
 sleep 0.3
 keys "$S161" Enter
-pl_again="$(wait_pane 5 "$S161" -F "2 installed · 2 on in this directory")"
+pl_again="$(wait_pane 5 "$S161" -F "2 of 2 on in this directory")"
 dump "a fresh process" "$pl_again"
 expect_has "$pl_again" -E "^  → guard +✔ enabled" "a fresh process does not open on the installed plugins"
 expect_lacks "$pl_again" -F "Reading the marketplaces" "the page opened on a placeholder instead of its rows"
 
 # Moving through the list never resizes the page: guard's long description
-# is one row under the list, like hello's short one.
+# is cut to the rows it has beside the list, and hello's short one leaves them
+# blank.
 rule_row() { pane "$S161" | grep -nE '^(─)+$' | tail -1 | cut -d: -f1; }
 before_rule="$(rule_row)"
 keys "$S161" Down
@@ -208,13 +217,13 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 	expect_eq "$(rule_row)" "$before_rule" "the page moved while the toggle ran"
 	sleep 0.05
 done
-pl_off="$(wait_pane 3 "$S161" -F "2 installed · 1 on in this directory")"
+pl_off="$(wait_pane 3 "$S161" -F "1 of 2 on in this directory")"
 sleep 0.5
 tmux pipe-pane -t "$S161"
 pl_off="$(pane "$S161")"
 dump "after Space" "$pl_off"
 expect_has "$pl_off" -E "^  → guard +◯ disabled" "Space did not turn the highlighted plugin off"
-expect_has "$pl_off" -F "←/→ tabs · Enter to open · Space to toggle" "the hint left its row"
+expect_has "$pl_off" -F "Enter to open · Space to enable · Esc to close" "the hint does not say what Space does now"
 expect_lacks "$pl_off" -F "Disabled guard" "the page said what the toggle did"
 expect_eq "$(rule_row)" "$before_rule" "the page moved once the toggle was done"
 python3 - "$PL_RAW" <<'PY' || fail "the toggle repainted the screen"

@@ -110,11 +110,13 @@ expect_has "$ad_page" -F " All (1)    Installed (0)    projkit (1)    + Add" "th
 keys "$S165" Right
 sleep 0.2
 keys "$S165" Right
-ad_tab="$(wait_pane 5 "$S165" -F "found in this project, not added")"
+ad_tab="$(wait_pane 5 "$S165" -F "Found in this project, not added")"
 dump "the found marketplace's tab" "$ad_tab"
-expect_has "$ad_tab" -F "found in this project, not added · $AD_ROOT" "the header does not say where the marketplace was found"
-expect_has "$ad_tab" -E "^  → tool +\+ available +The project's own tool" "the found marketplace's plugin is not offered"
-expect_lacks "$ad_tab" -F "Ctrl+R remove" "a marketplace never added offers to be removed"
+expect_has "$ad_tab" -F " · $AD_ROOT" "the header does not say where the marketplace was found"
+expect_has "$ad_tab" -E "^  Not installed +tool *$" "the found marketplace's plugin is not listed as one to install"
+expect_has "$ad_tab" -E "^  → tool " "the found marketplace's plugin is not offered"
+expect_has "$ad_tab" -F "The project's own tool" "the found marketplace's plugin is not described"
+expect_lacks "$ad_tab" -F "Ctrl+R" "a marketplace never added offers to be removed"
 
 # Installing its plugin adds it.
 keys "$S165" Enter
@@ -124,7 +126,7 @@ ad_installed="$(wait_pane 10 "$S165" -E "^  ✔ enabled in this directory · too
 dump "tool installed" "$ad_installed"
 expect_has "$ad_installed" -E "Loads from: " "the found marketplace's plugin does not load in place"
 keys "$S165" Escape
-ad_added="$(wait_pane 5 "$S165" -F "Ctrl+R remove")"
+ad_added="$(wait_pane 5 "$S165" -F "Ctrl+R to remove")"
 dump "the marketplace, added by the install" "$ad_added"
 expect_lacks "$ad_added" -F "not added" "the marketplace still reads as found after its plugin was installed"
 expect_has "$ad_added" -F "$AD_ROOT" "the added marketplace does not name its directory"

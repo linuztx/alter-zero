@@ -3065,10 +3065,10 @@ pub(super) const HOOKS_MODIFY_NOTE: &str =
     "To modify or remove this hook, edit hooks.json directly or ask alter-zero to help.";
 
 // --- The inline `/plugins` page (docs/extensions/plugins.md): the `/skills` menu's list
-// under a tab strip, and the `/mcp` manager's detail pages — so it borrows
-// both frames (the picker family's rows, the `MCP_FIELD_COL` fact rows, the
-// `HOOKS_MARKER` actions, the ask modal's chips) and adds only its own
-// vocabulary. ---
+// — names and states, the highlighted one described beside them — under a tab
+// strip, and the `/mcp` manager's detail pages — so it borrows both frames
+// (the picker family's rows, `/settings`' headings, the fact rows, `/archive`'s
+// numbered answers, the ask modal's chips) and adds only its own vocabulary. ---
 
 /// The scope word a plugin's files are shown under on the startup review —
 /// `Plugin hello@demo · …/hooks/hooks.json` — and what tells its servers
@@ -3085,26 +3085,78 @@ pub(super) const PLUGINS_TAB_INSTALLED: &str = "Installed";
 pub(super) const PLUGINS_TAB_ADD: &str = "+ Add";
 
 /// What the empty search field matches on every tab but the add tab, whose
-/// field takes a source instead ([`PLUGINS_ADD_PLACEHOLDER`]).
+/// field takes a source instead and says which.
 pub(super) const PLUGINS_SEARCH_PLACEHOLDER: &str = SKILLS_SEARCH_PLACEHOLDER;
+pub(super) const PLUGINS_SOURCE_PLACEHOLDER: &str = "Type owner/repo, a git URL or a path";
 
 /// The marks a strip too wide for the terminal shows where tabs are hidden
 /// (codex's): `‹` at its left, `›` at its right.
 pub(super) const PLUGINS_STRIP_MORE_LEFT: &str = "‹";
 pub(super) const PLUGINS_STRIP_MORE_RIGHT: &str = "›";
 
-/// Each tab's dim subtitle under the title. A marketplace's tab says its
-/// own description instead, when it has one.
-pub(super) const PLUGINS_ALL_SUBTITLE: &str = "Every plugin your marketplaces list";
-pub(super) const PLUGINS_INSTALLED_SUBTITLE: &str = "The plugins installed on this machine";
-pub(super) const PLUGINS_ADD_SUBTITLE: &str =
-    "Add a marketplace: owner/repo, a git URL, or a directory";
-pub(super) const PLUGINS_ADD_COUNT: &str = "Pick one below or type a source";
+/// The dim line under the title where a tab has nothing to count: what a
+/// plugin is, while there is none, and on the add tab what a marketplace is.
+pub(super) const PLUGINS_ABOUT: &str = "Plugins add skills, agents, hooks and MCP servers";
+pub(super) const PLUGINS_ADD_ABOUT: &str =
+    "A marketplace is a git repository or a directory that lists plugins";
 
-/// The add tab's last row while nothing is typed — it opens the add page —
-/// and what it says the page's field takes.
+/// The clauses of that line where there is something to count: on every plugin
+/// and on a marketplace's how many are installed, on the installed ones how
+/// many are on and how many have an update, then how long ago a marketplace
+/// was read.
+pub(super) fn plugins_installed_count(installed: usize, total: usize) -> String {
+    if total == 0 {
+        return "No plugins".to_string();
+    }
+    format!("{installed} of {total} installed")
+}
+pub(super) fn plugins_on_count(on: usize, installed: usize) -> String {
+    format!("{on} of {installed} on in this directory")
+}
+pub(super) fn plugins_available(what: &str) -> String {
+    format!("{what} available")
+}
+pub(super) fn plugins_updated(age: &str) -> String {
+    format!("updated {age}")
+}
+/// …and of a marketplace found and never added, where (`in this project`).
+pub(super) fn plugins_found(place: &str) -> String {
+    format!("Found {place}, not added")
+}
+
+/// The headings a list of both stands under, installed ones first. They say it
+/// once: a row that is not installed has no status of its own.
+pub(super) const PLUGINS_GROUP_INSTALLED: &str = PLUGINS_TAB_INSTALLED;
+pub(super) const PLUGINS_GROUP_AVAILABLE: &str = "Not installed";
+
+/// The list rows shown at once: `/settings`' two sizes, with the headings
+/// among them.
+pub(super) const PLUGINS_BESIDE_MAX_ROWS: u16 = SETTINGS_BESIDE_MAX_ROWS;
+pub(super) const PLUGINS_MENU_MAX_ROWS: u16 = SETTINGS_MENU_MAX_ROWS;
+
+/// The name column: the widest name there is, up to a quarter of the page,
+/// held between these two so that a narrow page still tells names apart and a
+/// wide one leaves the description more than half of itself.
+pub(super) const PLUGINS_NAME_COLS: (usize, usize) = (24, 34);
+
+/// The narrowest a plugin is described beside the list: with the list's 44
+/// columns at the narrowest name column and the gap, a terminal of 80.
+pub(super) const PLUGINS_PREVIEW_MIN_COLS: usize = 32;
+
+/// …and the narrowest the add tab describes a source beside its rows: how to
+/// pin one ([`PLUGINS_ADD_PIN`]) on one row.
+pub(super) const PLUGINS_ADD_PREVIEW_MIN_COLS: usize = 65;
+
+/// The rows the highlighted plugin is described in, at every plugin, so ↑/↓
+/// never resize the page: its title, the facts under it, a gap, what it does,
+/// a gap and what it adds. Beside a longer list it has the list's rows. A
+/// short terminal takes it down to the second size, the title over its facts
+/// and one row more.
+pub(super) const PLUGINS_CARD_ROWS: u16 = 6;
+pub(super) const PLUGINS_CARD_MIN_ROWS: u16 = 3;
+
+/// The add tab's last row while nothing is typed — it opens the add page.
 pub(super) const PLUGINS_ADD_ROW: &str = "Add a marketplace…";
-pub(super) const PLUGINS_ADD_ROW_DESCRIPTION: &str = "owner/repo, git URL or path";
 
 /// The add page: its title, what a marketplace is, and the field's dim
 /// placeholder.
@@ -3113,12 +3165,14 @@ pub(super) const PLUGINS_ADD_BLURB: &str = "A git repository or a directory hold
 pub(super) const PLUGINS_ADD_PLACEHOLDER: &str = "owner/repo";
 
 /// The status column's marks: the `/skills` rows' `✔`/`◯` for an installed
-/// plugin on or off here, `+` for one that can be installed, `–` for one
-/// whose source this app cannot fetch, and `/mcp`'s `✘` for an installed copy
-/// a session does not load. Only the `✔` is green and only the `✘` red: the
-/// eye hunts down the column for what is on and what is broken.
+/// plugin on or off here, the amber `▲` for one that is on with a newer copy
+/// in its marketplace, `/mcp`'s `✘` for an installed copy a session does not
+/// load, and `–` for one whose source this app cannot fetch. The dim ones are
+/// what is off: the eye hunts down the column for the rest. `+` is a plugin
+/// that can be installed, on its own page.
 pub(super) const PLUGINS_ENABLED_MARK: &str = LOGIN_CONFIGURED_MARK;
 pub(super) const PLUGINS_DISABLED_MARK: &str = LOGIN_UNCONFIGURED_MARK;
+pub(super) const PLUGINS_UPDATE_MARK: &str = "▲";
 pub(super) const PLUGINS_AVAILABLE_MARK: &str = "+";
 pub(super) const PLUGINS_UNAVAILABLE_MARK: &str = "–";
 pub(super) const PLUGINS_BROKEN_MARK: &str = "✘";
@@ -3127,28 +3181,37 @@ pub(super) const PLUGINS_BROKEN_MARK: &str = "✘";
 /// official catalog already added.
 pub(super) const PLUGINS_ENABLED: &str = "enabled";
 pub(super) const PLUGINS_DISABLED: &str = "disabled";
-pub(super) const PLUGINS_AVAILABLE: &str = "available";
+pub(super) const PLUGINS_UPDATE: &str = "update";
 pub(super) const PLUGINS_UNAVAILABLE: &str = "unavailable";
 pub(super) const PLUGINS_BROKEN: &str = "not loaded";
 pub(super) const PLUGINS_ADDED: &str = "added";
+/// The column those marks and words take, sized for the longest of them
+/// (`– unavailable`), so nothing toggled, typed or scrolled moves what is
+/// beside it; and the add tab's (`✔ added`).
+pub(super) const PLUGINS_STATUS_COLS: usize = 2 + 11;
+pub(super) const PLUGINS_ADD_STATUS_COLS: usize = 2 + 5;
 
-/// The amber mark an installed plugin's description opens on when its
-/// marketplace has a newer copy: `▲ update · Easily create hooks…`.
-pub(super) const PLUGINS_UPDATE_MARK: &str = "▲";
-pub(super) const PLUGINS_UPDATE_WORD: &str = "update";
+/// What a plugin's update is called: its version, or a newer copy where its
+/// catalog names none.
+pub(super) fn plugins_offered(version: &str) -> String {
+    format!("{version} is available")
+}
+pub(super) const PLUGINS_UPDATE_UNNAMED: &str = "a newer copy is available";
 
-/// The key hints' clauses, each with the order it gives way in on a narrow
-/// terminal — highest first, `0` never — so a hint drops whole clauses
-/// rather than ending on a cut word: the plugin tabs (a marketplace's tab
-/// leading on its own two keys, Ctrl+U only for a git one), the add tab.
-pub(super) const PLUGINS_HINT_UPDATE: (&str, u8) = ("Ctrl+U update", 2);
-pub(super) const PLUGINS_HINT_REMOVE: (&str, u8) = ("Ctrl+R remove", 1);
-pub(super) const PLUGINS_HINT_TABS: (&str, u8) = ("←/→ tabs", 4);
+/// The list's key hints, each clause with the order it gives way in on a
+/// narrow terminal — highest first, `0` never — so a hint drops whole clauses
+/// rather than ending on a cut word. A marketplace's tab has two keys of its
+/// own, which the way there and the row's own keys give way to; one reads its
+/// list again, in `/model`'s word, for `update` is what a plugin has.
+pub(super) const PLUGINS_HINT_MOVE: (&str, u8) = (MODEL_MOVE_HINT.0, 7);
+pub(super) const PLUGINS_HINT_TABS: (&str, u8) = ("←/→ to switch tabs", 4);
+pub(super) const PLUGINS_HINT_TABS_MARKET: (&str, u8) = (PLUGINS_HINT_TABS.0, 6);
 pub(super) const PLUGINS_HINT_OPEN: (&str, u8) = ("Enter to open", 3);
-pub(super) const PLUGINS_HINT_TOGGLE: (&str, u8) = ("Space to toggle", 5);
-pub(super) const PLUGINS_HINT_CLOSE: (&str, u8) = MODEL_CLOSE_HINT;
-pub(super) const PLUGINS_HINT_TYPE: (&str, u8) = ("type a source", 5);
-pub(super) const PLUGINS_HINT_ADD: (&str, u8) = ("Enter to add", 0);
+pub(super) const PLUGINS_HINT_ADD: (&str, u8) = ("Enter to add", 3);
+pub(super) const PLUGINS_HINT_ENABLE: (&str, u8) = ("Space to enable", 5);
+pub(super) const PLUGINS_HINT_DISABLE: (&str, u8) = ("Space to disable", 5);
+pub(super) const PLUGINS_HINT_REFRESH: (&str, u8) = ("Ctrl+U to refresh", 2);
+pub(super) const PLUGINS_HINT_REMOVE: (&str, u8) = ("Ctrl+R to remove", 1);
 
 /// A detail page's hint and the confirmation's, clause by clause in the
 /// order they give way (the list's rule): the way back is never left out.
@@ -3162,34 +3225,81 @@ pub(super) const PLUGINS_CONFIRM_HINT: [(&str, u8); 2] =
 pub(super) const PLUGINS_ADD_HINT: [(&str, u8); 2] = [("Enter to add", 1), ("Esc to go back", 0)];
 
 /// The list's placeholders: a search matching nothing, and the two empty
-/// tabs — each naming where to go next.
+/// tabs, each naming where to go next…
 pub(super) const PLUGINS_NO_MATCH: &str = "No matching plugins";
 pub(super) const PLUGINS_NONE_INSTALLED: &str =
-    "No plugins installed yet — find one under All, or add a marketplace under + Add.";
+    "No plugins installed yet — find one under All, or add a marketplace under + Add";
 pub(super) const PLUGINS_NONE_LISTED: &str =
-    "No plugins listed yet — add a marketplace under + Add.";
+    "No plugins listed yet — add a marketplace under + Add";
+/// …and a marketplace that lists none, or would not read.
+pub(super) const PLUGINS_NONE_HERE: &str = "No plugins listed";
 
-/// The note under the count when the session loads no plugin
+/// The line over a marketplace's list when something is wrong with it: red,
+/// before the reason, when its catalog would not read; amber for the `entries`
+/// it skipped (`2 entries`), with the first one's reason.
+pub(super) const PLUGINS_MARKET_BROKEN: &str = "Couldn't list its plugins: ";
+pub(super) fn plugins_skipped(entries: &str, reason: &str) -> String {
+    format!("{entries} skipped — {reason}")
+}
+/// …in as many rows as this: it is the fix, and the list is what the tab is for.
+pub(super) const PLUGINS_NOTE_MAX_ROWS: usize = 3;
+
+/// The note under the title when the session loads no plugin
 /// (`ALTER_ZERO_PLUGINS=0`): the page still installs and toggles, red like
 /// the `/skills` and `/mcp` session-off notes.
 pub(super) const PLUGINS_SESSION_OFF: &str =
     "Plugins are off for this session (ALTER_ZERO_PLUGINS) — nothing installed is loaded";
 
-/// What the add tab's typed row says.
+/// What the add tab says of the highlighted row: of a typed source, how to add
+/// it; of an official catalog, what adding it does and does not do.
 pub(super) const PLUGINS_ADD_TYPED: &str = "Press Enter to add it";
+pub(super) fn plugins_adds_tab(marketplace: &str) -> String {
+    format!("Adds the {marketplace} tab, which lists its plugins")
+}
+pub(super) const PLUGINS_ADD_NOTHING_YET: &str = "Nothing is installed until you pick a plugin";
+pub(super) fn plugins_listed_on(marketplace: &str) -> String {
+    format!("Listed on the {marketplace} tab")
+}
 /// How to pin a source — `@ref` on the shorthand, `#ref` on any git source
-/// (`plugins::source`) — said under the add tab's typed source and its row
-/// for any other, and on the add page.
+/// (`plugins::source`) — said on the add tab under the typed source and the
+/// row for any other, and on the add page.
 pub(super) const PLUGINS_ADD_PIN: &str =
     "Pin a branch, tag or commit: owner/repo@ref, or #ref on a git URL";
-/// The line under the list for a plugin whose manifest describes nothing.
+
+/// What the list says of the highlighted plugin: who wrote it, that nothing
+/// describes it, and what it adds (`1 skill · 2 hooks`) — or, of one that only
+/// an install reads, when that is known.
+pub(super) fn plugins_author(author: &str) -> String {
+    format!("by {author}")
+}
 pub(super) const PLUGINS_NO_DESCRIPTION: &str = "No description";
+pub(super) fn plugins_adds(contents: &str) -> String {
+    format!("Adds {contents}")
+}
+pub(super) const PLUGINS_CONTENTS_LATER: &str = "Contents read once installed";
 
 /// A plugin page's warning for one not yet installed that brings something
 /// that runs — or whose contents are read only once it is installed — the
 /// risk in Claude Code's opening words, then this app's own guard
 /// (`docs/extensions/plugins.md` *Trust*).
 pub(super) const PLUGINS_TRUST_NOTE: &str = "Plugins can run code on your computer — install only plugins you trust. Any hooks or MCP servers it brings wait for your review before they run.";
+
+/// The two questions, each over what a yes costs and its answers.
+pub(super) fn plugins_uninstall_question(plugin: &str) -> String {
+    format!("Uninstall {plugin}?")
+}
+pub(super) fn plugins_remove_question(marketplace: &str) -> String {
+    format!("Remove the {marketplace} marketplace?")
+}
+pub(super) fn plugins_remove_warning(plugins: &str) -> String {
+    format!("It uninstalls the plugins installed from it: {plugins}.")
+}
+pub(super) const PLUGINS_UNINSTALL: &str = "Uninstall";
+pub(super) const PLUGINS_UNINSTALL_WARNING: &str =
+    "Its files and the data it kept are deleted. It can be installed again from its marketplace.";
+pub(super) const PLUGINS_REMOVE: &str = "Remove";
+pub(super) const PLUGINS_REMOVE_NONE: &str = "No plugin is installed from it.";
+pub(super) const PLUGINS_CANCEL: &str = "Cancel";
 
 /// The job line's closing clause: `Installing deploy… (4s · esc to cancel)`.
 pub(super) const PLUGINS_JOB_CANCEL: &str = "esc to cancel";

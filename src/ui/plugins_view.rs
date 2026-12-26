@@ -1,40 +1,46 @@
 //! The inline `/plugins` page (`docs/extensions/plugins.md` *The `/plugins` page*) —
 //! codex's `/plugins` in this app's frame.
 //!
-//! The **list** is a search-line picker under the ask modal's chip strip of
-//! tabs — every plugin, the installed ones, a tab per marketplace (its own
-//! header saying where it comes from and what it skipped), and the add tab,
-//! whose field is the search line and whose rows are the official catalogs
-//! over the row that opens a field for any other source — shedding rows
-//! down the picker ladder on a short terminal so the search line and the
-//! highlighted row stay on screen (`docs/architecture/view-flow.md` *A page that sheds
-//! rows before it flows*). A **plugin's** page is the `/mcp` server page's
-//! twin — fact rows over numbered actions, bottom-anchored when taller than
-//! the terminal — the **add** page is one field, and the **confirmation**
-//! is two actions under its question.
+//! The **list** is the `/skills` page's — names and states, the highlighted one
+//! described beside them, or under them on a narrow terminal
+//! ([`PreviewLayout`]) — in `/settings`' groups, what is installed over what is
+//! not, and under the ask modal's chip strip of tabs: every plugin, the
+//! installed ones, a tab per marketplace, and the add tab, whose field is the
+//! search line and whose rows are the official catalogs over the row that opens
+//! a field for any other source. On a short terminal it sheds rows down the
+//! picker ladder, so the search line and the highlighted row stay on screen
+//! (`docs/architecture/view-flow.md` *A page that sheds rows before it flows*).
+//! A **plugin's** page is the `/mcp` server page's twin — fact rows over
+//! numbered actions, bottom-anchored when taller than the terminal — the
+//! **add** page is one field, and the **confirmation** is two actions under its
+//! question.
 //!
-//! **A job is said in the hint's own row** once it has run
-//! `PLUGINS_JOB_DELAY`, and what went right is never said: the rows and
-//! pages show it — so acting on the page never moves it (`docs/extensions/plugins.md`
-//! *No flicker*).
+//! **Acting on the page never moves it** (`docs/extensions/plugins.md` *No
+//! flicker*): the tabs keep their row whichever is showing ([`tab_clauses`]),
+//! the highlighted row is described in the same number of rows whatever it is
+//! ([`Card::lines`]), and a job is said in the hint's own row, once it has run
+//! `PLUGINS_JOB_DELAY`. What went right is never said: the rows and pages show
+//! it.
 //!
 //! One builder, [`plugins_build`], makes every page *with its caret*, so the
 //! reserved height, the paint, the cursor seat and the flow all read the
 //! same page.
 
-use std::collections::BTreeMap;
+use std::borrow::Cow;
+use std::collections::BTreeSet;
 
+use super::archive_view::answer_line;
 use super::inline::wrap_inline;
 use super::layout::text_field_width;
 use super::mcp_view::{
-    action_rows, field_line_at, field_lines_at, linked_field_lines_at, state_field_line_at,
-    url_field_lines_at,
+    field_line_at, field_lines_at, linked_field_lines_at, state_field_line_at, url_field_lines_at,
 };
 use super::model_view::{
-    Description, age_text, chip, compact_page, compact_page_with_header, first_page_that_fits,
-    fitted_hint, list_counter_line, list_window, marked_row_head, model_description_rows,
-    model_linked_rows, model_placeholder_row, model_rule, model_wrapped_rows, picker_page,
-    placeholder_window, row_head_cols, search_field, view_prompt_row, visible_query,
+    PreviewLayout, RowStatus, StatusColumns, age_text, capitalized, chip, compact_page,
+    compact_page_with_header, cut_rows, first_page_that_fits, fitted_hint, grouped_window,
+    kept_clauses, list_counter_line, model_linked_rows, model_placeholder_row, model_rule,
+    model_wrapped_rows, picker_page, placeholder_window, row_head_cols, search_field,
+    view_prompt_row, visible_query,
 };
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize, spans_cols};
@@ -43,24 +49,8 @@ use super::*;
 use crate::app::{
     AddRow, PluginsConfirm, PluginsMenu, PluginsPage, PluginsTab, format_elapsed, plugin_actions,
 };
-use crate::plugins::{CatalogMarketplace, CatalogPlugin, SOURCE_FORMS};
-
-/// The widest a list row's name column grows, so a long name never pushes
-/// the descriptions off the row.
-const NAME_COL_MAX: usize = 32;
-
-/// The narrowest a name column is cut to on a narrow terminal — while the
-/// status mark keeps its seat beside it.
-const NAME_COL_MIN: usize = 12;
-
-/// The narrowest a row's description is cut to: with less room than that
-/// it is left out whole, since a stub like `clau…` says nothing.
-const ROW_TEXT_MIN: usize = 8;
-
-/// The room a row's description keeps beside a marketplace column. With
-/// less, the rows leave the marketplace to the facts under the list, which
-/// name it for the highlighted row.
-const ROW_MARKET_TEXT_MIN: usize = 30;
+use crate::plugins::{CatalogMarketplace, CatalogPlugin, SOURCE_FORMS, SUGGESTED_MARKETPLACES};
+use crate::worktree::short_commit;
 
 /// A built page, and its caret on a page that is typed into — the list's
 /// search line, which is the add tab's field too, and the add page's field —
@@ -103,6 +93,14 @@ fn shown_version(plugin: &CatalogPlugin) -> Option<&str> {
         .or(plugin.version.as_deref())
 }
 
+/// What `plugin`'s marketplace has that is newer than its installed copy.
+fn offered_update(plugin: &CatalogPlugin) -> String {
+    plugin.version.as_deref().map_or_else(
+        || PLUGINS_UPDATE_UNNAMED.to_string(),
+        |version| plugins_offered(&version_label(version)),
+    )
+}
+
 /// `text` with its runs of whitespace folded to single spaces — a
 /// description that wraps in its manifest, or a command of several lines,
 /// still fits one row.
@@ -127,43 +125,6 @@ fn job_line(label: &str, secs: u64, width: u16) -> Line<'static> {
     )
 }
 
-/// The list's hint for its tab: a marketplace's tab leads on its own keys
-/// (Ctrl+U only for a git one, which is all an update can fetch), the add
-/// tab says how to add.
-fn list_hint(menu: &PluginsMenu, width: u16) -> Line<'static> {
-    let mut clauses = Vec::new();
-    match &menu.tab {
-        PluginsTab::Add => {
-            clauses.extend([
-                PLUGINS_HINT_TABS,
-                PLUGINS_HINT_TYPE,
-                PLUGINS_HINT_ADD,
-                PLUGINS_HINT_CLOSE,
-            ]);
-            return fitted_hint(&clauses, width);
-        }
-        PluginsTab::Marketplace(_) => {
-            let market = menu.current_marketplace();
-            if market.is_some_and(|market| market.git) {
-                clauses.push(PLUGINS_HINT_UPDATE);
-            }
-            // One found and never added has nothing to remove
-            // (`docs/config/agents-dir.md`).
-            if market.is_none_or(|market| market.found.is_none()) {
-                clauses.push(PLUGINS_HINT_REMOVE);
-            }
-        }
-        PluginsTab::All | PluginsTab::Installed => {}
-    }
-    clauses.extend([
-        PLUGINS_HINT_TABS,
-        PLUGINS_HINT_OPEN,
-        PLUGINS_HINT_TOGGLE,
-        PLUGINS_HINT_CLOSE,
-    ]);
-    fitted_hint(&clauses, width)
-}
-
 /// The page's one status row, in the hint's own seat so it never moves the
 /// page: the job running, once it has run long enough to be said; else
 /// `hint`. What a job did is never said here — the rows and pages show it.
@@ -178,7 +139,7 @@ fn status_row(menu: &PluginsMenu, hint: Line<'static>, width: u16) -> Line<'stat
 fn error_lines(menu: &PluginsMenu, width: u16) -> Vec<Line<'static>> {
     menu.error
         .as_deref()
-        .map(|error| model_wrapped_rows(error, toast_error_color(), width))
+        .map(|error| model_wrapped_rows(error, error_color(), width))
         .unwrap_or_default()
 }
 
@@ -187,62 +148,63 @@ fn error_lines(menu: &PluginsMenu, width: u16) -> Vec<Line<'static>> {
 /// a job that is being said.
 fn compact_status_row(menu: &PluginsMenu, hint: Line<'static>, width: u16) -> Line<'static> {
     match &menu.error {
-        Some(error) if !menu.job_shown() => {
-            model_placeholder_row(error, toast_error_color(), width)
-        }
+        Some(error) if !menu.job_shown() => model_placeholder_row(error, error_color(), width),
         _ => status_row(menu, hint, width),
     }
 }
 
 // ===== the list =====
 
-/// A tab's name, and how many rows it lists.
-fn tab_label(menu: &PluginsMenu, tab: &PluginsTab) -> String {
+/// A tab's name and, when `counted`, how many rows it lists.
+fn tab_label(menu: &PluginsMenu, tab: &PluginsTab, counted: bool) -> String {
     let catalog = &menu.catalog;
     let (name, count) = match tab {
-        PluginsTab::All => (PLUGINS_TAB_ALL.to_string(), Some(catalog.plugins.len())),
-        PluginsTab::Installed => (
-            PLUGINS_TAB_INSTALLED.to_string(),
-            Some(catalog.installed_count()),
-        ),
-        PluginsTab::Marketplace(name) => (
-            name.clone(),
-            Some(
-                catalog
-                    .plugins
-                    .iter()
-                    .filter(|p| p.id.marketplace == *name)
-                    .count(),
-            ),
-        ),
-        PluginsTab::Add => (PLUGINS_TAB_ADD.to_string(), None),
+        PluginsTab::All => (PLUGINS_TAB_ALL, catalog.plugins.len()),
+        PluginsTab::Installed => (PLUGINS_TAB_INSTALLED, catalog.installed_count()),
+        PluginsTab::Marketplace(name) => (name.as_str(), plugins_of(menu, name).count()),
+        PluginsTab::Add => return PLUGINS_TAB_ADD.to_string(),
     };
-    match count {
-        Some(count) => format!("{name} ({count})"),
-        None => name,
+    if counted {
+        format!("{name} ({count})")
+    } else {
+        name.to_string()
     }
 }
 
+/// The plugins the marketplace `name` lists, and the installed ones it once did.
+fn plugins_of<'a>(menu: &'a PluginsMenu, name: &str) -> impl Iterator<Item = &'a CatalogPlugin> {
+    menu.catalog
+        .plugins
+        .iter()
+        .filter(move |plugin| plugin.id.marketplace == name)
+}
+
 /// The tab strip: a [`chip`] per tab, the current one lit in the accent — the
-/// ask modal's strip. One too wide for the terminal shows a window around
-/// the current tab, a dim `‹`/`›` saying tabs are hidden on that side
-/// (codex's), so the current tab is always on screen.
+/// ask modal's strip. Tabs too wide for the terminal go without their counts,
+/// which the line under the title says for the current one; those still too
+/// wide show a window around the current tab, a dim `‹`/`›` saying tabs are
+/// hidden on that side (codex's), so the current tab is always on screen.
 fn tab_strip(menu: &PluginsMenu, width: u16) -> Line<'static> {
     let tabs = menu.tabs();
     let current = tabs.iter().position(|tab| *tab == menu.tab).unwrap_or(0);
-    let chips: Vec<Span<'static>> = tabs
-        .iter()
-        .enumerate()
-        .map(|(i, tab)| chip(&tab_label(menu, tab), i == current))
-        .collect();
     let room = usize::from(width).saturating_sub(cols(MODEL_INDENT));
     let gap = cols(ASK_CHIP_GAP);
+    let chips = |counted: bool| -> Vec<Span<'static>> {
+        tabs.iter()
+            .enumerate()
+            .map(|(i, tab)| chip(&tab_label(menu, tab, counted), i == current))
+            .collect()
+    };
+    let mut strip = chips(true);
+    if spans_cols(&strip) + gap * (strip.len() - 1) > room {
+        strip = chips(false);
+    }
     let span = |lo: usize, hi: usize| {
-        let mut total = spans_cols(&chips[lo..=hi]) + gap * (hi - lo);
+        let mut total = spans_cols(&strip[lo..=hi]) + gap * (hi - lo);
         if lo > 0 {
             total += cols(PLUGINS_STRIP_MORE_LEFT) + 1;
         }
-        if hi + 1 < chips.len() {
+        if hi + 1 < strip.len() {
             total += 1 + cols(PLUGINS_STRIP_MORE_RIGHT);
         }
         total
@@ -250,7 +212,7 @@ fn tab_strip(menu: &PluginsMenu, width: u16) -> Line<'static> {
     let (mut lo, mut hi) = (current, current);
     loop {
         let mut grew = false;
-        if hi + 1 < chips.len() && span(lo, hi + 1) <= room {
+        if hi + 1 < strip.len() && span(lo, hi + 1) <= room {
             hi += 1;
             grew = true;
         }
@@ -267,516 +229,598 @@ fn tab_strip(menu: &PluginsMenu, width: u16) -> Line<'static> {
     if lo > 0 {
         spans.push(Span::styled(format!("{PLUGINS_STRIP_MORE_LEFT} "), dim));
     }
-    for (i, chip) in chips.iter().enumerate().take(hi + 1).skip(lo) {
+    for (i, chip) in strip.iter().enumerate().take(hi + 1).skip(lo) {
         if i > lo {
             spans.push(Span::raw(ASK_CHIP_GAP));
         }
         spans.push(chip.clone());
     }
-    if hi + 1 < chips.len() {
+    if hi + 1 < strip.len() {
         spans.push(Span::styled(format!(" {PLUGINS_STRIP_MORE_RIGHT}"), dim));
     }
     clamp_spans(spans, usize::from(width))
 }
 
-/// A marketplace's counts in one line: how many plugins it lists, how many
-/// are installed, how long ago it was read.
-fn market_counts(market: &CatalogMarketplace, now: i64) -> String {
-    let mut parts = vec![
-        counted(market.plugins, "plugin"),
-        format!("{} installed", market.installed),
-    ];
-    if let Some(at) = market.updated_at.filter(|_| now > 0) {
-        parts.push(format!("updated {}", age_text(now - at)));
-    }
-    parts.join(FOOTER_SEPARATOR)
+/// A dim line of facts, each clause with the order it gives way in where the
+/// row is too narrow for them all ([`kept_clauses`]).
+type Clauses = Vec<(String, u8)>;
+
+/// `clauses` on one row of `room` columns.
+fn clause_row(clauses: &Clauses, room: usize) -> String {
+    let clauses: Vec<(&str, u8)> = clauses
+        .iter()
+        .map(|(clause, rank)| (clause.as_str(), *rank))
+        .collect();
+    ellipsize(&kept_clauses(&clauses, FOOTER_SEPARATOR, room), room)
 }
 
-/// Where a marketplace comes from in one line: its source, and the commit
-/// its checkout is at — or, for one found and never added, where it was
-/// found before its directory (`docs/config/agents-dir.md`).
-fn market_source(market: &CatalogMarketplace) -> String {
+/// Where a marketplace comes from, in as few words as add it: a GitHub
+/// repository as `owner/repo@ref`, any other address without its scheme, a
+/// directory as its path. An address that is not `https` keeps its scheme.
+fn market_address(app: &App, market: &CatalogMarketplace) -> String {
+    if !market.git {
+        return app.path_display().display(&market.source);
+    }
+    let (url, pin) = match market.source.split_once('#') {
+        Some((url, pin)) => (url, Some(pin)),
+        None => (market.source.as_str(), None),
+    };
+    let url = url.strip_prefix("https://").unwrap_or(url);
+    let url = url.strip_suffix(".git").unwrap_or(url);
+    match (url.strip_prefix("github.com/"), pin) {
+        (Some(repo), Some(pin)) => format!("{repo}@{pin}"),
+        (Some(repo), None) => repo.to_string(),
+        (None, Some(pin)) => format!("{url}#{pin}"),
+        (None, None) => url.to_string(),
+    }
+}
+
+/// What a marketplace holds, how long ago it was read, where it comes from and
+/// the commit it is at — or, for one found and never added, that it was
+/// (`docs/config/agents-dir.md`). One that would not read has no count.
+fn market_clauses(app: &App, menu: &PluginsMenu, market: &CatalogMarketplace) -> Clauses {
+    let total = plugins_of(menu, &market.name).count();
+    let mut clauses = Vec::new();
     if let Some(found_in) = market.found {
-        return format!(
-            "found {}, not added{FOOTER_SEPARATOR}{}",
-            found_in.phrase(),
-            market.source
-        );
+        clauses.push((plugins_found(found_in.phrase()), 0));
+        if market.error.is_none() {
+            clauses.push((counted(total, "plugin"), 2));
+        }
+    } else if market.error.is_none() {
+        let installed = plugins_of(menu, &market.name)
+            .filter(|plugin| plugin.installed.is_some())
+            .count();
+        clauses.push((plugins_installed_count(installed, total), 0));
     }
-    match &market.revision {
-        Some(revision) => format!(
-            "{}{FOOTER_SEPARATOR}{}",
-            market.source,
-            revision.chars().take(7).collect::<String>()
-        ),
-        None => market.source.clone(),
+    if let Some(at) = market.updated_at.filter(|_| menu.now > 0) {
+        clauses.push((plugins_updated(&age_text(menu.now - at)), 2));
     }
+    clauses.push((market_address(app, market), 1));
+    if let Some(commit) = &market.revision {
+        clauses.push((short_commit(commit).to_string(), 3));
+    }
+    clauses
 }
 
-/// The most rows a marketplace's skipped-entry note takes in its header.
-const MARKET_NOTE_MAX_ROWS: usize = 3;
-
-/// The current tab's dim subtitle and its count line — and, for a
-/// marketplace, why its catalog could not be read (red) or what it skipped.
-fn tab_header(menu: &PluginsMenu, width: u16) -> Vec<Line<'static>> {
-    let dim = model_meta_color();
-    let row = |text: &str, color: Color| model_placeholder_row(&flat(text), color, width);
+/// The dim line under the title: what the current tab holds, or while there is
+/// nothing to count what goes there. One row on every tab, whatever it says, so
+/// ←/→ never move the strip under it.
+fn tab_clauses(app: &App, menu: &PluginsMenu) -> Clauses {
     let catalog = &menu.catalog;
+    let installed = catalog.installed_count();
+    let about = |words: &str| vec![(words.to_string(), 0)];
     match &menu.tab {
-        PluginsTab::All => {
-            let count = match catalog.marketplaces.len() {
-                0 => "no marketplace added — add one under + Add".to_string(),
-                n => format!(
-                    "{} installed{FOOTER_SEPARATOR}{} in {}",
-                    catalog.installed_count(),
-                    counted(catalog.plugins.len(), "plugin"),
-                    counted(n, "marketplace")
-                ),
-            };
-            vec![row(PLUGINS_ALL_SUBTITLE, dim), row(&count, dim)]
+        PluginsTab::All if catalog.marketplaces.is_empty() && catalog.plugins.is_empty() => {
+            about(PLUGINS_ABOUT)
         }
+        PluginsTab::All => vec![
+            (plugins_installed_count(installed, catalog.plugins.len()), 0),
+            (counted(catalog.marketplaces.len(), "marketplace"), 1),
+        ],
+        PluginsTab::Installed if installed == 0 => about(PLUGINS_ABOUT),
         PluginsTab::Installed => {
             let on = catalog.plugins.iter().filter(|p| p.is_enabled()).count();
-            let count = format!(
-                "{} installed{FOOTER_SEPARATOR}{on} on in this directory",
-                catalog.installed_count()
-            );
-            vec![row(PLUGINS_INSTALLED_SUBTITLE, dim), row(&count, dim)]
-        }
-        PluginsTab::Marketplace(_) => {
-            let Some(market) = menu.current_marketplace() else {
-                return Vec::new();
-            };
-            let subtitle = market
-                .description
-                .as_deref()
-                .filter(|d| !d.trim().is_empty())
-                .map_or_else(
-                    || match &market.owner {
-                        Some(owner) => format!("By {owner}"),
-                        None => format!("Plugins from {}", market.source),
-                    },
-                    str::to_string,
-                );
-            let mut lines = vec![row(&subtitle, dim)];
-            match &market.error {
-                Some(error) => lines.push(row(
-                    &format!("{PLUGINS_BROKEN_MARK} {error}"),
-                    toast_error_color(),
-                )),
-                None => lines.push(row(&market_counts(market, menu.now), dim)),
+            let updates = catalog.plugins.iter().filter(|p| has_update(p)).count();
+            let mut clauses = vec![(plugins_on_count(on, installed), 0)];
+            if updates > 0 {
+                clauses.push((plugins_available(&counted(updates, "update")), 1));
             }
-            lines.push(row(&market_source(market), dim));
-            if let Some(first) = market.notes.first() {
-                let skipped = if market.notes.len() == 1 {
-                    "1 entry skipped".to_string()
-                } else {
-                    format!("{} entries skipped", market.notes.len())
-                };
-                // The first one's reason, whole (it is the fix) but bounded,
-                // without the parser's own `entry 4 skipped:` lead-in.
-                let reason = first
-                    .split_once(" skipped: ")
-                    .filter(|(lead, _)| lead.starts_with("entry "))
-                    .map_or(first.as_str(), |(_, reason)| reason);
-                let mut note = model_wrapped_rows(
-                    &format!("{skipped} — {reason}"),
-                    ask_warning_color(),
-                    width,
-                );
-                note.truncate(MARKET_NOTE_MAX_ROWS);
-                lines.extend(note);
-            }
-            lines
+            clauses
         }
-        PluginsTab::Add => vec![row(PLUGINS_ADD_SUBTITLE, dim), row(PLUGINS_ADD_COUNT, dim)],
+        PluginsTab::Marketplace(_) => menu.current_marketplace().map_or_else(
+            || about(PLUGINS_ABOUT),
+            |market| market_clauses(app, menu, market),
+        ),
+        PluginsTab::Add => about(PLUGINS_ADD_ABOUT),
     }
 }
 
-/// The list's header: the title, the tab's subtitle and counts, the notes
-/// about the whole page (plugins off for the session, a `plugins.json` that
-/// will not parse) — wrapped, since their tails are the fix — and the tab
-/// strip under a gap.
-fn header_lines(menu: &PluginsMenu, width: u16) -> Vec<Line<'static>> {
-    let mut lines = vec![super::header::page_title_line(PLUGINS_TITLE, width)];
-    lines.extend(tab_header(menu, width));
+/// What is wrong with the marketplace showing: why its catalog would not read,
+/// red, or how many of its entries it skipped, amber, with the first one's
+/// reason — wrapped, being the fix, but bounded.
+fn market_notes(menu: &PluginsMenu, width: u16) -> Vec<Line<'static>> {
+    let Some(market) = menu.current_marketplace() else {
+        return Vec::new();
+    };
+    let (note, color) = match (&market.error, market.notes.first()) {
+        (Some(error), _) => (format!("{PLUGINS_MARKET_BROKEN}{error}"), error_color()),
+        (None, Some(first)) => {
+            // Without the parser's own `entry 4 skipped:` lead-in.
+            let reason = first
+                .split_once(" skipped: ")
+                .filter(|(lead, _)| lead.starts_with("entry "))
+                .map_or(first.as_str(), |(_, reason)| reason);
+            let skipped = match market.notes.len() {
+                1 => "1 entry".to_string(),
+                n => format!("{n} entries"),
+            };
+            (plugins_skipped(&skipped, reason), ask_warning_color())
+        }
+        (None, None) => return Vec::new(),
+    };
+    cut_rows(
+        model_wrapped_rows(&note, color, width),
+        PLUGINS_NOTE_MAX_ROWS,
+        width,
+    )
+}
+
+/// The list's header: the title over the tab's line, the notes about the whole
+/// page (plugins off for the session, a `plugins.json` that will not parse) —
+/// wrapped, since their tails are the fix — and under a gap the tab strip,
+/// with what is wrong with the marketplace showing under another.
+fn header_lines(app: &App, menu: &PluginsMenu, width: u16) -> Vec<Line<'static>> {
+    let room = usize::from(width).saturating_sub(cols(MODEL_INDENT));
+    let facts = clause_row(&tab_clauses(app, menu), room);
+    let mut lines = vec![
+        super::header::page_title_line(PLUGINS_TITLE, width),
+        model_placeholder_row(&facts, model_meta_color(), width),
+    ];
     if !menu.session_enabled {
         lines.extend(model_wrapped_rows(
             PLUGINS_SESSION_OFF,
-            toast_error_color(),
+            error_color(),
             width,
         ));
     }
     if let Some(error) = menu.catalog.error.as_deref() {
-        lines.extend(model_wrapped_rows(error, toast_error_color(), width));
+        lines.extend(model_wrapped_rows(error, error_color(), width));
     }
     lines.push(Line::default());
     lines.push(tab_strip(menu, width));
+    let notes = market_notes(menu, width);
+    if !notes.is_empty() {
+        lines.push(Line::default());
+        lines.extend(notes);
+    }
     lines
 }
 
-/// A plugin's status in the list: its mark and the mark's colour, its word
-/// and the word's colour. Only the `✔` is green and only the `✘` red; the
-/// word keeps the `/settings` two-tone, light for a plugin that is in use.
-fn plugin_status(plugin: &CatalogPlugin) -> (&'static str, Color, &'static str, Color) {
+/// Is `plugin` installed, with a newer copy in its marketplace?
+fn has_update(plugin: &CatalogPlugin) -> bool {
+    plugin.installed.as_ref().is_some_and(|state| state.update)
+}
+
+/// A plugin's status in the list, the word in `/settings`' two tones: light
+/// for one that is in use, dim for one that is off. An update is the status of
+/// a plugin that is on: one that is off is off first. One that can be installed
+/// has none, being under the heading that says so.
+fn plugin_status(plugin: &CatalogPlugin) -> Option<RowStatus> {
     let lit = settings_value_color();
     let off = settings_value_off_color();
-    match &plugin.installed {
+    let dim = model_meta_color();
+    let (mark, mark_color, words, words_color) = match &plugin.installed {
         Some(state) if state.error.is_some() => {
             (PLUGINS_BROKEN_MARK, tool_fail_color(), PLUGINS_BROKEN, lit)
         }
-        Some(state) if state.enabled => (
+        Some(state) if !state.enabled => (PLUGINS_DISABLED_MARK, dim, PLUGINS_DISABLED, off),
+        Some(state) if state.update => (
+            PLUGINS_UPDATE_MARK,
+            ask_warning_color(),
+            PLUGINS_UPDATE,
+            lit,
+        ),
+        Some(_) => (
             PLUGINS_ENABLED_MARK,
             model_active_color(),
             PLUGINS_ENABLED,
             lit,
         ),
-        Some(_) => (
-            PLUGINS_DISABLED_MARK,
-            model_meta_color(),
-            PLUGINS_DISABLED,
-            off,
-        ),
-        None if plugin.unavailable.is_some() => (
-            PLUGINS_UNAVAILABLE_MARK,
-            model_meta_color(),
-            PLUGINS_UNAVAILABLE,
-            off,
-        ),
-        None => (
-            PLUGINS_AVAILABLE_MARK,
-            model_meta_color(),
-            PLUGINS_AVAILABLE,
-            off,
-        ),
+        None if plugin.unavailable.is_some() => {
+            (PLUGINS_UNAVAILABLE_MARK, dim, PLUGINS_UNAVAILABLE, off)
+        }
+        None => return None,
+    };
+    Some(RowStatus {
+        mark,
+        mark_color,
+        words: words.to_string(),
+        words_color,
+    })
+}
+
+/// The names more than one of `plugins` has — the same plugin in two
+/// marketplaces, which its row's name must tell apart ([`row_name`]).
+fn shared_names<'a>(plugins: impl Iterator<Item = &'a CatalogPlugin>) -> BTreeSet<&'a str> {
+    let mut seen = BTreeSet::new();
+    plugins
+        .map(|plugin| plugin.id.name.as_str())
+        .filter(|name| !seen.insert(*name))
+        .collect()
+}
+
+/// The name a plugin's row shows: its own, or the whole `name@marketplace`
+/// where another one listed has it too.
+fn row_name<'a>(plugin: &'a CatalogPlugin, shared: &BTreeSet<&str>) -> Cow<'a, str> {
+    if shared.contains(plugin.id.name.as_str()) {
+        Cow::Owned(plugin.id.key())
+    } else {
+        Cow::Borrowed(&plugin.id.name)
     }
 }
 
-/// A status's whole width: the mark, the space, the word.
-fn status_cols(plugin: &CatalogPlugin) -> usize {
-    let (mark, _, word, _) = plugin_status(plugin);
-    cols(mark) + 1 + cols(word)
+/// The plugin list's columns at `width`: the widest name of the whole catalog,
+/// within [`PLUGINS_NAME_COLS`], and the longest status there is — so no tab,
+/// search, toggle or scroll moves what is beside them.
+fn plugin_columns(plugins: &[CatalogPlugin], width: u16) -> StatusColumns {
+    let (least, most) = PLUGINS_NAME_COLS;
+    let shared = shared_names(plugins.iter());
+    let widest = plugins
+        .iter()
+        .map(|plugin| cols(&row_name(plugin, &shared)))
+        .max()
+        .unwrap_or(0);
+    StatusColumns {
+        name: widest.min(usize::from(width / 4).clamp(least, most)),
+        status: PLUGINS_STATUS_COLS,
+    }
 }
 
-/// The name each row shows: the plugin's own — or, where two listed rows
-/// share one (the same plugin in two marketplaces), the whole
-/// `name@marketplace`, so the two can be told apart.
-fn row_names(rows: &[&CatalogPlugin]) -> Vec<String> {
-    let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
-    for plugin in rows {
-        *seen.entry(plugin.id.name.as_str()).or_default() += 1;
+/// The add tab's columns: the widest source it offers and `✔ added`.
+fn add_columns() -> StatusColumns {
+    let sources = SUGGESTED_MARKETPLACES.iter().map(|s| cols(s.source));
+    StatusColumns {
+        name: sources.max().unwrap_or(0).max(cols(PLUGINS_ADD_ROW)),
+        status: PLUGINS_ADD_STATUS_COLS,
     }
-    rows.iter()
-        .map(|plugin| {
-            if seen[plugin.id.name.as_str()] > 1 {
-                plugin.id.key()
-            } else {
-                plugin.id.name.clone()
+}
+
+/// An add-tab row's name and status: the typed source, an official catalog's,
+/// or the words that open a field for any other.
+fn add_row<'a>(menu: &PluginsMenu, row: &'a AddRow) -> (Cow<'a, str>, Option<RowStatus>) {
+    match row {
+        AddRow::Typed(text) => (Cow::Borrowed(text), None),
+        AddRow::Other => (Cow::Borrowed(PLUGINS_ADD_ROW), None),
+        AddRow::Suggestion(suggestion) => {
+            let added = menu.is_added(suggestion).then(|| RowStatus {
+                mark: PLUGINS_ENABLED_MARK,
+                mark_color: model_active_color(),
+                words: PLUGINS_ADDED.to_string(),
+                words_color: settings_value_color(),
+            });
+            (Cow::Borrowed(suggestion.source), added)
+        }
+    }
+}
+
+/// `text` on one row of `room` columns, cut after its last clause that fits
+/// whole: `Adds 1 skill · 3 commands…`, never a count cut to its first digit.
+fn cut_after_a_clause(text: &str, room: usize) -> String {
+    if cols(text) <= room {
+        return text.to_string();
+    }
+    let mut kept = text;
+    while let Some((head, _)) = kept.rsplit_once(FOOTER_SEPARATOR) {
+        let cut = format!("{head}{STATUS_ELLIPSIS}");
+        if cols(&cut) <= room {
+            return cut;
+        }
+        kept = head;
+    }
+    ellipsize(text, room)
+}
+
+/// A status that is its `words`, with no mark.
+fn plain_status(words: String, color: Color) -> RowStatus {
+    RowStatus {
+        mark: "",
+        mark_color: color,
+        words,
+        words_color: color,
+    }
+}
+
+/// `status` wrapped to `width`, its words hanging beside its mark.
+fn status_rows(status: &RowStatus, width: u16) -> Vec<Line<'static>> {
+    let lead = match cols(status.mark) {
+        0 => 0,
+        mark => mark + 1,
+    };
+    let room = usize::from(width).saturating_sub(lead).max(1);
+    let ink = Style::new().fg(status.words_color);
+    wrap_text(&status.words, u16::try_from(room).unwrap_or(u16::MAX))
+        .into_iter()
+        .enumerate()
+        .map(|(i, words)| {
+            let mut spans = Vec::with_capacity(3);
+            if i == 0 && lead > 0 {
+                spans.push(Span::styled(
+                    status.mark,
+                    Style::new().fg(status.mark_color),
+                ));
+                spans.push(Span::raw(" "));
+            } else if lead > 0 {
+                spans.push(Span::raw(" ".repeat(lead)));
             }
+            spans.push(Span::styled(words, ink));
+            Line::from(spans)
         })
         .collect()
 }
 
-/// A plugin list's columns, sized off **every** listed row so they hold
-/// still as ↑/↓ scroll the window.
-#[derive(Clone, Copy, Debug)]
-struct RowColumns {
-    name: usize,
-    status: usize,
-    /// The marketplace column: where the rows come from more than one
-    /// marketplace, and only where the description keeps
-    /// [`ROW_MARKET_TEXT_MIN`] beside it.
-    market: Option<usize>,
+/// One row of the list: a plugin's or, on the add tab, a source's.
+enum ListRow<'a> {
+    Plugin(&'a CatalogPlugin),
+    Source(AddRow),
 }
 
-/// The columns of the plugin `rows`, named `names`, on a `width`-column
-/// page. The name column is the widest name, capped at two fifths of what
-/// the row has past its status — the descriptions keep the larger share,
-/// and a name past the cap is `…`-cut, whole in the facts under the list —
-/// and never so wide that the status mark loses its seat.
-fn row_columns(rows: &[&CatalogPlugin], names: &[String], width: u16) -> RowColumns {
-    let width = usize::from(width);
-    let gap = SETTINGS_VALUE_GAP;
-    let status = rows.iter().map(|p| status_cols(p)).max().unwrap_or(0);
-    let past_status = width.saturating_sub(row_head_cols() + gap + status + gap);
-    let cap = (past_status * 2 / 5)
-        .clamp(NAME_COL_MIN, NAME_COL_MAX)
-        .min(width.saturating_sub(row_head_cols() + gap + 1))
-        .max(1);
-    let name = names.iter().map(|n| cols(n)).max().unwrap_or(0).min(cap);
-    // One marketplace's plugins alone — its own tab, or *All* with one
-    // marketplace added — need no column repeating its name.
-    let mixed = rows.iter().any(|p| {
-        rows.first()
-            .is_some_and(|first| first.id.marketplace != p.id.marketplace)
-    });
-    let market = mixed
-        .then(|| {
-            rows.iter()
-                .map(|p| cols(&p.id.marketplace))
-                .max()
-                .unwrap_or(0)
-        })
-        .filter(|market| past_status.saturating_sub(name) >= market + gap + ROW_MARKET_TEXT_MIN);
-    RowColumns {
-        name,
-        status,
-        market,
+/// The highlighted row, described: beside the list, or under it on a narrow
+/// terminal ([`Card::lines`]).
+struct Card {
+    title: String,
+    /// Under the title, dim.
+    facts: Clauses,
+    /// What stands in the way of using it, or that there is a newer copy.
+    state: Option<RowStatus>,
+    /// What it does, and the ink for it.
+    about: (String, Color),
+    /// What it adds, or what choosing it does.
+    closing: Option<String>,
+}
+
+impl Card {
+    /// A plugin's: its version, marketplace and author under its name; why it
+    /// is not loaded or cannot be had, or that it has an update; what it does;
+    /// and what it adds. One that is not loaded adds nothing now, and one that
+    /// cannot be installed never will.
+    fn of_plugin(plugin: &CatalogPlugin) -> Self {
+        let mut facts = Vec::with_capacity(3);
+        if let Some(version) = shown_version(plugin) {
+            facts.push((version_label(version), 1));
+        }
+        facts.push((plugin.id.marketplace.clone(), 0));
+        if let Some(author) = &plugin.author {
+            facts.push((plugins_author(&flat(author)), 2));
+        }
+        let error = plugin.installed.as_ref().and_then(|s| s.error.as_deref());
+        let state = if let Some(error) = error {
+            Some(plain_status(capitalized(error), error_color()))
+        } else if has_update(plugin) {
+            let offered = offered_update(plugin);
+            Some(RowStatus {
+                mark: PLUGINS_UPDATE_MARK,
+                mark_color: ask_warning_color(),
+                // A version keeps its lower-case `v`.
+                words: if plugin.version.is_some() {
+                    offered
+                } else {
+                    capitalized(&offered)
+                },
+                words_color: mcp_detail_state_color(),
+            })
+        } else {
+            let reason = plugin.unavailable.as_deref();
+            reason.map(|reason| plain_status(capitalized(reason), model_meta_color()))
+        };
+        let about = match plugin.description.as_deref().map(flat) {
+            Some(text) if !text.is_empty() => (text, model_id_color()),
+            _ => (PLUGINS_NO_DESCRIPTION.to_string(), model_meta_color()),
+        };
+        let closing = match &plugin.components {
+            _ if error.is_some() => None,
+            Some(summary) => Some(plugins_adds(&summary.line())),
+            None if plugin.unavailable.is_some() => None,
+            None => Some(PLUGINS_CONTENTS_LATER.to_string()),
+        };
+        Self {
+            title: plugin.title().to_string(),
+            facts,
+            state,
+            about,
+            closing,
+        }
+    }
+
+    /// An add-tab row's: an official catalog by what adding it does or, once
+    /// it is added, by what it holds; any other source by the forms one takes.
+    fn of_source(app: &App, menu: &PluginsMenu, row: &AddRow) -> Self {
+        let any = |title: &str, facts: &str| Self {
+            title: title.to_string(),
+            facts: vec![(facts.to_string(), 0)],
+            state: None,
+            about: (PLUGINS_ADD_BLURB.to_string(), model_id_color()),
+            closing: Some(PLUGINS_ADD_PIN.to_string()),
+        };
+        let suggestion = match row {
+            AddRow::Typed(text) => return any(text, PLUGINS_ADD_TYPED),
+            AddRow::Other => return any(PLUGINS_ADD_TITLE, SOURCE_FORMS),
+            AddRow::Suggestion(suggestion) => suggestion,
+        };
+        let title = suggestion.description.to_string();
+        let Some(market) = menu.marketplace(suggestion.name) else {
+            return Self {
+                title,
+                facts: vec![(format!("github.com/{}", suggestion.source), 0)],
+                state: None,
+                about: (plugins_adds_tab(suggestion.name), model_id_color()),
+                closing: Some(PLUGINS_ADD_NOTHING_YET.to_string()),
+            };
+        };
+        Self {
+            title,
+            facts: market_clauses(app, menu, market),
+            state: market
+                .error
+                .as_ref()
+                .map(|why| plain_status(format!("{PLUGINS_MARKET_BROKEN}{why}"), error_color())),
+            about: match market.description.as_deref().map(flat) {
+                Some(text) if !text.is_empty() => (text, model_id_color()),
+                _ => (PLUGINS_NO_DESCRIPTION.to_string(), model_meta_color()),
+            },
+            closing: Some(plugins_listed_on(suggestion.name)),
+        }
+    }
+
+    /// The card in `rows` rows: the title over its facts, what stands in the
+    /// way, what it does, cut to the rows left, and the closing line, with a
+    /// gap over the middle, one under it and one inside it, given in that
+    /// order. The gap over the middle is there whatever it says, so ↑/↓ change
+    /// the words and not where they start; on a short terminal it goes before
+    /// the text does, and the closing line last. The card fills
+    /// [`PLUGINS_CARD_ROWS`] rows or fewer whatever it says, so the page is one
+    /// height at every selection and its blank rows never stack over the hint;
+    /// of more, which it is given beside a longer list, it takes what it needs.
+    fn lines(&self, rows: usize, width: u16) -> Vec<Line<'static>> {
+        let columns = usize::from(width);
+        let dim = Style::new().fg(model_meta_color());
+        let row = |text: &str, style| Line::from(Span::styled(ellipsize(text, columns), style));
+        let bold = Style::new().add_modifier(Modifier::BOLD);
+        let mut lines = vec![
+            row(&self.title, bold),
+            row(&clause_row(&self.facts, columns), dim),
+        ];
+        let closing = self
+            .closing
+            .as_deref()
+            .filter(|_| rows > usize::from(PLUGINS_CARD_MIN_ROWS));
+        let room = rows.saturating_sub(lines.len() + usize::from(closing.is_some()));
+        let over = usize::from(room > 2);
+        let state = self
+            .state
+            .as_ref()
+            .map_or_else(Vec::new, |state| status_rows(state, width));
+        let state = cut_rows(state, room - over, width);
+        let (words, ink) = &self.about;
+        let about = status_rows(&plain_status(words.clone(), *ink), width);
+        let about = cut_rows(about, room - over - state.len(), width);
+        let mut spare = room - state.len() - about.len();
+        let mut gap = |wanted: bool| {
+            let given = usize::from(wanted && spare > 0);
+            spare -= given;
+            std::iter::repeat_n(Line::default(), given)
+        };
+        let over = gap(true);
+        let under = gap(closing.is_some());
+        let between = gap(!state.is_empty() && !about.is_empty());
+        lines.extend(over);
+        lines.extend(state);
+        lines.extend(between);
+        lines.extend(about);
+        lines.extend(under);
+        lines.extend(closing.map(|text| row(&cut_after_a_clause(text, columns), dim)));
+        lines
     }
 }
 
-/// One plugin row: `→ {name}  {mark} {status}  [{marketplace}  ]{description}`
-/// — the name, the status and the marketplace each in its column, an
-/// update opening the description on an amber `▲ update ·`. The mark is the
-/// state, so it keeps its seat however narrow the row: the word gives way
-/// first, and what follows it is left out whole rather than cut to a stub.
-/// A row never ends on a column's padding.
-fn plugin_row(
-    plugin: &CatalogPlugin,
-    name: &str,
-    selected: bool,
-    columns: RowColumns,
+/// What the list shows where it has no row: a search that matched nothing, or
+/// an empty tab, naming where to go next.
+fn placeholder_lines(menu: &PluginsMenu, width: u16) -> Vec<Line<'static>> {
+    let words = if !menu.query.is_empty() {
+        PLUGINS_NO_MATCH
+    } else if menu.catalog.plugins.is_empty() && menu.current_marketplace().is_none() {
+        PLUGINS_NONE_LISTED
+    } else if menu.tab == PluginsTab::Installed {
+        PLUGINS_NONE_INSTALLED
+    } else {
+        PLUGINS_NONE_HERE
+    };
+    model_wrapped_rows(words, model_meta_color(), width)
+}
+
+/// The list's hint, saying what the keys do now: a move while there is
+/// somewhere to go, Space only on a plugin it turns on or off, on a
+/// marketplace's tab its own two keys — Ctrl+U for a git one, the only kind
+/// there is to fetch again, and Ctrl+R for one that was added — and what Esc
+/// does, which empties the search before it closes the page.
+fn list_hint(
+    menu: &PluginsMenu,
+    rows: &[ListRow<'_>],
+    selected: usize,
     width: u16,
 ) -> Line<'static> {
-    let name = ellipsize(name, columns.name.max(1));
-    let pad = columns.name.saturating_sub(cols(&name)) + SETTINGS_VALUE_GAP;
-    let mut spans = marked_row_head(&name, selected);
-    spans.push(Span::raw(" ".repeat(pad)));
-    let (mark, mark_color, word, word_color) = plugin_status(plugin);
-    spans.push(Span::styled(mark, Style::new().fg(mark_color)));
-    let used = row_head_cols() + cols(&name) + pad + cols(mark);
-    let mut room = usize::from(width).saturating_sub(used);
-    if room < 2 {
-        return Line::from(spans);
+    let market = menu.current_marketplace();
+    let mut clauses = Vec::with_capacity(7);
+    if rows.len() > 1 {
+        clauses.push(PLUGINS_HINT_MOVE);
     }
-    let word = ellipsize(word, room - 1);
-    room -= 1 + cols(&word);
-    spans.push(Span::raw(" "));
-    spans.push(Span::styled(word.clone(), Style::new().fg(word_color)));
-    let dim = Style::new().fg(model_meta_color());
-    // The padding before the next thing shown, pushed only once it is.
-    let mut gap = columns.status.saturating_sub(cols(mark) + 1 + cols(&word)) + SETTINGS_VALUE_GAP;
-    if let Some(market_width) = columns.market
-        && room > gap
-    {
-        room -= gap;
-        let market = ellipsize(&plugin.id.marketplace, market_width.min(room).max(1));
-        room -= cols(&market);
-        spans.push(Span::raw(" ".repeat(gap)));
-        spans.push(Span::styled(market.clone(), dim));
-        gap = market_width.saturating_sub(cols(&market)) + SETTINGS_VALUE_GAP;
-    }
-    let mut lead = "";
-    if plugin.installed.as_ref().is_some_and(|state| state.update) {
-        let update = format!("{PLUGINS_UPDATE_MARK} {PLUGINS_UPDATE_WORD}");
-        if room >= gap + cols(&update) {
-            room -= gap + cols(&update);
-            spans.push(Span::raw(" ".repeat(gap)));
-            spans.push(Span::styled(update, Style::new().fg(ask_warning_color())));
-            gap = 0;
-            lead = FOOTER_SEPARATOR;
-        }
-    }
-    if let Some(description) = plugin
-        .description
-        .as_deref()
-        .map(flat)
-        .filter(|text| !text.is_empty())
-    {
-        let avail = room.saturating_sub(gap + cols(lead));
-        if room > gap + cols(lead) && (cols(&description) <= avail || avail >= ROW_TEXT_MIN) {
-            spans.push(Span::raw(" ".repeat(gap)));
-            if !lead.is_empty() {
-                spans.push(Span::styled(lead, dim));
-            }
-            spans.push(Span::styled(ellipsize(&description, avail), dim));
-        }
-    }
-    Line::from(spans)
-}
-
-/// The window of the plugin `rows` that keeps the selection in view —
-/// `max` rows — as how many rows it hides above, its rows and how many it
-/// hides below, every row on the columns of [`row_columns`].
-fn plugin_window(
-    rows: &[&CatalogPlugin],
-    selected: usize,
-    max: usize,
-    width: u16,
-) -> (usize, Vec<Line<'static>>, usize) {
-    let (above, range, below) = list_window(rows.len(), selected, max);
-    let names = row_names(rows);
-    let columns = row_columns(rows, &names, width);
-    let lines = range
-        .map(|i| plugin_row(rows[i], &names[i], i == selected, columns, width))
-        .collect();
-    (above, lines, below)
-}
-
-/// The add tab's window: the typed source, then the official catalogs, then
-/// — while nothing is typed — the row for any other source:
-/// `→ {source}  {✔ added}  {what it is}`, the sources and the marks each in
-/// their column.
-fn add_window(
-    menu: &PluginsMenu,
-    rows: &[AddRow],
-    selected: usize,
-    max: usize,
-    width: u16,
-) -> (usize, Vec<Line<'static>>, usize) {
-    let (above, range, below) = list_window(rows.len(), selected, max);
-    let source = |row: &AddRow| match row {
-        AddRow::Typed(text) => text.clone(),
-        AddRow::Suggestion(suggestion) => suggestion.source.to_string(),
-        AddRow::Other => PLUGINS_ADD_ROW.to_string(),
-    };
-    let added = format!("{PLUGINS_ENABLED_MARK} {PLUGINS_ADDED}");
-    let cap = usize::from(width)
-        .saturating_sub(row_head_cols() + SETTINGS_VALUE_GAP)
-        .clamp(1, 40);
-    let name_width = rows
-        .iter()
-        .map(|row| cols(&source(row)))
-        .max()
-        .unwrap_or(0)
-        .min(cap);
-    let any_added = rows
-        .iter()
-        .any(|row| matches!(row, AddRow::Suggestion(s) if menu.is_added(s)));
-    let lines = range
-        .map(|i| {
-            let row = &rows[i];
-            let name = ellipsize(&source(row), name_width.max(1));
-            let pad = name_width.saturating_sub(cols(&name)) + SETTINGS_VALUE_GAP;
-            let mut spans = marked_row_head(&name, i == selected);
-            spans.push(Span::raw(" ".repeat(pad)));
-            let mut used = row_head_cols() + cols(&name) + pad;
-            let (is_added, description) = match row {
-                AddRow::Typed(_) => (false, PLUGINS_ADD_TYPED),
-                AddRow::Other => (false, PLUGINS_ADD_ROW_DESCRIPTION),
-                AddRow::Suggestion(suggestion) => {
-                    (menu.is_added(suggestion), suggestion.description)
-                }
-            };
-            if any_added {
-                if is_added {
-                    spans.push(Span::styled(
-                        PLUGINS_ENABLED_MARK,
-                        Style::new().fg(model_active_color()),
-                    ));
-                    spans.push(Span::styled(
-                        format!(" {PLUGINS_ADDED}"),
-                        Style::new().fg(settings_value_color()),
-                    ));
+    clauses.push(if market.is_some() {
+        PLUGINS_HINT_TABS_MARKET
+    } else {
+        PLUGINS_HINT_TABS
+    });
+    match rows.get(selected) {
+        None => {}
+        Some(ListRow::Plugin(plugin)) => {
+            clauses.push(PLUGINS_HINT_OPEN);
+            clauses.extend(plugin.installed.as_ref().map(|state| {
+                if state.enabled {
+                    PLUGINS_HINT_DISABLE
                 } else {
-                    spans.push(Span::raw(" ".repeat(cols(&added))));
+                    PLUGINS_HINT_ENABLE
                 }
-                spans.push(Span::raw(" ".repeat(SETTINGS_VALUE_GAP)));
-                used += cols(&added) + SETTINGS_VALUE_GAP;
-            }
-            let room = usize::from(width).saturating_sub(used);
-            if room > 0 {
-                spans.push(Span::styled(
-                    ellipsize(description, room),
-                    Style::new().fg(model_meta_color()),
-                ));
-            }
-            Line::from(spans)
-        })
-        .collect();
-    (above, lines, below)
-}
-
-/// A plugin's facts in one line: its id, version and what it is made of —
-/// or, for one that cannot be installed, why.
-fn plugin_facts(plugin: &CatalogPlugin) -> String {
-    let mut parts = vec![plugin.id.key()];
-    if let Some(version) = shown_version(plugin) {
-        parts.push(version_label(version));
-    }
-    match (&plugin.unavailable, &plugin.components) {
-        (Some(reason), _) if plugin.installed.is_none() => parts.push(reason.clone()),
-        (_, Some(summary)) => parts.push(summary.line()),
-        _ => {}
-    }
-    parts.join(FOOTER_SEPARATOR)
-}
-
-/// What the list says under itself about the highlighted row, in the same
-/// number of rows at every selection — so ↑/↓ never resize the page: the
-/// description cut to one row, when `describe` (`No description` for a
-/// plugin with none, rather than giving the row back), over the facts. On
-/// the add tab, what an official catalog is and where it comes from; for
-/// the typed source and the row for any other, the forms a source takes and
-/// how to pin one.
-fn detail_lines(
-    menu: &PluginsMenu,
-    selected: usize,
-    describe: bool,
-    width: u16,
-) -> Vec<Line<'static>> {
-    let (description, facts) = if menu.tab == PluginsTab::Add {
-        match menu.add_rows().get(selected) {
-            Some(AddRow::Suggestion(suggestion)) => (
-                suggestion.description.to_string(),
-                format!(
-                    "github.com/{}{FOOTER_SEPARATOR}its catalog is `{}`",
-                    suggestion.source, suggestion.name
-                ),
-            ),
-            Some(AddRow::Typed(_) | AddRow::Other) => {
-                (format!("Use {SOURCE_FORMS}"), PLUGINS_ADD_PIN.to_string())
-            }
-            None => return Vec::new(),
+            }));
         }
-    } else {
-        match menu.plugin_rows().get(selected) {
-            Some(plugin) => (
-                plugin
-                    .description
-                    .as_deref()
-                    .map(flat)
-                    .filter(|text| !text.is_empty())
-                    .unwrap_or_else(|| PLUGINS_NO_DESCRIPTION.to_string()),
-                plugin_facts(plugin),
-            ),
-            None => return Vec::new(),
-        }
-    };
-    let mut lines = Vec::new();
-    if describe {
-        lines.extend(model_description_rows(
-            &description,
-            Description::OneRow,
-            width,
-        ));
+        Some(ListRow::Source(row)) => clauses.push(match row {
+            AddRow::Suggestion(suggestion) if !menu.is_added(suggestion) => PLUGINS_HINT_ADD,
+            AddRow::Typed(_) => PLUGINS_HINT_ADD,
+            // An added catalog's tab, or the page with a field for any other.
+            AddRow::Suggestion(_) | AddRow::Other => PLUGINS_HINT_OPEN,
+        }),
     }
-    lines.extend(model_description_rows(&facts, Description::OneRow, width));
-    lines
+    if let Some(market) = market {
+        if market.git {
+            clauses.push(PLUGINS_HINT_REFRESH);
+        }
+        // One found and never added has nothing to remove
+        // (`docs/config/agents-dir.md`).
+        if market.found.is_none() {
+            clauses.push(PLUGINS_HINT_REMOVE);
+        }
+    }
+    clauses.push(if menu.query.is_empty() {
+        MODEL_CLOSE_HINT
+    } else {
+        MODEL_CLEAR_HINT
+    });
+    fitted_hint(&clauses, width)
 }
 
-/// What the list shows where it has no row: a search that matched nothing,
-/// an empty tab naming where to go.
-fn placeholder_lines(menu: &PluginsMenu, width: u16) -> Vec<Line<'static>> {
-    let dim = model_meta_color();
-    if !menu.query.is_empty() {
-        vec![model_placeholder_row(PLUGINS_NO_MATCH, dim, width)]
-    } else if menu.tab == PluginsTab::Installed {
-        model_wrapped_rows(PLUGINS_NONE_INSTALLED, dim, width)
-    } else {
-        model_wrapped_rows(PLUGINS_NONE_LISTED, dim, width)
+/// How many rows of the list, its headings among them, and how many of the
+/// highlighted row's card a page shows: the whole page's, then what a shorter
+/// terminal takes it down to, a row at a time, before the page turns compact.
+/// Beside the list the two shrink together; under it the card gives way first.
+fn shares(beside: bool) -> Vec<(u16, u16)> {
+    if beside {
+        return (COMPACT_LIST_ROWS..=PLUGINS_BESIDE_MAX_ROWS)
+            .rev()
+            .map(|listed| (listed, PLUGINS_CARD_ROWS.min(listed + 1)))
+            .collect();
     }
+    let described = (PLUGINS_CARD_MIN_ROWS..=PLUGINS_CARD_ROWS).rev();
+    let listed = (COMPACT_LIST_ROWS..PLUGINS_MENU_MAX_ROWS).rev();
+    described
+        .map(|card| (PLUGINS_MENU_MAX_ROWS, card))
+        .chain(listed.map(|listed| (listed, PLUGINS_CARD_MIN_ROWS)))
+        .collect()
 }
 
 /// The list page, the first of its pages that fits `height` rows
 /// ([`first_page_that_fits`]) — the picker ladder:
 ///
-/// 1. the **whole** page: the header (title, the tab's subtitle and counts,
-///    notes, tabs), the `❯` search line, five rows, the `(n/total)` counter,
-///    the highlighted row's description and its facts — a row each, so the
-///    page is one height at every selection ([`detail_lines`]) — the last
-///    failure, the status row;
-/// 2. the whole page with the description gone, its facts kept;
+/// 1. the **whole** page: the header ([`header_lines`]), the `❯` search line,
+///    the list over its `(n/total)` counter, the highlighted row's [`Card`]
+///    beside it or under it, the last failure, the status row;
+/// 2. the same with fewer rows of the list and the card ([`shares`]);
 /// 3. the **compact** page with the header kept: three rows between the
 ///    reserved `↑`/`↓` slots ([`compact_page_with_header`]);
 /// 4. the compact page under the **tab strip** alone — the tabs outlast
@@ -786,16 +830,26 @@ fn placeholder_lines(menu: &PluginsMenu, width: u16) -> Vec<Line<'static>> {
 ///
 /// The status row is always one row in the hint's seat (`status_row`):
 /// what runs and what happened never move the page.
-fn list_page(menu: &PluginsMenu, width: u16, height: u16) -> Vec<Line<'static>> {
-    let header = header_lines(menu, width);
+fn list_page(app: &App, menu: &PluginsMenu, width: u16, height: u16) -> Vec<Line<'static>> {
+    let adding = menu.tab == PluginsTab::Add;
+    let rows: Vec<ListRow<'_>> = if adding {
+        menu.add_rows().into_iter().map(ListRow::Source).collect()
+    } else {
+        menu.plugin_rows()
+            .into_iter()
+            .map(ListRow::Plugin)
+            .collect()
+    };
+    let selected = menu.selected.min(rows.len().saturating_sub(1));
+    let header = header_lines(app, menu, width);
     let tabs = [tab_strip(menu, width)];
-    let placeholder = if menu.tab == PluginsTab::Add {
-        PLUGINS_ADD_PLACEHOLDER
+    let placeholder = if adding {
+        PLUGINS_SOURCE_PLACEHOLDER
     } else {
         PLUGINS_SEARCH_PLACEHOLDER
     };
     let search = search_field(&menu.query, placeholder, width);
-    let hint = list_hint(menu, width);
+    let hint = list_hint(menu, &rows, selected, width);
     let mut tail = error_lines(menu, width);
     if !tail.is_empty() {
         tail.push(Line::default());
@@ -806,9 +860,7 @@ fn list_page(menu: &PluginsMenu, width: u16, height: u16) -> Vec<Line<'static>> 
         body.extend(tail.iter().cloned());
         picker_page(&header, &search, body, width)
     };
-
-    let len = menu.row_count();
-    if len == 0 {
+    let Some(highlighted) = rows.get(selected) else {
         let block = placeholder_lines(menu, width);
         let window = |max| placeholder_window(&block, max);
         return first_page_that_fits(
@@ -816,48 +868,85 @@ fn list_page(menu: &PluginsMenu, width: u16, height: u16) -> Vec<Line<'static>> 
             &[
                 &|| {
                     let mut body = vec![Line::default()];
-                    if !block.is_empty() {
-                        body.extend(block.iter().cloned());
-                        body.push(Line::default());
-                    }
+                    body.extend(block.iter().cloned());
+                    body.push(Line::default());
                     page(body)
                 },
                 &|| compact_page_with_header(&tabs, &search, &window, &compact_tail, width),
                 &|| compact_page(height, &search, &window, &compact_tail, width),
             ],
         );
-    }
-    let selected = menu.selected.min(len - 1);
-    let plugins = menu.plugin_rows();
-    let adds = menu.add_rows();
-    let window = |max: usize| {
-        if menu.tab == PluginsTab::Add {
-            add_window(menu, &adds, selected, max, width)
-        } else {
-            plugin_window(&plugins, selected, max, width)
-        }
     };
-    let whole = |describe: bool| {
-        let (_, rows, _) = window(usize::from(SETTINGS_MENU_MAX_ROWS));
-        let mut body = vec![Line::default()];
-        body.extend(rows);
-        body.push(list_counter_line(selected, len));
-        body.push(Line::default());
-        let detail = detail_lines(menu, selected, describe, width);
-        if !detail.is_empty() {
-            body.extend(detail);
-            body.push(Line::default());
-        }
-        body
+
+    let (columns, min_cols) = if adding {
+        (add_columns(), PLUGINS_ADD_PREVIEW_MIN_COLS)
+    } else {
+        (
+            plugin_columns(&menu.catalog.plugins, width),
+            PLUGINS_PREVIEW_MIN_COLS,
+        )
     };
+    let layout = PreviewLayout {
+        list_cols: row_head_cols() + columns.name + SETTINGS_VALUE_GAP + columns.status,
+        gap: THEME_PREVIEW_GAP,
+        min_cols,
+    };
+    let beside = layout.fits_beside(width);
+    let shared = shared_names(rows.iter().filter_map(|row| match row {
+        ListRow::Plugin(plugin) => Some(*plugin),
+        ListRow::Source(_) => None,
+    }));
+    // On the tab of the installed ones a heading would only repeat its name.
+    let group = |i: usize| match &rows[i] {
+        ListRow::Plugin(_) if menu.tab == PluginsTab::Installed => None,
+        ListRow::Plugin(plugin) if plugin.installed.is_some() => Some(PLUGINS_GROUP_INSTALLED),
+        ListRow::Plugin(_) => Some(PLUGINS_GROUP_AVAILABLE),
+        ListRow::Source(_) => None,
+    };
+    let window = |max: usize, width: u16| {
+        let row = |i: usize| {
+            let (name, status) = match &rows[i] {
+                ListRow::Plugin(plugin) => (row_name(plugin, &shared), plugin_status(plugin)),
+                ListRow::Source(row) => add_row(menu, row),
+            };
+            columns.row(&name, status.as_ref(), i == selected, width)
+        };
+        grouped_window(rows.len(), &group, &row, selected, max, width)
+    };
+    let card = match highlighted {
+        ListRow::Plugin(plugin) => Card::of_plugin(plugin),
+        ListRow::Source(row) => Card::of_source(app, menu, row),
+    };
+    let whole = |(listed, described): (u16, u16)| {
+        let list = |width: u16| {
+            let (_, mut list, _) = window(usize::from(listed), width);
+            list.push(list_counter_line(selected, rows.len()));
+            list
+        };
+        let mut described = usize::from(described);
+        if beside {
+            described = described.max(list(width).len());
+        }
+        page(layout.body(width, &list, &|width| card.lines(described, width)))
+    };
+    let shortened = || {
+        let mut page = Vec::new();
+        for share in shares(beside) {
+            page = whole(share);
+            if page.len() <= usize::from(height) {
+                break;
+            }
+        }
+        page
+    };
+    let compact = |max| window(max, width);
     first_page_that_fits(
         height,
         &[
-            &|| page(whole(true)),
-            &|| page(whole(false)),
-            &|| compact_page_with_header(&header, &search, &window, &compact_tail, width),
-            &|| compact_page_with_header(&tabs, &search, &window, &compact_tail, width),
-            &|| compact_page(height, &search, &window, &compact_tail, width),
+            &shortened,
+            &|| compact_page_with_header(&header, &search, &compact, &compact_tail, width),
+            &|| compact_page_with_header(&tabs, &search, &compact, &compact_tail, width),
+            &|| compact_page(height, &search, &compact, &compact_tail, width),
         ],
     )
 }
@@ -898,8 +987,8 @@ fn closing_blocks(menu: &PluginsMenu, clauses: &[(&str, u8)], width: u16) -> [Bl
     ]
 }
 
-/// The `Status:` row of a plugin's page: the mark in its state's colour over
-/// what the state means here.
+/// What leads the line under a plugin's name on its page: the mark in its
+/// state's colour before what the state means here.
 fn plugin_state(plugin: &CatalogPlugin) -> (&'static str, Color, &'static str) {
     match &plugin.installed {
         Some(state) if state.error.is_some() => (
@@ -924,6 +1013,15 @@ fn plugin_state(plugin: &CatalogPlugin) -> (&'static str, Color, &'static str) {
         ),
         None => (PLUGINS_AVAILABLE_MARK, model_meta_color(), "not installed"),
     }
+}
+
+/// A page's numbered actions ([`answer_line`]).
+fn answers(labels: &[&str], selected: usize, width: u16) -> Vec<Line<'static>> {
+    labels
+        .iter()
+        .enumerate()
+        .map(|(i, label)| answer_line(i, label, i == selected, width))
+        .collect()
 }
 
 /// The gap between a fact's label and its value on a plugin's page.
@@ -1047,7 +1145,7 @@ fn plugin_page(app: &App, menu: &PluginsMenu, plugin: &CatalogPlugin, width: u16
         clauses.push(vec![Span::styled(version_label(version), dim)]);
     }
     if let Some(author) = &plugin.author {
-        clauses.push(vec![Span::styled(format!("by {author}"), dim)]);
+        clauses.push(vec![Span::styled(plugins_author(author), dim)]);
     }
     head.extend(clause_lines(clauses, width));
     if let Some(description) = plugin
@@ -1064,16 +1162,12 @@ fn plugin_page(app: &App, menu: &PluginsMenu, plugin: &CatalogPlugin, width: u16
     }
 
     let mut facts = Vec::new();
-    if plugin.installed.as_ref().is_some_and(|state| state.update) {
-        let offered = plugin.version.as_deref().map_or_else(
-            || "a newer copy is available".to_string(),
-            |version| format!("{} is available", version_label(version)),
-        );
+    if has_update(plugin) {
         facts.push(Fact::State(
             "Update:",
             PLUGINS_UPDATE_MARK,
             ask_warning_color(),
-            offered,
+            offered_update(plugin),
         ));
     }
     if let Some(format) = plugin.format {
@@ -1126,6 +1220,9 @@ fn plugin_page(app: &App, menu: &PluginsMenu, plugin: &CatalogPlugin, width: u16
                 ));
             }
         }
+        // What is wrong with one that would not read, or that nothing can
+        // install, is said under the facts.
+        None if plugin.installed.is_some() || plugin.unavailable.is_some() => {}
         None => facts.push(Fact::Line(
             "Contents:",
             "read once it is installed".to_string(),
@@ -1145,11 +1242,15 @@ fn plugin_page(app: &App, menu: &PluginsMenu, plugin: &CatalogPlugin, width: u16
 
     let mut notes = Vec::new();
     if let Some(error) = plugin.installed.as_ref().and_then(|s| s.error.as_deref()) {
-        notes.extend(model_wrapped_rows(error, toast_error_color(), width));
+        notes.extend(model_wrapped_rows(
+            &capitalized(error),
+            error_color(),
+            width,
+        ));
     }
     if let Some(reason) = &plugin.unavailable {
         notes.extend(model_wrapped_rows(
-            &super::model_view::capitalized(reason),
+            &capitalized(reason),
             model_meta_color(),
             width,
         ));
@@ -1183,7 +1284,7 @@ fn plugin_page(app: &App, menu: &PluginsMenu, plugin: &CatalogPlugin, width: u16
             (head, None),
             (facts, None),
             (notes, None),
-            (action_rows(&labels, menu.selected, width), None),
+            (answers(&labels, menu.selected, width), None),
             status,
             hint,
         ],
@@ -1257,22 +1358,18 @@ fn add_page(menu: &PluginsMenu, width: u16) -> PluginsBuild {
 fn confirm_page(menu: &PluginsMenu, confirm: &PluginsConfirm, width: u16) -> PluginsBuild {
     let (title, text, yes) = match confirm {
         PluginsConfirm::Uninstall(id) => (
-            format!("Uninstall {}?", id.name),
-            "Its files and the data it kept are deleted. It can be installed again from its marketplace."
-                .to_string(),
-            "Uninstall",
+            plugins_uninstall_question(&id.name),
+            PLUGINS_UNINSTALL_WARNING.to_string(),
+            PLUGINS_UNINSTALL,
         ),
         PluginsConfirm::RemoveMarketplace { name, plugins } => (
-            format!("Remove the {name} marketplace?"),
+            plugins_remove_question(name),
             if plugins.is_empty() {
-                "No plugin is installed from it.".to_string()
+                PLUGINS_REMOVE_NONE.to_string()
             } else {
-                format!(
-                    "It uninstalls the plugins installed from it: {}.",
-                    plugins.join(", ")
-                )
+                plugins_remove_warning(&plugins.join(", "))
             },
-            "Remove",
+            PLUGINS_REMOVE,
         ),
     };
     let mut head = vec![super::header::page_title_line(&title, width)];
@@ -1281,7 +1378,7 @@ fn confirm_page(menu: &PluginsMenu, confirm: &PluginsConfirm, width: u16) -> Plu
     framed(
         vec![
             (head, None),
-            (action_rows(&[yes, "Cancel"], menu.selected, width), None),
+            (answers(&[yes, PLUGINS_CANCEL], menu.selected, width), None),
             status,
             hint,
         ],
@@ -1307,7 +1404,7 @@ pub(super) fn plugins_build(app: &App, width: u16, height: u16) -> PluginsBuild 
         };
     };
     let list = || {
-        let lines = list_page(menu, width, height);
+        let lines = list_page(app, menu, width, height);
         let cursor = view_prompt_row(&lines).map(|row| {
             let query = visible_query(&menu.query, width);
             let col = cols(MODEL_INDENT) + cols(MODEL_PROMPT) + cols(query);

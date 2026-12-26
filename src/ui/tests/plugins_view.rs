@@ -10,8 +10,8 @@ use crate::plugins::{
     PluginFormat, PluginId,
 };
 use crate::ui::theme::{
-    PLUGINS_TRUST_NOTE, ask_chip_current_bg, ask_warning_color, model_active_color,
-    toast_error_color,
+    PLUGINS_TRUST_NOTE, ask_chip_current_bg, ask_warning_color, error_color, model_active_color,
+    model_meta_color, model_selected_color,
 };
 
 const TALL: u16 = 200;
@@ -60,7 +60,7 @@ fn market(name: &str, git: bool) -> CatalogMarketplace {
         git,
         description: Some(format!("The {name} catalog")),
         owner: Some("Team".to_string()),
-        revision: Some("1a2b3c4d5e6f7a8b".to_string()),
+        revision: git.then(|| "1a2b3c4d5e6f7a8b".to_string()),
         updated_at: Some(1_000),
         root: std::path::PathBuf::from("/m").join(name),
         plugins: 3,
@@ -119,43 +119,121 @@ fn has(texts: &[String], needle: &str) -> bool {
     texts.iter().any(|t| t.contains(needle))
 }
 
-#[test]
-fn the_list_shows_the_tabs_the_rows_and_the_highlighted_plugins_facts() {
-    let texts = page(&plugins_app());
-    assert!(has(&texts, "Plugins"), "{texts:#?}");
-    assert!(
-        has(&texts, "2 installed · 1 on in this directory"),
-        "{texts:#?}"
-    );
-    assert!(
-        has(
-            &texts,
-            " All (4)    Installed (2)    team (3)    local (1)    + Add"
-        ),
-        "{texts:#?}"
-    );
-    assert!(texts.iter().any(|t| t == EMPTY_NAME_SEARCH), "{texts:#?}");
-    let hookify = texts
+/// The rows between the search line and the hint, without the gap on either
+/// side of them.
+fn body(texts: &[String]) -> &[String] {
+    let search = texts
         .iter()
-        .find(|t| t.contains("→ hookify"))
-        .expect("the highlighted row");
-    assert!(hookify.contains("✔ enabled"), "{hookify}");
-    // Where every marketplace is listed, a row names its own, in a column.
-    assert!(
-        hookify.contains(" team    What hookify@team does"),
-        "{hookify}"
+        .position(|t| t.starts_with("  ❯"))
+        .expect("the search line");
+    &texts[search + 2..texts.len() - 3]
+}
+
+/// What stands beside the list: its rows from the column the first of them,
+/// the plugin's `title`, opens on.
+fn beside(texts: &[String], title: &str) -> Vec<String> {
+    let body = body(texts);
+    let start = body[0].rfind(title).expect("the title beside the list");
+    let column = crate::ui::wrap::cols(&body[0][..start]);
+    body.iter()
+        .map(|row| row.chars().skip(column).collect())
+        .collect()
+}
+
+/// The page's hint, over the closing rule.
+fn hint(texts: &[String]) -> &str {
+    texts.iter().rev().nth(1).expect("the hint")
+}
+
+/// Show `tab`, stepping there as ←/→ do.
+fn go_to(app: &mut App, tab: &PluginsTab) {
+    while app.plugins_menu.as_ref().unwrap().tab != *tab {
+        press(app, KeyCode::Right);
+    }
+}
+
+fn market_tab(name: &str) -> PluginsTab {
+    PluginsTab::Marketplace(name.to_string())
+}
+
+/// A plugin in every state there is, with descriptions of every length: on,
+/// off, on with an update, not loaded, no longer listed, available — read, to
+/// be read once installed, bringing nothing — and unavailable.
+fn every_state() -> PluginCatalog {
+    let words = "Checks every change against the rules a team keeps. ";
+    let mut plugins = Vec::new();
+    let mut add = |name: &str, installed: Option<bool>, words_of_it: usize| {
+        let mut plugin = plugin(&format!("{name}@team"), installed);
+        plugin.description = Some(words.repeat(words_of_it).trim_end().to_string());
+        plugin.author = Some("The Platform Team".to_string());
+        plugins.push(plugin);
+        plugins.len() - 1
+    };
+    add("on", Some(true), 1);
+    add("off", Some(false), 9);
+    let update = add("update", Some(true), 2);
+    let broken = add("broken", Some(true), 1);
+    let unlisted = add("unlisted", Some(true), 0);
+    add("a-plugin-with-a-name-of-forty-one-columns", None, 4);
+    let unread = add("of-its-own", None, 0);
+    let nothing = add("nothing", None, 3);
+    let npm = add("npm-thing", None, 1);
+    plugins[update].installed.as_mut().unwrap().update = true;
+    plugins[update].version = Some("1.1.0".to_string());
+    plugins[broken].installed.as_mut().unwrap().error =
+        Some("not loaded — on@other is on under the same name, `on`; turn one off".to_string());
+    plugins[broken].components = None;
+    plugins[unlisted].description = None;
+    plugins[unlisted].unavailable = Some("its marketplace no longer lists it".to_string());
+    plugins[unread].components = None;
+    plugins[nothing].components = Some(ComponentSummary::default());
+    plugins[npm].components = None;
+    plugins[npm].unavailable = Some("npm sources are not supported".to_string());
+    PluginCatalog {
+        marketplaces: vec![market("team", true), market("local", false)],
+        plugins,
+        error: None,
+    }
+}
+
+#[test]
+fn the_list_describes_the_highlighted_plugin_beside_its_names() {
+    let texts = page(&plugins_app());
+    assert_eq!(texts[1], "  Plugins", "{texts:#?}");
+    assert_eq!(texts[2], "  1 of 2 on in this directory", "{texts:#?}");
+    assert_eq!(
+        texts[4], "   All (4)    Installed (2)    team (3)    local (1)    + Add",
+        "{texts:#?}"
     );
-    let lint = texts.iter().find(|t| t.contains("lint")).expect("lint");
-    assert!(lint.contains("◯ disabled"), "{lint}");
-    assert!(has(&texts, "(1/2)"), "{texts:#?}");
+    assert_eq!(texts[6], EMPTY_NAME_SEARCH, "{texts:#?}");
+    let rows = body(&texts);
     assert!(
-        has(
-            &texts,
-            "hookify@team · v1.0.0 · 1 skill · 2 commands · 3 hooks"
-        ),
-        "the facts under the list: {texts:#?}"
+        rows[0].starts_with("  → hookify     ✔ enabled "),
+        "{texts:#?}"
     );
-    assert!(has(&texts, "←/→ tabs"), "{texts:#?}");
+    assert!(
+        rows[1].starts_with("    lint        ◯ disabled "),
+        "{texts:#?}"
+    );
+    assert_eq!(rows[2], "    (1/2)", "{texts:#?}");
+    // The rows say names and states alone: the highlighted one is described
+    // beside them, once.
+    assert_eq!(
+        beside(&texts, "hookify"),
+        [
+            "hookify",
+            "v1.0.0 · team",
+            "",
+            "What hookify@team does",
+            "",
+            "Adds 1 skill · 2 commands · 3 hooks",
+        ],
+        "{texts:#?}"
+    );
+    assert_eq!(
+        hint(&texts),
+        "  ←/→ to switch tabs · Enter to open · Space to disable · Esc to close"
+    );
     assert_frame_hugs_content(
         "the list",
         &crate::ui::plugins_view::plugins_view_lines(&plugins_app(), 80, TALL),
@@ -163,13 +241,24 @@ fn the_list_shows_the_tabs_the_rows_and_the_highlighted_plugins_facts() {
 }
 
 #[test]
-fn the_rows_line_up_their_status_column() {
-    let texts = page(&plugins_app());
-    let at = |needle: &str| {
-        let row = texts.iter().find(|t| t.contains(needle)).expect(needle);
-        cols_before(row, needle)
-    };
-    assert_eq!(at("✔ enabled"), at("◯ disabled"));
+fn a_narrow_terminal_describes_the_highlighted_plugin_under_the_list() {
+    let texts = page_at(&plugins_app(), 52, TALL);
+    assert_eq!(
+        body(&texts),
+        [
+            "  → hookify     ✔ enabled",
+            "    lint        ◯ disabled",
+            "    (1/2)",
+            "",
+            "  hookify",
+            "  v1.0.0 · team",
+            "",
+            "  What hookify@team does",
+            "",
+            "  Adds 1 skill · 2 commands · 3 hooks",
+        ],
+        "{texts:#?}"
+    );
 }
 
 /// The display columns of `row` before `needle`.
@@ -194,9 +283,7 @@ fn official_like() -> PluginCatalog {
         plugins: vec![
             described(
                 "42crunch-api-security-testing@claude-plugins-official",
-                "Automate API security directly in Claude Code with 42Crunch - automatically \
-                 audit OpenAPI specs, detect vulnerabilities aligned with OWASP API Security \
-                 risks (including BOLA/BFLA), and apply AI-powered fixes.",
+                CRUNCH_DESCRIPTION,
             ),
             described(
                 "activecampaign@claude-plugins-official",
@@ -216,6 +303,10 @@ fn official_like() -> PluginCatalog {
     }
 }
 
+const CRUNCH_DESCRIPTION: &str = "Automate API security directly in Claude Code with 42Crunch - \
+     automatically audit OpenAPI specs, detect vulnerabilities aligned with OWASP API Security \
+     risks (including BOLA/BFLA), and apply AI-powered fixes.";
+
 /// The row of `texts` that names `needle`.
 fn row_of<'a>(texts: &'a [String], needle: &str) -> &'a str {
     texts
@@ -225,170 +316,200 @@ fn row_of<'a>(texts: &'a [String], needle: &str) -> &'a str {
 }
 
 #[test]
-fn a_long_name_never_crowds_the_descriptions_off_the_rows() {
-    // On the official catalogs a 29-column name sized the column for every
-    // row: at 60 columns no row had room left for its description — the
-    // marketplace was cut to `clau…` — and at 80 an All row read
-    // `claude-plugins-official …`.
-    let mut app = open_with(official_like());
-    for tab in ["All", "claude-plugins-official"] {
-        for width in [60_u16, 80, 120] {
-            let texts = page_at(&app, width, TALL);
-            let context = format!("the {tab} tab at {width} columns: {texts:#?}");
-            assert!(
-                row_of(&texts, "→ 42crunch").contains("Automate API"),
-                "{context}"
-            );
-            assert!(
-                row_of(&texts, "activecampaign").contains("Marketing automation"),
-                "{context}"
-            );
-            assert!(
-                row_of(&texts, "context7").contains("Upstash Context7"),
-                "{context}"
-            );
-            // The highlighted row's name, cut in its column, is whole under
-            // the list.
-            assert!(
-                has(
-                    &texts,
-                    "42crunch-api-security-testing@claude-plugins-official"
-                ),
-                "{context}"
-            );
-        }
-        press(&mut app, KeyCode::Right);
-        press(&mut app, KeyCode::Right);
-    }
-    let texts = page_at(&open_with(official_like()), 60, TALL);
-    let (name, _) = row_of(&texts, "→ 42crunch")
-        .split_once("+ available")
-        .expect("the status");
-    assert!(
-        name.trim_end().ends_with('…'),
-        "a name past its column gives way: {texts:#?}"
-    );
-}
-
-#[test]
-fn the_marketplace_is_a_column_of_its_own_where_the_rows_have_room() {
-    let app = open_with(official_like());
-    let wide = page_at(&app, 120, TALL);
-    let at = |row: &str, needle: &str| cols_before(row_of(&wide, row), needle);
-    assert_eq!(
-        at("context7", "claude-plugins-official"),
-        at("github", "openai-curated"),
-        "{wide:#?}"
-    );
-    assert_eq!(
-        at("context7", "Upstash"),
-        at("github", "Inspect"),
-        "{wide:#?}"
-    );
-    assert_eq!(
-        at("context7", "Upstash"),
-        at("sentry", "Errors."),
-        "{wide:#?}"
-    );
-    // Narrower, the descriptions keep the room: the marketplace is the
-    // line under the list's to name, for the highlighted row.
-    for width in [60_u16, 80, 100] {
-        let texts = page_at(&app, width, TALL);
-        for row in texts.iter().filter(|t| t.contains("+ available")) {
-            assert!(
-                !row.contains("claude-plugins") && !row.contains("openai-curated"),
-                "{width} columns: {row}"
-            );
-        }
-    }
-}
-
-#[test]
-fn moving_through_the_list_never_resizes_the_page() {
-    // On the official catalogs the highlighted plugin's description, wrapped
-    // whole under the list, set the page's height: ↑/↓ moved its bottom
-    // rule from row 30 to 26 to 22 and back, every growth scrolling the
-    // conversation above it.
+fn a_long_description_reads_whole_where_the_list_has_the_rows_for_it() {
+    // It was cut twice, on its row and on the one line under the list, and
+    // whole only on the plugin's page.
     let mut catalog = official_like();
-    catalog.plugins[4].description = None;
-    let mut app = open_with(catalog);
-    for width in [60_u16, 80, 120] {
-        press(&mut app, KeyCode::Home);
-        let mut heights = Vec::new();
-        for _ in 0..5 {
-            heights.push(page_at(&app, width, TALL).len());
-            press(&mut app, KeyCode::Down);
-        }
-        assert!(
-            heights.windows(2).all(|pair| pair[0] == pair[1]),
-            "{width} columns: {heights:?}"
-        );
+    for i in 0..9 {
+        catalog
+            .plugins
+            .push(plugin(&format!("filler-{i}@openai-curated"), None));
     }
-    // The highlighted row's description reads under the list, cut to its
-    // row; one with none says so, rather than giving the row back.
-    press(&mut app, KeyCode::Home);
-    let texts = page(&app);
-    assert!(
-        has(&texts, "Automate API security directly in Claude Code"),
-        "{texts:#?}"
-    );
-    press(&mut app, KeyCode::End);
-    assert!(has(&page(&app), "No description"), "{:#?}", page(&app));
-
-    // The add tab's typed source and its suggestions alike.
-    press(&mut app, KeyCode::Left);
-    assert_eq!(app.plugins_menu.as_ref().unwrap().tab, PluginsTab::Add);
-    for c in "anthropics".chars() {
-        press(&mut app, KeyCode::Char(c));
-    }
-    let typed = page(&app);
-    press(&mut app, KeyCode::Down);
-    let suggestion = page(&app);
-    assert_eq!(typed.len(), suggestion.len(), "{typed:#?}\n{suggestion:#?}");
+    let texts = page_at(&open_with(catalog), 88, TALL);
+    let card = beside(&texts, "42crunch-api-security-testing");
+    let text = card.join(" ");
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(text.contains(CRUNCH_DESCRIPTION), "{texts:#?}");
+    // Nine rows of the list beside it, headings among them, and the counter.
+    assert_eq!(body(&texts).len(), 10, "{texts:#?}");
+    assert!(has(&texts, "(1/14)"), "{texts:#?}");
 }
 
 #[test]
-fn a_list_from_one_marketplace_does_not_name_it_on_every_row() {
-    // With one marketplace added, every row on *All* and *Installed* is
-    // its own: a column repeating its name says nothing.
-    let mut one = catalog();
-    one.marketplaces.retain(|market| market.name == "team");
-    one.plugins.retain(|plugin| plugin.id.marketplace == "team");
-    let mut app = open_with(one);
-    press(&mut app, KeyCode::Left);
-    assert_eq!(app.plugins_menu.as_ref().unwrap().tab, PluginsTab::All);
-    let texts = page(&app);
-    let deploy = row_of(&texts, "deploy");
-    assert!(!deploy.contains(" team "), "{deploy}");
-    assert!(deploy.contains("Ships builds to staging"), "{deploy}");
-    // Two marketplaces' plugins name their own.
-    let mut app = plugins_app();
-    press(&mut app, KeyCode::Left);
-    let deploy = row_of(&page(&app), "deploy").to_string();
-    assert!(deploy.contains(" team "), "{deploy}");
-}
-
-#[test]
-fn a_row_never_ends_on_a_stub() {
-    // `clau…` and `claude-plugins-official …` say nothing: a description
-    // with less room than a word or two is left out whole.
-    let app = open_with(official_like());
-    for width in 30..=130_u16 {
-        let texts = page_at(&app, width, TALL);
-        for row in texts.iter().filter(|t| t.contains("+ available")) {
-            let after = row
-                .split_once("+ available")
-                .map_or("", |(_, after)| after)
-                .trim_start();
-            if let Some(cut) = after.strip_suffix('…') {
-                let last = cut.rsplit("  ").next().unwrap_or(cut);
-                assert!(
-                    crate::ui::wrap::cols(last) >= 7,
-                    "{width} columns: a stub {last:?} in {row:?}"
-                );
+fn the_list_page_keeps_one_height_at_every_row() {
+    // On the official catalogs the highlighted plugin's description, wrapped
+    // whole under the list, set the page's height: ↑/↓ moved its bottom rule
+    // from row 30 to 26 to 22 and back, every growth scrolling the
+    // conversation above it. Nor may a short description leave its room as
+    // blank rows over the hint.
+    let mut few = every_state();
+    few.plugins.truncate(3);
+    for catalog in [every_state(), official_like(), catalog(), few] {
+        let tabs = {
+            let app = open_with(catalog.clone());
+            app.plugins_menu.as_ref().unwrap().tabs()
+        };
+        for width in [44_u16, 60, 72, 79, 80, 88, 100, 120, 160] {
+            for tab in &tabs {
+                let mut app = open_with(catalog.clone());
+                go_to(&mut app, tab);
+                let rows = app.plugins_menu.as_ref().unwrap().row_count();
+                let mut height = None;
+                for at in 0..rows {
+                    let texts = page_at(&app, width, TALL);
+                    let what = format!("{tab:?} at {width} columns, row {at}: {texts:#?}");
+                    assert_eq!(*height.get_or_insert(texts.len()), texts.len(), "{what}");
+                    assert!(
+                        texts
+                            .windows(2)
+                            .all(|pair| !(pair[0].is_empty() && pair[1].is_empty())),
+                        "two blank rows stack: {what}"
+                    );
+                    assert!(
+                        texts
+                            .iter()
+                            .all(|t| crate::ui::wrap::cols(t) <= usize::from(width)),
+                        "{what}"
+                    );
+                    press(&mut app, KeyCode::Down);
+                }
             }
         }
     }
+}
+
+#[test]
+fn a_plugin_with_no_description_says_so() {
+    let mut catalog = catalog();
+    catalog.plugins[0].description = Some("  ".to_string());
+    let texts = page(&open_with(catalog));
+    assert_eq!(beside(&texts, "hookify")[3], "No description", "{texts:#?}");
+}
+
+#[test]
+fn what_is_installed_stands_apart_from_what_is_not() {
+    // `+ available` on every row of a marketplace said one thing thirty
+    // times over.
+    for tab in [PluginsTab::All, market_tab("team")] {
+        let mut app = plugins_app();
+        go_to(&mut app, &tab);
+        let texts = page(&app);
+        let rows: Vec<&str> = body(&texts)
+            .iter()
+            .map(|row| {
+                let end = row.char_indices().nth(29).map_or(row.len(), |(at, _)| at);
+                row[..end].trim_end()
+            })
+            .collect();
+        let expected: &[&str] = if tab == PluginsTab::All {
+            &[
+                "  Installed",
+                "  → hookify     ✔ enabled",
+                "    lint        ◯ disabled",
+                "  Not installed",
+                "    deploy",
+                "    npm-thing   – unavailable",
+                "    (1/4)",
+            ]
+        } else {
+            &[
+                "  Installed",
+                "  → hookify     ✔ enabled",
+                "  Not installed",
+                "    deploy",
+                "    npm-thing   – unavailable",
+                "    (1/3)",
+            ]
+        };
+        assert_eq!(rows, expected, "{tab:?}: {texts:#?}");
+    }
+    // On the tab of the installed ones the heading would say its name again.
+    let texts = page(&plugins_app());
+    assert!(!has(&texts, "  Installed  "), "{texts:#?}");
+    assert!(!has(&texts, "Not installed"), "{texts:#?}");
+}
+
+#[test]
+fn nothing_moves_the_columns() {
+    // Sized for every plugin and every state there is: no tab, search or
+    // toggle moves the statuses or what is beside them.
+    let seats = |app: &App| {
+        let texts = page(app);
+        let row = row_of(&texts, "→ on ");
+        let mark = if row.contains('✔') { "✔" } else { "◯" };
+        let facts = row_of(&texts, "v1.0.0 · team");
+        (cols_before(row, mark), cols_before(facts, "v1.0.0"))
+    };
+    let mut app = open_with(every_state());
+    let installed = seats(&app);
+    press(&mut app, KeyCode::Char(' '));
+    assert_eq!(seats(&app), installed, "a toggle");
+    press(&mut app, KeyCode::Char('o'));
+    press(&mut app, KeyCode::Char('n'));
+    assert_eq!(seats(&app), installed, "a search");
+    for tab in [PluginsTab::All, market_tab("team")] {
+        go_to(&mut app, &tab);
+        assert_eq!(seats(&app), installed, "{tab:?}");
+    }
+}
+
+#[test]
+fn a_name_has_the_whole_row_where_no_status_follows_it() {
+    // Most of a catalog is not installed, and says so once, in its heading:
+    // the seat of the status is the name's.
+    let texts = page_at(&open_with(official_like()), 80, TALL);
+    assert!(
+        row_of(&texts, "→ 42crunch").contains("→ 42crunch-api-security-testing  "),
+        "{texts:#?}"
+    );
+    // Installed, it gives its status the seat, and is whole beside the list.
+    let mut catalog = official_like();
+    catalog.plugins[0].installed = plugin("x@y", Some(true)).installed;
+    let app = open_with(catalog);
+    let texts = page_at(&app, 80, TALL);
+    assert!(
+        row_of(&texts, "→ 42crunch").contains("→ 42crunch-api-security-t…   ✔ enabled"),
+        "{texts:#?}"
+    );
+    assert_eq!(
+        beside(&texts, "42crunch-api-security-testing")[0],
+        "42crunch-api-security-testing"
+    );
+    // A wide terminal has the room for more of it.
+    let texts = page_at(&app, 120, TALL);
+    assert!(
+        row_of(&texts, "→ 42crunch").contains("→ 42crunch-api-security-testing   ✔ enabled"),
+        "{texts:#?}"
+    );
+}
+
+#[test]
+fn a_narrow_row_keeps_its_mark_and_its_name() {
+    let mut app = plugins_app();
+    go_to(&mut app, &PluginsTab::All);
+    for width in [16_u16, 20, 24] {
+        let texts = page_at(&app, width, 8);
+        assert!(
+            row_of(&texts, "→ hook").contains('✔'),
+            "{width}: {texts:#?}"
+        );
+        assert!(row_of(&texts, "lint").contains('◯'), "{width}: {texts:#?}");
+        assert!(has(&texts, "    deploy"), "{width}: {texts:#?}");
+    }
+}
+
+#[test]
+fn the_facts_give_way_whole_beside_a_narrow_list() {
+    let mut catalog = every_state();
+    catalog.plugins.truncate(1);
+    catalog.plugins[0].id = PluginId::parse("on@claude-plugins-official").unwrap();
+    let app = open_with(catalog);
+    let facts = |width| beside(&page_at(&app, width, TALL), "on")[1].clone();
+    assert_eq!(
+        facts(120),
+        "v1.0.0 · claude-plugins-official · by The Platform Team"
+    );
+    assert_eq!(facts(66), "v1.0.0 · claude-plugins-official");
 }
 
 #[test]
@@ -409,41 +530,98 @@ fn the_current_tab_is_a_lit_chip() {
 }
 
 #[test]
-fn a_marketplace_tab_lists_its_plugins_under_what_it_is() {
-    let mut app = plugins_app();
-    press(&mut app, KeyCode::Right);
-    let mut texts = page(&app);
-    assert!(has(&texts, "The team catalog"), "{texts:#?}");
-    assert!(has(&texts, "3 plugins · 1 installed"), "{texts:#?}");
-    assert!(
-        has(&texts, "https://example.com/team.git · 1a2b3c4"),
-        "{texts:#?}"
+fn the_tabs_drop_their_counts_before_one_is_hidden() {
+    // With both official marketplaces added, 80 columns hid two of the five
+    // tabs behind a `›` for the sake of the counts.
+    let app = open_with(official_like());
+    assert_eq!(
+        page_at(&app, 100, TALL)[4],
+        "   All (5)    Installed (0)    claude-plugins-official (3)    openai-curated (2)    + Add"
     );
-    let deploy = texts.iter().find(|t| t.contains("deploy")).expect("deploy");
-    assert!(deploy.contains("+ available"), "{deploy}");
-    // Its own tab does not name it on every row.
-    assert!(deploy.contains("  Ships builds to staging"), "{deploy}");
-    assert!(!deploy.contains("team ·"), "{deploy}");
-    let npm = texts.iter().find(|t| t.contains("npm-thing")).expect("npm");
-    assert!(npm.contains("– unavailable"), "{npm}");
-    assert!(has(&texts, "(1/3)"), "{texts:#?}");
-    assert!(
-        has(&texts, "Ctrl+U update"),
-        "a git marketplace: {texts:#?}"
+    assert_eq!(
+        page_at(&app, 80, TALL)[4],
+        "   All    Installed    claude-plugins-official    openai-curated    + Add"
     );
-    assert!(has(&texts, "Ctrl+R remove"), "{texts:#?}");
-    assert!(!has(&texts, "updated"), "no clock yet: {texts:#?}");
+}
+
+#[test]
+fn the_tabs_stay_on_one_row_from_tab_to_tab() {
+    // A marketplace's own lines stood over the strip, so ←/→ moved the tabs
+    // from under the eye.
+    let mut catalog = catalog();
+    catalog.marketplaces[0].notes = vec!["entry 4 skipped: no name".to_string()];
+    let mut app = open_with(catalog);
+    for width in [52_u16, 80, 120] {
+        for _ in 0..app.plugins_menu.as_ref().unwrap().tabs().len() {
+            let texts = page_at(&app, width, TALL);
+            assert!(
+                texts[4].starts_with("   All") || texts[4].starts_with("  ‹"),
+                "{width} columns: {texts:#?}"
+            );
+            press(&mut app, KeyCode::Right);
+        }
+    }
+}
+
+#[test]
+fn a_marketplace_tab_says_how_it_stands_and_where_it_comes_from() {
+    let mut catalog = catalog();
+    catalog.marketplaces[0].source = "https://github.com/acme/team-plugins.git#stable".to_string();
+    let mut app = open_with(catalog);
+    go_to(&mut app, &market_tab("team"));
+    // No clock yet, no age. A GitHub repository reads as what adds it.
+    assert_eq!(
+        page(&app)[2],
+        "  1 of 3 installed · acme/team-plugins@stable · 1a2b3c4"
+    );
     app.set_plugins_clock(std::time::Duration::ZERO, 1_000 + 7_200);
-    texts = page(&app);
-    assert!(
-        has(&texts, "3 plugins · 1 installed · updated 2h ago"),
-        "{texts:#?}"
+    assert_eq!(
+        page(&app)[2],
+        "  1 of 3 installed · updated 2h ago · acme/team-plugins@stable · 1a2b3c4"
     );
-    // A directory has nothing to update.
-    press(&mut app, KeyCode::Right);
-    let texts = page(&app);
-    assert!(!has(&texts, "Ctrl+U update"), "{texts:#?}");
-    assert!(has(&texts, "Ctrl+R remove"), "{texts:#?}");
+    // On a narrow terminal the commit goes, then the age, then the address,
+    // each whole.
+    for (width, line) in [
+        (
+            64,
+            "  1 of 3 installed · updated 2h ago · acme/team-plugins@stable",
+        ),
+        (52, "  1 of 3 installed · acme/team-plugins@stable"),
+        (30, "  1 of 3 installed"),
+    ] {
+        assert_eq!(page_at(&app, width, TALL)[2], line, "{width} columns");
+    }
+    // Another host's address drops its scheme; a directory is its path.
+    let mut app = plugins_app();
+    go_to(&mut app, &market_tab("team"));
+    assert_eq!(
+        page(&app)[2],
+        "  1 of 3 installed · example.com/team · 1a2b3c4"
+    );
+    go_to(&mut app, &market_tab("local"));
+    assert_eq!(page(&app)[2], "  1 of 1 installed · /srv/local");
+}
+
+#[test]
+fn every_tab_counts_what_it_lists() {
+    let mut app = open_with(every_state());
+    assert_eq!(
+        page(&app)[2],
+        "  4 of 5 on in this directory · 1 update available"
+    );
+    go_to(&mut app, &PluginsTab::All);
+    assert_eq!(page(&app)[2], "  5 of 9 installed · 2 marketplaces");
+    // A marketplace listing nothing, and nothing to list at all.
+    go_to(&mut app, &market_tab("local"));
+    assert_eq!(page(&app)[2], "  No plugins · /srv/local");
+    let mut app = open_with(PluginCatalog::default());
+    for tab in [PluginsTab::All, PluginsTab::Installed] {
+        go_to(&mut app, &tab);
+        assert_eq!(
+            page(&app)[2],
+            "  Plugins add skills, agents, hooks and MCP servers"
+        );
+    }
 }
 
 #[test]
@@ -456,45 +634,46 @@ fn a_found_marketplaces_tab_says_where_it_was_found_and_offers_no_remove() {
     local.revision = None;
     local.updated_at = None;
     let mut app = open_with(catalog);
-    press(&mut app, KeyCode::Right);
-    press(&mut app, KeyCode::Right);
+    go_to(&mut app, &market_tab("local"));
     let texts = page(&app);
-    assert!(
-        has(&texts, "found in this project, not added · /srv/local"),
+    assert_eq!(
+        texts[2], "  Found in this project, not added · 1 plugin · /srv/local",
         "{texts:#?}"
     );
-    assert!(!has(&texts, "Ctrl+R remove"), "{texts:#?}");
-    assert!(!has(&texts, "Ctrl+U update"), "{texts:#?}");
+    assert!(!has(&texts, "Ctrl+R"), "{texts:#?}");
+    assert!(!has(&texts, "Ctrl+U"), "{texts:#?}");
 }
 
 #[test]
-fn a_marketplace_says_in_its_header_why_it_could_not_be_read_or_what_it_skipped() {
+fn a_marketplace_says_why_it_could_not_be_read_or_what_it_skipped() {
     let mut catalog = catalog();
     catalog.marketplaces[1].error = Some("no marketplace.json".to_string());
+    catalog
+        .plugins
+        .retain(|plugin| plugin.id.marketplace == "team");
     catalog.marketplaces[0].notes = vec![
         "entry 4 skipped: `evil`: `ref` `--x` is not a branch or tag name".to_string(),
         "entry 5 skipped: `bad name`: invalid plugin name".to_string(),
     ];
     let mut app = open_with(catalog);
-    press(&mut app, KeyCode::Right);
-    let texts = page(&app);
-    assert!(has(&texts, "2 entries skipped — `evil`"), "{texts:#?}");
-    assert!(
-        has(&texts, "is not a branch or tag name"),
-        "the reason, whole: {texts:#?}"
-    );
-    press(&mut app, KeyCode::Right);
+    go_to(&mut app, &market_tab("team"));
     let lines = crate::ui::plugins_view::plugins_view_lines(&app, 80, TALL);
-    let error = lines
-        .iter()
-        .find(|line| plain(line).contains("✘ no marketplace.json"))
-        .expect("the failure in the header");
-    assert!(
-        error
-            .spans
-            .iter()
-            .any(|span| span.style.fg == Some(toast_error_color()))
+    // Under the tabs, so they stay where they were.
+    assert_eq!(
+        plain(&lines[6]).trim_end(),
+        "  2 entries skipped — `evil`: `ref` `--x` is not a branch or tag name"
     );
+    assert_eq!(span_fg(&lines[6], "2 entries"), Some(ask_warning_color()));
+    go_to(&mut app, &market_tab("local"));
+    let lines = crate::ui::plugins_view::plugins_view_lines(&app, 80, TALL);
+    let texts = page(&app);
+    assert_eq!(texts[2], "  /srv/local", "no count of what was not read");
+    assert_eq!(
+        texts[6], "  Couldn't list its plugins: no marketplace.json",
+        "{texts:#?}"
+    );
+    assert_eq!(span_fg(&lines[6], "Couldn't list"), Some(error_color()));
+    assert_eq!(body(&texts), ["  No plugins listed"], "{texts:#?}");
 }
 
 #[test]
@@ -507,7 +686,7 @@ fn toggling_a_plugin_never_moves_the_page() {
     let before = page(&app);
     let hint_row = before
         .iter()
-        .position(|t| t.contains("←/→ tabs"))
+        .position(|t| t.contains("←/→ to switch tabs"))
         .expect("the hint");
     press(&mut app, KeyCode::Char(' '));
     app.set_plugins_clock(std::time::Duration::ZERO, 0);
@@ -535,7 +714,7 @@ fn toggling_a_plugin_never_moves_the_page() {
     );
     let done = page(&app);
     assert_eq!(done.len(), before.len(), "{done:#?}");
-    assert!(done[hint_row].contains("←/→ tabs"), "{done:#?}");
+    assert!(done[hint_row].contains("←/→ to switch tabs"), "{done:#?}");
     assert!(!has(&done, "Disabled hookify"), "{done:#?}");
     // On a plugin's own page, the same.
     let mut app = plugins_app();
@@ -574,37 +753,133 @@ fn a_failure_is_said_in_red_on_the_page() {
         .iter()
         .find(|line| plain(line).contains("could not save plugins.json"))
         .expect("the failure");
-    assert!(
-        error
-            .spans
-            .iter()
-            .any(|span| span.style.fg == Some(toast_error_color()))
-    );
+    assert_eq!(span_fg(error, "could not save"), Some(error_color()));
     assert_frame_hugs_content("a failure", &lines);
 }
 
 #[test]
-fn an_update_opens_the_description_on_an_amber_mark() {
-    let mut catalog = catalog();
-    catalog.plugins[0].installed.as_mut().unwrap().update = true;
-    let app = open_with(catalog);
+fn an_update_is_the_rows_status_and_named_beside_it() {
+    let mut app = open_with(every_state());
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
     let lines = crate::ui::plugins_view::plugins_view_lines(&app, 80, TALL);
+    let texts = page(&app);
     let row = lines
         .iter()
-        .find(|line| plain(line).contains("→ hookify"))
+        .find(|line| plain(line).contains("→ update"))
         .expect("the row");
-    let text = plain(row);
-    assert!(text.contains("✔ enabled"), "{text}");
+    assert!(plain(row).contains("▲ update"), "{texts:#?}");
+    assert_eq!(span_fg(row, "▲"), Some(ask_warning_color()));
+    let card = beside(&texts, "update");
+    assert_eq!(card[0], "update", "{texts:#?}");
+    assert!(card[1].starts_with("v1.0.0 · team"), "{texts:#?}");
+    assert_eq!(card[3], "▲ v1.1.0 is available", "{texts:#?}");
+    // Off, it is off: the newer copy is what is said beside it.
+    press(&mut app, KeyCode::Char(' '));
+    let texts = page(&app);
     assert!(
-        text.contains(" team    ▲ update · What hookify@team does"),
-        "{text}"
+        row_of(&texts, "→ update").contains("◯ disabled"),
+        "{texts:#?}"
     );
-    let mark = row
-        .spans
+    assert!(has(&texts, "▲ v1.1.0 is available"), "{texts:#?}");
+}
+
+#[test]
+fn a_plugin_that_was_not_loaded_says_why_beside_the_list() {
+    // Its page was the only place that said it.
+    let mut app = open_with(every_state());
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Down);
+    }
+    let lines = crate::ui::plugins_view::plugins_view_lines(&app, 88, TALL);
+    let texts = page_at(&app, 88, TALL);
+    assert!(
+        row_of(&texts, "→ broken").contains("✘ not loaded"),
+        "{texts:#?}"
+    );
+    let text = beside(&texts, "broken").join(" ");
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        text.contains("Not loaded — on@other is on under the same name, `on`; turn one off"),
+        "{texts:#?}"
+    );
+    let why = lines
         .iter()
-        .find(|span| span.content.contains('▲'))
-        .expect("the mark");
-    assert_eq!(mark.style.fg, Some(ask_warning_color()));
+        .find(|line| plain(line).contains("Not loaded — on@other"))
+        .expect("why");
+    assert_eq!(span_fg(why, "Not loaded — on@other"), Some(error_color()));
+}
+
+#[test]
+fn a_long_reason_takes_the_descriptions_rows_and_not_the_gap() {
+    // The words start on one row whichever plugin is highlighted; what a
+    // plugin does is still on its page.
+    let mut catalog = every_state();
+    let broken = catalog.plugins.iter_mut().find(|p| p.id.name == "broken");
+    broken.unwrap().installed.as_mut().unwrap().error = Some(
+        "/home/me/.config/alter-zero/plugins/installed/team/broken: No such file or directory \
+         (os error 2)"
+            .to_string(),
+    );
+    let mut app = open_with(catalog);
+    for _ in 0..3 {
+        press(&mut app, KeyCode::Down);
+    }
+    let card = beside(&page_at(&app, 88, TALL), "broken");
+    assert_eq!(card[2], "", "{card:#?}");
+    assert!(card[3].starts_with("/home/me/"), "{card:#?}");
+    assert!(card.last().unwrap().ends_with("(os error 2)"), "{card:#?}");
+}
+
+#[test]
+fn a_newer_copy_with_no_version_is_a_sentence_of_its_own_beside_the_list() {
+    let mut catalog = every_state();
+    let update = catalog.plugins.iter_mut().find(|p| p.id.name == "update");
+    update.unwrap().version = None;
+    let mut app = open_with(catalog);
+    press(&mut app, KeyCode::Down);
+    press(&mut app, KeyCode::Down);
+    let card = beside(&page(&app), "update");
+    assert_eq!(card[3], "▲ A newer copy is available", "{card:#?}");
+    // On its page it follows a label.
+    press(&mut app, KeyCode::Enter);
+    let texts = page(&app);
+    let row = row_of(&texts, "Update:");
+    assert!(row.ends_with("▲ a newer copy is available"), "{texts:#?}");
+}
+
+#[test]
+fn what_a_plugin_adds_is_cut_after_a_whole_clause() {
+    // Never `· 3 h…`, or a `2…` that reads as a number.
+    let app = open_with(every_state());
+    let card = beside(&page_at(&app, 80, TALL), "on");
+    assert_eq!(card.last().unwrap(), "Adds 1 skill · 2 commands…");
+    let card = beside(&page_at(&app, 100, TALL), "on");
+    assert_eq!(card.last().unwrap(), "Adds 1 skill · 2 commands · 3 hooks");
+}
+
+#[test]
+fn what_is_not_known_yet_or_cannot_be_had_is_said_beside_the_list() {
+    let mut app = open_with(every_state());
+    go_to(&mut app, &PluginsTab::All);
+    let mut said = |name: &str| {
+        press(&mut app, KeyCode::Home);
+        while !has(&page(&app), &format!("→ {name}")) {
+            press(&mut app, KeyCode::Down);
+        }
+        let card = beside(&page_at(&app, 100, TALL), name);
+        card.into_iter().filter(|row| !row.is_empty()).collect()
+    };
+    let last = |rows: Vec<String>| rows.last().unwrap().clone();
+    assert_eq!(last(said("of-its-own")), "Contents read once installed");
+    assert_eq!(last(said("nothing")), "Adds nothing this app loads");
+    let npm: Vec<String> = said("npm-thing");
+    assert_eq!(npm[2], "Npm sources are not supported", "{npm:#?}");
+    let unlisted: Vec<String> = said("unlisted");
+    assert_eq!(
+        unlisted[2], "Its marketplace no longer lists it",
+        "{unlisted:#?}"
+    );
 }
 
 #[test]
@@ -633,12 +908,15 @@ fn two_plugins_of_one_name_name_their_marketplaces() {
     let mut catalog = catalog();
     catalog.plugins.push(plugin("lint@team", None));
     let mut app = open_with(catalog);
-    press(&mut app, KeyCode::Left);
+    go_to(&mut app, &PluginsTab::All);
     let texts = page(&app);
-    assert!(has(&texts, "lint@local"), "{texts:#?}");
-    assert!(has(&texts, "lint@team"), "{texts:#?}");
+    assert!(has(&texts, "lint@local "), "{texts:#?}");
+    assert!(has(&texts, "    lint@team"), "{texts:#?}");
     // A name only one row has stays short.
-    assert!(texts.iter().any(|t| t.contains("  deploy  ")), "{texts:#?}");
+    assert!(texts.iter().any(|t| t.contains("  deploy")), "{texts:#?}");
+    // Each on its own marketplace's tab is the only one of its name.
+    go_to(&mut app, &market_tab("local"));
+    assert!(has(&page(&app), "→ lint  "), "{:#?}", page(&app));
 }
 
 #[test]
@@ -660,13 +938,25 @@ fn an_empty_tab_names_where_to_go() {
         plugins: vec![plugin("deploy@team", None)],
         error: None,
     });
-    press(&mut app, KeyCode::Right);
-    assert_eq!(
-        app.plugins_menu.as_ref().unwrap().tab,
-        PluginsTab::Installed
-    );
+    go_to(&mut app, &PluginsTab::Installed);
     let texts = page(&app);
-    assert!(has(&texts, "No plugins installed yet"), "{texts:#?}");
+    let first = body(&texts)[0].clone();
+    assert!(
+        first.starts_with("  No plugins installed yet — find one under All"),
+        "{texts:#?}"
+    );
+    assert_eq!(hint(&texts), "  ←/→ to switch tabs · Esc to close");
+    // With no marketplace there is nothing under All to find.
+    let mut app = open_with(PluginCatalog::default());
+    for tab in [PluginsTab::All, PluginsTab::Installed] {
+        go_to(&mut app, &tab);
+        let texts = page(&app);
+        assert_eq!(
+            body(&texts),
+            ["  No plugins listed yet — add a marketplace under + Add"],
+            "{tab:?}: {texts:#?}"
+        );
+    }
 }
 
 #[test]
@@ -677,32 +967,39 @@ fn the_header_says_when_plugins_are_off_or_the_registry_is_broken() {
         ..PluginCatalog::default()
     };
     app.open_plugins_menu(false, broken);
-    let texts = page(&app);
-    assert!(
-        has(&texts, "Plugins are off for this session"),
-        "{texts:#?}"
-    );
-    assert!(has(&texts, "plugins.json will not parse"), "{texts:#?}");
+    let lines = crate::ui::plugins_view::plugins_view_lines(&app, 80, TALL);
+    for needle in [
+        "Plugins are off for this session",
+        "plugins.json will not parse",
+    ] {
+        let line = lines
+            .iter()
+            .find(|line| plain(line).contains(needle))
+            .expect(needle);
+        assert_eq!(span_fg(line, needle), Some(error_color()), "{needle}");
+    }
 }
 
 #[test]
 fn a_short_terminal_sheds_rows_down_to_the_search_line() {
     let app = plugins_app();
-    assert_sheds_to_its_search_line(
-        |height| page_at(&app, 80, height),
-        crate::ui::theme::PLUGINS_SEARCH_PLACEHOLDER,
-        "→ hookify",
-        "←/→ tabs",
-    );
-    for height in 1..=12 {
-        assert_caret_on_search_line(&app, &page_at(&app, 80, height), 80, "");
+    for width in [52_u16, 80, 120] {
+        assert_sheds_to_its_search_line(
+            |height| page_at(&app, width, height),
+            crate::ui::theme::PLUGINS_SEARCH_PLACEHOLDER,
+            "→ hookify",
+            "Esc to close",
+        );
+        for height in 1..=12 {
+            assert_caret_on_search_line(&app, &page_at(&app, width, height), width, "");
+        }
     }
     // The tabs outlast the title: a page with room for the compact list and
     // the strip, but not the whole header, keeps the strip.
     let compact: Vec<usize> = (1..=30)
         .filter(|h| {
             let texts = page_at(&app, 80, *h);
-            has(&texts, "+ Add") && !has(&texts, "1 on in this directory")
+            has(&texts, "+ Add") && !has(&texts, "on in this directory")
         })
         .map(usize::from)
         .collect();
@@ -716,27 +1013,88 @@ fn a_short_terminal_sheds_rows_down_to_the_search_line() {
         |height| page_at(&app, 80, height),
         "zzz",
         "No matching plugins",
-        "←/→ tabs",
+        "Esc to clear",
     );
 }
 
 #[test]
-fn the_hint_keeps_its_clauses_whole_on_a_narrow_terminal() {
+fn a_short_terminal_keeps_its_height_at_every_row_too() {
+    let mut app = open_with(every_state());
+    go_to(&mut app, &PluginsTab::All);
+    for width in [60_u16, 88] {
+        for height in 10..=30_u16 {
+            press(&mut app, KeyCode::Home);
+            let first = page_at(&app, width, height).len();
+            for _ in 0..9 {
+                let texts = page_at(&app, width, height);
+                assert_eq!(texts.len(), first, "{width}x{height}: {texts:#?}");
+                assert!(texts.len() <= usize::from(height), "{width}x{height}");
+                press(&mut app, KeyCode::Down);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_hint_says_what_the_keys_do_now() {
     let mut app = plugins_app();
-    press(&mut app, KeyCode::Right);
-    for width in [40_u16, 52, 64, 80, 120] {
-        let texts = page_at(&app, width, TALL);
-        let hint = texts
-            .iter()
-            .rev()
-            .nth(1)
-            .expect("the hint, over the closing rule");
-        assert!(!hint.ends_with('…'), "{width} columns: {hint:?}");
-        assert!(hint.contains("Esc to close"), "{width} columns: {hint:?}");
-        assert!(
-            crate::ui::wrap::cols(hint) <= usize::from(width),
-            "{width}: {hint:?}"
-        );
+    let hint_at = |app: &App, width| hint(&page_at(app, width, TALL)).to_string();
+    assert_eq!(
+        hint_at(&app, 120),
+        "  ↑/↓ to navigate · ←/→ to switch tabs · Enter to open · Space to disable · Esc to close"
+    );
+    press(&mut app, KeyCode::Down);
+    assert!(
+        hint_at(&app, 80).contains(" · Space to enable · "),
+        "lint is off: {}",
+        hint_at(&app, 80)
+    );
+    // A search leaves one row, and Esc empties the field first.
+    for c in "hook".chars() {
+        press(&mut app, KeyCode::Char(c));
+    }
+    assert_eq!(
+        hint_at(&app, 120),
+        "  ←/→ to switch tabs · Enter to open · Space to disable · Esc to clear"
+    );
+    press(&mut app, KeyCode::Char('z'));
+    assert_eq!(hint_at(&app, 120), "  ←/→ to switch tabs · Esc to clear");
+    // A marketplace's own keys, Ctrl+U for a git one alone; the way there
+    // gives way to them. Ctrl+U reads its list again and touches no plugin,
+    // so it never says what `▲ update` says of one.
+    let mut app = plugins_app();
+    go_to(&mut app, &market_tab("team"));
+    assert_eq!(
+        hint_at(&app, 88),
+        "  Enter to open · Space to disable · Ctrl+U to refresh · Ctrl+R to remove · Esc to close"
+    );
+    press(&mut app, KeyCode::Down);
+    assert_eq!(
+        hint_at(&app, 80),
+        "  Enter to open · Ctrl+U to refresh · Ctrl+R to remove · Esc to close",
+        "deploy is not installed: Space does nothing"
+    );
+    go_to(&mut app, &market_tab("local"));
+    let texts = page_at(&app, 88, TALL);
+    assert!(!has(&texts, "Ctrl+U"), "a directory: {texts:#?}");
+    assert!(has(&texts, "Ctrl+R to remove"), "{texts:#?}");
+}
+
+#[test]
+fn the_hint_keeps_its_clauses_whole_on_a_narrow_terminal() {
+    for tab in [PluginsTab::Installed, market_tab("team"), PluginsTab::Add] {
+        let mut app = plugins_app();
+        go_to(&mut app, &tab);
+        for width in [20_u16, 40, 52, 64, 80, 120] {
+            let texts = page_at(&app, width, TALL);
+            let hint = hint(&texts);
+            assert!(!hint.ends_with('…'), "{width} columns: {hint:?}");
+            assert!(hint.contains("Esc to close"), "{width} columns: {hint:?}");
+            assert!(
+                crate::ui::wrap::cols(hint) <= usize::from(width),
+                "{width}: {hint:?}"
+            );
+        }
     }
 }
 
@@ -794,24 +1152,17 @@ fn the_tab_strip_scrolls_to_keep_the_current_tab_in_view() {
             .push(market(&format!("market-{i}"), true));
     }
     let mut app = open_with(catalog);
-    // The strip is two rows over the search line, past its gap.
-    let strip = |app: &App| {
-        let texts = page_at(app, 60, TALL);
-        let search = texts
-            .iter()
-            .position(|t| t.starts_with("  ❯"))
-            .expect("the search line");
-        texts[search - 2].clone()
-    };
+    let strip = |app: &App| page_at(app, 60, TALL)[4].clone();
     let first = strip(&app);
-    assert!(first.contains(" Installed (2) "), "{first}");
+    assert!(first.contains(" Installed "), "{first}");
+    assert!(!first.contains('('), "the names before the counts: {first}");
     assert!(first.ends_with('›'), "more to the right: {first}");
     assert!(crate::ui::wrap::cols(&first) <= 60, "{first}");
     for _ in 0..9 {
         press(&mut app, KeyCode::Right);
     }
     let last = strip(&app);
-    assert!(last.contains(" market-7 (0) "), "{last}");
+    assert!(last.contains(" market-7 "), "{last}");
     assert!(
         last.trim_start().starts_with('‹'),
         "more to the left: {last}"
@@ -861,6 +1212,36 @@ fn a_plugins_page_shows_its_facts_over_its_actions() {
 }
 
 #[test]
+fn the_highlighted_action_is_bold_like_every_numbered_answer() {
+    let mut app = plugins_app();
+    open_plugin_page(&mut app);
+    let mut question = plugins_app();
+    open_plugin_page(&mut question);
+    press(&mut question, KeyCode::Char('3'));
+    for (app, chosen, other) in [
+        (&app, "Disable in this directory", "Uninstall"),
+        (&question, "Uninstall", "Cancel"),
+    ] {
+        let lines = crate::ui::plugins_view::plugins_view_lines(app, 80, TALL);
+        let label = |label: &str| {
+            lines
+                .iter()
+                .flat_map(|line| line.spans.iter())
+                .find(|span| span.content == label)
+                .unwrap_or_else(|| panic!("{label}: {lines:#?}"))
+                .style
+        };
+        let lit = label(chosen);
+        assert_eq!(lit.fg, Some(model_selected_color()), "{chosen}");
+        assert!(lit.add_modifier.contains(Modifier::BOLD), "{chosen}");
+        assert!(
+            !label(other).add_modifier.contains(Modifier::BOLD),
+            "{other}"
+        );
+    }
+}
+
+#[test]
 fn a_plugin_loaded_in_place_says_where_from_and_offers_no_update() {
     let mut catalog = catalog();
     let state = catalog.plugins[0].installed.as_mut().unwrap();
@@ -898,6 +1279,33 @@ fn a_plugin_that_was_not_loaded_says_why() {
         has(&texts, "hookify@other is on under the same name"),
         "{texts:#?}"
     );
+    let lines = crate::ui::plugins_view::plugins_view_lines(&app, 80, TALL);
+    let why = lines
+        .iter()
+        .find(|line| plain(line).contains("turn one off"))
+        .expect("why");
+    assert_eq!(span_fg(why, "turn one off"), Some(error_color()));
+}
+
+#[test]
+fn only_a_plugin_an_install_would_read_says_so() {
+    // An installed copy that would not read, and one nothing can install,
+    // both said `Contents: read once it is installed`.
+    for at in [0, 3] {
+        let mut catalog = catalog();
+        catalog.plugins[at].components = None;
+        if let Some(state) = catalog.plugins[at].installed.as_mut() {
+            state.error = Some("its files are gone".to_string());
+        }
+        let mut app = open_with(catalog);
+        go_to(&mut app, &PluginsTab::All);
+        for _ in 0..at {
+            press(&mut app, KeyCode::Down);
+        }
+        open_plugin_page(&mut app);
+        let texts = page(&app);
+        assert!(!has(&texts, "Contents:"), "row {at}: {texts:#?}");
+    }
 }
 
 #[test]
@@ -1077,65 +1485,121 @@ fn removing_a_marketplace_names_what_it_uninstalls() {
     );
 }
 
-#[test]
-fn the_add_tab_offers_the_official_marketplaces_under_its_field() {
+/// [`catalog`] with codex's official marketplace added, on the add tab.
+fn on_the_add_tab() -> App {
     let mut catalog = catalog();
     let mut official = market("openai-curated", true);
     official.source = "https://github.com/openai/plugins.git".to_string();
     catalog.marketplaces.push(official);
     let mut app = open_with(catalog);
-    press(&mut app, KeyCode::Left);
-    press(&mut app, KeyCode::Left);
-    assert_eq!(app.plugins_menu.as_ref().unwrap().tab, PluginsTab::Add);
+    go_to(&mut app, &PluginsTab::Add);
+    app
+}
+
+#[test]
+fn the_add_tab_offers_the_official_marketplaces_under_its_field() {
+    let app = on_the_add_tab();
     let texts = page(&app);
-    assert!(
-        has(
-            &texts,
-            "Add a marketplace: owner/repo, a git URL, or a directory"
-        ),
-        "what the field takes: {texts:#?}"
-    );
-    let claude = texts
-        .iter()
-        .find(|t| t.contains("anthropics/claude-plugins-official"))
-        .expect("Claude Code's catalog");
-    assert!(claude.contains("→ "), "highlighted first: {claude}");
-    assert!(claude.contains("Claude Code"), "{claude}");
-    let codex = texts
-        .iter()
-        .find(|t| t.contains("openai/plugins"))
-        .expect("codex's catalog");
-    assert!(codex.contains("✔ added"), "it is added already: {codex}");
-    // Under them, the row that adds any other source, saying what it takes.
-    let other = texts
-        .iter()
-        .find(|t| t.contains("Add a marketplace…"))
-        .expect("the row for any other source");
-    assert!(other.ends_with("owner/repo, git URL or path"), "{other}");
     assert_eq!(
-        cols_before(claude, "anthropics"),
-        cols_before(other, "Add a marketplace…"),
+        texts[2], "  A marketplace is a git repository or a directory that lists plugins",
         "{texts:#?}"
     );
-    assert!(has(&texts, "Enter to add"), "{texts:#?}");
+    assert_eq!(
+        body(&texts),
+        [
+            "  → anthropics/claude-plugins-official",
+            "    openai/plugins                       ✔ added",
+            "    Add a marketplace…",
+            "    (1/3)",
+            "",
+            "  Claude Code's official plugin directory",
+            "  github.com/anthropics/claude-plugins-official",
+            "",
+            "  Adds the claude-plugins-official tab, which lists its plugins",
+            "",
+            "  Nothing is installed until you pick a plugin",
+        ],
+        "{texts:#?}"
+    );
+    assert_eq!(
+        hint(&texts),
+        "  ↑/↓ to navigate · ←/→ to switch tabs · Enter to add · Esc to close"
+    );
     assert!(cursor_visible(&app));
     assert_caret_on_search_line(&app, &texts, 80, "");
     assert_frame_hugs_content(
         "the add tab",
         &crate::ui::plugins_view::plugins_view_lines(&app, 80, TALL),
     );
+}
+
+#[test]
+fn an_added_marketplace_is_described_by_its_catalog_and_opens_its_tab() {
+    let mut app = on_the_add_tab();
+    app.set_plugins_clock(std::time::Duration::ZERO, 1_000 + 7_200);
+    press(&mut app, KeyCode::Down);
+    let texts = page(&app);
+    assert_eq!(
+        body(&texts)[5..],
+        [
+            "  Codex's official plugin directory",
+            "  No plugins · updated 2h ago · openai/plugins · 1a2b3c4",
+            "",
+            "  The openai-curated catalog",
+            "",
+            "  Listed on the openai-curated tab",
+        ],
+        "{texts:#?}"
+    );
+    assert!(
+        hint(&texts).contains(" · Enter to open · "),
+        "it is added already: {texts:#?}"
+    );
+}
+
+#[test]
+fn any_other_source_is_a_row_away_or_typed_in_the_field() {
+    let mut app = on_the_add_tab();
+    press(&mut app, KeyCode::End);
+    let texts = page(&app);
+    assert_eq!(
+        body(&texts)[5..],
+        [
+            "  Add a marketplace",
+            "  owner/repo, a git URL, or a path to a directory",
+            "",
+            "  A git repository or a directory holding a plugin marketplace — or a single",
+            "  plugin, read as a marketplace of one.",
+            "  Pin a branch, tag or commit: owner/repo@ref, or #ref on a git URL",
+        ],
+        "{texts:#?}"
+    );
+    assert!(hint(&texts).contains("Enter to open"), "{texts:#?}");
     for c in "acme/tools".chars() {
         press(&mut app, KeyCode::Char(c));
     }
     let texts = page(&app);
     assert_caret_on_search_line(&app, &texts, 80, "acme/tools");
-    let typed = texts
-        .iter()
-        .find(|t| t.contains("→ acme/tools"))
-        .expect("the typed source, highlighted");
-    assert!(typed.contains("Press Enter to add it"), "{typed}");
     // The typed source is that row now.
-    assert!(!has(&texts, "Add a marketplace…"), "{texts:#?}");
+    assert_eq!(
+        body(&texts),
+        [
+            "  → acme/tools",
+            "    (1/1)",
+            "",
+            "  acme/tools",
+            "  Press Enter to add it",
+            "",
+            "  A git repository or a directory holding a plugin marketplace — or a single",
+            "  plugin, read as a marketplace of one.",
+            "  Pin a branch, tag or commit: owner/repo@ref, or #ref on a git URL",
+        ],
+        "{texts:#?}"
+    );
+    assert_eq!(
+        hint(&texts),
+        "  ←/→ to switch tabs · Enter to add · Esc to clear"
+    );
 }
 
 #[test]
@@ -1147,8 +1611,7 @@ fn the_field_says_what_each_tab_takes_until_it_is_typed_in() {
             .find(|line| plain(line).starts_with("  ❯"))
             .expect("the search line")
     };
-    // Under the plugins it filters them; on the add tab it takes a source,
-    // in the add page's own words.
+    // Under the plugins it filters them; on the add tab it takes a source.
     assert_eq!(
         app.plugins_menu.as_ref().unwrap().tab,
         PluginsTab::Installed
@@ -1160,10 +1623,11 @@ fn the_field_says_what_each_tab_takes_until_it_is_typed_in() {
     press(&mut app, KeyCode::Left);
     assert_eq!(app.plugins_menu.as_ref().unwrap().tab, PluginsTab::Add);
     let source = field(&app);
-    assert_eq!(plain(&source), "  ❯ owner/repo");
+    let words = "Type owner/repo, a git URL or a path";
+    assert_eq!(plain(&source), format!("  ❯ {words}"));
     assert_eq!(
-        span_fg(&source, "owner/repo"),
-        Some(crate::ui::theme::model_meta_color()),
+        span_fg(&source, words),
+        Some(model_meta_color()),
         "{source:?}"
     );
     press(&mut app, KeyCode::Char('a'));

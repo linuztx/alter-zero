@@ -342,8 +342,8 @@ scrollback would go stale or cost a rebuild a second.
   an event or a slow clock frame, and its ladder ends on its title row alone
   (`docs/slash-commands/usage.md`). `/plugins` is both kinds at once: its list is a
   search-line picker whose ladder ends on the search line (its tab strip
-  outlasting its title), so the list never flows, while a plugin's or a
-  marketplace's page bottom-anchors and flows like `/mcp`'s; its job line
+  outlasting its title), so the list never flows, while a plugin's page
+  bottom-anchors and flows like an `/mcp` server's; its job line
   ticks once a second, but on the page's last rows, which the anchor keeps
   on screen, so the flowed top still signs on its rows (`docs/extensions/plugins.md`).
   The open-elsewhere notice (`docs/sessions/session-lock.md`) is eligible

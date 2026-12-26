@@ -529,6 +529,8 @@ fn a_marketplace_tab_updates_with_ctrl_u_and_removes_with_ctrl_r() {
         matches!(action, Action::PluginOp { op: PluginOp::UpdateMarketplace(ref name), .. } if name == "team"),
         "{action:?}"
     );
+    // Said as the hint says the key, and never as a plugin's own update is.
+    assert_eq!(menu(&app).job.as_ref().unwrap().label, "Refreshing team…");
 
     let mut app = plugins_app();
     app.on_key(key(KeyCode::Right));

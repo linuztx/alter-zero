@@ -79,10 +79,9 @@ release heading when a version is cut.
 
 - **Every picker's search field says what it searches.** In `/mascot`,
   `/theme`, `/spinner` and `/plugins` the line beside `❯` was blank until you
-  typed. It now reads `Search by name or description`, or `owner/repo` on
-  `/plugins`' **+ Add** tab. In the first three the keys at the foot of the page
-  follow what you type: `Esc to clear` once there is something to clear, and no
-  `Enter to choose` where nothing matches.
+  typed. It now reads `Search by name or description`. The keys at the foot of
+  the page follow what you type: `Esc to clear` once there is something to
+  clear, and no `Enter to choose` where nothing matches.
   [Change how it looks](docs/guides/configuration.md#change-how-it-looks)
 
 - **A clearer `/secrets` page.** Your secrets are listed by name, and the
@@ -93,6 +92,17 @@ release heading when a version is cut.
   **d** asks before it deletes and shows the keys that answer; **Esc** now
   keeps the secret, where it used to close the page.
   [Give the agent credentials it never sees](docs/guides/permissions-and-safety.md#give-the-agent-credentials-it-never-sees)
+
+- **A `/plugins` page you can read.** Your installed plugins are listed under
+  a heading of their own, over the ones you can install, nine rows at a time
+  instead of five. The highlighted plugin is described beside the list, or
+  under it on a narrow terminal: its version, marketplace and author, what it
+  does and what it adds, and if it wasn't loaded, why. Every row used to end
+  on its own description, cut short. A newer version is a status of its own,
+  `▲ update`. The tabs hold still as **←** and **→** move along them, and the
+  keys at the foot of the page say what they do to the highlighted plugin, as
+  in `Space to disable`.
+  [Install a plugin](docs/guides/using-plugins.md#install-a-plugin)
 
 ### Removed
 

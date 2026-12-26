@@ -35,24 +35,28 @@ Windows, put Git for Windows' `git.exe` on `PATH`. A marketplace kept in a
 local directory does not need Git.
 
 A catalog at `.agents/plugins/marketplace.json` in the project you're working
-in, or in your home folder, is listed without being added. It is marked
-`found in this project, not added`, and installing a plugin from it adds the
+in, or in your home folder, is listed without being added. Its tab says
+`Found in this project, not added`, and installing a plugin from it adds the
 marketplace.
 
 ## Install a plugin
 
 `/plugins` has tabs for **All** plugins, the **Installed** ones, one per
-marketplace, and **+ Add**. Type to search, press **Enter** on a plugin to open
-its page, and choose **Install**.
+marketplace, and **+ Add**. The highlighted plugin is described beside the
+list: its version and marketplace, what it does and what it adds. Type to
+search, press **Enter** on a plugin to open its page, and choose **Install**.
+
+Installed plugins are listed first, under their own heading, each with a mark:
 
 | Mark | Meaning |
 | --- | --- |
 | `✔ enabled` | Installed and on in this directory |
 | `◯ disabled` | Installed, but off in this directory |
-| `+ available` | Not installed yet |
-| `▲ update` | A newer version is available |
-| `✘ not loaded` | Installed, but it can't be loaded; its page says why |
-| `– unavailable` | Its source can't be fetched |
+| `▲ update` | On in this directory, with a newer version to update to |
+| `✘ not loaded` | Installed, but it can't be loaded; the reason is beside the list |
+
+A plugin you haven't installed has no mark, or `– unavailable` when its source
+can't be fetched.
 
 From the shell, name the plugin, adding `@<marketplace>` when more than one
 marketplace lists it:
