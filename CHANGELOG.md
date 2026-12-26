@@ -53,6 +53,10 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Bash honours the requested wait.** A positive fraction of a second
+  or an ampersand at the end of a comment could accidentally start a
+  background job. A real trailing `&` still works before a comment.
+
 - **The `gravity` ball reaches the right wall.** It used to turn back one dot
   short of it.
 

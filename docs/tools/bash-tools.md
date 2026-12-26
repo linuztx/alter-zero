@@ -70,13 +70,20 @@ directory. The call returns when the first of these happens:
   **The command is not stopped**: it keeps running as a session, the model
   continues it with `bashsend`/`bashwait`/`bashkill`, and it is told when
   the command exits. `wait` is seconds (default 120, max 600), a count models
-  write in one unit only.
+  write in one unit only. The executor and the running clock round fractional
+  waits to whole seconds. Positive waits have a minimum of one second for
+  both `bash` and `bashwait`, so only an explicit zero asks for no wait.
 
 `wait: 0` starts the command **in the background**: the call returns at once
 with the session id and the path of its log, and the completion notice
 follows when it exits. A command that ends in a lone `&` is taken the same
 way — the `&` dropped — since that is what the model asked for, and `&` in a
 command whose shell then exits would otherwise stop what it started.
+The shell scanner recognises an operator before trailing comments and
+preserves escaped or quoted characters. A comment ending in `&` cannot
+launch a background session. Multiline commands containing `<<` stay
+intact because the scanner cannot identify a here-document's closing
+delimiter reliably. Use `wait: 0` for those scripts.
 
 Nothing a model wrote before is refused. The executor still reads the old
 spellings — `timeout` / `timeout_ms` in milliseconds, `run_in_background:

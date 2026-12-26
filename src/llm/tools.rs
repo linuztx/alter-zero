@@ -1346,7 +1346,7 @@ pub struct BashArgs {
     pub command: String,
     /// Seconds to wait before the call returns; `0` starts the command in
     /// the background. Passing it never stops the command.
-    #[serde(default, deserialize_with = "lenient::count")]
+    #[serde(default, deserialize_with = "lenient::wait_seconds")]
     pub wait: Option<u64>,
     /// The spelling before `wait` — **milliseconds** (`timeout`, and
     /// `timeout_ms` before that). No longer offered, still read: a hook's
@@ -1406,19 +1406,20 @@ pub const REAPED_NOTE: &str = "Note: a process this command started in the backg
 /// `command` without a trailing `&` — for a command about to run in the
 /// background anyway, where the `&` would background it a second time: the
 /// task's own shell would exit at once and the task's reap would stop what
-/// it started. Only a lone `&` at the very end; `&&`, an escaped `\&` and a
-/// redirection's `>&` are left as they are.
+/// it started. Only a lone `&` followed by whitespace or comments qualifies.
+/// Leave multiline scripts containing possible here-documents to the shell:
+/// the scanner does not parse their bodies or delimiters.
 #[must_use]
 pub fn without_trailing_ampersand(command: &str) -> &str {
-    let trimmed = command.trim_end();
-    let Some(rest) = trimmed.strip_suffix('&') else {
+    let Some((_, after)) = command.rsplit_once('&') else {
         return command;
     };
-    let rest = rest.trim_end();
-    if rest.is_empty() || rest.ends_with(['&', '\\', '>', '<', '|']) {
+    if (!after.trim().is_empty() && !command.contains('#'))
+        || (command.contains("<<") && command.trim_end().contains('\n'))
+    {
         return command;
     }
-    rest
+    crate::permission::background_command(command).unwrap_or(command)
 }
 
 /// The one rule behind every `bash` wait: the model's `wait` in seconds,
@@ -1439,7 +1440,7 @@ fn effective_bash_wait_ms(wait: Option<u64>, timeout: Option<u64>) -> u64 {
 /// every animation frame the live cell is drawn.
 #[derive(Deserialize)]
 struct WaitFields {
-    #[serde(default, deserialize_with = "lenient::count")]
+    #[serde(default, deserialize_with = "lenient::wait_seconds")]
     wait: Option<u64>,
     #[serde(default, alias = "timeout_ms", deserialize_with = "lenient::count")]
     timeout: Option<u64>,
@@ -1516,7 +1517,7 @@ pub struct WaitArgs {
     )]
     pub session_id: String,
     /// Seconds to wait at most; `0` just checks.
-    #[serde(default, deserialize_with = "lenient::count")]
+    #[serde(default, deserialize_with = "lenient::wait_seconds")]
     pub wait: Option<u64>,
     /// The old spelling, in milliseconds.
     #[serde(default, alias = "timeout_ms", deserialize_with = "lenient::count")]
@@ -1676,6 +1677,21 @@ mod lenient {
     /// A count (milliseconds, a line number) written as `5000`, `5000.0` or
     /// `"5000"`; `null` or absent is none. A fraction rounds.
     pub fn count<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
+        rounded_count(deserializer, false)
+    }
+
+    /// Zero asks to start in the background or poll. Only an explicit
+    /// zero should do either, so a positive wait rounds to at least 1s.
+    pub fn wait_seconds<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<u64>, D::Error> {
+        rounded_count(deserializer, true)
+    }
+
+    fn rounded_count<'de, D: Deserializer<'de>>(
+        deserializer: D,
+        reserve_zero: bool,
+    ) -> Result<Option<u64>, D::Error> {
         let number = match Option::<Value>::deserialize(deserializer)? {
             None => return Ok(None),
             Some(Value::Number(n)) if n.as_u64().is_some() => return Ok(n.as_u64()),
@@ -1684,6 +1700,7 @@ mod lenient {
             Some(_) => None,
         };
         match number {
+            Some(n) if reserve_zero && n > 0.0 && n < 1.0 => Ok(Some(1)),
             // Past u64's range the cast saturates; every count is clamped
             // far below that anyway.
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -3315,6 +3332,31 @@ mod tests {
     }
 
     #[test]
+    fn a_positive_fractional_wait_never_means_background_or_poll() {
+        for (seconds, expected_ms) in [
+            ("0.2", 1000),
+            (r#""0.01""#, 1000),
+            ("1.4", 1000),
+            ("1.8", 2000),
+        ] {
+            let launch = format!(r#"{{"command":"sleep 1","wait":{seconds}}}"#);
+            let bash: BashArgs = parse_args(&launch).unwrap();
+            assert!(!bash.background(), "{launch}");
+            assert_eq!(bash.wait_ms(), expected_ms);
+            assert_eq!(bash_wait_ms(Some(&launch)), expected_ms);
+
+            let check = format!(r#"{{"session_id":"b1","wait":{seconds}}}"#);
+            let wait: WaitArgs = parse_args(&check).unwrap();
+            assert_eq!(wait.wait_ms(), expected_ms);
+            assert_eq!(session_wait_ms(BASH_WAIT_TOOL, Some(&check)), expected_ms);
+        }
+        let bash: BashArgs = parse_args(r#"{"command":"sleep 1","wait":0.0}"#).unwrap();
+        assert!(bash.background());
+        let wait: WaitArgs = parse_args(r#"{"session_id":"b1","wait":"0"}"#).unwrap();
+        assert_eq!(wait.wait_ms(), 0);
+    }
+
+    #[test]
     fn a_number_that_cannot_be_a_count_is_refused_with_a_reason() {
         for bad in ["-5", "-0.5", "\"soon\"", "true", "{}"] {
             let err =
@@ -3384,6 +3426,42 @@ mod tests {
         let chained: BashArgs = parse_args(r#"{"command":"make && make test"}"#).unwrap();
         assert!(!chained.background());
         assert_eq!(chained.command(), "make && make test");
+    }
+
+    #[test]
+    fn a_trailing_ampersand_must_be_a_shell_operator() {
+        // A comment, quoted text or a here-document can end in the same
+        // byte. The shortcut must leave the command and its wait alone.
+        for command in [
+            "printf ok # not a background job &",
+            "printf ok\n# &",
+            "printf ok # comment & # more",
+            "printf 'unfinished &",
+            "cat <<'END&'\nhello\nEND&\n",
+            "printf ok\n&",
+            "printf ok |&",
+            "printf ok & echo done # &",
+            "printf ok > &",
+            "read x < &",
+            "printf ok 2>& &",
+        ] {
+            assert_eq!(without_trailing_ampersand(command), command);
+        }
+        for (command, expected) in [
+            ("sleep 30 & # run", "sleep 30"),
+            ("sleep 30 &\n# run &\n", "sleep 30"),
+            ("sleep 30 \\\n  &", "sleep 30"),
+            ("printf '世界' &", "printf '世界'"),
+            ("echo '# text' &", "echo '# text'"),
+            ("echo arg#text&", "echo arg#text"),
+            (r"echo \& &", r"echo \&"),
+            (r"echo \\&", r"echo \\"),
+            (r"echo arg\ &", r"echo arg\ "),
+            (r"echo arg\   &", r"echo arg\ "),
+            (r"echo \> &", r"echo \>"),
+        ] {
+            assert_eq!(without_trailing_ampersand(command), expected);
+        }
     }
 
     #[test]

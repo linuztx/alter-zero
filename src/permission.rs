@@ -687,6 +687,13 @@ pub fn command_segments(command: &str) -> Vec<String> {
     )
 }
 
+/// The command before a final, lone background operator, ignoring comments.
+/// Used only by the Bash launch shortcut, never for deciding permissions.
+pub(crate) fn background_command(command: &str) -> Option<&str> {
+    let end = scan_command(command)?.background_end?;
+    Some(&command[..end])
+}
+
 /// A command as `bash -c` splits it: its segments, and whether anything in
 /// it is beyond what a prefix can summarize.
 struct Scanned {
@@ -698,6 +705,7 @@ struct Scanned {
     /// would silently drop it, so the scope can only be exact. Quotes defuse
     /// the rest — `echo "a > b"` redirects nothing.
     exact: bool,
+    background_end: Option<usize>,
 }
 
 /// The quotes the scanner is inside.
@@ -726,20 +734,29 @@ fn scan_command(command: &str) -> Option<Scanned> {
     let mut quoting: Option<Quoting> = None;
     // Whether the next character opens a word — where a `#` comments.
     let mut word_start = true;
-    let mut chars = command.chars().peekable();
+    // A final & needs a word or a closing parenthesis to its left. Keep
+    // the byte offset so a space escaped into that word survives the cut.
+    let mut word_end = None;
+    let mut background_end = None;
+    let mut chars = command.chars();
     while let Some(c) = chars.next() {
+        let next = chars.clone().next();
         if let Some(inside) = quoting {
             current.push(c);
             match (inside, c) {
                 (Quoting::Single | Quoting::AnsiC, '\'') | (Quoting::Double, '"') => {
                     quoting = None;
+                    word_end = Some(command.len() - chars.as_str().len());
                 }
                 (Quoting::Double | Quoting::AnsiC, '\\') => current.extend(chars.next()),
                 (Quoting::Double, '`') => exact = true,
-                (Quoting::Double, '$') if chars.peek() == Some(&'(') => exact = true,
+                (Quoting::Double, '$') if next == Some('(') => exact = true,
                 _ => {}
             }
             continue;
+        }
+        if !matches!(c, ' ' | '\t' | '\n' | '#') {
+            background_end = None;
         }
         match c {
             ' ' | '\t' => {
@@ -750,13 +767,18 @@ fn scan_command(command: &str) -> Option<Scanned> {
                 end_segment(&mut segments, &mut current);
                 word_start = true;
             }
-            '#' if word_start => while chars.next_if(|&next| next != '\n').is_some() {},
+            '#' if word_start => {
+                chars = chars.as_str().trim_start_matches(|ch| ch != '\n').chars();
+            }
             '\\' => {
                 current.push(c);
                 match chars.next() {
                     // The word state a continuation interrupts carries on
                     // past it: `ls \` + newline + `#…` still comments.
-                    Some('\n') => current.push('\n'),
+                    Some('\n') => {
+                        current.push('\n');
+                        continue;
+                    }
                     escaped => {
                         current.extend(escaped);
                         word_start = false;
@@ -775,7 +797,7 @@ fn scan_command(command: &str) -> Option<Scanned> {
             '$' => {
                 current.push(c);
                 word_start = false;
-                match chars.peek() {
+                match next {
                     Some('\'') => quoting = Some(Quoting::AnsiC),
                     Some('"') => quoting = Some(Quoting::Double),
                     Some('(') => exact = true,
@@ -790,13 +812,15 @@ fn scan_command(command: &str) -> Option<Scanned> {
                 exact = true;
                 word_start = false;
             }
-            ';' | '|' | '&' if !(c == '&' && chars.peek() == Some(&'>')) => {
+            ';' | '|' | '&' if !(c == '&' && next == Some('>')) => {
                 // `;;`, `||`, `|&` and `&&` are one operator each.
                 if matches!(
-                    (c, chars.peek()),
+                    (c, next),
                     (';', Some(';')) | ('|', Some('|' | '&')) | ('&', Some('&'))
                 ) {
                     chars.next();
+                } else if c == '&' {
+                    background_end = word_end;
                 }
                 end_segment(&mut segments, &mut current);
                 word_start = true;
@@ -805,7 +829,7 @@ fn scan_command(command: &str) -> Option<Scanned> {
                 // A redirect — its `&` (`2>&1`, `&>`) and `>|` included, so
                 // neither reads as a separator — or a subshell.
                 current.push(c);
-                if matches!((c, chars.peek()), ('<' | '>', Some('&')) | ('>', Some('|'))) {
+                if matches!((c, next), ('<' | '>', Some('&')) | ('>', Some('|'))) {
                     current.extend(chars.next());
                 }
                 exact = true;
@@ -816,12 +840,19 @@ fn scan_command(command: &str) -> Option<Scanned> {
                 word_start = false;
             }
         }
+        if !matches!(c, ' ' | '\t') {
+            word_end = (!word_start || c == ')').then_some(command.len() - chars.as_str().len());
+        }
     }
     if quoting.is_some() {
         return None;
     }
     end_segment(&mut segments, &mut current);
-    Some(Scanned { segments, exact })
+    Some(Scanned {
+        segments,
+        exact,
+        background_end,
+    })
 }
 
 /// Move the segment being read into `segments`, unless it is blank.
