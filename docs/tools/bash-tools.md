@@ -396,6 +396,16 @@ happened each time, so none of them is silent:
   hangup, or has a process group of its own), one that has exited and waits to
   be reaped is not named as running work on Linux; a live worker still counts
   even if its main thread exited, and unreadable details stay uncertain.
+- **Output sent through a `>(…)` can be cut off.** The shell starts what is in
+  the parentheses beside the command and ends without waiting for it, and the
+  same hangup stops it there: `make > >(tee build.log)` came back without its
+  last lines, or with none, and so did the log. The words of the command say
+  so here too (`left_behind::cuts_a_substitution`), unless a `wait` or a
+  `sleep` comes after, and the note asks for a pipe, which the shell waits for
+  (`tools::SUBSTITUTION_NOTE`). It does not suggest `; wait`: behind an
+  `exec > >(tee log)` that never ends, as `tee` reads until the shell is gone.
+  A `>(…)` in a script that the command runs is not named: its words are not
+  the command's.
 
 The emulation's cost measured nothing on a trivial command: `echo hi` took
 0.00 s either way through the executor.

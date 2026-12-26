@@ -1,12 +1,14 @@
 //! What a `bash` command starts with `&` (`docs/tools/bash-tools.md`): a job
 //! that nothing in it sees to ([`leaves_a_job`]), or — the `&` at its very
-//! end — all of itself ([`without_last_ampersand`]).
+//! end — all of itself ([`without_last_ampersand`]). And what a `>(…)` starts,
+//! which the shell does not wait for either ([`cuts_a_substitution`]).
 //!
 //! A job left behind stops with the command. The kernel hangs up the terminal
 //! the moment the command's shell exits, which usually ends the job before the
 //! monitor can look for one left running; the command's own words still say
 //! there was one, and that is what tells the model its server is gone
-//! (`tools::REAPED_NOTE`).
+//! (`tools::REAPED_NOTE`), or its output cut short
+//! (`tools::SUBSTITUTION_NOTE`).
 //!
 //! Not bash's grammar, only enough of it to tell a lone `&` from one in a
 //! quote, a comment, a heredoc, a URL in quotes or an arithmetic. The lexer
@@ -25,6 +27,13 @@ use std::borrow::Cow;
 pub(super) fn leaves_a_job(command: &str) -> bool {
     let scan = Scan::of(command);
     scan.job && !scan.seen_to
+}
+
+/// Does `command` send output through a `>(…)` that nothing after it waits
+/// for, by its words? The shell ends without what is in the parentheses, and
+/// the hangup stops that before it has printed a line, or its last ones.
+pub(super) fn cuts_a_substitution(command: &str) -> bool {
+    command.contains(">(") && Scan::of(command).sent_through
 }
 
 /// `command` without the lone `&` that ends it, which asks for all of it to
@@ -54,8 +63,9 @@ enum Open {
     Quote,
     /// `${`: the same, up to its `}`.
     Brace,
-    /// `(`, `$(` or `<(`: commands again, up to its `)`.
-    Paren,
+    /// `(`, `$(`, `<(` or `>(`, the one `sent_through`: commands again, up to
+    /// its `)`.
+    Paren { sent_through: bool },
     /// A backtick: commands again, up to the next one.
     Tick,
 }
@@ -90,6 +100,8 @@ struct Scan<'a> {
     last: Option<Ampersand>,
     job: bool,
     seen_to: bool,
+    /// A `>(…)` has been read, and since then nothing that gives it time.
+    sent_through: bool,
 }
 
 impl<'a> Scan<'a> {
@@ -105,6 +117,7 @@ impl<'a> Scan<'a> {
             last: None,
             job: false,
             seen_to: false,
+            sent_through: false,
         };
         while scan.at < command.len() {
             scan.step();
@@ -164,8 +177,9 @@ impl<'a> Scan<'a> {
             b'(' => return self.parenthesis(),
             b')' => {
                 self.operator();
-                if open == Some(Open::Paren) {
+                if let Some(Open::Paren { sent_through }) = open {
                     self.open.pop();
+                    self.sent_through |= sent_through;
                 }
                 self.said = Some(self.at + 1);
             }
@@ -211,7 +225,12 @@ impl<'a> Scan<'a> {
         self.said = Some(end);
         match self.command.get(start..end) {
             Some("setsid" | "trap") => self.seen_to = true,
-            Some("wait" | "fg" | "kill" | "pkill" | "killall") => self.job = false,
+            Some("wait") => {
+                self.job = false;
+                self.sent_through = false;
+            }
+            Some("fg" | "kill" | "pkill" | "killall") => self.job = false,
+            Some("sleep") => self.sent_through = false,
             _ => {}
         }
     }
@@ -244,9 +263,10 @@ impl<'a> Scan<'a> {
                 }
             }
         }
+        let sent_through = self.at > 0 && text[self.at - 1] == b'>';
         self.said = arithmetic;
         self.at = arithmetic.unwrap_or_else(|| {
-            self.open.push(Open::Paren);
+            self.open.push(Open::Paren { sent_through });
             self.at + 1
         });
     }
@@ -380,6 +400,36 @@ mod tests {
             assert!(!leaves_a_job(none), "{none}");
         }
         assert!(leaves_a_job("grep x <<< 'a & b'\n./server & echo ok"));
+    }
+
+    #[test]
+    fn output_sent_through_a_substitution_is_known_by_the_commands_words() {
+        for cut in [
+            "echo hi > >(cat)",
+            "make > >(tee build.log) 2> >(tee errors.log >&2)",
+            "make 2> >(grep -v warning >&2)",
+            "exec > >(tee -a log) 2>&1; make",
+            "tee >(md5sum) >(sha1sum) < image > /dev/null",
+            "wait; echo hi > >(cat)",
+            "echo hi > >(cat) # wait",
+            "sleep 1; echo hi > >(sort -u)",
+            "make > >(while read -r l; do sleep 1; echo \"$l\"; done)",
+        ] {
+            assert!(cuts_a_substitution(cut), "{cut}");
+        }
+        for whole in [
+            "echo hi > >(cat); wait",
+            "exec > >(tee log); make; sleep 1",
+            "diff <(sort a) <(sort b)",
+            "while read x; do echo $x; done < <(ls)",
+            "echo 'a >(b)' \"c >(d)\" # >(e)",
+            "cat > run.sh <<EOF\nexec > >(tee log)\nEOF",
+            "echo $((a>(b))) $((3 >(2)))",
+            "make > log",
+            "(make) > log",
+        ] {
+            assert!(!cuts_a_substitution(whole), "{whole}");
+        }
     }
 
     #[test]

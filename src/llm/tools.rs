@@ -1407,6 +1407,13 @@ pub const REAPED_NOTE: &str = "Note: anything this command left running in the b
     was stopped when it finished. To keep a process running, start it in its own bash call \
     with wait: 0.";
 
+/// What it gains when the command sent output through a `>(…)` that was
+/// stopped with it (`left_behind::cuts_a_substitution`): the pipe it could
+/// have used is waited for. Not `; wait`, which never ends behind an
+/// `exec > >(…)`, whose reader waits for the shell.
+pub const SUBSTITUTION_NOTE: &str = "Note: what a `>(…)` runs is stopped when the command \
+    finishes, so output sent through it may be missing. Use a pipe instead (`| tee log`).";
+
 /// `command` without a trailing `&` — for a command about to run in the
 /// background anyway, where the `&` would background it a second time: the
 /// task's own shell would exit at once and the task's reap would stop what

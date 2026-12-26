@@ -103,6 +103,10 @@ release heading when a version is cut.
   the terminal nearly always ended the server first and nothing was said: the
   next `curl` just failed.
 
+- **Output lost in a `>(…)` is mentioned.** `make > >(tee build.log)` ends
+  without waiting for `tee`, so the last lines, or all of them, were missing
+  with no reason given. The agent is now told, and to use a pipe instead.
+
 - **The agent knows when you stopped the command it was waiting on.** Pressing
   `x` on it in the ↓ manager read as a crash, and the agent could start it
   again.

@@ -671,13 +671,21 @@ fn run_tty(
     Some(outcome)
 }
 
-/// What the model is told of a process `command`, which has exited, left
-/// running (`server & …`): that it stopped with the command, and how to keep
-/// one running. The monitor saw one, or the words of the command started one:
-/// the terminal's hangup, sent as its shell exits, ends most of them before
-/// the monitor can look (`docs/tools/bash-tools.md`).
+/// What the model is told of what `command`, which has exited, started and
+/// did not wait for (`docs/tools/bash-tools.md`): a process (`server & …`), stopped
+/// with it, and how to keep one running, or a `>(…)`, whose output may have
+/// been cut off. The words of the command say so: the terminal's hangup, sent
+/// as its shell exits, ends most of these before the monitor can look — but
+/// for the one a script started, which only the monitor can see.
 fn left_behind_note(io: &crate::pty::session::SessionIo, command: &str) -> Option<&'static str> {
-    (io.stranded() || super::left_behind::leaves_a_job(command)).then_some(tools::REAPED_NOTE)
+    use super::left_behind::{cuts_a_substitution, leaves_a_job};
+    if leaves_a_job(command) {
+        Some(tools::REAPED_NOTE)
+    } else if cuts_a_substitution(command) {
+        Some(tools::SUBSTITUTION_NOTE)
+    } else {
+        io.stranded().then_some(tools::REAPED_NOTE)
+    }
 }
 
 /// One call to a running session, whichever tool made it
@@ -5020,6 +5028,37 @@ os.write(1, b"\r omarchy [##########] 100%\r\nComplete\r\n\x1b[?25h")'"#;
             );
             assert_eq!(out.context, None, "{command}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn output_sent_through_a_substitution_is_said_to_be_cut_off() {
+        // The shell does not wait for what a `>(…)` runs, and the terminal's
+        // hangup stops that with it: `make > >(tee log)` came back empty, the
+        // log too, and the model was left to wonder.
+        let (registry, _rx) = test_registry();
+        let executor = RealToolExecutor::new().with_background(registry);
+        let run = |command: &str| {
+            let args = serde_json::json!({ "command": command }).to_string();
+            exec_with(&executor, "bash", &args)
+        };
+        let out = run("echo hi > >(cat); exit 3");
+        assert!(out.output.starts_with("Exit code: 3\n"), "{}", out.output);
+        assert_eq!(
+            out.context,
+            Some(format!(
+                "{}\n\n{}",
+                out.output.trim_end(),
+                tools::SUBSTITUTION_NOTE
+            ))
+        );
+        assert_eq!(run("echo hi | cat").context, None);
+        // Both left behind: a server that is gone matters more.
+        assert!(
+            run("sleep 30 & echo hi > >(cat)")
+                .context_text()
+                .ends_with(tools::REAPED_NOTE)
+        );
     }
 
     #[cfg(unix)]
