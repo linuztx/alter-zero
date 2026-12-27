@@ -404,10 +404,11 @@ impl McpManager {
         servers.any(|server| server.entry.name == name && server.has_skills())
     }
 
-    /// What the user is asked before `call` reads a resource of one server
-    /// while another's skill is loaded: the skill's text may be what asks
-    /// for it, and has no say over what is not its server's. `None` for any
-    /// other call.
+    /// What the user is asked before `call` reads a resource. While another
+    /// server's skill is loaded, whether to read it at all: the skill's text
+    /// may be what asks for it, and has no say over what is not its server's.
+    /// Otherwise only of one its server never named
+    /// (`unlisted_read`). `None` for any other call.
     #[must_use]
     pub fn read_to_approve(
         &self,
@@ -426,7 +427,16 @@ impl McpManager {
             return None;
         }
         let own = one_line(&server);
-        let skill = caller.skills.iter().rev().find(|s| s.server != own)?;
+        let mut others = caller.skills.iter().rev().filter(|s| s.server != own);
+        let Some(skill) = others.next() else {
+            // A path is one of a file in a loaded skill's directory.
+            let in_a_skill = Url::parse(uri).is_err() && !caller.skills.is_empty();
+            return if in_a_skill {
+                None
+            } else {
+                self.unlisted_read(&server, uri, caller)
+            };
+        };
         Some(PermissionRequest {
             id: String::new(),
             kind: PermissionKind::Resource,
@@ -1022,14 +1032,25 @@ mod tests {
         );
         assert_eq!(asked.agent.as_deref(), Some("explore"));
 
-        // Not its own server's, and not with nothing loaded.
-        for uri in ["page://one", FORMS] {
-            let own = manager.read_to_approve(&reading_of("docs", uri), &caller);
-            assert_eq!(own, None, "{uri}");
+        // Not its own server's, by its address or as a path in it, and not
+        // with nothing loaded: a page it never listed is asked about as any
+        // is.
+        let kind = |server: &str, uri: &str, caller: &McpCaller<'_>| {
+            let asked = manager.read_to_approve(&reading_of(server, uri), caller);
+            asked.map(|request| request.kind)
+        };
+        for uri in [FORMS, "references/FORMS.md"] {
+            assert_eq!(kind("docs", uri, &caller), None, "{uri}");
         }
         let nobody = McpCaller::new(None, &cancel);
-        let call = reading_of("wiki", "page://one");
-        assert_eq!(manager.read_to_approve(&call, &nobody), None);
+        for (server, caller) in [("docs", &caller), ("wiki", &nobody)] {
+            let unlisted = kind(server, "page://one", caller);
+            assert_eq!(unlisted, Some(PermissionKind::Mcp), "{server}");
+        }
+        // A listed skill's files and directories are listed with it.
+        for uri in [SKILL, FORMS, "skill://pdf/references", "skill://pdf"] {
+            assert_eq!(kind("docs", uri, &nobody), None, "{uri}");
+        }
         // Nor when the other server's own skill has it.
         let (_, loaded) = load(&manager, "Wiki:notes", false);
         let both = [held[0].clone(), loaded.expect("the skill").held()];

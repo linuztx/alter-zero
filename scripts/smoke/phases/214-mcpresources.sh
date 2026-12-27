@@ -3,7 +3,8 @@
 #
 # A stdio server has one of everything: tools, resources, prompts and skills.
 # Its page counts them on one row and lists each kind. `@` names a resource in
-# a message, and the stub provider's model reads it, unasked in manual mode.
+# a message, and the stub provider's model reads it, unasked in manual mode. An
+# address the server never listed is asked about, until the user says not to.
 # See docs/extensions/mcp-resources.md.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -15,7 +16,8 @@ printf '# Ports\n' >"$work/README.md"
 cat >"$SMOKE_TMP/server.py" <<'PY'
 import json, sys
 
-TEXT = {"lib://readme": "The app listens on port 8080.", "lib://ports": "8080 app, 9090 metrics"}
+TEXT = {"lib://readme": "The app listens on port 8080.", "lib://ports": "8080 app, 9090 metrics",
+        "lib://logs/monday": "All quiet.", "lib://logs/tuesday": "Rain."}
 SKILL = "skill://release-notes/SKILL.md"
 ANSWERS = {
     "server/discover": {
@@ -63,7 +65,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 root = pathlib.Path(sys.argv[1])
 CALLS = {"Is @docs:lib://readme still right?": [
-    ("readmcpresource", {"server": "docs", "uri": "lib://readme"})]}
+    ("readmcpresource", {"server": "docs", "uri": "lib://readme"})],
+    "What happened on monday?": [
+        ("readmcpresource", {"server": "docs", "uri": "lib://logs/monday"})],
+    "And on tuesday?": [
+        ("readmcpresource", {"server": "docs", "uri": "lib://logs/tuesday"})]}
 requests = 0
 
 class Stub(BaseHTTPRequestHandler):
@@ -160,4 +166,19 @@ tools = {tool["function"]["name"] for tool in first["tools"]}
 assert {"listmcpresources", "readmcpresource"} <= tools, tools
 assert "The app listens on port 8080." in second["messages"][-1]["content"], second["messages"][-1]
 PY
+
+# A template filled in is the model's own address, and goes to the server only
+# with the user's yes.
+submit "$session" "What happened on monday?"
+prompt="$(wait_pane 10 "$session" -F "Do you want to proceed?")" || fail "an unlisted address was read unasked"
+dump "the question about an unlisted address" "$prompt"
+expect_has "$prompt" -F 'Docs - resources/read(uri: "lib://logs/monday") (MCP)' "the question does not show the address"
+expect_has "$prompt" -F "The server hasn't listed this resource." "the question does not say why it is asked"
+keys "$session" 2
+wait_settled 10 "$session" -F "Answer 4" >/dev/null || fail "the approved read did not end the turn"
+grep -qF "All quiet." "$SMOKE_TMP/request-4" || fail "the approved read brought nothing"
+submit "$session" "And on tuesday?"
+answered="$(wait_settled 10 "$session" -F "Answer 6")" || fail "a read of a server the user trusts was asked about again"
+grep -qF "Rain." "$SMOKE_TMP/request-6" || fail "the trusted read brought nothing"
+grep -qF "mcp__docs__resources/read" "$SMOKE_CFG/permissions.json" || fail "the rule was not kept"
 tmux kill-session -t "$session"

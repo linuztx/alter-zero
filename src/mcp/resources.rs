@@ -101,6 +101,44 @@ pub fn parse_resources_page(result: &Value) -> (Vec<McpResourceInfo>, Option<Str
     (resources, next_cursor(result))
 }
 
+/// The URIs a result names as something to read: the links and files in a
+/// call's, a prompt's or a finished task's content, the parts of what was
+/// read, and what a directory holds. One only written in a text is no link.
+#[must_use]
+pub fn linked_uris(result: &Value) -> Vec<String> {
+    let uri_of = |item: &Value| item.get("uri").and_then(Value::as_str).map(str::to_string);
+    let linked = |item: &Value| match item.get("type").and_then(Value::as_str)? {
+        "resource_link" => uri_of(item),
+        "resource" => uri_of(item.get("resource")?),
+        _ => None,
+    };
+    // A message has one block, or a list of them from some servers.
+    let blocks = |content: Option<&Value>| match content {
+        Some(Value::Array(items)) => items.iter().filter_map(linked).collect(),
+        Some(item) => linked(item).into_iter().collect(),
+        None => Vec::new(),
+    };
+    let results = std::iter::once(result).chain(result.get("result"));
+    let mut uris = Vec::new();
+    for result in results {
+        let items = |key: &str| {
+            result
+                .get(key)
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+        };
+        uris.extend(blocks(result.get("content")));
+        uris.extend(items("messages").flat_map(|message| blocks(message.get("content"))));
+        uris.extend(
+            items("contents")
+                .chain(items("resources"))
+                .filter_map(uri_of),
+        );
+    }
+    uris
+}
+
 /// Parse one `resources/templates/list` page, under
 /// [`parse_resources_page`]'s rules.
 #[must_use]
@@ -739,5 +777,33 @@ mod tests {
         let list = resource_list(&[shelf("s", &resources, &[])], None, usize::MAX);
         assert_eq!(list.lines().nth(1).unwrap().chars().count(), 209, "{list}");
         assert!(list.ends_with("word…"), "{list}");
+    }
+
+    /// What a server puts in front of the model to be read: links, files it
+    /// sends along, and what a directory holds, in a call's result or a
+    /// task's.
+    #[test]
+    fn a_result_names_the_resources_it_links_to() {
+        let content = json!([
+            {"type": "text", "text": "See log://in-words"},
+            {"type": "resource_link", "uri": "log://today", "name": "today"},
+            {"type": "resource", "resource": {"uri": "log://sent", "text": "Hi."}},
+            {"type": "resource_link", "uri": 7},
+            {"type": "image", "uri": "log://not-a-link"}
+        ]);
+        let named = ["log://today", "log://sent"];
+        assert_eq!(linked_uris(&json!({"content": content})), named);
+        let task = json!({"status": "completed", "result": {"content": content}});
+        assert_eq!(linked_uris(&task), named);
+        let prompt = json!({"messages": [
+            {"role": "user", "content": {"type": "resource_link", "uri": "a://1"}},
+            {"role": "user", "content": [{"type": "resource_link", "uri": "a://2"}]}
+        ]});
+        assert_eq!(linked_uris(&prompt), ["a://1", "a://2"]);
+        let read = json!({"contents": [{"uri": "a://1/part", "text": "Hi."}]});
+        assert_eq!(linked_uris(&read), ["a://1/part"]);
+        let directory = json!({"resources": [{"uri": "a://dir/file", "name": "file"}]});
+        assert_eq!(linked_uris(&directory), ["a://dir/file"]);
+        assert!(linked_uris(&json!({"content": "text"})).is_empty());
     }
 }

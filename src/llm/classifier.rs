@@ -43,6 +43,7 @@ use super::config::{ModelConfig, WireApi};
 use super::openai::OpenAiClient;
 use super::tools::{display_name, flatten_one_line, summarize_call};
 use super::{ChatMessage, LlmError, retry};
+use crate::mcp::is_resource_read;
 use crate::permission::{ClassifierVerdict, PermissionKind, PermissionRequest, mcp_label};
 use crate::stream::CancelToken;
 
@@ -127,6 +128,8 @@ pub fn classifier_request_prompt(request: &PermissionRequest, cwd: &str) -> Stri
     match request.kind {
         PermissionKind::Mcp => {
             let description = match claim {
+                // The app's own words on a read, not the server's.
+                Some(said) if is_resource_read(&request.target) => format!("{said}\n"),
                 Some(description) => format!("Server's description of the tool: {description}\n"),
                 None => String::new(),
             };
@@ -1124,6 +1127,17 @@ mod tests {
             "{prompt}"
         );
         assert_eq!(prompt.matches("\nMCP tool call: ").count(), 1, "{prompt}");
+        // What the app says of a read is not put in the server's mouth.
+        let read = mcp_request(
+            &crate::mcp::resource_read_name("s"),
+            r#"uri: "log://today""#,
+            Some("The server hasn't listed this resource."),
+        );
+        let prompt = classifier_request_prompt(&read, "/p");
+        let shown =
+            "\nThe server hasn't listed this resource.\nMCP tool call: s - resources/read\n";
+        assert!(prompt.contains(shown), "{prompt}");
+        assert!(!prompt.contains("Server's description"), "{prompt}");
 
         let session = PermissionRequest {
             id: String::new(),

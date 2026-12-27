@@ -295,8 +295,25 @@ name. The servers' resources are listed under your files:
 ```
 
 **Enter** writes it into your message, and the agent reads it if it needs to.
-Reading asks for no approval. **View resources** in `/mcp` lists what a server
-has.
+Reading what a server lists, or links to in a result, asks for no approval.
+**View resources** in `/mcp` shows the list. For any other address the agent asks
+you first, since it may have made the address up, and whatever is in it goes to
+the server:
+
+```text
+ Tool use
+
+   Docs - resources/read(uri: "lib://logs/monday") (MCP)
+   The server hasn't listed this resource.
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for Docs - resources/read commands in ~/code/app
+   3. No
+```
+
+The [permission mode](#how-the-agent-uses-mcp-tools) answers this as it does a
+call to one of the server's tools.
 
 ## Use a server's skills
 

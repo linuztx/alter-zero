@@ -40,7 +40,7 @@ in, so it is told of them.
   couldn't be, in `/mcp` and to the model.
 - **An MCP App's page is left out** of every list, `ui://…` and whatever is
   typed `text/html;profile=mcp-app`: it is markup for a window this app doesn't
-  have. Reading one by its URI still works.
+  have. Reading one by its URI still works, with the user's yes.
 
 `/mcp`'s server page counts them (`Capabilities:     327 tools · 1 resource ·
 13 prompts · 1 skill`) and opens the list under `View resources`, with the
@@ -60,10 +60,11 @@ may keep no list of what it serves, and a turn's tools are settled before a
 list is in. They stay loaded when schemas defer (`docs/tools/tool-search.md`): no
 other call leads to them, and at 193 tokens for the two there is little to save.
 
-- **They run unasked**, as `read` does: the server was enabled by the user, and
-  reading is what a resource is for. The one exception is a read that a skill
-  from *another* server may have asked for
-  (`docs/extensions/mcp-skills.md` *What a skill may reach*).
+- **Reading what a server named asks nothing**, as `read` doesn't: the server was
+  enabled by the user, and reading is what a resource is for. Any other address
+  asks first (*Reading what isn't listed*), and so does a read that a skill from
+  *another* server may have asked for (`docs/extensions/mcp-skills.md` *What a
+  skill may reach*).
 - **The list is grouped by server**, a line per resource: its URI, what it is
   called, the start of its description, its type and size. It stops on a whole
   line at the tools' cap and says how many it left out and that `query` narrows
@@ -85,6 +86,42 @@ other call leads to them, and at 193 tokens for the two there is little to save.
 
 Subagents have both tools where their type allows them. The read-only
 `explore` does.
+
+## Reading what isn't listed
+
+A URI is sent to the server as the model wrote it. One the server named says
+nothing it didn't know. One the model made up, or a template it filled in, can
+carry whatever the model put in it, such as a line of a file it just read. So
+that one is put to the user first, in the prompt a tool of the server's has:
+
+```
+ Tool use
+
+   Docs - resources/read(uri: "lib://logs/monday") (MCP)
+   The server hasn't listed this resource.
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for Docs - resources/read commands in ~/repo
+   3. No
+```
+
+- **Named by the server** is what is in its resource list, a file or directory of
+  a skill in its skill list, and what its results linked to: a `resource_link` or
+  a file sent along in what a tool, a prompt or a task gave back, a part of what
+  was read, an entry of a directory (`mcp::linked_uris`). An address that is only
+  *written* in a result's text is none, since the text may repeat what the model
+  sent. The 512 newest links are kept, for as long as the connection lasts.
+- **The files of a loaded skill** are covered by the yes to it.
+- **An old list is read again first.** Where the server doesn't say when its list
+  changes, or the list isn't in yet or failed to come, what the model wants may be
+  there by now. The user is asked only when it still isn't.
+- **It is answered like a tool's call** (`docs/tools/permissions.md`): `manual` and
+  `edit` ask, `auto` has the reviewer look at the address, `master` lets it
+  through, and a run with nobody to ask refuses it unless a rule allows it.
+- **"Don't ask again" is for the server**, in this directory. The rule is
+  `mcp__docs__resources/read`, which no tool can be called: a tool's name keeps no
+  `/` (`mcp::resource_read_name`).
 
 ## Naming one in a message
 
@@ -128,8 +165,8 @@ once.
 
 `src/mcp/resources.rs` is the pure half: the lists' and the contents' parsing,
 the text the model reads, the mention and its matching.
-`src/llm/mcp/manager/resources.rs` has the two tools and the requests they
-make. The mentions reach the picker through `App::set_resource_mentions`, from
+`src/llm/mcp/manager/resources.rs` has the two tools, the requests they make, and
+what is asked about an address nobody listed (`McpManager::unlisted_read`). The mentions reach the picker through `App::set_resource_mentions`, from
 `Session::sync_listings`, wherever the prompts do.
 
 ## Testing

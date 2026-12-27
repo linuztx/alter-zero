@@ -3,7 +3,7 @@
 //! is, `readmcpresource` reads one of them, or says what a directory holds.
 //! Offered while a connected server says it has any.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::time::Instant;
 
 use serde::Deserialize;
@@ -14,9 +14,10 @@ use crate::llm::tools::{
 };
 use crate::mcp::{
     DIRECTORY_MIME_TYPE, McpResourceInfo, McpServerStatus, ResourceContent, ResourceMention,
-    ResourceShelf, directory_list, parse_read_result, parse_resources_page, read_params,
-    resource_list, result_type_problem,
+    ResourceShelf, directory_list, parse_read_result, parse_resources_page, pretty_args,
+    read_params, resource_list, resource_read_name, result_type_problem,
 };
+use crate::permission::{PermissionKind, PermissionRequest};
 use crate::stream::CancelToken;
 
 use super::super::client::ConnectError;
@@ -115,6 +116,37 @@ pub(super) fn read_outcome(content: ResourceContent) -> ToolOutcome {
     }
 }
 
+/// What the user is told of a read of something its server hasn't listed.
+const UNLISTED_RESOURCE: &str = "The server hasn't listed this resource.";
+
+/// The most links a connection keeps, and the longest of them.
+const MAX_LINKED: usize = 512;
+const MAX_LINKED_URI_BYTES: usize = 2048;
+
+/// The resources a server linked to in its results, the newest last. Its own
+/// word on what it has, like its list, and gone with the connection like it.
+#[derive(Default)]
+pub(super) struct Linked(VecDeque<String>);
+
+impl Linked {
+    pub(super) fn note(&mut self, uris: Vec<String>) {
+        for uri in uris {
+            if uri.len() > MAX_LINKED_URI_BYTES {
+                continue;
+            }
+            self.0.retain(|known| *known != uri);
+            if self.0.len() == MAX_LINKED {
+                self.0.pop_front();
+            }
+            self.0.push_back(uri);
+        }
+    }
+
+    fn has(&self, uri: &str) -> bool {
+        self.0.iter().any(|known| known == uri)
+    }
+}
+
 /// Text as a call's result, cut at the tools' cap.
 fn listing_outcome(text: String) -> ToolOutcome {
     let (text, truncated) = truncate_output(text, TOOL_OUTPUT_MAX_BYTES);
@@ -132,6 +164,26 @@ impl ServerState {
                 .identity
                 .as_ref()
                 .is_some_and(|identity| identity.offers("resources") || identity.skills)
+    }
+
+    /// Is its list as old as the last reading of it? One whose server says
+    /// when it changes is kept current. Of any other, what is there by now
+    /// may be what a tool has just made.
+    fn list_is_dated(&self) -> bool {
+        self.identity.as_ref().is_some_and(|identity| {
+            identity.offers("resources") && !identity.resources_list_changed
+        })
+    }
+
+    /// Has the server named `uri` as something to read: in its list, as a
+    /// file or a directory of a skill in its list, or in a result?
+    fn has_named(&self, uri: &str) -> bool {
+        let offers = &self.offers;
+        offers.resources.iter().any(|resource| resource.uri == uri)
+            || offers.linked.has(uri)
+            || offers.skills.iter().any(|skill| {
+                skill.uri == uri || skill.file(uri).is_some() || skill.directory(uri).is_some()
+            })
     }
 }
 
@@ -245,19 +297,11 @@ impl McpManager {
         let asked = |server: &ServerState| {
             server.has_resources() && only.as_ref().is_none_or(|name| *name == server.entry.name)
         };
-        // A list whose server says when it changes is kept current. One of a
-        // server that doesn't would be as old as the connection, and what the
-        // model wants to see may be what it has just made there.
         let stale: Vec<String> = self
             .lock()
             .servers
             .iter()
-            .filter(|server| {
-                asked(server)
-                    && server.identity.as_ref().is_some_and(|identity| {
-                        identity.offers("resources") && !identity.resources_list_changed
-                    })
-            })
+            .filter(|server| asked(server) && server.list_is_dated())
             .map(|server| server.entry.name.clone())
             .collect();
         std::thread::scope(|scope| {
@@ -328,6 +372,67 @@ impl McpManager {
             server.take_listing(Catalog::Resources, listing);
         }
         self.notify(McpEvent::Changed);
+    }
+
+    /// What the user is asked before `uri` is read from `server`, when the
+    /// server never named it: an address the model wrote, or filled a
+    /// template in for, tells the server what the model put in it. Asked
+    /// about as a call to a tool of the server's would be, so that the mode
+    /// and a "don't ask again" answer it the same way.
+    pub(super) fn unlisted_read(
+        &self,
+        server: &str,
+        uri: &str,
+        caller: &McpCaller<'_>,
+    ) -> Option<PermissionRequest> {
+        if self.in_server(server, |state| state.has_named(uri))? {
+            return None;
+        }
+        Some(PermissionRequest {
+            id: String::new(),
+            kind: PermissionKind::Mcp,
+            target: resource_read_name(server),
+            body: pretty_args(&json!({"uri": uri}).to_string()),
+            detail: Some(UNLISTED_RESOURCE.to_string()),
+            agent: caller.agent.map(str::to_string),
+            agent_id: None,
+            check_failure: None,
+            skill: None,
+        })
+    }
+
+    /// Has the server named what `call` reads after all? Its list is read
+    /// again first where it may lack what is there by now: the server doesn't
+    /// say when it changes, or it isn't in, or couldn't be had.
+    #[must_use]
+    pub fn lists_by_now(&self, call: &ToolCallRequest, cancel: &CancelToken) -> bool {
+        let Ok(args) = parse_args::<ReadArgs>(&call.arguments) else {
+            return false;
+        };
+        let Ok(server) = self.server_to_read(args.server.trim()) else {
+            return false;
+        };
+        let may_lack = |state: &ServerState| {
+            state.list_is_dated()
+                || state.awaits(Catalog::Resources)
+                || state.offers.error(Catalog::Resources).is_some()
+        };
+        if self.in_server(&server, may_lack) != Some(true) {
+            return false;
+        }
+        self.reread_resources(&server, cancel);
+        let named = |state: &ServerState| state.has_named(args.uri.trim());
+        self.in_server(&server, named) == Some(true)
+    }
+
+    /// Does `what` hold of the connected server `name`? `None` for one that
+    /// is gone.
+    fn in_server(&self, name: &str, what: impl Fn(&ServerState) -> bool) -> Option<bool> {
+        let inner = self.lock();
+        let mut servers = inner.servers.iter();
+        servers
+            .find(|state| state.entry.name == name && state.has_resources())
+            .map(what)
     }
 
     fn read_resource(&self, server: &str, uri: &str, caller: &McpCaller<'_>) -> ToolOutcome {
@@ -1015,5 +1120,84 @@ mod tests {
             );
         }
         manager.shutdown();
+    }
+
+    /// What the user would be asked before `uri` of `docs` is read.
+    fn asked(manager: &McpManager, uri: &str) -> Option<PermissionRequest> {
+        let arguments = json!({"server": "Docs", "uri": uri});
+        manager.read_to_approve(
+            &call(READ_RESOURCE_TOOL, arguments),
+            &McpCaller::new(Some("explore"), &CancelToken::new()),
+        )
+    }
+
+    /// An address the model made up, or filled in, says to the server what
+    /// the model put in it.
+    #[test]
+    fn a_read_of_what_a_server_never_listed_is_asked_about() {
+        let (entry, requests) = library("docs", LISTED());
+        let manager = started(entry);
+        listed(&manager);
+        for uri in ["lib://readme", " lib://logo "] {
+            assert_eq!(asked(&manager, uri), None, "{uri}");
+        }
+        let request = asked(&manager, " lib://page/9 ").expect("asked about");
+        assert_eq!(request.kind, PermissionKind::Mcp);
+        assert_eq!(request.target, "mcp__docs__resources/read");
+        assert_eq!(request.body, r#"uri: "lib://page/9""#);
+        assert_eq!(request.detail.as_deref(), Some(UNLISTED_RESOURCE));
+        assert_eq!(request.agent.as_deref(), Some("explore"));
+        assert!(seen(&requests, "resources/read").is_empty());
+        // Its list is kept current, so it isn't read again to be sure.
+        assert_eq!(seen(&requests, "resources/list").len(), 1);
+        // Nor is anything else of the model's a read.
+        let list = call(LIST_RESOURCES_TOOL, json!({}));
+        let cancel = CancelToken::new();
+        let caller = McpCaller::new(None, &cancel);
+        assert_eq!(manager.read_to_approve(&list, &caller), None);
+        manager.shutdown();
+    }
+
+    /// What a server links to in a result is its own word, like its list.
+    #[test]
+    fn a_read_of_what_a_server_linked_to_is_not_asked_about() {
+        let has = json!({"tools": {}, "resources": {"listChanged": true}});
+        let (entry, _) = spawn_server("docs", has, Vec::new(), |method, _| match method {
+            "resources/list" => Answer::Result(json!({
+                "resultType": "complete",
+                "resources": [{"uri": "lib://readme", "name": "readme"}]
+            })),
+            "tools/call" => Answer::Result(json!({
+                "resultType": "complete",
+                "content": [
+                    {"type": "text", "text": "Written to lib://in-words"},
+                    {"type": "resource_link", "uri": "lib://report", "name": "report"}
+                ]
+            })),
+            _ => Answer::Error(-32601, "unknown"),
+        });
+        let manager = started(entry);
+        listed(&manager);
+        assert!(asked(&manager, "lib://report").is_some());
+        assert!(run(&manager, "mcp__docs__echo", json!({})).ok);
+        assert_eq!(asked(&manager, "lib://report"), None);
+        assert!(asked(&manager, "lib://in-words").is_some());
+        manager.shutdown();
+    }
+
+    /// The links kept are bounded, whatever a server sends.
+    #[test]
+    fn only_so_many_links_are_kept() {
+        let mut linked = Linked::default();
+        let long = format!("a://{}", "x".repeat(MAX_LINKED_URI_BYTES));
+        linked.note(vec!["a://0".to_string(), long.clone()]);
+        assert!(linked.has("a://0") && !linked.has(&long));
+        linked.note((1..MAX_LINKED).map(|n| format!("a://{n}")).collect());
+        // Named again, it is among the newest.
+        linked.note(vec!["a://0".to_string()]);
+        linked.note(vec!["a://new".to_string()]);
+        assert!(linked.has("a://0") && linked.has("a://new"));
+        assert!(!linked.has("a://1"));
+        assert_eq!(linked.0.len(), MAX_LINKED);
     }
 }

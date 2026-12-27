@@ -23,7 +23,7 @@ pub use self::files::write_config_file;
 #[cfg(test)]
 pub(crate) use self::manager::{
     Answer, JOB_CALL, Requests, Shelf, board, completed, resource_specs, seen, spawn_server,
-    stdio_entry, working,
+    started, stdio_entry, working,
 };
 pub use self::manager::{
     DEFAULT_STARTUP_TIMEOUT, DEFAULT_TOOL_TIMEOUT, LIST_RESOURCES_DISPLAY, LIST_RESOURCES_TOOL,

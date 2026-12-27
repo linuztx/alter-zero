@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 use crate::llm::tools::ToolOutcome;
 use crate::mcp::{
     ELICITATION_CREATE, ElicitAnswer, ElicitSaid, Elicitation, InputRequest, McpServerStatus,
-    input_required, parse_elicitation, required_urls, retry_params,
+    input_required, linked_uris, parse_elicitation, required_urls, retry_params,
 };
 use crate::stream::CancelToken;
 use crate::wake::Bell;
@@ -507,7 +507,10 @@ impl McpManager {
             }
         }
         match result {
-            Ok(result) => Ok(result),
+            Ok(result) => {
+                self.note_links(route, &result);
+                Ok(result)
+            }
             Err(TransportError::Failed(detail)) if died.get() => {
                 Err(self.restart_dead(route, detail))
             }
@@ -517,6 +520,18 @@ impl McpManager {
             }
             Err(TransportError::Cancelled) => Err(Unanswered::Cancelled),
             Err(other) => Err(Unanswered::Failed(other)),
+        }
+    }
+
+    /// Keep what `result` links to: the server named it, so reading it is
+    /// not the model's own idea (`docs/extensions/mcp-resources.md`).
+    fn note_links(&self, route: &Route, result: &Value) {
+        let uris = linked_uris(result);
+        if uris.is_empty() {
+            return;
+        }
+        if let Some(server) = self.lock().connection(&route.server, route.generation) {
+            server.offers.linked.note(uris);
         }
     }
 

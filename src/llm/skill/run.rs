@@ -97,9 +97,9 @@ impl SkillRun {
     }
 
     /// Settle a call that a server's skill is in: a load of one, which the
-    /// user is asked about, or a read of one server's resource while
-    /// another's skill is loaded. `None` for any other, a skill the user
-    /// called for themselves among them.
+    /// user is asked about, or a read of a resource its server never listed,
+    /// or of one server's while another's skill is loaded. `None` for any
+    /// other, a skill the user called for themselves among them.
     pub fn approve(
         &self,
         approver: &Approver<'_>,
@@ -112,7 +112,16 @@ impl SkillRun {
             ..McpCaller::new(agent, approver.cancel)
         };
         if !is_skill_tool(&call.name) {
-            let request = self.servers.as_ref()?.read_to_approve(call, &caller)?;
+            let servers = self.servers.as_ref()?;
+            let request = servers.read_to_approve(call, &caller)?;
+            // One nobody listed is looked for once more before the user is
+            // asked about it.
+            if request.kind == PermissionKind::Mcp
+                && (approver.force_ask || !approver.gate.allows(&request))
+                && servers.lists_by_now(call, approver.cancel)
+            {
+                return None;
+            }
             return Some(approver.decide(call, request));
         }
         if self.starts.borrow().made(&call.id) {
@@ -255,11 +264,13 @@ fn load_request(name: &str, skill: &McpSkill, agent: Option<&str>) -> Permission
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use serde_json::json;
 
     use super::*;
     use crate::llm::hooks::NoHooks;
-    use crate::llm::mcp::{READ_RESOURCE_TOOL, Shelf};
+    use crate::llm::mcp::{Answer, READ_RESOURCE_TOOL, Shelf, seen, spawn_server, started};
     use crate::llm::skill::{SkillStarter, discover_skills};
     use crate::permission::{PermissionDecision, PermissionGate, PermissionMode};
     use crate::skills::SKILL_LOADED_DISPLAY;
@@ -624,7 +635,7 @@ mod tests {
         wiki.put("notes", "Take notes", "Write it down.");
         let session = Session::new(&[("docs", &Shelf::with_pdf()), ("wiki", &wiki)]);
         let run = session.run(&[]);
-        let page = read("wiki", "page://one");
+        let page = read("wiki", "skill://notes/SKILL.md");
         assert_eq!(session.approve(&run, &page, YES), (None, None));
         let load = call("c1", "docs:pdf");
         session.approve(&run, &load, YES);
@@ -637,6 +648,69 @@ mod tests {
         }
         let own = read("docs", "skill://pdf/references/FORMS.md");
         assert_eq!(session.approve(&run, &own, YES), (None, None));
+        session.servers.shutdown();
+    }
+
+    /// An address no server listed is put to the user, who can say yes to
+    /// that server's for good.
+    #[test]
+    fn a_read_of_an_unlisted_address_is_put_to_the_user() {
+        let session = Session::new(&[("docs", &Shelf::with_pdf())]);
+        let run = session.run(&[]);
+        let page = read("docs", "page://one");
+        let (approval, shown) = session.approve(&run, &page, PermissionDecision::Deny(None));
+        assert!(matches!(approval, Some(Approval::Reject { .. })));
+        assert_eq!(shown.expect("a prompt").kind, PermissionKind::Mcp);
+        let always = PermissionDecision::ApproveAlways;
+        let (approval, shown) = session.approve(&run, &page, always);
+        assert_eq!(approval, Some(Approval::Allow));
+        assert!(shown.is_some());
+        for uri in ["page://one", "page://two"] {
+            let (approval, shown) = session.approve(&run, &read("docs", uri), YES);
+            assert_eq!((approval, shown), (Some(Approval::Allow), None), "{uri}");
+        }
+        session.servers.shutdown();
+    }
+
+    /// A list nobody keeps current may lack what is there by now, so the
+    /// server is asked before the user is — but only when the user would be.
+    #[test]
+    fn an_old_list_is_read_again_before_the_user_is_asked() {
+        let listings = AtomicUsize::new(0);
+        let (entry, requests) = spawn_server(
+            "docs",
+            json!({"resources": {}}),
+            Vec::new(),
+            move |method, _| match method {
+                "resources/list" => {
+                    let uri = format!("made://{}", listings.fetch_add(1, Ordering::SeqCst) + 1);
+                    Answer::Result(json!({"resultType": "complete", "resources": [{"uri": uri}]}))
+                }
+                _ => Answer::Error(-32601, "unknown"),
+            },
+        );
+        let servers = started(entry);
+        while servers.resource_mentions().is_empty() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let session = Session {
+            servers,
+            ..Session::new(&[])
+        };
+        let run = session.run(&[]);
+        let always = PermissionDecision::ApproveAlways;
+        for (uri, asked, listings) in [
+            ("made://1", false, 1),
+            ("made://2", false, 2),
+            ("made://9", true, 3),
+            // Allowed from here on, so there is nothing to find out.
+            ("made://8", false, 3),
+        ] {
+            let page = read("docs", uri);
+            let (_, shown) = session.approve(&run, &page, always.clone());
+            assert_eq!(shown.is_some(), asked, "{uri}");
+            assert_eq!(seen(&requests, "resources/list").len(), listings, "{uri}");
+        }
         session.servers.shutdown();
     }
 

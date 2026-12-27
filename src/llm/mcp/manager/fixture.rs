@@ -361,7 +361,7 @@ pub(super) fn spawn_asking_server(name: &str, gives_up: bool) -> McpServerEntry 
 }
 
 /// The manager with `entry`'s server connected.
-pub(super) fn started(entry: McpServerEntry) -> McpManager {
+pub(crate) fn started(entry: McpServerEntry) -> McpManager {
     started_hearing(entry).0
 }
 

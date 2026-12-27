@@ -41,7 +41,7 @@ mod tasks;
 use self::catalogs::{Catalog, Offers};
 #[cfg(test)]
 pub(crate) use self::fixture::{
-    Answer, JOB_CALL, Requests, Shelf, board, completed, seen, spawn_server, working,
+    Answer, JOB_CALL, Requests, Shelf, board, completed, seen, spawn_server, started, working,
 };
 pub use self::prompts::PromptError;
 use self::requests::{Asker, Unanswered};

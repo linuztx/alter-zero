@@ -22,6 +22,7 @@ use crate::stream::CancelToken;
 use super::super::client::{ConnectError, list_prompts, list_resources, list_skills, list_tools};
 use super::super::question::{McpQuestion, WatchedQuestion, unaskable};
 use super::super::transport::{ServerEar, ServerReply, Transport};
+use super::resources::Linked;
 use super::{Inner, McpEvent, McpManager, ServerState, Tasks};
 
 /// One of the lists a server keeps, and may change while it is connected.
@@ -90,6 +91,8 @@ pub(super) struct Offers {
     pub templates: Arc<[McpResourceTemplate]>,
     /// The skills it has to load (`docs/extensions/mcp-skills.md`).
     pub skills: Arc<[McpSkillInfo]>,
+    /// What its results linked to besides.
+    pub linked: Linked,
     lists: [ListState; 4],
 }
 

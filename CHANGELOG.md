@@ -23,7 +23,8 @@ release heading when a version is cut.
 
 - **MCP servers' resources.** The agent finds and reads the pages, logs and
   other data your servers offer. To point it at one, type `@`: they are listed
-  under your files.
+  under your files. It asks you before it reads an address the server never
+  listed.
   [Point the agent at a server's resources](docs/guides/using-mcp-servers.md#point-the-agent-at-a-servers-resources)
 
 - **Long MCP jobs in the background.** A server can go on with a slow call, such

@@ -204,7 +204,8 @@ server is loaded, a read from another one asks each time, naming both:
    2. No
 ```
 
-Reading is otherwise unasked. But the text of `docs`' skill may be what asks for
+Reading what a server lists is otherwise unasked
+(`docs/extensions/mcp-resources.md` *Reading what isn't listed*). But the text of `docs`' skill may be what asks for
 this one, and what `wiki` holds is none of its business. There is nothing to
 remember about such a read, so there is no such row, and the mode decides as it
 does for a load.
