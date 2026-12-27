@@ -318,8 +318,9 @@ impl Answers {
         table.last
     }
 
-    /// How many requests have been given an id.
-    #[cfg(test)]
+    /// How many requests have been given an id: what a test with a scripted
+    /// `sh` server waits on.
+    #[cfg(all(test, unix))]
     pub fn sent(&self) -> u64 {
         lock(&self.0).last
     }

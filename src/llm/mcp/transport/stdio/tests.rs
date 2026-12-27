@@ -1,6 +1,8 @@
 use super::super::Transport;
+#[cfg(unix)]
 use super::super::fixture::{LONG, ear, next_question};
 use super::*;
+#[cfg(unix)]
 use crate::mcp::RpcError;
 use crate::stream::CancelToken;
 use serde_json::json;
