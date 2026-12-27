@@ -2206,6 +2206,46 @@ fn a_resolved_mcp_cell_stays_quiet_without_the_classifier_note() {
     );
 }
 
+/// What the user was asked and said is their own record: it stays where they
+/// gave it, wrapped rather than cut.
+#[test]
+fn a_quiet_mcp_cell_keeps_what_the_user_answered() {
+    let mut cell = mcp_tool(ToolStatus::Ok, "done");
+    cell.add_note("Allowed by auto mode classifier");
+    cell.add_note("User accepted “Delete the project shop and everything in it?”");
+    let texts = |width: u16| -> Vec<String> {
+        tool_lines(&cell, width, &PathDisplay::VERBATIM)
+            .iter()
+            .map(plain)
+            .collect()
+    };
+    assert_eq!(
+        texts(100),
+        [
+            format!("{MCP_CALLED_PREFIX}Deepwiki{EXPAND_HINT}"),
+            "  ⎿  User accepted “Delete the project shop and everything in it?”".to_string(),
+        ]
+    );
+    assert_eq!(
+        texts(45)[1..],
+        [
+            "  ⎿  User accepted “Delete the project shop",
+            "     and everything in it?”"
+        ]
+    );
+    // Behind Ctrl+O, all of the note.
+    let full: Vec<String> = tool_full_lines(&cell, 100, &PathDisplay::VERBATIM)
+        .iter()
+        .map(plain)
+        .collect();
+    assert!(
+        full.join("").replace("     ", " ").contains(
+            "Allowed by auto mode classifier · User accepted “Delete the project shop and"
+        ),
+        "got {full:?}"
+    );
+}
+
 #[test]
 fn a_failed_noted_mcp_cell_keeps_the_note() {
     // A failed MCP call falls to the loud generic cell, where the note still

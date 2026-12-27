@@ -5,8 +5,8 @@ use std::sync::mpsc;
 use serde_json::json;
 
 use super::super::fixture::{
-    Heard, LONG, ear, http_fixture, open_events, result_for, wait_closed, write_event, write_json,
-    write_status,
+    Heard, LONG, ear, http_fixture, next_question, open_events, question, result_for, wait_closed,
+    write_event, write_json, write_status,
 };
 use super::super::{MAX_MESSAGE_BYTES, Transport};
 use super::*;
@@ -405,8 +405,53 @@ fn a_session_that_would_not_open_is_asked_for_again() {
     assert_eq!(call(&t, "tools/call", json!({})), Ok(json!("replayed")));
 }
 
+/// A legacy server asks the user something before it answers the call: the
+/// answer goes back in the same session, and the time the user took is not
+/// the call's.
+#[test]
+fn a_question_mid_call_is_put_to_the_user() {
+    let (answered, answers) = mpsc::channel();
+    let answers = Mutex::new(answers);
+    let url = http_fixture(move |seen, stream| {
+        if seen.method == "GET" {
+            write_status(stream, "405 Method Not Allowed");
+        } else if seen.rpc_method().is_empty() {
+            assert_eq!(seen.header("mcp-session-id"), Some("s1"));
+            let _ = answered.send(seen.body.clone());
+            write_status(stream, "202 Accepted");
+        } else {
+            open_events(stream);
+            write_event(stream, &question("q1"));
+            if let Ok(answer) = lock(&answers).recv_timeout(LONG) {
+                write_event(stream, &result_for(seen, answer));
+            }
+        }
+    });
+    let t = in_session(url);
+    let (ear, hears) = ear();
+    t.listen(ear, None);
+    std::thread::scope(|scope| {
+        let call = scope.spawn(|| {
+            t.request(
+                "tools/call",
+                json!({}),
+                Duration::from_millis(300),
+                &CancelToken::new(),
+            )
+        });
+        let (asked, reply) = next_question(&hears);
+        assert_eq!(asked.params["message"], "Sure?");
+        // The user takes longer than the call was given.
+        std::thread::sleep(Duration::from_millis(500));
+        reply.give(Ok(json!({"action": "accept", "content": {}})));
+        let answer = call.join().expect("no panic").expect("answered");
+        assert_eq!(answer["id"], "q1");
+        assert_eq!(answer["result"]["action"], "accept");
+    });
+}
+
 /// What a legacy server says on no request's stream it says on one of its
-/// own, asked for once it promised changes.
+/// own, which is there for it from the start.
 #[test]
 fn a_legacy_servers_own_stream_is_heard() {
     let url = http_fixture(|seen, stream| {
@@ -415,20 +460,17 @@ fn a_legacy_servers_own_stream_is_heard() {
         open_events(stream);
         let changed = json!({"jsonrpc": "2.0", "method": crate::mcp::TOOLS_LIST_CHANGED});
         write_event(stream, &changed);
+        write_event(stream, &question("q1"));
         wait_closed(stream);
     });
     let t = in_session(url);
     let (ear, hears) = ear();
-    t.listen(ear, promised());
-    let Ok(Heard::Told(method)) = hears.recv_timeout(LONG) else {
+    t.listen(ear, None);
+    let Ok(Heard::Told(method, _)) = hears.recv_timeout(LONG) else {
         panic!("not told");
     };
     assert_eq!(method, crate::mcp::TOOLS_LIST_CHANGED);
-}
-
-/// What a server that says it will tell of changed tools is asked to.
-fn promised() -> Option<Value> {
-    Some(json!({"notifications": {"toolsListChanged": true}}))
+    assert_eq!(next_question(&hears).0.id, json!("q1"));
 }
 
 /// A server that offers no stream is asked for it once.
@@ -445,7 +487,7 @@ fn a_server_with_no_stream_is_not_asked_again() {
     });
     let t = legacy_http(url);
     let (ear, _hears) = ear();
-    t.listen(ear, promised());
+    t.listen(ear, None);
     asks.recv_timeout(LONG).expect("asked");
     call(&t, "tools/list", json!({})).expect("answered");
     assert!(asks.recv_timeout(Duration::from_millis(100)).is_err());
@@ -476,7 +518,10 @@ fn a_stream_refused_for_its_token_comes_back_with_the_next_request() {
     });
     let t = modern_http(url);
     let (ear, hears) = ear();
-    t.listen(ear, promised());
+    t.listen(
+        ear,
+        Some(json!({"notifications": {"toolsListChanged": true}})),
+    );
     let next = || opens.recv_timeout(LONG).expect("asked for");
     assert_eq!(next(), None);
     t.set_bearer(Some("old".to_string()));

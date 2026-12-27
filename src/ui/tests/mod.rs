@@ -29,6 +29,7 @@ mod context_view;
 mod discord_view;
 mod donate_view;
 mod effort_view;
+mod elicit_view;
 mod export_view;
 mod file_cell;
 mod footer;
@@ -338,6 +339,7 @@ pub(super) fn assert_the_caret_walks_its_lines(
         at = n;
         let region = permission_height(app, width, height)
             .or_else(|| ask_height(app, width, height))
+            .or_else(|| elicit_height(app, width, height))
             .expect("a modal is open");
         let area = Rect::new(0, 0, width, region);
         let mut buf = buffer(area.width, area.height);

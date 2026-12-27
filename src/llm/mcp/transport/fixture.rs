@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::ServerEar;
+use crate::mcp::ServerRequest;
+
+use super::{ServerEar, ServerReply};
 
 /// Longer than anything a test waits for takes.
 pub const LONG: Duration = Duration::from_secs(20);
@@ -125,9 +127,20 @@ pub fn result_for(seen: &Seen, result: Value) -> Value {
     json!({"jsonrpc": "2.0", "id": seen.body["id"], "result": result})
 }
 
+/// A legacy server's question, as its message.
+pub fn question(id: &str) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "elicitation/create",
+        "params": {"message": "Sure?", "requestedSchema": {"type": "object", "properties": {}}},
+    })
+}
+
 /// What an [`Ear`] heard.
 pub enum Heard {
-    Told(String),
+    Told(String, Value),
+    Asked(ServerRequest, ServerReply),
     Missed,
 }
 
@@ -151,11 +164,25 @@ impl Ear {
 }
 
 impl ServerEar for Ear {
-    fn told(&self, method: &str) {
-        self.hears(Heard::Told(method.to_string()));
+    fn told(&self, method: &str, params: &Value) {
+        self.hears(Heard::Told(method.to_string(), params.clone()));
+    }
+
+    fn asked(&self, asked: ServerRequest, reply: ServerReply) {
+        self.hears(Heard::Asked(asked, reply));
     }
 
     fn missed(&self) {
         self.hears(Heard::Missed);
+    }
+}
+
+/// The question an ear is asked next, past anything else it hears.
+pub fn next_question(hears: &mpsc::Receiver<Heard>) -> (ServerRequest, ServerReply) {
+    loop {
+        match hears.recv_timeout(LONG).expect("a question") {
+            Heard::Asked(asked, reply) => return (asked, reply),
+            Heard::Told(..) | Heard::Missed => {}
+        }
     }
 }

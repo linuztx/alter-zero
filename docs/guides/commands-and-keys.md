@@ -161,6 +161,19 @@ screen.
 The last two options of every question, **Type something.** and **Chat about
 this**, let you answer in your own words.
 
+## Questions from an MCP server
+
+| Key | What it does |
+| --- | --- |
+| **↑** / **↓** | Move between the rows |
+| **Enter** | Pick the row, or go on from what you typed |
+| **1**–**9** | Choose a numbered row |
+| **Space** | Turn a choice on or off, where you may pick several |
+| **Tab** / **Shift+Tab**, **←** / **→** | Next or previous field |
+| **c** | Copy the address of a page you are asked to visit |
+| **Esc**, **Ctrl+C** | Put the question away without an answer |
+| **Ctrl+O**, **Ctrl+D** | Look at the transcript or the context before you answer |
+
 ## Pickers and menus
 
 `/model`, `/resume`, `/settings`, `/theme` and the other pages that take the

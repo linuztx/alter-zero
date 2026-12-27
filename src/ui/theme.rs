@@ -4707,6 +4707,70 @@ pub(super) const ASK_REVIEW_BULLET: &str = "● ";
 
 pub(super) const ASK_ANSWER_ARROW: &str = "→ ";
 
+// --- what an MCP server asks (docs/extensions/mcp-elicitation.md) ---
+// The `AskUserQuestion` modal's rows, chips and review ([`ASK_INDENT`]) under
+// the permission prompt's title ([`permission_title_color`]): it asks like the
+// one, for someone other than the agent like the other.
+
+/// The title, around the server's quoted name: what it wants of the user.
+pub(super) const ELICIT_TITLE: &str = "MCP server ";
+pub(super) const ELICIT_ASKS_INPUT: &str = " asks for input";
+pub(super) const ELICIT_ASKS_APPROVAL: &str = " asks for your approval";
+pub(super) const ELICIT_ASKS_VISIT: &str = " asks you to open a page";
+
+/// Before what to look twice at about a page's address.
+pub(super) const ELICIT_CAUTION_MARK: &str = USAGE_NOTE_MARK;
+
+/// After a field's title, where the server can do without it.
+pub(super) const ELICIT_OPTIONAL: &str = "optional";
+
+/// The most of a field's title its chip shows; its page has it whole.
+pub(super) const ELICIT_CHIP_MAX: usize = 24;
+
+/// The most options of a pick that show at once — the ones a digit picks.
+pub(super) const ELICIT_LIST_MAX_ROWS: usize = 9;
+
+/// The rows of a page: a plain yes or no, what ends a form, and what a page
+/// to visit is answered with.
+pub(super) const ELICIT_ACCEPT_LABEL: &str = "Accept";
+pub(super) const ELICIT_DECLINE_LABEL: &str = "Decline";
+pub(super) const ELICIT_DECLINE_FORM_LABEL: &str = "Decline the request";
+pub(super) const ELICIT_EMPTY_LABEL: &str = "Leave empty";
+pub(super) const ELICIT_VISITED_LABEL: &str = "I've finished there";
+
+/// The hints, each clause with the rank it gives way by on a narrow row
+/// (`0` never): over a page of answers, one of several such pages, a page to
+/// visit, a lone text and one of several fields.
+pub(super) const ELICIT_ANSWER_HINTS: &[(&str, &str, u8)] = &[
+    ("Enter", " to select", 1),
+    ("↑/↓", " to navigate", 2),
+    ("Esc", " to cancel", 0),
+];
+pub(super) const ELICIT_PAGES_HINTS: &[(&str, &str, u8)] = &[
+    ("Enter", " to select", 1),
+    ("Tab/Arrow keys", " to navigate", 2),
+    ("Esc", " to cancel", 0),
+];
+pub(super) const ELICIT_VISIT_HINTS: &[(&str, &str, u8)] = &[
+    ("Enter", " to select", 1),
+    ("↑/↓", " to navigate", 3),
+    ("c", " to copy the link", 2),
+    ("Esc", " to cancel", 0),
+];
+pub(super) const ELICIT_TEXT_HINTS: &[(&str, &str, u8)] = &[
+    ("Enter", " to submit", 1),
+    ("Shift+Enter", ELICIT_NEWLINE_HINT, 2),
+    ("Esc", " to cancel", 0),
+];
+pub(super) const ELICIT_FIELD_HINTS: &[(&str, &str, u8)] = &[
+    ("Enter", " to continue", 1),
+    ("Shift+Enter", ELICIT_NEWLINE_HINT, 3),
+    ("Tab", " to switch fields", 2),
+    ("Esc", " to cancel", 0),
+];
+/// Left out over a field that is one line.
+pub(super) const ELICIT_NEWLINE_HINT: &str = " for newline";
+
 // --- Full-screen Git review (/diff). Geometry is shared with paging. ---
 pub(super) const DIFF_MARGIN: u16 = 1;
 pub(super) const DIFF_HEADER_ROWS: u16 = 4;

@@ -77,8 +77,10 @@ park until the user decides.
   every key while open **except Ctrl+O and Ctrl+D**, stashes the composer
   draft (the ask text entry reuses `App::input`, like Tab's amend field), and
   queues cross-modal arrivals — a
-  permission request landing while a question is open waits its turn, and
-  vice versa (`open_next_pending`). Navigation: ←/→/Tab/Shift+Tab move
+  permission request or an MCP server's question
+  (`docs/extensions/mcp-elicitation.md`) landing while a question is open waits
+  its turn, and vice versa (`open_next_pending`: the agent's questions first,
+  then the servers', then the permission prompts). Navigation: ←/→/Tab/Shift+Tab move
   between question tabs (and the Submit tab), ↑/↓ move rows wrapping at the
   ends, digits
   jump-activate, Enter selects/toggles/activates, `n` opens the notes field
@@ -222,8 +224,9 @@ for **ten minutes** (`ask::DEFAULT_ASK_TIMEOUT`) and then resolves
 *unanswered*: the tool returns, the model reads that the user is not
 available, and the turn keeps going.
 
-- **Idle, not elapsed.** The clock runs while any question is pending — the
-  open modal, or one queued behind a permission prompt — and **every key press
+- **Idle, not elapsed.** The clock runs while any question of the agent's is
+  pending — the open modal, or one queued behind a permission prompt or an MCP
+  server's question, neither of which has a clock — and **every key press
   or paste starts it over**, wherever the key lands: an option, an entry
   field, the Ctrl+O transcript opened over the modal. A user reading the
   options, typing an answer or scrolling the conversation to decide never runs

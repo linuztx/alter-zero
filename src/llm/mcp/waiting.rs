@@ -3,45 +3,152 @@
 //!
 //! A connection carries several requests at once — a tool call, a listing,
 //! a subagent's call beside them — so each waits for its own answer
-//! ([`Answers`]) and for no longer than its own [`Budget`].
+//! ([`Answers`]) and for no longer than its own [`Budget`]. The time the user
+//! takes over something the server asked them is theirs, not the server's: a
+//! budget stands still while the connection's [`Clock`] is held.
 //!
 //! A wait sleeps until there is something to see — its answer, the turn
-//! cancelled, its time up — so a call that runs for minutes wakes no thread
-//! (`docs/performance/idle-cpu.md`).
+//! cancelled, the clock let go — so a question left on the screen all day
+//! wakes no thread (`docs/performance/idle-cpu.md`).
 
 use std::collections::HashMap;
 use std::sync::mpsc;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::Waker;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use crate::stream::CancelToken;
-use crate::wake::Bell;
+use crate::wake::{Armed, Bell, Wakes};
 
 use super::transport::TransportError;
 
-/// What one request may take: its time, and no longer than the turn it
-/// belongs to.
+/// A connection's clock, which its requests' budgets run on.
+#[derive(Clone, Default)]
+pub struct Clock(Arc<Hands>);
+
+#[derive(Default)]
+struct Hands {
+    held: Mutex<HeldTime>,
+    /// The waits to wake when the clock stops or goes on: each has to work
+    /// out again when its budget is spent.
+    wakes: Wakes,
+}
+
+#[derive(Default)]
+struct HeldTime {
+    /// How many are holding it now.
+    holders: usize,
+    /// Since when, while anyone is.
+    since: Option<Instant>,
+    /// How long it stood still before that.
+    total: Duration,
+}
+
+impl HeldTime {
+    fn at(&self, now: Instant) -> Duration {
+        self.total
+            + self
+                .since
+                .map_or(Duration::ZERO, |since| now.saturating_duration_since(since))
+    }
+}
+
+impl Clock {
+    /// Stop the clock until what this returns is dropped.
+    #[must_use = "the clock goes on as soon as the hold drops"]
+    pub fn hold(&self) -> Hold {
+        self.hold_at(Instant::now());
+        Hold(self.clone())
+    }
+
+    fn hold_at(&self, now: Instant) {
+        {
+            let mut held = lock(&self.0.held);
+            held.holders += 1;
+            held.since.get_or_insert(now);
+        }
+        self.0.wakes.ring();
+    }
+
+    fn release_at(&self, now: Instant) {
+        {
+            let mut held = lock(&self.0.held);
+            held.holders = held.holders.saturating_sub(1);
+            if held.holders == 0 {
+                held.total = held.at(now);
+                held.since = None;
+            }
+        }
+        self.0.wakes.ring();
+    }
+
+    /// How long it has stood still in all, and whether it does now.
+    fn held(&self, now: Instant) -> (Duration, bool) {
+        let held = lock(&self.0.held);
+        (held.at(now), held.since.is_some())
+    }
+}
+
+/// A stop of a [`Clock`], for as long as this lives.
+pub struct Hold(Clock);
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        self.0.release_at(Instant::now());
+    }
+}
+
+/// What one request may take: its time by the connection's clock, and no
+/// longer than the turn it belongs to.
 pub struct Budget<'a> {
     time: Duration,
+    clock: &'a Clock,
     cancel: &'a CancelToken,
     started: Instant,
+    /// How long the clock had stood still before.
+    held: Duration,
 }
 
 impl<'a> Budget<'a> {
-    pub fn new(time: Duration, cancel: &'a CancelToken) -> Self {
+    pub fn new(time: Duration, clock: &'a Clock, cancel: &'a CancelToken) -> Self {
+        let started = Instant::now();
         Self {
             time,
+            clock,
             cancel,
-            started: Instant::now(),
+            started,
+            held: clock.held(started).0,
         }
     }
 
     /// What is left of it.
     #[must_use]
     pub fn left(&self) -> Duration {
-        self.time.saturating_sub(self.started.elapsed())
+        self.left_at(Instant::now()).0
+    }
+
+    /// When to look at it again if nothing happens before: once it is
+    /// spent, and never while its clock stands still.
+    #[must_use]
+    pub fn runs_out_in(&self) -> Option<Duration> {
+        let (left, still) = self.left_at(Instant::now());
+        (!still).then_some(left)
+    }
+
+    /// Wake `waker` when its clock stops or goes on, until the guard drops.
+    #[must_use = "the waker is disarmed as soon as the guard drops"]
+    pub fn on_clock(&self, waker: &Waker) -> Armed {
+        self.clock.0.wakes.arm(waker)
+    }
+
+    fn left_at(&self, now: Instant) -> (Duration, bool) {
+        let (held, still) = self.clock.held(now);
+        let spent = now
+            .saturating_duration_since(self.started)
+            .saturating_sub(held.saturating_sub(self.held));
+        (self.time.saturating_sub(spent), still)
     }
 
     /// Has it been given up, by the user or by the clock?
@@ -57,7 +164,9 @@ impl<'a> Budget<'a> {
 
     /// Wait for what `slot` brings.
     pub fn wait<T>(&self, slot: &Slot<T>) -> Result<T, TransportError> {
-        let _cancelled = self.cancel.wake_on_cancel(&slot.bell.waker());
+        let waker = slot.bell.waker();
+        let _cancelled = self.cancel.wake_on_cancel(&waker);
+        let _clock = self.on_clock(&waker);
         loop {
             if self.cancel.is_cancelled() {
                 return Err(TransportError::Cancelled);
@@ -71,11 +180,10 @@ impl<'a> Budget<'a> {
                     ));
                 }
             }
-            let left = self.left();
-            if left.is_zero() {
+            if self.left().is_zero() {
                 return Err(TransportError::Timeout);
             }
-            slot.bell.wait(Some(left));
+            slot.bell.wait(self.runs_out_in());
         }
     }
 
@@ -106,6 +214,25 @@ pub struct Slot<T> {
 pub struct Reply<T> {
     way: Option<mpsc::Sender<T>>,
     bell: Bell,
+}
+
+impl<T> Slot<T> {
+    /// Wait for what it brings with no budget — the user is being asked —
+    /// and no longer than the turn lasts. `None` when nothing is coming.
+    pub fn wait(&self, cancel: &CancelToken) -> Result<Option<T>, TransportError> {
+        let _cancelled = cancel.wake_on_cancel(&self.bell.waker());
+        loop {
+            if cancel.is_cancelled() {
+                return Err(TransportError::Cancelled);
+            }
+            match self.brought.try_recv() {
+                Ok(value) => return Ok(Some(value)),
+                Err(mpsc::TryRecvError::Empty) => {}
+                Err(mpsc::TryRecvError::Disconnected) => return Ok(None),
+            }
+            self.bell.wait(None);
+        }
+    }
 }
 
 /// A slot and the way to it.
@@ -246,10 +373,29 @@ mod tests {
     const LONG: Duration = Duration::from_secs(60);
 
     fn wait_for(slot: &Slot<Answer>, time: Duration) -> Answer {
-        Budget::new(time, &CancelToken::new()).wait(slot)?
+        Budget::new(time, &Clock::default(), &CancelToken::new()).wait(slot)?
     }
 
     // ===== the answers =====
+
+    /// A wait looks at its budget again when it is spent, and not at all
+    /// while the clock stands still: a question can be up all day.
+    #[test]
+    fn a_budget_runs_out_only_while_its_clock_goes() {
+        let (clock, cancel) = (Clock::default(), CancelToken::new());
+        let budget = Budget::new(Duration::from_secs(60), &clock, &cancel);
+        assert!(
+            budget
+                .runs_out_in()
+                .is_some_and(|left| left <= Duration::from_secs(60))
+        );
+        let hold = clock.hold();
+        assert!(clock.held(Instant::now()).1);
+        assert_eq!(budget.runs_out_in(), None);
+        drop(hold);
+        assert!(!clock.held(Instant::now()).1);
+        assert!(budget.runs_out_in().is_some());
+    }
 
     #[test]
     fn each_request_gets_its_own_answer_in_any_order() {
@@ -325,25 +471,107 @@ mod tests {
         let cancel = CancelToken::new();
         let (_reply, slot) = slot::<()>();
         let canceller = cancel.clone();
+        let clock = Clock::default();
+        let _still = clock.hold();
         let thread = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(20));
             canceller.cancel();
         });
-        let given_up = Budget::new(LONG, &cancel).wait(&slot);
+        let given_up = Budget::new(LONG, &clock, &cancel).wait(&slot);
         assert_eq!(given_up, Err(TransportError::Cancelled));
         thread.join().expect("the canceller");
     }
 
     #[test]
     fn a_pause_needs_room_after_it() {
-        let cancel = CancelToken::new();
-        let budget = Budget::new(Duration::from_millis(50), &cancel);
+        let (clock, cancel) = (Clock::default(), CancelToken::new());
+        let budget = Budget::new(Duration::from_millis(50), &clock, &cancel);
         assert_eq!(budget.pause(Duration::from_millis(1)), Ok(true));
         assert_eq!(budget.pause(LONG), Ok(false));
         cancel.cancel();
         assert_eq!(
-            Budget::new(LONG, &cancel).pause(Duration::from_millis(1)),
+            Budget::new(LONG, &clock, &cancel).pause(Duration::from_millis(1)),
             Err(TransportError::Cancelled)
         );
+    }
+
+    /// The wait for the user, which has no budget: it ends with what they
+    /// say, with nothing if nobody can say anything any more, or with the
+    /// turn.
+    #[test]
+    fn a_wait_for_the_user_ends_with_their_word_or_the_turn() {
+        let cancel = CancelToken::new();
+        let (reply, answered) = slot();
+        let thread = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            reply.give(7);
+        });
+        assert_eq!(answered.wait(&cancel), Ok(Some(7)));
+        thread.join().expect("the answer");
+
+        let (reply, left_alone) = slot::<()>();
+        drop(reply);
+        assert_eq!(left_alone.wait(&cancel), Ok(None));
+
+        let (_reply, open) = slot::<()>();
+        let canceller = cancel.clone();
+        let thread = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            canceller.cancel();
+        });
+        assert_eq!(open.wait(&cancel), Err(TransportError::Cancelled));
+        thread.join().expect("the canceller");
+    }
+
+    // ===== the clock =====
+
+    /// Time by a clock that is told what time it is.
+    #[test]
+    fn a_budget_stands_still_while_the_user_is_asked() {
+        let (clock, cancel) = (Clock::default(), CancelToken::new());
+        let budget = Budget::new(Duration::from_secs(10), &clock, &cancel);
+        let at = |seconds| budget.started + Duration::from_secs(seconds);
+        let left = |seconds| budget.left_at(at(seconds)).0.as_secs();
+        assert_eq!(left(4), 6);
+        clock.hold_at(at(4));
+        assert_eq!(left(100), 6);
+        // Two questions at once: it goes on once both are answered.
+        clock.hold_at(at(100));
+        clock.release_at(at(200));
+        assert_eq!(left(300), 6);
+        clock.release_at(at(300));
+        assert_eq!(left(303), 3);
+        assert_eq!(left(400), 0);
+    }
+
+    /// What was held before a request began is no time of its own.
+    #[test]
+    fn a_budget_begins_with_all_its_time() {
+        let (clock, cancel) = (Clock::default(), CancelToken::new());
+        let now = Instant::now();
+        clock.hold_at(now - Duration::from_secs(30));
+        clock.release_at(now - Duration::from_secs(10));
+        let budget = Budget::new(Duration::from_secs(10), &clock, &cancel);
+        let later = budget.started + Duration::from_secs(4);
+        assert_eq!(budget.left_at(later).0, Duration::from_secs(6));
+    }
+
+    /// The wait itself: far past its time while the clock stands still, and
+    /// over soon after it goes on.
+    #[test]
+    fn a_wait_outlasts_its_time_while_the_clock_is_held() {
+        let (clock, cancel) = (Clock::default(), CancelToken::new());
+        let hold = clock.hold();
+        let (reply, slot) = slot();
+        let thread = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            reply.give(7);
+        });
+        let budget = Budget::new(Duration::from_millis(5), &clock, &cancel);
+        assert_eq!(budget.wait(&slot), Ok(7));
+        thread.join().expect("the answer");
+        drop(hold);
+        let (_reply, never) = super::slot::<()>();
+        assert_eq!(budget.wait(&never), Err(TransportError::Timeout));
     }
 }

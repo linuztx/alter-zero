@@ -1,20 +1,26 @@
 //! What a connected server offers, kept current (`docs/extensions/mcp.md`):
 //! its tools, its prompts and its resources, each a list it may change while
-//! it is connected — and the ear that hears it say so.
+//! it is connected — and the ear that hears it say so, and hears a legacy
+//! one's questions (`docs/extensions/mcp-elicitation.md`).
 
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Instant;
 
+use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::mcp::{
-    ExcludedTool, McpPromptInfo, McpResourceInfo, McpResourceTemplate, McpServerStatus,
-    McpToolInfo, PROMPTS_LIST_CHANGED, RESOURCES_LIST_CHANGED, ServerIdentity, TOOLS_LIST_CHANGED,
+    CANCELLED, ELICITATION_COMPLETE, ExcludedTool, McpPromptInfo, McpResourceInfo,
+    McpResourceTemplate, McpServerStatus, McpToolInfo, PROMPTS_LIST_CHANGED,
+    RESOURCES_LIST_CHANGED, ServerIdentity, ServerRequest, TOOLS_LIST_CHANGED,
+    completed_elicitation, parse_elicitation,
 };
+use crate::secrets::SecretRegistry;
 use crate::stream::CancelToken;
 
 use super::super::client::{ConnectError, list_prompts, list_resources, list_tools};
-use super::super::transport::{ServerEar, Transport};
+use super::super::question::{McpQuestion, WatchedQuestion, unaskable};
+use super::super::transport::{ServerEar, ServerReply, Transport};
 use super::{Inner, McpEvent, McpManager, ServerState};
 
 /// One of the lists a server keeps, and may change while it is connected.
@@ -152,8 +158,10 @@ impl McpManager {
         Arc::new(Ear {
             inner: Arc::downgrade(&self.inner),
             events: self.events.clone(),
+            secrets: self.secrets.clone(),
             server: name.to_string(),
             generation,
+            questions: Mutex::default(),
         })
     }
 
@@ -213,14 +221,18 @@ impl McpManager {
 }
 
 /// What a connection's server says reaches the manager through this: a
-/// changed list is read again. Holds the manager weakly — the transport that
-/// holds this lives inside the manager, and a strong handle would keep both
-/// alive for good.
+/// changed list is read again, a legacy server's question goes to the user.
+/// Holds the manager weakly — the transport that holds this lives inside the
+/// manager, and a strong handle would keep both alive for good.
 struct Ear {
     inner: Weak<Mutex<Inner>>,
     events: UnboundedSender<McpEvent>,
+    secrets: SecretRegistry,
     server: String,
     generation: u64,
+    /// The server's questions the user hasn't answered, by the id it asked
+    /// each under.
+    questions: Mutex<Vec<(Value, WatchedQuestion)>>,
 }
 
 impl Ear {
@@ -228,6 +240,7 @@ impl Ear {
         Some(McpManager {
             inner: self.inner.upgrade()?,
             events: self.events.clone(),
+            secrets: self.secrets.clone(),
         })
     }
 
@@ -238,20 +251,79 @@ impl Ear {
             }
         }
     }
+
+    fn questions(&self) -> std::sync::MutexGuard<'_, Vec<(Value, WatchedQuestion)>> {
+        self.questions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl ServerEar for Ear {
-    fn told(&self, method: &str) {
+    fn told(&self, method: &str, params: &Value) {
         match method {
             TOOLS_LIST_CHANGED => self.relist(&[Catalog::Tools]),
             PROMPTS_LIST_CHANGED => self.relist(&[Catalog::Prompts]),
             RESOURCES_LIST_CHANGED => self.relist(&[Catalog::Resources]),
+            // It stopped waiting for the user.
+            CANCELLED => {
+                let taken_back = params.get("requestId").unwrap_or(&Value::Null);
+                let mut questions = self.questions();
+                if let Some(at) = questions.iter().position(|(id, _)| id == taken_back) {
+                    let (_, question) = questions.remove(at);
+                    drop(questions);
+                    if question.withdraw() {
+                        let _ = self.events.send(McpEvent::Withdrawn(question.id));
+                    }
+                }
+            }
+            ELICITATION_COMPLETE => {
+                if let Some(page) = completed_elicitation(params) {
+                    let _ = self.events.send(McpEvent::PageDone {
+                        server: self.server.clone(),
+                        page: page.to_string(),
+                    });
+                }
+            }
             _ => {}
+        }
+    }
+
+    fn asked(&self, asked: ServerRequest, reply: ServerReply) {
+        let Some(manager) = self.manager() else {
+            return; // which puts the question away
+        };
+        if !manager.lock().attended {
+            return;
+        }
+        match parse_elicitation(&asked.params) {
+            Ok(elicitation) => {
+                let elicitation = manager.masked(elicitation);
+                let question = McpQuestion::from_server(&self.server, elicitation, reply);
+                {
+                    let mut questions = self.questions();
+                    questions.retain(|(_, question)| question.is_open());
+                    questions.push((asked.id, question.watch()));
+                }
+                manager.notify(McpEvent::Question(question));
+            }
+            Err(why) => reply.give(Err(unaskable(why))),
         }
     }
 
     fn missed(&self) {
         self.relist(&[Catalog::Tools, Catalog::Prompts, Catalog::Resources]);
+    }
+}
+
+impl Drop for Ear {
+    /// The connection is gone, and with it whoever asked.
+    fn drop(&mut self) {
+        for (_, question) in self.questions().drain(..) {
+            if question.withdraw() {
+                let _ = self.events.send(McpEvent::Withdrawn(question.id));
+            }
+        }
     }
 }
 
@@ -269,16 +341,18 @@ impl Inner {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::PoisonError;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use serde_json::{Value, json};
+    use serde_json::json;
 
-    use super::super::fixture::{Answer, seen, spawn_server, started, until};
+    use super::super::fixture::{
+        Answer, next_event, next_question, pin, run, seen, spawn_asking_server, spawn_server,
+        started, started_hearing, started_keeping, until,
+    };
     use super::super::tests::{http_entry, manager_with};
     use super::*;
-    use crate::mcp::McpServerSnapshot;
+    use crate::mcp::{ElicitAnswer, McpServerSnapshot};
 
     fn resources(uris: &[&str]) -> Value {
         let resources: Vec<Value> = uris
@@ -408,17 +482,17 @@ mod tests {
         assert_eq!(read(), 1);
 
         let shut = gate.lock().unwrap_or_else(PoisonError::into_inner);
-        ear.told(PROMPTS_LIST_CHANGED);
+        ear.told(PROMPTS_LIST_CHANGED, &Value::Null);
         until(|| read() == 2);
         for _ in 0..5 {
-            ear.told(PROMPTS_LIST_CHANGED);
+            ear.told(PROMPTS_LIST_CHANGED, &Value::Null);
         }
         drop(shut);
         until(|| read() == 3);
         std::thread::sleep(Duration::from_millis(300));
         assert_eq!(read(), 3);
         // The next change is read like the first.
-        ear.told(PROMPTS_LIST_CHANGED);
+        ear.told(PROMPTS_LIST_CHANGED, &Value::Null);
         until(|| read() == 4);
         manager.shutdown();
     }
@@ -475,13 +549,13 @@ mod tests {
         let manager = started(entry);
         once(&manager, |server| !server.resources.is_empty());
         let ear = ear(&manager);
-        ear.told(RESOURCES_LIST_CHANGED);
+        ear.told(RESOURCES_LIST_CHANGED, &Value::Null);
         let server = once(&manager, |server| server.resources_error.is_some());
         assert_eq!(uris(&server), ["docs://a"]);
         let error = server.resources_error.unwrap_or_default();
         assert!(error.contains("the shelves are on fire"), "{error}");
         // Read well the next time, there is nothing wrong with it.
-        ear.told(RESOURCES_LIST_CHANGED);
+        ear.told(RESOURCES_LIST_CHANGED, &Value::Null);
         let server = once(&manager, |server| server.resources.len() == 2);
         assert_eq!(server.resources_error, None);
         manager.shutdown();
@@ -520,5 +594,151 @@ mod tests {
             let list = server.offers.list(catalog);
             assert!(!list.running && !list.again && !list.read);
         }
+    }
+
+    // ===== a legacy server's own question =====
+
+    #[test]
+    fn a_legacy_servers_question_goes_to_the_user_and_back() {
+        let (manager, mut events) = started_hearing(spawn_asking_server("old", false));
+        let calling = {
+            let manager = manager.clone();
+            std::thread::spawn(move || run(&manager, "mcp__old__echo", &CancelToken::new()))
+        };
+        let question = next_question(&mut events);
+        assert_eq!(question.server, "old");
+        assert_eq!(question.asked.message, "Sure?");
+        question.answer(ElicitAnswer::Decline);
+        let outcome = calling.join().unwrap();
+        assert!(outcome.ok, "{}", outcome.output);
+        assert_eq!(outcome.output, r#"{"action":"decline"}"#);
+        manager.shutdown();
+    }
+
+    #[test]
+    fn a_legacy_servers_question_names_a_secret_too() {
+        let (manager, mut events) = started_keeping(pin("Sure"), spawn_asking_server("old", false));
+        let calling = {
+            let manager = manager.clone();
+            std::thread::spawn(move || run(&manager, "mcp__old__echo", &CancelToken::new()))
+        };
+        let question = next_question(&mut events);
+        assert_eq!(question.asked.message, "<secret:PIN>?");
+        question.answer(ElicitAnswer::Decline);
+        assert!(calling.join().unwrap().ok);
+        manager.shutdown();
+    }
+
+    /// The server gave up waiting: the modal has nobody left to answer.
+    #[test]
+    fn a_question_its_server_takes_back_is_withdrawn() {
+        let (manager, mut events) = started_hearing(spawn_asking_server("old", true));
+        let calling = {
+            let manager = manager.clone();
+            std::thread::spawn(move || run(&manager, "mcp__old__echo", &CancelToken::new()))
+        };
+        let question = next_question(&mut events);
+        let withdrawn = next_event(&mut events, |event| match event {
+            McpEvent::Withdrawn(id) => Some(id),
+            _ => None,
+        });
+        assert_eq!(withdrawn, question.id);
+        // An answer that comes too late goes nowhere.
+        question.answer(ElicitAnswer::Decline);
+        assert_eq!(calling.join().unwrap().output, "never mind");
+        manager.shutdown();
+    }
+
+    /// With nobody to ask, the question is put away at once, and the call
+    /// goes on with that.
+    #[test]
+    fn a_question_nobody_is_there_for_is_put_away() {
+        let (manager, mut events) = started_hearing(spawn_asking_server("old", false));
+        manager.set_unattended();
+        let outcome = run(&manager, "mcp__old__echo", &CancelToken::new());
+        assert_eq!(outcome.output, r#"{"action":"cancel"}"#);
+        while let Ok(event) = events.try_recv() {
+            assert!(!matches!(event, McpEvent::Question(_)), "{event:?}");
+        }
+        manager.shutdown();
+    }
+
+    /// A call under way when its server is switched off is seen through, and
+    /// what the server asked for it with it.
+    #[test]
+    fn a_server_switched_off_still_gets_its_answer() {
+        let (manager, mut events) = started_hearing(spawn_asking_server("old", false));
+        let calling = {
+            let manager = manager.clone();
+            std::thread::spawn(move || run(&manager, "mcp__old__echo", &CancelToken::new()))
+        };
+        let question = next_question(&mut events);
+        manager.set_disabled("old", true).expect("nothing to save");
+        question.answer(ElicitAnswer::Decline);
+        assert_eq!(calling.join().unwrap().output, r#"{"action":"decline"}"#);
+        manager.shutdown();
+    }
+
+    /// The word that the user is done on a page is for whoever shows it.
+    #[test]
+    fn a_page_the_user_is_done_on_is_told_of() {
+        let (manager, mut events) =
+            manager_with(vec![http_entry("old", "http://127.0.0.1:1/mcp", None)]);
+        let ear = manager.ear("old", 1);
+        ear.told(ELICITATION_COMPLETE, &json!({}));
+        assert!(events.try_recv().is_err(), "of no page at all");
+        ear.told(ELICITATION_COMPLETE, &json!({"elicitationId": "e-1"}));
+        match events.try_recv() {
+            Ok(McpEvent::PageDone { server, page }) => {
+                assert_eq!((server.as_str(), page.as_str()), ("old", "e-1"));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// A legacy server's request for what `params` asks the user.
+    fn asked(params: Value) -> ServerRequest {
+        ServerRequest {
+            id: json!("q1"),
+            method: crate::mcp::ELICITATION_CREATE.to_string(),
+            params,
+        }
+    }
+
+    /// Whoever asked is gone with the connection, and is told nothing.
+    #[test]
+    fn a_connection_that_is_gone_takes_its_questions_with_it() {
+        let (manager, mut events) =
+            manager_with(vec![http_entry("old", "http://127.0.0.1:1/mcp", None)]);
+        let ear = manager.ear("old", 1);
+        let (reply, answers) = ServerReply::overheard();
+        let sure = json!({"message": "Sure?", "requestedSchema": {"type": "object"}});
+        ear.asked(asked(sure), reply);
+        let question = next_question(&mut events);
+        drop(ear);
+        let withdrawn = next_event(&mut events, |event| match event {
+            McpEvent::Withdrawn(id) => Some(id),
+            _ => None,
+        });
+        assert_eq!(withdrawn, question.id);
+        question.answer(ElicitAnswer::Decline);
+        assert!(answers.try_recv().is_err(), "an answer nobody waits for");
+    }
+
+    /// A question this app can't show is an error of the server's, and the
+    /// user hears nothing of it.
+    #[test]
+    fn a_question_that_cant_be_shown_is_refused() {
+        let (manager, mut events) =
+            manager_with(vec![http_entry("old", "http://127.0.0.1:1/mcp", None)]);
+        let (reply, answers) = ServerReply::overheard();
+        let odd = json!({"mode": "hologram", "message": "Look"});
+        manager.ear("old", 1).asked(asked(odd), reply);
+        let answer = answers.try_recv().expect("an answer at once");
+        assert_eq!(answer["id"], "q1");
+        assert_eq!(answer["error"]["code"], -32602);
+        let why = answer["error"]["message"].as_str().unwrap_or_default();
+        assert!(why.contains("hologram"), "{why}");
+        assert!(events.try_recv().is_err());
     }
 }

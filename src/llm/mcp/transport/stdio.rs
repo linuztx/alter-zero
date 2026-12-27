@@ -16,7 +16,7 @@ use serde_json::Value;
 use crate::mcp::{notification, request, with_meta};
 use crate::subprocess::{self, ShellChild, ShellStdio};
 
-use super::super::waiting::Budget;
+use super::super::waiting::{Budget, Clock};
 use super::{
     Inbox, MAX_MESSAGE_BYTES, ServerEar, TransportError, cancellation, lossy_text, too_large,
 };
@@ -73,11 +73,15 @@ impl Line {
     }
 
     /// One line the server wrote.
-    fn read(&self, message: String) {
-        let legacy = self.legacy.load(Ordering::Relaxed);
-        self.inbox.take(message, legacy, |answer| {
-            self.send(&answer);
-        });
+    fn read(self: &Arc<Self>, message: String) {
+        let line = Arc::clone(self);
+        self.inbox.take(
+            message,
+            self.legacy.load(Ordering::Relaxed),
+            move |answer| {
+                line.send(&answer);
+            },
+        );
     }
 }
 
@@ -146,6 +150,10 @@ impl StdioTransport {
             modern: None,
             line,
         })
+    }
+
+    pub(super) fn clock(&self) -> &Clock {
+        &self.line.inbox.clock
     }
 
     pub(super) fn set_modern(&mut self, version: &str) {
@@ -323,7 +331,7 @@ fn write_messages(mut stdin: impl Write + Send + 'static) -> mpsc::Sender<Vec<u8
 }
 
 /// Read the server's stdout to its end, whether or not a request waits.
-fn read_messages(mut stdout: impl BufRead, line: &Line) {
+fn read_messages(mut stdout: impl BufRead, line: &Arc<Line>) {
     loop {
         match read_line_capped(&mut stdout, MAX_MESSAGE_BYTES) {
             Ok(Some(message)) => line.read(message),

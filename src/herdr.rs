@@ -281,7 +281,7 @@ pub fn activity(app: &App) -> Activity {
 
 /// What the session waits on, its message in one line: a permission
 /// prompt's [`permission_message`], a question modal's
-/// [`question_message`], the startup review's page ([`review_message`]) —
+/// [`question_message`], what an MCP server asks, the startup review's page ([`review_message`]) —
 /// nothing it asks about runs until it is answered — else the
 /// open-elsewhere notice's title: a conversation shown read-only does
 /// nothing until the user retries, forks or leaves
@@ -297,6 +297,11 @@ fn waiting_on(app: &App) -> Option<Waiting> {
     }
     if let Some(prompt) = app.ask() {
         let message = question_message(&prompt.request.questions);
+        return Some(waits(&message, Some(Need::Question)));
+    }
+    if let Some(prompt) = app.elicit() {
+        let question = &prompt.question;
+        let message = format!("{} asks: {}", question.server, question.asked.message);
         return Some(waits(&message, Some(Need::Question)));
     }
     if let Some(page) = app
@@ -1439,6 +1444,20 @@ mod tests {
         let mut app = App::new();
         app.open_ask(ask(&["First?", "Second?", "Third?"]));
         assert_eq!(waiting(&app).as_deref(), Some("Question: First? (+2 more)"));
+    }
+
+    #[test]
+    fn what_an_mcp_server_asks_is_what_the_session_waits_on() {
+        let asked = serde_json::json!({"message": "Delete the project\nfor good?"});
+        let asked = crate::mcp::parse_elicitation(&asked).expect("it can be asked");
+        let mut app = App::new();
+        app.begin_stream();
+        app.open_elicit(crate::llm::mcp::McpQuestion::asked_by("docs", asked));
+        assert_eq!(
+            waiting(&app).as_deref(),
+            Some("docs asks: Delete the project for good?")
+        );
+        assert_eq!(need(&app), Some(Need::Question));
     }
 
     #[test]

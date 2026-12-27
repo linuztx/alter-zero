@@ -18,6 +18,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::agents::{AgentRun, AgentStatus};
 use crate::ask::AskRequest;
 use crate::file_search::{FileMatch, at_token};
+use crate::llm::mcp::McpQuestion;
 use crate::llm::{ModelEntry, ReasoningSupport, ServiceTier, SpeedState, ThinkingMode};
 use crate::permission::{PermissionDecision, PermissionKind, PermissionMode, PermissionRequest};
 use crate::session::SessionSummary;
@@ -40,6 +41,7 @@ mod discord;
 mod donate;
 mod drafts;
 mod effort;
+mod elicit;
 mod export;
 mod file_picker;
 mod goal;
@@ -107,6 +109,7 @@ pub use self::discord::{DISCORD_COPIED_NOTICE, DISCORD_INVITE, DiscordPage};
 pub use self::donate::{DONATION_ADDRESSES, DonatePicker, DonationAddress};
 pub use self::drafts::{ArgField, ArgsScanner, ToolDraft, ToolDrafts, previewed_display};
 pub use self::effort::{EffortPicker, EffortStop};
+pub use self::elicit::{ElicitDraft, ElicitPrompt, ElicitRow};
 pub use self::export::{EXPORT_EMPTY_NOTICE, ExportPicker, ExportTarget, export_file_name};
 pub use self::file_picker::FileSearch;
 pub use self::goal::GoalPage;
@@ -1143,6 +1146,11 @@ pub struct App {
     /// no tool thread parks forever — see
     /// [`take_abandoned_asks`](Self::take_abandoned_asks).
     abandoned_asks: Vec<String>,
+    /// What an MCP server asks the user (`docs/extensions/mcp-elicitation.md`), the
+    /// third of the modals. Read through [`elicit`](Self::elicit).
+    elicit: Option<ElicitPrompt>,
+    /// Server questions that came while a modal was open, oldest first.
+    pending_elicits: VecDeque<McpQuestion>,
     /// Requests that arrived while one was already open (two agents asking at
     /// once), oldest first — each opens as the one before it resolves.
     pending_permissions: VecDeque<PermissionRequest>,
@@ -1173,9 +1181,10 @@ impl App {
     }
 
     /// Is an **inline modal** open — a tool-permission prompt
-    /// ([`permission`](Self::permission)) or an `AskUserQuestion` call
-    /// ([`ask`](Self::ask))? The two queue behind each other, so at most one
-    /// ever is.
+    /// ([`permission`](Self::permission)), an `AskUserQuestion` call
+    /// ([`ask`](Self::ask)) or an MCP server's question
+    /// ([`elicit`](Self::elicit))? They queue behind each other, so at most
+    /// one ever is.
     ///
     /// One definition of "a thread is parked on the user", because three
     /// places have to agree on it: [`on_key`](Self::on_key) routes the modal
@@ -1188,7 +1197,7 @@ impl App {
     /// exists to prevent.
     #[must_use]
     pub const fn modal_open(&self) -> bool {
-        self.permission.is_some() || self.ask.is_some()
+        self.permission.is_some() || self.ask.is_some() || self.elicit.is_some()
     }
 
     /// The [`history`](Self::history) mutation generation: unchanged by
@@ -1628,6 +1637,7 @@ impl App {
         // queue go the same way (docs/tools/ask.md).
         self.discard_permissions();
         self.discard_asks();
+        self.discard_elicits();
     }
 }
 

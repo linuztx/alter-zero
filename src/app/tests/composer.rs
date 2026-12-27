@@ -1007,6 +1007,11 @@ fn pages_without_a_field() -> Vec<(&'static str, OpenPage)> {
                 }],
             });
         }),
+        ("a server's question", |app| {
+            let sure = serde_json::json!({"message": "Sure?"});
+            let asked = crate::mcp::parse_elicitation(&sure).expect("it can be asked");
+            app.open_elicit(crate::llm::mcp::McpQuestion::asked_by("docs", asked));
+        }),
         ("the startup review", |app| {
             app.open_config_review(vec![ReviewPage::new(
                 ReviewKind::Hooks,

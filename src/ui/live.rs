@@ -791,10 +791,16 @@ pub fn render_live_with_preview(
 ) {
     // The `AskUserQuestion` modal replaces the whole live region — the
     // streaming strip included, since the turn is blocked on the answers.
-    // Checked first: the two modals queue behind each other, so at most one
-    // is ever open. See `docs/tools/ask.md`.
+    // Checked first: the modals queue behind each other, so at most one is
+    // ever open. See `docs/tools/ask.md`.
     if app.ask().is_some() {
         render_ask(area, buf, app);
+        return;
+    }
+    // So does what an MCP server asks, whose call waits for it. See
+    // `docs/extensions/mcp-elicitation.md`.
+    if app.elicit().is_some() {
+        render_elicit(area, buf, app);
         return;
     }
     // A pending tool-permission request replaces the whole live region — the

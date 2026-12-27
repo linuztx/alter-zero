@@ -29,8 +29,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use alter_zero::llm::mcp::{ServerEar, StdioTransport, Transport};
+use alter_zero::llm::mcp::{ServerEar, ServerReply, StdioTransport, Transport};
 use alter_zero::llm::tools::{TOOL_OUTPUT_MAX_BYTES, truncate_output};
+use alter_zero::mcp::ServerRequest;
 use alter_zero::stream::CancelToken;
 
 /// A `/proc/self/status` field in KiB — `None` without `/proc`.
@@ -87,7 +88,8 @@ fn write_answer(path: &Path, id: u64, text_bytes: usize) -> usize {
 struct NoEar;
 
 impl ServerEar for NoEar {
-    fn told(&self, _method: &str) {}
+    fn told(&self, _method: &str, _params: &serde_json::Value) {}
+    fn asked(&self, _asked: ServerRequest, _reply: ServerReply) {}
     fn missed(&self) {}
 }
 
@@ -133,7 +135,7 @@ fn a_large_tool_result_costs_one_parse_of_itself() {
     let server = StdioTransport::spawn("sh", &args, &BTreeMap::new(), None, None).expect("spawn");
     let transport = Transport::Stdio(server);
     // The ear the manager lends every connected server: from here the reader
-    // thread checks each line it reads for a notification.
+    // thread checks each line it reads for a notification or a question.
     transport.listen(Arc::new(NoEar), None);
 
     // The first call warms the path — its threads, their arenas, the parse —

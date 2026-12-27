@@ -502,7 +502,13 @@ impl<'t> Session<'t> {
         let (mcp_tx, mcp_rx) = tokio::sync::mpsc::unbounded_channel();
         let (sources, mcp_revision) =
             super::mcp::load_mcp_sources(&cwd, &project, &trust, &plugins, &startup_providers.0);
-        let mcp_manager = alter_zero::llm::mcp::McpManager::new(mcp_tx, sources);
+        let mcp_manager =
+            alter_zero::llm::mcp::McpManager::new(mcp_tx, sources).with_secrets(secrets.clone());
+        // Nobody is there to answer what a server asks in a headless run
+        // either: it hears so at once (docs/extensions/mcp-elicitation.md).
+        if headless {
+            mcp_manager.set_unattended();
+        }
         if settings.mcp {
             mcp_manager.start_connections();
         } else {

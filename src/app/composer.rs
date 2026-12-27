@@ -106,6 +106,8 @@ impl App {
         // In the order [`on_key`](App::on_key) asks who has the keys.
         if self.ask.is_some() {
             self.paste_into_ask(pasted);
+        } else if self.elicit.is_some() {
+            self.paste_into_elicit(pasted);
         } else if self.permission.is_some() {
             self.paste_into_amend(pasted);
         } else if self.config_review.is_some() || self.open_elsewhere.is_some() {
@@ -256,6 +258,25 @@ impl App {
         self.mask_typed(text)
     }
 
+    /// Give a modal the composer's place, handing back the draft it held. The
+    /// bands that hang off the box go (the `/model` picker's rule) — and so
+    /// do the footer's ↓ selections, which the modal paints over: a highlight
+    /// left lit is one the user can neither see nor clear (the modal routes
+    /// above its key handler) and that comes back armed at the close, where
+    /// the next Enter opens the manager band instead of doing what they
+    /// meant.
+    pub(super) fn make_room_for_modal(&mut self) -> SavedDraft {
+        self.shortcuts_open = false;
+        self.command_menu = None;
+        self.file_search = None;
+        self.skill_picker = None;
+        self.history_search = None;
+        self.backtrack = Backtrack::default();
+        self.background_focus = false;
+        self.agent_selection = None;
+        self.set_draft_aside()
+    }
+
     /// Empty the box for a modal's own field, handing back the draft it held
     /// for [`put_draft_back`](App::put_draft_back).
     pub(super) fn set_draft_aside(&mut self) -> SavedDraft {
@@ -295,10 +316,11 @@ impl App {
 
     /// The draft an open modal keeps, if one is open.
     fn draft_aside(&mut self) -> Option<&mut SavedDraft> {
-        match (&mut self.permission, &mut self.ask) {
-            (Some(prompt), _) => Some(&mut prompt.saved),
-            (None, Some(prompt)) => Some(&mut prompt.saved),
-            (None, None) => None,
+        match (&mut self.permission, &mut self.ask, &mut self.elicit) {
+            (Some(prompt), ..) => Some(&mut prompt.saved),
+            (None, Some(prompt), _) => Some(&mut prompt.saved),
+            (None, None, Some(prompt)) => Some(&mut prompt.saved),
+            (None, None, None) => None,
         }
     }
 

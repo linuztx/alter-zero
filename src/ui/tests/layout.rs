@@ -556,7 +556,7 @@ fn every_search_line_keeps_the_end_of_a_long_query_at_its_caret() {
 /// Every field the app takes text in, empty, on the page it belongs to. A
 /// new one joins this list.
 fn empty_fields() -> Vec<(&'static str, App)> {
-    use super::{ask_view, login_view, mcp_view, permission_view, secrets_view};
+    use super::{ask_view, elicit_view, login_view, mcp_view, permission_view, secrets_view};
     use crate::app::{GoalPage, PluginsPage, TokenAsk};
     use crate::permission::PermissionKind;
     use KeyCode::{Char, Enter, Tab};
@@ -649,6 +649,14 @@ fn empty_fields() -> Vec<(&'static str, App)> {
         ),
         ("an answer", asked(ask_view::coffee_question(), '4')),
         ("a note", asked(ask_view::preview_question(), 'n')),
+        (
+            "a server's field",
+            elicit_view::asking(&elicit_view::name_form()),
+        ),
+        (
+            "one of a server's fields",
+            elicit_view::asking(&elicit_view::ticket()),
+        ),
         ("feedback", press(permission_view::app_with(write), &[Tab])),
     ]
 }

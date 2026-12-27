@@ -17,11 +17,13 @@ use crate::mcp::{
     CallOutcome, ExcludedTool, McpScope, McpServerConfig, McpServerEntry, McpServerSnapshot,
     McpServerStatus, McpToolInfo, ServerIdentity, parse_call_result,
 };
+use crate::secrets::SecretRegistry;
 use crate::stream::CancelToken;
 use crate::trust::{ServerParts, ServerReview, ServerTrust};
 
 use super::client::{ConnectError, connect_with_helper, list_tools};
 use super::oauth::{self, AuthProgress, EnteredClient};
+use super::question::McpQuestion;
 use super::transport::{Transport, TransportError};
 use crate::llm::tools::{ToolCallRequest, ToolOutcome};
 
@@ -33,7 +35,7 @@ mod requests;
 
 use self::catalogs::{Catalog, Offers};
 pub use self::prompts::PromptError;
-use self::requests::Unanswered;
+use self::requests::{Asker, Unanswered};
 
 /// What the manager reports on the loop's MCP channel.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +74,15 @@ pub enum McpEvent {
         server: String,
         request: oauth::ClientRequest,
     },
+    /// A server asks the user something in the middle of its work: the
+    /// question modal opens over it (`docs/extensions/mcp-elicitation.md`).
+    Question(McpQuestion),
+    /// Nobody waits for the answer to the question of this id any more — the
+    /// turn was stopped, the server took it back or is gone: its modal
+    /// closes, or it never opens.
+    Withdrawn(u64),
+    /// A legacy server says the user is done with the page it calls `page`.
+    PageDone { server: String, page: String },
 }
 
 /// Why the session is holding a project server back
@@ -271,6 +282,9 @@ struct Inner {
     /// a plugin's remote server may not have expanded into its URL or
     /// headers, kept for the plugin servers added later.
     protected_env: std::collections::BTreeSet<String>,
+    /// Is anyone there to answer what a server asks
+    /// ([`McpManager::set_unattended`])?
+    attended: bool,
 }
 
 impl Inner {
@@ -445,11 +459,31 @@ struct AuthFlow {
     cancel: CancelToken,
 }
 
+/// Who makes a request to a server.
+#[derive(Clone, Copy)]
+pub struct McpCaller<'a> {
+    /// The subagent, by its type; `None` for the lead. A question the server
+    /// asks on the way names it.
+    pub agent: Option<&'a str>,
+    /// The turn it is made in.
+    pub cancel: &'a CancelToken,
+}
+
+impl<'a> McpCaller<'a> {
+    #[must_use]
+    pub const fn new(agent: Option<&'a str>, cancel: &'a CancelToken) -> Self {
+        Self { agent, cancel }
+    }
+}
+
 /// The shared handle. Clones are cheap and all see the same state.
 #[derive(Clone)]
 pub struct McpManager {
     inner: Arc<Mutex<Inner>>,
     events: UnboundedSender<McpEvent>,
+    /// The user's secrets, taken out again of what a server says that is not
+    /// a call's result ([`with_secrets`](McpManager::with_secrets)).
+    secrets: SecretRegistry,
 }
 
 impl std::fmt::Debug for McpManager {
@@ -507,9 +541,20 @@ impl McpManager {
                 auth_flow: None,
                 next_auth_flow: 0,
                 protected_env: sources.protected_env,
+                attended: true,
             })),
             events,
+            secrets: SecretRegistry::default(),
         }
+    }
+
+    /// Never show the value of one of `secrets` where a server repeats it
+    /// in what it says between a call and its result, which is redacted by
+    /// whoever made the call (`docs/slash-commands/secrets.md`).
+    #[must_use]
+    pub fn with_secrets(mut self, secrets: SecretRegistry) -> Self {
+        self.secrets = secrets;
+        self
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -520,6 +565,13 @@ impl McpManager {
 
     fn notify(&self, event: McpEvent) {
         let _ = self.events.send(event);
+    }
+
+    /// Nobody is there to answer a server's questions — a `-p` run: each is
+    /// put away at once, and the model told so
+    /// (`docs/extensions/mcp-elicitation.md`).
+    pub fn set_unattended(&self) {
+        self.lock().attended = false;
     }
 
     /// The config parse problems, for the one red startup toast.
@@ -1517,7 +1569,7 @@ impl McpManager {
     /// (`docs/extensions/mcp.md`). Every failure is a recoverable red outcome; only a
     /// 401 additionally flips the server to needs-auth.
     #[must_use]
-    pub fn call_tool(&self, call: &ToolCallRequest, cancel: &CancelToken) -> ToolOutcome {
+    pub fn call_tool(&self, call: &ToolCallRequest, caller: &McpCaller<'_>) -> ToolOutcome {
         let found = {
             let inner = self.lock();
             if !inner.active {
@@ -1542,15 +1594,16 @@ impl McpManager {
             Err(_) if call.arguments.trim().is_empty() => Value::Object(Default::default()),
             Err(e) => return ToolOutcome::error(format!("invalid tool arguments: {e}")),
         };
-        let params =
-            |state: Option<&str>| crate::mcp::call_params_retrying(&tool, &arguments, state);
-        let result = self.converse(&server, &params, cancel, &mut |route, params| {
-            self.call_once(route, params, cancel)
+        let params = crate::mcp::call_params(&tool, &arguments);
+        let asker = Asker::new(caller.agent, &tool, caller.cancel);
+        let result = self.converse(&server, &params, &asker, &mut |route, params| {
+            self.call_once(route, params, caller.cancel)
         });
-        match result {
+        let outcome = match result {
             Ok(result) => call_result(parse_call_result(&result)),
             Err(unanswered) => ToolOutcome::error(unanswered.for_model(&server, "MCP tool call")),
-        }
+        };
+        asker.told(outcome)
     }
 
     /// One leg of a tool call. A `-32020 HeaderMismatch` is a server that
@@ -1876,6 +1929,11 @@ mod tests {
         (manager, rx)
     }
 
+    /// A call for the user's own turn.
+    fn run(manager: &McpManager, call: &ToolCallRequest, cancel: &CancelToken) -> ToolOutcome {
+        manager.call_tool(call, &McpCaller::new(None, cancel))
+    }
+
     pub(super) fn wait_connected(manager: &McpManager, name: &str) {
         for _ in 0..200 {
             let snapshot = manager.snapshot();
@@ -1921,7 +1979,7 @@ mod tests {
             name: "mcp__fix__echo".to_string(),
             arguments: r#"{"text":"hi"}"#.to_string(),
         };
-        let outcome = manager.call_tool(&call, &CancelToken::new());
+        let outcome = run(&manager, &call, &CancelToken::new());
         assert!(outcome.ok, "{}", outcome.output);
         assert_eq!(outcome.output, "echoed");
         manager.shutdown();
@@ -2489,9 +2547,7 @@ done"#,
         wait_connected(&manager, "rec");
         let slow = {
             let manager = manager.clone();
-            std::thread::spawn(move || {
-                manager.call_tool(&call("mcp__rec__slow"), &CancelToken::new())
-            })
+            std::thread::spawn(move || run(&manager, &call("mcp__rec__slow"), &CancelToken::new()))
         };
         let until = std::time::Instant::now() + Duration::from_secs(5);
         while !std::fs::read_to_string(&calls)
@@ -2510,7 +2566,7 @@ done"#,
             canceller.cancel();
         });
         let started = std::time::Instant::now();
-        let outcome = manager.call_tool(&call("mcp__rec__fast"), &cancel);
+        let outcome = run(&manager, &call("mcp__rec__fast"), &cancel);
         assert!(!outcome.ok);
         assert!(outcome.output.contains("cancelled"), "{}", outcome.output);
         assert!(
@@ -2537,7 +2593,7 @@ done"#,
         manager.start_connections();
         wait_connected(&manager, "crashy");
         while rx.try_recv().is_ok() {}
-        let outcome = manager.call_tool(&call("mcp__crashy__fast"), &CancelToken::new());
+        let outcome = run(&manager, &call("mcp__crashy__fast"), &CancelToken::new());
         assert!(!outcome.ok);
         assert!(outcome.output.contains("restart"), "{}", outcome.output);
         // The restart reconnects it.
@@ -2624,9 +2680,7 @@ done"#,
         wait_connected(&manager, "remote");
         let in_flight = {
             let manager = manager.clone();
-            std::thread::spawn(move || {
-                manager.call_tool(&call("mcp__remote__t"), &CancelToken::new())
-            })
+            std::thread::spawn(move || run(&manager, &call("mcp__remote__t"), &CancelToken::new()))
         };
         while calls.load(std::sync::atomic::Ordering::SeqCst) == 0 {
             std::thread::sleep(Duration::from_millis(10));
@@ -2933,7 +2987,7 @@ echo {name} >> '{marks}'"#,
             name: "mcp__gw__query".to_string(),
             arguments: r#"{"region":"eu-west1"}"#.to_string(),
         };
-        let outcome = manager.call_tool(&call, &CancelToken::new());
+        let outcome = run(&manager, &call, &CancelToken::new());
         assert!(outcome.ok, "{}", outcome.output);
         assert_eq!(outcome.output, "routed");
         // The fresh listing replaced the stale one on the snapshot.
@@ -2986,7 +3040,7 @@ done
             name: "mcp__mrtr__echo".to_string(),
             arguments: "{}".to_string(),
         };
-        let outcome = manager.call_tool(&call, &CancelToken::new());
+        let outcome = run(&manager, &call, &CancelToken::new());
         assert!(outcome.ok, "{}", outcome.output);
         assert_eq!(outcome.output, "done after retry");
         manager.shutdown();
@@ -3342,7 +3396,7 @@ done
             name: "mcp__fix__echo".to_string(),
             arguments: "{}".to_string(),
         };
-        let outcome = manager.call_tool(&call, &CancelToken::new());
+        let outcome = run(&manager, &call, &CancelToken::new());
         assert!(!outcome.ok);
         assert!(outcome.output.contains("unknown MCP tool"));
         assert!(!manager.has_tools());
@@ -3689,7 +3743,7 @@ done
             name: "mcp__fix__echo".to_string(),
             arguments: r#"{"text":"hi"}"#.to_string(),
         };
-        let outcome = manager.call_tool(&call, &CancelToken::new());
+        let outcome = run(&manager, &call, &CancelToken::new());
         assert!(!outcome.ok);
         assert!(outcome.output.contains("MCP is off"), "{}", outcome.output);
         assert!(outcome.output.contains("/settings"), "{}", outcome.output);
@@ -3998,7 +4052,7 @@ done
             name: "mcp__fix__hello".to_string(),
             arguments: "{}".to_string(),
         };
-        let outcome = manager.call_tool(&call, &CancelToken::new());
+        let outcome = run(&manager, &call, &CancelToken::new());
         assert!(outcome.ok, "{}", outcome.output);
         assert_eq!(outcome.output, "authed hello");
         // Exactly one 401 was seen — the refresh + retry absorbed it: the
@@ -4039,7 +4093,7 @@ done
             name: "mcp__fix__hello".to_string(),
             arguments: "{}".to_string(),
         };
-        let outcome = manager.call_tool(&call, &CancelToken::new());
+        let outcome = run(&manager, &call, &CancelToken::new());
         assert!(outcome.ok, "{}", outcome.output);
         assert_eq!(
             fixture
@@ -4146,7 +4200,7 @@ done
             name: "mcp__fix__hello".to_string(),
             arguments: "{}".to_string(),
         };
-        let outcome = manager.call_tool(&call, &cancel);
+        let outcome = run(&manager, &call, &cancel);
         let elapsed = started.elapsed();
         reaper.join().unwrap();
         assert!(

@@ -5,7 +5,7 @@
 use crate::mcp::{McpPromptServer, McpServerStatus, parse_prompt_result, prompt_params};
 use crate::stream::CancelToken;
 
-use super::{Catalog, McpManager, Unanswered};
+use super::{Asker, Catalog, McpManager, Unanswered};
 
 /// Why a prompt's text couldn't be had.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,8 +50,9 @@ impl McpManager {
         arguments: &[(String, String)],
         cancel: &CancelToken,
     ) -> Result<String, PromptError> {
-        let params = |state: Option<&str>| prompt_params(prompt, arguments, state);
-        match self.request(server, "prompts/get", &params, cancel) {
+        let params = prompt_params(prompt, arguments);
+        let asker = Asker::new(None, prompt, cancel);
+        match self.request(server, "prompts/get", &params, &asker) {
             Ok(result) => parse_prompt_result(&result).map_err(PromptError::Failed),
             Err(Unanswered::Cancelled) => Err(PromptError::Cancelled),
             Err(unanswered) => Err(PromptError::Failed(unanswered.for_user(server))),

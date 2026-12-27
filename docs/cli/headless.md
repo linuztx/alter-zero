@@ -261,6 +261,11 @@ replaces the persona with `--system-prompt` or appends to it with
 `AskUserQuestion` is not offered at all (the ask gate is never attached), so
 the model cannot wait on an answer that will not come.
 
+An **MCP server's question** (`docs/extensions/mcp-elicitation.md`) can't be kept
+from coming, since the server decides to ask. It is put away at once, `cancel` in
+the protocol's words, and the model reads `The server asked “Which city?”, and
+nobody can answer in this run` with whatever the server made of that.
+
 ### Permissions: nothing is asked
 
 The gate is the same, and so is everything that answers before a prompt —

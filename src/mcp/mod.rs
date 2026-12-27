@@ -18,6 +18,8 @@
 //!   (`docs/extensions/mcp-prompts.md`).
 //! - `resources` — what `resources/list` and `resources/templates/list` say a
 //!   server has to read.
+//! - `elicitation` — what a server asks the user in the middle of its work,
+//!   and the rules an answer has to keep (`docs/extensions/mcp-elicitation.md`).
 //! - `headers`  — the streamable-HTTP header value encoding and the
 //!   `x-mcp-header` parameter mirror.
 //! - `sse`      — the Server-Sent-Events parser.
@@ -25,6 +27,7 @@
 //!   parameter listings, and the render-time argument pretty-printers.
 
 mod config;
+mod elicitation;
 mod headers;
 mod instructions;
 mod names;
@@ -39,6 +42,11 @@ pub use self::config::{
     expand_config, expand_vars, merge_project_scopes, merge_scopes, parse_disabled, parse_mcp_file,
     parse_server_entry, record_disabled, record_server, remove_server, render_server,
     resolve_config,
+};
+pub use self::elicitation::{
+    ElicitAnswer, ElicitAsk, ElicitCount, ElicitField, ElicitFormat, ElicitKind, ElicitNumber,
+    ElicitOption, ElicitSaid, ElicitText, ElicitUrl, Elicitation, answers_in,
+    completed_elicitation, parse_elicitation, required_urls,
 };
 pub use self::headers::{
     MCP_PARAM_HEADER_PREFIX, ParamHeader, X_MCP_HEADER_KEY, header_value, param_header_values,
@@ -60,15 +68,17 @@ pub use self::prompts::{
     prompt_block, prompt_block_lines, prompt_params,
 };
 pub use self::protocol::{
-    CallOutcome, ExcludedTool, FOLDED_SCHEMA_NOTE, Incoming, InputRequired,
-    LEGACY_PROTOCOL_VERSION, MAX_TOOL_DESCRIPTION_CHARS, McpToolInfo, PROMPTS_LIST_CHANGED,
-    PROTOCOL_VERSION, RESOURCES_LIST_CHANGED, RpcError, SUPPORTED_VERSIONS, ServerIdentity,
-    TOOLS_LIST_CHANGED, body_line, byte_size, call_params, call_params_retrying, choose_version,
+    CANCELLED, CallOutcome, ELICITATION_COMPLETE, ELICITATION_CREATE, ExcludedTool,
+    FOLDED_SCHEMA_NOTE, Incoming, InputRequest, InputRequired, LEGACY_PROTOCOL_VERSION,
+    MAX_TOOL_DESCRIPTION_CHARS, McpToolInfo, PROMPTS_LIST_CHANGED, PROTOCOL_VERSION,
+    RESOURCES_LIST_CHANGED, RpcError, SUPPORTED_VERSIONS, ServerIdentity, ServerRequest,
+    TOOLS_LIST_CHANGED, body_line, byte_size, call_params, choose_version, client_capabilities,
     discover_params, initialize_params, initialize_params_for, input_required,
     input_schema_problem, is_modern_error, list_params, listen_params, model_input_schema,
     notification, notification_method, parse_call_result, parse_discover, parse_incoming,
-    parse_initialize, parse_tools_page, request, request_meta, result_type_problem, server_request,
-    server_request_answer, unsupported_versions, user_agent, with_meta,
+    parse_initialize, parse_tools_page, request, request_meta, result_type_problem, retry_params,
+    server_request, server_request_answer, server_response, unanswered_input, unsupported_versions,
+    user_agent, with_meta,
 };
 pub use self::resources::{
     McpResourceInfo, McpResourceTemplate, parse_resources_page, parse_templates_page,

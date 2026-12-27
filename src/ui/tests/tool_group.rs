@@ -1533,6 +1533,36 @@ fn mcp_batch(names: &[&str]) -> Vec<crate::stream::ToolCallSummary> {
         .collect()
 }
 
+/// A server's question was the user's to answer, and their answer stays with
+/// the line that folds the call away.
+#[test]
+fn a_settled_group_keeps_what_the_user_answered() {
+    let asked = |note: &str| {
+        let mut call = mcp("shop", "delete", ToolStatus::Ok, "Gone.");
+        call.add_note("Allowed by auto mode classifier");
+        call.add_note(note);
+        HistoryItem::Tool(call)
+    };
+    let items = [
+        asked("User accepted “Delete one?”"),
+        mcp_ok("shop", "list"),
+        asked("User declined “Delete two?”"),
+    ];
+    assert_eq!(
+        texts(&tool_group_lines(
+            &items,
+            0..items.len(),
+            120,
+            &PathDisplay::VERBATIM
+        )),
+        [
+            "Called Shop 3 times (ctrl+o to expand)",
+            "  ⎿  User accepted “Delete one?”",
+            "  ⎿  User declined “Delete two?”",
+        ]
+    );
+}
+
 #[test]
 fn a_settled_run_of_mcp_calls_names_its_servers_and_counts_its_calls() {
     let line = |items: &[HistoryItem]| {

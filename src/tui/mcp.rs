@@ -8,10 +8,14 @@ use std::path::Path;
 
 use alter_zero::app::{McpOp, ToastKind};
 use alter_zero::llm::mcp::{AuthError, EnteredClient, McpEvent, McpHold, McpSources};
-use alter_zero::mcp;
+use alter_zero::mcp::{self, ElicitAnswer};
 
 use super::Session;
 use super::{config, host};
+
+/// `c` on the page a server sends the user to — the sign-in page's
+/// `Copied authorization URL` sibling.
+pub(crate) const LINK_COPIED_NOTICE: &str = "Copied the link to clipboard";
 
 /// Gather everything the manager is built from: the user file parsed here,
 /// the project files taken from the bootstrap-read project layer, scopes
@@ -327,7 +331,7 @@ impl Session<'_> {
     /// Copy `text` for an `/mcp` page, saying `done` — the `/copy` seam
     /// (`Session::copy_text`, `docs/slash-commands/copy.md`), so the copy reaches a
     /// terminal at the far end of SSH or tmux too.
-    fn copy_for_mcp(&mut self, text: &str, done: &str) {
+    pub(crate) fn copy_for_mcp(&mut self, text: &str, done: &str) {
         match self.copy_text(text) {
             Ok(()) => self.toast(done, ToastKind::Info),
             Err(_) => self.toast("Copy failed", ToastKind::Error),
@@ -336,10 +340,28 @@ impl Session<'_> {
 
     /// One MCP event off the channel: re-inject the snapshot (the open menu
     /// re-clamps in place), fold auth progress into the auth page, and
-    /// re-attach the backend when the offered tool set flipped.
+    /// re-attach the backend when the offered tool set flipped. What a
+    /// server asks the user changes none of that: it opens and closes its
+    /// modal alone (`docs/extensions/mcp-elicitation.md`).
     pub(crate) fn on_mcp_event(&mut self, event: McpEvent) {
         match event {
             McpEvent::Changed => {}
+            McpEvent::Question(question) => {
+                self.app.open_elicit(question);
+                return self.frame.schedule_frame();
+            }
+            McpEvent::Withdrawn(id) => {
+                self.app.withdraw_elicit(id);
+                return self.frame.schedule_frame();
+            }
+            // The server saw the user finish on its page, which answers the
+            // question that sent them there.
+            McpEvent::PageDone { server, page } => {
+                for question in self.app.finish_elicit_page(&server, &page) {
+                    question.answer(ElicitAnswer::Accept(None));
+                }
+                return self.frame.schedule_frame();
+            }
             McpEvent::AuthUrl { server, url } => {
                 self.app.set_mcp_auth_url(&server, &url);
             }

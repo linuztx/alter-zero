@@ -5,9 +5,9 @@
 //!
 //! A connection takes requests from several threads at once. Each waits for
 //! its own answer, within its own budget and no longer than its turn
-//! ([`super::waiting`]), so a tool call that runs long holds nothing else up.
-//! What a server says without being asked goes to the connection's
-//! [`ServerEar`].
+//! ([`super::waiting`]), so a tool call that runs long and a question to the
+//! user hold nothing else up. What a server says without being asked goes to
+//! the connection's [`ServerEar`].
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -16,11 +16,13 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::mcp::{
-    Incoming, ParamHeader, RpcError, notification, parse_incoming, server_request_answer,
+    CANCELLED, ELICITATION_COMPLETE, ElicitAnswer, Incoming, PROMPTS_LIST_CHANGED, ParamHeader,
+    RESOURCES_LIST_CHANGED, RpcError, ServerRequest, TOOLS_LIST_CHANGED, notification,
+    parse_incoming, server_request_answer, server_response,
 };
 use crate::stream::CancelToken;
 
-use super::waiting::{Answers, Budget};
+use super::waiting::{Answers, Budget, Clock, Hold};
 
 #[cfg(test)]
 pub(super) mod fixture;
@@ -89,7 +91,7 @@ impl Transport {
         deadline: Duration,
         cancel: &CancelToken,
     ) -> Result<Value, TransportError> {
-        let budget = Budget::new(deadline, cancel);
+        let budget = Budget::new(deadline, self.clock(), cancel);
         match self {
             Self::Stdio(t) => t.request(method, params, &budget),
             Self::Http(t) => t.request(method, params, &budget),
@@ -107,7 +109,7 @@ impl Transport {
         deadline: Duration,
         cancel: &CancelToken,
     ) -> Result<(), TransportError> {
-        let budget = Budget::new(deadline, cancel);
+        let budget = Budget::new(deadline, self.clock(), cancel);
         match self {
             Self::Stdio(t) => t.notify(method, params),
             Self::Http(t) => t.notify(method, params, &budget),
@@ -132,7 +134,9 @@ impl Transport {
         cancel: &CancelToken,
     ) -> Result<Value, TransportError> {
         match self {
-            Self::Http(t) => t.request_retrying(method, params, &Budget::new(deadline, cancel)),
+            Self::Http(t) => {
+                t.request_retrying(method, params, &Budget::new(deadline, t.clock(), cancel))
+            }
             Self::Stdio(_) | Self::Sse(_) => self.request(method, params, deadline, cancel),
         }
     }
@@ -148,8 +152,20 @@ impl Transport {
         cancel: &CancelToken,
     ) -> Result<(), TransportError> {
         match self {
-            Self::Http(t) => t.notify_retrying(method, params, &Budget::new(deadline, cancel)),
+            Self::Http(t) => {
+                t.notify_retrying(method, params, &Budget::new(deadline, t.clock(), cancel))
+            }
             Self::Stdio(_) | Self::Sse(_) => self.notify(method, params, deadline, cancel),
+        }
+    }
+
+    /// The clock this connection's budgets run on, which stands still while
+    /// the user answers something its server asked.
+    fn clock(&self) -> &Clock {
+        match self {
+            Self::Stdio(t) => t.clock(),
+            Self::Http(t) => t.clock(),
+            Self::Sse(t) => t.clock(),
         }
     }
 
@@ -236,11 +252,11 @@ impl Transport {
     }
 
     /// Hand what the server says unasked to `ear` from now on, read
-    /// wherever this transport reads the server — and, when the server
-    /// promised changes (`listen`, the [`crate::mcp::listen_params`] asking
-    /// for them), open what it says them on: a modern one's
-    /// `subscriptions/listen`, an earlier streamable-HTTP one's long-lived
-    /// stream (`docs/extensions/mcp.md`).
+    /// wherever this transport reads the server — and open what a server
+    /// says it on: a modern one's `subscriptions/listen` when it promised
+    /// changes (`listen`, the [`crate::mcp::listen_params`] asking for
+    /// them), an earlier streamable-HTTP one's long-lived stream always,
+    /// since it may put its questions there (`docs/extensions/mcp.md`).
     pub fn listen(&self, ear: Arc<dyn ServerEar>, listen: Option<Value>) {
         match self {
             Self::Stdio(t) => t.listen(ear, listen),
@@ -262,15 +278,75 @@ impl Transport {
 // what a server says unasked
 
 /// Who hears what a server says without being asked — the manager, which
-/// reads a changed list again (`docs/extensions/mcp.md`). Called on whichever
-/// thread read it: it must return at once.
+/// reads a changed list again and puts a question to the user
+/// (`docs/extensions/mcp.md`). Called on whichever thread read it: it must
+/// return at once.
 pub trait ServerEar: Send + Sync {
-    /// A notification, by its method.
-    fn told(&self, method: &str);
+    /// One of the notifications this client acts on (`HEARD`), with its
+    /// params.
+    fn told(&self, method: &str, params: &Value);
+
+    /// A legacy server's own request, one only the user can answer. `reply`
+    /// carries the answer whenever there is one.
+    fn asked(&self, asked: ServerRequest, reply: ServerReply);
 
     /// The stream the server talks on was down for a while, and is back:
     /// whatever it said in between was missed.
     fn missed(&self);
+}
+
+/// The notifications this client does something about.
+const HEARD: [&str; 5] = [
+    TOOLS_LIST_CHANGED,
+    PROMPTS_LIST_CHANGED,
+    RESOURCES_LIST_CHANGED,
+    CANCELLED,
+    ELICITATION_COMPLETE,
+];
+
+/// The way back for the answer to a legacy server's request. While it is
+/// out, the connection's budgets stand still: the call that made the server
+/// ask is waiting for the user, not for the server. Dropped unused, it tells
+/// the server the question was put away, so none is left waiting.
+pub struct ServerReply {
+    id: Value,
+    send: Option<Box<dyn FnOnce(Value) + Send>>,
+    _hold: Hold,
+}
+
+impl ServerReply {
+    pub fn give(mut self, answer: Result<Value, RpcError>) {
+        if let Some(send) = self.send.take() {
+            send(server_response(&self.id, answer));
+        }
+    }
+
+    /// The server took its request back, and is owed nothing for it.
+    pub fn withdraw(mut self) {
+        self.send = None;
+    }
+
+    /// One to no server, and what would have gone to it.
+    #[cfg(test)]
+    pub fn overheard() -> (Self, std::sync::mpsc::Receiver<Value>) {
+        let (sent, hears) = std::sync::mpsc::channel();
+        let reply = Self {
+            id: json!("q1"),
+            send: Some(Box::new(move |answer| {
+                let _ = sent.send(answer);
+            })),
+            _hold: Clock::default().hold(),
+        };
+        (reply, hears)
+    }
+}
+
+impl Drop for ServerReply {
+    fn drop(&mut self) {
+        if let Some(send) = self.send.take() {
+            send(server_response(&self.id, Ok(ElicitAnswer::Cancel.result())));
+        }
+    }
 }
 
 /// A connection's ear, shared with whatever reads its server.
@@ -294,13 +370,20 @@ impl Ears {
     /// stay queued for good (`docs/performance/memory.md`, *Notifications
     /// nobody read*). Every message is asked, so it is read by its top level
     /// first ([`crate::mcp::notification_method`]): a server's answers, a
-    /// whole tools listing among them, are ruled out without being built.
+    /// whole tools listing among them, are ruled out without being built,
+    /// and so is a progress or a log line nobody here acts on.
     fn tell(&self, message: &str) -> bool {
         let Some(method) = crate::mcp::notification_method(message) else {
             return false;
         };
-        if let Some(ear) = self.get() {
-            ear.told(&method);
+        if HEARD.contains(&method.as_str())
+            && let Some(ear) = self.get()
+        {
+            let params = serde_json::from_str::<Value>(message)
+                .ok()
+                .and_then(|mut message| message.get_mut("params").map(Value::take))
+                .unwrap_or(Value::Null);
+            ear.told(&method, &params);
         }
         true
     }
@@ -310,21 +393,41 @@ impl Ears {
             ear.missed();
         }
     }
+
+    /// See that a legacy server's request is answered through `send`: at
+    /// once where no one has to think about it (a `ping`), by the ear
+    /// otherwise.
+    fn ask(&self, asked: ServerRequest, clock: &Clock, send: impl FnOnce(Value) + Send + 'static) {
+        if let Some(answer) = server_request_answer(&asked) {
+            send(answer);
+            return;
+        }
+        let reply = ServerReply {
+            id: asked.id.clone(),
+            send: Some(Box::new(send)),
+            _hold: clock.hold(),
+        };
+        // With no ear yet the reply is dropped here, which answers it.
+        if let Some(ear) = self.get() {
+            ear.asked(asked, reply);
+        }
+    }
 }
 
 /// What a connection that brings everything down one stream keeps: the
-/// requests waiting on it, and who hears the rest.
+/// requests waiting on it, who hears the rest, and the clock they run on.
 #[derive(Default)]
 struct Inbox {
     answers: Answers,
     ears: Ears,
+    clock: Clock,
 }
 
 impl Inbox {
     /// Hand one message to whoever it is for; anything that is none — a log
     /// line on the wrong stream — is ignored. `answer` takes the reply to a
     /// `legacy` server's own request: a modern client MUST NOT send any.
-    fn take(&self, message: String, legacy: bool, answer: impl FnOnce(Value)) {
+    fn take(&self, message: String, legacy: bool, answer: impl FnOnce(Value) + Send + 'static) {
         if self.ears.tell(&message) {
             return;
         }
@@ -337,10 +440,8 @@ impl Inbox {
                 self.answers.bring(id, result.map_err(TransportError::Rpc));
             }
             Some(Incoming::OrphanError(error)) => self.answers.blame(TransportError::Rpc(error)),
-            Some(Incoming::Request { id, method }) if legacy => {
-                answer(server_request_answer(&id, &method));
-            }
-            Some(Incoming::Request { .. } | Incoming::Other) | None => {}
+            Some(Incoming::Request(asked)) if legacy => self.ears.ask(asked, &self.clock, answer),
+            Some(Incoming::Request(_) | Incoming::Other) | None => {}
         }
     }
 }
@@ -353,12 +454,8 @@ fn cancellation(id: u64, method: &str, why: &TransportError) -> Option<Value> {
         TransportError::Cancelled => "the user cancelled the request",
         _ => return None,
     };
-    (method != "initialize").then(|| {
-        notification(
-            "notifications/cancelled",
-            json!({"requestId": id, "reason": reason}),
-        )
-    })
+    (method != "initialize")
+        .then(|| notification(CANCELLED, json!({"requestId": id, "reason": reason})))
 }
 
 /// `bytes` as text: kept as they are when they are UTF-8, as a server's

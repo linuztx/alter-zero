@@ -744,3 +744,25 @@ fn a_streaming_writes_flow_holds_while_lines_arrive_and_re_signs_when_it_finishe
         "the flip from tail to head replaces every row, so it re-signs"
     );
 }
+
+#[test]
+fn a_long_message_from_a_server_flows_its_top() {
+    // What a server asks is never cut (`docs/extensions/mcp-elicitation.md`): the page
+    // is as long as its message, and what is above the terminal is in the
+    // scrollback, from the rule and who asks on.
+    let message: Vec<String> = (0..40).map(|n| format!("Line {n} of the terms.")).collect();
+    let app = super::elicit_view::asking(&serde_json::json!({"message": message.join("\n")}));
+    let (width, height) = (60u16, 20u16);
+    let lines: Vec<String> = crate::ui::elicit_lines(&app, width, height)
+        .iter()
+        .map(plain)
+        .collect();
+    let flow = view_flow(&app, width, height, NO_CAP).expect("the page overflows");
+    let flowed: Vec<String> = flow.lines.iter().map(plain).collect();
+    assert_eq!(flowed, lines[..lines.len() - usize::from(height)]);
+    assert!(flowed[1].contains("asks for your approval"), "{flowed:#?}");
+    let whole = lines.join("\n");
+    for line in &message {
+        assert!(whole.contains(line.as_str()), "{line}");
+    }
+}

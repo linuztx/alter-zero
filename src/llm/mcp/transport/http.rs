@@ -11,11 +11,10 @@ use serde_json::Value;
 
 use crate::mcp::{
     Incoming, LEGACY_PROTOCOL_VERSION, ParamHeader, RpcError, body_line, header_value,
-    initialize_params_for, notification, param_header_values, parse_incoming, request,
-    server_request_answer, with_meta,
+    initialize_params_for, notification, param_header_values, parse_incoming, request, with_meta,
 };
 
-use super::super::waiting::{Budget, slot};
+use super::super::waiting::{Budget, Clock, slot};
 use super::net::{self, Events, NoEvent, Work};
 use super::{Ears, ServerEar, TransportError, cancellation};
 
@@ -74,6 +73,7 @@ struct Wire {
     terms: Mutex<Terms>,
     last_id: AtomicU64,
     ears: Ears,
+    clock: Clock,
     /// Notified of each request the server takes: what a stream it stopped
     /// giving us waits for before asking again.
     answered: tokio::sync::Notify,
@@ -165,12 +165,17 @@ impl HttpTransport {
                 }),
                 last_id: AtomicU64::new(0),
                 ears: Ears::default(),
+                clock: Clock::default(),
                 answered: tokio::sync::Notify::new(),
             }),
             param_headers: Mutex::new(HashMap::new()),
             renewing: Mutex::new(()),
             listener: Mutex::new(None),
         }
+    }
+
+    pub(super) fn clock(&self) -> &Clock {
+        &self.wire.clock
     }
 
     /// Record the protocol version the server settled on (echoed on every
@@ -218,19 +223,20 @@ impl HttpTransport {
     }
 
     /// [`Transport::listen`](super::Transport::listen) for streamable HTTP:
-    /// what the server says on any response stream reaches `ear`, and one
-    /// that promised changes gets a stream to say them on — a modern server
-    /// its `subscriptions/listen`, an earlier one the GET stream
-    /// ([`Wire::keep_listening`]).
+    /// what the server says on any response stream reaches `ear`, and it
+    /// gets a stream to say the rest on — a modern server that promised
+    /// changes its `subscriptions/listen`, an earlier one the GET stream
+    /// every server may use ([`Wire::keep_listening`]).
     pub(super) fn listen(&self, ear: Arc<dyn ServerEar>, listen: Option<Value>) {
         self.wire.ears.set(ear);
-        let Some(listen) = listen else {
+        let modern = self.is_modern();
+        if modern && listen.is_none() {
             return;
-        };
+        }
         let mut listener = lock(&self.listener);
         if listener.is_none() {
             let wire = Arc::clone(&self.wire);
-            let listen = self.is_modern().then_some(listen);
+            let listen = listen.filter(|_| modern);
             *listener = net::start(async move { wire.keep_listening(listen).await }).ok();
         }
     }
@@ -601,8 +607,8 @@ impl Wire {
     }
 
     /// See to what a server says besides an answer, which is handed back. A
-    /// legacy server's own request mid-stream — a `ping` — waits for its
-    /// answer before the result comes.
+    /// legacy server's own request mid-stream — a `ping`, a question —
+    /// waits for its answer before the result comes.
     fn hear(self: &Arc<Self>, message: String, legacy: bool) -> Option<Incoming> {
         if self.ears.tell(&message) {
             return None;
@@ -611,9 +617,11 @@ impl Wire {
         // As in `Inbox::take`: a result's text goes before it is worked on.
         drop(message);
         match incoming {
-            Some(Incoming::Request { id, method }) => {
+            Some(Incoming::Request(asked)) => {
                 if legacy {
-                    self.send_off(&server_request_answer(&id, &method));
+                    let wire = Arc::clone(self);
+                    self.ears
+                        .ask(asked, &self.clock, move |answer| wire.send_off(&answer));
                 }
                 None
             }

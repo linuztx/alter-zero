@@ -333,6 +333,13 @@ fn a_question_modal_books_no_frame() {
 }
 
 #[test]
+fn a_servers_question_books_no_frame() {
+    let mut app = super::elicit_view::asking(&super::elicit_view::ticket());
+    app.begin_stream();
+    assert_eq!(booked(&mut app, &Clocks::pulse(ms(1234))), None);
+}
+
+#[test]
 fn a_running_agents_counter_books_its_next_second() {
     // The roster's `{elapsed}` is whole seconds: one frame as each one turns.
     let mut app = background_agents(&["a1", "a2"]);

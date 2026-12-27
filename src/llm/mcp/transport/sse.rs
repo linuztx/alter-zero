@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::mcp::{Incoming, notification, parse_incoming, request};
 use crate::stream::CancelToken;
 
-use super::super::waiting::{Budget, Reply, slot};
+use super::super::waiting::{Budget, Clock, Reply, slot};
 use super::net::{self, Events, RemoteHeaders, Work};
 use super::{Inbox, ServerEar, TransportError, cancellation};
 
@@ -64,11 +64,15 @@ impl SseTransport {
             let (session, url) = (Arc::clone(&session), url.to_string());
             net::start(async move { session.read_stream(&url, opened).await })?
         };
-        Budget::new(deadline, cancel).wait(&slot)??;
+        Budget::new(deadline, &session.inbox.clock, cancel).wait(&slot)??;
         Ok(Self {
             session,
             stream: Mutex::new(Some(stream)),
         })
+    }
+
+    pub(super) fn clock(&self) -> &Clock {
+        &self.session.inbox.clock
     }
 
     /// Re-arm the bearer the POST side sends (a mid-session token refresh).
@@ -115,7 +119,7 @@ impl SseTransport {
                     Some(Incoming::OrphanError(error)) => {
                         answers.bring(id, Err(TransportError::Rpc(error)));
                     }
-                    Some(Incoming::Request { .. } | Incoming::Other) | None => {}
+                    Some(Incoming::Request(_) | Incoming::Other) | None => {}
                 }
                 drop(body);
                 budget.wait(&slot)?
@@ -193,8 +197,9 @@ impl Session {
         let mut opened = Some(opened);
         while let Ok(event) = events.next().await {
             let Some(waiting) = opened.take() else {
+                let session = Arc::clone(&self);
                 self.inbox
-                    .take(event.data, true, |answer| self.send_off(&answer));
+                    .take(event.data, true, move |answer| session.send_off(&answer));
                 continue;
             };
             if event.event != "endpoint" {

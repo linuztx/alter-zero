@@ -1,5 +1,5 @@
 use super::super::Transport;
-use super::super::fixture::LONG;
+use super::super::fixture::{LONG, ear, next_question};
 use super::*;
 use crate::mcp::RpcError;
 use crate::stream::CancelToken;
@@ -564,6 +564,42 @@ fn requests_sent(t: &Transport) -> u64 {
         Transport::Stdio(t) => t.line.inbox.answers.sent(),
         Transport::Http(_) | Transport::Sse(_) => unreachable!("a stdio fixture"),
     }
+}
+
+/// A legacy server asks the user something mid-call: the question reaches
+/// the ear, its answer the server, and the time the user took is not the
+/// call's.
+#[cfg(unix)]
+#[test]
+fn a_question_mid_call_is_put_to_the_user() {
+    let t = stdio_script(
+        r#"read -r request
+printf '%s\n' '{"jsonrpc":"2.0","id":0,"method":"elicitation/create","params":{"message":"Sure?"}}'
+read -r answer
+printf '{"jsonrpc":"2.0","id":1,"result":%s}\n' "$answer"
+sleep 5"#,
+    );
+    let (ear, hears) = ear();
+    t.listen(ear, None);
+    let t = &t;
+    std::thread::scope(|scope| {
+        let call = scope.spawn(|| {
+            t.request(
+                "tools/call",
+                json!({}),
+                Duration::from_millis(1500),
+                &CancelToken::new(),
+            )
+        });
+        let (asked, reply) = next_question(&hears);
+        assert_eq!(asked.params["message"], "Sure?");
+        // The user takes longer than the call was given.
+        std::thread::sleep(Duration::from_millis(1700));
+        reply.give(Ok(json!({"action": "accept", "content": {}})));
+        let answer = call.join().expect("no panic").expect("answered");
+        assert_eq!(answer["id"], 0);
+        assert_eq!(answer["result"]["action"], "accept");
+    });
 }
 
 /// A message is the text its bytes are: valid UTF-8 kept as it came,

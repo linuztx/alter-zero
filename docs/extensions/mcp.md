@@ -6,8 +6,13 @@ connected server's tools join the model's tool set under fully-qualified
 `mcp__{server}__{tool}` names, and the `/mcp` command opens an inline manager
 (the sixth composer-replacing picker) that walks servers → server detail →
 tools → tool detail, with an OAuth authentication flow for remote servers
-that need one. A server's **prompts** are slash commands, on a page of their
-own: `docs/extensions/mcp-prompts.md`.
+that need one. This page is the connection, the tools and the manager. What
+else a server can do has a page each:
+
+| | | page |
+| --- | --- | --- |
+| **prompts** | texts of the server's, as slash commands | `docs/extensions/mcp-prompts.md` |
+| **elicitation** | what it asks the user, in the middle of a call | `docs/extensions/mcp-elicitation.md` |
 
 ## Configuration
 
@@ -110,6 +115,13 @@ each server's era with the spec's own recipe — see `mcp::protocol` and
 revision it settles on is the server's own answer, never a remembered one
 (the retired era cache is below); the revision shows as the detail page's
 `Protocol:` row.
+
+**What the app says it can do** is one list for both eras
+(`mcp::client_capabilities`): elicitation, as a form and as a page to visit. A
+modern request carries it, a legacy server hears it once with `initialize`. A
+server may only use what it was told, so what is *not* there is never asked for:
+`sampling` (the server using the user's model), `roots`, and calls that go on as
+tasks.
 
 **Disabled state** lives per project in the **user** file — never in the
 project file, which may be shared with a team:
@@ -292,8 +304,8 @@ in **`src/llm/mcp/`**.
   error's `data` whole — `-32022` names the server's versions there), **both
   eras' vocabularies**: the modern (2026-07-28, `PROTOCOL_VERSION`) side —
   `request_meta`/`with_meta` (the `io.modelcontextprotocol/*` `_meta` block
-  every modern request carries: version, `clientInfo`, and an *empty*
-  `clientCapabilities`, the schema's own "no optional capabilities"),
+  every modern request carries: version, `clientInfo`, and
+  `client_capabilities`),
   `discover_params`/`parse_discover` (`server/discover`, whose `serverInfo`
   rides the result's `_meta`, never a top-level field), `is_modern_error`
   (the `-32020`/`-32021`/`-32022` allowlist era detection keys on),
@@ -336,15 +348,13 @@ in **`src/llm/mcp/`**.
   `Incoming::Request` for the transport to answer. **2026-07-28's result
   rules**: a result says what it is in its `resultType`.
   `result_type_problem` passes an absent one (an earlier server) and
-  `complete`, and calls everything else invalid — a `task` handle reads as a
-  red outcome, never as an empty success — and `input_required` splits in two:
-  a `requestState`-only answer is a load-shedding server's "ask again"
-  (`InputRequired::Retry`), which is answered by repeating the request with
-  the state echoed (`McpManager::converse`, up to three times, the first at
-  once and then 250 ms further apart), while `inputRequests` ask for
-  elicitation, sampling or roots this client never declared
-  (`InputRequired::Unsupported`) and resolve as a red outcome that names them.
-  A `-32021`'s `requiredCapabilities` ride the error text the model reads.
+  `complete`, and calls anything unknown invalid — a `task` handle reads as a
+  red outcome, never as an empty success. `input_required` reads the
+  one that isn't an answer yet — questions for the user, or only a state to
+  come back with — and `retry_params` is the same request again with the
+  answers and the state (`docs/extensions/mcp-elicitation.md` *How it
+  travels*). A `-32021`'s `requiredCapabilities` ride the error text the model
+  reads.
 - `mcp::headers` — the streamable-HTTP request-metadata headers:
   `header_value` (the `Mcp-Name`/`Mcp-Param-{Name}` value encoding, the
   `=?base64?…?=` sentinel around a value that isn't plain printable ASCII,
@@ -371,6 +381,9 @@ in **`src/llm/mcp/`**.
   and a size; a template is a URI with holes in it, `logs://{service}/{day}`.
   An MCP App's page (`ui://…`, or typed `text/html;profile=mcp-app`) is left
   out: it is markup for a window this app doesn't have.
+- `mcp::elicitation` — a question to the user: the fields a form may have,
+  what each takes, and the answer's shape
+  (`docs/extensions/mcp-elicitation.md`).
 - `mcp::sse` — the Server-Sent-Events frame parser (`data:`/`event:` lines,
   multi-line data, comment lines) shared by both HTTP transports; pure over
   `&str` pushes, tested without a socket. An event's data is bounded like a
@@ -517,7 +530,7 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
     **cancelled on the server** with `notifications/cancelled` naming it
     (a MUST on stdio, where there is no stream to close; never for
     `initialize`), and a turn already cancelled sends nothing at all. A
-    legacy server's own request (`ping`) is answered on stdin; a modern
+    legacy server's own request is answered on stdin, as over HTTP; a modern
     client MUST NOT write responses, and doesn't. Stopping a server follows
     the spec: close stdin and allow time to exit on its own. Unix then
     signals the process group with `SIGTERM`, waits again, and uses `SIGKILL`
@@ -572,11 +585,12 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
     cookies across hosts — would otherwise hand to wherever a server
     bounced it.
 
-    On a response stream, a **legacy** server may send its own request
-    (`ping`, mostly) and wait for the answer before its result: answered
-    at once — `ping` with `{}`, anything else `-32601`
-    (`mcp::server_request_answer`) — by a POST of its own, session id and
-    all; unanswered, the call sat out its whole deadline. A modern stream
+    On a response stream, a **legacy** server may send its own request and
+    wait for the answer before its result. `elicitation/create` goes to the
+    user (`docs/extensions/mcp-elicitation.md`); the rest is answered at once,
+    `ping` with `{}` and anything else `-32601` (`mcp::server_request_answer`).
+    Either way by a POST of its own, session id and all; unanswered, the call
+    sat out its whole deadline. A modern stream
     that **ends before its answer** loses the request — 2026-07-28 removed
     resumption and says the client MUST re-issue it under a new id — so it
     is re-issued once. A session id is captured only in legacy mode: a
@@ -597,8 +611,8 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
     stream pointing elsewhere, or downgrading `https` to `http`, would hand
     them over; the reference SDK refuses the same), requests POST there under
     the same deadline and cancel as every other wait (it used to block the
-    turn's thread), and answers arrive on the stream. A `ping` the server
-    sends on the stream is answered with a POST. A 401 or step-up 403 keeps its
+    turn's thread), and answers arrive on the stream. What the server asks on
+    the stream is answered with a POST. A 401 or step-up 403 keeps its
     `WWW-Authenticate` challenge, which the POST side used to drop. The
     stream is closed as the transport is dropped, where it used to hold the
     connection, and a thread, for good. A byte-order mark opening the stream
@@ -662,7 +676,7 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
 A connection carries several requests at once: a tool call, a subagent's call to
 the same server, a list read again. There used to be one at a time, behind the
 connection's lock, and a call that took two minutes held the next one up for as
-long.
+long. A server with a question for the user would have held up everything.
 
 So a request is written under the lock, and waited for outside it
 (`src/llm/mcp/waiting.rs`):
@@ -671,9 +685,13 @@ So a request is written under the lock, and waited for outside it
   longer than its own budget. An answer that arrives before its request waits is
   kept, up to eight of them. An error with no id is taken for the answer of the
   only request waiting, and for nobody's when there are two.
-- **A wait sleeps.** It is woken by its answer, by the turn being cancelled or
-  once its time is up, and looks at nothing in between. It used to look every
-  20 ms, which is fifty wakes a second for a call that takes minutes
+- **The clock stands still while the user is asked something**
+  (`docs/extensions/mcp-elicitation.md`). A legacy server asks over the
+  connection without saying for which request, so the connection's `Clock` is
+  what is held, and no request on it runs out meanwhile.
+- **A wait sleeps.** It is woken by its answer, by the turn being cancelled or by
+  the clock, and looks at nothing in between. It used to look every 20 ms, which
+  is fifty wakes a second for a question that stays on the screen over lunch
   (`docs/performance/idle-cpu.md`).
 - **The remote servers share one thread** (`mcp-network`, `transport/net.rs`),
   started by the first that needs it. Each request, and each stream a server
@@ -1297,9 +1315,10 @@ The backend follows the skills pattern:
   next `refresh_mcp`, as a change after the read does.
   Subagents carry it too (`SubagentConfig`) — a side agent queries a wiki
   exactly as the lead does.
-- The `spawn` execute closure routes `mcp::is_mcp_tool(&call.name)` to
-  `manager.call_tool(call, &cancel)` ahead of the `RealToolExecutor`
-  fallthrough (the `is_task_tool`/`is_skill_tool` slot).
+- The `spawn` execute closure routes `is_mcp_tool(&call.name)` — anything with
+  the `mcp__` prefix — to `manager.call_tool(call, &caller)` ahead of the
+  `RealToolExecutor` fallthrough (the `is_task_tool`/`is_skill_tool` slot).
+  The caller (`McpCaller`) is the agent it is for and the turn's cancel.
 - The offered set can change mid-session (a server connects late, a
   reconnect, a `/mcp` disable): the boundary re-checks a fingerprint of the
   offered tools — each wire name beside a digest of its description and
@@ -1423,7 +1442,10 @@ quiet; Ctrl+O carries the full story:
   note pair — while a parallel run's aggregated line never carried it
   anyway; the note still closes the expanded Ctrl+O cell and rides the
   rollout, so the record that no human approved the call survives where
-  the full story lives (`docs/tools/permissions.md`). A **parallel run**
+  the full story lives (`docs/tools/permissions.md`). What the user **answered
+  the server** is another matter, and stays under the line: `⎿ User accepted
+  “Deploy 2.4.1 to production?”` (`docs/extensions/mcp-elicitation.md`). A
+  **parallel run**
   resolves to one such line for the whole run — `Called Deepwiki 2 times
   (ctrl+o to expand)` — because two lines saying `Called Deepwiki`
   describe the batch no better than one that counts it.
@@ -1884,9 +1906,10 @@ resources) is also asked for them, since a modern one MUST NOT send what it
 was not asked for: on stdio a `subscriptions/listen` naming them is written once
 and never waited on; over streamable HTTP the change stream is held open — the
 `subscriptions/listen` response stream on a modern server, the optional GET
-stream on an earlier one. It is reopened when it ends with a growing pause,
-given up on for a server that offers none (400/401/403/404/405, or an answer
-that isn't an event stream) or fails every opening in a row, reads each
+stream on an earlier one, which is opened whatever that server promises, since
+it may put its questions there. It is reopened when it ends with a growing
+pause, given up on for a server that offers none (400/401/403/404/405, or an
+answer that isn't an event stream) or fails every opening in a row, reads each
 reopening's bearer and session off the connection as the last request left
 them, and stops with the transport. What was said while it was shut is lost, so
 one that is open again has every list read once more.
@@ -1929,12 +1952,10 @@ allowlist), since the lead's reminder never reaches its fresh context.
 
 ## What stays out
 
-- **Elicitation, sampling and roots.** What a server may ask of its client: an
-  answer from the user, the use of their model, the directories it may look at.
-  The app declares none of them, so a compliant server only ever sends a
-  `requestState`-only `input_required` (retried, above). One that asks anyway
-  gets a refusal that names what it asked for: the call ends red and the turn
-  goes on.
+- **Sampling and roots.** The first lets a server use the user's model, the
+  second asks which directories it may look at. Both are deprecated as of
+  2026-07-28, the app declares neither, and a server that asks anyway gets a
+  refusal that names what it asked for: the call ends red and the turn goes on.
 - **Logging, completion and progress.** A server's `notifications/message` (also
   deprecated) and `notifications/progress` are dropped, and the arguments of a
   prompt are typed without the server's suggestions.
@@ -1988,10 +2009,9 @@ default view's folding of the calls into the collapsed tool group is tested
 with the group (`docs/tools/tool-groups.md` *Testing*), and `smoke.sh` Phase 178
 drives it end to end: a stub provider's calls answered by a scripted stdio
 server, folded into one line, and the same turn under **Verbose output**,
-which keeps every call's own look. The lists a server keeps are tested where
-they are read (`src/llm/mcp/manager/catalogs.rs`), and what is done with its
-prompts as their own page says (*Testing* in
-`docs/extensions/mcp-prompts.md`). What
+which keeps every call's own look. What a server offers beside its tools and
+what it asks of the user are tested as their own pages say (*Testing* in
+`docs/extensions/mcp-prompts.md` and `mcp-elicitation.md`). What
 those can't prove — that a real server's tools, descriptions and parallel
 batches come out looking right — lives in **`tests/live_mcp.rs`**, `#[ignore]`d
 like every other live test:

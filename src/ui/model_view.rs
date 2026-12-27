@@ -223,26 +223,34 @@ fn fit_clauses(clauses: &[(&str, u8)], separator: &str, width: u16) -> Line<'sta
 /// or a line of facts. Where even the ones that never do are too wide, the row
 /// is the caller's to cut.
 pub(super) fn kept_clauses(clauses: &[(&str, u8)], separator: &str, room: usize) -> String {
-    let mut kept: Vec<(&str, u8)> = clauses.to_vec();
-    let text = |kept: &[(&str, u8)]| {
-        kept.iter()
-            .map(|(clause, _)| *clause)
-            .collect::<Vec<_>>()
-            .join(separator)
+    let sized: Vec<(usize, u8)> = clauses
+        .iter()
+        .map(|(clause, rank)| (cols(clause), *rank))
+        .collect();
+    clauses_that_fit(&sized, cols(separator), room)
+        .into_iter()
+        .map(|i| clauses[i].0)
+        .collect::<Vec<_>>()
+        .join(separator)
+}
+
+/// Which clauses [`kept_clauses`] keeps, by their place: `clauses` are each
+/// one's columns and its rank, `gap` the columns between two.
+pub(super) fn clauses_that_fit(clauses: &[(usize, u8)], gap: usize, room: usize) -> Vec<usize> {
+    let mut kept: Vec<usize> = (0..clauses.len()).collect();
+    let taken = |kept: &[usize]| {
+        kept.iter().map(|&i| clauses[i].0).sum::<usize>() + gap * kept.len().saturating_sub(1)
     };
-    while cols(&text(&kept)) > room {
-        let Some(drop) = kept
-            .iter()
-            .enumerate()
-            .filter(|(_, (_, rank))| *rank > 0)
-            .max_by_key(|(_, (_, rank))| *rank)
-            .map(|(i, _)| i)
+    while taken(&kept) > room {
+        let Some(drop) = (0..kept.len())
+            .filter(|&at| clauses[kept[at]].1 > 0)
+            .max_by_key(|&at| clauses[kept[at]].1)
         else {
             break;
         };
         kept.remove(drop);
     }
-    text(&kept)
+    kept
 }
 
 /// The `(selected+1/total)` counter under a picker's list, hanging under the

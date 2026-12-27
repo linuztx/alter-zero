@@ -3,9 +3,10 @@
 MCP (Model Context Protocol) servers give the agent tools beyond its own, such
 as searching documentation, querying a database or working with an issue
 tracker. Some also offer [prompts](#run-a-servers-prompts), which become slash
-commands. Alter Zero connects to a server as a program it starts on your machine
-(stdio), or to a remote one over HTTP or SSE, including remote servers you sign
-in to with OAuth.
+commands, and some can [ask you something](#answer-a-servers-question). Alter
+Zero connects to a server as a program it starts on your machine (stdio), or to
+a remote one over HTTP or SSE, including remote servers you sign in to with
+OAuth.
 
 ## Add a server
 
@@ -273,6 +274,40 @@ get the command back to edit.
 Prompts run in the main conversation. They aren't available in a subagent's
 view, or as the message of `az -p`, which is sent as you wrote it.
 
+## Answer a server's question
+
+Some tools need something from you while they run: a confirmation, a few details,
+or a visit to a web page. The question takes the composer's place, with the
+server's name in its title:
+
+```text
+ MCP server "docs" asks for your approval · approve_deploy
+
+ Deploy 2.4.1 to production?
+
+ ❯ 1. Accept
+   2. Decline
+
+ Enter to select · ↑/↓ to navigate · Esc to cancel
+```
+
+- **Enter** picks or confirms, and **Tab** goes from one field to the next. With
+  several fields you see all your answers once more before they are sent.
+- **Decline** tells the server no. **Esc** puts the question away without an
+  answer. The tool then does what it does without one.
+- **For a web page**, you get its address. Alter Zero never opens it: check whose
+  it is, click it or press **c** to copy it, do what the page asks there, then
+  choose **I've finished there**.
+- Don't type a password or an API key into one of these forms. Servers are
+  supposed to ask for those on a web page of their own.
+
+What you type goes to the server and nowhere else. The model and the
+conversation only get to know that you answered: `User accepted “Deploy 2.4.1 to
+production?”`.
+
+In an `az -p` run nobody can answer, so the agent is told that and goes on without
+it.
+
 ## How the agent uses MCP tools
 
 Each tool is offered to the model as `mcp__<server>__<tool>` and shown to you as
@@ -365,9 +400,9 @@ seconds. Change them with `ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS` and
   `/` lists that one instead.
 
 Alter Zero speaks the 2026-07-28 revision of MCP and the earlier ones. It uses a
-server's tools and prompts. It lists a server's resources and doesn't read them,
-and it doesn't support tasks, sampling, elicitation or roots, or the WebSocket
-transport.
+server's tools and prompts, and answers its questions (elicitation). It lists a
+server's resources and doesn't read them, and it doesn't support tasks, sampling
+or roots, or the WebSocket transport.
 
 ## Related
 

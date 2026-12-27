@@ -1308,6 +1308,9 @@ prompt that failed to load) goes to the stashed draft and leaves the field
 alone (`App::edit_own_draft`). A second request
 arriving while one is open queues (`App::pending_permissions`) and opens as
 soon as the first resolves; its backend thread simply stays blocked meanwhile.
+The three modals share the one place. When it comes free the agent's own
+questions go first, then what MCP servers ask, then the requests here
+(`App::open_next_pending`).
 
 `/clear`, an interrupt, and a quit all drop the prompt and the queue; the
 blocked threads notice their cancel token and return.
@@ -1360,19 +1363,20 @@ already there for the "the request arrived while the overlay was up" case:
   `q/esc/ctrl+o to quit` accordingly, since hint and key share the one
   predicate.
 
-`App::modal_open` **is** that predicate — a permission prompt or an ask modal is
-open — and `ui::region_is_modal` is now its caller too, so the key routing, the
-region's re-pin and its close's purge, and the backtrack guard all read one
-definition. A second hand-rolled copy is exactly the drift the shared one exists
-to prevent.
+`App::modal_open` **is** that predicate — a permission prompt, an ask modal or an
+MCP server's question is open — and `ui::region_is_modal` is now its caller too,
+so the key routing, the region's re-pin and its close's purge, and the backtrack
+guard all read one definition. A second hand-rolled copy is exactly the drift the
+shared one exists to prevent.
 
-The `AskUserQuestion` modal follows the identical rule — same helper, same
-reason (`docs/tools/ask.md`). The inline **pickers** (`/model`, `/settings`,
+The `AskUserQuestion` modal and an MCP server's question follow the identical
+rule — same helper, same reason (`docs/tools/ask.md`,
+`docs/extensions/mcp-elicitation.md`). The inline **pickers** (`/model`, `/settings`,
 `/hooks`, the ↓ manager, …) deliberately do not: they own every key too, but
 Esc just closes them, so the two views are one keystroke away already. The
 modals are the only regions you cannot leave without answering — Esc on a
 prompt cancels the turn, Esc on a question declines the call — which is
-exactly why they are the two that must not lock the conversation away.
+exactly why they are the ones that must not lock the conversation away.
 
 ### The cursor goes away
 

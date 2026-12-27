@@ -1014,6 +1014,12 @@ release before replacing the running copy and its short name in place
   reviewed at startup, and unchanged servers keep their connections.
   The open `/mcp` menu follows a server by name as rows move. A change
   to its declaration closes its detail page and discards any sign-in form.
+- **What MCP servers offer besides tools** (`docs/extensions/mcp.md`), of the
+  protocol's `2026-07-28` revision, with everything an older server has of it:
+  - **Questions** (`docs/extensions/mcp-elicitation.md`): a server asks for an
+    approval, a form's fields or a visit to a page through a modal, the ask
+    modal's sibling. The answer goes to the server; the model and the transcript
+    only learn how the question was settled.
 - **Subagent definitions** (`docs/agents/subagents.md`): which `subagent_type`s exist
   is authored, not compiled in — `agents/*.md` files of YAML frontmatter
   (`name`, `description`, `model`, `tools`) over a body that replaces the

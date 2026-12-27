@@ -1417,7 +1417,10 @@ impl ReplySource for LlmBackend {
                             // one the call is declined recoverably.
                             if crate::mcp::is_mcp_tool(&call.name) {
                                 return match &mcp {
-                                    Some(manager) => manager.call_tool(call, &cancel),
+                                    Some(manager) => manager.call_tool(
+                                        call,
+                                        &super::mcp::McpCaller::new(None, &cancel),
+                                    ),
                                     None => tools::ToolOutcome::error(
                                         "MCP tools are not available here",
                                     ),
@@ -2920,7 +2923,10 @@ fn spawn_subagent_run(
                         // (docs/extensions/mcp.md).
                         if crate::mcp::is_mcp_tool(&call.name) {
                             return match &mcp {
-                                Some(manager) => manager.call_tool(call, &cancel),
+                                Some(manager) => manager.call_tool(
+                                    call,
+                                    &super::mcp::McpCaller::new(Some(&agent_type), &cancel),
+                                ),
                                 None => {
                                     tools::ToolOutcome::error("MCP tools are not available here")
                                 }

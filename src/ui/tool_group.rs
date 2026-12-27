@@ -38,8 +38,8 @@ use std::ops::Range;
 
 use super::theme::*;
 use super::tool::{
-    bullet_span, cut_row, cut_rows, display_command, header_cut, is_command_tool, result_row,
-    running_line_count,
+    answer_rows, bullet_span, cut_row, cut_rows, display_command, header_cut, is_command_tool,
+    result_row, running_line_count,
 };
 use super::wrap::{cols, wrap_output};
 use super::*;
@@ -267,8 +267,9 @@ fn fit(mut spans: Vec<Span<'static>>, hint: Style, room: usize) -> Vec<Span<'sta
 /// A closed group as **committed** lines — what the commit path writes when
 /// the group closes and what every rebuild paints in its place
 /// ([`conversation_lines`]): the one settled line over the members of the
-/// group over `group` of `history` (a [`crate::app::group_run`]), and nothing
-/// else. The thoughts the turn settled while the group was open are part of
+/// group over `group` of `history` (a [`crate::app::group_run`]), what the
+/// user was asked by a server on the way and answered (`answer_rows`), and
+/// nothing else. The thoughts the turn settled while the group was open are part of
 /// the run but show only in the Ctrl+O transcript, the line's `(ctrl+o to
 /// expand)` saying where (`docs/tools/tool-groups.md` *Thoughts*).
 #[must_use]
@@ -279,17 +280,26 @@ pub fn tool_group_lines(
     paths: &PathDisplay,
 ) -> Vec<Line<'static>> {
     let through = &history[..group.end];
-    let members = history[group].iter().filter_map(|item| match item {
-        HistoryItem::Tool(tool) => Some(tool),
-        _ => None,
-    });
-    let counts = group_counts(members, through, paths);
+    let members: Vec<&ToolCall> = history[group]
+        .iter()
+        .filter_map(|item| match item {
+            HistoryItem::Tool(tool) => Some(tool),
+            _ => None,
+        })
+        .collect();
+    let counts = group_counts(members.iter().copied(), through, paths);
     let style = Style::new().fg(reasoning_label_color());
-    vec![Line::from(fit(
+    let mut lines = vec![Line::from(fit(
         summary_spans(&counts, false, style, style),
         style,
         usize::from(width),
-    ))]
+    ))];
+    lines.extend(
+        members
+            .into_iter()
+            .flat_map(|tool| answer_rows(tool, width)),
+    );
+    lines
 }
 
 /// What the group's `⎿` row says a value is about.

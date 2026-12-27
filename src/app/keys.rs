@@ -19,11 +19,16 @@ impl App {
             return self.on_key_diff_review(key);
         }
         // A pending `AskUserQuestion` modal owns every key, ahead of even the
-        // permission prompt (the two queue behind each other, so at most one
-        // is ever open) — the main turn's thread is blocked on the answers.
-        // See `docs/tools/ask.md`.
+        // permission prompt (the modals queue behind each other, so at most
+        // one is ever open) — the main turn's thread is blocked on the
+        // answers. See `docs/tools/ask.md`.
         if self.view == View::Conversation && self.ask.is_some() {
             return self.on_key_ask(key);
+        }
+        // So does what an MCP server asks: the call that made it ask waits.
+        // See `docs/extensions/mcp-elicitation.md`.
+        if self.view == View::Conversation && self.elicit.is_some() {
+            return self.on_key_elicit(key);
         }
         // A pending tool-permission request is **modal**: it owns every key,
         // ahead of even the Ctrl+R search and the inline pickers, because a

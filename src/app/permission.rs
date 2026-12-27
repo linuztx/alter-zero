@@ -90,28 +90,14 @@ impl App {
     /// [`crate::stream::StreamEvent::Permission`]). The composer's draft and
     /// `!` shell mode are stashed and the field cleared, so Tab's amend
     /// field starts empty and closing can hand the draft straight back. A
-    /// request arriving while any modal is open — another permission prompt
-    /// or the ask modal (`docs/tools/ask.md`) — **queues** instead of replacing it.
+    /// request arriving while any modal is open
+    /// ([`modal_open`](Self::modal_open)) **queues** instead of replacing it.
     pub fn open_permission(&mut self, request: PermissionRequest) {
-        if self.permission.is_some() || self.ask.is_some() {
+        if self.modal_open() {
             self.pending_permissions.push_back(request);
             return;
         }
-        // The prompt takes the composer over, so the bands that hang off it go
-        // (the `/model` picker's rule) — and so do the footer's ↓ selections,
-        // which the prompt paints over: a highlight left lit is one the user
-        // can neither see nor clear (the modal routes above its key handler)
-        // and that comes back armed at the close, where the next Enter opens
-        // the manager band instead of doing what they meant.
-        self.shortcuts_open = false;
-        self.command_menu = None;
-        self.file_search = None;
-        self.skill_picker = None;
-        self.history_search = None;
-        self.backtrack = Backtrack::default();
-        self.background_focus = false;
-        self.agent_selection = None;
-        let saved = self.set_draft_aside();
+        let saved = self.make_room_for_modal();
         self.permission = Some(PermissionPrompt {
             request,
             selected: 0,

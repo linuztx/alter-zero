@@ -310,8 +310,8 @@ never existed:
   A slow hook can finish while the user is typing another draft. The
   refused prompt returns with its attachments. An open goal editor or
   replacement confirmation closes first, and so does a Ctrl+R search. An open
-  permission prompt or ask modal keeps its field, and the refused prompt
-  becomes the draft it gives back. The newer draft stays available
+  permission prompt, ask modal or MCP server's question keeps its field, and the
+  refused prompt becomes the draft it gives back. The newer draft stays available
   through ↑ and Ctrl+R for this session, with a goal draft recalled as
   `/goal <objective>`. As with Ctrl+C, recall keeps the text with large
   pastes expanded and stored secrets masked. See
@@ -1140,7 +1140,9 @@ Verified against both sources, and chosen — not accidental:
 - **The rest of Claude Code's events are unmodelled** (`PermissionDenied`,
   `TeammateIdle`, `FileChanged`, …), as are its `Notification` types other
   than `permission_prompt`; a config naming them loads fine and never
-  fires.
+  fires. `Elicitation` and `ElicitationResult` are among them: nothing is told
+  of a question an MCP server asks, or answers it in the user's place
+  (`docs/extensions/mcp-elicitation.md`).
 - **A PermissionRequest hook that abstains loses its warnings** — the
   fail-open posture has no channel to the user from that position; a
   deciding verdict carries them on its note.

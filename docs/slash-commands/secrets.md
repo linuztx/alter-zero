@@ -132,6 +132,7 @@ The paths:
 | a running command's live cell (`ToolProgress::Screen`) | `run_with_secrets`: `settled` through a `StreamRedactor`, `live` with the held tail, and both sides of a cut in either |
 | a refined header (`ToolProgress::Title`) — built from the expanded input | `run_with_secrets` |
 | a background task's output, screen, command, description | `BackgroundRegistry` (`with_secrets`): `send_output`, `send_screen`, the stored `Launch` — the description too, which the executor expanded with the rest of the call and which the ↓ manager, the completion notice and the model's completion note all name |
+| what an MCP server asks the user in the middle of a call: its words in the modal, and the note under the call's cell that repeats them | `McpManager` (`with_secrets`), on the question as it comes in. A value the server suggests for a field is dropped if it holds one, since a field sends what it holds (`docs/extensions/mcp-elicitation.md`) |
 | the permission prompt's preview | `approval::approve_call` (see below) |
 | a `!` command's output | `tui::shell`, before its `ToolEnd` (the command itself expanded with `expand_checked`, so an unknown placeholder runs nothing) |
 | the `/diff` review | `tui::diff`, on the loaded snapshot |
@@ -473,6 +474,10 @@ permission prompt's feedback, and find only the placeholder in what each one
 hands on, each send announced for the toast and the paths that send nothing
 — the clear, an answer kept with Esc, a declined or timed-out question —
 announcing nothing.
+
+An MCP server that repeats a value in its question, over either protocol, is
+scripted in `src/llm/mcp/manager/requests.rs` and `catalogs.rs`, and what a form
+still shows of it is in `src/mcp/elicitation.rs`.
 
 `tests/secrets_wire.rs` runs real `LlmBackend` turns with the real executor
 against a provider stand-in on the loopback, and reads every request body

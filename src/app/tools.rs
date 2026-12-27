@@ -841,7 +841,8 @@ pub enum ToolStatus {
     /// ever `Waiting`; a lone tool (the `!` shell, the dummy's single calls)
     /// starts `Running`. See `docs/tools/parallel-tools.md`.
     Waiting,
-    /// Executing — shown live (blue) in the bottom region while it runs.
+    /// Executing — shown live in the bottom region while it runs, its dim
+    /// bullet blinking.
     Running,
     /// Finished successfully (green).
     Ok,

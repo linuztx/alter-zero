@@ -28,6 +28,7 @@ mod discord;
 mod donate;
 mod drafts;
 mod effort;
+mod elicit;
 mod export;
 mod file_picker;
 mod fork;

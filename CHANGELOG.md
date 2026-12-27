@@ -12,6 +12,14 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **Answer an MCP server's questions.** A tool can ask for your approval, for a
+  few details or for a visit to a web page while it runs. The question takes the
+  input box's place, with the server's name in its title. What you answer goes to
+  the server alone.
+  [Answer a server's question](docs/guides/using-mcp-servers.md#answer-a-servers-question)
+
 ### Changed
 
 - **`/mcp` says what a server has on one row**, as in

@@ -788,9 +788,13 @@ pub(crate) fn recheck_pictures(history: &[HistoryItem]) {
 /// while `app` is already borrowed out of `self`.
 fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
     // The `AskUserQuestion` modal replaces the whole region — checked first,
-    // like its render branch (the two modals queue, so at most one is open;
+    // like its render branch (the modals queue, so at most one is open;
     // docs/tools/ask.md).
     if let Some(height) = ui::ask_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // So does what an MCP server asks (docs/extensions/mcp-elicitation.md).
+    if let Some(height) = ui::elicit_height(app, screen.width, screen.height) {
         return height;
     }
     // A pending tool-permission request replaces the whole region — the

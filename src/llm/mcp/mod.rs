@@ -11,6 +11,7 @@ mod client;
 mod files;
 mod manager;
 mod oauth;
+mod question;
 mod transport;
 mod waiting;
 
@@ -21,8 +22,8 @@ pub use self::files::write_config_file;
 #[cfg(test)]
 pub(crate) use self::manager::stdio_entry;
 pub use self::manager::{
-    DEFAULT_STARTUP_TIMEOUT, DEFAULT_TOOL_TIMEOUT, McpEvent, McpHold, McpManager, McpSources,
-    PromptError,
+    DEFAULT_STARTUP_TIMEOUT, DEFAULT_TOOL_TIMEOUT, McpCaller, McpEvent, McpHold, McpManager,
+    McpSources, PromptError,
 };
 pub use self::oauth::{
     AUTH_FLOW_TIMEOUT, AuthError, AuthProgress, AuthServerMeta, ClientChange, ClientIdentity,
@@ -37,7 +38,8 @@ pub use self::oauth::{
     save_client_secret, save_tokens, tokens_fresh, url_decode, url_encode, validate_issuer,
     with_offline_access,
 };
+pub use self::question::McpQuestion;
 pub use self::transport::{
-    HttpTransport, RemoteHeaders, ServerEar, SseTransport, StdioTransport, Transport,
+    HttpTransport, RemoteHeaders, ServerEar, ServerReply, SseTransport, StdioTransport, Transport,
     TransportError,
 };

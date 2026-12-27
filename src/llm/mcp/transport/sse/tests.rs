@@ -4,7 +4,8 @@ use serde_json::json;
 
 use super::super::Transport;
 use super::super::fixture::{
-    Heard, LONG, ear, http_fixture, open_events, wait_closed, write_event, write_json, write_status,
+    Heard, LONG, ear, http_fixture, next_question, open_events, question, wait_closed, write_event,
+    write_json, write_status,
 };
 use super::*;
 
@@ -114,8 +115,8 @@ fn an_answer_in_the_posts_body_is_the_requests() {
     ));
 }
 
-/// What the server asks of us — a `ping` between calls — is answered where
-/// requests go, with the credentials of now.
+/// What the server asks of us is answered where requests go, with the
+/// credentials of now — a `ping` between calls, a question for the user.
 #[test]
 fn the_servers_own_requests_are_answered() {
     let server = sse_server(|_| None);
@@ -124,11 +125,18 @@ fn the_servers_own_requests_are_answered() {
     server.transport.set_bearer(Some("fresh".to_string()));
     let say = |message: Value| server.says.send(message).expect("the stream is open");
     let answer = || server.posts.recv_timeout(LONG).expect("answered");
+    let fresh = Some("Bearer fresh".to_string());
     say(json!({"jsonrpc": "2.0", "id": 0, "method": "ping"}));
     let pong = json!({"jsonrpc": "2.0", "id": 0, "result": {}});
-    assert_eq!(answer(), (pong, Some("Bearer fresh".to_string())));
+    assert_eq!(answer(), (pong, fresh.clone()));
+    say(question("q1"));
+    next_question(&hears)
+        .1
+        .give(Ok(json!({"action": "accept", "content": {}})));
+    let (accepted, bearer) = answer();
+    assert_eq!((&accepted["id"], bearer), (&json!("q1"), fresh));
     say(json!({"jsonrpc": "2.0", "method": crate::mcp::TOOLS_LIST_CHANGED}));
-    let Ok(Heard::Told(method)) = hears.recv_timeout(LONG) else {
+    let Ok(Heard::Told(method, _)) = hears.recv_timeout(LONG) else {
         panic!("not told");
     };
     assert_eq!(method, crate::mcp::TOOLS_LIST_CHANGED);

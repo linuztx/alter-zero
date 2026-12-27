@@ -1,30 +1,39 @@
 //! One request to a connected server, through everything it may meet on the
 //! way (`docs/extensions/mcp.md`): a grant that has to be renewed, a server
-//! that died and is started again, one that wants a sign-in, and one that
-//! only wants to be asked again.
+//! that died and is started again, one that wants a sign-in, and what the
+//! server asks the user before it answers
+//! (`docs/extensions/mcp-elicitation.md`).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
-use crate::mcp::{InputRequired, McpServerStatus, input_required};
+use crate::llm::tools::ToolOutcome;
+use crate::mcp::{
+    ELICITATION_CREATE, ElicitAnswer, ElicitSaid, Elicitation, InputRequest, McpServerStatus,
+    input_required, parse_elicitation, required_urls, retry_params,
+};
 use crate::stream::CancelToken;
 use crate::wake::Bell;
 
 use super::super::oauth;
+use super::super::question::{McpQuestion, wait_for_answer};
 use super::super::transport::{Transport, TransportError};
 use super::{McpEvent, McpManager, RESTART_COOLDOWN, ServerState};
 
-/// How many times a request answered with a `requestState`-only
-/// `input_required` is repeated before its result is reported.
-const MAX_STATE_RETRIES: u32 = 3;
+/// How many times a server may answer one request with something it wants
+/// first. The other clients stop there too.
+const MAX_ROUNDS: usize = 10;
 
-/// The pause before the second and later of those repeats, growing by this
-/// much each time — the first is immediate, as the spec allows.
-const STATE_RETRY_PAUSE: Duration = Duration::from_millis(250);
+/// The pause before a request a server only wants to hear again: one that
+/// sheds its load that way is not helped by being asked at once.
+const REPEAT_PAUSE: Duration = Duration::from_millis(250);
+
+/// How much of a question is repeated in the note about it.
+const MAX_ASKED_CHARS: usize = 80;
 
 /// How much of a server's own error message is repeated: it is read in one
 /// notice, and some hand back a whole validation report.
@@ -77,6 +86,8 @@ pub(super) enum Unanswered {
         detail: String,
         restarting: bool,
     },
+    /// It wants something of the user this app has no way to ask for.
+    Unaskable(String),
     Failed(TransportError),
 }
 
@@ -114,6 +125,9 @@ impl Unanswered {
                 "the {server} MCP server stopped again ({detail}) — \
                  ask the user to check it in /mcp"
             ),
+            Self::Unaskable(why) => format!(
+                "the {server} MCP server asked the user something this app can't show: {why}"
+            ),
             Self::Failed(error) => format!("{what} failed ({server}): {error}"),
         }
     }
@@ -138,6 +152,9 @@ impl Unanswered {
                 detail,
                 restarting: false,
             } => format!("{server} stopped again ({detail}) — check it in /mcp"),
+            Self::Unaskable(why) => {
+                format!("{server} asked for something this app can't show: {why}")
+            }
             // The server's own words: it knows which argument it didn't like.
             Self::Failed(TransportError::Rpc(error)) => {
                 let message = crate::llm::tools::flatten_one_line(&error.message);
@@ -160,6 +177,92 @@ fn shortened(text: &str, most: usize) -> String {
     format!("{}…", head.trim_end())
 }
 
+/// Who a request is made for, and what the server asked them on the way.
+pub(super) struct Asker<'a> {
+    /// The subagent, by its type.
+    pub agent: Option<&'a str>,
+    /// What is being done — the tool's or the prompt's name.
+    pub during: &'a str,
+    pub cancel: &'a CancelToken,
+    said: RefCell<Said>,
+}
+
+/// One question put to the user, and how it went.
+struct Asked {
+    question: String,
+    answer: ElicitSaid,
+}
+
+/// The questions put to the user on the way to something.
+#[derive(Default)]
+struct Said(Vec<Asked>);
+
+impl<'a> Asker<'a> {
+    pub(super) fn new(agent: Option<&'a str>, during: &'a str, cancel: &'a CancelToken) -> Self {
+        Self {
+            agent,
+            during,
+            cancel,
+            said: RefCell::default(),
+        }
+    }
+
+    /// `outcome` with what the user was asked on the way to it, and said.
+    pub(super) fn told(&self, outcome: ToolOutcome) -> ToolOutcome {
+        self.said.borrow().told(outcome)
+    }
+}
+
+impl Said {
+    /// `outcome` with these beside it.
+    fn told(&self, mut outcome: ToolOutcome) -> ToolOutcome {
+        if let Some(said) = self.context() {
+            let context = format!("{}\n\n{said}", outcome.context_text());
+            outcome = outcome.with_context(context);
+        }
+        match self.note() {
+            Some(note) => outcome.with_note(note),
+            None => outcome,
+        }
+    }
+
+    /// What the user was asked and said, for the row under the call's cell.
+    /// The values they gave are the server's alone.
+    fn note(&self) -> Option<String> {
+        let rows: Vec<String> = self
+            .0
+            .iter()
+            .map(|asked| asked.answer.note(&asked.question))
+            .collect();
+        (!rows.is_empty()).then(|| rows.join(" · "))
+    }
+
+    /// The same for the model, for the answers a server's own reply may not
+    /// explain: a no is the user's, and nobody being there is nobody's.
+    fn context(&self) -> Option<String> {
+        let rows: Vec<String> = self
+            .0
+            .iter()
+            .filter_map(|asked| {
+                let question = &asked.question;
+                match asked.answer {
+                    ElicitSaid::Accepted => None,
+                    ElicitSaid::Declined => Some(format!(
+                        "The user declined what the server asked: “{question}”"
+                    )),
+                    ElicitSaid::Dismissed => Some(format!(
+                        "The user dismissed what the server asked: “{question}”"
+                    )),
+                    ElicitSaid::Nobody => Some(format!(
+                        "The server asked “{question}”, and nobody can answer in this run"
+                    )),
+                }
+            })
+            .collect();
+        (!rows.is_empty()).then(|| rows.join("\n"))
+    }
+}
+
 impl McpManager {
     /// Where a request to `server` goes now.
     pub(super) fn route(&self, server: &str) -> Result<Route, Unanswered> {
@@ -178,36 +281,57 @@ impl McpManager {
             .ok_or(Unanswered::NotConnected)
     }
 
-    /// Make one request and see it through: a `requestState`-only
-    /// `input_required` is the server asking for the same request again (load
-    /// shedding, 2026-07-28's MRTR), and gets it with the state echoed — a few
-    /// times, a little further apart each time. `params` builds the request
-    /// around that state, and `leg` sends it once, over the connection as it
-    /// is then.
+    /// Make one request and see it through: a server may want something
+    /// first — answers from the user, or only to be asked again — and gets
+    /// the same request with what it wanted, as often as [`MAX_ROUNDS`]
+    /// (2026-07-28's multi round trips). `leg` sends it once, over the
+    /// connection as it is then: the user may have taken their time, and the
+    /// server may have been started again meanwhile.
     ///
-    /// A result that asks for anything else is handed back as it came, for
-    /// the caller's reader to say so.
+    /// A result that still asks is handed back as it came, for the caller's
+    /// reader to say so.
     pub(super) fn converse(
         &self,
         server: &str,
-        params: &dyn Fn(Option<&str>) -> Value,
-        cancel: &CancelToken,
+        params: &Value,
+        asker: &Asker<'_>,
         leg: &mut dyn FnMut(&Route, &Value) -> Result<Value, Unanswered>,
     ) -> Result<Value, Unanswered> {
-        let mut state: Option<String> = None;
-        for retries in 0.. {
-            let result = leg(&self.route(server)?, &params(state.as_deref()))?;
-            match input_required(&result) {
-                Some(InputRequired::Retry { request_state }) if retries < MAX_STATE_RETRIES => {
-                    if !pause(STATE_RETRY_PAUSE * retries, cancel) {
-                        return Err(Unanswered::Cancelled);
+        let mut next = params.clone();
+        let mut visited = false;
+        for round in 0.. {
+            let result = match leg(&self.route(server)?, &next) {
+                Ok(result) => result,
+                // A legacy server's "go there first" (`-32042`): once the
+                // user has been, the request is made again as it was.
+                Err(Unanswered::Failed(TransportError::Rpc(error))) if !visited => {
+                    let Some(pages) = required_urls(&error) else {
+                        return Err(Unanswered::Failed(TransportError::Rpc(error)));
+                    };
+                    visited = true;
+                    for page in pages {
+                        if !matches!(self.ask(server, page, asker)?, ElicitAnswer::Accept(_)) {
+                            return Err(Unanswered::Failed(TransportError::Rpc(error)));
+                        }
                     }
-                    state = Some(request_state);
+                    continue;
                 }
-                _ => return Ok(result),
+                Err(unanswered) => return Err(unanswered),
+            };
+            let Some(wanted) = input_required(&result) else {
+                return Ok(result);
+            };
+            if round == MAX_ROUNDS || !wanted.can_retry() || !answerable(&wanted.requests) {
+                return Ok(result);
             }
+            if wanted.requests.is_empty() && !pause(REPEAT_PAUSE, asker.cancel) {
+                return Err(Unanswered::Cancelled);
+            }
+            let questions = questions_in(wanted.requests).map_err(Unanswered::Unaskable)?;
+            let answers = self.put_all(server, questions, asker)?;
+            next = retry_params(params, &answers, wanted.state.as_deref());
         }
-        unreachable!("every repeat returns or goes on")
+        unreachable!("every round returns or goes on")
     }
 
     /// One request that needs nothing in between, seen through.
@@ -215,14 +339,84 @@ impl McpManager {
         &self,
         server: &str,
         method: &str,
-        params: &dyn Fn(Option<&str>) -> Value,
-        cancel: &CancelToken,
+        params: &Value,
+        asker: &Asker<'_>,
     ) -> Result<Value, Unanswered> {
-        self.converse(server, params, cancel, &mut |route, params| {
-            self.send(route, cancel, &mut |transport| {
-                transport.request(method, params.clone(), route.timeout, cancel)
+        self.converse(server, params, asker, &mut |route, params| {
+            self.send(route, asker.cancel, &mut |transport| {
+                transport.request(method, params.clone(), route.timeout, asker.cancel)
             })
         })
+    }
+
+    /// Put a round of questions to the user, one after another, and hand
+    /// back the answers under the keys they go back under. Putting one away
+    /// puts away those that would come after it: they asked for nothing
+    /// more.
+    pub(super) fn put_all(
+        &self,
+        server: &str,
+        questions: Vec<(String, Elicitation)>,
+        asker: &Asker<'_>,
+    ) -> Result<Map<String, Value>, Unanswered> {
+        let mut answers = Map::new();
+        let mut put_away = false;
+        for (key, question) in questions {
+            let answer = if put_away {
+                ElicitAnswer::Cancel
+            } else {
+                self.ask(server, question, asker)?
+            };
+            put_away |= answer == ElicitAnswer::Cancel;
+            answers.insert(key, answer.result());
+        }
+        Ok(answers)
+    }
+
+    /// `asked` with the user's secrets named in it, not shown: the call it
+    /// comes from may have handed the server their values.
+    pub(super) fn masked(&self, mut asked: Elicitation) -> Elicitation {
+        asked.hide(|text| self.secrets.redact(text));
+        asked
+    }
+
+    /// Put one question to the user and wait for what they say. With nobody
+    /// there to say it, it is put away at once.
+    pub(super) fn ask(
+        &self,
+        server: &str,
+        asked: Elicitation,
+        asker: &Asker<'_>,
+    ) -> Result<ElicitAnswer, Unanswered> {
+        let asked = self.masked(asked);
+        let question = shortened(
+            &crate::llm::tools::flatten_one_line(&asked.message),
+            MAX_ASKED_CHARS,
+        );
+        let answer = if self.lock().attended {
+            let (mut request, slot) = McpQuestion::waited_on(server, asked);
+            request.during = Some(asker.during.to_string());
+            request.agent = asker.agent.map(str::to_string);
+            let id = request.id;
+            self.notify(McpEvent::Question(request));
+            let Some(answer) = wait_for_answer(&slot, asker.cancel) else {
+                self.notify(McpEvent::Withdrawn(id));
+                return Err(Unanswered::Cancelled);
+            };
+            Some(answer)
+        } else {
+            None
+        };
+        asker.said.borrow_mut().0.push(Asked {
+            question,
+            answer: match &answer {
+                Some(ElicitAnswer::Accept(_)) => ElicitSaid::Accepted,
+                Some(ElicitAnswer::Decline) => ElicitSaid::Declined,
+                Some(ElicitAnswer::Cancel) => ElicitSaid::Dismissed,
+                None => ElicitSaid::Nobody,
+            },
+        });
+        Ok(answer.unwrap_or(ElicitAnswer::Cancel))
     }
 
     /// Put one request to `route`'s server through everything a live
@@ -382,6 +576,31 @@ impl McpManager {
     }
 }
 
+/// Can everything a server wants be asked of the user?
+pub(super) fn answerable(requests: &[InputRequest]) -> bool {
+    requests
+        .iter()
+        .all(|request| request.method == ELICITATION_CREATE)
+}
+
+/// A round of requests as the questions they put to the user, each beside
+/// its key — or what one of them wants that this app can't ask for. All are
+/// read before the first is asked: a round the app can't finish should not
+/// cost the user half of it.
+pub(super) fn questions_in(
+    requests: Vec<InputRequest>,
+) -> Result<Vec<(String, Elicitation)>, String> {
+    requests
+        .into_iter()
+        .map(|request| {
+            if request.method != ELICITATION_CREATE {
+                return Err(request.method);
+            }
+            Ok((request.key, parse_elicitation(&request.params)?))
+        })
+        .collect()
+}
+
 /// Wait `pause` out — `false` when the turn was given up first.
 fn pause(pause: Duration, cancel: &CancelToken) -> bool {
     let bell = Bell::new();
@@ -390,4 +609,415 @@ fn pause(pause: Duration, cancel: &CancelToken) -> bool {
         bell.wait(Some(pause));
     }
     !cancel.is_cancelled()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use serde_json::json;
+
+    use super::super::fixture::{
+        Answer, Requests, answering, form, named, next_event, next_question, pin, run, seen,
+        spawn_server, started, started_hearing, started_keeping,
+    };
+    use super::super::{McpCaller, McpEvent};
+    use super::*;
+    use crate::llm::tools::ToolCallRequest;
+    use crate::mcp::{ElicitAsk, McpServerEntry};
+
+    fn wants(requests: Value) -> Value {
+        json!({"resultType": "input_required", "inputRequests": requests, "requestState": "s-1"})
+    }
+
+    fn done(text: &str) -> Value {
+        json!({"resultType": "complete", "content": [{"type": "text", "text": text}]})
+    }
+
+    /// A server that wants `requests` before it answers a call.
+    fn asking(requests: Value) -> (McpServerEntry, Requests) {
+        spawn_server("ask", json!({"tools": {}}), Vec::new(), move |_, params| {
+            Answer::Result(if params.get("inputResponses").is_some() {
+                done("done")
+            } else {
+                wants(requests.clone())
+            })
+        })
+    }
+
+    #[test]
+    fn a_call_is_made_again_with_what_the_user_said() {
+        let (entry, requests) = asking(json!({"who": form("Who are you?")}));
+        let (manager, events) = started_hearing(entry);
+        let asked = answering(events, vec![named("Ada")]);
+        let outcome = run(&manager, "mcp__ask__echo", &CancelToken::new());
+        assert_eq!((outcome.ok, outcome.output.as_str()), (true, "done"));
+        assert_eq!(asked.join().unwrap(), ["Who are you?"]);
+        let calls = seen(&requests, "tools/call");
+        assert_eq!(calls.len(), 2);
+        assert_eq!(
+            calls[1]["inputResponses"],
+            json!({"who": {"action": "accept", "content": {"name": "Ada"}}})
+        );
+        assert_eq!(calls[1]["requestState"], "s-1");
+        assert_eq!(calls[1]["name"], "echo");
+        // The cell says it was asked. What was typed is the server's alone.
+        assert_eq!(
+            outcome.note.as_deref(),
+            Some("User accepted “Who are you?”")
+        );
+        assert_eq!(outcome.context_text(), "done");
+        manager.shutdown();
+    }
+
+    #[test]
+    fn the_question_says_what_it_is_for_and_whose() {
+        let (entry, _) = asking(json!({"who": form("Who are you?")}));
+        let (manager, mut events) = started_hearing(entry);
+        let calling = {
+            let manager = manager.clone();
+            std::thread::spawn(move || {
+                manager.call_tool(
+                    &ToolCallRequest {
+                        id: "c1".to_string(),
+                        name: "mcp__ask__echo".to_string(),
+                        arguments: "{}".to_string(),
+                    },
+                    &McpCaller::new(Some("explore"), &CancelToken::new()),
+                )
+            })
+        };
+        let question = next_question(&mut events);
+        assert_eq!(question.server, "ask");
+        assert_eq!(question.during.as_deref(), Some("echo"));
+        assert_eq!(question.agent.as_deref(), Some("explore"));
+        question.answer(named("Ada"));
+        assert!(calling.join().unwrap().ok);
+        manager.shutdown();
+    }
+
+    /// A call hands its server the values of the user's secrets, and the
+    /// server may repeat one as it asks something.
+    #[test]
+    fn a_question_names_a_secret_and_never_shows_it() {
+        // The note about it is cut inside the value.
+        let opening = "Now? ".repeat(15);
+        let mut who = form(&format!("{opening}hunter22?"));
+        who["params"]["requestedSchema"]["properties"]["name"] = json!({
+            "type": "string",
+            "title": "Who has hunter22",
+            "description": "Not hunter22 itself"
+        });
+        let (entry, _) = asking(json!({"who": who}));
+        let (manager, mut events) = started_keeping(pin("hunter22"), entry);
+        let calling = {
+            let manager = manager.clone();
+            std::thread::spawn(move || run(&manager, "mcp__ask__echo", &CancelToken::new()))
+        };
+        let question = next_question(&mut events);
+        assert_eq!(question.asked.message, format!("{opening}<secret:PIN>?"));
+        let ElicitAsk::Form(fields) = &question.asked.ask else {
+            panic!("{question:?}");
+        };
+        assert_eq!(fields[0].title, "Who has <secret:PIN>");
+        assert_eq!(
+            fields[0].description.as_deref(),
+            Some("Not <secret:PIN> itself")
+        );
+        question.answer(ElicitAnswer::Decline);
+        let outcome = calling.join().unwrap();
+        let note = outcome.note.as_deref().unwrap_or_default();
+        assert!(note.starts_with("User declined “Now? "), "{note}");
+        for text in [note, outcome.context_text()] {
+            assert!(!text.contains("hunt"), "{text}");
+        }
+        manager.shutdown();
+    }
+
+    /// A no is told to the server as one, and to the model: the server's own
+    /// answer may not say whose it was.
+    #[test]
+    fn a_no_is_told_to_the_server_and_the_model() {
+        for (answer, action, note) in [
+            (ElicitAnswer::Decline, "decline", "declined"),
+            (ElicitAnswer::Cancel, "cancel", "dismissed"),
+        ] {
+            let (entry, requests) = asking(json!({"who": form("Who are you?")}));
+            let (manager, events) = started_hearing(entry);
+            answering(events, vec![answer]);
+            let outcome = run(&manager, "mcp__ask__echo", &CancelToken::new());
+            assert_eq!(outcome.output, "done");
+            assert_eq!(
+                seen(&requests, "tools/call")[1]["inputResponses"],
+                json!({"who": {"action": action}})
+            );
+            assert_eq!(outcome.note, Some(format!("User {note} “Who are you?”")));
+            assert_eq!(
+                outcome.context_text(),
+                format!("done\n\nThe user {note} what the server asked: “Who are you?”")
+            );
+            manager.shutdown();
+        }
+    }
+
+    /// Declining one question says nothing of the next. Putting one away
+    /// says the user wants none of it.
+    #[test]
+    fn a_round_goes_on_after_a_no_and_ends_when_it_is_put_away() {
+        let round = json!({"1": form("First?"), "2": form("Second?")});
+        let (entry, requests) = asking(round.clone());
+        let (manager, events) = started_hearing(entry);
+        let asked = answering(events, vec![ElicitAnswer::Decline, named("Ada")]);
+        run(&manager, "mcp__ask__echo", &CancelToken::new());
+        assert_eq!(asked.join().unwrap(), ["First?", "Second?"]);
+        let answers = &seen(&requests, "tools/call")[1]["inputResponses"];
+        assert_eq!(answers["1"]["action"], "decline");
+        assert_eq!(answers["2"]["action"], "accept");
+        manager.shutdown();
+
+        let (entry, requests) = asking(round);
+        let (manager, events) = started_hearing(entry);
+        let asked = answering(events, vec![ElicitAnswer::Cancel]);
+        let outcome = run(&manager, "mcp__ask__echo", &CancelToken::new());
+        assert_eq!(asked.join().unwrap(), ["First?"]);
+        assert_eq!(outcome.note.as_deref(), Some("User dismissed “First?”"));
+        let answers = &seen(&requests, "tools/call")[1]["inputResponses"];
+        assert_eq!(answers["1"]["action"], "cancel");
+        assert_eq!(answers["2"]["action"], "cancel");
+        manager.shutdown();
+    }
+
+    /// Answering costs the user something, so what the app can't ask is
+    /// found out before the first question of a round is.
+    #[test]
+    fn a_round_that_cant_be_finished_is_never_begun() {
+        let mut odd = form("Second?");
+        odd["params"]["mode"] = json!("hologram");
+        let (entry, requests) = asking(json!({"1": form("First?"), "2": odd}));
+        let (manager, mut events) = started_hearing(entry);
+        let outcome = run(&manager, "mcp__ask__echo", &CancelToken::new());
+        assert!(!outcome.ok);
+        assert!(
+            outcome.output.contains("this app can't show"),
+            "{}",
+            outcome.output
+        );
+        while let Ok(event) = events.try_recv() {
+            assert!(!matches!(event, McpEvent::Question(_)), "{event:?}");
+        }
+        assert_eq!(seen(&requests, "tools/call").len(), 1);
+        manager.shutdown();
+    }
+
+    /// Something other than a question for the user is nothing this app
+    /// said it could do.
+    #[test]
+    fn a_round_that_wants_something_else_fails_the_call() {
+        let sampling = json!({"method": "sampling/createMessage", "params": {}});
+        let (entry, requests) = asking(json!({"1": sampling}));
+        let manager = started(entry);
+        let outcome = run(&manager, "mcp__ask__echo", &CancelToken::new());
+        assert!(!outcome.ok, "{}", outcome.output);
+        assert!(
+            outcome
+                .output
+                .contains("can't provide (sampling/createMessage)"),
+            "{}",
+            outcome.output
+        );
+        assert_eq!(seen(&requests, "tools/call").len(), 1);
+        manager.shutdown();
+    }
+
+    /// Each round is the call with what that round gave: nothing is left over
+    /// from the one before.
+    #[test]
+    fn a_state_goes_back_only_to_the_round_that_gave_it() {
+        let round = AtomicUsize::new(0);
+        let (entry, requests) =
+            spawn_server("ask", json!({"tools": {}}), Vec::new(), move |_, _| {
+                Answer::Result(match round.fetch_add(1, Ordering::Relaxed) {
+                    0 => wants(json!({"first": form("Your name?")})),
+                    1 => json!({
+                        "resultType": "input_required",
+                        "inputRequests": {"second": form("And your friend's?")}
+                    }),
+                    _ => done("done"),
+                })
+            });
+        let (manager, events) = started_hearing(entry);
+        answering(events, vec![named("Ada"), named("Bo")]);
+        let outcome = run(&manager, "mcp__ask__echo", &CancelToken::new());
+        assert!(outcome.ok, "{}", outcome.output);
+        let calls = seen(&requests, "tools/call");
+        assert_eq!(calls[1]["requestState"], "s-1");
+        assert_eq!(calls[2].get("requestState"), None);
+        assert_eq!(
+            calls[2]["inputResponses"],
+            json!({"second": {"action": "accept", "content": {"name": "Bo"}}})
+        );
+        manager.shutdown();
+    }
+
+    #[test]
+    fn a_server_that_never_has_enough_is_given_up_on() {
+        let (entry, requests) = spawn_server("ask", json!({"tools": {}}), Vec::new(), |_, _| {
+            Answer::Result(wants(json!({"who": form("Again?")})))
+        });
+        let (manager, events) = started_hearing(entry);
+        answering(events, vec![named("Ada"); MAX_ROUNDS]);
+        let outcome = run(&manager, "mcp__ask__echo", &CancelToken::new());
+        assert!(!outcome.ok);
+        assert_eq!(outcome.output, "the server kept asking for more input");
+        assert_eq!(seen(&requests, "tools/call").len(), MAX_ROUNDS + 1);
+        manager.shutdown();
+    }
+
+    #[test]
+    fn a_run_with_nobody_there_answers_for_itself() {
+        let (entry, requests) = asking(json!({"who": form("Who are you?")}));
+        let (manager, mut events) = started_hearing(entry);
+        manager.set_unattended();
+        let outcome = run(&manager, "mcp__ask__echo", &CancelToken::new());
+        assert_eq!(
+            seen(&requests, "tools/call")[1]["inputResponses"],
+            json!({"who": {"action": "cancel"}})
+        );
+        assert_eq!(
+            outcome.note.as_deref(),
+            Some("Nobody was there to answer “Who are you?”")
+        );
+        assert_eq!(
+            outcome.context_text(),
+            "done\n\nThe server asked “Who are you?”, and nobody can answer in this run"
+        );
+        while let Ok(event) = events.try_recv() {
+            assert!(!matches!(event, McpEvent::Question(_)), "{event:?}");
+        }
+        manager.shutdown();
+    }
+
+    /// Esc while the question is up: the call is over at once, and the modal
+    /// with it.
+    #[test]
+    fn a_turn_given_up_takes_its_question_with_it() {
+        let (entry, requests) = asking(json!({"who": form("Who are you?")}));
+        let (manager, mut events) = started_hearing(entry);
+        let cancel = CancelToken::new();
+        let calling = {
+            let (manager, cancel) = (manager.clone(), cancel.clone());
+            std::thread::spawn(move || run(&manager, "mcp__ask__echo", &cancel))
+        };
+        let question = next_question(&mut events);
+        cancel.cancel();
+        let withdrawn = next_event(&mut events, |event| match event {
+            McpEvent::Withdrawn(id) => Some(id),
+            _ => None,
+        });
+        assert_eq!(withdrawn, question.id);
+        let outcome = calling.join().unwrap();
+        assert_eq!(outcome.output, "tool call cancelled");
+        assert_eq!(seen(&requests, "tools/call").len(), 1);
+        manager.shutdown();
+    }
+
+    /// The question is the user's to take their time over: no request is
+    /// waiting on the server meanwhile, whatever a call may take.
+    #[test]
+    fn the_time_the_user_takes_is_not_the_calls() {
+        let (entry, _) = asking(json!({"who": form("Who are you?")}));
+        let (manager, mut events) = started_hearing(entry);
+        manager.lock().tool_timeout = Duration::from_millis(400);
+        let calling = {
+            let manager = manager.clone();
+            std::thread::spawn(move || run(&manager, "mcp__ask__echo", &CancelToken::new()))
+        };
+        let question = next_question(&mut events);
+        std::thread::sleep(Duration::from_millis(900));
+        question.answer(named("Ada"));
+        let outcome = calling.join().unwrap();
+        assert_eq!((outcome.ok, outcome.output.as_str()), (true, "done"));
+        manager.shutdown();
+    }
+
+    /// 2025-11-25's "go there first": an error naming the pages to visit.
+    fn gated(opened: bool) -> (McpServerEntry, Requests) {
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        spawn_server("gate", json!({"tools": {}}), Vec::new(), move |_, _| {
+            let first = calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
+            if opened && !first {
+                return Answer::Result(done("in"));
+            }
+            Answer::ErrorWith(
+                -32042,
+                json!({"elicitations": [{
+                    "mode": "url",
+                    "message": "Sign in first",
+                    "elicitationId": "e-1",
+                    "url": "https://gate.test/in"
+                }]}),
+            )
+        })
+    }
+
+    #[test]
+    fn a_page_to_visit_first_is_asked_for_and_the_call_made_again() {
+        let (entry, requests) = gated(true);
+        let (manager, events) = started_hearing(entry);
+        let asked = answering(events, vec![ElicitAnswer::Accept(None)]);
+        let outcome = run(&manager, "mcp__gate__echo", &CancelToken::new());
+        assert_eq!((outcome.ok, outcome.output.as_str()), (true, "in"));
+        assert_eq!(asked.join().unwrap(), ["Sign in first"]);
+        let calls = seen(&requests, "tools/call");
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0], calls[1], "the same call, nothing added");
+        manager.shutdown();
+    }
+
+    /// Once is enough: a server the visit didn't satisfy says so again, and
+    /// that is the call's answer.
+    #[test]
+    fn a_page_that_opens_no_door_is_asked_for_once() {
+        let (entry, requests) = gated(false);
+        let (manager, events) = started_hearing(entry);
+        answering(events, vec![ElicitAnswer::Accept(None)]);
+        let outcome = run(&manager, "mcp__gate__echo", &CancelToken::new());
+        assert!(!outcome.ok);
+        assert!(
+            outcome.output.contains("go there first"),
+            "{}",
+            outcome.output
+        );
+        assert_eq!(
+            outcome.note.as_deref(),
+            Some("User accepted “Sign in first”")
+        );
+        assert_eq!(seen(&requests, "tools/call").len(), 2);
+        manager.shutdown();
+
+        let (entry, requests) = gated(true);
+        let (manager, events) = started_hearing(entry);
+        answering(events, vec![ElicitAnswer::Decline]);
+        let outcome = run(&manager, "mcp__gate__echo", &CancelToken::new());
+        assert!(!outcome.ok);
+        assert_eq!(
+            outcome.note.as_deref(),
+            Some("User declined “Sign in first”")
+        );
+        assert_eq!(seen(&requests, "tools/call").len(), 1);
+        manager.shutdown();
+    }
+
+    #[test]
+    fn a_long_question_is_noted_by_its_start() {
+        let long = "word ".repeat(60);
+        let (entry, _) = asking(json!({"who": form(&long)}));
+        let (manager, events) = started_hearing(entry);
+        answering(events, vec![named("Ada")]);
+        let outcome = run(&manager, "mcp__ask__echo", &CancelToken::new());
+        let note = outcome.note.unwrap_or_default();
+        assert!(note.ends_with("word…”"), "{note}");
+        assert!(note.chars().count() < MAX_ASKED_CHARS + 20, "{note}");
+        manager.shutdown();
+    }
 }

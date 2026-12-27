@@ -570,6 +570,10 @@ Called Deepwiki 2 times, read 1 file (ctrl+o to expand)
   seconds, and a row with no clock reads as frozen. No line count follows it,
   since an MCP call streams nothing, and no Ctrl+B hint hangs off the cell:
   an MCP call cannot move to the background.
+- What the server **asked the user** on the way stays in sight. The group's line
+  is followed by a `⎿` row for each answer, `User accepted “Which city?” ·
+  Oslo`, since what the user said is theirs to find again without Ctrl+O
+  (`docs/extensions/mcp-elicitation.md`).
 - A call that **ran and failed** — the server's own error (`isError`), a
   server that could not be reached, one that wants signing in to — joins like
   a failed command, the model having read the error. The clause counts it in
