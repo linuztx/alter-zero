@@ -165,9 +165,16 @@ Under another one its outcome is unknown and nothing is sent.
 
 ## Leaving and coming back
 
-A task is the server's, and outlives the app. Where a background shell is stopped
-with the app, a task is left alone, and **asked after again when the
-conversation is resumed**:
+A task is the server's. Where a background shell is stopped with the app, a task
+is left alone, and **asked after again when the conversation is resumed**.
+
+A remote server goes on with it meanwhile. A stdio server is a process of the
+app's, which ends with the app and takes with it what it keeps in memory. Its next
+process says that it knows no such task, and the outcome is *unknown* thirty
+seconds into the resumed conversation. It is asked all the same: a server may
+write its tasks down, or only pass requests on to a remote one.
+
+The rest is the same for both:
 
 - As a task goes to the background, a record of it goes into the conversation's
   file (`mcp_task`, `docs/sessions/rollout-records.md`): the server, the tool, the
@@ -238,5 +245,24 @@ The extension covers `tools/call` alone, so a prompt or a resource is never one.
   the background after the ten seconds, one is stopped from the list, and the
   other is found again by a resumed conversation.
 
-No public server was found that keeps tasks when this was written. The behaviour
-was checked against one built on the official TypeScript SDK's tasks extension.
+A server to try it with is the protocol's reference server,
+`npx -y @modelcontextprotocol/server-everything@latest`. Its
+`simulate-research-query` runs as a task, with a question on the way if `ambiguous`
+is true, and `trigger-elicitation-request-async` as one that waits for a form. The
+first takes four seconds, too few to go to the background. It works out how far it
+is from the clock, so a slower clock makes a longer job. This entry's takes twenty
+seconds:
+
+```json
+{
+  "mcpServers": {
+    "everything": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-everything@latest"],
+      "env": {
+        "NODE_OPTIONS": "--import=data:text/javascript,const%20r=Date.now,s=r();Date.now=()=>s+(r()-s)/5"
+      }
+    }
+  }
+}
+```

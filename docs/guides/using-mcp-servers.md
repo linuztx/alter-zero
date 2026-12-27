@@ -379,9 +379,11 @@ and the conversation goes on. Several started together move there together:
 - The footer counts them (`· 1 MCP task`). **↓** lists them, **Enter** shows what
   the server says about one, and **x** stops it.
 - When a job is over, the agent gets its result and goes on by itself.
-- The job runs at the server, so it goes on when you quit. Resume the
-  conversation, and Alter Zero asks after it again. `/clear` and `/archive` stop
-  the conversation's jobs.
+- A remote server goes on with a job when you quit. Resume the conversation, and
+  Alter Zero asks after it again. A server that Alter Zero starts itself (one with
+  a `command`) stops when you quit, and its jobs usually stop with it. When you
+  resume, such a job `has an unknown outcome`, and the agent is told.
+- `/clear` and `/archive` stop the conversation's jobs.
 - An `az -p` run waits until its jobs are done.
 
 Whether a call becomes such a job is up to the server.
