@@ -270,7 +270,10 @@ other commands.
   runs, then moves the conversation into a subdirectory of its repository, out
   into a directory whose name has a space, picked from the band, and back with
   `/cd -`. It checks the footer, the notice, each copy's file and the
-  original's, that a setting follows the session within the repository and not
-  out of it, that a path that isn't there leaves the command in the box, the
-  input history and the exit hint. Last, a bare `/cd` goes home before
-  anything is said, and there a path completed with Tab is followed.
+  original's, that a path that isn't there leaves the command in the box, that
+  a `!` command runs in the new directory, the input history and the exit
+  hint. A setting and the permission mode follow the session within the
+  repository; out of it the directory's own setting and stricter mode apply,
+  and going back doesn't loosen the mode. Last, a bare `/cd` goes home before
+  anything is said, and there a path completed with Tab is followed, both in
+  the run's `--permission-mode`.

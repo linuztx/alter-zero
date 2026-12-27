@@ -278,6 +278,30 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_that_cant_be_searched_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().expect("a directory");
+        let home = fs::canonicalize(root.path()).expect("resolved");
+        let locked = home.join("locked");
+        fs::create_dir(&locked).expect("a directory");
+        let allow = |mode| {
+            fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).expect("its mode");
+        };
+        // Its owner may list it, and run nothing in it.
+        allow(0o600);
+        let entered = enter(std::slice::from_ref(&locked), Some(&home));
+        allow(0o700);
+        let expected = if rustix::process::geteuid().is_root() {
+            Ok(locked) // no mode keeps root out
+        } else {
+            Err("no permission to enter ~/locked".to_string())
+        };
+        assert_eq!(entered, expected);
+    }
+
     #[test]
     fn a_refusal_says_what_stopped_it_first() {
         let why = |kind: io::ErrorKind| refusal(&kind.into(), "~/private");

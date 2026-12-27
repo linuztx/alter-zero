@@ -8,34 +8,49 @@
 #   2. into a subdirectory of the repository, the conversation carries on in
 #      a file of its own: a fork whose meta names the new directory, and whose
 #      notice tells the model where it is and where it was; the project's
-#      setting holds;
+#      setting and permission mode hold;
 #   3. a directory that isn't there is refused in a toast over the draft;
 #   4. out of the repository, into a directory whose name has a space, picked
 #      from the ones listed under the path: the footer names it, the setting
-#      is that directory's own, and the command is in the input history;
-#   5. `/cd -` goes back, to the project's setting, and `/cd .` goes nowhere;
+#      is that directory's own, so is its stricter permission mode, a `!`
+#      command runs there, and the /cd is in the input history;
+#   5. `/cd -` goes back, to the project's setting but not to its looser mode,
+#      and `/cd .` goes nowhere;
 #   6. a quit: the exit hint starts with -C, since the shell is still where
 #      the app was launched;
 #   7. before anything was said, a bare /cd from the palette goes home with a
 #      new conversation, which a toast says and nothing records; there Tab
-#      completes a path, and Enter follows it.
+#      completes a path, and Enter follows it. The run's --permission-mode
+#      holds through both, over the modes saved for those directories.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
 S214="${S}_cd"
+# The home as the app reads its cwd, symlinks resolved: a temp root behind one
+# (macOS's) would keep `~` off the footer.
+SMOKE_HOME="$(cd "$SMOKE_HOME" && pwd -P)"
+export HOME="$SMOKE_HOME"
 CD_REPO="$(work_dir app)"
 CD_SITE="$(work_dir "My Site")"
 git -C "$CD_REPO" init -q
 mkdir -p "$CD_REPO/src"
-CD_REAL="$(cd "$CD_REPO" && pwd -P)"
-CD_SITE_REAL="$(cd "$CD_SITE" && pwd -P)"
 CD_HISTORY="$SMOKE_TMP/history.jsonl"
 # A knob the project changed (docs/config/per-directory-state.md): it follows
 # the session within the repository, and not out of it.
 cat >"$SMOKE_CFG/settings.json" <<SETTINGS
-{ "projects": { "$CD_REAL": { "error_retry": 5 } } }
+{ "projects": { "$CD_REPO": { "error_retry": 5 } } }
 SETTINGS
+# The permission mode saved for each directory (docs/tools/permissions.md). The
+# suite pins one by variable, which these launches unset.
+cat >"$SMOKE_CFG/permissions.json" <<PERMISSIONS
+{ "projects": {
+  "$CD_REPO": { "mode": "edit" },
+  "$CD_SITE": { "mode": "manual" },
+  "$HOME": { "mode": "manual" }
+} }
+PERMISSIONS
+CD_ENV="env -u ALTER_ZERO_PERMISSION_MODE ${CFG_ENV/ALTER_ZERO_PERMISSION_MODE=manual/}"
 
 cd_files() { find "$SMOKE_SESSIONS" -type f -name 'rollout-*.jsonl' | sort; }
 cd_count() { cd_files | wc -l | tr -d ' '; }
@@ -81,7 +96,7 @@ cd_setting() {
 cd_in() { wait_pane 15 "$S214" -S -80 -- -E "^  ▸ $1( |$)"; }
 
 # 1. Mid-turn. The pane outlives the app, for the exit hint.
-launch -c "$CD_REPO" "$S214" 160 32 "env $CFG_ENV ALTER_ZERO_HISTORY_FILE=$CD_HISTORY ALTER_ZERO_STARTUP_DELAY_MS=1500 $BIN_ABS; echo CD_EXITED; sleep 60"
+launch -c "$CD_REPO" "$S214" 160 32 "$CD_ENV ALTER_ZERO_HISTORY_FILE=$CD_HISTORY ALTER_ZERO_STARTUP_DELAY_MS=1500 $BIN_ABS; echo CD_EXITED; sleep 60"
 submit "$S214" "$USER_MSG"
 wait_for 5 "$S214" -F "esc to interrupt" || fail "the turn never started"
 submit "$S214" "/cd src"
@@ -123,6 +138,8 @@ printf '%s\n' "$cd_site"
 cd_recorded "the conversation in My Site"
 cd_away="$CD_FILE"
 cd_site_retry="$(cd_setting)"
+submit "$S214" "!pwd"
+wait_for 5 "$S214" -F "⎿  $CD_SITE" || fail "a ! command does not run in the new directory"
 
 # 5. And back.
 submit "$S214" "/cd -"
@@ -145,7 +162,7 @@ printf '%s\n' "$cd_hint"
 
 # 7. Before anything is said: home, from the palette.
 S214H="${S}_cdhome"
-launch -c "$CD_REPO" "$S214H" 100 24 "$APP_ABS"
+launch -c "$CD_REPO" "$S214H" 100 24 "$CD_ENV ALTER_ZERO_HISTORY_FILE=/dev/null ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN_ABS --permission-mode auto"
 type_text "$S214H" "/cd"
 cd_row="$(wait_pane 5 "$S214H" -F "Change the working directory")" || fail "the palette never listed /cd"
 keys "$S214H" Enter
@@ -158,32 +175,37 @@ keys "$S214H" Tab
 cd_completed="$(wait_pane 5 "$S214H" -E "^❯ /cd app/ *$")" || fail "Tab did not complete the path"
 wait_for 5 "$S214H" -E "^  src/ *$" || fail "the directory completed was never listed in turn"
 keys "$S214H" Enter
-wait_for 15 "$S214H" -E "^  ▸ ~/app( |$)" || fail "Enter did not follow the completed path"
+cd_from_home="$(wait_pane 15 "$S214H" -E "^  ▸ ~/app( |$)")" || fail "Enter did not follow the completed path"
 cd_home_files="$(cd_count)"
 
 # Phase 214: /cd.
 expect_has "$cd_busy" -E "^❯ /cd src$" "the refused command left the box"
-expect_eq "$(cd_meta "$cd_original" cwd)" "$CD_REAL" "the original's meta moved"
+expect_eq "$(cd_meta "$cd_original" cwd)" "$CD_REPO" "the original's meta moved"
 expect_eq "$(cd_notes "$cd_original")" "" "the notice reached the original's file"
 expect_file_lacks "$cd_original" -F "/cd src" "the command reached the conversation"
 expect_has "$cd_src" -F "❯ $USER_MSG" "the conversation did not come along"
 expect_has "$cd_src" -F "$EXPECT_REPLY" "the reply did not come along"
-expect_eq "$(cd_meta "$cd_fork" cwd)" "$CD_REAL/src" "the copy's meta does not name the directory it moved to"
+expect_eq "$(cd_meta "$cd_fork" cwd)" "$CD_REPO/src" "the copy's meta does not name the directory it moved to"
 expect_ne "$(cd_meta "$cd_fork" forked_from)" "" "the copy does not name the conversation it continues"
-expect_eq "$(cd_notes "$cd_fork")" "Working directory changed to $CD_REAL/src. Paths and command output above refer to the previous working directory, $CD_REAL." "the model's notice"
+expect_eq "$(cd_notes "$cd_fork")" "Working directory changed to $CD_REPO/src. Paths and command output above refer to the previous working directory, $CD_REPO." "the model's notice"
 expect_has "$cd_src_retry" -E "Error retry +5" "the project's setting was lost within its repository"
+expect_has "$cd_src" -E "^  ▸ ~/app/src .*⏵⏵ edit" "the permission mode changed within its repository"
 expect_has "$cd_nope" -E "^❯ /cd nope$" "a path that failed left the box"
 expect_has "$cd_listed" -E "^  app/ *$" "the band lists a directory with a mark, or not at all"
 expect_has "$cd_listed" -E "^  My Site/ *$" "the band lacks the directory with a space in its name"
 expect_lacks "$cd_listed" -F "◆" "the footer is still under the band"
-expect_eq "$(cd_meta "$cd_away" cwd)" "$CD_SITE_REAL" "the conversation was not recorded in the directory with a space in its name"
+expect_eq "$(cd_meta "$cd_away" cwd)" "$CD_SITE" "the conversation was not recorded in the directory with a space in its name"
 expect_lacks "$cd_site_retry" -E "Error retry +5" "one project's setting followed the session into another"
+expect_has "$cd_site" -E "^  ▸ ~/My Site .*⏵⏵ manual" "the conversation did not take up the stricter mode of the directory it moved to"
 expect_file_has "$CD_HISTORY" -F "/cd ../../My Site/" "the command is not in the input history"
-expect_eq "$(cd_meta "$cd_returned" cwd)" "$CD_REAL/src" "the conversation was not recorded back in src/"
+expect_eq "$(cd_meta "$cd_returned" cwd)" "$CD_REPO/src" "the conversation was not recorded back in src/"
 expect_has "$cd_back_retry" -E "Error retry +5" "going back lost the project's setting"
+expect_has "$cd_back" -E "^  ▸ ~/app/src .*⏵⏵ manual" "going back loosened the conversation's permission mode"
 expect_lacks "$cd_same" -F "❯ /cd" "a move to where the session is left the command in the box"
 expect_eq "$cd_same_files" "4" "a move to where the session is recorded a file"
-expect_has "$cd_hint" -F "alter-zero -C $CD_REAL/src --resume $(cd_meta "$cd_returned" id)" "the exit hint does not start in the directory"
+expect_has "$cd_hint" -F "alter-zero -C $CD_REPO/src --resume $(cd_meta "$cd_returned" id)" "the exit hint does not start in the directory"
 expect_has "$cd_row" -E "^→ /cd " "the palette does not highlight /cd"
 expect_has "$cd_home" -E "^  ▸ ~( |$)" "the footer does not name the home directory"
+expect_has "$cd_home" -E "^  ▸ ~ .*⏵⏵ auto" "the first move lost --permission-mode"
+expect_has "$cd_from_home" -E "^  ▸ ~/app .*⏵⏵ auto" "the second move lost --permission-mode"
 expect_eq "$cd_home_files" "4" "a move before anything was said recorded a file"
