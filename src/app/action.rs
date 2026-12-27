@@ -491,6 +491,12 @@ pub enum Action {
     /// loop ends this session and starts the next one in the switch's
     /// directory.
     SwitchWorktree(WorktreeSwitch),
+    /// `/cd`: move the session to the directory this path names, or home when
+    /// it is empty. The loop resolves it: a path that leads nowhere is a toast
+    /// over the draft, which still holds the command; one that does takes the
+    /// command ([`App::settle_cd`]), ends this session and starts the next one
+    /// there. See `docs/sessions/cd.md`.
+    ChangeDirectory(String),
     /// The `/worktree` page closed (Esc on its menu, or Ctrl+C):
     /// [`App::worktree_page`] is already cleared; the loop stops a creation
     /// still running.

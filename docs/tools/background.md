@@ -205,8 +205,8 @@ swapped on every interrupt/`/clear`, and these events must survive that.
   **ended** in this conversation, newest first, for the ↓ manager to go on
   listing (*Finished shells* below). `BackgroundShell::ended` says how: the
   exit code, whether it was stopped, and when. What counts running shells (the
-  footer, the turn's `N shells still running`, `/worktree`'s refusal to move)
-  reads `App::background` alone.
+  footer, the turn's `N shells still running`, `/worktree`'s and `/cd`'s
+  refusal to move) reads `App::background` alone.
 - `bg_started` / `bg_output` / `bg_exited` apply `BgEvent`s. `bg_exited`
   moves the shell from the one list to the other and
   returns a `BgCompletion`; the loop posts its `context_text()` onto the
@@ -623,7 +623,7 @@ keeps the finished ones too.
   the end goes back to those that are left.
 - **They belong to the conversation**, whose file records each as it ends (a
   `background_shell` line, `docs/sessions/rollout-records.md`). Resume it, or
-  carry it on with `/fork` or `/worktree`, and they are listed again; a
+  carry it on with `/fork`, `/worktree` or `/cd`, and they are listed again; a
   `/clear`'s new conversation has none.
 - **A shell the quit stops is listed too**, as `✘ stopped`: which server was up
   and what it last said is what the next session is most likely to ask. No
@@ -741,7 +741,8 @@ count, the pages, the notice and where it lands, the turn that follows it.
   `TaskEnded`) `Session::on_mcp_event` turns into the same calls on `App`. What
   the registry lends is the notice board, on which its note waits with the
   shells'.
-- **`/worktree` waits for it** (`WORKTREE_TASKS_NOTICE`), as it does for a shell.
+- **`/worktree` and `/cd` wait for it** (`WORKTREE_TASKS_NOTICE`,
+  `CD_TASKS_NOTICE`), as they do for a shell.
 
 ### Persistence (`session`)
 

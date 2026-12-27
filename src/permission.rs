@@ -91,6 +91,13 @@ impl PermissionMode {
             Self::Master => Self::Manual,
         }
     }
+
+    /// The one of the two that hands the session less autonomy.
+    #[must_use]
+    pub fn stricter(self, other: Self) -> Self {
+        let first = Self::ALL.into_iter().find(|m| [self, other].contains(m));
+        first.unwrap_or(self)
+    }
 }
 
 /// The mode `ALTER_ZERO_PERMISSION_MODE` seeds a run with, given its value —
@@ -2380,6 +2387,21 @@ mod tests {
         assert_eq!(PermissionMode::parse("turbo"), None);
         assert_eq!(PermissionMode::Auto.label(), "auto");
         assert_eq!(PermissionMode::Master.label(), "master");
+    }
+
+    #[test]
+    fn the_stricter_of_two_modes_is_the_one_that_asks_more() {
+        for (at, mode) in PermissionMode::ALL.into_iter().enumerate() {
+            for (other_at, other) in PermissionMode::ALL.into_iter().enumerate() {
+                assert_eq!(
+                    mode.stricter(other),
+                    PermissionMode::ALL[at.min(other_at)],
+                    "{} and {}",
+                    mode.label(),
+                    other.label()
+                );
+            }
+        }
     }
 
     #[test]

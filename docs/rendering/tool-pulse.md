@@ -159,7 +159,9 @@ Every live `●` that means "running", through the one `bullet_span`:
 - the `● Thinking…` header of an open reasoning phase
   (`docs/rendering/thinking-stream.md`);
 - the `● Recapping…` row while a `/recap` is written, between turns
-  (`docs/slash-commands/recap.md`).
+  (`docs/slash-commands/recap.md`);
+- the `● Changing directory…` row while the directory a `/cd` names is slow to
+  answer (`docs/sessions/cd.md`).
 
 Only `Running` ever animates. A `⎿ Waiting…` sibling in a parallel batch, the
 call a permission prompt is asking about (it waits on *you*), and every

@@ -3,3 +3,10 @@
 # profile instead (docs/performance/text-layout.md).
 [target.'cfg(target_os = "linux")']
 rustflags = ["-Csymbol-mangling-version=v0"]
+
+# The tests wait more than they compute: the terminal, shell and demo tests
+# sleep through real seconds, and at one thread a core they hold every thread
+# while thousands of quick ones queue. A variable set in the shell wins, and
+# so does `-- --test-threads=N` (docs/testing/test-time.md).
+[env]
+RUST_TEST_THREADS = "16"

@@ -89,7 +89,9 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: debug
+          # What CI's test job on main saved (ci.yml).
+          shared-key: test
+          save-if: false
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test

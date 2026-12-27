@@ -37,8 +37,8 @@ use crate::app::elapsed_change_in;
 /// - **Otherwise the soonest change on screen**: the next blink of a bullet,
 ///   the next turn of a running command's `(Ns)`, of a running agent's roster
 ///   counter or of a runtime the ↓ manager shows, the moment the Ctrl+B hint
-///   joins a running command, and the second an open `/model` picker's lists
-///   read older (`updated 2h ago`).
+///   joins a running command or a slow `/cd` its row, and the second an open
+///   `/model` picker's lists read older (`updated 2h ago`).
 #[must_use]
 pub fn animation_frame_in(app: &App) -> Option<Duration> {
     if !app.wants_animation_frames() || app.ask().is_some() || app.elicit().is_some() {
@@ -56,6 +56,7 @@ pub fn animation_frame_in(app: &App) -> Option<Duration> {
         blink,
         command_tick_in(app),
         hint_in(app),
+        app.cd_row_in(),
         roster_tick_in(app),
         shell_tick_in(app),
         app.model_picker.as_ref().and_then(model_age_change_in),
@@ -89,10 +90,13 @@ fn live_agent_group_shown(app: &App) -> bool {
 
 /// Whether a bullet blinks in a strip with no status line — a running
 /// call's, the live agent group's, the open group's, a thought's, a `write`
-/// still being generated's — read off what the strip's live cells are built
-/// from (`live::build_live_cells`). A `!` command's one `⎿ Running… (Ns)` row
-/// has no bullet.
+/// still being generated's, a slow `/cd`'s — read off what the strip's live
+/// cells are built from (`live::live_cell_lines`). A `!` command's one
+/// `⎿ Running… (Ns)` row has no bullet.
 fn strip_blinks(app: &App) -> bool {
+    if app.cd_is_slow() {
+        return true;
+    }
     let running = |mut queue: std::collections::vec_deque::Iter<'_, ToolCall>| {
         queue.any(|tool| tool.status == ToolStatus::Running && !tool.shell)
     };

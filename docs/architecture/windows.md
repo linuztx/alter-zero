@@ -78,6 +78,17 @@ and Esc, and `/quit` to verify the terminal is restored. Native tests also
 cover redirected headless input, exit codes, and process-tree cleanup. The
 existing Unix gate and tmux smoke suite still cover Bash and the Unix viewport.
 
+A command's first cmdlet can be slow on a machine that has hardly used
+PowerShell. It looks for the cmdlet by reading the installed modules in the
+order of `PSModulePath` until one has it (37 come before the module with
+`Set-Content`), and it keeps what it read only when a session stays open some
+ten seconds, which a tool call does not. On GitHub's Windows images each call
+paid 11 to 30 s for that; 0.3 s with PowerShell 7's few modules first on the
+path, or with a record from an earlier session. `tests/headless.rs`, whose
+runs start from an empty environment and profile, passes the caller's
+`PSModulePath` on for this reason. Sixteen of those searches at once also took
+some commands past their own time limit.
+
 The release workflow builds and runs each architecture's MSVC executable
 from its ZIP and tests the PowerShell installer against it
 (`docs/distribution/release.md`). Windows users can

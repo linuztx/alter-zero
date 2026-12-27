@@ -1,4 +1,4 @@
-# Build time — `cargo build --release`
+# Build time — `cargo build --release` and `cargo test`
 
 `cargo build --release` is one crate of ~90 000 non-test lines over 340-odd
 dependency units, and it was measured — the way `docs/performance/memory.md` measures
@@ -239,6 +239,47 @@ minutes. That is the reason for two profiles rather than one: `release` is
 the developer's, rebuilt per edit, and `dist` is the release workflow's,
 built once per target per release.
 
+### `[profile.dev]` — the test build
+
+`cargo test` builds in the dev profile, and with the tests in it the crate is
+~490,000 lines, so this is the build that is waited for most. The unit tests
+are its largest program and the one an edit always rebuilds. Same four cores
+and toolchain:
+
+| dev profile | their program, from nothing | after a one-line edit | the tests then take |
+| --- | --- | --- | --- |
+| `debug = "full"` (Cargo's default) | 387 s | 108 to 110 s | 41 s |
+| **`debug = "line-tables-only"`** | **351 s** | **84 to 88 s** | **41 s** |
+| the same with `lto = "off"` | 244 s | 29 to 30 s | 48 s |
+| the same with `opt-level = 0` | 160 s | 34 s | 92 s, and three fail |
+
+**Line tables are what is read.** A panic takes its file and line from them, and
+a `RUST_BACKTRACE=1` report the same for every frame, though it then names a
+function without its path (`drain`, not `NotificationLane::drain`). The rest
+describes every variable and type to a debugger, is carried through every pass
+of every build, and was most of what a build left on disk: the 52 test programs
+take 5.6 GB without it and took 18.9 GB with it. All of them from nothing,
+dependencies included, take 8 min 16 s instead of 9 min 35 s. For a debugger
+session, ask for it back: `cargo build --config 'profile.dev.debug="full"'`.
+
+**What is left after an edit is the crate's own thin LTO**, 63 of the 84 s. It
+is Cargo's default for an optimised build: each of the crate's 256 units is
+optimised again with what it borrows from the others, so one changed line
+reaches some 80 of them. `lto = "off"` leaves that out. Every unit test passes
+built that way, and a `cargo run` build renders 2 to 10 % slower
+(`perf_probe`). Measured, not set.
+
+**`opt-level = 0` is no way out.** An edit takes longer than it does without
+LTO, and the tests give the rest back. Unoptimised code misses a frame budget
+and a memory budget they hold it to, and a third when sixteen run at once. The
+generics `Cargo.toml` names (the PNG encoder) would run unoptimised in
+`cargo run` too.
+
+**A faster linker has nothing to save.** `rust-lld`, the pinned toolchain's own
+on `x86_64` Linux, links the unit tests' program in 1.1 s of those 84. mold
+would be one more thing every contributor installs, and would switch the idle
+text layout off (`docs/performance/text-layout.md`: it reads no `SECTIONS`).
+
 ## What stays, and why
 
 The report's other big families are each held in place by something the
@@ -301,5 +342,6 @@ touch src/app/mod.rs && time cargo build --release                     # warm: t
 RUSTC_BOOTSTRAP=1 cargo rustc --release --lib -- -Ztime-passes 2>&1 \
   | grep '^time:' | sort -t: -k2 -rn | head                            # the library's passes
 cargo run --release --example perf_probe                               # the runtime check
+CARGO_INCREMENTAL=0 cargo test --no-run --timings                      # the test build
 time scripts/release.sh build                                          # the shipped build (docs/performance/binary-size.md)
 ```

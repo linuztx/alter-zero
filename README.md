@@ -323,6 +323,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/effort` | Choose how much the model thinks: its levels on a slider, each one described, the model's default marked |
 | `/fork` | Continue in a copy of the current chat, the original kept to resume |
 | `/worktree` | Work in a separate git worktree: continue this chat or start a new one in a new checkout, or switch to or remove one |
+| `/cd` | [Move to another directory](docs/guides/saving-and-resuming.md#move-to-another-directory) and bring the chat along: `/cd ~/dev/api`, or `/cd -` to go back |
 | `/login` | Sign in, add an API key, or connect a local model |
 | `/logout` | Remove a saved API key or OAuth sign-in |
 | `/settings` | Open the settings menu |

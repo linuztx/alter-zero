@@ -47,8 +47,10 @@ Alter Zero writes no log files. Temporary files for each session go to
 Many choices are kept for the directory you started Alter Zero in, so each
 project keeps its own. "Directory" means the exact folder: `~/app` and
 `~/app/src` are remembered separately. Moving into another checkout with
-`/worktree` keeps them: the session goes on with the choices of the directory
-you started in, and a change you make there is saved for it.
+`/worktree`, or within the same git repository with `/cd`, keeps them: the
+session goes on with the choices of the directory you started in, and a change
+you make there is saved for it. `/cd` to anywhere else
+[uses the choices of that directory](saving-and-resuming.md#move-to-another-directory).
 
 | Remembered per directory | Remembered for you everywhere |
 | --- | --- |
@@ -204,7 +206,7 @@ servers for a run.
 A variable applies to the run you start with it and is never saved. Switches
 are turned off with `0`, `false`, `no` or `off`. A relative path is read from
 the folder the run started in (the `-C` folder, if you gave one), and stays
-there when `/worktree` moves the session to another checkout.
+there when `/worktree` or `/cd` moves the session.
 
 **Where things are kept**
 

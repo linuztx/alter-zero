@@ -241,7 +241,7 @@ is left to the model to load, and then asks.
 - `src/permission.rs`, `src/llm/approval.rs`: who is asked, in which mode, and what
   a kept answer covers.
 - `src/skills.rs`, `src/context_usage.rs`: what the model is told of them.
-- `scripts/smoke.sh 215`: the running app over a stdio server. One skill is asked
+- `scripts/smoke.sh 217`: the running app over a stdio server. One skill is asked
   about, loaded and not asked about again, and one is not what its list says.
 
 The `#[ignore]`d live test loads every skill of two public servers:

@@ -270,8 +270,8 @@ control character on the row: painted as nothing but measured as a column,
 it left the row short and the rest of its sequence on show (`[2J`).
 
 The boundary re-reads it (`Session::sync_git_branch`) only when something can
-have moved it: at startup — and so after a `/worktree` switch, which starts a
-session of its own — as each turn starts, as each tool settles (the model's
+have moved it: at startup — and so after a `/worktree` or `/cd` switch, which
+starts a session of its own — as each turn starts, as each tool settles (the model's
 `git switch`, a `!git checkout`), and as each turn ends. It asks for a frame
 only when the branch changed. Nothing polls: an idle app wakes no thread
 (`docs/performance/idle-cpu.md`), so a branch switched in another terminal

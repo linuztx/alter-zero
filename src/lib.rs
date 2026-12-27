@@ -19,6 +19,8 @@
 //!   and the per-launch plan that replaces an unedited copy, keeps an edited
 //!   one and offers it this release's version beside it (pure plan +
 //!   boundary executor; see `docs/extensions/builtin-updates.md`).
+//! - [`cd`]          — what a typed `/cd` names: home, the directory before, or a
+//!   path from the session's own (pure; see `docs/sessions/cd.md`).
 //! - [`checkpoint`]  — per-turn working-directory snapshots in an isolated git
 //!   store so `/resume` and the Esc-Esc backtrack can reset the code, not just
 //!   the transcript (pure mapping + boundary store; see `docs/sessions/checkpoint.md`).
@@ -37,8 +39,8 @@
 //!   reminder's sections, messages) with each one's parts, and the
 //!   provider's usage frames summed (see `docs/context/context-usage.md`).
 //! - [`env_paths`]   — the path-valued environment variables, a relative one
-//!   read against the directory the run started in, so a `/worktree` switch
-//!   moves none of them (see `docs/sessions/worktree.md`).
+//!   read against the directory the run started in, so `/worktree` and `/cd`
+//!   move none of them (see `docs/sessions/worktree.md`).
 //! - [`file_search`] — the `@` picker's pure primitives (token detection,
 //!   fuzzy match, ranking).
 //! - [`frame`]       — frame scheduling: coalesce redraw requests, 120 fps cap.
@@ -180,6 +182,7 @@ pub mod app;
 pub mod ask;
 pub mod background;
 pub mod builtins;
+pub mod cd;
 pub mod checkpoint;
 pub mod cli;
 pub mod clipboard;

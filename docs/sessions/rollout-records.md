@@ -288,8 +288,8 @@ for the model, which an end the model read for itself doesn't leave.
 
 A shell is written once, by the sync after it ends. A rewrite writes those
 still listed, a cut turn's included, since a shell ran whatever is rewound. A
-fork's file and a `/worktree` copy's start with them. A resume reads back the
-newest 64, as many as the manager lists.
+fork's file starts with them, and so does the copy a `/worktree` or `/cd`
+makes. A resume reads back the newest 64, as many as the manager lists.
 
 A quit stops the shells still running and records them first, as `killed`.
 That is no use of the conversation, so the file keeps its modification time,

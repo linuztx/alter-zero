@@ -151,6 +151,11 @@ crowd anything out, since keys arrive at a person's pace, and neither can a
 frame, since the scheduler emits at most one per floor and one per run of
 keys handled together.
 
+What is typed right behind a `/cd` does wait. It is for wherever that leads, so
+it stays in the terminal until the directory has answered, about a millisecond
+on a healthy disk and 400 ms at most (`docs/sessions/cd.md` *The directory is
+looked at off the loop*).
+
 Draining several reply events per wake was considered and not done: with the
 frame no longer behind them it measured nothing, and one event per iteration
 keeps the loop bottom's bookkeeping exact.

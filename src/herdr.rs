@@ -416,8 +416,8 @@ fn plain_command(name: &str) -> bool {
 /// `{bin} --resume {id}` for a recorded conversation — the exit hint's own
 /// command (`docs/cli/cli.md`) — and `{bin}` alone before the first message or
 /// after a `/clear`, which comes back as the fresh session it was. `dir` is
-/// the session's directory when the pane's shell is not in it, after `-C` or
-/// a `/worktree` switch: the command then starts with `-C {dir}`, as the exit
+/// the session's directory when the pane's shell is not in it, after `-C`,
+/// `/worktree` or `/cd`: the command then starts with `-C {dir}`, as the exit
 /// hint's does, since herdr runs it in the pane's own directory and
 /// `--resume` resumes where it is run. `None` when `bin` is not a name herdr
 /// would run. herdr's validator is mirrored because a refused command takes
@@ -510,7 +510,7 @@ impl Tracker {
     }
 
     /// The session works in `dir` when the pane's shell is not in it, after
-    /// `-C` or a `/worktree` switch, and `None` when it is: the resume
+    /// `-C`, `/worktree` or `/cd`, and `None` when it is: the resume
     /// command starts there ([`resume_argv`]). A move is reported at the
     /// next [`update`](Self::update), though nothing else changed.
     pub fn set_dir(&mut self, dir: Option<&str>) {

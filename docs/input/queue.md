@@ -441,7 +441,8 @@ The `tab to queue next turn` binding is listed in the `?` shortcuts band
   A skill's `/name` is a message, so Enter steers it and Tab queues it like any
   other (`docs/input/slash-skills.md`). An MCP prompt's command is not one, even
   with arguments after it: the queue holds messages, so its raw text would reach
-  the model as chat (`docs/extensions/mcp-prompts.md`). Tab on `/goal` or one of
+  the model as chat (`docs/extensions/mcp-prompts.md`). Nor is `/cd` with its
+  path, which Tab completes (`docs/sessions/cd.md`). Tab on `/goal` or one of
   its suggestions completes the command. Enter reads the literal argument. A
   goal that still needs work after the queue drains can then start its next turn
   (`docs/slash-commands/goal.md`).

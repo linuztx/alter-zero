@@ -49,9 +49,9 @@ go of it, in the place in Esc's order where it would interrupt a turn
 shell mode, and before it primes the Esc-Esc rewind or quits, so the Esc that
 stops a recap does neither as well. The row is only its name, so it is the `?`
 list that says `esc to interrupt` meanwhile. `/clear`, `/archive`, `/resume`
-and a rewind let go of it too, whose conversation is another one, and so does
-`/worktree`, whose session is. Nothing is recorded, and nothing is said about
-one let go of like this.
+and a rewind let go of it too, whose conversation is another one, and so do
+`/worktree` and `/cd`, whose session is. Nothing is recorded, and nothing is
+said about one let go of like this.
 
 Whatever starts stops one as well, since it would tell a conversation that has
 moved on: a message, a `!` command, `/compact`, and a turn that starts by
@@ -154,9 +154,9 @@ window switched to meanwhile would be typed into the shell.
 - **An Esc on the way out** can be read in one piece with the report behind
   it, `ESC ESC [ O`. crossterm made that an Esc and a typed `[O`; the vendored
   copy reads both events (`vendor/README.md`).
-- **`/worktree` hands the timer on**, with what the terminal has said
+- **`/worktree` and `/cd` hand the timer on**, with what the terminal has said
   (`AwayTimer::handed_on`). It says that it lost the focus once, and the
-  session that takes over in the other checkout would never hear of it
+  session that takes over in the other directory would never hear of it
   (`docs/sessions/worktree.md`). A checkout that outlasts the wait has a recap
   being written when the switch comes. That one ends with the session that
   asked for it, and the next session waits for its own.

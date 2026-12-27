@@ -1,14 +1,15 @@
 //! The bands below the input box: the slash-command palette, its goal
-//! controls and the arguments of an MCP prompt's command, the `@` file and
-//! `$` skill pickers, and the `?` shortcuts overlay. See
-//! `docs/slash-commands/goal.md`, `docs/input/slash-skills.md`,
-//! `docs/extensions/mcp-prompts.md`, `docs/input/file-search.md`,
-//! `docs/input/skill-mentions.md` and `docs/input/shortcuts.md`.
+//! controls, the arguments of an MCP prompt's command and the directories
+//! under a `/cd`, the `@` file and `$` skill pickers, and the `?` shortcuts
+//! overlay. See `docs/slash-commands/goal.md`, `docs/input/slash-skills.md`,
+//! `docs/extensions/mcp-prompts.md`, `docs/sessions/cd.md`,
+//! `docs/input/file-search.md`, `docs/input/skill-mentions.md` and
+//! `docs/input/shortcuts.md`.
 
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize, truncate_cols, wrap_text};
 use super::*;
-use crate::app::PromptArguments;
+use crate::app::{CdRows, PromptArguments};
 use crate::mcp::ResourceMention;
 
 /// How many rows the command palette occupies for `app` at `width`: 0 when
@@ -328,6 +329,35 @@ fn prompt_argument_lines(prompt: &PromptArguments, width: u16) -> Vec<Line<'stat
     lines
 }
 
+/// The directories a `/cd` can go on to, each with the `/` Tab writes in
+/// after it (`docs/sessions/cd.md`). None is marked until ↑/↓ pick one, and
+/// the counter says 0: Enter goes where the path says until then.
+fn directory_lines(rows: &CdRows<'_>, width: u16) -> Vec<Line<'static>> {
+    let total = rows.names.len();
+    let room = usize::from(width).saturating_sub(cols(MENU_MARKER));
+    let first = centered_window(total, rows.picked.unwrap_or(0), MENU_MAX_COMMANDS);
+    let mut lines: Vec<Line<'static>> = rows
+        .names
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(MENU_MAX_COMMANDS)
+        .map(|(index, name)| {
+            let (marker, style) = menu_row_head(rows.picked == Some(index));
+            let name = ellipsize(&format!("{name}/"), room);
+            clamp_spans(vec![marker, Span::styled(name, style)], usize::from(width))
+        })
+        .collect();
+    let picked = rows.picked.map_or(0, |row| row + 1);
+    let partial = if rows.truncated {
+        FILE_MENU_PARTIAL_MARK
+    } else {
+        ""
+    };
+    lines.extend(counter_line(format!("({picked}/{total}{partial})"), width));
+    lines
+}
+
 /// The palette's dim `(n/total)` counter: which match the highlight is on,
 /// of how many — the pickers' counter (`docs/architecture/view-flow.md` *A picker's
 /// page*), hanging under the command names at [`MENU_INDENT`] the way
@@ -363,8 +393,9 @@ fn counter_line(counter: String, width: u16) -> Option<Line<'static>> {
 /// *whole* commands (scrolling reveals the rest) rather than clipping text
 /// or growing the band past `MENU_MAX_ROWS`; or a single dim placeholder
 /// when nothing matches, saying why when it is an MCP prompt that can't run.
-/// The band's other two lists are the goal's controls and the arguments of a
-/// prompt being typed. Empty when the palette is closed.
+/// The band's other lists are the goal's controls, the arguments of a prompt
+/// being typed and the directories under a `/cd`. Empty when the palette is
+/// closed.
 #[must_use]
 pub fn command_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     // Codex offers the goal controls as bare words in the same band.
@@ -382,6 +413,9 @@ pub fn command_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     }
     if let Some(prompt) = app.prompt_arguments() {
         return prompt_argument_lines(&prompt, width);
+    }
+    if let Some(rows) = app.cd_rows() {
+        return directory_lines(&rows, width);
     }
     let Some(menu) = &app.command_menu else {
         return Vec::new();

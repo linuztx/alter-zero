@@ -501,6 +501,13 @@ A new session takes its mode from the first of:
 file, and seeds the gate with the answer before the first frame, and the
 footer's segment reads the gate.
 
+A `/worktree` or `/cd` switch starts a session too. Within the project it goes
+on in the mode the user had cycled to. A conversation that `/cd` brings into
+another project takes the stricter of that mode and the one this order gives
+there (`PermissionStore::mode_at_launch`), and a new one starts by this order
+(`docs/sessions/cd.md` *The permission mode is never loosened for a
+conversation*).
+
 Auto is the default because manual stops the turn for every file change and
 every command, so a task of any size becomes a run of approvals. Auto lets
 file changes run — the footer names the mode, and Shift+Tab is one key away —

@@ -206,14 +206,33 @@ fn content_preview_lines(
 /// - an open thinking phase's live block (docs/rendering/thinking-stream.md);
 /// - one row for an MCP prompt still being fetched
 ///   (docs/extensions/mcp-prompts.md), or for a recap being written
-///   (docs/slash-commands/recap.md).
+///   (docs/slash-commands/recap.md);
+/// - one row for a `/cd` whose directory is slow to answer
+///   (docs/sessions/cd.md), in whichever view it was sent from: a session
+///   that can move has nothing else live.
 ///
 /// The one walk `preview_rows` sizes by and [`preview_lines`] draws, **built
 /// once a frame** ([`frame_memo`](super::frame_memo)): a frame asks for the
 /// count some seven times before it paints, and each used to build the cells
 /// to count them.
 pub(super) fn live_cell_lines(app: &App, width: u16) -> super::frame_memo::Cells {
-    super::frame_memo::live_cells(width, || build_live_cells(app, width))
+    super::frame_memo::live_cells(width, || {
+        build_live_cells(app, width).or_else(|| changing_directory_lines(app, width))
+    })
+}
+
+/// The row of a `/cd` whose directory is slow to answer, the key that stops
+/// it left out where it doesn't fit.
+fn changing_directory_lines(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
+    if !app.cd_is_slow() {
+        return None;
+    }
+    let mut line = under_way_line(CD_LIVE, app.blink(), width);
+    let key = format!(" ({STATUS_INTERRUPT_HINT})");
+    if spans_cols(&line.spans) + cols(&key) <= usize::from(width) {
+        line.push_span(Span::styled(key, Style::new().fg(tool_dim_color())));
+    }
+    Some(vec![line])
 }
 
 /// [`live_cell_lines`]' build — the precedence the strip renders by.

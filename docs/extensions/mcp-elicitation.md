@@ -261,6 +261,6 @@ and keys, and `src/ui/elicit_view.rs` paints it. `src/tui/mcp.rs` opens it on
   with the other two modals, and the draft.
 - `src/ui/tests/elicit_view.rs`: the pages, the caret, and short and narrow
   terminals.
-- `scripts/smoke.sh 216`: the running app over two stdio servers. One of the newer
+- `scripts/smoke.sh 218`: the running app over two stdio servers. One of the newer
   protocol is sent a form's answers, which no request to the model holds, and one
   of the older takes its question back.

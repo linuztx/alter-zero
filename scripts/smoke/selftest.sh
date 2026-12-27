@@ -140,15 +140,160 @@ else
 	# theme phase's title, `quit` only through the quit phase's slug, and the
 	# permission phase carries neither. Pinned so nobody turns it into an AND
 	# and silently narrows every developer's selection. `smoke_selected` reads
-	# these two globals; the directive keeps shellcheck from calling them dead.
+	# these globals; the directive keeps shellcheck from calling them dead.
 	# shellcheck disable=SC2034
-	ONLY=("picker quit") SKIP=()
+	ONLY=("picker quit") SKIP=() PICKED=""
 	expect_eq "a multi-word query keeps a phase its first word answers" "0" \
 		"$(smoke_selected "$THEME"; echo $?)"
 	expect_eq "a multi-word query keeps a phase its second word answers" "0" \
 		"$(smoke_selected "$OTHER"; echo $?)"
 	expect_eq "a multi-word query drops a phase no word answers" "1" \
 		"$(smoke_selected "$PHASE"; echo $?)"
+	# `--failed` and `--changed` name phases by their exact ids. Matched like a
+	# query, thirty of them took the runner 35 s to choose from 229 phases.
+	# shellcheck disable=SC2034
+	ONLY=() SKIP=() PICKED=$'107b\n55'
+	expect_eq "an id --failed or --changed picked is kept" "0" "$(smoke_selected "$PHASE"; echo $?)"
+	expect_eq "a phase they did not pick is dropped" "1" "$(smoke_selected "$THEME"; echo $?)"
+	PICKED=$'5\n155'
+	expect_eq "an id is matched whole" "1" "$(smoke_selected "$PHASE"; echo $?)"
+	# shellcheck disable=SC2034
+	ONLY=(theme) PICKED=55
+	expect_eq "a selector adds to what they picked" "0 0 1" \
+		"$(smoke_selected "$PHASE"; echo -n "$? "; smoke_selected "$THEME"; echo -n "$? "; smoke_selected "$OTHER"; echo $?)"
+	# shellcheck disable=SC2034
+	ONLY=() SKIP=(permission) PICKED=55
+	expect_eq "--skip still drops one of them" "1" "$(smoke_selected "$PHASE"; echo $?)"
+	# shellcheck disable=SC2034
+	SKIP=() PICKED=""
+fi
+
+# ---------------------------------------------------------------------------
+# `--shard K/N` splits the suite across CI machines. A phase that falls
+# through every shard is one nothing runs, and the job stays green: so the
+# shards are checked to cover each phase exactly once.
+# ---------------------------------------------------------------------------
+section "shards cover every phase exactly once"
+eval "$(sed -n '/^smoke_shard_valid()/,/^}/p' "$SMOKE_LIB_DIR/../smoke.sh")" 2>/dev/null
+eval "$(sed -n '/^smoke_in_shard()/,/^}/p' "$SMOKE_LIB_DIR/../smoke.sh")" 2>/dev/null
+if ! declare -F smoke_shard_valid >/dev/null || ! declare -F smoke_in_shard >/dev/null; then
+	flunk "smoke_shard_valid/smoke_in_shard could not be loaded from scripts/smoke.sh"
+else
+	for total in 1 2 3 4; do
+		covered=""
+		for ((index = 0; index < 10; index++)); do
+			count=0
+			for ((shard = 1; shard <= total; shard++)); do
+				smoke_in_shard "$index" "$shard/$total" && count=$((count + 1))
+			done
+			covered="$covered$count"
+		done
+		expect_eq "$total shard(s) hold each of ten phases once" "1111111111" "$covered"
+	done
+	for spec in 1/1 1/3 3/3 10/12; do
+		expect_eq "$spec is a shard" "0" "$(smoke_shard_valid "$spec"; echo $?)"
+	done
+	# Each would select nothing, or not what was meant.
+	for spec in "" 0/3 4/3 1/0 1 /3 1/ a/b 1/2/3 -1/3 08/9; do
+		expect_eq "'$spec' is no shard" "1" "$(smoke_shard_valid "$spec"; echo $?)"
+	done
+fi
+
+# ---------------------------------------------------------------------------
+# `--changed` runs the phases a change can break. A phase it leaves out is one
+# the developer believes was run, so each way of picking one is pinned over a
+# small repository of its own.
+# ---------------------------------------------------------------------------
+section "--changed picks the phases a change can break"
+eval "$(sed -n '/^smoke_changed()/,/^}/p' "$SMOKE_LIB_DIR/../smoke.sh")" 2>/dev/null
+eval "$(sed -n '/^smoke_gone_words()/,/^}/p' "$SMOKE_LIB_DIR/../smoke.sh")" 2>/dev/null
+if ! declare -F smoke_changed >/dev/null || ! declare -F smoke_gone_words >/dev/null; then
+	flunk "smoke_changed/smoke_gone_words could not be loaded from scripts/smoke.sh"
+else
+	R="$T/repo"
+	mkdir -p "$R/src/ui/tests" "$R/docs/tools" "$R/docs/input" "$R/scripts/smoke/phases"
+	fixture_git() {
+		GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git -C "$R" \
+			-c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"
+	}
+	# picked REF → the ids chosen, on one line
+	picked() { smoke_changed "$R" "$1" | tr '\n' ' ' | sed 's/ $//'; }
+	printf '//! The ask modal (`docs/tools/ask.md`).\n// a note\nconst HINT: &str = "Tab to amend · Esc to cancel";\nconst KEPT: &str = "Nothing to ask";\n' >"$R/src/ui/ask.rs"
+	printf '//! Queued messages (`docs/input/queue.md`).\nfn queue() {}\n' >"$R/src/queue.rs"
+	printf '//! No page explains this one.\nfn lonely() {}\n' >"$R/src/lonely.rs"
+	printf '//! The modal, tested (`docs/tools/ask.md`).\n' >"$R/src/ui/tests/ask.rs"
+	printf 'ask\n' >"$R/docs/tools/ask.md"
+	printf 'queue\n' >"$R/docs/input/queue.md"
+	printf 'paste\n' >"$R/docs/input/paste.md"
+	printf '# Phase 10 — ask (docs/tools/ask.md)\n' >"$R/scripts/smoke/phases/010-ask.sh"
+	printf '# Phase 20 — queue (docs/input/queue.md)\n' >"$R/scripts/smoke/phases/020-queue.sh"
+	printf '# Phase 30 — paste (docs/input/paste.md)\n' >"$R/scripts/smoke/phases/030-paste.sh"
+	printf '# Phase 40 — hints\nwait_for "Tab to amend"\n' >"$R/scripts/smoke/phases/040-hints.sh"
+	printf '# Phase 107b — quit\nwait_for "Nothing to ask"\n' >"$R/scripts/smoke/phases/107b-quit.sh"
+	fixture_git init -q -b main
+	fixture_git add -A
+	fixture_git commit -q -m base
+	undo() { fixture_git reset -q --hard main && fixture_git clean -qfd; }
+
+	expect_eq "nothing changed, nothing picked" "" "$(picked main)"
+
+	printf 'fn more() {}\n' >>"$R/src/ui/ask.rs"
+	expect_eq "a source file picks the phases that cite its header's page" "10" "$(picked main)"
+	fixture_git checkout -q -b work
+	fixture_git commit -q -a -m work
+	expect_eq "a committed change counts as an uncommitted one does" "10" "$(picked main)"
+	printf 'fn more() {}\n' >>"$R/src/queue.rs"
+	expect_eq "and the two add up" "10 20" "$(picked main)"
+	fixture_git checkout -q -f main
+	undo
+
+	printf 'more\n' >>"$R/docs/input/paste.md"
+	expect_eq "an edited page picks the phases that cite it" "30" "$(picked main)"
+	undo
+
+	printf 'press Enter\n' >>"$R/scripts/smoke/phases/107b-quit.sh"
+	printf '# Phase 200 — new\n' >"$R/scripts/smoke/phases/200-new.sh"
+	expect_eq "a changed phase picks itself, and so does one not yet added" "107b 200" "$(picked main)"
+	undo
+
+	# The page rule alone misses a phase about something else that happens to
+	# look for the words: the hint is on the ask modal's page, 40 is not.
+	sed 's/Tab to amend/Tab to edit/' "$R/src/ui/ask.rs" >"$T/ask.rs" && cp "$T/ask.rs" "$R/src/ui/ask.rs"
+	expect_eq "words taken off the screen pick the phases that look for them" "10 40" "$(picked main)"
+	expect_eq "each clause of a hint on its own, and only the one that went" \
+		"Tab to amend" "$(smoke_gone_words "$R" main)"
+	undo
+
+	printf '//! The ask modal (`docs/tools/ask.md`).\n// a note\nconst KEPT: &str = "Nothing to ask";\nconst HINT: &str = "Tab to amend · Esc to cancel";\n' >"$R/src/ui/ask.rs"
+	expect_eq "words that only moved are still there" "10" "$(picked main)"
+	undo
+
+	printf '// more\n' >>"$R/src/ui/tests/ask.rs"
+	printf '// more\n' >>"$R/src/lonely.rs"
+	expect_eq "a test file picks nothing, nor does a file no page explains" "" "$(picked main)"
+	undo
+
+	rm "$R/src/ui/ask.rs" "$R/scripts/smoke/phases/020-queue.sh"
+	expect_eq "a deleted file picks what it did, a deleted phase cannot run" "10 40 107b" "$(picked main)"
+	undo
+
+	# What every phase runs through, no choice of phases covers: the runner
+	# has to say so. A build setting or a dependency's feature changes the
+	# binary under all of them and leaves Cargo.lock as it was.
+	for shared in Cargo.toml Cargo.lock src/term.rs; do
+		printf 'more\n' >>"$R/$shared"
+		expect_eq "a change to $shared asks for every phase once" \
+			"smoke: every phase runs through $shared: run them all once before you finish" \
+			"$(smoke_changed "$R" main 2>&1 >/dev/null)"
+		undo
+	done
+	printf '// more\n' >>"$R/src/lonely.rs"
+	expect_eq "a change to one feature's file does not" "" "$(smoke_changed "$R" main 2>&1 >/dev/null)"
+	undo
+
+	# "Nothing to run" and "no idea what changed" must never look alike.
+	smoke_changed "$R" no-such-branch >/dev/null 2>&1
+	expect_eq "an unknown base is a failure, not an empty pick" "1" "$?"
 fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAILED"

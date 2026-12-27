@@ -272,6 +272,11 @@ pub(super) const RECAP_LIVE: &str = "Recapping…";
 pub(super) const RECAP_HEADING: &str = "Recap";
 pub(super) const RECAP_NEXT_LABEL: &str = "Next:";
 
+/// The strip's row while a `/cd`'s directory is slow to answer
+/// (`docs/sessions/cd.md`), the recap's with [`STATUS_INTERRUPT_HINT`] after
+/// it: the command is still in the box, so no `?` list can say what stops it.
+pub(super) const CD_LIVE: &str = "Changing directory…";
+
 /// Italic, over the dim role: a recap is an aside, set as a thought is
 /// ([`REASONING_TEXT_MODIFIER`]), so only `Next:` stands out in it.
 pub(super) const RECAP_TEXT_MODIFIER: Modifier = Modifier::ITALIC;

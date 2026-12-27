@@ -263,10 +263,10 @@ the test — never one whose depth the machine's display decides — pastes to
 `1.png` with no staging file left behind, and a text clipboard refuses with the
 message above. Run it on a Mac with
 `cargo test --test clipboard_macos -- --ignored --test-threads=1`. CI runs it
-on `macos-latest` (the *clipboard (macOS pasteboard)* job), where a test that
+on `macos-latest` (the *test · clipboard (macOS)* job), where a test that
 cannot reach the pasteboard **fails** rather than skipping (`CI` is set), so a
 green job means every paste really ran; the same job runs the `clipboard::`
-unit tests, since `macos.rs`'s own never compile on the Linux gate.
+unit tests with the rest, since `macos.rs`'s own never compile on Linux.
 
 ## Where a macOS paste cannot run
 
@@ -462,7 +462,8 @@ deleted, and that one's pictures come back to the composer, where an edit can
 drop them (`docs/input/backtrack.md`). A path two conversations shared would
 let either one's rewind take the other's picture, so a fork (`f` on the
 open-elsewhere notice, `docs/sessions/session-lock.md`), and a conversation
-`/worktree` carries into another checkout (`docs/sessions/worktree.md`), gives
+`/worktree` or `/cd` carries into another directory
+(`docs/sessions/worktree.md`), gives
 each picture of the conversation it copies a file of its own in its paste
 folder (`clipboard::own_image`): a hard link where the filesystem allows one,
 so no byte is copied and removing either name leaves the other whole, else a
@@ -668,7 +669,7 @@ renders `[Image #N]` as a text marker. The `?` shortcuts band gains a
   `clipboard/macos.rs` unit-tests its pure halves: the session rule
   (`judge_session`, `is_desktop_session`), the refusals' wording, and the
   script's shape (its path in `argv`, `set eof fp to 0`, a balanced `try`).
-  Both run in CI's *clipboard (macOS pasteboard)* job.
+  Both run in CI's *test · clipboard (macOS)* job.
 
 ## Measuring
 

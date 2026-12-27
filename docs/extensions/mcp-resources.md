@@ -178,7 +178,7 @@ what is asked about an address nobody listed (`McpManager::unlisted_read`). The 
   keep no list.
 - `src/app/tests/file_picker.rs`, `src/ui/tests/mcp_view.rs`, `tool_group.rs`: the
   band, the `/mcp` pages and the folded reads.
-- `scripts/smoke.sh 214`: the running app over a stdio server that has one of
+- `scripts/smoke.sh 216`: the running app over a stdio server that has one of
   everything: the `Capabilities:` row, the list, `@`, and a read by a stub model.
 
 `cargo run --example mcp_probe -- <url>` prints what any server lists.

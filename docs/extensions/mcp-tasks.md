@@ -205,8 +205,8 @@ The rest is the same for both:
   opened to read only, leaves it to the other
   (`docs/sessions/session-lock.md`).
 - **`-p` leaves the open ones of the conversation it continues alone.**
-- **`/worktree` is refused while one runs**, as it is while a shell does. A move
-  starts the conversation anew in another place.
+- **`/worktree` and `/cd` are refused while one runs**, as they are while a shell
+  does. A move starts the conversation anew in another place.
 
 Up to sixteen that are over are kept in memory, for `mcptaskoutput` to show.
 
@@ -253,7 +253,7 @@ The extension covers `tools/call` alone, so a prompt or a resource is never one.
 - `src/app/tests/background.rs`, `src/ui/tests/background_view.rs`, `footer.rs`: the
   row among the shells, its pages, the counts and the notices.
 - `src/tui/recorder.rs`, `src/session.rs`: the record, and what a resume takes up.
-- `scripts/smoke.sh 217`: the running app over a stdio server. Two calls go to
+- `scripts/smoke.sh 219`: the running app over a stdio server. Two calls go to
   the background at once, one is stopped from the list, and the other is found
   again by a resumed conversation.
 

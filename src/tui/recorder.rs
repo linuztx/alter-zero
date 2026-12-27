@@ -910,8 +910,9 @@ impl SessionRecorder {
 
     /// The model the conversation's file names — what a resume of it would
     /// come back on (`docs/sessions/session-model.md`): the session's own,
-    /// or the record it could not honour and kept. A `/worktree` switch
-    /// carries the conversation on with it (`docs/sessions/worktree.md`).
+    /// or the record it could not honour and kept. A switch to another
+    /// directory carries the conversation on with it
+    /// (`docs/sessions/worktree.md`).
     pub(crate) fn conversation_model(&self) -> Option<ModelSelection> {
         self.recorded_selection().cloned()
     }

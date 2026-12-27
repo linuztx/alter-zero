@@ -413,8 +413,8 @@ unlit**: the light is gone by its last still, so nothing goes out all at
 once as the timeline takes over.
 
 Three banners open a session, and each makes the entrance
-(`Session::enter_from_banner`): the launch, a worktree switch's first
-frame, and a `/mascot` choice — the mascot just chosen arrives. `/clear`
+(`Session::enter_from_banner`): the launch, the first frame of a `/worktree`
+or `/cd` switch, and a `/mascot` choice — the mascot just chosen arrives. `/clear`
 keeps its session, so its fresh banner greets without one
 (`Session::greet_from_banner`); a resize or a rewind redraws the banner
 already there and plays neither. `App::set_mascot_entrance` is the
@@ -595,7 +595,7 @@ Two more rules shape the timeline:
 The seed is the session's (the boundary's entropy, `App::seed_mascot_motion`),
 so no two sessions keep the same rhythm. The clock runs from the frame that
 showed a **fresh banner**, and four things open one: the launch, a
-worktree switch, `/clear`, and choosing a mascot in `/mascot`. Each greets
+`/worktree` or `/cd` switch, `/clear`, and choosing a mascot in `/mascot`. Each greets
 — a cleared screen is a new start and says so within half a second, where
 a mascot merely carrying on could stand still for eight; and the mascot
 just chosen shows what it does from the banner that confirms the choice —

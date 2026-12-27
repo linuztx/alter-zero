@@ -10,7 +10,9 @@ Type `/` on an empty composer to open the command palette. Keep typing to
 filter it. **Enter** runs the highlighted command, so `/co` and **Enter**
 runs `/copy`. **Tab** also runs the command, except on `/goal`, where it
 adds a space for the objective or a control, and on an MCP prompt that takes
-arguments. For other commands a space turns the line into an ordinary message.
+arguments. On `/cd`, **Tab** adds a space for the path, and so does **Enter**
+until the name is typed in full. For other commands a space turns the line into
+an ordinary message.
 If you see `No matching commands`, **Enter** does nothing until you change the
 input. A path such as `/etc/hosts` is a message, not a command.
 
@@ -38,6 +40,7 @@ come last.
 | `/effort` | Choose the thinking effort | [Connect a model](connecting-models.md#set-how-hard-it-thinks) |
 | `/fork` | Continue in a copy of the current chat; the original stays in `/resume` as it was. Not while a turn runs | [Sessions](saving-and-resuming.md#fork-a-conversation) |
 | `/worktree` | Work in a separate git worktree of this repository: continue this conversation or start a new one in a new checkout, or switch to or remove one. Not while a turn, a background shell, an MCP task or an agent runs | [Sessions](saving-and-resuming.md#work-in-a-separate-worktree) |
+| `/cd` | Move to another directory and bring the conversation along: `/cd ~/dev/api`, `/cd ../web`. `/cd` alone goes home, and `/cd -` goes back. Not while a turn, a background shell, an MCP task or an agent runs | [Sessions](saving-and-resuming.md#move-to-another-directory) |
 | `/diff` | Review Git changes | [Everyday use](everyday-use.md#review-and-share-the-work) |
 | `/goal` | Show the current goal. Add an objective to start work or use `clear`, `edit`, `pause` or `resume` | [Everyday use](everyday-use.md#set-a-goal) |
 | `/login` | Sign in, add an API key, or connect a local model | [Connect a model](connecting-models.md) |
@@ -83,6 +86,18 @@ come last.
 | `$` | Mention a skill |
 | `!` | As the first character, run the line as a shell command |
 
+## Typing a path after `/cd`
+
+The directories the path can go on to are listed under the box
+([more](saving-and-resuming.md#move-to-another-directory)):
+
+| Key | What it does |
+| --- | --- |
+| **↑/↓**, **Ctrl+P**/**Ctrl+N** | Pick one |
+| **Tab** | Write in the one you picked, or the first, and list what is in it |
+| **Enter** | Go to the one you picked, or where the path says |
+| **Esc** | Put the list away until you type again, and call off a move still waiting for its directory |
+
 ## Keys anywhere in the conversation
 
 | Key | What it does |
@@ -102,7 +117,8 @@ come last.
 2. Leaves shell mode, on an empty `!` line.
 3. Returns from a subagent's view to the main conversation, on an empty
    composer.
-4. Interrupts the running turn, or stops a `/recap` being written.
+4. Interrupts the running turn, or stops a `/recap` being written or a `/cd`
+   under way.
 5. On an empty composer with earlier messages, starts a rewind: the first
    press shows `esc again to edit previous message`, the second opens it.
 6. With a draft typed, does nothing, so it never throws text away.

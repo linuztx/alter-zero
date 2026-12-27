@@ -56,8 +56,8 @@ never repainted; only the live region at the bottom is redrawn.
 - A page replaces the box and nothing else: the strip keeps its rows above
   it, squeezed first (`layout::view_split`), so one opened mid-turn hides
   none of it.
-- At most one band sits below the box — the `/` palette (including goal
-  controls), `@` files, `$` skills, `?` shortcuts — and displaces the footer.
+- At most one band sits below the box — the `/` palette and its arguments,
+  `@` files, `$` skills, `?` shortcuts — and displaces the footer.
   The Ctrl+R search line, the Esc-Esc hint, the `!` shell hint, the roster's
   hints and the goal editor's hint take the footer's model row, its workspace
   row staying under them. What sits below the box is reserved below it, so the
@@ -418,10 +418,10 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   peek `FILE_PEEK_LINES`. Never fold `!` or grow a cell on settlement.
 - **Live cells settle into facts**. With **Verbose output** off, the timer
   and **Hide thinking**'s block wait 150 ms. `● Thinking…` becomes dim,
-  bullet-less `Thought for 1m 5s · 1.5k tokens`, `● Reading 2 files…` becomes
-  `Read 2 files (ctrl+o to expand)`, an MCP prompt's `● Loading prompt from
-  Notes…` becomes `Loaded prompt · 12 lines`, and `● Recapping…` the recap.
-  A turn ends on `✻ Hatched for 12s · 11:14 PM`
+  bullet-less `Thought for 5s · 1.5k tokens`, `● Reading 2 files…` becomes
+  `Read 2 files`, an MCP prompt's `● Loading prompt from Notes…` becomes
+  `Loaded prompt · 12 lines`, and `● Recapping…` the recap. A slow `/cd`
+  has one: `CD_LIVE`. A turn ends on `✻ Hatched for 12s · 11:14 PM`
   (`docs/rendering/thinking-stream.md`, `docs/tools/tool-groups.md`).
 - **A resolution is said where it happened**: a red `⎿ User rejected write to
   hello.py`; a dim `⎿` note for an allow the user didn't give; a hook's block
@@ -451,19 +451,20 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   (`docs/screen/toast.md`).
 - **A band**: rows on `→ ` or its blank (`MENU_MARKER`, `MENU_INDENT`), the
   whole selected row in the accent, a centred window over a dim `(n/total)`
-  (`ui::menu_rows`). The `?` band is a grid of accent keys over dim labels
-  (`docs/input/shortcuts.md`).
+  (`ui::menu_rows`). `/cd`'s marks none until ↑/↓ pick one
+  (`docs/sessions/cd.md`). The `?` band is a grid of accent keys over dim
+  labels (`docs/input/shortcuts.md`).
 - **The `/` palette** lists commands, then skills (`[Skill] …`), then MCP
-  prompts (`[MCP] …`). Enter fills in a skill's name, sends one typed in full
-  (`docs/input/slash-skills.md`) and runs the rest. `$` lists skills in its
-  columns. The band names a typed prompt's arguments: ↑/↓ take the caret, and
+  prompts (`[MCP] …`). Enter fills in a skill's name, or `/cd`, until typed in
+  full (`docs/input/slash-skills.md`), and runs the rest. `$` lists skills in
+  its columns. The band names a typed prompt's arguments: ↑/↓ take the caret, and
   `→`, to each (`docs/extensions/mcp-prompts.md`).
 - **Goal controls** share that band. Tab on `/goal` fills `/goal ` and lists
-  `clear`, `edit`, `pause`, `resume` as bare words over the counter.
-  ↑/↓ and Ctrl+P/N wrap, Tab completes the first word under the caret and
-  keeps the tail, Esc hides them until the next edit. Enter submits the draft
-  as typed, never a suggestion. `@` and `$` mentions take priority. In a goal
-  turn the `?` grid labels both Esc and Ctrl+C `to interrupt`.
+  `clear`, `edit`, `pause`, `resume`. ↑/↓ and Ctrl+P/N wrap,
+  Tab completes the first word in place, Esc hides them until the next edit.
+  Enter submits the draft as typed, never a suggestion. `@` and `$` mentions
+  take priority. In a goal turn the `?` grid labels Esc and Ctrl+C
+  `to interrupt`.
 - **Edit goal** uses the multiline composer, its label in the title's place
   on the top rule and its hint in the model row. Enter saves, Ctrl+J starts
   a line, Esc or Ctrl+C cancels.

@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use super::*;
-use crate::app::{BackgroundView, View};
+use crate::app::{BackgroundView, CD_HEAD_START, View};
 use crate::ask::{AskOption, AskQuestion, AskRequest};
 use crate::permission::{PermissionKind, PermissionRequest};
 use crate::stream::{AgentCallDone, StreamEvent, ToolCallSummary};
@@ -17,14 +17,16 @@ fn ms(n: u64) -> Duration {
 
 /// Every clock the boundary injects before a draw that these states can
 /// show — the pulse phase (which the open group's hint row steps on too),
-/// the running command's own elapsed, each running agent's runtime, each
-/// background shell's, and the wall clock an open `/model` picker dates its
-/// lists by — read together, `later` after the base readings, the way one
-/// draw tick reads them (`Session::update_status_times`).
+/// the running command's own elapsed, how long a `/cd`'s directory has been
+/// looked at, each running agent's runtime, each background shell's, and the
+/// wall clock an open `/model` picker dates its lists by — read together,
+/// `later` after the base readings, the way one draw tick reads them
+/// (`Session::update_status_times`).
 #[derive(Clone, Default)]
 struct Clocks {
     pulse: Duration,
     command: Option<Duration>,
+    cd: Option<Duration>,
     agents: Vec<(&'static str, Duration)>,
     shells: Vec<(&'static str, Duration)>,
     /// Whole Unix seconds, as the boundary reads them
@@ -51,6 +53,9 @@ impl Clocks {
         app.set_pulse(self.pulse + later);
         app.advance_group_hint(self.pulse + later);
         app.set_command_elapsed(self.command.map(|elapsed| elapsed + later));
+        if let Some(elapsed) = self.cd {
+            app.set_cd_elapsed(elapsed + later);
+        }
         for (id, runtime) in &self.agents {
             app.set_agent_runtime(id, *runtime + later);
         }
@@ -566,4 +571,25 @@ fn a_recap_being_written_books_its_bullets_next_blink() {
     // Over in an instant, and the screen is still again.
     app.drop_recap();
     assert_eq!(booked(&mut app, &Clocks::pulse(ms(100))), None);
+}
+
+#[test]
+fn a_cd_books_the_frame_its_row_opens_on_and_then_its_blinks() {
+    let mut app = super::live::changing_directory(Duration::ZERO);
+    let looked_for = |cd| Clocks {
+        cd: Some(cd),
+        ..Clocks::pulse(ms(100))
+    };
+    assert_eq!(
+        booked(&mut app, &looked_for(ms(50))),
+        Some(CD_HEAD_START - ms(50))
+    );
+    let period = crate::ui::theme::TOOL_PULSE_PERIOD;
+    assert_eq!(
+        booked(&mut app, &looked_for(CD_HEAD_START)),
+        Some(period / 2 - ms(100))
+    );
+    // Over in an instant, and the screen is still again.
+    app.drop_cd();
+    assert_eq!(booked(&mut app, &looked_for(CD_HEAD_START)), None);
 }

@@ -209,6 +209,7 @@ impl App {
                 self.input_history.record_ephemeral(&text);
                 self.command_menu = None; // an emptied input can't be a /token
                 self.goal_selection = None;
+                self.cd_band = None;
                 self.file_search = None; // …nor an @token, so close the picker too
                 self.skill_picker = None; // …nor a $mention
                 return Action::None;
@@ -324,6 +325,13 @@ impl App {
                 self.hide_prompt_arguments();
                 Action::None
             }
+            // …and the directories under a `/cd`, the same way, with the move
+            // it was sent for while that is under way (docs/sessions/cd.md).
+            KeyCode::Esc if self.cd_rows().is_some() || self.cd_stands() => {
+                self.hide_cd_band();
+                self.drop_cd();
+                Action::None
+            }
             // Esc on an empty shell-mode composer exits the mode (codex's
             // bash-mode escape) — before the interrupt/quit fallbacks, like the
             // palette dismissal. With a draft, Esc keeps its normal meaning.
@@ -394,6 +402,7 @@ impl App {
             // An MCP prompt's command is one too: queued, its raw text would
             // reach the model as chat (docs/extensions/mcp-prompts.md).
             KeyCode::Tab if self.is_prompt_command() => self.explain_prompt_refusal(),
+            KeyCode::Tab if self.is_cd_command() => self.complete_cd(),
             // Tab inside an agent session view queues a follow-up turn for
             // **that agent** — the same intent one level down, over that
             // agent's own queue (docs/input/queue.md). It has to be checked before
@@ -446,6 +455,7 @@ impl App {
                 self.skill_picker = None;
                 self.run_goal_command()
             }
+            KeyCode::Enter if self.is_cd_command() => self.run_cd_command(),
             KeyCode::Enter if self.is_prompt_command() => {
                 self.file_search = None;
                 self.skill_picker = None;
@@ -806,7 +816,10 @@ impl App {
             self.move_skill_selection(-1);
             return Action::None;
         }
-        if self.move_goal_selection(-1) || self.move_prompt_argument(-1) {
+        if self.move_goal_selection(-1)
+            || self.move_prompt_argument(-1)
+            || self.move_cd_selection(-1)
+        {
             return Action::None;
         }
         if self.should_browse_history()
@@ -839,7 +852,8 @@ impl App {
             self.move_skill_selection(1);
             return Action::None;
         }
-        if self.move_goal_selection(1) || self.move_prompt_argument(1) {
+        if self.move_goal_selection(1) || self.move_prompt_argument(1) || self.move_cd_selection(1)
+        {
             return Action::None;
         }
         if self.should_browse_history()

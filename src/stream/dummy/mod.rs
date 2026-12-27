@@ -23,7 +23,7 @@
 
 use std::path::PathBuf;
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -118,9 +118,9 @@ pub struct DummyAi {
     /// `ALTER_ZERO_CHUNK_DELAY_MS`, which is how the offline backend mimics
     /// a model streaming a few tokens a second (`docs/architecture/slow-stream.md`).
     chunk_delay: Duration,
-    /// Whether the demos take their pauses: always in the app, while a test
-    /// that asserts what a demo does plays it unpaced ([`Pace`]).
-    pace: Pace,
+    /// Whether the demos take their pauses ([`Pace`]): they do unless the
+    /// chunk delay is zero or a test plays them unpaced.
+    pub(in crate::stream) pace: Pace,
     /// The shared tool-permission gate, when the app attached one — lets the
     /// **offline** dummy drive the whole approval round trip for a prompt
     /// mentioning "permission" (`docs/tools/permissions.md`, `smoke.sh` Phase 55).
@@ -199,9 +199,16 @@ impl DummyAi {
     /// threads `ALTER_ZERO_CHUNK_DELAY_MS` through here so the demo streams
     /// as slowly as a struggling model, and the smoke suite drives the
     /// inline pipeline at that pace (`docs/architecture/slow-stream.md`).
+    ///
+    /// Zero is for a run nobody watches (`alter-zero -p`): it takes the
+    /// demos' other pauses out too (`Pace`), the thinking and the tool that
+    /// "runs" among them. The startup delay is a knob of its own and stays.
     #[must_use]
     pub fn with_chunk_delay(mut self, chunk_delay: Duration) -> Self {
         self.chunk_delay = chunk_delay;
+        if chunk_delay.is_zero() {
+            self.pace = Pace::UNPACED;
+        }
         self
     }
 
@@ -319,11 +326,11 @@ impl ReplySource for DummyAi {
         thread::spawn(move || {
             // Pause before streaming so the status indicator is visible first
             // (interruptibly — an Esc during the wait reaps the thread at once).
-            let pace = dummy.pace;
-            pace.nap(dummy.startup_delay, &cancel);
+            nap(dummy.startup_delay, &cancel);
             if cancel.is_cancelled() {
                 return;
             }
+            let pace = dummy.pace;
             let cue = Cue::new(&prompt, image_count)
                 .with_scratchpad(dummy.scratchpad.take())
                 .with_skills(dummy.start_skills(&messages, &cancel));
@@ -619,12 +626,11 @@ fn pace(event: &StreamEvent, chunk_delay: Duration) -> Option<Duration> {
 
 /// How a demo plays its pauses. Every demo is paced for a person — a pause
 /// after each word, a tool that "runs" for [`TOOL_DELAY`], a subagent that
-/// waits for the user to reach its session view — and a test that asserts
-/// what a demo *does* takes those pauses out, so its outcome never waits on
-/// how loaded the machine is: a loaded macOS runner once stretched a
-/// twelve-second demo past a sixty-second watchdog. A wait on another
-/// thread is not a pause, and stays a [`nap`] either way.
-#[derive(Debug, Clone, Copy)]
+/// waits for the user to reach its session view. A run with no chunk delay
+/// ([`DummyAi::with_chunk_delay`]) and a test that asserts what a demo *does*
+/// take those pauses out, so neither waits on a show nobody watches. A wait
+/// on another thread is not a pause, and stays a [`nap`] either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::stream) struct Pace {
     paced: bool,
 }
@@ -634,7 +640,6 @@ impl Pace {
     pub(in crate::stream) const WATCHED: Pace = Pace { paced: true };
 
     /// No pauses at all.
-    #[cfg(test)]
     pub(in crate::stream) const UNPACED: Pace = Pace { paced: false };
 
     /// Pause for `dur` as part of how the demo looks — or, unpaced, not at
@@ -646,17 +651,25 @@ impl Pace {
     }
 }
 
-/// Sleep up to `dur`, in short slices, returning early the moment `cancel` is
+/// Sleep `dur`, in short slices, returning early the moment `cancel` is
 /// tripped — so a quit during a long tool "run" is still reaped promptly.
 fn nap(dur: Duration, cancel: &CancelToken) {
-    const SLICE: Duration = Duration::from_millis(20);
-    let mut left = dur;
-    while left > Duration::ZERO {
+    let started = Instant::now();
+    while let Some(slice) = next_slice(dur, started.elapsed()) {
         if cancel.is_cancelled() {
             return;
         }
-        let slice = SLICE.min(left);
         thread::sleep(slice);
-        left -= slice;
     }
+}
+
+/// The next slice of a pause of `dur` that `gone` of has passed, or `None`
+/// once it is over. It goes by the time that really passed, not by the sleep
+/// asked for: a machine may hold a slice far longer (a hosted macOS runner
+/// holds 20 ms for some 95), and counting the asking made a twelve-second
+/// demo there run past a sixty-second watchdog.
+pub(in crate::stream) fn next_slice(dur: Duration, gone: Duration) -> Option<Duration> {
+    const SLICE: Duration = Duration::from_millis(20);
+    let left = dur.saturating_sub(gone);
+    (!left.is_zero()).then(|| SLICE.min(left))
 }

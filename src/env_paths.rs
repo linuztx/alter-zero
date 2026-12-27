@@ -5,8 +5,8 @@
 //! `ALTER_ZERO_CONFIG_DIR`, `ALTER_ZERO_SESSIONS_DIR` and the other path
 //! variables are read each time they are needed, and a relative value is a
 //! path from the working directory. That was the directory the run started
-//! in for the whole run, until `/worktree` started moving it part way: read
-//! again in the new checkout, a relative config home would be a different,
+//! in for the whole run, until `/worktree` and `/cd` could move it part way:
+//! read again in the new one, a relative config home would be a different,
 //! empty one there, with the conversations, the settings and the rules left
 //! behind. So the run pins the directory it starts in ([`anchor`]), and
 //! every path variable is read through [`var`], against that directory.
@@ -20,7 +20,7 @@ static ANCHOR: OnceLock<PathBuf> = OnceLock::new();
 
 /// Pin `dir`, the directory the run started in (after `-C`), as the one a
 /// relative path variable is read against from now on. Only the first call
-/// counts: a `/worktree` switch moves the working directory, never this.
+/// counts: `/worktree` and `/cd` move the working directory, never this.
 pub fn anchor(dir: PathBuf) {
     let _ = ANCHOR.set(dir);
 }

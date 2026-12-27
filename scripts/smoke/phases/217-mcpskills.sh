@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 215 — an MCP server's skill is asked about, checked, then loaded
+# Phase 217 — an MCP server's skill is asked about, checked, then loaded
 #
 # A stdio server offers a skill with a file beside it, and one whose text is
 # not what its list says. The stub provider's model loads the first: it is

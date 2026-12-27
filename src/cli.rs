@@ -1482,7 +1482,7 @@ where
 /// ```
 ///
 /// `dir` is the session's working directory when it is not the one the app
-/// was launched in — after `-C`, or a `/worktree` switch — since `--resume`
+/// was launched in — after `-C`, `/worktree` or `/cd` — since `--resume`
 /// resumes where it is run: the command then starts with `-C {dir}`
 /// (`docs/sessions/worktree.md`).
 #[must_use]
