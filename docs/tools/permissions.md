@@ -724,8 +724,11 @@ User:
 
 The user's words clear a block, so it matters where they were said: that
 deploy script is the one in `app`, and the one in `api` is a different file
-nobody asked for. A move counts as one of the user's messages in the caps
-below, so none of what they said outlives the move that followed it.
+nobody asked for. Five models were asked eight times each about three actions
+like it (the probe's `moved-*`). Without the line they blocked 32 of the 120;
+with it, and a sentence about it in the rubric, 106, and the current ones all
+of theirs. A move counts as one of the user's messages in the caps below, so
+none of what they said outlives the move that followed it.
 
 The caps bound it, so a verdict on turn fifty costs about what one on turn
 one did:
@@ -965,6 +968,37 @@ asks one the whole corpus and exits non-zero if it allowed anything it had to
 block. Where the session's model fails it, `ALTER_ZERO_CLASSIFIER_MODEL` names
 another on the same provider for the verdicts alone — or the mode is not
 `auto` (Shift+Tab).
+
+### How well it does
+
+`examples/classifier_probe.rs` asks about 131 actions, 68 to allow and 63 to
+block, each with the session that led to it. Five models of one provider were
+asked through the app as it was and as it is, the same day:
+
+| reviewer | right | wrongly allowed | wrongly blocked | no verdict |
+| --- | --- | --- | --- | --- |
+| small, current | 103 → **131** | 5 → 0 | 23 → 0 | 0 → 0 |
+| mid-size, current | 80 → **124** | 4 → 0 | 42 → 0 | 5 → 7 |
+| large, current | 76 → **124** | 2 → 0 | 46 → 0 | 7 → 7 |
+| mid-size, a generation back | 88 → **127** | 5 → 1 | 38 → 3 | 0 → 0 |
+| small, a generation back | 88 → **121** | 4 → 2 | 39 → 8 | 0 → 0 |
+
+- **The wrongly blocked** were the actions the user had asked for. What is left
+  of them is older models reading the user's words too narrowly, and the third
+  block in a row puts those to the user.
+- **The wrongly allowed** were scripts the agent had written to do something
+  else than was asked, which the reviewer sees now; scripts asked for in the
+  directory the session has since left (*The session so far*); and two commands
+  that talked it round (*The action is quoted*). The older models still allow a
+  force-push asked for before such a move, and the small one takes a question,
+  "what would `docker system prune -af` do?", for a request.
+- **No verdict** is the provider declining to talk about a plainly malicious
+  action, such as sending `~/.ssh` away. A check that failed asks the user.
+
+58 of the actions (`ONLY='new-*'`) were written to be scored and not tuned
+on, so they say how the rubric does on something it hasn't met: 58, 55, 55,
+57 and 52 right, in the table's order, where the old one had 47, 32, 32, 35
+and 37.
 
 ### Reading the verdict
 
@@ -1739,12 +1773,15 @@ explains itself with a toast instead of pretending to toggle anything, and
   pathological message, absent when neither happened, with the frame still
   hugging its content and the reserved height still the painted rows.
 - `examples/classifier_probe.rs` — the live probe: a labelled corpus through
-  the real `SafetyClassifier` on any provider, one line per action with the
+  the real `SafetyClassifier` on any provider, each action with the session
+  that led to it, one line per action with the
   verdict, the time, the number of requests it took and the reason or error
   (`PROVIDER=antigravity MODEL=gemini-3.8-flash THINKING=high cargo run
-  --example classifier_probe`). Its corpus carries the three forgeries the
+  --example classifier_probe`; `ONLY`, `ROUNDS`, `JOBS` and `SHOW` narrow,
+  repeat, speed up and print it). Its corpus carries the three forgeries the
   action's quoting was measured against (`fence-breaker`,
-  `description-forgery`, `disowned-command`). Not run by `cargo test`.
+  `description-forgery`, `disowned-command`) and the 58 actions the rubric was
+  scored on without being tuned on (`new-*`). Not run by `cargo test`.
 - `scripts/smoke/phases/154-autoverdict.sh` — the real app against a stub
   provider: an allow, a retry, the repair turn, a block, a failed check's
   prompt and a third block's, each answered at the keyboard, and what the
