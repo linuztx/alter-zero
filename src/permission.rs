@@ -185,15 +185,22 @@ pub struct PermissionRequest {
     /// only an id can tell the viewed agent's own `⎿ Waiting…` batch from
     /// another agent's, or from the main turn's. Two agents can share a type.
     pub agent_id: Option<String>,
-    /// What auto mode's classifier said when it was asked about this call
-    /// and **failed** — a request its provider refused, a reply that was no
-    /// verdict — so the call came to the user instead. The prompt shows it
-    /// ([`check_failure_notice`]): in auto mode a prompt is the exception,
-    /// and one with no word on why read as a classifier that "sometimes
-    /// fails" (`docs/tools/permissions.md`). `None` for a call no check failed on —
-    /// one the mode never reviews, one a hook sent to the user, any call
-    /// outside auto mode.
-    pub check_failure: Option<String>,
+    /// Why a call auto mode's classifier reviews came to the user instead. The
+    /// prompt shows it ([`why_asked_notice`]): in auto mode a prompt is the
+    /// exception, and one with no word on why read as a classifier that
+    /// "sometimes fails" (`docs/tools/permissions.md`). `None` for a call no
+    /// check was asked about — one the mode never reviews, one a hook sent to
+    /// the user, any call outside auto mode.
+    pub why_asked: Option<WhyAsked>,
+}
+
+/// Why auto mode puts a call to the user that its classifier was to decide
+/// (`docs/tools/permissions.md` *Reaching a verdict*).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WhyAsked {
+    /// The check **failed**, which is no verdict: what it said — a request
+    /// its provider refused, a reply nothing could be read from.
+    CheckFailed(String),
 }
 
 /// A call an unattended gate refused (`docs/cli/headless.md` *Permissions*): the
@@ -475,13 +482,17 @@ pub fn check_failed_display(headline: &str, reason: &str) -> String {
     }
 }
 
-/// The row a prompt carries when it stands in for a verdict auto mode's
-/// classifier failed to reach ([`PermissionRequest::check_failure`]) — in
-/// the place of a command's standing "requires approval" notice, since it
-/// answers the same question: *why am I being asked?*
+/// The row a prompt carries when auto mode's classifier left the call to the
+/// user ([`PermissionRequest::why_asked`]) — in the place of a command's
+/// standing "requires approval" notice, since it answers the same question:
+/// *why am I being asked?*
 #[must_use]
-pub fn check_failure_notice(reason: &str) -> String {
-    format!("Auto mode's safety check failed: {}", reason.trim())
+pub fn why_asked_notice(why: &WhyAsked) -> String {
+    match why {
+        WhyAsked::CheckFailed(said) => {
+            format!("Auto mode's safety check failed: {}", said.trim())
+        }
+    }
 }
 
 /// The model-facing tool result for Ctrl+E — explain the command instead of
@@ -1544,7 +1555,7 @@ mod tests {
             detail: None,
             agent: None,
             agent_id: None,
-            check_failure: None,
+            why_asked: None,
         }
     }
 
@@ -2191,7 +2202,9 @@ mod tests {
     fn a_failed_check_is_named_with_what_it_said() {
         // On the prompt that stands in for the verdict…
         assert_eq!(
-            check_failure_notice("HTTP 404: this model isn't available to this account"),
+            why_asked_notice(&WhyAsked::CheckFailed(
+                "HTTP 404: this model isn't available to this account".to_string()
+            )),
             "Auto mode's safety check failed: HTTP 404: this model isn't available to this account"
         );
         // …and, with nobody to prompt, on the refused call's cell, in the

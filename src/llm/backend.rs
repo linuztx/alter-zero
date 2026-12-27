@@ -1531,7 +1531,9 @@ impl ReplySource for LlmBackend {
                             .lock()
                             .map(|log| log.render())
                             .unwrap_or_default();
-                        classifier.classify(request, &context, &cancel)
+                        classifier
+                            .classify(request, &context, &cancel)
+                            .map_err(crate::permission::WhyAsked::CheckFailed)
                     };
                     // An MCP prompt shows the server's own description of the
                     // tool under the call (docs/extensions/mcp.md); a session's, the
@@ -2972,7 +2974,9 @@ fn spawn_subagent_run(
                         .lock()
                         .map(|log| log.render())
                         .unwrap_or_default();
-                    classifier.classify(request, &context, &cancel)
+                    classifier
+                        .classify(request, &context, &cancel)
+                        .map_err(crate::permission::WhyAsked::CheckFailed)
                 };
                 let describe =
                     |key: &str| describe_for_prompt(key, mcp.as_ref(), background.as_ref());

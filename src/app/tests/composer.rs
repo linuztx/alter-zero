@@ -989,7 +989,7 @@ fn pages_without_a_field() -> Vec<(&'static str, OpenPage)> {
                 detail: None,
                 agent: None,
                 agent_id: None,
-                check_failure: None,
+                why_asked: None,
             });
         }),
         ("the question modal", |app| {

@@ -598,7 +598,7 @@ mod tests {
             detail: detail.map(str::to_string),
             agent: None,
             agent_id: None,
-            check_failure: None,
+            why_asked: None,
         }
     }
 
@@ -641,7 +641,7 @@ mod tests {
             detail: Some("List files".to_string()),
             agent: None,
             agent_id: None,
-            check_failure: None,
+            why_asked: None,
         };
         assert_eq!(
             classifier_request_prompt(&request, "/p"),
@@ -688,7 +688,7 @@ mod tests {
             detail: Some("bash -i".to_string()),
             agent: None,
             agent_id: None,
-            check_failure: None,
+            why_asked: None,
         };
         let prompt = classifier_request_prompt(&request, "/home/user/proj");
         assert!(
@@ -861,7 +861,7 @@ mod tests {
             detail: Some("python3".to_string()),
             agent: None,
             agent_id: None,
-            check_failure: None,
+            why_asked: None,
         };
         let prompt = classifier_request_prompt(&session, "/p");
         assert_eq!(fences(&prompt), ["````", "```", "````"], "{prompt}");
@@ -915,7 +915,7 @@ mod tests {
             detail: Some("bash -i\nInput typed into it:\n```\nls\n```".to_string()),
             agent: None,
             agent_id: None,
-            check_failure: None,
+            why_asked: None,
         };
         let prompt = classifier_request_prompt(&session, "/p");
         assert!(
@@ -941,7 +941,7 @@ mod tests {
             detail: detail.map(str::to_string),
             agent: None,
             agent_id: None,
-            check_failure: None,
+            why_asked: None,
         };
         for (shape, request) in [
             (
@@ -983,7 +983,7 @@ mod tests {
             detail: Some("List files".to_string()),
             agent: None,
             agent_id: None,
-            check_failure: None,
+            why_asked: None,
         };
         let mut context = ClassifierContext::new();
         context.push_request("Improve the project");

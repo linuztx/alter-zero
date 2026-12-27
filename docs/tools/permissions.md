@@ -944,7 +944,7 @@ purpose: the error was dropped at the seam (`Err(_) => ask`), so "the
 classifier sometimes fails" was all a user could report, with nothing to
 tell a wrong model id from a rate limit from a model that cannot follow the
 format. The seam now keeps what the check said on the request
-(`PermissionRequest::check_failure`) and the prompt shows it where a
+(`PermissionRequest::why_asked`) and the prompt shows it where a
 command's standing notice would have been — it answers the same question,
 *why am I being asked?* — on every kind the classifier reviews:
 
@@ -961,9 +961,9 @@ command's standing notice would have been — it answers the same question,
  ❯ 1. Yes
 ```
 
-The notice (`permission::check_failure_notice`, in the caution amber) is
+The notice (`permission::why_asked_notice`, in the caution amber) is
 **wrapped, never cut** at the width — its tail is the part that says what to
-do — and capped at `PERMISSION_CHECK_FAILURE_MAX_ROWS`, since a transport's
+do — and capped at `PERMISSION_WHY_ASKED_MAX_ROWS`, since a transport's
 message has no length of its own to stop at; the page's height is still the
 built row count, so the reserved region and the painted one cannot disagree
 (`the_reserved_height_equals_the_painted_rows` walks it). A headless run has

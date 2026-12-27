@@ -309,7 +309,7 @@ fn a_prompt_over_the_region_holds_nothing_for_the_strip() {
             detail: None,
             agent: None,
             agent_id: None,
-            check_failure: None,
+            why_asked: None,
         });
     let (width, height) = (stage.width, stage.height);
     stage.floor.settle(&mut stage.app, width, height, 0);

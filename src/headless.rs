@@ -2149,7 +2149,7 @@ mod tests {
                 detail: None,
                 agent: agent.map(Into::into),
                 agent_id: agent.map(|_| "a1".into()),
-                check_failure: None,
+                why_asked: None,
             },
             tool_name: "bash".into(),
             tool_use_id: "call_7".into(),

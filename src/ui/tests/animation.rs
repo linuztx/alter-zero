@@ -121,7 +121,7 @@ fn bash_request(agent: Option<&str>) -> PermissionRequest {
         detail: None,
         agent: agent.map(|_| "general-purpose".to_string()),
         agent_id: agent.map(str::to_string),
-        check_failure: None,
+        why_asked: None,
     }
 }
 
