@@ -601,7 +601,20 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
     sat out its whole deadline. A modern stream
     that **ends before its answer** loses the request — 2026-07-28 removed
     resumption and says the client MUST re-issue it under a new id — so it
-    is re-issued once. A session id is captured only in legacy mode: a
+    is re-issued once.
+
+    A **legacy** server may do that on purpose, so that a long call holds no
+    connection, and give the answer later. The rest is asked for with a GET that
+    names the last event that had an id (`Last-Event-ID`), after the wait the
+    stream's `retry:` named (never under 100 ms, whatever it says) or a growing
+    one, and again each time that stream ends too, for as long as the call has
+    time (`Wire::read_answer`). The answer is lost when no event had an id, when
+    the server gives no such stream, or after five tries in a row that came to
+    nothing. The call itself is **never made again**: it may have done its work.
+    A 401 or an expired session met while asking counts as lost for the same
+    reason, since either would have the manager send the call once more.
+
+    A session id is captured only in legacy mode: a
     modern answer naming one anyway is never echoed back. A **404 to a request that
     carried a session id** means that session is gone (a restart, an idle
     timeout): the spec's answer is a fresh `initialize` at the settled

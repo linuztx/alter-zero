@@ -149,6 +149,10 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **A long call to an older MCP server brings its answer.** Such a server may
+  close the connection while a tool works and hand the answer over later. The
+  call failed at that point. Now the answer is fetched when it is ready.
+
 - **An older MCP server isn't taken for a new one.** One that answers a question
   it doesn't know with nothing in particular was spoken to in the newest
   revision of MCP, and its calls could fail.

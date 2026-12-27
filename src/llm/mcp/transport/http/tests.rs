@@ -161,7 +161,8 @@ fn a_broken_modern_stream_is_reissued_under_a_new_id() {
             let done = result_for(seen, json!({"second": true}));
             write_event(stream, &done);
         }
-        // The first stream just ends.
+        // The first stream just ends, though it said where.
+        let _ = stream.write_all(b"id: s-1\nretry: 10\ndata: \n\n");
     });
     let t = modern_http(url);
     let answer = t
@@ -176,6 +177,117 @@ fn a_broken_modern_stream_is_reissued_under_a_new_id() {
     let ids = attempts.lock().unwrap();
     assert_eq!(ids.len(), 2);
     assert_ne!(ids[0], ids[1]);
+}
+
+/// 2025-11-25 lets a server close a call's stream before its answer, so that
+/// a long call holds no connection: the client asks for the rest after the
+/// last event it had, once the wait the server named is over.
+#[test]
+fn a_legacy_answer_is_fetched_once_its_stream_is_closed() {
+    let (asked, asks) = mpsc::channel();
+    let url = http_fixture(move |seen, stream| {
+        let place = seen.header("last-event-id").map(str::to_string);
+        assert_eq!(seen.header("mcp-session-id"), Some("s1"));
+        let _ = asked.send((seen.method.clone(), place.clone()));
+        open_events(stream);
+        let _ = match place.as_deref() {
+            None => stream.write_all(b"id: c-1\nretry: 200\ndata: \n\n"),
+            // Not done yet, and the wait it named still stands.
+            Some("c-1") => stream.write_all(b"id: c-3\ndata: \n\n"),
+            Some(_) => {
+                let done = json!({"jsonrpc": "2.0", "id": 1, "result": {"done": true}});
+                stream.write_all(format!("data: {done}\n\n").as_bytes())
+            }
+        };
+    });
+    let started = Instant::now();
+    let answer = call(&in_session(url), "tools/call", json!({"name": "x"}));
+    assert_eq!(answer, Ok(json!({"done": true})));
+    assert!(started.elapsed() >= Duration::from_millis(400), "too soon");
+    let asks: Vec<_> = asks.try_iter().collect();
+    let asks: Vec<_> = asks
+        .iter()
+        .map(|(method, place)| (method.as_str(), place.as_deref()))
+        .collect();
+    assert_eq!(
+        asks,
+        [("POST", None), ("GET", Some("c-1")), ("GET", Some("c-3"))]
+    );
+}
+
+/// A moment in which the server can't be reached costs no answer.
+#[test]
+fn a_legacy_answer_is_asked_for_again_when_the_server_is_away() {
+    let gets = AtomicU64::new(0);
+    let url = http_fixture(move |seen, stream| {
+        if seen.method == "GET" && gets.fetch_add(1, Ordering::SeqCst) < 2 {
+            return write_status(stream, "503 Service Unavailable");
+        }
+        open_events(stream);
+        if seen.method == "GET" {
+            let done = json!({"jsonrpc": "2.0", "id": 1, "result": {"done": true}});
+            write_event(stream, &done);
+        } else {
+            let _ = stream.write_all(b"id: c-1\ndata: \n\n");
+        }
+    });
+    let answer = call(&legacy_http(url), "tools/call", json!({"name": "x"}));
+    assert_eq!(answer, Ok(json!({"done": true})));
+}
+
+/// It is lost with a server that gives no later stream, that never said
+/// where its first one stopped, or that never comes to the answer. The call
+/// itself is never made again: it may have done its work.
+#[test]
+fn a_legacy_answer_that_cannot_be_fetched_is_reported_lost() {
+    let refused = "405 Method Not Allowed";
+    let expired = "404 Not Found";
+    for (first, then, gets) in [
+        (&b"id: c-1\ndata: \n\n"[..], Some(refused), 1),
+        (&b"id: c-1\ndata: \n\n"[..], Some(expired), 1),
+        (&b"id: c-1\ndata: \n\n"[..], Some("401 Unauthorized"), 1),
+        (&b"id: c-1\ndata: \n\n"[..], None, 4),
+        (&b"retry: 10\ndata: \n\n"[..], None, 0),
+    ] {
+        let (asked, asks) = mpsc::channel();
+        let url = http_fixture(move |seen, stream| {
+            let _ = asked.send(seen.method.clone());
+            match then.filter(|_| seen.method == "GET") {
+                Some(status) => write_status(stream, status),
+                None => {
+                    open_events(stream);
+                    let _ = stream.write_all(first);
+                }
+            }
+        });
+        let answer = call(&in_session(url), "tools/call", json!({"name": "x"}));
+        let lost = "the event stream ended before the response arrived";
+        assert_eq!(answer, Err(TransportError::Failed(lost.to_string())));
+        let asks: Vec<String> = asks.try_iter().collect();
+        assert_eq!(asks.iter().filter(|m| *m == "POST").count(), 1, "{then:?}");
+        assert_eq!(asks.len(), 1 + gets, "{then:?}");
+    }
+}
+
+/// `retry: 0` is no leave to ask without a pause, and the call's own time is
+/// all that such a server gets.
+#[test]
+fn a_server_that_names_no_wait_is_not_hammered() {
+    let (asked, asks) = mpsc::channel();
+    let url = http_fixture(move |seen, stream| {
+        let _ = asked.send(seen.method.clone());
+        open_events(stream);
+        let _ = stream.write_all(b"id: c-1\nretry: 0\ndata: \n\n");
+    });
+    let answer = legacy_http(url).request(
+        "tools/call",
+        json!({"name": "x"}),
+        Duration::from_millis(550),
+        &CancelToken::new(),
+    );
+    assert_eq!(answer, Err(TransportError::Timeout));
+    let gets = asks.try_iter().filter(|method| method == "GET").count();
+    assert!((1..=5).contains(&gets), "{gets}");
 }
 
 /// A redirect to another origin is not followed: the configured headers

@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
@@ -210,6 +211,12 @@ impl Events {
             read: LineBuffer::default(),
             parser: SseParser::new(MAX_MESSAGE_BYTES),
         }
+    }
+
+    /// Where the stream got to, and how long to wait before its rest is asked
+    /// for, as far as it said ([`SseParser::last_id`], [`SseParser::retry`]).
+    pub(super) fn place(&self) -> (Option<&str>, Option<Duration>) {
+        (self.parser.last_id(), self.parser.retry())
     }
 
     /// The next event. Its lines are decoded lossily: invalid UTF-8 from a

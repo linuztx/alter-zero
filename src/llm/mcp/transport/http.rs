@@ -47,6 +47,10 @@ const LISTEN_MAX_FAILURES: u32 = 5;
 /// a server closing it at once must not have it reopened in a tight loop.
 const LISTEN_MIN_LIFE: Duration = Duration::from_secs(2);
 
+/// The least wait before the rest of an answer is asked for, whatever the
+/// server named: `retry: 0` must not have it asked in a tight loop.
+const RESUME_LEAST_PAUSE: Duration = Duration::from_millis(100);
+
 /// How often a request waiting for another to renew their session looks.
 const RENEWING_POLL: Duration = Duration::from_millis(20);
 
@@ -127,6 +131,52 @@ struct Outgoing {
     metadata: Vec<(String, String)>,
 }
 
+/// Where a response stream that ended is taken up, and when.
+#[derive(Default)]
+struct Resumption {
+    /// The last event that said where it was.
+    place: Option<String>,
+    /// The wait the server named, which stands until it names another.
+    retry: Option<Duration>,
+    /// How many times in a row the stream wasn't given, or ended at once
+    /// with no word on when to come back.
+    failures: u32,
+}
+
+impl Resumption {
+    /// `stream` ended, `lived` after it was given.
+    fn ended(&mut self, stream: &Events, lived: Duration) {
+        let (place, retry) = stream.place();
+        if let Some(place) = place {
+            self.place = Some(place.to_string());
+        }
+        self.retry = retry.or(self.retry);
+        if self.retry.is_some() || lived >= LISTEN_MIN_LIFE {
+            self.failures = 0;
+        } else {
+            self.failures += 1;
+        }
+    }
+
+    /// The place to ask for the rest from, once it is time to; `None` where
+    /// there is none, or no sense in asking any more.
+    async fn next(&self) -> Option<&str> {
+        let place = self.place.as_deref()?;
+        if self.failures >= LISTEN_MAX_FAILURES {
+            return None;
+        }
+        let named = self.retry.unwrap_or_default().max(RESUME_LEAST_PAUSE);
+        let grown = LISTEN_PAUSE * 2u32.pow(self.failures);
+        tokio::time::sleep(match (self.retry, self.failures) {
+            (Some(_), 0) => named,
+            (Some(_), _) => named.max(grown),
+            (None, _) => grown,
+        })
+        .await;
+        Some(place)
+    }
+}
+
 /// What became of one message.
 enum Outcome {
     /// The request's own answer.
@@ -141,7 +191,8 @@ enum Outcome {
     SessionExpired(String),
     /// The response stream ended before the request's answer arrived. Under
     /// 2026-07-28 the request is lost — no resumption — and "MUST" be
-    /// re-issued under a new id.
+    /// re-issued under a new id. An earlier server's is only this once the
+    /// rest can't be had either ([`Wire::read_answer`]).
     StreamBroken,
     /// The message got no answer at all, or one that says try again
     /// ([`says_try_again`]) — nothing about the message itself, so one that
@@ -564,7 +615,7 @@ impl Wire {
             return Outcome::Accepted;
         }
         if net::is_event_stream(&response) {
-            return self.read_stream(response, id, terms.modern.is_none()).await;
+            return self.read_answer(response, id, terms.modern.is_none()).await;
         }
         let text = match net::read_body(response).await {
             Ok(text) if text.trim().is_empty() => return Outcome::Accepted,
@@ -582,26 +633,64 @@ impl Wire {
         }
     }
 
-    /// Read a response stream until the answer to `id`, handing on what
-    /// else the server says on it.
-    async fn read_stream(
+    /// Read the answer to `id` off its response stream. A legacy server may
+    /// close that one first, so that a long call holds no connection, and
+    /// give the rest on a stream asked for from where it stopped. That is
+    /// asked for as long as the call has time; the call itself is never made
+    /// again, whatever becomes of its answer — it may have done its work.
+    async fn read_answer(
         self: &Arc<Self>,
-        response: reqwest::Response,
+        mut response: reqwest::Response,
         id: u64,
         legacy: bool,
     ) -> Outcome {
-        let mut events = Events::of(response);
+        let mut rest = Resumption::default();
+        loop {
+            let given = Instant::now();
+            let mut events = Events::of(response);
+            if let Some(outcome) = self.read_stream(&mut events, id, legacy).await {
+                return outcome;
+            }
+            if !legacy {
+                return Outcome::StreamBroken;
+            }
+            rest.ended(&events, given.elapsed());
+            // The connection goes before the wait does.
+            drop(events);
+            response = loop {
+                let Some(place) = rest.next().await else {
+                    return Outcome::StreamBroken;
+                };
+                match self.open_stream(None, Some(place)).await {
+                    Opening::Open(response) => break response,
+                    Opening::Failed => rest.failures += 1,
+                    Opening::Never | Opening::Refused => return Outcome::StreamBroken,
+                }
+            };
+        }
+    }
+
+    /// Read a response stream until the answer to `id`, handing on what
+    /// else the server says on it. `None` when it ends before that.
+    async fn read_stream(
+        self: &Arc<Self>,
+        events: &mut Events,
+        id: u64,
+        legacy: bool,
+    ) -> Option<Outcome> {
         loop {
             let data = match events.next().await {
                 Ok(event) => event.data,
-                Err(NoEvent::Ended) => return Outcome::StreamBroken,
-                Err(NoEvent::TooLarge(e)) => return Outcome::Failed(TransportError::Failed(e)),
+                Err(NoEvent::Ended) => return None,
+                Err(NoEvent::TooLarge(e)) => {
+                    return Some(Outcome::Failed(TransportError::Failed(e)));
+                }
             };
             match self.hear(data, legacy) {
                 Some(Incoming::Response { id: got, result }) if got == id => {
-                    return Outcome::Answered(result);
+                    return Some(Outcome::Answered(result));
                 }
-                Some(Incoming::OrphanError(error)) => return Outcome::Answered(Err(error)),
+                Some(Incoming::OrphanError(error)) => return Some(Outcome::Answered(Err(error))),
                 _ => {}
             }
         }
@@ -645,7 +734,7 @@ impl Wire {
             // Before the stream is asked for: a request taken meanwhile
             // counts.
             let answered = self.answered.notified();
-            match self.open_stream(listen.as_ref()).await {
+            match self.open_stream(listen.as_ref(), None).await {
                 Opening::Open(response) => {
                     heard = true;
                     if std::mem::take(&mut down) {
@@ -683,7 +772,10 @@ impl Wire {
         }
     }
 
-    async fn open_stream(&self, listen: Option<&Value>) -> Opening {
+    /// Ask for a stream: a modern server's for its changes (`listen`), or an
+    /// earlier one's own — or, `after` an event, the rest of the one that
+    /// event was on.
+    async fn open_stream(&self, listen: Option<&Value>, after: Option<&str>) -> Opening {
         let terms = self.terms().clone();
         let req = match listen {
             Some(listen) => {
@@ -692,7 +784,10 @@ impl Wire {
                 net::post(&self.url, &terms.remote, message.to_string())
                     .map(|req| req.header("Mcp-Method", method))
             }
-            None => net::get_stream(&self.url, &terms.remote),
+            None => net::get_stream(&self.url, &terms.remote).map(|req| match after {
+                Some(place) => req.header("Last-Event-ID", place),
+                None => req,
+            }),
         };
         let Ok(req) = req else {
             return Opening::Never;
