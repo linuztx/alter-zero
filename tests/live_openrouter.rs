@@ -538,6 +538,7 @@ fn live_a_written_file_is_still_in_context_a_turn_later() {
             text: "Write the settings file.".to_string(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         }),
         HistoryItem::Tool(ToolCall {
             name: "Write".to_string(),
@@ -1022,6 +1023,7 @@ fn live_agents_md_instructions_reach_the_model() {
         text: prompt.to_string(),
         timestamp: String::new(),
         images: Vec::new(),
+        queued: false,
     })];
     let context = context_messages_with(Some(&instructions), &history);
     let reply = complete(prompt, vec![], context);
@@ -1519,6 +1521,7 @@ fn live_replayed_image_read_is_visible_on_the_next_turn() {
             text: format!("Read the image {path_str} with your read tool."),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         }),
         HistoryItem::Tool(ToolCall {
             name: "Read".to_string(),
@@ -1542,12 +1545,14 @@ fn live_replayed_image_read_is_visible_on_the_next_turn() {
             text: "I read the image.".to_string(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         }),
         HistoryItem::Message(Message {
             role: Role::User,
             text: question.to_string(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         }),
     ];
     let context = alter_zero::context::context_messages(&history);

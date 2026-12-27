@@ -2716,6 +2716,7 @@ fn resolving_nothing_commits_nothing() {
         text: crate::app::INTERRUPT_NOTICE.to_string(),
         timestamp: String::new(),
         images: Vec::new(),
+        queued: false,
     }));
     assert!(resolved_tools_commit_lines(&history, 0, 80, &PathDisplay::VERBATIM, true).is_empty());
 }

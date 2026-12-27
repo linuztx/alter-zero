@@ -667,6 +667,7 @@ fn conversation_lines_keep_the_shell_cell_flush() {
             text: "pwd".to_string(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         }),
         HistoryItem::Tool(t),
     ];

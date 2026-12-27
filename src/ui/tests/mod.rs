@@ -243,6 +243,7 @@ pub(super) fn stamped_history() -> Vec<HistoryItem> {
             text: "hi".to_string(),
             timestamp: STAMP.to_string(),
             images: Vec::new(),
+            queued: false,
         }),
         HistoryItem::Tool(ToolCall {
             name: "Read".to_string(),
@@ -266,6 +267,7 @@ pub(super) fn stamped_history() -> Vec<HistoryItem> {
             text: "hello".to_string(),
             timestamp: STAMP.to_string(),
             images: Vec::new(),
+            queued: false,
         }),
     ]
 }
@@ -376,6 +378,7 @@ pub(super) fn msg(role: Role, text: &str) -> HistoryItem {
         text: text.to_string(),
         timestamp: String::new(),
         images: Vec::new(),
+        queued: false,
     })
 }
 

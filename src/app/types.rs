@@ -66,6 +66,12 @@ pub struct Message {
     /// context can re-send the attachments to a vision backend on later turns
     /// and a `/resume` restores them. See `docs/input/image-paste.md`.
     pub images: Vec<PathBuf>,
+    /// Whether the user sent this while a turn was still running, so before
+    /// they could read how it ended (`docs/input/queue.md`): it follows the
+    /// agent's reply and does not answer it, which is what the auto mode
+    /// classifier has to know (`docs/tools/permissions.md`). `false` for every
+    /// other role.
+    pub queued: bool,
 }
 
 /// One ordered entry of finished conversation history: a [`Message`], a

@@ -654,6 +654,10 @@ struct MessageRecord {
     /// an ordinary user message (docs/slash-commands/goal.md).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     goal: bool,
+    /// The user sent it while a turn was still running
+    /// ([`Message::queued`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    queued: bool,
 }
 
 /// A finished [`ToolCall`] on disk. Only finished statuses exist in history,
@@ -1071,6 +1075,7 @@ fn item_record(item: &HistoryItem) -> ItemRecord {
                 .iter()
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect(),
+            queued: message.queued,
         }),
         // Only finished tools reach history, so status collapses to ok/failed
         // (a Running status — impossible here — would record as failed), plus
@@ -1827,6 +1832,7 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
                     text: message.text,
                     timestamp: message.timestamp,
                     images: message.images.into_iter().map(PathBuf::from).collect(),
+                    queued: message.queued,
                 }));
             }
         }
@@ -2184,6 +2190,7 @@ mod tests {
             text: text.into(),
             timestamp: "03:20 PM".into(),
             images: Vec::new(),
+            queued: false,
         })
     }
 
@@ -2347,9 +2354,33 @@ mod tests {
             text: "[Image #1] what is this?".into(),
             timestamp: "03:20 PM".into(),
             images: vec![PathBuf::from("/tmp/alter-zero-clipboard-a.png")],
+            queued: false,
         });
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&item))).expect("parses");
         assert_eq!(parsed, vec![item]);
+    }
+
+    #[test]
+    fn a_message_sent_while_a_turn_ran_round_trips() {
+        // A resumed session still must not read it as an answer to the reply
+        // it follows (docs/tools/permissions.md).
+        let message = |queued: bool| {
+            HistoryItem::Message(Message {
+                role: Role::User,
+                text: "then push".into(),
+                timestamp: "03:20 PM".into(),
+                images: Vec::new(),
+                queued,
+            })
+        };
+        let items = [message(true), message(false)];
+        let (_, parsed) = parse_session(&file_of(&items)).expect("parses");
+        assert_eq!(parsed, items);
+        assert!(item_line(&items[0], "t").contains(r#""queued":true"#));
+        assert!(
+            !item_line(&items[1], "t").contains("queued"),
+            "an ordinary message's line keeps the shape it had"
+        );
     }
 
     #[test]
@@ -2856,6 +2887,7 @@ mod tests {
             text: "[Image #1]".into(),
             timestamp: String::new(),
             images: vec![bad],
+            queued: false,
         });
         let line = item_line(&item, "t"); // must not panic
         let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
@@ -4938,6 +4970,7 @@ mod tests {
                 text: "[Image #1] what is this?".into(),
                 timestamp: "03:20 PM".into(),
                 images: vec![PathBuf::from("/tmp/alter-zero-clipboard-a.png")],
+                queued: false,
             }),
             failed_command(),
             HistoryItem::HookNote(crate::app::HookNote {

@@ -1409,6 +1409,7 @@ impl App {
             text: text.into(),
             timestamp,
             images,
+            queued: false,
         }));
     }
 
@@ -1530,6 +1531,16 @@ impl App {
             Role::User
         };
         self.record_message_with_images(role, text, images);
+    }
+
+    /// [`record_user_message_with_images`](Self::record_user_message_with_images)
+    /// for a message sent while a turn was still running, whether that turn
+    /// took it or the next one opens on it ([`Message::queued`]).
+    pub fn record_queued_message(&mut self, text: &str, images: Vec<PathBuf>) {
+        self.record_user_message_with_images(text, images);
+        if let Some(HistoryItem::Message(message)) = self.history.last_mut() {
+            message.queued = true;
+        }
     }
 
     /// Record a system notice (from a slash command) in the history, so it

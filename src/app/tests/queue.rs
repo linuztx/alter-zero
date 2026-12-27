@@ -393,6 +393,34 @@ fn consecutive_enters_steer_in_submission_order() {
     assert_eq!(app.steered, ["first", "second"]);
 }
 
+/// Whether each user message in `app`'s history was sent while a turn ran.
+fn queued_flags(app: &App) -> Vec<bool> {
+    app.history
+        .iter()
+        .filter_map(|item| match item {
+            HistoryItem::Message(message) if message.role.is_user() => Some(message.queued),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_message_sent_while_a_turn_ran_says_so() {
+    // Recorded after the reply it was sent before the end of, it would read
+    // as an answer to it. The auto mode classifier must not take it for one
+    // (docs/tools/permissions.md).
+    let mut app = App::new();
+    app.record_user_message("add a retry");
+    app.begin_stream();
+    app.push_chunk("Added it.");
+    app.deliver_steered("and a test");
+    app.finish_stream();
+    app.end_turn(3);
+    app.record_queued_message("then push", Vec::new());
+    app.record_user_message("thanks");
+    assert_eq!(queued_flags(&app), [false, true, true, false]);
+}
+
 #[test]
 fn a_steered_message_is_recorded_for_recall() {
     let mut app = App::new();

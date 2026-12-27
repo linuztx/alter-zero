@@ -1595,6 +1595,7 @@ mod tests {
             text: text.to_string(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         })
     }
 

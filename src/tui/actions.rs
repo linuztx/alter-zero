@@ -123,6 +123,7 @@ impl Session<'_> {
                 self.start_turn(TurnInput {
                     texts: vec![text],
                     images,
+                    queued: false,
                 });
             }
             Action::RunMcpPrompt(run) => self.run_mcp_prompt(run),

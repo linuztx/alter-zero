@@ -100,6 +100,7 @@ fn finish_stream_records_the_assistant_message_in_history() {
             text: "hi there".to_string(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         }))
     );
 }
@@ -791,6 +792,7 @@ fn flush_streaming_segment_records_text_and_reopens_an_empty_buffer() {
             text: "before the tool".to_string(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         }))
     );
 }

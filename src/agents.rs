@@ -483,6 +483,7 @@ impl AgentRun {
                 text: prompt,
                 timestamp: String::new(),
                 images: Vec::new(),
+                queued: false,
             })],
             streaming: None,
             queued: Vec::new(),
@@ -1230,6 +1231,7 @@ impl AgentRun {
             text: text.to_string(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         }));
     }
 
@@ -1470,6 +1472,7 @@ impl AgentRun {
             text: text.clone(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         }));
         Some(text)
     }

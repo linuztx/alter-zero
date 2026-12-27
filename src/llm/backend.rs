@@ -7383,6 +7383,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 text: text.to_string(),
                 timestamp: String::new(),
                 images: Vec::new(),
+                queued: false,
             })
         };
         let history = [
