@@ -34,6 +34,63 @@ fn an_unpaced_demo_takes_none_of_its_pauses() {
 }
 
 #[test]
+fn a_zero_chunk_delay_takes_every_pause_out_of_a_demo() {
+    // A headless run has nobody watching it stream, and asks for no delay
+    // between chunks. The scripted thinking and the tool that "runs" kept
+    // their pauses anyway, so each of those runs sat through 3.6 s of them.
+    use crate::stream::dummy::Pace;
+    let dummy = DummyAi::default();
+    assert_eq!(dummy.pace, Pace::WATCHED);
+    let quick = dummy.clone().with_chunk_delay(Duration::from_millis(1));
+    assert_eq!(quick.pace, Pace::WATCHED, "a quick demo is still watched");
+    let none = dummy.with_chunk_delay(Duration::ZERO);
+    assert_eq!(none.pace, Pace::UNPACED);
+}
+
+#[test]
+fn a_demo_without_pauses_still_waits_its_startup_delay() {
+    // The startup delay is a knob of its own (`ALTER_ZERO_STARTUP_DELAY_MS`):
+    // taking the demo's pauses out must not take it with them.
+    let delay = Duration::from_millis(60);
+    let (tx, mut rx) = unbounded_channel();
+    let start = std::time::Instant::now();
+    let handle = DummyAi::with_startup_delay(delay)
+        .with_chunk_delay(Duration::ZERO)
+        .spawn("hi".to_string(), vec![], vec![], tx, CancelToken::new());
+    rx.blocking_recv().expect("a first event arrives");
+    assert!(start.elapsed() >= delay, "the startup delay was dropped");
+    handle.join().unwrap();
+}
+
+#[test]
+fn a_pause_ends_on_time_however_long_each_sleep_really_takes() {
+    // A pause is slept in short slices, so a cancel is noticed, and a machine
+    // may hold each one far longer than asked: a hosted macOS runner holds a
+    // 20 ms sleep for some 95 ms. Counting the sleep asked for rather than the
+    // time gone by stretched every demo there to five times its length.
+    use crate::stream::dummy::next_slice;
+    let pause = Duration::from_millis(450);
+    let play = |held: Duration| {
+        let mut gone = Duration::ZERO;
+        while let Some(slice) = next_slice(pause, gone) {
+            assert!(
+                slice <= Duration::from_millis(20),
+                "a cancel waits: {slice:?}"
+            );
+            gone += held.max(slice);
+        }
+        gone
+    };
+    assert_eq!(play(Duration::ZERO), pause, "sleeps that end when asked");
+    let held = Duration::from_millis(95);
+    let gone = play(held);
+    assert!(
+        gone >= pause && gone < pause + held,
+        "a pause overruns by its last slice at most: {gone:?}"
+    );
+}
+
+#[test]
 fn dummy_ai_waits_the_startup_delay_before_the_first_chunk() {
     // The dummy pauses before streaming so the status indicator (spinner,
     // ticking timer, `↑ N tokens` for the just-sent input) is visible

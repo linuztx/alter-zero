@@ -168,7 +168,8 @@ binary by construction rather than by luck, and the dev profile builds into
 
 **No debug info.** With makepkg's `debug` option, `RUSTFLAGS` carries
 `-C debuginfo=2` into the test build too, on top of the dev profile's own
-full debug info: the test build measured **11 GB**. `check()` appends
+(full when this was measured, line tables since): the test build measured
+**11 GB**. `check()` appends
 `-C debuginfo=0`, which rustc honours as the last `-C debuginfo` it is
 given, and the same build measured **1.2 GB** — and compiled in 7m 28s
 rather than 10m 23s. Nothing in the suite reads a backtrace.

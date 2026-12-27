@@ -508,9 +508,10 @@ the reviewer who reads the commit.
 ## CI
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull
-request: **gate** (the four commands, with native Clippy, tests and rustdoc
-on macOS and Windows x64 and ARM64), **smoke** (the tmux suite over the real Unix
-binary), **release tooling** (`shellcheck` over the scripts and
+request: **clippy · doc** (`fmt` on Linux, native Clippy and rustdoc on every
+platform), **test** (Linux, macOS, Windows x64 and ARM64), **smoke** (the tmux
+suite over the real Unix binary, split across three machines), **clipboard
+(X11)**, **release tooling** (`shellcheck` over the scripts and
 `install.sh`, `selftest`, `check`, and the npm launcher's `node --test`),
 **telemetry** (the collector's `node --test`), and **built-in skill scripts**
 (the offline `unittest`s of the script the `web-search` skill seeds). The
@@ -525,6 +526,40 @@ tooling jobs rather than trusting a CI run that may not have happened on
 the tagged commit. The smoke suite is in CI because it is the only
 automated coverage of the terminal I/O boundary (`docs/testing/smoke.md`); it is
 not in the release workflow, whose tag is a commit CI has already proven.
+
+What a run waits for is compiling and linking far more than testing: with
+everything in one job, Windows x64 took 29 minutes, 16 of them building tests
+it ran in ten. So:
+
+- **Clippy and rustdoc run beside the tests**, not ahead of them. Clippy
+  checks the dependencies and the tests build them, so in one job neither
+  could use the other's work.
+- **There is one cache per kind of build** (`lint`, `test`). A cache key is
+  written once, by the first job to finish: with one key for every job that
+  was the clipboard job, and the gate compiled some 200 crates for Clippy on
+  every run. Jobs that only borrow a cache set `save-if: false`.
+- **A platform builds only the tests with something to say there.**
+  `scripts/ci_test.sh` leaves out the examples, the `tests/live_*` files
+  (every test in them is `#[ignore]`d) and, outside Linux, the
+  `tests/*_memory` gates (they read `/proc` and skip without it): each is a
+  program linked against the whole crate, and together they were some 50 of
+  70. Clippy's `--all-targets` still compiles them all.
+  `scripts/ci_test_selftest.sh` fails when a file breaks what its name
+  promises, so a memory gate that learns to measure a Mac has to be renamed,
+  or the rule changed, before it can go unrun.
+- **Windows x64 is two machines.** The crate compiles twice, for its own unit
+  tests and for everything that links it, and that machine takes longer over
+  it than any other. `scripts/ci_test.sh --unit` and `--rest` are the two
+  halves; the selftest holds them to being the whole. ARM64 does both in the
+  time x64 needs for one.
+- **One `cargo test` builds all a machine tests.** Compiling the library ahead
+  of its unit tests, to spare macOS's 7 GB, showed no gain. That job is now
+  often the last to finish, and its machines differ twofold in speed, so
+  compare two runs of it with care.
+- **The smoke suite is split by `--shard K/3`** rather than given more
+  workers, for the reason above.
+- **The macOS pasteboard test runs in the macOS test job**, which has already
+  built it; its own job spent 11 minutes building the crate again.
 
 ## Decisions
 

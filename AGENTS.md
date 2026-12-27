@@ -15,8 +15,8 @@ a bug someone already paid for, and the page says which.
 test suites and the commit style.
 
 Alter Zero is an inline terminal coding agent: one Rust crate (edition 2024,
-toolchain pinned by `rust-toolchain.toml`) of over 400k lines, with ~8,000 unit
-tests beside the code and ~190 smoke phases. With no provider configured it runs
+toolchain pinned by `rust-toolchain.toml`) of over 400k lines, with ~9,700 unit
+tests beside the code and ~230 smoke phases. With no provider configured it runs
 an **offline demo** (`stream::dummy`), which most UI work and the whole smoke
 suite drive.
 
@@ -69,7 +69,8 @@ you touched; widen only when the change crosses a boundary. Costs on a warm
 | `cargo clippy --all-targets -- -D warnings` | ~23 s | before commit, or after a lint-visible change |
 | `cargo test` | ~2 m 20 s | **once**, at the end |
 | `scripts/smoke.sh <id>` | 2–20 s a phase | when the terminal boundary changed |
-| `scripts/smoke.sh` (every phase) | minutes | only for `src/tui/`, `term.rs`, rendering geometry |
+| `scripts/smoke.sh --changed` | a quarter of the suite, as a rule | before you finish such a change: the phases it can break (`docs/testing/smoke.md`) |
+| `scripts/smoke.sh` (every phase) | minutes | only for `term.rs`, the event loop, rendering geometry |
 | `cargo build --release`, `--example …` | 40–60 s, plus a second profile in `target/` | only when the task needs a release artifact |
 | `cargo build --profile dist` | ~4½ min, ~2 GB, never incremental | only when the task is the shipped binary (`docs/performance/binary-size.md`) |
 
@@ -85,7 +86,7 @@ modules is `cargo test --lib -- --skip pty:: --skip background::tests:: --skip l
 | `src/ui/` | `cargo test --lib ui::`, plus a smoke phase if it is visible |
 | `src/llm/` provider or wire | `cargo test --lib llm::`; its live test (`--ignored`, spends real tokens) only if the user asks |
 | `providers.toml`, `src/llm/config.rs` | `cargo test --lib llm::config` (pins the shipped providers and `snake_case` spellings) |
-| `src/tui/`, `src/main.rs` | `cargo build && scripts/smoke.sh <ids>`; `cargo test --bin alter-zero` for the few pure helpers there |
+| `src/tui/`, `src/main.rs` | `cargo build && scripts/smoke.sh --changed`; `cargo test --bin alter-zero` for the few pure helpers there |
 | `src/term.rs` | `cargo test --lib term::`, then the smoke phases that paint the change |
 | a public item moved or renamed, a `mod.rs` re-export | `cargo test --test api_surface` + `cargo doc --no-deps --lib` |
 | `src/cli.rs`, `--help`, argument parsing | `cargo test --lib cli::` + `cargo test --test cli_help` |
@@ -100,6 +101,7 @@ modules is `cargo test --lib -- --skip pty:: --skip background::tests:: --skip l
 | work at startup, a new always-on thread or channel | a measurement, not a gate: `cargo build --release && scripts/text_layout.sh measure target/release/alter-zero` (`docs/performance/text-layout.md`) |
 | what a keystroke waits behind (`src/frame.rs`, the loop's order, per-frame work) | unit tests count the work; time it with `cargo run --release --example latency_probe -- --scenario <shape>` (`docs/performance/input-latency.md`) |
 | `scripts/smoke.sh`, `scripts/smoke/lib.sh` | `bash scripts/smoke/selftest.sh` (under a second) |
+| `scripts/ci_test.sh`, a new `tests/live_*` or `tests/*_memory` file | `bash scripts/ci_test_selftest.sh` |
 | `scripts/smoke/phases/` | `cargo build && scripts/smoke.sh <ids>`, by id |
 | `scripts/`, `install.sh`, `npm/`, `telemetry/`, `docker/`, `aur/`, skill scripts | that subtree's own suite (`CONTRIBUTING.md` *Testing*), not `cargo test` |
 | `docs/architecture/tui-design.md`, `AGENTS.md` | `cargo test --lib -- ui::tests::tui_design project_doc::` (the guide's names, inventory and size; this file's size) |
@@ -110,6 +112,9 @@ Also: `cargo run` (the offline demo, with no provider), `scripts/smoke.sh --list
 `bash scripts/smoke/phases/<NNN-slug>.sh` (one phase, output live), and the
 `examples/*_probe.rs` measurements, each named in the page it measures for.
 
+Tests run 16 at a time (`.cargo/config.toml`), since many wait on real
+seconds; `-- --test-threads=N` changes one run. What testing costs, and why:
+`docs/testing/test-time.md`.
 `cargo test` is offline and deterministic; keep it so. Every test that reaches
 the network, a real clipboard or an X server is `#[ignore]`d
 (`tests/live_*.rs`, `tests/clipboard_*.rs`, two in `tests/wire_history.rs`).

@@ -1620,7 +1620,8 @@ pub(crate) fn startup_delay() -> Duration {
 /// [`stream::CHUNK_DELAY`] unless `ALTER_ZERO_CHUNK_DELAY_MS` overrides it —
 /// the startup delay's twin, and how the offline backend mimics a model
 /// streaming a few tokens a second (`docs/architecture/slow-stream.md`; the smoke suite's
-/// slow-stream phase drives the inline pipeline at that pace).
+/// slow-stream phase drives the inline pipeline at that pace). `0` takes the
+/// demo's other pauses out too, for a run nobody watches.
 pub(crate) fn chunk_delay() -> Duration {
     std::env::var("ALTER_ZERO_CHUNK_DELAY_MS")
         .ok()

@@ -216,12 +216,17 @@ all = "deny"
 # must feel like the shipped binary where it counts — the Ctrl+V image paste
 # PNG-encodes a screenshot through `image`/`png`/`fdeflate` (~65x slower
 # unoptimized: ~1.6s vs ~25ms for 1080p), and ratatui repaints every frame.
-# Our own crate keeps opt-level 0 for fast rebuilds and full debug info.
 [profile.dev]
 # Light optimization for our own crate too: dependency generics (the PNG
 # encoder is generic over the writer) monomorphise INTO this crate, so at
 # opt-level 0 they run unoptimised no matter how the deps were built.
 opt-level = 1
+# Files, lines and bare function names: what a panic or a backtrace needs. The
+# full debug info also describes every variable and type, which only a
+# debugger reads. It made a rebuild a quarter longer and the test programs
+# three times the size (docs/performance/build-time.md). For a debugger:
+# `cargo build --config 'profile.dev.debug="full"'`.
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3

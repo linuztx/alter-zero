@@ -1,9 +1,9 @@
 # .github/workflows/ci.yml — the project's gate, on every push to main and
 # every pull request (docs/distribution/release.md). Each job is one thing a contributor
-# already runs before a commit, unchanged: the pre-commit gate (`cargo fmt
-# --check` + `clippy -D warnings` + `test` + `doc`, all but `fmt` on macOS
-# and Windows too), the smoke suite over the real binary in tmux, the release tooling's
-# own fixture tests plus the version/changelog agreement, the shipped history
+# already runs before a commit: the pre-commit gate (`cargo fmt
+# --check`, `clippy -D warnings` and `doc` in one job, the tests in another,
+# all but `fmt` on macOS and Windows too), the smoke suite over the real
+# binary in tmux, the release tooling's own fixture tests plus the version/changelog agreement, the shipped history
 # of built-in files against every version git has, and the npm launcher's
 # tests, the telemetry collector's pure-half tests, and the script the
 # built-in web-search skill seeds.
@@ -32,27 +32,69 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  gate:
-    name: fmt · clippy · test · doc
-    runs-on: ubuntu-latest
+  lint:
+    # A job of its own per platform, beside the tests rather than ahead of
+    # them: the two share no compiled code (clippy checks the dependencies,
+    # the tests build them), so in one job each only waited for the other.
+    # The code behind `cfg(windows)`, `cfg(target_os = "macos")` and
+    # `cfg(not(target_os = "linux"))` is linted nowhere else, and
+    # `--all-targets` is what compiles the examples and the tests
+    # `scripts/ci_test.sh` leaves out.
+    name: clippy · doc (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-latest
+          - name: macOS
+            os: macos-latest
+          - name: Windows x64
+            os: windows-latest
+            target: --target x86_64-pc-windows-msvc
+          - name: Windows ARM64
+            os: windows-11-arm
+            target: --target aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - name: Install the pinned toolchain
         # rustup reads rust-toolchain.toml — the channel and the rustfmt and
         # clippy components — so the version lives in one file. (Older rustups
         # install it from `show`; newer ones need the explicit install.)
+        shell: bash
         run: rustup show active-toolchain || rustup toolchain install
+      # One cache per kind of build. Jobs that shared a key kept only what the
+      # first of them to finish had built, and the others compiled the rest on
+      # every run. (The action adds the platform to the key.)
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: debug
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
-      - run: cargo doc --no-deps --lib
+          shared-key: lint
+      - if: runner.os == 'Linux'
+        run: cargo fmt --check
+      - run: cargo clippy --locked ${{ matrix.target }} --all-targets -- -D warnings
+      - run: cargo doc --locked ${{ matrix.target }} --no-deps --lib
+
+  test:
+    name: test (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      # The smoke and clipboard jobs build the same dependencies, so they
+      # restore this cache; only this job saves it.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: test
+      - name: What each platform's test job leaves out
+        run: bash scripts/ci_test_selftest.sh
+      - run: scripts/ci_test.sh --locked
+      - run: cargo test --locked --doc
 
   test-macos:
-    # The gate, `fmt` aside, on macOS, which the README promises
-    # beside Linux. On Linux alone, a test or a code path that leans on GNU
+    # The tests on macOS, which the README promises beside Linux. On Linux
+    # alone, a test or a code path that leans on GNU
     # `ps` or `od`, procps' `pkill -s` or `/proc` passes by accident of the
     # platform: `bashkill` never sent SIGTERM on a Mac, and nothing here
     # could see it. macOS has no `setsid` binary, so the app gives a command
@@ -61,7 +103,7 @@ jobs:
     # `alter-zero` binary `cargo test` builds beside them
     # (docs/tools/tty-detach.md *Testing*) — the tier a Mac runs on, and every
     # tool the tests run is macOS's own.
-    name: clippy · test · doc (macOS)
+    name: test · clipboard (macOS)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -77,25 +119,38 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: debug
-      # The code behind `cfg(not(target_os = "linux"))` and
-      # `cfg(target_os = "macos")` is linted nowhere else.
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
-      - run: cargo doc --no-deps --lib
+          shared-key: test
+      - run: scripts/ci_test.sh --locked
+      # The macOS pasteboard read against the **real** pasteboard
+      # (docs/input/image-paste.md): the 16-bit floating-point TIFF a ⌃⇧⌘4
+      # screenshot plants, the metadata AppKit's coercion would otherwise
+      # copy, and the refusal a text clipboard earns.
+      # `tests/clipboard_macos.rs` fails rather than skips when `CI` is set,
+      # so a pass here means every paste really ran. Here rather than in a job
+      # of its own, which built the whole crate again to run three tests.
+      - name: The real pasteboard
+        run: cargo test --locked --test clipboard_macos -- --ignored --test-threads=1
 
   test-windows:
-    name: clippy · test · doc (native Windows ${{ matrix.arch }})
+    # The x64 machine is the slowest of all to compile on, and the crate is
+    # compiled twice, for its unit tests and for everything that links it: so
+    # it is two machines, a build each. The ARM64 one does both in the time.
+    name: test (native Windows ${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - target: x86_64-pc-windows-msvc
             os: windows-latest
-            arch: x64
+            name: x64, unit
+            part: --unit
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            name: x64, the rest
+            part: --rest
           - target: aarch64-pc-windows-msvc
             os: windows-11-arm
-            arch: ARM64
+            name: ARM64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -104,13 +159,26 @@ jobs:
       - run: rustup target add ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
-      - run: cargo clippy --locked --target ${{ matrix.target }} --all-targets -- -D warnings
-      - run: cargo test --locked --target ${{ matrix.target }}
-      - run: cargo doc --locked --target ${{ matrix.target }} --no-deps --lib
+          shared-key: test
+      # Only the picking runs in Git Bash: cargo stays in the default shell,
+      # so the tests see Windows' own PATH, not one led by Git's Unix tools.
+      - name: Pick the tests with something to say on Windows
+        id: tests
+        shell: bash
+        run: |
+          args="$(scripts/ci_test.sh ${{ matrix.part }} --args)"
+          echo "args=$args" >> "$GITHUB_OUTPUT"
+      - run: cargo test --locked --target ${{ matrix.target }} ${{ steps.tests.outputs.args }}
 
   smoke:
-    name: smoke suite (tmux)
+    # Split across three machines: the suite waits more than it computes, but
+    # more workers on one machine starve the timing-sensitive phases, so the
+    # way to run it faster is more machines.
+    name: smoke suite (tmux, ${{ matrix.shard }}/3)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-latest
     env:
       # The idle text layout (docs/performance/text-layout.md) is for release and dist
@@ -126,7 +194,8 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: debug
+          shared-key: test
+          save-if: false
       - run: sudo apt-get update && sudo apt-get install -y tmux
       # Before the phases: the readers that decide WHICH phases a query runs are
       # pure text, and a regression in them does not fail loudly — it runs the
@@ -137,17 +206,19 @@ jobs:
       # both forms, so this run guards the selector; `smoke-readers-bsd` below
       # runs the same tests under BSD sed.
       - name: The phase readers and the selector
+        if: matrix.shard == 1
         run: bash scripts/smoke/selftest.sh
       - run: cargo build
       - name: The binary is laid out
+        if: matrix.shard == 1
         run: cargo test --test text_layout
-      - name: Run every phase, one worker per core
+      - name: "Run this third of the phases, one worker per core"
         # The suite's default of twice the core count is sized for a
         # developer's box; on a loaded four-core machine it stretched the
         # timing-sensitive permission phases past their waits.
         id: parallel
         continue-on-error: true
-        run: scripts/smoke.sh -j "$(nproc)"
+        run: scripts/smoke.sh -j "$(nproc)" --shard ${{ matrix.shard }}/3
       - name: Re-run the failed phases alone before calling the job red
         if: steps.parallel.outcome == 'failure'
         run: |
@@ -157,7 +228,7 @@ jobs:
         if: failure() || steps.parallel.outcome == 'failure'
         uses: actions/upload-artifact@v7
         with:
-          name: smoke-logs
+          name: smoke-logs-${{ matrix.shard }}
           path: |
             target/smoke/logs
             target/smoke/logs-parallel
@@ -199,7 +270,8 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: debug
+          shared-key: test
+          save-if: false
       # ubuntu-latest already ships Xvfb; an APT refresh would make this test
       # depend on unrelated package repositories on the runner image.
       - name: Start a virtual X server
@@ -212,26 +284,6 @@ jobs:
         env:
           DISPLAY: ":99"
 
-  clipboard-macos:
-    # The macOS pasteboard read against the **real** pasteboard
-    # (docs/input/image-paste.md): the 16-bit floating-point TIFF a ⌃⇧⌘4 screenshot
-    # plants, the metadata AppKit's coercion would otherwise copy, and the
-    # refusal a text clipboard earns. `tests/clipboard_macos.rs` fails rather
-    # than skips when `CI` is set, so a pass here means every paste really ran.
-    # The `clipboard::` unit tests run first: `clipboard/macos.rs`'s own are
-    # macOS-only, so the Linux gate never compiles them.
-    name: clipboard (macOS pasteboard)
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install the pinned toolchain
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: debug
-      - run: "cargo test --lib clipboard::"
-      - run: cargo test --test clipboard_macos -- --ignored --test-threads=1
-
   release-tooling:
     name: release tooling
     runs-on: ubuntu-latest
@@ -241,7 +293,7 @@ jobs:
           # The whole history: the shipped history's check reads every
           # version of every built-in file, and refuses a shallow clone.
           fetch-depth: 0
-      - run: shellcheck -x install.sh scripts/release.sh scripts/release/*.sh scripts/shipped_history.sh
+      - run: shellcheck -x install.sh scripts/release.sh scripts/release/*.sh scripts/shipped_history.sh scripts/ci_test.sh scripts/ci_test_selftest.sh
       - run: scripts/release.sh selftest
       - name: Cargo.toml, Cargo.lock, the README badge, npm/package.json and CHANGELOG.md agree
         run: scripts/release.sh check

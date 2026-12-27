@@ -52,6 +52,9 @@ scripts/smoke.sh 55 66 107b              # only these phases
 scripts/smoke.sh 50-60 permission        # a range; a slug/title substring
 scripts/smoke.sh --skip 115              # everything but
 scripts/smoke.sh --failed                # re-run what failed last time
+scripts/smoke.sh --changed               # what your branch can break, committed or not
+scripts/smoke.sh --since HEAD~2          # the same, compared with any commit
+scripts/smoke.sh --shard 1/3             # the first of three equal parts
 scripts/smoke.sh --list                  # phases, tags, last durations
 scripts/smoke.sh -v                      # every phase's whole log
 scripts/smoke.sh target/release/alter-zero
@@ -69,6 +72,31 @@ phase that needs it. `scripts/smoke/selftest.sh` pins them over fixture
 headers in under a second. CI runs it before the phases under GNU `sed`, which
 accepts the readers' old form, and again in a macOS job under BSD `sed`, the
 one that rejected it. Touch `lib.sh` or `smoke.sh` and run it.
+
+### The phases a change can break
+
+The whole suite is minutes, and most changes can touch a fraction of it.
+`--changed` runs that fraction: it compares the working tree with where the
+branch left `origin/main` (`--since REF` names another base) and picks a phase
+that
+
+- **changed itself**, a new one included;
+- **shares a page with the change**: the phase cites a page under `docs/` that
+  the change edits, or that the header of a source file it touches cites (the
+  first 40 lines, before and after). Naming the page is already the rule for
+  both, so nothing has to be kept in step for this to work;
+- **looks for words that went**: a quoted string the change took out of `src/`
+  is in the phase. A hint or a title is waited for by phases about something
+  else, which no page connects.
+
+Replayed over the last 31 merges that changed source, with the phases as they
+were before each, it picks 81 of the 87 phases those merges went on to edit
+and takes a median 26 % of the suite's time (31 % on average). So it is what
+to run as you go, not proof: CI runs every phase on every push. A change to
+something every phase runs through (`term.rs`, the event loop, `lib.sh`,
+`Cargo.toml`) can break one no page points to, so the runner names the file and
+says to run them all once. A base it cannot find is an error, never an empty
+selection that passes.
 
 The runner prints one line per phase as it finishes — `ok`/`FAIL`, the
 counter, id, slug and duration — and on a failure the phase's `FAIL:` lines
@@ -333,6 +361,13 @@ gain. A phase
 that measures time (a latency, a byte count over a window) can tag itself
 `# smoke: tags=serial` to run alone after the pool drains — none needed it at
 `-j 8` on four cores, but the door is there for one that does.
+
+**Across machines**, `--shard K/N` runs the Kth of N parts of the selection.
+Phases are dealt out in turn, since neighbours are usually about one feature
+and cost alike. CI splits the suite in three (`docs/distribution/release.md`
+*CI*): one runner took 12 minutes, and from its phase times the parts come to
+4 to 5 each. The selftest holds the parts to covering every phase exactly
+once, because a phase in none of them would fail nothing.
 
 ## What the runner catches that a phase cannot
 

@@ -54,7 +54,7 @@ use and extending the agent. Every other folder here is design notes.
 | [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand, running inside herdr or herdr-core |
 | [distribution/](distribution/) | Releases and install scripts, the `az` command, npm, AUR, Docker, the update check, telemetry |
 | [performance/](performance/) | Measured budgets: memory, idle CPU, the idle text layout, input latency, startup, binary size, build time |
-| [testing/](testing/) | The smoke suite and the dummy backend |
+| [testing/](testing/) | The smoke suite, the dummy backend and what testing costs |
 
 [credits.md](credits.md) lists the protocols, libraries and resources the app
 uses beyond those the README acknowledges.
@@ -106,7 +106,7 @@ For a whole area:
 | `src/terminal_title.rs`, `src/tui/terminal_title.rs` | [screen/terminal-title](screen/terminal-title.md) |
 | `src/herdr.rs`, `src/herdr/profile.rs`, `src/tui/herdr.rs` | [cli/herdr](cli/herdr.md) |
 | `src/update.rs`, `src/telemetry.rs` | [distribution/update](distribution/update.md), [distribution/telemetry](distribution/telemetry.md) |
-| `.cargo/config.toml`, `build.rs`, `layout/` | [performance/text-layout](performance/text-layout.md), [extensions/builtin-updates](extensions/builtin-updates.md) |
+| `.cargo/config.toml`, `build.rs`, `layout/` | [performance/text-layout](performance/text-layout.md), [extensions/builtin-updates](extensions/builtin-updates.md), [testing/test-time](testing/test-time.md) (the test threads) |
 | `providers.toml` | [llm/llm](llm/llm.md), [providers/user-providers](providers/user-providers.md) |
 | `prompts/` (persona, environment, classifier, compaction, the thread title, the recap, the subagent and fork notes) | [context/environment](context/environment.md), [context/system-prompt](context/system-prompt.md), [tools/permissions](tools/permissions.md), [context/compact](context/compact.md), [screen/thread-title](screen/thread-title.md), [slash-commands/recap](slash-commands/recap.md), [agents/agent-tool](agents/agent-tool.md), [agents/fork-agent](agents/fork-agent.md) |
 | `scripts/smoke.sh`, `scripts/smoke/` | [testing/smoke](testing/smoke.md) |
@@ -315,6 +315,7 @@ message — is the page of that name below.
 | [task-tools](tools/task-tools.md) | tools |
 | [telemetry](distribution/telemetry.md) | distribution |
 | [terminal-title](screen/terminal-title.md) | screen |
+| [test-time](testing/test-time.md) | testing |
 | [text-layout](performance/text-layout.md) | performance |
 | [textarea](input/textarea.md) | input |
 | [theme](rendering/theme.md) | rendering |
