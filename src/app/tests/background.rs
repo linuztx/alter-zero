@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::background::Stopper;
+use crate::llm::mcp::{McpTaskEnd, McpTaskOutcome};
 
 // --- `!` shell commands (docs/input/shell-command.md — codex's bang shell mode,
 // with the absorbed `!` prefix: the bang becomes the prompt, not text) ---
@@ -406,6 +407,7 @@ fn a_finished_shell_changes_no_more() {
 #[test]
 fn completion_notice_headline_covers_every_outcome() {
     let mut notice = BackgroundNotice {
+        kind: BgKind::Shell,
         description: "Ping x".into(),
         id: "bash_1".into(),
         code: Some(0),
@@ -451,6 +453,7 @@ fn completion_notice_headline_covers_every_outcome() {
 #[test]
 fn completion_notice_context_text_carries_the_tail() {
     let notice = BackgroundNotice {
+        kind: BgKind::Shell,
         description: "Ping x".into(),
         id: "bash_1".into(),
         code: Some(0),
@@ -1113,6 +1116,20 @@ fn ctrl_b_ends_an_agentoutput_wait_too() {
 }
 
 #[test]
+fn ctrl_b_ends_a_wait_for_a_servers_task_too() {
+    // The task runs on, at its server (docs/extensions/mcp-tasks.md).
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("McpTaskOutput", "docs - render", None);
+    assert!(app.can_move_to_background());
+    assert_eq!(app.on_key(ctrl('b')), Action::MoveToBackground);
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("McpTaskKill", "docs - render", None);
+    assert!(!app.can_move_to_background());
+}
+
+#[test]
 fn ctrl_b_moves_a_running_shell_turn_too() {
     let mut app = App::new();
     app.begin_shell("ping x.com");
@@ -1384,4 +1401,265 @@ fn the_command_clock_stays_readable_where_the_hint_gate_is_blanked() {
     );
     app.set_command_elapsed(None);
     assert_eq!(app.command_elapsed(), None, "cleared with the command");
+}
+
+// --- a call an MCP server keeps as a task, once it goes on in the background
+// (docs/extensions/mcp-tasks.md): listed with the shells ---
+
+/// How a server's task ended, with what it left behind.
+fn task_end(how: McpTaskOutcome, text: &str) -> McpTaskEnd {
+    McpTaskEnd {
+        how,
+        text: text.to_string(),
+        image: false,
+    }
+}
+
+/// An app with one server's task in the background, `m1`.
+fn app_with_a_task() -> App {
+    let mut app = App::new();
+    app.mcp_task_started("m1", "docs - render", None);
+    app
+}
+
+#[test]
+fn a_servers_task_is_listed_with_the_shells() {
+    let mut app = app_with_shells(&["npm run dev"]);
+    app.mcp_task_started("m1", "docs - render", Some("Queued"));
+    let kinds: Vec<(&str, BgKind)> = app
+        .background()
+        .iter()
+        .map(|job| (job.command.as_str(), job.kind))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("npm run dev", BgKind::Shell),
+            ("docs - render", BgKind::McpTask)
+        ]
+    );
+    let task = &app.background()[1];
+    assert_eq!(task.id, "m1");
+    assert!(task.from_model, "its end starts the turn that reports it");
+    assert_eq!(task.output_lines().collect::<Vec<_>>(), ["Queued"]);
+    // One the server says nothing of yet has nothing to show.
+    app.mcp_task_started("m2", "docs - index", None);
+    assert_eq!(app.background()[2].output_lines().count(), 0);
+}
+
+#[test]
+fn what_a_server_says_of_a_task_is_kept_as_a_log() {
+    let mut app = App::new();
+    app.mcp_task_started("m1", "docs - render", Some("Queued"));
+    app.mcp_task_news("m1", "Rendering page 1 of 12\n");
+    app.mcp_task_news("m1", "Rendering page 2 of 12");
+    // A task that is gone says nothing.
+    app.mcp_task_news("m2", "Rendering page 3 of 12");
+    assert_eq!(
+        app.background()[0].output_lines().collect::<Vec<_>>(),
+        ["Queued", "Rendering page 1 of 12", "Rendering page 2 of 12"]
+    );
+}
+
+#[test]
+fn a_servers_task_ends_with_its_result_under_what_it_said() {
+    let mut app = App::new();
+    app.set_unix_clock(|| 1_766_100_000);
+    app.mcp_task_started("m1", "docs - render", Some("Queued"));
+    app.set_background_runtime("m1", Duration::from_secs(65));
+    let end = task_end(McpTaskOutcome::Done, "Rendered 12 pages.\nSee out.pdf.");
+    let completion = app.mcp_task_ended("m1", &end).expect("it was listed");
+    assert!(app.background().is_empty());
+    let task = &app.finished_shells()[0];
+    assert_eq!(task.kind, BgKind::McpTask);
+    assert_eq!(task.runtime, Duration::from_secs(65));
+    assert_eq!(
+        task.ended,
+        Some(ShellEnd {
+            code: Some(0),
+            killed: false,
+            at: Some(1_766_100_000),
+        })
+    );
+    assert_eq!(
+        task.output_lines().collect::<Vec<_>>(),
+        ["Queued", "Rendered 12 pages.", "See out.pdf."]
+    );
+    assert_eq!(completion.kind, BgKind::McpTask);
+    assert!(completion.from_model);
+    assert_eq!(completion.output_tail, end.text);
+    // Swept meanwhile, by `/clear`: nothing is owed.
+    assert!(app.mcp_task_ended("m1", &end).is_none());
+}
+
+#[test]
+fn a_notice_says_how_a_servers_task_ended() {
+    for (how, ok, headline) in [
+        (
+            McpTaskOutcome::Done,
+            true,
+            "MCP task \"docs - render\" completed",
+        ),
+        (
+            McpTaskOutcome::Failed,
+            false,
+            "MCP task \"docs - render\" failed",
+        ),
+        (
+            McpTaskOutcome::Stopped,
+            false,
+            "MCP task \"docs - render\" was stopped",
+        ),
+        (
+            McpTaskOutcome::Unknown,
+            false,
+            "MCP task \"docs - render\" has an unknown outcome",
+        ),
+    ] {
+        let mut app = app_with_a_task();
+        let completion = app.mcp_task_ended("m1", &task_end(how, "Why.")).unwrap();
+        let notice = app.record_background_notice(&completion);
+        assert_eq!(notice.headline(), headline);
+        assert_eq!(notice.ok(), ok, "{how:?}");
+        assert_eq!(
+            notice.context_text(),
+            format!("[background] {headline} (task m1).\nWhy."),
+            "the model reads which it was, by the id it was given, and why it ended so"
+        );
+        assert_eq!(completion.context_text(), notice.context_text());
+    }
+}
+
+#[test]
+fn the_model_reads_the_whole_result_of_a_servers_task() {
+    // A shell's note shows the end of its output, whose whole is in a file.
+    // A task's result is what the call came to, and is nowhere else.
+    let mut app = app_with_a_task();
+    let result: String = (0..500)
+        .map(|i| format!("Page {i} of the report\n"))
+        .collect();
+    let end = task_end(McpTaskOutcome::Done, &result);
+    let completion = app.mcp_task_ended("m1", &end).unwrap();
+    assert_eq!(completion.output_tail, result);
+    let text = completion.context_text();
+    assert!(text.contains("Page 0 of the report\n"), "{text}");
+    assert!(text.ends_with("Page 499 of the report"), "{text}");
+    // The page keeps its few rows, and says there was more.
+    let kept = &app.finished_shells()[0];
+    assert_eq!(kept.output_lines().count(), 10);
+    assert!(kept.output_trimmed);
+    // A result of nothing says so.
+    let mut app = app_with_a_task();
+    let end = task_end(McpTaskOutcome::Done, "\n");
+    let text = app.mcp_task_ended("m1", &end).unwrap().context_text();
+    assert!(
+        text.ends_with("completed (task m1).\n(no output)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_task_that_returned_a_picture_says_how_to_see_it() {
+    let mut app = app_with_a_task();
+    let end = McpTaskEnd {
+        image: true,
+        ..task_end(McpTaskOutcome::Done, "Page 1:")
+    };
+    let text = app.mcp_task_ended("m1", &end).unwrap().context_text();
+    assert_eq!(
+        text,
+        "[background] MCP task \"docs - render\" completed (task m1).\nPage 1:\n\n\
+         [It returned a picture too: mcptaskoutput shows it, with task_id m1.]"
+    );
+    // The page has no picture to show and no tool to name.
+    let kept = &app.finished_shells()[0];
+    assert_eq!(kept.output_lines().collect::<Vec<_>>(), ["Page 1:"]);
+}
+
+/// The model calls `docs`' `render` with `arguments`, and the server keeps
+/// the call as the task this app calls `id`.
+fn call_kept_as_a_task(app: &mut App, id: &str, arguments: &str) {
+    app.start_tool("docs - render (MCP)", arguments, Some(arguments));
+    app.background_tool(&format!(
+        "It goes on in the background: {id}. You are notified."
+    ));
+    app.mcp_task_started(id, "docs - render", None);
+}
+
+#[test]
+fn a_task_is_known_by_what_its_call_was_given() {
+    // Two calls of one tool read alike but for that. The cells have it, as
+    // the model wrote it: a secret's placeholder and not the secret.
+    let mut app = App::new();
+    call_kept_as_a_task(&mut app, "m1a2b3c4d", r#"{"scene":"intro"}"#);
+    call_kept_as_a_task(
+        &mut app,
+        "m5e6f7g8h",
+        r#"{"scene":"outro","key":"<secret:RENDER>"}"#,
+    );
+    let given = |app: &App, id: &str| app.mcp_task_arguments(id);
+    assert_eq!(
+        given(&app, "m1a2b3c4d").as_deref(),
+        Some(r#"scene: "intro""#)
+    );
+    assert_eq!(
+        given(&app, "m5e6f7g8h").as_deref(),
+        Some(r#"scene: "outro", key: "<secret:RENDER>""#)
+    );
+    // Over, it is still known by it.
+    let end = task_end(McpTaskOutcome::Done, "Rendered.");
+    app.mcp_task_ended("m1a2b3c4d", &end).unwrap();
+    assert_eq!(
+        given(&app, "m1a2b3c4d").as_deref(),
+        Some(r#"scene: "intro""#)
+    );
+}
+
+#[test]
+fn a_task_whose_call_says_nothing_of_it_is_known_by_its_name_alone() {
+    // One called with nothing, one whose cell is no longer in the
+    // conversation, and a background command that happens to print its id.
+    let mut app = App::new();
+    call_kept_as_a_task(&mut app, "m1a2b3c4d", "{}");
+    assert_eq!(app.mcp_task_arguments("m1a2b3c4d"), None);
+    app.mcp_task_started("m5e6f7g8h", "docs - render", None);
+    assert_eq!(app.mcp_task_arguments("m5e6f7g8h"), None);
+    app.start_tool("Bash", "echo m5e6f7g8h", None);
+    app.background_tool("m5e6f7g8h");
+    assert_eq!(app.mcp_task_arguments("m5e6f7g8h"), None);
+}
+
+#[test]
+fn a_quit_leaves_a_servers_tasks_running() {
+    // They are the server's, which goes on with them
+    // (docs/extensions/mcp-tasks.md *Leaving and coming back*): a quit stops the shells alone.
+    let mut app = app_with_shells(&["npm run dev"]);
+    app.mcp_task_started("m1", "docs - render", None);
+    app.stop_background_shells();
+    let ids = |jobs: &mut dyn Iterator<Item = &BackgroundShell>| -> Vec<String> {
+        jobs.map(|job| job.id.clone()).collect()
+    };
+    assert_eq!(ids(&mut app.background().iter()), ["m1"]);
+    assert_eq!(ids(&mut app.finished_shells().iter()), ["bash_1"]);
+}
+
+#[test]
+fn x_stops_a_servers_task_too() {
+    let mut app = app_with_a_task();
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('x'))),
+        Action::KillBackground("m1".to_string())
+    );
+}
+
+#[test]
+fn a_turn_counts_the_servers_tasks_it_leaves_running() {
+    let mut app = app_with_shells(&["npm run dev"]);
+    app.mcp_task_started("m1", "docs - render", None);
+    app.mcp_task_started("m2", "docs - index", None);
+    app.begin_stream();
+    let summary = app.end_turn(22).expect("a summary");
+    assert_eq!((summary.shells, summary.mcp_tasks), (1, 2));
 }

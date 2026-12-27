@@ -2340,6 +2340,7 @@ mod tests {
             secs: 3,
             timestamp: String::new(),
             shells: 0,
+            mcp_tasks: 0,
         })];
         assert!(context_messages(&history).is_empty());
     }
@@ -2425,6 +2426,7 @@ mod tests {
                     secs: 3,
                     timestamp: String::new(),
                     shells: 0,
+                    mcp_tasks: 0,
                 })],
             ),
             (
@@ -2466,6 +2468,7 @@ mod tests {
             (
                 "background notice",
                 vec![HistoryItem::Background(crate::app::BackgroundNotice {
+                    kind: crate::app::BgKind::Shell,
                     description: "Ping".to_string(),
                     id: "bash_1".to_string(),
                     code: Some(0),
@@ -2541,6 +2544,7 @@ mod tests {
                         secs: 3,
                         timestamp: String::new(),
                         shells: 0,
+                        mcp_tasks: 0,
                     }),
                     HistoryItem::Reasoning(crate::app::Reasoning {
                         text: "thoughts".to_string(),
@@ -2579,6 +2583,7 @@ mod tests {
         // summarise the result in the automatic follow-up turn
         // (docs/tools/background.md). The rendered cell shows only the headline.
         let history = vec![HistoryItem::Background(crate::app::BackgroundNotice {
+            kind: crate::app::BgKind::Shell,
             description: "Ping x.com 200 times".to_string(),
             id: "bash_1".to_string(),
             code: Some(0),

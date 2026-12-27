@@ -571,9 +571,11 @@ Called Deepwiki 2 times, read 1 file (ctrl+o to expand)
   rows, the `…` on the last word kept. Ctrl+O shows all of it.
 - A call still running after [`TOOL_GROUP_CLOCK_DELAY`] wears its clock at
   the end of the row, `(12s)`: a server answering a question can take tens of
-  seconds, and a row with no clock reads as frozen. No line count follows it,
-  since an MCP call streams nothing, and no Ctrl+B hint hangs off the cell:
-  an MCP call cannot move to the background.
+  seconds, and a row with no clock reads as frozen. No line count follows it.
+  A call its server keeps as a task says there **what it is doing**, in the
+  server's own words: `(2s · Step 1 of 8…)`, cut to fit
+  (`docs/extensions/mcp-tasks.md`). No Ctrl+B hint hangs off the cell: such a
+  call moves to the background by itself, and any other can't.
 - What the server **asked the user** on the way stays in sight. The group's line
   is followed by a `⎿` row for each answer, `User accepted “Which city?” ·
   Oslo`, since what the user said is theirs to find again without Ctrl+O

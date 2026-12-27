@@ -27,6 +27,11 @@ pub const WORKTREE_BUSY_NOTICE: &str = "/worktree is disabled while a task is in
 pub const WORKTREE_BACKGROUND_NOTICE: &str =
     "/worktree is disabled while background shells or agents are running";
 
+/// …and while an MCP server runs a task (`docs/extensions/mcp-tasks.md`): the
+/// switch builds the session anew, its servers with it, and the task's
+/// result would have nobody to come to.
+pub const WORKTREE_TASKS_NOTICE: &str = "/worktree is disabled while MCP tasks are running";
+
 /// The repository as the loop's git runs read it when the page opened.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorktreeRepo {
@@ -280,15 +285,18 @@ const CONFIRM_ROWS: usize = 2;
 impl App {
     /// Why `/worktree` can't run now, as its toast — `None` when it can. The
     /// whole process changes directory, so nothing that resolves a path may
-    /// be running: no turn, no background shell, no subagent.
+    /// be running: no turn, no background shell, no subagent — nor a task an
+    /// MCP server runs for this conversation.
     #[must_use]
     pub fn worktree_refusal(&self) -> Option<&'static str> {
         if self.turn_active() {
             Some(WORKTREE_BUSY_NOTICE)
-        } else if !self.background.is_empty()
+        } else if self.running_count(BgKind::Shell) > 0
             || self.agents.iter().any(|agent| !agent.status.is_final())
         {
             Some(WORKTREE_BACKGROUND_NOTICE)
+        } else if self.running_count(BgKind::McpTask) > 0 {
+            Some(WORKTREE_TASKS_NOTICE)
         } else {
             None
         }

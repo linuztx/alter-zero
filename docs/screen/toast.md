@@ -56,6 +56,7 @@ there" and fades it after a few seconds.
 | A question an MCP server took back | `{server} no longer needs an answer` (`docs/extensions/mcp-elicitation.md`) | info |
 | `c` on a page an MCP server asks the user to visit | `Copied the link to clipboard` | info |
 | A server's skill allowed for good | `Won't ask again for {skill} until its files change` (`docs/extensions/mcp-skills.md`) | info |
+| `/worktree` while an MCP server works on a task | `/worktree is disabled while MCP tasks are running` | info |
 
 Successful goal changes have their own transcript cells
 (`docs/slash-commands/goal.md`). Refusals still use a toast. An accepted

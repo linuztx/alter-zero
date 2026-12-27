@@ -25,6 +25,9 @@ first tool boundary that came along, nor the turn's distant end; while idle,
 the notice commits at once and — for a model-launched shell whose note no agent
 read — the model is automatically told the result in a new turn.
 
+The manager has one more kind of row: a call an MCP server goes on with
+(*MCP servers' tasks*, below).
+
 ## The pieces
 
 ### Protocol
@@ -286,12 +289,13 @@ unfixed build fails all three).
   `✻ Done for Ns · 11:14 PM · N shells still running` (not persisted — none
   still runs in a resumed session).
 - `/clear` kills everything (the conversation reset is a hard reset);
-  quitting kills everything (no orphan pings), once each is recorded as
-  stopped (*Finished shells*).
+  quitting kills every shell (no orphan pings), once each is recorded as
+  stopped (*Finished shells*), and leaves a server's tasks alone.
 
 ### The footer's shell indicator, and ↓ focusing it (`App::background_focus`)
 
-The running count on the footer's model row (`{model} · {n} shell(s)`) is
+The running count on the footer's model row (`{model} · {n} shell(s)`, with
+`· {n} MCP task(s)` behind it or in its place) is
 also the **entry point**, Claude-Code-style: ↓ does not jump straight into
 the manager, it **steps onto the indicator** — that one segment lights up on
 the palette cyan (`ui`'s `footer_focus_bg()`/`footer_focus_fg()`) and waits,
@@ -636,7 +640,8 @@ never committed). A running `bashwait` or `bashsend` cell gets
 `(ctrl+b to stop waiting)` instead: its session already runs in the
 background, so there the key ends the wait and the command keeps going.
 `bashkill` shows no hint because the key does nothing to a kill
-(`ui::tool::ctrl_b_hint` picks which). The hint is **delayed**,
+(`ui::tool::ctrl_b_hint` picks which), and `mcptaskoutput`, which waits for a
+server's task, has the second one too. The hint is **delayed**,
 Claude-Code-style: it appears only once the command has been running for
 `ui::TOOL_BACKGROUND_HINT_DELAY` (3s). A foreground agent launched as a group
 keeps its hint under the agent cell or tree.
@@ -706,6 +711,36 @@ claimable until that note is read: a companion call naming it then reports the
 exit itself and the note is not owed (`docs/tools/bash-tools.md` *One notice per
 exit*).
 
+### MCP servers' tasks
+
+A server may keep a call as a **task** and work on while the conversation moves on
+(`docs/extensions/mcp-tasks.md`). For whoever looks after it that is what a
+background shell is, so it is one of these rows and not a list of its own:
+`BackgroundShell::kind` is `BgKind::McpTask`, and everything above holds — the
+count, the pages, the notice and where it lands, the turn that follows it.
+
+- **It is named by the call**, `docs - render`, where a shell has its command.
+  The list is called after what is in it: `Background shells`, `MCP tasks`, or
+  `Shells and MCP tasks`, with one count under it for both. The page of those that
+  are over counts each kind (`1 shell and 4 MCP tasks finished`).
+- **Under the list it says what its call was given**, `MCP task · scene: "intro" ·
+  started by the main agent`, cut at `BG_TASK_GIVEN_MAX_COLS` and whole on its page,
+  where a shell has its description. Two calls of one tool read alike but for that.
+- **Its output is what the server has said of it**, a line each time, and once it is
+  over what it returned. Servers keep no other log.
+- **It ends as `✔ completed`, `✘ failed`, `✘ stopped` or `✘ outcome unknown`**
+  where a shell has an exit code. The last is one whose server could no longer
+  be asked.
+- **`x` tells its server to stop it.** So do `/clear` and `/archive`, where a quit
+  leaves it running: the next session that takes the conversation up asks after
+  it again.
+- **No process is behind it**, so it is not the registry's (`src/background.rs`)
+  but `McpManager`'s, whose events (`McpEvent::TaskStarted`, `TaskNews`,
+  `TaskEnded`) `Session::on_mcp_event` turns into the same calls on `App`. What
+  the registry lends is the notice board, on which its note waits with the
+  shells'.
+- **`/worktree` waits for it** (`WORKTREE_TASKS_NOTICE`), as it does for a shell.
+
 ### Persistence (`session`)
 
 - `ToolRecord` gains `backgrounded: bool` (skipped when false — old files
@@ -717,6 +752,8 @@ exit*).
   skip unknown record types (the forward-compatibility contract).
 - A `background_shell` line round-trips a finished `BackgroundShell`, for the
   ↓ manager alone (*Finished shells*).
+- An `mcp_task` line is written as a server's task goes to the background, so a
+  resumed session can ask after it (`docs/sessions/rollout-records.md`).
 
 ## Invariant notes
 

@@ -22,7 +22,7 @@ use crate::stream::CancelToken;
 use super::super::client::{ConnectError, list_prompts, list_resources, list_skills, list_tools};
 use super::super::question::{McpQuestion, WatchedQuestion, unaskable};
 use super::super::transport::{ServerEar, ServerReply, Transport};
-use super::{Inner, McpEvent, McpManager, ServerState};
+use super::{Inner, McpEvent, McpManager, ServerState, Tasks};
 
 /// One of the lists a server keeps, and may change while it is connected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,6 +166,7 @@ impl McpManager {
         Arc::new(Ear {
             inner: Arc::downgrade(&self.inner),
             events: self.events.clone(),
+            tasks: self.tasks.clone(),
             secrets: self.secrets.clone(),
             server: name.to_string(),
             generation,
@@ -245,6 +246,7 @@ impl McpManager {
 struct Ear {
     inner: Weak<Mutex<Inner>>,
     events: UnboundedSender<McpEvent>,
+    tasks: Tasks,
     secrets: SecretRegistry,
     server: String,
     generation: u64,
@@ -258,6 +260,7 @@ impl Ear {
         Some(McpManager {
             inner: self.inner.upgrade()?,
             events: self.events.clone(),
+            tasks: self.tasks.clone(),
             secrets: self.secrets.clone(),
         })
     }

@@ -23,6 +23,8 @@
 //! - `yaml`     — the frontmatter a skill's file is checked by, read whole.
 //! - `elicitation` — what a server asks the user in the middle of its work,
 //!   and the rules an answer has to keep (`docs/extensions/mcp-elicitation.md`).
+//! - `tasks`    — a tool call its server runs as a job, and what the server
+//!   says about it (`docs/extensions/mcp-tasks.md`).
 //! - `headers`  — the streamable-HTTP header value encoding and the
 //!   `x-mcp-header` parameter mirror.
 //! - `sse`      — the Server-Sent-Events parser.
@@ -40,6 +42,7 @@ mod resources;
 mod skills;
 mod sse;
 mod status;
+mod tasks;
 mod yaml;
 
 pub use self::config::{
@@ -78,13 +81,13 @@ pub use self::protocol::{
     FOLDED_SCHEMA_NOTE, Incoming, InputRequest, InputRequired, LEGACY_PROTOCOL_VERSION,
     MAX_TOOL_DESCRIPTION_CHARS, McpToolInfo, PROMPTS_LIST_CHANGED, PROTOCOL_VERSION,
     RESOURCES_LIST_CHANGED, RpcError, SKILLS_EXTENSION, SUPPORTED_VERSIONS, ServerIdentity,
-    ServerRequest, TOOLS_LIST_CHANGED, body_line, byte_size, call_params, choose_version,
-    client_capabilities, discover_params, initialize_params, initialize_params_for, input_required,
-    input_schema_problem, is_modern_error, list_params, listen_params, model_input_schema,
-    notification, notification_method, parse_call_result, parse_discover, parse_incoming,
-    parse_initialize, parse_tools_page, request, request_meta, result_type_problem, retry_params,
-    server_request, server_request_answer, server_response, unanswered_input, unsupported_versions,
-    user_agent, with_meta,
+    ServerRequest, TASKS_EXTENSION, TOOLS_LIST_CHANGED, body_line, byte_size, call_params,
+    choose_version, client_capabilities, discover_params, initialize_params, initialize_params_for,
+    input_required, input_schema_problem, is_modern_error, list_params, listen_params,
+    model_input_schema, notification, notification_method, parse_call_result, parse_discover,
+    parse_incoming, parse_initialize, parse_tools_page, request, request_meta, result_type_problem,
+    retry_params, server_request, server_request_answer, server_response, unanswered_input,
+    unsupported_versions, user_agent, with_meta,
 };
 pub use self::resources::{
     DIRECTORY_MIME_TYPE, McpResourceInfo, McpResourceTemplate, ResourceContent, ResourceMention,
@@ -101,4 +104,7 @@ pub use self::status::{
     McpAuthState, McpClientRequest, McpClientSource, McpEntryClient, McpServerSnapshot,
     McpServerStatus, ToolParameter, auth_state, issuer_display, issuer_host, oauth_redirect_uri,
     pretty_args, tool_parameters,
+};
+pub use self::tasks::{
+    McpTask, McpTaskState, TASK_POLL, created_task, parse_task, task_answers, task_params,
 };

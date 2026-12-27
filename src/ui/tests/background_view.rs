@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use super::*;
+use crate::llm::mcp::{McpTaskEnd, McpTaskOutcome};
 use crate::ui::theme::{tool_fail_color, tool_ok_color};
 use crate::ui::wrap::cols;
 
@@ -1504,4 +1505,304 @@ fn the_hidden_cursor_rests_on_the_highlighted_row() {
     let app = details_of(bare("ping x.com"), "PONG\n");
     let hint = u16::try_from(cols("  x to stop · ← to go back · Esc to close")).unwrap();
     assert_eq!(seat(&app), (hint, 2));
+}
+
+// ===== a server's tasks (docs/extensions/mcp-tasks.md) =====
+
+/// A task an MCP server runs joins the band, `runtime` seconds old.
+fn add_task(app: &mut App, id: &str, call: &str, runtime: u64) {
+    app.mcp_task_started(id, call, None);
+    app.set_background_runtime(id, Duration::from_secs(runtime));
+}
+
+/// Task `id` ends, at [`ENDED_AT`].
+fn task_ends(app: &mut App, id: &str, how: McpTaskOutcome, text: &str) {
+    app.set_unix_clock(|| ENDED_AT);
+    let end = McpTaskEnd {
+        how,
+        text: text.to_string(),
+        image: false,
+    };
+    app.mcp_task_ended(id, &end);
+}
+
+/// The manager open on the details page of one task whose server has said
+/// `news`.
+fn details_of_task(news: &[&str]) -> App {
+    let mut app = list_of(&[]);
+    add_task(&mut app, "m1", "docs - render", 125);
+    for message in news {
+        app.mcp_task_news("m1", message);
+    }
+    app.background_view = Some(BackgroundView::Details {
+        id: "m1".to_string(),
+    });
+    app
+}
+
+#[test]
+fn a_servers_task_is_a_row_beside_the_shells() {
+    let mut app = list_of(&[("npm run dev", Some("Start the dev server"), By::Main, 724)]);
+    add_task(&mut app, "m1", "docs - render", 65);
+    assert_eq!(
+        highlighting(&mut app, 1),
+        [
+            "─".repeat(74).as_str(),
+            "  Shells and MCP tasks",
+            "  2 running",
+            "",
+            "    npm run dev     12m 4s",
+            "  ❯ docs - render   1m 5s",
+            "",
+            "    Earlier in this session (0)",
+            "",
+            "    MCP task · started by the main agent",
+            "",
+            "  ↑/↓ to navigate · Enter to view · x to stop · Esc to close",
+            "─".repeat(74).as_str(),
+        ]
+    );
+}
+
+/// The model's call of `docs`' `render` with `arguments`, which its server
+/// keeps as task `id`.
+fn add_called_task(app: &mut App, id: &str, arguments: &str, runtime: u64) {
+    app.start_tool("docs - render (MCP)", arguments, Some(arguments));
+    app.background_tool(&format!(
+        "It goes on in the background: {id}. You are notified."
+    ));
+    add_task(app, id, "docs - render", runtime);
+}
+
+#[test]
+fn two_tasks_of_one_tool_are_told_apart_by_what_they_were_given() {
+    let mut app = list_of(&[]);
+    add_called_task(&mut app, "m1a2b3c4d", r#"{"scene":"intro"}"#, 125);
+    add_called_task(&mut app, "m5e6f7g8h", r#"{"scene":"outro","size":4}"#, 65);
+    let under = |app: &mut App, row: usize| highlighting(app, row)[9].clone();
+    assert_eq!(
+        under(&mut app, 0),
+        r#"    MCP task · scene: "intro" · started by the main agent"#
+    );
+    assert_eq!(
+        under(&mut app, 1),
+        r#"    MCP task · scene: "outro", size: 4 · started by the main agent"#
+    );
+    // Its page has it under the call, as a command's has its description.
+    app.background_view = Some(BackgroundView::Details {
+        id: "m5e6f7g8h".to_string(),
+    });
+    assert_eq!(
+        texts(&app, 74)[4..7],
+        [
+            "  docs - render".to_string(),
+            r#"  scene: "outro", size: 4"#.to_string(),
+            String::new(),
+        ]
+    );
+    // Over, it is told from the others in the same way.
+    task_ends(&mut app, "m1a2b3c4d", McpTaskOutcome::Done, "Rendered.");
+    app.background_view = Some(BackgroundView::Earlier { selected: 0 });
+    assert_eq!(
+        texts(&app, 74)[6],
+        r#"    MCP task · scene: "intro" · finished 3:58 PM"#
+    );
+}
+
+#[test]
+fn a_task_given_a_lot_shows_the_start_of_it_under_the_list() {
+    // The rows under the list come and go with the highlight: a whole brief
+    // among them would push the page up and down.
+    let mut app = list_of(&[]);
+    let brief = "a slow pan over the harbour at dawn ".repeat(20);
+    let arguments = serde_json::json!({ "brief": brief }).to_string();
+    add_called_task(&mut app, "m1a2b3c4d", &arguments, 5);
+    let rows = highlighting(&mut app, 0);
+    let under = rows[8..rows.len() - 3].join(" ");
+    assert!(
+        under.starts_with(r#"    MCP task · brief: "a slow pan over"#),
+        "{under}"
+    );
+    assert!(under.contains('…'), "{under}");
+    assert!(under.ends_with("started by the main agent"), "{under}");
+    assert_eq!(rows.len(), 13, "two rows of it: {rows:#?}");
+    // Its page has all of it.
+    app.background_view = Some(BackgroundView::Details {
+        id: "m1a2b3c4d".to_string(),
+    });
+    let page = texts(&app, 74).join(" ");
+    assert_eq!(page.matches("harbour").count(), 20, "{page}");
+}
+
+#[test]
+fn the_lists_title_names_what_they_hold() {
+    // Whatever has ended counts too, so the title doesn't change as the last
+    // of a kind goes under the row that leads to it.
+    let title = |app: &mut App| highlighting(app, 0)[1].clone();
+    let mut app = list_of(&[]);
+    add_task(&mut app, "m1", "docs - render", 0);
+    assert_eq!(title(&mut app), "  MCP tasks");
+    task_ends(&mut app, "m1", McpTaskOutcome::Done, "Done.");
+    assert_eq!(title(&mut app), "  MCP tasks");
+    app.bg_started("bash_1", "npm run dev", None, true, None);
+    assert_eq!(title(&mut app), "  Shells and MCP tasks");
+    let mut shells = list_of(&[bare("ping x.com")]);
+    assert_eq!(title(&mut shells), "  Background shells");
+}
+
+#[test]
+fn a_task_that_is_over_says_how_it_ended() {
+    let mut app = list_of(&[("cargo test", None, By::Main, 90)]);
+    for id in ["m1", "m2", "m3", "m4"] {
+        add_task(&mut app, id, &format!("docs - {id}"), 12);
+    }
+    ends(&mut app, 1, Ends::With(0));
+    task_ends(&mut app, "m1", McpTaskOutcome::Done, "Rendered.");
+    task_ends(&mut app, "m2", McpTaskOutcome::Failed, "No such page.");
+    task_ends(&mut app, "m3", McpTaskOutcome::Stopped, "Stopped.");
+    task_ends(&mut app, "m4", McpTaskOutcome::Unknown, "Gone.");
+    let rows = earlier(&mut app, 0);
+    assert_eq!(
+        rows[2..=10],
+        [
+            "  1 shell and 4 MCP tasks finished",
+            "",
+            "  ❯ docs - m4    12s      ✘ outcome unknown",
+            "    docs - m3    12s      ✘ stopped",
+            "    docs - m2    12s      ✘ failed",
+            "    docs - m1    12s      ✔ completed",
+            "    cargo test   1m 30s   ✔ exit 0",
+            "",
+            "    MCP task · finished 3:58 PM",
+        ]
+    );
+    // The row that leads there says how the last of them did.
+    let row = highlighting(&mut app, 0);
+    assert_eq!(row[6], "    Last: docs - m4 · outcome unknown · 3:58 PM");
+}
+
+#[test]
+fn a_page_of_finished_tasks_counts_them_by_what_they_are() {
+    let mut app = list_of(&[]);
+    for id in ["m1", "m2"] {
+        add_task(&mut app, id, "docs - render", 0);
+    }
+    task_ends(&mut app, "m1", McpTaskOutcome::Done, "Done.");
+    assert_eq!(earlier(&mut app, 0)[2], "  1 MCP task finished");
+    task_ends(&mut app, "m2", McpTaskOutcome::Done, "Done.");
+    assert_eq!(earlier(&mut app, 0)[2], "  2 MCP tasks finished");
+}
+
+#[test]
+fn a_tasks_page_shows_what_its_server_says_of_it() {
+    let app = details_of_task(&["Queued", "Rendering page 3 of 12"]);
+    let border = "─".repeat(70 - 2 - 9);
+    assert_eq!(
+        texts(&app, 74),
+        [
+            "─".repeat(74),
+            "  MCP task details".to_string(),
+            "  Running for 2m 5s · started by the main agent".to_string(),
+            String::new(),
+            "  docs - render".to_string(),
+            String::new(),
+            format!("  ╭─ Output {border}╮"),
+            format!("  │ {:<66} │", "Queued"),
+            format!("  │ {:<66} │", "Rendering page 3 of 12"),
+            format!("  ╰{}╯", "─".repeat(68)),
+            String::new(),
+            "  x to stop · ← to go back · Esc to close".to_string(),
+            "─".repeat(74),
+        ]
+    );
+    assert_eq!(
+        boxed(&texts(&details_of_task(&[]), 74)),
+        ["No output yet"],
+        "a server need say nothing"
+    );
+}
+
+#[test]
+fn a_finished_tasks_page_shows_what_it_came_to() {
+    for (how, state) in [
+        (McpTaskOutcome::Done, "✔ Completed after 2m 5s"),
+        (McpTaskOutcome::Failed, "✘ Failed after 2m 5s"),
+        (McpTaskOutcome::Stopped, "✘ Stopped after 2m 5s"),
+        (McpTaskOutcome::Unknown, "✘ Outcome unknown after 2m 5s"),
+    ] {
+        let mut app = details_of_task(&["Queued"]);
+        task_ends(&mut app, "m1", how, "See out.pdf.");
+        let rows = texts(&app, 74);
+        assert_eq!(
+            rows[2],
+            format!("  {state} · 3:58 PM · started by the main agent")
+        );
+        assert_eq!(boxed(&rows), ["Queued", "See out.pdf."]);
+        assert_eq!(rows[rows.len() - 2], "  ← to go back · Esc to close");
+    }
+}
+
+#[test]
+fn every_page_with_a_servers_task_hugs_its_frame_and_fits() {
+    let mut running = list_of(&[bare("npm run dev")]);
+    add_task(&mut running, "m1", &"docs - render ".repeat(12), 65);
+    let mut earlier = list_of(&[bare("npm run dev")]);
+    add_task(&mut earlier, "m1", "docs - render", 65);
+    task_ends(&mut earlier, "m1", McpTaskOutcome::Unknown, "Gone.");
+    earlier.background_view = Some(BackgroundView::Earlier { selected: 0 });
+    let mut over = details_of_task(&["Queued"]);
+    task_ends(&mut over, "m1", McpTaskOutcome::Unknown, &"why ".repeat(90));
+    for (what, app) in [
+        ("the list", running),
+        ("the finished ones' page", earlier),
+        ("a task's details", details_of_task(&["Queued"])),
+        ("a finished task's details", over),
+    ] {
+        for width in [24, 60, 100] {
+            for height in [6, 14, TALL] {
+                let lines = background_view_lines(&app, width, height);
+                assert_frame_hugs_content(what, &lines);
+                for line in &lines {
+                    assert!(
+                        line.width() <= usize::from(width),
+                        "{what}, {width} columns: {:?}",
+                        plain(line)
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_tasks_notice_wears_its_outcomes_colour() {
+    for (how, headline, color) in [
+        (
+            McpTaskOutcome::Done,
+            "● MCP task \"docs - render\" completed",
+            tool_ok_color(),
+        ),
+        (
+            McpTaskOutcome::Failed,
+            "● MCP task \"docs - render\" failed",
+            tool_fail_color(),
+        ),
+        (
+            McpTaskOutcome::Unknown,
+            "● MCP task \"docs - render\" has an unknown outcome",
+            tool_fail_color(),
+        ),
+    ] {
+        let mut app = details_of_task(&[]);
+        let end = McpTaskEnd {
+            how,
+            text: "Text the model reads.".to_string(),
+            image: false,
+        };
+        let completion = app.mcp_task_ended("m1", &end).expect("it was listed");
+        let lines = background_notice_lines(&app.record_background_notice(&completion), 80);
+        assert_eq!(lines.len(), 1, "what it returned is the model's to report");
+        assert_eq!(plain(&lines[0]), headline);
+        assert_eq!(lines[0].spans[0].style.fg, Some(color));
+    }
 }

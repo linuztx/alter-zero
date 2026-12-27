@@ -5,9 +5,9 @@
 //!
 //! A connection takes requests from several threads at once. Each waits for
 //! its own answer, within its own budget and no longer than its turn
-//! ([`super::waiting`]), so a tool call that runs long and a question to the
-//! user hold nothing else up. What a server says without being asked goes to
-//! the connection's [`ServerEar`].
+//! ([`super::waiting`]), so a task is asked after while a tool call runs and
+//! a question to the user holds nothing else up. What a server says without
+//! being asked goes to the connection's [`ServerEar`].
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -118,8 +118,8 @@ impl Transport {
     }
 
     /// [`request`](Self::request) for a request that is safe to send twice
-    /// — the handshake's, a listing's, never a tool call's, which may have
-    /// run before its answer was lost. Over streamable HTTP, one
+    /// — the handshake's, a listing's, a task's, never a tool call's, which
+    /// may have run before its answer was lost. Over streamable HTTP, one
     /// that got no answer (the connection refused or dropped, a proxy's
     /// tunnel that failed) or an answer that says try again (`408`, `429`,
     /// `500`, `502`, `503`, `504` — what a gateway says for a server still

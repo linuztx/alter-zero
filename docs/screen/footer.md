@@ -145,8 +145,8 @@ tell them apart before a name is read, as ` ⎇ ` says a branch follows and
 
 ### The model row
 
-`◆ {model} {mode} {tier} · {n} shell(s)` on the left — a full row reads
-`◆ deepseek-v3.2 medium · 1 shell` — and the gauge at the right edge:
+`◆ {model} {mode} {tier} · {n} shell(s) · {n} MCP task(s)` on the left — a full
+row reads `◆ deepseek-v3.2 medium · 1 shell` — and the gauge at the right edge:
 
 - The **thinking mode** follows the model's name on a reasoning-capable
   model (Ctrl+T cycles it, `docs/llm/reasoning.md`), and a selected **speed
@@ -160,7 +160,10 @@ tell them apart before a name is read, as ` ⎇ ` says a branch follows and
   opens the ↓ manager band, Claude-Code-style. Only that span's style
   changes, and a cut carries the style through. A shell that has finished
   doesn't count: a conversation keeps those to its end, so a count of them
-  would never leave the row. They are on the list this segment opens.
+  would never leave the row. They are on the list this segment opens. The
+  calls MCP servers go on with are on that list too
+  (`docs/extensions/mcp-tasks.md`), so their count, ` · 1 MCP task`, belongs to
+  the segment: ↓ lights both, or the one there is.
 - **Inside a subagent's session view the row describes that agent**
   (`docs/agents/agent-context-gauge.md`): the gauge is the viewed agent's own
   context — `AgentRun::context_used`, the last usage frame's `input` plus the

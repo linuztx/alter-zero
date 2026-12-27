@@ -2,10 +2,11 @@
 //! *Requests beside each other*).
 //!
 //! A connection carries several requests at once — a tool call, a listing,
-//! a subagent's call beside them — so each waits for its own answer
-//! ([`Answers`]) and for no longer than its own [`Budget`]. The time the user
-//! takes over something the server asked them is theirs, not the server's: a
-//! budget stands still while the connection's [`Clock`] is held.
+//! the questions a task is asked after with — so each waits for its own
+//! answer ([`Answers`]) and for no longer than its own [`Budget`]. The time
+//! the user takes over something the server asked them is theirs, not the
+//! server's: a budget stands still while the connection's [`Clock`] is
+//! held.
 //!
 //! A wait sleeps until there is something to see — its answer, the turn
 //! cancelled, the clock let go — so a question left on the screen all day
@@ -82,6 +83,12 @@ impl Clock {
             }
         }
         self.0.wakes.ring();
+    }
+
+    /// Does it stand still now?
+    #[must_use]
+    pub fn is_held(&self) -> bool {
+        self.held(Instant::now()).1
     }
 
     /// How long it has stood still in all, and whether it does now.
@@ -390,10 +397,10 @@ mod tests {
                 .is_some_and(|left| left <= Duration::from_secs(60))
         );
         let hold = clock.hold();
-        assert!(clock.held(Instant::now()).1);
+        assert!(clock.is_held());
         assert_eq!(budget.runs_out_in(), None);
         drop(hold);
-        assert!(!clock.held(Instant::now()).1);
+        assert!(!clock.is_held());
         assert!(budget.runs_out_in().is_some());
     }
 

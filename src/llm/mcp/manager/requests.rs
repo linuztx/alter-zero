@@ -195,7 +195,7 @@ struct Asked {
 
 /// The questions put to the user on the way to something.
 #[derive(Default)]
-struct Said(Vec<Asked>);
+pub(super) struct Said(Vec<Asked>);
 
 impl<'a> Asker<'a> {
     pub(super) fn new(agent: Option<&'a str>, during: &'a str, cancel: &'a CancelToken) -> Self {
@@ -211,11 +211,19 @@ impl<'a> Asker<'a> {
     pub(super) fn told(&self, outcome: ToolOutcome) -> ToolOutcome {
         self.said.borrow().told(outcome)
     }
+
+    pub(super) fn into_said(self) -> Said {
+        self.said.into_inner()
+    }
 }
 
 impl Said {
+    pub(super) fn extend(&mut self, more: Self) {
+        self.0.extend(more.0);
+    }
+
     /// `outcome` with these beside it.
-    fn told(&self, mut outcome: ToolOutcome) -> ToolOutcome {
+    pub(super) fn told(&self, mut outcome: ToolOutcome) -> ToolOutcome {
         if let Some(said) = self.context() {
             let context = format!("{}\n\n{said}", outcome.context_text());
             outcome = outcome.with_context(context);

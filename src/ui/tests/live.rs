@@ -1039,6 +1039,38 @@ fn a_wait_on_a_session_hints_that_ctrl_b_stops_waiting() {
     // A waiting `agentoutput` too — the agent runs on (docs/agents/agent-tools.md).
     assert_eq!(hints("AgentOutput"), ["(ctrl+b to stop waiting)"]);
     assert_eq!(hints("AgentSend"), Vec::<String>::new());
+    // And one for a server's task (docs/extensions/mcp-tasks.md).
+    assert_eq!(hints("McpTaskOutput"), ["(ctrl+b to stop waiting)"]);
+    assert_eq!(hints("McpTaskKill"), Vec::<String>::new());
+}
+
+#[test]
+fn a_wait_for_a_servers_task_shows_what_it_is_doing_under_its_clock() {
+    // docs/extensions/mcp-tasks.md
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool(
+        "McpTaskOutput",
+        "docs - render",
+        Some(r#"{"task_id":"m1a2b3c4d","wait":300}"#),
+    );
+    app.push_tool_screen("", "Rendering page 2 of 12");
+    app.push_tool_screen("", "Rendering page 3 of 12");
+    app.set_command_elapsed(Some(Duration::from_secs(12)));
+    let texts: Vec<String> = preview_tool_lines(&app, 100).iter().map(plain).collect();
+    assert!(
+        texts[0].contains("McpTaskOutput(docs - render)"),
+        "{texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t.contains("Rendering page 3 of 12")),
+        "{texts:?}"
+    );
+    assert!(!texts.iter().any(|t| t.contains("page 2")), "{texts:?}");
+    assert!(
+        texts.iter().any(|t| t.contains("(12s · wait 5m)")),
+        "{texts:?}"
+    );
 }
 
 #[test]

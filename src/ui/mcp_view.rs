@@ -19,8 +19,8 @@ use crate::app::{
     McpClientField, McpClientForm, McpMenu, McpOffer, McpPage, server_actions, typed_skill,
 };
 use crate::mcp::{
-    McpPromptCommand, McpServerSnapshot, McpServerStatus, McpSkillFiles, McpSkillInfo, byte_size,
-    skill_names, tool_parameters, tool_wire_name, wire_names,
+    McpPromptCommand, McpServerSnapshot, McpServerStatus, McpSkillFiles, McpSkillInfo,
+    ServerIdentity, byte_size, skill_names, tool_parameters, tool_wire_name, wire_names,
 };
 use crate::skills::SkillMetadata;
 
@@ -560,12 +560,12 @@ fn server_lines(menu: &McpMenu, server: &McpServerSnapshot, width: u16) -> Vec<L
         value,
         width,
     ));
-    if server.identity.is_some() {
+    if let Some(identity) = &server.identity {
         // Everything it offers on one row, each kind by its count. A kind
         // that couldn't be listed has no count to give: it says why instead.
         lines.extend(field_lines(
             "Capabilities:",
-            &capabilities(server),
+            &capabilities(server, identity),
             state,
             width,
         ));
@@ -634,14 +634,14 @@ fn server_lines(menu: &McpMenu, server: &McpServerSnapshot, width: u16) -> Vec<L
 /// What a connected server offers, counted: `327 tools · 1 resource ·
 /// 13 prompts · 1 skill`. A kind it has none of is left out, and so are the
 /// templates of what it could be asked for, unless they are all it has to
-/// read.
-fn capabilities(server: &McpServerSnapshot) -> String {
+/// read. A server that takes on long jobs says so last.
+fn capabilities(server: &McpServerSnapshot, identity: &ServerIdentity) -> String {
     let (resources, resource) = if server.resources.is_empty() {
         (server.templates.len(), "resource template")
     } else {
         (server.resources.len(), "resource")
     };
-    let offers: Vec<String> = [
+    let mut offers: Vec<String> = [
         (server.tools.len(), "tool"),
         (resources, resource),
         (server.prompts.len(), "prompt"),
@@ -651,6 +651,9 @@ fn capabilities(server: &McpServerSnapshot) -> String {
     .filter(|(count, _)| *count > 0)
     .map(|(count, noun)| count_noun(count, noun))
     .collect();
+    if identity.tasks {
+        offers.push(MCP_OFFERS_TASKS.to_string());
+    }
     if offers.is_empty() {
         return MCP_OFFERS_NOTHING.to_string();
     }

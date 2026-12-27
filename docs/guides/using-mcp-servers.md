@@ -5,9 +5,10 @@ as searching documentation, querying a database or working with an issue
 tracker. Some also offer [prompts](#run-a-servers-prompts), which become slash
 commands, [things to read](#point-the-agent-at-a-servers-resources) and
 [skills](#use-a-servers-skills), and some can
-[ask you something](#answer-a-servers-question). Alter Zero connects to a server
-as a program it starts on your machine (stdio), or to a remote one over HTTP or
-SSE, including remote servers you sign in to with OAuth.
+[ask you something](#answer-a-servers-question) or
+[run long jobs](#long-running-jobs). Alter Zero connects to a server as a program
+it starts on your machine (stdio), or to a remote one over HTTP or SSE,
+including remote servers you sign in to with OAuth.
 
 ## Add a server
 
@@ -156,6 +157,9 @@ A connected server's page counts what it offers on one row:
 ```text
   Capabilities:     327 tools · 1 resource · 13 prompts · 1 skill
 ```
+
+`tasks` at the end of it means that the server can take on
+[long-running jobs](#long-running-jobs).
 
 If the list changes, `/mcp` keeps the same server highlighted. If the
 server you're viewing disappears or its configuration changes, you return
@@ -361,6 +365,27 @@ production?”`.
 In an `az -p` run nobody can answer, so the agent is told that and goes on without
 it.
 
+## Long-running jobs
+
+Some servers can run a long job, such as a render or a report, while you go on
+working. If a call isn't finished after ten seconds, it moves to the background
+and the conversation goes on:
+
+```text
+● Studio - render (MCP)(scene: "intro", quality: "4k")
+  ⎿  Running in the background (↓ to manage)
+```
+
+- The footer counts them (`· 1 MCP task`). **↓** lists them, **Enter** shows what
+  the server says about one, and **x** stops it.
+- When a job is over, the agent gets its result and goes on by itself.
+- The job runs at the server, so it goes on when you quit. Resume the
+  conversation, and Alter Zero asks after it again. `/clear` and `/archive` stop
+  the conversation's jobs.
+- An `az -p` run waits until its jobs are done.
+
+Whether a call becomes such a job is up to the server.
+
 ## How the agent uses MCP tools
 
 Each tool is offered to the model as `mcp__<server>__<tool>` and shown to you as
@@ -453,9 +478,8 @@ seconds. Change them with `ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS` and
   `/` lists that one instead.
 
 Alter Zero speaks the 2026-07-28 revision of MCP and the earlier ones. It uses a
-server's tools, prompts, resources and skills, and answers its questions
-(elicitation). It doesn't support tasks, sampling or roots, or the WebSocket
-transport.
+server's tools, prompts, resources, skills and tasks, and answers its questions
+(elicitation). It doesn't support sampling or roots, or the WebSocket transport.
 
 ## Related
 

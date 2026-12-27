@@ -153,8 +153,9 @@ no reference spelling to borrow, so each one's second name is the one its cell
 shows — `bashsend` answers to `BashSend`, likewise `BashWait`, `BashKill`,
 `BashList`, and the legacy `bash_session` to `BashSession` — and `Bash` never
 selects them: it is an exact name. The two tools that read MCP servers' resources
-have the reference's own names, `ListMcpResourcesTool` and `ReadMcpResourceTool`.
-Agent types (`SubagentStart`/`SubagentStop`)
+have the reference's own names, `ListMcpResourcesTool` and `ReadMcpResourceTool`,
+and the two for servers' tasks the ones their cells show, `McpTaskOutput` and
+`McpTaskKill`. Agent types (`SubagentStart`/`SubagentStop`)
 and the other non-tool queries are never aliased.
 
 ## Where each event attaches

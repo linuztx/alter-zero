@@ -356,7 +356,8 @@ impl Session<'_> {
     /// re-clamps in place), fold auth progress into the auth page, and
     /// re-attach the backend when the offered tool set flipped. What a
     /// server asks the user changes none of that: it opens and closes its
-    /// modal alone (`docs/extensions/mcp-elicitation.md`).
+    /// modal alone (`docs/extensions/mcp-elicitation.md`). Nor do the tasks
+    /// it runs, which go with the background shells (`super::background`).
     pub(crate) fn on_mcp_event(&mut self, event: McpEvent) {
         match event {
             McpEvent::Changed => {}
@@ -376,6 +377,9 @@ impl Session<'_> {
                 }
                 return self.frame.schedule_frame();
             }
+            McpEvent::TaskStarted(start) => return self.on_task_started(start),
+            McpEvent::TaskNews { id, message } => return self.on_task_news(&id, &message),
+            McpEvent::TaskEnded { id, end } => return self.on_task_ended(&id, &end),
             McpEvent::AuthUrl { server, url } => {
                 self.app.set_mcp_auth_url(&server, &url);
             }

@@ -211,7 +211,8 @@ is an *error*, `-32042`, that names pages to visit first: they are asked for, an
 the call is made once more.
 
 **The clock stands still** while the user is asked. The time they take isn't the
-server's, so no call times out over it.
+server's, so no call times out over it, and a call that a server keeps as a task
+stays with its turn (`docs/extensions/mcp-tasks.md` *A question on the way*).
 
 **What the app says it can do** goes out as `elicitation: {form: {}, url: {}}`
 among the client's capabilities, with every request of the newer protocol and

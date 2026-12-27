@@ -23,12 +23,12 @@ use ratatui::widgets::{Block, Borders, Paragraph, Widget};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::app::{
-    App, BackgroundShell, BackgroundView, CommandEffect, DeviceLogin, DeviceStatus, HistoryItem,
-    HistorySearch, KeyOnboarding, KeyStep, LiveTail, ModelLoad, ModelPicker, PathDisplay,
-    ProviderList, QueuedTurn, ResumeControl, ResumeDensity, ResumeExcerpt, ResumeFilter,
-    ResumeNotice, ResumePicker, ResumePreview, ResumePreviewState, ResumeSort, ResumeStatus, Role,
-    SearchState, SigninKind, SlashCommand, ToastKind, TokenArrow, ToolCall, ToolStatus, TurnStatus,
-    TurnSummary, command_query, matching_commands,
+    App, BackgroundShell, BackgroundView, BgKind, CommandEffect, DeviceLogin, DeviceStatus,
+    HistoryItem, HistorySearch, KeyOnboarding, KeyStep, LiveTail, ModelLoad, ModelPicker,
+    PathDisplay, ProviderList, QueuedTurn, ResumeControl, ResumeDensity, ResumeExcerpt,
+    ResumeFilter, ResumeNotice, ResumePicker, ResumePreview, ResumePreviewState, ResumeSort,
+    ResumeStatus, Role, SearchState, SigninKind, SlashCommand, ToastKind, TokenArrow, ToolCall,
+    ToolStatus, TurnStatus, TurnSummary, command_query, matching_commands,
 };
 use crate::file_search::FileMatch;
 use crate::highlight;

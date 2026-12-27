@@ -1751,6 +1751,43 @@ fn a_running_mcp_call_wears_its_clock_after_two_seconds() {
 }
 
 #[test]
+fn a_running_mcp_call_s_row_says_what_its_server_does() {
+    // A call the server keeps as a task (docs/extensions/mcp-tasks.md) tells
+    // how far it is while the turn waits for it. The words go in the row's
+    // tail behind the clock, and stand there alone until there is one.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("deepwiki - ask_question (MCP)", ASK, Some(ASK));
+    let rows = |app: &App, width: u16| texts(&live_group_lines(app, width, None, true));
+    app.push_tool_screen("", "Queued");
+    assert_eq!(rows(&app, 120)[1], format!("{ASK_ROW} (Queued)"));
+    app.set_command_elapsed(Some(Duration::from_secs(12)));
+    // Each word of it takes the last one's place.
+    app.push_tool_screen("", "Reading\n  page 3 of 12");
+    assert_eq!(
+        rows(&app, 120)[1],
+        format!("{ASK_ROW} (12s · Reading page 3 of 12)")
+    );
+    // A server may say a lot: the row takes the beginning of it.
+    app.push_tool_screen("", &"Reading page 3 of 12 ".repeat(9));
+    let row = rows(&app, 120).split_off(1).join("");
+    assert!(
+        row.ends_with(" (12s · Reading page 3 of 12 Reading page 3 of…)"),
+        "{row:?}"
+    );
+    // On a narrow terminal the call keeps its own row, and nothing overflows.
+    for width in 20..=80 {
+        for row in rows(&app, width) {
+            assert!(cols(&row) <= usize::from(width), "{width}: {row:?}");
+        }
+    }
+    // Over, the call is told of by what it came to.
+    app.end_tool("It tunnels.", true).expect("running");
+    assert_eq!(app.place_resolved_tool(), crate::app::ToolPlacement::Held);
+    assert_eq!(rows(&app, 120)[1], ASK_ROW);
+}
+
+#[test]
 fn a_failed_mcp_call_s_row_says_it_errored() {
     let failed = holding(&[(
         "deepwiki - ask_question (MCP)",

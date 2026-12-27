@@ -295,6 +295,32 @@ A quit stops the shells still running and records them first, as `killed`.
 That is no use of the conversation, so the file keeps its modification time,
 which `--continue` and `/resume` go by. A crash records none of them.
 
+## MCP servers' tasks
+
+A call an MCP server goes on with in the background (`docs/extensions/mcp-tasks.md`)
+outlives the app, so what it takes to ask after it is written as it goes there:
+
+```jsonl
+{"timestamp":"…","type":"mcp_task","payload":{"id":"m1a2b3c4d","server":"docs","tool":"render","task":"786512e2-9e0d-44bd-8f29-789f320fe840","connection":"5f1c0e7a93bd42e8","started_at":1780000041}}
+```
+
+- `id` is what the app calls it and has told the model, and `task` what its server
+  does.
+- `connection` is a fingerprint of how the server was reached. A server that has the
+  name but is another one is not asked, and an address may hold a key, so the
+  address itself is not written.
+- `started_at` is when the call was made, in Unix seconds.
+
+**Its end is a `background_shell` line** with the same `id` and `mcp_task: true`,
+`command` naming the call (`docs - render`), and its notice a `background` line with
+that field too. A resume asks after every task that has no such line, the newest 64
+at most. A rewrite writes those that are open, as it does the shells, and a fork's
+file starts with them. A quit writes nothing: the task goes on without the app.
+
+A build from before these fields reads an end as a command that ended with the
+same code, and passes over the `mcp_task` line as it does over any type it doesn't
+know. It never asks after the task.
+
 ## Compatibility
 
 - **Old files read as before.** Every new field is `serde(default)`ed, and an
@@ -355,3 +381,6 @@ jq -c 'select(.type=="usage") | .payload' rollout.jsonl
   Phase 207 quits with a server still running, checks both records and the
   file's time, and after `--continue` finds the shells on the list that
   another server opens.
+- The tasks: `session`'s tests pin both lines, that a task is open until its end is
+  in the file, and that a shell's lines keep their shape, `src/tui/recorder.rs`'s
+  that an open one is rewritten and carried by a fork.

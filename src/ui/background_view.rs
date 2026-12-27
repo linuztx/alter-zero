@@ -9,6 +9,10 @@
 //! page for is that these move on their own, by a clock and by live output, so
 //! everything here holds still around what ticks: the runtimes' column, the
 //! commands' cuts, the details page's subtitle, the output box's height.
+//!
+//! A call an MCP server keeps as a task (`docs/extensions/mcp-tasks.md`) is a
+//! row like any other, in its own words: its call where a shell's command
+//! is, how it ended where a shell's exit code is.
 
 use std::ops::Range;
 use std::time::Duration;
@@ -31,6 +35,34 @@ fn description(shell: &BackgroundShell) -> Option<&str> {
     (!text.is_empty()).then_some(text)
 }
 
+/// `2 shells and 1 MCP task`: how many there are of each, of those there are
+/// any of, for the counts that name them ([`counted_each`] apart).
+pub(super) fn counted(shells: usize, tasks: usize) -> String {
+    counted_each(shells, tasks).join(BG_COUNTS_AND)
+}
+
+/// The same, a clause each: `2 shells`, `1 MCP task`.
+pub(super) fn counted_each(shells: usize, tasks: usize) -> Vec<String> {
+    [(shells, BG_SHELL_NOUN), (tasks, BG_TASK_NOUN)]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, noun)| count_noun(count, noun))
+        .collect()
+}
+
+/// The title of the list: what it holds, the finished ones among it, so it
+/// stays as the last of a kind that ran goes to those.
+fn list_title(app: &App) -> &'static str {
+    let mut jobs = app.background().iter().chain(app.finished_shells());
+    let tasks = jobs.clone().any(|job| job.kind == BgKind::McpTask);
+    let shells = jobs.any(|job| job.kind == BgKind::Shell);
+    match (shells, tasks) {
+        (true, true) => BG_MIXED_TITLE,
+        (false, true) => BG_TASKS_TITLE,
+        (_, false) => BG_TITLE,
+    }
+}
+
 /// Who started `shell`, as a clause: `started by you` for a `!` command,
 /// else `started by the main agent`, or by the subagent of that type.
 fn started_by(shell: &BackgroundShell) -> String {
@@ -42,14 +74,17 @@ fn started_by(shell: &BackgroundShell) -> String {
     format!("{BG_STARTED_BY_AGENT}{agent}{BG_AGENT_SUFFIX}")
 }
 
-/// How `shell` ended, as both pages say it: `✔ exit 0`, `✘ exit 101`. `None`
-/// while it runs.
+/// How `shell` ended, as both pages say it: `✔ exit 0`, `✘ exit 101`, and of
+/// a task `✔ completed`, `✘ failed`. `None` while it runs.
 fn outcome(shell: &BackgroundShell) -> Option<RowStatus> {
     let end = shell.ended?;
-    let words = match end.code {
+    let words = match (shell.kind, end.code) {
         _ if end.killed => BG_STOPPED.to_string(),
-        Some(code) => format!("{BG_EXIT_LABEL}{code}"),
-        None => BG_TERMINATED.to_string(),
+        (BgKind::Shell, Some(code)) => format!("{BG_EXIT_LABEL}{code}"),
+        (BgKind::Shell, None) => BG_TERMINATED.to_string(),
+        (BgKind::McpTask, Some(0)) => BG_TASK_DONE.to_string(),
+        (BgKind::McpTask, Some(_)) => BG_TASK_FAILED.to_string(),
+        (BgKind::McpTask, None) => BG_TASK_UNKNOWN.to_string(),
     };
     let (mark, mark_color) = if end.ok() {
         (BG_OK_MARK, bg_notice_ok_color())
@@ -200,15 +235,26 @@ fn last_finished(app: &App, shell: &BackgroundShell, width: u16) -> Vec<Line<'st
 /// What there is to say about the highlighted shell beside its row, under the
 /// list: the model's description of it, if it gave one, and who started it,
 /// or when it ended. Every shell has that much, so the page keeps the row
-/// wherever the highlight goes.
+/// wherever the highlight goes. A task says that it is one, and the start of
+/// what its call was given: what it is doing changes as it runs, and is its
+/// page's to show.
 fn shell_detail(app: &App, shell: &BackgroundShell, width: u16) -> Vec<Line<'static>> {
     let fact = match ended_at(app, shell) {
         Some(at) => format!("{BG_FINISHED_AT}{at}"),
         None => started_by(shell),
     };
-    let text = match description(shell) {
-        Some(description) => format!("{description}{FOOTER_SEPARATOR}{fact}"),
-        None => capitalized(&fact),
+    let text = match (shell.kind, description(shell)) {
+        (BgKind::McpTask, _) => {
+            let given = app.mcp_task_arguments(&shell.id);
+            let given = given.map(|given| ellipsize(&given, BG_TASK_GIVEN_MAX_COLS));
+            [Some(BG_TASK_NOUN.to_string()), given, Some(fact)]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(FOOTER_SEPARATOR)
+        }
+        (BgKind::Shell, Some(description)) => format!("{description}{FOOTER_SEPARATOR}{fact}"),
+        (BgKind::Shell, None) => capitalized(&fact),
     };
     model_description_rows(&text, Description::Wrapped, width)
 }
@@ -318,7 +364,7 @@ fn list_page(app: &App, selected: usize, width: u16, height: u16) -> Vec<Line<'s
         Some(BG_CLOSE_HINT),
     ];
     let page = ShellsPage {
-        title: BG_TITLE,
+        title: list_title(app),
         state: match running.len() {
             0 => BG_NONE_RUNNING.to_string(),
             count => format!("{count}{BG_RUNNING_SUFFIX}"),
@@ -344,9 +390,13 @@ fn earlier_page(app: &App, selected: usize, width: u16, height: u16) -> Vec<Line
         Some(BG_BACK_HINT),
         Some(BG_CLOSE_HINT),
     ];
+    let tasks = shells
+        .iter()
+        .filter(|job| job.kind == BgKind::McpTask)
+        .count();
     let page = ShellsPage {
         title: BG_EARLIER_TITLE,
-        state: count_noun(shells.len(), "shell") + BG_FINISHED_SUFFIX,
+        state: counted(shells.len() - tasks, tasks) + BG_FINISHED_SUFFIX,
         detail: detail.map_or_else(Vec::new, |shell| shell_detail(app, shell, width)),
         shells,
         finished: None,
@@ -456,12 +506,17 @@ fn details_state(app: &App, shell: &BackgroundShell, width: u16) -> Vec<Line<'st
 }
 
 /// The **details** page for one shell: how it stands and who started it, the
-/// command whole over its description, and its output in the box, live while
-/// it runs. On a short terminal the box gives up rows first, so the page's
+/// command whole over its description — or a task's call over what it was
+/// given — and its output in the box, live while it runs. On a short terminal
+/// the box gives up rows first, so the page's
 /// top stays on screen; one still too tall flows it
 /// (`docs/architecture/view-flow.md`).
 fn details_page(app: &App, shell: &BackgroundShell, width: u16, height: u16) -> Vec<Line<'static>> {
-    let mut header = vec![super::header::page_title_line(BG_DETAILS_TITLE, width)];
+    let title = match shell.kind {
+        BgKind::Shell => BG_DETAILS_TITLE,
+        BgKind::McpTask => BG_TASK_DETAILS_TITLE,
+    };
+    let mut header = vec![super::header::page_title_line(title, width)];
     header.extend(details_state(app, shell, width));
     let mut clauses = vec![BG_BACK_HINT, BG_CLOSE_HINT];
     if shell.ended.is_none() {
@@ -477,8 +532,12 @@ fn details_page(app: &App, shell: &BackgroundShell, width: u16, height: u16) -> 
             ])
         })
         .collect();
-    if let Some(description) = description(shell) {
-        about.extend(model_wrapped_rows(description, model_meta_color(), width));
+    let beside = match shell.kind {
+        BgKind::Shell => description(shell).map(str::to_string),
+        BgKind::McpTask => app.mcp_task_arguments(&shell.id),
+    };
+    if let Some(beside) = beside {
+        about.extend(model_wrapped_rows(&beside, model_meta_color(), width));
     }
     let page = |output: Vec<Line<'static>>| {
         framed_page(

@@ -120,7 +120,9 @@ directive) change anything; `parse_agent` reads its `model:` as `inherit`.
   the `skill` spec, the two that read MCP servers' resources
   (`docs/extensions/mcp-resources.md`) and every connected MCP tool through
   `AgentTools::allows`. `agent` is never in the set, whatever the file says:
-  agents don't nest. The same predicate guards the **executor**, not just the
+  agents don't nest. Nor are the MCP task tools: a server's long job is waited
+  for where a subagent called it (`docs/extensions/mcp-tasks.md`). The same
+  predicate guards the **executor**, not just the
   offered specs: a model can name a tool it was never given (some providers
   pass one through), and a `tools:` line that only shaped the request would be
   a promise the executor doesn't keep — a withheld call resolves as a

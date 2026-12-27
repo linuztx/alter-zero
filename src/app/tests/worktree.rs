@@ -184,6 +184,20 @@ fn slash_worktree_with_a_background_shell_running_is_a_toast() {
 }
 
 #[test]
+fn slash_worktree_with_a_servers_task_running_is_a_toast() {
+    // The switch builds the session anew, its MCP servers with it, and the
+    // task's result has nobody to come to (docs/extensions/mcp-tasks.md).
+    let mut app = App::new();
+    app.mcp_task_started("m1", "docs - render", None);
+    type_chars(&mut app, "/worktree");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Toast(WORKTREE_TASKS_NOTICE.to_string())
+    );
+    assert!(app.worktree_page.is_none());
+}
+
+#[test]
 fn slash_worktree_waits_for_background_agents_to_finish() {
     let mut app = App::new();
     app.record_user_message("check the weather");

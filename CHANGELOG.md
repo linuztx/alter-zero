@@ -26,6 +26,13 @@ release heading when a version is cut.
   under your files.
   [Point the agent at a server's resources](docs/guides/using-mcp-servers.md#point-the-agent-at-a-servers-resources)
 
+- **Long MCP jobs in the background.** A server can go on with a slow call, such
+  as a render or a report, while you go on with the conversation. After ten
+  seconds it moves to the list behind **↓**, which shows what the server says it
+  is doing and can stop it. The agent gets the result when it is done, even if you
+  quit and resume in between.
+  [Long-running jobs](docs/guides/using-mcp-servers.md#long-running-jobs)
+
 - **Answer an MCP server's questions.** A tool can ask for your approval, for a
   few details or for a visit to a web page while it runs. The question takes the
   input box's place, with the server's name in its title. What you answer goes to

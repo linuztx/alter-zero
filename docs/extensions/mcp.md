@@ -14,6 +14,7 @@ else a server can do has a page each:
 | **prompts** | texts of the server's, as slash commands | `docs/extensions/mcp-prompts.md` |
 | **resources** | what it has to read, for the model and behind `@` | `docs/extensions/mcp-resources.md` |
 | **skills** | instructions for work with it | `docs/extensions/mcp-skills.md` |
+| **tasks** | calls it goes on with when the turn has moved on | `docs/extensions/mcp-tasks.md` |
 | **elicitation** | what it asks the user, in the middle of a call | `docs/extensions/mcp-elicitation.md` |
 
 ## Configuration
@@ -120,10 +121,11 @@ revision it settles on is the server's own answer, never a remembered one
 
 **What the app says it can do** is one list for both eras
 (`mcp::client_capabilities`): elicitation, as a form and as a page to visit, and
-the extension it speaks, `io.modelcontextprotocol/skills`. A modern request
-carries it, a legacy server hears it once with `initialize`. A server may only
-use what it was told, so what is *not* there is never asked for: `sampling` (the
-server using the user's model), `roots`, and calls that go on as tasks.
+the two extensions it speaks, `io.modelcontextprotocol/skills` and
+`io.modelcontextprotocol/tasks`. A modern request carries it, a legacy server
+hears it once with `initialize`. A server may only use what it was told, so what
+is *not* there is never asked for: `sampling` (the server using the user's
+model) and `roots`.
 
 **Disabled state** lives per project in the **user** file — never in the
 project file, which may be shared with a team:
@@ -350,13 +352,12 @@ in **`src/llm/mcp/`**.
   `Incoming::Request` for the transport to answer. **2026-07-28's result
   rules**: a result says what it is in its `resultType`.
   `result_type_problem` passes an absent one (an earlier server) and
-  `complete`, and calls anything unknown invalid — a `task` handle reads as a
-  red outcome, never as an empty success. `input_required` reads the
+  `complete`, and calls anything unknown invalid. `input_required` reads the
   one that isn't an answer yet — questions for the user, or only a state to
   come back with — and `retry_params` is the same request again with the
   answers and the state (`docs/extensions/mcp-elicitation.md` *How it
-  travels*). A `-32021`'s `requiredCapabilities` ride the error text the model
-  reads.
+  travels*); `mcp::created_task` reads the one that is a task's handle. A
+  `-32021`'s `requiredCapabilities` ride the error text the model reads.
 - `mcp::headers` — the streamable-HTTP request-metadata headers:
   `header_value` (the `Mcp-Name`/`Mcp-Param-{Name}` value encoding, the
   `=?base64?…?=` sentinel around a value that isn't plain printable ASCII,
@@ -387,6 +388,8 @@ in **`src/llm/mcp/`**.
 - `mcp::elicitation` — a question to the user: the fields a form may have,
   what each takes, and the answer's shape
   (`docs/extensions/mcp-elicitation.md`).
+- `mcp::tasks` — a call the server keeps as a task: its handle, and what is
+  said of it each time it is asked after (`docs/extensions/mcp-tasks.md`).
 - `mcp::sse` — the Server-Sent-Events frame parser (`data:`/`event:` lines,
   multi-line data, comment lines) shared by both HTTP transports; pure over
   `&str` pushes, tested without a socket. An event's data is bounded like a
@@ -552,7 +555,7 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
     **modern mode** is stateless — the `_meta` block in every request, the
     version header from the first probe (it MUST match the `_meta`), plus
     `Mcp-Method` on every request, `Mcp-Name` on one that is about a named
-    thing — a tool, a prompt, a resource's URI (the
+    thing — a tool, a prompt, a resource's URI, a task's id (the
     `header_value` sentinel encoding for non-header-safe names) — and the
     tool's `Mcp-Param-{Name}` mirrors, and no sessions. The connect's
     tools listing (`client::list_tools`, shared by both eras) refuses a tool
@@ -678,9 +681,10 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
 ### Requests beside each other
 
 A connection carries several requests at once: a tool call, a subagent's call to
-the same server, a list read again. There used to be one at a time, behind the
-connection's lock, and a call that took two minutes held the next one up for as
-long. A server with a question for the user would have held up everything.
+the same server, a list read again, the questions a task is asked after with.
+There used to be one at a time, behind the connection's lock, and a call that
+took two minutes held the next one up for as long. A server with a question for
+the user would have held up everything.
 
 So a request is written under the lock, and waited for outside it
 (`src/llm/mcp/waiting.rs`):
@@ -1319,15 +1323,17 @@ The backend follows the skills pattern:
   next `refresh_mcp`, as a change after the read does.
   Subagents carry it too (`SubagentConfig`) — a side agent queries a wiki
   exactly as the lead does.
-- Beside the servers' tools go this app's own for what else they have, offered
-  only while a connected server has a use for them: `listmcpresources` and
-  `readmcpresource` (`docs/extensions/mcp-resources.md`). A server's skills join
-  the `skill` tool's listing (`docs/extensions/mcp-skills.md`).
+- Beside the servers' tools go this app's own for what else they have, each
+  pair offered only while a connected server has a use for it:
+  `listmcpresources` and `readmcpresource` (`docs/extensions/mcp-resources.md`),
+  `mcptaskoutput` and `mcptaskkill` (`docs/extensions/mcp-tasks.md`, never a
+  subagent's). A server's skills join the `skill` tool's listing
+  (`docs/extensions/mcp-skills.md`).
 - The `spawn` execute closure routes `llm::mcp::reaches_a_server(&call.name)` —
-  a server's tool, or one of those two — to `manager.run(call, &caller)` ahead of
-  the `RealToolExecutor` fallthrough (the `is_task_tool`/`is_skill_tool` slot).
-  The caller (`McpCaller`) is the agent it is for, the turn's cancel, and the
-  skills it has loaded.
+  a server's tool, or one of those four — to `manager.run(call, &caller)` ahead
+  of the `RealToolExecutor` fallthrough (the `is_task_tool`/`is_skill_tool`
+  slot). The caller (`McpCaller`) is the agent it is for, the turn's cancel, the
+  skills it has loaded, and where a server's word on a task goes.
 - The offered set can change mid-session (a server connects late, a
   reconnect, a `/mcp` disable): the boundary re-checks a fingerprint of the
   offered tools — each wire name beside a digest of its description and
@@ -1419,9 +1425,11 @@ survives a `/resume` with no extra record field). Inline it is deliberately
 quiet; Ctrl+O carries the full story:
 
 - **Running**: `● Calling {server}… (ctrl+o to expand)` — the blinking
-  grey bullet, the hint dim on the header — **and nothing else**. It used to
-  carry a `⎿ "{question}"` peek row; a fragment of one argument, wrapped at
-  the width, says what the header already said and costs the row.
+  grey bullet, the hint dim on the header — **and nothing else**, unless the
+  server runs the call as a task and says what it is doing
+  (`docs/extensions/mcp-tasks.md`). It used to carry a `⎿ "{question}"` peek
+  row; a fragment of one argument, wrapped at the width, says what the header
+  already said and costs the row.
 - **A batch**: when **every** queued call is MCP, the batch is one act and
   shows as one cell — `● Calling Deepwiki 2 times…`, `● Calling Deepwiki,
   Context7 4 times…` (`mcp::names::batch_label`: distinct servers in call
@@ -1563,7 +1571,7 @@ mid-turn (the strip stays above it). Pages:
    list has something in it. Resource templates are counted only of a server
    that lists no resources (`3 resource templates`), since they name nothing to
    read yet. A skill that can't be loaded counts, and its page says why it
-   can't.
+   can't. `tasks` has no number and stands last (`11 tools · tasks`).
 3. **Tools list** — `Tools for {server}` over numbered tool names. The
    **resources**, the **prompts** and the **skills** have the same two pages, a
    list and one of it, each described on its own page
@@ -1972,8 +1980,6 @@ allowlist), since the lead's reminder never reaches its fresh context.
   prompt are typed without the server's suggestions.
 - **Response caching.** `ttlMs` and `cacheScope` are let through and nothing is
   kept by them.
-- **Tasks.** A server that would go on with a call after its turn is never told
-  that it may, so it answers the call itself.
 - **CIMD client registration.** We are not a hosted client with an `https`
   client id; DCR, deprecated but retained, is our registration path.
 - **WebSocket.** The spec defines stdio and Streamable HTTP (and the legacy
@@ -2018,10 +2024,10 @@ default view's folding of the calls into the collapsed tool group is tested
 with the group (`docs/tools/tool-groups.md` *Testing*), and `smoke.sh` Phase 178
 drives it end to end: a stub provider's calls answered by a scripted stdio
 server, folded into one line, and the same turn under **Verbose output**,
-which keeps every call's own look. What a server offers beside its tools and
-what it asks of the user are tested as their own pages say (*Testing* in
-`docs/extensions/mcp-prompts.md`, `mcp-resources.md`, `mcp-skills.md` and
-`mcp-elicitation.md`). What
+which keeps every call's own look. What a server offers beside its tools, what
+it asks of the user and the calls it keeps as tasks are tested as their own pages
+say (*Testing* in `docs/extensions/mcp-prompts.md`, `mcp-resources.md`,
+`mcp-skills.md`, `mcp-elicitation.md` and `mcp-tasks.md`). What
 those can't prove — that a real server's tools, descriptions and parallel
 batches come out looking right — lives in **`tests/live_mcp.rs`**, `#[ignore]`d
 like every other live test:

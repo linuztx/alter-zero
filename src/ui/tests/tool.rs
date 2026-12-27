@@ -2370,6 +2370,36 @@ fn an_all_mcp_batch_collapses_the_strip_to_one_aggregated_cell() {
 }
 
 #[test]
+fn the_aggregated_cell_hangs_what_the_running_calls_server_says() {
+    // A server that keeps the call as a task (docs/extensions/mcp-tasks.md)
+    // says how far it is, on one `⎿` row, whatever it takes to say it.
+    let mut app = app_calling(&[
+        "deepwiki - ask_question (MCP)",
+        "deepwiki - read_wiki_structure (MCP)",
+    ]);
+    let rows = |app: &App, width: u16| -> Vec<String> {
+        let lines = mcp_batch_lines(app, Some(Duration::ZERO), width).expect("all-MCP batch");
+        lines.iter().map(|line| plain(line)).collect()
+    };
+    app.push_tool_screen("", "Reading\npage 3 of 12");
+    assert_eq!(
+        rows(&app, 120),
+        [
+            format!("● {MCP_CALLING_PREFIX}Deepwiki 2 times…{EXPAND_HINT}"),
+            "  ⎿  Reading page 3 of 12".to_string(),
+        ]
+    );
+    app.push_tool_screen("", &"Reading page 3 of 12 ".repeat(9));
+    let long = rows(&app, 40);
+    assert_eq!(long.len(), 2);
+    assert_eq!(long[1], "  ⎿  Reading page 3 of 12 Reading page…");
+    // What the first call came to is not what the next one's server says.
+    app.end_tool("{\"answer\":\"…\"}", true);
+    app.start_tool("deepwiki - read_wiki_structure (MCP)", "", None);
+    assert_eq!(rows(&app, 120).len(), 1);
+}
+
+#[test]
 fn the_aggregated_label_counts_the_whole_batch_not_what_is_left_of_it() {
     // The first of two parallel calls resolved: the strip still says `2
     // times` — the label describes the batch, not the remaining queue.

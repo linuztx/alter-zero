@@ -30,13 +30,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::agents::AgentStatus;
 use crate::app::{
-    AgentGroup, AgentGroupEntry, AgentNotice, BG_FINISHED_MAX, BackgroundShell, HistoryItem,
-    Message, Role, STATUS_VERBS, ShellEnd, ToolCall, ToolStatus, TurnSummary,
+    AgentGroup, AgentGroupEntry, AgentNotice, BG_FINISHED_MAX, BackgroundShell, BgKind,
+    HistoryItem, Message, Role, STATUS_VERBS, ShellEnd, ToolCall, ToolStatus, TurnSummary,
 };
 use crate::background::BgOrigin;
 use crate::checkpoint::Checkpoint;
 use crate::goal::Goal;
 use crate::llm::ModelSelection;
+use crate::llm::mcp::McpTaskTicket;
 
 /// The `session_meta` payload — the first line of every rollout file (codex's
 /// `SessionMeta`: identity plus enough context to label the session later).
@@ -242,6 +243,11 @@ enum ItemRecord {
     /// leaves. Skipped by [`parse_session`], and as an unknown record type
     /// by a build from before it.
     BackgroundShell(BackgroundShellRecord),
+    /// A call an MCP server went on with as a task when its turn did
+    /// (`docs/extensions/mcp-tasks.md`), so a resume can ask after it. Over,
+    /// it is a [`BackgroundShell`](Self::BackgroundShell) of the same id. Not
+    /// a [`HistoryItem`], and skipped as that one is.
+    McpTask(McpTaskTicket),
     /// A bounded prefix for the picker when a user message could exceed
     /// the head scan. Older readers skip it and read the full message.
     MessagePreview {
@@ -726,13 +732,19 @@ struct ToolRecord {
     via_toolcall: bool,
 }
 
-/// A [`BackgroundNotice`] on disk — a background shell's completion notice
-/// (`docs/tools/background.md`). Old builds skip the unknown record type (the
-/// forward-compatibility contract).
+/// A [`BackgroundNotice`] on disk — the completion notice of a background
+/// shell (`docs/tools/background.md`), or of a task an MCP server ran
+/// (`docs/extensions/mcp-tasks.md`). Old builds skip the unknown record type
+/// (the forward-compatibility contract).
 ///
 /// [`BackgroundNotice`]: crate::app::BackgroundNotice
 #[derive(Serialize, Deserialize)]
 struct BackgroundRecord {
+    /// A server's task ended, not a shell ([`BgKind`]). Left out for a
+    /// shell, whose record keeps its shape; a build that knows no tasks
+    /// takes one for a command that ended with the same code.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    mcp_task: bool,
     description: String,
     id: String,
     code: Option<i32>,
@@ -784,6 +796,9 @@ struct CheckpointRecord {
 #[derive(Serialize, Deserialize)]
 struct BackgroundShellRecord {
     id: String,
+    /// It was a task of an MCP server's, as in a [`BackgroundRecord`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    mcp_task: bool,
     command: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     description: Option<String>,
@@ -816,12 +831,22 @@ struct BackgroundShellRecord {
     screen: bool,
 }
 
+/// What a record is of, by its `mcp_task`.
+const fn recorded_kind(mcp_task: bool) -> BgKind {
+    if mcp_task {
+        BgKind::McpTask
+    } else {
+        BgKind::Shell
+    }
+}
+
 impl From<&BackgroundShell> for BackgroundShellRecord {
     fn from(shell: &BackgroundShell) -> Self {
         let origin = shell.origin.as_ref();
         let end = shell.ended;
         Self {
             id: shell.id.clone(),
+            mcp_task: shell.kind == BgKind::McpTask,
             command: shell.command.clone(),
             description: shell.description.clone(),
             from_model: shell.from_model,
@@ -843,6 +868,7 @@ impl BackgroundShellRecord {
         let origin = self.agent.zip(self.agent_type);
         let mut shell = BackgroundShell {
             id: self.id,
+            kind: recorded_kind(self.mcp_task),
             command: self.command,
             description: self.description,
             from_model: self.from_model,
@@ -1106,6 +1132,7 @@ fn item_record(item: &HistoryItem) -> ItemRecord {
             finished_at: summary.finished_at,
         }),
         HistoryItem::Background(notice) => ItemRecord::Background(BackgroundRecord {
+            mcp_task: notice.kind == BgKind::McpTask,
             description: notice.description.clone(),
             id: notice.id.clone(),
             code: notice.code,
@@ -1240,6 +1267,14 @@ pub fn checkpoint_line(checkpoint: &Checkpoint, stamp: &str) -> String {
 #[must_use]
 pub fn background_shell_line(shell: &BackgroundShell, stamp: &str) -> String {
     line(stamp, ItemRecord::BackgroundShell(shell.into()))
+}
+
+/// Serialize a call an MCP server goes on with as a task as a rollout line
+/// (`docs/sessions/rollout-records.md`), read back into [`Rollout::tasks`]
+/// while it isn't over.
+#[must_use]
+pub fn mcp_task_line(ticket: &McpTaskTicket, stamp: &str) -> String {
+    line(stamp, ItemRecord::McpTask(ticket.clone()))
 }
 
 /// Serialize one model request's usage as a rollout line
@@ -1393,6 +1428,10 @@ pub struct Rollout {
     /// the newest, as many as the ↓ manager lists
     /// ([`App::finished_shells`](crate::app::App::finished_shells)).
     pub shells: Vec<BackgroundShell>,
+    /// The tasks MCP servers go on with for the conversation, as far as the
+    /// file knows: those it has no end of, in file order, and no more than
+    /// of the shells, since each is asked after on a thread of its own.
+    pub tasks: Vec<McpTaskTicket>,
     /// The file's last line lost its newline (a torn write): the recorder
     /// terminates it before its first append, rather than gluing the next
     /// item onto it.
@@ -1412,6 +1451,7 @@ struct Records {
     title: Option<String>,
     goal: Option<Goal>,
     shells: VecDeque<BackgroundShell>,
+    tasks: VecDeque<McpTaskTicket>,
     /// Where the newest `thread_title` line starts, in bytes from the
     /// start of the read.
     title_start: Option<u64>,
@@ -1474,7 +1514,15 @@ impl Records {
                     if records.shells.len() == BG_FINISHED_MAX {
                         records.shells.pop_front();
                     }
-                    records.shells.push_back(shell.into_shell());
+                    let shell = shell.into_shell();
+                    records.tasks.retain(|task| task.id != shell.id);
+                    records.shells.push_back(shell);
+                }
+                Some(ItemRecord::McpTask(ticket)) => {
+                    if records.tasks.len() == BG_FINISHED_MAX {
+                        records.tasks.pop_front();
+                    }
+                    records.tasks.push_back(ticket);
                 }
                 Some(record) => push_history_item(&mut records.items, record),
                 None => {} // malformed or unknown-type line: skip, don't fail
@@ -1496,7 +1544,7 @@ impl Records {
 
 /// Read a rollout file back in **one pass**: its meta, history items,
 /// checkpoints, usage, model selection, title, goal, finished background
-/// shells and torn tail (`docs/sessions/resume.md`,
+/// shells, MCP servers' tasks and torn tail (`docs/sessions/resume.md`,
 /// `docs/performance/memory.md`) — what the `/resume` picker's load and
 /// `--resume` / `--continue` hand the conversation and the recorder. `reader`
 /// is read a line at a time, so the file is never held whole. `Ok(None)` when
@@ -1515,6 +1563,7 @@ pub fn parse_rollout(reader: impl BufRead) -> io::Result<Option<Rollout>> {
         title,
         goal,
         shells,
+        tasks,
         torn,
         ..
     } = records;
@@ -1528,6 +1577,7 @@ pub fn parse_rollout(reader: impl BufRead) -> io::Result<Option<Rollout>> {
         title_reach,
         goal,
         shells: shells.into(),
+        tasks: tasks.into(),
         torn,
     }))
 }
@@ -1867,6 +1917,7 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
             // Not persisted: a resumed session's shells are gone, so the
             // suffix must not claim they still run (docs/tools/background.md).
             shells: 0,
+            mcp_tasks: 0,
             tokens: summary.tokens,
             estimated: summary.estimated,
             cached: summary.cached,
@@ -1875,6 +1926,7 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
         })),
         ItemRecord::Background(notice) => {
             items.push(HistoryItem::Background(crate::app::BackgroundNotice {
+                kind: recorded_kind(notice.mcp_task),
                 stopper: notice.stopper(),
                 description: notice.description,
                 id: notice.id,
@@ -2005,6 +2057,7 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
         | ItemRecord::Goal(_)
         | ItemRecord::GoalCleared
         | ItemRecord::BackgroundShell(_)
+        | ItemRecord::McpTask(_)
         | ItemRecord::MessagePreview { .. } => {}
     }
 }
@@ -2943,6 +2996,7 @@ mod tests {
                 secs: 4,
                 timestamp: String::new(),
                 shells: 0,
+                mcp_tasks: 0,
                 tokens: 0,
                 estimated: 0,
                 cached: 0,
@@ -3560,6 +3614,7 @@ mod tests {
                 secs: 7,
                 timestamp: "03:22 PM".into(),
                 shells: 0,
+                mcp_tasks: 0,
                 tokens: 0,
                 estimated: 0,
                 cached: 0,
@@ -4001,6 +4056,7 @@ mod tests {
     #[test]
     fn a_background_notice_round_trips() {
         let notice = HistoryItem::Background(crate::app::BackgroundNotice {
+            kind: BgKind::Shell,
             description: "Ping x.com 200 times".into(),
             id: "bash_1".into(),
             code: Some(0),
@@ -4028,6 +4084,7 @@ mod tests {
         // The launcher label persists so a /resume still shows whose shell
         // it was (docs/agents/agent-tool.md).
         let notice = HistoryItem::Background(crate::app::BackgroundNotice {
+            kind: BgKind::Shell,
             description: "Count 1-100".into(),
             id: "b12345678".into(),
             code: Some(0),
@@ -4048,6 +4105,7 @@ mod tests {
     #[test]
     fn a_killed_signal_notice_round_trips_the_none_code() {
         let notice = HistoryItem::Background(crate::app::BackgroundNotice {
+            kind: BgKind::Shell,
             description: "sleep 100".into(),
             id: "bash_2".into(),
             code: None,
@@ -4072,6 +4130,7 @@ mod tests {
         // Both are in the note the model read, which a resumed conversation
         // repeats word for word.
         let notice = HistoryItem::Background(crate::app::BackgroundNotice {
+            kind: BgKind::Shell,
             description: "npm run dev".into(),
             id: "b1".into(),
             code: None,
@@ -4095,6 +4154,7 @@ mod tests {
         // A session that stopped to ask for input (docs/tools/bash-tools.md) keeps
         // saying so after a `/resume`; a completion's record stays as it was.
         let waiting = HistoryItem::Background(crate::app::BackgroundNotice {
+            kind: BgKind::Shell,
             description: "npm create vite".into(),
             id: "b1".into(),
             code: None,
@@ -4108,6 +4168,7 @@ mod tests {
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&waiting))).expect("parses");
         assert_eq!(parsed, vec![waiting]);
         let ended = HistoryItem::Background(crate::app::BackgroundNotice {
+            kind: BgKind::Shell,
             description: "sleep 1".into(),
             id: "b2".into(),
             code: Some(0),
@@ -4122,6 +4183,40 @@ mod tests {
     }
 
     #[test]
+    fn a_servers_tasks_notice_round_trips_and_a_shells_keeps_its_shape() {
+        // The end of a call an MCP server kept as a task
+        // (docs/extensions/mcp-tasks.md): the model goes on reading it as
+        // that. To a build that knows no tasks it is a command that ended.
+        let task = HistoryItem::Background(crate::app::BackgroundNotice {
+            kind: BgKind::McpTask,
+            description: "docs - render".into(),
+            id: "mvyo7tkbe".into(),
+            code: Some(1),
+            stopper: None,
+            output_tail: "No such page.".into(),
+            note: None,
+            origin: None,
+            waiting: false,
+            timestamp: String::new(),
+        });
+        let value: serde_json::Value =
+            serde_json::from_str(&item_line(&task, "t")).expect("valid JSON");
+        assert_eq!(value["type"], "background");
+        assert_eq!(value["payload"]["mcp_task"], true);
+        assert_eq!(value["payload"]["code"], 1);
+        let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&task))).expect("parses");
+        assert_eq!(parsed, vec![task.clone()]);
+        let HistoryItem::Background(notice) = task else {
+            unreachable!()
+        };
+        let shell = HistoryItem::Background(crate::app::BackgroundNotice {
+            kind: BgKind::Shell,
+            ..notice
+        });
+        assert!(!item_line(&shell, "t").contains("mcp_task"));
+    }
+
+    #[test]
     fn summary_shells_are_not_persisted() {
         // A resumed session's shells are gone — the parsed summary must not
         // claim they still run.
@@ -4130,6 +4225,7 @@ mod tests {
             secs: 22,
             timestamp: String::new(),
             shells: 3,
+            mcp_tasks: 0,
             tokens: 0,
             estimated: 0,
             cached: 0,
@@ -4155,6 +4251,7 @@ mod tests {
             secs: 9,
             timestamp: String::new(),
             shells: 0,
+            mcp_tasks: 0,
             tokens: 8_203,
             estimated: 0,
             cached: 8_063,
@@ -4174,6 +4271,7 @@ mod tests {
             secs: 8,
             timestamp: String::new(),
             shells: 0,
+            mcp_tasks: 0,
             tokens: 20_000,
             estimated: 4_300,
             cached: 8_000,
@@ -4193,6 +4291,7 @@ mod tests {
             secs: 3,
             timestamp: String::new(),
             shells: 0,
+            mcp_tasks: 0,
             tokens: 900,
             estimated: 0,
             cached: 0,
@@ -4229,6 +4328,7 @@ mod tests {
             secs: 3,
             timestamp: "11:14 PM".into(),
             shells: 0,
+            mcp_tasks: 0,
             tokens: 0,
             estimated: 0,
             cached: 0,
@@ -4248,6 +4348,7 @@ mod tests {
             secs: 3,
             timestamp: String::new(),
             shells: 0,
+            mcp_tasks: 0,
             tokens: 0,
             estimated: 0,
             cached: 0,
@@ -4690,6 +4791,7 @@ mod tests {
     fn finished_shell() -> BackgroundShell {
         BackgroundShell {
             id: "bvyo7tkbe".into(),
+            kind: BgKind::Shell,
             command: "cargo test --lib \\\n  -- \"parser\"".into(),
             description: Some("Run the parser's tests".into()),
             from_model: true,
@@ -4758,6 +4860,90 @@ mod tests {
         assert_eq!(keys, ["command", "duration_ms", "id", "killed"]);
         let text = format!("{}{line}\n", file_of(&[]));
         assert_eq!(shells_in(&text), [stopped]);
+    }
+
+    #[test]
+    fn a_finished_task_round_trips_as_one() {
+        let task = BackgroundShell {
+            kind: BgKind::McpTask,
+            command: "docs - render".into(),
+            ..finished_shell()
+        };
+        let line = background_shell_line(&task, "t");
+        let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
+        assert_eq!(value["payload"]["mcp_task"], true);
+        let text = format!("{}{line}\n", file_of(&[]));
+        assert_eq!(shells_in(&text), [task]);
+        assert!(!background_shell_line(&finished_shell(), "t").contains("mcp_task"));
+    }
+
+    // ===== the tasks MCP servers go on with (docs/extensions/mcp-tasks.md) =====
+
+    fn ticket(id: &str) -> McpTaskTicket {
+        McpTaskTicket {
+            id: id.into(),
+            server: "docs".into(),
+            tool: "render".into(),
+            task: "t-1".into(),
+            connection: "sha256:ab".into(),
+            started_at: 1_700_000_000,
+        }
+    }
+
+    fn tasks_in(text: &str) -> Vec<McpTaskTicket> {
+        parse_rollout(text.as_bytes())
+            .expect("read")
+            .expect("a rollout")
+            .tasks
+    }
+
+    #[test]
+    fn a_servers_task_is_on_file_until_it_is_over() {
+        let line = mcp_task_line(&ticket("m1"), "t9");
+        let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
+        assert_eq!(value["type"], "mcp_task");
+        assert_eq!(value["timestamp"], "t9");
+        assert_eq!(
+            value["payload"],
+            serde_json::json!({
+                "id": "m1",
+                "server": "docs",
+                "tool": "render",
+                "task": "t-1",
+                "connection": "sha256:ab",
+                "started_at": 1_700_000_000
+            })
+        );
+        let mut text = file_of(&[message(Role::User, "hi")]);
+        for id in ["m1", "m2"] {
+            text.push_str(&mcp_task_line(&ticket(id), "t"));
+            text.push('\n');
+        }
+        assert_eq!(tasks_in(&text), [ticket("m1"), ticket("m2")]);
+        let over = BackgroundShell {
+            id: "m1".into(),
+            kind: BgKind::McpTask,
+            ..finished_shell()
+        };
+        text.push_str(&background_shell_line(&over, "t"));
+        text.push('\n');
+        assert_eq!(tasks_in(&text), [ticket("m2")]);
+        // No part of what was said, and nothing an older build trips on.
+        let (_, items) = parse_session(&text).expect("parses");
+        assert_eq!(items, [message(Role::User, "hi")]);
+    }
+
+    #[test]
+    fn a_rollout_brings_back_only_so_many_tasks() {
+        // Each is asked after on a thread of its own.
+        let mut text = file_of(&[]);
+        for i in 0..70 {
+            text.push_str(&mcp_task_line(&ticket(&format!("m{i}")), "t"));
+            text.push('\n');
+        }
+        let ids: Vec<String> = tasks_in(&text).into_iter().map(|task| task.id).collect();
+        let newest: Vec<String> = (6..70).map(|i| format!("m{i}")).collect();
+        assert_eq!(ids, newest, "the newest, in file order");
     }
 
     #[test]
@@ -4981,6 +5167,7 @@ mod tests {
             recap(Some("Run the whole suite.")),
             recap(None),
             HistoryItem::Background(crate::app::BackgroundNotice {
+                kind: BgKind::Shell,
                 description: "Ping x.com 200 times".into(),
                 id: "bash_1".into(),
                 code: None,

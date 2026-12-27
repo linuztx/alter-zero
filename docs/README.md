@@ -89,7 +89,7 @@ For a whole area:
 | `src/ask.rs`, `src/tasks.rs`, `src/scratchpad.rs` | [tools/ask](tools/ask.md), [tools/task-tools](tools/task-tools.md), [tools/scratchpad](tools/scratchpad.md) |
 | `src/agents.rs`, `src/subagents.rs`, `src/llm/subagent.rs`, `src/llm/agent_tools.rs` | [agents/](agents/) |
 | `src/hooks/`, `src/llm/hooks.rs` | [extensions/hooks](extensions/hooks.md), [extensions/hooks-menu](extensions/hooks-menu.md) |
-| `src/mcp/`, `src/llm/mcp/` | [extensions/mcp](extensions/mcp.md), [extensions/mcp-prompts](extensions/mcp-prompts.md), [extensions/mcp-resources](extensions/mcp-resources.md), [extensions/mcp-skills](extensions/mcp-skills.md), [extensions/mcp-elicitation](extensions/mcp-elicitation.md), [cli/mcp-cli](cli/mcp-cli.md) |
+| `src/mcp/`, `src/llm/mcp/` | [extensions/mcp](extensions/mcp.md), [extensions/mcp-prompts](extensions/mcp-prompts.md), [extensions/mcp-resources](extensions/mcp-resources.md), [extensions/mcp-skills](extensions/mcp-skills.md), [extensions/mcp-tasks](extensions/mcp-tasks.md), [extensions/mcp-elicitation](extensions/mcp-elicitation.md), [cli/mcp-cli](cli/mcp-cli.md) |
 | `src/skills.rs`, `src/llm/skill.rs`, `src/llm/skill/`, `src/frontmatter.rs` | [extensions/skills](extensions/skills.md), [extensions/mcp-skills](extensions/mcp-skills.md) (`run`), [input/slash-skills](input/slash-skills.md) |
 | `src/plugins/` | [extensions/plugins](extensions/plugins.md), [config/agents-dir](config/agents-dir.md) |
 | `src/builtins.rs`, `prompts/skills/`, `prompts/agents/`, `prompts/shipped.sha256` | [extensions/builtin-updates](extensions/builtin-updates.md), [extensions/skills](extensions/skills.md), [agents/subagents](agents/subagents.md) |
@@ -171,7 +171,7 @@ For a whole area:
 | Ctrl+O | [rendering/transcript-navigation](rendering/transcript-navigation.md), [rendering/tool-view-performance](rendering/tool-view-performance.md) |
 | Ctrl+D | [context/context](context/context.md) |
 | Ctrl+T | [llm/reasoning](llm/reasoning.md) |
-| Ctrl+B, ↓ to the shells | [tools/background](tools/background.md) |
+| Ctrl+B, ↓ to the shells and the MCP tasks | [tools/background](tools/background.md), [extensions/mcp-tasks](extensions/mcp-tasks.md) |
 | Shift+Tab | [tools/permissions](tools/permissions.md) |
 | `r`, `f`, `n`, Esc, `q` on *This conversation is open in another app* | [sessions/session-lock](sessions/session-lock.md) |
 | Ctrl+O, Ctrl+E, Ctrl+A, Ctrl+T, Ctrl+P, Ctrl+N in the `/resume` picker | [sessions/resume](sessions/resume.md) |
@@ -270,6 +270,7 @@ message — is the page of that name below.
 | [mcp-prompts](extensions/mcp-prompts.md) | extensions |
 | [mcp-resources](extensions/mcp-resources.md) | extensions |
 | [mcp-skills](extensions/mcp-skills.md) | extensions |
+| [mcp-tasks](extensions/mcp-tasks.md) | extensions |
 | [memory](performance/memory.md) | performance |
 | [meta](providers/meta.md) | providers |
 | [model-cache](llm/model-cache.md) | llm |

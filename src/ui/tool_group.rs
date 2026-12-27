@@ -39,9 +39,9 @@ use std::ops::Range;
 use super::theme::*;
 use super::tool::{
     answer_rows, bullet_span, cut_row, cut_rows, display_command, header_cut, is_command_tool,
-    result_row, running_line_count,
+    result_row, running_line_count, server_says,
 };
-use super::wrap::{cols, wrap_output};
+use super::wrap::{cols, ellipsize, wrap_output};
 use super::*;
 use crate::app::{
     EditLines, GroupCounts, GroupHintItem, GroupKind, ToolDraft, group_counts, group_kind,
@@ -569,7 +569,7 @@ pub(super) fn live_group_lines(
             // A listing that has found nothing yet has nothing to say.
             HintText::Command { text, .. } if text.is_empty() => {}
             HintText::Command { prompt, text } => {
-                let tail = hint_tail(app, item, with_queue);
+                let tail = hint_tail(app, item, with_queue, room.saturating_sub(cols(prompt)));
                 lines.extend(command_hint_rows(prompt, &text, tail.as_deref(), room));
             }
         }
@@ -585,7 +585,11 @@ pub(super) fn live_group_lines(
 /// how it ended when that is not plainly done ([`outcome_tail`]). Only the
 /// running call's own value wears the clock: a row still showing an earlier
 /// call never borrows the clock of the one behind it.
-fn hint_tail(app: &App, shown: GroupHintItem<'_>, with_queue: bool) -> Option<String> {
+///
+/// An MCP call prints no lines to count, but its server may say what it is
+/// doing ([`server_says`]): ` (12s · Rendering page 3 of 12)`, cut to
+/// [`TOOL_GROUP_SAYS_COLS`] and to the `room` a row has.
+fn hint_tail(app: &App, shown: GroupHintItem<'_>, with_queue: bool, room: usize) -> Option<String> {
     let GroupHintItem::Call(shown) = shown else {
         return None;
     };
@@ -602,14 +606,24 @@ fn hint_tail(app: &App, shown: GroupHintItem<'_>, with_queue: bool) -> Option<St
         .front()
         .filter(|front| with_queue && std::ptr::eq(*front, shown))
         .filter(|front| mcp || is_command_tool(front))?;
-    let elapsed = app
+    let time = app
         .command_elapsed()
-        .filter(|elapsed| *elapsed >= TOOL_GROUP_CLOCK_DELAY)?;
-    let time = crate::app::format_elapsed(elapsed.as_secs());
-    // An MCP call streams nothing, so its clock counts no lines.
+        .filter(|elapsed| *elapsed >= TOOL_GROUP_CLOCK_DELAY)
+        .map(|elapsed| crate::app::format_elapsed(elapsed.as_secs()));
     if mcp {
-        return Some(format!(" ({time})"));
+        let clock = time.map_or_else(String::new, |time| format!("{time}{TOOL_CLOCK_SEPARATOR}"));
+        let room = room.saturating_sub(cols(&clock) + "()".len());
+        let says = server_says(running)
+            .map(|says| ellipsize(&says, room.min(TOOL_GROUP_SAYS_COLS)))
+            .filter(|_| room > 0);
+        return match says {
+            Some(says) => Some(format!(" ({clock}{says})")),
+            None => clock
+                .strip_suffix(TOOL_CLOCK_SEPARATOR)
+                .map(|time| format!(" ({time})")),
+        };
     }
+    let time = time?;
     Some(match running_line_count(running, app.live_tail()) {
         0 => format!(" ({time})"),
         1 => format!(" ({time}{TOOL_CLOCK_SEPARATOR}1 line)"),

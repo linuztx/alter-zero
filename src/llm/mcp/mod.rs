@@ -22,12 +22,15 @@ pub use self::client::{
 pub use self::files::write_config_file;
 #[cfg(test)]
 pub(crate) use self::manager::{
-    Answer, Requests, Shelf, resource_specs, seen, spawn_server, stdio_entry,
+    Answer, JOB_CALL, Requests, Shelf, board, completed, resource_specs, seen, spawn_server,
+    stdio_entry, working,
 };
 pub use self::manager::{
     DEFAULT_STARTUP_TIMEOUT, DEFAULT_TOOL_TIMEOUT, LIST_RESOURCES_DISPLAY, LIST_RESOURCES_TOOL,
-    McpCaller, McpEvent, McpHold, McpManager, McpSources, PromptError, READ_RESOURCE_DISPLAY,
-    READ_RESOURCE_TOOL, is_resource_tool, reaches_a_server,
+    McpCaller, McpEvent, McpHold, McpManager, McpSources, McpTaskEnd, McpTaskOutcome, McpTaskStart,
+    McpTaskTicket, PromptError, READ_RESOURCE_DISPLAY, READ_RESOURCE_TOOL, TASK_KILL_DISPLAY,
+    TASK_KILL_TOOL, TASK_OUTPUT_DISPLAY, TASK_OUTPUT_TOOL, called_task, is_mcp_task_tool,
+    is_resource_tool, reaches_a_server, task_wait_ms,
 };
 pub use self::oauth::{
     AUTH_FLOW_TIMEOUT, AuthError, AuthProgress, AuthServerMeta, ClientChange, ClientIdentity,

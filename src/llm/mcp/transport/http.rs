@@ -367,6 +367,7 @@ impl HttpTransport {
         let named = match method {
             "tools/call" | "prompts/get" => "name",
             "resources/read" => "uri",
+            "tasks/get" | "tasks/update" | "tasks/cancel" => "taskId",
             _ => return headers,
         };
         if let Some(name) = params.get(named).and_then(Value::as_str) {

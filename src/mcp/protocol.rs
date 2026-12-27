@@ -34,6 +34,10 @@ pub const SUPPORTED_VERSIONS: [&str; 5] = [
     "2024-11-05",
 ];
 
+/// The Tasks extension: a tool call that runs on as a job of the server's,
+/// asked after with `tasks/get` (`docs/extensions/mcp-tasks.md`).
+pub const TASKS_EXTENSION: &str = "io.modelcontextprotocol/tasks";
+
 /// The Skills extension: `SKILL.md`s a server offers beside its tools
 /// (`docs/extensions/mcp-skills.md`).
 pub const SKILLS_EXTENSION: &str = "io.modelcontextprotocol/skills";
@@ -259,9 +263,10 @@ pub fn server_response(id: &Value, answer: Result<Value, RpcError>) -> Value {
 /// Why a result can't be read as an ordinary one — `None` for an absent
 /// `resultType` (an earlier-revision server; "MUST treat … as complete") and
 /// for `"complete"`. Anything else is "considered invalid" (2026-07-28), so a
-/// task handle or a value from a revision to come never passes for an empty
-/// success. `input_required`, the one other value this client reads, is read
-/// before this is asked ([`input_required`]).
+/// value from a revision to come never passes for an empty success. The two
+/// others this client reads are read before this is asked: `input_required`
+/// ([`input_required`]) and a tool call's `task`
+/// ([`created_task`](super::created_task)).
 #[must_use]
 pub fn result_type_problem(result: &Value) -> Option<String> {
     match result.get("resultType") {
@@ -346,9 +351,9 @@ pub fn unanswered_input(result: &Value) -> Option<String> {
     ))
 }
 
-/// The `inputRequests` map of an `input_required` result, in the server's
-/// order.
-fn input_requests(result: &Value) -> Vec<InputRequest> {
+/// The `inputRequests` map of an `input_required` result or of a task that
+/// waits for input, in the server's order.
+pub(super) fn input_requests(result: &Value) -> Vec<InputRequest> {
     result
         .get("inputRequests")
         .and_then(Value::as_object)
@@ -411,15 +416,19 @@ pub fn user_agent() -> String {
 /// - `elicitation`: it asks the user what a server wants to know, on a form
 ///   or by a link (`docs/extensions/mcp-elicitation.md`). Both modes are
 ///   named, since an empty object means forms alone.
-/// - `extensions`: the one it speaks, [`SKILLS_EXTENSION`]. A server may use
-///   an extension only with a client that named it.
+/// - `extensions`: the ones it speaks, [`TASKS_EXTENSION`] and
+///   [`SKILLS_EXTENSION`]. A server may use an extension only with a client
+///   that named it.
 ///
 /// Nothing else: no `sampling`, no `roots`.
 #[must_use]
 pub fn client_capabilities() -> Value {
     json!({
         "elicitation": {"form": {}, "url": {}},
-        "extensions": {SKILLS_EXTENSION: {}},
+        "extensions": {
+            SKILLS_EXTENSION: {},
+            TASKS_EXTENSION: {},
+        },
     })
 }
 
@@ -513,6 +522,7 @@ fn declared(result: &Value) -> ServerIdentity {
         tools_list_changed: promises_changes(result, "tools"),
         prompts_list_changed: promises_changes(result, "prompts"),
         resources_list_changed: promises_changes(result, "resources"),
+        tasks: extension(result, TASKS_EXTENSION).is_some(),
         skills: skills.is_some(),
         skill_directories: skills
             .and_then(|settings| settings.get("directoryRead"))
@@ -609,6 +619,9 @@ pub struct ServerIdentity {
     /// their templates (`docs/extensions/mcp-resources.md`). Skills are
     /// served as resources and have no notification of their own.
     pub resources_list_changed: bool,
+    /// The server speaks [`TASKS_EXTENSION`]: any of its tool calls may come
+    /// back as a job.
+    pub tasks: bool,
     /// The server speaks [`SKILLS_EXTENSION`]: it may have skills to list.
     pub skills: bool,
     /// That extension's `directoryRead`: `resources/directory/read` lists
@@ -1842,21 +1855,20 @@ mod tests {
             }}),
             PROTOCOL_VERSION,
         );
-        assert!(vercel.skills && vercel.skill_directories);
-        let bare = parse_initialize(&json!({"capabilities": {
-            "extensions": {"io.modelcontextprotocol/skills": {}}
+        assert!(vercel.skills && vercel.skill_directories && !vercel.tasks);
+        let tasks = parse_initialize(&json!({"capabilities": {
+            "extensions": {"io.modelcontextprotocol/tasks": {}, "com.example/other": {}}
         }}));
-        assert!(bare.skills && !bare.skill_directories);
+        assert!(tasks.tasks && !tasks.skills && !tasks.skill_directories);
         // Supabase names none, and a malformed declaration is none.
         for capabilities in [
             json!({"tools": {}}),
             json!({"extensions": null}),
-            json!({"extensions": ["io.modelcontextprotocol/skills"]}),
-            json!({"extensions": {"io.modelcontextprotocol/skills": null}}),
-            json!({"extensions": {"com.example/other": {}}}),
+            json!({"extensions": ["io.modelcontextprotocol/tasks"]}),
+            json!({"extensions": {"io.modelcontextprotocol/tasks": null}}),
         ] {
             let identity = parse_initialize(&json!({"capabilities": capabilities}));
-            assert!(!identity.skills, "{identity:?}");
+            assert!(!identity.tasks && !identity.skills, "{identity:?}");
         }
     }
 
@@ -2061,14 +2073,17 @@ mod tests {
     }
 
     /// The two things a server may ask of this client, form and link, and the
-    /// extension it speaks: an elicitation capability with no modes named
-    /// would mean forms alone, and an extension not named is one a server
-    /// MUST NOT use.
+    /// two extensions it speaks: an elicitation capability with no modes
+    /// named would mean forms alone, and an extension not named is one a
+    /// server MUST NOT use.
     #[test]
-    fn the_client_declares_elicitation_and_skills_in_both_eras() {
+    fn the_client_declares_elicitation_tasks_and_skills_in_both_eras() {
         let declared = json!({
             "elicitation": {"form": {}, "url": {}},
-            "extensions": {"io.modelcontextprotocol/skills": {}}
+            "extensions": {
+                "io.modelcontextprotocol/skills": {},
+                "io.modelcontextprotocol/tasks": {}
+            }
         });
         assert_eq!(client_capabilities(), declared);
         assert_eq!(

@@ -267,6 +267,12 @@ from coming, since the server decides to ask. It is put away at once, `cancel` i
 the protocol's words, and the model reads `The server asked “Which city?”, and
 nobody can answer in this run` with whatever the server made of that.
 
+A call an MCP server keeps as a **task** (`docs/extensions/mcp-tasks.md`) is waited
+for where it was made, however long it takes. The run ends with its turn, so an
+end that comes later would reach nobody. Tasks that a continued conversation
+left open are none of this run's: they are neither asked after nor stopped, and
+the session that takes the conversation up in the terminal goes on with them.
+
 ### Permissions: nothing is asked
 
 The gate is the same, and so is everything that answers before a prompt —

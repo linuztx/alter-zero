@@ -64,6 +64,7 @@ fn main() {
             println!("server       : {} {}", identity.name, identity.version);
             println!("protocol     : {}", identity.protocol_version);
             println!("capabilities : {}", identity.capabilities.join(", "));
+            println!("tasks        : {}", identity.tasks);
             println!("tools        : {}", connection.tools.len());
             for tool in &connection.tools {
                 println!("  · {}", tool.name);

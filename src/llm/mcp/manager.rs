@@ -13,6 +13,7 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::background::BackgroundRegistry;
 use crate::mcp::{
     CallOutcome, ExcludedTool, HeldSkill, McpScope, McpServerConfig, McpServerEntry,
     McpServerSnapshot, McpServerStatus, McpSkill, McpToolInfo, ServerIdentity, parse_call_result,
@@ -34,10 +35,14 @@ mod prompts;
 mod requests;
 mod resources;
 mod skills;
+mod task_tools;
+mod tasks;
 
 use self::catalogs::{Catalog, Offers};
 #[cfg(test)]
-pub(crate) use self::fixture::{Answer, Requests, Shelf, seen, spawn_server};
+pub(crate) use self::fixture::{
+    Answer, JOB_CALL, Requests, Shelf, board, completed, seen, spawn_server, working,
+};
 pub use self::prompts::PromptError;
 use self::requests::{Asker, Unanswered};
 #[cfg(test)]
@@ -46,12 +51,18 @@ pub use self::resources::{
     LIST_RESOURCES_DISPLAY, LIST_RESOURCES_TOOL, READ_RESOURCE_DISPLAY, READ_RESOURCE_TOOL,
     is_resource_tool,
 };
+pub use self::task_tools::{
+    TASK_KILL_DISPLAY, TASK_KILL_TOOL, TASK_OUTPUT_DISPLAY, TASK_OUTPUT_TOOL, called_task,
+    is_mcp_task_tool, task_wait_ms,
+};
+use self::tasks::Tasks;
+pub use self::tasks::{McpTaskEnd, McpTaskOutcome, McpTaskStart, McpTaskTicket};
 
 /// Does a call to the tool `name` go to the servers: to a tool of theirs, or
-/// one of this app's own for what else they offer?
+/// one of this app's own for what else they offer and what they are doing?
 #[must_use]
 pub fn reaches_a_server(name: &str) -> bool {
-    crate::mcp::is_mcp_tool(name) || is_resource_tool(name)
+    crate::mcp::is_mcp_tool(name) || is_resource_tool(name) || is_mcp_task_tool(name)
 }
 
 /// What the manager reports on the loop's MCP channel.
@@ -100,6 +111,13 @@ pub enum McpEvent {
     Withdrawn(u64),
     /// A legacy server says the user is done with the page it calls `page`.
     PageDone { server: String, page: String },
+    /// A call goes on without the turn that made it: its server keeps it as
+    /// a task (`docs/extensions/mcp-tasks.md`).
+    TaskStarted(McpTaskStart),
+    /// What a server says one of those is doing now.
+    TaskNews { id: String, message: String },
+    /// One of those is over.
+    TaskEnded { id: String, end: McpTaskEnd },
 }
 
 /// Why the session is holding a project server back
@@ -490,16 +508,25 @@ pub struct McpCaller<'a> {
     /// The servers' skills whose text is in the conversation: whose files a
     /// read may be of, and who may be the one asking for it.
     pub skills: &'a [HeldSkill],
+    /// Where a call that takes long goes on without the turn, for a turn
+    /// that can hear of it later.
+    pub background: Option<&'a BackgroundRegistry>,
+    /// Told what a server says it is doing while a task of its is waited
+    /// for: the running cell's live row.
+    pub progress: Option<&'a dyn Fn(&str)>,
 }
 
 impl<'a> McpCaller<'a> {
-    /// One with none of the servers' skills loaded.
+    /// One with none of the servers' skills loaded, no background to leave
+    /// a call in and nobody watching it.
     #[must_use]
     pub const fn new(agent: Option<&'a str>, cancel: &'a CancelToken) -> Self {
         Self {
             agent,
             cancel,
             skills: &[],
+            background: None,
+            progress: None,
         }
     }
 }
@@ -509,6 +536,9 @@ impl<'a> McpCaller<'a> {
 pub struct McpManager {
     inner: Arc<Mutex<Inner>>,
     events: UnboundedSender<McpEvent>,
+    /// The calls the servers keep as tasks. Their lock is never held while
+    /// the servers' own is taken.
+    tasks: Tasks,
     /// The user's secrets, taken out again of what a server says that is not
     /// a call's result ([`with_secrets`](McpManager::with_secrets)).
     secrets: SecretRegistry,
@@ -573,6 +603,7 @@ impl McpManager {
                 loaded_skills: Vec::new(),
             })),
             events,
+            tasks: Tasks::default(),
             secrets: SecretRegistry::default(),
         }
     }
@@ -1594,6 +1625,8 @@ impl McpManager {
     pub fn run(&self, call: &ToolCallRequest, caller: &McpCaller<'_>) -> ToolOutcome {
         if is_resource_tool(&call.name) {
             self.run_resource_tool(call, caller)
+        } else if is_mcp_task_tool(&call.name) {
+            self.run_task_tool(call, caller)
         } else {
             self.call_tool(call, caller)
         }
@@ -1626,6 +1659,9 @@ impl McpManager {
         // come and go with them ([`McpManager::own_specs`]).
         if self.has_resources() {
             names.push("resources".to_string());
+        }
+        if self.has_tasks() {
+            names.push("tasks".to_string());
         }
         names
     }
@@ -1665,7 +1701,11 @@ impl McpManager {
             self.call_once(route, params, caller.cancel)
         });
         let outcome = match result {
-            Ok(result) => call_result(parse_call_result(&result)),
+            Ok(result) => match crate::mcp::created_task(&result) {
+                Some(Ok(task)) => self.keep(&server, &tool, task, caller),
+                Some(Err(problem)) => ToolOutcome::error(problem),
+                None => call_result(parse_call_result(&result)),
+            },
             Err(unanswered) => ToolOutcome::error(unanswered.for_model(&server, "MCP tool call")),
         };
         asker.told(outcome)
@@ -1717,7 +1757,12 @@ impl McpManager {
     /// `SIGKILL`, its whole process group with it — all of them at once and
     /// inside one bound (`QUIT_GRACE` per step), so a quit waits for a well-behaved
     /// server and never for a stuck one.
+    ///
+    /// The tasks the servers keep go on: they are theirs, and nobody asked
+    /// for them to stop. Those somebody did ask it for are told so first.
     pub fn shutdown(&self) {
+        self.tasks.let_go();
+        self.tasks.say_goodbyes();
         let transports: Vec<Arc<Transport>> = {
             let mut inner = self.lock();
             if let Some(flow) = inner.auth_flow.take() {

@@ -1606,6 +1606,32 @@ fn the_model_row_counts_only_the_shells_that_run() {
 }
 
 #[test]
+fn the_model_row_counts_the_servers_tasks_beside_the_shells() {
+    // A call an MCP server keeps as a task runs in the background too
+    // (docs/extensions/mcp-tasks.md), and ↓ leads to it the same way.
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let mut app = App::new();
+    app.set_session_info("kimi-k2", "~/repo");
+    let row = |app: &App| plain(&footer_model_line(app, 80));
+    app.mcp_task_started("m1", "docs - render", None);
+    assert_eq!(row(&app), "  ◆ kimi-k2 · 1 MCP task");
+    app.mcp_task_started("m2", "docs - index", None);
+    assert_eq!(row(&app), "  ◆ kimi-k2 · 2 MCP tasks");
+    app.bg_started("bash_1", "npm run dev", None, true, None);
+    assert_eq!(row(&app), "  ◆ kimi-k2 · 1 shell · 2 MCP tasks");
+    // One indicator for one list: ↓ lights all of it.
+    app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    assert!(app.background_focused());
+    let lit: String = footer_model_line(&app, 80)
+        .spans
+        .iter()
+        .filter(|span| span.style.bg == Some(footer_focus_bg()))
+        .map(|span| span.content.as_ref())
+        .collect();
+    assert_eq!(lit, "1 shell · 2 MCP tasks");
+}
+
+#[test]
 fn the_focused_footer_shell_count_lights_up_on_cyan() {
     let mut app = App::new();
     app.set_session_info("kimi-k2", "~/repo");

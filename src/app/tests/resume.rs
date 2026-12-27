@@ -962,6 +962,7 @@ fn finished_summary(finished_at: Option<i64>, timestamp: &str) -> HistoryItem {
         secs: 3,
         timestamp: timestamp.to_string(),
         shells: 0,
+        mcp_tasks: 0,
         tokens: 0,
         estimated: 0,
         cached: 0,

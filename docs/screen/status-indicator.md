@@ -243,7 +243,8 @@ transcript, where it reads as it does inline:
 - `ui::summary_lines` renders a dim `"{verb} for {elapsed}"` behind its mark
   (the seconds humanized by `format_elapsed` — `✻ Hatched for 20s`,
   `✻ Percolated for 1m 30s`), then when the turn finished (*The finish time*
-  below), then the receipt's tokens and still-running shells.
+  below), then the receipt's tokens and what is still running, the shells and
+  the MCP tasks (`2 shells and 1 MCP task still running`).
 - `App::end_turn(elapsed_secs)` (called by the loop on `StreamDone`) pushes it and
   returns it for the loop to commit to scrollback. On `StreamDone` the loop
   reseats the viewport to the idle box height first (the strip is gone) — same

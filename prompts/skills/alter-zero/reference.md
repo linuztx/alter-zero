@@ -34,6 +34,7 @@ with. For more than a line about one, read the guide `SKILL.md` names.
 | `/skills` | Browse skills and turn each one on or off |
 | `/mcp` | Manage MCP servers |
 | `/server:prompt` | Run a connected MCP server's prompt. Its arguments follow the name, in order or as `name=value` |
+| `/server:skill` | Run a connected MCP server's skill |
 | `/plugins` | Browse, install and manage plugins and marketplaces |
 | `/donate` | Support the project with a crypto donation |
 | `/sponsor` | Sponsor the developer or get in touch |
@@ -42,8 +43,8 @@ with. For more than a line about one, read the guide `SKILL.md` names.
 | `/quit` | Exit |
 
 `/<name>` at the start of a message runs the skill of that name. Anywhere in
-one, `$<name>` mentions a skill and `@` picks a file. A line that starts with
-`!` runs a shell command.
+one, `$<name>` mentions a skill and `@` picks a file or an MCP server's
+resource. A line that starts with `!` runs a shell command.
 
 ## Keys
 
@@ -62,7 +63,7 @@ one, `$<name>` mentions a skill and `@` picks a file. A line that starts with
 | Ctrl+T | Cycle the thinking level |
 | Shift+Tab | Cycle the permission mode |
 | Ctrl+B | Move a running command or agent to the background |
-| ↓ in an empty composer | Manage background shells and agents |
+| ↓ in an empty composer | Manage background shells, MCP servers' long jobs and agents |
 | Ctrl+V | Paste an image |
 | ? in an empty composer | List the shortcuts |
 | Ctrl+C | Clear the draft; in an empty composer, interrupt a running goal, or quit |
@@ -80,7 +81,9 @@ order, and `--permission-mode` sets one for a run.
 | `master` | Run | Run | Run |
 
 Reading a file never asks. A command or tool allowed with a "don't ask
-again" rule runs without asking in every mode.
+again" rule runs without asking in every mode. The agent asks before it loads
+an MCP server's skill in every mode but `master`; one the user starts loads
+without asking.
 
 ## Command line
 

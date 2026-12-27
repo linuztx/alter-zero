@@ -34,6 +34,10 @@
 //! - **So do its finished background shells.** Each is appended once, as it
 //!   ends, and a rewrite keeps those still listed, a backtrack's included: a
 //!   shell ran whatever is rewound (`docs/tools/background.md`).
+//! - **And the tasks MCP servers go on with for it.** Each is appended as it
+//!   begins, so that even a crash leaves the next resume something to ask
+//!   after, and is over once it is listed with the finished shells
+//!   (`docs/extensions/mcp-tasks.md`).
 
 use std::borrow::{Borrow, Cow};
 use std::collections::VecDeque;
@@ -44,6 +48,7 @@ use alter_zero::app::{BackgroundShell, HistoryItem};
 use alter_zero::checkpoint;
 use alter_zero::goal::Goal;
 use alter_zero::llm::ModelSelection;
+use alter_zero::llm::mcp::McpTaskTicket;
 use alter_zero::session::{self, RequestUsage, SessionMeta};
 
 use super::host::{session_id, utc_stamp};
@@ -115,6 +120,12 @@ pub(crate) struct SessionRecorder {
     /// How many of [`shells`](Self::shells), from the newest, are not on disk
     /// yet.
     shells_pending: usize,
+    /// The tasks MCP servers go on with for this conversation
+    /// (`docs/extensions/mcp-tasks.md`), in the order they began: what the
+    /// file has an `mcp_task` line for and no end of, held like the shells.
+    tasks: Vec<McpTaskTicket>,
+    /// How many of [`tasks`](Self::tasks) are already on disk.
+    tasks_written: usize,
     /// The meta context of a *new* session file: the cwd once at startup, the
     /// model name as of the last [`set_model`](Self::set_model).
     cwd: String,
@@ -211,6 +222,8 @@ impl SessionRecorder {
             usage_written: 0,
             shells: VecDeque::new(),
             shells_pending: 0,
+            tasks: Vec::new(),
+            tasks_written: 0,
             cwd: cwd.display().to_string(),
             model: model.to_string(),
             selection,
@@ -296,7 +309,8 @@ impl SessionRecorder {
     /// (`docs/tools/background.md`), handed over before every sync: the next
     /// [`sync`](Self::sync) appends those that ended since the last. Just a
     /// comparison when none has. With recording disabled nothing is held, as
-    /// for a request's usage ([`record_usage`](Self::record_usage)).
+    /// for a request's usage ([`record_usage`](Self::record_usage)). Among
+    /// them are the tasks that are over ([`open_task`](Self::open_task)).
     pub(crate) fn set_shells(&mut self, listed: &VecDeque<BackgroundShell>) {
         if self.root.is_none() {
             return;
@@ -307,6 +321,20 @@ impl SessionRecorder {
         if ended > 0 {
             self.shells.clone_from(listed);
             self.shells_pending += ended;
+            let over =
+                |task: &McpTaskTicket| listed.iter().take(ended).any(|end| end.id == task.id);
+            let written = &self.tasks[..self.tasks_written];
+            self.tasks_written -= written.iter().filter(|task| over(task)).count();
+            self.tasks.retain(|task| !over(task));
+        }
+    }
+
+    /// An MCP server goes on with a task for this conversation
+    /// (`docs/extensions/mcp-tasks.md`): the next [`sync`](Self::sync)
+    /// appends it. Not one the file has already, taken up again by a resume.
+    pub(crate) fn open_task(&mut self, ticket: McpTaskTicket) {
+        if self.root.is_some() && self.tasks.iter().all(|task| task.id != ticket.id) {
+            self.tasks.push(ticket);
         }
     }
 
@@ -431,13 +459,15 @@ impl SessionRecorder {
         let usage_pending = self.usage.len() > self.usage_written;
         // Nothing new to write — neither items, checkpoints, a request's
         // usage (docs/sessions/rollout-records.md), a finished background
-        // shell (docs/tools/background.md), a changed model selection
+        // shell (docs/tools/background.md), an MCP server's task
+        // (docs/extensions/mcp-tasks.md), a changed model selection
         // (docs/sessions/session-model.md), title (docs/screen/thread-title.md)
         // or goal (docs/slash-commands/goal.md).
         if !items_grew
             && !checkpoints_pending
             && !usage_pending
             && self.shells_pending == 0
+            && self.tasks.len() == self.tasks_written
             && !self.selection_pending()
             && !self.title_pending()
             && !self.goal_pending
@@ -500,6 +530,8 @@ impl SessionRecorder {
         self.usage_written = 0;
         self.shells.clear();
         self.shells_pending = 0;
+        self.tasks.clear();
+        self.tasks_written = 0;
         // The new conversation runs on the session's own model: its file
         // records that at creation, a kept record belonging to the old file.
         self.written = None;
@@ -607,9 +639,9 @@ impl SessionRecorder {
     /// (`docs/screen/thread-title.md`), the conversation's name already, not
     /// written again until it changes — or until the file's next write would
     /// leave it out of the listing's reach, which `title_reach` says how
-    /// near it is to (`session::Rollout::title_reach`). The file's goal and
-    /// its finished shells are already recorded. `lock` is the
-    /// conversation's, taken before its file was read
+    /// near it is to (`session::Rollout::title_reach`). The file's goal, its
+    /// finished shells and the tasks it has open are already recorded. `lock`
+    /// is the conversation's, taken before its file was read
     /// (`docs/sessions/session-lock.md`).
     pub(crate) fn adopt(
         &mut self,
@@ -629,6 +661,7 @@ impl SessionRecorder {
             title_reach,
             goal,
             shells,
+            tasks,
             torn,
             ..
         } = rollout;
@@ -649,6 +682,8 @@ impl SessionRecorder {
         self.usage = usage;
         self.shells = shells.into_iter().rev().collect();
         self.shells_pending = 0;
+        self.tasks_written = tasks.len();
+        self.tasks = tasks;
         self.keep_record = !honoured && model.is_some();
         self.written = model;
         self.title.clone_from(&title);
@@ -724,6 +759,12 @@ impl SessionRecorder {
             push_line(&mut text, &session::checkpoint_line(checkpoint, &stamp));
         }
         self.checkpoints_written = self.checkpoints.len();
+        // …the tasks MCP servers have gone on with since
+        // (docs/extensions/mcp-tasks.md)…
+        for task in &self.tasks[self.tasks_written..] {
+            push_line(&mut text, &session::mcp_task_line(task, &stamp));
+        }
+        self.tasks_written = self.tasks.len();
         // …and the background shells that have ended since, in that order
         // (docs/tools/background.md).
         for shell in self.shells.iter().take(self.shells_pending).rev() {
@@ -824,13 +865,14 @@ impl SessionRecorder {
     /// The fork carries what the conversation carries: its checkpoint chain
     /// — history indices are unchanged, so a backtrack in the fork still
     /// restores the tree to a turn before it — the background shells that
-    /// ended in it, still listed on the screen it keeps, and a model record
-    /// the session could not honour ([`keep_record`](Self::keep_record)): it
-    /// is the same conversation. The usage lines stay the original's, whose
-    /// requests they were (`docs/sessions/rollout-records.md`); copied, each
-    /// would count twice. The fork's file is written at once, not at the next
-    /// turn, so the `SessionStart` that announces it names its transcript, and
-    /// its meta names the original ([`start_fork`](Self::start_fork)).
+    /// ended in it, still listed on the screen it keeps, the tasks MCP
+    /// servers go on with for it, and a model record the session could not
+    /// honour ([`keep_record`](Self::keep_record)): it is the same
+    /// conversation. The usage lines stay the original's, whose requests they
+    /// were (`docs/sessions/rollout-records.md`); copied, each would count
+    /// twice. The fork's file is written at once, not at the next turn, so
+    /// the `SessionStart` that announces it names its transcript, and its
+    /// meta names the original ([`start_fork`](Self::start_fork)).
     pub(crate) fn fork(
         &mut self,
         history: &[HistoryItem],
@@ -842,6 +884,7 @@ impl SessionRecorder {
         let original = self.session_id().map(str::to_string);
         let checkpoints = std::mem::take(&mut self.checkpoints);
         let shells = std::mem::take(&mut self.shells);
+        let tasks = std::mem::take(&mut self.tasks);
         let kept = if self.keep_record {
             self.written.take()
         } else {
@@ -853,6 +896,7 @@ impl SessionRecorder {
         self.checkpoints = checkpoints;
         self.shells_pending = shells.len();
         self.shells = shells;
+        self.tasks = tasks;
         self.keep_record = kept.is_some();
         self.written = kept;
         // The copy goes by the same name (docs/screen/thread-title.md).
@@ -962,6 +1006,9 @@ impl SessionRecorder {
             for checkpoint in &self.checkpoints {
                 write_line(out, &session::checkpoint_line(checkpoint, &stamp))?;
             }
+            for task in &self.tasks {
+                write_line(out, &session::mcp_task_line(task, &stamp))?;
+            }
             for shell in self.shells.iter().rev() {
                 write_line(out, &session::background_shell_line(shell, &stamp))?;
             }
@@ -975,6 +1022,7 @@ impl SessionRecorder {
         });
         self.written = selection;
         self.shells_pending = 0;
+        self.tasks_written = self.tasks.len();
         self.goal_pending = false;
         self.title_reach = title_line.map_or(0, |line| line.len() as u64 + 1);
         self.title_written.clone_from(&self.title);
@@ -1023,6 +1071,7 @@ mod tests {
     use super::*;
 
     use alter_zero::app::{Message, Role};
+    use alter_zero::llm::mcp::McpTaskTicket;
 
     use crate::tui::session_lock::{self, OpenElsewhere};
 
@@ -1817,6 +1866,7 @@ mod tests {
     fn listed(ids: &[&str]) -> VecDeque<BackgroundShell> {
         let shell = |id: &&str| BackgroundShell {
             id: (*id).into(),
+            kind: alter_zero::app::BgKind::Shell,
             command: "make".into(),
             description: None,
             from_model: false,
@@ -1931,6 +1981,139 @@ mod tests {
         resumed.set_shells(&listed(&["c", "b", "a"]));
         resumed.sync(&history, 1);
         assert_eq!(shell_ids(&path), ["a", "b", "c"]);
+    }
+
+    // --- the tasks MCP servers go on with (docs/extensions/mcp-tasks.md) ---
+
+    fn ticket(id: &str) -> McpTaskTicket {
+        McpTaskTicket {
+            id: id.into(),
+            server: "docs".into(),
+            tool: "render".into(),
+            task: format!("t-{id}"),
+            connection: "sha256:ab".into(),
+            started_at: 1_700_000_000,
+        }
+    }
+
+    /// The tasks the file at `path` has no end of, in the order they began.
+    fn task_ids(path: &Path) -> Vec<String> {
+        let tasks = read_back(path).tasks;
+        tasks.into_iter().map(|task| task.id).collect()
+    }
+
+    /// A task is written by the next sync, once, and is over with the shell
+    /// it is listed as. Alone it creates no file.
+    #[test]
+    fn a_task_is_on_file_while_it_runs() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        recorder.open_task(ticket("a"));
+        recorder.sync(&[], 0);
+        assert!(recorder.active_path().is_none(), "deferred create");
+
+        let history = [message("render it"), message("and then?")];
+        recorder.sync(&history, 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        assert_eq!(read_back(&path).tasks, [ticket("a")]);
+        let written = std::fs::read(&path).expect("read");
+        recorder.open_task(ticket("a"));
+        recorder.sync(&history, 0);
+        assert_eq!(
+            std::fs::read(&path).expect("read"),
+            written,
+            "taken up again"
+        );
+
+        recorder.open_task(ticket("b"));
+        recorder.sync(&history, 0);
+        assert_eq!(task_ids(&path), ["a", "b"]);
+        let grown = std::fs::read(&path).expect("read");
+        assert!(grown.starts_with(&written), "appended to the same file");
+
+        recorder.set_shells(&listed(&["a"]));
+        recorder.sync(&history, 0);
+        assert_eq!(task_ids(&path), ["b"]);
+        // One that begins and ends between two writes leaves only its end,
+        // and the next is written as ever.
+        recorder.open_task(ticket("c"));
+        recorder.open_task(ticket("d"));
+        recorder.set_shells(&listed(&["c", "a"]));
+        recorder.sync(&history, 0);
+        assert_eq!(task_ids(&path), ["b", "d"]);
+        assert_eq!(shell_ids(&path), ["a", "c"]);
+    }
+
+    /// A rewind changes nothing of what a server does, and neither does the
+    /// rewrite that follows it.
+    #[test]
+    fn a_rewrite_keeps_the_tasks_that_run() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let history = [message("one"), message("two")];
+        recorder.open_task(ticket("a"));
+        recorder.open_task(ticket("b"));
+        recorder.sync(&history, 0);
+        let path = recorder.active_path().expect("created").to_path_buf();
+        recorder.set_shells(&listed(&["a"]));
+        recorder.sync(&history[..1], 1);
+        assert_eq!(read_back(&path).tasks, [ticket("b")]);
+        recorder.open_task(ticket("c"));
+        recorder.sync(&history[..1], 1);
+        assert_eq!(task_ids(&path), ["b", "c"]);
+        let lines = std::fs::read_to_string(&path).expect("read");
+        assert_eq!(
+            lines.matches("\"mcp_task\"").count(),
+            2,
+            "each once: {lines}"
+        );
+    }
+
+    /// The conversation on screen goes on in a fork, and its tasks with it;
+    /// the original hears of them when it is taken up. A `/clear` stops them.
+    #[test]
+    fn a_fork_carries_the_tasks_and_a_clear_does_not() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut recorder = recorder(dir.path());
+        let history = [message("one")];
+        recorder.open_task(ticket("a"));
+        recorder.sync(&history, 0);
+        let original = recorder.active_path().expect("created").to_path_buf();
+        recorder.fork(&history, 0, |_| None);
+        let fork = recorder.active_path().expect("the fork's").to_path_buf();
+        assert_ne!(fork, original);
+        assert_eq!(task_ids(&fork), ["a"]);
+        assert_eq!(task_ids(&original), ["a"]);
+
+        recorder.start_new();
+        recorder.sync(&[message("fresh")], 1);
+        let fresh = recorder.active_path().expect("a new file");
+        assert!(task_ids(fresh).is_empty());
+    }
+
+    /// A resumed file's tasks are on disk already, and end as any do.
+    #[test]
+    fn an_adopted_task_is_not_written_again() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let history = [message("one"), message("two")];
+        let mut first = recorder(dir.path());
+        first.open_task(ticket("a"));
+        first.sync(&history, 0);
+        let path = first.active_path().expect("created").to_path_buf();
+        drop(first);
+
+        let saved = std::fs::read(&path).expect("read");
+        let mut resumed = recorder(dir.path());
+        let lock = session_lock::acquire(&path).expect("free");
+        resumed.adopt(path.clone(), read_back(&path), 2, 1, true, lock);
+        resumed.open_task(ticket("a"));
+        resumed.sync(&history, 1);
+        assert_eq!(std::fs::read(&path).expect("read"), saved);
+        resumed.sync(&history[..1], 2);
+        assert_eq!(task_ids(&path), ["a"], "a rewrite keeps it");
+        resumed.set_shells(&listed(&["a"]));
+        resumed.sync(&history[..1], 2);
+        assert!(task_ids(&path).is_empty());
     }
 
     /// A recap nobody asked for lands in a conversation its user has left

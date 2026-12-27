@@ -167,8 +167,8 @@ a new conversation* confirms it. The original stays as it was when you forked,
 and `/resume` brings it back.
 
 The fork keeps what the conversation had: its model, its task list, its
-finished background shells, and any shells or agents still running, which
-report to the fork. With checkpoints on, rewinding in the fork can still take
+finished background shells, and any shells, agents or MCP servers' jobs still
+running, which report to the fork. With checkpoints on, rewinding in the fork can still take
 your files back to a turn before it.
 
 `/fork` works between turns, once you've sent a message. The two conversations

@@ -7,8 +7,11 @@ use super::file_cell::{
     diff_line_color, file_cell_lines, gutter_row, gutter_row_spans, gutter_row_styled, is_diff_tool,
 };
 use super::mcp_view::count_noun;
+use super::plugins_view::flat;
 use super::theme::*;
-use super::wrap::{WrapMode, cols, truncate_cols, wrap_output, wrap_output_hanging, wrap_verbatim};
+use super::wrap::{
+    WrapMode, cols, ellipsize, truncate_cols, wrap_output, wrap_output_hanging, wrap_verbatim,
+};
 use super::*;
 
 /// The bullet colour for a tool's lifecycle: dim waiting, grey running, green
@@ -485,7 +488,8 @@ pub(super) fn is_command_tool(tool: &ToolCall) -> bool {
 /// The live hint that says what Ctrl+B does to this running call: a shell
 /// launch or a `!` command moves to the background, a call waiting on a
 /// session that already runs there — `bashwait`, `bashsend`, the legacy
-/// tool — or on an agent — `agentoutput` (`docs/agents/agent-tools.md`) — stops
+/// tool — or on an agent — `agentoutput` (`docs/agents/agent-tools.md`) — or on
+/// a server's task — `mcptaskoutput` (`docs/extensions/mcp-tasks.md`) — stops
 /// waiting, and `bashkill`, which never answers the key, hints nothing
 /// (`docs/tools/background.md`).
 pub(super) fn ctrl_b_hint(tool: &ToolCall) -> Option<&'static str> {
@@ -498,7 +502,8 @@ pub(super) fn ctrl_b_hint(tool: &ToolCall) -> Option<&'static str> {
         | crate::llm::tools::BASH_WAIT_DISPLAY
         | crate::llm::tools::BASH_SEND_DISPLAY
         | crate::llm::tools::BASH_SESSION_TOOL_DISPLAY
-        | crate::llm::tools::AGENT_OUTPUT_DISPLAY => Some(TOOL_STOP_WAITING_HINT),
+        | crate::llm::tools::AGENT_OUTPUT_DISPLAY
+        | crate::llm::mcp::TASK_OUTPUT_DISPLAY => Some(TOOL_STOP_WAITING_HINT),
         _ => None,
     }
 }
@@ -878,6 +883,8 @@ pub(super) fn running_command_lines(
         crate::llm::tools::AGENT_OUTPUT_DISPLAY => {
             crate::llm::tools::agent_output_wait_ms(arguments)
         }
+        // Nor one on a server's task (docs/extensions/mcp-tasks.md).
+        crate::llm::mcp::TASK_OUTPUT_DISPLAY => crate::llm::mcp::task_wait_ms(arguments),
         crate::llm::tools::BASH_SESSION_TOOL_DISPLAY => {
             crate::llm::tools::session_wait_ms(crate::llm::tools::BASH_SESSION_TOOL_NAME, arguments)
         }
@@ -1481,6 +1488,9 @@ fn mcp_calling_header(
 /// count itself down. `None` when the queue is empty or holds anything that
 /// isn't an MCP call — a mixed batch keeps the ordinary per-cell rendering.
 ///
+/// What the running call's server says it is doing hangs under that on a
+/// `⎿` row ([`server_says`]).
+///
 /// This is the **Verbose output** view's cell, `None` in the default view:
 /// there the batch's calls are members of the open collapsed group, whose
 /// cell speaks for them (`docs/tools/tool-groups.md` *MCP calls*).
@@ -1512,12 +1522,27 @@ pub(super) fn mcp_batch_lines(
         done.reverse();
         servers.splice(0..0, done);
     }
-    Some(vec![mcp_calling_header(
+    let mut lines = vec![mcp_calling_header(
         &crate::mcp::batch_label(&servers),
         ToolStatus::Running,
         pulse,
         width,
-    )])
+    )];
+    if let Some(says) = queue.front().and_then(server_says) {
+        let room = usize::from(width).saturating_sub(cols(TOOL_RESULT_PREFIX));
+        lines.push(result_row(0, ellipsize(&says, room.max(1))));
+    }
+    Some(lines)
+}
+
+/// What the server of a running MCP call says it is doing, on one row's
+/// worth of text: a call it keeps as a task reports while the turn waits for
+/// it (`docs/extensions/mcp-tasks.md`), and its words stand where a
+/// command's live rows would until the result takes their place. `None` for
+/// a call that isn't running, or whose server says nothing.
+pub(super) fn server_says(tool: &ToolCall) -> Option<String> {
+    let says = (tool.status == ToolStatus::Running).then(|| flat(&tool.output))?;
+    (!says.is_empty()).then_some(says)
 }
 
 /// The servers of the queued calls, in call order — `None` when any of them

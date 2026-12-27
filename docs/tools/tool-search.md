@@ -494,6 +494,11 @@ Of the 2,769 tokens of built-in schemas, 1,096 are the ten companions:
 | agent (`docs/agents/agent-tools.md`) | `agent` | `agentsend`, `agentoutput`, `agentkill`, `agentlist` | 402 | an `agent` result names an agent's id: every launch, every foreground result |
 | tasks (`docs/tools/task-tools.md`) | `taskcreate`, `taskupdate` | `taskget`, `tasklist` | 167 | a task exists: either has answered |
 
+A session with an MCP server that keeps calls as tasks has one family more, in
+none of these counts: `mcptaskoutput` and `mcptaskkill`
+(`docs/extensions/mcp-tasks.md`), 210 tokens, usable once a server's own tool has
+left a task behind.
+
 None of them can do anything before its parent has run: there is no session
 to type into, no agent to message and no task to read. Many turns never get
 that far. So no search is needed: **the parent's result loads its
@@ -510,6 +515,9 @@ usable.
 - No task result names `taskget` or `tasklist`, so a `taskcreate` or
   `taskupdate` result loads them whatever it says: a task exists once
   either answers.
+- A server's tool loads the task family and no other. What a server returns is
+  its own text, and one that says `bashsend` in it has left no session to type
+  into.
 - There is no extra model call and nothing for the model to remember.
 - A parent called through `toolcall`, which a conversation the bridge
   started replays, is read as the tool it wraps, so its result loads the
@@ -648,7 +656,7 @@ unless what they are built from does, and what is new goes at the frontier.
   - The one cost: a `PreToolUse` hook that rewrites a call's arguments
     (`updatedInput`) can't supply one the schema requires, since the answer
     comes first.
-- **A tool of the app's own is not its server's.** The two for what else a
+- **A tool of the app's own is not its server's.** The four for what else a
   server has go to the MCP manager as a server's tools do
   (`llm::mcp::reaches_a_server`), but no server's rules cover them: a read of a
   resource asks nothing, unless a skill of another server is loaded

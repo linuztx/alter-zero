@@ -163,6 +163,9 @@ pub struct TurnSummary {
     /// [`App::end_turn`] (or the interrupt); not persisted to the session
     /// file (a resumed session's shells are gone). See `docs/tools/background.md`.
     pub shells: usize,
+    /// …and how many calls MCP servers were keeping as tasks, which the same
+    /// suffix counts (`docs/extensions/mcp-tasks.md`).
+    pub mcp_tasks: usize,
     /// The turn's **real** billed tokens (input + output summed over the
     /// turn's request rounds), from the provider's usage frames
     /// ([`App::apply_usage`]) — rendered as a `· {n} tokens` suffix. `0` when

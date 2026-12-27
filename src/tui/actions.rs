@@ -665,6 +665,10 @@ impl Session<'_> {
         // phantom follow-up turn about them.
         self.registry.kill_all();
         self.registry.clear_notices();
+        // …and so do the tasks MCP servers were running for it
+        // (docs/extensions/mcp-tasks.md).
+        self.mcp.stop_all_tasks();
+        self.bg_clocks.clear();
         // …and the mid-turn queue: `App::clear_conversation` dropped the rows,
         // so the handle the dying backend was about to drain must go too, or
         // the next turn would open by reading a message from the conversation

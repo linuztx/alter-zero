@@ -2,12 +2,14 @@
 //! socket.
 
 use std::net::TcpStream;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 
+use crate::background::BackgroundRegistry;
 use crate::mcp::{ElicitAnswer, McpServerEntry};
 use crate::secrets::{SecretDraft, SecretRegistry, SecretStore, SecretValue};
 use crate::stream::CancelToken;
@@ -16,8 +18,9 @@ use super::super::question::McpQuestion;
 use super::super::transport::fixture::{
     LONG, http_fixture, open_events, question, result_for, write_event, write_json, write_status,
 };
+use super::tasks::Patience;
 use super::tests::{http_entry, manager_with, wait_connected};
-use super::{McpCaller, McpEvent, McpManager};
+use super::{McpCaller, McpEvent, McpManager, McpTaskEnd, McpTaskStart};
 use crate::llm::tools::{ToolCallRequest, ToolOutcome};
 
 /// What a scripted server says to one request.
@@ -28,6 +31,8 @@ pub(crate) enum Answer {
     ErrorWith(i64, Value),
     /// The result, but not before this long.
     Late(Duration, Value),
+    /// Not a word: the line goes dead.
+    Nothing,
 }
 
 /// Every request a scripted server was sent: its method, its params and its
@@ -107,6 +112,7 @@ pub(crate) fn spawn_server(
             Answer::ErrorWith(code, data) => {
                 error(json!({"code": code, "message": "go there first", "data": data}))
             }
+            Answer::Nothing => return,
         };
         write_json(stream, "200 OK", "", &reply);
     });
@@ -472,6 +478,140 @@ pub(super) fn form(message: &str) -> Value {
 /// It filled in.
 pub(super) fn named(name: &str) -> ElicitAnswer {
     ElicitAnswer::Accept(Some(Map::from_iter([("name".to_string(), json!(name))])))
+}
+
+/// What a server says of task `t-1`.
+pub(super) fn job_state(status: &str, more: Value) -> Value {
+    let mut task = json!({
+        "resultType": "complete",
+        "taskId": "t-1",
+        "status": status,
+        "createdAt": "2026-12-26T10:00:00Z",
+        "lastUpdatedAt": "2026-12-26T10:00:01Z",
+        "ttlMs": null,
+        "pollIntervalMs": 0
+    });
+    for (key, value) in more.as_object().expect("an object") {
+        task[key] = value.clone();
+    }
+    task
+}
+
+pub(crate) fn working(message: &str) -> Value {
+    job_state("working", json!({"statusMessage": message}))
+}
+
+pub(crate) fn completed(text: &str) -> Value {
+    let result = json!({
+        "resultType": "complete",
+        "content": [{"type": "text", "text": text}]
+    });
+    job_state("completed", json!({"result": result}))
+}
+
+/// A server that keeps every call as a task and answers what is asked
+/// about it with `about`.
+pub(super) fn keeping_with(
+    about: impl Fn(&str, &Value) -> Answer + Send + Sync + 'static,
+) -> (McpServerEntry, Requests) {
+    let capabilities = json!({
+        "tools": {},
+        "extensions": {"io.modelcontextprotocol/tasks": {}}
+    });
+    spawn_server(
+        "jobs",
+        capabilities,
+        Vec::new(),
+        move |method, params| match method {
+            "tools/call" => {
+                let mut handle = working("Queued");
+                handle["resultType"] = json!("task");
+                Answer::Result(handle)
+            }
+            _ => about(method, params),
+        },
+    )
+}
+
+/// The same, whose task stands as `states` say, one after another and
+/// the last for good.
+pub(super) fn keeping(states: Vec<Value>) -> (McpServerEntry, Requests) {
+    let told = AtomicUsize::new(0);
+    keeping_with(move |method, _| match method {
+        "tasks/get" => {
+            let at = told.fetch_add(1, Ordering::Relaxed).min(states.len() - 1);
+            Answer::Result(states[at].clone())
+        }
+        _ => Answer::Result(json!({"resultType": "complete"})),
+    })
+}
+
+impl McpManager {
+    /// A manager whose server, `jobs`, keeps each call to its tool as a task
+    /// that stands as `states` say, for the tests of what is built on one. A
+    /// turn that can leave a call behind does so at once.
+    pub(crate) fn keeping(states: Vec<Value>) -> Self {
+        let manager = started(keeping(states).0);
+        manager.set_patience(Patience {
+            hand_over: Duration::ZERO,
+            ..Patience::default()
+        });
+        manager
+    }
+}
+
+pub(crate) fn board() -> BackgroundRegistry {
+    let (events, _) = tokio::sync::mpsc::unbounded_channel();
+    BackgroundRegistry::new(events, std::env::temp_dir())
+}
+
+/// The one tool of [`keeping`]'s servers.
+pub(crate) const JOB_CALL: &str = "mcp__jobs__echo";
+
+/// The call as the lead's own turn makes it, with a background to leave
+/// it in.
+pub(super) fn run_in_turn(
+    manager: &McpManager,
+    board: &BackgroundRegistry,
+    cancel: &CancelToken,
+) -> ToolOutcome {
+    manager.call_tool(
+        &ToolCallRequest {
+            id: "c1".to_string(),
+            name: JOB_CALL.to_string(),
+            arguments: "{}".to_string(),
+        },
+        &McpCaller {
+            background: Some(board),
+            ..McpCaller::new(None, cancel)
+        },
+    )
+}
+
+/// Leave a call in the background at once, and say what it is called
+/// there.
+pub(super) fn handed_over(manager: &McpManager, board: &BackgroundRegistry) -> String {
+    manager.set_patience(Patience {
+        hand_over: Duration::ZERO,
+        ..Patience::default()
+    });
+    let outcome = run_in_turn(manager, board, &CancelToken::new());
+    outcome.background.expect("it goes on in the background")
+}
+
+/// The next task that goes on in the background.
+pub(super) fn next_start(events: &mut UnboundedReceiver<McpEvent>) -> McpTaskStart {
+    next_event(events, |event| match event {
+        McpEvent::TaskStarted(start) => Some(start),
+        _ => None,
+    })
+}
+
+pub(super) fn next_end(events: &mut UnboundedReceiver<McpEvent>) -> (String, McpTaskEnd) {
+    next_event(events, |event| match event {
+        McpEvent::TaskEnded { id, end } => Some((id, end)),
+        _ => None,
+    })
 }
 
 /// Wait until `done` says so.

@@ -4,9 +4,25 @@
 
 use super::*;
 use crate::background::Stopper;
+use crate::llm::mcp::{McpTaskEnd, McpTaskOutcome, TASK_OUTPUT_TOOL};
 use crate::pty::report::tail_start;
 
-/// One background shell's completion, committed to history as a one-line
+/// What runs in the background under a [`BackgroundShell`]'s name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BgKind {
+    /// A shell of this app's.
+    #[default]
+    Shell,
+    /// A call an MCP server keeps as a task and goes on with by itself
+    /// (`docs/extensions/mcp-tasks.md`). Its outcome is put in a shell's
+    /// terms, an exit code of 0 for one that is done and of 1 for one that
+    /// failed, none when nobody can say, so whatever keeps or sorts shells
+    /// keeps and sorts it too; only the words differ.
+    McpTask,
+}
+
+/// One background shell's completion, or that of an MCP server's task,
+/// committed to history as a one-line
 /// notice cell (`● Background command "{description}" completed (exit code
 /// 0)` — green bullet on success, red on failure or a stop). The
 /// `output_tail` rides the item for the model's context
@@ -14,19 +30,24 @@ use crate::pty::report::tail_start;
 /// summarises it in the automatic follow-up turn. See `docs/tools/background.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackgroundNotice {
+    pub kind: BgKind,
     /// The human description shown in the headline: the model-supplied
-    /// `description` argument, falling back to the command line.
+    /// `description` argument, falling back to the command line. A task's
+    /// is its call, `docs - render`.
     pub description: String,
     /// The registry task id (`bvyo7tkbe`, …) — the record's internal key
     /// (never model-facing: the launch text and the context note both
-    /// identify the shell by its description alone).
+    /// identify the shell by its description alone) — or what the model
+    /// calls an MCP server's task, which its note names.
     pub id: String,
     /// The exit code, or `None` when the process died to a signal.
     pub code: Option<i32>,
     /// Who stopped it, when somebody did: the user (the manager's `x`), or
-    /// an agent's `bashkill`.
+    /// an agent's `bashkill`. Of a task it says no more than that somebody
+    /// did, its server perhaps.
     pub stopper: Option<Stopper>,
-    /// The last lines of output at exit — context-only, never rendered.
+    /// The last lines of output at exit, or the whole of what a task
+    /// returned — context-only, never rendered.
     pub output_tail: String,
     /// What else the model is told of the end, like the output never
     /// rendered: that the command left something running, which stopped with
@@ -58,26 +79,44 @@ impl BackgroundNotice {
 
     /// The rendered one-liner: `Background command "{description}" {outcome}`
     /// — plus a ` · from the {type} agent` suffix when a subagent launched
-    /// the shell.
+    /// the shell — or `MCP task "docs - render" completed`.
     #[must_use]
     pub fn headline(&self) -> String {
-        let outcome = self.outcome_phrase();
-        let mut headline = format!("Background command \"{}\" {outcome}", self.description);
+        let mut headline = self.subject();
+        headline.push(' ');
+        headline.push_str(&self.outcome_phrase());
         if let Some(origin) = &self.origin {
             headline.push_str(&format!(" · from the {origin} agent"));
         }
         headline
     }
 
+    /// What the notice is about, as its headline and the model's note begin.
+    fn subject(&self) -> String {
+        let what = match self.kind {
+            BgKind::Shell => "Background command",
+            BgKind::McpTask => "MCP task",
+        };
+        format!("{what} \"{}\"", self.description)
+    }
+
     /// The outcome clause of the headline / context note — an ended shell's
     /// in the words a companion call naming it uses too
-    /// ([`crate::background::exit_outcome`]).
+    /// ([`crate::background::exit_outcome`]). A task has no exit code to
+    /// name, and may have been stopped by its server.
     #[must_use]
     pub fn outcome_phrase(&self) -> String {
         if self.waiting {
             return "is waiting for input".to_string();
         }
-        crate::background::exit_outcome(self.code, self.stopper)
+        let outcome = match (self.kind, self.code) {
+            (BgKind::Shell, code) => return crate::background::exit_outcome(code, self.stopper),
+            (BgKind::McpTask, _) if self.stopper.is_some() => "was stopped",
+            (BgKind::McpTask, Some(0)) => "completed",
+            (BgKind::McpTask, Some(_)) => "failed",
+            (BgKind::McpTask, None) => "has an unknown outcome",
+        };
+        outcome.to_string()
     }
 
     /// The model-facing context note: the headline plus the output tail (the
@@ -88,7 +127,10 @@ impl BackgroundNotice {
     ///
     /// A session [`waiting`](Self::waiting) for input is still running, so its
     /// note names the session — the id `bashsend` and `bashkill` take — and
-    /// shows its screen rather than a final output.
+    /// shows its screen rather than a final output. A task's names the task,
+    /// by the id the model was given when the call was left to the
+    /// background: two of one tool read alike but for that. It goes straight
+    /// on to what the call came to.
     #[must_use]
     pub fn context_text(&self) -> String {
         let tail = if self.output_tail.trim().is_empty() {
@@ -101,23 +143,24 @@ impl BackgroundNotice {
             .as_ref()
             .map(|agent| format!(" (launched by the {agent} agent)"))
             .unwrap_or_default();
+        let head = format!(
+            "[background] {}{origin} {}",
+            self.subject(),
+            self.outcome_phrase()
+        );
         if self.waiting {
             return format!(
-                "[background] Background command \"{}\"{origin} {} (session {}).\n\
-                 Screen (tail):\n{tail}\n\
+                "{head} (session {}).\nScreen (tail):\n{tail}\n\
                  Answer it with bashsend, or stop it with bashkill.",
-                self.description,
-                self.outcome_phrase(),
                 self.id,
             );
         }
         let note = self.note.as_ref().map(|note| format!("\n\n{note}"));
-        format!(
-            "[background] Background command \"{}\"{origin} {}.\nFinal output (tail):\n{tail}{}",
-            self.description,
-            self.outcome_phrase(),
-            note.unwrap_or_default(),
-        )
+        let note = note.unwrap_or_default();
+        match self.kind {
+            BgKind::Shell => format!("{head}.\nFinal output (tail):\n{tail}{note}"),
+            BgKind::McpTask => format!("{head} (task {}).\n{tail}{note}", self.id),
+        }
     }
 }
 
@@ -127,11 +170,17 @@ impl BackgroundNotice {
 /// ([`App::background`]), or one that has [`ended`](Self::ended) and that the
 /// ↓ manager still lists ([`App::finished_shells`]). See
 /// `docs/tools/background.md`.
+///
+/// A task an MCP server runs is one too, by its [`kind`](Self::kind): the
+/// same list, pages, notices and counts look after both.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackgroundShell {
-    /// The registry task id (`bvyo7tkbe`, …).
+    /// The registry task id (`bvyo7tkbe`, …), or what the MCP manager calls
+    /// a task (`mvyo7tkbe`).
     pub id: String,
-    /// The command line, shown in the ↓ manager's list and details view.
+    pub kind: BgKind,
+    /// The command line, shown in the ↓ manager's list and details view: of
+    /// a task, its call (`docs - render`).
     pub command: String,
     /// The model-supplied description (notices fall back to the command).
     pub description: Option<String>,
@@ -148,7 +197,8 @@ pub struct BackgroundShell {
     /// line boundaries) — what the details view's output box tails and the
     /// completion notice snapshots. The full output is teed to the task's
     /// interim-output file at the boundary. Once the shell has ended, the
-    /// lines its page shows are all that is kept.
+    /// lines its page shows are all that is kept. A task's is what its server
+    /// said of it, a line each time, and then what the call came to.
     pub output: String,
     /// Whether `output` has let older lines go.
     pub output_trimmed: bool,
@@ -175,7 +225,7 @@ pub struct ShellEnd {
     /// The exit code, or `None` when a signal ended it.
     pub code: Option<i32>,
     /// Whether it was stopped: by the ↓ manager's `x`, the model's
-    /// `bashkill` or an interrupted wait.
+    /// `bashkill` or an interrupted wait — or, a task, by its own server.
     pub killed: bool,
     /// When, in Unix seconds, so the page can say it against the clock it is
     /// read by ([`FinishClock`]) — `None` without one
@@ -259,6 +309,7 @@ const BG_NOTICE_TAIL_MAX_LINES: usize = 30;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BgCompletion {
     pub id: String,
+    pub kind: BgKind,
     pub command: String,
     pub description: Option<String>,
     pub from_model: bool,
@@ -271,7 +322,9 @@ pub struct BgCompletion {
     /// Who stopped it, when somebody did.
     pub stopper: Option<Stopper>,
     /// The output tail at exit (already capped for the notice) — or, for a
-    /// session [`waiting`](Self::waiting), its screen as it asks.
+    /// session [`waiting`](Self::waiting), its screen as it asks. For a task,
+    /// all its call came to: its result is nowhere else, and is capped as
+    /// any call's is.
     pub output_tail: String,
     /// What else the model is told of the end ([`BackgroundNotice::note`]).
     pub note: Option<String>,
@@ -314,7 +367,13 @@ impl BgCompletion {
     /// timestamp, stamped only at settle, plays no part in the text).
     #[must_use]
     pub fn context_text(&self) -> String {
+        self.notice(String::new()).context_text()
+    }
+
+    /// The notice this completion is recorded as, stamped `timestamp`.
+    fn notice(&self, timestamp: String) -> BackgroundNotice {
         BackgroundNotice {
+            kind: self.kind,
             description: self.display_description().to_string(),
             id: self.id.clone(),
             code: self.code,
@@ -323,9 +382,8 @@ impl BgCompletion {
             note: self.note.clone(),
             origin: self.origin_label(),
             waiting: self.waiting,
-            timestamp: String::new(),
+            timestamp,
         }
-        .context_text()
     }
 
     /// The launching subagent's type label, when one launched the shell —
@@ -409,6 +467,15 @@ impl App {
         &self.background
     }
 
+    /// How many of `kind` are running.
+    #[must_use]
+    pub fn running_count(&self, kind: BgKind) -> usize {
+        self.background
+            .iter()
+            .filter(|job| job.kind == kind)
+            .count()
+    }
+
     /// The shells that ended in this conversation, newest first: what the ↓
     /// manager lists as earlier in the session, up to `BG_FINISHED_MAX`.
     #[must_use]
@@ -473,16 +540,9 @@ impl App {
         from_model: bool,
         origin: Option<crate::background::BgOrigin>,
     ) {
-        // It joins just above the finished ones' row, which a highlight there
-        // stays on: `x` must not find a shell nobody chose under it.
-        if let Some(BackgroundView::List { selected }) = &mut self.background_view
-            && *selected == self.background.len()
-            && !self.finished_shells.is_empty()
-        {
-            *selected += 1;
-        }
-        self.background.push(BackgroundShell {
+        self.list_running(BackgroundShell {
             id: id.to_string(),
+            kind: BgKind::Shell,
             command: command.to_string(),
             description,
             from_model,
@@ -494,6 +554,90 @@ impl App {
             runtime: Duration::ZERO,
             ended: None,
         });
+    }
+
+    /// A call goes on in the background as a task its MCP server runs
+    /// ([`McpEvent::TaskStarted`](crate::llm::mcp::McpEvent::TaskStarted)),
+    /// with what the server last said it is doing: list it with the shells.
+    /// The lead made the call, so its end starts the turn that reports it.
+    pub fn mcp_task_started(&mut self, id: &str, call: &str, message: Option<&str>) {
+        self.list_running(BackgroundShell {
+            id: id.to_string(),
+            kind: BgKind::McpTask,
+            command: call.to_string(),
+            description: None,
+            from_model: true,
+            origin: None,
+            output: String::new(),
+            output_trimmed: false,
+            is_screen: false,
+            most_lines: 0,
+            runtime: Duration::ZERO,
+            ended: None,
+        });
+        if let Some(message) = message {
+            self.mcp_task_news(id, message);
+        }
+    }
+
+    /// What the call that began task `id` was given, `scene: "intro"`, which
+    /// tells it from another of the same tool. It is read off the call's own
+    /// cell, whose text for the model names the task: there a secret is still
+    /// the placeholder the model wrote. `None` for a call that was given
+    /// nothing, or that is no longer in the conversation.
+    #[must_use]
+    pub fn mcp_task_arguments(&self, id: &str) -> Option<String> {
+        let call = self.history.iter().rev().find_map(|item| match item {
+            HistoryItem::Tool(tool) => (tool.status == ToolStatus::Backgrounded
+                && crate::mcp::is_mcp_display_name(&tool.name)
+                && tool.context_text().contains(id))
+            .then_some(tool),
+            _ => None,
+        })?;
+        Some(crate::mcp::pretty_args(&call.args)).filter(|given| !given.is_empty())
+    }
+
+    /// The server of task `id` says what it is doing now: one more line of
+    /// what its page shows. Unknown ids are dropped, as a chunk is
+    /// ([`bg_output`](App::bg_output)).
+    pub fn mcp_task_news(&mut self, id: &str, message: &str) {
+        self.bg_output(id, &format!("{}\n", message.trim_end()));
+    }
+
+    /// Task `id` is over: it goes to the finished ones with what its call
+    /// came to under what its server said of it, and the completion that
+    /// carries all of that to the model is returned, as an exit's is
+    /// ([`bg_exited`](App::bg_exited)).
+    pub fn mcp_task_ended(&mut self, id: &str, end: &McpTaskEnd) -> Option<BgCompletion> {
+        self.mcp_task_news(id, &end.text);
+        let (code, killed) = match end.how {
+            McpTaskOutcome::Done => (Some(0), false),
+            McpTaskOutcome::Failed => (Some(1), false),
+            McpTaskOutcome::Stopped => (None, true),
+            McpTaskOutcome::Unknown => (None, false),
+        };
+        let mut completion = self.bg_exited(id, code, killed)?;
+        completion.output_tail.clone_from(&end.text);
+        if end.image {
+            completion.output_tail = format!(
+                "{}\n\n[It returned a picture too: {TASK_OUTPUT_TOOL} shows it, with task_id {id}.]",
+                end.text.trim_end()
+            );
+        }
+        Some(completion)
+    }
+
+    /// Put what has just started on the list of what runs. It joins just
+    /// above the finished ones' row, which a highlight there stays on: `x`
+    /// must not find a shell nobody chose under it.
+    fn list_running(&mut self, shell: BackgroundShell) {
+        if let Some(BackgroundView::List { selected }) = &mut self.background_view
+            && *selected == self.background.len()
+            && !self.finished_shells.is_empty()
+        {
+            *selected += 1;
+        }
+        self.background.push(shell);
     }
 
     /// Append a chunk of a background shell's live output (the registry's
@@ -558,6 +702,7 @@ impl App {
         }
         let completion = BgCompletion {
             id: shell.id.clone(),
+            kind: shell.kind,
             command: shell.command.clone(),
             description: shell.description.clone(),
             from_model: shell.from_model,
@@ -615,14 +760,17 @@ impl App {
     /// The app is closing, which stops the shells still running: list them
     /// as stopped, since no event loop is left to hear them end
     /// ([`bg_exited`](App::bg_exited)). They are what a resume is most likely
-    /// to be asked for, the dev server among them.
+    /// to be asked for, the dev server among them. The tasks of MCP servers
+    /// stay: those go on, and a resume follows them again
+    /// (`docs/extensions/mcp-tasks.md`).
     pub fn stop_background_shells(&mut self) {
         let end = ShellEnd {
             code: None,
             killed: true,
             at: self.unix_clock.map(|clock| clock()),
         };
-        for mut shell in std::mem::take(&mut self.background) {
+        let stops = |job: &mut BackgroundShell| job.kind == BgKind::Shell;
+        for mut shell in self.background.extract_if(.., stops) {
             shell.finish(end);
             self.finished_shells.push_front(shell);
         }
@@ -639,6 +787,7 @@ impl App {
         let shell = self.background.iter().find(|shell| shell.id == id)?;
         Some(BgCompletion {
             id: shell.id.clone(),
+            kind: shell.kind,
             command: shell.command.clone(),
             description: shell.description.clone(),
             from_model: shell.from_model,
@@ -684,17 +833,7 @@ impl App {
     /// scrollback. The notice is what repaints on resize, lists in the Ctrl+O
     /// transcript, and rides the derived context to the model.
     pub fn record_background_notice(&mut self, completion: &BgCompletion) -> BackgroundNotice {
-        let notice = BackgroundNotice {
-            description: completion.display_description().to_string(),
-            id: completion.id.clone(),
-            code: completion.code,
-            stopper: completion.stopper,
-            output_tail: completion.output_tail.clone(),
-            note: completion.note.clone(),
-            origin: completion.origin_label(),
-            waiting: completion.waiting,
-            timestamp: self.now_stamp(),
-        };
+        let notice = completion.notice(self.now_stamp());
         self.history.push(HistoryItem::Background(notice.clone()));
         notice
     }
@@ -707,7 +846,8 @@ impl App {
     /// request — **or while a foreground agent group runs** (its wait reads
     /// the same latch, which wakes it, and hands the rest of the group over,
     /// `docs/agents/agent-tool.md`) **or while an `agentoutput` waits** on an agent
-    /// (the wait ends, the agent runs on — `docs/agents/agent-tools.md`). See
+    /// (the wait ends, the agent runs on — `docs/agents/agent-tools.md`), and an
+    /// `mcptaskoutput` on a server's task (`docs/extensions/mcp-tasks.md`). See
     /// `docs/tools/background.md`.
     #[must_use]
     pub fn can_move_to_background(&self) -> bool {
@@ -730,6 +870,7 @@ impl App {
                             | crate::llm::tools::BASH_WAIT_DISPLAY
                             | crate::llm::tools::BASH_SESSION_TOOL_DISPLAY
                             | crate::llm::tools::AGENT_OUTPUT_DISPLAY
+                            | crate::llm::mcp::TASK_OUTPUT_DISPLAY
                     ))
         })
     }

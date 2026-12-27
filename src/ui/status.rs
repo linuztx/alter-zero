@@ -286,12 +286,9 @@ pub fn summary_lines(summary: &TurnSummary, width: u16) -> Vec<Line<'static>> {
             text.push_str(&format!(" ({})", cache.join(FOOTER_SEPARATOR)));
         }
     }
-    if summary.shells > 0 {
-        let plural = if summary.shells == 1 { "" } else { "s" };
-        text.push_str(&format!(
-            "{FOOTER_SEPARATOR}{} shell{plural} still running",
-            summary.shells
-        ));
+    if summary.shells + summary.mcp_tasks > 0 {
+        let running = super::background_view::counted(summary.shells, summary.mcp_tasks);
+        text.push_str(&format!("{FOOTER_SEPARATOR}{running} still running"));
     }
     let hang = " ".repeat(cols(SUMMARY_MARK));
     let dim = Style::new().fg(status_done_color());

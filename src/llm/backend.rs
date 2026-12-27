@@ -647,6 +647,7 @@ impl LlmBackend {
         }
         if let Some(manager) = &self.mcp {
             specs.extend(manager.own_specs());
+            specs.extend(manager.task_specs());
         }
         let mcp = self
             .mcp
@@ -1407,6 +1408,8 @@ impl ReplySource for LlmBackend {
                                         call,
                                         &super::mcp::McpCaller {
                                             skills: &skill_run.held(),
+                                            background: background.as_ref(),
+                                            progress: Some(&live_row(on_output)),
                                             ..super::mcp::McpCaller::new(None, &cancel)
                                         },
                                     ),
@@ -1570,8 +1573,9 @@ impl ReplySource for LlmBackend {
                 hooks.as_ref(),
                 // A session's command, for a `bash_session` call's header —
                 // the lookup its permission prompt makes
-                // (docs/tools/interactive-shell.md) — and an agent's task, for an
-                // agent companion's (docs/agents/agent-tools.md).
+                // (docs/tools/interactive-shell.md) — an agent's task, for an
+                // agent companion's (docs/agents/agent-tools.md), and the call
+                // behind a server's task (docs/extensions/mcp-tasks.md).
                 &|id: &str| {
                     background
                         .as_ref()
@@ -1582,6 +1586,7 @@ impl ReplySource for LlmBackend {
                                 .as_ref()
                                 .and_then(|registry| registry.description(id))
                         })
+                        .or_else(|| mcp.as_ref().and_then(|manager| manager.task_call(id)))
                 },
                 // A call that can't run, answered before the hook and the
                 // gate are asked about it (docs/tools/tool-search.md
@@ -2919,6 +2924,7 @@ fn spawn_subagent_run(
                                     call,
                                     &super::mcp::McpCaller {
                                         skills: &skill_run.held(),
+                                        progress: Some(&live_row(on_output)),
                                         ..super::mcp::McpCaller::new(Some(&agent_type), &cancel)
                                     },
                                 ),
@@ -3429,6 +3435,15 @@ pub(super) fn to_tool_call_specs(calls: &[ToolCallRequest]) -> Vec<ToolCallSpec>
         .iter()
         .map(|c| ToolCallSpec::function(&c.id, &c.name, &c.arguments))
         .collect()
+}
+
+/// A running call's one live row, each text in place of the last, as the
+/// sink a server's word on its task goes to (`docs/extensions/mcp-tasks.md`).
+fn live_row(on_output: &mut dyn FnMut(super::exec::ToolProgress<'_>)) -> impl Fn(&str) {
+    let on_output = std::cell::RefCell::new(on_output);
+    move |live| {
+        on_output.borrow_mut()(super::exec::ToolProgress::Screen { settled: "", live });
+    }
 }
 
 /// The approve seam's description lookup ([`approval::DescribeTool`]): an
@@ -6354,6 +6369,83 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         for tool in ["listmcpresources", "readmcpresource"] {
             assert!(explorer.tools.allows(tool), "{tool}");
         }
+    }
+
+    /// The turn goes on without a call its server is still busy with
+    /// (docs/extensions/mcp-tasks.md). What looks after one was on offer all
+    /// along, so that the tools a request opens with stay as they were.
+    #[test]
+    fn a_servers_long_job_goes_on_without_the_turn() {
+        use super::super::mcp::{JOB_CALL, McpManager, board, working};
+        let manager = McpManager::keeping(vec![working("Half way")]);
+        let (port, bodies) = sse_server_recording(vec![
+            calling("c1", JOB_CALL, "{}"),
+            saying("It is on its way."),
+        ]);
+        let backend = windowed_backend(port, None)
+            .with_mcp(manager.clone())
+            .with_background(board());
+        let events = turn_opening_on(&backend, &["render it"]);
+        let requests: Vec<serde_json::Value> = bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect();
+        let offered = requests[0]["tools"].as_array().expect("tools");
+        for name in ["mcptaskoutput", "mcptaskkill"] {
+            assert!(spec_names(offered).contains(&name), "{name}");
+        }
+        assert_eq!(requests[1]["tools"], requests[0]["tools"]);
+        let handed_over = events.iter().find_map(|event| match event {
+            StreamEvent::ToolBackgrounded { id, output, .. } => Some((id, output)),
+            _ => None,
+        });
+        let (id, output) = handed_over.expect("the call went to the background");
+        assert_eq!(&answered(&requests[1], "c1"), output);
+        for part in [id.as_str(), "The server says"] {
+            assert!(output.contains(part), "{part}: {output}");
+        }
+        // A subagent has no later turn to hear of it in, so it waits for its
+        // own calls and looks after nobody else's.
+        let (theirs, _) = subagent_tool_specs(
+            false,
+            false,
+            Some(&manager),
+            &crate::subagents::AgentTools::parse("*"),
+            None,
+            crate::llm::tool_search::ToolSearchMode::Auto,
+            false,
+        );
+        assert!(
+            !spec_names(&theirs)
+                .iter()
+                .any(|name| name.starts_with("mcptask"))
+        );
+        manager.shutdown();
+    }
+
+    #[test]
+    fn a_job_that_is_waited_for_says_what_it_is_doing() {
+        use super::super::mcp::{JOB_CALL, McpManager, completed, working};
+        let manager = McpManager::keeping(vec![working("Half way"), completed("All done.")]);
+        let (port, bodies) =
+            sse_server_recording(vec![calling("c1", JOB_CALL, "{}"), saying("There it is.")]);
+        // With no background to leave it in, the turn waits.
+        let backend = windowed_backend(port, None).with_mcp(manager.clone());
+        let events = turn_opening_on(&backend, &["render it"]);
+        let said: Vec<&str> = events
+            .iter()
+            .filter_map(|event| match event {
+                StreamEvent::ToolScreen { settled, live } if settled.is_empty() => {
+                    Some(live.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(said.last(), Some(&"Half way"), "{said:?}");
+        let last: serde_json::Value =
+            serde_json::from_str(&bodies.try_iter().last().expect("a request")).expect("json");
+        assert_eq!(answered(&last, "c1"), "All done.");
+        manager.shutdown();
     }
 
     /// The query that loads the fixture server's one tool.

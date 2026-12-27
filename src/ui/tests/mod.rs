@@ -845,6 +845,7 @@ pub(super) fn login_app_device() -> App {
 
 pub(super) fn bg_notice(code: Option<i32>, killed: bool) -> crate::app::BackgroundNotice {
     crate::app::BackgroundNotice {
+        kind: crate::app::BgKind::Shell,
         description: "Ping x.com 200 times".to_string(),
         id: "bash_1".to_string(),
         code,

@@ -594,6 +594,13 @@ fn the_server_page_counts_what_it_offers_on_one_row() {
 }
 
 #[test]
+fn a_server_that_takes_on_long_jobs_says_so() {
+    let mut server = offering(2, 0, 0, 0);
+    server.identity.as_mut().unwrap().tasks = true;
+    assert_eq!(capabilities_row(&server_page(server)), "2 tools · tasks");
+}
+
+#[test]
 fn templates_are_counted_where_they_are_all_there_is_to_read() {
     let mut server = offering(1, 0, 0, 0);
     server.templates = [template("docs://{+page}")].into();

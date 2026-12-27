@@ -309,6 +309,12 @@ pub(super) const TOOL_GROUP_ERRORED: &str = "errored";
 /// slow one does not look frozen (`docs/tools/tool-groups.md` *The hint row*).
 pub(super) const TOOL_GROUP_CLOCK_DELAY: Duration = Duration::from_secs(2);
 
+/// The most columns that row gives, beside the clock, to what an MCP server
+/// says it is doing — `(12s · Rendering page 3 of 12)`, about the longest a
+/// progress report runs to. The rest of the row names the call
+/// (`docs/extensions/mcp-tasks.md`).
+pub(super) const TOOL_GROUP_SAYS_COLS: usize = 40;
+
 /// The window the **running** command tail shows (`running_command_lines`):
 /// four wrapped display **rows** of what the command has printed, ending at
 /// the lowest row still moving (`LiveTail::anchor` — the last row for every
@@ -494,15 +500,27 @@ pub(super) const TOOL_TIMEOUT_LABEL: &str = "wait ";
 // the /worktree list's ladder on a short terminal. Only its own words and the
 // output box's sizes live here. ---
 
-/// The list page's title.
+/// The list page's title: of the shells…
 pub(super) const BG_TITLE: &str = "Background shells";
+
+/// …of the calls MCP servers keep as tasks (`docs/extensions/mcp-tasks.md`),
+/// and of a list with some of each.
+pub(super) const BG_TASKS_TITLE: &str = "MCP tasks";
+pub(super) const BG_MIXED_TITLE: &str = "Shells and MCP tasks";
+
+/// What the footer, a turn's receipt and the finished ones' page count, and
+/// what goes between two counts in a sentence: `2 shells and 1 MCP task`.
+pub(super) const BG_SHELL_NOUN: &str = "shell";
+pub(super) const BG_TASK_NOUN: &str = "MCP task";
+pub(super) const BG_COUNTS_AND: &str = " and ";
 
 /// The title of the finished shells' page, and the list's last row, which
 /// opens it and counts them: `Earlier in this session (3)`.
 pub(super) const BG_EARLIER_TITLE: &str = "Earlier in this session";
 
-/// The details page's title.
+/// The details page's title, for a shell and for a task.
 pub(super) const BG_DETAILS_TITLE: &str = "Shell details";
+pub(super) const BG_TASK_DETAILS_TITLE: &str = "MCP task details";
 
 /// The list with no shell on it: the renderer's fallback, since the footer
 /// indicator that opens the band has one to count.
@@ -527,6 +545,18 @@ pub(super) const BG_FAILED_MARK: &str = PLUGINS_BROKEN_MARK;
 pub(super) const BG_EXIT_LABEL: &str = TOOL_GROUP_EXIT_LABEL;
 pub(super) const BG_STOPPED: &str = "stopped";
 pub(super) const BG_TERMINATED: &str = "terminated";
+
+/// The most of what a task's call was given that stands under the list,
+/// where it tells the task from another of its tool: two rows of it at most
+/// on an 80-column terminal. Its page has the whole.
+pub(super) const BG_TASK_GIVEN_MAX_COLS: usize = 100;
+
+/// How a finished task did, which has no exit code: `✔ completed`,
+/// `✘ failed`, `✘ stopped` or, its server gone or no longer knowing it,
+/// `✘ outcome unknown`.
+pub(super) const BG_TASK_DONE: &str = "completed";
+pub(super) const BG_TASK_FAILED: &str = "failed";
+pub(super) const BG_TASK_UNKNOWN: &str = "outcome unknown";
 
 /// When it ended, under the list: `finished 3:58 PM`.
 pub(super) const BG_FINISHED_AT: &str = "finished ";
@@ -889,8 +919,10 @@ pub(super) const DIFF_TOOL_NAMES: [&str; 2] = ["Edit", "Write"];
 /// wait and kill share this rendering (`docs/architecture/windows.md`).
 /// `agentoutput` joins them for the
 /// same reason the companions do: a wait on it streams the agent's calls as
-/// they start, and the cell tails them (`docs/agents/agent-tools.md`).
-pub(super) const COMMAND_TOOL_NAMES: [&str; 9] = [
+/// they start, and the cell tails them (`docs/agents/agent-tools.md`) — and so
+/// does `mcptaskoutput`, whose cell shows what the server says its task is
+/// doing (`docs/extensions/mcp-tasks.md`).
+pub(super) const COMMAND_TOOL_NAMES: [&str; 10] = [
     "Bash",
     "BashSend",
     "BashWait",
@@ -900,6 +932,7 @@ pub(super) const COMMAND_TOOL_NAMES: [&str; 9] = [
     crate::llm::tools::POWERSHELL_WAIT_DISPLAY,
     crate::llm::tools::POWERSHELL_KILL_DISPLAY,
     "AgentOutput",
+    crate::llm::mcp::TASK_OUTPUT_DISPLAY,
 ];
 
 /// The dim closing row of a command cell whose session is still alive
@@ -3012,7 +3045,9 @@ pub(super) const MCP_PROMPT_TITLE_LABEL: &str = "Title:  ";
 /// The server page's row for a kind of thing that could not be listed, its
 /// reason after it.
 pub(super) const MCP_LISTING_FAILED: &str = "Couldn't load: ";
-/// The server page's `Capabilities:` row of a server that offers nothing.
+/// The server page's `Capabilities:` row beside its counts: a server that
+/// takes on long jobs, and one that offers nothing at all.
+pub(super) const MCP_OFFERS_TASKS: &str = "tasks";
 pub(super) const MCP_OFFERS_NOTHING: &str = "none";
 
 /// What stands between an entry's name and what a listing says beside it,

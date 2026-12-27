@@ -90,7 +90,7 @@ pub use self::archive::{ARCHIVE_EMPTY_NOTICE, ARCHIVED_NOTICE, ArchiveChoice, Ar
 pub use self::ask::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
 pub(crate) use self::background::{BG_FINISHED_MAX, BG_OUTPUT_LINES};
 pub use self::background::{
-    BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, Held, ShellEnd,
+    BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, BgKind, Held, ShellEnd,
 };
 pub use self::backtrack::{Backtrack, CHECKPOINT_RESTORED_NOTICE, CHECKPOINT_REWOUND_NOTICE};
 pub(crate) use self::commands::starts_by_name;
@@ -195,9 +195,9 @@ pub use self::usage::{
     USAGE_EMPTY_NOTICE, USAGE_REFRESH_SECS, UsagePage, UsageSection, UsageTarget,
 };
 pub use self::worktree::{
-    SwitchConversation, WORKTREE_BACKGROUND_NOTICE, WORKTREE_BUSY_NOTICE, WorktreeAction,
-    WorktreeCheckout, WorktreeChoice, WorktreeConversation, WorktreeCreated, WorktreePage,
-    WorktreeRepo, WorktreeRow, WorktreeScreen, WorktreeSource, WorktreeSwitch,
+    SwitchConversation, WORKTREE_BACKGROUND_NOTICE, WORKTREE_BUSY_NOTICE, WORKTREE_TASKS_NOTICE,
+    WorktreeAction, WorktreeCheckout, WorktreeChoice, WorktreeConversation, WorktreeCreated,
+    WorktreePage, WorktreeRepo, WorktreeRow, WorktreeScreen, WorktreeSource, WorktreeSwitch,
 };
 
 /// All mutable conversation state: the editable input line, the reply currently

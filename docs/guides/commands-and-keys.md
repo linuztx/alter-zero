@@ -37,7 +37,7 @@ come last.
 | `/fast`, `/ultrafast`, … | Switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
 | `/effort` | Choose the thinking effort | [Connect a model](connecting-models.md#set-how-hard-it-thinks) |
 | `/fork` | Continue in a copy of the current chat; the original stays in `/resume` as it was. Not while a turn runs | [Sessions](saving-and-resuming.md#fork-a-conversation) |
-| `/worktree` | Work in a separate git worktree of this repository: continue this conversation or start a new one in a new checkout, or switch to or remove one. Not while a turn, a background shell or an agent runs | [Sessions](saving-and-resuming.md#work-in-a-separate-worktree) |
+| `/worktree` | Work in a separate git worktree of this repository: continue this conversation or start a new one in a new checkout, or switch to or remove one. Not while a turn, a background shell, an MCP task or an agent runs | [Sessions](saving-and-resuming.md#work-in-a-separate-worktree) |
 | `/diff` | Review Git changes | [Everyday use](everyday-use.md#review-and-share-the-work) |
 | `/goal` | Show the current goal. Add an objective to start work or use `clear`, `edit`, `pause` or `resume` | [Everyday use](everyday-use.md#set-a-goal) |
 | `/login` | Sign in, add an API key, or connect a local model | [Connect a model](connecting-models.md) |
@@ -92,7 +92,7 @@ come last.
 | **Ctrl+T** | Cycle the model's thinking level |
 | **Shift+Tab** | Cycle the permission mode: `manual` → `edit` → `auto` → `master` |
 | **Ctrl+B** | Move the running command, or the running group of subagents, to the background |
-| **↓** | On an empty composer, highlight the background shells in the footer, then the agents; **Enter** opens them |
+| **↓** | On an empty composer, highlight the background shells and MCP tasks in the footer, then the agents; **Enter** opens them |
 | **Alt+↑** | On an empty composer, pull the last queued message back to edit |
 | **Esc** | Interrupt the running turn; see below for the rest |
 
@@ -240,6 +240,8 @@ Other keys and pastes do nothing while the notice is up.
 **↓** on an empty composer highlights the footer's shell count; **Enter** opens
 the list. With no shell running there is no count, and the list doesn't open.
 The highlight stays on the shell you chose when another one starts or finishes.
+The [long-running jobs](using-mcp-servers.md#long-running-jobs) of MCP servers are
+counted and listed with the shells, and take the same keys.
 
 | Where | Keys |
 | --- | --- |

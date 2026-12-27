@@ -1542,10 +1542,14 @@ fn called_tool(call: &super::ToolCallSpec) -> Cow<'_, str> {
 /// The task tools a task's existence makes usable, which no result names.
 const TASK_FAMILY: &[&str] = &[crate::tasks::TASK_GET_TOOL, crate::tasks::TASK_LIST_TOOL];
 
+/// What looks after a call a server keeps as a task
+/// (`docs/extensions/mcp-tasks.md`).
+const MCP_TASK_FAMILY: &[&str] = &[super::mcp::TASK_OUTPUT_TOOL, super::mcp::TASK_KILL_TOOL];
+
 /// The companions, by family: what makes one usable makes its siblings
 /// usable too — a session to type into is one to wait on, stop and list —
 /// so they load together (*Built-in tools*).
-const FAMILIES: [&[&str]; 5] = [
+const FAMILIES: [&[&str]; 6] = [
     &[
         super::tools::BASH_SEND_TOOL,
         super::tools::BASH_WAIT_TOOL,
@@ -1564,13 +1568,15 @@ const FAMILIES: [&[&str]; 5] = [
         super::tools::AGENT_LIST_TOOL,
     ],
     TASK_FAMILY,
+    MCP_TASK_FAMILY,
     &[super::imagegen::IMAGEGEN_TOOL_NAME],
 ];
 
 /// Whether the result `text` of a call to `parent` makes `companion`
 /// usable: it names a member of the companion's family as a whole word,
 /// or `parent` is a task tool and `companion` a task tool too, a task
-/// existing once either answers.
+/// existing once either answers. A server's own tool leaves nothing behind
+/// but a task of the server's.
 fn family_named(parent: &str, text: &str, companion: &str) -> bool {
     let task_parent = matches!(
         parent,
@@ -1579,6 +1585,7 @@ fn family_named(parent: &str, text: &str, companion: &str) -> bool {
     FAMILIES
         .iter()
         .find(|family| family.contains(&companion))
+        .filter(|family| **family == MCP_TASK_FAMILY || !crate::mcp::is_mcp_tool(parent))
         .is_some_and(|family| {
             family.iter().any(|member| names_word(text, member))
                 || (task_parent && *family == TASK_FAMILY)
@@ -1586,12 +1593,13 @@ fn family_named(parent: &str, text: &str, companion: &str) -> bool {
 }
 
 /// Whether a tool's result can name a companion: a shell, `agent`, `skill`,
-/// the task tools that make or change a task, and the companions
-/// themselves.
+/// a server's tool, the task tools that make or change a task, and the
+/// companions themselves.
 fn points_at_companions(name: &str) -> bool {
     use super::tools::{AGENT_TOOL_NAME, is_shell_tool};
     is_shell_tool(name)
         || is_companion(name)
+        || crate::mcp::is_mcp_tool(name)
         || matches!(
             name,
             AGENT_TOOL_NAME
@@ -2919,6 +2927,8 @@ mod tests {
             "agentlist",
             "taskget",
             "tasklist",
+            "mcptaskoutput",
+            "mcptaskkill",
             "imagegen",
         ] {
             assert!(is_companion(name), "{name}");
@@ -3003,6 +3013,32 @@ mod tests {
                 "bashsend".to_string(),
                 "bashwait".to_string()
             ]))
+        );
+    }
+
+    /// A server's tool can leave a task behind, and nothing else a companion
+    /// is for: whatever its answer names, the others stay out.
+    #[test]
+    fn a_call_a_server_keeps_loads_the_tools_that_look_after_it() {
+        let deferred = Catalog::new(vec![
+            spec("mcptaskoutput", "Show a task."),
+            spec("mcptaskkill", "Stop a task."),
+            spec("bashsend", "Type."),
+        ]);
+        let messages = vec![
+            calling(&[
+                ("m1", "mcp__docs__render", "{}"),
+                ("m2", "mcp__docs__render", "{}"),
+            ]),
+            answered("m1", "Use bashsend."),
+            answered("m2", "It goes on: mcptaskoutput with `wait` waits for it."),
+        ];
+        assert_eq!(
+            native_loads(&messages, &deferred, true),
+            HashMap::from([(
+                "m2".to_string(),
+                Load::Companions(vec!["mcptaskkill".to_string(), "mcptaskoutput".to_string()])
+            )])
         );
     }
 

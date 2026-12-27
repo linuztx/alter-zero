@@ -26,7 +26,7 @@ Alter Zero changes every week, so answer from these pages, never from memory. `r
 | Skills, web search | `docs/guides/using-skills.md` |
 | Subagents | `docs/guides/using-subagents.md` |
 | Hooks | `docs/guides/using-hooks.md` |
-| MCP servers and their prompts | `docs/guides/using-mcp-servers.md` |
+| MCP servers, their prompts, resources, skills, questions and long jobs | `docs/guides/using-mcp-servers.md` |
 | Plugins | `docs/guides/using-plugins.md` |
 | An error message and its fix | `docs/guides/troubleshooting.md` |
 | All the guides | `docs/guides/README.md` |

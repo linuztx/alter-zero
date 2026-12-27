@@ -327,7 +327,8 @@ fn a_legacy_server_is_told_what_was_given_up() {
     assert_eq!(session.as_deref(), Some("s1"));
 }
 
-/// The request-metadata headers name what each request is about.
+/// The request-metadata headers name what each request is about, a task by
+/// its id (the tasks extension's MUST).
 #[test]
 fn a_modern_request_says_what_it_is_about() {
     let (saw, sees) = mpsc::channel();
@@ -343,6 +344,10 @@ fn a_modern_request_says_what_it_is_about() {
         assert_eq!(said.as_deref(), Some(method));
         name
     };
+    for method in ["tasks/get", "tasks/update", "tasks/cancel"] {
+        let name = named(method, json!({"taskId": "t-1"}));
+        assert_eq!(name.as_deref(), Some("t-1"), "{method}");
+    }
     let uri = "file:///a.txt";
     let name = named("resources/read", json!({"uri": uri}));
     assert_eq!(name.as_deref(), Some(uri));

@@ -62,7 +62,9 @@ rule:
   because there a background *monitor* can run forever and hung `herdr agent
   wait` for an hour. A subagent always finishes; a background **shell** may
   not (a dev server runs until stopped), so shells never count, which is
-  herdr's own Claude rule.
+  herdr's own Claude rule. Nor does a **task** an MCP server goes on with
+  (`docs/extensions/mcp-tasks.md`): how long it takes is the server's to say,
+  and some say never.
 - **A failed turn stays blocked.** Idle would be a completion — herdr's
   "finished" — for a turn that died on a rate limit, a refused request or an
   expired key with its work half done. Blocked is herdr's "needs attention",

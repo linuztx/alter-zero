@@ -1638,6 +1638,7 @@ mod tests {
             secs,
             timestamp: String::new(),
             shells: 0,
+            mcp_tasks: 0,
             tokens: 0,
             estimated: 0,
             cached: 0,
@@ -1666,6 +1667,7 @@ mod tests {
 
     fn shell_notice() -> HistoryItem {
         HistoryItem::Background(BackgroundNotice {
+            kind: crate::app::BgKind::Shell,
             description: "npm test".to_string(),
             id: "b1".to_string(),
             code: Some(0),
