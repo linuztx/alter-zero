@@ -267,6 +267,24 @@ fn handshake(
             let problem = result_type_problem(&result).unwrap_or_default();
             return Err(ConnectError::Failed(format!("server/discover: {problem}")).into());
         }
+        // Every modern answer names the revisions the server speaks. One that
+        // doesn't may be an older server's, which meets any method it doesn't
+        // know with an empty result: the older handshake is asked for, and
+        // only a server that has none is taken at its word.
+        Ok(result) if !result["supportedVersions"].is_array() => {
+            transport.set_legacy();
+            match initialize(&transport, LEGACY_PROTOCOL_VERSION, until, cancel) {
+                Err(TransportError::Rpc(_) | TransportError::HttpRefused(_)) => {
+                    transport.set_modern(PROTOCOL_VERSION);
+                    let (identity, _) = parse_discover(&result, PROTOCOL_VERSION);
+                    return Ok(finish(transport, identity, until, cancel)?);
+                }
+                answered => {
+                    let version = LEGACY_PROTOCOL_VERSION;
+                    return greet(transport, answered, version, until, cancel);
+                }
+            }
+        }
         Ok(result) => {
             // A modern server. Its identity rides the discover result
             // (`serverInfo` in the `_meta`) — and so does the list of
@@ -330,12 +348,31 @@ fn legacy_handshake(
     cancel: &CancelToken,
 ) -> Result<Connection, Handshake> {
     transport.set_legacy();
-    let result = match transport.request_retrying(
-        "initialize",
-        initialize_params_for(version),
-        left(until),
-        cancel,
-    ) {
+    let answered = initialize(&transport, version, until, cancel);
+    greet(transport, answered, version, until, cancel)
+}
+
+/// Ask a server spoken to as an older one to begin, at `version`.
+fn initialize(
+    transport: &Transport,
+    version: &str,
+    until: Instant,
+    cancel: &CancelToken,
+) -> Result<Value, TransportError> {
+    let params = initialize_params_for(version);
+    transport.request_retrying("initialize", params, left(until), cancel)
+}
+
+/// The rest of the legacy handshake, from what `initialize` at `version`
+/// `answered`.
+fn greet(
+    transport: Transport,
+    answered: Result<Value, TransportError>,
+    version: &str,
+    until: Instant,
+    cancel: &CancelToken,
+) -> Result<Connection, Handshake> {
+    let result = match answered {
         Ok(result) => result,
         // The one answer the legacy-SSE fallback is for.
         Err(TransportError::HttpRefused(detail)) => {
@@ -775,6 +812,63 @@ mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Some older servers meet every method they don't know with an empty
+    /// result. To the probe that says nothing: whether a server is an older
+    /// one shows in whether it has the older handshake.
+    #[test]
+    fn a_probe_answered_without_versions_leaves_the_era_open() {
+        for older in [true, false] {
+            let (asked, asks) = std::sync::mpsc::channel();
+            let url = http_fixture(move |seen, stream| {
+                let _ = asked.send(seen.rpc_method().to_string());
+                let answer = match seen.rpc_method() {
+                    "initialize" if older => json!({
+                        "protocolVersion": "2025-11-25",
+                        "capabilities": {"tools": {}},
+                        "serverInfo": {"name": "loose", "version": "1"}
+                    }),
+                    "initialize" => {
+                        let refusal = json!({
+                            "jsonrpc": "2.0",
+                            "id": seen.body["id"],
+                            "error": {"code": -32601, "message": "Method not found"}
+                        });
+                        return write_json(stream, "404 Not Found", "", &refusal);
+                    }
+                    "tools/list" => json!({"tools": [
+                        {"name": "echo", "inputSchema": {"type": "object"}}
+                    ]}),
+                    _ => json!({}),
+                };
+                write_json(stream, "200 OK", "", &result_for(seen, answer));
+            });
+            let config = McpServerConfig::Http {
+                url,
+                headers: Default::default(),
+                sse_fallback: true,
+                oauth: None,
+            };
+            let connection =
+                connect(&config, None, None, LONG, &CancelToken::new()).expect("connected");
+            assert_eq!(connection.tools.len(), 1);
+            let settled = if older {
+                "2025-11-25"
+            } else {
+                PROTOCOL_VERSION
+            };
+            assert_eq!(connection.identity.protocol_version, settled);
+            assert_eq!(connection.transport.is_modern(), !older);
+            let asks: Vec<String> = asks.try_iter().collect();
+            let greeted: &[&str] = if older {
+                &["notifications/initialized"]
+            } else {
+                &[]
+            };
+            let expected = [&["server/discover", "initialize"], greeted, &["tools/list"]].concat();
+            assert_eq!(asks, expected);
+        }
+    }
 
     /// A canned streamable-HTTP MCP server on a real socket: answers each
     /// POST by matching the request's method. Returns its URL.

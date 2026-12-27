@@ -149,6 +149,10 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **An older MCP server isn't taken for a new one.** One that answers a question
+  it doesn't know with nothing in particular was spoken to in the newest
+  revision of MCP, and its calls could fail.
+
 - **MCP tools that could never run are no longer offered.** Servers of the
   2025-11-25 protocol can have tools that only run as an experimental kind of
   job, since withdrawn. The agent was offered them, and every call failed. The

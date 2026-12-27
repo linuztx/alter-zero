@@ -721,7 +721,10 @@ pipe can't be waited on any other way without a second event loop.
   modern version (a bounded slice of the connect budget — a server that
   answers *nothing* still leaves room for the handshake). A discover result
   = a modern server: its identity parsed, no initialize, no initialized
-  notification, straight to `tools/list`. A **modern error** (`-32020`/
+  notification, straight to `tools/list`. One **without `supportedVersions`**
+  is no such answer, since some older servers meet every method they don't know
+  with an empty result: `initialize` is asked for first, and only a server that
+  refuses it is taken at its word. A **modern error** (`-32020`/
   `-32021`/`-32022` — an allowlist, never one specific code: legacy servers
   answer unknown pre-initialize requests with implementation-defined errors,
   commonly `-32601`) is a modern server that can't do our revision — a
