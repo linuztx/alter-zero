@@ -369,7 +369,7 @@ it.
 
 Some servers can run a long job, such as a render or a report, while you go on
 working. If a call isn't finished after ten seconds, it moves to the background
-and the conversation goes on:
+and the conversation goes on. Several started together move there together:
 
 ```text
 ● Studio - render (MCP)(scene: "intro", quality: "4k")

@@ -5,6 +5,7 @@
 //! is told when it comes: to the conversation it was begun in, which keeps a
 //! ticket for it and follows it again when it is taken up later.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -397,14 +398,24 @@ impl McpManager {
         // A subagent has no later turn to hear of it in, and a run with
         // nobody there ends with its answer.
         let leaves = caller.background.is_some() && caller.agent.is_none() && self.lock().attended;
-        let patience = self.tasks.lock().patience.hand_over;
+        let patience = if caller.left_one.is_some_and(Cell::get) {
+            Duration::ZERO
+        } else {
+            self.tasks.lock().patience.hand_over
+        };
         let budget = leaves.then(|| Budget::new(patience, &clock, caller.cancel));
         match self.tasks.wait(&id, budget.as_ref(), caller, None) {
             Waited::Cancelled => {
                 self.drop_task(&id);
                 ToolOutcome::error(Unanswered::Cancelled.for_model(server, ""))
             }
-            Waited::Over | Waited::Running | Waited::Released => self.settle_call(&id),
+            Waited::Running => {
+                if let Some(left_one) = caller.left_one {
+                    left_one.set(true);
+                }
+                self.settle_call(&id)
+            }
+            Waited::Over | Waited::Released => self.settle_call(&id),
         }
     }
 
@@ -983,8 +994,8 @@ mod tests {
     use serde_json::{Map, Value, json};
 
     use super::super::fixture::{
-        Answer, JOB_CALL, Requests, board, completed, form, handed_over, job_state, keeping,
-        keeping_with, named, next_end, next_event, next_question, next_start, pin, run,
+        Answer, JOB_CALL, Requests, board, completed, form, handed_over, job_call, job_state,
+        keeping, keeping_with, named, next_end, next_event, next_question, next_start, pin, run,
         run_in_turn, seen, started, started_hearing, started_keeping, until, working,
     };
     use super::super::{McpCaller, McpEvent};
@@ -1179,6 +1190,53 @@ mod tests {
             (end.how, end.text.as_str()),
             (McpTaskOutcome::Done, "All done.")
         );
+        manager.shutdown();
+    }
+
+    /// An agent that begins five renders in one round is held up by the
+    /// first, and not by each of them.
+    #[test]
+    fn once_one_call_of_a_round_is_left_the_next_is_not_waited_for() {
+        // How often a task is still under way when it is asked after.
+        let under_way = Arc::new(AtomicUsize::new(0));
+        let (entry, _) = {
+            let under_way = Arc::clone(&under_way);
+            keeping_with(move |_, _| {
+                let left = under_way.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |times| {
+                    times.checked_sub(1)
+                });
+                Answer::Result(match left {
+                    Ok(_) => working("Half way"),
+                    Err(_) => completed("All done."),
+                })
+            })
+        };
+        let manager = started(entry);
+        let (board, cancel, left_one) = (board(), CancelToken::new(), Cell::new(false));
+        let call = |hand_over| {
+            manager.set_patience(Patience {
+                hand_over,
+                ..Patience::default()
+            });
+            manager.call_tool(
+                &job_call(),
+                &McpCaller {
+                    background: Some(&board),
+                    left_one: Some(&left_one),
+                    ..McpCaller::new(None, &cancel)
+                },
+            )
+        };
+        let (none, plenty) = (Duration::ZERO, Duration::from_secs(60));
+        // One that ends in time leaves the others theirs.
+        assert_eq!(call(plenty).output, "All done.");
+        assert!(!left_one.get());
+        under_way.store(12, Ordering::Relaxed);
+        assert!(call(none).background.is_some());
+        assert!(left_one.get());
+        // Waited for, this one would bring its result.
+        let outcome = call(plenty);
+        assert!(outcome.background.is_some(), "{}", outcome.output);
         manager.shutdown();
     }
 

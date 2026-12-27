@@ -4,6 +4,7 @@
 //! state change reported on the loop's MCP event channel so the `/mcp`
 //! manager is always looking at live state.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -511,6 +512,9 @@ pub struct McpCaller<'a> {
     /// Where a call that takes long goes on without the turn, for a turn
     /// that can hear of it later.
     pub background: Option<&'a BackgroundRegistry>,
+    /// Whether a call of this round has gone there: the ones after it are not
+    /// waited for either, so that the round is held up once and not by each.
+    pub left_one: Option<&'a Cell<bool>>,
     /// Told what a server says it is doing while a task of its is waited
     /// for: the running cell's live row.
     pub progress: Option<&'a dyn Fn(&str)>,
@@ -526,6 +530,7 @@ impl<'a> McpCaller<'a> {
             cancel,
             skills: &[],
             background: None,
+            left_one: None,
             progress: None,
         }
     }

@@ -47,6 +47,11 @@ call's, and nothing of the rest of this page is seen.
 model reads that it does, under which id, what the server last said, and that it
 is notified, so it shouldn't make the call again. The turn goes on.
 
+**A round is held up once.** The calls of one round are made one after the other
+(`docs/tools/parallel-tools.md`). Once one of them has gone to the background,
+those after it go there at once (`McpCaller::left_one`): five renders hold the
+turn up for ten seconds, not for fifty. The next round starts afresh.
+
 The time stands still while the user is asked something on the task's behalf
 (*A question on the way*), so nobody finds a task gone to the background because
 they read its question.

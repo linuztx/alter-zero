@@ -568,6 +568,15 @@ pub(crate) fn board() -> BackgroundRegistry {
 /// The one tool of [`keeping`]'s servers.
 pub(crate) const JOB_CALL: &str = "mcp__jobs__echo";
 
+/// A call to it.
+pub(super) fn job_call() -> ToolCallRequest {
+    ToolCallRequest {
+        id: "c1".to_string(),
+        name: JOB_CALL.to_string(),
+        arguments: "{}".to_string(),
+    }
+}
+
 /// The call as the lead's own turn makes it, with a background to leave
 /// it in.
 pub(super) fn run_in_turn(
@@ -576,11 +585,7 @@ pub(super) fn run_in_turn(
     cancel: &CancelToken,
 ) -> ToolOutcome {
     manager.call_tool(
-        &ToolCallRequest {
-            id: "c1".to_string(),
-            name: JOB_CALL.to_string(),
-            arguments: "{}".to_string(),
-        },
+        &job_call(),
         &McpCaller {
             background: Some(board),
             ..McpCaller::new(None, cancel)

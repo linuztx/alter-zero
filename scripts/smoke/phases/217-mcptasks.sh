@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Phase 217 — an MCP server's long job goes on in the background
 #
-# A stdio server answers two calls with a task each. They are waited for ten
-# seconds, then the turn goes on without them. One is stopped in the list
+# A stdio server answers two calls with a task each. The first is waited for ten
+# seconds, then the turn goes on without the two. One is stopped in the list
 # behind ↓, which tells the server. The other outlives the app: a resumed
 # conversation asks after it again, and its result starts a turn of its own.
 # See docs/extensions/mcp-tasks.md.
@@ -140,6 +140,7 @@ left="$(wait_settled 20 "$session" -F "Answer 2")" || fail "the turn never went 
 dump "the calls, left to the background" "$left"
 expect_has "$left" -F "Running in the background (↓ to manage)" "the calls do not say where they went"
 expect_has "$left" -E "^$SUMMARY_RE.* · 2 MCP tasks still running$" "the receipt does not count what still runs"
+expect_has "$left" -E " for 1[0-9]s · " "the second call was waited for as well"
 expect_has "$left" -E "$(footer_model_re 'stub-model · 2 MCP tasks')" "the footer does not count the tasks"
 expect_file_has "$SMOKE_TMP/request-2" -F "Pass 1 of 2" "the model was not told what the server is doing"
 
