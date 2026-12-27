@@ -14,6 +14,11 @@ release heading when a version is cut.
 
 ### Added
 
+- **MCP servers' resources.** The agent finds and reads the pages, logs and
+  other data your servers offer. To point it at one, type `@`: they are listed
+  under your files.
+  [Point the agent at a server's resources](docs/guides/using-mcp-servers.md#point-the-agent-at-a-servers-resources)
+
 - **Answer an MCP server's questions.** A tool can ask for your approval, for a
   few details or for a visit to a web page while it runs. The question takes the
   input box's place, with the server's name in its title. What you answer goes to

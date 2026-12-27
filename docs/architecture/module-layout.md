@@ -448,7 +448,7 @@ socket or behind a pipe.
 | `src/mcp/status.rs` | `McpServerSnapshot`, what `/mcp` and the cells read, and the state vocabulary. |
 | `src/mcp/instructions.rs` | The servers' own words in the `<system-reminder>`. |
 | `src/mcp/prompts.rs` | Prompts, the command each becomes, the arguments after it (`docs/extensions/mcp-prompts.md`). |
-| `src/mcp/resources.rs` | What a server has to read: its list and its templates. |
+| `src/mcp/resources.rs` | Resources: the lists, what a read comes to, the `@server:uri` mention (`docs/extensions/mcp-resources.md`). |
 | `src/mcp/elicitation.rs` | A question to the user: its fields, their rules, the answer (`docs/extensions/mcp-elicitation.md`). |
 | `src/llm/mcp/client.rs` | One server's connect: the era detection, the handshake, the lists. |
 | `src/llm/mcp/transport.rs` | What the three transports have in common: `request`, `notify`, `listen`. |
@@ -460,7 +460,7 @@ socket or behind a pipe.
 | `src/llm/mcp/manager.rs` | `McpManager`: every server's live state, connects and restarts, the tools the model is offered. |
 | `src/llm/mcp/manager/requests.rs` | One request to a server through all it may meet: a renewal, a restart, a sign-in, a question. |
 | `src/llm/mcp/manager/catalogs.rs` | The three lists a server may change while it is connected, and the ear that hears it. |
-| `src/llm/mcp/manager/prompts.rs` | A prompt's text, asked for with its arguments. |
+| `src/llm/mcp/manager/prompts.rs`, `resources.rs` | What is asked for of each. |
 
 ### `src/read_only/` — recognising the commands that only read
 

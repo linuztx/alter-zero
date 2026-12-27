@@ -533,12 +533,14 @@ impl LlmBackend {
     /// Attach the session's MCP manager, **adding every connected server's
     /// tools** (`docs/extensions/mcp.md`): the client's tool set gains one
     /// `mcp__server__tool` spec per discovered tool (tools must already be
-    /// enabled). Attached only when something is actually offered — the
+    /// enabled), and this app's own for what else the servers have
+    /// (`docs/extensions/mcp-resources.md`). Attached only when something is
+    /// actually offered — the
     /// boundary re-checks at every MCP event and rebuilds on a flip
     /// (`Session::refresh_mcp`, the `skills_attached` pattern).
     #[must_use]
     pub fn with_mcp(mut self, manager: super::mcp::McpManager) -> Self {
-        if self.tools_enabled && manager.has_tools() {
+        if self.tools_enabled && manager.has_calls() {
             self.mcp = Some(manager);
             self.tools_changed();
         }
@@ -642,6 +644,9 @@ impl LlmBackend {
         }
         if self.imagegen.is_some() {
             specs.push(super::imagegen::imagegen_spec());
+        }
+        if let Some(manager) = &self.mcp {
+            specs.extend(manager.own_specs());
         }
         let mcp = self
             .mcp
@@ -1412,15 +1417,14 @@ impl ReplySource for LlmBackend {
                                     call,
                                 );
                             }
-                            // An `mcp__server__tool` call (docs/extensions/mcp.md):
+                            // An `mcp__server__tool` call, or one that reads
+                            // what else a server has (docs/extensions/mcp.md):
                             // routed to the manager's live connection; without
                             // one the call is declined recoverably.
-                            if crate::mcp::is_mcp_tool(&call.name) {
+                            if super::mcp::reaches_a_server(&call.name) {
                                 return match &mcp {
-                                    Some(manager) => manager.call_tool(
-                                        call,
-                                        &super::mcp::McpCaller::new(None, &cancel),
-                                    ),
+                                    Some(manager) => manager
+                                        .run(call, &super::mcp::McpCaller::new(None, &cancel)),
                                     None => tools::ToolOutcome::error(
                                         "MCP tools are not available here",
                                     ),
@@ -2126,6 +2130,9 @@ fn subagent_tool_specs(
     }
     if imagegen {
         extras.push(super::imagegen::imagegen_spec());
+    }
+    if let Some(manager) = mcp {
+        extras.extend(manager.own_specs());
     }
     specs.extend(tools::allowed_specs(extras, allowed));
     let mcp = mcp
@@ -2921,9 +2928,9 @@ fn spawn_subagent_run(
                         }
                         // …and its MCP calls ride the same live connections
                         // (docs/extensions/mcp.md).
-                        if crate::mcp::is_mcp_tool(&call.name) {
+                        if super::mcp::reaches_a_server(&call.name) {
                             return match &mcp {
-                                Some(manager) => manager.call_tool(
+                                Some(manager) => manager.run(
                                     call,
                                     &super::mcp::McpCaller::new(Some(&agent_type), &cancel),
                                 ),
@@ -6225,6 +6232,109 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 tools::display_name("mcp__fix__echo")
             ]
         );
+    }
+
+    // --- resources (docs/extensions/mcp-resources.md) --------------------------
+
+    /// A manager connected to `library`, a server with one resource and no
+    /// tool, what it was asked, and the channel its events go to.
+    fn library() -> (
+        super::super::mcp::McpManager,
+        super::super::mcp::Requests,
+        tokio::sync::mpsc::UnboundedReceiver<super::super::mcp::McpEvent>,
+    ) {
+        use super::super::mcp::{Answer, McpManager, McpSources, spawn_server};
+        let (entry, requests) = spawn_server(
+            "library",
+            serde_json::json!({"resources": {"listChanged": true}}),
+            Vec::new(),
+            |method, params| match method {
+                "resources/read" => Answer::Result(serde_json::json!({
+                    "resultType": "complete",
+                    "contents": [{
+                        "uri": params["uri"], "mimeType": "text/plain",
+                        "text": "The spare key is under the third stone."
+                    }]
+                })),
+                _ => Answer::Error(-32601, "unknown"),
+            },
+        );
+        let (events, received) = tokio::sync::mpsc::unbounded_channel();
+        let manager = McpManager::new(
+            events,
+            McpSources {
+                entries: vec![entry],
+                project: "/proj".to_string(),
+                ..Default::default()
+            },
+        );
+        manager.start_connections();
+        for _ in 0..400 {
+            if manager.has_resources() {
+                return (manager, requests, received);
+            }
+            thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("the library never connected");
+    }
+
+    #[test]
+    fn a_server_with_nothing_but_resources_is_read_from() {
+        let (manager, asked, _events) = library();
+        let (port, bodies) = sse_server_recording(vec![
+            calling(
+                "r1",
+                "readmcpresource",
+                r#"{"server":"library","uri":"note://keys"}"#,
+            ),
+            saying("Under a stone."),
+        ]);
+        let backend = windowed_backend(port, None).with_mcp(manager);
+        let names = spec_names(&backend.tool_set().specs);
+        assert_eq!(
+            names[names.len() - 2..],
+            ["listmcpresources", "readmcpresource"]
+        );
+        let requests = requests_of_turn(&backend, &bodies, Vec::new());
+        assert_eq!(
+            answered(&requests[1], "r1"),
+            "The spare key is under the third stone."
+        );
+        let read = super::super::mcp::seen(&asked, "resources/read");
+        assert_eq!(read[0]["uri"], "note://keys");
+    }
+
+    #[test]
+    fn a_subagent_reads_resources_where_its_type_may() {
+        use crate::llm::tool_search::ToolSearchMode;
+        let (manager, _asked, _events) = library();
+        let offered = |allowed: &str| {
+            let (specs, _) = subagent_tool_specs(
+                false,
+                false,
+                Some(&manager),
+                &crate::subagents::AgentTools::parse(allowed),
+                None,
+                ToolSearchMode::Auto,
+                false,
+            );
+            spec_names(&specs)
+                .into_iter()
+                .filter(|name| name.contains("resource"))
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(offered("*"), ["listmcpresources", "readmcpresource"]);
+        assert_eq!(offered("Bash, ReadMcpResource"), ["readmcpresource"]);
+        assert!(offered("Bash, mcp__*").is_empty());
+        // The read-only explorer looks things up wherever they are.
+        let explorer = crate::llm::subagent::builtin_agents()
+            .into_iter()
+            .find(|agent| agent.name == "explore")
+            .expect("explore is built in");
+        for tool in ["listmcpresources", "readmcpresource"] {
+            assert!(explorer.tools.allows(tool), "{tool}");
+        }
     }
 
     /// The query that loads the fixture server's one tool.

@@ -475,6 +475,14 @@ mod tests {
     fn a_read_never_asks() {
         assert!(permission_request(&call("read", r#"{"path":"a.txt"}"#), None, None).is_none());
         assert!(permission_request(&call("nonsense", "{}"), None, None).is_none());
+        // Nor does one from a server the user set up themselves
+        // (docs/extensions/mcp-resources.md).
+        for (name, arguments) in [
+            ("listmcpresources", "{}"),
+            ("readmcpresource", r#"{"server":"docs","uri":"a://b"}"#),
+        ] {
+            assert!(permission_request(&call(name, arguments), None, None).is_none());
+        }
     }
 
     #[test]

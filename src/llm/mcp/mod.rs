@@ -20,10 +20,11 @@ pub use self::client::{
 };
 pub use self::files::write_config_file;
 #[cfg(test)]
-pub(crate) use self::manager::stdio_entry;
+pub(crate) use self::manager::{Answer, Requests, resource_specs, seen, spawn_server, stdio_entry};
 pub use self::manager::{
-    DEFAULT_STARTUP_TIMEOUT, DEFAULT_TOOL_TIMEOUT, McpCaller, McpEvent, McpHold, McpManager,
-    McpSources, PromptError,
+    DEFAULT_STARTUP_TIMEOUT, DEFAULT_TOOL_TIMEOUT, LIST_RESOURCES_DISPLAY, LIST_RESOURCES_TOOL,
+    McpCaller, McpEvent, McpHold, McpManager, McpSources, PromptError, READ_RESOURCE_DISPLAY,
+    READ_RESOURCE_TOOL, is_resource_tool, reaches_a_server,
 };
 pub use self::oauth::{
     AUTH_FLOW_TIMEOUT, AuthError, AuthProgress, AuthServerMeta, ClientChange, ClientIdentity,

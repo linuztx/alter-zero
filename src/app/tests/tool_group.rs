@@ -1560,6 +1560,40 @@ fn an_mcp_call_joins_a_group_as_a_call_of_its_own_kind() {
 }
 
 #[test]
+fn a_resource_read_joins_a_group_as_a_read_does() {
+    // docs/extensions/mcp-resources.md
+    let call = |name: &str, args: &str, ok: bool| {
+        let mut app = App::new();
+        app.start_tool(name, args, Some("{}"));
+        app.end_tool("text", ok).expect("a running call")
+    };
+    let calls = [
+        call("ListMcpResources", "", true),
+        call("ListMcpResources", "docs", true),
+        call("ReadMcpResource", "docs: a://1", true),
+        call("ReadMcpResource", "docs: a://1", true),
+        call("ReadMcpResource", "shop: a://1", true),
+        // Not there: an answer, like any read's.
+        call("ReadMcpResource", "docs: a://9", false),
+    ];
+    for call in &calls {
+        assert!(is_group_member(call, &PathDisplay::VERBATIM), "{call:?}");
+    }
+    let counts = group_counts(calls.iter(), &[], &PathDisplay::VERBATIM);
+    assert_eq!(
+        counts,
+        GroupCounts {
+            resources: 3,
+            resource_lists: 2,
+            ..GroupCounts::default()
+        }
+    );
+    for call in &calls {
+        assert!(!group_counts([call], &[], &PathDisplay::VERBATIM).is_empty());
+    }
+}
+
+#[test]
 fn an_mcp_call_that_ran_stays_in_its_group_whatever_its_outcome() {
     // The server's own error is an answer the model read, as a command's
     // exit code is (docs/tools/tool-groups.md *MCP calls*).

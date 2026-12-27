@@ -12,6 +12,7 @@ else a server can do has a page each:
 | | | page |
 | --- | --- | --- |
 | **prompts** | texts of the server's, as slash commands | `docs/extensions/mcp-prompts.md` |
+| **resources** | what it has to read, for the model and behind `@` | `docs/extensions/mcp-resources.md` |
 | **elicitation** | what it asks the user, in the middle of a call | `docs/extensions/mcp-elicitation.md` |
 
 ## Configuration
@@ -376,11 +377,9 @@ in **`src/llm/mcp/`**.
   `x-mcp-header` stays).
 - `mcp::prompts` — what a server offers as prompts, the command each becomes
   and the text one loads (`docs/extensions/mcp-prompts.md`).
-- `mcp::resources` — what it has to read, as `resources/list` and
-  `resources/templates/list` tell it: a resource is a URI with a name, a type
-  and a size; a template is a URI with holes in it, `logs://{service}/{day}`.
-  An MCP App's page (`ui://…`, or typed `text/html;profile=mcp-app`) is left
-  out: it is markup for a window this app doesn't have.
+- `mcp::resources` — what it has to read: the list, the templates, one's text
+  and the kinds that are described instead
+  (`docs/extensions/mcp-resources.md`).
 - `mcp::elicitation` — a question to the user: the fields a form may have,
   what each takes, and the answer's shape
   (`docs/extensions/mcp-elicitation.md`).
@@ -1315,9 +1314,12 @@ The backend follows the skills pattern:
   next `refresh_mcp`, as a change after the read does.
   Subagents carry it too (`SubagentConfig`) — a side agent queries a wiki
   exactly as the lead does.
-- The `spawn` execute closure routes `is_mcp_tool(&call.name)` — anything with
-  the `mcp__` prefix — to `manager.call_tool(call, &caller)` ahead of the
-  `RealToolExecutor` fallthrough (the `is_task_tool`/`is_skill_tool` slot).
+- Beside the servers' tools go this app's own for what else they have, offered
+  only while a connected server has a use for them: `listmcpresources` and
+  `readmcpresource` (`docs/extensions/mcp-resources.md`).
+- The `spawn` execute closure routes `llm::mcp::reaches_a_server(&call.name)` —
+  a server's tool, or one of those two — to `manager.run(call, &caller)` ahead of
+  the `RealToolExecutor` fallthrough (the `is_task_tool`/`is_skill_tool` slot).
   The caller (`McpCaller`) is the agent it is for and the turn's cancel.
 - The offered set can change mid-session (a server connects late, a
   reconnect, a `/mcp` disable): the boundary re-checks a fingerprint of the
@@ -1556,9 +1558,8 @@ mid-turn (the strip stays above it). Pages:
    read yet.
 3. **Tools list** — `Tools for {server}` over numbered tool names. The
    **resources** and the **prompts** have the same two pages, a list and one of
-   it (`docs/extensions/mcp-prompts.md` for the prompts'). A resource's says what
-   the server says about it: its URI, name, type, size and description. The
-   templates are listed below the resources.
+   it, each described on its own page (`docs/extensions/mcp-resources.md`,
+   `docs/extensions/mcp-prompts.md`).
 4. **Tool detail** — the tool name + server, `Tool name:` / `Full name:`
    (the wire `mcp__{server}__{tool}` the model actually calls),
    the description, and the `Parameters:` listing derived from the
@@ -1932,9 +1933,9 @@ server is meant to be used, and ride the `<system-reminder>` at its **end**
 Instructions` over one `## {server}` part each), built at the boundary by
 `sync_listings` from `McpManager::instructions` and re-rendered on every MCP
 event, so a server that connects after the first frame is in the next
-turn's context. Only a connected server with at least one tool the model is
-offered contributes (its instructions are about tools; with **Tools** off
-none are offered, so none ride), in name order so the reminder holds still
+turn's context. Only a connected server the model can use contributes — one
+with a tool it is offered, or a resource it can read; with **Tools** off there
+is neither, so none ride — in name order so the reminder holds still
 across reconnects, each cut at `MAX_INSTRUCTIONS_CHARS` (4,096). At the
 end, because servers come and go and only what follows a changed section
 re-renders into the prompt cache. Only the list of the tools' names
@@ -1959,8 +1960,6 @@ allowlist), since the lead's reminder never reaches its fresh context.
 - **Logging, completion and progress.** A server's `notifications/message` (also
   deprecated) and `notifications/progress` are dropped, and the arguments of a
   prompt are typed without the server's suggestions.
-- **Reading a resource.** `/mcp` counts and lists what a server has, and that is
-  all: neither the model nor a message can ask for one's text yet.
 - **Response caching.** `ttlMs` and `cacheScope` are let through and nothing is
   kept by them.
 - **Tasks.** A server that would go on with a call after its turn is never told
@@ -2011,7 +2010,8 @@ drives it end to end: a stub provider's calls answered by a scripted stdio
 server, folded into one line, and the same turn under **Verbose output**,
 which keeps every call's own look. What a server offers beside its tools and
 what it asks of the user are tested as their own pages say (*Testing* in
-`docs/extensions/mcp-prompts.md` and `mcp-elicitation.md`). What
+`docs/extensions/mcp-prompts.md`, `mcp-resources.md` and
+`mcp-elicitation.md`). What
 those can't prove — that a real server's tools, descriptions and parallel
 batches come out looking right — lives in **`tests/live_mcp.rs`**, `#[ignore]`d
 like every other live test:

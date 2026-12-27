@@ -77,7 +77,7 @@ come last.
 | **Ctrl+C** | Clear the draft. With an empty composer, interrupt a running goal or otherwise quit |
 | `?` | On an empty composer, show the shortcuts |
 | `/` | At the start of an empty composer, open the command palette, which lists your skills too |
-| `@` | Pick a file path |
+| `@` | Pick a file path, or a resource of an MCP server |
 | `$` | Mention a skill |
 | `!` | As the first character, run the line as a shell command |
 

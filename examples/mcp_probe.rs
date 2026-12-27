@@ -1,8 +1,9 @@
 //! Manual check of what an MCP server actually speaks (`docs/extensions/mcp.md`) — the
 //! real connect sequence (era probe → handshake → `tools/list`), then its
-//! prompts and its resources (`docs/extensions/mcp-prompts.md`), printing the
-//! revision the server itself settled on. NOT run by `cargo test` (it needs a
-//! server on the network or on disk).
+//! prompts and its resources (`docs/extensions/mcp-prompts.md`,
+//! `mcp-resources.md`), printing the revision the server
+//! itself settled on. NOT run by `cargo test` (it needs a server on the network
+//! or on disk).
 //!
 //! Usage — a URL, or a command line, exactly like `alter-zero mcp add`:
 //! ```bash

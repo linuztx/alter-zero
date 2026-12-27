@@ -1724,6 +1724,73 @@ fn the_file_picker_marks_the_name_or_folder_it_cuts() {
     }
 }
 
+/// A picker with `files` over the resources `(name, server and URI)`.
+fn resource_picker(query: &str, files: &[&str], resources: &[(&str, &str)]) -> App {
+    let mut app = file_picker(query, files.iter().map(|path| fmatch(path)).collect(), 0);
+    app.file_search.as_mut().unwrap().resources = resources
+        .iter()
+        .map(|(label, target)| crate::mcp::ResourceMention {
+            label: (*label).to_string(),
+            target: (*target).to_string(),
+        })
+        .collect();
+    app
+}
+
+#[test]
+fn the_file_picker_lists_a_servers_resources_under_the_files() {
+    // docs/extensions/mcp-resources.md
+    let mut app = resource_picker(
+        "read",
+        &["docs/readme.md"],
+        &[
+            ("readme", "docs:lib://readme"),
+            ("Read this", "shop:page://1"),
+        ],
+    );
+    let texts = |app: &App, width: u16| -> Vec<String> {
+        file_menu_lines(app, width).iter().map(plain).collect()
+    };
+    assert_eq!(
+        texts(&app, 50),
+        [
+            "→ readme.md  docs/                          File",
+            "  readme     docs:lib://readme              MCP",
+            "  Read this  shop:page://1                  MCP",
+            "  (1/3)",
+        ]
+    );
+    // The highlight goes on into them, and what matched is bold in whichever
+    // column it matched.
+    app.file_search.as_mut().unwrap().selected = 2;
+    let lines = file_menu_lines(&app, 50);
+    assert!(plain(&lines[2]).starts_with("→ Read this"));
+    assert_eq!(plain(&lines[3]), "  (3/3)");
+    assert_eq!(bold_runs(&lines[1]), ["readme".get(..4).unwrap()]);
+    assert_eq!(bold_runs(&lines[2]), ["Read"]);
+    // With no file to show there are still the resources.
+    let alone = resource_picker("read", &[], &[("readme", "docs:lib://readme")]);
+    assert_eq!(texts(&alone, 50).len(), 2);
+}
+
+#[test]
+fn a_long_resource_name_leaves_the_columns_standing() {
+    let long = "A name that goes on and on about what the resource is for";
+    let app = resource_picker("a", &["a.md"], &[(long, "docs:lib://a")]);
+    // The marker alone takes two columns.
+    for width in 2..=120u16 {
+        for line in file_menu_lines(&app, width) {
+            assert!(
+                cols(&plain(&line)) <= usize::from(width),
+                "{width}: {line:?}"
+            );
+        }
+    }
+    let row = plain(&file_menu_lines(&app, 60)[1]);
+    assert!(row.contains('…') && row.contains("docs:lib"), "{row}");
+    assert!(row.ends_with("MCP"), "{row}");
+}
+
 #[test]
 fn file_menu_degrades_to_marker_and_name_on_narrow_widths() {
     // Too narrow for the parent/kind columns → just the marker and the name.

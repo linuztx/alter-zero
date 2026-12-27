@@ -553,8 +553,10 @@ which teaches it and is listed whenever the tool is offered, or by
 `select:imagegen`.
 
 **The core stays loaded**: `bash`, `read`, `write`, `edit`, `agent`,
-`taskcreate`, `taskupdate` and `skill`, 1,673 tokens together, and
-`askuserquestion`'s 443 wherever someone can answer it. The model has to
+`taskcreate`, `taskupdate` and `skill`, 1,673 tokens together,
+`askuserquestion`'s 443 wherever someone can answer it, and
+`listmcpresources` and `readmcpresource`, 183, where a server has resources
+(`docs/extensions/mcp-resources.md`). The model has to
 reach for these unprompted, and a tool it can't see is one it forgets or
 pays a search for:
 
@@ -646,6 +648,10 @@ unless what they are built from does, and what is new goes at the frontier.
   - The one cost: a `PreToolUse` hook that rewrites a call's arguments
     (`updatedInput`) can't supply one the schema requires, since the answer
     comes first.
+- **A tool of the app's own is not its server's.** The two for what else a
+  server has go to the MCP manager as a server's tools do
+  (`llm::mcp::reaches_a_server`), but no server's rules cover them: a read of a
+  resource asks nothing.
 - **A load is not an action.** `toolsearch` and a parent's loads run nothing,
   so they ask nothing. The loaded tool asks when it is called, as it always
   did: `bashsend` as session input, an MCP tool by its server's rules.

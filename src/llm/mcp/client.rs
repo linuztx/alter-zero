@@ -434,7 +434,7 @@ pub fn list_prompts(
 }
 
 /// List a settled transport's resources and the templates of more — every
-/// page of both (`docs/extensions/mcp.md`). Asked like
+/// page of both (`docs/extensions/mcp-resources.md`). Asked like
 /// [`list_prompts`]. Templates that can't be read cost nothing but
 /// themselves.
 pub fn list_resources(

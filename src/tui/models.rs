@@ -2452,6 +2452,9 @@ impl Session<'_> {
         // …and the prompts the servers offer, each a slash command
         // (docs/extensions/mcp-prompts.md).
         self.app.set_mcp_prompts(self.mcp.prompt_servers());
+        // …and the resources, which `@` names beside the files
+        // (docs/extensions/mcp-resources.md).
+        self.app.set_resource_mentions(self.mcp.resource_mentions());
     }
 
     /// Say that the provider file had problems — the skills toast's rule

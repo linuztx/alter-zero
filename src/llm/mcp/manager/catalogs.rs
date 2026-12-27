@@ -80,7 +80,7 @@ pub(super) struct Offers {
     /// (`docs/extensions/mcp-prompts.md`).
     pub prompts: Vec<McpPromptInfo>,
     /// What it has to read, and the templates of more
-    /// (`docs/extensions/mcp.md`).
+    /// (`docs/extensions/mcp-resources.md`).
     pub resources: Arc<[McpResourceInfo]>,
     pub templates: Arc<[McpResourceTemplate]>,
     lists: [ListState; 3],

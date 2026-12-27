@@ -1,9 +1,15 @@
-//! What an MCP server has to read (`docs/extensions/mcp.md`): the
-//! `resources/list` and `resources/templates/list` shapes.
+//! MCP resources — the pure half (`docs/extensions/mcp-resources.md`): the
+//! `resources/list`, `resources/templates/list` and `resources/read` shapes,
+//! and the texts a list and a read come to.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use super::protocol::{MAX_TOOL_DESCRIPTION_CHARS, next_cursor};
+use crate::file_search::fuzzy_match;
+
+use super::protocol::{
+    MAX_TOOL_DESCRIPTION_CHARS, byte_size, encoded_size, next_cursor, result_type_problem,
+    unanswered_input,
+};
 
 /// The media type of a page made for a host application to render (MCP Apps):
 /// no text for a model to read.
@@ -53,7 +59,8 @@ impl McpResourceTemplate {
 }
 
 /// Is this a `ui://` page or one typed as an MCP App's? Left out of every
-/// list: it is markup for a window this app doesn't have.
+/// list: it is markup for a window this app doesn't have. Reading one by its
+/// URI still works.
 fn is_app_page(uri: &str, mime_type: Option<&str>) -> bool {
     uri.starts_with("ui://")
         || mime_type.is_some_and(|mime| {
@@ -133,10 +140,263 @@ fn description(item: &Value) -> String {
         .collect()
 }
 
+/// The `resources/read` params.
+#[must_use]
+pub fn read_params(uri: &str) -> Value {
+    json!({"uri": uri})
+}
+
+/// What a `resources/read` gave, as the model reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResourceContent {
+    /// Every text part, in order. A binary one is described, never dumped.
+    pub text: String,
+    /// The first picture, as a `data:` URL
+    /// ([`crate::llm::tools::ToolOutcome::image`]).
+    pub image: Option<String>,
+}
+
+/// Map a `resources/read` result. A lone text part is itself; several are
+/// each headed by the URI they are of, since a read of a directory answers
+/// with one per file. `picture` is whether a picture has somewhere to go.
+///
+/// # Errors
+/// Why there is nothing to read, in words that finish `Couldn't read …: `.
+pub fn parse_read_result(result: &Value, picture: bool) -> Result<ResourceContent, String> {
+    if let Some(problem) = unanswered_input(result).or_else(|| result_type_problem(result)) {
+        return Err(problem);
+    }
+    // Supabase answers a resource it doesn't have with a tool result that
+    // says so, not with an error and not with contents.
+    if result.get("isError").and_then(Value::as_bool) == Some(true) {
+        let said: Vec<&str> = result
+            .get("content")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|item| item.get("text").and_then(Value::as_str))
+            .collect();
+        return Err(match said.join("\n").trim() {
+            "" => "the server reported an error without saying which".to_string(),
+            said => said.to_string(),
+        });
+    }
+    let Some(contents) = result.get("contents").and_then(Value::as_array) else {
+        return Err("the server's answer has no contents".to_string());
+    };
+    let mut image = None;
+    let parts: Vec<(&str, String)> = contents
+        .iter()
+        .filter_map(|item| {
+            let uri = item.get("uri").and_then(Value::as_str).unwrap_or_default();
+            if let Some(text) = item.get("text").and_then(Value::as_str) {
+                return Some((uri, text.to_string()));
+            }
+            let blob = item.get("blob").and_then(Value::as_str)?;
+            let mime = item
+                .get("mimeType")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown type");
+            if picture && image.is_none() && mime.starts_with("image/") {
+                image = Some(format!("data:{mime};base64,{blob}"));
+                return Some((uri, format!("[image: {mime}]")));
+            }
+            Some((
+                uri,
+                format!(
+                    "[{mime}, {} of binary data — not shown]",
+                    encoded_size(blob)
+                ),
+            ))
+        })
+        .collect();
+    let text = match parts.as_slice() {
+        [] => return Err("the resource is empty".to_string()),
+        [(_, text)] => text.clone(),
+        parts => parts
+            .iter()
+            .map(|(uri, text)| format!("[resource: {uri}]\n{text}"))
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+    };
+    Ok(ResourceContent { text, image })
+}
+
+/// What one server has to read, for [`resource_list`].
+#[derive(Debug, Clone, Copy)]
+pub struct ResourceShelf<'a> {
+    pub server: &'a str,
+    pub resources: &'a [McpResourceInfo],
+    pub templates: &'a [McpResourceTemplate],
+    /// Why its list couldn't be read, when it couldn't.
+    pub problem: Option<&'a str>,
+}
+
+/// How much of a resource's description its line in the list carries: the
+/// first sentence says what it is, and a list is read for the URIs.
+const MAX_LISTED_CHARS: usize = 200;
+
+/// The servers' resources as the model reads a list of them: a heading per
+/// server, a line per resource. `query` keeps to those with its text in
+/// their URI, name or description, whatever the case. The list stops at
+/// `room` bytes and says how many it left out, and how to see them: cut like
+/// any other output, it would only look complete.
+#[must_use]
+pub fn resource_list(shelves: &[ResourceShelf<'_>], query: Option<&str>, room: usize) -> String {
+    let flat = |text: &str| crate::llm::tools::flatten_one_line(text).to_lowercase();
+    let query = flat(query.unwrap_or_default());
+    let wanted =
+        |texts: &[&str]| query.is_empty() || texts.iter().any(|text| flat(text).contains(&query));
+    let mut out = String::new();
+    let mut left_out = 0;
+    let mut add = |heading: &mut Option<String>, line: String| {
+        let heading_len = heading.as_ref().map_or(0, |text| text.len() + 2);
+        if left_out > 0 || out.len() + heading_len + line.len() + 1 > room {
+            left_out += 1;
+            return;
+        }
+        if let Some(heading) = heading.take() {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str(&heading);
+            out.push('\n');
+        }
+        out.push_str(&line);
+        out.push('\n');
+    };
+    for shelf in shelves {
+        let mut heading = Some(format!("Resources of {}:", shelf.server));
+        for resource in shelf.resources {
+            if wanted(&[
+                &resource.uri,
+                &resource.name,
+                resource.label(),
+                &resource.description,
+            ]) {
+                let size = resource.size.map(byte_size);
+                let facts = [resource.mime_type.as_deref(), size.as_deref()];
+                add(
+                    &mut heading,
+                    listed(
+                        &resource.uri,
+                        resource.label(),
+                        &resource.description,
+                        &facts,
+                    ),
+                );
+            }
+        }
+        let mut heading = Some(format!(
+            "Templates of {}, to read with each {{place}} filled in:",
+            shelf.server
+        ));
+        for template in shelf.templates {
+            if wanted(&[
+                &template.uri_template,
+                &template.name,
+                template.label(),
+                &template.description,
+            ]) {
+                add(
+                    &mut heading,
+                    listed(
+                        &template.uri_template,
+                        template.label(),
+                        &template.description,
+                        &[template.mime_type.as_deref()],
+                    ),
+                );
+            }
+        }
+        if let Some(problem) = shelf.problem {
+            add(
+                &mut Some(format!("{}'s list couldn't be read:", shelf.server)),
+                crate::llm::tools::flatten_one_line(problem),
+            );
+        }
+    }
+    if left_out > 0 {
+        out.push_str(&format!(
+            "\n{left_out} more not shown: narrow the list with `server` or `query`.\n"
+        ));
+    }
+    if out.is_empty() {
+        return if query.is_empty() {
+            "No resources are listed.".to_string()
+        } else {
+            "No listed resource matches the query.".to_string()
+        };
+    }
+    out.truncate(out.trim_end().len());
+    out
+}
+
+/// A resource as a message can name it, `@docs:file:///readme.md`
+/// (`docs/input/file-search.md`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResourceMention {
+    /// What it is called.
+    pub label: String,
+    /// What goes behind the `@`: the server's name, a `:` and the URI.
+    pub target: String,
+}
+
+impl ResourceMention {
+    #[must_use]
+    pub fn new(server: &str, resource: &McpResourceInfo) -> Self {
+        Self {
+            label: crate::llm::tools::flatten_one_line(resource.label()),
+            target: format!("{server}:{}", resource.uri),
+        }
+    }
+}
+
+/// The `mentions` that `query`, typed behind an `@`, may mean: by what goes
+/// there, or by what the resource is called. The closest first, those as
+/// close in the order they come.
+#[must_use]
+pub fn matching_mentions(query: &str, mentions: &[ResourceMention]) -> Vec<ResourceMention> {
+    let score = |text: &str| fuzzy_match(query, text).map(|(score, _)| score);
+    let mut found: Vec<(i32, &ResourceMention)> = mentions
+        .iter()
+        .filter_map(|mention| Some((score(&mention.target).max(score(&mention.label))?, mention)))
+        .collect();
+    found.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    found
+        .into_iter()
+        .map(|(_, mention)| mention.clone())
+        .collect()
+}
+
+/// One line of the list: the URI, what it is called where that says more,
+/// what it is, and its type and size.
+fn listed(uri: &str, label: &str, description: &str, facts: &[Option<&str>]) -> String {
+    let flat = crate::llm::tools::flatten_one_line;
+    let mut line = format!("- {}", flat(uri));
+    let label = flat(label);
+    if !label.is_empty() && label != uri {
+        line.push_str(&format!(" ({label})"));
+    }
+    let description = flat(description);
+    if !description.is_empty() {
+        let mut chars = description.chars();
+        let head: String = chars.by_ref().take(MAX_LISTED_CHARS).collect();
+        line.push_str(&format!(": {}", head.trim_end()));
+        if chars.next().is_some() {
+            line.push('…');
+        }
+    }
+    let facts: Vec<String> = facts.iter().flatten().map(|fact| flat(fact)).collect();
+    if !facts.is_empty() {
+        line.push_str(&format!(" [{}]", facts.join(", ")));
+    }
+    line
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     /// Vercel's `resources/list`, its one resource being its skill's body.
     #[test]
@@ -204,5 +464,228 @@ mod tests {
         assert_eq!(templates[0].label(), "A skill's file");
         // An empty cursor is a cursor.
         assert_eq!(cursor.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn a_read_gives_the_text_as_it_is() {
+        let read = parse_read_result(
+            &json!({
+                "resultType": "complete",
+                "contents": [{"uri": "a://b", "mimeType": "text/plain", "text": "line\n  two\n"}]
+            }),
+            true,
+        )
+        .expect("reads");
+        assert_eq!(read.text, "line\n  two\n");
+        assert_eq!(read.image, None);
+    }
+
+    /// A read of a directory answers with one part per file: each says whose
+    /// text it is.
+    #[test]
+    fn several_parts_are_told_apart() {
+        let read = parse_read_result(
+            &json!({"contents": [
+                {"uri": "a://1", "text": "one"},
+                {"uri": "a://2", "text": "two"}
+            ]}),
+            true,
+        )
+        .expect("reads");
+        assert_eq!(
+            read.text,
+            "[resource: a://1]\none\n\n[resource: a://2]\ntwo"
+        );
+    }
+
+    /// Base64 is never put in front of the model: a picture goes where
+    /// pictures go, and anything else is described.
+    #[test]
+    fn binary_contents_are_shown_or_described() {
+        let blob = "A".repeat(4096);
+        let result = json!({"contents": [
+            {"uri": "a://pic", "mimeType": "image/png", "blob": blob},
+        ]});
+        let shown = parse_read_result(&result, true).expect("reads");
+        assert_eq!(shown.text, "[image: image/png]");
+        assert_eq!(
+            shown.image.as_deref(),
+            Some(format!("data:image/png;base64,{blob}").as_str())
+        );
+        let nowhere = parse_read_result(&result, false).expect("reads");
+        assert_eq!(nowhere.image, None);
+        assert_eq!(
+            nowhere.text,
+            "[image/png, 3.0 KB of binary data — not shown]"
+        );
+        let archive = parse_read_result(
+            &json!({"contents": [{"uri": "a://z", "mimeType": "application/zip", "blob": blob}]}),
+            true,
+        )
+        .expect("reads");
+        assert_eq!(archive.image, None);
+        assert!(
+            archive.text.starts_with("[application/zip, 3.0 KB"),
+            "{}",
+            archive.text
+        );
+    }
+
+    /// Every way a server says no that isn't a JSON-RPC error.
+    #[test]
+    fn a_read_with_nothing_in_it_says_why() {
+        // Supabase's own answer to a resource it doesn't have.
+        assert_eq!(
+            parse_read_result(
+                &json!({"isError": true, "content": [
+                    {"type": "text", "text": "Resource not found: supabase://nope"}
+                ]}),
+                true
+            ),
+            Err("Resource not found: supabase://nope".to_string())
+        );
+        for (result, why) in [
+            (json!({"isError": true}), "without saying which"),
+            (json!({"contents": []}), "empty"),
+            (json!({"resultType": "complete"}), "no contents"),
+            (json!({"resultType": "later"}), "does not know"),
+            (
+                json!({"resultType": "input_required", "requestState": "s"}),
+                "repeated",
+            ),
+            (
+                json!({"resultType": "input_required",
+                       "inputRequests": {"r": {"method": "roots/list"}}}),
+                "roots/list",
+            ),
+        ] {
+            let error = parse_read_result(&result, true).expect_err("nothing to read");
+            assert!(error.contains(why), "{result}: {error}");
+        }
+    }
+
+    fn shelf<'a>(
+        server: &'a str,
+        resources: &'a [McpResourceInfo],
+        templates: &'a [McpResourceTemplate],
+    ) -> ResourceShelf<'a> {
+        ResourceShelf {
+            server,
+            resources,
+            templates,
+            problem: None,
+        }
+    }
+
+    fn lab() -> (Vec<McpResourceInfo>, Vec<McpResourceTemplate>) {
+        let (resources, _) = parse_resources_page(&json!({"resources": [
+            {"uri": "lab://readme", "name": "readme", "title": "README",
+             "description": "How the lab\nworks", "mimeType": "text/markdown", "size": 1229},
+            {"uri": "lab://logo.png", "name": "lab://logo.png", "mimeType": "image/png"},
+            {"uri": "lab://bare"}
+        ]}));
+        let (templates, _) = parse_templates_page(&json!({"resourceTemplates": [
+            {"uriTemplate": "lab://notes/{name}", "name": "note", "description": "A note."}
+        ]}));
+        (resources, templates)
+    }
+
+    #[test]
+    fn a_list_gives_every_uri_and_what_it_is() {
+        let (resources, templates) = lab();
+        assert_eq!(
+            resource_list(
+                &[
+                    shelf("docs", &resources, &templates),
+                    shelf("empty", &[], &[]),
+                    ResourceShelf {
+                        problem: Some("the disk\nis on fire"),
+                        ..shelf("sick", &[], &[])
+                    },
+                ],
+                None,
+                usize::MAX,
+            ),
+            "Resources of docs:\n\
+             - lab://readme (README): How the lab works [text/markdown, 1.2 KB]\n\
+             - lab://logo.png [image/png]\n\
+             - lab://bare\n\
+             \n\
+             Templates of docs, to read with each {place} filled in:\n\
+             - lab://notes/{name} (note): A note.\n\
+             \n\
+             sick's list couldn't be read:\n\
+             the disk is on fire"
+        );
+    }
+
+    #[test]
+    fn a_list_keeps_to_what_was_asked_for() {
+        let (resources, templates) = lab();
+        let shelves = [shelf("docs", &resources, &templates)];
+        // By its URI, its name, its title or its description, in any case.
+        for (query, uri) in [
+            ("LOGO", "lab://logo.png"),
+            ("Readme", "lab://readme"),
+            (" lab  works ", "lab://readme"),
+            ("a note.", "lab://notes/{name}"),
+            ("nowhere", ""),
+        ] {
+            let list = resource_list(&shelves, Some(query), usize::MAX);
+            let uris: Vec<&str> = list
+                .lines()
+                .filter_map(|line| line.strip_prefix("- "))
+                .map(|line| line.split([' ', ':']).next().unwrap())
+                .collect();
+            if uri.is_empty() {
+                assert_eq!(list, "No listed resource matches the query.", "{query:?}");
+            } else {
+                assert_eq!(uris.len(), 1, "{query:?}: {list}");
+                assert!(list.contains(uri), "{query:?}: {list}");
+            }
+        }
+        assert_eq!(
+            resource_list(&[], None, usize::MAX),
+            "No resources are listed."
+        );
+        assert_eq!(
+            resource_list(&shelves, Some("  "), usize::MAX)
+                .lines()
+                .count(),
+            7
+        );
+    }
+
+    /// A list cut like other output would only look complete.
+    #[test]
+    fn a_list_too_long_says_what_it_left_out() {
+        let page: Vec<Value> = (0..500)
+            .map(|n| json!({"uri": format!("db://rows/{n}"), "description": "A row"}))
+            .collect();
+        let (resources, _) = parse_resources_page(&json!({"resources": page}));
+        let (_, templates) = lab();
+        let shelves = [shelf("db", &resources, &templates)];
+        let list = resource_list(&shelves, None, 1000);
+        let shown = list.lines().filter(|line| line.starts_with("- ")).count();
+        assert!((10..100).contains(&shown), "{shown}");
+        assert!(list.len() < 1100, "{}", list.len());
+        // The template after them is one of those left out.
+        assert!(
+            list.ends_with(&format!(
+                "\n\n{} more not shown: narrow the list with `server` or `query`.",
+                501 - shown
+            )),
+            "{list}"
+        );
+    }
+
+    #[test]
+    fn a_long_description_is_cut_in_the_list() {
+        let (resources, _) = parse_resources_page(&json!({"resources": [
+            {"uri": "a://b", "description": "word ".repeat(100)}
+        ]}));
+        let list = resource_list(&[shelf("s", &resources, &[])], None, usize::MAX);
+        assert_eq!(list.lines().nth(1).unwrap().chars().count(), 209, "{list}");
+        assert!(list.ends_with("word…"), "{list}");
     }
 }

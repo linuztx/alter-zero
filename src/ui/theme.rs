@@ -3801,6 +3801,9 @@ pub(super) const FILE_MENU_DIR_LABEL: &str = "Dir";
 /// The kind-column label for a file match.
 pub(super) const FILE_MENU_FILE_LABEL: &str = "File";
 
+/// The kind-column label for an MCP server's resource.
+pub(super) const FILE_MENU_RESOURCE_LABEL: &str = "MCP";
+
 // --- The `$` skill picker. A fourth band in the same slot, opened while the
 // cursor sits in a usable `$mention`: one row per matching skill — `$name`,
 // matched characters bolded, then the skill's own description, `…`-cut at the

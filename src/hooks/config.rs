@@ -760,6 +760,9 @@ mod tests {
             ("AgentList", "agentlist"),
             // The image tool the same way: its header's name (docs/tools/imagegen.md).
             ("ImageGen", "imagegen"),
+            // The reference's names again (docs/extensions/mcp-resources.md).
+            ("ListMcpResourcesTool", "listmcpresources"),
+            ("ReadMcpResourceTool", "readmcpresource"),
         ];
         for (matcher, query) in cases {
             let file = parse(&format!(

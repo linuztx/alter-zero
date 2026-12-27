@@ -463,6 +463,7 @@ pub(super) fn file_picker(query: &str, matches: Vec<FileMatch>, selected: usize)
         matches,
         waiting: false,
         truncated: false,
+        ..FileSearch::default()
     });
     app
 }

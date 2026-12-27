@@ -32,10 +32,26 @@ mod catalogs;
 mod fixture;
 mod prompts;
 mod requests;
+mod resources;
 
 use self::catalogs::{Catalog, Offers};
+#[cfg(test)]
+pub(crate) use self::fixture::{Answer, Requests, seen, spawn_server};
 pub use self::prompts::PromptError;
 use self::requests::{Asker, Unanswered};
+#[cfg(test)]
+pub(crate) use self::resources::resource_specs;
+pub use self::resources::{
+    LIST_RESOURCES_DISPLAY, LIST_RESOURCES_TOOL, READ_RESOURCE_DISPLAY, READ_RESOURCE_TOOL,
+    is_resource_tool,
+};
+
+/// Does a call to the tool `name` go to the servers: to a tool of theirs, or
+/// one of this app's own for what else they offer?
+#[must_use]
+pub fn reaches_a_server(name: &str) -> bool {
+    crate::mcp::is_mcp_tool(name) || is_resource_tool(name)
+}
 
 /// What the manager reports on the loop's MCP channel.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1495,17 +1511,20 @@ impl McpManager {
 
     /// Each server's own instructions the model is given
     /// (`mcp::instructions_section`, `docs/extensions/mcp.md`): a connected server with
-    /// at least one offered tool that `allowed` admits by wire name — every
-    /// one for the lead, a subagent's own allowlist for its briefing — and
-    /// instructions to give, in name order so the reminder holds still
-    /// across reconnects.
+    /// at least one offered tool, or a resource, that `allowed` admits by the
+    /// wire name of what reaches it — every one for the lead, a subagent's
+    /// own allowlist for its briefing — and instructions to give, in name
+    /// order so the reminder holds still across reconnects.
     #[must_use]
     pub fn instructions(&self, allowed: &dyn Fn(&str) -> bool) -> Vec<(String, String)> {
         let inner = self.lock();
         let mut out: Vec<(String, String)> = inner
             .servers
             .iter()
-            .filter(|server| server.offered().iter().any(|(wire, _)| allowed(wire)))
+            .filter(|server| {
+                server.offered().iter().any(|(wire, _)| allowed(wire))
+                    || (server.has_resources() && allowed(READ_RESOURCE_TOOL))
+            })
             .filter_map(|server| {
                 let text = server.identity.as_ref()?.instructions.as_deref()?.trim();
                 (!text.is_empty()).then(|| (server.entry.name.clone(), text.to_string()))
@@ -1540,6 +1559,31 @@ impl McpManager {
             .any(|s| s.status == McpServerStatus::Connected && !s.tools.is_empty())
     }
 
+    /// This app's own tools for what the connected servers offer besides
+    /// tools of theirs.
+    #[must_use]
+    pub fn own_specs(&self) -> Vec<Value> {
+        self.resource_specs()
+    }
+
+    /// Is there anything here for the model to call: a server's tool, or one
+    /// of this app's for what else a server offers?
+    #[must_use]
+    pub fn has_calls(&self) -> bool {
+        self.has_tools() || !self.own_specs().is_empty()
+    }
+
+    /// Run a call to either kind ([`reaches_a_server`]). Every failure is a
+    /// recoverable red outcome.
+    #[must_use]
+    pub fn run(&self, call: &ToolCallRequest, caller: &McpCaller<'_>) -> ToolOutcome {
+        if is_resource_tool(&call.name) {
+            self.run_resource_tool(call, caller)
+        } else {
+            self.call_tool(call, caller)
+        }
+    }
+
     /// A cheap identity of the offered tool set — the boundary rebuilds the
     /// backend only when this flips (the `skills_attached` pattern).
     #[must_use]
@@ -1562,6 +1606,12 @@ impl McpManager {
             })
             .collect();
         names.sort();
+        drop(inner);
+        // This app's own tools for the rest of what the servers offer, which
+        // come and go with them ([`McpManager::own_specs`]).
+        if self.has_resources() {
+            names.push("resources".to_string());
+        }
         names
     }
 

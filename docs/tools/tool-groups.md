@@ -221,7 +221,9 @@ A **member** is a call the group takes ([`app::is_group_member`]):
 - a `Write` or `Edit` of a file in a session's **scratchpad** — but only
   once it has **succeeded** (*Scratchpad edits*, below);
 - a call to an **MCP server's tool** — any tool of any server, the way any
-  `bash` command joins (*MCP calls*, below).
+  `bash` command joins (*MCP calls*, below);
+- a `readmcpresource` or `listmcpresources` — a **read of a server's resource**
+  or a listing of them (`docs/extensions/mcp-resources.md`).
 
 and a read, a command, a session step or an MCP call joins only once it has
 **run**, whether it succeeded or failed in the running — a search that
@@ -279,6 +281,8 @@ the tokenizer and nothing else.
   and whether the running sessions were listed.
 - **MCP calls** — every call, each one counts, with the servers they reached
   in the order the run first called each, and how many of them **failed**.
+- **MCP resources** — each one read, **once** however often it was, and whether
+  they were listed: `read 2 resources, listed MCP resources`.
 
 ## Scratchpad edits
 

@@ -44,7 +44,7 @@ pub enum McpPage {
 pub enum McpOffer {
     Tools,
     /// What it has to read, the templates of more after them
-    /// (`docs/extensions/mcp.md`).
+    /// (`docs/extensions/mcp-resources.md`).
     Resources,
     /// Its commands (`docs/extensions/mcp-prompts.md`).
     Prompts,

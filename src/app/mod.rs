@@ -604,6 +604,10 @@ pub struct App {
     /// ([`set_mcp_prompts`](Self::set_mcp_prompts),
     /// `docs/extensions/mcp-prompts.md`).
     mcp_prompts: crate::mcp::McpPrompts,
+    /// The resources they have, which the `@` picker lists under the files
+    /// ([`set_resource_mentions`](Self::set_resource_mentions),
+    /// `docs/extensions/mcp-resources.md`).
+    resource_mentions: Vec<crate::mcp::ResourceMention>,
     /// Esc put away the band naming a prompt's arguments; the next edit
     /// brings it back.
     prompt_band_hidden: bool,

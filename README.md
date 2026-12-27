@@ -275,7 +275,7 @@ Save its key with `/login` (this one is read from `GROQ_API_KEY`), then choose a
 
   <img alt="Alter Zero showing three generated illustrations for an anime-inspired travel site inline in the terminal: a train at dusk, a forest shrine, and a lantern-lit waterfront" src="assets/alter-zero-imagegen.png" width="100%" />
 
-- **MCP servers.** Connect tools over stdio, HTTP, or SSE, including remote servers with OAuth. A server's prompts become slash commands, and what it needs to ask you comes up as a form. Manage connections with `/mcp` or `az mcp`.
+- **MCP servers.** Connect tools over stdio, HTTP, or SSE, including remote servers with OAuth. A server's prompts become slash commands, the agent reads its resources, and what it needs to ask you comes up as a form. Manage connections with `/mcp` or `az mcp`.
 - **Plugins.** Install Agent Plugins, Claude Code plugins and Codex plugins from any marketplace — a GitHub repository, a git URL or a directory — with `/plugins` or `az plugin`. A plugin's skills, agents, hooks and MCP servers join yours, and nothing of it runs until you have trusted it. See [plugins](docs/guides/using-plugins.md).
 - **Hooks and project instructions.** Use `hooks.json` to approve, reject, or adjust tool calls and supply context. `AGENTS.md` files carry your project's conventions; `/init` helps create one.
 

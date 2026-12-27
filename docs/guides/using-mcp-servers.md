@@ -3,10 +3,10 @@
 MCP (Model Context Protocol) servers give the agent tools beyond its own, such
 as searching documentation, querying a database or working with an issue
 tracker. Some also offer [prompts](#run-a-servers-prompts), which become slash
-commands, and some can [ask you something](#answer-a-servers-question). Alter
-Zero connects to a server as a program it starts on your machine (stdio), or to
-a remote one over HTTP or SSE, including remote servers you sign in to with
-OAuth.
+commands, and [things to read](#point-the-agent-at-a-servers-resources), and some
+can [ask you something](#answer-a-servers-question). Alter Zero connects to a
+server as a program it starts on your machine (stdio), or to a remote one over
+HTTP or SSE, including remote servers you sign in to with OAuth.
 
 ## Add a server
 
@@ -274,6 +274,25 @@ get the command back to edit.
 Prompts run in the main conversation. They aren't available in a subagent's
 view, or as the message of `az -p`, which is sent as you wrote it.
 
+## Point the agent at a server's resources
+
+A resource is something a server has to read, such as a page, a log or a table's
+layout. The agent looks for them and reads them itself when a task calls for it,
+which shows as `Read 1 resource`. To point it at one, type `@` and part of its
+name. The servers' resources are listed under your files:
+
+```text
+❯ Is @read
+────────────────────────────────────────────────────────────────
+→ README.md                                   File
+  Read me     docs:lib://readme               MCP
+  (2/2)
+```
+
+**Enter** writes it into your message, and the agent reads it if it needs to.
+Reading asks for no approval. **View resources** in `/mcp` lists what a server
+has.
+
 ## Answer a server's question
 
 Some tools need something from you while they run: a confirmation, a few details,
@@ -400,9 +419,8 @@ seconds. Change them with `ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS` and
   `/` lists that one instead.
 
 Alter Zero speaks the 2026-07-28 revision of MCP and the earlier ones. It uses a
-server's tools and prompts, and answers its questions (elicitation). It lists a
-server's resources and doesn't read them, and it doesn't support tasks, sampling
-or roots, or the WebSocket transport.
+server's tools, prompts and resources, and answers its questions (elicitation).
+It doesn't support tasks, sampling or roots, or the WebSocket transport.
 
 ## Related
 

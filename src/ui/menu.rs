@@ -9,6 +9,7 @@ use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize, truncate_cols, wrap_text};
 use super::*;
 use crate::app::PromptArguments;
+use crate::mcp::ResourceMention;
 
 /// How many rows the command palette occupies for `app` at `width`: 0 when
 /// closed, otherwise **the built line count** of [`command_menu_lines`] — the
@@ -496,27 +497,38 @@ fn file_menu_piece(
     cols(&shown)
 }
 
+/// What a file-picker row says of one entry, its characters the query matched
+/// as byte offsets counted from where each piece begins in what was matched.
+struct FileMenuEntry<'m> {
+    name: &'m str,
+    name_start: usize,
+    /// Where it is: empty for an entry of the workspace's own folder.
+    place: &'m str,
+    kind: &'static str,
+    matched: &'m [usize],
+}
+
 /// One file-picker row — the codex-style columns:
 ///
 /// ```text
 /// → public      ./                                          Dir
 ///   cv.pdf      public/assets/                              File
+///   readme      docs:lib://readme                           MCP
 /// ```
 ///
 /// The `→ ` marker on the selected row (the rest indent by its width), the
 /// entry's *name*, its parent directory (`./` for a root-level entry, deeper
-/// parents truncated to the column), and the `File`/`Dir` kind label pinned at
-/// the right edge (`width − FILE_MENU_TYPE_WIDTH`). `name_col` is the shared
+/// parents truncated to the column) or the server and URI of a resource, and
+/// the `File`/`Dir`/`MCP` kind label pinned at the right edge
+/// (`width − FILE_MENU_TYPE_WIDTH`). `name_col` is the shared
 /// name-column width — the widest visible name plus [`FILE_MENU_GAP`], computed
 /// by [`file_menu_lines`] so the parent column aligns across rows. The selected
 /// row lights up cyan like the palette, the rest dim, and the characters the
-/// query matched — `indices`, their byte offsets in the path, worked out by
-/// [`file_menu_lines`] for the rows it draws — stay bolded across the split
-/// columns. A width too narrow for the columns degrades to marker + name
-/// alone.
+/// query matched, worked out by [`file_menu_lines`] for the rows it draws, stay
+/// bolded across the split columns. A width too narrow for the columns
+/// degrades to marker + name alone.
 fn file_menu_row(
-    m: &FileMatch,
-    indices: &[usize],
+    entry: &FileMenuEntry<'_>,
     selected: bool,
     name_col: usize,
     width: u16,
@@ -531,26 +543,23 @@ fn file_menu_row(
     let marker = if selected { MENU_MARKER } else { MENU_INDENT };
     let mut spans = vec![Span::styled(marker, base)];
     let avail = (width as usize).saturating_sub(cols(marker));
-    if avail < name_col + FILE_MENU_TYPE_WIDTH {
-        // Too narrow for the parent/kind columns: just the name.
-        let start = m.name_start();
-        file_menu_piece(&mut spans, m.name(), avail, start, indices, base, matched);
-        return Line::from(spans);
-    }
-    let start = m.name_start();
+    // Too narrow for the parent/kind columns: just the name.
+    let columned = avail >= name_col + FILE_MENU_TYPE_WIDTH;
     let named = file_menu_piece(
         &mut spans,
-        m.name(),
-        name_col,
-        start,
-        indices,
+        entry.name,
+        if columned { name_col } else { avail },
+        entry.name_start,
+        entry.matched,
         base,
         matched,
     );
+    if !columned {
+        return Line::from(spans);
+    }
     spans.push(Span::styled(" ".repeat(name_col - named), base));
     let dir_w = avail - name_col - FILE_MENU_TYPE_WIDTH;
-    let parent = m.parent();
-    if parent.is_empty() {
+    if entry.place.is_empty() {
         // Root-level: a synthesized `./` no match byte can land on.
         let root = truncate_cols(FILE_MENU_ROOT_DIR, dir_w);
         let pad = " ".repeat(dir_w - cols(&root));
@@ -558,16 +567,86 @@ fn file_menu_row(
     } else {
         // Clear of the kind beside it.
         let room = dir_w.saturating_sub(FILE_MENU_GAP);
-        let shown = file_menu_piece(&mut spans, parent, room, 0, indices, base, matched);
+        let shown = file_menu_piece(
+            &mut spans,
+            entry.place,
+            room,
+            0,
+            entry.matched,
+            base,
+            matched,
+        );
         spans.push(Span::styled(" ".repeat(dir_w - shown), base));
     }
-    let kind = if m.is_dir() {
-        FILE_MENU_DIR_LABEL
-    } else {
-        FILE_MENU_FILE_LABEL
-    };
-    spans.push(Span::styled(kind, base));
+    spans.push(Span::styled(entry.kind, base));
     Line::from(spans)
+}
+
+/// [`file_menu_row`] for a file or a folder.
+fn file_row(
+    file: &FileMatch,
+    query: &str,
+    selected: bool,
+    name_col: usize,
+    width: u16,
+) -> Line<'static> {
+    // What to bold, worked out for this row alone: a match keeps no
+    // positions, since the list holds every match the walk found and only
+    // these few are ever drawn. A row the query no longer matches — the last
+    // search's, awaiting the next — bolds nothing.
+    let matched = matched_in(query, &file.path);
+    let entry = FileMenuEntry {
+        name: file.name(),
+        name_start: file.name_start(),
+        place: file.parent(),
+        kind: if file.is_dir() {
+            FILE_MENU_DIR_LABEL
+        } else {
+            FILE_MENU_FILE_LABEL
+        },
+        matched: &matched,
+    };
+    file_menu_row(&entry, selected, name_col, width)
+}
+
+/// [`file_menu_row`] for an MCP server's resource: what it is called, `name`
+/// as the column has room for it, over the server and URI a message names it
+/// by. The query is found in the second where it can be, else in the first.
+fn resource_row(
+    resource: &ResourceMention,
+    name: &str,
+    query: &str,
+    selected: bool,
+    name_col: usize,
+    width: u16,
+) -> Line<'static> {
+    let in_target = matched_in(query, &resource.target);
+    let (matched, name_start) = if in_target.is_empty() {
+        // The two pieces share one set of offsets: these are the name's, and
+        // no character of the other's is among them.
+        let past = resource.target.len();
+        let kept = name.trim_end_matches(TOOL_HEADER_ELLIPSIS).len();
+        let in_name = matched_in(query, &resource.label).into_iter();
+        let shown = in_name.filter(|at| *at < kept).map(|at| past + at);
+        (shown.collect(), past)
+    } else {
+        (in_target, resource.target.len())
+    };
+    let entry = FileMenuEntry {
+        name,
+        name_start,
+        place: &resource.target,
+        kind: FILE_MENU_RESOURCE_LABEL,
+        matched: &matched,
+    };
+    file_menu_row(&entry, selected, name_col, width)
+}
+
+/// Where the characters of `text` are that `query` matched.
+fn matched_in(query: &str, text: &str) -> Vec<usize> {
+    crate::file_search::fuzzy_match(query, text)
+        .map(|(_, indices)| indices)
+        .unwrap_or_default()
 }
 
 /// The styled lines for the open file picker: a *Searching…* / *No matching
@@ -584,7 +663,7 @@ pub fn file_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let Some(fs) = &app.file_search else {
         return Vec::new();
     };
-    if fs.matches.is_empty() {
+    if fs.is_empty() {
         let text = if fs.waiting {
             FILE_MENU_SEARCHING
         } else {
@@ -593,32 +672,42 @@ pub fn file_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
         return vec![placeholder_line(text)];
     }
     let max = FILE_MENU_MAX_ROWS as usize;
-    let offset = centered_window(fs.matches.len(), fs.selected, max);
-    let visible = &fs.matches[offset..(offset + max).min(fs.matches.len())];
+    let first = centered_window(fs.len(), fs.selected, max);
+    let past = (first + max).min(fs.len());
+    let files = &fs.matches[first.min(fs.matches.len())..past.min(fs.matches.len())];
+    // The resources go on where the files end; a title is a sentence at
+    // times, and leaves the columns their room.
+    let from = |row: usize| row.saturating_sub(fs.matches.len());
+    let most = usize::from(width) / 2;
+    let resources: Vec<(&ResourceMention, String)> = fs.resources[from(first)..from(past)]
+        .iter()
+        .map(|resource| (resource, ellipsize(&resource.label, most)))
+        .collect();
     // The shared name-column width: the widest *visible* name + the gap, so
     // the parent column starts at the same place on every shown row.
-    let name_col = visible.iter().map(|m| cols(m.name())).max().unwrap_or(0) + FILE_MENU_GAP;
-    let mut lines: Vec<Line<'static>> = visible
-        .iter()
-        .enumerate()
-        .map(|(i, m)| {
-            // What to bold, worked out for this row alone: a match keeps no
-            // positions, since the list holds every match the walk found and
-            // only these few are ever drawn. A row the query no longer
-            // matches — the last search's, awaiting the next — bolds nothing.
-            let indices = crate::file_search::fuzzy_match(&fs.query, &m.path)
-                .map(|(_, indices)| indices)
-                .unwrap_or_default();
-            file_menu_row(m, &indices, offset + i == fs.selected, name_col, width)
-        })
-        .collect();
-    let selected = fs.selected.min(fs.matches.len() - 1);
+    let names = files.iter().map(|file| cols(file.name()));
+    let widest = names
+        .chain(resources.iter().map(|(_, name)| cols(name)))
+        .max();
+    let name_col = widest.unwrap_or(0) + FILE_MENU_GAP;
+    let mut lines: Vec<Line<'static>> = Vec::with_capacity(max + 1);
+    for file in files {
+        let selected = first + lines.len() == fs.selected;
+        lines.push(file_row(file, &fs.query, selected, name_col, width));
+    }
+    for (resource, name) in resources {
+        let selected = first + lines.len() == fs.selected;
+        lines.push(resource_row(
+            resource, &name, &fs.query, selected, name_col, width,
+        ));
+    }
+    let selected = fs.selected.min(fs.len() - 1);
     let partial = if fs.truncated {
         FILE_MENU_PARTIAL_MARK
     } else {
         ""
     };
-    let counter = format!("({}/{}{partial})", selected + 1, fs.matches.len());
+    let counter = format!("({}/{}{partial})", selected + 1, fs.len());
     lines.extend(counter_line(counter, width));
     lines
 }

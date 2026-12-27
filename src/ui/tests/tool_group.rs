@@ -1564,6 +1564,46 @@ fn a_settled_group_keeps_what_the_user_answered() {
 }
 
 #[test]
+fn a_group_counts_the_resources_it_read() {
+    let read = |name: &str, args: &str| {
+        let mut call = mcp("shop", "x", ToolStatus::Ok, "text");
+        call.name = name.to_string();
+        call.args = args.to_string();
+        HistoryItem::Tool(call)
+    };
+    let line = |items: &[HistoryItem]| {
+        texts(&tool_group_lines(
+            items,
+            0..items.len(),
+            120,
+            &PathDisplay::VERBATIM,
+        ))
+    };
+    let one = read("ReadMcpResource", "shop: bill://1");
+    let two = read("ReadMcpResource", "shop: bill://2");
+    let list = read("ListMcpResources", "shop");
+    assert_eq!(
+        line(std::slice::from_ref(&one)),
+        ["Read 1 resource (ctrl+o to expand)"]
+    );
+    assert_eq!(
+        line(std::slice::from_ref(&list)),
+        ["Listed MCP resources (ctrl+o to expand)"]
+    );
+    assert_eq!(
+        line(&[
+            list,
+            one.clone(),
+            two,
+            one,
+            ok("Read", "a.py"),
+            mcp_ok("shop", "pay")
+        ]),
+        ["Called Shop, read 1 file, read 2 resources, listed MCP resources (ctrl+o to expand)"]
+    );
+}
+
+#[test]
 fn a_settled_run_of_mcp_calls_names_its_servers_and_counts_its_calls() {
     let line = |items: &[HistoryItem]| {
         texts(&tool_group_lines(

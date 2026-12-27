@@ -381,9 +381,7 @@ impl App {
             // a match is selected (codex's accept) — replacing the `@token` with
             // the path. With no matches they fall through to the normal Tab/Enter
             // (queue / submit), so an unmatched `@query` is still sendable text.
-            KeyCode::Tab if file_open && self.highlighted_file().is_some() => {
-                self.accept_file_selection()
-            }
+            KeyCode::Tab if file_open && self.picks_a_file() => self.accept_file_selection(),
             // Tab/Enter likewise accept the highlighted skill (codex inserts
             // on both) — with no match they fall through, so an unmatched
             // `$query` is still sendable text.
@@ -431,9 +429,7 @@ impl App {
             {
                 self.run_selected_command(key.code)
             }
-            KeyCode::Enter if file_open && self.highlighted_file().is_some() => {
-                self.accept_file_selection()
-            }
+            KeyCode::Enter if file_open && self.picks_a_file() => self.accept_file_selection(),
             KeyCode::Enter if skill_open && self.highlighted_skill_match().is_some() => {
                 self.accept_skill_selection()
             }

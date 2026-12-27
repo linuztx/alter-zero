@@ -103,7 +103,8 @@ events.
 
 Tool names are Alter Zero's own: `bash`, `read`, `write`, `edit`, `agent`,
 `skill`, and `mcp__<server>__<tool>`. Claude Code's spellings, such as `Bash`,
-`Write` and `Task`, match too.
+`Write` and `Task`, match too. Reading an MCP server's resource is
+`readmcpresource`, or `ReadMcpResourceTool`.
 
 ## What a hook receives and returns
 

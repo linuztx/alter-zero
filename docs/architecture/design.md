@@ -1016,6 +1016,9 @@ release before replacing the running copy and its short name in place
   to its declaration closes its detail page and discards any sign-in form.
 - **What MCP servers offer besides tools** (`docs/extensions/mcp.md`), of the
   protocol's `2026-07-28` revision, with everything an older server has of it:
+  - **Resources** (`docs/extensions/mcp-resources.md`): two read-only tools
+    list and read what the servers hold, and the `@` picker names one in a
+    message.
   - **Questions** (`docs/extensions/mcp-elicitation.md`): a server asks for an
     approval, a form's fields or a visit to a page through a modal, the ask
     modal's sibling. The answer goes to the server; the model and the transcript

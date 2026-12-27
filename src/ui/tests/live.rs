@@ -1320,6 +1320,7 @@ fn every_band_and_terminal_size_keeps_the_composer() {
                             selected: 0,
                             waiting: false,
                             truncated: false,
+                            ..FileSearch::default()
                         });
                     }
                     _ => {}

@@ -168,11 +168,24 @@ fn clauses(counts: &GroupCounts, active: bool) -> Vec<Clause> {
             plural(counts.reads, "file", "files"),
         ));
     }
+    if counts.resources > 0 {
+        out.push(counted(
+            pick("reading", "read"),
+            counts.resources,
+            plural(counts.resources, "resource", "resources"),
+        ));
+    }
     if counts.lists > 0 {
         out.push(counted(
             pick("listing", "listed"),
             counts.lists,
             plural(counts.lists, "directory", "directories"),
+        ));
+    }
+    if counts.resource_lists > 0 {
+        out.push(clause(
+            pick("listing", "listed"),
+            ClauseBody::Bare("MCP resources"),
         ));
     }
     out
@@ -326,6 +339,10 @@ fn hint_text(item: GroupHintItem<'_>, paths: &PathDisplay) -> HintText {
             Some(kind) if kind.is_session_step() => return session_hint(tool),
             Some(GroupKind::SessionList) => return listing_hint(tool),
             Some(GroupKind::Mcp) => return mcp_hint(tool),
+            // Whose, and which: neither is a path of this machine.
+            Some(GroupKind::Resource | GroupKind::ResourceList) => {
+                return HintText::Path(tool.args.clone());
+            }
             _ => return HintText::Path(paths.display(&tool.args)),
         },
         other => return HintText::Path(paths.display(other.target())),

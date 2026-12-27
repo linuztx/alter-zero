@@ -20,6 +20,8 @@ fn translate(tool: &str) -> Option<&'static str> {
         "edit" | "multiedit" | "notebookedit" => "Edit",
         "bash" | "glob" | "grep" | "ls" | "bashoutput" | "killshell" | "killbash" => "Bash",
         "skill" => "Skill",
+        "listmcpresourcestool" => "ListMcpResources",
+        "readmcpresourcetool" => "ReadMcpResource",
         _ => return None,
     })
 }
@@ -81,6 +83,10 @@ mod tests {
             only(&["Write", "Edit"])
         );
         assert_eq!(translate_tools("[Read, Skill]"), only(&["Read", "Skill"]));
+        assert_eq!(
+            translate_tools("ListMcpResourcesTool, ReadMcpResourceTool"),
+            only(&["ListMcpResources", "ReadMcpResource"])
+        );
     }
 
     #[test]

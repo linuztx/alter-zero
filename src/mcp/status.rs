@@ -197,7 +197,7 @@ pub struct McpServerSnapshot {
     /// Why they couldn't be listed, when they couldn't.
     pub prompts_error: Option<String>,
     /// What the server has to read, in its own order
-    /// (`docs/extensions/mcp.md`).
+    /// (`docs/extensions/mcp-resources.md`).
     pub resources: Arc<[McpResourceInfo]>,
     /// The templates of what it could be asked for besides.
     pub templates: Arc<[McpResourceTemplate]>,

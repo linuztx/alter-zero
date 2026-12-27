@@ -183,8 +183,9 @@ own. It answers the call with `resultType: "input_required"`, what it wants
 under keys of its choosing, and a `requestState` that is only its own business.
 The client puts the questions to the user and makes the *same* request again, as
 a new one, with the answers under the same keys and the state as it was given.
-`prompts/get` may do this as well as `tools/call`, so a prompt can ask too
-(`McpManager::converse`, `src/llm/mcp/manager/requests.rs`):
+`tools/call`, `prompts/get` and `resources/read` may each do this, so a prompt or
+a resource can ask as well as a tool (`McpManager::converse`,
+`src/llm/mcp/manager/requests.rs`):
 
 - **All the questions of a round are read before the first is put.** If one of
   them can't be asked the call fails with the reason, and the user hasn't

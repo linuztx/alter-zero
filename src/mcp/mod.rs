@@ -16,8 +16,8 @@
 //! - `prompts`  — `prompts/list` and `prompts/get`, the slash command each
 //!   prompt becomes and the arguments typed after it
 //!   (`docs/extensions/mcp-prompts.md`).
-//! - `resources` — what `resources/list` and `resources/templates/list` say a
-//!   server has to read.
+//! - `resources` — `resources/list`, their templates and `resources/read`
+//!   (`docs/extensions/mcp-resources.md`).
 //! - `elicitation` — what a server asks the user in the middle of its work,
 //!   and the rules an answer has to keep (`docs/extensions/mcp-elicitation.md`).
 //! - `headers`  — the streamable-HTTP header value encoding and the
@@ -81,7 +81,9 @@ pub use self::protocol::{
     user_agent, with_meta,
 };
 pub use self::resources::{
-    McpResourceInfo, McpResourceTemplate, parse_resources_page, parse_templates_page,
+    McpResourceInfo, McpResourceTemplate, ResourceContent, ResourceMention, ResourceShelf,
+    matching_mentions, parse_read_result, parse_resources_page, parse_templates_page, read_params,
+    resource_list,
 };
 pub use self::sse::{EventTooLarge, SseEvent, SseParser};
 pub use self::status::{

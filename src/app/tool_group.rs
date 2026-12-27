@@ -57,6 +57,10 @@ pub enum GroupKind {
     /// A call to an MCP server's tool — any server, any tool, the way any
     /// `bash` command joins (`docs/tools/tool-groups.md` *MCP calls*).
     Mcp,
+    /// A read of an MCP server's resource (`docs/extensions/mcp-resources.md`).
+    Resource,
+    /// A listing of them.
+    ResourceList,
 }
 
 impl GroupKind {
@@ -118,6 +122,8 @@ pub fn group_kind(tool: &ToolCall, paths: &PathDisplay) -> Option<GroupKind> {
         BASH_SESSION_TOOL_DISPLAY => Some(legacy_step(tool)),
         "Write" | "Edit" if paths.in_scratchpad(&tool.args) => Some(GroupKind::ScratchpadEdit),
         name if crate::mcp::is_mcp_display_name(name) => Some(GroupKind::Mcp),
+        crate::llm::mcp::READ_RESOURCE_DISPLAY => Some(GroupKind::Resource),
+        crate::llm::mcp::LIST_RESOURCES_DISPLAY => Some(GroupKind::ResourceList),
         _ => None,
     }
 }
@@ -434,6 +440,11 @@ pub struct GroupCounts {
     /// error or could not answer at all — shown as `· 1 errored` after the
     /// MCP clause, apart from the commands' [`failed`](GroupCounts::failed).
     pub mcp_failed: usize,
+    /// The servers' resources read, each once however often it was. One that
+    /// couldn't be is a read's answer, as a file that isn't there is.
+    pub resources: usize,
+    /// Listings of them, shown without a number.
+    pub resource_lists: usize,
 }
 
 impl GroupCounts {
@@ -450,6 +461,8 @@ impl GroupCounts {
             && self.kills == 0
             && self.session_lists == 0
             && self.mcp_calls == 0
+            && self.resources == 0
+            && self.resource_lists == 0
     }
 
     /// Count one more scratchpad edit — a `write` the model is still
@@ -500,6 +513,13 @@ pub fn group_counts<'a>(
                 }
             }
             GroupKind::Read => counts.reads += 1,
+            // `docs: file:///a.md` is no path: the two share no name.
+            GroupKind::Resource => {
+                if read.insert(call.args.as_str()) {
+                    counts.resources += 1;
+                }
+            }
+            GroupKind::ResourceList => counts.resource_lists += 1,
             GroupKind::ScratchpadEdit => {
                 counts.edits += 1;
                 if call.status == ToolStatus::Ok {

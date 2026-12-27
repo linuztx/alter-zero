@@ -590,7 +590,7 @@ pub struct ServerIdentity {
     /// (`docs/extensions/mcp-prompts.md`).
     pub prompts_list_changed: bool,
     /// `capabilities.resources.listChanged`: the same for its resources and
-    /// their templates (`docs/extensions/mcp.md`).
+    /// their templates (`docs/extensions/mcp-resources.md`).
     pub resources_list_changed: bool,
 }
 
@@ -1248,7 +1248,7 @@ pub(super) fn content_text(item: &Value, image: Option<&mut Option<String>>) -> 
 }
 
 /// The decoded size of a base64 payload, for a placeholder line.
-fn encoded_size(base64: &str) -> String {
+pub(super) fn encoded_size(base64: &str) -> String {
     byte_size((base64.trim().len() / 4 * 3) as u64)
 }
 
