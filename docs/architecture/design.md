@@ -947,9 +947,10 @@ release before replacing the running copy and its short name in place
   path that fails is there to correct, and an edit or Esc calls off a move that
   is slow to come. A conversation comes along as a fork with the same
   `[system]` note, and nothing said yet opens a new one. Within the repository
-  per-directory state keeps its key; outside it the new directory's own
-  applies, and the permission mode of a conversation brought there is never
-  looser than that directory's.
+  per-directory state keeps its key, and a checkout is the repository's only
+  where that has it on record; outside it the new directory's own applies, and
+  the permission mode of a conversation brought there is never looser than that
+  directory's.
 - **`/archive` puts the conversation away** (`docs/sessions/archive.md`).
   With something said, it opens a confirmation page — No highlighted, the
   warning saying a running turn will stop — and works mid-turn, as `/clear`

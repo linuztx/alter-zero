@@ -389,12 +389,18 @@ mod tests {
         let src = app.join("src");
         repository(&app);
         std::fs::create_dir(&src).expect("a subdirectory");
-        // A linked worktree names the repository it belongs to.
+        // A linked worktree names the repository it belongs to, and that has the
+        // worktree on record.
         let linked = root.path().join("linked");
         let git_dir = app.join(".git/worktrees/linked");
         std::fs::create_dir_all(&git_dir).expect("the worktree's git directory");
         std::fs::write(git_dir.join("HEAD"), "ref: refs/heads/fix\n").expect("its HEAD");
         std::fs::write(git_dir.join("commondir"), "../..\n").expect("the way back");
+        std::fs::write(
+            git_dir.join("gitdir"),
+            format!("{}\n", linked.join(".git").display()),
+        )
+        .expect("where it is");
         std::fs::create_dir(&linked).expect("the worktree");
         std::fs::write(
             linked.join(".git"),
@@ -421,11 +427,13 @@ mod tests {
     #[test]
     fn a_move_out_of_it_takes_up_the_directorys_own() {
         let root = tempfile::tempdir().expect("a directory");
-        let [app, api, notes, drafts] =
-            ["app", "api", "notes", "notes/drafts"].map(|name| root.path().join(name));
+        let [app, api, notes, drafts, unpacked] =
+            ["app", "api", "notes", "notes/drafts", "unpacked"].map(|name| root.path().join(name));
         repository(&app);
         repository(&api);
         std::fs::create_dir_all(&drafts).expect("folders in no repository");
+        std::fs::create_dir(&unpacked).expect("a folder someone else filled");
+        std::fs::write(unpacked.join(".git"), "gitdir: ../app/.git\n").expect("its .git file");
 
         let reached = |dir: &Path, here: &Path| {
             Place::reached(dir.to_path_buf(), &place(here, here), None).started_in
@@ -433,6 +441,12 @@ mod tests {
         assert_eq!(reached(&api, &app), api, "another repository");
         assert_eq!(reached(&notes, &app), notes, "no repository");
         assert_eq!(reached(&drafts, &notes), drafts, "nor from one to another");
+        assert_eq!(
+            reached(&unpacked, &app),
+            unpacked,
+            "one that says it is app's"
+        );
+        assert_eq!(reached(&app, &unpacked), app, "and from there");
     }
 
     #[test]

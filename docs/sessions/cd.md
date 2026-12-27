@@ -245,9 +245,7 @@ in the project began in (`Session::started_in`).
 - **A move within the repository keeps that key**: into a subdirectory, up to
   the top, or into another worktree. It is the same project, and a user who
   has allowed `cargo test` should not be asked again for having moved into
-  `src/`. Two directories are in one repository when they share its git
-  directory (`git_info::checkout`), which is read from files, without running
-  git.
+  `src/`.
 - **Any other move takes up the new directory's own**, as a launch there
   would. Keeping the old key would let commands allowed in one project run
   unasked in another, and would save a setting changed in the new project
@@ -255,6 +253,20 @@ in the project began in (`Session::started_in`).
 - **Going back takes up the key the session had there.** From a worktree out
   to another project and back with `/cd -`, the worktree is the project's
   again rather than a directory nobody has set up.
+
+**The repository says which checkouts are its own**, not the checkout
+(`git_info::same_repository`). A folder someone else made, an unpacked archive
+for one, can hold a `.git` that names any repository. Believed, it would take
+the project's mode and allowed commands into a folder whose `AGENTS.md` its
+author wrote. What the repository itself holds doesn't come with a folder: the
+main checkout is the one its git directory lies in, and `git worktree add`
+leaves the path of each linked worktree in there. Both are read from files,
+without running git.
+
+A checkout that its repository has no record of is a project by itself. That is
+the main one where the git directory is kept elsewhere: a submodule's, or one
+made with `--separate-git-dir`. A move inside it keeps the key, and a move
+between it and its linked worktrees doesn't.
 
 A conversation that comes along keeps the model its file names, as a resumed
 one does (`docs/sessions/session-model.md`), so the saved `/model` choice only
@@ -319,22 +331,25 @@ other commands.
   row of a slow directory appears, its widths, its blink and the frames it
   books.
 - `permission::tests`: the stricter of two modes.
-- `tui::cd::tests` and `tui::switch::tests` (`cargo test --bin alter-zero`):
+- `tui::git_info::tests` (`cargo test --bin alter-zero`): the checkouts that a
+  repository has on record, and the folders that only say they are one of them.
+- `tui::cd::tests` and `tui::switch::tests` (the same run):
   the directories read from a folder; a missing directory, a file and one that
   can't be entered refused in words; a symbolic link followed; a slow disk
   asked off the loop, and how long a key waits for it; which key a move keeps;
   the mode it lands in.
 - Smoke phase 214 (`scripts/smoke/phases/214-cd.sh`) is refused while a turn
   runs, then moves the conversation into a subdirectory of its repository, out
-  into a directory whose name has a space, picked from the band, and back with
-  `/cd -`, the next message typed right behind it. It checks the footer, the
-  notice, each copy's file and the original's, that a path that isn't there
-  leaves the command in the box, that a `!` command runs in the new directory,
-  the input history and the exit hint. A setting and the permission mode follow
-  the session within the repository; out of it the directory's own setting and
-  stricter mode apply, and going back doesn't loosen the mode. Last, a bare
-  `/cd` goes home before anything is said, and there a path completed with Tab
-  is followed, both in the run's `--permission-mode`.
+  into a directory whose name has a space and whose `.git` says that it is the
+  repository's, picked from the band, and back with `/cd -`, the next message
+  typed right behind it. It checks the footer, the notice, each copy's file and
+  the original's, that a path that isn't there leaves the command in the box,
+  that a `!` command runs in the new directory, the input history and the exit
+  hint. A setting and the permission mode follow the session within the
+  repository; out of it the directory's own setting and stricter mode apply,
+  and going back doesn't loosen the mode. Last, a bare `/cd` goes home before
+  anything is said, and there a path completed with Tab is followed, both in
+  the run's `--permission-mode`.
 - Smoke phase 215 (`scripts/smoke/phases/215-deadshare.sh`) moves to a share
   whose server is gone, which a library loaded ahead of libc stands in for (so
   on Linux only, with a C compiler). A letter typed and Esc each let go of the

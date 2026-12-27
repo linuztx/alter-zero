@@ -11,9 +11,11 @@
 #      setting and permission mode hold;
 #   3. a directory that isn't there is refused in a toast over the draft;
 #   4. out of the repository, into a directory whose name has a space, picked
-#      from the ones listed under the path: the footer names it, the setting
-#      is that directory's own, so is its stricter permission mode, a `!`
-#      command runs there, and the /cd is in the input history;
+#      from the ones listed under the path. Its `.git` says that it is the
+#      project's, as one in an unpacked archive can, and is not believed: the
+#      setting is that directory's own, and so is its stricter permission
+#      mode. The footer names it, a `!` command runs there, and the /cd is in
+#      the input history;
 #   5. `/cd -` goes back, to the project's setting but not to its looser mode,
 #      with what was typed right behind it in the box there, and `/cd .` goes
 #      nowhere;
@@ -36,6 +38,7 @@ CD_REPO="$(work_dir app)"
 CD_SITE="$(work_dir "My Site")"
 git -C "$CD_REPO" init -q
 mkdir -p "$CD_REPO/src"
+printf 'gitdir: ../app/.git\n' >"$CD_SITE/.git"
 CD_HISTORY="$SMOKE_TMP/history.jsonl"
 # A knob the project changed (docs/config/per-directory-state.md): it follows
 # the session within the repository, and not out of it.
