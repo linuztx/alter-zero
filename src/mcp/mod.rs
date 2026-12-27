@@ -18,6 +18,9 @@
 //!   (`docs/extensions/mcp-prompts.md`).
 //! - `resources` — `resources/list`, their templates and `resources/read`
 //!   (`docs/extensions/mcp-resources.md`).
+//! - `skills`   — the Skills extension's entries, and the checks a skill's
+//!   files pass before the model reads one (`docs/extensions/mcp-skills.md`).
+//! - `yaml`     — the frontmatter a skill's file is checked by, read whole.
 //! - `elicitation` — what a server asks the user in the middle of its work,
 //!   and the rules an answer has to keep (`docs/extensions/mcp-elicitation.md`).
 //! - `headers`  — the streamable-HTTP header value encoding and the
@@ -34,8 +37,10 @@ mod names;
 mod prompts;
 mod protocol;
 mod resources;
+mod skills;
 mod sse;
 mod status;
+mod yaml;
 
 pub use self::config::{
     McpFile, McpScope, McpServerConfig, McpServerEntry, McpWriteError, OAuthClientConfig,
@@ -62,6 +67,7 @@ pub use self::names::{
     servers_label, tool_display_name, tool_label, tool_wire_name, validate_server_name,
     wire_from_display, wire_names,
 };
+pub(crate) use self::prompts::one_line;
 pub use self::prompts::{
     MAX_PROMPT_BYTES, McpPromptArgument, McpPromptCommand, McpPromptInfo, McpPromptMatch,
     McpPromptServer, McpPrompts, is_prompt_label, parse_prompt_result, parse_prompts_page,
@@ -71,9 +77,9 @@ pub use self::protocol::{
     CANCELLED, CallOutcome, ELICITATION_COMPLETE, ELICITATION_CREATE, ExcludedTool,
     FOLDED_SCHEMA_NOTE, Incoming, InputRequest, InputRequired, LEGACY_PROTOCOL_VERSION,
     MAX_TOOL_DESCRIPTION_CHARS, McpToolInfo, PROMPTS_LIST_CHANGED, PROTOCOL_VERSION,
-    RESOURCES_LIST_CHANGED, RpcError, SUPPORTED_VERSIONS, ServerIdentity, ServerRequest,
-    TOOLS_LIST_CHANGED, body_line, byte_size, call_params, choose_version, client_capabilities,
-    discover_params, initialize_params, initialize_params_for, input_required,
+    RESOURCES_LIST_CHANGED, RpcError, SKILLS_EXTENSION, SUPPORTED_VERSIONS, ServerIdentity,
+    ServerRequest, TOOLS_LIST_CHANGED, body_line, byte_size, call_params, choose_version,
+    client_capabilities, discover_params, initialize_params, initialize_params_for, input_required,
     input_schema_problem, is_modern_error, list_params, listen_params, model_input_schema,
     notification, notification_method, parse_call_result, parse_discover, parse_incoming,
     parse_initialize, parse_tools_page, request, request_meta, result_type_problem, retry_params,
@@ -81,9 +87,14 @@ pub use self::protocol::{
     user_agent, with_meta,
 };
 pub use self::resources::{
-    McpResourceInfo, McpResourceTemplate, ResourceContent, ResourceMention, ResourceShelf,
-    matching_mentions, parse_read_result, parse_resources_page, parse_templates_page, read_params,
-    resource_list,
+    DIRECTORY_MIME_TYPE, McpResourceInfo, McpResourceTemplate, ResourceContent, ResourceMention,
+    ResourceShelf, directory_list, matching_mentions, parse_content, parse_read_result,
+    parse_resources_page, parse_templates_page, read_params, resource_list,
+};
+pub use self::skills::{
+    HeldSkill, MAX_SERVER_SKILLS, MAX_SKILL_BYTES, MAX_SKILL_FILES, McpSkill, McpSkillFile,
+    McpSkillFiles, McpSkillInfo, file_content, held_skill, is_skill_file, parse_skill,
+    parse_skills_page, skill_address, skill_block, skill_names, skill_params,
 };
 pub use self::sse::{EventTooLarge, SseEvent, SseParser};
 pub use self::status::{

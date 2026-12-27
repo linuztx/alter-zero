@@ -43,6 +43,12 @@ impl App {
         }
     }
 
+    /// The skills the composer may name.
+    #[must_use]
+    pub fn skills(&self) -> &[SkillMetadata] {
+        &self.skills
+    }
+
     /// Is there a skill the model may load? A mention asks it to, so one the
     /// user alone may start has nothing to do behind a `$`.
     fn has_mentionable_skill(&self) -> bool {

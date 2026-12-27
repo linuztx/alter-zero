@@ -14,6 +14,13 @@ release heading when a version is cut.
 
 ### Added
 
+- **MCP servers can bring skills.** A server's own instructions for working
+  with it, such as how to write your release notes, are listed under `/` as
+  `/server:skill`, beside your own. The agent can load one too. It asks you
+  first, except in `master` mode, since a skill's text is somebody else's
+  instructions, and it never reads a file that isn't the one the server listed.
+  [Use a server's skills](docs/guides/using-mcp-servers.md#use-a-servers-skills)
+
 - **MCP servers' resources.** The agent finds and reads the pages, logs and
   other data your servers offer. To point it at one, type `@`: they are listed
   under your files.
@@ -28,9 +35,9 @@ release heading when a version is cut.
 ### Changed
 
 - **`/mcp` says what a server has on one row**, as in
-  `Capabilities: 327 tools · 1 resource · 13 prompts`. Tools and prompts each
-  had a row for their number. The resources have a list of their own, like the
-  tools and the prompts.
+  `Capabilities: 327 tools · 1 resource · 13 prompts · 1 skill`. Tools and
+  prompts each had a row for their number. The resources and the skills have
+  their own lists, like the tools and the prompts.
   [See and control your servers](docs/guides/using-mcp-servers.md#see-and-control-your-servers-with-mcp)
 
 - **Agents don't wait for each other's MCP calls.** Two agents that called one

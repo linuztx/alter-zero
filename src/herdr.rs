@@ -349,7 +349,10 @@ pub fn agent_busy(run: &AgentRun) -> bool {
 fn permission_message(request: &PermissionRequest, paths: &PathDisplay) -> String {
     let subject = match request.kind {
         PermissionKind::Write | PermissionKind::Edit => paths.display(&request.target),
-        PermissionKind::Bash | PermissionKind::PowerShell => request.target.clone(),
+        PermissionKind::Bash
+        | PermissionKind::PowerShell
+        | PermissionKind::Skill
+        | PermissionKind::Resource => request.target.clone(),
         PermissionKind::Mcp => permission::mcp_display_label(&request.target),
         PermissionKind::Session => request
             .detail
@@ -1178,6 +1181,7 @@ mod tests {
             agent: None,
             agent_id: None,
             check_failure: None,
+            skill: None,
         }
     }
 

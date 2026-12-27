@@ -203,14 +203,20 @@ fn menu_labelled_line(
     clipped_row(marker, name, label, &cmd.description, column, width)
 }
 
-/// The column the MCP prompts' labels start at: the skills', or past the
-/// longest name where that is too long for it. Every name opens on a server's,
-/// so many are, and the labels stay in line only by moving together. One that
-/// takes over half the row doesn't count, and moves its own alone.
-fn prompt_desc_col(matches: &[&SlashCommand], width: u16) -> usize {
+/// The column the labels of what MCP servers offer start at, prompts and
+/// skills: the user's own skills', or past the longest name where that is too
+/// long for it. Every name opens on a server's, so many are, and the labels
+/// stay in line only by moving together. One that takes over half the row
+/// doesn't count, and moves its own alone.
+fn served_desc_col(matches: &[&SlashCommand], width: u16) -> usize {
     let longest = matches
         .iter()
-        .filter(|cmd| matches!(cmd.effect, CommandEffect::McpPrompt(_)))
+        .filter(|cmd| {
+            matches!(
+                cmd.effect,
+                CommandEffect::McpPrompt(_) | CommandEffect::McpSkill
+            )
+        })
         .map(|cmd| cols(MENU_MARKER) + cols("/") + cols(&cmd.name))
         .filter(|named| named * 2 <= usize::from(width))
         .max()
@@ -399,11 +405,11 @@ pub fn command_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     let heights: Vec<usize> = matches
         .iter()
         .map(|cmd| match cmd.effect {
-            CommandEffect::Skill | CommandEffect::McpPrompt(_) => 1,
+            CommandEffect::Skill | CommandEffect::McpSkill | CommandEffect::McpPrompt(_) => 1,
             _ => menu_row_lines(cmd, false, width).len(),
         })
         .collect();
-    let prompt_col = prompt_desc_col(&matches, width);
+    let served_col = served_desc_col(&matches, width);
     let (start, end) = centered_window_rows(&heights, menu.selected, max_rows, MENU_MAX_COMMANDS);
     // `take(max_rows)` only ever bites on a lone entry taller than the whole
     // budget (a degenerately narrow terminal): its first rows show.
@@ -417,7 +423,8 @@ pub fn command_menu_lines(app: &App, width: u16) -> Vec<Line<'static>> {
             let labelled = |label, col| vec![menu_labelled_line(cmd, label, col, selected, width)];
             match cmd.effect {
                 CommandEffect::Skill => labelled(MENU_SKILL_LABEL, MENU_DESC_COL),
-                CommandEffect::McpPrompt(_) => labelled(MENU_PROMPT_LABEL, prompt_col),
+                CommandEffect::McpSkill => labelled(MENU_MCP_SKILL_LABEL, served_col),
+                CommandEffect::McpPrompt(_) => labelled(MENU_PROMPT_LABEL, served_col),
                 _ => menu_row_lines(cmd, selected, width),
             }
         })
@@ -728,12 +735,13 @@ pub fn skill_menu_rows(app: &App, width: u16) -> u16 {
 }
 
 /// One skill-picker row, the palette's own ([`clipped_row`]): the skill as the
-/// message will say it, `$name`, then its description. It wears no label,
-/// since every row here is a skill:
+/// message will say it, `$name`, then its description. Every row here is a
+/// skill, so only an MCP server's wears a label, which says it is one:
 ///
 /// ```text
 ///   $dataviz                 Generate or edit charts for websites, games,…
 /// → $skill-creator           Create or update a skill
+///   $docs:pdf                [MCP] Fill in PDF forms
 /// ```
 ///
 /// The characters the query matched are bold in every row. With no query to
@@ -750,7 +758,8 @@ fn skill_menu_row(m: &crate::skills::SkillMatch, selected: bool, width: u16) -> 
         file_menu_highlight(&mut name, &m.name, 0, &m.indices, base, matched);
         name
     };
-    clipped_row(marker, name, "", &m.description, MENU_DESC_COL, width)
+    let label = if m.served { MENU_PROMPT_LABEL } else { "" };
+    clipped_row(marker, name, label, &m.description, MENU_DESC_COL, width)
 }
 
 /// The styled lines for the open skill picker: a *No matching skills*

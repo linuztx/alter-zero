@@ -11,6 +11,10 @@ use super::protocol::{
     unanswered_input,
 };
 
+/// The media type of a resource that is a directory: read, it says what is in
+/// it (the skills extension's `resources/directory/read`).
+pub const DIRECTORY_MIME_TYPE: &str = "inode/directory";
+
 /// The media type of a page made for a host application to render (MCP Apps):
 /// no text for a model to read.
 const APP_MIME_TYPE: &str = "text/html;profile=mcp-app";
@@ -184,6 +188,19 @@ pub fn parse_read_result(result: &Value, picture: bool) -> Result<ResourceConten
     let Some(contents) = result.get("contents").and_then(Value::as_array) else {
         return Err("the server's answer has no contents".to_string());
     };
+    parts_read(contents, picture)
+}
+
+/// Map one part of a `resources/read` result, whatever came beside it: the
+/// file a skill's entry vouches for ([`super::file_content`]).
+///
+/// # Errors
+/// As [`parse_read_result`]'s.
+pub fn parse_content(part: &Value, picture: bool) -> Result<ResourceContent, String> {
+    parts_read(std::slice::from_ref(part), picture)
+}
+
+fn parts_read(contents: &[Value], picture: bool) -> Result<ResourceContent, String> {
     let mut image = None;
     let parts: Vec<(&str, String)> = contents
         .iter()
@@ -367,6 +384,26 @@ pub fn matching_mentions(query: &str, mentions: &[ResourceMention]) -> Vec<Resou
         .into_iter()
         .map(|(_, mention)| mention.clone())
         .collect()
+}
+
+/// What the directory `uri` holds, as the model reads it.
+#[must_use]
+pub fn directory_list(uri: &str, entries: &[McpResourceInfo]) -> String {
+    if entries.is_empty() {
+        return format!("{uri} is an empty directory.");
+    }
+    let mut out = format!("{uri} is a directory. It holds:");
+    for entry in entries {
+        let size = entry.size.map(byte_size);
+        out.push('\n');
+        out.push_str(&listed(
+            &entry.uri,
+            entry.label(),
+            &entry.description,
+            &[entry.mime_type.as_deref(), size.as_deref()],
+        ));
+    }
+    out
 }
 
 /// One line of the list: the URI, what it is called where that says more,
@@ -677,6 +714,21 @@ mod tests {
             )),
             "{list}"
         );
+    }
+
+    #[test]
+    fn a_directory_lists_what_is_in_it() {
+        let (entries, _) = parse_resources_page(&json!({"resources": [
+            {"uri": "s://t/a.md", "name": "a.md", "mimeType": "text/markdown", "size": 90},
+            {"uri": "s://t/more", "name": "more", "mimeType": "inode/directory"}
+        ]}));
+        assert_eq!(
+            directory_list("s://t", &entries),
+            "s://t is a directory. It holds:\n\
+             - s://t/a.md (a.md) [text/markdown, 90 bytes]\n\
+             - s://t/more (more) [inode/directory]"
+        );
+        assert_eq!(directory_list("s://t", &[]), "s://t is an empty directory.");
     }
 
     #[test]

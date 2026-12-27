@@ -89,8 +89,8 @@ For a whole area:
 | `src/ask.rs`, `src/tasks.rs`, `src/scratchpad.rs` | [tools/ask](tools/ask.md), [tools/task-tools](tools/task-tools.md), [tools/scratchpad](tools/scratchpad.md) |
 | `src/agents.rs`, `src/subagents.rs`, `src/llm/subagent.rs`, `src/llm/agent_tools.rs` | [agents/](agents/) |
 | `src/hooks/`, `src/llm/hooks.rs` | [extensions/hooks](extensions/hooks.md), [extensions/hooks-menu](extensions/hooks-menu.md) |
-| `src/mcp/`, `src/llm/mcp/` | [extensions/mcp](extensions/mcp.md), [extensions/mcp-prompts](extensions/mcp-prompts.md), [extensions/mcp-resources](extensions/mcp-resources.md), [extensions/mcp-elicitation](extensions/mcp-elicitation.md), [cli/mcp-cli](cli/mcp-cli.md) |
-| `src/skills.rs`, `src/llm/skill.rs`, `src/frontmatter.rs` | [extensions/skills](extensions/skills.md), [input/slash-skills](input/slash-skills.md) |
+| `src/mcp/`, `src/llm/mcp/` | [extensions/mcp](extensions/mcp.md), [extensions/mcp-prompts](extensions/mcp-prompts.md), [extensions/mcp-resources](extensions/mcp-resources.md), [extensions/mcp-skills](extensions/mcp-skills.md), [extensions/mcp-elicitation](extensions/mcp-elicitation.md), [cli/mcp-cli](cli/mcp-cli.md) |
+| `src/skills.rs`, `src/llm/skill.rs`, `src/llm/skill/`, `src/frontmatter.rs` | [extensions/skills](extensions/skills.md), [extensions/mcp-skills](extensions/mcp-skills.md) (`run`), [input/slash-skills](input/slash-skills.md) |
 | `src/plugins/` | [extensions/plugins](extensions/plugins.md), [config/agents-dir](config/agents-dir.md) |
 | `src/builtins.rs`, `prompts/skills/`, `prompts/agents/`, `prompts/shipped.sha256` | [extensions/builtin-updates](extensions/builtin-updates.md), [extensions/skills](extensions/skills.md), [agents/subagents](agents/subagents.md) |
 | `src/context.rs`, `src/reminder.rs`, `src/project_doc.rs`, `src/compaction.rs`, `src/context_usage.rs`, `src/tokens.rs` | [context/](context/) |
@@ -148,6 +148,7 @@ For a whole area:
 | `/skills` | [extensions/skills](extensions/skills.md) |
 | `/mcp` | [extensions/mcp](extensions/mcp.md) |
 | `/server:prompt`, a prompt an MCP server offers | [extensions/mcp-prompts](extensions/mcp-prompts.md) |
+| `/server:skill`, a skill an MCP server offers | [extensions/mcp-skills](extensions/mcp-skills.md), [input/slash-skills](input/slash-skills.md) |
 | `/plugins` | [extensions/plugins](extensions/plugins.md) |
 | `/donate`, `/sponsor`, `/discord` | [slash-commands/donate](slash-commands/donate.md), [slash-commands/sponsor](slash-commands/sponsor.md), [slash-commands/discord](slash-commands/discord.md) |
 | `/secrets` | [slash-commands/secrets](slash-commands/secrets.md) |
@@ -268,6 +269,7 @@ message — is the page of that name below.
 | [mcp-elicitation](extensions/mcp-elicitation.md) | extensions |
 | [mcp-prompts](extensions/mcp-prompts.md) | extensions |
 | [mcp-resources](extensions/mcp-resources.md) | extensions |
+| [mcp-skills](extensions/mcp-skills.md) | extensions |
 | [memory](performance/memory.md) | performance |
 | [meta](providers/meta.md) | providers |
 | [model-cache](llm/model-cache.md) | llm |

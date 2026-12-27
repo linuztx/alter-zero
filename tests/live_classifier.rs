@@ -136,6 +136,7 @@ fn bash_request(command: &str) -> PermissionRequest {
         agent: None,
         agent_id: None,
         check_failure: None,
+        skill: None,
     }
 }
 

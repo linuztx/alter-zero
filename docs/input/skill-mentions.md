@@ -12,7 +12,9 @@ separating space), Esc dismisses. The mention can sit **anywhere in the
 message** (`Hello world $dataviz …chart this`), and submitting a message that
 carries one makes the model **load that skill's manual** before answering,
 unless the instructions are already in its context. To run a skill rather than
-mention it, open the message with `/name` (`docs/input/slash-skills.md`):
+mention it, open the message with `/name` (`docs/input/slash-skills.md`). An MCP
+server's skill is in the list as `$server:name`, tagged `[MCP]`
+(`docs/extensions/mcp-skills.md`), and is asked about when the model loads it:
 
 ```text
 ────────────────────────────────────────────────────────────────────────

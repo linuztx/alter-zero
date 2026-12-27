@@ -55,6 +55,7 @@ there" and fades it after a few seconds.
 | An MCP prompt that can't run now | the server's state (`{server} is still connecting`), a running turn, an agent's view (`docs/extensions/mcp-prompts.md`) | info |
 | A question an MCP server took back | `{server} no longer needs an answer` (`docs/extensions/mcp-elicitation.md`) | info |
 | `c` on a page an MCP server asks the user to visit | `Copied the link to clipboard` | info |
+| A server's skill allowed for good | `Won't ask again for {skill} until its files change` (`docs/extensions/mcp-skills.md`) | info |
 
 Successful goal changes have their own transcript cells
 (`docs/slash-commands/goal.md`). Refusals still use a toast. An accepted

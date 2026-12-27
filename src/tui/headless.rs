@@ -522,12 +522,15 @@ impl Session<'_> {
 
     /// Wait until no MCP server is still connecting — each is bounded by its
     /// own startup budget — so the first request carries every server's
-    /// tools: a TUI turn simply runs without the ones still connecting, but
-    /// a headless run is over in seconds. A signal meanwhile ends the wait
-    /// and the run.
+    /// tools and names its skills: a TUI turn simply runs without the ones
+    /// still connecting, but a headless run is over in seconds. A signal
+    /// meanwhile ends the wait and the run.
     async fn settle_mcp(&mut self, signals: &mut Signals) -> Option<i32> {
         let deadline = Instant::now() + config::mcp_startup_timeout() + MCP_SETTLE_GRACE;
-        while self.mcp_connecting() {
+        // The knobs alone: a server's skill may be the only one there is.
+        let settings = self.app.settings();
+        let skills = settings.tools && settings.skills;
+        while self.mcp.is_active() && self.mcp.is_settling(skills) {
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 break;
@@ -540,15 +543,6 @@ impl Session<'_> {
             }
         }
         None
-    }
-
-    fn mcp_connecting(&self) -> bool {
-        self.mcp.is_active()
-            && self
-                .mcp
-                .snapshot()
-                .iter()
-                .any(|server| server.status == McpServerStatus::Pending)
     }
 
     /// Name the MCP servers that will not serve this run — a failed connect,

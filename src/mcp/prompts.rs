@@ -217,12 +217,22 @@ pub fn prompt_block(server: &str, prompt: &str, text: &str) -> String {
     )
 }
 
-fn attribute(value: &str) -> String {
+/// `value` as an attribute of the tag a server's words ride in.
+pub(super) fn attribute(value: &str) -> String {
     one_line(value)
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+}
+
+/// What an [`attribute`] was made from, but for the spaces it closed up.
+pub(super) fn plain(attribute: &str) -> String {
+    attribute
+        .replace("&quot;", "\"")
+        .replace("&gt;", ">")
+        .replace("&lt;", "<")
+        .replace("&amp;", "&")
 }
 
 /// How many lines of the server's own a [`prompt_block`] carries: all but
@@ -234,7 +244,7 @@ pub fn prompt_block_lines(block: &str) -> usize {
 
 /// `text` on one line: every run of white space and control characters is
 /// one space.
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     text.split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|word| !word.is_empty())
         .collect::<Vec<_>>()

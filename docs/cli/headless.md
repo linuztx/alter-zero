@@ -212,9 +212,10 @@ with a note on stderr: a log with one stray byte is still worth reading.
    failure a misconfiguration could have. `ALTER_ZERO_DUMMY=1` still forces
    the demo, which is how the tests run offline.
 4. **MCP servers settle first**. A headless run uses its startup snapshot
-   and waits until no server is `Pending` (each has its own startup
-   timeout) before the first request. The TUI connects startup servers in
-   the background and waits for personal additions approved mid-session.
+   and waits until no server is `Pending` and each has listed its skills
+   (each has its own startup timeout) before the first request. The TUI
+   connects startup servers in the background and waits for personal
+   additions approved mid-session.
 5. **The prompt is submitted** through the same path as the `[PROMPT]`
    shortcut — redacted against the secrets, then `start_turn`. A
    `--continue`d conversation already past its start line starts a summary
@@ -278,7 +279,9 @@ since nobody is shown anything. The model reads
 `permission::UNATTENDED_RESULT`: the call did not run, nobody can approve it,
 carry on without it or say what was needed. The cell reads `Not run: needs
 approval (headless run)`. Subagents share the gate, so theirs are refused the
-same way.
+same way. An MCP server's skill (`docs/extensions/mcp-skills.md`) is refused in
+every mode but `master` unless it was approved in the TUI, since no classifier
+answers for one.
 
 A **failed safety check** is told apart. When auto mode's classifier errors
 before it reaches a verdict — the network, a rate limit, a reply it cannot

@@ -403,10 +403,10 @@ pub struct Denial {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
     /// What the closing warning calls it: `write`, `edit`, `bash`,
-    /// `powershell`, `mcp` or `session`.
+    /// `powershell`, `mcp`, `session`, `skill` or `resource`.
     #[serde(skip)]
     pub kind: &'static str,
-    /// The file, the command, the MCP tool, the session.
+    /// The file, the command, the MCP tool, the session, the skill, the URI.
     #[serde(skip)]
     pub target: String,
 }
@@ -429,6 +429,8 @@ impl From<&crate::permission::UnattendedRefusal> for Denial {
                 PermissionKind::PowerShell => crate::llm::tools::POWERSHELL_TOOL,
                 PermissionKind::Mcp => "mcp",
                 PermissionKind::Session => "session",
+                PermissionKind::Skill => "skill",
+                PermissionKind::Resource => "resource",
             },
             target: request.target.clone(),
         }
@@ -2149,6 +2151,7 @@ mod tests {
                 agent: agent.map(Into::into),
                 agent_id: agent.map(|_| "a1".into()),
                 check_failure: None,
+                skill: None,
             },
             tool_name: "bash".into(),
             tool_use_id: "call_7".into(),
@@ -2723,6 +2726,8 @@ mod tests {
             (PermissionKind::Bash, "bash"),
             (PermissionKind::Mcp, "mcp"),
             (PermissionKind::Session, "session"),
+            (PermissionKind::Skill, "skill"),
+            (PermissionKind::Resource, "resource"),
         ];
         for (kind, label) in kinds {
             let denial = Denial::from(&refusal(kind, "rm -rf build", None));

@@ -765,6 +765,7 @@ impl Reader<'_> {
             dir: dir.to_path_buf(),
             path: file.to_path_buf(),
             plugin: Some(self.origin(false)),
+            mcp: None,
             invocation: SkillInvocation::from_fields(&fields),
         });
     }
@@ -831,6 +832,7 @@ impl Reader<'_> {
             dir: self.root.clone(),
             path: file.to_path_buf(),
             plugin: Some(self.origin(true)),
+            mcp: None,
             invocation: SkillInvocation::from_fields(&fields),
         });
     }

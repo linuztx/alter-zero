@@ -11,6 +11,7 @@ use super::config::{McpScope, McpServerConfig};
 use super::prompts::McpPromptInfo;
 use super::protocol::{ExcludedTool, McpToolInfo, ServerIdentity};
 use super::resources::{McpResourceInfo, McpResourceTemplate};
+use super::skills::McpSkillInfo;
 
 /// One server's live state, as the UI sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,6 +204,11 @@ pub struct McpServerSnapshot {
     pub templates: Arc<[McpResourceTemplate]>,
     /// Why they couldn't be listed, when they couldn't.
     pub resources_error: Option<String>,
+    /// The skills it has to load, in its own order
+    /// (`docs/extensions/mcp-skills.md`).
+    pub skills: Arc<[McpSkillInfo]>,
+    /// Why they couldn't be listed, when they couldn't.
+    pub skills_error: Option<String>,
 }
 
 /// Where the OAuth client a server signs in as comes from
@@ -444,6 +450,8 @@ mod tests {
             resources: [].into(),
             templates: [].into(),
             resources_error: None,
+            skills: [].into(),
+            skills_error: None,
             tools: (0..tools)
                 .map(|i| McpToolInfo {
                     name: format!("t{i}"),

@@ -13,6 +13,7 @@ else a server can do has a page each:
 | --- | --- | --- |
 | **prompts** | texts of the server's, as slash commands | `docs/extensions/mcp-prompts.md` |
 | **resources** | what it has to read, for the model and behind `@` | `docs/extensions/mcp-resources.md` |
+| **skills** | instructions for work with it | `docs/extensions/mcp-skills.md` |
 | **elicitation** | what it asks the user, in the middle of a call | `docs/extensions/mcp-elicitation.md` |
 
 ## Configuration
@@ -118,11 +119,11 @@ revision it settles on is the server's own answer, never a remembered one
 `Protocol:` row.
 
 **What the app says it can do** is one list for both eras
-(`mcp::client_capabilities`): elicitation, as a form and as a page to visit. A
-modern request carries it, a legacy server hears it once with `initialize`. A
-server may only use what it was told, so what is *not* there is never asked for:
-`sampling` (the server using the user's model), `roots`, and calls that go on as
-tasks.
+(`mcp::client_capabilities`): elicitation, as a form and as a page to visit, and
+the extension it speaks, `io.modelcontextprotocol/skills`. A modern request
+carries it, a legacy server hears it once with `initialize`. A server may only
+use what it was told, so what is *not* there is never asked for: `sampling` (the
+server using the user's model), `roots`, and calls that go on as tasks.
 
 **Disabled state** lives per project in the **user** file — never in the
 project file, which may be shared with a team:
@@ -380,6 +381,9 @@ in **`src/llm/mcp/`**.
 - `mcp::resources` — what it has to read: the list, the templates, one's text
   and the kinds that are described instead
   (`docs/extensions/mcp-resources.md`).
+- `mcp::skills` and `mcp::yaml` — its skills: an entry and the rules it
+  keeps, the check of each file, and the strict reader of a `SKILL.md`'s
+  frontmatter (`docs/extensions/mcp-skills.md`).
 - `mcp::elicitation` — a question to the user: the fields a form may have,
   what each takes, and the answer's shape
   (`docs/extensions/mcp-elicitation.md`).
@@ -390,8 +394,9 @@ in **`src/llm/mcp/`**.
   `data:` lines with no blank one to end them cannot grow the process
   without end.
 - `mcp::status` — what the UI consumes: `McpServerSnapshot { name, scope,
-  config_path, config, status, auth, identity, … }` with the tools, prompts and
-  resources it offers, each list's own error where one couldn't be read, and
+  config_path, config, status, auth, identity, … }` with the tools, prompts,
+  resources and skills it offers, each list's own error where one couldn't be
+  read, and
   `McpServerStatus` (`Connected`/`Pending`/`NeedsAuth`/`Failed(reason)`/
   `Disabled`/`AwaitingReview`/`Off`), the status glyph/label mapping — `glyph()` and `label()` kept
   **separate** on both `McpServerStatus` and `McpAuthState` so a renderer can
@@ -1277,8 +1282,8 @@ pipe can't be waited on any other way without a second event loop.
   the page tells the truth while a server is down.
 
   **The other lists are read after the connect** (`catalogs.rs`): a server is
-  connected once its tools are in, and its prompts and resources follow on
-  workers of their own (`Catalog`), each only if the server says that it has
+  connected once its tools are in, and its prompts, resources and skills follow
+  on workers of their own (`Catalog`), each only if the server says that it has
   them, so a slow list holds up nothing. One that couldn't be read keeps what it
   had, and `/mcp` says why until it is read well again.
 
@@ -1316,11 +1321,13 @@ The backend follows the skills pattern:
   exactly as the lead does.
 - Beside the servers' tools go this app's own for what else they have, offered
   only while a connected server has a use for them: `listmcpresources` and
-  `readmcpresource` (`docs/extensions/mcp-resources.md`).
+  `readmcpresource` (`docs/extensions/mcp-resources.md`). A server's skills join
+  the `skill` tool's listing (`docs/extensions/mcp-skills.md`).
 - The `spawn` execute closure routes `llm::mcp::reaches_a_server(&call.name)` —
   a server's tool, or one of those two — to `manager.run(call, &caller)` ahead of
   the `RealToolExecutor` fallthrough (the `is_task_tool`/`is_skill_tool` slot).
-  The caller (`McpCaller`) is the agent it is for and the turn's cancel.
+  The caller (`McpCaller`) is the agent it is for, the turn's cancel, and the
+  skills it has loaded.
 - The offered set can change mid-session (a server connects late, a
   reconnect, a `/mcp` disable): the boundary re-checks a fingerprint of the
   offered tools — each wire name beside a digest of its description and
@@ -1526,7 +1533,7 @@ mid-turn (the strip stays above it). Pages:
    presents, when one is in effect — one entered here, which outranks the
    entry's own, else the entry's; never a secret), config location, and when
    connected **what it offers, counted on one row** (below), then the actions:
-   connected → `View tools` / `View resources` / `View prompts`
+   connected → `View tools` / `View resources` / `View prompts` / `View skills`
    (each when it has any, or its list couldn't be read) /
    `Re-authenticate` (when OAuth tokens exist) / `Clear authentication` /
    `Reconnect` / `Disable`; needs-auth → `Authenticate` / `Disable`;
@@ -1548,18 +1555,20 @@ mid-turn (the strip stays above it). Pages:
    its address, every wrapped row opening the whole URL, and a URL in a
    failed server's `Error:` reason is a link too (`docs/rendering/links.md`).
 
-   **`Capabilities:     327 tools · 1 resource · 13 prompts`** is
+   **`Capabilities:     327 tools · 1 resource · 13 prompts · 1 skill`** is
    the one row for all of it (`ui::mcp_view`). There used to be the words of
    the server's capabilities, `prompts, resources, tools`, over a `Tools:` and a
    `Prompts:` row with a count each: three rows, of which the first said what
    the other two did, and a new row for every new kind. A kind is there once its
    list has something in it. Resource templates are counted only of a server
    that lists no resources (`3 resource templates`), since they name nothing to
-   read yet.
+   read yet. A skill that can't be loaded counts, and its page says why it
+   can't.
 3. **Tools list** — `Tools for {server}` over numbered tool names. The
-   **resources** and the **prompts** have the same two pages, a list and one of
-   it, each described on its own page (`docs/extensions/mcp-resources.md`,
-   `docs/extensions/mcp-prompts.md`).
+   **resources**, the **prompts** and the **skills** have the same two pages, a
+   list and one of it, each described on its own page
+   (`docs/extensions/mcp-resources.md`, `docs/extensions/mcp-prompts.md`,
+   `docs/extensions/mcp-skills.md`).
 4. **Tool detail** — the tool name + server, `Tool name:` / `Full name:`
    (the wire `mcp__{server}__{tool}` the model actually calls),
    the description, and the `Parameters:` listing derived from the
@@ -1918,8 +1927,9 @@ one that is open again has every list read once more.
 The manager reads the list again on a worker (`catalogs.rs`) — never on the
 thread that heard of it, and never under the manager lock — coalescing a burst
 of notifications into one reading plus one more for any that arrived while it
-ran, and keeping the old list if the reading fails. The three lists (`Catalog`)
-are read each on its own. Fresh tools replace what the model is
+ran, and keeping the old list if the reading fails. The four lists (`Catalog`)
+are read each on its own; `resources/list_changed` covers the skills as well,
+which have no notification of theirs. Fresh tools replace what the model is
 offered, the boundary re-attaches the backend when the set moved, and the
 change reaches the next request. The ear holds the manager weakly: the
 transport lives inside the manager. Whatever drops the connection (a quit, a
@@ -2010,7 +2020,7 @@ drives it end to end: a stub provider's calls answered by a scripted stdio
 server, folded into one line, and the same turn under **Verbose output**,
 which keeps every call's own look. What a server offers beside its tools and
 what it asks of the user are tested as their own pages say (*Testing* in
-`docs/extensions/mcp-prompts.md`, `mcp-resources.md` and
+`docs/extensions/mcp-prompts.md`, `mcp-resources.md`, `mcp-skills.md` and
 `mcp-elicitation.md`). What
 those can't prove — that a real server's tools, descriptions and parallel
 batches come out looking right — lives in **`tests/live_mcp.rs`**, `#[ignore]`d
@@ -2019,6 +2029,8 @@ like every other live test:
 ```sh
 # two public servers' prompts, listed and loaded (no key needed)
 cargo test --test live_mcp prompts -- --ignored --nocapture
+# two public servers' skills, listed, checked and loaded (no key needed)
+cargo test --test live_mcp skills -- --ignored --nocapture
 # the public DeepWiki server only (no key needed)
 cargo test --test live_mcp -- --ignored --nocapture live_deepwiki_tool_descriptions
 # a real server behind such a gateway: it asks for a sign-in, and the

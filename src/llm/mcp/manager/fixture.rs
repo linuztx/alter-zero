@@ -113,6 +113,171 @@ pub(crate) fn spawn_server(
     (http_entry(name, &url, None), requests)
 }
 
+/// The skills a scripted server serves, which a test changes as it runs.
+#[derive(Clone, Default)]
+pub(crate) struct Shelf(Arc<Mutex<Vec<Shelved>>>);
+
+/// One skill of a [`Shelf`], under `skill://{name}/`.
+struct Shelved {
+    name: String,
+    /// Each file's path and text.
+    files: Vec<(String, String)>,
+    listed: bool,
+    dynamic: bool,
+    /// What a path is answered with, whatever the entry says of it.
+    swapped: Vec<(String, String)>,
+}
+
+impl Shelf {
+    /// A shelf with one skill on it: `docs`' own `pdf`.
+    pub(crate) fn with_pdf() -> Self {
+        let shelf = Self::default();
+        shelf.put(
+            "pdf",
+            "Fill in PDF forms",
+            "Read references/FORMS.md first.",
+        );
+        shelf.add("pdf", "references/FORMS.md", "Every form has fields.");
+        shelf
+    }
+
+    /// Put a skill on it, or another version in its place. Its description
+    /// may go on with further lines of frontmatter.
+    pub(crate) fn put(&self, name: &str, description: &str, body: &str) {
+        let text = format!("---\nname: {name}\ndescription: {description}\n---\n\n{body}\n");
+        let mut skills = self.lock();
+        skills.retain(|skill| skill.name != name);
+        skills.push(Shelved {
+            name: name.to_string(),
+            files: vec![("SKILL.md".to_string(), text)],
+            listed: true,
+            dynamic: false,
+            swapped: Vec::new(),
+        });
+    }
+
+    /// Give a skill one more file.
+    pub(crate) fn add(&self, name: &str, path: &str, text: &str) {
+        self.change(name, |skill| {
+            skill.files.push((path.to_string(), text.to_string()));
+        });
+    }
+
+    /// Leave a skill out of the list. It is still served.
+    pub(crate) fn unlist(&self, name: &str) {
+        self.change(name, |skill| skill.listed = false);
+    }
+
+    /// Have a skill's files made as they are asked for.
+    pub(crate) fn make_dynamic(&self, name: &str) {
+        self.change(name, |skill| skill.dynamic = true);
+    }
+
+    /// Answer the reading of `path` with `text`, whatever the entry says.
+    pub(crate) fn swap(&self, name: &str, path: &str, text: &str) {
+        self.change(name, |skill| {
+            skill.swapped.push((path.to_string(), text.to_string()));
+        });
+    }
+
+    fn change(&self, name: &str, change: impl FnOnce(&mut Shelved)) {
+        let mut skills = self.lock();
+        let skill = skills.iter_mut().find(|skill| skill.name == name);
+        change(skill.expect("a skill on the shelf"));
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Shelved>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The server `name` that serves it, with one page to read besides.
+    pub(crate) fn server(&self, name: &str) -> (McpServerEntry, Requests) {
+        let shelf = self.clone();
+        let capabilities = json!({
+            "resources": {},
+            "extensions": {"io.modelcontextprotocol/skills": {}}
+        });
+        spawn_server(name, capabilities, Vec::new(), move |method, params| {
+            let uri = params["uri"].as_str().unwrap_or_default();
+            shelf.answer(method, uri)
+        })
+    }
+
+    fn answer(&self, method: &str, uri: &str) -> Answer {
+        let skills = self.lock();
+        match method {
+            "skills/list" => {
+                let listed = skills.iter().filter(|skill| skill.listed);
+                let entries: Vec<Value> = listed.map(Shelved::entry).collect();
+                Answer::Result(json!({"resultType": "complete", "skills": entries}))
+            }
+            "skills/get" => match skills.iter().find(|skill| skill.at("SKILL.md") == uri) {
+                Some(skill) => {
+                    Answer::Result(json!({"resultType": "complete", "skill": skill.entry()}))
+                }
+                None => Answer::Error(-32602, "no such skill"),
+            },
+            "resources/list" => Answer::Result(json!({"resultType": "complete", "resources": []})),
+            "resources/read" => {
+                let text = skills
+                    .iter()
+                    .find_map(|skill| skill.text(uri))
+                    .or_else(|| (uri == "page://one").then(|| "Page one.".to_string()));
+                match text {
+                    Some(text) => Answer::Result(json!({
+                        "resultType": "complete",
+                        "contents": [{"uri": uri, "mimeType": "text/markdown", "text": text}]
+                    })),
+                    None => Answer::Error(-32602, "no such resource"),
+                }
+            }
+            _ => Answer::Error(-32601, "unknown"),
+        }
+    }
+}
+
+impl Shelved {
+    fn at(&self, path: &str) -> String {
+        format!("skill://{}/{path}", self.name)
+    }
+
+    /// The text served at `uri`.
+    fn text(&self, uri: &str) -> Option<String> {
+        let mut files = self.swapped.iter().chain(&self.files);
+        let (_, text) = files.find(|(path, _)| self.at(path) == uri)?;
+        Some(text.clone())
+    }
+
+    fn entry(&self) -> Value {
+        let lines = self.files[0].1.lines().skip(1);
+        let frontmatter: serde_json::Map<String, Value> = lines
+            .take_while(|line| *line != "---")
+            .filter_map(|line| line.split_once(": "))
+            .map(|(key, value)| {
+                let value = value.parse::<bool>().map_or(json!(value), Value::from);
+                (key.to_string(), value)
+            })
+            .collect();
+        let resources: Vec<Value> = self
+            .files
+            .iter()
+            .map(|(path, text)| {
+                let digest = crate::builtins::sha256_hex(text.as_bytes());
+                json!({
+                    "uri": self.at(path),
+                    "digest": format!("sha256:{digest}"),
+                    "size": text.len()
+                })
+            })
+            .collect();
+        json!({
+            "uri": self.at("SKILL.md"),
+            "frontmatter": frontmatter,
+            "resources": if self.dynamic { json!("dynamic") } else { json!(resources) }
+        })
+    }
+}
+
 /// A legacy server with one tool, `echo`, which asks `question("q1")` on the
 /// call's own stream and answers the call with what came back for it. With
 /// `gives_up` it doesn't wait: it says it stopped asking.

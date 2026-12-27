@@ -17,10 +17,13 @@ mod waiting;
 
 pub use self::client::{
     ConnectError, Connection, connect, connect_with_helper, list_prompts, list_resources,
+    list_skills,
 };
 pub use self::files::write_config_file;
 #[cfg(test)]
-pub(crate) use self::manager::{Answer, Requests, resource_specs, seen, spawn_server, stdio_entry};
+pub(crate) use self::manager::{
+    Answer, Requests, Shelf, resource_specs, seen, spawn_server, stdio_entry,
+};
 pub use self::manager::{
     DEFAULT_STARTUP_TIMEOUT, DEFAULT_TOOL_TIMEOUT, LIST_RESOURCES_DISPLAY, LIST_RESOURCES_TOOL,
     McpCaller, McpEvent, McpHold, McpManager, McpSources, PromptError, READ_RESOURCE_DISPLAY,

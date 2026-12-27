@@ -5,16 +5,19 @@
 //! the kit's `StatusListPage`, which `/login`'s lists share: the preview sits
 //! beside the list when both columns fit and below it otherwise, and a short
 //! terminal keeps the shared compact picker's search, selection and controls.
+//! An MCP server's skill says whose it is there
+//! (`docs/extensions/mcp-skills.md`).
 
 use super::model_view::{
     ListRows, RowStatus, StatusColumns, StatusListPage, StatusRow, model_placeholder_row,
     model_wrapped_rows, search_field,
 };
 use super::theme::*;
-use super::wrap::cols;
+use super::wrap::{cols, wrap_text};
 use super::*;
 
 use crate::app::SkillsMenu;
+use crate::mcp::one_line;
 
 /// The value a row ends on: its status mark, then its word — `✔ enabled`,
 /// `◯ disabled` — each half in its own colour. The check alone is green
@@ -151,6 +154,23 @@ fn skills_header_lines(menu: &SkillsMenu, width: u16) -> Vec<Line<'static>> {
     lines
 }
 
+/// Whose the highlighted skill is, when it is an MCP server's: the server and
+/// the skill's address there, dim under the preview's title. Nothing for a
+/// skill found on this machine.
+fn skill_origin_lines(origin: Option<&(String, String)>, width: u16) -> Vec<Line<'static>> {
+    let Some((server, uri)) = origin else {
+        return Vec::new();
+    };
+    [
+        format!("{MCP_ORIGIN_LABEL}{}", one_line(server)),
+        one_line(uri),
+    ]
+    .iter()
+    .flat_map(|row| wrap_text(row, width.max(1)))
+    .map(|row| Line::styled(row, Style::new().fg(model_meta_color())))
+    .collect()
+}
+
 /// The page's lines: every skill the search leaves, its switch in the status
 /// column, the highlighted one previewed under what to type for it. The
 /// status column is seated for either state, so toggling never moves it, and
@@ -171,6 +191,8 @@ pub(super) fn skills_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<
         })
         .collect();
     let names = menu.skills.iter().map(|skill| cols(&skill.name));
+    let origin = app.highlighted_skill().and_then(|row| row.served_by);
+    let origin_rows = |width: u16| skill_origin_lines(origin.as_ref(), width);
     StatusListPage {
         header: skills_header_lines(menu, width),
         search: search_field(&menu.query, SKILLS_SEARCH_PLACEHOLDER, width),
@@ -183,7 +205,7 @@ pub(super) fn skills_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<
         },
         listed: ListRows::fixed(SETTINGS_MENU_MAX_ROWS),
         preview_cols: SKILLS_PREVIEW_MIN_COLS,
-        under_title: None,
+        under_title: Some(&origin_rows),
         empty: skills_empty_lines(menu, width),
     }
     .lines(width, height)

@@ -3,10 +3,11 @@
 MCP (Model Context Protocol) servers give the agent tools beyond its own, such
 as searching documentation, querying a database or working with an issue
 tracker. Some also offer [prompts](#run-a-servers-prompts), which become slash
-commands, and [things to read](#point-the-agent-at-a-servers-resources), and some
-can [ask you something](#answer-a-servers-question). Alter Zero connects to a
-server as a program it starts on your machine (stdio), or to a remote one over
-HTTP or SSE, including remote servers you sign in to with OAuth.
+commands, [things to read](#point-the-agent-at-a-servers-resources) and
+[skills](#use-a-servers-skills), and some can
+[ask you something](#answer-a-servers-question). Alter Zero connects to a server
+as a program it starts on your machine (stdio), or to a remote one over HTTP or
+SSE, including remote servers you sign in to with OAuth.
 
 ## Add a server
 
@@ -145,15 +146,15 @@ with its status:
 
 Choose a server to see its details (the command or URL, where it's
 configured) and the actions that fit its state: **View tools**, **View
-resources**, **View prompts**, **Authenticate**, **Re-authenticate**, **Clear
-authentication**, **Reconnect**, and **Disable** or **Enable**. Disabling a
-server is remembered for the current directory. **Esc** goes back a page;
-**Ctrl+C** closes the menu.
+resources**, **View prompts**, **View skills**, **Authenticate**,
+**Re-authenticate**, **Clear authentication**, **Reconnect**, and **Disable** or
+**Enable**. Disabling a server is remembered for the current directory. **Esc**
+goes back a page; **Ctrl+C** closes the menu.
 
 A connected server's page counts what it offers on one row:
 
 ```text
-  Capabilities:     327 tools · 1 resource · 13 prompts
+  Capabilities:     327 tools · 1 resource · 13 prompts · 1 skill
 ```
 
 If the list changes, `/mcp` keeps the same server highlighted. If the
@@ -293,6 +294,39 @@ name. The servers' resources are listed under your files:
 Reading asks for no approval. **View resources** in `/mcp` lists what a server
 has.
 
+## Use a server's skills
+
+A skill is a set of instructions for a piece of work, with the files it needs. A
+connected server's skills work like [your own](using-skills.md): they are in the
+`/` list, tagged `[MCP skill]`, and `/docs:release-notes` runs one.
+
+The agent can load one too when it fits the task, and asks you first, unless you
+work in `master` mode:
+
+```text
+ Load skill
+
+   docs:release-notes
+   From the MCP server docs · 4 files, 895 bytes
+   Write release notes from the commits since the last tag
+
+ Its instructions are the server's, and may have commands run on this machine
+
+ Do you want to load docs:release-notes?
+ ❯ 1. Yes
+   2. Yes, and don't ask again until its files change
+   3. No
+```
+
+Say yes if you trust the server with this work: the agent follows a skill's text
+as it follows your own instructions. What it does on the way, such as running a
+command, is approved as usual. While a server's skill is loaded, you're also
+asked before the agent reads another server's resources.
+
+Alter Zero checks each file against the list the server gave, so you get the
+skill you said yes to. **View skills** in `/mcp` shows that list, and why a skill
+can't be loaded when one can't. `/skills` turns one off.
+
 ## Answer a server's question
 
 Some tools need something from you while they run: a confirmation, a few details,
@@ -413,14 +447,15 @@ seconds. Change them with `ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS` and
 - **In `alter-zero -p` runs**, servers that fail or need a sign-in are reported
   on stderr and the run goes on without them.
 
-- **A prompt is missing from `/`.** Only a connected server's are
+- **A prompt or a skill is missing from `/`.** Only a connected server's are
   listed. Its page in `/mcp` counts them under `Capabilities:`, or says why they
   couldn't be loaded. If one of your own skills or a plugin's has the same name,
   `/` lists that one instead.
 
 Alter Zero speaks the 2026-07-28 revision of MCP and the earlier ones. It uses a
-server's tools, prompts and resources, and answers its questions (elicitation).
-It doesn't support tasks, sampling or roots, or the WebSocket transport.
+server's tools, prompts, resources and skills, and answers its questions
+(elicitation). It doesn't support tasks, sampling or roots, or the WebSocket
+transport.
 
 ## Related
 

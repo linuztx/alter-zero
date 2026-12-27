@@ -241,6 +241,9 @@ pub enum CommandEffect {
     /// Fill in a skill's `/name `. The message it opens is what starts the
     /// skill, so the row itself runs nothing (`docs/input/slash-skills.md`).
     Skill,
+    /// The same for a skill an MCP server offers (`/server:skill`), whose
+    /// row says so (`docs/extensions/mcp-skills.md`).
+    McpSkill,
     /// Run a prompt an MCP server offers (`/server:prompt`), or write it
     /// into the box when it still needs an argument. See
     /// `docs/extensions/mcp-prompts.md`.
@@ -252,9 +255,9 @@ pub enum CommandEffect {
 /// **built-in** rows, borrowed for the program's life; a **tier** row
 /// ([`SlashCommand::tier`]) is built per session from what the active
 /// model's listing says, and a **skill's** ([`SlashCommand::skill`]) from
-/// what was found on disk. Those own their strings — hence the `Cow`s, which
-/// let one type serve all three without the registry giving up being a
-/// `const`.
+/// what was found on disk or an MCP server lists. Those own their strings —
+/// hence the `Cow`s, which let one type serve all three without the registry
+/// giving up being a `const`.
 /// Adding a built-in command is a one-line addition to [`COMMANDS`]; the
 /// palette, filtering, and scrolling don't change.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -317,7 +320,11 @@ impl SlashCommand {
         Self {
             name: Cow::Owned(skill.name.clone()),
             description: Cow::Owned(words.join(" ")),
-            effect: CommandEffect::Skill,
+            effect: if skill.mcp.is_some() {
+                CommandEffect::McpSkill
+            } else {
+                CommandEffect::Skill
+            },
         }
     }
 
@@ -874,7 +881,7 @@ impl App {
     /// left to fill in, and Enter treats it as the message it is.
     pub(super) fn skill_named_in_full(&self) -> bool {
         self.highlighted_command().is_some_and(|row| {
-            row.effect == CommandEffect::Skill
+            matches!(row.effect, CommandEffect::Skill | CommandEffect::McpSkill)
                 && command_query(self.input.text())
                     .is_some_and(|name| name.eq_ignore_ascii_case(&row.name))
         })
@@ -901,7 +908,7 @@ impl App {
         self.command_menu = None;
         match effect {
             CommandEffect::Goal => self.goal_summary(),
-            CommandEffect::Skill => {
+            CommandEffect::Skill | CommandEffect::McpSkill => {
                 self.input.set_text(&format!("/{} ", cmd.name));
                 Action::None
             }

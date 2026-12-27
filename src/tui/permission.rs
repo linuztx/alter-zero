@@ -82,6 +82,7 @@ impl PermissionStore {
                 let (prefixes, exact) = entry.command_sets();
                 gate.seed_commands(prefixes, exact);
                 gate.seed_powershell_scripts(entry.allow_powershell_scripts.iter().cloned());
+                gate.seed_skills(entry.allow_mcp_skills.clone());
             }
             let seed = seed.or_else(config::permission_mode_seed);
             gate.set_mode(saved.starting_mode(&store.project, seed));
@@ -124,8 +125,14 @@ impl PermissionStore {
                     &self.project,
                     &request.target,
                 ),
-                // A session's approval is not a rule — nothing new to save.
-                PermissionKind::Session => {}
+                PermissionKind::Skill => {
+                    if let Some(skill) = &request.skill {
+                        config::save_permission_skill(self.path.as_deref(), &self.project, skill);
+                    }
+                }
+                // Neither a session's approval nor one read's is a rule —
+                // nothing new to save.
+                PermissionKind::Session | PermissionKind::Resource => {}
             }
         }
     }
@@ -226,6 +233,10 @@ impl Session<'_> {
                 // Held in memory for as long as the session runs, never saved
                 // (docs/tools/interactive-shell.md).
                 PermissionKind::Session => "Won't ask again for input to this session".to_string(),
+                PermissionKind::Skill | PermissionKind::Resource => format!(
+                    "Won't ask again for {} until its files change",
+                    ui::permission_remember_label(request)
+                ),
                 PermissionKind::Write | PermissionKind::Edit => {
                     self.app.set_permission_mode(Some(PermissionMode::Edit));
                     "Mode: edit — file edits run without asking (shift+tab to switch back)"

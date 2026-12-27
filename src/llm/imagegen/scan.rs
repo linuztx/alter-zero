@@ -163,6 +163,18 @@ impl Base64Decoder {
     }
 }
 
+/// The bytes `text` is the base64 of, for one short enough to hold. `None`
+/// when it is no base64.
+pub(crate) fn base64_bytes(text: &str) -> Option<Vec<u8>> {
+    let mut decoder = Base64Decoder::new();
+    let mut bytes = Vec::with_capacity(text.len() / 4 * 3);
+    for byte in text.bytes() {
+        decoder.push(byte, &mut bytes).ok()?;
+    }
+    decoder.finish(&mut bytes).ok()?;
+    Some(bytes)
+}
+
 /// The six bits a base64 character stands for, `None` outside the alphabet.
 fn sextet(byte: u8) -> Option<u8> {
     match byte {
@@ -391,6 +403,16 @@ mod tests {
         for bytes in samples() {
             let text = base64_encode(&bytes);
             assert_eq!(decode(text.as_bytes()).unwrap(), bytes, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_short_text_is_decoded_whole_or_not_at_all() {
+        for bytes in samples() {
+            assert_eq!(base64_bytes(&base64_encode(&bytes)), Some(bytes));
+        }
+        for broken in ["Zm9v!mFy", "Zg==Zg==", "Z"] {
+            assert_eq!(base64_bytes(broken), None, "{broken}");
         }
     }
 

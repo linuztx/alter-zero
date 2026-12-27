@@ -14,8 +14,8 @@ use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::mcp::{
-    CallOutcome, ExcludedTool, McpScope, McpServerConfig, McpServerEntry, McpServerSnapshot,
-    McpServerStatus, McpToolInfo, ServerIdentity, parse_call_result,
+    CallOutcome, ExcludedTool, HeldSkill, McpScope, McpServerConfig, McpServerEntry,
+    McpServerSnapshot, McpServerStatus, McpSkill, McpToolInfo, ServerIdentity, parse_call_result,
 };
 use crate::secrets::SecretRegistry;
 use crate::stream::CancelToken;
@@ -33,10 +33,11 @@ mod fixture;
 mod prompts;
 mod requests;
 mod resources;
+mod skills;
 
 use self::catalogs::{Catalog, Offers};
 #[cfg(test)]
-pub(crate) use self::fixture::{Answer, Requests, seen, spawn_server};
+pub(crate) use self::fixture::{Answer, Requests, Shelf, seen, spawn_server};
 pub use self::prompts::PromptError;
 use self::requests::{Asker, Unanswered};
 #[cfg(test)]
@@ -301,6 +302,9 @@ struct Inner {
     /// Is anyone there to answer what a server asks
     /// ([`McpManager::set_unattended`])?
     attended: bool,
+    /// The skills loaded in this process, each as the server listed it then:
+    /// what their other files are held against (`manager/skills.rs`).
+    loaded_skills: Vec<McpSkill>,
 }
 
 impl Inner {
@@ -483,12 +487,20 @@ pub struct McpCaller<'a> {
     pub agent: Option<&'a str>,
     /// The turn it is made in.
     pub cancel: &'a CancelToken,
+    /// The servers' skills whose text is in the conversation: whose files a
+    /// read may be of, and who may be the one asking for it.
+    pub skills: &'a [HeldSkill],
 }
 
 impl<'a> McpCaller<'a> {
+    /// One with none of the servers' skills loaded.
     #[must_use]
     pub const fn new(agent: Option<&'a str>, cancel: &'a CancelToken) -> Self {
-        Self { agent, cancel }
+        Self {
+            agent,
+            cancel,
+            skills: &[],
+        }
     }
 }
 
@@ -558,6 +570,7 @@ impl McpManager {
                 next_auth_flow: 0,
                 protected_env: sources.protected_env,
                 attended: true,
+                loaded_skills: Vec::new(),
             })),
             events,
             secrets: SecretRegistry::default(),
@@ -1471,6 +1484,8 @@ impl McpManager {
                 resources: Arc::clone(&server.offers.resources),
                 templates: Arc::clone(&server.offers.templates),
                 resources_error: server.offers.error(Catalog::Resources).map(str::to_string),
+                skills: Arc::clone(&server.offers.skills),
+                skills_error: server.offers.error(Catalog::Skills).map(str::to_string),
             })
             .collect()
     }

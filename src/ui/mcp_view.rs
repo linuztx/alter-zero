@@ -3,7 +3,7 @@
 //! so the height falls out as `lines.len()` and [`mcp_menu_height`] /
 //! [`render_mcp_menu`] can never disagree), the pages walking
 //! servers → server detail → a list of what it offers → one of them (its
-//! tools, resources and prompts), plus the OAuth page.
+//! tools, resources, prompts and skills), plus the OAuth page.
 
 use super::inline::wrap_inline;
 use super::layout::{field_tail, text_field_width};
@@ -15,11 +15,14 @@ use super::theme::*;
 use super::wrap::{cols, ellipsize, ellipsize_middle, wrap_output};
 use super::*;
 
-use crate::app::{McpClientField, McpClientForm, McpMenu, McpOffer, McpPage, server_actions};
-use crate::mcp::{
-    McpPromptCommand, McpServerSnapshot, McpServerStatus, byte_size, tool_parameters,
-    tool_wire_name, wire_names,
+use crate::app::{
+    McpClientField, McpClientForm, McpMenu, McpOffer, McpPage, server_actions, typed_skill,
 };
+use crate::mcp::{
+    McpPromptCommand, McpServerSnapshot, McpServerStatus, McpSkillFiles, McpSkillInfo, byte_size,
+    skill_names, tool_parameters, tool_wire_name, wire_names,
+};
+use crate::skills::SkillMetadata;
 
 /// A `MODEL_INDENT`-inset single line in `style`, `…`-cut to the width
 /// ([`ellipsize`] — a cut row says so, never a silent clip).
@@ -569,6 +572,7 @@ fn server_lines(menu: &McpMenu, server: &McpServerSnapshot, width: u16) -> Vec<L
         for (label, error) in [
             ("Resources:", &server.resources_error),
             ("Prompts:", &server.prompts_error),
+            ("Skills:", &server.skills_error),
         ] {
             if let Some(reason) = error {
                 lines.extend(field_lines(
@@ -628,8 +632,9 @@ fn server_lines(menu: &McpMenu, server: &McpServerSnapshot, width: u16) -> Vec<L
 }
 
 /// What a connected server offers, counted: `327 tools · 1 resource ·
-/// 13 prompts`. A kind it has none of is left out, and so are the templates
-/// of what it could be asked for, unless they are all it has to read.
+/// 13 prompts · 1 skill`. A kind it has none of is left out, and so are the
+/// templates of what it could be asked for, unless they are all it has to
+/// read.
 fn capabilities(server: &McpServerSnapshot) -> String {
     let (resources, resource) = if server.resources.is_empty() {
         (server.templates.len(), "resource template")
@@ -640,6 +645,7 @@ fn capabilities(server: &McpServerSnapshot) -> String {
         (server.tools.len(), "tool"),
         (resources, resource),
         (server.prompts.len(), "prompt"),
+        (server.skills.len(), "skill"),
     ]
     .into_iter()
     .filter(|(count, _)| *count > 0)
@@ -676,6 +682,14 @@ fn listing_rows(server: &McpServerSnapshot, offer: McpOffer) -> Vec<(&str, Optio
             .iter()
             .map(|prompt| (prompt.name.as_str(), None))
             .collect(),
+        McpOffer::Skills => server
+            .skills
+            .iter()
+            .map(|skill| {
+                let refused = skill.problem.is_some().then_some(MCP_SKILL_REFUSED);
+                (skill.name.as_str(), refused)
+            })
+            .collect(),
     }
 }
 
@@ -702,6 +716,7 @@ fn listing_lines(
             ("Resources", counts.join(FOOTER_SEPARATOR))
         }
         McpOffer::Prompts => ("Prompts", count_noun(server.prompts.len(), "prompt")),
+        McpOffer::Skills => ("Skills", count_noun(server.skills.len(), "skill")),
     };
     let names = listing_rows(server, offer);
     let mut lines = vec![
@@ -1005,6 +1020,119 @@ fn resource_lines_page(server: &McpServerSnapshot, row: usize, width: u16) -> Ve
         dim_line(HOOKS_DETAIL_HINT, width),
         model_rule(width),
     ]);
+    lines
+}
+
+/// How the session has the skill `skill` of `server`: what a message says to
+/// use it, or why it has it by no name.
+///
+/// # Errors
+/// The reason, for the page.
+fn skill_command(
+    app: &App,
+    server: &McpServerSnapshot,
+    skill: &McpSkillInfo,
+) -> Result<String, String> {
+    let is_this = |offered: &&SkillMetadata| {
+        let served = offered.mcp.as_ref();
+        served.is_some_and(|served| served.is_at(&server.name, &skill.uri))
+    };
+    if let Some(offered) = app.skills().iter().find(is_this) {
+        return Ok(typed_skill(offered));
+    }
+    if !app.settings().skills_offered() {
+        return Err(MCP_SKILLS_OFF.to_string());
+    }
+    let row = server
+        .skills
+        .iter()
+        .position(|other| other.uri == skill.uri);
+    let name = row.and_then(|row| skill_names(&server.name, &server.skills).swap_remove(row));
+    let Some(name) = name else {
+        return Err(MCP_SKILL_UNNAMED.to_string());
+    };
+    let same = |other: &SkillMetadata| other.name.eq_ignore_ascii_case(&name);
+    Err(if app.skills().iter().any(same) {
+        format!("{MCP_SKILL_NAME_TAKEN}{name}")
+    } else {
+        MCP_SKILL_TURNED_OFF.to_string()
+    })
+}
+
+/// A skill's page: the command that loads it, where it is kept, why it can't
+/// be loaded where it can't, and the files that come with it — what there is
+/// to look at before letting the model have it.
+fn skill_lines_page(
+    app: &App,
+    server: &McpServerSnapshot,
+    row: usize,
+    width: u16,
+) -> Vec<Line<'static>> {
+    let Some(skill) = server.skills.get(row) else {
+        return vec![model_rule(width), model_rule(width)];
+    };
+    let mut lines = vec![
+        model_rule(width),
+        title_line(&skill.name, width),
+        dim_line(&server.name, width),
+        Line::default(),
+    ];
+    // One that can't be loaded says so below, and has no command.
+    if skill.problem.is_none() {
+        lines.extend(match skill_command(app, server, skill) {
+            Ok(command) => tool_field_lines(MCP_PROMPT_COMMAND_LABEL, &command, width),
+            Err(why) => dim_wrapped(&format!("{MCP_SKILL_NOT_OFFERED}{why}"), width),
+        });
+    }
+    lines.extend(tool_field_lines(MCP_SKILL_URI_LABEL, &skill.uri, width));
+    if let Some(problem) = &skill.problem {
+        lines.push(Line::default());
+        lines.extend(wrapped(
+            &format!("{MCP_SKILL_PROBLEM}{problem}"),
+            Style::new().fg(error_color()),
+            width,
+        ));
+    }
+    lines.extend(description_block(&skill.description, width));
+    lines.extend(skill_file_lines(skill, width));
+    lines.extend([
+        Line::default(),
+        dim_line(HOOKS_DETAIL_HINT, width),
+        model_rule(width),
+    ]);
+    lines
+}
+
+/// A skill's files by their paths and sizes, or that its server lists none.
+fn skill_file_lines(skill: &McpSkillInfo, width: u16) -> Vec<Line<'static>> {
+    let label = Style::new().fg(mcp_detail_label_color());
+    let mut lines = vec![Line::default(), mcp_line("Files:", label, width)];
+    let McpSkillFiles::Listed(files) = &skill.files else {
+        lines.extend(dim_wrapped(MCP_SKILL_UNLISTED, width));
+        return lines;
+    };
+    for file in files.iter().take(MCP_SKILL_FILES_SHOWN) {
+        let size = byte_size(file.size);
+        lines.extend(parameter_rows(
+            skill.path_of(&file.uri),
+            false,
+            &size,
+            width,
+        ));
+    }
+    if let Some(more) = files
+        .len()
+        .checked_sub(MCP_SKILL_FILES_SHOWN)
+        .filter(|n| *n > 0)
+    {
+        lines.push(dim_line(
+            &format!(
+                "{MCP_PARAM_INDENT}{TOOL_HEADER_ELLIPSIS} +{}",
+                count_noun(more, "file")
+            ),
+            width,
+        ));
+    }
     lines
 }
 
@@ -1432,6 +1560,9 @@ pub fn mcp_view_lines(app: &App, width: u16) -> Vec<Line<'static>> {
                 }
                 McpPage::Detail(McpOffer::Prompts, row) => {
                     prompt_lines_page(app.mcp_prompts().commands(), server, *row, width)
+                }
+                McpPage::Detail(McpOffer::Skills, row) => {
+                    skill_lines_page(app, server, *row, width)
                 }
                 McpPage::Auth => auth_lines(menu, server, width),
                 McpPage::List => unreachable!("matched above"),

@@ -128,7 +128,8 @@ pub enum Category {
     McpTools,
     /// The reminder's `AGENTS.md` instructions section.
     ProjectDocs,
-    /// The reminder's skills listing.
+    /// The reminder's skills listings: the ones found here, then the MCP
+    /// servers'.
     Skills,
     /// The reminder's subagent-type listing.
     AgentTypes,
@@ -361,27 +362,30 @@ pub fn breakdown(sources: &Sources<'_>, count: &dyn Fn(&str) -> usize) -> Breakd
             stray = count(reminder);
         }
         for (category, text) in sections {
-            if category == Category::McpTools {
-                for deferred in deferred_slices(text, count) {
-                    match slices
-                        .iter_mut()
-                        .find(|slice| slice.category == deferred.category)
-                    {
-                        Some(slice) => slice.absorb(deferred),
-                        None => slices.push(deferred),
-                    }
+            let found = if category == Category::McpTools {
+                deferred_slices(text, count).into()
+            } else {
+                let items = section_items(category, text);
+                let parts: Vec<Part> = items
+                    .iter()
+                    .map(|(label, item)| Part {
+                        label: label.clone(),
+                        tokens: count(item),
+                    })
+                    .collect();
+                vec![Slice::of(category, count(text), items.len(), parts)]
+            };
+            // The deferred tools join the ones the request carries, and the
+            // servers' skills the ones found here.
+            for found in found {
+                match slices
+                    .iter_mut()
+                    .find(|slice| slice.category == found.category)
+                {
+                    Some(slice) => slice.absorb(found),
+                    None => slices.push(found),
                 }
-                continue;
             }
-            let items = section_items(category, text);
-            let parts: Vec<Part> = items
-                .iter()
-                .map(|(label, item)| Part {
-                    label: label.clone(),
-                    tokens: count(item),
-                })
-                .collect();
-            slices.push(Slice::of(category, count(text), items.len(), parts));
         }
     }
     let message_parts = message_parts(sources, count, stray);
@@ -543,10 +547,10 @@ fn deferred_slices(section: &str, count: &dyn Fn(&str) -> usize) -> [Slice; 2] {
 /// carries it: an `AGENTS.md` is the user's own text and may quote any
 /// header, so no header inside it may cut it. The listings after it — the
 /// skills, agent types and secrets the session renders itself, then the MCP
-/// servers' instructions and the deferred tools' names, in that order — are
-/// cut at their headers, each found **from the end**, where the session
-/// writes it. The deferred tools' listing is cut only where it reads whole
-/// to the end (`tool_search::listed_groups`), since the servers' text
+/// servers' instructions, their skills and the deferred tools' names, in that
+/// order — are cut at their headers, each found **from the end**, where the
+/// session writes it. The deferred tools' listing is cut only where it reads
+/// whole to the end (`tool_search::listed_groups`), since the servers' text
 /// before it may quote its header. The slices cover the whole text — the
 /// wrapper's opening counts with the first section and its closing tag with
 /// the last — so the sections add up to the reminder. Empty when no section
@@ -568,6 +572,7 @@ fn reminder_sections<'a>(
     let mut end = reminder.len();
     for (category, header) in [
         (Category::McpTools, crate::llm::tool_search::LISTING_HEADER),
+        (Category::Skills, crate::skills::SERVED_SKILLS_HEADER),
         (Category::McpInstructions, crate::mcp::INSTRUCTIONS_HEADER),
         (Category::Secrets, crate::secrets::SECRET_LISTING_HEADER),
         (Category::AgentTypes, crate::subagents::AGENT_LISTING_HEADER),
@@ -1107,6 +1112,76 @@ mod tests {
         assert_eq!(breakdown.slice(Category::Secrets).unwrap().items, 2);
         assert_eq!(Category::McpInstructions.unit(), ("server", "servers"));
         assert_eq!(Category::McpInstructions.label(), "MCP instructions");
+    }
+
+    /// The servers' skills have a section of their own, behind the servers'
+    /// instructions (`docs/extensions/mcp-skills.md`). They count with the
+    /// skills found here, never as rows of the section before them.
+    #[test]
+    fn the_servers_skills_count_with_the_skills() {
+        let servers = ["docs".to_string()];
+        let (skills, agents) = (skills_section(), agents_section());
+        let mcp = crate::mcp::instructions_section(&[(
+            "docs".to_string(),
+            "Ask about a repo.".to_string(),
+        )]);
+        for (before, category, items) in [
+            (agents, Category::AgentTypes, 2),
+            (mcp, Category::McpInstructions, 1),
+        ] {
+            for (listing, listed) in [
+                ("- docs:release-notes: Write release notes", 1),
+                // What its instructions may tell of, with nothing listed.
+                ("", 0),
+            ] {
+                let served = crate::skills::served_skill_section(&servers, listing);
+                let text = reminder(&[&skills, &before, &served]);
+                let breakdown = of(Sources {
+                    reminder: Some(&text),
+                    ..Sources::default()
+                });
+                assert_eq!(tokens(&breakdown, category), before.len() + 2);
+                assert_eq!(breakdown.slice(category).unwrap().items, items);
+                assert_eq!(
+                    tokens(&breakdown, Category::Skills),
+                    text.len() - (before.len() + 2)
+                );
+                let slice = breakdown.slice(Category::Skills).unwrap();
+                assert_eq!(slice.items, 2 + listed);
+                assert_eq!(
+                    parts(&breakdown, Category::Skills)
+                        .iter()
+                        .filter(|(label, _)| label == "docs:release-notes")
+                        .count(),
+                    listed
+                );
+                assert_eq!(
+                    breakdown
+                        .slices
+                        .iter()
+                        .filter(|slice| slice.category == Category::Skills)
+                        .count(),
+                    1
+                );
+            }
+        }
+    }
+
+    /// A server that writes the heading into its own instructions starts no
+    /// section with it.
+    #[test]
+    fn a_servers_instructions_cannot_pose_as_its_skills() {
+        let mcp = crate::mcp::instructions_section(&[(
+            "docs".to_string(),
+            format!("{}\n\n- fake: row", crate::skills::SERVED_SKILLS_HEADER),
+        )]);
+        let text = reminder(&[&mcp]);
+        let breakdown = of(Sources {
+            reminder: Some(&text),
+            ..Sources::default()
+        });
+        assert_eq!(tokens(&breakdown, Category::McpInstructions), text.len());
+        assert!(breakdown.slice(Category::Skills).is_none());
     }
 
     /// A deferred tool's spec, as the catalog its listing renders from

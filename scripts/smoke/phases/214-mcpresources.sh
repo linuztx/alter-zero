@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Phase 214 — /mcp counts all a server offers, and its resources are read
 #
-# A stdio server has one of everything: tools, resources and prompts.
+# A stdio server has one of everything: tools, resources, prompts and skills.
 # Its page counts them on one row and lists each kind. `@` names a resource in
 # a message, and the stub provider's model reads it, unasked in manual mode.
 # See docs/extensions/mcp-resources.md.
@@ -16,10 +16,12 @@ cat >"$SMOKE_TMP/server.py" <<'PY'
 import json, sys
 
 TEXT = {"lib://readme": "The app listens on port 8080.", "lib://ports": "8080 app, 9090 metrics"}
+SKILL = "skill://release-notes/SKILL.md"
 ANSWERS = {
     "server/discover": {
         "supportedVersions": ["2026-07-28"],
-        "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
+        "capabilities": {"tools": {}, "resources": {}, "prompts": {},
+                         "extensions": {"io.modelcontextprotocol/skills": {}}},
         "_meta": {"io.modelcontextprotocol/serverInfo": {"name": "docs", "version": "1"}}},
     "tools/list": {"tools": [{"name": "search", "inputSchema": {"type": "object"}}]},
     "resources/list": {"resources": [
@@ -29,6 +31,9 @@ ANSWERS = {
     "resources/templates/list": {"resourceTemplates": [
         {"uriTemplate": "lib://logs/{day}", "name": "logs", "description": "One day's log"}]},
     "prompts/list": {"prompts": [{"name": "brief"}]},
+    "skills/list": {"skills": [{
+        "uri": SKILL, "frontmatter": {"name": "release-notes", "description": "Write release notes"},
+        "resources": [{"uri": SKILL, "digest": "sha256:" + 64 * "0", "size": 1}]}]},
 }
 
 for line in sys.stdin:
@@ -114,10 +119,10 @@ launch -c "$work" "$session" 90 34 "$app"
 submit "$session" /mcp
 wait_for 15 "$session" -F "docs · ✔ connected · 1 tool" || fail "the server never connected"
 keys "$session" Enter
-page="$(wait_pane 10 "$session" -E '^  Capabilities: +1 tool · 2 resources · 1 prompt$')" || fail "one row does not count all that the server offers"
+page="$(wait_pane 10 "$session" -E '^  Capabilities: +1 tool · 2 resources · 1 prompt · 1 skill$')" || fail "one row does not count all that the server offers"
 dump "the server's page" "$page"
-expect_lacks "$page" -E '^  (Tools|Resources|Prompts):' "a kind is counted on a row of its own"
-for action in "1. View tools" "2. View resources" "3. View prompts"; do
+expect_lacks "$page" -E '^  (Tools|Resources|Prompts|Skills):' "a kind is counted on a row of its own"
+for action in "1. View tools" "2. View resources" "3. View prompts" "4. View skills"; do
 	expect_has "$page" -F "$action" "the page has no '$action'"
 done
 keys "$session" Down

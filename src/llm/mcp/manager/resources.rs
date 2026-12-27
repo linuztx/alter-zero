@@ -1,8 +1,9 @@
 //! The tools the model reads the servers' resources with
 //! (`docs/extensions/mcp-resources.md`): `listmcpresources` says what there
-//! is, `readmcpresource` reads one of them. Offered while a connected server
-//! says it has any.
+//! is, `readmcpresource` reads one of them, or says what a directory holds.
+//! Offered while a connected server says it has any.
 
+use std::collections::HashSet;
 use std::time::Instant;
 
 use serde::Deserialize;
@@ -12,13 +13,15 @@ use crate::llm::tools::{
     TOOL_OUTPUT_MAX_BYTES, ToolCallRequest, ToolOutcome, function_spec, parse_args, truncate_output,
 };
 use crate::mcp::{
-    McpServerStatus, ResourceContent, ResourceMention, ResourceShelf, parse_read_result,
-    read_params, resource_list,
+    DIRECTORY_MIME_TYPE, McpResourceInfo, McpServerStatus, ResourceContent, ResourceMention,
+    ResourceShelf, directory_list, parse_read_result, parse_resources_page, read_params,
+    resource_list, result_type_problem,
 };
 use crate::stream::CancelToken;
 
 use super::super::client::ConnectError;
 use super::super::transport::TransportError;
+use super::skills::Reading;
 use super::{Asker, Catalog, McpCaller, McpEvent, McpManager, ServerState, Unanswered};
 
 /// The tool that lists what the servers have to read.
@@ -29,6 +32,9 @@ pub const LIST_RESOURCES_DISPLAY: &str = "ListMcpResources";
 pub const READ_RESOURCE_TOOL: &str = "readmcpresource";
 /// Its name on the screen.
 pub const READ_RESOURCE_DISPLAY: &str = "ReadMcpResource";
+
+/// The most pages one directory is read in.
+const MAX_DIRECTORY_PAGES: usize = 20;
 
 /// Is `name` one of the two?
 #[must_use]
@@ -60,7 +66,7 @@ pub(crate) fn resource_specs() -> [Value; 2] {
         ),
         function_spec(
             READ_RESOURCE_TOOL,
-            "Read a resource of an MCP server.",
+            "Read a resource of an MCP server, or list what one that is a directory holds.",
             json!({
                 "type": "object",
                 "properties": {
@@ -89,31 +95,43 @@ struct ListArgs {
 }
 
 #[derive(Deserialize)]
-struct ReadArgs {
-    server: String,
-    uri: String,
+pub(super) struct ReadArgs {
+    pub server: String,
+    pub uri: String,
 }
 
-/// What was read, as the call's result, cut at the tools' cap.
-fn read_outcome(content: ResourceContent) -> ToolOutcome {
-    let (text, truncated) = truncate_output(content.text, TOOL_OUTPUT_MAX_BYTES);
-    let outcome = ToolOutcome::ok(text).with_truncated(truncated);
+/// What a read came back with.
+enum Read {
+    Contents(Value),
+    Directory(Vec<McpResourceInfo>),
+}
+
+/// What was read, as the call's result.
+pub(super) fn read_outcome(content: ResourceContent) -> ToolOutcome {
+    let outcome = listing_outcome(content.text);
     match content.image {
         Some(image) => outcome.with_image(image),
         None => outcome,
     }
 }
 
+/// Text as a call's result, cut at the tools' cap.
+fn listing_outcome(text: String) -> ToolOutcome {
+    let (text, truncated) = truncate_output(text, TOOL_OUTPUT_MAX_BYTES);
+    ToolOutcome::ok(text).with_truncated(truncated)
+}
+
 impl ServerState {
     /// Does it say it has something to read? By its own word, not by its
     /// list: a server may keep no list of what it serves, and a turn's tools
-    /// are settled before a list is in.
+    /// are settled before a list is in. One with skills serves their files
+    /// the same way.
     pub(super) fn has_resources(&self) -> bool {
         self.status == McpServerStatus::Connected
             && self
                 .identity
                 .as_ref()
-                .is_some_and(|identity| identity.offers("resources"))
+                .is_some_and(|identity| identity.offers("resources") || identity.skills)
     }
 }
 
@@ -169,9 +187,20 @@ impl McpManager {
     }
 
     /// The configured server the model means by `name`, by the name it is
-    /// configured under; or, when it isn't one or has nothing to read, the
-    /// word on it and the servers that have.
+    /// configured under, or why there is nothing to read from it.
     fn server_to_read(&self, name: &str) -> Result<String, String> {
+        self.server_having("resources", name, ServerState::has_resources)
+    }
+
+    /// The configured server the model means by `name`, by the name it is
+    /// configured under; or, when it isn't one or hasn't `what` the call is
+    /// for, the word on it and the servers that have.
+    pub(super) fn server_having(
+        &self,
+        what: &str,
+        name: &str,
+        has: fn(&ServerState) -> bool,
+    ) -> Result<String, String> {
         let inner = self.lock();
         let named = |same: fn(&str, &str) -> bool| {
             inner
@@ -183,7 +212,7 @@ impl McpManager {
             let names: Vec<&str> = inner
                 .servers
                 .iter()
-                .filter(|server| server.has_resources())
+                .filter(|server| has(server))
                 .map(|server| server.entry.name.as_str())
                 .collect();
             if names.is_empty() {
@@ -195,9 +224,9 @@ impl McpManager {
         let Some(server) = named(str::eq).or_else(|| named(str::eq_ignore_ascii_case)) else {
             return Err(format!("no MCP server is named {name:?} — {}", having()));
         };
-        if server.status == McpServerStatus::Connected && !server.has_resources() {
+        if server.status == McpServerStatus::Connected && !has(server) {
             return Err(format!(
-                "the {} MCP server has no resources — {}",
+                "the {} MCP server has no {what} — {}",
                 server.entry.name,
                 having()
             ));
@@ -307,18 +336,99 @@ impl McpManager {
             Err(problem) => return ToolOutcome::error(problem),
         };
         let asker = Asker::new(caller.agent, uri, caller.cancel);
-        let outcome = match self.request(&server, "resources/read", &read_params(uri), &asker) {
-            Ok(result) => match parse_read_result(&result, true) {
-                Ok(content) => read_outcome(content),
-                Err(problem) => {
-                    ToolOutcome::error(format!("reading {uri} failed ({server}): {problem}"))
-                }
-            },
-            Err(unanswered) => {
-                ToolOutcome::error(unanswered.for_model(&server, &format!("reading {uri}")))
+        // A file a skill's entry lists is held against it (`skills.rs`).
+        let outcome = match self.reading(&server, uri, caller, &asker) {
+            Ok(Reading::Plain(uri)) => {
+                let outcome = match self.read(&server, &uri, &asker) {
+                    Ok(Read::Directory(entries)) => listing_outcome(directory_list(&uri, &entries)),
+                    Ok(Read::Contents(result)) => match parse_read_result(&result, true) {
+                        Ok(content) => read_outcome(content),
+                        Err(problem) => ToolOutcome::error(format!(
+                            "reading {uri} failed ({server}): {problem}"
+                        )),
+                    },
+                    Err(unanswered) => {
+                        ToolOutcome::error(unanswered.for_model(&server, &format!("reading {uri}")))
+                    }
+                };
+                self.as_read(&server, &uri, caller, outcome)
             }
+            Ok(Reading::Checked { skill, uri, loaded }) => {
+                let outcome = self.read_checked(&skill, &uri, loaded, &asker);
+                self.as_read(&server, &uri, caller, outcome)
+            }
+            Ok(Reading::Listing(listing)) => listing_outcome(listing),
+            Err(problem) => ToolOutcome::error(problem),
         };
         asker.told(outcome)
+    }
+
+    /// Read `uri`. A directory is no file, and a server that lists what is
+    /// in one does so under a method of its own: asked first where the
+    /// server's list calls it one, and where reading it was refused.
+    fn read(&self, server: &str, uri: &str, asker: &Asker<'_>) -> Result<Read, Unanswered> {
+        let (lists_directories, is_directory) = {
+            let inner = self.lock();
+            let state = inner
+                .servers
+                .iter()
+                .find(|state| state.entry.name == server);
+            (
+                state
+                    .and_then(|state| state.identity.as_ref())
+                    .is_some_and(|identity| identity.skill_directories),
+                state.is_some_and(|state| {
+                    state.offers.resources.iter().any(|resource| {
+                        resource.uri == uri
+                            && resource.mime_type.as_deref() == Some(DIRECTORY_MIME_TYPE)
+                    })
+                }),
+            )
+        };
+        if lists_directories && is_directory {
+            return self.read_directory(server, uri, asker).map(Read::Directory);
+        }
+        match self.request(server, "resources/read", &read_params(uri), asker) {
+            Err(Unanswered::Failed(TransportError::Rpc(error)))
+                if lists_directories && error.code == -32602 =>
+            {
+                match self.read_directory(server, uri, asker) {
+                    Ok(entries) => Ok(Read::Directory(entries)),
+                    Err(Unanswered::Cancelled) => Err(Unanswered::Cancelled),
+                    // It is neither: what was said of the resource stands.
+                    Err(_) => Err(Unanswered::Failed(TransportError::Rpc(error))),
+                }
+            }
+            result => result.map(Read::Contents),
+        }
+    }
+
+    /// What the directory `uri` holds, every page of it.
+    fn read_directory(
+        &self,
+        server: &str,
+        uri: &str,
+        asker: &Asker<'_>,
+    ) -> Result<Vec<McpResourceInfo>, Unanswered> {
+        // A URI is written without the slash a directory's path often ends
+        // on.
+        let mut params = read_params(uri.trim_end_matches('/'));
+        let mut entries = Vec::new();
+        let mut sent = HashSet::new();
+        loop {
+            let page = self.request(server, "resources/directory/read", &params, asker)?;
+            if let Some(problem) = result_type_problem(&page) {
+                return Err(Unanswered::Failed(TransportError::Failed(problem)));
+            }
+            let (found, next) = parse_resources_page(&page);
+            entries.extend(found);
+            match next {
+                Some(next) if sent.len() + 1 < MAX_DIRECTORY_PAGES && sent.insert(next.clone()) => {
+                    params["cursor"] = json!(next);
+                }
+                _ => return Ok(entries),
+            }
+        }
     }
 }
 
@@ -415,21 +525,26 @@ mod tests {
         let without = manager.fingerprint();
         manager.shutdown();
 
-        let (entry, _) = library("docs", json!({"resources": {}}));
-        let manager = started(entry);
-        assert!(!manager.has_tools());
-        assert!(manager.has_resources());
-        let names: Vec<String> = manager
-            .own_specs()
-            .iter()
-            .map(|spec| spec["function"]["name"].as_str().unwrap().to_string())
-            .collect();
-        assert_eq!(names, [LIST_RESOURCES_TOOL, READ_RESOURCE_TOOL]);
-        // The backend is built again when they come and go.
-        assert_ne!(manager.fingerprint(), without);
-        manager.set_disabled("docs", true).expect("no file to save");
-        assert!(!manager.has_resources(), "gone with its server");
-        manager.shutdown();
+        for capabilities in [
+            json!({"resources": {}}),
+            json!({"extensions": {"io.modelcontextprotocol/skills": {}}}),
+        ] {
+            let (entry, _) = library("docs", capabilities.clone());
+            let manager = started(entry);
+            assert!(!manager.has_tools(), "{capabilities}");
+            assert!(manager.has_resources(), "{capabilities}");
+            let names: Vec<String> = manager
+                .own_specs()
+                .iter()
+                .map(|spec| spec["function"]["name"].as_str().unwrap().to_string())
+                .collect();
+            assert_eq!(names, [LIST_RESOURCES_TOOL, READ_RESOURCE_TOOL]);
+            // The backend is built again when they come and go.
+            assert_ne!(manager.fingerprint(), without, "{capabilities}");
+            manager.set_disabled("docs", true).expect("no file to save");
+            assert!(!manager.has_resources(), "gone with its server");
+            manager.shutdown();
+        }
     }
 
     #[test]
@@ -681,6 +796,150 @@ mod tests {
         );
         assert!(read.ok && read.truncated);
         assert_eq!(read.output.len(), TOOL_OUTPUT_MAX_BYTES);
+        manager.shutdown();
+    }
+
+    /// A server with directories: it lists `tree://a`, and won't read it as
+    /// a file.
+    fn tree(directories: bool) -> (McpServerEntry, Requests) {
+        spawn_server(
+            "tree",
+            json!({
+                "resources": {"listChanged": true},
+                "extensions": {
+                    "io.modelcontextprotocol/skills": {"directoryRead": directories}
+                }
+            }),
+            Vec::new(),
+            |method, params| {
+                let uri = params["uri"].as_str().unwrap_or_default();
+                match (method, uri, params["cursor"].as_str()) {
+                    ("resources/list", ..) => Answer::Result(json!({
+                        "resultType": "complete",
+                        "resources": [{"uri": "tree://a", "mimeType": "inode/directory"}]
+                    })),
+                    ("resources/directory/read", "tree://a" | "tree://a/b", None) => {
+                        Answer::Result(json!({
+                            "resultType": "complete",
+                            "resources": [{"uri": "tree://a/one.md", "name": "one.md"}],
+                            "nextCursor": "more"
+                        }))
+                    }
+                    ("resources/directory/read", _, Some("more")) => Answer::Result(json!({
+                        "resultType": "complete",
+                        "resources": [{
+                            "uri": "tree://a/two", "name": "two", "mimeType": "inode/directory"
+                        }]
+                    })),
+                    ("resources/read", ..) => Answer::Error(-32602, "no such resource"),
+                    ("resources/directory/read", ..) => Answer::Error(-32602, "no directory"),
+                    _ => Answer::Error(-32601, "unknown"),
+                }
+            },
+        )
+    }
+
+    #[test]
+    fn a_directory_says_what_it_holds() {
+        let (entry, requests) = tree(true);
+        let manager = started(entry);
+        listed(&manager);
+        let holds = |uri: &str| {
+            format!(
+                "{uri} is a directory. It holds:\n\
+                 - tree://a/one.md (one.md)\n\
+                 - tree://a/two (two) [inode/directory]"
+            )
+        };
+        let read = |uri: &str| {
+            run(
+                &manager,
+                READ_RESOURCE_TOOL,
+                json!({"server": "tree", "uri": uri}),
+            )
+        };
+        // One the list calls a directory is never read as a file.
+        let listed = read("tree://a");
+        assert_eq!((listed.ok, listed.output), (true, holds("tree://a")));
+        assert!(seen(&requests, "resources/read").is_empty());
+        // One it doesn't mention is found to be one.
+        let found = read("tree://a/b/");
+        assert_eq!((found.ok, found.output), (true, holds("tree://a/b/")));
+        assert_eq!(seen(&requests, "resources/read").len(), 1);
+        // What is neither fails as the resource it was asked for as.
+        let neither = read("tree://z");
+        assert!(!neither.ok);
+        assert!(
+            neither.output.contains("no such resource"),
+            "{}",
+            neither.output
+        );
+        manager.shutdown();
+    }
+
+    /// A server that always has one more page of a directory is asked for
+    /// only so many.
+    #[test]
+    fn a_directory_without_end_is_read_for_so_long() {
+        let pages = AtomicUsize::new(0);
+        let capabilities = json!({
+            "resources": {"listChanged": true},
+            "extensions": {"io.modelcontextprotocol/skills": {"directoryRead": true}}
+        });
+        let (entry, requests) = spawn_server(
+            "deep",
+            capabilities,
+            Vec::new(),
+            move |method, params| {
+                if method != "resources/directory/read" {
+                    return Answer::Error(-32602, "no such resource");
+                }
+                let page = pages.fetch_add(1, Ordering::Relaxed);
+                let round = params["uri"] == "deep://round";
+                let next = if round {
+                    "again".to_string()
+                } else {
+                    page.to_string()
+                };
+                Answer::Result(json!({
+                    "resultType": "complete",
+                    "resources": [{"uri": format!("deep://a/{page}"), "name": page.to_string()}],
+                    "nextCursor": if page < 3 * MAX_DIRECTORY_PAGES { json!(next) } else { json!(null) }
+                }))
+            },
+        );
+        let manager = started(entry);
+        let mut asked = 0;
+        // A cursor the server has given before leads nowhere new.
+        for (uri, pages) in [("deep://round", 2), ("deep://a", MAX_DIRECTORY_PAGES)] {
+            let read = run(
+                &manager,
+                READ_RESOURCE_TOOL,
+                json!({"server": "deep", "uri": uri}),
+            );
+            let first = format!("deep://a/{asked} ");
+            assert!(read.ok && read.output.contains(&first), "{}", read.output);
+            let so_far = seen(&requests, "resources/directory/read").len();
+            assert_eq!(so_far - asked, pages, "{uri}");
+            asked = so_far;
+        }
+        manager.shutdown();
+    }
+
+    /// "Clients MUST NOT call `resources/directory/read` against a server
+    /// that has not declared `directoryRead: true`."
+    #[test]
+    fn a_server_without_directories_is_never_asked_for_one() {
+        let (entry, requests) = tree(false);
+        let manager = started(entry);
+        listed(&manager);
+        let read = run(
+            &manager,
+            READ_RESOURCE_TOOL,
+            json!({"server": "tree", "uri": "tree://a"}),
+        );
+        assert!(!read.ok);
+        assert!(seen(&requests, "resources/directory/read").is_empty());
         manager.shutdown();
     }
 

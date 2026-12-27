@@ -146,6 +146,13 @@ directory does, and describe it), and its body's `${CLAUDE_PLUGIN_ROOT}` /
 (`skills::render_skill`). `LoadedSkills` keys on the `SKILL.md` file, so two
 skills that share a name in different places are told apart.
 
+**MCP servers** bring skills as well (`docs/extensions/mcp-skills.md`):
+`{server}:{name}`, in the same registry (`ServedSkills`, after the ones found
+here, which keep a name both have) and in the same menus. What this page says of
+a skill holds for them, except where their coming from somebody else matters: the
+listing keeps them apart, one the model wants is asked about, and their files are
+read from the server and checked rather than opened.
+
 ### Built-in skills
 
 Six skills ship with the binary: **`skill-creator`**, **`web-search`**,
@@ -692,6 +699,11 @@ with a short description is merely a worse match.
 A skill that only the user may start is not listed
 (`SkillRegistry::offered`): the model is not told of what it may not call.
 
+What MCP servers offer follows in a section of its own
+(`skills::served_skill_section`), its rows within a budget of the same size, under
+a line saying that they are the servers' words, not the user's and not this
+machine's.
+
 ## The tool
 
 Offered as `skill` (lowercase on the wire like every other tool here,
@@ -883,7 +895,9 @@ user-visible seams for all of them (`/settings`, Shift+Tab, `docs/tools/permissi
 That is also why a skill invocation raises **no permission prompt**: nothing
 runs. The body it loads is subject to every gate it then tries to pass
 through — a skill telling the model to run `rm -rf` still meets the permission
-modal at the `bash` call.
+modal at the `bash` call. An MCP server's skill is the exception: the text of a
+skill here was put there by the user, and that one is a server's
+(`docs/extensions/mcp-skills.md` *Who is asked, and when*).
 
 ## `/name` and `$name`
 
@@ -919,7 +933,8 @@ discovered skills' names and Tab/Enter insert the `$<name>` mention.
 ## Turning one skill off: the `/skills` menu
 
 `/skills` replaces the composer with a searchable list of the skills discovered
-for the current directory. Typing or pasting filters names and descriptions. Up
+for the current directory, and of those the connected MCP servers offer. Typing or
+pasting filters names and descriptions. Up
 and Down move the selection. Enter or Space toggles the selected skill
 immediately and keeps the menu open. Esc clears a search and closes the menu
 when the field is empty. The footer shows the actions available with the current

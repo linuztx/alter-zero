@@ -1906,6 +1906,11 @@ pub(super) const SKILLS_NO_ROOTS: &str = "No skills found";
 pub(super) const SKILLS_SESSION_OFF: &str =
     "Skills are off for this session — turn them on in /settings";
 
+/// What stands before the name of the MCP server a skill is from, under its
+/// title (`docs/extensions/mcp-skills.md`). The prompt that asks about
+/// loading one says it in the same words (`llm::skill::SkillRun`).
+pub(super) const MCP_ORIGIN_LABEL: &str = "From the MCP server ";
+
 // --- the inline /mascot picker (docs/screen/mascot.md). The /theme picker's
 // layout over the mascot catalog: the family's header, frame and `❯` search
 // line, the rows with the family's `→`, and the live banner preview, drawn by
@@ -3022,6 +3027,27 @@ pub(super) const MCP_RESOURCE_NAME_LABEL: &str = "Name:    ";
 pub(super) const MCP_RESOURCE_TYPE_LABEL: &str = "Type:    ";
 pub(super) const MCP_RESOURCE_SIZE_LABEL: &str = "Size:    ";
 
+/// A skill's address, padded to its `Command:` label's width.
+pub(super) const MCP_SKILL_URI_LABEL: &str = "URI:    ";
+/// What a listing says beside a skill that can't be loaded, and what its
+/// own page puts before the reason.
+pub(super) const MCP_SKILL_REFUSED: &str = "can't be loaded";
+pub(super) const MCP_SKILL_PROBLEM: &str = "Can't be loaded: ";
+/// What its page says in the command's place of one the session has by no
+/// name, before the reason: the **Skills** row is off, the user turned it
+/// off, another skill has its name, or nothing tells it from another of its
+/// server's.
+pub(super) const MCP_SKILL_NOT_OFFERED: &str = "Not offered: ";
+pub(super) const MCP_SKILLS_OFF: &str = "Skills are off in /settings";
+pub(super) const MCP_SKILL_TURNED_OFF: &str = "turned off in /skills";
+pub(super) const MCP_SKILL_NAME_TAKEN: &str = "another skill is called ";
+pub(super) const MCP_SKILL_UNNAMED: &str = "another of the server's skills has its name";
+/// A skill whose server keeps no list of its files.
+pub(super) const MCP_SKILL_UNLISTED: &str = "The server doesn't say which files belong to it, so what is \
+     loaded can't be checked. Every load asks first.";
+/// How many of a skill's files its page names.
+pub(super) const MCP_SKILL_FILES_SHOWN: usize = 10;
+
 /// The bullet of the `Parameters:` and `Arguments:` listings and their
 /// continuation-row indent (the same width, so a wrapped row hangs under its
 /// own name).
@@ -3756,6 +3782,12 @@ pub(super) const MENU_SKILL_LABEL: &str = "[Skill] ";
 /// (`docs/extensions/mcp-prompts.md` *Names*).
 pub(super) const MENU_PROMPT_LABEL: &str = "[MCP] ";
 
+/// What the row of a skill an MCP server offers says there: Enter fills in
+/// its name, as it does a skill's, and what it says is its server's, as a
+/// prompt's is (`docs/extensions/mcp-skills.md`). The `$` picker, all of
+/// whose rows are skills, says [`MENU_PROMPT_LABEL`].
+pub(super) const MENU_MCP_SKILL_LABEL: &str = "[MCP skill] ";
+
 /// The palette's single placeholder row when the `/token` matches no command.
 pub(super) const MENU_NO_MATCH: &str = "No matching commands";
 
@@ -4484,6 +4516,17 @@ pub(super) fn permission_notice_color() -> Color {
 pub(super) fn permission_check_failure_color() -> Color {
     ask_warning_color()
 }
+
+/// The standing notice above a server's skill's question
+/// (`docs/extensions/mcp-skills.md`): what a yes lets it lead to. In the
+/// caution amber, since the words the model will follow are somebody
+/// else's.
+pub(super) const PERMISSION_SKILL_NOTICE: &str =
+    "Its instructions are the server's, and may have commands run on this machine";
+
+/// What leads that notice when the user's kept yes was to other files than
+/// these.
+pub(super) const PERMISSION_SKILL_CHANGED: &str = "Its files have changed since you allowed it";
 
 /// The most rows that notice wraps to. A provider's own message is cut to a
 /// few hundred characters where it is read; a transport's is not, and an

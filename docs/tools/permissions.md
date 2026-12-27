@@ -38,7 +38,7 @@ don't cover.
 
 ## The shape
 
-Six kinds, one layout, per `permission::PermissionKind`:
+Eight kinds, one layout, per `permission::PermissionKind`:
 
 | kind      | title           | body                              | question                              |
 | --------- | --------------- | --------------------------------- | ------------------------------------- |
@@ -48,6 +48,8 @@ Six kinds, one layout, per `permission::PermissionKind`:
 | `PowerShell` | `PowerShell command` | the indented script + description | `Do you want to proceed?` |
 | `Mcp`     | `Tool use`      | the indented `{server} - {tool}({args}) (MCP)` + the server's description | `Do you want to proceed?` |
 | `Session` | `Session input` | the input on one line (`print(2 + 2)⏎`) + a dim `into {command} · session {id}` | `Do you want to send this input?` |
+| `Skill`   | `Load skill`    | the skill's name, the MCP server it is from, its files and their size, its description | `Do you want to load {skill}?` |
+| `Resource` | `Read resource` | the URI, the MCP server that has it, and which skill is loaded | `Do you want to proceed?` |
 
 On Windows, PowerShell scripts go through the same approval flow, but do
 not inherit Bash allowlists or its read-only shortcut. Remembering a
@@ -62,6 +64,12 @@ rather than a command, so it wears the same shape (`docs/extensions/mcp.md`). So
 never asks: `bashwait` and `bashlist` only read, `bashkill` ends a command the
 model started (the ↓ manager's stop asks nothing either), and a lone `<C-c>`
 only interrupts.
+
+The last two are about MCP servers' skills, whose text is instructions somebody
+else wrote (`docs/extensions/mcp-skills.md` *Who is asked, and when*): the model
+wants to load one, or to read one server's resource while another server's skill
+is loaded. A skill on this machine loads unasked, and so does one the user
+starts.
 
 A `write` whose target **already exists** is an `Edit` — it shows the diff, not
 the whole file, exactly as the resulting `Updated {path} (+A -D)` cell will.
@@ -274,7 +282,8 @@ one).
 
 ## The options
 
-Every prompt offers three, selected with ↑/↓ + Enter (the steps wrap — ↓ past
+Every prompt offers three — two where there is nothing to remember — selected
+with ↑/↓ + Enter (the steps wrap — ↓ past
 **No** comes back to **Yes**) or by typing `1`/`2`/`3`:
 
 1. **Yes** — approve this call only.
@@ -293,7 +302,10 @@ Every prompt offers three, selected with ↑/↓ + Enter (the steps wrap — ↓
    stays the exact `mcp__…` wire name (`docs/extensions/mcp.md`);
    **Yes, and don't ask again for this session** for session input — the
    session id, held on the gate for as long as the session runs and never
-   written to `permissions.json` (an id means nothing to the next process).
+   written to `permissions.json` (an id means nothing to the next process);
+   **Yes, and don't ask again until its files change** for a server's skill,
+   and no such row for one whose files the server doesn't list, or for a read
+   across servers.
 3. **No** — reject; the model is told to stop and wait.
 
 A long option **word-wraps** instead of truncating (`option_rows`, the
@@ -428,7 +440,9 @@ segment reads as the mode whichever it is:
   tool call (`docs/extensions/mcp.md`) — the allowlist doesn't already cover is
   reviewed by the **auto mode classifier** — a silent LLM safety check in
   the user's stead (the next section). No prompt opens in auto mode unless
-  the classifier itself fails.
+  the classifier itself fails, or the model wants an MCP server's skill or a
+  read across servers: what those need is a person's word, not a judgement of
+  what the call does.
 - **master** — Claude Code's bypass-permissions posture: everything runs
   unasked. No prompt, no classifier; the user has taken the seatbelt off.
 
@@ -437,7 +451,8 @@ session starts in auto, so the first press lands on master and the second on
 manual.
 `PermissionRules::allows` encodes the standing coverage: file changes are
 covered by every mode above manual; a command or an MCP call only by master
-or the allowlist — auto mode's classifier is a **per-call consult in the
+or the allowlist, a server's skill only by master or an approval of its present
+version — auto mode's classifier is a **per-call consult in the
 approve seam**, never a standing rule, which is what lets a classifier
 failure fall back to the prompt.
 
@@ -1178,6 +1193,9 @@ Claude Code's per-project settings:
   "projects": {
     "/home/user/Codes/rust/project/alter-zero": {
       "allow_commands": ["git status *", "python3 *"],
+      "allow_mcp_skills": {
+        "docs": { "skill://release-notes/SKILL.md": "dc8bdb29a2c4…" }
+      },
       "mode": "edit"
     }
   }
@@ -1191,7 +1209,9 @@ out, and an unknown label degrades to `manual` — a hand-edited file asks
 more, never less. The key was left out for `manual` while manual was the
 default, so an entry from before the default moved has none and reads as
 auto now, exactly like a project that never saved one; Shift+Tab back to
-manual and the entry says so.
+manual and the entry says so. `allow_mcp_skills` has the MCP servers' skills
+option 2 was picked for, by server and address, each with the version it was
+picked for; another version of one asks again, and replaces it when allowed.
 
 The pure format/parse is `permission::PermissionsFile`/`ProjectPermissions`
 (the `Settings` pattern); `tui::config` and `tui::permission` own the file
@@ -1200,7 +1220,8 @@ I/O: the startup load seeds the gate (`seed_commands`, then `set_mode` with
 the file, updates only what changed in this project's entry, and rewrites
 it** — a mode change (Shift+Tab, the `/settings` row, option 2 on a file
 prompt) only the `mode` (`record_mode`), a command or MCP rule (option 2 on
-their prompts) only `allow_commands` (`record_commands`). The split is what
+their prompts) only `allow_commands` (`record_commands`), a skill's only
+`allow_mcp_skills` (`record_skill`). The split is what
 keeps an `ALTER_ZERO_PERMISSION_MODE` seed out of the file — the gate's live
 mode carries the seed, and a rule saved under it would otherwise have
 written the seed over the mode the project chose (the `settings.json` rule,

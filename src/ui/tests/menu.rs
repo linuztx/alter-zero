@@ -1916,8 +1916,27 @@ pub(super) fn smeta(name: &str, description: &str) -> crate::skills::SkillMetada
             .join(name)
             .join("SKILL.md"),
         plugin: None,
+        mcp: None,
         invocation: crate::skills::SkillInvocation::default(),
     }
+}
+
+/// The skill `name` of the MCP server `server`, as the registry has it.
+pub(super) fn served_smeta(
+    server: &str,
+    name: &str,
+    description: &str,
+) -> crate::skills::SkillMetadata {
+    let info = crate::mcp::parse_skill(&serde_json::json!({"skill": {
+        "uri": format!("skill://{name}/SKILL.md"),
+        "frontmatter": {"name": name, "description": description},
+        "resources": "dynamic",
+    }}));
+    let skill = crate::mcp::McpSkill {
+        server: server.to_string(),
+        info: std::sync::Arc::new(info.expect("a skill")),
+    };
+    crate::skills::SkillMetadata::served(format!("{server}:{name}"), skill)
 }
 
 /// An app whose composer holds `text` (cursor at the end) with the skill
@@ -2289,6 +2308,24 @@ fn the_skill_picker_wears_the_palettes_columns() {
     };
     assert!(wears(&lines[0], menu_dim_color()), "{lines:?}");
     assert!(wears(&lines[1], menu_selected_color()), "{lines:?}");
+}
+
+#[test]
+fn a_mention_of_a_servers_skill_says_it_is_one() {
+    // A plugin's name has the same shape, so the name alone doesn't tell.
+    let mut app = skill_app("$", 0);
+    app.set_skills(vec![
+        smeta("docs:notes", "Take notes"),
+        served_smeta("docs", "pdf", "Fill in PDF forms"),
+    ]);
+    let rows: Vec<String> = skill_menu_lines(&app, 80).iter().map(plain).collect();
+    assert_eq!(
+        rows[..2],
+        [
+            "→ $docs:notes              Take notes",
+            "  $docs:pdf                [MCP] Fill in PDF forms",
+        ]
+    );
 }
 
 #[test]

@@ -368,6 +368,7 @@ fn a_question_waits_behind_the_modal_that_is_open() {
         agent: None,
         agent_id: None,
         check_failure: None,
+        skill: None,
     });
     app.open_elicit(approval());
     assert!(app.elicit().is_none());

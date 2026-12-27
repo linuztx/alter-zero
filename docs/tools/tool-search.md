@@ -555,7 +555,7 @@ which teaches it and is listed whenever the tool is offered, or by
 **The core stays loaded**: `bash`, `read`, `write`, `edit`, `agent`,
 `taskcreate`, `taskupdate` and `skill`, 1,673 tokens together,
 `askuserquestion`'s 443 wherever someone can answer it, and
-`listmcpresources` and `readmcpresource`, 183, where a server has resources
+`listmcpresources` and `readmcpresource`, 193, where a server has resources
 (`docs/extensions/mcp-resources.md`). The model has to
 reach for these unprompted, and a tool it can't see is one it forgets or
 pays a search for:
@@ -651,7 +651,8 @@ unless what they are built from does, and what is new goes at the frontier.
 - **A tool of the app's own is not its server's.** The two for what else a
   server has go to the MCP manager as a server's tools do
   (`llm::mcp::reaches_a_server`), but no server's rules cover them: a read of a
-  resource asks nothing.
+  resource asks nothing, unless a skill of another server is loaded
+  (`docs/extensions/mcp-skills.md`).
 - **A load is not an action.** `toolsearch` and a parent's loads run nothing,
   so they ask nothing. The loaded tool asks when it is called, as it always
   did: `bashsend` as session input, an MCP tool by its server's rules.

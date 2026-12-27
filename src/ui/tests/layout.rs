@@ -288,6 +288,7 @@ fn region_is_modal_only_while_a_permission_prompt_is_open() {
         agent: None,
         agent_id: None,
         check_failure: None,
+        skill: None,
     });
     assert!(region_is_modal(&app));
 }
@@ -1059,6 +1060,8 @@ fn tall_mcp_server_app() -> App {
         resources: [].into(),
         templates: [].into(),
         resources_error: None,
+        skills: [].into(),
+        skills_error: None,
         tools: Vec::new(),
     }]);
     app.mcp_menu.as_mut().unwrap().page = crate::app::McpPage::Server;

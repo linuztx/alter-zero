@@ -27,7 +27,7 @@ use super::hooks::{HookSink, NoHooks};
 use super::openai::{Delta, OpenAiClient};
 use super::recap::RecapWriter;
 use super::retry::{self, AttemptResult, MAX_RETRIES};
-use super::skill::{SkillStarter, SkillStarts};
+use super::skill::{SkillRun, SkillStarter, SkillStarts};
 use super::thread_title::{PromptClearance, ThreadTitler};
 use super::tools::{self, AgentArgs, ToolCallRequest};
 use super::{ChatMessage, ContentPart, LlmError, ToolCallSpec};
@@ -1143,7 +1143,12 @@ impl ReplySource for LlmBackend {
         // messages steered in while it runs.
         let starter = skill_starter(self.skills.as_ref(), &client);
         let opening = self.steer.take_opening(&prompt);
-        let skill_starts = std::cell::RefCell::new(SkillStarts::opening_on(starter, &opening));
+        let skill_run = SkillRun::new(
+            skills,
+            mcp.clone(),
+            secrets.clone(),
+            SkillStarts::opening_on(starter, &opening),
+        );
         // This turn's prompt is the one a title asked from now on waits on.
         let (clearance, verdict) = PromptClearance::pending();
         *self
@@ -1226,21 +1231,10 @@ impl ReplySource for LlmBackend {
             if let Ok(mut previous) = wire_history.lock() {
                 previous.restore(&mut messages);
             }
-            // A cell rather than a plain local: the round closure re-seeds it
-            // after a compaction swap, when the skills whose bodies left the
-            // context must be loadable again (docs/extensions/skills.md).
-            let loaded_skills = std::cell::RefCell::new(
-                skills
-                    .as_ref()
-                    .map(|registry| {
-                        super::skill::LoadedSkills::from_messages(
-                            registry,
-                            &messages,
-                            secrets.as_ref(),
-                        )
-                    })
-                    .unwrap_or_default(),
-            );
+            // Read again after a compaction swap, when the skills whose
+            // bodies left the context must be loadable again
+            // (docs/extensions/skills.md).
+            skill_run.reread(&messages);
             // The deferred tools whose schemas the context holds, read off
             // the messages when a round searches
             // (docs/tools/tool-search.md *Loaded once*).
@@ -1317,15 +1311,7 @@ impl ReplySource for LlmBackend {
                                 context,
                                 crate::images::attachment_data_url,
                             );
-                            if let Some(registry) = &skills {
-                                let loaded = super::skill::LoadedSkills::from_messages(
-                                    registry,
-                                    &rebuilt,
-                                    secrets.as_ref(),
-                                );
-                                skill_starts.borrow_mut().compacted(&loaded);
-                                *loaded_skills.borrow_mut() = loaded;
-                            }
+                            skill_run.compacted(&rebuilt);
                             meter.reset();
                             return agent::RoundOutcome::Compacted(rebuilt);
                         }
@@ -1392,16 +1378,10 @@ impl ReplySource for LlmBackend {
                             // `SKILL.md` and hand its body back as the
                             // model-facing result, the cell keeping its one
                             // `Successfully loaded skill` row. Nothing runs,
-                            // so there is no gate to pass.
-                            if let Some(registry) = skills
-                                .as_ref()
-                                .filter(|_| crate::skills::is_skill_tool(&call.name))
-                            {
-                                return super::skill::run_skill_tool(
-                                    registry,
-                                    &mut loaded_skills.borrow_mut(),
-                                    call,
-                                );
+                            // so there is no gate to pass — but for a skill
+                            // of an MCP server's, asked about below.
+                            if skill_run.takes(call) {
+                                return skill_run.run(call, None, &cancel);
                             }
                             // A `toolsearch` call (docs/tools/tool-search.md):
                             // the deferred schemas it names come back as
@@ -1423,8 +1403,13 @@ impl ReplySource for LlmBackend {
                             // one the call is declined recoverably.
                             if super::mcp::reaches_a_server(&call.name) {
                                 return match &mcp {
-                                    Some(manager) => manager
-                                        .run(call, &super::mcp::McpCaller::new(None, &cancel)),
+                                    Some(manager) => manager.run(
+                                        call,
+                                        &super::mcp::McpCaller {
+                                            skills: &skill_run.held(),
+                                            ..super::mcp::McpCaller::new(None, &cancel)
+                                        },
+                                    ),
                                     None => tools::ToolOutcome::error(
                                         "MCP tools are not available here",
                                     ),
@@ -1486,10 +1471,9 @@ impl ReplySource for LlmBackend {
                     if let Some(note) = goal_slot.as_ref().and_then(|slot| slot.take()) {
                         pending.push(PendingInput::Goal(note));
                     }
-                    let mut starts = skill_starts.borrow_mut();
-                    pending.extend(starts.take());
+                    pending.extend(skill_run.take_starts());
                     for text in steer.take() {
-                        pending.extend(starts.steered(text));
+                        pending.extend(skill_run.steered(text));
                     }
                     pending
                 },
@@ -1545,18 +1529,34 @@ impl ReplySource for LlmBackend {
                     // command it runs (docs/tools/interactive-shell.md).
                     let describe =
                         |key: &str| describe_for_prompt(key, mcp.as_ref(), background.as_ref());
-                    let approval = approval::approve_call(
-                        permissions.as_ref(),
-                        Some(&classify),
-                        Some(&describe),
-                        hooks.as_ref(),
-                        force_ask,
-                        &tx,
-                        &cancel,
-                        None,
-                        call,
-                        secrets.as_ref(),
-                    );
+                    // A server's skill, and what may be read while one is
+                    // loaded, take more than the call to ask about
+                    // (docs/extensions/mcp-skills.md).
+                    let settled = permissions.as_ref().and_then(|gate| {
+                        let approver = approval::Approver {
+                            gate,
+                            classify: Some(&classify),
+                            hooks: hooks.as_ref(),
+                            force_ask,
+                            tx: &tx,
+                            cancel: &cancel,
+                        };
+                        skill_run.approve(&approver, call, None)
+                    });
+                    let approval = settled.unwrap_or_else(|| {
+                        approval::approve_call(
+                            permissions.as_ref(),
+                            Some(&classify),
+                            Some(&describe),
+                            hooks.as_ref(),
+                            force_ask,
+                            &tx,
+                            &cancel,
+                            None,
+                            call,
+                            secrets.as_ref(),
+                        )
+                    });
                     // A refusal never reaches the executor, so it is logged
                     // here — marked, because an agent re-trying a variant of
                     // a denied call should be seen doing so.
@@ -1594,7 +1594,8 @@ impl ReplySource for LlmBackend {
                 // the user's to start is told so (docs/input/slash-skills.md
                 // *Who may start one*).
                 |call| {
-                    withheld_skill(skills.as_ref(), &loaded_skills, call)
+                    skill_run
+                        .withheld(call)
                         .or_else(|| deferred.missing_arguments(call))
                         .or_else(|| {
                             deferred.unknown_tool(&call.name, |name| {
@@ -2186,11 +2187,12 @@ fn agent_split(
 
 /// A subagent's whole briefing — the skills it may load and, behind them,
 /// the secrets its tools can use, the instructions of the MCP servers it
-/// may call and the names of the tools its requests leave out (the lead's
-/// reminder order, `docs/slash-commands/secrets.md`,
-/// `docs/tools/tool-search.md`) — wrapped as one `<system-reminder>`,
-/// `None` when none has anything to say (no registry, every skill turned
-/// off, no secrets, no server, nothing deferred).
+/// may call, the skills the servers offer and the names of the tools its
+/// requests leave out (the lead's reminder order,
+/// `docs/slash-commands/secrets.md`, `docs/tools/tool-search.md`) — wrapped
+/// as one `<system-reminder>`, `None` when none has anything to say (no
+/// registry, every skill turned off, no secrets, no server, nothing
+/// deferred).
 ///
 /// A subagent starts on a **fresh** context, so the lead's listing never
 /// reaches it; without this it would carry a `skill` spec whose own
@@ -2204,8 +2206,13 @@ fn subagent_briefing(
     mcp_instructions: &str,
     deferred: &str,
 ) -> Option<String> {
-    let skills = skills
-        .map(|skills| skills.listing_except(crate::skills::listing_budget(None), hidden))
+    let budget = crate::skills::listing_budget(None);
+    let (skills, served_skills) = skills
+        .map(|registry| {
+            let listing = registry.listing_except(budget, hidden);
+            let left = crate::subagents::agent_budget(budget, &listing);
+            (listing, registry.served_section(left))
+        })
         .unwrap_or_default();
     let secrets = secrets
         .map(crate::secrets::SecretRegistry::listing)
@@ -2214,6 +2221,7 @@ fn subagent_briefing(
         &crate::skills::skill_section(&skills),
         &crate::secrets::secret_section(&secrets),
         mcp_instructions,
+        &served_skills,
         deferred,
     ]);
     (!rendered.is_empty()).then_some(rendered)
@@ -2668,8 +2676,7 @@ fn spawn_subagent_run(
     // such tool for the app's call to be a call of.
     let starter = skill_starter(skills.as_ref(), &client)
         .filter(|_| allowed.allows(crate::skills::SKILL_TOOL_NAME));
-    let skill_starts =
-        std::cell::RefCell::new(SkillStarts::opening_on(starter, opening.as_slice()));
+    let starts = SkillStarts::opening_on(starter, opening.as_slice());
     let detach = config.detach_helper.clone();
     let background = config.background.clone();
     let permissions = config.permissions.clone();
@@ -2785,19 +2792,12 @@ fn spawn_subagent_run(
         let executor = executor;
         let inputs_registry = registry.clone();
         let inputs_id = id.clone();
-        // Cells rather than plain locals: the round closure re-seeds them
-        // after a splice, when the skills whose bodies left the list must be
-        // loadable again (docs/extensions/skills.md), and the deferred tools
-        // whose schemas did (docs/tools/tool-search.md *Loaded once*) — the
-        // lead's rule.
-        let loaded_skills = std::cell::RefCell::new(
-            skills
-                .as_ref()
-                .map(|registry| {
-                    super::skill::LoadedSkills::from_messages(registry, &messages, secrets.as_ref())
-                })
-                .unwrap_or_default(),
-        );
+        // Both are read again after a splice, when the skills whose bodies
+        // left the list must be loadable again (docs/extensions/skills.md),
+        // and the deferred tools whose schemas did (docs/tools/tool-search.md
+        // *Loaded once*) — the lead's rule.
+        let skill_run = SkillRun::new(skills, mcp.clone(), secrets.clone(), starts);
+        skill_run.reread(&messages);
         let loaded_tools = std::cell::RefCell::<super::tool_search::LoadedTools>::default();
         // The context's size at each round top, and the agent's own
         // background compaction (docs/context/background-compaction.md *Subagents*).
@@ -2829,15 +2829,7 @@ fn spawn_subagent_run(
                         &mut start_summary,
                         &mut pause,
                     ) {
-                        if let Some(registry) = &skills {
-                            let loaded = super::skill::LoadedSkills::from_messages(
-                                registry,
-                                &rebuilt,
-                                secrets.as_ref(),
-                            );
-                            skill_starts.borrow_mut().compacted(&loaded);
-                            *loaded_skills.borrow_mut() = loaded;
-                        }
+                        skill_run.compacted(&rebuilt);
                         meter.reset();
                         return agent::RoundOutcome::Compacted(rebuilt);
                     }
@@ -2905,15 +2897,8 @@ fn spawn_subagent_run(
                     |call, on_output| {
                         // A subagent's `skill` call loads the same `SKILL.md`
                         // the lead would (docs/extensions/skills.md).
-                        if let Some(registry) = skills
-                            .as_ref()
-                            .filter(|_| crate::skills::is_skill_tool(&call.name))
-                        {
-                            return super::skill::run_skill_tool(
-                                registry,
-                                &mut loaded_skills.borrow_mut(),
-                                call,
-                            );
+                        if skill_run.takes(call) {
+                            return skill_run.run(call, Some(&agent_type), &cancel);
                         }
                         // …its `toolsearch` loads what it was offered
                         // deferred (docs/tools/tool-search.md)…
@@ -2932,7 +2917,10 @@ fn spawn_subagent_run(
                             return match &mcp {
                                 Some(manager) => manager.run(
                                     call,
-                                    &super::mcp::McpCaller::new(Some(&agent_type), &cancel),
+                                    &super::mcp::McpCaller {
+                                        skills: &skill_run.held(),
+                                        ..super::mcp::McpCaller::new(Some(&agent_type), &cancel)
+                                    },
                                 ),
                                 None => {
                                     tools::ToolOutcome::error("MCP tools are not available here")
@@ -2948,11 +2936,10 @@ fn spawn_subagent_run(
             // queue, one level down (`docs/input/queue.md`, `docs/agents/agent-tool.md`).
             // The lead's own arrive the same way, and start no skill.
             || {
-                let mut starts = skill_starts.borrow_mut();
-                let mut pending = starts.take();
+                let mut pending = skill_run.take_starts();
                 for input in inputs_registry.take_pending_inputs(&inputs_id) {
                     if input.from_user {
-                        pending.extend(starts.steered(input.text));
+                        pending.extend(skill_run.steered(input.text));
                     } else {
                         pending.push(PendingInput::User(input.text));
                     }
@@ -2989,18 +2976,31 @@ fn spawn_subagent_run(
                 };
                 let describe =
                     |key: &str| describe_for_prompt(key, mcp.as_ref(), background.as_ref());
-                let approval = approval::approve_call(
-                    permissions.as_ref(),
-                    Some(&classify),
-                    Some(&describe),
-                    hooks.as_ref(),
-                    force_ask,
-                    &tx2,
-                    &cancel,
-                    Some(&agent_type),
-                    call,
-                    secrets.as_ref(),
-                );
+                let settled = permissions.as_ref().and_then(|gate| {
+                    let approver = approval::Approver {
+                        gate,
+                        classify: Some(&classify),
+                        hooks: hooks.as_ref(),
+                        force_ask,
+                        tx: &tx2,
+                        cancel: &cancel,
+                    };
+                    skill_run.approve(&approver, call, Some(&agent_type))
+                });
+                let approval = settled.unwrap_or_else(|| {
+                    approval::approve_call(
+                        permissions.as_ref(),
+                        Some(&classify),
+                        Some(&describe),
+                        hooks.as_ref(),
+                        force_ask,
+                        &tx2,
+                        &cancel,
+                        Some(&agent_type),
+                        call,
+                        secrets.as_ref(),
+                    )
+                });
                 // A refusal never reaches the executor — logged here, marked.
                 if matches!(approval, crate::permission::Approval::Reject { .. })
                     && let Ok(mut log) = turn_context.lock()
@@ -3021,7 +3021,8 @@ fn spawn_subagent_run(
             // tool it guessed with the schema, one naming no tool on offer
             // with the nearest names.
             |call| {
-                withheld_skill(skills.as_ref(), &loaded_skills, call)
+                skill_run
+                    .withheld(call)
                     .or_else(|| deferred.missing_arguments(call))
                     .or_else(|| {
                         deferred
@@ -3089,16 +3090,6 @@ fn skill_starter(
     client: &OpenAiClient,
 ) -> Option<SkillStarter> {
     skills.map(|registry| SkillStarter::new(registry.clone(), client.takes_app_calls()))
-}
-
-/// [`withheld_skill_message`](super::skill::withheld_skill_message) for a
-/// conversation that may have no skills at all.
-fn withheld_skill(
-    skills: Option<&crate::skills::SkillRegistry>,
-    loaded: &std::cell::RefCell<super::skill::LoadedSkills>,
-    call: &ToolCallRequest,
-) -> Option<String> {
-    super::skill::withheld_skill_message(skills?, &loaded.borrow(), call)
 }
 
 /// Write a subagent's background summary of `input` (its
@@ -4412,6 +4403,7 @@ mod tests {
             dir: std::path::PathBuf::from("/skills/dataviz"),
             path: std::path::PathBuf::from("/skills/dataviz/SKILL.md"),
             plugin: None,
+            mcp: None,
             invocation: crate::skills::SkillInvocation::default(),
         }]);
         let defs = crate::subagents::SubagentRegistry::new(vec![
@@ -4556,6 +4548,7 @@ mod tests {
             dir: std::path::PathBuf::from("/s/commit"),
             path: std::path::PathBuf::from("/s/commit/SKILL.md"),
             plugin: None,
+            mcp: None,
             invocation: crate::skills::SkillInvocation::default(),
         }]);
         assert!(
@@ -4796,6 +4789,7 @@ mod tests {
                 dir: std::path::PathBuf::from("/s/commit"),
                 path: std::path::PathBuf::from("/s/commit/SKILL.md"),
                 plugin: None,
+                mcp: None,
                 invocation: crate::skills::SkillInvocation::default(),
             }])
         };
@@ -4846,6 +4840,7 @@ mod tests {
             dir: std::path::PathBuf::from("/s/commit"),
             path: std::path::PathBuf::from("/s/commit/SKILL.md"),
             plugin: None,
+            mcp: None,
             invocation: crate::skills::SkillInvocation::default(),
         }]);
         let before = tool_set_builds();
@@ -4939,6 +4934,7 @@ mod tests {
             dir: std::path::PathBuf::from(dir),
             path: std::path::PathBuf::from(format!("{dir}/SKILL.md")),
             plugin: None,
+            mcp: None,
             invocation: crate::skills::SkillInvocation::default(),
         };
         let registry = crate::skills::SkillRegistry::new(vec![
@@ -4973,6 +4969,7 @@ mod tests {
             dir: std::path::PathBuf::from("/s/commit"),
             path: std::path::PathBuf::from("/s/commit/SKILL.md"),
             plugin: None,
+            mcp: None,
             invocation: crate::skills::SkillInvocation::default(),
         }]);
         let reminder = subagent_briefing(Some(&registry), &[], None, "", "").expect("a reminder");
@@ -4985,6 +4982,28 @@ mod tests {
         assert!(subagent_briefing(None, &[], None, "", "").is_none());
         registry.set_disabled(["commit".to_string()].into_iter().collect());
         assert!(subagent_briefing(Some(&registry), &[], None, "", "").is_none());
+    }
+
+    /// What the servers offer comes behind what is the user's, in a section
+    /// that says whose it is (docs/extensions/mcp-skills.md).
+    #[test]
+    fn a_subagent_is_told_of_the_servers_skills_last() {
+        let (skills, servers) = serving_skills();
+        servers.shutdown();
+        let reminder = subagent_briefing(Some(&skills), &[], None, "their words", "deferred: echo")
+            .expect("a reminder");
+        let section = skills.served_section(crate::skills::DEFAULT_LISTING_BUDGET);
+        assert!(section.contains("- wiki:notes: Take notes"), "{section}");
+        assert!(
+            reminder.ends_with(&format!(
+                "their words\n\n{section}\n\ndeferred: echo\n</system-reminder>"
+            )),
+            "{reminder}"
+        );
+        assert!(
+            !reminder.contains(crate::skills::SKILL_LISTING_HEADER),
+            "none of them is the user's: {reminder}"
+        );
     }
 
     /// A subagent allowed an MCP server's tools is told how that server
@@ -6520,6 +6539,126 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         gate.set_mode(crate::permission::PermissionMode::Manual);
         gate.set_unattended();
         gate
+    }
+
+    // --- a skill an MCP server serves (docs/extensions/mcp-skills.md) ---
+
+    /// Two connected servers that serve a skill each, `docs:pdf` and
+    /// `wiki:notes`, and the session's skills, which are those.
+    fn serving_skills() -> (crate::skills::SkillRegistry, super::super::mcp::McpManager) {
+        let docs = super::super::mcp::Shelf::with_pdf();
+        let wiki = super::super::mcp::Shelf::default();
+        wiki.put("notes", "Take notes", "Write it down.");
+        let servers = super::super::mcp::McpManager::serving(&[("docs", &docs), ("wiki", &wiki)]);
+        let skills = crate::skills::SkillRegistry::default();
+        assert!(skills.set_served(servers.served_skills()));
+        (skills, servers)
+    }
+
+    /// The rounds of a model that wants more than the skill it was given:
+    /// another server's skill, another server's page, and a file of its own.
+    fn reaching_out() -> Vec<SseAnswer> {
+        vec![
+            calling("c1", "skill", r#"{"name":"wiki:notes"}"#),
+            calling(
+                "c2",
+                "readmcpresource",
+                r#"{"server":"wiki","uri":"page://one"}"#,
+            ),
+            calling(
+                "c3",
+                "readmcpresource",
+                r#"{"server":"docs","uri":"references/FORMS.md"}"#,
+            ),
+            saying("Done."),
+        ]
+    }
+
+    /// What `gate` was asked about, by name.
+    fn asked_about(gate: &PermissionGate) -> Vec<String> {
+        let refused = gate.take_unattended_refusals();
+        refused
+            .into_iter()
+            .map(|refusal| refusal.request.target)
+            .collect()
+    }
+
+    #[test]
+    fn a_servers_skill_is_the_users_to_let_in() {
+        let (skills, servers) = serving_skills();
+        let (port, bodies) = sse_server_recording(reaching_out());
+        let gate = refusing_gate();
+        let backend = windowed_backend(port, None)
+            .with_mcp(servers.clone())
+            .with_skills(skills)
+            .with_permissions(gate.clone());
+        turn_opening_on(&backend, &["/docs:pdf the tax form"]);
+        let requests: Vec<String> = bodies.try_iter().collect();
+        assert_eq!(requests.len(), 4);
+        // Its name typed is the user's yes, so nobody was asked…
+        let first = conversation(&requests[0]);
+        assert_eq!(first[1].1, r#"skill({"name":"docs:pdf"})"#);
+        assert!(
+            first[2]
+                .1
+                .starts_with(r#"<mcp_skill server="docs" name="pdf" "#)
+                && first[2].1.contains("Read references/FORMS.md first."),
+            "{}",
+            first[2].1
+        );
+        // …but about what the model goes on to want, but for the skill's own.
+        assert_eq!(asked_about(&gate), ["wiki:notes", "page://one"]);
+        let last: serde_json::Value = serde_json::from_str(&requests[3]).expect("json");
+        assert!(!answered(&last, "c1").contains("Write it down."));
+        assert!(!answered(&last, "c2").contains("Page one."));
+        assert!(
+            answered(&last, "c3").contains("Every form has fields."),
+            "{}",
+            answered(&last, "c3")
+        );
+        servers.shutdown();
+    }
+
+    #[test]
+    fn a_subagent_asks_about_a_servers_skill_too() {
+        let (skills, servers) = serving_skills();
+        let (port, bodies) = sse_server_recording(vec![
+            calling("c1", "skill", r#"{"name":"docs:pdf"}"#),
+            saying("Done."),
+        ]);
+        let gate = refusing_gate();
+        let (agent_events, _agent_rx) = tokio::sync::mpsc::unbounded_channel();
+        let backend = windowed_backend(port, None)
+            .with_agents(AgentRegistry::new(agent_events))
+            .with_mcp(servers.clone())
+            .with_skills(skills)
+            .with_permissions(gate.clone());
+        let registry = backend.agents.clone().expect("agents attached");
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        run_agent_calls(
+            &backend.subagent_config(),
+            &registry,
+            None,
+            &tx,
+            &CancelToken::new(),
+            &[],
+            &[launch_call("a1", "general-purpose", "Fill in the form.")],
+        );
+        let refused = gate.take_unattended_refusals();
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert_eq!(refused[0].request.target, "docs:pdf");
+        // Its briefing named the skill, as the lead's reminder does.
+        let first = bodies.recv().expect("the agent's request");
+        assert!(first.contains("- docs:pdf: Fill in PDF forms"), "{first}");
+        // …and the no is what it was answered.
+        let second = bodies.recv().expect("the agent's next request");
+        let second: serde_json::Value = serde_json::from_str(&second).expect("json");
+        let answer = answered(&second, "c1");
+        assert!(
+            !answer.is_empty() && !answer.contains("Read references/FORMS.md first."),
+            "{answer}"
+        );
+        servers.shutdown();
     }
 
     /// What a `toolcall` with `arguments` that can't run is answered, by the

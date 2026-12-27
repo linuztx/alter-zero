@@ -34,6 +34,10 @@ pub const SUPPORTED_VERSIONS: [&str; 5] = [
     "2024-11-05",
 ];
 
+/// The Skills extension: `SKILL.md`s a server offers beside its tools
+/// (`docs/extensions/mcp-skills.md`).
+pub const SKILLS_EXTENSION: &str = "io.modelcontextprotocol/skills";
+
 /// How many characters of a server's tool description ride the tool spec —
 /// Claude Code's `MAX_MCP_DESCRIPTION_LENGTH`, 4,096 since it doubled the
 /// old 2,048 (2.1.296): enough for the usage notes a server puts there, while
@@ -402,15 +406,21 @@ pub fn user_agent() -> String {
     format!("alter-zero/{}", env!("CARGO_PKG_VERSION"))
 }
 
-/// What this client can do for a server, the same in both eras:
-/// `elicitation`, asking the user what a server wants to know, on a form or by
-/// a link (`docs/extensions/mcp-elicitation.md`). Both modes are named, since
-/// an empty object means forms alone.
+/// What this client can do for a server, the same in both eras.
+///
+/// - `elicitation`: it asks the user what a server wants to know, on a form
+///   or by a link (`docs/extensions/mcp-elicitation.md`). Both modes are
+///   named, since an empty object means forms alone.
+/// - `extensions`: the one it speaks, [`SKILLS_EXTENSION`]. A server may use
+///   an extension only with a client that named it.
 ///
 /// Nothing else: no `sampling`, no `roots`.
 #[must_use]
 pub fn client_capabilities() -> Value {
-    json!({"elicitation": {"form": {}, "url": {}}})
+    json!({
+        "elicitation": {"form": {}, "url": {}},
+        "extensions": {SKILLS_EXTENSION: {}},
+    })
 }
 
 /// The `_meta` object every modern (2026-07-28) request carries: the
@@ -482,8 +492,8 @@ pub fn parse_discover(result: &Value, negotiated: &str) -> (ServerIdentity, Vec<
     )
 }
 
-/// The half of an identity both eras spell alike: the server's capabilities
-/// and its instructions.
+/// The half of an identity both eras spell alike: the server's capabilities,
+/// its extensions and its instructions.
 fn declared(result: &Value) -> ServerIdentity {
     let mut capabilities: Vec<String> = result
         .get("capabilities")
@@ -491,6 +501,7 @@ fn declared(result: &Value) -> ServerIdentity {
         .map(|map| map.keys().cloned().collect())
         .unwrap_or_default();
     capabilities.sort();
+    let skills = extension(result, SKILLS_EXTENSION);
     ServerIdentity {
         capabilities,
         instructions: result
@@ -502,6 +513,11 @@ fn declared(result: &Value) -> ServerIdentity {
         tools_list_changed: promises_changes(result, "tools"),
         prompts_list_changed: promises_changes(result, "prompts"),
         resources_list_changed: promises_changes(result, "resources"),
+        skills: skills.is_some(),
+        skill_directories: skills
+            .and_then(|settings| settings.get("directoryRead"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         ..ServerIdentity::default()
     }
 }
@@ -590,8 +606,14 @@ pub struct ServerIdentity {
     /// (`docs/extensions/mcp-prompts.md`).
     pub prompts_list_changed: bool,
     /// `capabilities.resources.listChanged`: the same for its resources and
-    /// their templates (`docs/extensions/mcp-resources.md`).
+    /// their templates (`docs/extensions/mcp-resources.md`). Skills are
+    /// served as resources and have no notification of their own.
     pub resources_list_changed: bool,
+    /// The server speaks [`SKILLS_EXTENSION`]: it may have skills to list.
+    pub skills: bool,
+    /// That extension's `directoryRead`: `resources/directory/read` lists
+    /// what a skill whose files aren't in its manifest has beside it.
+    pub skill_directories: bool,
 }
 
 impl ServerIdentity {
@@ -600,6 +622,17 @@ impl ServerIdentity {
     pub fn offers(&self, capability: &str) -> bool {
         self.capabilities.iter().any(|name| name == capability)
     }
+}
+
+/// What a server's answer to `server/discover` or `initialize` says of its
+/// extensions' settings: the object declared under `name`. Declaring one is
+/// naming it with an object, empty or not.
+fn extension<'a>(result: &'a Value, name: &str) -> Option<&'a Map<String, Value>> {
+    result
+        .get("capabilities")?
+        .get("extensions")?
+        .get(name)?
+        .as_object()
 }
 
 /// Do a result's `capabilities` promise to say when `list` (`tools`,
@@ -1795,6 +1828,38 @@ mod tests {
         }
     }
 
+    /// A server names the extensions it speaks under its capabilities, in
+    /// either era. Only what it declared is used: `skills/list` sent to a
+    /// server that never named the extension is a call it doesn't know.
+    #[test]
+    fn a_server_names_the_extensions_it_speaks() {
+        // Vercel's own `server/discover`, cut to what matters here.
+        let (vercel, _) = parse_discover(
+            &json!({"capabilities": {
+                "tools": {"listChanged": false},
+                "resources": {"listChanged": true},
+                "extensions": {"io.modelcontextprotocol/skills": {"directoryRead": true}}
+            }}),
+            PROTOCOL_VERSION,
+        );
+        assert!(vercel.skills && vercel.skill_directories);
+        let bare = parse_initialize(&json!({"capabilities": {
+            "extensions": {"io.modelcontextprotocol/skills": {}}
+        }}));
+        assert!(bare.skills && !bare.skill_directories);
+        // Supabase names none, and a malformed declaration is none.
+        for capabilities in [
+            json!({"tools": {}}),
+            json!({"extensions": null}),
+            json!({"extensions": ["io.modelcontextprotocol/skills"]}),
+            json!({"extensions": {"io.modelcontextprotocol/skills": null}}),
+            json!({"extensions": {"com.example/other": {}}}),
+        ] {
+            let identity = parse_initialize(&json!({"capabilities": capabilities}));
+            assert!(!identity.skills, "{identity:?}");
+        }
+    }
+
     #[test]
     fn requests_and_notifications_frame_correctly() {
         assert_eq!(
@@ -1995,11 +2060,16 @@ mod tests {
         );
     }
 
-    /// The two things a server may ask of this client, form and link: an
-    /// elicitation capability with no modes named would mean forms alone.
+    /// The two things a server may ask of this client, form and link, and the
+    /// extension it speaks: an elicitation capability with no modes named
+    /// would mean forms alone, and an extension not named is one a server
+    /// MUST NOT use.
     #[test]
-    fn the_client_declares_elicitation_in_both_eras() {
-        let declared = json!({"elicitation": {"form": {}, "url": {}}});
+    fn the_client_declares_elicitation_and_skills_in_both_eras() {
+        let declared = json!({
+            "elicitation": {"form": {}, "url": {}},
+            "extensions": {"io.modelcontextprotocol/skills": {}}
+        });
         assert_eq!(client_capabilities(), declared);
         assert_eq!(
             request_meta(PROTOCOL_VERSION)["io.modelcontextprotocol/clientCapabilities"],

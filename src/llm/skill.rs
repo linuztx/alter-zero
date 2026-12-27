@@ -10,14 +10,19 @@
 //! It also makes the call for the user: a message that opens with a skill's
 //! `/name` becomes one here ([`SkillStarter`], `docs/input/slash-skills.md`),
 //! and is made again when a compaction takes the instructions away
-//! ([`SkillStarts`]).
+//! ([`SkillStarts`]). What one run knows of all this is a [`SkillRun`].
+
+mod run;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+pub use self::run::SkillRun;
+
 use super::agent::{AppCall, PendingInput};
 use super::tools::{ToolCallRequest, ToolOutcome};
 use super::{ChatMessage, MessageContent};
+use crate::mcp::{HeldSkill, held_skill};
 use crate::skills::{
     SKILL_FILE_NAME, SKILL_LOADED_DISPLAY, SKILL_TOOL_NAME, SkillError, SkillMetadata,
     SkillRegistry, loaded_skill_result, opening_skill_name, parse_skill, render_skill,
@@ -346,6 +351,7 @@ pub fn discover_skills_except(
                         dir,
                         path,
                         plugin: None,
+                        mcp: None,
                         invocation: parsed.invocation,
                     });
                 }
@@ -440,6 +446,10 @@ pub struct LoadedSkills {
     /// command's own markdown. The file rather than its directory, since a
     /// plugin's commands share one (`docs/extensions/plugins.md`).
     files: BTreeSet<PathBuf>,
+    /// The MCP servers' skills loaded, the latest last. Each load leaves a
+    /// mark that says which skill it is and in which version
+    /// (`docs/extensions/mcp-skills.md`).
+    served: Vec<HeldSkill>,
 }
 
 impl LoadedSkills {
@@ -479,6 +489,10 @@ impl LoadedSkills {
                 && pending.remove(id)
                 && let MessageContent::Text(text) = &message.content
             {
+                if let Some(skill) = held_skill(text) {
+                    loaded.served.push(skill);
+                    continue;
+                }
                 for (file, header, redacted) in &headers {
                     // The executor masks results before recording them. Keep
                     // the raw form too, for loads predating a secret's addition.
@@ -500,7 +514,19 @@ impl LoadedSkills {
         super::tools::parse_args::<SkillArgs>(&call.arguments)
             .ok()
             .and_then(|args| registry.find(&args.name))
-            .is_some_and(|skill| self.files.contains(&skill.path))
+            .is_some_and(|skill| self.has(&skill))
+    }
+
+    /// Are `skill`'s instructions in this context, in whatever version?
+    fn has(&self, skill: &SkillMetadata) -> bool {
+        match &skill.mcp {
+            Some(served) => self.has_served(&served.server, &served.info.uri),
+            None => self.files.contains(&skill.path),
+        }
+    }
+
+    fn has_served(&self, server: &str, uri: &str) -> bool {
+        self.served.iter().any(|skill| skill.is_at(server, uri))
     }
 }
 
@@ -576,6 +602,13 @@ impl SkillStarts {
         let call = self.starter.as_ref().and_then(|s| s.start(message));
         self.waiting
             .extend(call.map(|call| AppCall { call, opens }));
+    }
+
+    /// Did the app make the call `id`, for a message of the user's? What a
+    /// provider calls its own is up to it, so the id's look says nothing.
+    #[must_use]
+    pub fn made(&self, id: &str) -> bool {
+        self.taken.iter().any(|start| start.call.id == id)
     }
 
     /// The calls to answer before the next request.
@@ -657,7 +690,7 @@ pub fn withheld_skill_message(
     }
     let args: SkillArgs = super::tools::parse_args(&call.arguments).ok()?;
     let skill = registry.find(&args.name)?;
-    if skill.invocation.model || loaded.files.contains(&skill.path) {
+    if skill.invocation.model || loaded.has(&skill) {
         return None;
     }
     Some(if crate::app::starts_by_name(&skill) {
@@ -668,6 +701,13 @@ pub fn withheld_skill_message(
     } else {
         unknown_skill_message(&args.name, &registry.names())
     })
+}
+
+/// The answer to a call for a skill whose instructions are in the context.
+fn already_loaded(name: &str) -> ToolOutcome {
+    ToolOutcome::ok(format!(
+        "Skill {name} is already loaded. Follow its instructions; do not load it again."
+    ))
 }
 
 /// Run one `skill` call: load the named skill's body for the model, closed by
@@ -696,10 +736,7 @@ pub fn run_skill_tool(
         return ToolOutcome::error(unknown_skill_message(&args.name, &registry.names()));
     };
     if loaded.files.contains(&skill.path) {
-        return ToolOutcome::ok(format!(
-            "Skill {} is already loaded. Follow its instructions; do not load it again.",
-            skill.name
-        ));
+        return already_loaded(&skill.name);
     }
     let contents = match std::fs::read_to_string(&skill.path) {
         Ok(contents) => contents,

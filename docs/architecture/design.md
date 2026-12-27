@@ -433,7 +433,9 @@ release before replacing the running copy and its short name in place
   text from its server, and the request goes out with both; one that needs an
   argument is written into the box, over a band naming its arguments. The text
   is a note beside the user's message, one `Loaded prompt · 12 lines` row
-  inline and whole in Ctrl+O. A skill keeps its name over a prompt's.
+  inline and whole in Ctrl+O. A skill keeps its name over a prompt's. Their
+  skills, `/server:skill` tagged `[MCP skill]`, are rows of the first kind
+  (`docs/extensions/mcp-skills.md`).
   **`/clear` mid-turn is a kill.** `App::clear_conversation` wipes the whole
   conversation state — `history`, the streaming buffer, a running tool, the
   live status, *and the queued backlog* — recording nothing (no partial, no
@@ -1019,6 +1021,10 @@ release before replacing the running copy and its short name in place
   - **Resources** (`docs/extensions/mcp-resources.md`): two read-only tools
     list and read what the servers hold, and the `@` picker names one in a
     message.
+  - **Skills** (`docs/extensions/mcp-skills.md`): in the registry beside the
+    ones on disk, always under the server's name. The model loads one after a
+    person said yes to that version of it, each file is held against the
+    server's manifest, and while one is loaded a read from another server asks.
   - **Questions** (`docs/extensions/mcp-elicitation.md`): a server asks for an
     approval, a form's fields or a visit to a page through a modal, the ask
     modal's sibling. The answer goes to the server; the model and the transcript

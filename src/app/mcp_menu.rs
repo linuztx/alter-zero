@@ -2,8 +2,8 @@
 //! picker, and deliberately the hooks-menu twin: no text entry (except the
 //! auth page's `URL >` field and its client form), ↑/↓/digits/Enter/Esc, a
 //! page walk servers → server detail → a list of what it offers → one of
-//! them (its tools, resources and prompts, [`McpOffer`]), plus the OAuth
-//! page.
+//! them (its tools, resources, prompts and skills, [`McpOffer`]), plus the
+//! OAuth page.
 //!
 //! The pure core holds the boundary-injected snapshot
 //! ([`crate::mcp::McpServerSnapshot`] — the `open_skills_menu` seam) and the
@@ -48,10 +48,12 @@ pub enum McpOffer {
     Resources,
     /// Its commands (`docs/extensions/mcp-prompts.md`).
     Prompts,
+    /// `docs/extensions/mcp-skills.md`.
+    Skills,
 }
 
 impl McpOffer {
-    pub const ALL: [Self; 3] = [Self::Tools, Self::Resources, Self::Prompts];
+    pub const ALL: [Self; 4] = [Self::Tools, Self::Resources, Self::Prompts, Self::Skills];
 
     /// How many rows `server` has of them on their page.
     #[must_use]
@@ -60,6 +62,7 @@ impl McpOffer {
             Self::Tools => server.tools.len(),
             Self::Resources => server.resources.len() + server.templates.len(),
             Self::Prompts => server.prompts.len(),
+            Self::Skills => server.skills.len(),
         }
     }
 }
@@ -89,6 +92,7 @@ impl McpServerAction {
             Self::View(McpOffer::Tools) => "View tools",
             Self::View(McpOffer::Resources) => "View resources",
             Self::View(McpOffer::Prompts) => "View prompts",
+            Self::View(McpOffer::Skills) => "View skills",
             Self::Authenticate => "Authenticate",
             Self::Reauthenticate => "Re-authenticate",
             Self::ClearAuth => "Clear authentication",

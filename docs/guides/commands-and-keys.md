@@ -17,6 +17,7 @@ input. A path such as `/etc/hosts` is a message, not a command.
 Your [skills](using-skills.md#run-a-skill-by-name) are listed under the
 commands. **Enter** or **Tab** on one fills in its name, and the message you
 then send, such as `/web-search the newest Postgres release`, runs it. The
+[skills](using-mcp-servers.md#use-a-servers-skills) and
 [prompts](using-mcp-servers.md#run-a-servers-prompts) your MCP servers offer
 come last.
 
@@ -55,6 +56,7 @@ come last.
 | `/secrets` | Store credentials the agent uses but never sees | [Permissions and safety](permissions-and-safety.md#give-the-agent-credentials-it-never-sees) |
 | `/quit` | Exit the app | |
 | `/server:prompt` | Run a prompt one of your MCP servers offers, tagged `[MCP]` in the list. Not while a turn runs | [MCP servers](using-mcp-servers.md#run-a-servers-prompts) |
+| `/server:skill` | Run a skill one of your MCP servers offers, tagged `[MCP skill]` in the list | [MCP servers](using-mcp-servers.md#use-a-servers-skills) |
 
 ## Keys in the composer
 
@@ -139,8 +141,8 @@ screen.
 | --- | --- |
 | **↑** / **↓**, **Enter** | Choose an answer and confirm it |
 | **1** | Yes, this once |
-| **2** | Yes, and don't ask again for commands like it in this directory. On a file change, switch to `edit` mode |
-| **3** | No: the agent is told to stop and wait for you |
+| **2** | Yes, and don't ask again for commands like it in this directory. On a file change, switch to `edit` mode. On a skill an MCP server offers, until its files change |
+| **3** | No: the agent is told to stop and wait for you. In a prompt with only two answers, No is **2** |
 | **Tab** | Refuse with a note: type what to do instead, then **Enter** |
 | **Ctrl+E** | On a command, have the agent explain it first |
 | **Shift+Tab** | On a file change, the same as **2**; elsewhere, cycle the permission mode |

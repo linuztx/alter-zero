@@ -21,15 +21,17 @@ fetches every connected server's list of them, and three things read from it:
 ## The lists
 
 `resources/list` and `resources/templates/list` are read once a server is
-connected, if its capabilities name `resources`, beside its prompts and never
-in the way of its tools (`Catalog`, `src/llm/mcp/manager/catalogs.rs`;
-`docs/extensions/mcp.md` *Requests beside each other*). A **template** is a URI
-with holes in it, `logs://{service}/{day}`: nothing to read itself, but the
-model can fill one in, so it is told of them.
+connected, if its capabilities name `resources`, beside its prompts and its
+skills and never in the way of its tools (`Catalog`,
+`src/llm/mcp/manager/catalogs.rs`; `docs/extensions/mcp.md` *Requests beside
+each other*). A **template** is a URI with holes in it,
+`logs://{service}/{day}`: nothing to read itself, but the model can fill one
+in, so it is told of them.
 
 - **A list is kept current.** A server that says it announces its changes
   (`resources.listChanged`) is asked to, and its list is read again when it
-  does. The one word covers the templates too, which have none of their own.
+  does. The one word covers the templates and the server's skills too: neither
+  has one of its own.
 - **One that announces nothing is read again when the model asks for the list**
   (`McpManager::reread_resources`). It would otherwise be as old as the
   connection, and what the model wants to see there may be what it has just
@@ -41,8 +43,8 @@ model can fill one in, so it is told of them.
   have. Reading one by its URI still works.
 
 `/mcp`'s server page counts them (`Capabilities:     327 tools · 1 resource ·
-13 prompts`) and opens the list under `View resources`, with the templates
-below it. A resource's own page says what the server says about it:
+13 prompts · 1 skill`) and opens the list under `View resources`, with the
+templates below it. A resource's own page says what the server says about it:
 its URI, name, type, size and description.
 
 ## The model's two tools
@@ -50,16 +52,18 @@ its URI, name, type, size and description.
 | tool | on screen | what it does |
 | --- | --- | --- |
 | `listmcpresources` | `ListMcpResources` | every server's, or one `server`'s, or those with `query` in their URI, name or description |
-| `readmcpresource` | `ReadMcpResource` | one, by `server` and `uri` |
+| `readmcpresource` | `ReadMcpResource` | one, by `server` and `uri`; of a directory, what it holds |
 
-They are offered while a connected server says it has resources. By its
-*word*, not by its list: a server may keep no list of what it serves, and a
-turn's tools are settled before a list is in. They stay loaded when schemas
-defer (`docs/tools/tool-search.md`): no other call leads to them, and at 183
-tokens for the two there is little to save.
+They are offered while a connected server says it has resources, or skills,
+whose files are served the same way. By its *word*, not by its list: a server
+may keep no list of what it serves, and a turn's tools are settled before a
+list is in. They stay loaded when schemas defer (`docs/tools/tool-search.md`): no
+other call leads to them, and at 193 tokens for the two there is little to save.
 
 - **They run unasked**, as `read` does: the server was enabled by the user, and
-  reading is what a resource is for.
+  reading is what a resource is for. The one exception is a read that a skill
+  from *another* server may have asked for
+  (`docs/extensions/mcp-skills.md` *What a skill may reach*).
 - **The list is grouped by server**, a line per resource: its URI, what it is
   called, the start of its description, its type and size. It stops on a whole
   line at the tools' cap and says how many it left out and that `query` narrows
@@ -71,6 +75,11 @@ tokens for the two there is little to save.
   joins the conversation as an attachment, like the `read` tool's
   (`docs/rendering/images.md`), and any other bytes are named by type and size,
   not poured into the context. Several parts are each headed by their URI.
+- **A directory is no file.** A server that lists what is in one does so under
+  a method of its own, `resources/directory/read`, and only one that declares
+  `directoryRead` may be asked. It is asked first where the server's list calls
+  the URI a directory (`inode/directory`), and otherwise when reading it was
+  refused; at most 20 pages of it are read.
 - **A server may want something first** — an answer from the user
   (`docs/extensions/mcp-elicitation.md`) — here as in a call.
 
@@ -128,7 +137,8 @@ make. The mentions reach the picker through `App::set_resource_mentions`, from
 - `src/mcp/resources.rs`: the lists, the contents, the model's text and its cuts,
   the mention and what it matches.
 - `src/llm/mcp/client.rs`, `src/llm/mcp/manager/{catalogs,resources}.rs`: scripted
-  servers that page, refuse, change their list, serve pictures, or keep no list.
+  servers that page, refuse, change their list, serve directories and pictures, or
+  keep no list.
 - `src/app/tests/file_picker.rs`, `src/ui/tests/mcp_view.rs`, `tool_group.rs`: the
   band, the `/mcp` pages and the folded reads.
 - `scripts/smoke.sh 214`: the running app over a stdio server that has one of

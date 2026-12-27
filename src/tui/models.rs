@@ -74,16 +74,20 @@ pub(crate) struct ModelRound {
     pub(crate) jobs: Vec<ModelFetchJob>,
 }
 
+/// What the offline demo shares with the session.
+struct DemoParts<'a> {
+    scratchpad: Option<&'a Path>,
+    agents: &'a AgentRegistry,
+    steer: &'a alter_zero::steer::SteerQueue,
+    registry: &'a BackgroundRegistry,
+    skills: &'a alter_zero::skills::SkillRegistry,
+    mcp: Option<&'a alter_zero::llm::mcp::McpManager>,
+    ask: Option<&'a alter_zero::ask::AskGate>,
+    permissions: Option<&'a PermissionGate>,
+}
+
 /// The offline demo, at startup or after signing out of the active provider.
-fn offline_backend(
-    scratchpad: Option<&Path>,
-    agents: &AgentRegistry,
-    steer: &alter_zero::steer::SteerQueue,
-    registry: &BackgroundRegistry,
-    skills: &alter_zero::skills::SkillRegistry,
-    ask: Option<&alter_zero::ask::AskGate>,
-    permissions: Option<&PermissionGate>,
-) -> Box<dyn ReplySource> {
+fn offline_backend(session: &DemoParts<'_>) -> Box<dyn ReplySource> {
     // The subagent registry rides the dummy too: the "subagent"
     // demo streams a launched agent's own round on that channel,
     // which is the only offline way to drive the agent session
@@ -95,25 +99,30 @@ fn offline_backend(
         .with_chunk_delay(config::chunk_delay())
         // …and the session's scratchpad, where its scratchpad demo
         // writes (docs/tools/tool-groups.md *Scratchpad edits*).
-        .with_scratchpad(scratchpad.map(Path::to_path_buf))
-        .with_agents(agents.clone())
+        .with_scratchpad(session.scratchpad.map(Path::to_path_buf))
+        .with_agents(session.agents.clone())
         // …and the mid-turn queue, so the offline demo takes a
         // queued message once its tool round resolves, exactly as
         // a real round boundary does (docs/input/queue.md) — and the
         // notice board beside it, so a background notice that
         // lands mid-turn settles where the turn reads it
         // (docs/tools/background.md).
-        .with_steer(steer.clone())
-        .with_background(registry.clone())
+        .with_steer(session.steer.clone())
+        .with_background(session.registry.clone())
         // …and the session's skills, for a message that opens on one's name
-        // (docs/testing/dummy-backend.md *A skill started by its name*).
-        .with_skills(skills.clone());
+        // (docs/testing/dummy-backend.md *A skill started by its name*), a
+        // server's among them.
+        .with_skills(session.skills.clone());
+    let dummy = match session.mcp {
+        Some(servers) => dummy.with_mcp(servers.clone()),
+        None => dummy,
+    };
     // The asking demo only where somebody can answer it.
-    let dummy = match ask {
+    let dummy = match session.ask {
         Some(gate) => dummy.with_ask(gate.clone()),
         None => dummy,
     };
-    Box::new(match permissions {
+    Box::new(match session.permissions {
         Some(gate) => dummy.with_permissions(gate.clone()),
         None => dummy,
     })
@@ -601,15 +610,16 @@ impl ModelSession {
                 round_budget,
                 imagegen.as_ref().filter(|_| imagegen_offered),
             )),
-            (None, None) => offline_backend(
+            (None, None) => offline_backend(&DemoParts {
                 scratchpad,
                 agents,
                 steer,
                 registry,
-                &skills,
+                skills: &skills,
+                mcp,
                 ask,
                 permissions,
-            ),
+            }),
         };
         // The active model tracks what the backend actually answers as, so a
         // dummy fallback shows `dummy_model_name`.
@@ -2008,17 +2018,19 @@ impl ModelSession {
     /// Drop the backend that owns the key, including all one-off request
     /// capabilities. Leave the directory's saved selection untouched.
     fn use_offline_demo(&mut self) {
-        self.backend = offline_backend(
-            self.hooks
+        self.backend = offline_backend(&DemoParts {
+            scratchpad: self
+                .hooks
                 .as_ref()
                 .and_then(|hooks| hooks.scratchpad_dir.as_deref()),
-            &self.agents,
-            &self.steer,
-            &self.registry,
-            &self.skills,
-            self.ask.as_ref(),
-            self.permissions.as_ref(),
-        );
+            agents: &self.agents,
+            steer: &self.steer,
+            registry: &self.registry,
+            skills: &self.skills,
+            mcp: self.mcp.as_ref(),
+            ask: self.ask.as_ref(),
+            permissions: self.permissions.as_ref(),
+        });
         self.real_backend = false;
         self.active_provider = None;
         self.active_model = self.backend.model_name();
@@ -2426,12 +2438,22 @@ impl Session<'_> {
         } else {
             String::new()
         };
+        // …and the skills they offer, in a section of their own
+        // (docs/extensions/mcp-skills.md), from what the ones found here and
+        // the agents left of the budget.
+        let served_skills = if skills_offered {
+            let left = alter_zero::subagents::agent_budget(budget, &skills);
+            let left = alter_zero::subagents::agent_budget(left, &agents);
+            self.skill_registry.served_section(left)
+        } else {
+            String::new()
+        };
         // The names of the tools the request leaves out for `toolsearch` to
         // load (docs/tools/tool-search.md), from the backend that left them
-        // out: last, right after the servers' instructions — both move with
-        // the servers, and the names follow the servers' own words on how
-        // to use them. `refresh_mcp` has rebuilt the backend before any MCP
-        // change gets here.
+        // out: last, right after the servers' own sections — all three move
+        // with the servers, and the names follow the servers' own words on
+        // how to use them. `refresh_mcp` has rebuilt the backend before any
+        // MCP change gets here.
         let deferred = self
             .models
             .backend()
@@ -2440,6 +2462,7 @@ impl Session<'_> {
             &alter_zero::subagents::listing_sections(&skills, &agents),
             &alter_zero::secrets::secret_section(&secrets),
             &mcp_instructions,
+            &served_skills,
             &deferred,
         ]);
         self.app

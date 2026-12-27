@@ -34,6 +34,8 @@ fn snapshot(name: &str, status: McpServerStatus, tools: usize) -> McpServerSnaps
         resources: [].into(),
         templates: [].into(),
         resources_error: None,
+        skills: [].into(),
+        skills_error: None,
         tools: (0..tools)
             .map(|i| McpToolInfo {
                 name: format!("tool_{i}"),

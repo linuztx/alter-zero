@@ -243,17 +243,31 @@ impl Session<'_> {
     /// The `/settings` **MCP** row (`docs/extensions/mcp.md`): connect every enabled
     /// server, or stop them all — each keeps its own `/mcp` switch either
     /// way. The offered tools and the servers' instructions follow at once
-    /// (`refresh_mcp` rebuilds the next turn's backend when the set moved;
+    /// (`sync_mcp` rebuilds the next turn's backend when the set moved;
     /// servers that connect later rebuild it as their events land), and
     /// turned on over project servers that wait for the startup review, the
     /// review asks now — the **Hooks** row's rule (`docs/config/config-review.md`).
     pub(crate) fn apply_mcp_setting(&mut self, on: bool) {
         self.mcp.set_active(on);
-        self.models.refresh_mcp();
-        self.sync_listings();
+        self.sync_mcp();
         if on {
             self.open_servers_review();
         }
+    }
+
+    /// Take what the MCP servers offer now: the tools the next request
+    /// carries, the skills that join the ones found here
+    /// (`docs/extensions/mcp-skills.md`), and the listings that name either.
+    pub(crate) fn sync_mcp(&mut self) {
+        self.models.refresh_mcp();
+        if self.skill_registry.set_served(self.mcp.served_skills()) {
+            // A server's can be the session's first skill, which gives the
+            // **Skills** row something to turn off and the tool a use. The
+            // row's availability goes first, as in `rescan_skills`.
+            self.sync_setting_availability();
+            self.models.refresh_skills();
+        }
+        self.sync_listings();
     }
 
     /// Apply one `/mcp` operation against the live manager. Connection work
@@ -402,9 +416,8 @@ impl Session<'_> {
         // The offered tool set may have flipped (a server connected, failed,
         // was disabled) — re-attach the backend only when it really did (the
         // `refresh_skills` pattern) — and with it the servers' instructions
-        // the reminder carries.
-        self.models.refresh_mcp();
-        self.sync_listings();
+        // and skills the reminder carries.
+        self.sync_mcp();
         self.frame.schedule_frame();
     }
 

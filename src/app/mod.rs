@@ -160,6 +160,7 @@ pub use self::resume::{
 pub use self::secrets::{SecretField, SecretForm, SecretsPage};
 pub use self::settings::{SettingRow, SettingsPicker};
 pub use self::skill_picker::SkillPicker;
+pub(crate) use self::skills_menu::typed_skill;
 pub use self::skills_menu::{SkillMenuRow, SkillsMenu};
 pub use self::spinner::{Spinner, SpinnerPicker, SpinnerRow};
 pub use self::sponsor::{SPONSOR_LINKS, SponsorLink, SponsorPage};

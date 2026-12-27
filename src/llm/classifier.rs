@@ -813,6 +813,7 @@ mod tests {
             agent: None,
             agent_id: None,
             check_failure: None,
+            skill: None,
         }
     }
 
@@ -856,6 +857,7 @@ mod tests {
             agent: None,
             agent_id: None,
             check_failure: None,
+            skill: None,
         };
         assert_eq!(
             classifier_request_prompt(&request, "/p"),
@@ -903,6 +905,7 @@ mod tests {
             agent: None,
             agent_id: None,
             check_failure: None,
+            skill: None,
         };
         let prompt = classifier_request_prompt(&request, "/home/user/proj");
         assert!(
@@ -1076,6 +1079,7 @@ mod tests {
             agent: None,
             agent_id: None,
             check_failure: None,
+            skill: None,
         };
         let prompt = classifier_request_prompt(&session, "/p");
         assert_eq!(fences(&prompt), ["````", "```", "````"], "{prompt}");
@@ -1130,6 +1134,7 @@ mod tests {
             agent: None,
             agent_id: None,
             check_failure: None,
+            skill: None,
         };
         let prompt = classifier_request_prompt(&session, "/p");
         assert!(
@@ -1156,6 +1161,7 @@ mod tests {
             agent: None,
             agent_id: None,
             check_failure: None,
+            skill: None,
         };
         for (shape, request) in [
             (
@@ -1426,6 +1432,7 @@ mod tests {
             agent: None,
             agent_id: None,
             check_failure: None,
+            skill: None,
         };
         let mut context = ctx("Improve the project");
         context.record_call("read", r#"{"path":"/p/a.rs"}"#);

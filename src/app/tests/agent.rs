@@ -1366,6 +1366,7 @@ fn a_stopped_agents_prompts_leave_the_screen_and_the_rest_stay() {
         agent: Some("general-purpose".into()),
         agent_id: Some(agent.into()),
         check_failure: None,
+        skill: None,
     };
     let mut app = launched_background_agents();
     app.open_permission(asked_by("p1", "a1"));

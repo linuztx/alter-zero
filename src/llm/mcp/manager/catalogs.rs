@@ -1,7 +1,8 @@
 //! What a connected server offers, kept current (`docs/extensions/mcp.md`):
-//! its tools, its prompts and its resources, each a list it may change while
-//! it is connected — and the ear that hears it say so, and hears a legacy
-//! one's questions (`docs/extensions/mcp-elicitation.md`).
+//! its tools, its prompts, its resources and its skills, each a list it may
+//! change while it is connected — and the ear that hears it say so, and
+//! hears a legacy one's questions
+//! (`docs/extensions/mcp-elicitation.md`).
 
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Instant;
@@ -11,14 +12,14 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::mcp::{
     CANCELLED, ELICITATION_COMPLETE, ExcludedTool, McpPromptInfo, McpResourceInfo,
-    McpResourceTemplate, McpServerStatus, McpToolInfo, PROMPTS_LIST_CHANGED,
+    McpResourceTemplate, McpServerStatus, McpSkillInfo, McpToolInfo, PROMPTS_LIST_CHANGED,
     RESOURCES_LIST_CHANGED, ServerIdentity, ServerRequest, TOOLS_LIST_CHANGED,
     completed_elicitation, parse_elicitation,
 };
 use crate::secrets::SecretRegistry;
 use crate::stream::CancelToken;
 
-use super::super::client::{ConnectError, list_prompts, list_resources, list_tools};
+use super::super::client::{ConnectError, list_prompts, list_resources, list_skills, list_tools};
 use super::super::question::{McpQuestion, WatchedQuestion, unaskable};
 use super::super::transport::{ServerEar, ServerReply, Transport};
 use super::{Inner, McpEvent, McpManager, ServerState};
@@ -29,12 +30,13 @@ pub(super) enum Catalog {
     Tools,
     Prompts,
     Resources,
+    Skills,
 }
 
 impl Catalog {
     /// Those read once a server is connected, its tools having come with
     /// the connect.
-    pub(super) const AFTER_CONNECT: [Self; 2] = [Self::Prompts, Self::Resources];
+    pub(super) const AFTER_CONNECT: [Self; 3] = [Self::Prompts, Self::Resources, Self::Skills];
 
     /// Does the server say it has such a list?
     fn offered_by(self, identity: &ServerIdentity) -> bool {
@@ -42,6 +44,7 @@ impl Catalog {
             Self::Tools => true,
             Self::Prompts => identity.offers("prompts"),
             Self::Resources => identity.offers("resources"),
+            Self::Skills => identity.skills,
         }
     }
 
@@ -61,6 +64,7 @@ impl Catalog {
                 let (resources, templates) = list_resources(transport, until, cancel)?;
                 Listing::Resources(resources, templates)
             }
+            Self::Skills => Listing::Skills(list_skills(transport, until, cancel)?),
         })
     }
 }
@@ -70,6 +74,7 @@ pub(super) enum Listing {
     Tools(Vec<McpToolInfo>, Vec<ExcludedTool>),
     Prompts(Vec<McpPromptInfo>),
     Resources(Vec<McpResourceInfo>, Vec<McpResourceTemplate>),
+    Skills(Vec<McpSkillInfo>),
 }
 
 /// What a live connection offers besides its tools — its facts, like them.
@@ -83,7 +88,9 @@ pub(super) struct Offers {
     /// (`docs/extensions/mcp-resources.md`).
     pub resources: Arc<[McpResourceInfo]>,
     pub templates: Arc<[McpResourceTemplate]>,
-    lists: [ListState; 3],
+    /// The skills it has to load (`docs/extensions/mcp-skills.md`).
+    pub skills: Arc<[McpSkillInfo]>,
+    lists: [ListState; 4],
 }
 
 /// How the reading of one list stands.
@@ -142,6 +149,7 @@ impl ServerState {
                 self.offers.resources = resources.into();
                 self.offers.templates = templates.into();
             }
+            Ok(Listing::Skills(skills)) => self.offers.skills = skills.into(),
             Err(error) => {
                 self.offers.list(catalog).error = Some(match error {
                     ConnectError::NeedsAuth(_) => "authentication required".to_string(),
@@ -162,6 +170,16 @@ impl McpManager {
             server: name.to_string(),
             generation,
             questions: Mutex::default(),
+        })
+    }
+
+    /// Is a server still connecting — or, where `skills` are offered, still
+    /// to say which it has? What a request tells the model of has to be in
+    /// before a run of one prompt sends it (`docs/cli/headless.md`).
+    #[must_use]
+    pub fn is_settling(&self, skills: bool) -> bool {
+        self.lock().servers.iter().any(|server| {
+            server.status == McpServerStatus::Pending || (skills && server.awaits(Catalog::Skills))
         })
     }
 
@@ -264,7 +282,8 @@ impl ServerEar for Ear {
         match method {
             TOOLS_LIST_CHANGED => self.relist(&[Catalog::Tools]),
             PROMPTS_LIST_CHANGED => self.relist(&[Catalog::Prompts]),
-            RESOURCES_LIST_CHANGED => self.relist(&[Catalog::Resources]),
+            // Skills are served as resources, and have no word of their own.
+            RESOURCES_LIST_CHANGED => self.relist(&[Catalog::Resources, Catalog::Skills]),
             // It stopped waiting for the user.
             CANCELLED => {
                 let taken_back = params.get("requestId").unwrap_or(&Value::Null);
@@ -312,7 +331,12 @@ impl ServerEar for Ear {
     }
 
     fn missed(&self) {
-        self.relist(&[Catalog::Tools, Catalog::Prompts, Catalog::Resources]);
+        self.relist(&[
+            Catalog::Tools,
+            Catalog::Prompts,
+            Catalog::Resources,
+            Catalog::Skills,
+        ]);
     }
 }
 
@@ -370,6 +394,25 @@ mod tests {
         json!({"resultType": "complete", "resourceTemplates": templates})
     }
 
+    fn skills(names: &[&str]) -> Value {
+        let skills: Vec<Value> = names
+            .iter()
+            .map(|name| {
+                let uri = format!("skill://docs/{name}/SKILL.md");
+                json!({
+                    "uri": uri,
+                    "frontmatter": {"name": name, "description": "Does it."},
+                    "resources": [{
+                        "uri": uri,
+                        "digest": format!("sha256:{}", "0".repeat(64)),
+                        "size": 10
+                    }]
+                })
+            })
+            .collect();
+        json!({"resultType": "complete", "skills": skills})
+    }
+
     /// The first snapshot of the manager's one server that `wanted` holds of.
     fn once(
         manager: &McpManager,
@@ -389,20 +432,34 @@ mod tests {
         server.resources.iter().map(|r| r.uri.as_str()).collect()
     }
 
-    const EVERYTHING: fn() -> Value = || json!({"tools": {}, "resources": {"listChanged": true}});
+    fn skill_names(server: &McpServerSnapshot) -> Vec<&str> {
+        server.skills.iter().map(|s| s.name.as_str()).collect()
+    }
+
+    const EVERYTHING: fn() -> Value = || {
+        json!({
+            "tools": {},
+            "resources": {"listChanged": true},
+            "extensions": {"io.modelcontextprotocol/skills": {}}
+        })
+    };
 
     #[test]
-    fn what_a_connected_server_has_to_read_is_listed() {
+    fn what_a_connected_server_has_to_read_and_to_load_is_listed() {
         let (entry, _) = spawn_server("docs", EVERYTHING(), Vec::new(), |method, _| match method {
             "resources/list" => Answer::Result(resources(&["docs://a", "docs://b"])),
             "resources/templates/list" => Answer::Result(templates(&["docs://{+page}"])),
+            "skills/list" => Answer::Result(skills(&["refunds"])),
             _ => Answer::Error(-32601, "unknown"),
         });
         let manager = started(entry);
-        let server = once(&manager, |server| !server.resources.is_empty());
+        let server = once(&manager, |server| {
+            !server.resources.is_empty() && !server.skills.is_empty()
+        });
         assert_eq!(uris(&server), ["docs://a", "docs://b"]);
         assert_eq!(server.templates[0].uri_template, "docs://{+page}");
-        assert_eq!(server.resources_error, None);
+        assert_eq!(skill_names(&server), ["refunds"]);
+        assert_eq!((server.resources_error, server.skills_error), (None, None));
         manager.shutdown();
     }
 
@@ -415,16 +472,18 @@ mod tests {
         });
         let manager = started(entry);
         std::thread::sleep(Duration::from_millis(200));
-        for method in ["resources/list", "resources/templates/list"] {
+        for method in ["resources/list", "resources/templates/list", "skills/list"] {
             assert!(seen(&requests, method).is_empty(), "{method}");
         }
         let server = manager.snapshot().remove(0);
-        assert_eq!(server.resources_error, None);
+        assert_eq!((server.resources_error, server.skills_error), (None, None));
         manager.shutdown();
     }
 
+    /// Skills are resources, and a server has no word of its own for theirs
+    /// having changed.
     #[test]
-    fn changed_resources_are_listed_again() {
+    fn changed_resources_are_listed_again_and_the_skills_with_them() {
         let lists = Arc::new(AtomicUsize::new(0));
         let (entry, requests) = spawn_server(
             "docs",
@@ -443,11 +502,19 @@ mod tests {
                     }))
                 }
                 "resources/templates/list" => Answer::Result(templates(&[])),
+                "skills/list" => Answer::Result(skills(&["refunds"])),
                 _ => Answer::Error(-32601, "unknown"),
             },
         );
         let manager = started(entry);
         once(&manager, |server| server.resources.len() == 2);
+        for _ in 0..200 {
+            if seen(&requests, "skills/list").len() == 2 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert_eq!(seen(&requests, "skills/list").len(), 2);
         assert_eq!(seen(&requests, "tools/list").len(), 1);
         assert_eq!(
             seen(&requests, "subscriptions/listen")[0]["notifications"],
@@ -501,14 +568,19 @@ mod tests {
     /// all.
     #[test]
     fn a_time_without_ears_is_made_up_for() {
-        let capabilities = json!({"tools": {}, "prompts": {}, "resources": {}});
+        let capabilities = json!({
+            "tools": {}, "prompts": {}, "resources": {},
+            "extensions": {"io.modelcontextprotocol/skills": {}}
+        });
         let (entry, requests) =
             spawn_server("docs", capabilities, Vec::new(), |method, _| match method {
                 "prompts/list" => Answer::Result(json!({"resultType": "complete", "prompts": []})),
                 "resources/list" => Answer::Result(resources(&[])),
-                _ => Answer::Result(templates(&[])),
+                "resources/templates/list" => Answer::Result(templates(&[])),
+                _ => Answer::Result(skills(&[])),
             });
         let manager = started(entry);
+        until(|| !manager.is_settling(true));
         until(|| {
             let inner = manager.lock();
             Catalog::AFTER_CONNECT
@@ -521,6 +593,7 @@ mod tests {
             "prompts/list",
             "resources/list",
             "resources/templates/list",
+            "skills/list",
         ] {
             until(|| seen(&requests, method).len() == 2);
         }
@@ -543,7 +616,8 @@ mod tests {
                         1 => Answer::Error(-32603, "the shelves are on fire"),
                         _ => Answer::Result(resources(&["docs://a", "docs://b"])),
                     },
-                    _ => Answer::Result(templates(&[])),
+                    "resources/templates/list" => Answer::Result(templates(&[])),
+                    _ => Answer::Result(skills(&[])),
                 },
             );
         let manager = started(entry);
@@ -559,6 +633,44 @@ mod tests {
         let server = once(&manager, |server| server.resources.len() == 2);
         assert_eq!(server.resources_error, None);
         manager.shutdown();
+    }
+
+    /// A run of one prompt sends it once this is over, and its request names
+    /// the skills there are.
+    #[test]
+    fn a_server_is_settled_once_it_has_answered_for_its_skills() {
+        for answers in [true, false] {
+            let (entry, _) =
+                spawn_server(
+                    "docs",
+                    EVERYTHING(),
+                    Vec::new(),
+                    move |method, _| match method {
+                        "skills/list" => {
+                            std::thread::sleep(Duration::from_millis(600));
+                            if answers {
+                                Answer::Result(skills(&["refunds"]))
+                            } else {
+                                Answer::Error(-32603, "not today")
+                            }
+                        }
+                        _ => Answer::Error(-32603, "not today"),
+                    },
+                );
+            let manager = started(entry);
+            assert!(!manager.is_settling(false), "its tools are in");
+            assert!(manager.is_settling(true));
+            let settled = (0..400).any(|_| {
+                std::thread::sleep(Duration::from_millis(10));
+                !manager.is_settling(true)
+            });
+            assert!(settled);
+            let server = manager.snapshot().remove(0);
+            let known: &[&str] = if answers { &["refunds"] } else { &[] };
+            assert_eq!(skill_names(&server), known);
+            assert_eq!(server.skills_error.is_some(), !answers);
+            manager.shutdown();
+        }
     }
 
     /// What a reading cut short by a reconnect says is not said of the
@@ -585,12 +697,12 @@ mod tests {
         let (manager, _rx) = manager_with(vec![http_entry("docs", "http://127.0.0.1:1/mcp", None)]);
         let mut inner = manager.lock();
         let server = &mut inner.servers[0];
-        for catalog in [Catalog::Tools, Catalog::Resources] {
+        for catalog in [Catalog::Tools, Catalog::Skills] {
             let list = server.offers.list(catalog);
             (list.running, list.again, list.read) = (true, true, true);
         }
         server.drop_connection();
-        for catalog in [Catalog::Tools, Catalog::Resources] {
+        for catalog in [Catalog::Tools, Catalog::Skills] {
             let list = server.offers.list(catalog);
             assert!(!list.running && !list.again && !list.read);
         }

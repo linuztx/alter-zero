@@ -241,7 +241,9 @@ fn amend_rows(field: FieldRows) -> Vec<Line<'static>> {
 }
 
 /// A shell prompt's body: the command (word-wrapped, spaces preserved) over
-/// the model's own description, both extra-indented.
+/// the model's own description, both extra-indented. A server's skill, and a
+/// resource, are named the same way, with a dim row between the two saying
+/// whose they are.
 fn command_rows(
     request: &PermissionRequest,
     width: u16,
@@ -253,6 +255,14 @@ fn command_rows(
         .into_iter()
         .map(|row| (row, permission_target_color()))
         .collect();
+    if !request.body.is_empty() {
+        let whose = wrap_output(&request.body, room);
+        source.extend(
+            whose
+                .into_iter()
+                .map(|row| (row, permission_detail_color())),
+        );
+    }
     source.extend(detail_rows(request, room));
     let hidden = source.len().saturating_sub(budget.max(1));
     let shown = source.len() - hidden;
@@ -314,16 +324,17 @@ fn session_rows(
     (lines, hidden)
 }
 
-/// What auto mode's safety check said when it failed, as the rows that take
-/// the standing notice's place ([`check_failure_notice`]): **wrapped**, never
-/// cut at the width — the tail is the part that says what to do (`… pick
-/// another with /model`) — and capped like an option's label, so a
-/// transport's pathological message cannot stack the question off the page.
-fn check_failure_rows(reason: &str, width: u16) -> Vec<Line<'static>> {
+/// The words over the question, in the caution amber: what auto mode's
+/// safety check said when it failed ([`check_failure_notice`]), or whose
+/// instructions a skill is. **Wrapped**, never cut at the width — the tail
+/// is the part that says what to do (`… pick another with /model`) — and
+/// capped like an option's label, so a transport's pathological message
+/// cannot stack the question off the page.
+fn notice_rows(notice: &str, width: u16) -> Vec<Line<'static>> {
     let room = (width as usize)
         .saturating_sub(cols(PERMISSION_INDENT))
         .max(1);
-    let mut rows = wrap_output(&check_failure_notice(reason), room as u16);
+    let mut rows = wrap_output(notice, room as u16);
     if rows.len() > PERMISSION_CHECK_FAILURE_MAX_ROWS {
         rows.truncate(PERMISSION_CHECK_FAILURE_MAX_ROWS);
         let last = rows.last_mut().expect("the cap is nonzero");
@@ -625,7 +636,7 @@ pub fn permission_lines(app: &App, width: u16, term_height: u16) -> Vec<Line<'st
         // kind the classifier reviews.
         Some(reason) => {
             below.push(Line::default());
-            below.extend(check_failure_rows(reason, width));
+            below.extend(notice_rows(&check_failure_notice(reason), width));
             below.push(Line::default());
         }
         None if request.kind.is_shell() => {
@@ -637,9 +648,17 @@ pub fn permission_lines(app: &App, width: u16, term_height: u16) -> Vec<Line<'st
             ));
             below.push(Line::default());
         }
-        None if matches!(request.kind, PermissionKind::Mcp | PermissionKind::Session) => {
+        None if request.kind == PermissionKind::Skill => {
+            let changed = request.skill.as_ref().is_some_and(|skill| skill.changed);
+            let mut notice = PERMISSION_SKILL_NOTICE.to_string();
+            if changed {
+                notice = format!("{PERMISSION_SKILL_CHANGED}. {notice}");
+            }
+            below.push(Line::default());
+            below.extend(notice_rows(&notice, width));
             below.push(Line::default());
         }
+        None if !file_change => below.push(Line::default()),
         None => {}
     }
     below.extend(inset_rows(question_rows(request, width), Color::Reset));
@@ -806,8 +825,14 @@ fn body_reserve(request: &PermissionRequest, file_change: bool) -> usize {
         request.body.lines().count() + 1
     } else {
         // A command's target is its body; an MCP call's is its one call row
-        // (plus the ` (MCP)` marker's, when it doesn't fit beside it).
+        // (plus the ` (MCP)` marker's, when it doesn't fit beside it); a
+        // skill's and a resource's is named over whose it is.
+        let whose = matches!(
+            request.kind,
+            PermissionKind::Skill | PermissionKind::Resource
+        );
         request.target.lines().count()
+            + usize::from(whose)
             + request
                 .detail
                 .as_ref()
@@ -845,7 +870,10 @@ pub fn permission_remember_label(request: &PermissionRequest) -> String {
     match request.kind {
         PermissionKind::Bash => command_scope(&request.target).display(),
         // The MCP rule is the exact wire name (`docs/extensions/mcp.md`).
-        PermissionKind::Mcp | PermissionKind::PowerShell => request.target.clone(),
+        PermissionKind::Mcp
+        | PermissionKind::PowerShell
+        | PermissionKind::Skill
+        | PermissionKind::Resource => request.target.clone(),
         PermissionKind::Session => "this session".to_string(),
         PermissionKind::Write | PermissionKind::Edit => "all edits".to_string(),
     }

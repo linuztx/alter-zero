@@ -76,7 +76,9 @@ been, and `$init` still mentions it. A speed tier's row (`/fast`,
 tiers there are changes with the model, and what a message does must not. An
 MCP server's prompts change with the server, so one called `/vercel:deploy`
 gives way to a plugin's skill of that name, row and all
-(`docs/extensions/mcp-prompts.md`).
+(`docs/extensions/mcp-prompts.md`). Its skills give way too
+(`docs/extensions/mcp-skills.md`), and between the two of them the skill has the
+name.
 
 **The words stay in the message.** Nothing is cut from it and nothing is
 substituted into the skill: `$ARGUMENTS` in a body is left as its author wrote
@@ -89,7 +91,8 @@ gets the executor's one-line reminder in place of the body.
 
 **A path is sent, a typo is not.** A second `/` ends the search for a command,
 so `/etc/hosts is wrong?` and a bare `/etc/hosts` are messages. After a `:` it
-is part of an MCP prompt's name, as in `/notes:daily/plan`. `/comit` stays in
+is part of an MCP prompt's name, as in `/notes:daily/plan`, or of the address of a
+server's skill, `/docs:skill://billing/SKILL.md`. `/comit` stays in
 the box under `No matching commands`, as a mistyped command always has.
 
 ## Who may start one
@@ -123,8 +126,9 @@ user: the app's own call needs it in the request.
 ## The `/` menu
 
 `App::commands` adds one row per skill after the commands and speed tiers and
-ahead of the MCP servers' prompts, in the order the skills were found.
-`CommandEffect::Skill` is what tells them apart.
+ahead of the MCP servers' prompts, in the order the skills were found, the MCP
+servers' last. `CommandEffect::Skill` is what tells them apart, and
+`CommandEffect::McpSkill` one of a server's.
 
 - **Matching.** A row matches on the start of its name, or of any part after
   a `:`, so `/gre` finds a plugin's `hello:greet`. A row whose whole name was
@@ -157,8 +161,10 @@ characters and the description starts after it.
 
 The `$` picker draws its rows with the same builder (`ui::menu`'s
 `clipped_row`), so a skill stands in the same place in both lists. It leaves
-the tag out, since it lists nothing but skills. An MCP prompt's row is this one
-too, with `[MCP]` for its tag (`docs/extensions/mcp-prompts.md` *Names*).
+the tag out, since it lists nothing but skills, except on a server's, which is
+tagged `[MCP]` there. An MCP prompt's row is this one
+too, with `[MCP]` for its tag (`docs/extensions/mcp-prompts.md` *Names*), and a
+server's skill has `[MCP skill]`.
 
 **↑ and ↓ keep browsing the history.** `/commit` is an ordinary message, so it
 is in the history, and recalling it opens the palette as typing it would. The

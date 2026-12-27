@@ -21,11 +21,12 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::mcp::{
-    ExcludedTool, LEGACY_PROTOCOL_VERSION, McpPromptInfo, McpResourceInfo, McpResourceTemplate,
-    McpServerConfig, McpToolInfo, PROTOCOL_VERSION, ParamHeader, ServerIdentity, choose_version,
-    discover_params, initialize_params_for, input_schema_problem, is_modern_error, list_params,
-    param_headers, parse_discover, parse_initialize, parse_prompts_page, parse_resources_page,
-    parse_templates_page, parse_tools_page, result_type_problem, unsupported_versions,
+    ExcludedTool, LEGACY_PROTOCOL_VERSION, MAX_SERVER_SKILLS, McpPromptInfo, McpResourceInfo,
+    McpResourceTemplate, McpServerConfig, McpSkillInfo, McpToolInfo, PROTOCOL_VERSION, ParamHeader,
+    ServerIdentity, choose_version, discover_params, initialize_params_for, input_schema_problem,
+    is_modern_error, list_params, param_headers, parse_discover, parse_initialize,
+    parse_prompts_page, parse_resources_page, parse_skills_page, parse_templates_page,
+    parse_tools_page, result_type_problem, unsupported_versions,
 };
 use crate::stream::CancelToken;
 
@@ -460,6 +461,26 @@ pub fn list_resources(
     )
     .unwrap_or_default();
     Ok((resources, templates))
+}
+
+/// List a settled transport's skills — every page, as many of them as a
+/// session takes from one server (`docs/extensions/mcp-skills.md`). Asked
+/// like [`list_prompts`], and only of a server that declares the extension.
+pub fn list_skills(
+    transport: &Transport,
+    until: Instant,
+    cancel: &CancelToken,
+) -> Result<Vec<McpSkillInfo>, ConnectError> {
+    let mut skills = drain(
+        transport,
+        "skills/list",
+        parse_skills_page,
+        |skill| &skill.uri,
+        until,
+        cancel,
+    )?;
+    skills.truncate(MAX_SERVER_SKILLS);
+    Ok(skills)
 }
 
 /// Read one of a server's lists to its end, page by page, each entry once by
@@ -2380,10 +2401,19 @@ done
         Instant::now() + LONG
     }
 
-    /// Every page of what a server has to read, and the templates of more.
+    /// Every page of what a server offers besides tools: its resources, the
+    /// templates of more, its skills.
     #[test]
-    fn resources_and_templates_are_listed() {
+    fn resources_templates_and_skills_are_listed() {
         let resource = |name: &str| json!({"uri": format!("file:///{name}"), "name": name});
+        let skill = |name: &str| {
+            let uri = format!("skill://x/{name}/SKILL.md");
+            json!({
+                "uri": uri,
+                "frontmatter": {"name": name, "description": "Does it."},
+                "files": [{"uri": uri, "digest": format!("sha256:{}", "a".repeat(64)), "size": 3}],
+            })
+        };
         let connection = modern_server(move |method, params| {
             let last = params["cursor"] == "B";
             Ok(match method {
@@ -2392,6 +2422,8 @@ done
                 "resources/templates/list" => json!({
                     "resourceTemplates": [{"uriTemplate": "file:///{x}", "name": "any"}],
                 }),
+                "skills/list" if last => json!({"skills": [skill("two")]}),
+                "skills/list" => json!({"skills": [skill("one")], "nextCursor": "B"}),
                 _ => return Err(-32601),
             })
         });
@@ -2402,6 +2434,9 @@ done
         assert_eq!(uris, ["file:///a", "file:///b"]);
         assert_eq!(templates.len(), 1);
         assert_eq!(templates[0].uri_template, "file:///{x}");
+        let skills = list_skills(&connection.transport, soon(), &cancel).expect("skills");
+        let names: Vec<&str> = skills.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["one", "two"]);
     }
 
     /// Templates that can't be read cost nothing but themselves, and a
@@ -2418,7 +2453,7 @@ done
             list_resources(&connection.transport, soon(), &cancel).expect("resources");
         assert_eq!((resources.len(), templates.len()), (1, 0));
         assert_eq!(
-            list_prompts(&connection.transport, soon(), &cancel),
+            list_skills(&connection.transport, soon(), &cancel),
             Ok(Vec::new())
         );
     }
