@@ -320,10 +320,11 @@ impl App {
                 self.hide_prompt_arguments();
                 Action::None
             }
-            // …and the directories under a `/cd`, the same way
-            // (docs/sessions/cd.md).
-            KeyCode::Esc if self.cd_rows().is_some() => {
+            // …and the directories under a `/cd`, the same way, with the move
+            // it was sent for while that is under way (docs/sessions/cd.md).
+            KeyCode::Esc if self.cd_rows().is_some() || self.cd_stands() => {
                 self.hide_cd_band();
+                self.drop_cd();
                 Action::None
             }
             // Esc on an empty shell-mode composer exits the mode (codex's

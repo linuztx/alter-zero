@@ -848,6 +848,7 @@ impl<'t> Session<'t> {
             title_job: None,
             recap_job: None,
             folder_read: None,
+            cd_check: None,
             recap_timer: alter_zero::recap::AwayTimer::default(),
             clipboard_lease: None,
             overlay_resized: false,

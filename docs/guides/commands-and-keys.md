@@ -94,7 +94,7 @@ The directories the path can go on to are listed under the box
 | **↑/↓**, **Ctrl+P**/**Ctrl+N** | Pick one |
 | **Tab** | Write in the one you picked, or the first, and list what is in it |
 | **Enter** | Go to the one you picked, or where the path says |
-| **Esc** | Put the list away until you type again |
+| **Esc** | Put the list away until you type again, and call off a move still waiting for its directory |
 
 ## Keys anywhere in the conversation
 
@@ -115,7 +115,8 @@ The directories the path can go on to are listed under the box
 2. Leaves shell mode, on an empty `!` line.
 3. Returns from a subagent's view to the main conversation, on an empty
    composer.
-4. Interrupts the running turn, or stops a `/recap` being written.
+4. Interrupts the running turn, or stops a `/recap` being written or a `/cd`
+   under way.
 5. On an empty composer with earlier messages, starts a rewind: the first
    press shows `esc again to edit previous message`, the second opens it.
 6. With a draft typed, does nothing, so it never throws text away.

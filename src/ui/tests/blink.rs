@@ -162,6 +162,18 @@ fn a_viewed_agents_call_opens_lit() {
 }
 
 #[test]
+fn a_directory_slow_to_answer_opens_lit() {
+    let mut strip = Strip {
+        app: super::live::changing_directory(Duration::ZERO),
+        blink: BulletBlink::default(),
+    };
+    assert_eq!(strip.rows(100), [] as [&str; 0]);
+    strip.app.set_cd_elapsed(crate::app::CD_HEAD_START);
+    assert!(strip.lit(700));
+    assert!(!strip.lit(1_200));
+}
+
+#[test]
 fn the_frame_booked_is_the_restarted_blinks_edge() {
     // With no status line ticking, a blink's edge is the only frame booked
     // (`docs/performance/idle-cpu.md`): it is the edge of the blink on

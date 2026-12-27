@@ -88,6 +88,11 @@ impl Session<'_> {
         // How long the background summary has been written for — the row
         // under the status line (docs/context/background-compaction.md).
         self.app.set_compaction_elapsed(self.compaction_elapsed());
+        // How long a `/cd`'s directory has been looked at, for the row that
+        // says so (docs/sessions/cd.md).
+        if let Some(elapsed) = self.cd_elapsed() {
+            self.app.set_cd_elapsed(elapsed);
+        }
         // The animation phase for the live region's pulsing bullets — a phase,
         // not a measurement: nothing displays it (docs/rendering/tool-pulse.md).
         let now = self.clocks.loop_start.elapsed();

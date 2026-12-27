@@ -86,6 +86,22 @@ corrected or sent later:
 `Already in ~/dev/app` answers a path that leads back to the directory the
 session is in. Nothing restarts, and the command leaves the box.
 
+A directory on a network share can be slow to answer, and never does while its
+server is gone. After 400 ms the strip says that the move is under way:
+
+```text
+● Changing directory… (esc to interrupt)
+
+──────────────────────
+❯ /cd ~/share/photos
+──────────────────────
+```
+
+The session goes there once the directory answers, if the command is still in
+the box as it was sent. An edit calls the move off, and so do **Esc**, which
+leaves the command in the box, and **Ctrl+C**, which clears it. The directory
+answering later then changes nothing.
+
 ## What codex does (findings)
 
 Checked against `openai/codex` `codex-rs/tui`:
@@ -163,6 +179,41 @@ At most 10,000 directories are listed from one folder, and the count then says
 that there are more (`(0/10000+)`), as the `@` picker's does. A name that
 would not mean itself once written into the path is left out: `~`, one that
 begins with a space, and one with control characters.
+
+### The directory is looked at off the loop
+
+Whether a directory is there, can be entered and is in the same repository
+takes a dozen reads. A healthy disk answers them all in about a millisecond. A
+share whose server is gone answers none of them until it is back, and an app
+that waits with it takes no key and draws no frame, then makes a move nobody
+wants any more. So a thread of its own looks (`Session::change_directory`),
+and the session moves when it answers (`Session::on_cd_reached`). What needs no
+disk to say, that there is no home directory or nothing to go back to, is said
+at once.
+
+- **The command stands while the box holds it as it was sent**
+  (`App::cd_stands`), and its answer counts only then. An edit lets go of it
+  for good: written again, it still has to be sent. Enter on one that stands
+  asks nothing twice. The answer comes back on a channel that belongs to the
+  look, as a folder's does, so once another `/cd` is sent the one before it
+  has nowhere to answer.
+- **What is typed right behind the command is for wherever it leads**, as it is
+  behind a shell's `cd`. The command is in the box until the directory
+  answers, so a key taken before that would edit it: the next message would
+  end up in the path, and the move would be off. The look therefore has a head
+  start of 400 ms (`CD_HEAD_START`), in which the loop leaves the keys in the
+  terminal (`Session::keys_from`). Past it the disk is slow, so the row
+  appears and the keys come first again.
+- **The gates are asked again** with the answer, since a slow one leaves time
+  for something to start.
+- **The answer waits for the box** while Ctrl+O, Ctrl+D or Ctrl+R has the
+  screen or the keys (`App::cd_can_land`), rather than take the session away
+  from what is being read.
+
+The row is the recap's (`docs/slash-commands/recap.md`) with the key that
+stops it: the `?` list, which names that key for a recap, doesn't open over a
+draft. The rest of the move is a launch in the new directory, and waits for its
+disk as any launch does.
 
 ### What a move waits for
 
@@ -245,9 +296,11 @@ other commands.
 | Piece | Where |
 | --- | --- |
 | What a typed path names: `~`, `-`, a relative path, quotes and escapes; which directories go on from it | `src/cd.rs` (pure) |
-| The command in the composer: its keys, its gates, the band's state, the draft it keeps or takes | `src/app/cd.rs` (pure), its row in `src/app/commands.rs` |
+| The command in the composer: its keys, its gates, how long it stands, the band's state, the draft it keeps or takes | `src/app/cd.rs` (pure), its row in `src/app/commands.rs` |
 | The band's rows | `src/ui/menu.rs` (`directory_lines`) |
-| Reading a folder, resolving the path, the project it is in, and the move | `src/tui/cd.rs` |
+| The row of a directory slow to answer | `src/ui/live.rs` (`changing_directory_lines`) |
+| Reading a folder and looking at a directory, each on a thread; the project it is in, and the move | `src/tui/cd.rs` |
+| What the keys and the answer wait for | `src/tui/event_loop.rs` (`drive`) |
 | Ending one session and starting the next, and the permission mode it starts in | `src/tui/switch.rs`, `src/tui/event_loop.rs` (`run`) |
 | The notice, one sentence with `/worktree`'s | `src/app/worktree.rs` (`moved_notice`) |
 
@@ -257,23 +310,33 @@ other commands.
   unquoted reading, no home and no previous directory; which names go on from
   what is typed, and which can be written in.
 - `app::tests::cd`: the palette row, the gates, the keys mid-turn and in an
-  agent's view, and the draft kept by a refusal and taken by a move; the band
-  as the path is typed, its keys, and an answer for a folder the path has
+  agent's view, and the draft kept by a refusal and taken by a move; how long
+  a command sent stands, what lets go of it and what holds its answer up; the
+  band as the path is typed, its keys, and an answer for a folder the path has
   left dropped.
 - `ui::tests::menu`: the band's rows, its counter, its window and its widths.
+- `ui::tests::live`, `ui::tests::animation` and `ui::tests::blink`: when the
+  row of a slow directory appears, its widths, its blink and the frames it
+  books.
 - `permission::tests`: the stricter of two modes.
 - `tui::cd::tests` and `tui::switch::tests` (`cargo test --bin alter-zero`):
   the directories read from a folder; a missing directory, a file and one that
-  can't be entered refused in words; a symbolic link followed; which key a
-  move keeps; the mode it lands in.
+  can't be entered refused in words; a symbolic link followed; a slow disk
+  asked off the loop, and how long a key waits for it; which key a move keeps;
+  the mode it lands in.
 - Smoke phase 214 (`scripts/smoke/phases/214-cd.sh`) is refused while a turn
   runs, then moves the conversation into a subdirectory of its repository, out
   into a directory whose name has a space, picked from the band, and back with
-  `/cd -`. It checks the footer, the notice, each copy's file and the
-  original's, that a path that isn't there leaves the command in the box, that
-  a `!` command runs in the new directory, the input history and the exit
-  hint. A setting and the permission mode follow the session within the
-  repository; out of it the directory's own setting and stricter mode apply,
-  and going back doesn't loosen the mode. Last, a bare `/cd` goes home before
-  anything is said, and there a path completed with Tab is followed, both in
-  the run's `--permission-mode`.
+  `/cd -`, the next message typed right behind it. It checks the footer, the
+  notice, each copy's file and the original's, that a path that isn't there
+  leaves the command in the box, that a `!` command runs in the new directory,
+  the input history and the exit hint. A setting and the permission mode follow
+  the session within the repository; out of it the directory's own setting and
+  stricter mode apply, and going back doesn't loosen the mode. Last, a bare
+  `/cd` goes home before anything is said, and there a path completed with Tab
+  is followed, both in the run's `--permission-mode`.
+- Smoke phase 215 (`scripts/smoke/phases/215-deadshare.sh`) moves to a share
+  whose server is gone, which a library loaded ahead of libc stands in for (so
+  on Linux only, with a C compiler). A letter typed and Esc each let go of the
+  move, the server coming back then moves nothing, and an answer that arrives
+  under the transcript waits for it to close.

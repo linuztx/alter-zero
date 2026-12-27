@@ -1,6 +1,7 @@
 //! `/cd` in the composer (`docs/sessions/cd.md`): its palette row, its gates,
-//! the path it hands the loop, the directories listed under that path, and
-//! the draft a refusal keeps and a move takes.
+//! the path it hands the loop, how long the command stands while the loop
+//! looks at it, the directories listed under that path, and the draft a
+//! refusal keeps and a move takes.
 
 use std::path::Path;
 
@@ -205,6 +206,127 @@ fn it_waits_for_background_agents() {
     // row says, and not a message to the agent.
     app.agent_view = Some("a1".into());
     assert_eq!(app.on_key(key(KeyCode::Enter)), change("src"));
+}
+
+// ===== while its directory is looked at =====
+
+/// `draft` sent, and the loop looking at the directory it names.
+fn sent(draft: &str) -> App {
+    let mut app = App::new();
+    assert!(matches!(enter(&mut app, draft), Action::ChangeDirectory(_)));
+    app.begin_cd();
+    app
+}
+
+#[test]
+fn a_command_sent_stands_while_the_box_holds_it_as_it_was_sent() {
+    let mut app = sent("/cd src");
+    assert!(app.cd_stands());
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None, "asked once");
+    app.on_key(key(KeyCode::Left));
+    app.on_key(key(KeyCode::End));
+    assert!(app.cd_stands(), "the caret changes nothing");
+
+    type_str(&mut app, "x");
+    assert!(!app.cd_stands(), "an edit lets go of it");
+    app.on_key(key(KeyCode::Backspace));
+    assert_eq!(app.input.text(), "/cd src");
+    assert!(!app.cd_stands(), "written again, it is still to be sent");
+    assert_eq!(app.on_key(key(KeyCode::Enter)), change("src"));
+
+    let mut app = sent("/cd src");
+    app.on_paste("/app");
+    assert!(!app.cd_stands(), "a paste is an edit");
+}
+
+#[test]
+fn esc_lets_go_of_the_command_sent_and_leaves_it_in_the_box() {
+    let mut app = sent("/cd src");
+    assert_eq!(app.on_key(key(KeyCode::Esc)), Action::None);
+    assert!(!app.cd_stands());
+    assert_eq!(app.input.text(), "/cd src");
+    assert_eq!(app.on_key(key(KeyCode::Enter)), change("src"), "sent again");
+
+    let mut app = typing("s");
+    app.on_key(key(KeyCode::Enter));
+    app.begin_cd();
+    assert_eq!(listed(&app), ["scripts", "src"]);
+    app.on_key(key(KeyCode::Esc));
+    assert!(!app.cd_stands());
+    assert_eq!(listed(&app), NONE, "one press for all it has under way");
+}
+
+#[test]
+fn ctrl_c_clears_the_command_sent_for_good() {
+    let mut app = sent("/cd src");
+    assert_eq!(app.on_key(ctrl('c')), Action::None);
+    assert!(app.input.is_empty() && !app.cd_stands());
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.input.text(), "/cd src", "recalled");
+    assert!(!app.cd_stands(), "and still to be sent");
+}
+
+#[test]
+fn an_answer_takes_the_command_or_leaves_it_to_be_sent_again() {
+    let mut app = sent("/cd src");
+    app.settle_cd();
+    assert!(app.input.is_empty() && !app.cd_stands());
+
+    let mut app = sent("/cd nope");
+    app.drop_cd();
+    assert_eq!(app.input.text(), "/cd nope");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        change("nope"),
+        "it may be there by now"
+    );
+}
+
+#[test]
+fn an_answer_waits_for_the_box_to_be_back() {
+    let mut app = sent("/cd src");
+    assert!(app.cd_can_land());
+    app.on_key(ctrl('o'));
+    assert!(!app.cd_can_land(), "the transcript is being read");
+    app.on_key(ctrl('o'));
+    assert!(app.cd_can_land() && app.cd_stands());
+
+    app.record_user_message("fix the login form");
+    app.on_key(ctrl('r'));
+    type_str(&mut app, "zzz");
+    assert!(!app.cd_can_land(), "the search has the box");
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.cd_can_land() && app.cd_stands(), "its draft is back");
+}
+
+#[test]
+fn a_turn_started_since_holds_the_session_where_it_is() {
+    let mut app = sent("/cd src");
+    assert_eq!(app.cd_refusal(), None);
+    app.begin_stream();
+    assert_eq!(app.cd_refusal(), Some(CD_BUSY_NOTICE));
+}
+
+#[test]
+fn only_a_directory_slow_to_answer_is_said() {
+    let mut app = sent("/cd src");
+    let ms = std::time::Duration::from_millis;
+    assert!(!app.cd_is_slow());
+    assert_eq!(app.cd_row_in(), Some(CD_HEAD_START));
+    app.set_cd_elapsed(CD_HEAD_START - ms(1));
+    assert!(!app.cd_is_slow());
+    assert_eq!(app.cd_row_in(), Some(ms(1)));
+    app.set_cd_elapsed(CD_HEAD_START);
+    assert!(app.cd_is_slow());
+    assert_eq!(app.cd_row_in(), None, "it is there");
+
+    app.on_key(key(KeyCode::Esc));
+    app.set_cd_elapsed(CD_HEAD_START);
+    assert!(
+        !app.cd_is_slow(),
+        "of a command let go of there is nothing to say"
+    );
+    assert_eq!(app.cd_row_in(), None);
 }
 
 // ===== what the conversation is told =====

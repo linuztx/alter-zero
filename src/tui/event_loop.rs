@@ -67,7 +67,7 @@ use alter_zero::ui;
 
 use super::Session;
 use super::actions::Flow;
-use super::cd::Directories;
+use super::cd::{Directories, Reached};
 use super::diff::DiffResult;
 use super::plugins::PluginResult;
 use super::resume::{ExcerptResult, PreviewResult};
@@ -141,13 +141,17 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
     }
     loop {
         let recap_due = session.recap_timer.due();
+        let keys_from = session.keys_from();
+        // An answer to a `/cd` waits out whatever covers the box it was sent
+        // from.
+        let cd_can_land = session.app.cd_can_land();
         tokio::select! {
             biased;
 
             // 1. Terminal input, ahead of everything: a key waits behind
-            //    nothing. The branch always matches (it binds the Option), so
-            //    `select!` can never run out of armed branches.
-            maybe_read = next_event(&mut session.events) => {
+            //    nothing but a `/cd` it was typed right behind, and behind
+            //    that not for long (docs/sessions/cd.md).
+            maybe_read = next_event(&mut session.events), if keys_from.is_none() => {
                 // Stdin closing (or `read?` bailing below) can leave the loop
                 // with an overlay still up — no exit_overlay runs on these
                 // paths, so main's term.restore() leaves the alternate screen
@@ -164,7 +168,9 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
             //    sources below nothing they would notice.
             Some(()) = session.draw_rx.recv() => session.on_draw_tick()?,
 
-            // 3. Every other source, fairly among themselves.
+            // 3. Every other source, fairly among themselves. The branch
+            //    always matches, so `select!` can never run out of armed
+            //    ones.
             wake = next_wake(Sources {
                 reply: &mut session.reply_rx,
                 file: &mut session.file_rx,
@@ -186,6 +192,11 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
                 title: &mut session.title_rx,
                 recap: session.recap_job.as_mut().map(|job| &mut job.answer),
                 folder: session.folder_read.as_mut().map(|read| &mut read.answer),
+                directory: session
+                    .cd_check
+                    .as_mut()
+                    .filter(|_| cd_can_land)
+                    .map(|check| &mut check.answer),
                 telemetry: &mut session.telemetry_rx,
                 update: &mut session.update_rx,
                 transcript: &mut session.transcript_rx,
@@ -197,10 +208,11 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
                 }
             }
 
-            // 4. The one thing the loop waits for by the clock: a recap for
-            //    a user who has been away a while, behind whatever has
-            //    actually happened (docs/slash-commands/recap.md).
+            // 4. What the loop waits for by the clock, behind whatever has
+            //    actually happened: a recap for a user who has been away a
+            //    while (docs/slash-commands/recap.md), and the keys above.
             () = until(recap_due) => session.on_recap_due(),
+            () = until(keys_from) => {}
         }
         session.after_iteration();
     }
@@ -260,6 +272,8 @@ enum Wake {
     /// The directories in the folder a `/cd` being typed has reached
     /// (`docs/sessions/cd.md`).
     Folder(Directories),
+    /// Where the `/cd` that was sent leads, or why it can't.
+    Directory(Reached),
     /// The day's telemetry ping was delivered (`docs/distribution/telemetry.md`).
     Telemetry(Delivery),
     /// The update check answered (`docs/distribution/update.md`).
@@ -301,6 +315,8 @@ struct Sources<'a> {
     recap: Option<&'a mut UnboundedReceiver<RecapAnswer>>,
     /// The channel of the folder being read, which goes with it.
     folder: Option<&'a mut UnboundedReceiver<Directories>>,
+    /// The channel of the directory being looked at, which goes with it.
+    directory: Option<&'a mut UnboundedReceiver<Reached>>,
     telemetry: &'a mut UnboundedReceiver<Delivery>,
     update: &'a mut UnboundedReceiver<String>,
     transcript: &'a mut UnboundedReceiver<ui::RenderedTranscriptItem>,
@@ -335,6 +351,7 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
         Some(answer) = sources.title.recv() => Wake::Title(answer),
         Some(answer) = next_answer(sources.recap) => Wake::Recap(answer),
         Some(found) = next_answer(sources.folder) => Wake::Folder(found),
+        Some(reached) = next_answer(sources.directory) => Wake::Directory(reached),
         Some(delivered) = sources.telemetry.recv() => Wake::Telemetry(delivered),
         Some(latest) = sources.update.recv() => Wake::Update(latest),
         // No `Some(…)` pattern: this channel closing is itself the event.
@@ -350,7 +367,8 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
 impl Session<'_> {
     /// Handle one data-channel event — the routing table from a [`Wake`] to
     /// the method of the area that owns it. [`Flow::Quit`] when the session
-    /// ends: a `/worktree` creation's answer switches into the new checkout.
+    /// ends: a `/worktree` creation's answer switches into the new checkout,
+    /// and a `/cd`'s into the directory it names.
     fn on_wake(&mut self, wake: Wake) -> io::Result<Flow> {
         match wake {
             Wake::Reply(event) => self.on_reply_event(event),
@@ -372,6 +390,7 @@ impl Session<'_> {
             Wake::Title(answer) => self.on_thread_title(answer),
             Wake::Recap(answer) => self.on_recap(answer),
             Wake::Folder(found) => self.on_cd_directories(found),
+            Wake::Directory(reached) => return Ok(self.on_cd_reached(reached)),
             Wake::Telemetry(delivered) => self.on_telemetry_result(&delivered),
             Wake::Update(latest) => self.on_update_result(&latest),
             Wake::Transcript(Some(done)) => self.on_transcript_item(done),

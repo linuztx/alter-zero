@@ -2,12 +2,13 @@
 //! (`docs/architecture/design.md`, `docs/architecture/strip-flow.md`).
 
 use super::*;
+use crate::app::CD_HEAD_START;
 use crate::ui::frame_memo::live_cell_builds;
 use crate::ui::live::{preview_lines, preview_tool_lines};
 use crate::ui::theme::{
     FOOTER_ROWS, INPUT_CHROME_ROWS, STATUS_GAP_ROWS, STATUS_ROWS, TOOL_BACKGROUND_HINT,
     TOOL_BACKGROUND_HINT_DELAY, TOOL_PULSE_PERIOD, footer_focus_bg, footer_focus_fg,
-    tool_running_color,
+    tool_dim_color, tool_name_color, tool_running_color,
 };
 use crate::ui::wrap::cols;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -1841,5 +1842,74 @@ fn an_agent_view_names_its_agent_and_going_back_brings_the_title_back() {
     assert_eq!(
         rule,
         format!("{} Current world chess champion ─", "─".repeat(45))
+    );
+}
+
+/// `/cd src` sent, its directory looked at for `elapsed`
+/// (`docs/sessions/cd.md`).
+pub(super) fn changing_directory(elapsed: Duration) -> App {
+    let mut app = App::new();
+    app.on_paste("/cd src");
+    app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    app.begin_cd();
+    app.set_cd_elapsed(elapsed);
+    app
+}
+
+fn strip(app: &App, width: u16) -> Vec<Line<'static>> {
+    preview_lines(app, width, None, preview_rows(app, width))
+}
+
+#[test]
+fn a_directory_slow_to_answer_has_a_row_in_the_strip() {
+    let quick = changing_directory(CD_HEAD_START - Duration::from_millis(1));
+    assert!(strip(&quick, 60).is_empty(), "it would only flash");
+
+    let mut app = changing_directory(CD_HEAD_START);
+    let lines = strip(&app, 60);
+    assert_eq!(
+        lines.iter().map(plain).collect::<Vec<_>>(),
+        ["● Changing directory… (esc to interrupt)"]
+    );
+    let label = &lines[0].spans[1];
+    assert_eq!(label.style.fg, Some(tool_name_color()));
+    assert!(label.style.add_modifier.contains(Modifier::BOLD));
+    assert_eq!(lines[0].spans[2].style.fg, Some(tool_dim_color()));
+    // It is at work, so its bullet blinks like a running call's.
+    let bullet = |app: &App| strip(app, 60)[0].spans[0].clone();
+    let lit = bullet(&app);
+    app.set_pulse(TOOL_PULSE_PERIOD / 2);
+    assert_ne!(bullet(&app), lit);
+    // Let go, it is gone, and so is the room it took.
+    app.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(strip(&app, 60).is_empty());
+    assert_eq!(preview_rows(&app, 60), 0);
+}
+
+#[test]
+fn a_narrow_row_gives_up_the_key_before_it_is_cut() {
+    let app = changing_directory(CD_HEAD_START);
+    for width in 1..=60 {
+        let lines = strip(&app, width);
+        assert_eq!(lines.len(), 1, "{width}");
+        let row = plain(&lines[0]);
+        assert!(cols(&row) <= usize::from(width.max(3)), "{width}: {row}");
+    }
+    let row = |width| plain(&strip(&app, width)[0]);
+    assert!(row(40).ends_with("(esc to interrupt)"));
+    assert_eq!(row(39), "● Changing directory…");
+    assert_eq!(row(20), "● Changing director…");
+}
+
+#[test]
+fn a_finished_agents_session_view_shows_the_row_too() {
+    // `/cd` works there, and the main strip's rows are not that view's.
+    let mut app = changing_directory(CD_HEAD_START);
+    app.start_agent_group(true, &[spec("a1", "Audit", true)]);
+    app.apply_agent_event("a1", &crate::stream::StreamEvent::StreamDone);
+    app.open_agent_view("a1");
+    assert_eq!(
+        plain(&strip(&app, 60)[0]),
+        "● Changing directory… (esc to interrupt)"
     );
 }

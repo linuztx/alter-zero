@@ -1,15 +1,18 @@
 //! `/cd` at the boundary (`docs/sessions/cd.md`): the directories listed under
 //! the path while it is typed, the path resolved and checked, then the move,
 //! which ends this session and starts the next one there as a `/worktree`
-//! switch does ([`switch`](super::switch)).
+//! switch does ([`switch`](super::switch)). Both ask the disk on a thread of
+//! their own ([`ask`]): one that is slow to answer holds up neither a key nor
+//! a frame.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use alter_zero::app::{ToastKind, moved_notice};
+use alter_zero::app::{CD_HEAD_START, ToastKind, moved_notice};
 use alter_zero::cd::{self, Origins};
 use alter_zero::file_search::sibling_order;
 use alter_zero::{session, ui};
@@ -24,10 +27,17 @@ use super::{Session, host};
 /// has more.
 const FOLDER_CAP: usize = 10_000;
 
-/// A folder being read for the band under `/cd`, on a thread of its own: one
-/// on a disk that is slow to answer holds up neither the loop nor the `@`
-/// picker. The channel goes with the read, so a folder the path has left has
-/// nowhere to answer.
+/// Have `work` answered by a thread of its own. The channel goes with whoever
+/// asked, so an answer nobody waits for any more has nowhere to go.
+fn ask<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> UnboundedReceiver<T> {
+    let (tx, answer) = tokio::sync::mpsc::unbounded_channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(work());
+    });
+    answer
+}
+
+/// A folder being read for the band under `/cd` ([`ask`]).
 pub(crate) struct FolderRead {
     /// The folder as it is typed.
     folder: String,
@@ -40,6 +50,25 @@ pub(crate) struct Directories {
     names: Vec<String>,
     /// The folder holds more.
     truncated: bool,
+}
+
+/// The directory a `/cd` names being looked at ([`ask`]).
+pub(crate) struct DirectoryCheck {
+    since: Instant,
+    pub(super) answer: UnboundedReceiver<Reached>,
+}
+
+/// What a look at the directory answers: where the session goes, `None` when
+/// it is there already, or why it can't.
+pub(crate) type Reached = Result<Option<Place>, String>;
+
+impl DirectoryCheck {
+    /// When the next key is taken, while the check still has its head start
+    /// over it ([`CD_HEAD_START`]).
+    fn keys_from(&self, now: Instant) -> Option<Instant> {
+        let from = self.since + CD_HEAD_START;
+        (now < from).then_some(from)
+    }
 }
 
 impl Session<'_> {
@@ -57,11 +86,10 @@ impl Session<'_> {
             } else {
                 cd::targets(&folder, self.origins(home.as_deref())).unwrap_or_default()
             };
-            let (tx, answer) = tokio::sync::mpsc::unbounded_channel();
-            std::thread::spawn(move || {
-                let _ = tx.send(directories_in(&paths, FOLDER_CAP));
-            });
-            FolderRead { folder, answer }
+            FolderRead {
+                folder,
+                answer: ask(move || directories_in(&paths, FOLDER_CAP)),
+            }
         });
     }
 
@@ -84,37 +112,92 @@ impl Session<'_> {
     }
 
     /// [`Action::ChangeDirectory`](alter_zero::app::Action::ChangeDirectory):
-    /// move to the directory `typed` names, with the conversation once
-    /// something was said in it. One the session can't run in is a toast,
-    /// and the command stays in the box.
-    pub(crate) fn change_directory(&mut self, typed: &str) -> Flow {
+    /// look whether the session can run in the directory `typed` names, in
+    /// the place of any look still under way. The command stays in the box
+    /// until it can.
+    pub(crate) fn change_directory(&mut self, typed: &str) {
         let home = host::home_dir();
-        let named = cd::targets(typed, self.origins(home.as_deref()))
-            .map_err(str::to_string)
-            .and_then(|paths| enter(&paths, home.as_deref()));
-        let dir = match named {
-            Ok(dir) => dir,
+        let paths = match cd::targets(typed, self.origins(home.as_deref())) {
+            Ok(paths) => paths,
+            Err(why) => return self.refuse_cd(why),
+        };
+        let (here, previous) = (self.place(), self.previous.clone());
+        self.cd_check = Some(DirectoryCheck {
+            since: Instant::now(),
+            answer: ask(move || reach(&paths, home.as_deref(), &here, previous.as_ref())),
+        });
+        self.app.begin_cd();
+    }
+
+    /// When the next key is taken: at once, but for one typed right behind a
+    /// `/cd`. It is for wherever that leads, so it waits for the directory to
+    /// answer, as long as the look has its head start.
+    pub(crate) fn keys_from(&self) -> Option<Instant> {
+        self.cd_check.as_ref()?.keys_from(Instant::now())
+    }
+
+    /// How long the directory has been looked at, for the strip.
+    pub(crate) fn cd_elapsed(&self) -> Option<Duration> {
+        self.cd_check.as_ref().map(|check| check.since.elapsed())
+    }
+
+    /// The directory answered: move there, with the conversation once
+    /// something was said in it, unless the command has been let go of
+    /// ([`App::cd_stands`](alter_zero::app::App::cd_stands)) or something has
+    /// started since that a move would cut short.
+    pub(crate) fn on_cd_reached(&mut self, reached: Reached) -> Flow {
+        self.cd_check = None;
+        if !self.app.cd_stands() {
+            return Flow::Continue;
+        }
+        self.frame.schedule_frame();
+        if let Some(refusal) = self.app.cd_refusal() {
+            self.app.drop_cd();
+            self.toast(refusal, ToastKind::Info);
+            return Flow::Continue;
+        }
+        let place = match reached {
+            Ok(place) => place,
             Err(why) => {
-                self.toast(format!("Can't change directory: {why}"), ToastKind::Error);
+                self.refuse_cd(&why);
                 return Flow::Continue;
             }
         };
         self.app.settle_cd();
-        if same_dir(&dir, &self.cwd) {
+        let Some(place) = place else {
             self.toast(format!("Already in {}", self.cwd_display), ToastKind::Info);
             return Flow::Continue;
-        }
+        };
         self.next_session = Some(NextSession {
-            notice: moved_notice(&self.cwd, &dir, "."),
+            notice: moved_notice(&self.cwd, &place.dir, "."),
             opening: if session::preview_of(&self.app.history).is_some() {
                 Opening::Carry
             } else {
                 Opening::New
             },
-            place: Place::reached(dir, &self.place(), self.previous.as_ref()),
+            place,
         });
         Flow::Quit
     }
+
+    /// Say why the session stays where it is. The command is in the box still,
+    /// to be corrected.
+    fn refuse_cd(&mut self, why: &str) {
+        self.app.drop_cd();
+        self.toast(format!("Can't change directory: {why}"), ToastKind::Error);
+    }
+}
+
+/// Where the first of `paths` a session can run in takes one that works in
+/// `here` and was in `previous` before.
+fn reach(
+    paths: &[PathBuf],
+    home: Option<&Path>,
+    here: &Place,
+    previous: Option<&Place>,
+) -> Reached {
+    let dir = enter(paths, home)?;
+    Ok((!same_dir(&dir, &here.dir)).then(|| Place::reached(dir, here, previous)))
 }
 
 /// The directories in the first of `paths` that can be read, links to one
@@ -209,6 +292,43 @@ mod tests {
             std::os::unix::fs::symlink(&site, top.join("link")).expect("a link");
             assert_eq!(enter(&[top.join("link/src/..")], None), Ok(site));
         }
+    }
+
+    #[test]
+    fn a_path_leads_somewhere_else_or_to_where_the_session_is() {
+        let root = tempfile::tempdir().expect("a directory");
+        let top = fs::canonicalize(root.path()).expect("resolved");
+        let src = top.join("src");
+        fs::create_dir(&src).expect("a directory");
+        let own = |dir: &Path| Place {
+            dir: dir.to_path_buf(),
+            started_in: dir.to_path_buf(),
+        };
+        let here = own(&top);
+        let to = |path: PathBuf| reach(&[path], None, &here, None);
+        assert_eq!(to(src.clone()), Ok(Some(own(&src))));
+        assert_eq!(to(src.join("..")), Ok(None));
+        assert!(to(top.join("nope")).is_err());
+    }
+
+    #[test]
+    fn a_disk_slow_to_answer_is_asked_off_the_loop() {
+        let (disk, slow) = std::sync::mpsc::channel();
+        let mut answer = ask(move || slow.recv());
+        assert!(answer.try_recv().is_err(), "whoever asked goes on");
+        disk.send("there").expect("it is still being asked");
+        assert_eq!(answer.blocking_recv(), Some(Ok("there")));
+    }
+
+    #[test]
+    fn a_key_waits_for_a_directorys_answer_only_so_long() {
+        let check = DirectoryCheck {
+            since: Instant::now(),
+            answer: ask(|| Ok(None)),
+        };
+        let from = check.since + CD_HEAD_START;
+        assert_eq!(check.keys_from(check.since), Some(from));
+        assert_eq!(check.keys_from(from), None, "then it goes first again");
     }
 
     #[test]

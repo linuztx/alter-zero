@@ -70,7 +70,9 @@ Priority order, mirroring codex's "popup wins" rule:
    (new variant).
 3. `Esc` while a recap the user asked for is being written
    (`App::recapping()`) → that recap is let go of, with nothing recorded and
-   nothing said (`docs/slash-commands/recap.md`).
+   nothing said (`docs/slash-commands/recap.md`). A `/cd` whose directory is
+   being looked at (`App::cd_stands()`) is let go of the same way, and stays in
+   the box (`docs/sessions/cd.md`).
 4. `Esc` otherwise → `Action::Quit` (unchanged).
 
 Esc inside the Ctrl+O overlay still just returns to the chat (the overlay is

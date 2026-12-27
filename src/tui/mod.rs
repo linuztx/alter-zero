@@ -541,6 +541,9 @@ pub(crate) struct Session<'t> {
     /// The folder being read for the directories under a `/cd`, if any
     /// (`docs/sessions/cd.md`).
     folder_read: Option<cd::FolderRead>,
+    /// The directory a `/cd` names being looked at, if one is
+    /// (`docs/sessions/cd.md`).
+    cd_check: Option<cd::DirectoryCheck>,
     /// The wait for a recap nobody asked for, which the event loop sleeps on
     /// while it runs.
     recap_timer: alter_zero::recap::AwayTimer,

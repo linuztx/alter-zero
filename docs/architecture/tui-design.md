@@ -419,10 +419,10 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   peek `FILE_PEEK_LINES`. Never fold `!` or grow a cell on settlement.
 - **Live cells settle into facts**. With **Verbose output** off, the timer
   and **Hide thinking**'s block wait 150 ms. `● Thinking…` becomes dim,
-  bullet-less `Thought for 1m 5s · 1.5k tokens`, `● Reading 2 files…` becomes
-  `Read 2 files (ctrl+o to expand)`, an MCP prompt's `● Loading prompt from
-  Notes…` becomes `Loaded prompt · 12 lines`, and `● Recapping…` the recap.
-  A turn ends on `✻ Hatched for 12s · 11:14 PM`
+  bullet-less `Thought for 5s · 1.5k tokens`, `● Reading 2 files…` becomes
+  `Read 2 files`, an MCP prompt's `● Loading prompt from Notes…` becomes
+  `Loaded prompt · 12 lines`, and `● Recapping…` the recap. A slow `/cd`
+  has one: `CD_LIVE`. A turn ends on `✻ Hatched for 12s · 11:14 PM`
   (`docs/rendering/thinking-stream.md`, `docs/tools/tool-groups.md`).
 - **A resolution is said where it happened**: a red `⎿ User rejected write to
   hello.py`; a dim `⎿` note for an allow the user didn't give; a hook's block

@@ -15,7 +15,8 @@
 #      is that directory's own, so is its stricter permission mode, a `!`
 #      command runs there, and the /cd is in the input history;
 #   5. `/cd -` goes back, to the project's setting but not to its looser mode,
-#      and `/cd .` goes nowhere;
+#      with what was typed right behind it in the box there, and `/cd .` goes
+#      nowhere;
 #   6. a quit: the exit hint starts with -C, since the shell is still where
 #      the app was launched;
 #   7. before anything was said, a bare /cd from the palette goes home with a
@@ -141,11 +142,13 @@ cd_site_retry="$(cd_setting)"
 submit "$S214" "!pwd"
 wait_for 5 "$S214" -F "⎿  $CD_SITE" || fail "a ! command does not run in the new directory"
 
-# 5. And back.
-submit "$S214" "/cd -"
+# 5. And back, the next message typed ahead of the move.
+keys "$S214" "/cd -" Enter "typed ahead"
 cd_back="$(cd_in "~/app/src")" || fail "/cd - never went back"
+cd_ahead="$(wait_pane 5 "$S214" -E "^❯ typed ahead *$")" || fail "what was typed right behind /cd did not go along"
 note "back again"
-printf '%s\n' "$cd_back"
+printf '%s\n' "$cd_ahead"
+keys "$S214" C-u
 cd_recorded "the conversation back in src/"
 cd_returned="$CD_FILE"
 cd_back_retry="$(cd_setting)"

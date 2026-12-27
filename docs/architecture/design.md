@@ -941,9 +941,11 @@ release before replacing the running copy and its short name in place
   read against the session's directory, with `~`, `-` for the directory left
   before, and quotes or escapes a dropped folder arrives in; a bare `/cd` goes
   home. The directories it can go on to are listed in the palette's band as it
-  is typed, each folder read on a thread of its own. The command stays in the
-  box until the loop has found the directory and can enter it, so a path that
-  fails is there to correct. A conversation comes along as a fork with the same
+  is typed. Each folder is read, and the directory sent is looked at, on a
+  thread of its own, so a share whose server is gone holds nothing up. The
+  command stays in the box until that directory is found and can be entered: a
+  path that fails is there to correct, and an edit or Esc calls off a move that
+  is slow to come. A conversation comes along as a fork with the same
   `[system]` note, and nothing said yet opens a new one. Within the repository
   per-directory state keeps its key; outside it the new directory's own
   applies, and the permission mode of a conversation brought there is never
@@ -1556,12 +1558,14 @@ channel, **draw ticks** come from the frame scheduler, the **`@` file-search
 worker** answers on a fourth channel (`docs/input/file-search.md`), and each Ctrl+V
 **image-paste worker** delivers its saved file on a fifth
 (`docs/input/image-paste.md`) — and, since, a dozen more workers each on a channel
-of its own, and one timer: the wait before a recap nobody asked for, armed
-only while one is wanted (`docs/slash-commands/recap.md`). Input is polled first
-and the draw tick second, so a key and the frame that shows it wait behind
-nothing; the other sources are chosen at random among themselves, so none of
-them can starve another (`docs/performance/input-latency.md`). The
-async-rewrite design lives in `docs/architecture/async-rewrite.md`.
+of its own, and two timers, each armed only while it is wanted: the wait before
+a recap nobody asked for (`docs/slash-commands/recap.md`), and the 400 ms at most
+that a key typed right behind a `/cd` waits for the directory to answer
+(`docs/sessions/cd.md`). Any other key, and the frame that shows it, waits
+behind nothing: input is polled first and the draw tick second. The other
+sources are chosen at random among themselves, so none of them can starve
+another (`docs/performance/input-latency.md`). The async-rewrite design lives in
+`docs/architecture/async-rewrite.md`.
 
 The `EventStream` is the **sole** stdin reader, created *after* `InlineViewport::init`
 has queried the cursor position over stdin once, synchronously — and any other

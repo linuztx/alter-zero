@@ -38,6 +38,7 @@ use alter_zero::app::{
     ShellEnd,
     CD_BACKGROUND_NOTICE,
     CD_BUSY_NOTICE,
+    CD_HEAD_START,
     CommandEffect,
     CommandMenu,
     Compaction,

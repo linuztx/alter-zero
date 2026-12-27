@@ -356,6 +356,8 @@ impl App {
     /// spinner, the elapsed counter, the pulsing tool bullet, a background
     /// shell's ticking runtime, the agent roster's counters and linger sweep,
     /// the bullet of a recap being written (`docs/slash-commands/recap.md`),
+    /// the row of a `/cd` whose directory is slow to answer
+    /// (`docs/sessions/cd.md`),
     /// the `/model` picker's `updated 2h ago` (`docs/llm/model-cache.md`) —
     /// and the `/spinner` picker's live page, whose every row and preview
     /// turn at the status cadence with no turn running (`docs/screen/spinner.md`).
@@ -372,6 +374,7 @@ impl App {
         !self.view.is_overlay()
             && (self.turn_active()
                 || self.recapping()
+                || self.cd_stands()
                 || self.background_view.is_some()
                 || self.spinner_picker.is_some()
                 || self.model_picker.is_some()

@@ -51,6 +51,7 @@ fn blinking_cells(app: &App) -> u64 {
     }
     let mut hasher = DefaultHasher::new();
     app.agent_view.hash(&mut hasher);
+    app.cd_is_slow().hash(&mut hasher);
     if let Some(run) = app.viewed_agent() {
         run.history.len().hash(&mut hasher);
         running(&run.tool_queue).hash(&mut hasher);

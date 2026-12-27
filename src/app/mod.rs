@@ -93,7 +93,7 @@ pub use self::background::{
 };
 pub use self::backtrack::{Backtrack, CHECKPOINT_RESTORED_NOTICE, CHECKPOINT_REWOUND_NOTICE};
 pub(crate) use self::cd::CdRows;
-pub use self::cd::{CD_BACKGROUND_NOTICE, CD_BUSY_NOTICE};
+pub use self::cd::{CD_BACKGROUND_NOTICE, CD_BUSY_NOTICE, CD_HEAD_START};
 pub(crate) use self::commands::starts_by_name;
 pub use self::commands::{
     COMMANDS, COMPACT_BUSY_NOTICE, COMPACT_EMPTY_NOTICE, COPY_EMPTY_NOTICE, COPY_OK_NOTICE,
@@ -602,6 +602,8 @@ pub struct App {
     /// The directories listed under a `/cd` being typed; `None` for any other
     /// draft. See `docs/sessions/cd.md`.
     cd_band: Option<cd::CdBand>,
+    /// The `/cd` sent whose directory the loop is looking at.
+    cd_sent: Option<cd::CdSent>,
     /// The prompts the session's MCP servers offer, each a slash command
     /// ([`set_mcp_prompts`](Self::set_mcp_prompts),
     /// `docs/extensions/mcp-prompts.md`).

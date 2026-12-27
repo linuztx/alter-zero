@@ -235,6 +235,9 @@ A name with spaces needs no quotes, as in `/cd ~/My Project`. As you type, the
 directories the path can go on to are listed under the box. **Tab** writes in
 the first one, or pick another with **↑/↓** and press **Enter** to go there.
 
+A network drive can take a while to answer. *Changing directory…* shows until
+it does, and **Esc** calls the move off.
+
 The screen is redrawn with the new directory in the banner, and a note tells
 the agent where it is now and where it was. The original conversation stays
 saved where it was, and `/resume` there brings it back. Before you've sent

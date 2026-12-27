@@ -2,7 +2,8 @@
 //! the directories listed under its path, when it has to wait, and the path
 //! it hands the loop. Whether the session can go there is the loop's to find
 //! out ([`Action::ChangeDirectory`]), so the draft holds the command until
-//! [`App::settle_cd`] takes it.
+//! [`App::settle_cd`] takes it, and the answer counts only while the command
+//! stands ([`App::cd_stands`]).
 
 use super::*;
 use crate::cd;
@@ -15,6 +16,22 @@ pub const CD_BUSY_NOTICE: &str = "/cd is disabled while a task is in progress";
 /// they run in this directory, and a move would have to kill them.
 pub const CD_BACKGROUND_NOTICE: &str =
     "/cd is disabled while background shells or agents are running";
+
+/// How long a `/cd`'s directory is looked at before the strip says so, and
+/// before the next key is taken: a healthy disk answers in about a
+/// millisecond, so a row would only flash, and what is typed right behind the
+/// command is for wherever it leads.
+pub const CD_HEAD_START: Duration = PLUGINS_JOB_DELAY;
+
+/// A command sent, while the loop looks at the directory it names
+/// (`docs/sessions/cd.md` *The directory is looked at off the loop*).
+#[derive(Debug, Clone)]
+pub(super) struct CdSent {
+    /// The draft as it was sent.
+    draft: String,
+    /// How long the loop has looked, as of the last draw.
+    elapsed: Duration,
+}
 
 /// The directories listed under `/cd`'s path (`docs/sessions/cd.md` *The
 /// directories under the path*).
@@ -53,8 +70,9 @@ impl App {
     }
 
     /// Keep the band in step with an edit, which brings back one that was put
-    /// away and lets go of the row picked.
+    /// away and lets go of the row picked, and of the command sent.
     pub(super) fn refresh_cd_band(&mut self) {
+        self.cd_sent = None;
         let Some(path) = self.cd_path() else {
             self.cd_band = None;
             return;
@@ -183,9 +201,11 @@ impl App {
         !self.shell_mode && cd::argument(self.input.text()).is_some()
     }
 
-    fn cd_refusal(&self) -> Option<Action> {
+    /// Why `/cd` can't run now, as its toast: `/worktree`'s rule. Asked again
+    /// once the directory has answered.
+    #[must_use]
+    pub fn cd_refusal(&self) -> Option<&'static str> {
         self.move_refusal(CD_BUSY_NOTICE, CD_BACKGROUND_NOTICE)
-            .map(|notice| Action::Toast(notice.to_string()))
     }
 
     /// Enter or Tab on the palette's row. Enter on the name typed in full
@@ -203,15 +223,19 @@ impl App {
     }
 
     /// Enter on the command: the path as it was typed, a paste its own text.
+    /// One whose directory is being looked at already is not sent twice.
     pub(super) fn run_cd_command(&mut self) -> Action {
         self.file_search = None;
         self.skill_picker = None;
         if let Some(refusal) = self.cd_refusal() {
-            return refusal;
+            return Action::Toast(refusal.to_string());
         }
         // The row ↑/↓ moved to is where it goes, and the box says so.
         if self.cd_rows().is_some_and(|rows| rows.picked.is_some()) {
             self.complete_cd_path();
+        }
+        if self.cd_stands() {
+            return Action::None;
         }
         let typed = cd::argument(self.input.text()).unwrap_or_default();
         let typed = crate::paste::expand_pastes(typed, &self.pasted);
@@ -226,7 +250,65 @@ impl App {
         if self.complete_cd_path() {
             return Action::None;
         }
-        self.cd_refusal().unwrap_or(Action::None)
+        self.cd_refusal()
+            .map_or(Action::None, |refusal| Action::Toast(refusal.to_string()))
+    }
+
+    /// The loop is looking at the directory the command names.
+    pub fn begin_cd(&mut self) {
+        self.cd_sent = Some(CdSent {
+            draft: self.input.text().to_string(),
+            elapsed: Duration::ZERO,
+        });
+    }
+
+    /// Whether the command sent still stands: the box holds it as it was
+    /// sent. An edit lets go of it, as Esc does ([`drop_cd`](Self::drop_cd)),
+    /// and the answer to one let go of is dropped.
+    #[must_use]
+    pub fn cd_stands(&self) -> bool {
+        self.standing_cd().is_some()
+    }
+
+    fn standing_cd(&self) -> Option<&CdSent> {
+        self.cd_sent
+            .as_ref()
+            .filter(|sent| sent.draft == self.input.text())
+    }
+
+    /// Whether an answer can be acted on now. Under a full-screen view, or
+    /// while Ctrl+R has the box, it waits for the return.
+    #[must_use]
+    pub fn cd_can_land(&self) -> bool {
+        !self.view.is_overlay() && self.history_search.is_none()
+    }
+
+    /// Let go of the command sent, which stays in the box: Esc, or an answer
+    /// that the session can't go there.
+    pub fn drop_cd(&mut self) {
+        self.cd_sent = None;
+    }
+
+    /// Inject how long the directory has been looked at, before a draw (the
+    /// [`set_status_times`](Self::set_status_times) pattern).
+    pub fn set_cd_elapsed(&mut self, elapsed: Duration) {
+        if let Some(sent) = &mut self.cd_sent {
+            sent.elapsed = elapsed;
+        }
+    }
+
+    /// Whether the directory is slow enough to answer for the strip to say so
+    /// ([`CD_HEAD_START`]).
+    pub(crate) fn cd_is_slow(&self) -> bool {
+        self.standing_cd()
+            .is_some_and(|sent| sent.elapsed >= CD_HEAD_START)
+    }
+
+    /// How long until it is, should the answer not come first.
+    pub(crate) fn cd_row_in(&self) -> Option<Duration> {
+        CD_HEAD_START
+            .checked_sub(self.standing_cd()?.elapsed)
+            .filter(|wait| !wait.is_zero())
     }
 
     /// The command did its work: it leaves the draft, for the input history
@@ -235,6 +317,7 @@ impl App {
     pub fn settle_cd(&mut self) {
         let (command, _) = self.take_draft();
         self.cd_band = None;
+        self.cd_sent = None;
         let command = command.trim_end();
         if cd::argument(command).is_some_and(|typed| !typed.is_empty()) {
             self.input_history.record(command);
