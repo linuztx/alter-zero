@@ -158,6 +158,11 @@ release heading when a version is cut.
   it doesn't know with nothing in particular was spoken to in the newest
   revision of MCP, and its calls could fail.
 
+- **MCP tools load the first time.** Some models put a dot in a tool's name as
+  they load it, as in `mcp__github__.create_issue`. The search answered
+  `No matching tools`, and the agent had to search again. It is now told how
+  the name is written, and a name with the dot loads its tool too.
+
 - **MCP tools that could never run are no longer offered.** Servers of the
   2025-11-25 protocol can have tools that only run as an experimental kind of
   job, since withdrawn. The agent was offered them, and every call failed. The

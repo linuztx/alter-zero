@@ -99,7 +99,8 @@ line per group: `builtin` first, then each server in name order.
 The following tools are deferred: their schemas are not loaded. Call
 toolsearch with "select:<name>[,<name>…]" or keywords to load one before
 calling it. A loaded tool stays loaded in later turns. An MCP tool's full
-name is its line's prefix, then its name.
+name is its line's prefix, then its name, with no "." between:
+mcp__server__tool.
 
 builtin: agentkill, agentlist, agentoutput, agentsend, bashkill, bashlist, …
 mcp__github__: add_issue_comment, create_issue, create_pull_request, …
@@ -117,6 +118,14 @@ mcp__linear__: create_issue, list_issues, update_issue, …
   18 of 24 and then 5. Every name spelled in full costs twice the tokens and
   had the model load one tool at a time: 33 of 40 third turns searched,
   against 4 (*Loaded once* has the sessions).
+- **No dot.** A GPT model wrote `select:mcp__everything__.echo` each time it
+  loaded a tool, found nothing and searched again without the dot. Most
+  likely it took the prefix for a namespace: that is how codex gives such a
+  model a server's tools, `create_event` in `mcp__calendar`. So the header
+  rules the dot out and shows a whole name, and a name written with one is
+  read without it, in a `select:` and in a `toolcall`
+  (`tool_search::undotted`). No tool's name holds a `.`, so nothing else can
+  be meant.
 - **Size.** About 4 tokens a name, and 5 a server for its prefix: 133 MCP
   tools of two servers list in about 650 tokens.
 - **Budget.** The listing gets the smaller of 4,000 tokens and 5% of the
@@ -282,6 +291,9 @@ What each part did, in 48 sessions an arm:
   call (*Permissions, hooks and the record*).
 - **Stringified arguments.** Models often send `arguments` as a JSON string
   when it holds nested objects, so a string is parsed first.
+- **The tool's own name.** A dot after the server's prefix is dropped
+  (*The listing*), so the gate, the cell and the wrapper sent back all have
+  the name the tool goes by.
 
 ### A deferred tool called before it was loaded
 
@@ -802,6 +814,8 @@ unless what they are built from does, and what is new goes at the frontier.
   - the split for each wire and each setting;
   - the unwrap's repair of stringified arguments, and the wrappers it
     refuses;
+  - a dot after a server's prefix read as nothing, in a `select:` and in a
+    `toolcall`;
   - a `toolcall` hooked, gated and run as the call it wraps, and the
     wrapper it goes back in (`llm::agent`'s tests);
   - a call `precheck` answers neither hooked, gated nor run, the one beside
@@ -906,7 +920,8 @@ unless what they are built from does, and what is new goes at the frontier.
   - `additional_tools`;
   - namespaces;
   - `gpt-5.4` and later.
-- `openai/codex`: `tool_search` over deferred MCP tools, ranked by BM25.
+- `openai/codex`: `tool_search` over deferred MCP tools, ranked by BM25, each
+  server's declared in a namespace (`mcp__calendar`, holding `create_event`).
 - `nousresearch/hermes-agent`:
   - `tool_search`, `tool_describe` and `tool_call`;
   - the listing budget;
