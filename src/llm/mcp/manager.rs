@@ -1400,6 +1400,9 @@ impl McpManager {
                 kept_client: server.kept_client.clone(),
                 prompts: server.offers.prompts.clone(),
                 prompts_error: server.offers.error(Catalog::Prompts).map(str::to_string),
+                resources: Arc::clone(&server.offers.resources),
+                templates: Arc::clone(&server.offers.templates),
+                resources_error: server.offers.error(Catalog::Resources).map(str::to_string),
             })
             .collect()
     }

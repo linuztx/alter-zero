@@ -16,6 +16,8 @@
 //! - `prompts`  — `prompts/list` and `prompts/get`, the slash command each
 //!   prompt becomes and the arguments typed after it
 //!   (`docs/extensions/mcp-prompts.md`).
+//! - `resources` — what `resources/list` and `resources/templates/list` say a
+//!   server has to read.
 //! - `headers`  — the streamable-HTTP header value encoding and the
 //!   `x-mcp-header` parameter mirror.
 //! - `sse`      — the Server-Sent-Events parser.
@@ -28,6 +30,7 @@ mod instructions;
 mod names;
 mod prompts;
 mod protocol;
+mod resources;
 mod sse;
 mod status;
 
@@ -59,13 +62,16 @@ pub use self::prompts::{
 pub use self::protocol::{
     CallOutcome, ExcludedTool, FOLDED_SCHEMA_NOTE, Incoming, InputRequired,
     LEGACY_PROTOCOL_VERSION, MAX_TOOL_DESCRIPTION_CHARS, McpToolInfo, PROMPTS_LIST_CHANGED,
-    PROTOCOL_VERSION, RpcError, SUPPORTED_VERSIONS, ServerIdentity, TOOLS_LIST_CHANGED, body_line,
-    call_params, call_params_retrying, choose_version, discover_params, initialize_params,
-    initialize_params_for, input_required, input_schema_problem, is_modern_error, list_params,
-    listen_params, model_input_schema, notification, notification_method, parse_call_result,
-    parse_discover, parse_incoming, parse_initialize, parse_tools_page, request, request_meta,
-    result_type_problem, server_request, server_request_answer, unsupported_versions, user_agent,
-    with_meta,
+    PROTOCOL_VERSION, RESOURCES_LIST_CHANGED, RpcError, SUPPORTED_VERSIONS, ServerIdentity,
+    TOOLS_LIST_CHANGED, body_line, byte_size, call_params, call_params_retrying, choose_version,
+    discover_params, initialize_params, initialize_params_for, input_required,
+    input_schema_problem, is_modern_error, list_params, listen_params, model_input_schema,
+    notification, notification_method, parse_call_result, parse_discover, parse_incoming,
+    parse_initialize, parse_tools_page, request, request_meta, result_type_problem, server_request,
+    server_request_answer, unsupported_versions, user_agent, with_meta,
+};
+pub use self::resources::{
+    McpResourceInfo, McpResourceTemplate, parse_resources_page, parse_templates_page,
 };
 pub use self::sse::{EventTooLarge, SseEvent, SseParser};
 pub use self::status::{

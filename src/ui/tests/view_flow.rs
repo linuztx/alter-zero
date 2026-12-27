@@ -2,7 +2,7 @@
 //! scrollback, and the signature the boundary tracks (`docs/architecture/view-flow.md`).
 
 use super::*;
-use crate::app::McpPage;
+use crate::app::{McpOffer, McpPage};
 use crate::mcp::{McpServerConfig, McpServerSnapshot, McpServerStatus, McpToolInfo};
 use crate::permission::{PermissionKind, PermissionRequest};
 use crate::ui::{mcp_view_lines, view_flow, view_flow_signature};
@@ -31,13 +31,16 @@ fn tall_mcp_app() -> App {
         kept_client: None,
         prompts: Vec::new(),
         prompts_error: None,
+        resources: [].into(),
+        templates: [].into(),
+        resources_error: None,
         tools: vec![McpToolInfo {
             name: "ask_question".to_string(),
             description: "describe ".repeat(300),
             input_schema: serde_json::json!({"type": "object"}),
         }],
     }]);
-    app.mcp_menu.as_mut().unwrap().page = McpPage::Tool { tool: 0 };
+    app.mcp_menu.as_mut().unwrap().page = McpPage::Detail(McpOffer::Tools, 0);
     app
 }
 
@@ -65,6 +68,9 @@ fn tall_mcp_server_app(first_arg: &str) -> App {
         kept_client: None,
         prompts: Vec::new(),
         prompts_error: None,
+        resources: [].into(),
+        templates: [].into(),
+        resources_error: None,
         tools: Vec::new(),
     }]);
     app.mcp_menu.as_mut().unwrap().page = McpPage::Server;

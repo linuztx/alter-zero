@@ -21,11 +21,11 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::mcp::{
-    ExcludedTool, LEGACY_PROTOCOL_VERSION, McpPromptInfo, McpServerConfig, McpToolInfo,
-    PROTOCOL_VERSION, ParamHeader, ServerIdentity, choose_version, discover_params,
-    initialize_params_for, input_schema_problem, is_modern_error, list_params, param_headers,
-    parse_discover, parse_initialize, parse_prompts_page, parse_tools_page, result_type_problem,
-    unsupported_versions,
+    ExcludedTool, LEGACY_PROTOCOL_VERSION, McpPromptInfo, McpResourceInfo, McpResourceTemplate,
+    McpServerConfig, McpToolInfo, PROTOCOL_VERSION, ParamHeader, ServerIdentity, choose_version,
+    discover_params, initialize_params_for, input_schema_problem, is_modern_error, list_params,
+    param_headers, parse_discover, parse_initialize, parse_prompts_page, parse_resources_page,
+    parse_templates_page, parse_tools_page, result_type_problem, unsupported_versions,
 };
 use crate::stream::CancelToken;
 
@@ -368,8 +368,8 @@ fn legacy_handshake(
 /// The `tools/list` drain over a settled transport — both eras end here. A
 /// server whose capabilities name no `tools` (one serving only resources or
 /// prompts) has nothing to list, so it isn't asked: it connects with none.
-/// Its prompts are not the connect's business: [`list_prompts`] asks for them
-/// once the tools are in use.
+/// What else it offers is not the connect's business: [`list_prompts`] and
+/// its siblings ask for it once the tools are in use.
 fn finish(
     transport: Transport,
     identity: ServerIdentity,
@@ -433,9 +433,39 @@ pub fn list_prompts(
     )
 }
 
+/// List a settled transport's resources and the templates of more — every
+/// page of both (`docs/extensions/mcp.md`). Asked like
+/// [`list_prompts`]. Templates that can't be read cost nothing but
+/// themselves.
+pub fn list_resources(
+    transport: &Transport,
+    until: Instant,
+    cancel: &CancelToken,
+) -> Result<(Vec<McpResourceInfo>, Vec<McpResourceTemplate>), ConnectError> {
+    let resources = drain(
+        transport,
+        "resources/list",
+        parse_resources_page,
+        |resource| &resource.uri,
+        until,
+        cancel,
+    )?;
+    let templates = drain(
+        transport,
+        "resources/templates/list",
+        parse_templates_page,
+        |template| &template.uri_template,
+        until,
+        cancel,
+    )
+    .unwrap_or_default();
+    Ok((resources, templates))
+}
+
 /// Read one of a server's lists to its end, page by page, each entry once by
 /// its name. A page that got no answer, or one that says try again, is asked
-/// for again ([`Transport::request_retrying`]).
+/// for again ([`Transport::request_retrying`]); a cursor the server no
+/// longer takes — the list changed under it — starts the reading over, once.
 fn drain<T>(
     transport: &Transport,
     method: &str,
@@ -451,6 +481,7 @@ fn drain<T>(
     // gave — not only the one just used — has started a cycle, and would
     // otherwise be paged through until `MAX_LIST_PAGES`.
     let mut sent: HashSet<String> = HashSet::new();
+    let mut restarted = false;
     for page_number in 0..MAX_LIST_PAGES {
         let page = match transport.request_retrying(
             method,
@@ -463,6 +494,16 @@ fn drain<T>(
             // method-not-found: it has none, and hasn't failed.
             Err(TransportError::Rpc(error)) if error.code == -32601 && page_number == 0 => {
                 break;
+            }
+            Err(TransportError::Rpc(error))
+                if error.code == -32602 && cursor.is_some() && !restarted =>
+            {
+                restarted = true;
+                entries.clear();
+                listed.clear();
+                sent.clear();
+                cursor = None;
+                continue;
             }
             Err(e) => return Err(ConnectError::from_transport(e)),
         };
@@ -692,9 +733,12 @@ pub(super) mod stdio_fixture {
 
 #[cfg(test)]
 mod tests {
+    use super::super::transport::fixture::{LONG, http_fixture, result_for, write_json};
     use super::*;
+    use serde_json::json;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// A canned streamable-HTTP MCP server on a real socket: answers each
     /// POST by matching the request's method. Returns its URL.
@@ -2294,6 +2338,116 @@ done
             }
             Err(other) => panic!("unexpected error: {other:?}"),
             Ok(_) => panic!("unexpectedly connected"),
+        }
+    }
+
+    /// A modern server that answers each request but the probe as `answer`
+    /// says: with a result, or the code it is refused with.
+    fn modern_server(
+        answer: impl Fn(&str, &Value) -> Result<Value, i64> + Send + Sync + 'static,
+    ) -> Connection {
+        let url = http_fixture(move |seen, stream| {
+            let answered = match seen.rpc_method() {
+                "server/discover" => Ok(json!({
+                    "supportedVersions": [PROTOCOL_VERSION],
+                    "capabilities": {"resources": {}},
+                })),
+                method => answer(method, &seen.body["params"]),
+            };
+            let body = match answered {
+                Ok(mut result) => {
+                    result["resultType"] = json!("complete");
+                    result_for(seen, result)
+                }
+                Err(code) => json!({
+                    "jsonrpc": "2.0",
+                    "id": seen.body["id"],
+                    "error": {"code": code, "message": "no"},
+                }),
+            };
+            write_json(stream, "200 OK", "", &body);
+        });
+        let config = McpServerConfig::Http {
+            url,
+            headers: Default::default(),
+            sse_fallback: false,
+            oauth: None,
+        };
+        connect(&config, None, None, LONG, &CancelToken::new()).expect("connect")
+    }
+
+    fn soon() -> Instant {
+        Instant::now() + LONG
+    }
+
+    /// Every page of what a server has to read, and the templates of more.
+    #[test]
+    fn resources_and_templates_are_listed() {
+        let resource = |name: &str| json!({"uri": format!("file:///{name}"), "name": name});
+        let connection = modern_server(move |method, params| {
+            let last = params["cursor"] == "B";
+            Ok(match method {
+                "resources/list" if last => json!({"resources": [resource("b")]}),
+                "resources/list" => json!({"resources": [resource("a")], "nextCursor": "B"}),
+                "resources/templates/list" => json!({
+                    "resourceTemplates": [{"uriTemplate": "file:///{x}", "name": "any"}],
+                }),
+                _ => return Err(-32601),
+            })
+        });
+        let cancel = CancelToken::new();
+        let (resources, templates) =
+            list_resources(&connection.transport, soon(), &cancel).expect("resources");
+        let uris: Vec<&str> = resources.iter().map(|r| r.uri.as_str()).collect();
+        assert_eq!(uris, ["file:///a", "file:///b"]);
+        assert_eq!(templates.len(), 1);
+        assert_eq!(templates[0].uri_template, "file:///{x}");
+    }
+
+    /// Templates that can't be read cost nothing but themselves, and a
+    /// server that has never heard of a list has none of it.
+    #[test]
+    fn a_list_a_server_does_not_do_is_empty() {
+        let connection = modern_server(|method, _| match method {
+            "resources/list" => Ok(json!({"resources": [{"uri": "file:///a", "name": "a"}]})),
+            "resources/templates/list" => Err(-32603),
+            _ => Err(-32601),
+        });
+        let cancel = CancelToken::new();
+        let (resources, templates) =
+            list_resources(&connection.transport, soon(), &cancel).expect("resources");
+        assert_eq!((resources.len(), templates.len()), (1, 0));
+        assert_eq!(
+            list_prompts(&connection.transport, soon(), &cancel),
+            Ok(Vec::new())
+        );
+    }
+
+    /// A list that changes while it is read takes the cursors it gave with
+    /// it: it is read from the start again — once, a server that never
+    /// takes its own being reported.
+    #[test]
+    fn a_stale_cursor_starts_the_reading_over() {
+        for (changes, expected) in [(1, Some(vec!["one", "two"])), (usize::MAX, None)] {
+            let refused = AtomicUsize::new(0);
+            let connection = modern_server(move |method, params| match method {
+                "prompts/list" if params["cursor"].is_null() => Ok(json!({
+                    "prompts": [{"name": "one"}],
+                    "nextCursor": format!("after {}", refused.load(Ordering::Relaxed)),
+                })),
+                "prompts/list" if refused.load(Ordering::Relaxed) < changes => {
+                    refused.fetch_add(1, Ordering::Relaxed);
+                    Err(-32602)
+                }
+                "prompts/list" => Ok(json!({"prompts": [{"name": "two"}]})),
+                _ => Err(-32601),
+            });
+            let prompts = list_prompts(&connection.transport, soon(), &CancelToken::new());
+            let names = prompts.as_ref().ok().map(|prompts| {
+                let names = prompts.iter().map(|prompt| prompt.name.as_str());
+                names.collect::<Vec<_>>()
+            });
+            assert_eq!(names, expected, "{prompts:?}");
         }
     }
 }

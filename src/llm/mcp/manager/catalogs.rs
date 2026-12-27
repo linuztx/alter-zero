@@ -1,6 +1,6 @@
 //! What a connected server offers, kept current (`docs/extensions/mcp.md`):
-//! its tools and its prompts, each a list it may change while it is
-//! connected — and the ear that hears it say so.
+//! its tools, its prompts and its resources, each a list it may change while
+//! it is connected — and the ear that hears it say so.
 
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
@@ -8,12 +8,12 @@ use std::time::Instant;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::mcp::{
-    ExcludedTool, McpPromptInfo, McpServerStatus, McpToolInfo, PROMPTS_LIST_CHANGED,
-    ServerIdentity, TOOLS_LIST_CHANGED,
+    ExcludedTool, McpPromptInfo, McpResourceInfo, McpResourceTemplate, McpServerStatus,
+    McpToolInfo, PROMPTS_LIST_CHANGED, RESOURCES_LIST_CHANGED, ServerIdentity, TOOLS_LIST_CHANGED,
 };
 use crate::stream::CancelToken;
 
-use super::super::client::{ConnectError, list_prompts, list_tools};
+use super::super::client::{ConnectError, list_prompts, list_resources, list_tools};
 use super::super::transport::{ServerEar, Transport};
 use super::{Inner, McpEvent, McpManager, ServerState};
 
@@ -22,18 +22,20 @@ use super::{Inner, McpEvent, McpManager, ServerState};
 pub(super) enum Catalog {
     Tools,
     Prompts,
+    Resources,
 }
 
 impl Catalog {
     /// Those read once a server is connected, its tools having come with
     /// the connect.
-    pub(super) const AFTER_CONNECT: [Self; 1] = [Self::Prompts];
+    pub(super) const AFTER_CONNECT: [Self; 2] = [Self::Prompts, Self::Resources];
 
     /// Does the server say it has such a list?
     fn offered_by(self, identity: &ServerIdentity) -> bool {
         match self {
             Self::Tools => true,
             Self::Prompts => identity.offers("prompts"),
+            Self::Resources => identity.offers("resources"),
         }
     }
 
@@ -49,6 +51,10 @@ impl Catalog {
                 Listing::Tools(tools, excluded)
             }
             Self::Prompts => Listing::Prompts(list_prompts(transport, until, cancel)?),
+            Self::Resources => {
+                let (resources, templates) = list_resources(transport, until, cancel)?;
+                Listing::Resources(resources, templates)
+            }
         })
     }
 }
@@ -57,15 +63,21 @@ impl Catalog {
 pub(super) enum Listing {
     Tools(Vec<McpToolInfo>, Vec<ExcludedTool>),
     Prompts(Vec<McpPromptInfo>),
+    Resources(Vec<McpResourceInfo>, Vec<McpResourceTemplate>),
 }
 
 /// What a live connection offers besides its tools — its facts, like them.
+/// The longer lists are shared, since every snapshot carries them.
 #[derive(Default)]
 pub(super) struct Offers {
     /// The prompts it offers the user as slash commands
     /// (`docs/extensions/mcp-prompts.md`).
     pub prompts: Vec<McpPromptInfo>,
-    lists: [ListState; 2],
+    /// What it has to read, and the templates of more
+    /// (`docs/extensions/mcp.md`).
+    pub resources: Arc<[McpResourceInfo]>,
+    pub templates: Arc<[McpResourceTemplate]>,
+    lists: [ListState; 3],
 }
 
 /// How the reading of one list stands.
@@ -120,6 +132,10 @@ impl ServerState {
                 self.excluded = excluded;
             }
             Ok(Listing::Prompts(prompts)) => self.offers.prompts = prompts,
+            Ok(Listing::Resources(resources, templates)) => {
+                self.offers.resources = resources.into();
+                self.offers.templates = templates.into();
+            }
             Err(error) => {
                 self.offers.list(catalog).error = Some(match error {
                     ConnectError::NeedsAuth(_) => "authentication required".to_string(),
@@ -229,12 +245,13 @@ impl ServerEar for Ear {
         match method {
             TOOLS_LIST_CHANGED => self.relist(&[Catalog::Tools]),
             PROMPTS_LIST_CHANGED => self.relist(&[Catalog::Prompts]),
+            RESOURCES_LIST_CHANGED => self.relist(&[Catalog::Resources]),
             _ => {}
         }
     }
 
     fn missed(&self) {
-        self.relist(&[Catalog::Tools, Catalog::Prompts]);
+        self.relist(&[Catalog::Tools, Catalog::Prompts, Catalog::Resources]);
     }
 }
 
@@ -263,9 +280,20 @@ mod tests {
     use super::*;
     use crate::mcp::McpServerSnapshot;
 
-    fn prompts(names: &[&str]) -> Value {
-        let prompts: Vec<Value> = names.iter().map(|name| json!({"name": name})).collect();
-        json!({"resultType": "complete", "prompts": prompts})
+    fn resources(uris: &[&str]) -> Value {
+        let resources: Vec<Value> = uris
+            .iter()
+            .map(|uri| json!({"uri": uri, "name": uri}))
+            .collect();
+        json!({"resultType": "complete", "resources": resources})
+    }
+
+    fn templates(uris: &[&str]) -> Value {
+        let templates: Vec<Value> = uris
+            .iter()
+            .map(|uri| json!({"uriTemplate": uri, "name": uri}))
+            .collect();
+        json!({"resultType": "complete", "resourceTemplates": templates})
     }
 
     /// The first snapshot of the manager's one server that `wanted` holds of.
@@ -281,6 +309,77 @@ mod tests {
             std::thread::sleep(Duration::from_millis(25));
         }
         panic!("never so: {:?}", manager.snapshot().remove(0));
+    }
+
+    fn uris(server: &McpServerSnapshot) -> Vec<&str> {
+        server.resources.iter().map(|r| r.uri.as_str()).collect()
+    }
+
+    const EVERYTHING: fn() -> Value = || json!({"tools": {}, "resources": {"listChanged": true}});
+
+    #[test]
+    fn what_a_connected_server_has_to_read_is_listed() {
+        let (entry, _) = spawn_server("docs", EVERYTHING(), Vec::new(), |method, _| match method {
+            "resources/list" => Answer::Result(resources(&["docs://a", "docs://b"])),
+            "resources/templates/list" => Answer::Result(templates(&["docs://{+page}"])),
+            _ => Answer::Error(-32601, "unknown"),
+        });
+        let manager = started(entry);
+        let server = once(&manager, |server| !server.resources.is_empty());
+        assert_eq!(uris(&server), ["docs://a", "docs://b"]);
+        assert_eq!(server.templates[0].uri_template, "docs://{+page}");
+        assert_eq!(server.resources_error, None);
+        manager.shutdown();
+    }
+
+    /// A server that doesn't say it has a kind of thing has nothing to say
+    /// about it, and may call the question an error.
+    #[test]
+    fn a_server_is_asked_only_for_what_it_declares() {
+        let (entry, requests) = spawn_server("plain", json!({"tools": {}}), Vec::new(), |_, _| {
+            Answer::Error(-32601, "unknown")
+        });
+        let manager = started(entry);
+        std::thread::sleep(Duration::from_millis(200));
+        for method in ["resources/list", "resources/templates/list"] {
+            assert!(seen(&requests, method).is_empty(), "{method}");
+        }
+        let server = manager.snapshot().remove(0);
+        assert_eq!(server.resources_error, None);
+        manager.shutdown();
+    }
+
+    #[test]
+    fn changed_resources_are_listed_again() {
+        let lists = Arc::new(AtomicUsize::new(0));
+        let (entry, requests) = spawn_server(
+            "docs",
+            EVERYTHING(),
+            vec![(
+                Duration::from_millis(400),
+                "notifications/resources/list_changed",
+            )],
+            move |method, _| match method {
+                "resources/list" => {
+                    let first = lists.fetch_add(1, Ordering::SeqCst) == 0;
+                    Answer::Result(resources(if first {
+                        &["docs://a"]
+                    } else {
+                        &["docs://a", "docs://b"]
+                    }))
+                }
+                "resources/templates/list" => Answer::Result(templates(&[])),
+                _ => Answer::Error(-32601, "unknown"),
+            },
+        );
+        let manager = started(entry);
+        once(&manager, |server| server.resources.len() == 2);
+        assert_eq!(seen(&requests, "tools/list").len(), 1);
+        assert_eq!(
+            seen(&requests, "subscriptions/listen")[0]["notifications"],
+            json!({"resourcesListChanged": true})
+        );
+        manager.shutdown();
     }
 
     /// The ear of the manager's one connection, for a test to speak into.
@@ -328,10 +427,13 @@ mod tests {
     /// all.
     #[test]
     fn a_time_without_ears_is_made_up_for() {
-        let capabilities = json!({"tools": {}, "prompts": {}});
-        let (entry, requests) = spawn_server("docs", capabilities, Vec::new(), |_, _| {
-            Answer::Result(prompts(&[]))
-        });
+        let capabilities = json!({"tools": {}, "prompts": {}, "resources": {}});
+        let (entry, requests) =
+            spawn_server("docs", capabilities, Vec::new(), |method, _| match method {
+                "prompts/list" => Answer::Result(json!({"resultType": "complete", "prompts": []})),
+                "resources/list" => Answer::Result(resources(&[])),
+                _ => Answer::Result(templates(&[])),
+            });
         let manager = started(entry);
         until(|| {
             let inner = manager.lock();
@@ -340,7 +442,12 @@ mod tests {
                 .all(|list| !inner.servers[0].awaits(*list))
         });
         ear(&manager).missed();
-        for method in ["tools/list", "prompts/list"] {
+        for method in [
+            "tools/list",
+            "prompts/list",
+            "resources/list",
+            "resources/templates/list",
+        ] {
             until(|| seen(&requests, method).len() == 2);
         }
         manager.shutdown();
@@ -351,26 +458,32 @@ mod tests {
     #[test]
     fn a_list_that_fails_keeps_what_was_known() {
         let lists = AtomicUsize::new(0);
-        let capabilities = json!({"tools": {}, "prompts": {}});
-        let (entry, _) = spawn_server("docs", capabilities, Vec::new(), move |_, _| {
-            match lists.fetch_add(1, Ordering::SeqCst) {
-                0 => Answer::Result(prompts(&["a"])),
-                1 => Answer::Error(-32603, "the shelves are on fire"),
-                _ => Answer::Result(prompts(&["a", "b"])),
-            }
-        });
+        let (entry, _) =
+            spawn_server(
+                "docs",
+                EVERYTHING(),
+                Vec::new(),
+                move |method, _| match method {
+                    "resources/list" => match lists.fetch_add(1, Ordering::SeqCst) {
+                        0 => Answer::Result(resources(&["docs://a"])),
+                        1 => Answer::Error(-32603, "the shelves are on fire"),
+                        _ => Answer::Result(resources(&["docs://a", "docs://b"])),
+                    },
+                    _ => Answer::Result(templates(&[])),
+                },
+            );
         let manager = started(entry);
-        once(&manager, |server| !server.prompts.is_empty());
+        once(&manager, |server| !server.resources.is_empty());
         let ear = ear(&manager);
-        ear.told(PROMPTS_LIST_CHANGED);
-        let server = once(&manager, |server| server.prompts_error.is_some());
-        assert_eq!(server.prompts.len(), 1);
-        let error = server.prompts_error.unwrap_or_default();
+        ear.told(RESOURCES_LIST_CHANGED);
+        let server = once(&manager, |server| server.resources_error.is_some());
+        assert_eq!(uris(&server), ["docs://a"]);
+        let error = server.resources_error.unwrap_or_default();
         assert!(error.contains("the shelves are on fire"), "{error}");
         // Read well the next time, there is nothing wrong with it.
-        ear.told(PROMPTS_LIST_CHANGED);
-        let server = once(&manager, |server| server.prompts.len() == 2);
-        assert_eq!(server.prompts_error, None);
+        ear.told(RESOURCES_LIST_CHANGED);
+        let server = once(&manager, |server| server.resources.len() == 2);
+        assert_eq!(server.resources_error, None);
         manager.shutdown();
     }
 
@@ -378,15 +491,16 @@ mod tests {
     /// connection in its place.
     #[test]
     fn a_reading_cut_short_says_nothing_of_the_next_connection() {
-        let (entry, requests) = spawn_server("docs", json!({"prompts": {}}), Vec::new(), |_, _| {
-            Answer::Late(Duration::from_secs(5), prompts(&[]))
-        });
+        let (entry, requests) =
+            spawn_server("docs", json!({"resources": {}}), Vec::new(), |_, _| {
+                Answer::Late(Duration::from_secs(5), resources(&[]))
+            });
         let manager = started(entry);
-        let readings = || seen(&requests, "prompts/list").len();
+        let readings = || seen(&requests, "resources/list").len();
         until(|| readings() == 1);
         manager.reconnect("docs");
         until(|| readings() == 2);
-        assert_eq!(manager.snapshot()[0].prompts_error, None);
+        assert_eq!(manager.snapshot()[0].resources_error, None);
         manager.shutdown();
     }
 
@@ -397,12 +511,12 @@ mod tests {
         let (manager, _rx) = manager_with(vec![http_entry("docs", "http://127.0.0.1:1/mcp", None)]);
         let mut inner = manager.lock();
         let server = &mut inner.servers[0];
-        for catalog in [Catalog::Tools, Catalog::Prompts] {
+        for catalog in [Catalog::Tools, Catalog::Resources] {
             let list = server.offers.list(catalog);
             (list.running, list.again, list.read) = (true, true, true);
         }
         server.drop_connection();
-        for catalog in [Catalog::Tools, Catalog::Prompts] {
+        for catalog in [Catalog::Tools, Catalog::Resources] {
             let list = server.offers.list(catalog);
             assert!(!list.running && !list.again && !list.read);
         }

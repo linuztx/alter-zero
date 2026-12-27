@@ -143,11 +143,17 @@ with its status:
 | `◯ off` | MCP is turned off for this session |
 
 Choose a server to see its details (the command or URL, where it's
-configured, its tools and prompts) and the actions that fit its state:
-**View tools**, **View prompts**, **Authenticate**, **Re-authenticate**,
-**Clear authentication**, **Reconnect**, and **Disable** or **Enable**.
-Disabling a server is remembered for the current directory. **Esc** goes back
-a page; **Ctrl+C** closes the menu.
+configured) and the actions that fit its state: **View tools**, **View
+resources**, **View prompts**, **Authenticate**, **Re-authenticate**, **Clear
+authentication**, **Reconnect**, and **Disable** or **Enable**. Disabling a
+server is remembered for the current directory. **Esc** goes back a page;
+**Ctrl+C** closes the menu.
+
+A connected server's page counts what it offers on one row:
+
+```text
+  Capabilities:     327 tools · 1 resource · 13 prompts
+```
 
 If the list changes, `/mcp` keeps the same server highlighted. If the
 server you're viewing disappears or its configuration changes, you return
@@ -353,13 +359,15 @@ seconds. Change them with `ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS` and
 - **In `alter-zero -p` runs**, servers that fail or need a sign-in are reported
   on stderr and the run goes on without them.
 
-- **A prompt is missing from `/`.** Only a connected server's prompts are
-  listed. Its page in `/mcp` counts them under `Prompts:`, or says why they
-  couldn't be loaded. If a plugin's skill has the same name, `/` lists the
-  skill instead.
+- **A prompt is missing from `/`.** Only a connected server's are
+  listed. Its page in `/mcp` counts them under `Capabilities:`, or says why they
+  couldn't be loaded. If one of your own skills or a plugin's has the same name,
+  `/` lists that one instead.
 
-Alter Zero uses MCP tools and prompts. It doesn't support MCP resources,
-sampling, elicitation or roots, or the WebSocket transport.
+Alter Zero speaks the 2026-07-28 revision of MCP and the earlier ones. It uses a
+server's tools and prompts. It lists a server's resources and doesn't read them,
+and it doesn't support tasks, sampling, elicitation or roots, or the WebSocket
+transport.
 
 ## Related
 

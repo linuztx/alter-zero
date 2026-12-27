@@ -83,7 +83,7 @@ widened for the split.
 | `settings.rs` | The inline `/settings` menu: its search and selection, the rows derived from the live session, and the changes ←/→ and Enter/Space make (`docs/config/settings.md`). |
 | `hooks_menu.rs` | The `/hooks` browser's level stack and key map (`docs/extensions/hooks-menu.md`). |
 | `skills_menu.rs` | The `/skills` menu — `/settings`' twin over the discovered skills, each turned on or off (`docs/extensions/skills.md`). |
-| `mcp_menu.rs` | The `/mcp` manager's page walk (servers → server → tools → tool, and the same two pages for its prompts), its auth page and client form (`docs/extensions/mcp.md`). |
+| `mcp_menu.rs` | The `/mcp` manager's page walk (servers → server → tools → tool, and the same two pages for its resources and prompts: `McpOffer`), its auth page and client form (`docs/extensions/mcp.md`). |
 | `mcp_prompts.rs` | MCP servers' prompts as `/server:prompt` commands: running one with its arguments, the band that names them, every refusal, the loading state and the note its text is recorded as (`docs/extensions/mcp-prompts.md`). |
 | `config_review.rs` | The startup review that asks about hooks and project MCP servers before they run (`docs/config/config-review.md`). |
 | `open_elsewhere.rs` | The open-elsewhere notice's state and key map. A conversation another alter-zero holds is shown read-only: `r` retries, `f` forks, `n` starts a new one, Esc picks another, `q` quits, and a held `[PROMPT]` waits in the composer (`docs/sessions/session-lock.md`). |
@@ -446,6 +446,7 @@ socket or behind a pipe.
 | `src/mcp/status.rs` | `McpServerSnapshot`, what `/mcp` and the cells read, and the state vocabulary. |
 | `src/mcp/instructions.rs` | The servers' own words in the `<system-reminder>`. |
 | `src/mcp/prompts.rs` | Prompts, the command each becomes, the arguments after it (`docs/extensions/mcp-prompts.md`). |
+| `src/mcp/resources.rs` | What a server has to read: its list and its templates. |
 | `src/llm/mcp/client.rs` | One server's connect: the era detection, the handshake, the lists. |
 | `src/llm/mcp/transport.rs` | What the three transports have in common: `request`, `notify`, `listen`. |
 | `src/llm/mcp/transport/stdio.rs`, `http.rs`, `sse.rs` | One each. |
@@ -454,7 +455,7 @@ socket or behind a pipe.
 | `src/llm/mcp/oauth.rs`, `files.rs` | The sign-in, the token store, and how both files are written. |
 | `src/llm/mcp/manager.rs` | `McpManager`: every server's live state, connects and restarts, the tools the model is offered. |
 | `src/llm/mcp/manager/requests.rs` | One request to a server through all it may meet: a renewal, a restart, a sign-in, a wish to be asked again. |
-| `src/llm/mcp/manager/catalogs.rs` | The two lists a server may change while it is connected, and the ear that hears it. |
+| `src/llm/mcp/manager/catalogs.rs` | The three lists a server may change while it is connected, and the ear that hears it. |
 | `src/llm/mcp/manager/prompts.rs` | A prompt's text, asked for with its arguments. |
 
 ### `src/read_only/` — recognising the commands that only read

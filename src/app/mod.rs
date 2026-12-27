@@ -123,7 +123,8 @@ pub use self::mascot_motion::{
     MASCOT_WATCH_LINGER, MascotPose, MascotShine, ShineBand,
 };
 pub use self::mcp_menu::{
-    McpAuthView, McpClientField, McpClientForm, McpMenu, McpPage, McpServerAction, server_actions,
+    McpAuthView, McpClientField, McpClientForm, McpMenu, McpOffer, McpPage, McpServerAction,
+    server_actions,
 };
 pub(crate) use self::mcp_prompts::PromptArguments;
 pub use self::mcp_prompts::{McpPromptRun, PROMPT_AGENT_VIEW_NOTICE};

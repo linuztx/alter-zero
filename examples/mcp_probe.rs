@@ -1,8 +1,8 @@
 //! Manual check of what an MCP server actually speaks (`docs/extensions/mcp.md`) — the
 //! real connect sequence (era probe → handshake → `tools/list`), then its
-//! prompts (`docs/extensions/mcp-prompts.md`), printing the revision the server
-//! itself settled on. NOT run by `cargo test` (it needs a server on the network
-//! or on disk).
+//! prompts and its resources (`docs/extensions/mcp-prompts.md`), printing the
+//! revision the server itself settled on. NOT run by `cargo test` (it needs a
+//! server on the network or on disk).
 //!
 //! Usage — a URL, or a command line, exactly like `alter-zero mcp add`:
 //! ```bash
@@ -21,7 +21,9 @@
 
 use std::time::{Duration, Instant};
 
-use alter_zero::llm::mcp::{ConnectError, Connection, connect, discover, list_prompts};
+use alter_zero::llm::mcp::{
+    ConnectError, Connection, connect, discover, list_prompts, list_resources,
+};
 use alter_zero::mcp::McpServerConfig;
 use alter_zero::stream::CancelToken;
 
@@ -65,8 +67,11 @@ fn main() {
             for tool in &connection.tools {
                 println!("  · {}", tool.name);
             }
-            if identity.capabilities.iter().any(|name| name == "prompts") {
+            if identity.offers("prompts") {
                 print_prompts(&connection);
+            }
+            if identity.offers("resources") {
+                print_resources(&connection);
             }
         }
         Err(ConnectError::NeedsAuth(challenge)) => {
@@ -97,6 +102,24 @@ fn print_prompts(connection: &Connection) {
             }
         }
         Err(error) => println!("prompts      : couldn't list them: {error:?}"),
+    }
+}
+
+/// What the server has to read, and the templates of more.
+fn print_resources(connection: &Connection) {
+    let until = Instant::now() + Duration::from_secs(30);
+    match list_resources(&connection.transport, until, &CancelToken::new()) {
+        Ok((resources, templates)) => {
+            println!("resources    : {}", resources.len());
+            for resource in resources {
+                println!("  · {} ({})", resource.uri, resource.label());
+            }
+            println!("templates    : {}", templates.len());
+            for template in templates {
+                println!("  · {} ({})", template.uri_template, template.label());
+            }
+        }
+        Err(error) => println!("resources    : couldn't list them: {error:?}"),
     }
 }
 

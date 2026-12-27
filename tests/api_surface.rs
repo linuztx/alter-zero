@@ -86,6 +86,7 @@ use alter_zero::app::{
     McpClientField,
     McpClientForm,
     McpMenu,
+    McpOffer,
     McpOp,
     McpPage,
     McpPromptRun,

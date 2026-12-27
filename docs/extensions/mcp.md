@@ -366,6 +366,11 @@ in **`src/llm/mcp/`**.
   `x-mcp-header` stays).
 - `mcp::prompts` — what a server offers as prompts, the command each becomes
   and the text one loads (`docs/extensions/mcp-prompts.md`).
+- `mcp::resources` — what it has to read, as `resources/list` and
+  `resources/templates/list` tell it: a resource is a URI with a name, a type
+  and a size; a template is a URI with holes in it, `logs://{service}/{day}`.
+  An MCP App's page (`ui://…`, or typed `text/html;profile=mcp-app`) is left
+  out: it is markup for a window this app doesn't have.
 - `mcp::sse` — the Server-Sent-Events frame parser (`data:`/`event:` lines,
   multi-line data, comment lines) shared by both HTTP transports; pure over
   `&str` pushes, tested without a socket. An event's data is bounded like a
@@ -373,15 +378,17 @@ in **`src/llm/mcp/`**.
   `data:` lines with no blank one to end them cannot grow the process
   without end.
 - `mcp::status` — what the UI consumes: `McpServerSnapshot { name, scope,
-  config_path, status, url_or_command, auth, server_info, tools, prompts }` with
+  config_path, config, status, auth, identity, … }` with the tools, prompts and
+  resources it offers, each list's own error where one couldn't be read, and
   `McpServerStatus` (`Connected`/`Pending`/`NeedsAuth`/`Failed(reason)`/
   `Disabled`/`AwaitingReview`/`Off`), the status glyph/label mapping — `glyph()` and `label()` kept
   **separate** on both `McpServerStatus` and `McpAuthState` so a renderer can
   colour the glyph by state without splitting a string it didn't build, with
   `status_line()` composing the list row's `✔ connected · 3 tools` (the tool
-  count is the *list's*: the detail page has a `Tools:` row of its own and
-  must not say it twice) — the **`auth_state` rule** (below), and the
-  parameter listing a tool detail page renders from an `input_schema`.
+  count is the *list's*: the detail page counts everything the server has in
+  its `Capabilities:` row and must not say it twice) — the **`auth_state`
+  rule** (below), and the parameter listing a tool detail page renders from an
+  `input_schema`.
 
 ### The `Auth:` row — five truths, not two
 
@@ -1252,11 +1259,11 @@ pipe can't be waited on any other way without a second event loop.
   which is empty unless `Connected`), so what this changes is only whether
   the page tells the truth while a server is down.
 
-  **The prompts are read after the connect** (`catalogs.rs`): a server is
-  connected once its tools are in, and its prompts follow on a worker of their
-  own (`Catalog`), only if the server says that it has them, so a slow list
-  holds up nothing. One that couldn't be read keeps what it had, and `/mcp` says
-  why until it is read well again.
+  **The other lists are read after the connect** (`catalogs.rs`): a server is
+  connected once its tools are in, and its prompts and resources follow on
+  workers of their own (`Catalog`), each only if the server says that it has
+  them, so a slow list holds up nothing. One that couldn't be read keeps what it
+  had, and `/mcp` says why until it is read well again.
 
   `call_tool` guards the connection it runs on (`requests.rs`, shared by
   everything a server is asked). Calls to one server run beside each other
@@ -1493,8 +1500,10 @@ mid-turn (the strip stays above it). Pages:
    whatever `initialize` negotiated on a legacy one; hidden until the server
    has initialized), URL-or-command, `OAuth client:` (the id the sign-in
    presents, when one is in effect — one entered here, which outranks the
-   entry's own, else the entry's; never a secret), config location (+ capabilities and
-   tool count when connected), then the actions: connected → `View tools` /
+   entry's own, else the entry's; never a secret), config location, and when
+   connected **what it offers, counted on one row** (below), then the actions:
+   connected → `View tools` / `View resources` / `View prompts`
+   (each when it has any, or its list couldn't be read) /
    `Re-authenticate` (when OAuth tokens exist) / `Clear authentication` /
    `Reconnect` / `Disable`; needs-auth → `Authenticate` / `Disable`;
    failed → `Re-authenticate` + `Clear authentication` (when tokens exist) /
@@ -1514,9 +1523,20 @@ mid-turn (the strip stays above it). Pages:
    action is the harmless one. A remote server's `URL:` row is a link to
    its address, every wrapped row opening the whole URL, and a URL in a
    failed server's `Error:` reason is a link too (`docs/rendering/links.md`).
-   A server that offers prompts has a `Prompts:` row and a `View prompts`
-   action, over two pages like the tools' (`docs/extensions/mcp-prompts.md`).
-3. **Tools list** — `Tools for {server}` over numbered tool names.
+
+   **`Capabilities:     327 tools · 1 resource · 13 prompts`** is
+   the one row for all of it (`ui::mcp_view`). There used to be the words of
+   the server's capabilities, `prompts, resources, tools`, over a `Tools:` and a
+   `Prompts:` row with a count each: three rows, of which the first said what
+   the other two did, and a new row for every new kind. A kind is there once its
+   list has something in it. Resource templates are counted only of a server
+   that lists no resources (`3 resource templates`), since they name nothing to
+   read yet.
+3. **Tools list** — `Tools for {server}` over numbered tool names. The
+   **resources** and the **prompts** have the same two pages, a list and one of
+   it (`docs/extensions/mcp-prompts.md` for the prompts'). A resource's says what
+   the server says about it: its URI, name, type, size and description. The
+   templates are listed below the resources.
 4. **Tool detail** — the tool name + server, `Tool name:` / `Full name:`
    (the wire `mcp__{server}__{tool}` the model actually calls),
    the description, and the `Parameters:` listing derived from the
@@ -1755,14 +1775,15 @@ am I?".
 
 - On the **server page** (`mcp_detail_state_color()`) that is `Status:`,
   `Auth:` and `Capabilities:` — "is this working, and what can it do?" —
-  while `Protocol:`, `URL:`/`Command:`, `Config location:` and `Tools:` go
+  while `Protocol:`, `URL:`/`Command:` and `Config location:` go
   quiet. The two *state* rows are drawn two-tone: **the glyph keeps its
   state's colour over white words**, because the glyph is the one thing on
   the row that still has to shout when a server is failing, and a flatly
   white row would launder `✘ failed` into something calm. `Status:` also
-  drops the tool count `status_line()` appends for the list — the `Tools:`
-  row three lines down already says it, and a page that says it twice has a
-  duplicate on it.
+  drops the tool count `status_line()` appends for the list — the
+  `Capabilities:` row below already says it, and a page that says it twice
+  has a duplicate on it. A list that couldn't be read has a row of its own
+  under that one, `Prompts:          Couldn't load: …`, in the error colour.
 - On the **tool page** it is the description (`mcp_description_color()`), and
   it gets a tone of its own: **half white**, a step down from the label
   announcing it and a clear step up from the schema prose below. It is the
@@ -1791,8 +1812,7 @@ Both pages, annotated:
   Protocol:         2026-07-28     ← label white, value dim
   URL:              https://…      ← label white, value dim
   Config location:  ~/.alter-…     ← label white, value dim
-  Capabilities:     prompts, res…  ← label white, value WHITE
-  Tools:            2 tools        ← label white, value dim
+  Capabilities:     2 tools · 4 …  ← label white, value WHITE
 ────────────────────────────────────────────────────────────────
   ask_question                     ← cyan
   deepwiki                         ← dim
@@ -1859,10 +1879,10 @@ transport reads the server (`Transport::listen`, a `ServerEar` each
 connect registers): a stdio server's reader and a legacy SSE stream
 see every message whether or not a call waits, and a streamable-HTTP
 response stream hands over any notification it carries. A server whose
-capabilities promise changes (`tools.listChanged`, `prompts.listChanged`) is
-also asked for them, since a modern one MUST NOT send what it was not asked
-for: on stdio a `subscriptions/listen` naming them is written once and never
-waited on; over streamable HTTP the change stream is held open — the
+capabilities promise changes (`tools.listChanged` and its like for prompts and
+resources) is also asked for them, since a modern one MUST NOT send what it
+was not asked for: on stdio a `subscriptions/listen` naming them is written once
+and never waited on; over streamable HTTP the change stream is held open — the
 `subscriptions/listen` response stream on a modern server, the optional GET
 stream on an earlier one. It is reopened when it ends with a growing pause,
 given up on for a server that offers none (400/401/403/404/405, or an answer
@@ -1874,13 +1894,14 @@ one that is open again has every list read once more.
 The manager reads the list again on a worker (`catalogs.rs`) — never on the
 thread that heard of it, and never under the manager lock — coalescing a burst
 of notifications into one reading plus one more for any that arrived while it
-ran, and keeping the old list if the reading fails. The two lists (`Catalog`)
-are read each on its own. Fresh tools replace what the model is offered, the
-boundary re-attaches the backend when the set moved, and the change reaches the
-next request. The ear holds the manager weakly: the transport lives inside the
-manager. Whatever drops the connection (a quit, a disable, a reconnect) cancels
-its readings first (`ServerState::take_transport`), so a server that never
-answers one is still stopped.
+ran, and keeping the old list if the reading fails. The three lists (`Catalog`)
+are read each on its own. Fresh tools replace what the model is
+offered, the boundary re-attaches the backend when the set moved, and the
+change reaches the next request. The ear holds the manager weakly: the
+transport lives inside the manager. Whatever drops the connection (a quit, a
+disable, a reconnect) cancels its readings first
+(`ServerState::take_transport`), so a server that never answers one is still
+stopped.
 
 **A server's instructions reach the model.** They are the spec's hint for how a
 server is meant to be used, and ride the `<system-reminder>` at its **end**
@@ -1917,8 +1938,8 @@ allowlist), since the lead's reminder never reaches its fresh context.
 - **Logging, completion and progress.** A server's `notifications/message` (also
   deprecated) and `notifications/progress` are dropped, and the arguments of a
   prompt are typed without the server's suggestions.
-- **Resources.** Tools and prompts (`docs/extensions/mcp-prompts.md`) are the
-  feature: what a server has to read is neither listed nor read.
+- **Reading a resource.** `/mcp` counts and lists what a server has, and that is
+  all: neither the model nor a message can ask for one's text yet.
 - **Response caching.** `ttlMs` and `cacheScope` are let through and nothing is
   kept by them.
 - **Tasks.** A server that would go on with a call after its turn is never told

@@ -1,8 +1,8 @@
 //! The `/mcp` manager (`docs/extensions/mcp.md`) — the sixth composer-replacing inline
 //! picker, and deliberately the hooks-menu twin: no text entry (except the
 //! auth page's `URL >` field and its client form), ↑/↓/digits/Enter/Esc, a
-//! page walk servers → server detail → tools → tool detail, the same two
-//! pages for its prompts (`docs/extensions/mcp-prompts.md`), plus the OAuth
+//! page walk servers → server detail → a list of what it offers → one of
+//! them (its tools, resources and prompts, [`McpOffer`]), plus the OAuth
 //! page.
 //!
 //! The pure core holds the boundary-injected snapshot
@@ -30,23 +30,44 @@ pub enum McpPage {
     List,
     /// One server's facts + actions.
     Server,
-    /// The tools a server offers.
-    Tools,
-    /// One tool's full story (wire name, description, parameters).
-    Tool { tool: usize },
-    /// The prompts a server offers as commands (`docs/extensions/mcp-prompts.md`).
-    Prompts,
-    /// One prompt's: its command, title, description and arguments.
-    Prompt { prompt: usize },
+    /// What a server offers of one kind.
+    Listing(McpOffer),
+    /// One entry's full story, by its place in that list.
+    Detail(McpOffer, usize),
     /// The OAuth flow: the authorize URL + the `URL >` paste fallback.
     Auth,
+}
+
+/// The kinds of thing a server offers, in the order the server page counts
+/// them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpOffer {
+    Tools,
+    /// What it has to read, the templates of more after them
+    /// (`docs/extensions/mcp.md`).
+    Resources,
+    /// Its commands (`docs/extensions/mcp-prompts.md`).
+    Prompts,
+}
+
+impl McpOffer {
+    pub const ALL: [Self; 3] = [Self::Tools, Self::Resources, Self::Prompts];
+
+    /// How many rows `server` has of them on their page.
+    #[must_use]
+    pub fn count(self, server: &McpServerSnapshot) -> usize {
+        match self {
+            Self::Tools => server.tools.len(),
+            Self::Resources => server.resources.len() + server.templates.len(),
+            Self::Prompts => server.prompts.len(),
+        }
+    }
 }
 
 /// One action a server-detail page offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum McpServerAction {
-    ViewTools,
-    ViewPrompts,
+    View(McpOffer),
     Authenticate,
     Reauthenticate,
     ClearAuth,
@@ -65,8 +86,9 @@ impl McpServerAction {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::ViewTools => "View tools",
-            Self::ViewPrompts => "View prompts",
+            Self::View(McpOffer::Tools) => "View tools",
+            Self::View(McpOffer::Resources) => "View resources",
+            Self::View(McpOffer::Prompts) => "View prompts",
             Self::Authenticate => "Authenticate",
             Self::Reauthenticate => "Re-authenticate",
             Self::ClearAuth => "Clear authentication",
@@ -139,13 +161,11 @@ pub fn server_actions(server: &McpServerSnapshot) -> Vec<McpServerAction> {
             out
         }
         McpServerStatus::Connected => {
-            let mut out = Vec::new();
-            if !server.tools.is_empty() {
-                out.push(A::ViewTools);
-            }
-            if !server.prompts.is_empty() {
-                out.push(A::ViewPrompts);
-            }
+            let mut out: Vec<A> = McpOffer::ALL
+                .into_iter()
+                .filter(|offer| offer.count(server) > 0)
+                .map(A::View)
+                .collect();
             auth_actions(&mut out);
             out.push(A::Reconnect);
             out.push(A::Disable);
@@ -165,11 +185,11 @@ pub fn server_actions(server: &McpServerSnapshot) -> Vec<McpServerAction> {
     }
 }
 
-/// A tool's or a prompt's page has nothing to act on: Esc goes back to its
-/// `row` in the `list` it was opened from.
-fn on_key_mcp_detail(menu: &mut McpMenu, key: KeyEvent, list: McpPage, row: usize) -> Action {
+/// One entry's page has nothing to act on: Esc goes back to its `row` in the
+/// list it was opened from.
+fn on_key_mcp_detail(menu: &mut McpMenu, key: KeyEvent, offer: McpOffer, row: usize) -> Action {
     if matches!(key.code, KeyCode::Esc | KeyCode::Backspace) {
-        menu.page = list;
+        menu.page = McpPage::Listing(offer);
         menu.selected = row;
     }
     Action::None
@@ -569,7 +589,7 @@ pub struct McpMenu {
     /// page walk so Esc returns to the row that was entered.
     pub server: usize,
     /// The selected row on the current page (list: server; server: action;
-    /// tools: tool).
+    /// a listing: its entry).
     pub selected: usize,
     /// The auth page's state, while one runs.
     pub auth: McpAuthView,
@@ -658,26 +678,15 @@ impl App {
                     .and_then(|chosen| actions.iter().position(|action| *action == chosen))
                     .unwrap_or(0);
             }
-            McpPage::Tools => {
-                let len = menu.current_server().map_or(0, |s| s.tools.len());
+            McpPage::Listing(offer) => {
+                let len = menu.current_server().map_or(0, |s| offer.count(s));
                 menu.selected = clamp(menu.selected, len);
             }
-            McpPage::Tool { tool } => {
-                let len = menu.current_server().map_or(0, |s| s.tools.len());
-                if tool >= len {
-                    menu.page = McpPage::Tools;
-                    menu.selected = clamp(tool, len);
-                }
-            }
-            McpPage::Prompts => {
-                let len = menu.current_server().map_or(0, |s| s.prompts.len());
-                menu.selected = clamp(menu.selected, len);
-            }
-            McpPage::Prompt { prompt } => {
-                let len = menu.current_server().map_or(0, |s| s.prompts.len());
-                if prompt >= len {
-                    menu.page = McpPage::Prompts;
-                    menu.selected = clamp(prompt, len);
+            McpPage::Detail(offer, row) => {
+                let len = menu.current_server().map_or(0, |s| offer.count(s));
+                if row >= len {
+                    menu.page = McpPage::Listing(offer);
+                    menu.selected = clamp(row, len);
                 }
             }
             McpPage::Auth => {}
@@ -776,9 +785,8 @@ impl App {
         match menu.page.clone() {
             McpPage::List => self.on_key_mcp_list(key),
             McpPage::Server => self.on_key_mcp_server(key),
-            McpPage::Tools | McpPage::Prompts => self.on_key_mcp_listing(key),
-            McpPage::Tool { tool } => on_key_mcp_detail(menu, key, McpPage::Tools, tool),
-            McpPage::Prompt { prompt } => on_key_mcp_detail(menu, key, McpPage::Prompts, prompt),
+            McpPage::Listing(offer) => self.on_key_mcp_listing(key, offer),
+            McpPage::Detail(offer, row) => on_key_mcp_detail(menu, key, offer, row),
             McpPage::Auth => self.on_key_mcp_auth(key),
         }
     }
@@ -827,13 +835,8 @@ impl App {
             };
             let name = server.name.clone();
             match action {
-                McpServerAction::ViewTools => {
-                    menu.page = McpPage::Tools;
-                    menu.selected = 0;
-                    Action::None
-                }
-                McpServerAction::ViewPrompts => {
-                    menu.page = McpPage::Prompts;
+                McpServerAction::View(offer) => {
+                    menu.page = McpPage::Listing(offer);
                     menu.selected = 0;
                     Action::None
                 }
@@ -893,40 +896,23 @@ impl App {
         Action::None
     }
 
-    /// The keys of a server's two lists, its tools and its prompts. Leaving
-    /// one goes back to the action that opened it.
-    fn on_key_mcp_listing(&mut self, key: KeyEvent) -> Action {
+    /// The keys of one of a server's lists. Leaving it goes back to the
+    /// action that opened it.
+    fn on_key_mcp_listing(&mut self, key: KeyEvent, offer: McpOffer) -> Action {
         let Some(menu) = &mut self.mcp_menu else {
             return Action::None;
         };
-        let prompts = menu.page == McpPage::Prompts;
-        let count = menu.current_server().map_or(0, |server| {
-            if prompts {
-                server.prompts.len()
-            } else {
-                server.tools.len()
-            }
-        });
-        let detail = |index| {
-            if prompts {
-                McpPage::Prompt { prompt: index }
-            } else {
-                McpPage::Tool { tool: index }
-            }
-        };
+        let count = menu
+            .current_server()
+            .map_or(0, |server| offer.count(server));
         match key.code {
             KeyCode::Esc | KeyCode::Backspace => {
-                let opened_by = if prompts {
-                    McpServerAction::ViewPrompts
-                } else {
-                    McpServerAction::ViewTools
-                };
                 menu.page = McpPage::Server;
                 menu.selected = menu
                     .current_server()
                     .map_or_else(Vec::new, server_actions)
                     .iter()
-                    .position(|action| *action == opened_by)
+                    .position(|action| *action == McpServerAction::View(offer))
                     .unwrap_or(0);
             }
             KeyCode::Up => menu.selected = wrap_step(menu.selected, count, -1),
@@ -936,10 +922,10 @@ impl App {
             KeyCode::Char(c @ '1'..='9') => {
                 let index = (c as usize) - ('1' as usize);
                 if index < count {
-                    menu.page = detail(index);
+                    menu.page = McpPage::Detail(offer, index);
                 }
             }
-            KeyCode::Enter if count > 0 => menu.page = detail(menu.selected),
+            KeyCode::Enter if count > 0 => menu.page = McpPage::Detail(offer, menu.selected),
             _ => {}
         }
         Action::None

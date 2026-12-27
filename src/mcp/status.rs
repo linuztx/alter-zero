@@ -3,11 +3,14 @@
 //! glyph/label vocabulary, the tool-detail parameter listing, and the
 //! pretty-printed argument forms the cell headers derive at render time.
 
+use std::sync::Arc;
+
 use serde_json::Value;
 
 use super::config::{McpScope, McpServerConfig};
 use super::prompts::McpPromptInfo;
 use super::protocol::{ExcludedTool, McpToolInfo, ServerIdentity};
+use super::resources::{McpResourceInfo, McpResourceTemplate};
 
 /// One server's live state, as the UI sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,6 +196,13 @@ pub struct McpServerSnapshot {
     pub prompts: Vec<McpPromptInfo>,
     /// Why they couldn't be listed, when they couldn't.
     pub prompts_error: Option<String>,
+    /// What the server has to read, in its own order
+    /// (`docs/extensions/mcp.md`).
+    pub resources: Arc<[McpResourceInfo]>,
+    /// The templates of what it could be asked for besides.
+    pub templates: Arc<[McpResourceTemplate]>,
+    /// Why they couldn't be listed, when they couldn't.
+    pub resources_error: Option<String>,
 }
 
 /// Where the OAuth client a server signs in as comes from
@@ -431,6 +441,9 @@ mod tests {
             kept_client: None,
             prompts: Vec::new(),
             prompts_error: None,
+            resources: [].into(),
+            templates: [].into(),
+            resources_error: None,
             tools: (0..tools)
                 .map(|i| McpToolInfo {
                     name: format!("t{i}"),

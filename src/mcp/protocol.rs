@@ -23,9 +23,9 @@ pub const PROTOCOL_VERSION: &str = "2026-07-28";
 pub const LEGACY_PROTOCOL_VERSION: &str = "2025-11-25";
 
 /// Every revision this client speaks, newest first — the modern revision,
-/// then the handshake ones (whose differences don't touch our tools-only
-/// surface). What [`choose_version`] picks from when a server names its own
-/// list. Revision dates compare lexicographically.
+/// then the handshake ones, which differ from each other in nothing this
+/// client reads. What [`choose_version`] picks from when a server names its
+/// own list. Revision dates compare lexicographically.
 pub const SUPPORTED_VERSIONS: [&str; 5] = [
     "2026-07-28",
     "2025-11-25",
@@ -349,12 +349,6 @@ pub fn parse_discover(result: &Value, negotiated: &str) -> (ServerIdentity, Vec<
             .unwrap_or_default()
             .to_string()
     };
-    let mut capabilities: Vec<String> = result
-        .get("capabilities")
-        .and_then(Value::as_object)
-        .map(|map| map.keys().cloned().collect())
-        .unwrap_or_default();
-    capabilities.sort();
     let supported = result
         .get("supportedVersions")
         .and_then(Value::as_array)
@@ -370,18 +364,34 @@ pub fn parse_discover(result: &Value, negotiated: &str) -> (ServerIdentity, Vec<
             protocol_version: negotiated.to_string(),
             name: field(info, "name"),
             version: field(info, "version"),
-            capabilities,
-            instructions: result
-                .get("instructions")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string),
-            tools_list_changed: promises_changes(result, "tools"),
-            prompts_list_changed: promises_changes(result, "prompts"),
+            ..declared(result)
         },
         supported,
     )
+}
+
+/// The half of an identity both eras spell alike: the server's capabilities
+/// and its instructions.
+fn declared(result: &Value) -> ServerIdentity {
+    let mut capabilities: Vec<String> = result
+        .get("capabilities")
+        .and_then(Value::as_object)
+        .map(|map| map.keys().cloned().collect())
+        .unwrap_or_default();
+    capabilities.sort();
+    ServerIdentity {
+        capabilities,
+        instructions: result
+            .get("instructions")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        tools_list_changed: promises_changes(result, "tools"),
+        prompts_list_changed: promises_changes(result, "prompts"),
+        resources_list_changed: promises_changes(result, "resources"),
+        ..ServerIdentity::default()
+    }
 }
 
 /// Is this one of the 2026-07-28 error codes (`-32020` header mismatch,
@@ -456,7 +466,7 @@ pub struct ServerIdentity {
     pub name: String,
     pub version: String,
     /// The capability keys the server advertises (`tools`, `resources`,
-    /// `prompts`, …) — the detail page's `Capabilities:` row.
+    /// `prompts`, …), in alphabetical order.
     pub capabilities: Vec<String>,
     /// The server's optional usage instructions — shown in the detail page
     /// and carried by the `<system-reminder>` (`mcp::instructions_section`).
@@ -467,6 +477,9 @@ pub struct ServerIdentity {
     /// `capabilities.prompts.listChanged`: the same promise for its prompts
     /// (`docs/extensions/mcp-prompts.md`).
     pub prompts_list_changed: bool,
+    /// `capabilities.resources.listChanged`: the same for its resources and
+    /// their templates (`docs/extensions/mcp.md`).
+    pub resources_list_changed: bool,
 }
 
 impl ServerIdentity {
@@ -478,7 +491,7 @@ impl ServerIdentity {
 }
 
 /// Do a result's `capabilities` promise to say when `list` (`tools`,
-/// `prompts`) changes?
+/// `prompts`, `resources`) changes?
 fn promises_changes(result: &Value, list: &str) -> bool {
     result
         .get("capabilities")
@@ -493,6 +506,10 @@ pub const TOOLS_LIST_CHANGED: &str = "notifications/tools/list_changed";
 
 /// The notification a server sends when its prompt list changed.
 pub const PROMPTS_LIST_CHANGED: &str = "notifications/prompts/list_changed";
+
+/// The notification a server sends when its resources or their templates
+/// changed.
+pub const RESOURCES_LIST_CHANGED: &str = "notifications/resources/list_changed";
 
 /// A notification's method — a message with a `method` and no `id` — when
 /// `message` is one.
@@ -698,6 +715,7 @@ pub fn listen_params(identity: &ServerIdentity) -> Option<Value> {
     let kinds: Map<String, Value> = [
         ("toolsListChanged", identity.tools_list_changed),
         ("promptsListChanged", identity.prompts_list_changed),
+        ("resourcesListChanged", identity.resources_list_changed),
     ]
     .into_iter()
     .filter(|(_, promised)| *promised)
@@ -716,25 +734,11 @@ pub fn parse_initialize(result: &Value) -> ServerIdentity {
             .unwrap_or_default()
             .to_string()
     };
-    let mut capabilities: Vec<String> = result
-        .get("capabilities")
-        .and_then(Value::as_object)
-        .map(|map| map.keys().cloned().collect())
-        .unwrap_or_default();
-    capabilities.sort();
     ServerIdentity {
         protocol_version: field(Some(result), "protocolVersion"),
         name: field(info, "name"),
         version: field(info, "version"),
-        capabilities,
-        instructions: result
-            .get("instructions")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string),
-        tools_list_changed: promises_changes(result, "tools"),
-        prompts_list_changed: promises_changes(result, "prompts"),
+        ..declared(result)
     }
 }
 
@@ -1154,11 +1158,18 @@ pub(super) fn content_text(item: &Value, image: Option<&mut Option<String>>) -> 
 
 /// The decoded size of a base64 payload, for a placeholder line.
 fn encoded_size(base64: &str) -> String {
-    let bytes = base64.trim().len() / 4 * 3;
+    byte_size((base64.trim().len() / 4 * 3) as u64)
+}
+
+/// A size as people read one: `7.7 KB`.
+#[must_use]
+pub fn byte_size(bytes: u64) -> String {
     if bytes >= 1024 * 1024 {
         format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
     } else if bytes >= 1024 {
         format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else if bytes == 1 {
+        "1 byte".to_string()
     } else {
         format!("{bytes} bytes")
     }
@@ -1434,10 +1445,19 @@ mod tests {
                 "tools": changing, "prompts": changing, "resources": changing
             })),
             Some(serde_json::json!({
-                "notifications": {"toolsListChanged": true, "promptsListChanged": true}
+                "notifications": {
+                    "toolsListChanged": true,
+                    "promptsListChanged": true,
+                    "resourcesListChanged": true
+                }
             }))
         );
         assert_eq!(promising(serde_json::json!({"tools": {}})), None);
+        // `completions` is a capability whose list this client doesn't read.
+        assert_eq!(
+            promising(serde_json::json!({"completions": changing})),
+            None
+        );
     }
 
     /// [`notification_method`] as it was when it read every message whole —
@@ -1666,8 +1686,21 @@ mod tests {
             "2026-07-28",
         );
         assert!(modern.prompts_list_changed && !modern.tools_list_changed);
+        assert!(!modern.resources_list_changed);
         let quiet = parse_initialize(&serde_json::json!({"capabilities": {"tools": {}}}));
         assert!(!quiet.tools_list_changed && !quiet.prompts_list_changed);
+        for identity in [
+            parse_initialize(
+                &serde_json::json!({"capabilities": {"resources": {"listChanged": true}}}),
+            ),
+            parse_discover(
+                &serde_json::json!({"capabilities": {"resources": {"listChanged": true}}}),
+                "2026-07-28",
+            )
+            .0,
+        ] {
+            assert!(identity.resources_list_changed && !identity.tools_list_changed);
+        }
     }
 
     #[test]

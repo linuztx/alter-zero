@@ -14,6 +14,12 @@ release heading when a version is cut.
 
 ### Changed
 
+- **`/mcp` says what a server has on one row**, as in
+  `Capabilities: 327 tools · 1 resource · 13 prompts`. Tools and prompts each
+  had a row for their number. The resources have a list of their own, like the
+  tools and the prompts.
+  [See and control your servers](docs/guides/using-mcp-servers.md#see-and-control-your-servers-with-mcp)
+
 - **Agents don't wait for each other's MCP calls.** Two agents that called one
   server at once took turns, so a call of two minutes held the other one up for
   as long.

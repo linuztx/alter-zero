@@ -2,8 +2,8 @@
 //! a content-driven framed body ([`mcp_view_lines`] builds it line by line,
 //! so the height falls out as `lines.len()` and [`mcp_menu_height`] /
 //! [`render_mcp_menu`] can never disagree), the pages walking
-//! servers → server detail → tools → tool detail, the same two for its
-//! prompts (`docs/extensions/mcp-prompts.md`), plus the OAuth page.
+//! servers → server detail → a list of what it offers → one of them (its
+//! tools, resources and prompts), plus the OAuth page.
 
 use super::inline::wrap_inline;
 use super::layout::{field_tail, text_field_width};
@@ -12,13 +12,13 @@ use super::model_view::{
     linked_segments, model_linked_rows, model_rule, model_url_rows, whole_url_run,
 };
 use super::theme::*;
-use super::wrap::{cols, ellipsize, wrap_output};
+use super::wrap::{cols, ellipsize, ellipsize_middle, wrap_output};
 use super::*;
 
-use crate::app::{McpClientField, McpClientForm, McpMenu, McpPage, server_actions};
+use crate::app::{McpClientField, McpClientForm, McpMenu, McpOffer, McpPage, server_actions};
 use crate::mcp::{
-    McpPromptCommand, McpServerSnapshot, McpServerStatus, tool_parameters, tool_wire_name,
-    wire_names,
+    McpPromptCommand, McpServerSnapshot, McpServerStatus, byte_size, tool_parameters,
+    tool_wire_name, wire_names,
 };
 
 /// A `MODEL_INDENT`-inset single line in `style`, `…`-cut to the width
@@ -501,7 +501,7 @@ fn server_lines(menu: &McpMenu, server: &McpServerSnapshot, width: u16) -> Vec<L
         Line::default(),
     ];
     // Status: the glyph in its state colour over white words — and **no tool
-    // count**, which is the `Tools:` row's own job three lines down.
+    // count**, which is the `Capabilities:` row's own job three lines down.
     lines.push(state_field_line(
         "Status:",
         server.status.glyph(),
@@ -557,38 +557,27 @@ fn server_lines(menu: &McpMenu, server: &McpServerSnapshot, width: u16) -> Vec<L
         value,
         width,
     ));
-    if let Some(identity) = &server.identity {
-        if !identity.capabilities.is_empty() {
-            lines.push(field_line(
-                "Capabilities:",
-                &identity.capabilities.join(", "),
-                state,
-                width,
-            ));
-        }
-        if !server.tools.is_empty() {
-            lines.push(field_line(
-                "Tools:",
-                &count_noun(server.tools.len(), "tool"),
-                value,
-                width,
-            ));
-        }
-        // The prompts it offers as commands, or why it has none to offer.
-        if let Some(reason) = &server.prompts_error {
-            lines.extend(field_lines(
-                "Prompts:",
-                &format!("{MCP_PROMPTS_FAILED}{reason}"),
-                Style::new().fg(error_color()),
-                width,
-            ));
-        } else if !server.prompts.is_empty() {
-            lines.push(field_line(
-                "Prompts:",
-                &count_noun(server.prompts.len(), "prompt"),
-                value,
-                width,
-            ));
+    if server.identity.is_some() {
+        // Everything it offers on one row, each kind by its count. A kind
+        // that couldn't be listed has no count to give: it says why instead.
+        lines.extend(field_lines(
+            "Capabilities:",
+            &capabilities(server),
+            state,
+            width,
+        ));
+        for (label, error) in [
+            ("Resources:", &server.resources_error),
+            ("Prompts:", &server.prompts_error),
+        ] {
+            if let Some(reason) = error {
+                lines.extend(field_lines(
+                    label,
+                    &format!("{MCP_LISTING_FAILED}{reason}"),
+                    Style::new().fg(error_color()),
+                    width,
+                ));
+            }
         }
     }
     if let McpServerStatus::Failed(reason) = &server.status {
@@ -638,34 +627,90 @@ fn server_lines(menu: &McpMenu, server: &McpServerSnapshot, width: u16) -> Vec<L
     lines
 }
 
-/// The tools page: `Tools for {server}` over the numbered tool names.
-fn tools_lines(menu: &McpMenu, server: &McpServerSnapshot, width: u16) -> Vec<Line<'static>> {
-    let names: Vec<&str> = server.tools.iter().map(|tool| tool.name.as_str()).collect();
-    listing_lines("Tools", "tool", &names, menu.selected, server, width)
+/// What a connected server offers, counted: `327 tools · 1 resource ·
+/// 13 prompts`. A kind it has none of is left out, and so are the templates
+/// of what it could be asked for, unless they are all it has to read.
+fn capabilities(server: &McpServerSnapshot) -> String {
+    let (resources, resource) = if server.resources.is_empty() {
+        (server.templates.len(), "resource template")
+    } else {
+        (server.resources.len(), "resource")
+    };
+    let offers: Vec<String> = [
+        (server.tools.len(), "tool"),
+        (resources, resource),
+        (server.prompts.len(), "prompt"),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, noun)| count_noun(count, noun))
+    .collect();
+    if offers.is_empty() {
+        return MCP_OFFERS_NOTHING.to_string();
+    }
+    offers.join(FOOTER_SEPARATOR)
 }
 
-/// The prompts page, the tools page's twin.
-fn prompts_lines(menu: &McpMenu, server: &McpServerSnapshot, width: u16) -> Vec<Line<'static>> {
-    let names: Vec<&str> = server.prompts.iter().map(|p| p.name.as_str()).collect();
-    listing_lines("Prompts", "prompt", &names, menu.selected, server, width)
+/// The numbered rows of one of a server's lists: each entry's name, and what
+/// is worth saying beside it, dim.
+fn listing_rows(server: &McpServerSnapshot, offer: McpOffer) -> Vec<(&str, Option<&str>)> {
+    match offer {
+        McpOffer::Tools => server
+            .tools
+            .iter()
+            .map(|tool| (tool.name.as_str(), None))
+            .collect(),
+        McpOffer::Resources => {
+            let resources = server
+                .resources
+                .iter()
+                .map(|resource| (resource.label(), Some(resource.uri.as_str())));
+            let templates = server
+                .templates
+                .iter()
+                .map(|template| (template.label(), Some(template.uri_template.as_str())));
+            resources.chain(templates).collect()
+        }
+        McpOffer::Prompts => server
+            .prompts
+            .iter()
+            .map(|prompt| (prompt.name.as_str(), None))
+            .collect(),
+    }
 }
 
 /// What a server offers of one kind: `{Kind} for {server}` and the count over
-/// the numbered `names`, windowed around `selected`.
+/// the numbered rows, windowed around the selection.
 fn listing_lines(
-    kind: &str,
-    noun: &str,
-    names: &[&str],
-    selected: usize,
+    menu: &McpMenu,
     server: &McpServerSnapshot,
+    offer: McpOffer,
     width: u16,
 ) -> Vec<Line<'static>> {
+    let (kind, count) = match offer {
+        McpOffer::Tools => ("Tools", count_noun(server.tools.len(), "tool")),
+        McpOffer::Resources => {
+            let mut counts = Vec::new();
+            for (count, noun) in [
+                (server.resources.len(), "resource"),
+                (server.templates.len(), "template"),
+            ] {
+                if count > 0 {
+                    counts.push(count_noun(count, noun));
+                }
+            }
+            ("Resources", counts.join(FOOTER_SEPARATOR))
+        }
+        McpOffer::Prompts => ("Prompts", count_noun(server.prompts.len(), "prompt")),
+    };
+    let names = listing_rows(server, offer);
     let mut lines = vec![
         model_rule(width),
         title_line(&format!("{kind} for {}", server.name), width),
-        dim_line(&count_noun(names.len(), noun), width),
+        dim_line(&count, width),
         Line::default(),
     ];
+    let selected = menu.selected;
     let selected = selected.min(names.len().saturating_sub(1));
     let window = HOOKS_MENU_MAX_ROWS.max(1);
     let offset = centered_window(names.len(), selected, window);
@@ -676,7 +721,7 @@ fn listing_lines(
             width,
         ));
     }
-    for (i, name) in names.iter().enumerate().take(end).skip(offset) {
+    for (i, (name, beside)) in names.iter().enumerate().take(end).skip(offset) {
         let marker = if i == selected {
             Span::styled(
                 HOOKS_MARKER.to_string(),
@@ -695,12 +740,22 @@ fn listing_lines(
             .max(1);
         // `…`-cut: MCP tool names are long and prefix-heavy (search_x,
         // search_y) — silently clipped, two rows read as the same tool.
-        lines.push(Line::from(vec![
+        let name = ellipsize(name, room);
+        let left = room.saturating_sub(cols(&name) + cols(MCP_LISTING_GAP));
+        let mut row = vec![
             Span::raw(MODEL_INDENT),
             marker,
             Span::styled(format!("{}. ", i + 1), style),
-            Span::styled(ellipsize(name, room), style),
-        ]));
+            Span::styled(name, style),
+        ];
+        // An address is known by both its ends, so it is cut in its middle.
+        if let Some(beside) = beside.filter(|_| left >= MCP_LISTING_BESIDE_MIN) {
+            row.push(Span::styled(
+                format!("{MCP_LISTING_GAP}{}", ellipsize_middle(beside, left)),
+                Style::new().fg(model_meta_color()),
+            ));
+        }
+        lines.push(Line::from(row));
     }
     if end < names.len() {
         lines.push(dim_line(
@@ -882,6 +937,69 @@ fn prompt_lines_page(
             ));
         }
     }
+    lines.extend([
+        Line::default(),
+        dim_line(HOOKS_DETAIL_HINT, width),
+        model_rule(width),
+    ]);
+    lines
+}
+
+/// A resource's page, or a template's: its address, what it holds, and what
+/// the server says of it.
+fn resource_lines_page(server: &McpServerSnapshot, row: usize, width: u16) -> Vec<Line<'static>> {
+    let (title, name, fields, description) = if let Some(resource) = server.resources.get(row) {
+        let mut fields = vec![(MCP_RESOURCE_URI_LABEL, resource.uri.clone())];
+        fields.extend(
+            resource
+                .mime_type
+                .clone()
+                .map(|kind| (MCP_RESOURCE_TYPE_LABEL, kind)),
+        );
+        fields.extend(
+            resource
+                .size
+                .map(|size| (MCP_RESOURCE_SIZE_LABEL, byte_size(size))),
+        );
+        (
+            resource.label(),
+            &resource.name,
+            fields,
+            &resource.description,
+        )
+    } else if let Some(template) = row
+        .checked_sub(server.resources.len())
+        .and_then(|row| server.templates.get(row))
+    {
+        let mut fields = vec![(MCP_RESOURCE_TEMPLATE_LABEL, template.uri_template.clone())];
+        fields.extend(
+            template
+                .mime_type
+                .clone()
+                .map(|kind| (MCP_RESOURCE_TYPE_LABEL, kind)),
+        );
+        (
+            template.label(),
+            &template.name,
+            fields,
+            &template.description,
+        )
+    } else {
+        return vec![model_rule(width), model_rule(width)];
+    };
+    let mut lines = vec![
+        model_rule(width),
+        title_line(title, width),
+        dim_line(&server.name, width),
+        Line::default(),
+    ];
+    if title != name {
+        lines.extend(tool_field_lines(MCP_RESOURCE_NAME_LABEL, name, width));
+    }
+    for (label, value) in fields {
+        lines.extend(tool_field_lines(label, &value, width));
+    }
+    lines.extend(description_block(description, width));
     lines.extend([
         Line::default(),
         dim_line(HOOKS_DETAIL_HINT, width),
@@ -1307,11 +1425,13 @@ pub fn mcp_view_lines(app: &App, width: u16) -> Vec<Line<'static>> {
             };
             match page {
                 McpPage::Server => server_lines(menu, server, width),
-                McpPage::Tools => tools_lines(menu, server, width),
-                McpPage::Tool { tool } => tool_lines_page(server, *tool, width),
-                McpPage::Prompts => prompts_lines(menu, server, width),
-                McpPage::Prompt { prompt } => {
-                    prompt_lines_page(app.mcp_prompts().commands(), server, *prompt, width)
+                McpPage::Listing(offer) => listing_lines(menu, server, *offer, width),
+                McpPage::Detail(McpOffer::Tools, row) => tool_lines_page(server, *row, width),
+                McpPage::Detail(McpOffer::Resources, row) => {
+                    resource_lines_page(server, *row, width)
+                }
+                McpPage::Detail(McpOffer::Prompts, row) => {
+                    prompt_lines_page(app.mcp_prompts().commands(), server, *row, width)
                 }
                 McpPage::Auth => auth_lines(menu, server, width),
                 McpPage::List => unreachable!("matched above"),

@@ -3004,9 +3004,23 @@ pub(super) const MCP_TOOL_FIELD_GAP: &str = " ";
 /// A prompt page's two labels, padded to one width for the same reason.
 pub(super) const MCP_PROMPT_COMMAND_LABEL: &str = "Command:";
 pub(super) const MCP_PROMPT_TITLE_LABEL: &str = "Title:  ";
-/// The server page's `Prompts:` value when they could not be listed, its
+/// The server page's row for a kind of thing that could not be listed, its
 /// reason after it.
-pub(super) const MCP_PROMPTS_FAILED: &str = "Couldn't load: ";
+pub(super) const MCP_LISTING_FAILED: &str = "Couldn't load: ";
+/// The server page's `Capabilities:` row of a server that offers nothing.
+pub(super) const MCP_OFFERS_NOTHING: &str = "none";
+
+/// What stands between an entry's name and what a listing says beside it,
+/// and the least room worth saying it in.
+pub(super) const MCP_LISTING_GAP: &str = "  ";
+pub(super) const MCP_LISTING_BESIDE_MIN: usize = 8;
+
+/// A resource page's labels, padded to one width like a tool page's.
+pub(super) const MCP_RESOURCE_URI_LABEL: &str = "URI:     ";
+pub(super) const MCP_RESOURCE_TEMPLATE_LABEL: &str = "Template:";
+pub(super) const MCP_RESOURCE_NAME_LABEL: &str = "Name:    ";
+pub(super) const MCP_RESOURCE_TYPE_LABEL: &str = "Type:    ";
+pub(super) const MCP_RESOURCE_SIZE_LABEL: &str = "Size:    ";
 
 /// The bullet of the `Parameters:` and `Arguments:` listings and their
 /// continuation-row indent (the same width, so a wrapped row hangs under its

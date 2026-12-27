@@ -14,7 +14,9 @@ mod oauth;
 mod transport;
 mod waiting;
 
-pub use self::client::{ConnectError, Connection, connect, connect_with_helper, list_prompts};
+pub use self::client::{
+    ConnectError, Connection, connect, connect_with_helper, list_prompts, list_resources,
+};
 pub use self::files::write_config_file;
 #[cfg(test)]
 pub(crate) use self::manager::stdio_entry;
