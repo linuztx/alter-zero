@@ -1543,22 +1543,13 @@ const PROBE_MAX_DEPTH: usize = 64;
 mod tests {
     use super::*;
 
-    /// Wait until the first child of `pid` has exited, unreaped.
+    /// Wait until `file` under `/proc/{pid}` reads as `want` says.
     #[cfg(target_os = "linux")]
-    fn await_zombie_of(pid: u32) {
+    fn await_proc(pid: &str, file: &str, want: impl Fn(&str) -> bool) {
+        let path = format!("/proc/{pid}/{file}");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            let children = std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"));
-            let exited = children.is_ok_and(|children| {
-                children.split_whitespace().next().is_some_and(|child| {
-                    std::fs::read_to_string(format!("/proc/{child}/stat"))
-                        .is_ok_and(|stat| stat.contains(") Z "))
-                })
-            });
-            if exited {
-                return;
-            }
-            assert!(std::time::Instant::now() < deadline, "no child exited");
+        while !std::fs::read_to_string(&path).is_ok_and(|text| want(&text)) {
+            assert!(std::time::Instant::now() < deadline, "waited on {path}");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
@@ -1566,14 +1557,27 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_child_that_exited_and_was_not_reaped_hides_nothing() {
+        use std::io::BufRead;
+        use std::process::{Command, Stdio};
+
         // `sleep` never asks after the child the shell before it started.
         // What an exited process was blocked in is nobody's to read — but
         // for root, who sees that it is in no call — and it is in none.
-        let mut parent = std::process::Command::new("sh")
-            .args(["-c", "(exit 0) & exec sleep 30"])
+        // The shell names the child, as a kernel may keep no list of them.
+        // The child waits for the shell to be gone, which might reap it.
+        let mut parent = Command::new("sh")
+            .args(["-c", "exec 3<&0; (read _ <&3) & echo $!; exec sleep 30"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        await_zombie_of(parent.id());
+        let mut child = String::new();
+        std::io::BufReader::new(parent.stdout.take().unwrap())
+            .read_line(&mut child)
+            .unwrap();
+        await_proc(&parent.id().to_string(), "comm", |name| name == "sleep\n");
+        drop(parent.stdin.take());
+        await_proc(child.trim(), "stat", |stat| stat.contains(") Z "));
         let probe = probe(
             parent.id(),
             Path::new("/dev/pts/none"),
