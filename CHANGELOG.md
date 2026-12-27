@@ -12,6 +12,17 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **Move to another directory with `/cd`.** `/cd ~/dev/api` or `/cd ../web`
+  takes the session there without quitting, and the conversation comes along
+  with a note that tells the agent where it is now and where it was. A name
+  with spaces needs no quotes, `/cd` alone goes home and `/cd -` goes back.
+  Within a git repository your settings and permission rules come with you.
+  Anywhere else the ones saved for that directory apply, and a conversation
+  you bring stays in its permission mode unless that directory's is stricter.
+  [Move to another directory](docs/guides/saving-and-resuming.md#move-to-another-directory)
+
 ### Changed
 
 - **Spinners that move like what they draw.** The styles in `/spinner` all

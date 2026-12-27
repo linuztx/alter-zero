@@ -36,6 +36,8 @@ use alter_zero::app::{
     Backtrack,
     BgCompletion,
     ShellEnd,
+    CD_BACKGROUND_NOTICE,
+    CD_BUSY_NOTICE,
     CommandEffect,
     CommandMenu,
     Compaction,
@@ -240,6 +242,7 @@ use alter_zero::app::{
     command_query,
     format_token_count as app_format_token_count,
     matching_commands,
+    moved_notice,
     parse_theme_file,
     previewed_display,
     server_actions,
@@ -666,6 +669,17 @@ use alter_zero::ui::{
 use alter_zero::env_paths::{
     anchor,
     var,
+};
+
+// --- `cd` — the directories a `/cd` can mean (docs/sessions/cd.md) ---
+#[rustfmt::skip]
+#[allow(unused_imports)]
+use alter_zero::cd::{
+    NO_HOME,
+    NO_PREVIOUS,
+    Origins,
+    argument,
+    targets,
 };
 
 // --- `worktree` — `/worktree`'s pure git core (docs/sessions/worktree.md) ---

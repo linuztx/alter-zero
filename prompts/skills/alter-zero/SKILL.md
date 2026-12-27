@@ -20,7 +20,7 @@ Alter Zero changes every week, so answer from these pages, never from memory. `r
 | Settings, appearance, `AGENTS.md`, files, variables, telemetry | `docs/guides/configuration.md` |
 | Steering a turn, `/goal`, `/recap`, `@` files, `!` commands, images, background work, `/diff` | `docs/guides/everyday-use.md` |
 | Permission modes, approvals, checkpoints, `/secrets` | `docs/guides/permissions-and-safety.md` |
-| `/resume`, rewinding, `/fork`, `/worktree`, `/archive`, `/compact`, `/context` | `docs/guides/saving-and-resuming.md` |
+| `/resume`, rewinding, `/fork`, `/worktree`, `/cd`, `/archive`, `/compact`, `/context` | `docs/guides/saving-and-resuming.md` |
 | `alter-zero -p`, scripts, CI | `docs/guides/scripting-and-ci.md` |
 | Every command, key and option | `docs/guides/commands-and-keys.md` |
 | Skills, web search | `docs/guides/using-skills.md` |

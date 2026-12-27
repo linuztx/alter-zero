@@ -391,6 +391,7 @@ impl App {
             // An MCP prompt's command is one too: queued, its raw text would
             // reach the model as chat (docs/extensions/mcp-prompts.md).
             KeyCode::Tab if self.is_prompt_command() => self.explain_prompt_refusal(),
+            KeyCode::Tab if self.is_cd_command() => self.complete_cd(),
             // Tab inside an agent session view queues a follow-up turn for
             // **that agent** — the same intent one level down, over that
             // agent's own queue (docs/input/queue.md). It has to be checked before
@@ -445,6 +446,7 @@ impl App {
                 self.skill_picker = None;
                 self.run_goal_command()
             }
+            KeyCode::Enter if self.is_cd_command() => self.run_cd_command(),
             KeyCode::Enter if self.is_prompt_command() => {
                 self.file_search = None;
                 self.skill_picker = None;

@@ -30,6 +30,7 @@ mod archive;
 mod ask;
 mod background;
 mod backtrack;
+mod cd;
 mod commands;
 mod compact;
 mod composer;
@@ -91,6 +92,7 @@ pub use self::background::{
     BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, Held, ShellEnd,
 };
 pub use self::backtrack::{Backtrack, CHECKPOINT_RESTORED_NOTICE, CHECKPOINT_REWOUND_NOTICE};
+pub use self::cd::{CD_BACKGROUND_NOTICE, CD_BUSY_NOTICE};
 pub(crate) use self::commands::starts_by_name;
 pub use self::commands::{
     COMMANDS, COMPACT_BUSY_NOTICE, COMPACT_EMPTY_NOTICE, COPY_EMPTY_NOTICE, COPY_OK_NOTICE,
@@ -192,7 +194,7 @@ pub use self::usage::{
 pub use self::worktree::{
     SwitchConversation, WORKTREE_BACKGROUND_NOTICE, WORKTREE_BUSY_NOTICE, WorktreeAction,
     WorktreeCheckout, WorktreeChoice, WorktreeConversation, WorktreeCreated, WorktreePage,
-    WorktreeRepo, WorktreeRow, WorktreeScreen, WorktreeSource, WorktreeSwitch,
+    WorktreeRepo, WorktreeRow, WorktreeScreen, WorktreeSource, WorktreeSwitch, moved_notice,
 };
 
 /// All mutable conversation state: the editable input line, the reply currently
@@ -1261,8 +1263,9 @@ impl App {
     }
 
     /// Name `dir` as the directory the permission rules are kept for, when
-    /// it is not the working directory: after a `/worktree` switch they stay
-    /// with the directory the run started in (`docs/sessions/worktree.md`).
+    /// it is not the working directory: a switch within the repository leaves
+    /// them with the directory the project's work started in
+    /// (`docs/sessions/worktree.md`, `docs/sessions/cd.md`).
     pub fn set_rules_dir(&mut self, dir: Option<String>) {
         self.rules_dir = dir;
     }

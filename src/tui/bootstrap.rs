@@ -24,11 +24,12 @@
 //! or clear the herdr-core terminal's status (`docs/cli/herdr.md`), and hand
 //! back the session id for the exit hint.
 //!
-//! A `/worktree` switch (`docs/sessions/worktree.md`) takes a session apart
-//! the same way, through [`Session::wind_down`], which `shutdown` runs too,
-//! but keeps what the next session in the new directory is handed: the stdin
-//! reader and the herdr pane. That session is built here as a launch's is,
-//! and paints a purge rebuild of the screen in place of a first frame.
+//! A switch to another directory (`/worktree`, `/cd`:
+//! `docs/sessions/worktree.md`) takes a session apart the same way, through
+//! [`Session::wind_down`], which `shutdown` runs too, but keeps what the next
+//! session in the new directory is handed: the stdin reader and the herdr
+//! pane. That session is built here as a launch's is, and paints a purge
+//! rebuild of the screen in place of a first frame.
 
 use std::collections::HashMap;
 use std::io;
@@ -70,11 +71,11 @@ impl<'t> Session<'t> {
     /// boots straight into the `/resume` overlay — plus the `[PROMPT]`, which
     /// is submitted as the first turn once the frame is scheduled.
     ///
-    /// `carried` is what a `/worktree` switch hands the session it starts in
-    /// the new directory (`docs/sessions/worktree.md`): the stdin reader and
-    /// the herdr pane, never made twice, and what it opens with. Such a
-    /// session rebuilds the screen the last one left instead of adding a
-    /// launch's rows under it, and skips what a launch does once per
+    /// `carried` is what a `/worktree` or `/cd` switch hands the session it
+    /// starts in the new directory (`docs/sessions/worktree.md`): the stdin
+    /// reader and the herdr pane, never made twice, and what it opens with.
+    /// Such a session rebuilds the screen the last one left instead of adding
+    /// a launch's rows under it, and skips what a launch does once per
     /// process (the telemetry ping, the update check).
     ///
     /// `launch_dir` is where the launching shell stands, read before `-C`
@@ -93,17 +94,18 @@ impl<'t> Session<'t> {
             print,
             system_prompt,
         } = startup;
-        let (carried_events, carried_herdr, carried_titles, landing, carried_start) = match carried
-        {
-            Some(carried) => (
-                Some(carried.events),
-                carried.herdr,
-                carried.titles,
-                Some(carried.landing),
-                Some(carried.started_in),
-            ),
-            None => (None, None, None, None, None),
-        };
+        let (carried_events, carried_herdr, carried_titles, landing, carried_start, previous) =
+            match carried {
+                Some(carried) => (
+                    Some(carried.events),
+                    carried.herdr,
+                    carried.titles,
+                    Some(carried.landing),
+                    Some(carried.started_in),
+                    carried.previous,
+                ),
+                None => (None, None, None, None, None, None),
+            };
         let switched = landing.is_some();
         // A headless run (docs/cli/headless.md): the same session, with nothing
         // shown and nobody to ask. Its prompt is the headless loop's to
@@ -140,11 +142,11 @@ impl<'t> Session<'t> {
         // A headless prompt is no recall entry (docs/cli/headless.md), so its
         // session has none to seed either.
         let history_load = (!headless).then(|| hist_store.load_in_background());
-        // The directory the run started in keys every per-directory file below
-        // (docs/config/per-directory-state.md) — the two looks here, the `/model`
-        // selection and `/settings` knobs further down, the permission rules.
-        // It is the working directory, except after a `/worktree` switch, which
-        // carries it over (docs/sessions/worktree.md).
+        // The directory the project's work started in keys every per-directory
+        // file below (docs/config/per-directory-state.md) — the two looks here,
+        // the `/model` selection and `/settings` knobs further down, the
+        // permission rules. It is the working directory, except after a switch
+        // within the repository, which carries it over (docs/sessions/cd.md).
         let cwd = std::env::current_dir().unwrap_or_default();
         let started_in = carried_start.unwrap_or_else(|| cwd.clone());
         let project = started_in.display().to_string();
@@ -218,9 +220,9 @@ impl<'t> Session<'t> {
             alter_zero::app::PathDisplay::new(cwd.clone(), home.clone())
                 .with_scratchpad(scratchpad_dir.clone()),
         );
-        // After a `/worktree` switch a rule the user saves is kept for the
-        // directory the run started in, so the prompt that offers one names
-        // that directory rather than the footer's (docs/sessions/worktree.md).
+        // After a switch within the repository a rule the user saves is kept
+        // for the directory the work started in, so the prompt that offers one
+        // names that directory rather than the footer's (docs/sessions/worktree.md).
         // Only a switched session has one to set: a launch runs nothing here
         // that the idle layout does not list (docs/performance/text-layout.md).
         if switched && started_in != cwd {
@@ -735,7 +737,7 @@ impl<'t> Session<'t> {
             // stdin, synchronously — so it is the sole stdin reader from now on.
             // A headless run creates none: building one opens the controlling
             // terminal, which a cron job or a CI step does not have. A
-            // `/worktree` switch hands on the last session's, never a second.
+            // switch hands on the last session's, never a second.
             events: carried_events.unwrap_or_else(|| (!headless).then(EventStream::new)),
             headless,
             headless_verbose,
@@ -852,6 +854,7 @@ impl<'t> Session<'t> {
             cwd,
             cwd_display,
             started_in,
+            previous,
         };
         session.seed_app(settings);
         // First of the startup's toasts: an update is news, not a problem, so
@@ -876,8 +879,8 @@ impl<'t> Session<'t> {
         session.report_provider_issues(&provider_issues);
         let offer_goal_resume = !headless && !switched && prompt.is_none();
         let picker = session.apply_startup(startup, offer_goal_resume);
-        // A `/worktree` switch's conversation carried on, recorded anew in
-        // this directory — before the probe, which may follow its model.
+        // A switch's conversation carried on, recorded anew in this
+        // directory — before the probe, which may follow its model.
         let landing_toast = landing.and_then(|landing| session.land(landing));
         // The capability probe for whatever model the session ended up on —
         // the directory's entry, or a resumed conversation's own.
@@ -921,7 +924,7 @@ impl<'t> Session<'t> {
         // if this is the first launch, the one-time notice is committed under
         // the banner (before a [PROMPT]'s bubble below), and the send goes to
         // a detached thread. Nothing here can fail the boot. Once a process:
-        // a `/worktree` switch's session has nothing to add.
+        // a switch's session has nothing to add.
         if !switched {
             session.start_telemetry();
             // The day's update check (docs/distribution/update.md), the same
@@ -949,8 +952,8 @@ impl<'t> Session<'t> {
         // and the first report claims the pane for this agent at once — idle,
         // or working when a [PROMPT] just started the first turn, with a
         // resumed session's resume command already on it; in herdr-core, the
-        // first escape says the agent is ready. A `/worktree` switch keeps
-        // the pane it had, and that command now starts in the new directory.
+        // first escape says the agent is ready. A switch keeps the pane it
+        // had, and that command now starts in the new directory.
         session.herdr = if switched {
             carried_herdr
         } else {
@@ -1014,7 +1017,7 @@ impl<'t> Session<'t> {
         let mode = self.permissions.mode();
         self.app.set_permission_mode(mode);
         // The branch the footer's workspace row names after the cwd
-        // (docs/screen/footer.md); a `/worktree` switch seeds its own.
+        // (docs/screen/footer.md); a switch seeds its own.
         self.sync_git_branch();
         // The project's AGENTS.md instructions (codex's project doc,
         // docs/context/project-doc.md): discovered root→cwd and injected like the system
@@ -1328,8 +1331,8 @@ impl<'t> Session<'t> {
     /// the terminal is restored (`docs/cli/cli.md`).
     pub(crate) fn shutdown(mut self) -> Option<String> {
         // First, since nothing reads the terminal from here on
-        // (docs/slash-commands/recap.md). A `/worktree` switch leaves them on
-        // for the session it hands the terminal to.
+        // (docs/slash-commands/recap.md). A switch leaves them on for the
+        // session it hands the terminal to.
         self.term.stop_focus_reports();
         // Claude Code's reason for an interactive quit is
         // `prompt_input_exit`; a headless run's end is `other`.
@@ -1356,11 +1359,11 @@ impl<'t> Session<'t> {
             .flatten()
     }
 
-    /// What every end of a session owes, a quit's and a `/worktree`
-    /// switch's alike (`docs/sessions/worktree.md`): the last records
-    /// written and the conversation let go, everything still running
-    /// stopped, and `SessionEnd` with `reason`. The terminal, the stdin
-    /// reader and the herdr pane are left to the caller.
+    /// What every end of a session owes, a quit's and a switch's alike
+    /// (`docs/sessions/worktree.md`): the last records written and the
+    /// conversation let go, everything still running stopped, and
+    /// `SessionEnd` with `reason`. The terminal, the stdin reader and the
+    /// herdr pane are left to the caller.
     pub(crate) fn wind_down(&mut self, reason: &str) {
         // A history still being read finishes, so a compaction the read
         // started is never cut off part way.

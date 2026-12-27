@@ -38,7 +38,7 @@ use super::actions::Flow;
 use super::git_diff_loader::{git, path_from_bytes};
 use super::resume::{Titles, list_sessions, read_title};
 use super::startup::take_session;
-use super::switch::{NextSession, Opening};
+use super::switch::{NextSession, Opening, Place};
 use super::{Session, config, host};
 
 /// The page's answer when the directory is in no git checkout.
@@ -309,7 +309,12 @@ impl Session<'_> {
             },
         };
         self.next_session = Some(NextSession {
-            dir,
+            place: Place {
+                dir,
+                // Another checkout of the repository is the same project
+                // (docs/sessions/worktree.md).
+                started_in: self.started_in.clone(),
+            },
             notice,
             opening,
         });

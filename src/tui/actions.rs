@@ -378,6 +378,7 @@ impl Session<'_> {
             // Checked here, then the loop ends and `event_loop::run` starts the
             // next session in the new directory.
             Action::SwitchWorktree(switch) => return Ok(self.switch_worktree(switch)),
+            Action::ChangeDirectory(path) => return Ok(self.change_directory(&path)),
             Action::OpenHooksMenu => self.open_hooks_menu(),
             Action::OpenSkillsMenu => self.open_skills_menu(),
             Action::CloseSkillsMenu => {

@@ -143,13 +143,7 @@ impl WorktreeSwitch {
     /// too, so it stops using the paths the conversation used so far.
     #[must_use]
     pub fn notice(&self, from: &Path, landed: &Path) -> String {
-        let mut notice = format!(
-            "Working directory changed to {}: {} Paths and command output above refer to the \
-             previous working directory, {}.",
-            landed.display(),
-            self.about,
-            from.display()
-        );
+        let mut notice = moved_notice(from, landed, &format!(": {}", self.about));
         if self.detached {
             notice.push_str(
                 " Create a branch (git switch -c <name>) before committing work you want to keep.",
@@ -157,6 +151,20 @@ impl WorktreeSwitch {
         }
         notice
     }
+}
+
+/// What a conversation is told when it is carried from `from` into `to`,
+/// whose name `about` ends: a full stop, or a colon and what the directory
+/// is. Its history is full of the old directory's paths, and without this the
+/// model goes on using them.
+#[must_use]
+pub fn moved_notice(from: &Path, to: &Path, about: &str) -> String {
+    format!(
+        "Working directory changed to {}{about} Paths and command output above refer to the \
+         previous working directory, {}.",
+        to.display(),
+        from.display()
+    )
 }
 
 /// The screen the page shows.
@@ -283,12 +291,23 @@ impl App {
     /// be running: no turn, no background shell, no subagent.
     #[must_use]
     pub fn worktree_refusal(&self) -> Option<&'static str> {
+        self.move_refusal(WORKTREE_BUSY_NOTICE, WORKTREE_BACKGROUND_NOTICE)
+    }
+
+    /// What keeps the session in its directory, `/worktree`'s rule and
+    /// `/cd`'s: `busy` under a turn, `background` under a background shell or
+    /// a subagent.
+    pub(super) fn move_refusal(
+        &self,
+        busy: &'static str,
+        background: &'static str,
+    ) -> Option<&'static str> {
         if self.turn_active() {
-            Some(WORKTREE_BUSY_NOTICE)
+            Some(busy)
         } else if !self.background.is_empty()
             || self.agents.iter().any(|agent| !agent.status.is_final())
         {
-            Some(WORKTREE_BACKGROUND_NOTICE)
+            Some(background)
         } else {
             None
         }

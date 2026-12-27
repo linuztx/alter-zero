@@ -200,11 +200,12 @@ message.
   the name it had.
 - **`/fork`.** The copy's file is written under the same name, after the
   history it copies (`SessionRecorder::fork`); the original keeps its own.
-- **`/worktree`.** Continue carries the conversation on in a session built
-  anew in the other checkout (`docs/sessions/worktree.md`), so the title
-  crosses with it (`CarriedConversation`) and the copy's file records it
-  with the history it writes as it lands (`Session::carry_conversation`).
-  Resume loads a file, which names the conversation as `--resume` does.
+- **`/worktree` and `/cd`.** Continue, and any `/cd` once something was said,
+  carry the conversation on in a session built anew in the other directory
+  (`docs/sessions/worktree.md`), so the title crosses with it
+  (`CarriedConversation`) and the copy's file records it with the history it
+  writes as it lands (`Session::carry_conversation`). `/worktree`'s Resume
+  loads a file, which names the conversation as `--resume` does.
 
 ## Where it shows
 

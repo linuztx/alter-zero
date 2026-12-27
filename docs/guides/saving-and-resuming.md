@@ -219,6 +219,41 @@ repository's main checkout, and the one the session is in, can't be removed.
 subagent is running, since those run in the current checkout: stop them, or
 let them finish, first.
 
+## Move to another directory
+
+`/cd` and a path moves the session to another directory and brings the
+conversation along, so you can carry on in another project without quitting:
+
+| Type | To go to |
+| --- | --- |
+| `/cd ~/dev/api` | That directory |
+| `/cd src`, `/cd ../web` | One named from where the session is |
+| `/cd` | Your home directory |
+| `/cd -` | The directory the session was in before |
+
+A name with spaces needs no quotes, as in `/cd ~/My Project`.
+
+The screen is redrawn with the new directory in the banner, and a note tells
+the agent where it is now and where it was. The original conversation stays
+saved where it was, and `/resume` there brings it back. Before you've sent
+anything there is nothing to bring, and a new conversation opens instead.
+
+What the agent reads comes from the new directory: its `AGENTS.md`, its skills,
+its hooks and MCP servers, which ask to be trusted if you haven't yet. The
+choices saved for you depend on where you go:
+
+- **Within the same git repository**, a worktree of it included, you keep the
+  ones of the directory you started in: settings, permission rules, and the
+  skills, MCP servers and plugins you turned off.
+- **Anywhere else**, the ones saved for that directory apply, as if you had
+  started there. A conversation you bring stays in the permission mode it was
+  in, unless that directory's is stricter.
+
+`/cd` works between turns, but not while a background shell or a subagent is
+running: stop them, or let them finish, first. When you quit, the resume
+command Alter Zero prints starts with `-C` and the directory, since your shell
+is still where you started.
+
 ## Start fresh
 
 `/clear` starts a new conversation in a new file. The old one is kept and stays

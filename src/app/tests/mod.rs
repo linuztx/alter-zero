@@ -19,6 +19,7 @@ mod archive;
 mod ask;
 mod background;
 mod backtrack;
+mod cd;
 mod commands;
 mod compact;
 mod composer;

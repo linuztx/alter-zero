@@ -33,7 +33,7 @@ independently, so a late name leaves a completed turn marked done.
 Before the first OSC 0 title the session saves the terminal's title with
 XTWINOPS 22. Losing the last part, switching the setting off or quitting
 clears the label and restores the saved title with XTWINOPS 23. Terminals
-without a title stack see the clear. A worktree switch keeps the same
+without a title stack see the clear. A `/worktree` or `/cd` switch keeps the same
 writer so it saves the original title just once.
 
 Classic Herdr panes can display the same OSC 0 title in the sidebar.

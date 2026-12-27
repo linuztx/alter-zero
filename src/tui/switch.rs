@@ -1,5 +1,6 @@
-//! Ending the session and starting it again in another directory
-//! (`docs/sessions/worktree.md` *The session restarts in the new directory*).
+//! Ending the session and starting it again in another directory, for
+//! `/worktree` and `/cd` (`docs/sessions/worktree.md` *The session restarts in
+//! the new directory*, `docs/sessions/cd.md`).
 //!
 //! Whoever switches checks everything that can fail first, then leaves a
 //! [`NextSession`] on the session and ends the loop. The session is taken
@@ -17,20 +18,58 @@ use alter_zero::app::{BackgroundShell, HistoryItem, ToastKind};
 use alter_zero::checkpoint;
 use alter_zero::goal::Goal;
 use alter_zero::llm::ModelSelection;
+use alter_zero::permission::PermissionMode;
 use alter_zero::recap::AwayTimer;
 
 use super::Session;
+use super::git_info;
 use super::herdr::HerdrReporter;
 use super::resume::own_pictures;
 use super::startup::{LoadedSession, Startup, StartupSession, SystemPromptFlags};
 
+/// Where a session works.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Place {
+    /// The directory it runs in, resolved.
+    pub(crate) dir: PathBuf,
+    /// The directory its per-directory state is kept under
+    /// (`Session::started_in`).
+    pub(crate) started_in: PathBuf,
+}
+
+impl Place {
+    /// `dir`, for a session that works in `here` and was in `previous`
+    /// before (`docs/sessions/cd.md` *Which project's choices apply*): on the
+    /// same state within the repository, on what it had there when it goes
+    /// back, and otherwise on `dir`'s own, as a launch in it.
+    pub(crate) fn reached(dir: PathBuf, here: &Self, previous: Option<&Self>) -> Self {
+        let started_in = if git_info::same_repository(&dir, &here.started_in) {
+            here.started_in.clone()
+        } else {
+            previous
+                .filter(|place| place.dir == dir)
+                .map_or_else(|| dir.clone(), |place| place.started_in.clone())
+        };
+        Self { dir, started_in }
+    }
+}
+
+/// What the command line said for the whole run, which every session it
+/// starts keeps.
+#[derive(Debug, Clone)]
+pub(crate) struct RunFlags {
+    pub(crate) system_prompt: SystemPromptFlags,
+    /// `--permission-mode`.
+    pub(crate) permission_mode: Option<PermissionMode>,
+}
+
 /// A switch, checked and ready: where the next session runs and what it
-/// opens with ([`Session::switch_worktree`]).
+/// opens with ([`Session::switch_worktree`], [`Session::change_directory`]).
 pub(crate) struct NextSession {
-    /// The directory it runs in, canonical.
-    pub(super) dir: PathBuf,
-    /// What the session says on arriving
-    /// ([`WorktreeSwitch::notice`](alter_zero::app::WorktreeSwitch::notice)).
+    /// Where it works.
+    pub(super) place: Place,
+    /// What a conversation carried there is told
+    /// ([`moved_notice`](alter_zero::app::moved_notice)).
     pub(super) notice: String,
     /// The conversation it opens with.
     pub(super) opening: Opening,
@@ -59,9 +98,11 @@ pub(crate) struct Carried {
     /// saves the session's own title as the terminal's nor writes it again
     /// (`docs/screen/terminal-title.md`).
     pub(crate) titles: Option<alter_zero::terminal_title::Titles>,
-    /// The directory the run started in, which per-directory state stays
-    /// keyed on (`Session::started_in`).
+    /// The directory per-directory state is kept under
+    /// (`Session::started_in`).
     pub(crate) started_in: PathBuf,
+    /// Where the session left worked, for `/cd -` (`Session::previous`).
+    pub(crate) previous: Option<Place>,
     /// What the next session opens with and says.
     pub(crate) landing: Landing,
 }
@@ -100,7 +141,37 @@ struct CarriedConversation {
     original: Option<String>,
 }
 
+/// The permission mode a session arriving in `place` is seeded with
+/// (`docs/sessions/cd.md` *The permission mode is never loosened for a
+/// conversation*): the user's own `mode` within the project. In another one a
+/// conversation that `carries` on keeps it, unless a launch there starts in a
+/// stricter one, and a new conversation starts as that launch does, on the
+/// run's `flag` when it has one.
+fn arrival_mode(
+    same_project: bool,
+    carries: bool,
+    mode: PermissionMode,
+    flag: Option<PermissionMode>,
+    launched: impl FnOnce() -> PermissionMode,
+) -> Option<PermissionMode> {
+    if same_project {
+        Some(mode)
+    } else if carries {
+        Some(mode.stricter(launched()))
+    } else {
+        flag
+    }
+}
+
 impl Session<'_> {
+    /// Where this session works.
+    pub(super) fn place(&self) -> Place {
+        Place {
+            dir: self.cwd.clone(),
+            started_in: self.started_in.clone(),
+        }
+    }
+
     /// The switch the loop ended for, if it ended for one.
     pub(crate) fn take_next_session(&mut self) -> Option<NextSession> {
         self.next_session.take()
@@ -111,14 +182,10 @@ impl Session<'_> {
     /// reader and the herdr pane are kept, and the conversation too when it
     /// carries on; then move the process into the new directory. Hands back
     /// the next session's startup directive — the run's system prompt
-    /// flags, the permission mode the user had — and what crosses.
-    pub(crate) fn hand_over(
-        mut self,
-        next: NextSession,
-        system_prompt: SystemPromptFlags,
-    ) -> (Startup, Carried) {
+    /// flags, the permission mode it arrives in — and what crosses.
+    pub(crate) fn hand_over(mut self, next: NextSession, flags: RunFlags) -> (Startup, Carried) {
         let NextSession {
-            dir,
+            place,
             notice,
             opening,
         } = next;
@@ -142,26 +209,51 @@ impl Session<'_> {
             items: std::mem::take(&mut self.app.history),
         });
         let resumed = matches!(opening, Opening::Resume(_));
+        let failure = std::env::set_current_dir(&place.dir)
+            .err()
+            .map(|error| format!("Could not move into {}: {error}", place.dir.display()));
+        let left = self.place();
+        let (started_in, previous, permission_mode) = if failure.is_none() {
+            // The mode the user had, which the next directory's saved one
+            // does not outrank within a project: it is the run's
+            // (docs/tools/permissions.md).
+            let mode = self.permissions.mode().and_then(|mode| {
+                arrival_mode(
+                    place.started_in == left.started_in,
+                    conversation.is_some(),
+                    mode,
+                    flags.permission_mode,
+                    || {
+                        self.permissions
+                            .mode_at_launch(&place.started_in, flags.permission_mode)
+                    },
+                )
+            });
+            (place.started_in, Some(left), mode)
+        } else {
+            // It goes on where this one was, as this one was.
+            (
+                left.started_in,
+                self.previous.take(),
+                self.permissions.mode(),
+            )
+        };
         let startup = Startup {
             session: match opening {
                 Opening::Resume(loaded) => Some(StartupSession::Load(loaded)),
                 Opening::Carry | Opening::New => None,
             },
             prompt: None,
-            // The mode the user had, which the next directory's saved one
-            // does not outrank: it is the run's (docs/tools/permissions.md).
-            permission_mode: self.permissions.mode(),
+            permission_mode,
             print: None,
-            system_prompt,
+            system_prompt: flags.system_prompt,
         };
-        let failure = std::env::set_current_dir(&dir)
-            .err()
-            .map(|error| format!("Could not move into {}: {error}", dir.display()));
         let carried = Carried {
             events: self.events.take(),
             herdr: self.herdr.take(),
             titles: self.titles.take(),
-            started_in: self.started_in.clone(),
+            started_in,
+            previous,
             landing: Landing {
                 conversation,
                 resumed,
@@ -268,5 +360,118 @@ impl Session<'_> {
             self.toast(text, kind);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    fn place(dir: &Path, started_in: &Path) -> Place {
+        Place {
+            dir: dir.to_path_buf(),
+            started_in: started_in.to_path_buf(),
+        }
+    }
+
+    /// `dir`, the top of a repository of its own.
+    fn repository(dir: &Path) {
+        std::fs::create_dir_all(dir.join(".git")).expect("a git directory");
+        std::fs::write(dir.join(".git/HEAD"), "ref: refs/heads/main\n").expect("its HEAD");
+    }
+
+    #[test]
+    fn a_move_within_the_repository_keeps_the_projects_state() {
+        let root = tempfile::tempdir().expect("a directory");
+        let app = root.path().join("app");
+        let src = app.join("src");
+        repository(&app);
+        std::fs::create_dir(&src).expect("a subdirectory");
+        // A linked worktree names the repository it belongs to.
+        let linked = root.path().join("linked");
+        let git_dir = app.join(".git/worktrees/linked");
+        std::fs::create_dir_all(&git_dir).expect("the worktree's git directory");
+        std::fs::write(git_dir.join("HEAD"), "ref: refs/heads/fix\n").expect("its HEAD");
+        std::fs::write(git_dir.join("commondir"), "../..\n").expect("the way back");
+        std::fs::create_dir(&linked).expect("the worktree");
+        std::fs::write(
+            linked.join(".git"),
+            format!("gitdir: {}\n", git_dir.display()),
+        )
+        .expect("its .git file");
+
+        let here = place(&app, &app);
+        for dir in [&src, &linked, &app] {
+            assert_eq!(
+                Place::reached(dir.clone(), &here, None),
+                place(dir, &app),
+                "{}",
+                dir.display()
+            );
+        }
+        // Wherever in it the session is now.
+        assert_eq!(
+            Place::reached(app.clone(), &place(&linked, &src), None),
+            place(&app, &src)
+        );
+    }
+
+    #[test]
+    fn a_move_out_of_it_takes_up_the_directorys_own() {
+        let root = tempfile::tempdir().expect("a directory");
+        let [app, api, notes, drafts] =
+            ["app", "api", "notes", "notes/drafts"].map(|name| root.path().join(name));
+        repository(&app);
+        repository(&api);
+        std::fs::create_dir_all(&drafts).expect("folders in no repository");
+
+        let reached = |dir: &Path, here: &Path| {
+            Place::reached(dir.to_path_buf(), &place(here, here), None).started_in
+        };
+        assert_eq!(reached(&api, &app), api, "another repository");
+        assert_eq!(reached(&notes, &app), notes, "no repository");
+        assert_eq!(reached(&drafts, &notes), drafts, "nor from one to another");
+    }
+
+    #[test]
+    fn going_back_takes_up_what_the_session_had_there() {
+        let root = tempfile::tempdir().expect("a directory");
+        let [app, src, api] = ["app", "app/src", "api"].map(|name| root.path().join(name));
+        repository(&app);
+        repository(&api);
+        std::fs::create_dir(&src).expect("a subdirectory");
+
+        // Started in `app`, moved into `src`, then out to `api`.
+        let before = place(&src, &app);
+        let here = place(&api, &api);
+        assert_eq!(Place::reached(src, &here, Some(&before)), before);
+        assert_eq!(
+            Place::reached(app.clone(), &here, Some(&before)),
+            place(&app, &app),
+            "anywhere else in that repository is a launch there"
+        );
+    }
+
+    #[test]
+    fn the_mode_follows_the_user_within_a_project_and_never_loosens_outside_it() {
+        use PermissionMode::{Auto, Edit, Manual, Master};
+        let arrive = |same, carries, mode, flag, launched| {
+            arrival_mode(same, carries, mode, flag, || launched)
+        };
+        // The same project: as the user left it, whatever is saved.
+        assert_eq!(arrive(true, true, Master, None, Manual), Some(Master));
+        assert_eq!(arrive(true, false, Manual, None, Master), Some(Manual));
+        // Another, with the conversation: the stricter of the two.
+        assert_eq!(arrive(false, true, Master, None, Manual), Some(Manual));
+        assert_eq!(arrive(false, true, Edit, None, Auto), Some(Edit));
+        // Another, and a new conversation: a launch there.
+        assert_eq!(arrive(false, false, Manual, None, Auto), None);
+        assert_eq!(
+            arrive(false, false, Auto, Some(Edit), Edit),
+            Some(Edit),
+            "--permission-mode is the run's"
+        );
     }
 }

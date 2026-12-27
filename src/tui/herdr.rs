@@ -104,9 +104,9 @@ impl HerdrReporter {
     }
 
     /// The session works in `dir` when the pane's shell is not in it, after
-    /// `-C` or a `/worktree` switch, and `None` when it is: the resume
-    /// command starts there. A path that is not UTF-8 goes as near as it
-    /// can, so a restore fails to find it rather than resuming elsewhere.
+    /// `-C`, `/worktree` or `/cd`, and `None` when it is: the resume command
+    /// starts there. A path that is not UTF-8 goes as near as it can, so a
+    /// restore fails to find it rather than resuming elsewhere.
     pub(crate) fn set_dir(&mut self, dir: Option<&Path>) {
         let dir = dir.map(Path::to_string_lossy);
         self.tracker.set_dir(dir.as_deref());

@@ -632,8 +632,8 @@ fn typing_filters_and_clamps_the_selection() {
     type_str(&mut app, "/c");
     assert_eq!(
         matching_commands(&app.commands(), "c").len(),
-        4,
-        "/clear, /copy, /compact, /context"
+        5,
+        "/clear, /copy, /compact, /context, /cd"
     );
     app.on_key(key(KeyCode::Down)); // highlight /copy (index 1)
     assert_eq!(app.command_menu.as_ref().unwrap().selected, 1);

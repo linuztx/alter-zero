@@ -151,6 +151,12 @@ pub enum CommandEffect {
     /// and a [`WORKTREE_BACKGROUND_NOTICE`] one while a background shell or
     /// subagent runs. See `docs/sessions/worktree.md`.
     Worktree,
+    /// Move the session to another directory (`/cd <path>`), the conversation
+    /// with it: home when no path is typed. Rejected with a
+    /// [`CD_BUSY_NOTICE`] toast while a turn is active and a
+    /// [`CD_BACKGROUND_NOTICE`] one while a background shell or subagent
+    /// runs. See `docs/sessions/cd.md`.
+    Cd,
     /// Review the working tree and index in a full-screen Git diff viewer.
     Diff,
     /// View or set the conversation's goal. Tab offers its control words
@@ -440,6 +446,9 @@ pub const COMMANDS: &[SlashCommand] = &[
         "Work in a separate git worktree of this repository",
         CommandEffect::Worktree,
     ),
+    // The same move to any directory. Behind the other `/c` commands, so
+    // `/c` and Enter still clear (docs/sessions/cd.md).
+    SlashCommand::builtin("cd", "Change the working directory", CommandEffect::Cd),
     SlashCommand::builtin("diff", "Review Git changes", CommandEffect::Diff),
     SlashCommand::builtin(
         "goal",
@@ -892,6 +901,9 @@ impl App {
         if let CommandEffect::McpPrompt(command) = &effect {
             return self.choose_prompt(command, key);
         }
+        if effect == CommandEffect::Cd {
+            return self.choose_cd(key);
+        }
         if key == KeyCode::Tab && effect == CommandEffect::Goal {
             self.input.set_text("/goal ");
             self.refresh_command_menu(true);
@@ -1156,8 +1168,8 @@ impl App {
                 Action::OpenSecretsPage
             }
             CommandEffect::Quit => Action::Quit,
-            // Chosen above: it may stay in the box.
-            CommandEffect::McpPrompt(_) => Action::None,
+            // Chosen above: they may stay in the box.
+            CommandEffect::Cd | CommandEffect::McpPrompt(_) => Action::None,
         }
     }
 }

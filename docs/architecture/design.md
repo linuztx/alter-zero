@@ -330,7 +330,7 @@ release before replacing the running copy and its short name in place
   **palette opens below the input box** (a
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
-  `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/recap`, `/model`, `/effort`, `/fork`, `/worktree`, `/login`, `/logout`, `/settings`,
+  `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/recap`, `/model`, `/effort`, `/fork`, `/worktree`, `/cd`, `/login`, `/logout`, `/settings`,
   `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
@@ -373,7 +373,9 @@ release before replacing the running copy and its short name in place
   row Enter runs in either. A miss's
   `No matching commands` placeholder sits in the names' column too.
   **Tab/Enter run** the highlighted command, except Tab on `/goal` fills
-  `/goal ` and opens its argument band. **Esc** dismisses the palette (instead
+  `/goal ` and opens its argument band, and either fills `/cd ` for a path to
+  follow, until Enter finds that name typed in full (`docs/sessions/cd.md`).
+  **Esc** dismisses the palette (instead
   of quitting) and stays dismissed within the same token (delete the `/` and retype
   to reopen). The box's top is unchanged when the palette opens — it's reserved
   *below* the box — so the cursor never jumps. Running a command **consumes the
@@ -934,6 +936,16 @@ release before replacing the running copy and its short name in place
   time limit and a process group of its own, stopped with SIGTERM then
   SIGKILL on Esc, and a checkout made for a page that has moved on is removed
   again.
+- **`/cd` moves the session into any directory** (`docs/sessions/cd.md`), by
+  `/worktree`'s switch and under its gates. The rest of the line is one path,
+  read against the session's directory, with `~`, `-` for the directory left
+  before, and quotes or escapes a dropped folder arrives in; a bare `/cd` goes
+  home. The command stays in the box until the loop has found the directory
+  and can enter it, so a path that fails is there to correct. A conversation
+  comes along as a fork with the same `[system]` note, and nothing said yet
+  opens a new one. Within the repository per-directory state keeps its key;
+  outside it the new directory's own applies, and the permission mode of a
+  conversation brought there is never looser than that directory's.
 - **`/archive` puts the conversation away** (`docs/sessions/archive.md`).
   With something said, it opens a confirmation page — No highlighted, the
   warning saying a running turn will stop — and works mid-turn, as `/clear`
@@ -1072,7 +1084,7 @@ release before replacing the running copy and its short name in place
   comes round before any repeats, across sessions.
 - **The banner mascot moves while the conversation is empty**
   (`docs/screen/mascot-animation.md`): a banner that opens a session — the
-  launch, a worktree switch, a `/mascot` choice — opens on its **entrance**,
+  launch, a `/worktree` or `/cd` switch, a `/mascot` choice — opens on its **entrance**,
   each mascot arriving its own way in a second or two (the crest rolls in
   as an egg and bursts out of it, the twin comes up ears first, the gem
   falls like a star); then a light sweeps it, it shows its own move (the crest flares its frill, the sprout unfurls a leaf, the
@@ -1213,7 +1225,7 @@ release before replacing the running copy and its short name in place
   to 24, independently of the saved conversation title. **Terminal title**
   also supports the thread alone or no title.
   The project alone names an untitled conversation in the default mode.
-  One writer spans `/worktree` switches, saves the shell's title on the
+  One writer spans `/worktree` and `/cd` switches, saves the shell's title on the
   first write and restores it on disable or quit. Classic Herdr panes
   receive the same title while status stays on the socket. Headless runs,
   GNU Screen and opted-out Herdr sessions leave the terminal title alone.
@@ -1555,8 +1567,8 @@ question for the terminal rides in that read (today the kitty graphics query and
 XTVERSION, written ahead of the cursor query; the keys typed while it waited are
 replayed before the loop's first `select!` — `docs/rendering/images.md`). The reply backend
 runs on a background thread that only *sends* on its channel — it never reads stdin.
-A `/worktree` switch hands the `EventStream` to the next session rather than
-making another (`docs/sessions/worktree.md`).
+A `/worktree` or `/cd` switch hands the `EventStream` to the next session
+rather than making another (`docs/sessions/worktree.md`).
 On Unix, that reader takes one readiness notification per poll so a
 simultaneous key and resize both reach the loop
 (`docs/performance/input-latency.md`).

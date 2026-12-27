@@ -45,6 +45,13 @@ pub(crate) fn checkout(cwd: &Path) -> Option<Checkout> {
     })
 }
 
+/// Do `a` and `b` lie in one repository, whichever of its checkouts each is
+/// in? A submodule is a repository of its own.
+pub(crate) fn same_repository(a: &Path, b: &Path) -> bool {
+    let repo = |dir| checkout(dir).map(|checkout| checkout.repo);
+    repo(a).is_some_and(|a| Some(a) == repo(b))
+}
+
 /// The branch checked out in `cwd` — [`checkout`]'s `branch` without its
 /// repository, which the footer has no use for: the footer re-reads this as
 /// each tool settles, since a command may have switched it

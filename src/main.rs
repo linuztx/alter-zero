@@ -91,8 +91,8 @@ async fn tui_main(startup: Startup, launch_dir: Option<PathBuf>) -> io::Result<(
     // below the box in normal terminal flow — only when the session recorded a
     // conversation (`run` returns the active rollout's id then), echoing the
     // bin name the user actually invoked (`argv[0]`'s basename) — and the
-    // session's directory when the shell is not in it, after `-C` or a
-    // `/worktree` switch (docs/sessions/worktree.md).
+    // session's directory when the shell is not in it, after `-C`,
+    // `/worktree` or `/cd` (docs/sessions/worktree.md).
     if let Some(session_id) = session_id {
         let dir = tui::startup::dir_if_moved(launch_dir.as_deref());
         writeln!(

@@ -71,7 +71,7 @@ use super::diff::DiffResult;
 use super::plugins::PluginResult;
 use super::resume::{ExcerptResult, PreviewResult};
 use super::startup::Startup;
-use super::switch::NextSession;
+use super::switch::{NextSession, RunFlags};
 use super::usage::UsageResult;
 use super::workers::{
     CompactionDone, DeviceEvent, FileSearchResult, ModelFetch, ProbeFetch, PromptLoad,
@@ -88,17 +88,19 @@ use super::worktree::WorktreeResult;
 /// herdr's resume command names the session's directory when it is not that
 /// one (`docs/cli/herdr.md`).
 ///
-/// A session that ends for a `/worktree` switch is taken apart and the next
-/// one built in the new directory, on the same terminal, with the same
-/// stdin reader (`docs/sessions/worktree.md`): everything the directory
+/// A session that ends for a `/worktree` or `/cd` switch is taken apart and
+/// the next one built in the new directory, on the same terminal, with the
+/// same stdin reader (`docs/sessions/worktree.md`): everything the directory
 /// decides is decided again the way a launch decides it.
 pub(crate) async fn run(
     term: &mut InlineViewport,
     startup: Startup,
     launch_dir: Option<&Path>,
 ) -> io::Result<Option<String>> {
-    // The run's system prompt flags, which every session it starts keeps.
-    let system_prompt = startup.system_prompt.clone();
+    let flags = RunFlags {
+        system_prompt: startup.system_prompt.clone(),
+        permission_mode: startup.permission_mode,
+    };
     let mut startup = startup;
     let mut carried = None;
     loop {
@@ -113,14 +115,14 @@ pub(crate) async fn run(
                 return Err(error);
             }
         };
-        let (next_startup, next_carried) = session.hand_over(next, system_prompt.clone());
+        let (next_startup, next_carried) = session.hand_over(next, flags.clone());
         startup = next_startup;
         carried = Some(next_carried);
     }
 }
 
 /// Run `session`'s loop until it ends: `None` for a quit, or the session a
-/// `/worktree` switch asked for.
+/// `/worktree` or `/cd` switch asked for.
 async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
     // A resize from while the app was starting, before the EventStream was
     // there to hear it: answered as any other.

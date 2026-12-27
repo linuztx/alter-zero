@@ -439,7 +439,7 @@ the name the user typed is the one sure to be on their `PATH`.
   `term.restore()` so the two lines land below the box in normal terminal
   flow, through `cli::resume_hint` with the invoked bin name. `main` reads
   the working directory before `-C` applies, and passes the directory the
-  session ended in when it differs: after `-C` or a `/worktree` switch the
+  session ended in when it differs: after `-C`, `/worktree` or `/cd` the
   shell is still where it was, and `--resume` resumes where it is run. A run
   that errored out surfaces its error instead (no hint). If a hangup
   prevents the restore, the hint is skipped. A write failure while printing
