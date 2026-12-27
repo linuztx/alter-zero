@@ -311,7 +311,7 @@ phase's composer row; phase 184 turns it on.
 | The demo's title, and the prompt it never titles | `src/stream/dummy/title.rs`, `src/stream/dummy/mod.rs`, `src/stream/dummy/scenario.rs` |
 | The title, its round and its epoch on `App`; a taken-back message's withdrawal; the title recorded and restored | `src/app/thread_title.rs`, `src/app/turn.rs` |
 | The rollout record and its reader | `src/session.rs` (`thread_title_line`, `parse_thread_title`, `Rollout::title`, `Rollout::title_reach`) |
-| Writing it, kept within reach of the end, and bringing it back | `src/tui/recorder.rs` (`end_with_title`), `src/tui/thread_title.rs` (`sync_rollout`), `src/tui/resume.rs`, `src/tui/bootstrap.rs`, `src/tui/worktree.rs` (`carry_conversation`) |
+| Writing it, kept within reach of the end, and bringing it back | `src/tui/recorder.rs` (`end_with_title`), `src/tui/thread_title.rs` (`sync_rollout`), `src/tui/resume.rs`, `src/tui/bootstrap.rs`, `src/tui/switch.rs` (`carry_conversation`) |
 | The title in `/resume`: the tail read and the name (pure) | `src/session.rs` (`TITLE_REACH`, `newest_title`, `SessionSummary::name`) |
 | …the listing's read, while the row is on | `src/tui/resume.rs` (`Titles`, `title_in_tail`, `read_title`), `src/tui/worktree.rs` (`conversation_of`) |
 | …the rows, the preview's session line, the search and the notices | `src/ui/resume_view.rs`, `src/app/resume.rs` (`matches_query`, `session_moved`), `src/ui/worktree_view.rs` |

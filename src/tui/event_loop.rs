@@ -71,11 +71,12 @@ use super::diff::DiffResult;
 use super::plugins::PluginResult;
 use super::resume::{ExcerptResult, PreviewResult};
 use super::startup::Startup;
+use super::switch::NextSession;
 use super::usage::UsageResult;
 use super::workers::{
     CompactionDone, DeviceEvent, FileSearchResult, ModelFetch, ProbeFetch, PromptLoad,
 };
-use super::worktree::{NextSession, WorktreeResult};
+use super::worktree::WorktreeResult;
 
 /// Run the app to completion.
 ///

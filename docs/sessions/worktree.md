@@ -403,9 +403,9 @@ gets the same, since it had the same problem.
 | `git worktree list --porcelain` parsing, the layout under `<worktrees>`, a checkout's name, a conversation's checkout, the status count | `src/worktree.rs` (pure) |
 | The page: screens, keys, the actions it emits, the answers it takes | `src/app/worktree.rs` (pure) |
 | Its rendering | `src/ui/worktree_view.rs` (pure), its strings in `src/ui/theme.rs` |
-| The git runs on workers, the round-checked answers, the switch, the landing | `src/tui/worktree.rs` |
-| Ending one session and starting the next | `src/tui/event_loop.rs` (`run`, `drive`), `src/tui/bootstrap.rs` (`bootstrap`, `wind_down`) |
-| The key per-directory state stays on | `src/tui/mod.rs` (`Session::started_in`), carried in `src/tui/worktree.rs` (`Carried`) |
+| The git runs on workers, the round-checked answers, the check of a switch | `src/tui/worktree.rs` |
+| Ending one session and starting the next: what crosses, the hand-over, the landing | `src/tui/switch.rs`, `src/tui/event_loop.rs` (`run`, `drive`), `src/tui/bootstrap.rs` (`bootstrap`, `wind_down`) |
+| The key per-directory state stays on | `src/tui/mod.rs` (`Session::started_in`), carried in `src/tui/switch.rs` (`Carried`) |
 | Where new checkouts go | `src/tui/config.rs` (`worktrees_root`) |
 | A relative path variable, read against the starting directory | `src/env_paths.rs` (`anchor`, `var`), pinned in `src/tui/startup.rs` (`prepare`) |
 | The checkpoint exemption | `src/checkpoint.rs` (`cwd_scope`) |

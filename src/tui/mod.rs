@@ -53,11 +53,12 @@
 //! | [`herdr`] | Telling the herdr pane this session runs in what it is doing: the loop-bottom sync into the library's tracker and worker, and the failed-turn hold (`docs/cli/herdr.md`). |
 //! | [`history_store`] | The cross-session input history (`docs/input/history-persistence.md`). |
 //! | [`shell`] | The `!` command runner (`docs/input/shell-command.md`). |
+//! | [`switch`] | Ending the session and starting it again in another directory: what crosses, the hand-over, the landing (`docs/sessions/worktree.md`). |
 //! | [`usage`] | The `/usage` page's reads, one worker per subscription, its clock and its minute refresh (`docs/slash-commands/usage.md`). |
 //! | [`plugin_cli`] | The `alter-zero plugin` subcommands: resolving a plugin's name, the store operation, the printout (`docs/extensions/plugins.md`). |
 //! | [`plugins`] | The plugins on in this directory, the `/plugins` page's worker, and the reload after a change (`docs/extensions/plugins.md`). |
 //! | [`workers`] | The off-thread file-search / clipboard / model-list / usage / MCP-prompt / transcript-render jobs. |
-//! | [`worktree`] | `/worktree`'s git runs on workers, and the switch that ends the session and starts the next one in another checkout (`docs/sessions/worktree.md`). |
+//! | [`worktree`] | `/worktree`'s git runs on workers, and the check of the switch it ends in (`docs/sessions/worktree.md`). |
 //! | [`host`] | Clocks, dates, the OS string, ids — the raw impurities. |
 
 use std::collections::HashMap;
@@ -123,6 +124,7 @@ pub(crate) mod spinner;
 pub(crate) mod sponsor;
 pub(crate) mod startup;
 pub(crate) mod stream;
+pub(crate) mod switch;
 pub(crate) mod telemetry;
 pub(crate) mod terminal_title;
 pub(crate) mod theme;
@@ -329,7 +331,7 @@ pub(crate) struct Session<'t> {
     worktree_workers: Vec<JoinHandle<()>>,
     /// A `/worktree` switch, checked, that the loop ended for: the session
     /// `event_loop::run` starts next.
-    next_session: Option<worktree::NextSession>,
+    next_session: Option<switch::NextSession>,
     /// The probe's sender is kept because a probe is spawned more than
     /// once: at bootstrap, and by a resume whose recorded model has facts
     /// this session never learned (`docs/sessions/session-model.md`).

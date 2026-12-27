@@ -55,9 +55,9 @@ use super::permission::PermissionStore;
 use super::recorder::SessionRecorder;
 use super::shell::{SHELL_POLL_INTERVAL, SHELL_QUIT_KILL_WINDOW};
 use super::startup::{LoadedSession, Startup, StartupSession};
+use super::switch::Carried;
 use super::view::RESIZE_REFLOW_MAX_ROWS;
 use super::workers::{ModelFetch, ProbeFetch, spawn_file_search_worker, spawn_transcript_worker};
-use super::worktree::Carried;
 use super::{Session, StatusClocks, config, host};
 
 impl<'t> Session<'t> {
