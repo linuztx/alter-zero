@@ -204,6 +204,7 @@ impl App {
                 self.input_history.record_ephemeral(&text);
                 self.command_menu = None; // an emptied input can't be a /token
                 self.goal_selection = None;
+                self.cd_band = None;
                 self.file_search = None; // …nor an @token, so close the picker too
                 self.skill_picker = None; // …nor a $mention
                 return Action::None;
@@ -317,6 +318,12 @@ impl App {
             // edit (docs/extensions/mcp-prompts.md).
             KeyCode::Esc if self.prompt_arguments().is_some() => {
                 self.hide_prompt_arguments();
+                Action::None
+            }
+            // …and the directories under a `/cd`, the same way
+            // (docs/sessions/cd.md).
+            KeyCode::Esc if self.cd_rows().is_some() => {
+                self.hide_cd_band();
                 Action::None
             }
             // Esc on an empty shell-mode composer exits the mode (codex's
@@ -807,7 +814,10 @@ impl App {
             self.move_skill_selection(-1);
             return Action::None;
         }
-        if self.move_goal_selection(-1) || self.move_prompt_argument(-1) {
+        if self.move_goal_selection(-1)
+            || self.move_prompt_argument(-1)
+            || self.move_cd_selection(-1)
+        {
             return Action::None;
         }
         if self.should_browse_history()
@@ -840,7 +850,8 @@ impl App {
             self.move_skill_selection(1);
             return Action::None;
         }
-        if self.move_goal_selection(1) || self.move_prompt_argument(1) {
+        if self.move_goal_selection(1) || self.move_prompt_argument(1) || self.move_cd_selection(1)
+        {
             return Action::None;
         }
         if self.should_browse_history()

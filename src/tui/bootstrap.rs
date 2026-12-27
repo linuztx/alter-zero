@@ -847,6 +847,7 @@ impl<'t> Session<'t> {
             reaping: Vec::new(),
             title_job: None,
             recap_job: None,
+            folder_read: None,
             recap_timer: alter_zero::recap::AwayTimer::default(),
             clipboard_lease: None,
             overlay_resized: false,

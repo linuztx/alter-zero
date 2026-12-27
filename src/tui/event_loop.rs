@@ -67,6 +67,7 @@ use alter_zero::ui;
 
 use super::Session;
 use super::actions::Flow;
+use super::cd::Directories;
 use super::diff::DiffResult;
 use super::plugins::PluginResult;
 use super::resume::{ExcerptResult, PreviewResult};
@@ -184,6 +185,7 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
                 compaction: &mut session.compaction_rx,
                 title: &mut session.title_rx,
                 recap: session.recap_job.as_mut().map(|job| &mut job.answer),
+                folder: session.folder_read.as_mut().map(|read| &mut read.answer),
                 telemetry: &mut session.telemetry_rx,
                 update: &mut session.update_rx,
                 transcript: &mut session.transcript_rx,
@@ -255,6 +257,9 @@ enum Wake {
     /// The recap being written is, or failed
     /// (`docs/slash-commands/recap.md`).
     Recap(RecapAnswer),
+    /// The directories in the folder a `/cd` being typed has reached
+    /// (`docs/sessions/cd.md`).
+    Folder(Directories),
     /// The day's telemetry ping was delivered (`docs/distribution/telemetry.md`).
     Telemetry(Delivery),
     /// The update check answered (`docs/distribution/update.md`).
@@ -294,6 +299,8 @@ struct Sources<'a> {
     title: &'a mut UnboundedReceiver<TitleAnswer>,
     /// The channel of the recap being written, which goes with it.
     recap: Option<&'a mut UnboundedReceiver<RecapAnswer>>,
+    /// The channel of the folder being read, which goes with it.
+    folder: Option<&'a mut UnboundedReceiver<Directories>>,
     telemetry: &'a mut UnboundedReceiver<Delivery>,
     update: &'a mut UnboundedReceiver<String>,
     transcript: &'a mut UnboundedReceiver<ui::RenderedTranscriptItem>,
@@ -326,7 +333,8 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
         Some(load) = sources.prompt.recv() => Wake::Prompt(load),
         Some(done) = sources.compaction.recv() => Wake::Compaction(done),
         Some(answer) = sources.title.recv() => Wake::Title(answer),
-        Some(answer) = next_recap(sources.recap) => Wake::Recap(answer),
+        Some(answer) = next_answer(sources.recap) => Wake::Recap(answer),
+        Some(found) = next_answer(sources.folder) => Wake::Folder(found),
         Some(delivered) = sources.telemetry.recv() => Wake::Telemetry(delivered),
         Some(latest) = sources.update.recv() => Wake::Update(latest),
         // No `Some(…)` pattern: this channel closing is itself the event.
@@ -363,6 +371,7 @@ impl Session<'_> {
             Wake::Compaction(done) => self.on_compaction_done(done),
             Wake::Title(answer) => self.on_thread_title(answer),
             Wake::Recap(answer) => self.on_recap(answer),
+            Wake::Folder(found) => self.on_cd_directories(found),
             Wake::Telemetry(delivered) => self.on_telemetry_result(&delivered),
             Wake::Update(latest) => self.on_update_result(&latest),
             Wake::Transcript(Some(done)) => self.on_transcript_item(done),
@@ -379,8 +388,9 @@ impl Session<'_> {
     }
 }
 
-/// The answer of the recap being written — or never, with none.
-async fn next_recap(answer: Option<&mut UnboundedReceiver<RecapAnswer>>) -> Option<RecapAnswer> {
+/// The answer of a job that has a channel of its own — or never, with none
+/// under way.
+async fn next_answer<T>(answer: Option<&mut UnboundedReceiver<T>>) -> Option<T> {
     match answer {
         Some(answer) => answer.recv().await,
         None => std::future::pending().await,

@@ -92,6 +92,7 @@ pub use self::background::{
     BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, Held, ShellEnd,
 };
 pub use self::backtrack::{Backtrack, CHECKPOINT_RESTORED_NOTICE, CHECKPOINT_REWOUND_NOTICE};
+pub(crate) use self::cd::CdRows;
 pub use self::cd::{CD_BACKGROUND_NOTICE, CD_BUSY_NOTICE};
 pub(crate) use self::commands::starts_by_name;
 pub use self::commands::{
@@ -598,6 +599,9 @@ pub struct App {
     /// until the next edit. The choices depend on the live caret position.
     /// See `docs/slash-commands/goal.md`.
     goal_selection: Option<usize>,
+    /// The directories listed under a `/cd` being typed; `None` for any other
+    /// draft. See `docs/sessions/cd.md`.
+    cd_band: Option<cd::CdBand>,
     /// The prompts the session's MCP servers offer, each a slash command
     /// ([`set_mcp_prompts`](Self::set_mcp_prompts),
     /// `docs/extensions/mcp-prompts.md`).

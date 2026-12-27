@@ -27,6 +27,37 @@ shell. Picked from the list before it is typed in full, it is written into
 the box as `/cd `, ready for a path: whoever picks **Change the working
 directory** from a list means to say where. Tab always writes it in.
 
+### The directories under the path
+
+Once a space follows the command, the directories the path can go on to are
+listed under the box, in the palette's band, as `/goal`'s controls are:
+
+```text
+❯ /cd ../a
+─────────────
+  api/
+  app/
+  (0/2)
+```
+
+- **Typing** narrows them by their first letters, whatever their case. Each
+  `/` lists the next folder. Hidden ones appear once the name begins with a
+  dot, and links to directories are listed as what they lead to.
+- **Tab** writes in the first one and goes on into it. `..` and `~` are gone
+  into the same way.
+- **↑/↓** and Ctrl+P/N pick a row, wrapping at the ends. Tab then writes that
+  one in, and Enter goes there.
+- **Enter** with no row picked goes where the path says, so `/cd ` and Enter
+  still goes home.
+- **Esc** puts the band away until the next edit.
+
+The band is there while the caret is at the end of the path. It closes where
+no directory goes on from what is typed, and gives way to a recalled command,
+to Ctrl+R, and to the `@` and `$` pickers. It works while a turn runs, so the
+command can be ready by the time the turn is over.
+
+### Where it lands
+
 The screen is then rebuilt with the banner on top, naming the new directory.
 The conversation follows, with a cyan notice at its end that the model reads
 too:
@@ -72,8 +103,9 @@ Checked against `openai/codex` `codex-rs/tui`:
   permissions it had, and a new conversation starts on the directory's own.
   A directory whose trust was never decided is asked about first.
 
-This is that command. `/cd -`, the notice the model reads and the rules below
-for what a directory remembers are this app's.
+This is that command. `/cd -`, the directories listed under the path, the
+notice the model reads and the rules below for what a directory remembers are
+this app's: codex takes the path as it is typed.
 
 ## Decisions
 
@@ -105,6 +137,33 @@ directory, which is also what a launch there reports. Windows is the
 exception: its resolved form, `\\?\C:\…`, is one that many programs refuse,
 so there the path is only made absolute.
 
+### No directory is marked until the user picks one
+
+The other choices listed under the box open with the first one marked, because
+Enter or Tab takes it. Here what is typed is often a directory already, with
+others under it or beside it: `/cd src/` lists `src/app/`, and `/cd src` lists
+`src-gen/` too. A marked row would either be where Enter goes, which would send
+`/cd src/` into `src/app`, or it would not, and mislead. So a row is marked
+only once ↑/↓ have picked it, the counter reads 0 until then, and what is
+marked is always where Enter goes. An edit lets go of the pick, since it
+changes the path.
+
+### Each folder is read once, off the loop
+
+The folder the path has reached is read on a thread of its own
+(`Session::read_cd_folder`), so a disk that is slow to answer holds up neither
+the keys nor the `@` picker's worker. The names are kept while the path stays
+in that folder, and typing filters them without reading again. The answer
+comes back on a channel that belongs to the read, as a recap's does, so a
+folder the path has left has nowhere to answer, and a session with no `/cd` in
+its box holds nothing for one. Until the next folder is read the band keeps
+its rows, and takes no pick from them, rather than close and open again.
+
+At most 10,000 directories are listed from one folder, and the count then says
+that there are more (`(0/10000+)`), as the `@` picker's does. A name that
+would not mean itself once written into the path is left out: `~`, one that
+begins with a space, and one with control characters.
+
 ### What a move waits for
 
 The working directory belongs to the whole process, so nothing that resolves
@@ -113,8 +172,8 @@ a relative path may be running when it changes. `/cd` waits for what
 Stopping them is the user's to decide.
 
 A `/cd` typed while a turn runs is still a command. Enter says why it has to
-wait and Tab says the same, and neither hands the text to the model as a
-message.
+wait, and so does Tab where it has nothing to write in, and neither hands the
+text to the model as a message.
 
 ### The conversation comes along
 
@@ -185,26 +244,33 @@ other commands.
 
 | Piece | Where |
 | --- | --- |
-| What a typed path names: `~`, `-`, a relative path, quotes and escapes | `src/cd.rs` (pure) |
-| The command in the composer: its keys, its gates, the draft it keeps or takes | `src/app/cd.rs` (pure), its row in `src/app/commands.rs` |
-| Resolving the path, the project it is in, and the move | `src/tui/cd.rs` |
+| What a typed path names: `~`, `-`, a relative path, quotes and escapes; which directories go on from it | `src/cd.rs` (pure) |
+| The command in the composer: its keys, its gates, the band's state, the draft it keeps or takes | `src/app/cd.rs` (pure), its row in `src/app/commands.rs` |
+| The band's rows | `src/ui/menu.rs` (`directory_lines`) |
+| Reading a folder, resolving the path, the project it is in, and the move | `src/tui/cd.rs` |
 | Ending one session and starting the next, and the permission mode it starts in | `src/tui/switch.rs`, `src/tui/event_loop.rs` (`run`) |
 | The notice, one sentence with `/worktree`'s | `src/app/worktree.rs` (`moved_notice`) |
 
 ## Tests
 
 - `cd::tests`: where each form goes, the literal path tried before its
-  unquoted reading, no home and no previous directory.
+  unquoted reading, no home and no previous directory; which names go on from
+  what is typed, and which can be written in.
 - `app::tests::cd`: the palette row, the gates, the keys mid-turn and in an
-  agent's view, and the draft kept by a refusal and taken by a move.
+  agent's view, and the draft kept by a refusal and taken by a move; the band
+  as the path is typed, its keys, and an answer for a folder the path has
+  left dropped.
+- `ui::tests::menu`: the band's rows, its counter, its window and its widths.
 - `permission::tests`: the stricter of two modes.
 - `tui::cd::tests` and `tui::switch::tests` (`cargo test --bin alter-zero`):
-  a missing directory, a file and one that can't be entered refused in words;
-  a symbolic link followed; which key a move keeps; the mode it lands in.
+  the directories read from a folder; a missing directory, a file and one that
+  can't be entered refused in words; a symbolic link followed; which key a
+  move keeps; the mode it lands in.
 - Smoke phase 214 (`scripts/smoke/phases/214-cd.sh`) is refused while a turn
   runs, then moves the conversation into a subdirectory of its repository, out
-  into a directory whose name has a space, and back with `/cd -`. It checks
-  the footer, the notice, each copy's file and the original's, that a setting
-  follows the session within the repository and not out of it, that a path that
-  isn't there leaves the command in the box, the input history and the exit
-  hint. Last, a bare `/cd` goes home before anything is said.
+  into a directory whose name has a space, picked from the band, and back with
+  `/cd -`. It checks the footer, the notice, each copy's file and the
+  original's, that a setting follows the session within the repository and not
+  out of it, that a path that isn't there leaves the command in the box, the
+  input history and the exit hint. Last, a bare `/cd` goes home before
+  anything is said, and there a path completed with Tab is followed.

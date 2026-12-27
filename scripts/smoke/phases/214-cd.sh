@@ -10,14 +10,15 @@
 #      notice tells the model where it is and where it was; the project's
 #      setting holds;
 #   3. a directory that isn't there is refused in a toast over the draft;
-#   4. out of the repository, into a directory whose name has a space: the
-#      footer names it, the setting is that directory's own, and the command
-#      is in the input history;
+#   4. out of the repository, into a directory whose name has a space, picked
+#      from the ones listed under the path: the footer names it, the setting
+#      is that directory's own, and the command is in the input history;
 #   5. `/cd -` goes back, to the project's setting, and `/cd .` goes nowhere;
 #   6. a quit: the exit hint starts with -C, since the shell is still where
 #      the app was launched;
 #   7. before anything was said, a bare /cd from the palette goes home with a
-#      new conversation, which a toast says and nothing records.
+#      new conversation, which a toast says and nothing records; there Tab
+#      completes a path, and Enter follows it.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -107,9 +108,16 @@ note "a directory that isn't there"
 printf '%s\n' "$cd_nope"
 keys "$S214" C-u
 
-# 4. Out of the repository.
-submit "$S214" "/cd ../../My Site"
-cd_site="$(cd_in "~/My Site")" || fail "/cd never reached the directory with a space in its name"
+# 4. Out of the repository. The directories up there are listed once they
+#    are read, none of them marked; ↑ picks the last.
+type_text "$S214" "/cd ../../"
+cd_listed="$(wait_pane 5 "$S214" -F "(0/2)")" || fail "the directories under the path were never listed"
+note "the directories under the path"
+printf '%s\n' "$cd_listed"
+keys "$S214" Up
+wait_for 5 "$S214" -E "^→ My Site/ *$" || fail "Up did not pick the last directory"
+keys "$S214" Enter
+cd_site="$(cd_in "~/My Site")" || fail "Enter never went to the directory picked"
 note "out of the repository"
 printf '%s\n' "$cd_site"
 cd_recorded "the conversation in My Site"
@@ -144,6 +152,13 @@ keys "$S214H" Enter
 cd_home="$(wait_pane 15 "$S214H" -E "Working directory changed to ~ *$")" || fail "a bare /cd never went home"
 note "home, with nothing said yet"
 printf '%s\n' "$cd_home"
+type_text "$S214H" "/cd AP"
+wait_for 5 "$S214H" -E "^  app/ *$" || fail "the directory begun was never listed"
+keys "$S214H" Tab
+cd_completed="$(wait_pane 5 "$S214H" -E "^❯ /cd app/ *$")" || fail "Tab did not complete the path"
+wait_for 5 "$S214H" -E "^  src/ *$" || fail "the directory completed was never listed in turn"
+keys "$S214H" Enter
+wait_for 15 "$S214H" -E "^  ▸ ~/app( |$)" || fail "Enter did not follow the completed path"
 cd_home_files="$(cd_count)"
 
 # Phase 214: /cd.
@@ -158,9 +173,12 @@ expect_ne "$(cd_meta "$cd_fork" forked_from)" "" "the copy does not name the con
 expect_eq "$(cd_notes "$cd_fork")" "Working directory changed to $CD_REAL/src. Paths and command output above refer to the previous working directory, $CD_REAL." "the model's notice"
 expect_has "$cd_src_retry" -E "Error retry +5" "the project's setting was lost within its repository"
 expect_has "$cd_nope" -E "^❯ /cd nope$" "a path that failed left the box"
+expect_has "$cd_listed" -E "^  app/ *$" "the band lists a directory with a mark, or not at all"
+expect_has "$cd_listed" -E "^  My Site/ *$" "the band lacks the directory with a space in its name"
+expect_lacks "$cd_listed" -F "◆" "the footer is still under the band"
 expect_eq "$(cd_meta "$cd_away" cwd)" "$CD_SITE_REAL" "the conversation was not recorded in the directory with a space in its name"
 expect_lacks "$cd_site_retry" -E "Error retry +5" "one project's setting followed the session into another"
-expect_file_has "$CD_HISTORY" -F "/cd ../../My Site" "the command is not in the input history"
+expect_file_has "$CD_HISTORY" -F "/cd ../../My Site/" "the command is not in the input history"
 expect_eq "$(cd_meta "$cd_returned" cwd)" "$CD_REAL/src" "the conversation was not recorded back in src/"
 expect_has "$cd_back_retry" -E "Error retry +5" "going back lost the project's setting"
 expect_lacks "$cd_same" -F "❯ /cd" "a move to where the session is left the command in the box"

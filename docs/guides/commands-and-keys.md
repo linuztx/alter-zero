@@ -84,6 +84,18 @@ come last.
 | `$` | Mention a skill |
 | `!` | As the first character, run the line as a shell command |
 
+## Typing a path after `/cd`
+
+The directories the path can go on to are listed under the box
+([more](saving-and-resuming.md#move-to-another-directory)):
+
+| Key | What it does |
+| --- | --- |
+| **↑/↓**, **Ctrl+P**/**Ctrl+N** | Pick one |
+| **Tab** | Write in the one you picked, or the first, and list what is in it |
+| **Enter** | Go to the one you picked, or where the path says |
+| **Esc** | Put the list away until you type again |
+
 ## Keys anywhere in the conversation
 
 | Key | What it does |

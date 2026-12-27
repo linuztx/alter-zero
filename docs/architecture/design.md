@@ -940,12 +940,14 @@ release before replacing the running copy and its short name in place
   `/worktree`'s switch and under its gates. The rest of the line is one path,
   read against the session's directory, with `~`, `-` for the directory left
   before, and quotes or escapes a dropped folder arrives in; a bare `/cd` goes
-  home. The command stays in the box until the loop has found the directory
-  and can enter it, so a path that fails is there to correct. A conversation
-  comes along as a fork with the same `[system]` note, and nothing said yet
-  opens a new one. Within the repository per-directory state keeps its key;
-  outside it the new directory's own applies, and the permission mode of a
-  conversation brought there is never looser than that directory's.
+  home. The directories it can go on to are listed in the palette's band as it
+  is typed, each folder read on a thread of its own. The command stays in the
+  box until the loop has found the directory and can enter it, so a path that
+  fails is there to correct. A conversation comes along as a fork with the same
+  `[system]` note, and nothing said yet opens a new one. Within the repository
+  per-directory state keeps its key; outside it the new directory's own
+  applies, and the permission mode of a conversation brought there is never
+  looser than that directory's.
 - **`/archive` puts the conversation away** (`docs/sessions/archive.md`).
   With something said, it opens a confirmation page — No highlighted, the
   warning saying a running turn will stop — and works mid-turn, as `/clear`
@@ -2369,11 +2371,11 @@ stream for their own reasons).
   searches and shell commands go further by default and fold into one line per
   run (`docs/tools/tool-groups.md`); an agent's session view keeps a cell per call.
 - The slash-command palette matches a **bare** `/token` (a leading slash, no
-  whitespace, no second slash). Only `/goal` has an argument band. Adding a
-  command is a one-line `COMMANDS` entry plus an effect arm in
-  `run_selected_command`. Esc's
-  dismissal reopens on the next keystroke only if you leave and re-enter
-  command mode. There is no `/help`: the palette itself lists every command
+  whitespace, no second slash). `/goal`, `/cd` and an MCP prompt list in its
+  band what can follow them. Adding a command is a one-line `COMMANDS` entry
+  plus an effect arm in `run_selected_command`. Esc's dismissal reopens on the
+  next keystroke only if you leave and re-enter command mode. There is no
+  `/help`: the palette itself lists every command
   and what it does. A notice committed mid-stream (the empty `!` shell's hint)
   finalises the reply's current segment first (so the notice never splits the
   reply), the same ordering rule tool calls use.

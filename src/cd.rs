@@ -89,6 +89,36 @@ fn shell_word(typed: &str) -> Option<String> {
     (open.is_none() && !word.is_empty() && word != typed).then_some(word)
 }
 
+/// A path as far as it is typed, split where its last name begins: the
+/// folder it has reached, the closing separator included, and the name begun
+/// in it. Either may be empty.
+#[must_use]
+pub fn split_name(typed: &str) -> (&str, &str) {
+    let name = typed.rfind(std::path::is_separator).map_or(0, |at| at + 1);
+    typed.split_at(name)
+}
+
+/// Whether the directory `name` is one that `begun` can go on to be: by its
+/// first letters, whatever their case, and a hidden one only once its dot is
+/// typed.
+#[must_use]
+pub fn goes_on(begun: &str, name: &str) -> bool {
+    fn folded(text: &str) -> impl Iterator<Item = char> {
+        text.chars().flat_map(char::to_lowercase)
+    }
+    let mut letters = folded(name);
+    let hidden = name.starts_with('.') && !begun.starts_with('.');
+    !hidden && folded(begun).all(|letter| letters.next() == Some(letter))
+}
+
+/// Whether `name`, written into a path with a `/` after it, names that
+/// directory. `~` would be the home directory, a space ahead of a name is
+/// not part of the path, and a control character can't be shown.
+#[must_use]
+pub fn can_be_written(name: &str) -> bool {
+    name != "~" && !name.starts_with(char::is_whitespace) && !name.contains(char::is_control)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,6 +215,47 @@ mod tests {
         assert_eq!(read(r"'/srv/Sam'\''s'"), [Path::new("/srv/Sam's")]);
         assert_eq!(read(r"/srv/a\\b"), [Path::new(r"/srv/a\b")]);
         assert_eq!(read(r"src\"), [] as [&Path; 0], "an escape of nothing");
+    }
+
+    #[test]
+    fn a_path_being_typed_splits_where_its_last_name_begins() {
+        for (typed, split) in [
+            ("", ("", "")),
+            ("sr", ("", "sr")),
+            ("src/", ("src/", "")),
+            ("~/dev/ap", ("~/dev/", "ap")),
+            ("../My Si", ("../", "My Si")),
+            ("/", ("/", "")),
+        ] {
+            assert_eq!(split_name(typed), split, "{typed:?}");
+        }
+    }
+
+    #[test]
+    fn a_name_goes_on_from_its_first_letters_whatever_their_case() {
+        let names = |begun: &str| {
+            let all = ["Docs", "docs-old", "src", ".git", ".github", "Éric"];
+            all.into_iter()
+                .filter(|name| goes_on(begun, name))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(""), ["Docs", "docs-old", "src", "Éric"]);
+        assert_eq!(names("dOC"), ["Docs", "docs-old"]);
+        assert_eq!(names("docs-"), ["docs-old"]);
+        assert_eq!(names("."), [".git", ".github"], "once its dot is typed");
+        assert_eq!(names("éR"), ["Éric"]);
+        assert_eq!(names("ocs"), [] as [&str; 0]);
+        assert_eq!(names("srcs"), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn only_a_name_that_means_itself_can_be_written_in() {
+        for name in ["src", "My Site", "it's", "-", "~me", "a "] {
+            assert!(can_be_written(name), "{name:?}");
+        }
+        for name in ["~", " src", "a\nb", "\u{1b}[31mred"] {
+            assert!(!can_be_written(name), "{name:?}");
+        }
     }
 
     #[cfg(windows)]

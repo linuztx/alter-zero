@@ -757,6 +757,7 @@ impl App {
     pub(super) fn refresh_command_menu(&mut self, had_query: bool) {
         self.goal_selection = None;
         self.prompt_band_hidden = false;
+        self.refresh_cd_band();
         // In shell mode the whole draft is a literal command — a leading `/`
         // there (e.g. `!/usr/bin/env`) is a path, never the palette. In an
         // agent chat even bare `/goal` belongs to the agent as a message.

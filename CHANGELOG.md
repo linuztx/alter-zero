@@ -16,11 +16,12 @@ release heading when a version is cut.
 
 - **Move to another directory with `/cd`.** `/cd ~/dev/api` or `/cd ../web`
   takes the session there without quitting, and the conversation comes along
-  with a note that tells the agent where it is now and where it was. A name
-  with spaces needs no quotes, `/cd` alone goes home and `/cd -` goes back.
-  Within a git repository your settings and permission rules come with you.
-  Anywhere else the ones saved for that directory apply, and a conversation
-  you bring stays in its permission mode unless that directory's is stricter.
+  with a note that tells the agent where it is now and where it was. The
+  directories the path can go on to are listed as you type, and **Tab** writes
+  one in. `/cd` alone goes home and `/cd -` goes back. Within a git repository
+  your settings and permission rules come with you. Anywhere else the ones
+  saved for that directory apply, and a conversation you bring stays in its
+  permission mode unless that directory's is stricter.
   [Move to another directory](docs/guides/saving-and-resuming.md#move-to-another-directory)
 
 ### Changed

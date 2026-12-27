@@ -679,6 +679,9 @@ use alter_zero::cd::{
     NO_PREVIOUS,
     Origins,
     argument,
+    can_be_written,
+    goes_on,
+    split_name,
     targets,
 };
 

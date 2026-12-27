@@ -1,13 +1,17 @@
-//! `/cd` at the boundary (`docs/sessions/cd.md`): the typed path resolved and
-//! checked, then the move, which ends this session and starts the next one
-//! there as a `/worktree` switch does ([`switch`](super::switch)).
+//! `/cd` at the boundary (`docs/sessions/cd.md`): the directories listed under
+//! the path while it is typed, the path resolved and checked, then the move,
+//! which ends this session and starts the next one there as a `/worktree`
+//! switch does ([`switch`](super::switch)).
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use tokio::sync::mpsc::UnboundedReceiver;
+
 use alter_zero::app::{ToastKind, moved_notice};
 use alter_zero::cd::{self, Origins};
+use alter_zero::file_search::sibling_order;
 use alter_zero::{session, ui};
 
 use super::actions::Flow;
@@ -15,19 +19,77 @@ use super::resume::same_dir;
 use super::switch::{NextSession, Opening, Place};
 use super::{Session, host};
 
+/// The most directories listed from one folder, which bounds what the band
+/// holds as the `@` picker's cap does its own. Its count says when the folder
+/// has more.
+const FOLDER_CAP: usize = 10_000;
+
+/// A folder being read for the band under `/cd`, on a thread of its own: one
+/// on a disk that is slow to answer holds up neither the loop nor the `@`
+/// picker. The channel goes with the read, so a folder the path has left has
+/// nowhere to answer.
+pub(crate) struct FolderRead {
+    /// The folder as it is typed.
+    folder: String,
+    pub(super) answer: UnboundedReceiver<Directories>,
+}
+
+/// What a folder's read answers: the directories in it, in order.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Directories {
+    names: Vec<String>,
+    /// The folder holds more.
+    truncated: bool,
+}
+
 impl Session<'_> {
+    /// Read the folder the band under `/cd` waits for, unless its read is
+    /// under way.
+    pub(crate) fn read_cd_folder(&mut self) {
+        let wanted = self.app.cd_folder_to_read();
+        if wanted == self.folder_read.as_ref().map(|read| read.folder.as_str()) {
+            return;
+        }
+        self.folder_read = wanted.map(str::to_string).map(|folder| {
+            let home = host::home_dir();
+            let paths = if folder.is_empty() {
+                vec![self.cwd.clone()]
+            } else {
+                cd::targets(&folder, self.origins(home.as_deref())).unwrap_or_default()
+            };
+            let (tx, answer) = tokio::sync::mpsc::unbounded_channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(directories_in(&paths, FOLDER_CAP));
+            });
+            FolderRead { folder, answer }
+        });
+    }
+
+    /// The folder's read answered: list what it found under the path.
+    pub(crate) fn on_cd_directories(&mut self, found: Directories) {
+        if let Some(read) = self.folder_read.take() {
+            self.app
+                .set_cd_directories(&read.folder, found.names, found.truncated);
+            self.frame.schedule_frame();
+        }
+    }
+
+    /// What a typed path is read against, `home` the user's home directory.
+    fn origins<'a>(&'a self, home: Option<&'a Path>) -> Origins<'a> {
+        Origins {
+            cwd: &self.cwd,
+            home,
+            previous: self.previous.as_ref().map(|place| place.dir.as_path()),
+        }
+    }
+
     /// [`Action::ChangeDirectory`](alter_zero::app::Action::ChangeDirectory):
     /// move to the directory `typed` names, with the conversation once
     /// something was said in it. One the session can't run in is a toast,
     /// and the command stays in the box.
     pub(crate) fn change_directory(&mut self, typed: &str) -> Flow {
         let home = host::home_dir();
-        let from = Origins {
-            cwd: &self.cwd,
-            home: home.as_deref(),
-            previous: self.previous.as_ref().map(|place| place.dir.as_path()),
-        };
-        let named = cd::targets(typed, from)
+        let named = cd::targets(typed, self.origins(home.as_deref()))
             .map_err(str::to_string)
             .and_then(|paths| enter(&paths, home.as_deref()));
         let dir = match named {
@@ -53,6 +115,35 @@ impl Session<'_> {
         });
         Flow::Quit
     }
+}
+
+/// The directories in the first of `paths` that can be read, links to one
+/// included, in the order `@` lists them. A name that can't be written into
+/// the path is left out.
+fn directories_in(paths: &[PathBuf], cap: usize) -> Directories {
+    let mut found = Directories::default();
+    let Some(entries) = paths.iter().find_map(|path| fs::read_dir(path).ok()) else {
+        return found;
+    };
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let directory = entry.file_type().is_ok_and(|kind| {
+            kind.is_dir()
+                || kind.is_symlink() && fs::metadata(entry.path()).is_ok_and(|to| to.is_dir())
+        });
+        if !directory || !cd::can_be_written(&name) {
+            continue;
+        }
+        if found.names.len() == cap {
+            found.truncated = true;
+            break;
+        }
+        found.names.push(name);
+    }
+    found.names.sort_by(|a, b| sibling_order(a, true, b, true));
+    found
 }
 
 /// The first of `paths` a session can run in, resolved, or why the last one
@@ -118,6 +209,58 @@ mod tests {
             std::os::unix::fs::symlink(&site, top.join("link")).expect("a link");
             assert_eq!(enter(&[top.join("link/src/..")], None), Ok(site));
         }
+    }
+
+    #[test]
+    fn the_band_lists_directories_and_links_to_them() {
+        let root = tempfile::tempdir().expect("a directory");
+        let top = root.path();
+        for name in ["src", "Docs", ".git", "~"] {
+            fs::create_dir(top.join(name)).expect("a directory");
+        }
+        fs::write(top.join("notes.md"), "").expect("a file");
+        let listed = || directories_in(&[top.to_path_buf()], 9);
+        assert_eq!(
+            listed().names,
+            [".git", "Docs", "src"],
+            "and not `~`, which is home"
+        );
+        assert!(!listed().truncated);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink(top.join("src"), top.join("link")).expect("a link");
+            symlink(top.join("notes.md"), top.join("file")).expect("a link");
+            symlink(top.join("nope"), top.join("broken")).expect("a link");
+            assert_eq!(listed().names, [".git", "Docs", "link", "src"]);
+        }
+    }
+
+    #[test]
+    fn the_first_folder_that_is_there_is_the_one_listed() {
+        let root = tempfile::tempdir().expect("a directory");
+        let top = root.path();
+        fs::create_dir_all(top.join("My Site/src")).expect("folders");
+        let found = directories_in(&[top.join("'My Site'/"), top.join("My Site/")], 9);
+        assert_eq!(found.names, ["src"], "a quoted path's too");
+        assert_eq!(
+            directories_in(&[top.join("nope")], 9),
+            Directories::default()
+        );
+    }
+
+    #[test]
+    fn a_folder_that_holds_more_than_the_cap_says_so() {
+        let root = tempfile::tempdir().expect("a directory");
+        for name in ["a", "b", "c"] {
+            fs::create_dir(root.path().join(name)).expect("a directory");
+        }
+        let read = |cap| {
+            let found = directories_in(&[root.path().to_path_buf()], cap);
+            (found.names.len(), found.truncated)
+        };
+        assert_eq!(read(2), (2, true));
+        assert_eq!(read(3), (3, false));
     }
 
     #[test]

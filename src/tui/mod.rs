@@ -41,7 +41,7 @@
 //! | [`models`] | The reply backend and everything that selects it (`docs/llm/llm.md`). |
 //! | [`config`] | Reading the environment: providers, keys, settings, permission rules. |
 //! | [`bootstrap`] | Assembling a [`Session`] before the first frame. |
-//! | [`cd`] | `/cd`'s path, resolved and checked, and the move it asks for (`docs/sessions/cd.md`). |
+//! | [`cd`] | `/cd`'s path: the directories listed under it, resolving and checking it, and the move it asks for (`docs/sessions/cd.md`). |
 //! | [`startup`] | The `--continue`/`--resume` argument resolution (`docs/cli/cli.md`). |
 //! | [`headless`] | `alter-zero -p`: the same session with no screen — its loop, its streams, its exit status (`docs/cli/headless.md`). |
 //! | [`recorder`] | Mirroring history to a rollout file (`docs/sessions/resume.md`). |
@@ -538,6 +538,9 @@ pub(crate) struct Session<'t> {
     /// The conversation recap being written, if any
     /// (`docs/slash-commands/recap.md`).
     recap_job: Option<recap::RecapJob>,
+    /// The folder being read for the directories under a `/cd`, if any
+    /// (`docs/sessions/cd.md`).
+    folder_read: Option<cd::FolderRead>,
     /// The wait for a recap nobody asked for, which the event loop sleeps on
     /// while it runs.
     recap_timer: alter_zero::recap::AwayTimer,
