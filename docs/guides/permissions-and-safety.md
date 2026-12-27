@@ -102,11 +102,13 @@ do. One you told the agent to run does what you asked.
 A refused call doesn't run: its cell turns red with `Denied by auto mode
 classifier` and the reason, and the agent is told to work another way, or to
 stop and say what it needs and why. If you do want it, reply that it should go
-ahead. You can also switch modes with **Shift+Tab**, or run the command
-yourself with `!`.
+ahead. The third refusal in a row is put to you instead: the ordinary prompt
+opens, headed `Auto mode's safety check has blocked 3 actions in a row.` You
+can also switch modes with **Shift+Tab**, or run the command yourself with
+`!`.
 
 If the review itself fails, for example because the model is unreachable, you
-get the ordinary prompt instead, headed `Auto mode's safety check failed:` and
+get the ordinary prompt too, headed `Auto mode's safety check failed:` and
 the reason.
 
 What this costs: one extra request to your model for each reviewed call,

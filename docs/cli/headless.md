@@ -297,9 +297,11 @@ in `permission_denials`. A check fails less often than it did — its request
 is retried like the turn's own and a reply that is no verdict is asked for
 once more (`docs/tools/permissions.md` *Reaching a verdict*).
 
-What the run's prompt asks for is what the reviewer lets through
-(`docs/tools/permissions.md` *The user's words decide*), so a job that needs
-`sudo` says so in its prompt.
+A **third block in a row** is put to the user in the TUI
+(`docs/tools/permissions.md` *After three blocks in a row*). Here it is a block
+like the others: the reviewer did reach a verdict, and nobody is there to
+overrule it. What the run's prompt asks for is what the reviewer lets through,
+so a job that needs `sudo` says so in its prompt.
 
 The mode decides how much reaches that step. `master` runs everything;
 `auto` (the default, unless the project saved another) runs edits, read-only

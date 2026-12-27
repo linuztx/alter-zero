@@ -330,6 +330,26 @@ fn a_command_auto_mode_could_not_review_says_why_in_the_notices_place() {
 }
 
 #[test]
+fn a_command_auto_mode_keeps_blocking_says_so_in_the_notices_place() {
+    let mut blocked = request(PermissionKind::Bash, "sudo apt install nginx", "");
+    for (reason, notice) in [
+        (
+            "installs a system package",
+            "Auto mode's safety check has blocked 3 actions in a row. This one: installs a \
+             system package",
+        ),
+        (
+            "",
+            "Auto mode's safety check has blocked 3 actions in a row",
+        ),
+    ] {
+        blocked.why_asked = Some(WhyAsked::CheckBlocked(reason.to_string()));
+        let lines = rows(&app_with(blocked.clone()), 60, 40);
+        assert_eq!(notice_text(&lines), notice);
+    }
+}
+
+#[test]
 fn the_failed_check_notice_wears_the_caution_colour() {
     let app = app_with(unreviewed(request(PermissionKind::Bash, "cargo build", "")));
     let lines = permission_lines(&app, 60, 40);

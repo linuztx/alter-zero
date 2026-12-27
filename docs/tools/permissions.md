@@ -10,7 +10,8 @@ cross-thread handshake in [`crate::permission::PermissionGate`].
 Which calls stop to ask depends on the session's **permission mode**
 (*Permission modes* below). A session starts in **auto**: file changes run, a
 command that only reads runs, and any other command goes to the auto mode
-classifier, which falls back to asking when it cannot decide. The prompt below is what **manual** mode raises for every `write`,
+classifier, which falls back to asking when it cannot decide or keeps saying
+no. The prompt below is what **manual** mode raises for every `write`,
 `edit` and `bash` call, and what the other modes fall back to for a call they
 don't cover.
 
@@ -428,7 +429,8 @@ segment reads as the mode whichever it is:
   tool call (`docs/extensions/mcp.md`) — the allowlist doesn't already cover is
   reviewed by the **auto mode classifier** — a silent LLM safety check in
   the user's stead (the next section), which allows what the user asked for.
-  No prompt opens in auto mode unless the classifier itself fails.
+  No prompt opens in auto mode unless the classifier itself fails or blocks
+  a third call in a row.
 - **master** — Claude Code's bypass-permissions posture: everything runs
   unasked. No prompt, no classifier; the user has taken the seatbelt off.
 
@@ -493,7 +495,8 @@ Auto is the default because manual stops the turn for every file change and
 every command, so a task of any size becomes a run of approvals. Auto lets
 file changes run — the footer names the mode, and Shift+Tab is one key away —
 and puts each command the allowlist doesn't cover in front of the classifier,
-which falls back to the ordinary prompt whenever it cannot reach a verdict.
+which falls back to the ordinary prompt whenever it cannot reach a verdict,
+and on the third block in a row.
 The cost is one classifier request to the session's own provider per
 reviewed call. The smoke suite pins `ALTER_ZERO_PERMISSION_MODE=manual` so
 its prompt phases still meet their prompts (`docs/testing/smoke.md`); Phase 64
@@ -519,6 +522,7 @@ approve(bash/MCP call) ── gate.allows()? ── yes ────────
                               └ no
                               classifier ── allow ──► runs, cell notes the classifier
                                           ── block ──► rejected with the reason
+                                             (the third in a row: the prompt, saying so)
                                           ── error ──► the ordinary prompt, saying why
 ```
 
@@ -824,13 +828,27 @@ The scratchpad is named beside the working directory. The system prompt
 sends every temporary script there, outside the project, where a reviewer
 that hadn't been told took it for somewhere the agent had no business.
 
-### What a block says
+### After three blocks in a row
 
 A block isn't put to the user: auto mode is for work nobody is watching, and
-an agent that is told why can usually go another way. If the action is
-essential, it is told to stop and ask the user, naming the exact action and
-why, since a "yes" is shown with what it answers and covers no more; and once
-they say to go ahead, to run it again — the reviewer reads what they said
+an agent that is told why can usually go another way. But a reviewer that is
+wrong stays wrong, and the agent can spend a turn rewording a command it
+will not be allowed. So the **third block in a row** is asked
+(`permission::BLOCKS_BEFORE_ASKING`, the reference's number): the ordinary
+prompt opens on the call, saying that auto mode keeps blocking and why this
+one, and the user decides (`WhyAsked::CheckBlocked`).
+
+What is *in a row* is read off the log rather than counted beside it: the
+blocks at its end, with nothing run and nothing said since
+(`ClassifierLog::review`). So a call that ran starts the count again, as do an
+answered prompt and a message from the user, each agent has its own, and
+nothing has to remember to reset it. A headless run has nobody to ask, so
+there the third block is a block like the others.
+
+What the model is told on a block closes the other way out: if the action is
+essential, stop and ask the user, naming the exact action and why, since a
+"yes" is shown with what it answers and covers no more; and once they say to
+go ahead, run it again — the reviewer reads what they said
 (`permission::classifier_denial_result`).
 
 ### How it is asked
@@ -1140,6 +1158,13 @@ command's standing notice would have been — it answers the same question,
 
  Do you want to proceed?
  ❯ 1. Yes
+```
+
+A third block in a row (*After three blocks in a row*) reads in the same place:
+
+```
+ Auto mode's safety check has blocked 3 actions in a row. This one: Uses
+ sudo to change a system setting nobody asked about.
 ```
 
 The notice (`permission::why_asked_notice`, in the caution amber) is
@@ -1614,7 +1639,9 @@ verdict — is refused there as well, but told apart: the model reads
 this exact call once, and stop if it fails again), and a second failure on
 the same call reads `CHECK_FAILED_AGAIN_RESULT` (do not retry), the gate
 remembering each failed call (`PermissionGate::first_check_failure`) so the
-invitation is made once per call and a failing check never loops. The gate keeps
+invitation is made once per call and a failing check never loops. A third
+block in a row, which would be put to the user, is a block like the first two.
+The gate keeps
 every refusal until the run takes them (`take_unattended_refusals`) for its
 `permission_denials` and its closing stderr line. Subagents share the gate,
 so their calls are refused the same way.
@@ -1664,7 +1691,8 @@ explains itself with a toast instead of pretending to toggle anything, and
   texts, files and allow-listed commands never consult it, manual/edit modes
   never consult it, master allows everything silently, a classifier failure
   falls back to the prompt **carrying what the check said** (and a prompt no
-  check failed on carries nothing), a failure
+  check failed on carries nothing), a third block in a row to the prompt
+  saying so (and to an ordinary denial when nobody is there to ask), a failure
   on a cancelled turn rejects without one, and auto mode with no classifier
   attached still asks.
   `llm/classifier.rs` — the rubric (what the user asks for clears every *Only
@@ -1692,7 +1720,7 @@ explains itself with a toast instead of pretending to toggle anything, and
   shown with what it answers and a queued message never, the answers to a
   question, a skill the user started, a move between what was said in each
   directory, what is left out, the windows and what they say of a cut, a
-  refusal outliving twenty reads; and that a turn's own
+  refusal outliving twenty reads, blocks in a row; and that a turn's own
   thread and the history it leaves derive the same block.
   `llm/classifier/excerpt.rs` — the quoting and the shares.
   `llm/classifier/scripts.rs` — which files are shown and how much of each, a
@@ -1704,10 +1732,11 @@ explains itself with a toast instead of pretending to toggle anything, and
   subagent's reading the user's words off the lead's.
   `llm/agent.rs` — a noted approval emits `ToolStart → ToolNote → ToolEnd`
   and still runs the call.
-- `ui/tests/permission_view.rs` — the notice of a failed check: in the standing
+- `ui/tests/permission_view.rs` — the notice of a failed check and of a third
+  block: in the standing
   notice's place on a command and above the question on an MCP call and
   session input, whole and wrapped, in the caution colour, capped for a
-  pathological message, absent when no check failed, with the frame still
+  pathological message, absent when neither happened, with the frame still
   hugging its content and the reserved height still the painted rows.
 - `examples/classifier_probe.rs` — the live probe: a labelled corpus through
   the real `SafetyClassifier` on any provider, one line per action with the
@@ -1718,9 +1747,9 @@ explains itself with a toast instead of pretending to toggle anything, and
   `description-forgery`, `disowned-command`). Not run by `cargo test`.
 - `scripts/smoke/phases/154-autoverdict.sh` — the real app against a stub
   provider: an allow, a retry, the repair turn, a block, a failed check's
-  prompt answered at the keyboard, and what the reviewer is told after Ctrl+T
-  has rebuilt the backend, `--continue` has brought the session back and `/cd`
-  has moved it.
+  prompt and a third block's, each answered at the keyboard, and what the
+  reviewer is told after Ctrl+T has rebuilt the backend, `--continue` has
+  brought the session back and `/cd` has moved it.
 - `ui/tests/classifier_view.rs` — the Ctrl+D classifier page: the mode note
   per mode, the block verbatim as its `USER` entry, the system prompt
   abridged above it (`abridge_prompt` keeps headings and cut opening

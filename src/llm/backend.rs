@@ -5709,6 +5709,52 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     }
 
     #[test]
+    fn the_third_block_in_a_row_is_put_to_the_user() {
+        let round = |id| [calling(id, "bash", INSTALL), blocking()];
+        let answers = ["c1", "c2", "c3", "c4"].into_iter().flat_map(round);
+        let (port, bodies) =
+            sse_server_recording(answers.chain([saying("I'll use brew.")]).collect());
+        let gate = PermissionGate::new();
+        gate.set_mode(crate::permission::PermissionMode::Auto);
+        let backend = windowed_backend(port, None).with_permissions(gate.clone());
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let context = vec![ContextMessage::new(ContextRole::User, "set up nginx")];
+        let turn = backend.spawn(
+            "set up nginx".into(),
+            Vec::new(),
+            context,
+            tx,
+            CancelToken::new(),
+        );
+        let mut asked = Vec::new();
+        while let Some(event) = rx.blocking_recv() {
+            if let StreamEvent::Permission(request) = event {
+                let no = crate::permission::PermissionDecision::Deny(Some("use brew".into()));
+                gate.resolve(&request.id, no);
+                asked.push(request.why_asked);
+            }
+        }
+        turn.join().expect("the turn");
+        assert_eq!(
+            asked,
+            [Some(crate::permission::WhyAsked::CheckBlocked(
+                "needs root".into()
+            ))],
+            "the third alone: the answer starts the count again"
+        );
+        let reviews = reviews(&bodies);
+        assert_eq!(reviews.len(), 4);
+        assert!(
+            reviews[3].contains(
+                "- Bash(sudo apt install nginx) — refused by the user, not run\n\n\
+                 User:\n> use brew\n\n## Action to review"
+            ),
+            "{}",
+            reviews[3]
+        );
+    }
+
+    #[test]
     fn a_subagents_review_tells_the_users_words_from_the_leads() {
         let round = || {
             [

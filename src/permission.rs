@@ -195,13 +195,21 @@ pub struct PermissionRequest {
 }
 
 /// Why auto mode puts a call to the user that its classifier was to decide
-/// (`docs/tools/permissions.md` *Reaching a verdict*).
+/// (`docs/tools/permissions.md` *After three blocks in a row*).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WhyAsked {
     /// The check **failed**, which is no verdict: what it said — a request
     /// its provider refused, a reply nothing could be read from.
     CheckFailed(String),
+    /// The check **blocked** it, the last of [`BLOCKS_BEFORE_ASKING`] in a
+    /// row: why.
+    CheckBlocked(String),
 }
+
+/// How many actions in a row auto mode's classifier blocks before the user is
+/// asked. One is for the agent to go another way; by the third, either it
+/// can't or the classifier is wrong, and only the user can say which.
+pub const BLOCKS_BEFORE_ASKING: usize = 3;
 
 /// A call an unattended gate refused (`docs/cli/headless.md` *Permissions*): the
 /// request a prompt would have shown, and the call as the model made it —
@@ -503,6 +511,15 @@ pub fn why_asked_notice(why: &WhyAsked) -> String {
     match why {
         WhyAsked::CheckFailed(said) => {
             format!("Auto mode's safety check failed: {}", said.trim())
+        }
+        WhyAsked::CheckBlocked(reason) => {
+            let blocked = format!(
+                "Auto mode's safety check has blocked {BLOCKS_BEFORE_ASKING} actions in a row"
+            );
+            match reason.trim() {
+                "" => blocked,
+                reason => format!("{blocked}. This one: {reason}"),
+            }
         }
     }
 }

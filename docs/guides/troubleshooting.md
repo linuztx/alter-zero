@@ -320,6 +320,8 @@ directory; run those yourself with `!`, or switch to `manual` with
 the reviewer was told
 ([how it decides](permissions-and-safety.md#how-the-reviewer-in-auto-mode-works)).
 
+`Auto mode's safety check has blocked 3 actions in a row` is the ordinary
+prompt, shown because the reviewer keeps saying no: you decide.
 `Auto mode's safety check failed: …` means the review itself couldn't run,
 usually because the model was unavailable.
 

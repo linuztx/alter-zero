@@ -33,9 +33,10 @@ const CANCELLED_DISPLAY: &str = "Interrupted by user";
 /// The **auto mode classifier** seam ([`approve_call`]'s `classify`
 /// parameter): given the request (the command in `target`, the model's
 /// description in `detail`), return the safety verdict — or `Err` when the
-/// classifier itself failed (a request its retries could not get through, a
-/// reply that was no verdict), which falls back to the ordinary prompt, and
-/// that says why ([`PermissionRequest::why_asked`]). The real
+/// call is the user's to decide: the classifier itself failed (a request its
+/// retries could not get through, a reply that was no verdict), or it has
+/// blocked several in a row. Either falls back to the ordinary prompt, which
+/// says which it was ([`PermissionRequest::why_asked`]). The real
 /// implementation is [`crate::llm::classifier::SafetyClassifier`] behind
 /// [`ClassifierLog::review`](crate::llm::classifier::ClassifierLog::review);
 /// tests inject scripts. (The
@@ -333,14 +334,7 @@ pub fn approve_call(
                     note: CLASSIFIER_ALLOWED_NOTE.to_string(),
                 };
             }
-            Ok(ClassifierVerdict { reason, .. }) => {
-                let reason = Some(reason.trim()).filter(|r| !r.is_empty());
-                return Approval::Reject {
-                    display: classifier_denied_display(reason),
-                    result: classifier_denial_result(reason),
-                    kind: crate::stream::ToolErrorKind::ClassifierDenied,
-                };
-            }
+            Ok(ClassifierVerdict { reason, .. }) => return blocked(&reason),
             // An Esc mid-classification resolves like a reaped gate wait —
             // never a prompt raised into a turn that is being torn down.
             Err(_) if cancel.is_cancelled() => {
@@ -350,12 +344,17 @@ pub fn approve_call(
                     kind: crate::stream::ToolErrorKind::Interrupted,
                 };
             }
+            // A block it would leave to the user is still a block where there
+            // is nobody to leave it to.
+            Err(WhyAsked::CheckBlocked(reason)) if gate.is_unattended() => {
+                return blocked(&reason);
+            }
             // The classifier failed (a request its retries could not get
-            // through, a reply that was no verdict twice): fall back to
-            // asking the user — the safe posture, and the one that still
-            // works offline. What it said is kept: the prompt shows it, and
-            // with nobody to ask, the refusal below says the check failed
-            // rather than ruled, and why.
+            // through, a reply that was no verdict twice), or keeps blocking:
+            // fall back to asking the user — the safe posture, and the one
+            // that still works offline. Why is kept: the prompt shows it,
+            // and with nobody to ask, the refusal below says the check
+            // failed rather than ruled, and what it said.
             Err(why) => why_asked = Some(why),
         }
     }
@@ -374,7 +373,9 @@ pub fn approve_call(
         tool_input: call.arguments.clone(),
     }) {
         let (display, result) = match &request.why_asked {
-            None => (UNATTENDED_DISPLAY.to_string(), UNATTENDED_RESULT),
+            None | Some(WhyAsked::CheckBlocked(_)) => {
+                (UNATTENDED_DISPLAY.to_string(), UNATTENDED_RESULT)
+            }
             // A failed check is no verdict: the call may be retried once…
             Some(WhyAsked::CheckFailed(error)) if gate.first_check_failure(&request) => (
                 check_failed_display(CHECK_FAILED_DISPLAY, error),
@@ -433,6 +434,16 @@ pub fn approve_call(
             result: denial_result(None),
             kind: crate::stream::ToolErrorKind::Interrupted,
         },
+    }
+}
+
+/// The refusal of a call auto mode's classifier blocked.
+fn blocked(reason: &str) -> Approval {
+    let reason = Some(reason.trim()).filter(|reason| !reason.is_empty());
+    Approval::Reject {
+        display: classifier_denied_display(reason),
+        result: classifier_denial_result(reason),
+        kind: crate::stream::ToolErrorKind::ClassifierDenied,
     }
 }
 
@@ -1902,6 +1913,72 @@ mod tests {
         );
         gate.resolve(&request.id, PermissionDecision::Approve);
         assert_eq!(waiter.join().unwrap(), Approval::Allow);
+    }
+
+    #[test]
+    fn a_block_the_classifier_leaves_to_the_user_is_asked() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let gate = gate_in(crate::permission::PermissionMode::Auto);
+        let cancel = CancelToken::new();
+        let why = WhyAsked::CheckBlocked("needs root".into());
+        let waiter = {
+            let (gate, tx, cancel, why) = (gate.clone(), tx.clone(), cancel.clone(), why.clone());
+            std::thread::spawn(move || {
+                approve_call(
+                    Some(&gate),
+                    Some(&move |_: &PermissionRequest| Err(why.clone())),
+                    None,
+                    &NoHooks,
+                    false,
+                    &tx,
+                    &cancel,
+                    None,
+                    &call("bash", r#"{"command":"sudo make install"}"#),
+                    None,
+                )
+            })
+        };
+        let request = loop {
+            if let Ok(StreamEvent::Permission(request)) = rx.try_recv() {
+                break request;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert_eq!(request.why_asked, Some(why));
+        gate.resolve(&request.id, PermissionDecision::Approve);
+        assert_eq!(waiter.join().unwrap(), Approval::Allow);
+    }
+
+    #[test]
+    fn a_headless_run_has_nobody_to_leave_a_block_to() {
+        // It stays the block it is, told like the ones before it: not a call
+        // that would have run had somebody been there to approve it.
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let gate = gate_in(crate::permission::PermissionMode::Auto);
+        gate.set_unattended();
+        let classify = |_: &PermissionRequest| Err(WhyAsked::CheckBlocked("needs root".into()));
+        let approval = approve_call(
+            Some(&gate),
+            Some(&classify),
+            None,
+            &NoHooks,
+            false,
+            &tx,
+            &CancelToken::new(),
+            None,
+            &call("bash", r#"{"command":"sudo make install"}"#),
+            None,
+        );
+        assert_eq!(
+            approval,
+            Approval::Reject {
+                display: classifier_denied_display(Some("needs root")),
+                result: classifier_denial_result(Some("needs root")),
+                kind: crate::stream::ToolErrorKind::ClassifierDenied,
+            }
+        );
+        assert!(rx.try_recv().is_err(), "no prompt is raised");
+        assert!(gate.take_unattended_refusals().is_empty());
     }
 
     #[test]

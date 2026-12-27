@@ -130,7 +130,8 @@ release heading when a version is cut.
   ahead". Now your own words count: name the command, the script or the
   result, or allow a kind of action ("you can use sudo for apt"), and it runs.
   Nobody else's words do, and a few things, such as wiping your home
-  directory, are refused whoever asks.
+  directory, are refused whoever asks. The third refusal in a row is put to
+  you instead.
   [How the reviewer works](docs/guides/permissions-and-safety.md#how-the-reviewer-in-auto-mode-works)
 
 - **Auto mode's reviewer remembers what you said.** Switching the model or its

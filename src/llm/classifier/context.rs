@@ -15,7 +15,7 @@ use crate::app::{HistoryItem, Role, ToolCall, ToolStatus};
 use crate::llm::tools::{
     ToolCallRequest, ToolOutcome, display_name, flatten_one_line, summarize_call,
 };
-use crate::permission::{Approval, ClassifierVerdict, WhyAsked};
+use crate::permission::{Approval, BLOCKS_BEFORE_ASKING, ClassifierVerdict, WhyAsked};
 use crate::stream::ToolErrorKind;
 
 /// The most of the user's messages the block keeps, the newest: a skill they
@@ -134,7 +134,11 @@ enum Entry {
     /// An action, as its line.
     Action(String),
     /// An action somebody refused, as its line.
-    Refused(String),
+    Refused {
+        line: String,
+        /// Whether that was this check.
+        by_check: bool,
+    },
 }
 
 /// The windows the entries are kept in.
@@ -184,7 +188,10 @@ impl Entry {
 
     fn refused(name: &str, summary: &str, kind: ToolErrorKind) -> Self {
         let line = action_line(name, summary, CONTEXT_REFUSED_MAX_CHARS);
-        Self::Refused(format!("{line} — {}", refusal(kind)))
+        Self::Refused {
+            line: format!("{line} — {}", refusal(kind)),
+            by_check: kind == ToolErrorKind::ClassifierDenied,
+        }
     }
 
     const fn window(&self) -> Window {
@@ -192,7 +199,7 @@ impl Entry {
             Self::User { .. } | Self::Skill { .. } | Self::Moved(_) => Window::Said,
             Self::Task(_) => Window::Tasks,
             Self::Action(_) => Window::Actions,
-            Self::Refused(_) => Window::Refused,
+            Self::Refused { .. } => Window::Refused,
         }
     }
 }
@@ -673,10 +680,17 @@ impl ClassifierContext {
             .filter_map(|entry| match entry {
                 Entry::User { words, .. } => Some(words),
                 Entry::Skill { text, .. } => Some(text),
-                Entry::Moved(_) | Entry::Task(_) | Entry::Action(_) | Entry::Refused(_) => None,
+                Entry::Moved(_) | Entry::Task(_) | Entry::Action(_) | Entry::Refused { .. } => None,
             })
             .collect();
         share_out(&mut said, CONTEXT_REQUESTS_MAX_CHARS);
+    }
+
+    /// How many of the newest actions this check blocked, with nothing run
+    /// and nothing said since.
+    fn blocks_in_a_row(&self) -> usize {
+        let blocked = |entry: &&Entry| matches!(entry, Entry::Refused { by_check: true, .. });
+        self.entries.iter().rev().take_while(blocked).count()
     }
 
     /// Render the `## Task context` block the classifier's request opens with.
@@ -737,7 +751,7 @@ fn timeline_into<'a>(
     let mut in_actions = false;
     for entry in entries {
         match entry {
-            Entry::Action(line) | Entry::Refused(line) => {
+            Entry::Action(line) | Entry::Refused { line, .. } => {
                 out.push_str(if in_actions { "\n- " } else { "\n\n- " });
                 out.push_str(line);
                 in_actions = true;
@@ -805,13 +819,24 @@ impl ClassifierLog {
     /// given. The log is not held meanwhile: a verdict takes seconds.
     ///
     /// # Errors
-    /// The check failed, and the action is the user's to decide.
+    /// The action is the user's to decide: the check failed, or this block
+    /// would be the last of [`BLOCKS_BEFORE_ASKING`] in a row
+    /// (`docs/tools/permissions.md` *After three blocks in a row*).
     pub fn review(
         &self,
         classify: impl FnOnce(&str) -> Result<ClassifierVerdict, String>,
     ) -> Result<ClassifierVerdict, WhyAsked> {
-        let context = self.render();
-        classify(&context).map_err(WhyAsked::CheckFailed)
+        let (context, blocks) = {
+            let log = self.lock();
+            (log.render(), log.blocks_in_a_row())
+        };
+        match classify(&context) {
+            Ok(verdict) if !verdict.allow && blocks + 1 >= BLOCKS_BEFORE_ASKING => {
+                Err(WhyAsked::CheckBlocked(verdict.reason))
+            }
+            Ok(verdict) => Ok(verdict),
+            Err(said) => Err(WhyAsked::CheckFailed(said)),
+        }
     }
 
     /// Nothing written here can be half done, so a panic elsewhere while it was
@@ -1069,12 +1094,73 @@ mod tests {
         );
     }
 
-    // ===== a review =====
+    // ===== blocks in a row =====
+
+    /// The log of a user who asked for something and was refused it, by this
+    /// check, `times` times since.
+    fn blocked(times: usize) -> ClassifierLog {
+        let log = ClassifierLog::new();
+        log.set(ctx("set up the server"));
+        for _ in 0..times {
+            log.update(|log| {
+                log.record_refused("bash", &bash("sudo x"), ToolErrorKind::ClassifierDenied);
+            });
+        }
+        log
+    }
+
+    fn verdict(allow: bool) -> ClassifierVerdict {
+        ClassifierVerdict {
+            allow,
+            reason: "needs root".into(),
+        }
+    }
+
+    #[test]
+    fn the_last_block_of_several_in_a_row_is_the_users_to_settle() {
+        for times in 0..BLOCKS_BEFORE_ASKING - 1 {
+            let reviewed = blocked(times).review(|_| Ok(verdict(false)));
+            assert_eq!(reviewed, Ok(verdict(false)), "after {times}");
+        }
+        let log = blocked(BLOCKS_BEFORE_ASKING - 1);
+        assert_eq!(
+            log.review(|_| Ok(verdict(false))),
+            Err(WhyAsked::CheckBlocked("needs root".into()))
+        );
+        assert_eq!(
+            log.review(|_| Ok(verdict(true))),
+            Ok(verdict(true)),
+            "an allow is one whatever came before it"
+        );
+    }
+
+    #[test]
+    fn whatever_was_said_or_done_since_starts_the_count_again() {
+        type Happened = fn(&mut ClassifierContext);
+        let since: [(&str, Happened); 4] = [
+            ("an action that ran", |log| {
+                log.record_call("bash", &bash("make"));
+            }),
+            ("the user's word", |log| {
+                log.push_request("without root, please")
+            }),
+            ("the user's own refusal", |log| {
+                log.record_refused("bash", &bash("sudo x"), ToolErrorKind::Rejected);
+            }),
+            ("a new task", |log| log.push_task("now the docs")),
+        ];
+        for (what, happened) in since {
+            let log = blocked(BLOCKS_BEFORE_ASKING);
+            log.update(happened);
+            let reviewed = log.review(|_| Ok(verdict(false)));
+            assert_eq!(reviewed, Ok(verdict(false)), "{what}");
+        }
+    }
 
     #[test]
     fn a_check_that_failed_is_the_users_to_settle() {
         assert_eq!(
-            ClassifierLog::new().review(|_| Err("offline".into())),
+            blocked(0).review(|_| Err("offline".into())),
             Err(WhyAsked::CheckFailed("offline".into()))
         );
     }
@@ -1083,15 +1169,11 @@ mod tests {
     fn a_verdict_is_reached_without_holding_the_log() {
         // A background subagent reads the main session's log while that
         // session's own action is under review.
-        let log = ClassifierLog::new();
-        log.set(ctx("set up the server"));
+        let log = blocked(0);
         let reviewed = log.review(|context| {
             assert_eq!(context, log.render());
             log.update(|log| log.push_request("and hurry"));
-            Ok(ClassifierVerdict {
-                allow: true,
-                reason: String::new(),
-            })
+            Ok(verdict(true))
         });
         assert!(reviewed.is_ok());
         assert!(log.render().ends_with("> and hurry"));

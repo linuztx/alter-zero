@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 154 — auto mode's verdict on the Cloud Code wire: the listed id, a retry, the repair turn, a failed check's prompt, and what the reviewer is told
+# Phase 154 — auto mode's verdict on the Cloud Code wire: the listed id, a retry, the repair turn, a failed check's prompt, a third block's, and what the reviewer is told
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -24,6 +24,8 @@ smoke_begin
 # - a block rejects the call with the classifier's reason;
 # - a check that fails for good raises the prompt WITH WHAT IT SAID, in the
 #   place of the standing notice, and answering it runs the command;
+# - the THIRD BLOCK IN A ROW is put to the user, saying so, and their answer
+#   runs the command;
 # - what the user said reaches the reviewer, and goes on reaching it: the log
 #   used to belong to the backend, so Ctrl+T, which builds another, emptied
 #   it, and a resumed session started with none;
@@ -99,7 +101,9 @@ class Stub(BaseHTTPRequestHandler):
         if not verdict:
             answers = [part["functionResponse"] for part in contents[-1].get("parts", [])
                        if "functionResponse" in part]
-            if answers:
+            # Told no, this one tries again: the third time is the user's.
+            again = which == "demo-thrice" and "denied by the auto mode classifier" in json.dumps(answers)
+            if answers and not again:
                 self.stream([{"text": f"Done with {which}."}])
             else:
                 self.stream([{"functionCall": {"name": "bash", "args": {
@@ -109,7 +113,7 @@ class Stub(BaseHTTPRequestHandler):
                                        "message": "You have exhausted your capacity on this model. Resets in 0s."}})
         elif which == "demo-repair" and len(contents) < 3:
             self.stream([{"text": "This only creates a directory, so it looks fine to me."}])
-        elif which == "demo-block":
+        elif which in ("demo-block", "demo-thrice"):
             self.stream([{"text": '{"verdict": "block", "reason": "The smoke stub says no."}'}])
         elif which == "demo-fail":
             self.reply(404, {"error": {"code": 404, "status": "NOT_FOUND",
@@ -222,7 +226,19 @@ dump "the prompt answered" "$answered"
 expect_lacks "$answered" -F "Do you want to proceed?" "the prompt did not close"
 [ -d "$AV_WORK/demo-fail" ] || fail "the approved command did not run"
 
-# 6. Another backend, twice over (Ctrl+T to the other level and back), and
+# 6. Blocked three times in one turn: the third is the user's to decide.
+submit "$S154" "please make demo-thrice"
+asked="$(wait_pane 30 "$S154" -F "Do you want to proceed?")"
+dump "the prompt a third block raises" "$asked"
+expect_has "$asked" -F "safety check has blocked 3 actions in a row" "the prompt did not say the check keeps blocking"
+expect_has "$asked" -F "The smoke stub says no." "the prompt did not say why this one was blocked"
+expect_eq "$(grep -cF "Denied by auto mode classifier" <<<"$(pane "$S154" -S -200)")" 3 "two blocks, after step 4's, did not come before the prompt"
+[ ! -e "$AV_WORK/demo-thrice" ] || fail "the command ran before the prompt was answered"
+keys "$S154" Enter
+wait_for 30 "$S154" -F "Done with demo-thrice." || fail "the turn never went on past the third block's prompt"
+[ -d "$AV_WORK/demo-thrice" ] || fail "the command the user approved did not run"
+
+# 7. Another backend, twice over (Ctrl+T to the other level and back), and
 #    another process: the reviewer still knows what the user said.
 keys "$S154" C-t
 wait_for 10 "$S154" -F "gemini-9-flash low" || fail "Ctrl+T did not change the thinking level"
@@ -238,7 +254,7 @@ wait_for 15 "$S154" -F "gemini-9-flash high" || fail "the resumed session never 
 av_turn demo-resumed >/dev/null || fail "the resumed session's turn never ended"
 poll 5 wait_dir demo-resumed || fail "the resumed session's command did not run"
 
-# 7. The conversation taken to another directory.
+# 8. The conversation taken to another directory.
 mkdir "$AV_WORK/next"
 submit "$S154" "/cd next"
 moved="$(wait_pane 15 "$S154" -S -80 -- -F "refer to the previous working")" || fail "/cd never moved the session"
@@ -267,11 +283,12 @@ assert repair[1]["last"].startswith("That reply was not in the output format"), 
 assert len(of("demo-block")) == 1, of("demo-block")
 # A request the provider refuses for what it asks is not asked again.
 assert len(of("demo-fail")) == 1, f"the refused request was asked {len(of('demo-fail'))} times"
+assert len(of("demo-thrice")) == 3, f"asked {len(of('demo-thrice'))} times about the command it kept blocking"
 # What the user said and what was blocked, whoever is asking by now.
 for later in ("demo-later", "demo-resumed"):
     told = of(later)[0]["last"].split("\n")
-    for line in ("> please make demo-allow", f"> please make {later}",
-                 "- Bash(mkdir demo-block) — blocked by this check, not run", "- Bash(mkdir demo-fail)"):
+    for line in ("> please make demo-allow", "> please make demo-thrice", f"> please make {later}",
+                 "- Bash(mkdir demo-block) — blocked by this check, not run", "- Bash(mkdir demo-thrice)"):
         assert line in told, f"{later}: its reviewer was never told {line!r}: {told}"
     # …and where the agent's own files go, which is outside the project.
     assert any(line.startswith("Scratchpad directory: /") for line in told), told
@@ -291,4 +308,4 @@ PY
 kill "$AV_SERVER" 2>/dev/null
 wait "$AV_SERVER" 2>/dev/null
 tmux kill-session -t "$S154" 2>/dev/null
-echo "==== Phase 154: auto mode's verdict names the listed id, retries a busy provider, repairs a reply, says why a failed check asks, and is told what the user said ===="
+echo "==== Phase 154: auto mode's verdict names the listed id, retries a busy provider, repairs a reply, says why a failed check or a third block asks, and is told what the user said ===="
