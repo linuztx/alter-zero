@@ -240,6 +240,10 @@ the agent where it is now and where it was. The original conversation stays
 saved where it was, and `/resume` there brings it back. Before you've sent
 anything there is nothing to bring, and a new conversation opens instead.
 
+With checkpoints on, rewinding restores files only as far back as the move. If
+you rewind to a message from before it, the conversation goes back but the
+files stay as they are, in both directories.
+
 What the agent reads comes from the new directory: its `AGENTS.md`, its skills,
 its hooks and MCP servers, which ask to be trusted if you haven't yet. The
 choices saved for you depend on where you go:
