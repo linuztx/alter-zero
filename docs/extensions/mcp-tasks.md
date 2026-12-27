@@ -113,6 +113,15 @@ keeps tasks, or there is one to look after. They are `agentoutput` and
 - **`mcptaskkill`** stops one. What it has done already stays done, and the tool
   says so.
 
+```
+● McpTaskKill(studio - render)
+  ⎿  Stopped (task m8apr49o6 · studio - render · 1s)
+     Its server was told to stop. What it has done already stays done.
+```
+
+How the task stands is the first row, and what there is to say of it comes right
+under that, as a command's output does, with no blank row between.
+
 Neither asks for permission. The call that began the task did.
 
 A result is told once: read with `mcptaskoutput`, it isn't announced again, and

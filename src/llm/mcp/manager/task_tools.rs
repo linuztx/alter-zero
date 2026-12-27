@@ -142,6 +142,20 @@ fn frame(job: &Job) -> String {
     )
 }
 
+/// `body` right under `head`, as a command's output is under its corner: the
+/// blank lines a server's text may open on would part the two in the cell.
+fn under(head: &str, body: &str) -> String {
+    let blank = body
+        .split_inclusive('\n')
+        .take_while(|line| line.trim().is_empty());
+    let body = &body[blank.map(str::len).sum::<usize>()..];
+    if body.is_empty() {
+        head.to_string()
+    } else {
+        format!("{head}\n{body}")
+    }
+}
+
 /// How a task that goes on stands.
 fn running_report(job: &Job, ended_by_user: bool) -> String {
     let mut report = frame(job);
@@ -160,7 +174,7 @@ fn running_report(job: &Job, ended_by_user: bool) -> String {
     .into_iter()
     .flatten()
     {
-        report.push_str("\n\n");
+        report.push('\n');
         report.push_str(note);
     }
     report
@@ -243,10 +257,8 @@ impl McpManager {
                 end.outcome.image = None;
                 job.told = true;
             }
-            outcome.context = outcome
-                .context
-                .map(|context| format!("{head}\n\n{context}"));
-            outcome.output = format!("{head}\n\n{}", outcome.output);
+            outcome.context = outcome.context.map(|context| under(&head, &context));
+            outcome.output = under(&head, &outcome.output);
             outcome
         });
         let Some(report) = report else {
@@ -264,13 +276,12 @@ impl McpManager {
             return self.unknown_task(id);
         };
         if stopped {
-            ToolOutcome::ok(format!(
-                "{head}\n\nIts server was told to stop. What it has done already stays done."
+            ToolOutcome::ok(under(
+                &head,
+                "Its server was told to stop. What it has done already stays done.",
             ))
         } else {
-            ToolOutcome::ok(format!(
-                "{head}\n\nIt was not running: nothing was stopped."
-            ))
+            ToolOutcome::ok(under(&head, "It was not running: nothing was stopped."))
         }
     }
 
@@ -428,7 +439,7 @@ mod tests {
         let rows: Vec<&str> = look.output.lines().collect();
         let head = format!("Running (task {id} · jobs - echo · ");
         assert!(rows[0].starts_with(&head), "{}", rows[0]);
-        assert_eq!(&rows[1..], ["Half way", "", STILL_RUNNING]);
+        assert_eq!(&rows[1..], ["Half way", STILL_RUNNING]);
         manager.shutdown();
     }
 
@@ -449,13 +460,16 @@ mod tests {
         });
         // Nor does a wait take longer for it: the model has other work.
         let waited = output(&manager, &board, &id, json!(1));
-        assert!(waited.output.contains(ASKING), "{}", waited.output);
+        let rows: Vec<&str> = waited.output.lines().collect();
+        assert_eq!(&rows[1..], ["Queued", ASKING, STILL_RUNNING]);
         manager.shutdown();
     }
 
+    /// Its result comes right under the row that says how the task ended, as
+    /// a command's output does: blank lines ahead of it are not shown.
     #[test]
     fn waiting_for_a_task_brings_its_result() {
-        let (entry, _, over) = running_until(completed("All done."));
+        let (entry, _, over) = running_until(completed("\n \n  All\n\ndone."));
         let (manager, board) = (started(entry), board());
         let id = handed_over(&manager, &board);
         let throwing = std::thread::spawn(move || {
@@ -468,11 +482,8 @@ mod tests {
         assert!(result.ok);
         let head = format!("Done (task {id} · jobs - echo · ");
         assert!(result.output.starts_with(&head), "{}", result.output);
-        assert!(
-            result.output.ends_with("\n\nAll done."),
-            "{}",
-            result.output
-        );
+        let rows: Vec<&str> = result.output.lines().collect();
+        assert_eq!(&rows[1..], ["  All", "", "done."]);
         manager.shutdown();
     }
 
@@ -673,15 +684,18 @@ mod tests {
         assert!(result.ok);
         let head = format!("Stopped (task {id} · jobs - echo · ");
         assert!(result.output.starts_with(&head), "{}", result.output);
+        let rows: Vec<&str> = result.output.lines().collect();
+        assert_eq!(
+            &rows[1..],
+            ["Its server was told to stop. What it has done already stays done."]
+        );
         assert_eq!(next_end(&mut events).1.how, McpTaskOutcome::Stopped);
         until(|| !seen(&requests, "tasks/cancel").is_empty());
         assert_eq!(manager.post_task_notice(&id, || Some(7)), None, "it knows");
         let again = kill(&manager, &board, &id);
-        assert!(
-            again.ok && again.output.contains("not running"),
-            "{}",
-            again.output
-        );
+        assert!(again.ok);
+        let rows: Vec<&str> = again.output.lines().collect();
+        assert_eq!(&rows[1..], ["It was not running: nothing was stopped."]);
         manager.shutdown();
     }
 
