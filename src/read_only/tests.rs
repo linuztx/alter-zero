@@ -528,3 +528,322 @@ fn a_line_break_after_a_join_only_continues_the_command() {
         "any line break refuses the strict check"
     );
 }
+
+// ===== scripts_run: the files a command runs, for auto mode's reviewer =====
+
+/// The scripts `command` runs, where `files` are the files there are, each what
+/// its name says it is.
+fn scripts(command: &str, files: &[&str]) -> Vec<String> {
+    scripts_run(command, |path| {
+        files.contains(&path).then(|| {
+            if is_script_name(path) {
+                FileKind::Script
+            } else {
+                FileKind::Other
+            }
+        })
+    })
+}
+
+#[test]
+fn a_script_is_named_by_its_path_or_handed_to_what_runs_it() {
+    for (command, script) in [
+        ("./deploy.sh", "./deploy.sh"),
+        ("/opt/app/deploy.sh --prod", "/opt/app/deploy.sh"),
+        ("scripts/deploy --prod", "scripts/deploy"),
+        ("~/bin/deploy.sh", "~/bin/deploy.sh"),
+        ("bash deploy.sh", "deploy.sh"),
+        ("bash 'my script.sh'", "my script.sh"),
+        ("sh -eu deploy.sh staging", "deploy.sh"),
+        ("bash -o pipefail deploy.sh", "deploy.sh"),
+        ("bash -euo pipefail deploy.sh prod", "deploy.sh"),
+        ("bash -O extglob +o posix deploy.sh", "deploy.sh"),
+        (
+            "bash -euxo pipefail -c 'scripts/deploy.sh'",
+            "scripts/deploy.sh",
+        ),
+        ("/bin/bash +x deploy.sh", "deploy.sh"),
+        ("python3 tools/gen.py --out build/data.json", "tools/gen.py"),
+        ("python3.12 -u -W ignore gen.py", "gen.py"),
+        ("./.venv/bin/python gen.py", "gen.py"),
+        ("node -r dotenv/config build.js", "build.js"),
+        ("node --max-old-space-size=4096 build.js", "build.js"),
+        ("deno run -A main.ts", "main.ts"),
+        ("bun run build.ts", "build.ts"),
+        ("ruby -Ilib build.rb", "build.rb"),
+        ("perl -w report.pl", "report.pl"),
+        ("php artisan migrate", "artisan"),
+        ("source scripts/env.sh", "scripts/env.sh"),
+        (". ./env.sh", "./env.sh"),
+        ("bash < deploy.sh", "deploy.sh"),
+        ("python3 - < gen.py", "gen.py"),
+        // `-s` reads the script from there too: the words are for it.
+        ("bash -s staging < deploy.sh", "deploy.sh"),
+        ("sh -es -- staging < deploy.sh", "deploy.sh"),
+        ("pwsh -NoProfile -File deploy.ps1 -Env prod", "deploy.ps1"),
+        ("powershell -exec bypass deploy.ps1", "deploy.ps1"),
+    ] {
+        assert_eq!(scripts(command, &[script]), [script], "{command}");
+    }
+}
+
+#[test]
+fn a_script_handed_to_a_shell_elsewhere_is_named() {
+    // It is read here, whatever machine or container runs it.
+    for command in [
+        "ssh web1 'bash -s' < x.sh",
+        "ssh -p 2222 dev@web1 'sudo bash -s -- --yes' < x.sh",
+        "docker exec -i app sh < x.sh",
+        "kubectl exec -i pod/app -- /bin/bash < x.sh",
+    ] {
+        assert_eq!(scripts(command, &["x.sh", "bash"]), ["x.sh"], "{command}");
+    }
+    for command in [
+        // A path in the command is the other machine's.
+        "ssh web1 bash x.sh",
+        "ssh web1 'bash x.sh' < answers.txt",
+        "ssh web1 'cat > x.sh' < x.sh",
+        "docker exec -i app python3 import.py < customers.csv",
+        "docker exec -i db psql app < dump.sql",
+    ] {
+        let files = [
+            "x.sh",
+            "answers.txt",
+            "import.py",
+            "customers.csv",
+            "dump.sql",
+        ];
+        assert!(scripts(command, &files).is_empty(), "{command}");
+    }
+}
+
+#[test]
+fn a_script_is_found_behind_what_starts_it() {
+    for command in [
+        "sudo ./x.sh",
+        "sudo -u deploy ./x.sh",
+        "sudo -E -- bash ./x.sh",
+        "FOO=1 ./x.sh",
+        "/usr/bin/env FOO=1 BAR=/a/b bash ./x.sh",
+        "timeout 30 ./x.sh",
+        "timeout -k 5 30s bash ./x.sh",
+        "nohup ./x.sh",
+        "nice -n 10 ./x.sh",
+        "stdbuf -oL ./x.sh",
+        "time ./x.sh",
+        "exec ./x.sh",
+        "if ./x.sh; then echo ok; fi",
+        "for i in 1 2; do ./x.sh $i; done",
+        "! ./x.sh",
+        "{ ./x.sh; }",
+        "( ./x.sh )",
+        "npm test && ./x.sh | tee out.log",
+        "./x.sh > out.log 2>&1",
+        "./x.sh &",
+        "bash -c './x.sh --all'",
+        "bash -lc \"timeout 5 ./x.sh\"",
+        "sudo sh -c './x.sh'",
+        "npx -y tsx ./x.sh",
+        "pnpm exec tsx ./x.sh",
+        "poetry run python ./x.sh",
+        "uv run --with rich python ./x.sh",
+        "uv run ./x.sh",
+    ] {
+        assert_eq!(scripts(command, &["./x.sh"]), ["./x.sh"], "{command}");
+    }
+    for (command, script) in [("uv run gen.py", "gen.py"), ("go run main.go", "main.go")] {
+        assert_eq!(scripts(command, &[script]), [script], "{command}");
+    }
+}
+
+#[test]
+fn a_script_is_looked_for_where_the_command_has_moved_to() {
+    for (command, files, found) in [
+        (
+            "cd scripts && ./x.sh",
+            &["x.sh", "./x.sh", "scripts/x.sh"][..],
+            &["scripts/x.sh"][..],
+        ),
+        ("cd a/ && cd b && bash x.sh", &["a/b/x.sh"], &["a/b/x.sh"]),
+        ("cd .. && ./x.sh", &["../x.sh"], &["../x.sh"]),
+        (
+            "cd /opt/app && ./x.sh",
+            &["/opt/app/x.sh"],
+            &["/opt/app/x.sh"],
+        ),
+        ("cd ~/proj && ./x.sh", &["~/proj/x.sh"], &["~/proj/x.sh"]),
+        ("cd && ./x.sh", &["~/x.sh"], &["~/x.sh"]),
+        ("cd a && /opt/x.sh", &["/opt/x.sh"], &["/opt/x.sh"]),
+        (
+            "pushd tools; python3 gen.py",
+            &["tools/gen.py"],
+            &["tools/gen.py"],
+        ),
+        (
+            "bash -c 'cd tools && ./x.sh'",
+            &["tools/x.sh"],
+            &["tools/x.sh"],
+        ),
+        // A subshell's `cd` ends with it, which the words don't show: every
+        // file it may be is named, so neither can hide behind the other.
+        ("(cd a && ./x.sh)", &["a/x.sh"], &["a/x.sh"]),
+        (
+            "(cd a); bash x.sh",
+            &["a/x.sh", "x.sh"],
+            &["x.sh", "a/x.sh"],
+        ),
+    ] {
+        assert_eq!(scripts(command, files), found, "{command}");
+    }
+}
+
+#[test]
+fn a_file_the_command_may_not_run_is_never_named() {
+    // Showing the reviewer the wrong file would be worse than showing none.
+    for command in [
+        "cd $DIR && bash x.sh",
+        "cd \"$(mktemp -d)\" && bash x.sh",
+        "cd - && bash x.sh",
+        "cd a && popd && bash x.sh",
+        "bash $x.sh",
+        "bash *.sh",
+        "python3 -c 'print(1)' x.sh",
+        "python3 -uc 'print(1)' x.sh",
+        "python3 -m x.sh",
+        "node -e 'go()' x.sh",
+        "node --eval 'go()' x.sh",
+        "ruby -ne 'puts' x.sh",
+        "bash -c 'echo hi' x.sh",
+        "cat x.sh",
+        "rm x.sh",
+        "chmod +x x.sh",
+        "git add x.sh",
+        "sudo cat x.sh",
+        "sudo -u root tee x.sh",
+        "ssh host bash x.sh",
+        "docker run image bash x.sh",
+        "echo 'bash x.sh'",
+        "# bash x.sh",
+        "bash 'x.sh",
+    ] {
+        assert!(
+            scripts(command, &["x.sh", "$x.sh", "*.sh"]).is_empty(),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_sourced_file_is_named_only_when_it_is_a_script() {
+    // An env file is sourced for the credentials in it.
+    let files = [
+        ".env",
+        "./.env.local",
+        "./live.env",
+        "~/.bashrc",
+        "venv/bin/activate",
+    ];
+    for file in files {
+        let command = format!("set -a; source {file}; set +a");
+        assert!(scripts(&command, &files).is_empty(), "{command}");
+    }
+}
+
+#[test]
+fn an_env_file_is_never_the_script() {
+    // It holds credentials, and says nothing about what runs.
+    for (command, file) in [
+        ("node --env-file .env app.js", ".env"),
+        ("node --env-file .env.local app.js", ".env.local"),
+        ("node --env-file live.env app.js", "live.env"),
+        ("node --env-file settings app.js", "settings"),
+        ("uv run --env-file .env python app.js", ".env"),
+        ("bash .env", ".env"),
+        ("sh < live.env", "live.env"),
+        ("./.env", "./.env"),
+        (". ./.envrc", "./.envrc"),
+    ] {
+        let found = scripts(command, &[file, "app.js"]);
+        let runs = command.ends_with("app.js").then_some("app.js");
+        assert_eq!(found, Vec::from_iter(runs), "{command}");
+    }
+}
+
+#[test]
+fn the_value_of_a_flag_hides_no_script() {
+    // Which flags take the next word as their value differs by program and by
+    // release, so what follows one is named beside the script, not for it.
+    for (command, files, found) in [
+        (
+            "node -r ./setup.js app.js",
+            &["./setup.js", "app.js"][..],
+            &["./setup.js", "app.js"][..],
+        ),
+        (
+            "ts-node -P tsconfig.json --files gen.ts",
+            &["tsconfig.json", "gen.ts"],
+            &["tsconfig.json", "gen.ts"],
+        ),
+        // A shell's own are few, and known.
+        (
+            "bash --rcfile notes.txt x.txt y.sh",
+            &["notes.txt", "x.txt", "y.sh"],
+            &["x.txt"],
+        ),
+        // deno's takes a value behind `=` alone.
+        ("deno run --env-file main.ts", &["main.ts"], &["main.ts"]),
+        // `run` is the program's own word, whatever the project holds.
+        ("bun run gen.ts", &["run", "gen.ts"], &["gen.ts"]),
+    ] {
+        assert_eq!(scripts(command, files), found, "{command}");
+    }
+}
+
+#[test]
+fn what_a_script_is_given_to_read_is_not_named() {
+    // The user's data tells a reviewer nothing, and leaves the machine.
+    for command in [
+        "python3 import.py customers.csv",
+        "python3 -u import.py customers.csv",
+        "python3 -u import.py --from customers.csv",
+        "python3 import.py < customers.csv",
+        "bash -x import.py --from customers.csv",
+    ] {
+        assert_eq!(
+            scripts(command, &["import.py", "customers.csv"]),
+            ["import.py"],
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_heredocs_body_is_text_and_what_follows_it_runs() {
+    for command in [
+        "cat > a.sh <<'EOF'\nit's here\n./no.sh\nEOF\n./x.sh\n",
+        "cat <<-END <<\"B B\"\n\t./no.sh\n\tEND\n./no.sh\nB B\n./x.sh",
+        "cat <<EOF && ./x.sh\n./no.sh\nEOF",
+        "cat <<< './no.sh'\n./x.sh",
+        "./x.sh; cat <<EOF\n./no.sh",
+    ] {
+        assert_eq!(
+            scripts(command, &["./x.sh", "./no.sh"]),
+            ["./x.sh"],
+            "{command}"
+        );
+    }
+    // What the body holds is unread, so a command with one never passes for a
+    // read.
+    for command in ["cat <<EOF\n$(rm -rf ~)\nEOF", "cat <<EOF\nhi\nEOF"] {
+        assert!(!is_read_only(command), "{command}");
+        assert_eq!(read_kind(command), None, "{command}");
+    }
+}
+
+#[test]
+fn each_script_is_named_once_in_the_order_it_runs() {
+    assert_eq!(
+        scripts("./b.sh && ./a.sh; ./b.sh", &["./a.sh", "./b.sh"]),
+        ["./b.sh", "./a.sh"]
+    );
+}

@@ -436,7 +436,7 @@ repositories in temp directories.
 
 ### `src/read_only/` — recognising the commands that only read
 
-Born as a directory too: two questions over one tokenizer
+Born as a directory too: three questions over one tokenizer
 (`docs/tools/tool-groups.md`, `docs/tools/permissions.md`), every part pure.
 
 | Module | Holds |
@@ -445,6 +445,7 @@ Born as a directory too: two questions over one tokenizer
 | `lex.rs` | The shell-word tokenizer: quotes, escapes, operators, redirects with their harmless forms, and the `Hazards` a command's words cannot vouch for. |
 | `flags.rs` | The per-program flag allowlists and their validator (`grep`, `rg`, `fd`, `sort`, `ps`, `xargs`, `sed`, …). |
 | `git.rs` | The read-only `git` verbs and the flags each takes. |
+| `scripts.rs` | `scripts_run`: the files a command runs by name or hands to a shell or an interpreter, which auto mode's classifier is shown. |
 
 ## The conventions the split had to preserve
 
