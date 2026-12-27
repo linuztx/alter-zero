@@ -153,7 +153,8 @@ been picked.
 
 The answers are between the user and the server. **What was typed never reaches
 the transcript, the rollout or the model.** What stays is that a question was
-asked and how it went, as a note under the call's cell:
+asked and how it went, as a note under the call's cell, or under the notice of its
+end if the call went on in the background (`docs/extensions/mcp-tasks.md`):
 
 - `User accepted “Deploy 2.4.1 to production?”`
 - `User declined “…”`, `User dismissed “…”`

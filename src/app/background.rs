@@ -53,6 +53,10 @@ pub struct BackgroundNotice {
     /// rendered: that the command left something running, which stopped with
     /// it (`docs/tools/bash-tools.md`).
     pub note: Option<String>,
+    /// What the server of a task asked the user while it ran, and how each
+    /// went (`docs/extensions/mcp-elicitation.md`): the row under the
+    /// headline, which the model doesn't read.
+    pub answers: Option<String>,
     /// The launching subagent's **type label** (`general-purpose`), when a
     /// subagent launched the shell — the headline's ` · from the {type}
     /// agent` suffix and the context note's attribution
@@ -328,6 +332,8 @@ pub struct BgCompletion {
     pub output_tail: String,
     /// What else the model is told of the end ([`BackgroundNotice::note`]).
     pub note: Option<String>,
+    /// What the user answered on the way ([`BackgroundNotice::answers`]).
+    pub answers: Option<String>,
     /// Not an exit: the session stopped to ask for input nobody saw
     /// ([`App::bg_waiting`], `docs/tools/bash-tools.md`), and runs on.
     pub waiting: bool,
@@ -380,6 +386,7 @@ impl BgCompletion {
             stopper: self.stopper,
             output_tail: self.output_tail.clone(),
             note: self.note.clone(),
+            answers: self.answers.clone(),
             origin: self.origin_label(),
             waiting: self.waiting,
             timestamp,
@@ -618,6 +625,7 @@ impl App {
         };
         let mut completion = self.bg_exited(id, code, killed)?;
         completion.output_tail.clone_from(&end.text);
+        completion.answers.clone_from(&end.answers);
         if end.image {
             completion.output_tail = format!(
                 "{}\n\n[It returned a picture too: {TASK_OUTPUT_TOOL} shows it, with task_id {id}.]",
@@ -712,6 +720,7 @@ impl App {
             // ([`BgCompletion::ended_as`]).
             stopper: killed.then_some(Stopper::User),
             note: None,
+            answers: None,
             output_tail: notice_tail(&shell.output),
             waiting: false,
         };
@@ -796,6 +805,7 @@ impl App {
             stopper: None,
             output_tail: notice_tail(&shell.output),
             note: None,
+            answers: None,
             waiting: true,
         })
     }

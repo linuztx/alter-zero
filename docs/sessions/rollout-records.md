@@ -313,8 +313,11 @@ outlives the app, so what it takes to ask after it is written as it goes there:
 
 **Its end is a `background_shell` line** with the same `id` and `mcp_task: true`,
 `command` naming the call (`docs - render`), and its notice a `background` line with
-that field too. A resume asks after every task that has no such line, the newest 64
-at most. A rewrite writes those that are open, as it does the shells, and a fork's
+that field too. That one has `answers` if the server asked the user something: what
+it was and how it went, never what was typed.
+
+A resume asks after every task with no `background_shell` line, the newest 64 at
+most. A rewrite writes those that are open, as it does the shells, and a fork's
 file starts with them. A quit writes nothing: the task goes on without the app.
 
 A build from before these fields reads an end as a command that ended with the

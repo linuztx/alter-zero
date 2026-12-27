@@ -1050,10 +1050,15 @@ fn note_rows(tool: &ToolCall, note: Option<&str>, width: u16) -> Vec<Line<'stati
     if matches!(tool.status, ToolStatus::Waiting | ToolStatus::Running) {
         return Vec::new();
     }
+    note.map_or_else(Vec::new, |note| corner_rows(note, width))
+}
+
+/// `note` on a dim `⎿` corner of its own, under what it is said of.
+pub(super) fn corner_rows(note: &str, width: u16) -> Vec<Line<'static>> {
     let gutter = u16::try_from(cols(TOOL_RESULT_PREFIX)).unwrap_or(u16::MAX);
     let room = width.saturating_sub(gutter).max(1);
-    note.into_iter()
-        .flat_map(|note| wrap_text(note, room))
+    wrap_text(note, room)
+        .into_iter()
         .enumerate()
         .map(|(i, row)| result_row(i, row))
         .collect()

@@ -426,7 +426,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **A resolution is said where it happened**: a red `⎿ User rejected write to
   hello.py`; a dim `⎿` note for an allow the user didn't give; a hook's block
   as a red cell naming the hook and its file; a background shell's or
-  agent's end as a green or red `●` notice where the model read it.
+  agent's end as a green or red `●` notice where the model read it, an MCP
+  task's answers under it.
 - **A committed row never changes**, text or colour (AGENTS.md invariant 2);
   what still moves lives in the strip until it settles, and streaming text
   is flushed before a tool or a thought (invariant 4).

@@ -3,8 +3,8 @@
 #
 # A stdio server answers two calls with a task each, and the turn goes on without
 # them at once. One is stopped in the list behind ↓, which tells the server. The
-# other outlives the app: a resumed conversation asks after it again, and its
-# result starts a turn of its own.
+# other outlives the app: a resumed conversation asks after it again and puts its
+# question to the user, and its result starts a turn of its own.
 # See docs/extensions/mcp-tasks.md.
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -13,8 +13,9 @@ smoke_begin
 session="${S}_tasks"
 work="$(work_dir)"
 gate="$SMOKE_TMP/gate"
-# A job is done once the phase opens the gate. The server that a resumed
-# conversation starts knows the jobs of the one before it, by their ids.
+# Once the phase opens the gate a job wants to know whether to keep what it made,
+# and is done with the answer. The server that a resumed conversation starts knows
+# the jobs of the one before it, by their ids.
 cat >"$SMOKE_TMP/server.py" <<'PY'
 import json, os, sys
 
@@ -27,6 +28,10 @@ ANSWERS = {
     "tools/list": {"tools": [{"name": "render", "inputSchema": {
         "type": "object", "properties": {"scene": {"type": "string"}}}}]},
 }
+
+ASKS = {"keep": {"method": "elicitation/create", "params": {
+    "mode": "form", "message": "Keep the render?", "requestedSchema": {"type": "object", "properties": {}}}}}
+answered = set()
 
 def task(task_id, status, message):
     return {"taskId": task_id, "status": status, "statusMessage": message, "ttlMs": None,
@@ -44,11 +49,17 @@ for line in sys.stdin:
         answer["result"] = {"resultType": "task", **task(f"job-{scene}", "working", "Queued")}
     elif method == "tasks/get":
         found = task(params["taskId"], "working", "Pass 1 of 2")
-        if os.path.exists(gate):
+        if os.path.exists(gate) and params["taskId"] not in answered:
+            found = {**task(params["taskId"], "input_required", "Rendered"), "inputRequests": ASKS}
+        elif os.path.exists(gate):
             text = {"type": "text", "text": f"Rendered {params['taskId']}.mp4"}
             found = {**task(params["taskId"], "completed", "Done"),
                      "result": {"resultType": "complete", "content": [text]}}
         answer["result"] = {"resultType": "complete", **found}
+    elif method == "tasks/update":
+        if params["inputResponses"]["keep"]["action"] == "accept":
+            answered.add(params["taskId"])
+        answer["result"] = {"resultType": "complete"}
     elif method == "tasks/cancel":
         with open(log, "a") as out:
             out.write(params["taskId"] + "\n")
@@ -168,8 +179,13 @@ launch -c "$work" "$resumed" 90 34 "$app --continue"
 back="$(wait_pane 15 "$resumed" -E "$(footer_model_re 'stub-model · 1 MCP task')")" || fail "the resumed conversation lost its task"
 dump "resumed" "$back"
 touch "$gate"
+asked="$(wait_pane 10 "$resumed" -F "Keep the render?")" || fail "the task's question was not put"
+dump "the task asks" "$asked"
+expect_has "$asked" -F 'MCP server "studio" asks for your approval · render' "the question does not say whose it is"
+keys "$resumed" Enter
 done="$(wait_settled 20 "$resumed" -F 'MCP task "studio - render" completed')" || fail "the task's end went unsaid"
 dump "the task's result" "$done"
+expect_has "$done" -F "  ⎿  User accepted “Keep the render?”" "nothing says what the user answered"
 expect_lacks "$done" -F "· 1 MCP task" "the finished task still counts"
 # The first two requests are the turn that made the calls, the third reports
 # the stopped one, and the fourth the result.

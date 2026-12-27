@@ -1673,6 +1673,7 @@ mod tests {
             code: Some(0),
             stopper: None,
             output_tail: String::new(),
+            answers: None,
             note: None,
             origin: None,
             waiting: false,

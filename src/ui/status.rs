@@ -306,7 +306,9 @@ pub fn summary_lines(summary: &TurnSummary, width: u16) -> Vec<Line<'static>> {
 /// `●` bullet — green for a clean exit, red for a failure or a user stop —
 /// over the wrapped one-line headline (`Background command "{description}"
 /// completed (exit code 0)`). The output tail the notice carries is
-/// context-only and never rendered. See `docs/tools/background.md`.
+/// context-only and never rendered. What the server of a task asked the user
+/// on the way hangs under it, as it does under a call's cell
+/// (`docs/extensions/mcp-elicitation.md`). See `docs/tools/background.md`.
 #[must_use]
 pub fn background_notice_lines(
     notice: &crate::app::BackgroundNotice,
@@ -321,7 +323,7 @@ pub fn background_notice_lines(
     };
     let bullet_style = Style::new().fg(color).add_modifier(Modifier::BOLD);
     let content_width = width.saturating_sub(BULLET_WIDTH).max(1);
-    wrap_text(&notice.headline(), content_width)
+    let mut lines: Vec<Line<'static>> = wrap_text(&notice.headline(), content_width)
         .into_iter()
         .enumerate()
         .map(|(i, line)| {
@@ -334,5 +336,9 @@ pub fn background_notice_lines(
                 Line::from(vec![Span::raw(INDENT.to_string()), Span::raw(line)])
             }
         })
-        .collect()
+        .collect();
+    if let Some(answers) = &notice.answers {
+        lines.extend(super::tool::corner_rows(answers, width));
+    }
+    lines
 }

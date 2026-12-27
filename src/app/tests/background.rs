@@ -413,6 +413,7 @@ fn completion_notice_headline_covers_every_outcome() {
         code: Some(0),
         stopper: None,
         output_tail: String::new(),
+        answers: None,
         note: None,
         origin: None,
         waiting: false,
@@ -459,6 +460,7 @@ fn completion_notice_context_text_carries_the_tail() {
         code: Some(0),
         stopper: None,
         output_tail: "line1\nline2".into(),
+        answers: None,
         note: None,
         origin: None,
         waiting: false,
@@ -471,6 +473,7 @@ fn completion_notice_context_text_carries_the_tail() {
     );
     let silent = BackgroundNotice {
         output_tail: String::new(),
+        answers: None,
         ..notice
     };
     assert!(silent.context_text().ends_with("(no output)"));
@@ -1412,6 +1415,7 @@ fn task_end(how: McpTaskOutcome, text: &str) -> McpTaskEnd {
         how,
         text: text.to_string(),
         image: false,
+        answers: None,
     }
 }
 
@@ -1528,6 +1532,24 @@ fn a_notice_says_how_a_servers_task_ended() {
         );
         assert_eq!(completion.context_text(), notice.context_text());
     }
+}
+
+#[test]
+fn a_notice_keeps_what_the_user_answered_and_the_model_is_not_told() {
+    // Of a yes the model reads what the server makes of it, as with a call
+    // that waited (docs/extensions/mcp-elicitation.md).
+    let mut app = app_with_a_task();
+    let end = McpTaskEnd {
+        answers: Some("User accepted “Deploy it?”".to_string()),
+        ..task_end(McpTaskOutcome::Done, "Deployed.")
+    };
+    let completion = app.mcp_task_ended("m1", &end).unwrap();
+    let notice = app.record_background_notice(&completion);
+    assert_eq!(notice.answers, end.answers);
+    assert_eq!(
+        notice.context_text(),
+        "[background] MCP task \"docs - render\" completed (task m1).\nDeployed."
+    );
 }
 
 #[test]

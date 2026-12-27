@@ -728,6 +728,8 @@ count, the pages, the notice and where it lands, the turn that follows it.
   where a shell has its description. Two calls of one tool read alike but for that.
 - **Its output is what the server has said of it**, a line each time, and once it is
   over what it returned. Servers keep no other log.
+- **What its server asked the user**, and how that went, hangs under the notice of
+  its end on a `⎿`.
 - **It ends as `✔ completed`, `✘ failed`, `✘ stopped` or `✘ outcome unknown`**
   where a shell has an exit code. The last is one whose server could no longer
   be asked.
@@ -748,8 +750,10 @@ count, the pages, the notice and where it lands, the turn that follows it.
 - A new `background` line record round-trips `BackgroundNotice`. `killed` says
   that the shell was stopped, and `by_agent`, omitted when false, that an
   agent's `bashkill` did it rather than the user. `note` is what else the
-  model was told (`docs/tools/bash-tools.md`), omitted when nothing. Old builds
-  skip unknown record types (the forward-compatibility contract).
+  model was told (`docs/tools/bash-tools.md`), and `answers` what a task's server
+  asked the user (`docs/extensions/mcp-elicitation.md`), each omitted when
+  nothing. Old builds skip unknown record types (the forward-compatibility
+  contract).
 - A `background_shell` line round-trips a finished `BackgroundShell`, for the
   ↓ manager alone (*Finished shells*).
 - An `mcp_task` line is written as a server's task goes to the background, so a

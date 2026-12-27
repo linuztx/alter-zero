@@ -360,7 +360,8 @@ server's name in its title:
 
 What you type goes to the server and nowhere else. The model and the
 conversation only get to know that you answered: `User accepted “Deploy 2.4.1 to
-production?”`.
+production?”`. If a [job in the background](#long-running-jobs) asked, that line
+comes with the notice that the job is over.
 
 In an `az -p` run nobody can answer, so the agent is told that and goes on without
 it.

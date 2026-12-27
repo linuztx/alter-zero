@@ -131,8 +131,16 @@ with the same title and the same keys, and the task goes on with the answer
 - **An answer that doesn't get through** is sent until it does. One the server
   *refuses* three times ends the task here, with its reason: without it the
   server would wait for good.
-- **What was asked, and how it went,** is with the result the model reads, and
-  under the cell of a call that waited for it.
+- **What was asked, and how it went,** hangs under the notice of the end, as it
+  does under the cell of a call that waits:
+
+  ```
+  ● MCP task "studio - publish" completed
+    ⎿  User accepted “Publish it to the channel?”
+  ```
+
+  An answer from before a quit is not there after the resume: a task's record has
+  only what it takes to ask after it.
 
 ## Asking after it
 

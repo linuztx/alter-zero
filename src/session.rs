@@ -758,6 +758,10 @@ struct BackgroundRecord {
     /// nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     note: Option<String>,
+    /// What the server of a task asked the user on the way, and how each
+    /// went — omitted when it asked nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    answers: Option<String>,
     /// The launching subagent's type label, when a subagent launched the
     /// shell (`docs/agents/agent-tool.md`) — omitted when absent so old rollouts
     /// keep their shape and still parse.
@@ -1139,6 +1143,7 @@ fn item_record(item: &HistoryItem) -> ItemRecord {
             killed: notice.stopper.is_some(),
             by_agent: notice.stopper == Some(crate::background::Stopper::Agent),
             note: notice.note.clone(),
+            answers: notice.answers.clone(),
             output_tail: notice.output_tail.clone(),
             origin: notice.origin.clone(),
             waiting: notice.waiting,
@@ -1933,6 +1938,7 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
                 code: notice.code,
                 output_tail: notice.output_tail,
                 note: notice.note,
+                answers: notice.answers,
                 origin: notice.origin,
                 waiting: notice.waiting,
                 timestamp: notice.timestamp,
@@ -4062,6 +4068,7 @@ mod tests {
             code: Some(0),
             stopper: None,
             output_tail: "64 bytes from x.com\n200 packets transmitted".into(),
+            answers: None,
             note: None,
             origin: None,
             waiting: false,
@@ -4090,6 +4097,7 @@ mod tests {
             code: Some(0),
             stopper: None,
             output_tail: "100".into(),
+            answers: None,
             note: None,
             origin: Some("general-purpose".into()),
             waiting: false,
@@ -4111,6 +4119,7 @@ mod tests {
             code: None,
             stopper: Some(crate::background::Stopper::User),
             output_tail: String::new(),
+            answers: None,
             note: None,
             origin: None,
             waiting: false,
@@ -4136,6 +4145,7 @@ mod tests {
             code: None,
             stopper: Some(crate::background::Stopper::Agent),
             output_tail: "ready".into(),
+            answers: None,
             note: Some("Note: it left something running.".into()),
             origin: None,
             waiting: false,
@@ -4160,6 +4170,7 @@ mod tests {
             code: None,
             stopper: None,
             output_tail: "Ok to proceed? (y)".into(),
+            answers: None,
             note: None,
             origin: None,
             waiting: true,
@@ -4174,6 +4185,7 @@ mod tests {
             code: Some(0),
             stopper: None,
             output_tail: String::new(),
+            answers: None,
             note: None,
             origin: None,
             waiting: false,
@@ -4194,6 +4206,7 @@ mod tests {
             code: Some(1),
             stopper: None,
             output_tail: "No such page.".into(),
+            answers: None,
             note: None,
             origin: None,
             waiting: false,
@@ -4206,14 +4219,26 @@ mod tests {
         assert_eq!(value["payload"]["code"], 1);
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&task))).expect("parses");
         assert_eq!(parsed, vec![task.clone()]);
+        assert!(
+            value["payload"].get("answers").is_none(),
+            "it asked nothing"
+        );
         let HistoryItem::Background(notice) = task else {
             unreachable!()
         };
         let shell = HistoryItem::Background(crate::app::BackgroundNotice {
             kind: BgKind::Shell,
-            ..notice
+            ..notice.clone()
         });
         assert!(!item_line(&shell, "t").contains("mcp_task"));
+        // What the user answered on the way is there again after a resume.
+        let answered = HistoryItem::Background(crate::app::BackgroundNotice {
+            answers: Some("User accepted “Deploy it?”".into()),
+            ..notice
+        });
+        let file = file_of(std::slice::from_ref(&answered));
+        let (_, parsed) = parse_session(&file).expect("parses");
+        assert_eq!(parsed, vec![answered]);
     }
 
     #[test]
@@ -5173,6 +5198,7 @@ mod tests {
                 code: None,
                 stopper: Some(crate::background::Stopper::User),
                 output_tail: "64 bytes from x.com".into(),
+                answers: None,
                 note: None,
                 origin: Some("general-purpose".into()),
                 waiting: false,

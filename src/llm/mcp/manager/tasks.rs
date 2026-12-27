@@ -123,6 +123,8 @@ pub struct McpTaskEnd {
     pub text: String,
     /// It returned a picture too, which text can't carry.
     pub image: bool,
+    /// What the user was asked on the way, and how each went.
+    pub answers: Option<String>,
 }
 
 /// One word for how a task ended.
@@ -144,6 +146,8 @@ pub(super) struct Job {
     pub message: Option<String>,
     /// Held while the user is asked something. Nothing is timed by it.
     asking: Clock,
+    /// What the user was asked on the way, and how each went.
+    said: Said,
     /// Did the turn that began it go on without it?
     background: bool,
     /// Tripped once nobody asks after it any more.
@@ -179,6 +183,7 @@ impl Job {
             started,
             message: None,
             asking,
+            said: Said::default(),
             background: false,
             stop,
             end: None,
@@ -214,7 +219,7 @@ impl Job {
         self.end = Some(End {
             how,
             after: self.started.elapsed(),
-            outcome,
+            outcome: self.said.told(outcome),
         });
         self.stop.cancel();
     }
@@ -558,6 +563,7 @@ impl McpManager {
                     how: end.how,
                     text: end.outcome.context_text().to_string(),
                     image: end.outcome.image.is_some(),
+                    answers: end.outcome.note.clone(),
                 },
             });
         }
@@ -619,7 +625,6 @@ impl McpManager {
             };
             // Left meanwhile, it may have another follower by now.
             if let Some((how, outcome)) = end.filter(|_| !followed.stop.is_cancelled()) {
-                let outcome = questions.said().told(outcome);
                 return self.finish(&followed.ticket.id, how, outcome);
             }
             bell.wait(Some(poll));
@@ -817,7 +822,8 @@ struct Questions<'a> {
     rounds: Vec<Round>,
     put: HashSet<String>,
     refusals: u32,
-    replies: Arc<Mutex<Replies>>,
+    /// The answers the server hasn't got yet, under their questions' keys.
+    ready: Arc<Mutex<Map<String, Value>>>,
 }
 
 /// Questions that came together.
@@ -825,13 +831,6 @@ struct Round {
     keys: Vec<String>,
     /// Tripped once none of them is open.
     closed: CancelToken,
-}
-
-#[derive(Default)]
-struct Replies {
-    /// The answers the server hasn't got yet, under their questions' keys.
-    ready: Map<String, Value>,
-    said: Said,
 }
 
 impl<'a> Questions<'a> {
@@ -843,17 +842,12 @@ impl<'a> Questions<'a> {
             rounds: Vec::new(),
             put: HashSet::new(),
             refusals: 0,
-            replies: Arc::default(),
+            ready: Arc::default(),
         }
     }
 
-    fn replies(&self) -> MutexGuard<'_, Replies> {
-        self.replies.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// What the user was asked, and how it went.
-    fn said(&self) -> Said {
-        std::mem::take(&mut self.replies().said)
+    fn ready(&self) -> MutexGuard<'_, Map<String, Value>> {
+        self.ready.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The task waits for these now, and for nothing else: put what is new
@@ -888,19 +882,19 @@ impl<'a> Questions<'a> {
             closed: closed.clone(),
         });
         let (manager, bell) = (self.manager.clone(), self.bell.clone());
-        let ticket = &self.of.ticket;
-        let (server, tool) = (ticket.server.clone(), ticket.tool.clone());
-        let (agent, replies) = (self.of.agent.clone(), Arc::clone(&self.replies));
+        let (ticket, agent) = (self.of.ticket.clone(), self.of.agent.clone());
+        let ready = Arc::clone(&self.ready);
         let asking = self.of.asking.hold();
         std::thread::spawn(move || {
-            let asker = Asker::new(agent.as_deref(), &tool, &closed);
-            let answers = manager.put_all(&server, questions, &asker);
-            let mut replies = replies.lock().unwrap_or_else(PoisonError::into_inner);
-            replies.said.extend(asker.into_said());
+            let asker = Asker::new(agent.as_deref(), &ticket.tool, &closed);
+            let answers = manager.put_all(&ticket.server, questions, &asker);
+            manager
+                .tasks
+                .look(&ticket.id, |job| job.said.extend(asker.into_said()));
             if let Ok(answers) = answers {
-                replies.ready.extend(answers);
+                let mut ready = ready.lock().unwrap_or_else(PoisonError::into_inner);
+                ready.extend(answers);
             }
-            drop(replies);
             drop(asking);
             closed.cancel();
             bell.ring();
@@ -914,7 +908,7 @@ impl<'a> Questions<'a> {
     /// # Errors
     /// It has refused them too often.
     fn hand_back(&mut self) -> Result<(), Lost> {
-        let ready = std::mem::take(&mut self.replies().ready);
+        let ready = std::mem::take(&mut *self.ready());
         if ready.is_empty() {
             return Ok(());
         }
@@ -923,7 +917,7 @@ impl<'a> Questions<'a> {
         let Err(lost) = self.manager.once(self.of, "tasks/update", &params) else {
             return Ok(());
         };
-        self.replies().ready.extend(ready);
+        self.ready().extend(ready);
         if let Lost::Unanswered(Unanswered::Failed(TransportError::Rpc(error))) = &lost {
             self.refusals += 1;
             if self.refusals == MAX_REFUSALS {
@@ -1759,6 +1753,57 @@ mod tests {
             !std::iter::from_fn(|| events.try_recv().ok())
                 .any(|event| matches!(event, McpEvent::Question(_))),
             "asked again"
+        );
+        manager.shutdown();
+    }
+
+    /// The call is long over when a task in the background asks, so its end
+    /// has what the user said. The model reads the server's word alone.
+    #[test]
+    fn the_end_of_a_task_has_what_the_user_answered() {
+        let (entry, _) = asking(json!({"who": form("Who are you?")}));
+        let (manager, mut events) = started_hearing(entry);
+        handed_over(&manager, &board());
+        next_question(&mut events).answer(named("Ada"));
+        let (_, end) = next_end(&mut events);
+        assert_eq!(end.answers.as_deref(), Some("User accepted “Who are you?”"));
+        assert_eq!(
+            end.text,
+            r#"{"who":{"action":"accept","content":{"name":"Ada"}}}"#
+        );
+        manager.shutdown();
+    }
+
+    /// What the user let a task do may be done by the time it is stopped.
+    #[test]
+    fn a_stopped_task_has_what_the_user_answered_too() {
+        let answered = Arc::new(AtomicBool::new(false));
+        let (entry, _) = {
+            let answered = Arc::clone(&answered);
+            keeping_with(move |method, _| {
+                Answer::Result(if method == "tasks/update" {
+                    answered.store(true, Ordering::Relaxed);
+                    json!({"resultType": "complete"})
+                } else if answered.load(Ordering::Relaxed) {
+                    working("Half way")
+                } else {
+                    let who = json!({"inputRequests": {"who": form("Who are you?")}});
+                    job_state("input_required", who)
+                })
+            })
+        };
+        let (manager, mut events) = started_hearing(entry);
+        let id = handed_over(&manager, &board());
+        next_question(&mut events).answer(named("Ada"));
+        until(|| answered.load(Ordering::Relaxed));
+        assert!(manager.stop_task(&id));
+        let (_, end) = next_end(&mut events);
+        assert_eq!(
+            (end.how, end.answers.as_deref()),
+            (
+                McpTaskOutcome::Stopped,
+                Some("User accepted “Who are you?”")
+            )
         );
         manager.shutdown();
     }

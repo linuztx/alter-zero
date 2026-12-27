@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::llm::mcp::{McpTaskEnd, McpTaskOutcome};
-use crate::ui::theme::{tool_fail_color, tool_ok_color};
+use crate::ui::theme::{tool_dim_color, tool_fail_color, tool_ok_color};
 use crate::ui::wrap::cols;
 
 #[test]
@@ -1522,6 +1522,7 @@ fn task_ends(app: &mut App, id: &str, how: McpTaskOutcome, text: &str) {
         how,
         text: text.to_string(),
         image: false,
+        answers: None,
     };
     app.mcp_task_ended(id, &end);
 }
@@ -1798,6 +1799,7 @@ fn a_tasks_notice_wears_its_outcomes_colour() {
             how,
             text: "Text the model reads.".to_string(),
             image: false,
+            answers: None,
         };
         let completion = app.mcp_task_ended("m1", &end).expect("it was listed");
         let lines = background_notice_lines(&app.record_background_notice(&completion), 80);
@@ -1805,4 +1807,38 @@ fn a_tasks_notice_wears_its_outcomes_colour() {
         assert_eq!(plain(&lines[0]), headline);
         assert_eq!(lines[0].spans[0].style.fg, Some(color));
     }
+}
+
+#[test]
+fn a_tasks_notice_says_what_the_user_answered_on_the_way() {
+    // The call was over when its server asked, so there is no cell to hang it
+    // under but the word of the end (docs/extensions/mcp-elicitation.md).
+    let mut app = details_of_task(&[]);
+    let end = McpTaskEnd {
+        how: McpTaskOutcome::Done,
+        text: "Deployed.".to_string(),
+        image: false,
+        answers: Some("User accepted “Deploy it to production?”".to_string()),
+    };
+    let completion = app.mcp_task_ended("m1", &end).expect("it was listed");
+    let notice = app.record_background_notice(&completion);
+    let lines = background_notice_lines(&notice, 80);
+    let rows: Vec<String> = lines.iter().map(plain).collect();
+    assert_eq!(
+        rows,
+        [
+            "● MCP task \"docs - render\" completed",
+            "  ⎿  User accepted “Deploy it to production?”"
+        ]
+    );
+    assert_eq!(lines[1].spans[0].style.fg, Some(tool_dim_color()));
+    // It wraps under its corner.
+    let rows: Vec<String> = background_notice_lines(&notice, 40)
+        .iter()
+        .map(plain)
+        .collect();
+    assert_eq!(
+        rows[1..],
+        ["  ⎿  User accepted “Deploy it to", "     production?”"]
+    );
 }
