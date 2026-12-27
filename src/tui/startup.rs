@@ -177,7 +177,7 @@ struct Prepared {
 }
 
 /// The process's working directory when it is not `launch_dir`, where the
-/// launching shell stands: after `-C` or a `/worktree` switch. The commands
+/// launching shell stands: after `-C`, `/worktree` or `/cd`. The commands
 /// that bring a session back, the exit hint's and herdr's, start there, since
 /// `--resume` resumes where it is run (`docs/sessions/worktree.md`).
 pub(crate) fn dir_if_moved(launch_dir: Option<&Path>) -> Option<PathBuf> {
@@ -207,8 +207,8 @@ fn prepare(
         )));
     }
     // …and a relative `ALTER_ZERO_*_DIR` or `_FILE` path is read from here
-    // for the whole run, so a `/worktree` switch, which moves the working
-    // directory, leaves the config home, the conversations and the rest
+    // for the whole run, so `/worktree` and `/cd`, which move the working
+    // directory, leave the config home, the conversations and the rest
     // where they were (docs/sessions/worktree.md).
     if let Ok(dir) = std::env::current_dir() {
         alter_zero::env_paths::anchor(dir);

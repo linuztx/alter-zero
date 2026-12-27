@@ -605,8 +605,8 @@ impl App {
 
     /// List the finished shells a conversation was recorded with, in the
     /// order they ended (`session::Rollout::shells`): for a resume, a fork or
-    /// a `/worktree` switch, once the load has cleared the list. Their ends
-    /// are old news, so no notice is owed for them.
+    /// a switch to another directory, once the load has cleared the list.
+    /// Their ends are old news, so no notice is owed for them.
     pub fn restore_finished_shells(&mut self, recorded: Vec<BackgroundShell>) {
         let newest = recorded.into_iter().rev().take(BG_FINISHED_MAX);
         self.finished_shells = newest.collect();

@@ -146,6 +146,74 @@ fn goal_suggestions_filter_and_give_way_to_free_text_and_mentions() {
     }
 }
 
+/// `/cd ` typed over a directory that holds `names`, `truncated` when it
+/// holds more.
+fn choosing_a_directory(names: &[&str], truncated: bool) -> App {
+    let mut app = App::new();
+    app.on_paste("/cd ");
+    let names = names.iter().map(|name| (*name).to_string()).collect();
+    app.set_cd_directories("", names, truncated);
+    app
+}
+
+#[test]
+fn cd_lists_directories_in_the_palette_band_with_none_marked_until_one_is_picked() {
+    let mut app = choosing_a_directory(&["docs", "scripts", "src"], false);
+    let lines = command_menu_lines(&app, 80);
+    assert_eq!(
+        lines.iter().map(plain).collect::<Vec<_>>(),
+        ["  docs/", "  scripts/", "  src/", "  (0/3)"]
+    );
+    assert!(
+        lines
+            .iter()
+            .flat_map(|line| &line.spans)
+            .all(|span| span.style.fg != Some(menu_selected_color())),
+        "Enter goes where the path says"
+    );
+    app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
+    let lines = command_menu_lines(&app, 80);
+    assert_eq!(highlighted_row(&lines), 2);
+    assert_eq!(plain(&lines[2]), "→ src/");
+    assert_eq!(plain(&lines[3]), counter_text(2, 3));
+}
+
+#[test]
+fn the_directories_scroll_five_at_a_time_and_fit_any_width() {
+    let names: Vec<String> = (1..=9).map(|n| format!("release-{n}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut app = choosing_a_directory(&names, true);
+    for _ in 0..5 {
+        app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    }
+    assert_eq!(
+        command_menu_lines(&app, 80)
+            .iter()
+            .map(plain)
+            .collect::<Vec<_>>(),
+        [
+            "  release-3/",
+            "  release-4/",
+            "→ release-5/",
+            "  release-6/",
+            "  release-7/",
+            "  (5/9+)",
+        ],
+        "a folder that holds more than were read says so"
+    );
+    assert_eq!(plain(&command_menu_lines(&app, 9)[2]), "→ releas…");
+    for width in [1, 3, 7, 8, 40, 80] {
+        let lines = command_menu_lines(&app, width);
+        assert_eq!(usize::from(band_rows(&app, width)), lines.len());
+        assert!(
+            lines
+                .iter()
+                .all(|line| cols(&plain(line)) <= usize::from(width)),
+            "{width}"
+        );
+    }
+}
+
 /// The palette's `(n/total)` counter row as plain text, the way it reads
 /// under the names.
 fn counter_text(selected: usize, total: usize) -> String {

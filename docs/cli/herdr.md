@@ -117,7 +117,7 @@ one is left off, offering the fresh launch rather than losing the report.
 The command needs herdr ≥ 0.9.2; an older herdr ignores the unknown key.
 
 A session whose directory is not the one the pane's shell stands in, after
-`-C` or a `/worktree` switch (`docs/sessions/worktree.md`), starts its command
+`-C`, `/worktree` or `/cd` (`docs/sessions/worktree.md`), starts its command
 there, as the exit hint does:
 
 ```
@@ -332,7 +332,7 @@ then `$XDG_CONFIG_HOME/herdr-app`, falling back to `~/.config/herdr-app`.
 Only an existing, absolute directory qualifies. A standalone core should
 never acquire a desktop configuration. A failure leaves status and title
 updates running. Classic panes, headless runs and `ALTER_ZERO_HERDR=0`
-skip registration. A worktree switch keeps the existing reporter.
+skip registration. A `/worktree` or `/cd` switch keeps the existing reporter.
 
 `src/herdr/profile.rs` validates the table and respects program keys
 regardless of case, including partial entries. A conflicting `match`

@@ -775,9 +775,10 @@ impl AwayTimer {
         }
     }
 
-    /// The timer for the session that takes this one's place, as after a
-    /// `/worktree`: the user is as much away there. A recap being written ends
-    /// with the session that asked for it, so there the wait starts over.
+    /// The timer for the session that takes this one's place, as after
+    /// `/worktree` or `/cd`: the user is as much away there. A recap being
+    /// written ends with the session that asked for it, so there the wait
+    /// starts over.
     #[must_use]
     pub fn handed_on(self) -> Self {
         let stage = match self.stage {

@@ -2,8 +2,9 @@
 //! checkout's own files — never by running `git` — for the session record
 //! and the `/resume` picker (`docs/sessions/resume.md`): the branch a
 //! conversation began on, and the repository it belongs to, which every
-//! worktree of one repository shares; and for the footer's workspace row,
-//! the branch checked out now (`docs/screen/footer.md`).
+//! worktree of one repository shares; for the footer's workspace row, the
+//! branch checked out now (`docs/screen/footer.md`); and for `/cd`, whether
+//! two directories lie in one repository (`docs/sessions/cd.md`).
 //!
 //! A few small reads, so a recorder can take them when it creates a
 //! session's file, the picker when it opens and the footer as each tool
@@ -32,17 +33,46 @@ pub(crate) struct Checkout {
 /// `None` outside any checkout, or where a `.git` file names nothing.
 pub(crate) fn checkout(cwd: &Path) -> Option<Checkout> {
     let (root, git_dir) = locate(cwd)?;
-    // A linked worktree's git directory says where the shared one is; the
-    // main checkout's is the shared one.
-    let common = std::fs::read_to_string(git_dir.join("commondir"))
-        .ok()
-        .map(|common| git_dir.join(common.trim()))
-        .unwrap_or_else(|| git_dir.clone());
     Some(Checkout {
         root: root.to_path_buf(),
-        repo: common.canonicalize().unwrap_or(common),
+        repo: shared(&git_dir),
         branch: head_branch(&git_dir),
     })
+}
+
+/// Do `a` and `b` lie in one repository, whichever of its checkouts each is
+/// in? A submodule is a repository of its own.
+pub(crate) fn same_repository(a: &Path, b: &Path) -> bool {
+    repository(a).is_some_and(|a| Some(a) == repository(b))
+}
+
+/// The repository `cwd`'s checkout is one of, as its shared git directory; the
+/// checkout's own top where no repository has it on record.
+///
+/// [`checkout`] takes a checkout at its word, but a folder someone else made
+/// can hold a `.git` that names any repository. What the repository holds
+/// doesn't come with a folder: the main checkout is the one its git directory
+/// lies in, and `git worktree add` leaves the path of each linked one there.
+fn repository(cwd: &Path) -> Option<PathBuf> {
+    let (root, git_dir) = locate(cwd)?;
+    let root = root.canonicalize().ok()?;
+    let git_dir = git_dir.canonicalize().ok()?;
+    let shared = shared(&git_dir);
+    let known = if git_dir == shared {
+        git_dir == root.join(".git")
+    } else {
+        git_dir.parent() == Some(&shared.join("worktrees"))
+            && recorded_top(&git_dir).is_some_and(|top| top == root)
+    };
+    Some(if known { shared } else { root })
+}
+
+/// The top of the worktree that `git_dir` was made for, from the path of its
+/// `.git` file in there: absolute, or relative to `git_dir`
+/// (`worktree.useRelativePaths`).
+fn recorded_top(git_dir: &Path) -> Option<PathBuf> {
+    let dot_git = std::fs::read_to_string(git_dir.join("gitdir")).ok()?;
+    git_dir.join(dot_git.trim()).parent()?.canonicalize().ok()
 }
 
 /// The branch checked out in `cwd` — [`checkout`]'s `branch` without its
@@ -89,6 +119,17 @@ fn locate(cwd: &Path) -> Option<(&Path, PathBuf)> {
         return None;
     }
     Some((root, root.join(named)))
+}
+
+/// The shared git directory of the repository `git_dir` is one of: a linked
+/// worktree's says where that is, and the main checkout's is the shared one.
+/// Canonical where it can be made so.
+fn shared(git_dir: &Path) -> PathBuf {
+    let shared = std::fs::read_to_string(git_dir.join("commondir")).map_or_else(
+        |_| git_dir.to_path_buf(),
+        |common| git_dir.join(common.trim()),
+    );
+    shared.canonicalize().unwrap_or(shared)
 }
 
 /// The branch the `HEAD` in `git_dir` names; `None` on a detached or
@@ -208,6 +249,101 @@ mod tests {
             Some(canonical(&main.join(".git"))),
             "one repository for both checkouts"
         );
+    }
+
+    fn write(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("its folder");
+        std::fs::write(path, text).expect("written");
+    }
+
+    /// A worktree at `linked` of the repository in `shared`, as `git worktree
+    /// add` leaves one: its `.git` file names a git directory in there, which
+    /// has the worktree's own path on record. That git directory.
+    fn worktree(shared: &Path, linked: &Path) -> PathBuf {
+        let admin = shared
+            .join("worktrees")
+            .join(linked.file_name().expect("a name"));
+        git_dir(&admin, "ref: refs/heads/fix\n");
+        write(&admin.join("commondir"), "../..\n");
+        write(
+            &admin.join("gitdir"),
+            &format!("{}\n", linked.join(".git").display()),
+        );
+        write(
+            &linked.join(".git"),
+            &format!("gitdir: {}\n", admin.display()),
+        );
+        admin
+    }
+
+    #[test]
+    fn a_repositorys_checkouts_are_the_ones_it_has_on_record() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let [app, deep, fix, site, home, about] =
+            ["app", "app/src/ui", "fix", "site.git", "home", "about"]
+                .map(|name| dir.path().join(name));
+        git_dir(&app.join(".git"), "ref: refs/heads/main\n");
+        std::fs::create_dir_all(&deep).expect("a subdirectory");
+        let admin = worktree(&app.join(".git"), &fix);
+        assert!(same_repository(&app, &deep));
+        assert!(same_repository(&app, &fix));
+        assert!(same_repository(&fix, &deep));
+
+        // `worktree.useRelativePaths`: each path from the folder it is kept in.
+        write(&admin.join("gitdir"), "../../../../fix/.git\n");
+        write(&fix.join(".git"), "gitdir: ../app/.git/worktrees/fix\n");
+        assert!(same_repository(&app, &fix));
+
+        // A bare repository has worktrees and no main checkout.
+        git_dir(&site, "ref: refs/heads/main\n");
+        worktree(&site, &home);
+        worktree(&site, &about);
+        assert!(same_repository(&home, &about));
+        assert!(!same_repository(&home, &app));
+    }
+
+    #[test]
+    fn a_folder_that_only_says_it_is_a_repositorys_is_not() {
+        // An archive unpacked beside a project can hold any `.git` at all, and
+        // would take over what the user allows in that project.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = |name: &str| dir.path().join(name);
+        let (app, fix) = (path("app"), path("fix"));
+        git_dir(&app.join(".git"), "ref: refs/heads/main\n");
+        worktree(&app.join(".git"), &fix);
+
+        let refused = |name: &str| {
+            let (fake, inside) = (path(name), path(name).join("src"));
+            std::fs::create_dir(&inside).expect("a subdirectory");
+            let repo = checkout(&fake).map(|checkout| checkout.repo);
+            assert_eq!(repo, Some(canonical(&app.join(".git"))), "{name} says so");
+            for real in [&app, &fix] {
+                assert!(!same_repository(&fake, real), "{name}");
+                assert!(!same_repository(real, &fake), "{name}");
+            }
+            assert!(same_repository(&fake, &inside), "{name} is one checkout");
+        };
+
+        write(&path("named/.git"), "gitdir: ../app/.git\n");
+        refused("named");
+        write(
+            &path("as-worktree/.git"),
+            "gitdir: ../app/.git/worktrees/fix\n",
+        );
+        refused("as-worktree");
+        git_dir(&path("led/.git"), "ref: refs/heads/main\n");
+        write(&path("led/.git/commondir"), "../../app/.git\n");
+        refused("led");
+        // Its own record of itself, in a git directory of its own.
+        let own = worktree(&path("recorded/store"), &path("recorded"));
+        write(&own.join("commondir"), "../../../../app/.git\n");
+        refused("recorded");
+        #[cfg(unix)]
+        for (name, target) in [("linked", "../app/.git"), ("linked-file", "../fix/.git")] {
+            std::fs::create_dir(path(name)).expect("a folder");
+            std::os::unix::fs::symlink(target, path(name).join(".git")).expect("a link");
+            refused(name);
+        }
     }
 
     #[test]

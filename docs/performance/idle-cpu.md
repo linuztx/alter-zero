@@ -169,7 +169,8 @@ how long until the live region next changes with the clock alone.
   command's `(Ns)`, of a running agent's roster counter or of a running
   shell's in the ↓ manager (`app::elapsed_change_in` — the next whole second,
   the next minute past an hour), the moment the Ctrl+B hint joins a running
-  command, the open group's `⎿` row stepping on through the calls it holds
+  command or a slow `/cd` its row (`docs/sessions/cd.md`), the open group's
+  `⎿` row stepping on through the calls it holds
   (`App::group_hint_step_in`), and the second an open `/model` picker's
   `updated 2h ago` reads older (`model_view::model_age_change_in`: the minute
   a list is old enough to date, then by the minute under an hour, by the

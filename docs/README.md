@@ -50,7 +50,7 @@ use and extending the agent. Every other folder here is design notes.
 | [agents/](agents/) | Subagents: the `Agent` tool, its companion tools, progress, the session view, `agents/*.md` definitions, the `fork` type |
 | [extensions/](extensions/) | Hooks, MCP servers, skills, plugins, and built-ins kept current |
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
-| [sessions/](sessions/) | Rollout files and `/resume`, `/fork`, `/archive`, rollout records, filesystem checkpoints, the per-session model, `/worktree` |
+| [sessions/](sessions/) | Rollout files and `/resume`, `/fork`, `/archive`, rollout records, filesystem checkpoints, the per-session model, `/worktree`, `/cd` |
 | [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand, running inside herdr or herdr-core |
 | [distribution/](distribution/) | Releases and install scripts, the `az` command, npm, AUR, Docker, the update check, telemetry |
 | [performance/](performance/) | Measured budgets: memory, idle CPU, the idle text layout, input latency, startup, binary size, build time |
@@ -95,6 +95,7 @@ For a whole area:
 | `src/builtins.rs`, `prompts/skills/`, `prompts/agents/`, `prompts/shipped.sha256` | [extensions/builtin-updates](extensions/builtin-updates.md), [extensions/skills](extensions/skills.md), [agents/subagents](agents/subagents.md) |
 | `src/context.rs`, `src/reminder.rs`, `src/project_doc.rs`, `src/compaction.rs`, `src/context_usage.rs`, `src/tokens.rs` | [context/](context/) |
 | `src/session.rs`, `src/checkpoint.rs` | [sessions/](sessions/) |
+| `src/cd.rs`, `src/app/cd.rs`, `src/tui/cd.rs`, `src/tui/switch.rs` | [sessions/cd](sessions/cd.md), [sessions/worktree](sessions/worktree.md) |
 | `src/env_paths.rs`, a path an `ALTER_ZERO_*` variable names | [sessions/worktree](sessions/worktree.md), [guides/configuration](guides/configuration.md) |
 | `src/tui/session_lock.rs`, `src/app/open_elsewhere.rs`, `src/ui/open_elsewhere_view.rs` | [sessions/session-lock](sessions/session-lock.md) |
 | `src/settings.rs`, `src/trust.rs` | [config/](config/) |
@@ -136,6 +137,7 @@ For a whole area:
 | `/fast` and other speed tiers | [llm/fast-mode](llm/fast-mode.md) |
 | `/fork` | [sessions/fork](sessions/fork.md) |
 | `/worktree` | [sessions/worktree](sessions/worktree.md) |
+| `/cd` | [sessions/cd](sessions/cd.md) |
 | `/diff` | [slash-commands/diff](slash-commands/diff.md) |
 | `/goal` | [slash-commands/goal](slash-commands/goal.md) |
 | `/login` | [providers/copilot](providers/copilot.md) (the fork), then the provider's own page |
@@ -202,6 +204,7 @@ message — is the page of that name below.
 | [build-time](performance/build-time.md) | performance |
 | [builtin-updates](extensions/builtin-updates.md) | extensions |
 | [callback-page](providers/callback-page.md) | providers |
+| [cd](sessions/cd.md) | sessions |
 | [chatgpt](providers/chatgpt.md) | providers |
 | [checkpoint](sessions/checkpoint.md) | sessions |
 | [claude](providers/claude.md) | providers |

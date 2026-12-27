@@ -349,7 +349,7 @@ pub(crate) fn archive_held_session(root: &Path, path: &Path) -> Result<PathBuf, 
 
 /// Whether two paths name one folder, however each is spelled: compared
 /// resolved where both resolve, as written otherwise.
-fn same_dir(a: &Path, b: &Path) -> bool {
+pub(super) fn same_dir(a: &Path, b: &Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
         _ => a == b,
@@ -657,10 +657,9 @@ impl Session<'_> {
         // The picker's cwd seeds its default Cwd filter — the same display
         // formatting the recorder writes into each session's meta line.
         let cwd = self.cwd.display().to_string();
-        // The density last chosen for the directory the run started in,
-        // which a `/worktree` switch leaves where it was, as it does every
-        // per-directory choice (docs/config/per-directory-state.md) — read
-        // here, when a picker opens, rather than at every launch.
+        // The density last chosen for the directory the project's choices are
+        // kept under (`Session::started_in`, docs/config/per-directory-state.md)
+        // — read here, when a picker opens, rather than at every launch.
         let density = config::adopt_look::<ResumeDensity>(
             config::resume_json_path().as_deref(),
             &self.started_in.display().to_string(),
@@ -884,8 +883,8 @@ impl Session<'_> {
     }
 
     /// Ctrl+O switched the picker's rows: remember the density as the
-    /// directory's the run started in (`Session::started_in`), and the last
-    /// chosen anywhere (`config::save_look`).
+    /// project's (`Session::started_in`), and as the last chosen anywhere
+    /// (`config::save_look`).
     pub(crate) fn save_resume_density(&self, density: ResumeDensity) {
         config::save_look(
             config::resume_json_path().as_deref(),

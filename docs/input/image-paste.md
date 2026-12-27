@@ -462,7 +462,8 @@ deleted, and that one's pictures come back to the composer, where an edit can
 drop them (`docs/input/backtrack.md`). A path two conversations shared would
 let either one's rewind take the other's picture, so a fork (`f` on the
 open-elsewhere notice, `docs/sessions/session-lock.md`), and a conversation
-`/worktree` carries into another checkout (`docs/sessions/worktree.md`), gives
+`/worktree` or `/cd` carries into another directory
+(`docs/sessions/worktree.md`), gives
 each picture of the conversation it copies a file of its own in its paste
 folder (`clipboard::own_image`): a hard link where the filesystem allows one,
 so no byte is copied and removing either name leaves the other whole, else a

@@ -56,6 +56,8 @@ it (`Session::started_in`, not the git root): `repo/` and `repo/src` are two
 entries. It is the process cwd until a `/worktree` switch moves the session
 into another checkout of the repository, which keeps the key where it was, so
 a worktree goes on with the project's choices (`docs/sessions/worktree.md`).
+`/cd` keeps the key within the repository too, and takes up the new
+directory's own anywhere else (`docs/sessions/cd.md`).
 
 ## `config.json`
 

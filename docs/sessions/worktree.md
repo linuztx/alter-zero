@@ -12,6 +12,10 @@ directory that shares the repository's history and objects. The new ones
 `/worktree` makes live under the config home, so they stay out of the user's
 project folders.
 
+`/cd` (`docs/sessions/cd.md`) moves the session into any directory by the same
+switch. Everything below about what a switch ends, builds and carries is true
+of both.
+
 ## What the user sees
 
 `/worktree` takes no argument. It opens a page in place of the composer, the
@@ -193,7 +197,8 @@ A few things carry across instead of being rebuilt:
   run was started with.
 - **The directory the run started in** (`Session::started_in`), which every
   per-directory file stays keyed on (*Per-directory state stays with the
-  starting directory*, below).
+  starting directory*, below), and the directory left, for `/cd -`
+  (`Session::previous`).
 - **The wait for a recap** (`Session::recap_timer`), with what the terminal
   has said of its focus. It reports losing it once, and whoever steps away
   while git works is still owed their recap in the new session
@@ -359,6 +364,8 @@ skills and agents, its `.alter-zero/` layer, its marketplaces. A setting
 changed in a worktree is the starting directory's, and a run started in a
 worktree keeps that worktree's choices even after a switch to the main
 checkout. A later launch keys on wherever it starts, as any launch does.
+`/cd` moves the key too when it leaves the repository, since that is another
+project (`docs/sessions/cd.md` *Which project's choices apply*).
 
 Trust is not per-directory state. The startup review keys what the user
 decided by the absolute path of each file (`docs/config/config-review.md`), so
@@ -403,9 +410,9 @@ gets the same, since it had the same problem.
 | `git worktree list --porcelain` parsing, the layout under `<worktrees>`, a checkout's name, a conversation's checkout, the status count | `src/worktree.rs` (pure) |
 | The page: screens, keys, the actions it emits, the answers it takes | `src/app/worktree.rs` (pure) |
 | Its rendering | `src/ui/worktree_view.rs` (pure), its strings in `src/ui/theme.rs` |
-| The git runs on workers, the round-checked answers, the switch, the landing | `src/tui/worktree.rs` |
-| Ending one session and starting the next | `src/tui/event_loop.rs` (`run`, `drive`), `src/tui/bootstrap.rs` (`bootstrap`, `wind_down`) |
-| The key per-directory state stays on | `src/tui/mod.rs` (`Session::started_in`), carried in `src/tui/worktree.rs` (`Carried`) |
+| The git runs on workers, the round-checked answers, the check of a switch | `src/tui/worktree.rs` |
+| Ending one session and starting the next, for `/cd` too: what crosses, the hand-over, the landing | `src/tui/switch.rs`, `src/tui/event_loop.rs` (`run`, `drive`), `src/tui/bootstrap.rs` (`bootstrap`, `wind_down`) |
+| The key per-directory state stays on | `src/tui/mod.rs` (`Session::started_in`), carried in `src/tui/switch.rs` (`Carried`) |
 | Where new checkouts go | `src/tui/config.rs` (`worktrees_root`) |
 | A relative path variable, read against the starting directory | `src/env_paths.rs` (`anchor`, `var`), pinned in `src/tui/startup.rs` (`prepare`) |
 | The checkpoint exemption | `src/checkpoint.rs` (`cwd_scope`) |

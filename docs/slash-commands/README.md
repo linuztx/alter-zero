@@ -2,8 +2,8 @@
 
 Slash commands that are a page of their own. A command that belongs to a
 larger subsystem is documented with it instead — `/model` in [llm/](../llm/),
-`/login` and `/logout` in [providers/](../providers/), `/resume`, `/fork`, `/archive` and
-`/worktree` in [sessions/](../sessions/), `/compact` and `/context` in
+`/login` and `/logout` in [providers/](../providers/), `/resume`, `/fork`, `/archive`,
+`/worktree` and `/cd` in [sessions/](../sessions/), `/compact` and `/context` in
 [context/](../context/), `/settings` in [config/](../config/), `/hooks`,
 `/mcp`, an MCP server's own `/server:prompt`s, `/skills` and `/plugins` in
 [extensions/](../extensions/), `/theme` in

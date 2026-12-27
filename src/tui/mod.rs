@@ -41,6 +41,7 @@
 //! | [`models`] | The reply backend and everything that selects it (`docs/llm/llm.md`). |
 //! | [`config`] | Reading the environment: providers, keys, settings, permission rules. |
 //! | [`bootstrap`] | Assembling a [`Session`] before the first frame. |
+//! | [`cd`] | `/cd`'s path: the directories listed under it, resolving and checking it, and the move it asks for (`docs/sessions/cd.md`). |
 //! | [`startup`] | The `--continue`/`--resume` argument resolution (`docs/cli/cli.md`). |
 //! | [`headless`] | `alter-zero -p`: the same session with no screen — its loop, its streams, its exit status (`docs/cli/headless.md`). |
 //! | [`recorder`] | Mirroring history to a rollout file (`docs/sessions/resume.md`). |
@@ -53,11 +54,12 @@
 //! | [`herdr`] | Telling the herdr pane this session runs in what it is doing: the loop-bottom sync into the library's tracker and worker, and the failed-turn hold (`docs/cli/herdr.md`). |
 //! | [`history_store`] | The cross-session input history (`docs/input/history-persistence.md`). |
 //! | [`shell`] | The `!` command runner (`docs/input/shell-command.md`). |
+//! | [`switch`] | Ending the session and starting it again in another directory, for `/worktree` and `/cd`: what crosses, the hand-over, the landing (`docs/sessions/worktree.md`). |
 //! | [`usage`] | The `/usage` page's reads, one worker per subscription, its clock and its minute refresh (`docs/slash-commands/usage.md`). |
 //! | [`plugin_cli`] | The `alter-zero plugin` subcommands: resolving a plugin's name, the store operation, the printout (`docs/extensions/plugins.md`). |
 //! | [`plugins`] | The plugins on in this directory, the `/plugins` page's worker, and the reload after a change (`docs/extensions/plugins.md`). |
 //! | [`workers`] | The off-thread file-search / clipboard / model-list / usage / MCP-prompt / transcript-render jobs. |
-//! | [`worktree`] | `/worktree`'s git runs on workers, and the switch that ends the session and starts the next one in another checkout (`docs/sessions/worktree.md`). |
+//! | [`worktree`] | `/worktree`'s git runs on workers, and the check of the switch it ends in (`docs/sessions/worktree.md`). |
 //! | [`host`] | Clocks, dates, the OS string, ids — the raw impurities. |
 
 use std::collections::HashMap;
@@ -89,6 +91,7 @@ pub(crate) mod agent;
 pub(crate) mod ask;
 pub(crate) mod background;
 pub(crate) mod bootstrap;
+pub(crate) mod cd;
 pub(crate) mod commit;
 pub(crate) mod compaction;
 pub(crate) mod config;
@@ -123,6 +126,7 @@ pub(crate) mod spinner;
 pub(crate) mod sponsor;
 pub(crate) mod startup;
 pub(crate) mod stream;
+pub(crate) mod switch;
 pub(crate) mod telemetry;
 pub(crate) mod terminal_title;
 pub(crate) mod theme;
@@ -327,9 +331,9 @@ pub(crate) struct Session<'t> {
     worktree_rx: tokio::sync::mpsc::UnboundedReceiver<worktree::WorktreeResult>,
     worktree_cancel: Option<CancelToken>,
     worktree_workers: Vec<JoinHandle<()>>,
-    /// A `/worktree` switch, checked, that the loop ended for: the session
-    /// `event_loop::run` starts next.
-    next_session: Option<worktree::NextSession>,
+    /// A `/worktree` or `/cd` switch, checked, that the loop ended for: the
+    /// session `event_loop::run` starts next.
+    next_session: Option<switch::NextSession>,
     /// The probe's sender is kept because a probe is spawned more than
     /// once: at bootstrap, and by a resume whose recorded model has facts
     /// this session never learned (`docs/sessions/session-model.md`).
@@ -384,8 +388,8 @@ pub(crate) struct Session<'t> {
     /// the first frame, so a slow socket can never delay that frame.
     herdr: Option<herdr::HerdrReporter>,
     /// The terminal's title as the session last wrote it
-    /// (`docs/screen/terminal-title.md`): carried across a `/worktree`
-    /// switch, so the terminal's own title is saved once and restored once.
+    /// (`docs/screen/terminal-title.md`): carried across a switch to another
+    /// directory, so the terminal's own title is saved once and restored once.
     titles: Option<alter_zero::terminal_title::Titles>,
     /// The `@` file-search worker's handle, kept so the thread's lifetime is
     /// tied to the session's. Never joined.
@@ -534,6 +538,12 @@ pub(crate) struct Session<'t> {
     /// The conversation recap being written, if any
     /// (`docs/slash-commands/recap.md`).
     recap_job: Option<recap::RecapJob>,
+    /// The folder being read for the directories under a `/cd`, if any
+    /// (`docs/sessions/cd.md`).
+    folder_read: Option<cd::FolderRead>,
+    /// The directory a `/cd` names being looked at, if one is
+    /// (`docs/sessions/cd.md`).
+    cd_check: Option<cd::DirectoryCheck>,
     /// The wait for a recap nobody asked for, which the event loop sleeps on
     /// while it runs.
     recap_timer: alter_zero::recap::AwayTimer,
@@ -563,13 +573,17 @@ pub(crate) struct Session<'t> {
     /// `/resume` filter, and the footer's `~`-relative form all key off it.
     cwd: PathBuf,
     cwd_display: String,
-    /// The directory this run started in, which every per-directory file is
-    /// keyed on (`docs/config/per-directory-state.md`): the permission rules,
-    /// the settings, the `/model` choice, the looks, and the skills, MCP
-    /// servers and plugins turned off. The [`cwd`](Self::cwd) until a
-    /// `/worktree` switch, which leaves it where it was
-    /// (`docs/sessions/worktree.md`).
+    /// The directory this run's work in the project started in, which every
+    /// per-directory file is keyed on (`docs/config/per-directory-state.md`):
+    /// the permission rules, the settings, the `/model` choice, the looks, and
+    /// the skills, MCP servers and plugins turned off. The [`cwd`](Self::cwd)
+    /// until the session moves within the repository, which leaves it where
+    /// it was (`docs/sessions/worktree.md`). A `/cd` out of the repository
+    /// starts it again where it lands (`docs/sessions/cd.md`).
     started_in: PathBuf,
+    /// Where the session worked before its last move: what `/cd -` goes back
+    /// to (`docs/sessions/cd.md`). `None` until a run has moved.
+    previous: Option<switch::Place>,
 }
 
 /// The live status indicator's clocks, bundled (the impurity kept at the

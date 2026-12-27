@@ -30,6 +30,7 @@ mod archive;
 mod ask;
 mod background;
 mod backtrack;
+mod cd;
 mod commands;
 mod compact;
 mod composer;
@@ -91,6 +92,8 @@ pub use self::background::{
     BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, Held, ShellEnd,
 };
 pub use self::backtrack::{Backtrack, CHECKPOINT_RESTORED_NOTICE, CHECKPOINT_REWOUND_NOTICE};
+pub(crate) use self::cd::CdRows;
+pub use self::cd::{CD_BACKGROUND_NOTICE, CD_BUSY_NOTICE, CD_HEAD_START};
 pub(crate) use self::commands::starts_by_name;
 pub use self::commands::{
     COMMANDS, COMPACT_BUSY_NOTICE, COMPACT_EMPTY_NOTICE, COPY_EMPTY_NOTICE, COPY_OK_NOTICE,
@@ -192,7 +195,7 @@ pub use self::usage::{
 pub use self::worktree::{
     SwitchConversation, WORKTREE_BACKGROUND_NOTICE, WORKTREE_BUSY_NOTICE, WorktreeAction,
     WorktreeCheckout, WorktreeChoice, WorktreeConversation, WorktreeCreated, WorktreePage,
-    WorktreeRepo, WorktreeRow, WorktreeScreen, WorktreeSource, WorktreeSwitch,
+    WorktreeRepo, WorktreeRow, WorktreeScreen, WorktreeSource, WorktreeSwitch, moved_notice,
 };
 
 /// All mutable conversation state: the editable input line, the reply currently
@@ -596,6 +599,11 @@ pub struct App {
     /// until the next edit. The choices depend on the live caret position.
     /// See `docs/slash-commands/goal.md`.
     goal_selection: Option<usize>,
+    /// The directories listed under a `/cd` being typed; `None` for any other
+    /// draft. See `docs/sessions/cd.md`.
+    cd_band: Option<cd::CdBand>,
+    /// The `/cd` sent whose directory the loop is looking at.
+    cd_sent: Option<cd::CdSent>,
     /// The prompts the session's MCP servers offer, each a slash command
     /// ([`set_mcp_prompts`](Self::set_mcp_prompts),
     /// `docs/extensions/mcp-prompts.md`).
@@ -1261,8 +1269,9 @@ impl App {
     }
 
     /// Name `dir` as the directory the permission rules are kept for, when
-    /// it is not the working directory: after a `/worktree` switch they stay
-    /// with the directory the run started in (`docs/sessions/worktree.md`).
+    /// it is not the working directory: a switch within the repository leaves
+    /// them with the directory the project's work started in
+    /// (`docs/sessions/worktree.md`, `docs/sessions/cd.md`).
     pub fn set_rules_dir(&mut self, dir: Option<String>) {
         self.rules_dir = dir;
     }

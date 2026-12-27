@@ -362,8 +362,9 @@ A `SessionRecorder` owns the root dir, the active file path + meta, and a
   launch, and `Action::SaveResumeDensity` writes it back
   (`config::save_look`). Both key on `Session::started_in`, not the cwd
   the picker filters by, so a `/worktree` switch leaves the choice with the
-  project (`docs/config/per-directory-state.md`,
-  `docs/sessions/worktree.md`).
+  project, as a `/cd` within its repository does. A `/cd` anywhere else takes
+  up the new directory's (`docs/config/per-directory-state.md`,
+  `docs/sessions/worktree.md`, `docs/sessions/cd.md`).
 - **The expanded row** (Ctrl+E toggles `expanded`): the highlighted session
   shows its details under its title, and its latest messages, which need the
   file. `resume_excerpt_request()` names the highlighted session's file when

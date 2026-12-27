@@ -45,6 +45,11 @@ there" and fades it after a few seconds.
 | `/init` run mid-turn | `/init is disabled while a task is in progress` | info |
 | `/compact` run mid-turn | `/compact is disabled while a task is in progress` | info |
 | `/compact` with an empty context | `Nothing to compact` | info |
+| `/cd` run mid-turn | `/cd is disabled while a task is in progress` | info |
+| `/cd` with a background shell or agent running | `/cd is disabled while background shells or agents are running` | info |
+| `/cd` to a directory the session can't run in | `Can't change directory: {reason}`, the command kept in the box (`docs/sessions/cd.md`) | error |
+| `/cd` to the directory the session is in | `Already in {path}` | info |
+| `/cd` before anything was said | `Working directory changed to {path}` | info |
 | `/recap` run mid-turn | `/recap is disabled while a task is in progress` | info |
 | `/recap` with nothing said yet | `Nothing to recap` | info |
 | `/recap` while one is being written | `A recap is already being written` | info |

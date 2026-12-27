@@ -39,6 +39,7 @@ use std::path::{Path, PathBuf};
 use alter_zero::app::{App, ToastKind};
 use alter_zero::permission::{
     PermissionDecision, PermissionGate, PermissionKind, PermissionMode, PermissionRequest,
+    PermissionsFile,
 };
 use alter_zero::ui;
 
@@ -62,6 +63,16 @@ pub(crate) struct PermissionStore {
     shown: Option<String>,
 }
 
+/// The mode a session starts in: the run's seed, `--permission-mode` before
+/// `ALTER_ZERO_PERMISSION_MODE`, else the one saved for `project`, else auto.
+fn starting_mode(
+    saved: &PermissionsFile,
+    project: &str,
+    seed: Option<PermissionMode>,
+) -> PermissionMode {
+    saved.starting_mode(project, seed.or_else(config::permission_mode_seed))
+}
+
 impl PermissionStore {
     /// Open the store for `cwd`: build the gate (unless
     /// `ALTER_ZERO_PERMISSIONS` is falsy) and seed it with this project's saved
@@ -83,10 +94,21 @@ impl PermissionStore {
                 gate.seed_commands(prefixes, exact);
                 gate.seed_powershell_scripts(entry.allow_powershell_scripts.iter().cloned());
             }
-            let seed = seed.or_else(config::permission_mode_seed);
-            gate.set_mode(saved.starting_mode(&store.project, seed));
+            gate.set_mode(starting_mode(&saved, &store.project, seed));
         }
         store
+    }
+
+    /// The mode a launch in `dir` starts in, `seed` its `--permission-mode`:
+    /// what a conversation moving there is measured against
+    /// (`docs/sessions/cd.md`).
+    pub(crate) fn mode_at_launch(
+        &self,
+        dir: &Path,
+        seed: Option<PermissionMode>,
+    ) -> PermissionMode {
+        let saved = config::load_permissions(self.path.as_deref());
+        starting_mode(&saved, &dir.display().to_string(), seed)
     }
 
     /// The gate to attach to a backend build — `None` when permissions are off,

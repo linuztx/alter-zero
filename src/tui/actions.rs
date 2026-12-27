@@ -378,6 +378,7 @@ impl Session<'_> {
             // Checked here, then the loop ends and `event_loop::run` starts the
             // next session in the new directory.
             Action::SwitchWorktree(switch) => return Ok(self.switch_worktree(switch)),
+            Action::ChangeDirectory(path) => self.change_directory(&path),
             Action::OpenHooksMenu => self.open_hooks_menu(),
             Action::OpenSkillsMenu => self.open_skills_menu(),
             Action::CloseSkillsMenu => {
@@ -437,13 +438,15 @@ impl Session<'_> {
     }
 
     /// The bookkeeping every handled key press owes: schedule its redraw, kick
-    /// off a file search if the active `@token` changed, and delete the temp PNGs
-    /// of any attachments the key discarded (an atomic placeholder delete, a
-    /// Ctrl+C clear, a `/clear`ed queue) — the pure core records the drops, the
-    /// file I/O lives here (`docs/input/image-paste.md`).
+    /// off a file search if the active `@token` changed or a folder's read if a
+    /// `/cd` reached a new one, and delete the temp PNGs of any attachments the
+    /// key discarded (an atomic placeholder delete, a Ctrl+C clear, a
+    /// `/clear`ed queue) — the pure core records the drops, the file I/O lives
+    /// here (`docs/input/image-paste.md`).
     fn after_key(&mut self, key: &ratatui::crossterm::event::KeyEvent) {
         self.schedule_for_key(key);
         self.dispatch_file_search();
+        self.read_cd_folder();
         for path in self.app.take_discarded_images() {
             let _ = std::fs::remove_file(path);
         }
@@ -741,8 +744,9 @@ impl Session<'_> {
     /// what is left here is the work a changed field can ask of a worker.
     fn on_paste(&mut self, pasted: &str) {
         self.app.on_paste(pasted);
-        // The active `@token` may have changed…
+        // The active `@token` may have changed, or a `/cd`'s folder…
         self.dispatch_file_search();
+        self.read_cd_folder();
         // …or the `/resume` highlight moved onto a session the expanded row
         // has not read yet.
         if let Some(path) = self.app.resume_excerpt_request() {

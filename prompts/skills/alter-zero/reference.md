@@ -22,6 +22,7 @@ with. For more than a line about one, read the guide `SKILL.md` names.
 | `/effort` | Choose how much the model thinks |
 | `/fork` | Continue in a copy of the conversation, the original kept |
 | `/worktree` | Work in a separate git worktree of the repository |
+| `/cd` | Move to another directory and bring the conversation: `/cd <path>`. Alone it goes home, and `/cd -` goes back |
 | `/diff` | Review the git changes in a full-screen viewer |
 | `/goal` | Show the conversation's goal. `/goal <objective>` sets one and starts on it, and `clear`, `edit`, `pause` or `resume` after it changes it |
 | `/login` | Sign in, add an API key, or connect a local model |
