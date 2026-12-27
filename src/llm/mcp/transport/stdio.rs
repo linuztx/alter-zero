@@ -166,6 +166,10 @@ impl StdioTransport {
         self.line.legacy.store(true, Ordering::Relaxed);
     }
 
+    pub(super) fn is_modern(&self) -> bool {
+        self.modern.is_some()
+    }
+
     /// [`Transport::listen`](super::Transport::listen) for stdio: the reader
     /// thread already sees every line, so what a legacy server says unasked
     /// needs nothing more. A modern (2026-07-28) server says nothing it was

@@ -215,6 +215,16 @@ impl Transport {
         }
     }
 
+    /// Is the connection in the modern (2026-07-28) wire mode?
+    #[must_use]
+    pub(super) fn is_modern(&self) -> bool {
+        match self {
+            Self::Stdio(t) => t.is_modern(),
+            Self::Http(t) => t.is_modern(),
+            Self::Sse(_) => false,
+        }
+    }
+
     /// Does this transport mirror `x-mcp-header` parameters into
     /// `Mcp-Param-{Name}` headers — modern streamable HTTP, the one place
     /// the spec makes it a MUST (other transports MAY ignore the

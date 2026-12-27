@@ -964,6 +964,29 @@ pub fn parse_tools_page(result: &Value) -> (Vec<McpToolInfo>, Option<String>) {
     (tools, next_cursor(result))
 }
 
+/// Why a tool of [`task_only_tools`] is not offered to the model.
+pub const TASK_ONLY_PROBLEM: &str = "it only runs as an experimental task of the 2025-11-25 \
+     protocol, which is not supported; try a newer version of the server";
+
+/// The tools on one `tools/list` page that only run as the experimental tasks
+/// of the 2025-11-25 revision (`execution.taskSupport` is `required`). A
+/// client that doesn't have those must not call them
+/// (`docs/extensions/mcp-tasks.md` *What is left out*).
+#[must_use]
+pub fn task_only_tools(page: &Value) -> Vec<String> {
+    page.get("tools")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|tool| {
+            tool.pointer("/execution/taskSupport")
+                .and_then(Value::as_str)
+                == Some("required")
+        })
+        .filter_map(|tool| tool.get("name")?.as_str().map(str::to_string))
+        .collect()
+}
+
 /// A list page's `nextCursor`. An empty string is a cursor like any other
 /// (2026-07-28: it "MUST NOT be treated as the end of results"); only an
 /// absent one ends the list.
@@ -2524,6 +2547,23 @@ mod tests {
         assert!(
             input_schema_problem(&json!({"type": "object", "properties": {long: {}}})).is_some()
         );
+    }
+
+    /// Only a tool that says it runs as an old task and in no other way is
+    /// one. What is no such word, or no tool, is none.
+    #[test]
+    fn the_tools_that_only_run_as_an_old_task_are_told_apart() {
+        let page = json!({"tools": [
+            {"name": "plain"},
+            {"name": "never", "execution": {"taskSupport": "forbidden"}},
+            {"name": "either", "execution": {"taskSupport": "optional"}},
+            {"name": "only", "execution": {"taskSupport": "required"}},
+            {"name": "odd", "execution": {"taskSupport": true}},
+            {"name": "odder", "execution": "required"},
+            {"execution": {"taskSupport": "required"}}
+        ]});
+        assert_eq!(task_only_tools(&page), ["only"]);
+        assert!(task_only_tools(&json!({})).is_empty());
     }
 
     #[test]

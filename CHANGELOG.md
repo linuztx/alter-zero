@@ -149,6 +149,11 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **MCP tools that could never run are no longer offered.** Servers of the
+  2025-11-25 protocol can have tools that only run as an experimental kind of
+  job, since withdrawn. The agent was offered them, and every call failed. The
+  server's page in `/mcp` now names them, with the reason.
+
 - **A very long line of output is no longer cut without a word.** Of a one-line
   JSON file or a minified bundle the agent read the middle, or nothing at all
   when another line came after it, and the log it was sent to for the rest

@@ -468,7 +468,11 @@ seconds. Change them with `ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS` and
   that isn't set, or the server refusing the connection. A program's own error
   output is included. Fix the cause, then choose **Reconnect**.
 - **A tool is missing.** The server's page lists any tool it set aside under
-  `Not offered to the model:`, with the reason.
+  `Not offered to the model:`, with the reason. One that `only runs as an
+  experimental task of the 2025-11-25 protocol` needs a newer version of its
+  server. `npx` picks an old version by itself when your Node.js is too old for the
+  newest. Add `@latest` to the package's name, as in
+  `@modelcontextprotocol/server-everything@latest`, or update Node.js.
 - **In `alter-zero -p` runs**, servers that fail or need a sign-in are reported
   on stderr and the run goes on without them.
 

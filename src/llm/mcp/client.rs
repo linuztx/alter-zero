@@ -23,10 +23,11 @@ use serde_json::Value;
 use crate::mcp::{
     ExcludedTool, LEGACY_PROTOCOL_VERSION, MAX_SERVER_SKILLS, McpPromptInfo, McpResourceInfo,
     McpResourceTemplate, McpServerConfig, McpSkillInfo, McpToolInfo, PROTOCOL_VERSION, ParamHeader,
-    ServerIdentity, choose_version, discover_params, initialize_params_for, input_schema_problem,
-    is_modern_error, list_params, param_headers, parse_discover, parse_initialize,
-    parse_prompts_page, parse_resources_page, parse_skills_page, parse_templates_page,
-    parse_tools_page, result_type_problem, unsupported_versions,
+    ServerIdentity, TASK_ONLY_PROBLEM, choose_version, discover_params, initialize_params_for,
+    input_schema_problem, is_modern_error, list_params, param_headers, parse_discover,
+    parse_initialize, parse_prompts_page, parse_resources_page, parse_skills_page,
+    parse_templates_page, parse_tools_page, result_type_problem, task_only_tools,
+    unsupported_versions,
 };
 use crate::stream::CancelToken;
 
@@ -109,7 +110,8 @@ pub struct Connection {
     pub identity: ServerIdentity,
     pub tools: Vec<McpToolInfo>,
     /// The tools the server listed that can't be offered to the model
-    /// ([`crate::mcp::input_schema_problem`]) — set aside here, by name and
+    /// ([`crate::mcp::input_schema_problem`],
+    /// [`crate::mcp::task_only_tools`]) — set aside here, by name and
     /// with the reason, so one broken definition never rides every request.
     pub excluded: Vec<ExcludedTool>,
 }
@@ -402,16 +404,24 @@ pub(super) fn list_tools(
     until: Instant,
     cancel: &CancelToken,
 ) -> Result<(Vec<McpToolInfo>, Vec<ExcludedTool>), ConnectError> {
+    // Tasks of the 2025-11-25 kind are a tool's own to ask for. Those of
+    // today are the server's, so nothing a modern tool says of them counts.
+    let mut task_only = HashSet::new();
     let tools = drain(
         transport,
         "tools/list",
-        parse_tools_page,
+        |page| {
+            if !transport.is_modern() {
+                task_only.extend(task_only_tools(page));
+            }
+            parse_tools_page(page)
+        },
         |tool| &tool.name,
         until,
         cancel,
     )?;
     let (tools, excluded, declarations) =
-        set_aside_unusable(tools, transport.mirrors_param_headers());
+        set_aside_unusable(tools, &task_only, transport.mirrors_param_headers());
     transport.set_param_headers(declarations);
     Ok((tools, excluded))
 }
@@ -490,7 +500,7 @@ pub fn list_skills(
 fn drain<T>(
     transport: &Transport,
     method: &str,
-    parse: fn(&Value) -> (Vec<T>, Option<String>),
+    mut parse: impl FnMut(&Value) -> (Vec<T>, Option<String>),
     name: fn(&T) -> &String,
     until: Instant,
     cancel: &CancelToken,
@@ -554,13 +564,15 @@ fn drain<T>(
     Ok(entries)
 }
 
-/// Split a listing into the tools the model can be offered and the ones no
-/// repair makes usable ([`input_schema_problem`]) — and, when the transport
-/// mirrors `x-mcp-header` parameters (`mirror`), each usable tool's
-/// declarations, a tool whose annotations break the rules being one the
-/// client MUST refuse ([`param_headers`]).
+/// Split a listing into the tools the model can be offered and the ones that
+/// can't be: those no repair makes usable ([`input_schema_problem`]) and those
+/// in `task_only` ([`task_only_tools`]). When the transport mirrors
+/// `x-mcp-header` parameters (`mirror`), each usable tool's declarations come
+/// with it, a tool whose annotations break the rules being one the client MUST
+/// refuse ([`param_headers`]).
 fn set_aside_unusable(
     tools: Vec<McpToolInfo>,
+    task_only: &HashSet<String>,
     mirror: bool,
 ) -> (
     Vec<McpToolInfo>,
@@ -571,7 +583,10 @@ fn set_aside_unusable(
     let mut excluded = Vec::new();
     let mut declarations = HashMap::new();
     for tool in tools {
-        let problem = input_schema_problem(&tool.input_schema)
+        let problem = task_only
+            .contains(&tool.name)
+            .then(|| TASK_ONLY_PROBLEM.to_string())
+            .or_else(|| input_schema_problem(&tool.input_schema))
             .map(Err)
             .unwrap_or_else(|| {
                 if mirror {
@@ -2265,6 +2280,67 @@ done
         assert_eq!(connection.excluded.len(), 1);
         assert_eq!(connection.excluded[0].name, "bad");
         assert!(connection.excluded[0].reason.contains("string"));
+    }
+
+    /// The 2025-11-25 protocol let a tool say that it only runs as one of that
+    /// revision's experimental tasks. A client without them must not call it,
+    /// so the model is not offered it. One that runs either way is called
+    /// plainly.
+    #[test]
+    fn a_tool_that_only_runs_as_an_old_task_is_set_aside_with_the_reason() {
+        let probe =
+            r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"method not found"}}"#;
+        let init = r#"{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{},"tasks":{"requests":{"tools":{"call":{}}}}},"serverInfo":{"name":"old-tasks","version":"1"}}}"#;
+        let tools = r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"plain","inputSchema":{"type":"object"}},{"name":"either","inputSchema":{"type":"object"},"execution":{"taskSupport":"optional"}},{"name":"only","inputSchema":{"type":"object"},"execution":{"taskSupport":"required"}}]}}"#;
+        let connection = connect_canned(&[probe, init, tools]);
+        let names: Vec<&str> = connection.tools.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["plain", "either"]);
+        assert_eq!(connection.excluded.len(), 1);
+        assert_eq!(connection.excluded[0].name, "only");
+        let reason = &connection.excluded[0].reason;
+        assert!(reason.contains("2025-11-25"), "{reason}");
+    }
+
+    /// A server of today's protocol decides call by call what becomes a task,
+    /// so what a tool of its still says of the old ones changes nothing.
+    #[test]
+    fn a_modern_servers_tool_is_offered_whatever_it_says_of_the_old_tasks() {
+        let discover = r#"{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}},"ttlMs":0,"cacheScope":"public","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"m","version":"1"}}}}"#;
+        let tools = r#"{"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","tools":[{"name":"only","inputSchema":{"type":"object"},"execution":{"taskSupport":"required"}}],"ttlMs":0,"cacheScope":"public"}}"#;
+        let connection = connect_canned(&[discover, tools]);
+        assert_eq!(connection.tools.len(), 1);
+        assert!(connection.excluded.is_empty());
+    }
+
+    /// Connect to a stdio server whose answers are written out beforehand: our
+    /// request ids are deterministic, counting up from 1.
+    fn connect_canned(answers: &[&str]) -> Connection {
+        #[cfg(unix)]
+        let config = {
+            let printed: String = answers
+                .iter()
+                .map(|answer| format!("printf '%s\\n' '{answer}'; "))
+                .collect();
+            McpServerConfig::Stdio {
+                command: "sh".to_string(),
+                args: vec![
+                    "-c".to_string(),
+                    format!("cat > /dev/null & {printed}sleep 5"),
+                ],
+                env: Default::default(),
+                cwd: None,
+            }
+        };
+        #[cfg(windows)]
+        let config = super::stdio_fixture::canned(answers, None);
+        connect(
+            &config,
+            None,
+            None,
+            Duration::from_secs(10),
+            &CancelToken::new(),
+        )
+        .expect("connect")
     }
 
     /// `server/discover` exists to let a client **pick a version up front**

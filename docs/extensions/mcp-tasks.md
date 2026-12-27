@@ -193,7 +193,14 @@ Up to sixteen that are over are kept in memory, for `mcptaskoutput` to show.
 ## What is left out
 
 - **The experimental tasks of the 2025-11-25 protocol**, which had another shape
-  and were withdrawn. A server gets a plain call there.
+  and were withdrawn. There a tool says itself whether it runs as one
+  (`execution.taskSupport`). One for which it is `optional` gets a plain call. One
+  for which it is `required` refuses a plain call, so it is not offered to the
+  model, and the server's page in `/mcp` says why (`mcp::task_only_tools`). A
+  server's newer version usually has today's tasks. `npx` can pick the older one of
+  its own accord: 1.0.0 of `@modelcontextprotocol/server-everything` where Node.js
+  is older than the 24 that the later ones ask for. `@latest` after the package's
+  name gets the newest.
 - **Ctrl+B during the first ten seconds.** It would save a few of them.
 - **A task that a server begins as its call is being given up.** The answer that
   has its id comes to nobody, so nobody can stop it. A server lets go of a task

@@ -332,7 +332,8 @@ in **`src/llm/mcp/`**.
   no repair fixes (a root type other than `object`, a parameter name
   outside `^[a-zA-Z0-9_.-]{1,64}$`), and the connect sets such a tool aside
   as an `ExcludedTool` the `/mcp` server page lists under *Not offered to
-  the model*; the
+  the model*, with a legacy server's tools that only run as the experimental
+  tasks of 2025-11-25 (`task_only_tools`, `docs/extensions/mcp-tasks.md`); the
   `tools/call` params builder, and the result mapping: `CallToolResult` →
   the cell/model text — text items are their text, in order (a lone one
   verbatim), and binary content is **described, never dumped**: the first
