@@ -227,6 +227,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `trust.rs` | The startup review's boundary: reading the hooks, project servers and `trust.json` it decides on, building its pages, applying each answer live (`docs/config/config-review.md`). |
 | `bootstrap.rs` | `Session::bootstrap` / `shutdown` / `wind_down` / `after_iteration` — assembly, teardown (shared by a quit and a `/worktree` switch), loop-bottom work. |
 | `startup.rs` | The `--continue`/`--resume`/`[PROMPT]` argument resolution (the conversation's lock taken before its file is read, a held one refused under `-p`), `-C`'s `chdir`, the styled `--help` / usage-error printing, and the `mcp` / `plugin` / `update` subcommand dispatch (`docs/cli/cli.md`). |
+| `mcp.rs` | The MCP servers at the boundary: reading the files, `refresh_mcp`, the `/mcp` page's actions, and every `McpEvent` — a list, a sign-in, a review (`docs/extensions/mcp.md`). |
 | `mcp_cli.rs` | The `alter-zero mcp` subcommands' file I/O and printing (`docs/cli/mcp-cli.md`). |
 | `headless.rs` | `alter-zero -p`: the prompt read from the argument and stdin before the runtime, the loop that runs the same `Session` with no screen, the signals, the streams, the exit status (`docs/cli/headless.md`). |
 | `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`) with its sidecars — the model, the goal, the usage, the checkpoints, the finished background shells and the thread title, kept within reach of the file's end (`docs/screen/thread-title.md`) — holding the conversation's lock exactly while it may write it, never writing one shown read-only (`docs/sessions/session-lock.md`), moving a `/fork` on to a file of its own (`docs/sessions/fork.md`), and putting the conversation away at an `/archive` (`docs/sessions/archive.md`). |
@@ -427,6 +428,34 @@ repositories in temp directories.
 | `git.rs` | Running git detached, with no prompt and a cancel: a shallow fetch of one commit, a sparse subdirectory. |
 | `store.rs` | The operations: add, update and remove a marketplace; install, update, uninstall and toggle a plugin; the bounded copy and its fingerprint. |
 | `catalog.rs` | The snapshot `/plugins` shows (`build_catalog`) and what a session takes from the plugins it has on (`load_enabled`). |
+
+### `src/mcp/` and `src/llm/mcp/` — MCP servers
+
+A pure half and its boundary (`docs/extensions/mcp.md`). Each thing a server can
+do has a file on either side; the boundary is tested against scripted servers, on a
+socket or behind a pipe.
+
+| Module | Holds |
+|--------|-------|
+| `src/mcp/mod.rs` | The module list and the by-name re-exports. |
+| `src/mcp/config.rs` | The `mcpServers` file format, its scopes and `${VAR}` expansion. |
+| `src/mcp/names.rs` | `mcp__{server}__{tool}` and back, the names a cell and a prompt show. |
+| `src/mcp/protocol.rs` | The JSON-RPC shapes of both eras: what a request carries, what a result may be. |
+| `src/mcp/headers.rs` | The HTTP headers that repeat a request's name and marked arguments. |
+| `src/mcp/sse.rs` | The event-stream parser. |
+| `src/mcp/status.rs` | `McpServerSnapshot`, what `/mcp` and the cells read, and the state vocabulary. |
+| `src/mcp/instructions.rs` | The servers' own words in the `<system-reminder>`. |
+| `src/mcp/prompts.rs` | Prompts, the command each becomes, the arguments after it (`docs/extensions/mcp-prompts.md`). |
+| `src/llm/mcp/client.rs` | One server's connect: the era detection, the handshake, the lists. |
+| `src/llm/mcp/transport.rs` | What the three transports have in common: `request`, `notify`, `listen`. |
+| `src/llm/mcp/transport/stdio.rs`, `http.rs`, `sse.rs` | One each. |
+| `src/llm/mcp/transport/net.rs` | The one thread every remote server's traffic runs on. |
+| `src/llm/mcp/waiting.rs` | What a request waits on: its answer, its budget, its turn. |
+| `src/llm/mcp/oauth.rs`, `files.rs` | The sign-in, the token store, and how both files are written. |
+| `src/llm/mcp/manager.rs` | `McpManager`: every server's live state, connects and restarts, the tools the model is offered. |
+| `src/llm/mcp/manager/requests.rs` | One request to a server through all it may meet: a renewal, a restart, a sign-in, a wish to be asked again. |
+| `src/llm/mcp/manager/catalogs.rs` | The two lists a server may change while it is connected, and the ear that hears it. |
+| `src/llm/mcp/manager/prompts.rs` | A prompt's text, asked for with its arguments. |
 
 ### `src/read_only/` — recognising the commands that only read
 

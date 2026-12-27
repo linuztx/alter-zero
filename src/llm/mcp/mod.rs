@@ -12,6 +12,7 @@ mod files;
 mod manager;
 mod oauth;
 mod transport;
+mod waiting;
 
 pub use self::client::{ConnectError, Connection, connect, connect_with_helper, list_prompts};
 pub use self::files::write_config_file;
@@ -35,5 +36,6 @@ pub use self::oauth::{
     with_offline_access,
 };
 pub use self::transport::{
-    HttpTransport, RemoteHeaders, SseTransport, StdioTransport, Transport, TransportError,
+    HttpTransport, RemoteHeaders, ServerEar, SseTransport, StdioTransport, Transport,
+    TransportError,
 };

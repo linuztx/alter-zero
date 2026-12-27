@@ -1,0 +1,161 @@
+//! What the transports' tests share: an HTTP server that says what a test
+//! has it say, and an ear that writes down what it hears.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use super::ServerEar;
+
+/// Longer than anything a test waits for takes.
+pub const LONG: Duration = Duration::from_secs(20);
+
+/// One request a fixture saw.
+pub struct Seen {
+    pub method: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Value,
+}
+
+impl Seen {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// The JSON-RPC method, empty for an answer or a GET.
+    pub fn rpc_method(&self) -> &str {
+        self.body["method"].as_str().unwrap_or_default()
+    }
+}
+
+/// A one-request-per-connection HTTP/1.1 fixture: `respond` gets each
+/// request and writes the whole raw response itself (so it can stall,
+/// stream, or cut a stream short). Returns the `/mcp` URL.
+pub fn http_fixture(respond: impl Fn(&Seen, &mut TcpStream) + Send + Sync + 'static) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("address").port();
+    let respond = Arc::new(respond);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let respond = Arc::clone(&respond);
+            std::thread::spawn(move || {
+                if let Some(seen) = read_request(&stream) {
+                    respond(&seen, &mut stream);
+                }
+            });
+        }
+    });
+    format!("http://127.0.0.1:{port}/mcp")
+}
+
+fn read_request(stream: &TcpStream) -> Option<Seen> {
+    let mut reader = BufReader::new(stream.try_clone().ok()?);
+    let mut line = String::new();
+    reader.read_line(&mut line).ok()?;
+    let method = line.split_whitespace().next()?.to_string();
+    let mut headers = Vec::new();
+    let mut length = 0usize;
+    loop {
+        let mut header = String::new();
+        if reader.read_line(&mut header).is_err() || header.trim().is_empty() {
+            break;
+        }
+        if let Some((key, value)) = header.split_once(':') {
+            if key.eq_ignore_ascii_case("content-length") {
+                length = value.trim().parse().unwrap_or(0);
+            }
+            headers.push((key.trim().to_string(), value.trim().to_string()));
+        }
+    }
+    let mut body = vec![0u8; length];
+    let _ = reader.read_exact(&mut body);
+    Some(Seen {
+        method,
+        headers,
+        body: serde_json::from_slice(&body).unwrap_or_default(),
+    })
+}
+
+pub fn write_json(stream: &mut TcpStream, status: &str, extra: &str, body: &Value) {
+    let body = body.to_string();
+    let _ = stream.write_all(
+        format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .as_bytes(),
+    );
+}
+
+/// An answer with no body: `202 Accepted`, `404 Not Found`.
+pub fn write_status(stream: &mut TcpStream, status: &str) {
+    let _ = stream.write_all(
+        format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes(),
+    );
+}
+
+/// The head of an event stream, whose events follow ([`write_event`]).
+pub fn open_events(stream: &mut TcpStream) {
+    let _ = stream.write_all(
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+    );
+}
+
+pub fn write_event(stream: &mut TcpStream, message: &Value) {
+    let _ = stream.write_all(format!("data: {message}\n\n").as_bytes());
+    let _ = stream.flush();
+}
+
+/// Wait for the client to close `stream`.
+pub fn wait_closed(stream: &mut TcpStream) -> bool {
+    let _ = stream.set_read_timeout(Some(LONG));
+    matches!(stream.read(&mut [0u8; 16]), Ok(0))
+        || matches!(stream.read(&mut [0u8; 16]), Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset)
+}
+
+pub fn result_for(seen: &Seen, result: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": seen.body["id"], "result": result})
+}
+
+/// What an [`Ear`] heard.
+pub enum Heard {
+    Told(String),
+    Missed,
+}
+
+/// An ear that hands on what it hears.
+pub struct Ear(Mutex<mpsc::Sender<Heard>>);
+
+/// An ear, and what it hears.
+pub fn ear() -> (Arc<Ear>, mpsc::Receiver<Heard>) {
+    let (heard, hears) = mpsc::channel();
+    (Arc::new(Ear(Mutex::new(heard))), hears)
+}
+
+impl Ear {
+    fn hears(&self, heard: Heard) {
+        let _ = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .send(heard);
+    }
+}
+
+impl ServerEar for Ear {
+    fn told(&self, method: &str) {
+        self.hears(Heard::Told(method.to_string()));
+    }
+
+    fn missed(&self) {
+        self.hears(Heard::Missed);
+    }
+}

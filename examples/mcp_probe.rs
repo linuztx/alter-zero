@@ -56,7 +56,7 @@ fn main() {
         Duration::from_secs(30),
         &CancelToken::new(),
     ) {
-        Ok(mut connection) => {
+        Ok(connection) => {
             let identity = &connection.identity;
             println!("server       : {} {}", identity.name, identity.version);
             println!("protocol     : {}", identity.protocol_version);
@@ -66,7 +66,7 @@ fn main() {
                 println!("  · {}", tool.name);
             }
             if identity.capabilities.iter().any(|name| name == "prompts") {
-                print_prompts(&mut connection);
+                print_prompts(&connection);
             }
         }
         Err(ConnectError::NeedsAuth(challenge)) => {
@@ -82,9 +82,9 @@ fn main() {
 }
 
 /// The prompts the server offers, each with the arguments it takes.
-fn print_prompts(connection: &mut Connection) {
+fn print_prompts(connection: &Connection) {
     let until = Instant::now() + Duration::from_secs(30);
-    match list_prompts(&mut connection.transport, until, &CancelToken::new()) {
+    match list_prompts(&connection.transport, until, &CancelToken::new()) {
         Ok(prompts) => {
             println!("prompts      : {}", prompts.len());
             for prompt in prompts {

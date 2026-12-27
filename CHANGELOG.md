@@ -14,6 +14,10 @@ release heading when a version is cut.
 
 ### Changed
 
+- **Agents don't wait for each other's MCP calls.** Two agents that called one
+  server at once took turns, so a call of two minutes held the other one up for
+  as long.
+
 - **Spinners that move like what they draw.** The styles in `/spinner` all
   hurried, whatever they drew. Now each keeps its own pace: `tide`, `ripple`
   and `helix` are slow, `sparkle`, `gravity` and `heartbeat` are steady, and

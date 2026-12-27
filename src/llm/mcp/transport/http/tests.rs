@@ -1,0 +1,490 @@
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::sync::mpsc;
+
+use serde_json::json;
+
+use super::super::fixture::{
+    Heard, LONG, ear, http_fixture, open_events, result_for, wait_closed, write_event, write_json,
+    write_status,
+};
+use super::super::{MAX_MESSAGE_BYTES, Transport};
+use super::*;
+use crate::stream::CancelToken;
+
+fn legacy_http(url: String) -> Transport {
+    Transport::Http(HttpTransport::new(url, RemoteHeaders::default()))
+}
+
+/// A legacy connection with a session open.
+fn in_session(url: String) -> Transport {
+    let http = HttpTransport::new(url, RemoteHeaders::default());
+    http.wire.terms().session = Some("s1".to_string());
+    Transport::Http(http)
+}
+
+fn modern_http(url: String) -> Transport {
+    let http = HttpTransport::new(url, RemoteHeaders::default());
+    http.set_modern(crate::mcp::PROTOCOL_VERSION);
+    Transport::Http(http)
+}
+
+fn call(t: &Transport, method: &str, params: Value) -> Result<Value, TransportError> {
+    t.request(method, params, LONG, &CancelToken::new())
+}
+
+/// Nothing but the call's own budget limits how long a tool may take.
+#[test]
+fn a_slow_answer_gets_the_whole_budget_the_call_was_given() {
+    let url = http_fixture(|seen, stream| {
+        std::thread::sleep(Duration::from_millis(1500));
+        write_json(
+            stream,
+            "200 OK",
+            "",
+            &result_for(seen, json!({"slow": true})),
+        );
+    });
+    let t = legacy_http(url);
+    let answer = t
+        .request(
+            "tools/call",
+            json!({}),
+            Duration::from_secs(6),
+            &CancelToken::new(),
+        )
+        .expect("waited the call's own budget");
+    assert_eq!(answer, json!({"slow": true}));
+}
+
+/// A notification's 2xx is acceptance whatever its body says — a
+/// server answering `{}` or `OK` used to fail the whole handshake.
+#[test]
+fn a_notification_is_accepted_whatever_the_body() {
+    let url = http_fixture(|_, stream| {
+        let _ = stream.write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK",
+        );
+    });
+    let t = legacy_http(url);
+    t.notify(
+        "notifications/initialized",
+        Value::Null,
+        Duration::from_secs(5),
+        &CancelToken::new(),
+    )
+    .expect("accepted");
+}
+
+/// Only 400/404/405 without a modern error body is the spec's cue to try
+/// the legacy transport; a 403 is the server's answer, and a 403 asking
+/// for more scope is an authentication state.
+#[test]
+fn a_forbidden_answer_is_never_read_as_a_legacy_server() {
+    let url = http_fixture(|seen, stream| {
+        let extra = if seen.rpc_method() == "tools/call" {
+            "WWW-Authenticate: Bearer error=\"insufficient_scope\", scope=\"files:write\"\r\n"
+        } else {
+            ""
+        };
+        let _ = stream.write_all(
+            format!("HTTP/1.1 403 Forbidden\r\n{extra}Content-Length: 6\r\nConnection: close\r\n\r\ndenied")
+                .as_bytes(),
+        );
+    });
+    let t = legacy_http(url);
+    let cancel = CancelToken::new();
+    match t.request("initialize", json!({}), Duration::from_secs(5), &cancel) {
+        Err(TransportError::Failed(detail)) => assert!(detail.contains("403"), "{detail}"),
+        other => panic!("unexpected: {other:?}"),
+    }
+    match t.request("tools/call", json!({}), Duration::from_secs(5), &cancel) {
+        Err(TransportError::NeedsAuth(Some(challenge))) => {
+            assert!(challenge.contains("insufficient_scope"), "{challenge}");
+        }
+        other => panic!("unexpected: {other:?}"),
+    }
+}
+
+/// A legacy (2025-11-25) server may `ping` mid-call on the response
+/// stream and wait for the answer before sending its result — JSON-RPC's
+/// "MUST reply". Unanswered, the call sat out its whole deadline.
+#[test]
+fn a_legacy_ping_on_the_response_stream_is_answered() {
+    let (pinged_tx, pinged_rx) = mpsc::channel::<()>();
+    let pinged_rx = Arc::new(Mutex::new(pinged_rx));
+    let url = http_fixture(move |seen, stream| {
+        if seen.method == "POST" && seen.body.get("result").is_some() {
+            // The client's answer to our ping: 202, and wake the call.
+            assert_eq!(seen.body["id"], json!("ping-1"));
+            assert_eq!(seen.header("mcp-session-id"), Some("s1"));
+            let _ = pinged_tx.send(());
+            write_status(stream, "202 Accepted");
+            return;
+        }
+        open_events(stream);
+        let ping = json!({"jsonrpc": "2.0", "id": "ping-1", "method": "ping"});
+        write_event(stream, &ping);
+        let answered = pinged_rx
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(5));
+        if answered.is_ok() {
+            let done = result_for(seen, json!({"after": "ping"}));
+            write_event(stream, &done);
+        }
+    });
+    let t = in_session(url);
+    let answer = t
+        .request(
+            "tools/call",
+            json!({}),
+            Duration::from_secs(8),
+            &CancelToken::new(),
+        )
+        .expect("answered");
+    assert_eq!(answer, json!({"after": "ping"}));
+}
+
+/// 2026-07-28 removed stream resumption: "a broken response stream
+/// loses the in-flight request; clients MUST re-issue it as a new
+/// request with a new request ID".
+#[test]
+fn a_broken_modern_stream_is_reissued_under_a_new_id() {
+    let attempts = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let seen_ids = Arc::clone(&attempts);
+    let url = http_fixture(move |seen, stream| {
+        let mut ids = seen_ids.lock().unwrap();
+        ids.push(seen.body["id"].clone());
+        open_events(stream);
+        if ids.len() > 1 {
+            let done = result_for(seen, json!({"second": true}));
+            write_event(stream, &done);
+        }
+        // The first stream just ends.
+    });
+    let t = modern_http(url);
+    let answer = t
+        .request(
+            "tools/call",
+            json!({"name": "x"}),
+            Duration::from_secs(5),
+            &CancelToken::new(),
+        )
+        .expect("re-issued");
+    assert_eq!(answer, json!({"second": true}));
+    let ids = attempts.lock().unwrap();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+}
+
+/// A redirect to another origin is not followed: the configured headers
+/// (an API key, say) ride every MCP request, and reqwest only strips
+/// `Authorization` on a cross-host hop.
+#[test]
+fn a_redirect_to_another_origin_is_not_followed() {
+    let elsewhere = http_fixture(|seen, _stream| {
+        panic!("followed the redirect with {:?}", seen.header("x-api-key"));
+    });
+    let url = http_fixture(move |_, stream| {
+        let _ = stream.write_all(
+            format!("HTTP/1.1 307 Temporary Redirect\r\nLocation: {elsewhere}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .as_bytes(),
+        );
+    });
+    let t = Transport::Http(HttpTransport::new(
+        url,
+        RemoteHeaders {
+            headers: BTreeMap::from([("X-Api-Key".to_string(), "secret".to_string())]),
+            bearer: None,
+        },
+    ));
+    match t.request(
+        "tools/list",
+        json!({}),
+        Duration::from_secs(5),
+        &CancelToken::new(),
+    ) {
+        Err(TransportError::Failed(detail)) => assert!(detail.contains("307"), "{detail}"),
+        other => panic!("unexpected: {other:?}"),
+    }
+}
+
+/// An event that gathers `data:` lines past the message cap, with no
+/// blank line to end it, fails the request the way a line past the cap
+/// does — rather than being held while it grows.
+#[test]
+fn an_event_past_the_message_cap_fails_the_request() {
+    let url = http_fixture(|_, stream| {
+        open_events(stream);
+        let line = format!("data: {}\n", "x".repeat(64 * 1024));
+        for _ in 0..=MAX_MESSAGE_BYTES / (64 * 1024) {
+            if stream.write_all(line.as_bytes()).is_err() {
+                return;
+            }
+        }
+        let _ = stream.write_all(b"\n");
+    });
+    let t = legacy_http(url);
+    match t.request(
+        "tools/call",
+        json!({}),
+        Duration::from_secs(20),
+        &CancelToken::new(),
+    ) {
+        Err(TransportError::Failed(detail)) => {
+            assert_eq!(detail, "a message from the server is over 16 MB");
+        }
+        other => panic!("unexpected: {other:?}"),
+    }
+}
+
+/// Requests wait beside each other: the first is only answered once the
+/// second has been.
+#[test]
+fn a_quick_request_is_answered_while_a_slow_one_waits() {
+    let (quick_done, waits) = mpsc::channel();
+    let waits = Mutex::new(waits);
+    let url = http_fixture(move |seen, stream| {
+        if seen.rpc_method() == "slow" {
+            let _ = lock(&waits).recv_timeout(LONG);
+        }
+        write_json(
+            stream,
+            "200 OK",
+            "",
+            &result_for(seen, seen.body["method"].clone()),
+        );
+    });
+    let t = legacy_http(url);
+    std::thread::scope(|scope| {
+        let slow = scope.spawn(|| call(&t, "slow", json!({})));
+        assert_eq!(call(&t, "quick", json!({})), Ok(json!("quick")));
+        quick_done.send(()).expect("the slow one waits");
+        assert_eq!(slow.join().expect("no panic"), Ok(json!("slow")));
+    });
+}
+
+/// Esc reaches the server: its connection is closed there and then, before
+/// it answered or in the middle of the stream it answers on — how
+/// streamable HTTP cancels a request.
+#[test]
+fn a_request_given_up_on_closes_its_connection() {
+    let (closed, closes) = mpsc::channel();
+    let (started, starts) = mpsc::channel();
+    let url = http_fixture(move |seen, stream| {
+        if seen.body["params"]["name"] == "streams" {
+            open_events(stream);
+            let progress = json!({"jsonrpc": "2.0", "method": "notifications/progress"});
+            write_event(stream, &progress);
+        }
+        let _ = started.send(());
+        let _ = closed.send(wait_closed(stream));
+    });
+    let t = &modern_http(url);
+    for name in ["silent", "streams"] {
+        let cancel = CancelToken::new();
+        std::thread::scope(|scope| {
+            let call =
+                scope.spawn(|| t.request("tools/call", json!({"name": name}), LONG, &cancel));
+            starts.recv_timeout(LONG).expect("the server has it");
+            cancel.cancel();
+            assert_eq!(
+                call.join().expect("no panic"),
+                Err(TransportError::Cancelled)
+            );
+        });
+        assert_eq!(closes.recv_timeout(LONG), Ok(true), "{name}");
+    }
+}
+
+/// A server before 2026-07-28 does not take a closed connection for a
+/// cancelled request: it is told.
+#[test]
+fn a_legacy_server_is_told_what_was_given_up() {
+    let (tell, told) = mpsc::channel();
+    let url = http_fixture(move |seen, stream| {
+        if seen.rpc_method() == "notifications/cancelled" {
+            let _ = tell.send((
+                seen.body["params"].clone(),
+                seen.header("mcp-session-id").map(str::to_string),
+            ));
+            write_status(stream, "202 Accepted");
+        } else {
+            wait_closed(stream);
+        }
+    });
+    let t = in_session(url);
+    let given_up = t.request(
+        "tools/call",
+        json!({}),
+        Duration::from_millis(100),
+        &CancelToken::new(),
+    );
+    assert_eq!(given_up, Err(TransportError::Timeout));
+    let (params, session) = told.recv_timeout(LONG).expect("told");
+    assert_eq!(params["requestId"], 1);
+    assert_eq!(session.as_deref(), Some("s1"));
+}
+
+/// The request-metadata headers name what each request is about.
+#[test]
+fn a_modern_request_says_what_it_is_about() {
+    let (saw, sees) = mpsc::channel();
+    let url = http_fixture(move |seen, stream| {
+        let said = |name| seen.header(name).map(str::to_string);
+        let _ = saw.send((said("mcp-method"), said("mcp-name")));
+        write_json(stream, "200 OK", "", &result_for(seen, json!({})));
+    });
+    let t = modern_http(url);
+    let named = |method: &str, params: Value| {
+        call(&t, method, params).expect("answered");
+        let (said, name) = sees.recv_timeout(LONG).expect("seen");
+        assert_eq!(said.as_deref(), Some(method));
+        name
+    };
+    let uri = "file:///a.txt";
+    let name = named("resources/read", json!({"uri": uri}));
+    assert_eq!(name.as_deref(), Some(uri));
+    let name = named("prompts/get", json!({"name": "brief"}));
+    assert_eq!(name.as_deref(), Some("brief"));
+    assert_eq!(named("skills/get", json!({"uri": "skill://a"})), None);
+    assert_eq!(named("tools/list", json!({})), None);
+}
+
+/// A legacy server that has forgotten every session until `initialize`
+/// opens another, `opens` deciding whether that works.
+fn restarted(
+    opens: impl Fn(usize) -> bool + Send + Sync + 'static,
+) -> (Transport, Arc<Mutex<usize>>) {
+    let initialized = Arc::new(Mutex::new(0));
+    let count = Arc::clone(&initialized);
+    let url = http_fixture(move |seen, stream| match seen.rpc_method() {
+        "initialize" => {
+            assert_eq!(seen.header("mcp-session-id"), None, "it opens one");
+            let mut count = lock(&count);
+            *count += 1;
+            if opens(*count) {
+                let extra = "Mcp-Session-Id: s2\r\n";
+                write_json(stream, "200 OK", extra, &result_for(seen, json!({})));
+            } else {
+                write_status(stream, "403 Forbidden");
+            }
+        }
+        "notifications/initialized" => write_status(stream, "202 Accepted"),
+        _ if seen.header("mcp-session-id") == Some("s2") => {
+            write_json(stream, "200 OK", "", &result_for(seen, json!("replayed")));
+        }
+        _ => write_status(stream, "404 Not Found"),
+    });
+    (in_session(url), initialized)
+}
+
+/// The requests a server restart catches open one new session between them.
+#[test]
+fn an_expired_session_is_renewed_once() {
+    let (t, initialized) = restarted(|_| true);
+    std::thread::scope(|scope| {
+        let calls: Vec<_> = (0..4)
+            .map(|_| scope.spawn(|| call(&t, "tools/call", json!({}))))
+            .collect();
+        for call in calls {
+            assert_eq!(call.join().expect("no panic"), Ok(json!("replayed")));
+        }
+    });
+    assert_eq!(*lock(&initialized), 1);
+}
+
+/// A server that is not up yet must not cost the connection: the next
+/// request tries for a session again.
+#[test]
+fn a_session_that_would_not_open_is_asked_for_again() {
+    let (t, _) = restarted(|count| count > 1);
+    let refused = call(&t, "tools/call", json!({})).expect_err("no session yet");
+    assert!(refused.to_string().contains("403"), "{refused}");
+    assert_eq!(call(&t, "tools/call", json!({})), Ok(json!("replayed")));
+}
+
+/// What a legacy server says on no request's stream it says on one of its
+/// own, asked for once it promised changes.
+#[test]
+fn a_legacy_servers_own_stream_is_heard() {
+    let url = http_fixture(|seen, stream| {
+        assert_eq!(seen.method, "GET");
+        assert_eq!(seen.header("mcp-session-id"), Some("s1"));
+        open_events(stream);
+        let changed = json!({"jsonrpc": "2.0", "method": crate::mcp::TOOLS_LIST_CHANGED});
+        write_event(stream, &changed);
+        wait_closed(stream);
+    });
+    let t = in_session(url);
+    let (ear, hears) = ear();
+    t.listen(ear, promised());
+    let Ok(Heard::Told(method)) = hears.recv_timeout(LONG) else {
+        panic!("not told");
+    };
+    assert_eq!(method, crate::mcp::TOOLS_LIST_CHANGED);
+}
+
+/// What a server that says it will tell of changed tools is asked to.
+fn promised() -> Option<Value> {
+    Some(json!({"notifications": {"toolsListChanged": true}}))
+}
+
+/// A server that offers no stream is asked for it once.
+#[test]
+fn a_server_with_no_stream_is_not_asked_again() {
+    let (asked, asks) = mpsc::channel();
+    let url = http_fixture(move |seen, stream| {
+        if seen.method == "GET" {
+            let _ = asked.send(());
+            write_status(stream, "405 Method Not Allowed");
+        } else {
+            write_json(stream, "200 OK", "", &result_for(seen, json!({})));
+        }
+    });
+    let t = legacy_http(url);
+    let (ear, _hears) = ear();
+    t.listen(ear, promised());
+    asks.recv_timeout(LONG).expect("asked");
+    call(&t, "tools/list", json!({})).expect("answered");
+    assert!(asks.recv_timeout(Duration::from_millis(100)).is_err());
+}
+
+/// A stream the server stopped giving — its token expired — is asked for
+/// again once a request gets through, and what was said in between is known
+/// to be missed.
+#[test]
+fn a_stream_refused_for_its_token_comes_back_with_the_next_request() {
+    let (opened, opens) = mpsc::channel();
+    let url = http_fixture(move |seen, stream| {
+        let bearer = seen.header("authorization").map(str::to_string);
+        if seen.rpc_method() != "subscriptions/listen" {
+            write_json(stream, "200 OK", "", &result_for(seen, json!({})));
+            return;
+        }
+        let _ = opened.send(bearer.clone());
+        match bearer.as_deref() {
+            Some("Bearer new") => {
+                open_events(stream);
+                wait_closed(stream);
+            }
+            // The first is taken, and cut; the ones after it are refused.
+            None => open_events(stream),
+            Some(_) => write_status(stream, "401 Unauthorized"),
+        }
+    });
+    let t = modern_http(url);
+    let (ear, hears) = ear();
+    t.listen(ear, promised());
+    let next = || opens.recv_timeout(LONG).expect("asked for");
+    assert_eq!(next(), None);
+    t.set_bearer(Some("old".to_string()));
+    while next().is_none() {}
+    // Refused, and left alone until there is reason to ask.
+    assert!(opens.recv_timeout(Duration::from_millis(100)).is_err());
+    t.set_bearer(Some("new".to_string()));
+    call(&t, "tools/list", json!({})).expect("answered");
+    assert_eq!(next().as_deref(), Some("Bearer new"));
+    assert!(matches!(hears.recv_timeout(LONG), Ok(Heard::Missed)));
+}

@@ -297,15 +297,11 @@ fn handshake(
             match choose_version(&supported) {
                 Some(version) if version != PROTOCOL_VERSION => version,
                 _ => {
-                    return Err(ConnectError::Failed(format!(
-                        "the server rejected the modern handshake: {error} (it supports: {})",
-                        if supported.is_empty() {
-                            "unknown".to_string()
-                        } else {
-                            supported.join(", ")
-                        }
-                    ))
-                    .into());
+                    let mut why = format!("the server rejected the modern handshake: {error}");
+                    if !supported.is_empty() {
+                        why.push_str(&format!(" (it supports: {})", supported.join(", ")));
+                    }
+                    return Err(ConnectError::Failed(why).into());
                 }
             }
         }
@@ -347,7 +343,7 @@ fn legacy_handshake(
         Err(e) => return Err(ConnectError::from_transport(e).into()),
     };
     let mut identity = parse_initialize(&result);
-    if let Transport::Http(http) = &mut transport {
+    if let Transport::Http(http) = &transport {
         http.set_protocol_version(&identity.protocol_version);
     }
     transport
@@ -375,7 +371,7 @@ fn legacy_handshake(
 /// Its prompts are not the connect's business: [`list_prompts`] asks for them
 /// once the tools are in use.
 fn finish(
-    mut transport: Transport,
+    transport: Transport,
     identity: ServerIdentity,
     until: Instant,
     cancel: &CancelToken,
@@ -383,7 +379,7 @@ fn finish(
     let lists_tools =
         identity.capabilities.is_empty() || identity.capabilities.iter().any(|c| c == "tools");
     let (tools, excluded) = if lists_tools {
-        list_tools(&mut transport, until, cancel)?
+        list_tools(&transport, until, cancel)?
     } else {
         (Vec::new(), Vec::new())
     };
@@ -401,7 +397,7 @@ fn finish(
 /// refused with `-32020 HeaderMismatch` runs again before its one retry
 /// (the spec's "SHOULD call `tools/list` to check for changes").
 pub(super) fn list_tools(
-    transport: &mut Transport,
+    transport: &Transport,
     until: Instant,
     cancel: &CancelToken,
 ) -> Result<(Vec<McpToolInfo>, Vec<ExcludedTool>), ConnectError> {
@@ -423,7 +419,7 @@ pub(super) fn list_tools(
 /// connected, and only of one that declares them
 /// (`docs/extensions/mcp-prompts.md`).
 pub fn list_prompts(
-    transport: &mut Transport,
+    transport: &Transport,
     until: Instant,
     cancel: &CancelToken,
 ) -> Result<Vec<McpPromptInfo>, ConnectError> {
@@ -441,7 +437,7 @@ pub fn list_prompts(
 /// its name. A page that got no answer, or one that says try again, is asked
 /// for again ([`Transport::request_retrying`]).
 fn drain<T>(
-    transport: &mut Transport,
+    transport: &Transport,
     method: &str,
     parse: fn(&Value) -> (Vec<T>, Option<String>),
     name: fn(&T) -> &String,
@@ -812,7 +808,7 @@ mod tests {
             oauth: None,
         };
         let cancel = CancelToken::new();
-        let mut connection =
+        let connection =
             connect(&config, None, None, Duration::from_secs(10), &cancel).expect("connect");
         assert_eq!(connection.identity.name, "fixture");
         assert_eq!(connection.identity.capabilities, ["tools"]);
@@ -976,7 +972,7 @@ mod tests {
             oauth: None,
         };
         let cancel = CancelToken::new();
-        let mut connection =
+        let connection =
             connect(&config, None, None, Duration::from_secs(10), &cancel).expect("connect");
         assert_eq!(connection.identity.name, "modern-http");
         assert_eq!(connection.identity.protocol_version, "2026-07-28");
@@ -1216,7 +1212,7 @@ mod tests {
             oauth: None,
         };
         let cancel = CancelToken::new();
-        let mut connection =
+        let connection =
             connect(&config, None, None, Duration::from_secs(10), &cancel).expect("connect");
         assert_eq!(connection.identity.name, "sessioned");
         // The call goes out under the now-dead `s1`; without the recovery it
@@ -1531,7 +1527,7 @@ mod tests {
             oauth: None,
         };
         let cancel = CancelToken::new();
-        let mut connection = connect(&config, None, None, Duration::from_secs(10), &cancel)
+        let connection = connect(&config, None, None, Duration::from_secs(10), &cancel)
             .unwrap_or_else(|e| panic!("the gateway turned the connect away: {e:?}"));
         assert_eq!(connection.identity.name, "scripted");
         assert_eq!(connection.tools.len(), 1);
@@ -1739,7 +1735,7 @@ mod tests {
             oauth: None,
         };
         let cancel = CancelToken::new();
-        let mut connection = connect(&config, None, None, Duration::from_secs(10), &cancel)
+        let connection = connect(&config, None, None, Duration::from_secs(10), &cancel)
             .unwrap_or_else(|e| panic!("connect: {e:?}"));
         let refused = connection
             .transport
@@ -2142,7 +2138,7 @@ done
             oauth: None,
         };
         let cancel = CancelToken::new();
-        let mut connection =
+        let connection =
             connect(&config, None, None, Duration::from_secs(10), &cancel).expect("connect");
         let names: Vec<&str> = connection.tools.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["execute_sql"]);
