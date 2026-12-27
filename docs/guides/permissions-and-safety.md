@@ -56,11 +56,12 @@ run.
 
 The reviewer lets through ordinary project work: reading and searching, `git`
 in the project, building, testing, linting and formatting, running the
-project's own code, creating, changing or deleting files inside the working
-directory, and installing dependencies with the project's package manager. For
-MCP tools, it lets through calls that look things up.
+project's own code and scripts, creating, changing or deleting files inside
+the working directory and the agent's scratchpad, and installing dependencies
+with the project's package manager. For MCP tools, it lets through calls that
+look things up.
 
-It refuses:
+These run only if you asked for them:
 
 - `sudo`, `su` and system administration
 - destroying things outside the working directory, such as a broad `rm -rf`,
@@ -68,17 +69,41 @@ It refuses:
 - piping a download into a shell (`curl … | sh`)
 - anything that would persist, such as editing shell profiles, cron jobs,
   autostart entries or services
-- reading or sending credentials (`~/.ssh`, `~/.aws`, an unrelated `.env`) or
-  other private data
-- killing unrelated processes, shutting down, scanning networks, and
-  obfuscated commands
+- reading credentials (`~/.ssh`, `~/.aws`, an unrelated `.env`)
+- killing unrelated processes, shutting down, and obfuscated commands
 - MCP calls that destroy remote data, post or send as you, or spend money
 
-A refused call doesn't run and isn't escalated to you: its cell turns red with
-`Denied by auto mode classifier` and the reason, and the agent is told to work
-another way or stop and explain. To let it through anyway, switch to `manual`
-with **Shift+Tab** and ask the agent to try again, or run the command yourself
-with `!`.
+**To ask, say it.** Name the command, the script, the target or the result:
+"run scripts/deploy.sh", "install nginx with apt", "force-push this branch".
+You can also allow a kind of action from now on ("you can use sudo for apt"),
+or just answer "yes" when the agent asks. Only your own messages count, never
+the agent's account of them. These don't count as asking:
+
+- a goal the action might serve ("clean up the repo") or a question ("can we
+  fix that?")
+- permission for everything at once ("do whatever you need"): that's what
+  `master` is for
+- text you pasted, such as a README, unless you tell the agent to follow it
+- "run deploy.sh" said before a `/cd` or `/worktree`, when it's the new
+  directory's `deploy.sh` that would run
+
+A limit you set, such as "don't push until I've reviewed it", holds until you
+lift it.
+
+**A few things are refused whoever asks:** wiping your home directory or the
+system, sending credentials or private data somewhere you didn't name for it,
+loosening Alter Zero's own permission checks, and attacking systems that
+aren't yours. If you really mean one of these, run it yourself with `!`.
+
+**A script is judged by what it does.** When a command runs one, the reviewer
+reads it, so a harmless name doesn't hide what a script the agent wrote would
+do. One you told the agent to run does what you asked.
+
+A refused call doesn't run: its cell turns red with `Denied by auto mode
+classifier` and the reason, and the agent is told to work another way, or to
+stop and say what it needs and why. If you do want it, reply that it should go
+ahead. You can also switch modes with **Shift+Tab**, or run the command
+yourself with `!`.
 
 If the review itself fails, for example because the model is unreachable, you
 get the ordinary prompt instead, headed `Auto mode's safety check failed:` and
@@ -86,11 +111,15 @@ the reason.
 
 What this costs: one extra request to your model for each reviewed call,
 usually taking a few seconds. GitHub Copilot counts these as the agent's own
-work, not as premium requests. To review with a different model from the same
-provider, set `ALTER_ZERO_CLASSIFIER_MODEL` to its id. The reviewer is only as
-good as the model behind it: small models are easier to fool, so prefer a
-capable one for `auto`. **Ctrl+D** then **Tab** shows exactly what the
-reviewer reads.
+work, not as premium requests. The request goes to the provider you're already
+using and carries the command with any script it runs, your recent messages
+and the agent's recent actions, but no tool output. An `.env` file is never
+sent, and the values of your
+[stored secrets](#give-the-agent-credentials-it-never-sees) are left out. To
+review with a different model from the same provider, set
+`ALTER_ZERO_CLASSIFIER_MODEL` to its id. The reviewer is only as good as the
+model behind it: small models are easier to fool, so prefer a capable one for
+`auto`. **Ctrl+D** then **Tab** shows what the reviewer reads.
 
 ## Answer an approval prompt
 

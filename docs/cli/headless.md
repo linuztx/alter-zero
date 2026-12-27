@@ -297,6 +297,10 @@ in `permission_denials`. A check fails less often than it did — its request
 is retried like the turn's own and a reply that is no verdict is asked for
 once more (`docs/tools/permissions.md` *Reaching a verdict*).
 
+What the run's prompt asks for is what the reviewer lets through
+(`docs/tools/permissions.md` *The user's words decide*), so a job that needs
+`sudo` says so in its prompt.
+
 The mode decides how much reaches that step. `master` runs everything;
 `auto` (the default, unless the project saved another) runs edits, read-only
 commands and whatever the classifier allows; `edit` refuses commands nobody

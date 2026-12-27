@@ -247,6 +247,41 @@ pub fn answered_result(answers: &[AskAnswer]) -> String {
     serde_json::Value::Object(out).to_string()
 }
 
+/// The questions and what the user said to each, read back out of a result
+/// that ends in [`answered_result`]'s JSON, as [`timed_out_result`]'s does: the
+/// labels they picked, and under them the notes they typed. Empty for a result
+/// that carries no answer. The previews are left out, being the agent's words.
+#[must_use]
+pub fn answers_in(result: &str) -> Vec<(String, String)> {
+    #[derive(serde::Deserialize)]
+    struct Submitted {
+        answers: serde_json::Map<String, serde_json::Value>,
+        #[serde(default)]
+        annotations: serde_json::Map<String, serde_json::Value>,
+    }
+    // The JSON is one line, and the last.
+    let json = result.lines().next_back().unwrap_or_default();
+    let Ok(submitted) = serde_json::from_str::<Submitted>(json) else {
+        return Vec::new();
+    };
+    submitted
+        .answers
+        .iter()
+        .filter_map(|(question, labels)| {
+            let mut answer = labels.as_str()?.to_string();
+            if let Some(notes) = submitted
+                .annotations
+                .get(question)
+                .and_then(|annotation| annotation.get("notes")?.as_str())
+            {
+                answer.push('\n');
+                answer.push_str(notes);
+            }
+            Some((question.clone(), answer))
+        })
+        .collect()
+}
+
 /// The cell display for a decline: the headline over one
 /// `· {question} ({options})` row per question that went unanswered.
 #[must_use]
@@ -662,6 +697,41 @@ mod tests {
              · Which of these tool features would you like to see demoed next? (pick any \
              number) → Preview panel, Custom 'Other' input"
         );
+    }
+
+    #[test]
+    fn the_answers_read_back_out_of_the_result() {
+        // What the auto mode classifier is told the user said
+        // (docs/tools/permissions.md): the labels, and the notes under them,
+        // but never the preview, which the agent wrote.
+        let mut noted = answer("Deploy \"api\" now?", &["Yes", "Staging too"]);
+        noted.notes = Some("Not the database\nthough".to_string());
+        noted.preview = Some("kubectl delete ns prod".to_string());
+        let answers = [noted, answer("Which region?", &["eu-west-1"])];
+        let mut expected = vec![
+            (
+                "Deploy \"api\" now?".to_string(),
+                "Yes, Staging too\nNot the database\nthough".to_string(),
+            ),
+            ("Which region?".to_string(), "eu-west-1".to_string()),
+        ];
+        expected.sort();
+        for result in [
+            answered_result(&answers),
+            timed_out_result(&answers, Duration::from_secs(60)),
+        ] {
+            let mut read = answers_in(&result);
+            read.sort();
+            assert_eq!(read, expected, "{result}");
+        }
+        for unanswered in [
+            declined_result(),
+            chat_result(),
+            timed_out_result(&[], Duration::from_secs(60)),
+            String::new(),
+        ] {
+            assert!(answers_in(&unanswered).is_empty(), "{unanswered}");
+        }
     }
 
     #[test]

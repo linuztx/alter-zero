@@ -124,6 +124,28 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Auto mode runs what you asked for.** Its reviewer blocked `sudo`, a cron
+  job, an email or a script outside the project even when you had told the
+  agent to do exactly that, and blocked it again when you answered "yes, go
+  ahead". Now your own words count: name the command, the script or the
+  result, or allow a kind of action ("you can use sudo for apt"), and it runs.
+  Nobody else's words do, and a few things, such as wiping your home
+  directory, are refused whoever asks.
+  [How the reviewer works](docs/guides/permissions-and-safety.md#how-the-reviewer-in-auto-mode-works)
+
+- **Auto mode's reviewer remembers what you said.** Switching the model or its
+  thinking level, changing a setting or resuming a conversation emptied its
+  memory, so it refused what you had asked for minutes before. It also never
+  saw a message you sent while the agent was working, your answers to the
+  agent's questions, or more than the first 500 characters of a long message.
+  After a `/cd` or `/worktree` it knows which directory you said what in.
+
+- **Auto mode's reviewer reads the scripts a command runs.** All it saw was
+  `bash cleanup.sh`, so it refused scripts it couldn't see into, and let
+  through one the agent had written to do something else than you asked. The
+  script goes to the provider you are using, with any stored secret's value
+  left out.
+
 - **A very long line of output is no longer cut without a word.** Of a one-line
   JSON file or a minified bundle the agent read the middle, or nothing at all
   when another line came after it, and the log it was sent to for the rest

@@ -444,8 +444,8 @@ impl Session<'_> {
         self.rescan_mcp();
         self.rescan_skills();
         self.rescan_agents();
-        // The classifier logs the plain prompt as a request from the user.
-        // Only the demo needs a fallback string to select a scenario.
+        // A real turn reads all it needs from the derived context: only the
+        // demo needs a string, to select a scenario.
         let fallback = if self.models.is_real() {
             String::new()
         } else {
@@ -592,6 +592,7 @@ impl Session<'_> {
             self.app.listings.as_deref(),
             &self.app.history,
         );
+        self.derive_classifier_log();
         if synthetic {
             self.models.mark_synthetic_turn();
         } else {
@@ -619,6 +620,15 @@ impl Session<'_> {
             // The title worker must see this turn's opening-hook verdict.
             self.request_thread_title();
         }
+    }
+
+    /// Tell auto mode's classifier the conversation as it stands
+    /// (`docs/tools/permissions.md` *Where the context comes from*). Never
+    /// while a turn runs: its thread is adding to that log.
+    pub(crate) fn derive_classifier_log(&self) {
+        let context =
+            alter_zero::llm::classifier::ClassifierContext::from_history(&self.app.history);
+        self.models.classifier_log().set(context);
     }
 
     /// The every-turn-end dispatch (`docs/tools/background.md`, `docs/input/queue.md`):

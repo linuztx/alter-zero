@@ -1095,7 +1095,7 @@ pub(super) const CLASSIFIER_VIEW_NOTE_OFF: &str =
 /// — three rows of an 80-column terminal, enough to read what a section is
 /// about. The overflowing line is cut and closed with `…`; the section's
 /// remaining lines fold into the counted row under it. Shown whole, the
-/// rubric would push the live block the page exists for sixty rows down
+/// rubric would push the live block the page exists for a hundred rows down
 /// (`docs/tools/permissions.md`).
 pub(super) const CLASSIFIER_PROMPT_PEEK_COLS: usize = 240;
 
@@ -4464,11 +4464,10 @@ pub(super) fn permission_notice_color() -> Color {
     tool_dim_color()
 }
 
-/// The row that takes the standing notice's place when the prompt stands in
-/// for a verdict auto mode's classifier failed to reach
-/// (`permission::why_asked_notice`) — the caution amber: nothing is
-/// wrong with the call, but something is with the check that should have
-/// answered for it.
+/// The row that takes the standing notice's place when auto mode's classifier
+/// left the call to the user (`permission::why_asked_notice`) — the caution
+/// amber: the check that should have answered for the call couldn't, or keeps
+/// saying no.
 pub(super) fn permission_why_asked_color() -> Color {
     ask_warning_color()
 }

@@ -420,6 +420,11 @@ impl Session<'_> {
             Action::GoalChanged(message) => {
                 self.commit_local_notice(&message);
                 if self.app.turn_steerable() {
+                    // The running turn's reviews were told the conversation
+                    // before this (docs/tools/permissions.md).
+                    self.models
+                        .classifier_log()
+                        .update(|log| log.record_newest(&self.app.history));
                     self.models
                         .backend()
                         .steer_goal(self.app.goal_update().map(str::to_owned));

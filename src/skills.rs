@@ -449,10 +449,22 @@ pub fn render_skill(skill: &SkillMetadata, body: &str) -> String {
 /// body still ends on it.
 #[must_use]
 pub fn loaded_skill_result(name: &str, rendered: &str) -> String {
+    format!("{rendered}{}", loaded_line(name))
+}
+
+/// The line a first load closes on, behind the blank one that sets it apart.
+fn loaded_line(name: &str) -> String {
     format!(
-        "{rendered}\n\nSkill {name} is now loaded and stays in context. \
+        "\n\nSkill {name} is now loaded and stays in context. \
          Follow the instructions above; do not load it again."
     )
+}
+
+/// What the skill itself says, read back out of its [`loaded_skill_result`]:
+/// all of it but the line that tells the agent it is loaded.
+#[must_use]
+pub fn loaded_skill_text<'a>(name: &str, result: &'a str) -> &'a str {
+    result.strip_suffix(&loaded_line(name)).unwrap_or(result)
 }
 
 // ===== `$` skill mentions (docs/input/skill-mentions.md) =====

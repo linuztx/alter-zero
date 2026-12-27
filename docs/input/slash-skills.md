@@ -229,6 +229,11 @@ The first request of `/commit` ends on a tool result, which on its own reads
 as the agent's. The user's message caused it, and the id is how
 `copilot::initiator` sees past a call the app made to the message behind it.
 
+It is also how auto mode's classifier knows the user started the skill: only
+then is it shown the skill's text, as what they told the agent to follow. One
+the agent loads on its own authorizes nothing (`docs/tools/permissions.md` *The
+user's words decide*).
+
 ### When the name is sent alone
 
 A tool loop of Claude's has to open on the thinking that started it, signature

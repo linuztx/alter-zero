@@ -329,6 +329,24 @@ offline demo sends nothing.
 [`docs/slash-commands/recap.md`](docs/slash-commands/recap.md) says exactly
 what the request carries.
 
+## The auto mode reviewer
+
+This one goes to the model provider you are using too, never to this project,
+and only as part of a turn you started. In `auto` mode a command that could
+change something, an MCP call, and input typed into an interactive program are
+each checked by the model before they run. The request holds that action, the
+paths of the working directory and the agent's scratchpad, your own messages
+and the agent's last actions cut to a fixed size, and no tool output. If the
+command runs a script, the script's text goes with it, which may be a file the
+agent has not read: up to three of them, 12,000 characters in all, and never
+an `.env` file. The values of your stored secrets are left out of everything
+in it.
+
+**Ctrl+D** then **Tab** shows the conversation it reads. The other permission
+modes send no such request, and neither does the offline demo.
+[`docs/tools/permissions.md`](docs/tools/permissions.md) says exactly what it
+carries.
+
 ## Why this is opt-out
 
 An opt-in counter measures the people who go looking for a setting, which is

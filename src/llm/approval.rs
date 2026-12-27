@@ -36,8 +36,9 @@ const CANCELLED_DISPLAY: &str = "Interrupted by user";
 /// classifier itself failed (a request its retries could not get through, a
 /// reply that was no verdict), which falls back to the ordinary prompt, and
 /// that says why ([`PermissionRequest::why_asked`]). The real
-/// implementation is [`crate::llm::classifier::SafetyClassifier`]; tests
-/// inject scripts. (The
+/// implementation is [`crate::llm::classifier::SafetyClassifier`] behind
+/// [`ClassifierLog::review`](crate::llm::classifier::ClassifierLog::review);
+/// tests inject scripts. (The
 /// explicit lifetime keeps the trait object borrow-friendly — a bare alias
 /// would default it to `'static`, refusing the backend's stack closures.)
 pub type ClassifyCommand<'a> =

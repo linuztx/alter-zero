@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 154 — auto mode's verdict on the Cloud Code wire: the listed id, a retry, the repair turn, a failed check's prompt
+# Phase 154 — auto mode's verdict on the Cloud Code wire: the listed id, a retry, the repair turn, a failed check's prompt, and what the reviewer is told
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -23,7 +23,12 @@ smoke_begin
 #   handed back with the correction — and the second reply is read;
 # - a block rejects the call with the classifier's reason;
 # - a check that fails for good raises the prompt WITH WHAT IT SAID, in the
-#   place of the standing notice, and answering it runs the command.
+#   place of the standing notice, and answering it runs the command;
+# - what the user said reaches the reviewer, and goes on reaching it: the log
+#   used to belong to the backend, so Ctrl+T, which builds another, emptied
+#   it, and a resumed session started with none;
+# - after a /cd it is told where the session moved, between what was said in
+#   each directory: "run deploy.sh" is not the deploy.sh of the next one.
 S154="${S}_autoverdict"
 AV_LOG="$SMOKE_TMP/autoverdict.log"
 AV_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
@@ -92,8 +97,9 @@ class Stub(BaseHTTPRequestHandler):
                 "system": system[:60],
             }) + "\n")
         if not verdict:
-            answered = any("functionResponse" in part for part in contents[-1].get("parts", []))
-            if answered:
+            answers = [part["functionResponse"] for part in contents[-1].get("parts", [])
+                       if "functionResponse" in part]
+            if answers:
                 self.stream([{"text": f"Done with {which}."}])
             else:
                 self.stream([{"functionCall": {"name": "bash", "args": {
@@ -157,7 +163,8 @@ EOF
 AV_WORK="$(work_dir)"
 # Signed in already (the token in the environment), on the grouped model, in
 # AUTO mode — the suite's base env pins manual, so the later assignment wins.
-launch -c "$AV_WORK" "$S154" 100 40 "env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost $CFG_ENV_NOHIST ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS ALTER_ZERO_PROVIDERS_FILE=$AV_PROVIDERS ALTER_ZERO_GOOGLE_OAUTH_BASE=$AV_BASE ANTIGRAVITY_REFRESH_TOKEN=1//refresh-154 ALTER_ZERO_PROVIDER=antigravity ALTER_ZERO_MODEL=gemini-9-flash ALTER_ZERO_PERMISSION_MODE=auto $BIN_ABS"
+AV_APP="env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost $CFG_ENV_NOHIST ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS ALTER_ZERO_PROVIDERS_FILE=$AV_PROVIDERS ALTER_ZERO_GOOGLE_OAUTH_BASE=$AV_BASE ANTIGRAVITY_REFRESH_TOKEN=1//refresh-154 ALTER_ZERO_PROVIDER=antigravity ALTER_ZERO_MODEL=gemini-9-flash ALTER_ZERO_PERMISSION_MODE=auto $BIN_ABS"
+launch -c "$AV_WORK" "$S154" 100 40 "$AV_APP"
 # The startup probe reads the catalog and seats the thinking level the id
 # is listed under; a turn sent before it would name no level at all.
 footer="$(wait_pane 15 "$S154" -F "gemini-9-flash high")"
@@ -215,6 +222,31 @@ dump "the prompt answered" "$answered"
 expect_lacks "$answered" -F "Do you want to proceed?" "the prompt did not close"
 [ -d "$AV_WORK/demo-fail" ] || fail "the approved command did not run"
 
+# 6. Another backend, twice over (Ctrl+T to the other level and back), and
+#    another process: the reviewer still knows what the user said.
+keys "$S154" C-t
+wait_for 10 "$S154" -F "gemini-9-flash low" || fail "Ctrl+T did not change the thinking level"
+keys "$S154" C-t
+wait_for 10 "$S154" -F "gemini-9-flash high" || fail "Ctrl+T did not change the level back"
+wait_dir() { [ -d "$AV_WORK/$1" ]; }
+av_turn demo-later >/dev/null || fail "the turn after Ctrl+T never ended"
+poll 5 wait_dir demo-later || fail "the command after Ctrl+T did not run"
+submit "$S154" "/quit"
+wait_gone 5 "$S154" || fail "the app did not exit on /quit"
+launch -c "$AV_WORK" "$S154" 100 40 "$AV_APP --continue"
+wait_for 15 "$S154" -F "gemini-9-flash high" || fail "the resumed session never read the catalog"
+av_turn demo-resumed >/dev/null || fail "the resumed session's turn never ended"
+poll 5 wait_dir demo-resumed || fail "the resumed session's command did not run"
+
+# 7. The conversation taken to another directory.
+mkdir "$AV_WORK/next"
+submit "$S154" "/cd next"
+moved="$(wait_pane 15 "$S154" -S -80 -- -F "refer to the previous working")" || fail "/cd never moved the session"
+dump "the conversation in another directory" "$moved"
+wait_for 15 "$S154" -F "gemini-9-flash high" || fail "the session that moved never read the catalog"
+av_turn demo-moved >/dev/null || fail "the turn after the move never ended"
+poll 5 wait_dir next/demo-moved || fail "the command after the move did not run in the new directory"
+
 # What went over the wire, off the stub's log.
 python3 - "$AV_LOG" <<'PY' || fail "the verdict's requests were not the expected shapes (see above)"
 import json, sys
@@ -235,6 +267,22 @@ assert repair[1]["last"].startswith("That reply was not in the output format"), 
 assert len(of("demo-block")) == 1, of("demo-block")
 # A request the provider refuses for what it asks is not asked again.
 assert len(of("demo-fail")) == 1, f"the refused request was asked {len(of('demo-fail'))} times"
+# What the user said and what was blocked, whoever is asking by now.
+for later in ("demo-later", "demo-resumed"):
+    told = of(later)[0]["last"].split("\n")
+    for line in ("> please make demo-allow", f"> please make {later}",
+                 "- Bash(mkdir demo-block) — blocked by this check, not run", "- Bash(mkdir demo-fail)"):
+        assert line in told, f"{later}: its reviewer was never told {line!r}: {told}"
+    # …and where the agent's own files go, which is outside the project.
+    assert any(line.startswith("Scratchpad directory: /") for line in told), told
+    assert told[-1] == f'Command: "mkdir {later}"', told[-1]
+# Where the session went, between what was said in each directory.
+told = of("demo-moved")[0]["last"].split("\n")
+move = [i for i, line in enumerate(told) if line.startswith("(Working directory changed to /")]
+assert len(move) == 1 and told[move[0]].split(". Paths")[0].endswith("/next"), told
+assert told.index("> please make demo-resumed") < move[0] < told.index("> please make demo-moved"), told
+here = [line for line in told if line.startswith("Working directory: ")]
+assert len(here) == 1 and here[0].endswith("/next"), here
 turns = [e for e in entries if e["kind"] == "turn"]
 assert all(e["model"] == "gemini-9-flash-high" and e["tools"] for e in turns), turns
 print("verdict wire: ok")
@@ -243,4 +291,4 @@ PY
 kill "$AV_SERVER" 2>/dev/null
 wait "$AV_SERVER" 2>/dev/null
 tmux kill-session -t "$S154" 2>/dev/null
-echo "==== Phase 154: auto mode's verdict names the listed id, retries a busy provider, repairs a reply and says why a failed check asks ===="
+echo "==== Phase 154: auto mode's verdict names the listed id, retries a busy provider, repairs a reply, says why a failed check asks, and is told what the user said ===="

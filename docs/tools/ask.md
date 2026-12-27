@@ -71,7 +71,11 @@ park until the user decides.
   both texts (`ToolCall::context_output`) and the derived context replays
   exactly what the model read (`context::context_messages` — free, since it
   already reads `ToolCall::context_text()`; the rollout round-trips it the
-  same way).
+  same way). An answer is also the user speaking, so auto mode's classifier
+  is told it as their words, each beside its question: `answers_in` reads the
+  labels and the notes back out of that result, and leaves the previews,
+  which the agent wrote (`docs/tools/permissions.md` *The user's words
+  decide*).
 
 - **`app::AskPrompt`** — the modal state, `PermissionPrompt`'s shape: it owns
   every key while open **except Ctrl+O and Ctrl+D**, stashes the composer

@@ -311,9 +311,15 @@ project folder, or raise the limits with `ALTER_ZERO_CHECKPOINT_MAX_FILES` and
 
 ### `Denied by auto mode classifier`
 
-In `auto` mode, the reviewer refused a command it judged risky; the cell shows
-its reason. To run it anyway, switch to `manual` with **Shift+Tab** and ask
-the agent to try again, so you approve it yourself, or run it with `!`.
+In `auto` mode, the reviewer refused a command that is risky and that you
+hadn't asked for; the cell shows its reason. If you want it, tell the agent to
+go ahead: the reviewer reads your messages, so naming the command or answering
+"yes" is enough. Some things it refuses whoever asks, such as wiping your home
+directory; run those yourself with `!`, or switch to `manual` with
+**Shift+Tab** and approve them on the prompt. **Ctrl+D** then **Tab** shows what
+the reviewer was told
+([how it decides](permissions-and-safety.md#how-the-reviewer-in-auto-mode-works)).
+
 `Auto mode's safety check failed: …` means the review itself couldn't run,
 usually because the model was unavailable.
 
