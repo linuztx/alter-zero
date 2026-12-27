@@ -2,9 +2,8 @@
 
 Some of what a server does takes minutes: a render, a build, a report over a
 large database. Such a server can answer a tool call with a **task** instead of a
-result: a handle to ask after until the work is done. The call stays with the
-turn if the work is quick. If it isn't, the turn goes on without it, and its
-result comes when it is there.
+result: a handle to ask after until the work is done. The turn goes on without
+it, and its result comes when it is there.
 
 The protocol calls it the tasks extension (`io.modelcontextprotocol/tasks`,
 2026-07-28). It is the server that decides, call by call: there is nothing for the
@@ -19,7 +18,7 @@ user or the model to ask for, and nothing to turn on.
 ● The render is under way. I'll tell you when it is done; meanwhile, what
   should the title say?
 
-✻ Hatched for 14s · 7:44 PM · 1 MCP task still running
+✻ Hatched for 3s · 7:44 PM · 1 MCP task still running
 ```
 
 and a minute later, of itself:
@@ -30,39 +29,36 @@ and a minute later, of itself:
 ● The intro is rendered: out/intro-4k.mp4, 1.2 GB.
 ```
 
-## The first ten seconds
+## Straight to the background
 
-A task's call waits for it, as for any other call. What the server says it is doing
-stands under the running call, and Ctrl+O opens it:
+By answering with a task the server has decided that the work goes on without the
+call. So the call is over with that answer, the task is in the background, and the
+turn goes on (`McpManager::keep`). The model reads under which id the task goes on,
+what the server said, and that it is notified, so it shouldn't make the call again.
+It is to go on with something else or end the turn, and can wait with
+`mcptaskoutput` where the next step needs the result.
+
+**A short job costs a turn more** this way: the model is told of its end and not
+handed it. Waiting a while to see whether a job is short would hold the turn up for
+every long one, and a server with little to do can answer with the result itself.
+
+**A task that is over already stays with its call.** A server may answer with one
+it has finished (`McpTask::over`). Nothing of it goes on, so the call asks for the
+result and returns it.
+
+**Two callers wait for the end**, however long it takes, for they have no later
+turn to be told in: a subagent (`docs/agents/subagents.md`), and a run with nobody
+there (`docs/cli/headless.md`). What the server says it is doing stands under a
+subagent's running call:
 
 ```
   Calling Studio… (ctrl+o to expand)
   ⎿  Studio - render(scene: "intro") (6s · Pass 1 of 8…)
 ```
 
-**A task that ends within ten seconds is just a slow call.** Its result is the
-call's, and nothing of the rest of this page is seen.
-
-**One that takes longer goes on in the background** (`Patience::hand_over`). The
-model reads that it does, under which id, what the server last said, and that it
-is notified, so it shouldn't make the call again. The turn goes on.
-
-**A round is held up once.** The calls of one round are made one after the other
-(`docs/tools/parallel-tools.md`). Once one of them has gone to the background,
-those after it go there at once (`McpCaller::left_one`): five renders hold the
-turn up for ten seconds, not for fifty. The next round starts afresh.
-
-The time stands still while the user is asked something on the task's behalf
-(*A question on the way*), so nobody finds a task gone to the background because
-they read its question.
-
-Two callers have no later turn to be told in, so they wait for as long as it
-takes: a subagent (`docs/agents/subagents.md`), and a run with nobody there
-(`docs/cli/headless.md`).
-
-**Esc while the call waits stops the task too.** Its server is told
-(`tasks/cancel`). Once it is in the background, stopping the turn leaves it alone,
-as it does a background shell.
+**Esc while a call waits stops the task too**, and its server is told
+(`tasks/cancel`). One in the background is left alone when the turn is stopped, as
+a background shell is.
 
 ## In the background
 
@@ -135,8 +131,8 @@ with the same title and the same keys, and the task goes on with the answer
 - **An answer that doesn't get through** is sent until it does. One the server
   *refuses* three times ends the task here, with its reason: without it the
   server would wait for good.
-- **What was asked, and how it went,** is under the call's cell if the call still
-  waited, and with the result the model reads if it didn't.
+- **What was asked, and how it went,** is with the result the model reads, and
+  under the cell of a call that waited for it.
 
 ## Asking after it
 
@@ -208,7 +204,6 @@ Up to sixteen that are over are kept in memory, for `mcptaskoutput` to show.
   its own accord: 1.0.0 of `@modelcontextprotocol/server-everything` where Node.js
   is older than the 24 that the later ones ask for. `@latest` after the package's
   name gets the newest.
-- **Ctrl+B during the first ten seconds.** It would save a few of them.
 - **A task that a server begins as its call is being given up.** The answer that
   has its id comes to nobody, so nobody can stop it. A server lets go of a task
   of its own accord after a time (`ttlMs`).
@@ -242,27 +237,11 @@ The extension covers `tools/call` alone, so a prompt or a resource is never one.
   row among the shells, its pages, the counts and the notices.
 - `src/tui/recorder.rs`, `src/session.rs`: the record, and what a resume takes up.
 - `scripts/smoke.sh 217`: the running app over a stdio server. Two calls go to
-  the background after the ten seconds, one is stopped from the list, and the
-  other is found again by a resumed conversation.
+  the background at once, one is stopped from the list, and the other is found
+  again by a resumed conversation.
 
 A server to try it with is the protocol's reference server,
 `npx -y @modelcontextprotocol/server-everything@latest`. Its
-`simulate-research-query` runs as a task, with a question on the way if `ambiguous`
-is true, and `trigger-elicitation-request-async` as one that waits for a form. The
-first takes four seconds, too few to go to the background. It works out how far it
-is from the clock, so a slower clock makes a longer job. This entry's takes twenty
-seconds:
-
-```json
-{
-  "mcpServers": {
-    "everything": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-everything@latest"],
-      "env": {
-        "NODE_OPTIONS": "--import=data:text/javascript,const%20r=Date.now,s=r();Date.now=()=>s+(r()-s)/5"
-      }
-    }
-  }
-}
-```
+`simulate-research-query` runs as a task of four seconds, with a question on the
+way if `ambiguous` is true, and `trigger-elicitation-request-async` as one that
+waits for a form.

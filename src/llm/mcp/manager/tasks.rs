@@ -1,11 +1,11 @@
 //! The calls a server keeps as tasks (`docs/extensions/mcp-tasks.md`): each
 //! is followed on a thread of its own until the server says it is over, what
-//! it asks put to the user on the way. The call that began it waits a while
-//! for the end; one that takes longer goes on in the background, and its end
-//! is told when it comes: to the conversation it was begun in, which keeps a
-//! ticket for it and follows it again when it is taken up later.
+//! it asks put to the user on the way. The turn that made the call goes on at
+//! once, with the task in the background, and its end is told when it comes: to
+//! the conversation it was begun in, which keeps a ticket for it and follows it
+//! again when it is taken up later. Only a call nobody could tell of it later
+//! waits for the end.
 
-use std::cell::Cell;
 use std::collections::HashSet;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -47,14 +47,11 @@ const GOODBYE_GRACE: Duration = Duration::from_secs(1);
 /// holds what it returned for [`TASK_OUTPUT_TOOL`] to show.
 const KEPT: usize = 16;
 
-/// How long is waited, and for what.
+/// How long a word on a task is waited for before its outcome is given up on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Patience {
-    /// By the call that began a task, for its end, before the task goes on
-    /// in the background.
-    pub hand_over: Duration,
-    /// For a word on a task from its server before its outcome is given up
-    /// on. A server may be gone that long and have it still.
+    /// From a server that doesn't answer. It may be gone that long and have
+    /// the task still.
     pub silence: Duration,
     /// The same with a server that answers, and says it has no such task.
     pub unknown: Duration,
@@ -63,7 +60,6 @@ pub(super) struct Patience {
 impl Default for Patience {
     fn default() -> Self {
         Self {
-            hand_over: Duration::from_secs(10),
             silence: Duration::from_secs(300),
             unknown: Duration::from_secs(30),
         }
@@ -146,10 +142,9 @@ pub(super) struct Job {
     pub call: String,
     started: Instant,
     pub message: Option<String>,
-    /// What the call that began it waits by. It stands still while the user
-    /// is asked something.
-    clock: Clock,
-    /// Has the turn that began it gone on without it?
+    /// Held while the user is asked something. Nothing is timed by it.
+    asking: Clock,
+    /// Did the turn that began it go on without it?
     background: bool,
     /// Tripped once nobody asks after it any more.
     stop: CancelToken,
@@ -171,19 +166,19 @@ impl Job {
     /// A task that runs, its call made at `started`, and what its follower
     /// needs to know of it.
     fn new(ticket: McpTaskTicket, started: Instant, agent: Option<&str>) -> (Self, Followed) {
-        let (stop, clock) = (CancelToken::new(), Clock::default());
+        let (stop, asking) = (CancelToken::new(), Clock::default());
         let followed = Followed {
             ticket: ticket.clone(),
             agent: agent.map(str::to_string),
             stop: stop.clone(),
-            clock: clock.clone(),
+            asking: asking.clone(),
         };
         let job = Self {
             call: ticket.call(),
             ticket,
             started,
             message: None,
-            clock,
+            asking,
             background: false,
             stop,
             end: None,
@@ -212,7 +207,7 @@ impl Job {
 
     /// Does it wait for the user to answer?
     pub fn is_asking(&self) -> bool {
-        self.clock.is_held()
+        self.asking.is_held()
     }
 
     fn over(&mut self, how: McpTaskOutcome, outcome: ToolOutcome) {
@@ -260,19 +255,6 @@ impl Jobs {
     }
 }
 
-/// How a wait for a task's end went.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Waited {
-    /// It is over.
-    Over,
-    /// It isn't, and the time is up.
-    Running,
-    /// It isn't, and the user wants the turn to go on.
-    Released,
-    /// The turn is.
-    Cancelled,
-}
-
 impl Tasks {
     fn lock(&self) -> MutexGuard<'_, Jobs> {
         self.jobs.lock().unwrap_or_else(PoisonError::into_inner)
@@ -281,6 +263,13 @@ impl Tasks {
     /// Look at the task this app calls `id`.
     pub fn look<T>(&self, id: &str, look: impl FnOnce(&mut Job) -> T) -> Option<T> {
         self.lock().find(id).map(look)
+    }
+
+    /// Have the task this app calls `id`, and keep it no longer.
+    fn take(&self, id: &str) -> Option<Job> {
+        let mut jobs = self.lock();
+        let at = jobs.list.iter().position(|job| job.ticket.id == id)?;
+        Some(jobs.list.remove(at))
     }
 
     /// Look at every task in the background, oldest first.
@@ -296,13 +285,14 @@ impl Tasks {
     /// Wait for a task to be over: for as long as `budget` lasts, as the
     /// caller's turn goes on, and as the user wants it to wait (`keys` has
     /// their Ctrl+B). What it says it is doing goes to the caller meanwhile.
+    /// Whether it was the user who ended the wait.
     pub fn wait(
         &self,
         id: &str,
         budget: Option<&Budget<'_>>,
         caller: &McpCaller<'_>,
         keys: Option<&BackgroundRegistry>,
-    ) -> Waited {
+    ) -> bool {
         let bell = Bell::new();
         let waker = bell.waker();
         let _changed = self.changed.arm(&waker);
@@ -312,7 +302,7 @@ impl Tasks {
         let mut shown = None;
         loop {
             let Some(message) = self.running(id) else {
-                return Waited::Over;
+                return false;
             };
             if let Some(message) = message.filter(|message| shown.as_ref() != Some(message)) {
                 if let Some(progress) = caller.progress {
@@ -321,13 +311,13 @@ impl Tasks {
                 shown = Some(message);
             }
             if caller.cancel.is_cancelled() {
-                return Waited::Cancelled;
+                return false;
             }
             if keys.is_some_and(BackgroundRegistry::take_background_request) {
-                return Waited::Released;
+                return true;
             }
             if budget.is_some_and(|budget| budget.left().is_zero()) {
-                return Waited::Running;
+                return false;
             }
             bell.wait(budget.and_then(Budget::runs_out_in));
         }
@@ -379,14 +369,16 @@ struct Followed {
     /// The subagent it runs for, by its type.
     agent: Option<String>,
     stop: CancelToken,
-    /// Held while the user is asked something ([`Job::clock`]).
-    clock: Clock,
+    /// Held while the user is asked something ([`Job::asking`]).
+    asking: Clock,
 }
 
 impl McpManager {
-    /// See a call through that `server` keeps as a task: what it comes to,
-    /// if that is known soon enough or has to be waited for, or the word
-    /// that it goes on without this turn.
+    /// See to a call that `server` keeps as a task. It has decided that the
+    /// work goes on in the background, so the turn goes on at once, and is
+    /// told of the end when it comes. A subagent has no later turn to be told
+    /// in, and a run with nobody there ends with its answer: their call waits.
+    /// So does one whose task is over already, for its result.
     pub(super) fn keep(
         &self,
         server: &str,
@@ -394,66 +386,66 @@ impl McpManager {
         task: McpTask,
         caller: &McpCaller<'_>,
     ) -> ToolOutcome {
-        let (id, clock) = self.take_on(server, tool, task, caller.agent);
-        // A subagent has no later turn to hear of it in, and a run with
-        // nobody there ends with its answer.
-        let leaves = caller.background.is_some() && caller.agent.is_none() && self.lock().attended;
-        let patience = if caller.left_one.is_some_and(Cell::get) {
-            Duration::ZERO
-        } else {
-            self.tasks.lock().patience.hand_over
-        };
-        let budget = leaves.then(|| Budget::new(patience, &clock, caller.cancel));
-        match self.tasks.wait(&id, budget.as_ref(), caller, None) {
-            Waited::Cancelled => {
-                self.drop_task(&id);
-                ToolOutcome::error(Unanswered::Cancelled.for_model(server, ""))
-            }
-            Waited::Running => {
-                if let Some(left_one) = caller.left_one {
-                    left_one.set(true);
-                }
-                self.settle_call(&id)
-            }
-            Waited::Over | Waited::Released => self.settle_call(&id),
+        let leaves = caller.background.is_some()
+            && caller.agent.is_none()
+            && self.lock().attended
+            && !task.over
+            && !caller.cancel.is_cancelled();
+        let (id, told) = self.take_on(server, tool, task, caller.agent, leaves);
+        if leaves {
+            return ToolOutcome::backgrounded(id, told);
         }
+        self.tasks.wait(&id, None, caller, None);
+        let Some(job) = self.tasks.take(&id) else {
+            return ToolOutcome::error("the task is gone");
+        };
+        if let Some(end) = job.end {
+            return end.outcome;
+        }
+        // The turn was stopped, and the task with it.
+        job.stop.cancel();
+        self.say_goodbye(&job.ticket);
+        ToolOutcome::error(Unanswered::Cancelled.for_model(server, ""))
     }
 
-    /// Start following a task: what this app calls it, and the clock its
-    /// call waits by.
+    /// Start following a task, in the background if the turn `leaves` it
+    /// there: what this app calls it, and what the model reads of it then.
     fn take_on(
         &self,
         server: &str,
         tool: &str,
         task: McpTask,
         agent: Option<&str>,
-    ) -> (String, Clock) {
+        leaves: bool,
+    ) -> (String, String) {
         let connection = self.connection(server).unwrap_or_default();
-        let (id, followed) = {
-            let mut jobs = self.tasks.lock();
-            let id = loop {
-                jobs.made += 1;
-                let id = crate::background::fresh_id('m', jobs.made);
-                if jobs.find(&id).is_none() {
-                    break id;
-                }
-            };
-            let ticket = McpTaskTicket {
-                id: id.clone(),
-                server: server.to_string(),
-                tool: tool.to_string(),
-                task: task.id,
-                connection,
-                started_at: unix_now(),
-            };
-            let (mut job, followed) = Job::new(ticket, Instant::now(), agent);
-            job.message = self.without_secrets(task.message);
-            jobs.list.push(job);
-            (id, followed)
+        let mut jobs = self.tasks.lock();
+        let id = loop {
+            jobs.made += 1;
+            let id = crate::background::fresh_id('m', jobs.made);
+            if jobs.find(&id).is_none() {
+                break id;
+            }
         };
-        let clock = followed.clock.clone();
+        let ticket = McpTaskTicket {
+            id: id.clone(),
+            server: server.to_string(),
+            tool: tool.to_string(),
+            task: task.id,
+            connection,
+            started_at: unix_now(),
+        };
+        let (mut job, followed) = Job::new(ticket, Instant::now(), agent);
+        job.message = self.without_secrets(task.message);
+        job.background = leaves;
+        if leaves {
+            self.notify(job.start());
+        }
+        let told = handed_over(&job);
+        jobs.list.push(job);
+        drop(jobs);
         self.have_followed(followed);
-        (id, clock)
+        (id, told)
     }
 
     fn have_followed(&self, followed: Followed) {
@@ -499,38 +491,6 @@ impl McpManager {
     fn has_moved(&self, ticket: &McpTaskTicket) -> bool {
         self.connection(&ticket.server)
             .is_some_and(|connection| connection != ticket.connection)
-    }
-
-    /// The call that began task `id` waits no longer: its result, or the
-    /// word that the task goes on in the background.
-    fn settle_call(&self, id: &str) -> ToolOutcome {
-        let mut jobs = self.tasks.lock();
-        let Some(at) = jobs.list.iter().position(|job| job.ticket.id == id) else {
-            return ToolOutcome::error("the task is gone");
-        };
-        if jobs.list[at].end.is_some() {
-            let end = jobs.list.remove(at).end;
-            return end.map_or_else(|| ToolOutcome::error("the task is gone"), |end| end.outcome);
-        }
-        let job = &mut jobs.list[at];
-        job.background = true;
-        self.notify(job.start());
-        ToolOutcome::backgrounded(id, handed_over(job))
-    }
-
-    /// The turn that waited for task `id` was stopped, and the task with it.
-    fn drop_task(&self, id: &str) {
-        let dropped = {
-            let mut jobs = self.tasks.lock();
-            let at = jobs.list.iter().position(|job| job.ticket.id == id);
-            at.map(|at| jobs.list.remove(at))
-        };
-        if let Some(job) = dropped {
-            job.stop.cancel();
-            if job.end.is_none() {
-                self.say_goodbye(&job.ticket);
-            }
-        }
     }
 
     /// Stop task `id`, and tell its server. Whether it was running.
@@ -838,8 +798,9 @@ fn handed_over(job: &Job) -> String {
         .unwrap_or_default();
     format!(
         "The {} MCP server runs this as a task, which goes on in the background: {}.{doing} You \
-         are notified with its result when it is over, so don't make the call again. \
-         {TASK_OUTPUT_TOOL} with `wait` waits for it; {TASK_KILL_TOOL} stops it.",
+         are notified with its result when it is over, so don't make the call again: go on with \
+         what doesn't need it, or end the turn. If you need the result to continue, \
+         {TASK_OUTPUT_TOOL} with `wait` waits for it. {TASK_KILL_TOOL} stops it.",
         job.ticket.server, job.ticket.id
     )
 }
@@ -930,7 +891,7 @@ impl<'a> Questions<'a> {
         let ticket = &self.of.ticket;
         let (server, tool) = (ticket.server.clone(), ticket.tool.clone());
         let (agent, replies) = (self.of.agent.clone(), Arc::clone(&self.replies));
-        let theirs = self.of.clock.hold();
+        let asking = self.of.asking.hold();
         std::thread::spawn(move || {
             let asker = Asker::new(agent.as_deref(), &tool, &closed);
             let answers = manager.put_all(&server, questions, &asker);
@@ -940,7 +901,7 @@ impl<'a> Questions<'a> {
                 replies.ready.extend(answers);
             }
             drop(replies);
-            drop(theirs);
+            drop(asking);
             closed.cancel();
             bell.ring();
         });
@@ -994,13 +955,12 @@ mod tests {
     use serde_json::{Map, Value, json};
 
     use super::super::fixture::{
-        Answer, JOB_CALL, Requests, board, completed, form, handed_over, job_call, job_state,
-        keeping, keeping_with, named, next_end, next_event, next_question, next_start, pin, run,
-        run_in_turn, seen, started, started_hearing, started_keeping, until, working,
+        Answer, JOB_CALL, Requests, board, completed, form, handed_over, handing, job_call,
+        job_state, keeping, keeping_with, named, next_end, next_event, next_question, next_start,
+        pin, run, run_in_turn, seen, started, started_hearing, started_keeping, until, working,
     };
     use super::super::{McpCaller, McpEvent};
     use super::*;
-    use crate::llm::tools::ToolCallRequest;
     use crate::mcp::McpServerEntry;
 
     // ===== a call that waits =====
@@ -1106,11 +1066,7 @@ mod tests {
         ] {
             let (entry, requests) = keeping_with(move |_, _| Answer::Error(code, "no luck"));
             let manager = started(entry);
-            manager.set_patience(Patience {
-                silence,
-                unknown,
-                ..Patience::default()
-            });
+            manager.set_patience(Patience { silence, unknown });
             let outcome = run(&manager, JOB_CALL, &CancelToken::new());
             assert!(!outcome.ok);
             for part in [expected, "unknown", "no luck"] {
@@ -1146,8 +1102,10 @@ mod tests {
 
     // ===== a call that goes on in the background =====
 
+    /// The server has decided that the work goes on without the call. The
+    /// turn doesn't wait to see how long it takes.
     #[test]
-    fn a_long_task_goes_on_in_the_background() {
+    fn a_task_goes_on_in_the_background_at_once() {
         let over = Arc::new(AtomicBool::new(false));
         let (entry, _) = {
             let over = Arc::clone(&over);
@@ -1155,23 +1113,33 @@ mod tests {
                 Answer::Result(if over.load(Ordering::Relaxed) {
                     completed("All done.")
                 } else {
-                    working("Half way")
+                    working("Queued")
                 })
             })
         };
         let (manager, mut events) = started_hearing(entry);
-        manager.set_patience(Patience {
-            hand_over: Duration::from_millis(400),
-            ..Patience::default()
-        });
-        let outcome = run_in_turn(&manager, &board(), &CancelToken::new());
+        let (board, cancel) = (board(), CancelToken::new());
+        // A call that is waited for shows what the server says, from the
+        // first word on.
+        let waited = std::cell::Cell::new(false);
+        let progress = |_: &str| waited.set(true);
+        let outcome = manager.call_tool(
+            &job_call(),
+            &McpCaller {
+                background: Some(&board),
+                progress: Some(&progress),
+                ..McpCaller::new(None, &cancel)
+            },
+        );
+        assert!(!waited.get(), "it was waited for");
         assert!(outcome.ok);
         let id = outcome.background.expect("it goes on in the background");
         assert!(id.starts_with('m') && id.len() == 9, "{id}");
         for part in [
             id.as_str(),
             "jobs",
-            "Half way",
+            "Queued",
+            "end the turn",
             TASK_OUTPUT_TOOL,
             TASK_KILL_TOOL,
         ] {
@@ -1182,7 +1150,7 @@ mod tests {
             (start.ticket.id.as_str(), start.call.as_str()),
             (id.as_str(), "jobs - echo")
         );
-        assert_eq!(start.message.as_deref(), Some("Half way"));
+        assert_eq!(start.message.as_deref(), Some("Queued"));
         over.store(true, Ordering::Relaxed);
         let (ended, end) = next_end(&mut events);
         assert_eq!(ended, id);
@@ -1193,50 +1161,42 @@ mod tests {
         manager.shutdown();
     }
 
-    /// An agent that begins five renders in one round is held up by the
-    /// first, and not by each of them.
+    /// A server may answer with a task that is over already. Nothing of it
+    /// goes on, so its result is the call's own.
     #[test]
-    fn once_one_call_of_a_round_is_left_the_next_is_not_waited_for() {
-        // How often a task is still under way when it is asked after.
-        let under_way = Arc::new(AtomicUsize::new(0));
-        let (entry, _) = {
-            let under_way = Arc::clone(&under_way);
-            keeping_with(move |_, _| {
-                let left = under_way.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |times| {
-                    times.checked_sub(1)
-                });
-                Answer::Result(match left {
-                    Ok(_) => working("Half way"),
-                    Err(_) => completed("All done."),
-                })
-            })
-        };
+    fn a_task_that_is_over_from_the_start_never_leaves_its_call() {
+        let (entry, _) = handing(job_state("completed", json!({})), |_, _| {
+            Answer::Result(completed("All done."))
+        });
+        let (manager, mut events) = started_hearing(entry);
+        let outcome = run_in_turn(&manager, &board(), &CancelToken::new());
+        assert_eq!(
+            (outcome.background, outcome.output.as_str()),
+            (None, "All done.")
+        );
+        manager.shutdown();
+        assert!(!std::iter::from_fn(|| events.try_recv().ok()).any(tells_of_a_task));
+    }
+
+    /// Stopped just as the server answers, the turn doesn't go on, and nor
+    /// does what it began.
+    #[test]
+    fn a_turn_that_was_stopped_leaves_no_task_behind() {
+        let (entry, requests) = keeping(vec![working("Half way")]);
         let manager = started(entry);
-        let (board, cancel, left_one) = (board(), CancelToken::new(), Cell::new(false));
-        let call = |hand_over| {
-            manager.set_patience(Patience {
-                hand_over,
-                ..Patience::default()
-            });
-            manager.call_tool(
-                &job_call(),
-                &McpCaller {
-                    background: Some(&board),
-                    left_one: Some(&left_one),
-                    ..McpCaller::new(None, &cancel)
-                },
-            )
+        let (board, cancel) = (board(), CancelToken::new());
+        cancel.cancel();
+        let caller = McpCaller {
+            background: Some(&board),
+            ..McpCaller::new(None, &cancel)
         };
-        let (none, plenty) = (Duration::ZERO, Duration::from_secs(60));
-        // One that ends in time leaves the others theirs.
-        assert_eq!(call(plenty).output, "All done.");
-        assert!(!left_one.get());
-        under_way.store(12, Ordering::Relaxed);
-        assert!(call(none).background.is_some());
-        assert!(left_one.get());
-        // Waited for, this one would bring its result.
-        let outcome = call(plenty);
-        assert!(outcome.background.is_some(), "{}", outcome.output);
+        let task = parse_task(&working("Queued")).expect("a task");
+        let outcome = manager.keep("jobs", "echo", task, &caller);
+        assert_eq!(
+            (outcome.ok, outcome.output.as_str()),
+            (false, "tool call cancelled")
+        );
+        until(|| !seen(&requests, "tasks/cancel").is_empty());
         manager.shutdown();
     }
 
@@ -1278,27 +1238,6 @@ mod tests {
         }
     }
 
-    /// Its end, when it comes before the turn would go on, is the call's own
-    /// result: nothing is told twice.
-    #[test]
-    fn a_short_task_never_leaves_its_call() {
-        let (entry, _) = keeping(vec![working("Half way"), completed("All done.")]);
-        let (manager, mut events) = started_hearing(entry);
-        let outcome = run_in_turn(&manager, &board(), &CancelToken::new());
-        assert_eq!(
-            (outcome.background, outcome.output.as_str()),
-            (None, "All done.")
-        );
-        manager.shutdown();
-        while let Ok(event) = events.try_recv() {
-            let told = matches!(
-                event,
-                McpEvent::TaskStarted(_) | McpEvent::TaskNews { .. } | McpEvent::TaskEnded { .. }
-            );
-            assert!(!told, "{event:?}");
-        }
-    }
-
     /// The cell of a call that is waited for says what the server does.
     #[test]
     fn a_waited_for_task_says_what_it_is_doing() {
@@ -1313,11 +1252,7 @@ mod tests {
         let progress = |message: &str| said.borrow_mut().push(message.to_string());
         let cancel = CancelToken::new();
         let outcome = manager.call_tool(
-            &ToolCallRequest {
-                id: "c1".to_string(),
-                name: JOB_CALL.to_string(),
-                arguments: "{}".to_string(),
-            },
+            &job_call(),
             &McpCaller {
                 progress: Some(&progress),
                 ..McpCaller::new(None, &cancel)
@@ -1355,16 +1290,11 @@ mod tests {
                     let mut said = said.lock().unwrap_or_else(PoisonError::into_inner);
                     said.push(message.to_string());
                 };
-                let call = ToolCallRequest {
-                    id: "c1".to_string(),
-                    name: JOB_CALL.to_string(),
-                    arguments: "{}".to_string(),
-                };
                 let caller = McpCaller {
                     progress: Some(&progress),
                     ..McpCaller::new(None, &cancel)
                 };
-                assert!(manager.call_tool(&call, &caller).ok);
+                assert!(manager.call_tool(&job_call(), &caller).ok);
             });
             until(|| words().last().is_some_and(|word| word == "Half way"));
             for _ in 0..3 {
@@ -1377,8 +1307,17 @@ mod tests {
         manager.shutdown();
     }
 
+    /// Is it word of a task in the background?
+    fn tells_of_a_task(event: McpEvent) -> bool {
+        matches!(
+            event,
+            McpEvent::TaskStarted(_) | McpEvent::TaskNews { .. } | McpEvent::TaskEnded { .. }
+        )
+    }
+
     /// Nobody comes back to a subagent, or to a run with nobody there, and
-    /// with no background there is nowhere to leave one.
+    /// with no background there is nowhere to leave one. The end is the
+    /// call's own result then, and told once.
     #[test]
     fn only_a_turn_with_someone_there_leaves_a_task_behind() {
         let board = board();
@@ -1388,21 +1327,13 @@ mod tests {
             (None, true, None),
         ] {
             let (entry, _) = keeping(vec![working("Half way"), completed("All done.")]);
-            let manager = started(entry);
-            manager.set_patience(Patience {
-                hand_over: Duration::ZERO,
-                ..Patience::default()
-            });
+            let (manager, mut events) = started_hearing(entry);
             if !attended {
                 manager.set_unattended();
             }
             let cancel = CancelToken::new();
             let outcome = manager.call_tool(
-                &ToolCallRequest {
-                    id: "c1".to_string(),
-                    name: JOB_CALL.to_string(),
-                    arguments: "{}".to_string(),
-                },
+                &job_call(),
                 &McpCaller {
                     background,
                     ..McpCaller::new(agent, &cancel)
@@ -1413,6 +1344,7 @@ mod tests {
                 (None, "All done.")
             );
             manager.shutdown();
+            assert!(!std::iter::from_fn(|| events.try_recv().ok()).any(tells_of_a_task));
         }
     }
 
@@ -1829,47 +1761,6 @@ mod tests {
             "asked again"
         );
         manager.shutdown();
-    }
-
-    /// The time the user takes over a question is theirs: the call that made
-    /// the server ask is still there when they are done, and has the rest of
-    /// its own then.
-    #[test]
-    fn a_call_waits_as_long_as_its_task_waits_for_the_user() {
-        // The second goes on without a word.
-        let goes_on = job_state("working", json!({}));
-        for (then, stays) in [(completed("All done."), true), (goes_on, false)] {
-            let told = AtomicBool::new(false);
-            let (entry, requests) = keeping_with(move |method, _| {
-                Answer::Result(if method == "tasks/update" {
-                    told.store(true, Ordering::Relaxed);
-                    json!({"resultType": "complete"})
-                } else if told.load(Ordering::Relaxed) {
-                    then.clone()
-                } else {
-                    let who = json!({"inputRequests": {"who": form("Who are you?")}});
-                    job_state("input_required", who)
-                })
-            });
-            let (manager, mut events) = started_hearing(entry);
-            manager.set_patience(Patience {
-                hand_over: Duration::from_millis(400),
-                ..Patience::default()
-            });
-            let calling = {
-                let manager = manager.clone();
-                std::thread::spawn(move || run_in_turn(&manager, &board(), &CancelToken::new()))
-            };
-            let question = next_question(&mut events);
-            // Asked after this often, it has long had its time.
-            let asked = seen(&requests, "tasks/get").len();
-            until(|| seen(&requests, "tasks/get").len() >= asked + 4);
-            assert!(!calling.is_finished(), "it went on without the user");
-            question.answer(named("Ada"));
-            let outcome = calling.join().unwrap();
-            assert_eq!(outcome.background.is_none(), stays, "{}", outcome.output);
-            manager.shutdown();
-        }
     }
 
     /// The server may have stopped waiting for the answer.

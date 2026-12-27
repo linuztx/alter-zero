@@ -1026,9 +1026,9 @@ release before replacing the running copy and its short name in place
     person said yes to that version of it, each file is held against the
     server's manifest, and while one is loaded a read from another server asks.
   - **Tasks** (`docs/extensions/mcp-tasks.md`): a call its server goes on with
-    is waited for ten seconds, then is a row of the ↓ manager's beside the
-    shells, its end a notice and a follow-up turn like theirs. Its record in the
-    rollout lets a resumed session ask after it again.
+    is a row of the ↓ manager's beside the shells at once, its end a notice and
+    a follow-up turn like theirs. Its record in the rollout lets a resumed
+    session ask after it again.
   - **Questions** (`docs/extensions/mcp-elicitation.md`): a server asks for an
     approval, a form's fields or a visit to a page through a modal, the ask
     modal's sibling. The answer goes to the server; the model and the transcript

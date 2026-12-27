@@ -17,7 +17,7 @@ use crate::llm::tools::{
 use crate::mcp::McpServerStatus;
 
 use super::super::waiting::{Budget, Clock};
-use super::tasks::{Job, McpTaskOutcome, Waited};
+use super::tasks::{Job, McpTaskOutcome};
 use super::{McpCaller, McpManager};
 
 /// The tool that says how a task stands.
@@ -226,7 +226,7 @@ impl McpManager {
         // said how long, and has other work.
         let clock = Clock::default();
         let budget = Budget::new(wait, &clock, caller.cancel);
-        let waited = self
+        let ended_by_user = self
             .tasks
             .wait(id, Some(&budget), caller, caller.background);
         // A cancelled call hands the model nothing, so the end stays owed.
@@ -234,7 +234,7 @@ impl McpManager {
         let report = self.tasks.look(id, |job| {
             let head = frame(job);
             let Some(end) = &mut job.end else {
-                return ToolOutcome::ok(running_report(job, waited == Waited::Released));
+                return ToolOutcome::ok(running_report(job, ended_by_user));
             };
             let mut outcome = end.outcome.clone();
             if reports {

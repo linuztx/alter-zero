@@ -1251,10 +1251,6 @@ impl ReplySource for LlmBackend {
             let conversation_images = imagegen
                 .is_some()
                 .then(super::imagegen::ConversationImages::default);
-            // Whether a call of the round has been left to the background as
-            // an MCP task: cleared as each round goes out, for the ones it
-            // asks for (docs/extensions/mcp-tasks.md).
-            let left_one = std::cell::Cell::new(false);
             let mut executor = RealToolExecutor::new()
                 .with_vision(vision)
                 .with_imagegen(imagegen)
@@ -1331,7 +1327,6 @@ impl ReplySource for LlmBackend {
                     if let Ok(mut previous) = wire_history.lock() {
                         previous.remember(msgs);
                     }
-                    left_one.set(false);
                     if let Some(images) = &conversation_images {
                         images.record(msgs);
                     }
@@ -1414,7 +1409,6 @@ impl ReplySource for LlmBackend {
                                         &super::mcp::McpCaller {
                                             skills: &skill_run.held(),
                                             background: background.as_ref(),
-                                            left_one: Some(&left_one),
                                             progress: Some(&live_row(on_output)),
                                             ..super::mcp::McpCaller::new(None, &cancel)
                                         },

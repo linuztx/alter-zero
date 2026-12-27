@@ -368,8 +368,7 @@ it.
 ## Long-running jobs
 
 Some servers can run a long job, such as a render or a report, while you go on
-working. If a call isn't finished after ten seconds, it moves to the background
-and the conversation goes on. Several started together move there together:
+working. The job goes to the background at once, and the conversation goes on:
 
 ```text
 ● Studio - render (MCP)(scene: "intro", quality: "4k")
@@ -378,13 +377,15 @@ and the conversation goes on. Several started together move there together:
 
 - The footer counts them (`· 1 MCP task`). **↓** lists them, **Enter** shows what
   the server says about one, and **x** stops it.
-- When a job is over, the agent gets its result and goes on by itself.
+- When a job is over, the agent gets its result and goes on by itself. If it
+  can't go on without the result, it waits for the job. **Ctrl+B** ends the wait,
+  and the job goes on.
 - A remote server goes on with a job when you quit. Resume the conversation, and
   Alter Zero asks after it again. A server that Alter Zero starts itself (one with
   a `command`) stops when you quit, and its jobs usually stop with it. When you
   resume, such a job `has an unknown outcome`, and the agent is told.
 - `/clear` and `/archive` stop the conversation's jobs.
-- An `az -p` run waits until its jobs are done.
+- An `az -p` run waits until its jobs are done, and so does a subagent.
 
 Whether a call becomes such a job is up to the server.
 

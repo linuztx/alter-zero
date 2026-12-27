@@ -18,7 +18,6 @@ use super::super::question::McpQuestion;
 use super::super::transport::fixture::{
     LONG, http_fixture, open_events, question, result_for, write_event, write_json, write_status,
 };
-use super::tasks::Patience;
 use super::tests::{http_entry, manager_with, wait_connected};
 use super::{McpCaller, McpEvent, McpManager, McpTaskEnd, McpTaskStart};
 use crate::llm::tools::{ToolCallRequest, ToolOutcome};
@@ -514,6 +513,16 @@ pub(crate) fn completed(text: &str) -> Value {
 pub(super) fn keeping_with(
     about: impl Fn(&str, &Value) -> Answer + Send + Sync + 'static,
 ) -> (McpServerEntry, Requests) {
+    handing(working("Queued"), about)
+}
+
+/// The same, whose task stands as `handle` says when the call is answered
+/// with it.
+pub(super) fn handing(
+    mut handle: Value,
+    about: impl Fn(&str, &Value) -> Answer + Send + Sync + 'static,
+) -> (McpServerEntry, Requests) {
+    handle["resultType"] = json!("task");
     let capabilities = json!({
         "tools": {},
         "extensions": {"io.modelcontextprotocol/tasks": {}}
@@ -523,11 +532,7 @@ pub(super) fn keeping_with(
         capabilities,
         Vec::new(),
         move |method, params| match method {
-            "tools/call" => {
-                let mut handle = working("Queued");
-                handle["resultType"] = json!("task");
-                Answer::Result(handle)
-            }
+            "tools/call" => Answer::Result(handle.clone()),
             _ => about(method, params),
         },
     )
@@ -548,15 +553,9 @@ pub(super) fn keeping(states: Vec<Value>) -> (McpServerEntry, Requests) {
 
 impl McpManager {
     /// A manager whose server, `jobs`, keeps each call to its tool as a task
-    /// that stands as `states` say, for the tests of what is built on one. A
-    /// turn that can leave a call behind does so at once.
+    /// that stands as `states` say, for the tests of what is built on one.
     pub(crate) fn keeping(states: Vec<Value>) -> Self {
-        let manager = started(keeping(states).0);
-        manager.set_patience(Patience {
-            hand_over: Duration::ZERO,
-            ..Patience::default()
-        });
-        manager
+        started(keeping(states).0)
     }
 }
 
@@ -593,13 +592,8 @@ pub(super) fn run_in_turn(
     )
 }
 
-/// Leave a call in the background at once, and say what it is called
-/// there.
+/// Leave a call in the background, and say what it is called there.
 pub(super) fn handed_over(manager: &McpManager, board: &BackgroundRegistry) -> String {
-    manager.set_patience(Patience {
-        hand_over: Duration::ZERO,
-        ..Patience::default()
-    });
     let outcome = run_in_turn(manager, board, &CancelToken::new());
     outcome.background.expect("it goes on in the background")
 }

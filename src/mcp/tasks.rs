@@ -29,7 +29,11 @@ const MAX_TASK_ID: usize = 1024;
 #[derive(Debug, Clone, PartialEq)]
 pub struct McpTask {
     pub id: String,
+    /// Where it stands. The handle of a task doesn't tell: it is `Working`
+    /// until it is asked after.
     pub state: McpTaskState,
+    /// Is it over, one way or another? Even its handle says that much.
+    pub over: bool,
     /// What the server says it is doing, or did.
     pub message: Option<String>,
     /// How long to wait before the next question.
@@ -50,20 +54,9 @@ pub enum McpTaskState {
     Cancelled(String),
 }
 
-impl McpTask {
-    /// Is it over, one way or another?
-    #[must_use]
-    pub const fn is_settled(&self) -> bool {
-        !matches!(
-            self.state,
-            McpTaskState::Working | McpTaskState::InputRequired(_)
-        )
-    }
-}
-
 /// Read a `tools/call` result as the handle of a task: `None` when it is any
-/// other result. What the server says of its state is not read, since a
-/// handle carries no result even when the job is already done.
+/// other result. A handle carries no result even when the job is already
+/// done, so all that is read of its state is whether it is over.
 ///
 /// # Errors
 /// A handle with no id to ask after.
@@ -113,9 +106,11 @@ pub fn parse_task(result: &Value) -> Result<McpTask, String> {
 }
 
 fn described(id: String, result: &Value, state: McpTaskState) -> McpTask {
+    let status = result.get("status").and_then(Value::as_str);
     McpTask {
         id,
         state,
+        over: matches!(status, Some("completed" | "failed" | "cancelled")),
         message: status_message(result),
         poll: result
             .get("pollIntervalMs")
@@ -197,10 +192,30 @@ mod tests {
         assert_eq!(task.state, McpTaskState::Working);
         assert_eq!(task.message.as_deref(), Some("Queued"));
         assert_eq!(task.poll, Duration::from_secs(5));
-        // Already done, and still nothing of the result in the handle.
-        result["status"] = json!("completed");
-        let done = created_task(&result).expect("a task").expect("a handle");
-        assert_eq!(done.state, McpTaskState::Working);
+        assert!(!task.over);
+    }
+
+    /// A server may have finished the task by the time it hands it out. The
+    /// handle has nothing of the result even then.
+    #[test]
+    fn a_handle_says_whether_its_task_is_over() {
+        for (status, over) in [
+            ("working", false),
+            ("input_required", false),
+            ("completed", true),
+            ("failed", true),
+            ("cancelled", true),
+            ("on hold", false),
+        ] {
+            let mut result = task(status, json!({}));
+            result["resultType"] = json!("task");
+            let task = created_task(&result).expect("a task").expect("a handle");
+            assert_eq!(
+                (task.over, task.state),
+                (over, McpTaskState::Working),
+                "{status}"
+            );
+        }
     }
 
     #[test]
@@ -258,7 +273,7 @@ mod tests {
         let read = parse_task(&task("working", json!({"statusMessage": " 3 of\n10 "})));
         let read = read.expect("a task");
         assert_eq!(read.message.as_deref(), Some("3 of 10"));
-        assert!(!read.is_settled());
+        assert!(!read.over);
         // An older server's leaves out what it never had.
         let bare = parse_task(&json!({"taskId": "t-1", "status": "working"})).expect("a task");
         assert_eq!((bare.state, bare.message), (McpTaskState::Working, None));
@@ -282,7 +297,7 @@ mod tests {
             .map(|request| request.key.as_str())
             .collect();
         assert_eq!(keys, ["name", "b"]);
-        assert!(!read.is_settled());
+        assert!(!read.over);
     }
 
     #[test]
@@ -292,7 +307,7 @@ mod tests {
             json!({"result": {"content": [{"type": "text", "text": "42"}]}}),
         ))
         .expect("a task");
-        assert!(done.is_settled());
+        assert!(done.over);
         let McpTaskState::Completed(outcome) = done.state else {
             panic!("done: {:?}", done.state);
         };
@@ -328,7 +343,7 @@ mod tests {
             ("cancelled", json!({}), "the server gave no reason"),
         ] {
             let read = parse_task(&task(status, more)).expect("a task");
-            assert!(read.is_settled());
+            assert!(read.over);
             match read.state {
                 McpTaskState::Failed(said) => assert_eq!((status, said.as_str()), ("failed", why)),
                 McpTaskState::Cancelled(said) => {

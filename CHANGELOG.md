@@ -27,10 +27,10 @@ release heading when a version is cut.
   [Point the agent at a server's resources](docs/guides/using-mcp-servers.md#point-the-agent-at-a-servers-resources)
 
 - **Long MCP jobs in the background.** A server can go on with a slow call, such
-  as a render or a report, while you go on with the conversation. After ten
-  seconds it moves to the list behind **↓**, which shows what the server says it
-  is doing and can stop it. The agent gets the result when it is done. A remote
-  server's job goes on when you quit, and its result comes once you resume.
+  as a render or a report, while you go on with the conversation. The job goes
+  straight to the list behind **↓**, which shows what the server says it is doing
+  and can stop it. The agent gets the result when it is done. A remote server's
+  job goes on when you quit, and its result comes once you resume.
   [Long-running jobs](docs/guides/using-mcp-servers.md#long-running-jobs)
 
 - **Answer an MCP server's questions.** A tool can ask for your approval, for a
