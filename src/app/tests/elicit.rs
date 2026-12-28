@@ -247,6 +247,76 @@ fn a_list_is_sent_as_it_was_suggested() {
 }
 
 #[test]
+fn an_empty_text_is_sent_once_it_is_confirmed() {
+    let mut app = asking(form(json!({"note": {"type": "string"}}), &["note"]));
+    assert_eq!(press(&mut app, KeyCode::Enter), Action::None);
+    let again = "This one is required — press Enter again to leave it empty";
+    assert_eq!(problem(&app), Some(again));
+    // Typing takes it back.
+    type_text(&mut app, "a");
+    press(&mut app, KeyCode::Backspace);
+    assert_eq!(press(&mut app, KeyCode::Enter), Action::None);
+    assert_eq!(problem(&app), Some(again));
+    assert_eq!(sent(press(&mut app, KeyCode::Enter)), json!({"note": ""}));
+}
+
+/// The Enter that confirms is the one right after it was asked for.
+#[test]
+fn an_empty_text_is_asked_for_again_after_going_elsewhere() {
+    let fields = json!({"note": {"type": "string"}, "tag": {"type": "string"}});
+    let mut app = asking(form(fields, &["note"]));
+    press(&mut app, KeyCode::Enter);
+    press(&mut app, KeyCode::Tab);
+    press(&mut app, KeyCode::BackTab);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.elicit().expect("open").tab, 0);
+    assert!(problem(&app).is_some());
+}
+
+#[test]
+fn an_empty_text_that_is_suggested_is_sent_as_it_is() {
+    let note = json!({"note": {"type": "string", "default": "", "maxLength": 0}});
+    let mut app = asking(form(note, &["note"]));
+    assert_eq!(sent(press(&mut app, KeyCode::Enter)), json!({"note": ""}));
+}
+
+#[test]
+fn an_empty_text_stays_one_until_it_is_typed_into() {
+    for typed in ["", "hi"] {
+        let fields = json!({"note": {"type": "string"}, "tag": {"type": "string"}});
+        let mut app = asking(form(fields, &["note"]));
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.elicit().expect("open").tab, 1);
+        // Back on its page, and on to the review: it needs no other Enter.
+        press(&mut app, KeyCode::BackTab);
+        type_text(&mut app, typed);
+        press(&mut app, KeyCode::BackTab);
+        assert!(app.elicit().expect("open").on_review());
+        assert_eq!(
+            sent(press(&mut app, KeyCode::Enter)),
+            json!({"note": typed})
+        );
+    }
+}
+
+/// The review leads to the field, where one more Enter is the answer.
+#[test]
+fn submitting_asks_for_an_empty_text_where_it_is() {
+    let fields = json!({"note": {"type": "string"}, "tag": {"type": "string"}});
+    let mut app = asking(form(fields, &["note"]));
+    press(&mut app, KeyCode::BackTab);
+    assert_eq!(press(&mut app, KeyCode::Enter), Action::None);
+    assert_eq!(app.elicit().expect("open").tab, 0);
+    assert!(problem(&app).is_some());
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(problem(&app), None);
+    press(&mut app, KeyCode::BackTab);
+    press(&mut app, KeyCode::BackTab);
+    assert_eq!(sent(press(&mut app, KeyCode::Enter)), json!({"note": ""}));
+}
+
+#[test]
 fn none_of_them_is_an_answer_where_the_server_takes_it() {
     for items in [json!({"enum": ["ui", "cli"]}), json!({"type": "string"})] {
         let extras = json!({"extras": {"type": "array", "items": items}});
@@ -331,7 +401,7 @@ fn any_number_of_options_are_ticked_and_confirmed() {
     ));
     let ticked = |app: &App| match &app.elicit().expect("open").answers[0] {
         ElicitDraft::Picked(picked) => picked.clone(),
-        ElicitDraft::Typed(text) => panic!("typed {text}"),
+        other => panic!("typed: {other:?}"),
     };
     assert_eq!(row(&app), ElicitRow::Option(0));
     assert_eq!(ticked(&app), BTreeSet::from([1]));

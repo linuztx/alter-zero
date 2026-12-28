@@ -96,10 +96,16 @@ review at the end:
   as another number: then the field says `Enter a number with fewer digits`.
 - **A default is already there**, to be changed or sent as it is. An answer a
   field can do without is `· optional`, and a pick of one offers `Leave empty`.
-- **Picking none is an answer where the server takes it.** A list that has to be
+- **Nothing is an answer where the server takes it.** A list that has to be
   there may still be empty unless its schema wants an item (`minItems`), and is
-  sent as `[]`. Its tab stays `☐`, and the review says `none` of it, so an empty
-  one isn't sent by mistake.
+  sent as `[]`. A text may be too, but one with nothing in it is mostly one that
+  wasn't typed yet: the first Enter says `This one is required — press Enter again
+  to leave it empty`, and the second sends `""`. One the server suggests empty
+  (`"default": ""`) is sent at once. The tab of such a field stays `☐`, and the
+  review says `(none)` of it, so nothing is sent empty by mistake.
+- **A default that is cleared is sent empty**, though the field may be left out: a
+  server falls back on its default where a field isn't there. A number or a single
+  pick has no empty value to send, and is left out.
 - **Nothing is sent before the review.** It lists every answer, warns when a
   required one is missing, and `Submit answers` goes to the field that needs
   one instead of sending the rest.

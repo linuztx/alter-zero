@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 
 use super::*;
 use crate::llm::mcp::McpQuestion;
-use crate::mcp::{ElicitAnswer, ElicitAsk, ElicitField, ElicitKind, ElicitUrl};
+use crate::mcp::{BLANK_AGAIN, ElicitAnswer, ElicitAsk, ElicitField, ElicitKind, ElicitUrl};
 
 /// What one row of a page is, for the keys and the renderer both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +42,8 @@ pub enum ElicitRow {
 pub enum ElicitDraft {
     /// Its text — but the one on screen, which is in [`App::input`].
     Typed(String),
+    /// A text with nothing in it, which the user said is meant.
+    Blank,
     /// The options picked, by their place.
     Picked(BTreeSet<usize>),
 }
@@ -64,6 +66,7 @@ impl ElicitDraft {
     pub fn value(&self, field: &ElicitField) -> Result<Option<Value>, String> {
         match self {
             Self::Typed(text) => field.typed(text),
+            Self::Blank => Ok(field.blank()),
             Self::Picked(picked) => field.picked(&picked.iter().copied().collect::<Vec<_>>()),
         }
     }
@@ -358,8 +361,14 @@ impl App {
         if let (Some(field), Some(draft)) = (prompt.field(), prompt.answers.get(prompt.tab))
             && let Err(problem) = draft.value(field)
         {
-            prompt.problem = Some(problem);
-            return Action::None;
+            // Said already, and confirmed all the same.
+            let is_meant = problem == BLANK_AGAIN && prompt.problem.as_ref() == Some(&problem);
+            if !is_meant {
+                prompt.problem = Some(problem);
+                return Action::None;
+            }
+            let tab = prompt.tab;
+            prompt.answers[tab] = ElicitDraft::Blank;
         }
         if prompt.pages() == 1 {
             return self.accept_elicit();
@@ -401,14 +410,17 @@ impl App {
         crate::paste::expand_pastes_consuming(&text, &mut self.pasted)
     }
 
-    /// Keep what is typed on this page in the answers, and on screen.
+    /// Keep what is typed on this page in the answers, and on screen. One
+    /// that is meant to be empty stays so until something is typed.
     fn keep_elicit_text(&mut self) {
-        let typed = match self.elicit.as_ref() {
-            Some(prompt) => matches!(prompt.answers.get(prompt.tab), Some(ElicitDraft::Typed(_))),
-            None => return,
-        };
-        if !typed {
-            return;
+        let draft = self
+            .elicit
+            .as_ref()
+            .and_then(|prompt| prompt.answers.get(prompt.tab));
+        match draft {
+            Some(ElicitDraft::Typed(_)) => {}
+            Some(ElicitDraft::Blank) if !self.input.text().is_empty() => {}
+            _ => return,
         }
         let cursor = self.input.cursor();
         let text = self.take_elicit_text();

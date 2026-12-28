@@ -226,13 +226,14 @@ fn the_review_says_when_an_answer_is_missing() {
     assert!(!shown.contains("●"), "nothing is answered: {shown}");
 }
 
-/// Sent all the same, an empty list is said to be one: its tab isn't ticked,
-/// and the review names it.
+/// Sent all the same, an empty answer is said to be one: its tab isn't
+/// ticked, and the review names it.
 #[test]
-fn the_review_says_which_lists_are_sent_empty() {
+fn the_review_says_which_answers_are_sent_empty() {
     let mut app = asking(&json!({
         "message": "Which of them?",
-        "requestedSchema": {"required": ["picks", "words"], "properties": {
+        "requestedSchema": {"required": ["picks", "words", "note"], "properties": {
+            "note": {"title": "Note", "type": "string", "default": ""},
             "picks": {"title": "Picks", "type": "array", "items": {"enum": ["ui", "cli"]}},
             "words": {"title": "Words", "type": "array", "items": {"type": "string"}},
         }},
@@ -240,11 +241,11 @@ fn the_review_says_which_lists_are_sent_empty() {
     press(&mut app, &[KeyCode::BackTab]);
     let shown = body(&app, 80);
     assert!(
-        shown.contains(" ←   ☐ Picks    ☐ Words    ✔ Submit   →"),
+        shown.contains(" ←   ☐ Note    ☐ Picks    ☐ Words    ✔ Submit   →"),
         "{shown}"
     );
     assert!(
-        shown.contains(" ● Picks\n   → none\n ● Words\n   → none\n"),
+        shown.contains(" ● Note\n   → (none)\n ● Picks\n   → (none)\n ● Words\n   → (none)\n"),
         "{shown}"
     );
     assert!(!shown.contains(ASK_WARNING), "{shown}");

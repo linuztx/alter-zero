@@ -51,6 +51,7 @@ pub use self::config::{
     parse_server_entry, record_disabled, record_server, remove_server, render_server,
     resolve_config,
 };
+pub(crate) use self::elicitation::BLANK_AGAIN;
 pub use self::elicitation::{
     ElicitAnswer, ElicitAsk, ElicitCount, ElicitField, ElicitFormat, ElicitKind, ElicitNumber,
     ElicitOption, ElicitSaid, ElicitText, ElicitUrl, Elicitation, answers_in,

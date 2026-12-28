@@ -551,6 +551,10 @@ fn index_of(options: &[ElicitOption], value: &Value) -> Option<usize> {
 /// What an answer that isn't there is told, where one has to be.
 const REQUIRED: &str = "This one is required";
 
+/// The same, where an empty text is one the server takes: another Enter says
+/// that it is meant.
+pub(crate) const BLANK_AGAIN: &str = "This one is required — press Enter again to leave it empty";
+
 impl ElicitField {
     /// What an empty typed field shows for it: a text that would do, or what
     /// one has to be. `None` where anything does.
@@ -642,19 +646,38 @@ impl ElicitField {
         }
     }
 
-    /// What a field that was given nothing sends: it is left out where it may
-    /// be, and otherwise an empty list where that is an answer.
-    fn nothing(&self) -> Result<Option<Value>, String> {
-        let least = match &self.kind {
+    /// What the field has with nothing in it, where its schema takes that: an
+    /// empty text or an empty list.
+    #[must_use]
+    pub fn blank(&self) -> Option<Value> {
+        match &self.kind {
+            ElicitKind::Text(rules) => rules.read("").ok(),
             ElicitKind::Choices { count, .. } | ElicitKind::List { count, .. } => {
-                count.min.unwrap_or(0)
+                (count.min.unwrap_or(0) == 0).then(|| json!([]))
             }
-            ElicitKind::Text(_) | ElicitKind::Number(_) | ElicitKind::Choice { .. } => 1,
+            ElicitKind::Number(_) | ElicitKind::Choice { .. } => None,
+        }
+    }
+
+    /// What a field that was given nothing sends. One the server can do
+    /// without is left out — unless it has a default, which the server would
+    /// fall back on and the user has cleared. A text that has to be there is
+    /// mostly one that wasn't typed yet, so an empty one has to be confirmed
+    /// ([`BLANK_AGAIN`]) where the server doesn't suggest it.
+    fn nothing(&self) -> Result<Option<Value>, String> {
+        let (has_default, wants_a_word) = match &self.kind {
+            ElicitKind::Text(rules) => {
+                let default = rules.default.as_deref();
+                (default.is_some(), default != Some(""))
+            }
+            ElicitKind::Choices { default, .. } => (!default.is_empty(), false),
+            ElicitKind::List { default, .. } => (!default.is_empty(), false),
+            ElicitKind::Number(_) | ElicitKind::Choice { .. } => (false, false),
         };
-        match least {
-            _ if !self.required => Ok(None),
-            0 => Ok(Some(json!([]))),
-            _ => Err(REQUIRED.to_string()),
+        match self.blank() {
+            None if self.required => Err(REQUIRED.to_string()),
+            Some(_) if self.required && wants_a_word => Err(BLANK_AGAIN.to_string()),
+            blank => Ok(blank.filter(|_| self.required || has_default)),
         }
     }
 }
@@ -1545,6 +1568,79 @@ mod tests {
                 Err("This one is required".to_string())
             );
         }
+    }
+
+    /// An empty text can be what the server takes, and is asked for once more:
+    /// mostly nothing was typed yet. Where the server suggests it, it is an
+    /// answer as any default is.
+    #[test]
+    fn a_required_text_may_be_an_empty_one() {
+        let again = "This one is required — press Enter again to leave it empty";
+        for (more, blank, typed) in [
+            (json!({}), Some(json!("")), Err(again.to_string())),
+            (
+                json!({"maxLength": 0}),
+                Some(json!("")),
+                Err(again.to_string()),
+            ),
+            (
+                json!({"pattern": "^[a-z]*$"}),
+                Some(json!("")),
+                Err(again.to_string()),
+            ),
+            (
+                json!({"default": "main"}),
+                Some(json!("")),
+                Err(again.to_string()),
+            ),
+            (
+                json!({"default": "", "maxLength": 0}),
+                Some(json!("")),
+                Ok(Some(json!(""))),
+            ),
+            (
+                json!({"pattern": "^[a-z]+$"}),
+                None,
+                Err(REQUIRED.to_string()),
+            ),
+            (
+                json!({"default": "", "minLength": 1}),
+                None,
+                Err(REQUIRED.to_string()),
+            ),
+            (json!({"format": "email"}), None, Err(REQUIRED.to_string())),
+        ] {
+            let mut schema = more.clone();
+            schema["type"] = json!("string");
+            assert_eq!(field(schema.clone()).blank(), blank, "{more}");
+            assert_eq!(field(schema).typed(" "), typed, "{more}");
+        }
+    }
+
+    /// A server falls back on its default where a field isn't there, so one
+    /// that was cleared is sent as empty as the user left it.
+    #[test]
+    fn a_default_that_was_cleared_stays_away() {
+        for (schema, expected) in [
+            (
+                json!({"type": "string", "default": "main"}),
+                Some(json!("")),
+            ),
+            (
+                json!({"type": "string", "default": "main", "minLength": 1}),
+                None,
+            ),
+            (json!({"type": "string"}), None),
+            (
+                json!({"type": "array", "items": {"type": "string"}, "default": ["a"]}),
+                Some(json!([])),
+            ),
+            (json!({"type": "integer", "default": 3}), None),
+        ] {
+            assert_eq!(optional(schema.clone()).typed(""), Ok(expected), "{schema}");
+        }
+        let picks = json!({"type": "array", "items": {"enum": ["a", "b"]}, "default": ["a"]});
+        assert_eq!(optional(picks).picked(&[]), Ok(Some(json!([]))));
     }
 
     /// Nothing is an answer to which of them, where the server takes it: the

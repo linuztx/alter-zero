@@ -4825,8 +4825,9 @@ pub(super) const ELICIT_ACCEPT_LABEL: &str = "Accept";
 pub(super) const ELICIT_DECLINE_LABEL: &str = "Decline";
 pub(super) const ELICIT_DECLINE_FORM_LABEL: &str = "Decline the request";
 pub(super) const ELICIT_EMPTY_LABEL: &str = "Leave empty";
-/// What the review says of a list that is sent with nothing in it.
-pub(super) const ELICIT_NONE: &str = "none";
+/// What the review says of an answer that is sent with nothing in it, unlike
+/// anything typed.
+pub(super) const ELICIT_NONE: &str = "(none)";
 pub(super) const ELICIT_VISITED_LABEL: &str = "I've finished there";
 
 /// The hints, each clause with the rank it gives way by on a narrow row

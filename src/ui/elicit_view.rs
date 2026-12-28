@@ -111,7 +111,7 @@ fn elicit_page(app: &App, prompt: &ElicitPrompt, width: u16, fit: Fit) -> AskBui
             .map(|(field, draft)| {
                 let answered = draft
                     .value(field)
-                    .is_ok_and(|value| value.is_some_and(|value| value != serde_json::json!([])));
+                    .is_ok_and(|value| value.is_some_and(|value| Some(value) != field.blank()));
                 (ellipsize(&field.title, ELICIT_CHIP_MAX), answered)
             })
             .collect();
@@ -352,7 +352,7 @@ fn answers_review(prompt: &ElicitPrompt, width: u16) -> Vec<Line<'static>> {
     review_rows(&answered, partial, width)
 }
 
-/// An answer as the user gave it, a list with nothing in it by name.
+/// An answer as the user gave it, one with nothing in it by name.
 fn shown_answer(field: &ElicitField, draft: &ElicitDraft) -> String {
     let answer = match (draft, &field.kind) {
         (
@@ -365,7 +365,7 @@ fn shown_answer(field: &ElicitField, draft: &ElicitDraft) -> String {
             .collect::<Vec<_>>()
             .join(", "),
         (ElicitDraft::Typed(text), _) => flat(text),
-        (ElicitDraft::Picked(_), _) => String::new(),
+        (ElicitDraft::Blank | ElicitDraft::Picked(_), _) => String::new(),
     };
     if answer.is_empty() {
         ELICIT_NONE.to_string()
