@@ -306,9 +306,9 @@ outlives the app, so what it takes to ask after it is written as it goes there:
 
 - `id` is what the app calls it and has told the model, and `task` what its server
   does.
-- `connection` is a fingerprint of how the server was reached. A server that has the
-  name but is another one is not asked, and an address may hold a key, so the
-  address itself is not written.
+- `connection` is a fingerprint of how the server was reached, the variables in its
+  address filled in. A server that has the name but is another one is not asked,
+  and an address may hold a key, so the address itself is not written.
 - `started_at` is when the call was made, in Unix seconds.
 
 **Its end is a `background_shell` line** with the same `id` and `mcp_task: true`,

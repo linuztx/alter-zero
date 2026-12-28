@@ -171,10 +171,12 @@ over the new one. What ends it is time:
 Its outcome is then *unknown*, and the model is told to look before it makes the
 call again: a deployment that nobody can say anything of may be out.
 
-A server's name in the config can come to lead to another server. A task is
-only ever asked after at the address or the command it was begun with
-(`McpTaskTicket::connection`, a fingerprint, since an address may hold a key).
-Under another one its outcome is unknown and nothing is sent.
+A server's name in the config can come to lead to another server, and so can the
+same lines of it: `https://${HOST}/mcp` is wherever `HOST` says on the day. A task
+is only ever asked after, or stopped, at the address or the command it was begun
+with, its variables filled in (`McpTaskTicket::connection`, a fingerprint, since an
+address may hold a key). Under another one its outcome is unknown and nothing is
+sent.
 
 ## Leaving and coming back
 

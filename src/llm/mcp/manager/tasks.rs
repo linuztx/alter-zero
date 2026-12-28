@@ -479,15 +479,16 @@ impl McpManager {
     }
 
     /// A server told from any other that goes by its name: how it is
-    /// reached, as a [`McpTaskTicket`] keeps it. `None` when there is none
-    /// by that name.
+    /// reached, as a [`McpTaskTicket`] keeps it. That is where its
+    /// declaration leads on this launch, since a variable in it may lead
+    /// elsewhere on another. `None` when none by that name can be reached.
     fn connection(&self, server: &str) -> Option<String> {
         let inner = self.lock();
         let state = inner
             .servers
             .iter()
             .find(|state| state.entry.name == server)?;
-        let target = state.entry.config.target();
+        let target = state.resolved.as_ref().ok()?.target();
         Some(crate::trust::fingerprint(target.as_bytes()))
     }
 
@@ -948,14 +949,17 @@ mod tests {
 
     use serde_json::{Map, Value, json};
 
+    use tokio::sync::mpsc::UnboundedReceiver;
+
     use super::super::fixture::{
         Answer, JOB_CALL, Requests, board, completed, form, handed_over, handing, job_call,
         job_state, keeping, keeping_with, named, next_end, next_event, next_question, next_start,
         pin, run, run_in_turn, seen, started, started_hearing, started_keeping, until, working,
     };
+    use super::super::tests::{http_entry, manager_with, wait_connected};
     use super::super::{McpCaller, McpEvent};
     use super::*;
-    use crate::mcp::McpServerEntry;
+    use crate::mcp::{McpServerEntry, McpServerStatus};
 
     // ===== a call that waits =====
 
@@ -1590,7 +1594,7 @@ mod tests {
             ..ticket.clone()
         };
         // The server is still to be reached as the conversation is taken up.
-        let (manager, mut events) = super::super::tests::manager_with(vec![entry]);
+        let (manager, mut events) = manager_with(vec![entry]);
         manager.follow_tasks(vec![aged.clone()]);
         let start = next_start(&mut events);
         assert_eq!(start.ticket, aged);
@@ -1647,27 +1651,61 @@ mod tests {
         manager.shutdown();
     }
 
+    /// A launch that has `declared`, whose address is a variable, lead to
+    /// the server of `entry`.
+    fn launched(
+        declared: &McpServerEntry,
+        entry: &McpServerEntry,
+    ) -> (McpManager, UnboundedReceiver<McpEvent>) {
+        let (manager, events) = manager_with(vec![declared.clone()]);
+        {
+            let mut inner = manager.lock();
+            let server = &mut inner.servers[0];
+            assert!(server.resolved.is_err(), "nothing sets it here");
+            server.resolved = Ok(entry.config.clone());
+            server.status = McpServerStatus::Pending;
+        }
+        manager.start_connections();
+        wait_connected(&manager, &declared.name);
+        (manager, events)
+    }
+
     /// What a server calls its task is nothing to another server, whatever
-    /// name it goes by here.
+    /// name it goes by here — and however alike the two are declared.
     #[test]
     fn a_task_is_no_other_servers() {
-        let (entry, _) = keeping(vec![working("Half way")]);
-        let ticket = left_behind(&entry);
-        let (other, requests) = keeping(vec![completed("Not yours")]);
-        let (manager, mut events) = started_hearing(other);
-        manager.follow_tasks(vec![ticket.clone()]);
-        let (ended, end) = next_end(&mut events);
-        assert_eq!(
-            (ended, end.how),
-            (ticket.id.clone(), McpTaskOutcome::Unknown)
-        );
-        assert!(end.text.contains("jobs MCP server"), "{}", end.text);
-        // Nor is it told to stop one.
-        manager.follow_tasks(vec![ticket.clone()]);
-        manager.stop_task(&ticket.id);
-        manager.shutdown();
-        for method in ["tasks/get", "tasks/cancel"] {
-            assert!(seen(&requests, method).is_empty(), "{method} was sent");
+        let declared = http_entry("jobs", "${ALTER_ZERO_TEST_NOT_SET}/mcp", None);
+        for alike in [false, true] {
+            let start = |entry: &McpServerEntry| {
+                if alike {
+                    launched(&declared, entry)
+                } else {
+                    started_hearing(entry.clone())
+                }
+            };
+            let (entry, _) = keeping(vec![working("Half way")]);
+            let (manager, mut events) = start(&entry);
+            handed_over(&manager, &board());
+            let ticket = next_start(&mut events).ticket;
+            manager.shutdown();
+
+            let (other, requests) = keeping(vec![completed("Not yours")]);
+            let (manager, mut events) = start(&other);
+            manager.follow_tasks(vec![ticket.clone()]);
+            let (ended, end) = next_end(&mut events);
+            assert_eq!(
+                (ended, end.how),
+                (ticket.id.clone(), McpTaskOutcome::Unknown),
+                "declared alike: {alike}"
+            );
+            assert!(end.text.contains("jobs MCP server"), "{}", end.text);
+            // Nor is it told to stop one.
+            manager.follow_tasks(vec![ticket.clone()]);
+            manager.stop_task(&ticket.id);
+            manager.shutdown();
+            for method in ["tasks/get", "tasks/cancel"] {
+                assert!(seen(&requests, method).is_empty(), "{method} was sent");
+            }
         }
     }
 
