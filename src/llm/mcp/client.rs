@@ -450,22 +450,29 @@ pub(super) fn list_tools(
 ) -> Result<(Vec<McpToolInfo>, Vec<ExcludedTool>), ConnectError> {
     // Tasks of the 2025-11-25 kind are a tool's own to ask for. Those of
     // today are the server's, so nothing a modern tool says of them counts.
-    let mut task_only = HashSet::new();
+    // What a tool says stays with it: a reading that starts over drops both.
     let tools = drain(
         transport,
         "tools/list",
         |page| {
-            if !transport.is_modern() {
-                task_only.extend(task_only_tools(page));
-            }
-            parse_tools_page(page)
+            let task_only = if transport.is_modern() {
+                Vec::new()
+            } else {
+                task_only_tools(page)
+            };
+            let (tools, next) = parse_tools_page(page);
+            let tools = tools.into_iter().map(|tool| {
+                let is_task_only = task_only.contains(&tool.name);
+                (tool, is_task_only)
+            });
+            (tools.collect(), next)
         },
-        |tool| &tool.name,
+        |(tool, _)| &tool.name,
         until,
         cancel,
     )?;
     let (tools, excluded, declarations) =
-        set_aside_unusable(tools, &task_only, transport.mirrors_param_headers());
+        set_aside_unusable(tools, transport.mirrors_param_headers());
     transport.set_param_headers(declarations);
     Ok((tools, excluded))
 }
@@ -619,13 +626,12 @@ fn drain<T>(
 
 /// Split a listing into the tools the model can be offered and the ones that
 /// can't be: those no repair makes usable ([`input_schema_problem`]) and those
-/// in `task_only` ([`task_only_tools`]). When the transport mirrors
+/// marked as [`task_only_tools`]. When the transport mirrors
 /// `x-mcp-header` parameters (`mirror`), each usable tool's declarations come
 /// with it, a tool whose annotations break the rules being one the client MUST
 /// refuse ([`param_headers`]).
 fn set_aside_unusable(
-    tools: Vec<McpToolInfo>,
-    task_only: &HashSet<String>,
+    tools: Vec<(McpToolInfo, bool)>,
     mirror: bool,
 ) -> (
     Vec<McpToolInfo>,
@@ -635,9 +641,8 @@ fn set_aside_unusable(
     let mut usable = Vec::with_capacity(tools.len());
     let mut excluded = Vec::new();
     let mut declarations = HashMap::new();
-    for tool in tools {
-        let problem = task_only
-            .contains(&tool.name)
+    for (tool, is_task_only) in tools {
+        let problem = is_task_only
             .then(|| TASK_ONLY_PROBLEM.to_string())
             .or_else(|| input_schema_problem(&tool.input_schema))
             .map(Err)
@@ -2410,6 +2415,27 @@ done
         assert_eq!(connection.excluded[0].name, "only");
         let reason = &connection.excluded[0].reason;
         assert!(reason.contains("2025-11-25"), "{reason}");
+    }
+
+    /// What a tool said before its list changed counts no more than the list:
+    /// it may have learnt to run plainly since.
+    #[test]
+    fn a_tool_is_set_aside_by_what_the_list_says_of_it_last() {
+        let probe =
+            r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"method not found"}}"#;
+        let init = r#"{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"old-tasks","version":"1"}}}"#;
+        let first = r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"render","inputSchema":{"type":"object"},"execution":{"taskSupport":"required"}}],"nextCursor":"2"}}"#;
+        let stale = r#"{"jsonrpc":"2.0","id":4,"error":{"code":-32602,"message":"stale cursor"}}"#;
+        let again = r#"{"jsonrpc":"2.0","id":5,"result":{"tools":[{"name":"render","inputSchema":{"type":"object"}},{"name":"only","inputSchema":{"type":"object"},"execution":{"taskSupport":"required"}}]}}"#;
+        let connection = connect_canned(&[probe, init, first, stale, again]);
+        let names: Vec<&str> = connection.tools.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["render"]);
+        let excluded: Vec<&str> = connection
+            .excluded
+            .iter()
+            .map(|t| t.name.as_str())
+            .collect();
+        assert_eq!(excluded, ["only"]);
     }
 
     /// A server of today's protocol decides call by call what becomes a task,
