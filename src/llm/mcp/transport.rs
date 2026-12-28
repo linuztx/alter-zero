@@ -290,15 +290,24 @@ impl Transport {
 /// Who hears what a server says without being asked — the manager, which
 /// reads a changed list again and puts a question to the user
 /// (`docs/extensions/mcp.md`). Called on whichever thread read it: it must
-/// return at once.
+/// return at once. A connection that ends lets go of its ear, and what its
+/// server asked is over with that.
 pub trait ServerEar: Send + Sync {
     /// One of the notifications this client acts on (`HEARD`), with its
     /// params.
     fn told(&self, method: &str, params: &Value);
 
     /// A legacy server's own request, one only the user can answer. `reply`
-    /// carries the answer whenever there is one.
-    fn asked(&self, asked: ServerRequest, reply: ServerReply);
+    /// carries the answer whenever there is one, and `during` is the request
+    /// of ours it was asked for, where it came on that one's stream.
+    fn asked(&self, asked: ServerRequest, during: Option<u64>, reply: ServerReply);
+
+    /// Our request `id` is over with no answer, given up on or lost. So is
+    /// what was asked for it, though the server may not know.
+    fn request_over(&self, id: u64);
+
+    /// The server has forgotten the session, and all it asked in it.
+    fn session_over(&self);
 
     /// The stream the server talks on was shut for a while: whatever it said
     /// in between was missed.
@@ -375,6 +384,14 @@ impl Ears {
             .clone()
     }
 
+    /// The connection is over: let go of its ear, and so of what its server
+    /// asked. That has to be said here. An open question holds the way back
+    /// to its server, and with it these, for as long as it is on screen.
+    fn close(&self) {
+        let ear = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        drop(ear);
+    }
+
     /// Hand `message` over when it is a notification — and say so, since
     /// nothing else reads one: kept for a request that isn't there, it would
     /// stay queued for good (`docs/performance/memory.md`, *Notifications
@@ -404,10 +421,28 @@ impl Ears {
         }
     }
 
+    fn request_over(&self, id: u64) {
+        if let Some(ear) = self.get() {
+            ear.request_over(id);
+        }
+    }
+
+    fn session_over(&self) {
+        if let Some(ear) = self.get() {
+            ear.session_over();
+        }
+    }
+
     /// See that a legacy server's request is answered through `send`: at
     /// once where no one has to think about it (a `ping`), by the ear
-    /// otherwise.
-    fn ask(&self, asked: ServerRequest, clock: &Clock, send: impl FnOnce(Value) + Send + 'static) {
+    /// otherwise. `during` is as [`ServerEar::asked`] has it.
+    fn ask(
+        &self,
+        asked: ServerRequest,
+        during: Option<u64>,
+        clock: &Clock,
+        send: impl FnOnce(Value) + Send + 'static,
+    ) {
         if let Some(answer) = server_request_answer(&asked) {
             send(answer);
             return;
@@ -419,7 +454,7 @@ impl Ears {
         };
         // With no ear yet the reply is dropped here, which answers it.
         if let Some(ear) = self.get() {
-            ear.asked(asked, reply);
+            ear.asked(asked, during, reply);
         }
     }
 }
@@ -434,6 +469,12 @@ struct Inbox {
 }
 
 impl Inbox {
+    /// The stream is over, and all that waited on it.
+    fn close(&self) {
+        self.answers.close();
+        self.ears.close();
+    }
+
     /// Hand one message to whoever it is for; anything that is none — a log
     /// line on the wrong stream — is ignored. `answer` takes the reply to a
     /// `legacy` server's own request: a modern client MUST NOT send any.
@@ -450,7 +491,9 @@ impl Inbox {
                 self.answers.bring(id, result.map_err(TransportError::Rpc));
             }
             Some(Incoming::OrphanError(error)) => self.answers.blame(TransportError::Rpc(error)),
-            Some(Incoming::Request(asked)) if legacy => self.ears.ask(asked, &self.clock, answer),
+            Some(Incoming::Request(asked)) if legacy => {
+                self.ears.ask(asked, None, &self.clock, answer);
+            }
             Some(Incoming::Request(_) | Incoming::Other) | None => {}
         }
     }

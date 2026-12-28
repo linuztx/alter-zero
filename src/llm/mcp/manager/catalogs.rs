@@ -253,9 +253,17 @@ struct Ear {
     secrets: SecretRegistry,
     server: String,
     generation: u64,
-    /// The server's questions the user hasn't answered, by the id it asked
-    /// each under.
-    questions: Mutex<Vec<(Value, WatchedQuestion)>>,
+    /// The server's questions the user hasn't answered.
+    questions: Mutex<Vec<Open>>,
+}
+
+/// A question of the server's, while it is open.
+struct Open {
+    /// The id it asked under.
+    id: Value,
+    /// The request of ours it asked for ([`ServerEar::asked`]).
+    during: Option<u64>,
+    question: WatchedQuestion,
 }
 
 impl Ear {
@@ -276,10 +284,24 @@ impl Ear {
         }
     }
 
-    fn questions(&self) -> std::sync::MutexGuard<'_, Vec<(Value, WatchedQuestion)>> {
+    fn questions(&self) -> std::sync::MutexGuard<'_, Vec<Open>> {
         self.questions
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The questions `which` picks are over. Each is taken back as `how` does
+    /// it, and whoever shows it told so.
+    fn end(&self, which: impl Fn(&Open) -> bool, how: impl Fn(&WatchedQuestion) -> bool) {
+        let over: Vec<Open> = self
+            .questions()
+            .extract_if(.., |open| which(open))
+            .collect();
+        for Open { question, .. } in over {
+            if how(&question) {
+                let _ = self.events.send(McpEvent::Withdrawn(question.id));
+            }
+        }
     }
 }
 
@@ -293,14 +315,7 @@ impl ServerEar for Ear {
             // It stopped waiting for the user.
             CANCELLED => {
                 let taken_back = params.get("requestId").unwrap_or(&Value::Null);
-                let mut questions = self.questions();
-                if let Some(at) = questions.iter().position(|(id, _)| id == taken_back) {
-                    let (_, question) = questions.remove(at);
-                    drop(questions);
-                    if question.withdraw() {
-                        let _ = self.events.send(McpEvent::Withdrawn(question.id));
-                    }
-                }
+                self.end(|open| open.id == *taken_back, WatchedQuestion::withdraw);
             }
             ELICITATION_COMPLETE => {
                 if let Some(page) = completed_elicitation(params) {
@@ -314,7 +329,7 @@ impl ServerEar for Ear {
         }
     }
 
-    fn asked(&self, asked: ServerRequest, reply: ServerReply) {
+    fn asked(&self, asked: ServerRequest, during: Option<u64>, reply: ServerReply) {
         let Some(manager) = self.manager() else {
             return; // which puts the question away
         };
@@ -325,15 +340,27 @@ impl ServerEar for Ear {
             Ok(elicitation) => {
                 let elicitation = manager.masked(elicitation);
                 let question = McpQuestion::from_server(&self.server, elicitation, reply);
-                {
-                    let mut questions = self.questions();
-                    questions.retain(|(_, question)| question.is_open());
-                    questions.push((asked.id, question.watch()));
-                }
+                let mut questions = self.questions();
+                questions.retain(|open| open.question.is_open());
+                questions.push(Open {
+                    id: asked.id,
+                    during,
+                    question: question.watch(),
+                });
+                // Before anyone can end it: the word that it is over must not
+                // come ahead of the question.
                 manager.notify(McpEvent::Question(question));
             }
             Err(why) => reply.give(Err(unaskable(why))),
         }
+    }
+
+    fn request_over(&self, id: u64) {
+        self.end(|open| open.during == Some(id), WatchedQuestion::put_away);
+    }
+
+    fn session_over(&self) {
+        self.end(|_| true, WatchedQuestion::withdraw);
     }
 
     fn missed(&self) {
@@ -349,11 +376,7 @@ impl ServerEar for Ear {
 impl Drop for Ear {
     /// The connection is gone, and with it whoever asked.
     fn drop(&mut self) {
-        for (_, question) in self.questions().drain(..) {
-            if question.withdraw() {
-                let _ = self.events.send(McpEvent::Withdrawn(question.id));
-            }
-        }
+        self.end(|_| true, WatchedQuestion::withdraw);
     }
 }
 
@@ -375,6 +398,7 @@ mod tests {
     use std::time::Duration;
 
     use serde_json::json;
+    use tokio::sync::mpsc::UnboundedReceiver;
 
     use super::super::fixture::{
         Answer, next_event, next_question, pin, run, seen, spawn_asking_server, spawn_server,
@@ -383,6 +407,8 @@ mod tests {
     use super::super::tests::{http_entry, manager_with};
     use super::*;
     use crate::mcp::{ElicitAnswer, McpServerSnapshot};
+    #[cfg(unix)]
+    use crate::mcp::{McpScope, McpServerConfig, McpServerEntry};
 
     fn resources(uris: &[&str]) -> Value {
         let resources: Vec<Value> = uris
@@ -761,6 +787,58 @@ mod tests {
         manager.shutdown();
     }
 
+    /// A legacy server with one tool, which asks the user something in the
+    /// middle of its call and exits.
+    #[cfg(unix)]
+    fn asks_and_exits(name: &str) -> McpServerEntry {
+        let script = r#"while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"server/discover"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"method not found"}}\n' "$id" ;;
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"asks","version":"1"}}}\n' "$id" ;;
+    *'"method":"tools/list"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"echo","inputSchema":{"type":"object"}}]}}\n' "$id" ;;
+    *'"method":"tools/call"'*)
+      printf '%s\n' '{"jsonrpc":"2.0","id":"q1","method":"elicitation/create","params":{"message":"Sure?"}}'
+      exit 3 ;;
+  esac
+done"#;
+        McpServerEntry {
+            name: name.to_string(),
+            config: McpServerConfig::Stdio {
+                command: "sh".to_string(),
+                args: vec!["-c".to_string(), script.to_string()],
+                env: Default::default(),
+                cwd: None,
+            },
+            scope: McpScope::User,
+            config_path: "~/.alter-zero/mcp.json".to_string(),
+            literal: false,
+        }
+    }
+
+    /// So it is when the server is gone: the question would stay in front of
+    /// all else for good.
+    #[cfg(unix)]
+    #[test]
+    fn a_question_of_a_server_that_exits_is_withdrawn() {
+        let (manager, mut events) = started_hearing(asks_and_exits("old"));
+        let calling = {
+            let manager = manager.clone();
+            std::thread::spawn(move || run(&manager, "mcp__old__echo", &CancelToken::new()))
+        };
+        let question = next_question(&mut events);
+        let withdrawn = next_event(&mut events, |event| match event {
+            McpEvent::Withdrawn(id) => Some(id),
+            _ => None,
+        });
+        assert_eq!(withdrawn, question.id);
+        assert!(!calling.join().unwrap().ok, "it had no answer to give");
+        manager.shutdown();
+    }
+
     /// With nobody to ask, the question is put away at once, and the call
     /// goes on with that.
     #[test]
@@ -817,24 +895,68 @@ mod tests {
         }
     }
 
-    /// Whoever asked is gone with the connection, and is told nothing.
+    /// What `ear` is asked, for the request `during`: whether the user is
+    /// sure. The question as it comes to them, and what goes back for it.
+    fn asks_if_sure(
+        ear: &Arc<dyn ServerEar>,
+        during: Option<u64>,
+        events: &mut UnboundedReceiver<McpEvent>,
+    ) -> (McpQuestion, std::sync::mpsc::Receiver<Value>) {
+        let (reply, answers) = ServerReply::overheard();
+        let sure = json!({"message": "Sure?", "requestedSchema": {"type": "object"}});
+        ear.asked(asked(sure), during, reply);
+        (next_question(events), answers)
+    }
+
+    /// The next of `events`, which is that a question is over.
+    fn withdrawn(events: &mut UnboundedReceiver<McpEvent>) -> u64 {
+        match events.try_recv() {
+            Ok(McpEvent::Withdrawn(id)) => id,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Whoever asked is gone with the connection, and is told nothing. So is
+    /// one that has forgotten the session: an answer would reach a server
+    /// that never asked.
     #[test]
-    fn a_connection_that_is_gone_takes_its_questions_with_it() {
+    fn a_connection_or_a_session_that_is_over_takes_its_questions_with_it() {
+        for session in [false, true] {
+            let (manager, mut events) =
+                manager_with(vec![http_entry("old", "http://127.0.0.1:1/mcp", None)]);
+            let ear = manager.ear("old", 1);
+            let asked = [None, Some(7)].map(|during| asks_if_sure(&ear, during, &mut events));
+            if session {
+                ear.session_over();
+            } else {
+                drop(ear);
+            }
+            for (question, answers) in asked {
+                assert_eq!(withdrawn(&mut events), question.id);
+                question.answer(ElicitAnswer::Decline);
+                assert!(answers.try_recv().is_err(), "an answer nobody waits for");
+            }
+        }
+    }
+
+    /// A question goes with the request it was asked for. Its server may be
+    /// waiting still, and is told it was put away.
+    #[test]
+    fn a_request_that_is_over_takes_its_questions_with_it() {
         let (manager, mut events) =
             manager_with(vec![http_entry("old", "http://127.0.0.1:1/mcp", None)]);
         let ear = manager.ear("old", 1);
-        let (reply, answers) = ServerReply::overheard();
-        let sure = json!({"message": "Sure?", "requestedSchema": {"type": "object"}});
-        ear.asked(asked(sure), reply);
-        let question = next_question(&mut events);
-        drop(ear);
-        let withdrawn = next_event(&mut events, |event| match event {
-            McpEvent::Withdrawn(id) => Some(id),
-            _ => None,
-        });
-        assert_eq!(withdrawn, question.id);
-        question.answer(ElicitAnswer::Decline);
-        assert!(answers.try_recv().is_err(), "an answer nobody waits for");
+        let [(over, told), others @ ..] =
+            [Some(7), Some(8), None].map(|during| asks_if_sure(&ear, during, &mut events));
+        ear.request_over(7);
+        assert_eq!(withdrawn(&mut events), over.id);
+        assert_eq!(told.try_recv().expect("told")["result"]["action"], "cancel");
+        assert!(events.try_recv().is_err(), "the others are none of its");
+        for (question, answers) in others {
+            question.answer(ElicitAnswer::Decline);
+            let answer = answers.try_recv().expect("answered");
+            assert_eq!(answer["result"]["action"], "decline");
+        }
     }
 
     /// A question this app can't show is an error of the server's, and the
@@ -845,7 +967,7 @@ mod tests {
             manager_with(vec![http_entry("old", "http://127.0.0.1:1/mcp", None)]);
         let (reply, answers) = ServerReply::overheard();
         let odd = json!({"mode": "hologram", "message": "Look"});
-        manager.ear("old", 1).asked(asked(odd), reply);
+        manager.ear("old", 1).asked(asked(odd), None, reply);
         let answer = answers.try_recv().expect("an answer at once");
         assert_eq!(answer["id"], "q1");
         assert_eq!(answer["error"]["code"], -32602);

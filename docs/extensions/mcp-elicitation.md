@@ -208,11 +208,26 @@ a resource can ask as well as a tool (`McpManager::converse`,
 `elicitation/create` over the connection while the call is open, and waits. The
 reply goes back when the user answers (`Ear::asked`, `catalogs.rs`). Which call
 made it ask, the protocol doesn't say, so the title doesn't either and no cell
-carries a note. A question the server takes back (`notifications/cancelled`; the
-older SDKs give up after a minute) leaves the screen with `docs no longer needs
-an answer to “Which branch?”`, and so does one whose connection is gone. Another
-way of asking there is an *error*, `-32042`, that names pages to visit first: they
-are asked for, and the call is made once more.
+carries a note. Such a question can outlive whoever asked it, in front of all
+that comes after it. So it leaves the screen, with `docs no longer needs an
+answer to “Which branch?”`, as soon as nobody waits for the answer:
+
+- **The server takes it back** (`notifications/cancelled`; the older SDKs give up
+  after a minute).
+- **The connection ends.** The server exited, its stream broke, or the app let go
+  of it. The transport lets go of its ear there and then (`Ears::close`): a
+  question on screen holds the way back to its server, so waiting for the last
+  hold on the connection to go would wait for the user.
+- **Its call ends without an answer**, over streamable HTTP, where a question
+  comes on the stream of the call it is for. That stream broke, or the call was
+  given up. The server may be waiting still, so it is told that the question was
+  put away.
+- **The server has forgotten the session**, over streamable HTTP: it restarted, or
+  tired of it, and answers with a 404. A reply would go to the session opened in
+  its place, where nobody asked.
+
+Another way of asking there is an *error*, `-32042`, that names pages to visit
+first: they are asked for, and the call is made once more.
 
 **The clock stands still** while the user is asked. The time they take isn't the
 server's, so no call times out over it.

@@ -89,7 +89,9 @@ struct NoEar;
 
 impl ServerEar for NoEar {
     fn told(&self, _method: &str, _params: &serde_json::Value) {}
-    fn asked(&self, _asked: ServerRequest, _reply: ServerReply) {}
+    fn asked(&self, _asked: ServerRequest, _during: Option<u64>, _reply: ServerReply) {}
+    fn request_over(&self, _id: u64) {}
+    fn session_over(&self) {}
     fn missed(&self) {}
 }
 

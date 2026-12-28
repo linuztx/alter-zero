@@ -221,6 +221,23 @@ impl Unheard {
     }
 }
 
+/// A request whose answer is read off its response stream. What the server
+/// asks there it asks for this request, which is over if none comes, however
+/// it was given up.
+struct Awaited<'w> {
+    ears: &'w Ears,
+    id: u64,
+    answered: bool,
+}
+
+impl Drop for Awaited<'_> {
+    fn drop(&mut self) {
+        if !self.answered {
+            self.ears.request_over(self.id);
+        }
+    }
+}
+
 /// What became of one message.
 enum Outcome {
     /// The request's own answer.
@@ -579,6 +596,12 @@ impl HttpTransport {
     }
 }
 
+impl Drop for HttpTransport {
+    fn drop(&mut self) {
+        self.wire.ears.close();
+    }
+}
+
 impl Wire {
     fn terms(&self) -> MutexGuard<'_, Terms> {
         lock(&self.terms)
@@ -586,6 +609,14 @@ impl Wire {
 
     fn next_id(&self) -> u64 {
         self.last_id.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    /// The server has forgotten `session`, and what it asked in it. What it
+    /// asks in the one another request may have opened since stands.
+    fn forget(&self, session: &str) {
+        if self.terms().session.as_deref() == Some(session) {
+            self.ears.session_over();
+        }
     }
 
     /// Send a message nobody waits for: the answer to a legacy server's
@@ -638,6 +669,7 @@ impl Wire {
             && !message.opens
             && let Some(session) = terms.session
         {
+            self.forget(&session);
             return Outcome::SessionExpired(session);
         }
         if !status.is_success() {
@@ -689,11 +721,17 @@ impl Wire {
         id: u64,
         legacy: bool,
     ) -> Outcome {
+        let mut awaited = Awaited {
+            ears: &self.ears,
+            id,
+            answered: false,
+        };
         let mut rest = Resumption::default();
         loop {
             let given = Instant::now();
             let mut events = Events::of(response);
             if let Some(outcome) = self.read_stream(&mut events, id, legacy).await {
+                awaited.answered = matches!(outcome, Outcome::Answered(_));
                 return outcome;
             }
             if !legacy {
@@ -709,7 +747,9 @@ impl Wire {
                 match self.open_stream(None, Some(place)).await {
                     Opening::Open(response) => break response,
                     Opening::Failed => rest.failures += 1,
-                    Opening::Never | Opening::Refused => return Outcome::StreamBroken,
+                    Opening::Never | Opening::Refused | Opening::Forgotten(_) => {
+                        return Outcome::StreamBroken;
+                    }
                 }
             };
         }
@@ -731,7 +771,7 @@ impl Wire {
                     return Some(Outcome::Failed(TransportError::Failed(e)));
                 }
             };
-            match self.hear(data, legacy) {
+            match self.hear(data, legacy, Some(id)) {
                 Some(Incoming::Response { id: got, result }) if got == id => {
                     return Some(Outcome::Answered(result));
                 }
@@ -743,8 +783,14 @@ impl Wire {
 
     /// See to what a server says besides an answer, which is handed back. A
     /// legacy server's own request mid-stream — a `ping`, a question —
-    /// waits for its answer before the result comes.
-    fn hear(self: &Arc<Self>, message: String, legacy: bool) -> Option<Incoming> {
+    /// waits for its answer before the result comes. `during` is the request
+    /// of ours whose stream it is, if it is one's.
+    fn hear(
+        self: &Arc<Self>,
+        message: String,
+        legacy: bool,
+        during: Option<u64>,
+    ) -> Option<Incoming> {
         if self.ears.tell(&message) {
             return None;
         }
@@ -755,8 +801,9 @@ impl Wire {
             Some(Incoming::Request(asked)) => {
                 if legacy {
                     let wire = Arc::clone(self);
-                    self.ears
-                        .ask(asked, &self.clock, move |answer| wire.send_off(&answer));
+                    self.ears.ask(asked, during, &self.clock, move |answer| {
+                        wire.send_off(&answer)
+                    });
                 }
                 None
             }
@@ -808,6 +855,15 @@ impl Wire {
                     failures = LISTEN_MAX_FAILURES;
                     unheard.away(Instant::now());
                 }
+                Opening::Forgotten(session) => {
+                    // A server that never gave a stream may answer so for
+                    // having none.
+                    if heard {
+                        self.forget(&session);
+                    }
+                    failures = LISTEN_MAX_FAILURES;
+                    unheard.away(Instant::now());
+                }
                 Opening::Failed => {
                     failures += 1;
                     unheard.away(Instant::now());
@@ -848,7 +904,7 @@ impl Wire {
                 },
             };
             let Ok(event) = event else { return };
-            self.hear(event.data, legacy);
+            self.hear(event.data, legacy, None);
         }
     }
 
@@ -875,11 +931,11 @@ impl Wire {
         let Ok(response) = terms.sign(req, false).send().await else {
             return Opening::Failed;
         };
-        match response.status().as_u16() {
-            200..=299 if net::is_event_stream(&response) => Opening::Open(response),
-            401 => Opening::Refused,
-            404 if terms.session.is_some() => Opening::Refused,
-            status if says_try_again(status) => Opening::Failed,
+        match (response.status().as_u16(), terms.session) {
+            (200..=299, _) if net::is_event_stream(&response) => Opening::Open(response),
+            (401, _) => Opening::Refused,
+            (404, Some(session)) => Opening::Forgotten(session),
+            (status, _) if says_try_again(status) => Opening::Failed,
             _ => Opening::Never,
         }
     }
@@ -890,8 +946,10 @@ enum Opening {
     Open(reqwest::Response),
     /// The server offers none, or won't let us have one.
     Never,
-    /// Not with this token, or this session.
+    /// Not with this token.
     Refused,
+    /// Not in this session, which the server no longer knows.
+    Forgotten(String),
     /// Anything else — a network failure, a 5xx.
     Failed,
 }

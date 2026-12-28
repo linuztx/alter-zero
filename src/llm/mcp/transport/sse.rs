@@ -40,7 +40,7 @@ struct Ends(Arc<Session>);
 impl Drop for Ends {
     fn drop(&mut self) {
         self.0.alive.store(false, Ordering::Relaxed);
-        self.0.inbox.answers.close();
+        self.0.inbox.close();
     }
 }
 

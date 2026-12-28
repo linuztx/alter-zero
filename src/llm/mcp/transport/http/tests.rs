@@ -6,8 +6,8 @@ use std::sync::mpsc;
 use serde_json::json;
 
 use super::super::fixture::{
-    Heard, LONG, ear, http_fixture, next_question, open_events, question, result_for, wait_closed,
-    write_event, write_events, write_json, write_status,
+    Heard, LONG, ear, http_fixture, let_go, next_question, open_events, question, result_for,
+    wait_closed, write_event, write_events, write_json, write_status,
 };
 use super::super::{MAX_MESSAGE_BYTES, Transport};
 use super::*;
@@ -613,24 +613,178 @@ fn a_legacy_servers_own_stream_is_heard() {
     assert_eq!(next_question(&hears).0.id, json!("q1"));
 }
 
-/// A server that offers no stream is asked for it once.
+/// A connection let go of takes what its server asked with it, though
+/// whoever shows the question holds the way back to the server.
 #[test]
-fn a_server_with_no_stream_is_not_asked_again() {
-    let (asked, asks) = mpsc::channel();
-    let url = http_fixture(move |seen, stream| {
+fn a_connection_let_go_of_takes_its_question_with_it() {
+    let url = http_fixture(|_, stream| {
+        open_events(stream);
+        write_event(stream, &question("q1"));
+        wait_closed(stream);
+    });
+    let t = in_session(url);
+    let (ear, hears) = ear();
+    t.listen(ear, None);
+    let (_, _reply) = next_question(&hears);
+    drop(t);
+    assert!(let_go(&hears));
+}
+
+/// What was asked for a call is over with it when no answer came: its
+/// stream broke, or the call was given up on. An answer leaves it be, since
+/// its server is still there for it.
+#[test]
+fn a_question_is_over_with_a_call_that_got_no_answer() {
+    let url = http_fixture(|seen, stream| {
         if seen.method == "GET" {
-            let _ = asked.send(());
-            write_status(stream, "405 Method Not Allowed");
-        } else {
-            write_json(stream, "200 OK", "", &result_for(seen, json!({})));
+            return write_status(stream, "405 Method Not Allowed");
+        }
+        open_events(stream);
+        write_event(stream, &question("q1"));
+        match seen.body["params"]["then"].as_str() {
+            Some("answer") => write_event(stream, &result_for(seen, json!({}))),
+            Some("wait") => _ = wait_closed(stream),
+            _ => {}
         }
     });
-    let t = legacy_http(url);
-    let (ear, _hears) = ear();
+    let t = in_session(url);
+    let (ear, hears) = ear();
     t.listen(ear, None);
-    asks.recv_timeout(LONG).expect("asked");
-    call(&t, "tools/list", json!({})).expect("answered");
-    assert!(asks.recv_timeout(Duration::from_millis(100)).is_err());
+    let next = || hears.recv_timeout(LONG).expect("heard");
+    let cancel = CancelToken::new();
+    for (id, then, answer) in [
+        (1, "answer", Ok(json!({}))),
+        (2, "break", Err(lost())),
+        (3, "wait", Err(TransportError::Cancelled)),
+    ] {
+        std::thread::scope(|scope| {
+            let call =
+                scope.spawn(|| t.request("tools/call", json!({"then": then}), LONG, &cancel));
+            let Heard::Asked(_, during, _reply) = next() else {
+                panic!("{then}: not asked");
+            };
+            assert_eq!(during, Some(id), "{then}");
+            if then == "wait" {
+                cancel.cancel();
+            }
+            assert_eq!(call.join().expect("no panic"), answer, "{then}");
+            if answer.is_err() {
+                assert!(
+                    matches!(next(), Heard::RequestOver(over) if over == id),
+                    "{then}"
+                );
+            }
+            assert!(hears.try_recv().is_err(), "{then}");
+        });
+    }
+}
+
+/// A session the server has forgotten takes what it asked with it, whether a
+/// request finds out or the stream it talked on.
+#[test]
+fn what_a_forgotten_session_asked_is_over() {
+    for stream_finds_out in [true, false] {
+        let streams = AtomicUsize::new(0);
+        let url = http_fixture(move |seen, stream| match seen.rpc_method() {
+            "initialize" => {
+                let extra = "Mcp-Session-Id: s2\r\n";
+                write_json(stream, "200 OK", extra, &result_for(seen, json!({})));
+            }
+            "notifications/initialized" => write_status(stream, "202 Accepted"),
+            "" if seen.method == "GET" && streams.fetch_add(1, Ordering::SeqCst) == 0 => {
+                open_events(stream);
+                write_event(stream, &question("q1"));
+                if !stream_finds_out {
+                    wait_closed(stream);
+                }
+            }
+            _ if seen.header("mcp-session-id") == Some("s2") => {
+                write_json(stream, "200 OK", "", &result_for(seen, json!({})));
+            }
+            _ => write_status(stream, "404 Not Found"),
+        });
+        let t = in_session(url);
+        let (ear, hears) = ear();
+        t.listen(ear, None);
+        let (_, _reply) = next_question(&hears);
+        if !stream_finds_out {
+            assert_eq!(call(&t, "tools/call", json!({})), Ok(json!({})));
+        }
+        assert!(
+            matches!(hears.recv_timeout(LONG), Ok(Heard::SessionOver)),
+            "found out by its stream: {stream_finds_out}"
+        );
+    }
+}
+
+/// A request that hears late that its session is gone says nothing of the
+/// one another request has opened since.
+#[test]
+fn a_new_session_outlives_what_is_heard_of_the_old_one() {
+    let (go, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let url = http_fixture(move |seen, stream| match seen.rpc_method() {
+        "initialize" => {
+            let extra = "Mcp-Session-Id: s2\r\n";
+            write_json(stream, "200 OK", extra, &result_for(seen, json!({})));
+        }
+        "tools/call" if seen.header("mcp-session-id") == Some("s2") => {
+            open_events(stream);
+            write_event(stream, &question("q1"));
+            write_event(stream, &result_for(seen, json!({})));
+        }
+        "tools/call" => {
+            if seen.body["params"]["late"] == true {
+                let _ = lock(&gate).recv_timeout(LONG);
+            }
+            write_status(stream, "404 Not Found");
+        }
+        "notifications/initialized" => write_status(stream, "202 Accepted"),
+        _ => write_status(stream, "405 Method Not Allowed"),
+    });
+    let t = in_session(url);
+    let (ear, hears) = ear();
+    t.listen(ear, None);
+    std::thread::scope(|scope| {
+        let late = scope.spawn(|| call(&t, "tools/call", json!({"late": true})));
+        assert_eq!(call(&t, "tools/call", json!({})), Ok(json!({})));
+        go.send(()).expect("waited for");
+        assert_eq!(late.join().expect("no panic"), Ok(json!({})));
+    });
+    let heard: Vec<Heard> = hears.try_iter().collect();
+    assert!(
+        matches!(
+            heard.as_slice(),
+            [Heard::SessionOver, Heard::Asked(..), Heard::Asked(..)]
+        ),
+        "{}",
+        heard.len()
+    );
+}
+
+/// A server that offers no stream is asked for it once. One that says so
+/// with a 404, having no such path, has not forgotten the session.
+#[test]
+fn a_server_with_no_stream_is_not_asked_again() {
+    for none in ["405 Method Not Allowed", "404 Not Found"] {
+        let (asked, asks) = mpsc::channel();
+        let url = http_fixture(move |seen, stream| {
+            if seen.method == "GET" {
+                let _ = asked.send(());
+                write_status(stream, none);
+            } else {
+                write_json(stream, "200 OK", "", &result_for(seen, json!({})));
+            }
+        });
+        let t = in_session(url);
+        let (ear, hears) = ear();
+        t.listen(ear, None);
+        asks.recv_timeout(LONG).expect("asked");
+        call(&t, "tools/list", json!({})).expect("answered");
+        let again = asks.recv_timeout(Duration::from_millis(100));
+        assert!(again.is_err(), "{none}");
+        assert!(hears.try_recv().is_err(), "{none}: it said nothing");
+    }
 }
 
 /// A proxy cuts an idle stream every minute, day and night: that has the

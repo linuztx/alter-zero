@@ -142,7 +142,7 @@ impl StdioTransport {
         let read = Arc::clone(&line);
         std::thread::spawn(move || {
             read_messages(BufReader::new(stdout), &read);
-            read.inbox.answers.close();
+            read.inbox.close();
         });
         Ok(Self {
             child: Mutex::new(Some(child)),
@@ -298,6 +298,7 @@ impl StdioTransport {
 
 impl Drop for StdioTransport {
     fn drop(&mut self) {
+        self.line.inbox.ears.close();
         // Off the dropping thread — a reconnect or a disable from the UI
         // must not wait out a server's grace period.
         let writer = lock(&self.line.writer).take();

@@ -31,7 +31,7 @@ fn an_ear_hears_what_a_server_says_once_it_is_there() {
         .try_iter()
         .filter_map(|heard| match heard {
             Heard::Told(method, params) => Some((method, params)),
-            Heard::Asked(..) | Heard::Missed => None,
+            _ => None,
         })
         .collect();
     assert_eq!(
@@ -52,7 +52,7 @@ fn every_question_is_answered() {
     let (sent, answers) = mpsc::channel();
     let ask = |message: &Value| {
         let sent = sent.clone();
-        ears.ask(asked(message), &clock, move |answer| {
+        ears.ask(asked(message), None, &clock, move |answer| {
             let _ = sent.send(answer);
         });
     };
@@ -91,7 +91,7 @@ fn a_question_holds_the_clock_while_it_is_open() {
     let (ears, clock) = (Ears::default(), Clock::default());
     let (ear, hears) = ear();
     ears.set(ear);
-    ears.ask(asked(&question("q")), &clock, |_| {});
+    ears.ask(asked(&question("q")), None, &clock, |_| {});
     let (_, reply) = fixture::next_question(&hears);
     let cancel = CancelToken::new();
     let budget = Budget::new(Duration::from_millis(5), &clock, &cancel);

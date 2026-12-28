@@ -151,7 +151,9 @@ pub fn question(id: &str) -> Value {
 /// What an [`Ear`] heard.
 pub enum Heard {
     Told(String, Value),
-    Asked(ServerRequest, ServerReply),
+    Asked(ServerRequest, Option<u64>, ServerReply),
+    RequestOver(u64),
+    SessionOver,
     Missed,
 }
 
@@ -179,8 +181,16 @@ impl ServerEar for Ear {
         self.hears(Heard::Told(method.to_string(), params.clone()));
     }
 
-    fn asked(&self, asked: ServerRequest, reply: ServerReply) {
-        self.hears(Heard::Asked(asked, reply));
+    fn asked(&self, asked: ServerRequest, during: Option<u64>, reply: ServerReply) {
+        self.hears(Heard::Asked(asked, during, reply));
+    }
+
+    fn request_over(&self, id: u64) {
+        self.hears(Heard::RequestOver(id));
+    }
+
+    fn session_over(&self) {
+        self.hears(Heard::SessionOver);
     }
 
     fn missed(&self) {
@@ -188,12 +198,21 @@ impl ServerEar for Ear {
     }
 }
 
+/// Does the connection let go of its ear, and of what was asked through it?
+pub fn let_go(hears: &mpsc::Receiver<Heard>) -> bool {
+    loop {
+        match hears.recv_timeout(LONG) {
+            Ok(_) => {}
+            Err(why) => return why == mpsc::RecvTimeoutError::Disconnected,
+        }
+    }
+}
+
 /// The question an ear is asked next, past anything else it hears.
 pub fn next_question(hears: &mpsc::Receiver<Heard>) -> (ServerRequest, ServerReply) {
     loop {
-        match hears.recv_timeout(LONG).expect("a question") {
-            Heard::Asked(asked, reply) => return (asked, reply),
-            Heard::Told(..) | Heard::Missed => {}
+        if let Heard::Asked(asked, _, reply) = hears.recv_timeout(LONG).expect("a question") {
+            return (asked, reply);
         }
     }
 }

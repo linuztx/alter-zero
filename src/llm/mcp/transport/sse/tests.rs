@@ -4,8 +4,8 @@ use serde_json::json;
 
 use super::super::Transport;
 use super::super::fixture::{
-    Heard, LONG, ear, http_fixture, next_question, open_events, question, wait_closed, write_event,
-    write_json, write_status,
+    Heard, LONG, ear, http_fixture, let_go, next_question, open_events, question, wait_closed,
+    write_event, write_json, write_status,
 };
 use super::*;
 
@@ -179,6 +179,19 @@ fn a_stream_that_ends_ends_the_session() {
         assert!(ended.to_string().contains("closed the connection"));
     });
     assert!(!server.transport.is_alive());
+}
+
+/// What was asked on the stream is over with it, though whoever shows the
+/// question holds the way back to the server.
+#[test]
+fn a_stream_that_ends_takes_what_was_asked_on_it() {
+    let server = sse_server(|_| None);
+    let (ear, hears) = ear();
+    server.transport.listen(ear, None);
+    server.says.send(question("q1")).expect("listening");
+    let (_, _reply) = next_question(&hears);
+    drop(server.says);
+    assert!(let_go(&hears));
 }
 
 /// Stopping the connection closes the stream there and then.

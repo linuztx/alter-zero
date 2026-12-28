@@ -124,14 +124,10 @@ pub(super) struct WatchedQuestion {
 }
 
 impl WatchedQuestion {
-    /// The server took it back: it is owed no answer. Says whether it was
-    /// still open.
+    /// The server took it back, or is gone: it is owed no answer. Says
+    /// whether it was still open.
     pub fn withdraw(&self) -> bool {
-        let Some(way) = self.way.upgrade() else {
-            return false;
-        };
-        let taken = way.lock().unwrap_or_else(PoisonError::into_inner).take();
-        match taken {
+        match self.take() {
             Some(Way::Server(reply)) => {
                 reply.withdraw();
                 true
@@ -139,6 +135,17 @@ impl WatchedQuestion {
             Some(Way::Thread(_)) => true,
             None => false,
         }
+    }
+
+    /// What it was asked for is over, though the server may still wait: it is
+    /// told that the question was put away. Says whether it was still open.
+    pub fn put_away(&self) -> bool {
+        self.take().is_some()
+    }
+
+    fn take(&self) -> Option<Way> {
+        let way = self.way.upgrade()?;
+        way.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
     pub fn is_open(&self) -> bool {

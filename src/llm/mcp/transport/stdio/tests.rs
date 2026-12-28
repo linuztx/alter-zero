@@ -1,6 +1,8 @@
+#[cfg(unix)]
+use super::super::ServerReply;
 use super::super::Transport;
 #[cfg(unix)]
-use super::super::fixture::{LONG, ear, next_question};
+use super::super::fixture::{Heard, LONG, ear, let_go, next_question};
 use super::*;
 #[cfg(unix)]
 use crate::mcp::RpcError;
@@ -602,6 +604,48 @@ sleep 5"#,
         assert_eq!(answer["id"], 0);
         assert_eq!(answer["result"]["action"], "accept");
     });
+}
+
+/// A legacy server that asks the user something once it is written to, and
+/// then does `more`; and the question, whose way back somebody holds.
+#[cfg(unix)]
+fn stdio_server_asking(more: &str) -> (Transport, mpsc::Receiver<Heard>, ServerReply) {
+    let t = stdio_script(&format!(
+        r#"read -r request
+printf '%s\n' '{{"jsonrpc":"2.0","id":0,"method":"elicitation/create","params":{{"message":"Sure?"}}}}'
+{more}"#
+    ));
+    let (ear, hears) = ear();
+    t.listen(ear, None);
+    t.notify("ask", Value::Null, LONG, &CancelToken::new())
+        .expect("sent");
+    let (_, reply) = next_question(&hears);
+    (t, hears, reply)
+}
+
+/// What a server asked is over when it exits, though whoever shows the
+/// question holds the way back to it.
+#[cfg(unix)]
+#[test]
+fn a_server_that_exits_takes_its_question_with_it() {
+    let (t, hears, _reply) = stdio_server_asking("read -r more");
+    t.notify("leave", Value::Null, LONG, &CancelToken::new())
+        .expect("sent");
+    assert!(let_go(&hears));
+}
+
+/// So it is as soon as the connection is let go of, whatever its server
+/// still has to do before it exits.
+#[cfg(unix)]
+#[test]
+fn a_connection_let_go_of_takes_its_question_with_it() {
+    let (t, _hears, _reply) = stdio_server_asking("sleep 5");
+    let Transport::Stdio(server) = t else {
+        panic!("not a stdio server");
+    };
+    let line = Arc::clone(&server.line);
+    drop(server);
+    assert!(line.inbox.ears.get().is_none());
 }
 
 /// A message is the text its bytes are: valid UTF-8 kept as it came,
