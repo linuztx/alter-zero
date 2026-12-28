@@ -52,6 +52,10 @@ const INTERPRETERS: &[(&str, &[char])] = &[
 /// are given here.
 const ELSEWHERE: &[&str] = &["ssh", "docker", "podman", "kubectl"];
 
+/// The interpreters' flags for a file of variables, which are given one as the
+/// next word.
+const ENV_FILE_FLAGS: &[&str] = &["--env-file", "--env-file-if-exists"];
+
 /// What may stand before a command in a list or a loop.
 const KEYWORDS: &[&str] = &[
     "if", "then", "elif", "else", "while", "until", "do", "!", "{",
@@ -334,7 +338,9 @@ impl Walk<'_> {
             };
             let mut flags = args.iter().take_while(|word| word.starts_with('-'));
             if !flags.any(|flag| gives_code(flag, code)) {
-                self.interpreter(args, input, from);
+                // deno's flag takes a file behind `=` alone: the word after it
+                // is the script.
+                self.interpreter(args, input, from, name != "deno");
             }
         } else if ELSEWHERE.contains(&name) {
             // `ssh web1 'bash -s' < x.sh`. A path in that command is one over
@@ -388,7 +394,16 @@ impl Walk<'_> {
     /// too: past its script, a command names what that is to read. A script
     /// that isn't there is still the script, and the words after it are its
     /// own: the first file among them would be somebody's data.
-    fn interpreter(&mut self, args: &[String], input: Option<&str>, from: &[String]) {
+    ///
+    /// The file an `--env-file` is given is never one, whatever it is called:
+    /// it holds credentials. `env_files` says that flag takes the next word.
+    fn interpreter(
+        &mut self,
+        args: &[String],
+        input: Option<&str>,
+        from: &[String],
+        env_files: bool,
+    ) {
         let mut flag: Option<&str> = None;
         let mut tried = 0;
         for word in args {
@@ -397,11 +412,15 @@ impl Walk<'_> {
                 continue;
             }
             let after = flag.take();
+            if env_files && after.is_some_and(|flag| ENV_FILE_FLAGS.contains(&flag)) {
+                continue;
+            }
             tried += 1;
             if tried > MAX_CANDIDATES {
                 break;
             }
-            // `--env-file` is given credentials, whatever they are called.
+            // Another flag that speaks of the environment may be given
+            // credentials too.
             if tried > 1 || after.is_some_and(|flag| flag.contains("env")) {
                 self.name_scripts(word, from);
             } else {

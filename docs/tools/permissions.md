@@ -867,7 +867,9 @@ So the reviewer is shown the script, read from disk as the verdict is asked:
 - **Which files it never is.** A command names more files than it runs. An env
   file, by its own name (`.env.local`,
   `prod.env`) or by the `--env-file` in front of it, holds credentials and
-  says nothing about what runs, so it is never shown. What a script is given
+  says nothing about what runs, so it is never shown, not even one called
+  `secrets.sh`. deno's flag takes a file behind `=` alone, so the word after it
+  is the script. What a script is given
   to read (`import.py customers.csv`) isn't shown either. And `source` counts
   only for a script, by its ending or its `#!` line: under any other name,
   what is sourced is as likely to be variables.

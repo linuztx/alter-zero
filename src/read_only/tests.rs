@@ -758,6 +758,13 @@ fn an_env_file_is_never_the_script() {
         ("node --env-file live.env app.js", "live.env"),
         ("node --env-file settings app.js", "settings"),
         ("uv run --env-file .env python app.js", ".env"),
+        // Whatever it is called: node and bun read variables from it.
+        ("node --env-file secrets.sh app.js", "secrets.sh"),
+        ("node --env-file-if-exists secrets.sh app.js", "secrets.sh"),
+        ("node --watch --env-file secrets.js app.js", "secrets.js"),
+        ("bun run --env-file secrets.ts app.js", "secrets.ts"),
+        ("tsx --env-file secrets.sh app.js", "secrets.sh"),
+        ("uv run --env-file secrets.py python app.js", "secrets.py"),
         ("bash .env", ".env"),
         ("sh < live.env", "live.env"),
         ("./.env", "./.env"),
@@ -792,6 +799,14 @@ fn the_value_of_a_flag_hides_no_script() {
         ),
         // deno's takes a value behind `=` alone.
         ("deno run --env-file main.ts", &["main.ts"], &["main.ts"]),
+        // One that only sounds like it takes a file takes none.
+        ("bun --no-env-file main.ts", &["main.ts"], &["main.ts"]),
+        // The code comes from the input, and the file before it is no script.
+        (
+            "node --env-file secrets.js < main.txt",
+            &["secrets.js", "main.txt"],
+            &["main.txt"],
+        ),
         // `run` is the program's own word, whatever the project holds.
         ("bun run gen.ts", &["run", "gen.ts"], &["gen.ts"]),
     ] {
