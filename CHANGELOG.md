@@ -141,6 +141,10 @@ release heading when a version is cut.
   agent's questions, or more than the first 500 characters of a long message.
   After a `/cd` or `/worktree` it knows which directory you said what in.
 
+- **A question from the agent shows each choice whole.** A long one ran off
+  the edge of its row with nothing to say so, and picking it agreed to words
+  you couldn't see. It wraps now.
+
 - **Auto mode's reviewer reads the scripts a command runs.** All it saw was
   `bash cleanup.sh`, so it refused scripts it couldn't see into, and let
   through one the agent had written to do something else than you asked. The

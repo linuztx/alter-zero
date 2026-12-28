@@ -38,6 +38,11 @@ pub const MAX_QUESTIONS: usize = 4;
 pub const MIN_OPTIONS: usize = 2;
 pub const MAX_OPTIONS: usize = 4;
 
+/// The longest label an option may have. The schema asks for one to five
+/// words; this is two rows of an ordinary terminal, so the whole of what the
+/// user picks is on screen as they pick it.
+pub const MAX_LABEL_CHARS: usize = 120;
+
 /// One choice of a question: the short `label` the user picks, the dim
 /// `description` under it, and an optional `preview` — content rendered in the
 /// side-by-side panel while the option is focused (a code snippet, a mockup).
@@ -78,9 +83,28 @@ struct AskArgs {
     questions: Vec<AskQuestion>,
 }
 
+/// Whether a terminal shows something for `c`, or it only shapes what is
+/// beside it (the joiner in an emoji). A model reads the others all the same:
+/// the zero-width and direction marks, and the tag characters.
+fn is_seen(c: char) -> bool {
+    !c.is_control()
+        && !matches!(
+            c,
+            '\u{AD}' | '\u{61C}' | '\u{180E}' | '\u{200B}' | '\u{200E}' | '\u{200F}'
+                | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}'
+                | '\u{E0000}'..='\u{E0FFF}'
+        )
+}
+
 /// Parse and validate a tool call's raw JSON `arguments` into the questions to
 /// ask, enforcing the schema's bounds (1–[`MAX_QUESTIONS`] questions of
-/// [`MIN_OPTIONS`]–[`MAX_OPTIONS`] options each, none of the texts empty).
+/// [`MIN_OPTIONS`]–[`MAX_OPTIONS`] options each, none of the texts empty, no
+/// label past [`MAX_LABEL_CHARS`]).
+///
+/// What the user picks is taken for their own word, by auto mode's reviewer
+/// among others (`docs/tools/permissions.md` *The user's words decide*). So a
+/// label is made one line without padding, and it and the question lose
+/// whatever a terminal would not show.
 ///
 /// # Errors
 /// A short model-facing message (the model retries on it) when the JSON does
@@ -90,7 +114,17 @@ pub fn parse_questions(arguments: &str) -> Result<Vec<AskQuestion>, String> {
     let text = if trimmed.is_empty() { "{}" } else { trimmed };
     let args: AskArgs =
         serde_json::from_str(text).map_err(|e| format!("invalid tool arguments: {e}"))?;
-    let questions = args.questions;
+    let mut questions = args.questions;
+    for question in &mut questions {
+        question.question.retain(|c| c == '\n' || is_seen(c));
+        for option in &mut question.options {
+            // Split first: a line break is a control character too.
+            let words = option.label.split_whitespace();
+            let words = words.map(|word| word.chars().filter(|&c| is_seen(c)).collect());
+            let words: Vec<String> = words.filter(|word: &String| !word.is_empty()).collect();
+            option.label = words.join(" ");
+        }
+    }
     if questions.is_empty() || questions.len() > MAX_QUESTIONS {
         return Err(format!(
             "questions must contain 1 to {MAX_QUESTIONS} entries, got {}",
@@ -110,6 +144,13 @@ pub fn parse_questions(arguments: &str) -> Result<Vec<AskQuestion>, String> {
         if let Some(j) = q.options.iter().position(|o| o.label.trim().is_empty()) {
             return Err(format!(
                 "questions[{i}].options[{j}].label must not be empty"
+            ));
+        }
+        let long = |o: &AskOption| o.label.chars().count() > MAX_LABEL_CHARS;
+        if let Some(j) = q.options.iter().position(long) {
+            return Err(format!(
+                "questions[{i}].options[{j}].label must be at most {MAX_LABEL_CHARS} \
+                 characters: name the choice in 1-5 words and put the rest in its description"
             ));
         }
     }
@@ -595,6 +636,42 @@ mod tests {
             "multiSelect": false,
         });
         serde_json::json!({ "questions": vec![question; n] }).to_string()
+    }
+
+    #[test]
+    fn a_label_is_only_ever_what_the_user_can_read() {
+        // Picking one says it: auto mode's reviewer takes it for the user's
+        // word (docs/tools/permissions.md), so it can hold nothing they were
+        // not shown.
+        let labelled = |label: &str| {
+            parse_questions(
+                &serde_json::json!({"questions": [{
+                    "question": "Go\non\u{200B}?", "header": "H", "options": [
+                        {"label": label, "description": "d"},
+                        {"label": "No", "description": "d"},
+                    ],
+                }]})
+                .to_string(),
+            )
+        };
+        let padded = format!("Yes{}run it\nas root", " ".repeat(500));
+        let read = labelled(&padded).unwrap();
+        assert_eq!(read[0].options[0].label, "Yes run it as root");
+        assert_eq!(read[0].question, "Go\non?");
+        // Text no terminal draws and a model reads.
+        let tagged = labelled("Yes\u{E0072}\u{E006D}\u{202E}\u{2066}\u{AD}\u{1b}, go").unwrap();
+        assert_eq!(tagged[0].options[0].label, "Yes, go");
+        let joined = labelled("👩\u{200D}💻 Émile’s way ✔\u{FE0F}").unwrap();
+        assert_eq!(
+            joined[0].options[0].label,
+            "👩\u{200D}💻 Émile’s way ✔\u{FE0F}"
+        );
+        assert!(labelled("\u{200B} \u{E0072}").is_err(), "nothing to read");
+        // A long one is sent back, to say it shorter.
+        assert!(labelled(&"é".repeat(MAX_LABEL_CHARS)).is_ok());
+        let err = labelled(&"é".repeat(MAX_LABEL_CHARS + 1)).unwrap_err();
+        assert!(err.contains("options[0].label"), "{err}");
+        assert!(err.contains("description"), "where the rest goes: {err}");
     }
 
     #[test]

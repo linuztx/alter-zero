@@ -169,36 +169,70 @@ fn content_col() -> usize {
     cols(ASK_INDENT) + cols(PERMISSION_MARKER) + cols("1. ")
 }
 
-/// One option's label spans: the multi-select checkbox, the label, and the
-/// single-select `✔` on the recorded answer.
-fn option_label_spans(
+/// The columns an option's label and description start at: past the
+/// multi-select checkbox, where there is one.
+fn label_col(question: &AskQuestion) -> usize {
+    let checkbox = if question.multi_select {
+        cols(ASK_CHECKED)
+    } else {
+        0
+    };
+    content_col() + checkbox
+}
+
+/// One option's rows in a column `width` wide: the `❯ N. ` lead, the
+/// multi-select checkbox, the label, and the single-select `✔` on the recorded
+/// answer. The label is wrapped, never cut, as picking it says all of it; the
+/// `✔` has its room kept, so that picking moves nothing.
+fn option_rows(
     question: &AskQuestion,
     option: &AskOption,
+    number: Option<usize>,
     picked: bool,
     selected: bool,
-) -> Vec<Span<'static>> {
+    width: usize,
+) -> Vec<Vec<Span<'static>>> {
     let style = if selected {
         Style::new().fg(permission_selected_color())
     } else {
         Style::default()
     };
-    let mut spans = Vec::new();
+    let mark_room = if question.multi_select {
+        0
+    } else {
+        cols(ASK_PICKED_MARK)
+    };
+    let room = width.saturating_sub(label_col(question) + mark_room).max(1);
+    let mut lead = row_prefix(selected, number);
     if question.multi_select {
         let (mark, mark_style) = if picked {
             (ASK_CHECKED, Style::new().fg(ask_picked_color()))
         } else {
             (ASK_UNCHECKED, style)
         };
-        spans.push(Span::styled(mark.to_string(), mark_style));
+        lead.push(Span::styled(mark.to_string(), mark_style));
     }
-    spans.push(Span::styled(option.label.clone(), style));
-    if !question.multi_select && picked {
-        spans.push(Span::styled(
+    let label = wrap_output(&option.label, u16::try_from(room).unwrap_or(u16::MAX));
+    let mut rows: Vec<Vec<Span<'static>>> = Vec::with_capacity(label.len());
+    for text in label {
+        let mut spans = if rows.is_empty() {
+            std::mem::take(&mut lead)
+        } else {
+            vec![Span::raw(" ".repeat(label_col(question)))]
+        };
+        spans.push(Span::styled(text, style));
+        rows.push(spans);
+    }
+    if !question.multi_select
+        && picked
+        && let Some(last) = rows.last_mut()
+    {
+        last.push(Span::styled(
             ASK_PICKED_MARK.to_string(),
             Style::new().fg(ask_picked_color()),
         ));
     }
-    spans
+    rows
 }
 
 /// What the modal builds: every row of the region; the live entry field, when
@@ -527,14 +561,7 @@ fn list_row_blocks(
     fit: Fit,
 ) -> Vec<RowBlock> {
     let state = &prompt.answers[prompt.tab];
-    let desc_indent = " ".repeat(
-        content_col()
-            + if question.multi_select {
-                cols(ASK_CHECKED)
-            } else {
-                0
-            },
-    );
+    let desc_indent = " ".repeat(label_col(question));
     let room = (width as usize).saturating_sub(content_col()).max(1);
     let mut blocks = Vec::new();
     for (at, row) in ask_rows(question).iter().enumerate() {
@@ -548,14 +575,15 @@ fn list_row_blocks(
         match *row {
             AskRow::Option(i) => {
                 let picked = state.selected.contains(&i);
-                let mut spans = row_prefix(selected, number);
-                spans.extend(option_label_spans(
+                let rows = option_rows(
                     question,
                     &question.options[i],
+                    number,
                     picked,
                     selected,
-                ));
-                block.lines.push(Line::from(spans));
+                    usize::from(width),
+                );
+                block.lines.extend(rows.into_iter().map(Line::from));
                 let description = question.options[i].description.trim();
                 if !description.is_empty() {
                     let desc_room = (width as usize).saturating_sub(cols(&desc_indent)).max(1);
@@ -727,7 +755,9 @@ fn build_preview_page(
         .map(|row| {
             content_col()
                 + match *row {
-                    AskRow::Option(i) => cols(&question.options[i].label),
+                    AskRow::Option(i) => {
+                        label_col(question) - content_col() + cols(&question.options[i].label)
+                    }
                     AskRow::Other => cols(ASK_OTHER_LABEL).max(cols(state.other.trim())),
                     AskRow::Confirm => cols(ASK_CONFIRM_LABEL),
                     AskRow::Chat => 0,
@@ -762,7 +792,7 @@ fn build_preview_page(
         .or_else(|| question.options.iter().position(|o| o.preview.is_some()));
     // The left column, one or more **visual** rows per logical row: the Other
     // entry wraps to the column while it is edited (Shift+Enter newlines, a
-    // pasted placeholder), everything else stays a single row. The field is
+    // pasted placeholder), an option's label always. The field is
     // remembered by its visual rows and made absolute once the zip below
     // fixes where the columns start.
     let entry_room = left_width.saturating_sub(content_col()).max(1);
@@ -779,14 +809,14 @@ fn build_preview_page(
         match *row {
             AskRow::Option(idx) => {
                 let picked = state.selected.contains(&idx);
-                let mut spans = row_prefix(selected, ask_row_number(question, *row));
-                spans.extend(option_label_spans(
+                left.extend(option_rows(
                     question,
                     &question.options[idx],
+                    ask_row_number(question, *row),
                     picked,
                     selected,
+                    left_width,
                 ));
-                left.push(spans);
             }
             AskRow::Other => {
                 let (rows, field) = other_rows(
