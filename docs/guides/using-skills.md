@@ -11,8 +11,7 @@ Codex.
 
 | Skill | What it does | Needs |
 | --- | --- | --- |
-| `skill-creator` | Helps you write a new skill, or fix one that never triggers | |
-| `alter-zero` | Answers questions about Alter Zero from its own docs, and drafts a bug report or feature request for you to check and submit | |
+| `alter-zero` | Answers questions about Alter Zero from its own docs, helps you write a skill or fix one that never triggers, and drafts a bug report or feature request for you to check and submit | |
 | `web-search` | Searches the web and reads pages and PDFs through Keenable, with Exa, Parallel, Tavily and Jina Reader as fallbacks | `python3`; no API key |
 | `yt-dlp` | Downloads video, audio, playlists and subtitles from YouTube, TikTok, Instagram, X, SoundCloud and over a thousand other sites | The `yt-dlp` command, and `ffmpeg` for some formats |
 | `flaredantic` | Shares a local service on a public URL through Cloudflare, Microsoft Dev Tunnels or Serveo | The `flare` command |
@@ -149,10 +148,11 @@ Save it where it should apply:
 
 When two skills share a name, the one nearest your working directory wins: a
 project's skill beats yours, which is how a project can override a built-in.
-Only folders directly inside these locations are read, and skills are picked
-up again on every message, so a new or edited skill works on your next
-message without a restart. If `/` doesn't list one you've just added by hand,
-open `/skills` once.
+In one directory, `.alter-zero/skills` is read first, then `.agents/skills`,
+then `.claude/skills`. Only folders directly inside these locations are read,
+and skills are picked up again on every message, so a new or edited skill works
+on your next message without a restart. If `/` doesn't list one you've just
+added by hand, open `/skills` once.
 
 ### Bundle files with a skill
 
@@ -170,8 +170,16 @@ written. What you type after `/name` stays in your message, where the agent
 reads it with the instructions. Instructions longer than 100 KiB are cut
 short.
 
-Or ask the agent: `/skill-creator` walks through writing a skill and its
-description.
+### Have the agent write it
+
+Say what the skill should do and when to use it:
+
+```text
+❯ Create a skill that writes our release notes the way CHANGELOG.md does
+```
+
+The built-in `alter-zero` skill has the agent follow this page. To be sure it's
+used, open the message with `/alter-zero`.
 
 ### When a skill doesn't load
 

@@ -124,6 +124,12 @@ release heading when a version is cut.
 
 ### Removed
 
+- **The built-in `skill-creator` skill.** `alter-zero` helps you write a skill
+  now, following the [skills guide](docs/guides/using-skills.md#write-your-own):
+  ask for one, or open your message with `/alter-zero`. The next launch removes
+  your copy unless you edited it: an edited `skill-creator` stays as a skill of
+  your own.
+
 - **The `wave`, `dots`, `blocks`, `pulse` and `line` spinners.** If you had
   picked one of them, you are back on the last style you chose in any folder,
   or on `gravity`, which is still the default.

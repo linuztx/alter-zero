@@ -73,7 +73,7 @@ shadows a personal skill.
 - **The recursive walk.** Codex looks for `SKILL.md` up to six directories
   below a root and skips hidden directories on the way. Alter Zero reads
   `<root>/<name>/SKILL.md` only. That is the layout `docs/extensions/skills.md` and
-  `skill-creator` teach, and it keeps the per-turn rescan to one `read_dir`
+  the user guide teach, and it keeps the per-turn rescan to one `read_dir`
   per root rather than a tree walk. Codex instead caches its listing and
   watches the roots for changes. A skill nested deeper
   (`.agents/skills/team/review/SKILL.md`) is not listed.
@@ -164,7 +164,7 @@ folder once it exists (`default_read_only_subpaths_for_writable_root`). The
 likely reason is to stop the agent rewriting the skills it will read next.
 
 Alter Zero has no such sandbox. Its `write`, `edit` and `bash` calls meet the
-permission gate instead (`docs/tools/permissions.md`), and `skill-creator` writes
-skills into a skill directory on purpose. A protected-path rule would belong
-to the gate, and it would cover `.alter-zero/` as much as `.agents/`. It is
-left for a design of its own.
+permission gate instead (`docs/tools/permissions.md`), and an agent asked for a
+skill writes it into a skill directory on purpose. A protected-path rule would
+belong to the gate, and it would cover `.alter-zero/` as much as `.agents/`. It
+is left for a design of its own.
