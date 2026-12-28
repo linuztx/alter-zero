@@ -362,13 +362,20 @@ pub fn held_skill(text: &str, unmask: impl Fn(&str) -> String) -> Option<HeldSki
 /// What each of `server`'s skills is called here: `docs:billing`, and where
 /// two of them share a name, by its directory's path (`docs:eu.billing`).
 /// `None` for one that can't be loaded, or that nothing tells apart from
-/// another.
+/// another. The model reads the names, so `mask` takes the user's secrets out
+/// of what they are made of.
 #[must_use]
-pub fn skill_names(server: &str, skills: &[McpSkillInfo]) -> Vec<Option<String>> {
-    let short = |skill: &McpSkillInfo| format!("{}:{}", name_word(server), name_word(&skill.name));
+pub fn skill_names(
+    server: &str,
+    skills: &[McpSkillInfo],
+    mask: impl Fn(&str) -> String,
+) -> Vec<Option<String>> {
+    let named = |name: &str| format!("{}:{name}", name_word(server));
+    let short = |skill: &McpSkillInfo| named(&name_word(&mask(&skill.name)));
     let long = |skill: &McpSkillInfo| {
-        let path: Vec<String> = skill.path().iter().map(|part| name_word(part)).collect();
-        format!("{}:{}", name_word(server), path.join("."))
+        let path = mask(&skill.path().join("/"));
+        let path: Vec<String> = path.split('/').map(name_word).collect();
+        named(&path.join("."))
     };
     let mut sharing: HashMap<String, usize> = HashMap::new();
     let offered = || skills.iter().filter(|skill| skill.problem.is_none());
@@ -1191,7 +1198,7 @@ mod tests {
         ];
         assert!(skills.iter().all(|skill| skill.problem.is_none()));
         let names = |server: &str| -> Vec<String> {
-            skill_names(server, &skills)
+            skill_names(server, &skills, str::to_string)
                 .into_iter()
                 .map(Option::unwrap_or_default)
                 .collect()
@@ -1227,7 +1234,7 @@ mod tests {
         ];
         // Both long names are the same: the first keeps it.
         assert_eq!(
-            skill_names("docs", &skills),
+            skill_names("docs", &skills, str::to_string),
             [Some("docs:pdf".to_string()), None, None]
         );
         // One that can't be loaded takes no name from one that can.
@@ -1239,7 +1246,7 @@ mod tests {
         ];
         assert!(skills[0].problem.is_some());
         assert_eq!(
-            skill_names("docs", &skills),
+            skill_names("docs", &skills, str::to_string),
             [None, Some("docs:pdf-processing".to_string())]
         );
     }

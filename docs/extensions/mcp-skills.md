@@ -64,6 +64,10 @@ as the user's.
 
 - **Two of one server's that share a name** go by their directories
   (`docs:eu.billing`, `docs:us.billing`).
+- **A stored secret is no part of a name**, which every request carries
+  (`mcp::skill_names`). A skill at `skill://hunter22/eu/billing/SKILL.md` is
+  `docs:_secret_TENANT_.eu.billing` to the model, in the `/` palette and in the
+  file that keeps which ones are off.
 - **A skill of the user's own that is called just that wins**, turned on or off,
   and `/mcp` says of the other that its name is taken.
 - **A character a `/name` can't have** becomes a `_`.
@@ -204,7 +208,9 @@ what it holds, and a compaction puts back what the user started
 
 ### A secret in its address
 
-A stored secret is masked in the tag, as in all that a tool answers
+A stored secret is masked in the skill's name and description
+(`skills::ServedSkills`), which are made anew when a secret is added or changed.
+It is masked in the tag, as in all that a tool answers
 (`docs/slash-commands/secrets.md`), and in the questions about the skill and what
 is kept of their answers: `skill://<secret:TENANT>/billing/SKILL.md`. Reading the
 tag again puts it back (`mcp::held_skill`), so on the next turn, or in a resumed

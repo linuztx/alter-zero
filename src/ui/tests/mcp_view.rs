@@ -765,7 +765,9 @@ fn offer_skills_but(app: &mut App, off: &[&str]) {
     let server = server.expect("an open server").clone();
     let registry = crate::skills::SkillRegistry::new(vec![super::menu::smeta("docs:taken", "Own")]);
     let listed = (server.name.as_str(), &*server.skills);
-    registry.set_served(crate::skills::ServedSkills::new([listed]));
+    registry.set_served(crate::skills::ServedSkills::new([listed], |text| {
+        app.masked(text)
+    }));
     registry.set_disabled(off.iter().map(|name| (*name).to_string()).collect());
     app.settings_mut().availability.skills = !registry.is_empty();
     app.set_skills(registry.enabled());
@@ -820,6 +822,43 @@ fn a_skills_page_names_it_as_the_session_does() {
     assert_eq!(
         texts(&app)[4].trim(),
         "Not offered: Skills are off in /settings"
+    );
+}
+
+/// A stored secret in a skill's name is masked wherever the name is used, so
+/// the page looks for it by the same one.
+#[test]
+fn a_skill_with_a_secret_in_its_name_is_found_by_the_masked_one() {
+    let mut server = offering(0, 0, 0, 0);
+    server.skills = [
+        skill("ask-4821", &[("SKILL.md", 900)]),
+        skill("off-4821", &[("SKILL.md", 900)]),
+    ]
+    .into();
+    let mut app = server_page(server);
+    let mut store = crate::secrets::SecretStore::new();
+    let draft = crate::secrets::SecretDraft {
+        original: None,
+        name: "PIN".to_string(),
+        value: Some(crate::secrets::SecretValue::new("4821")),
+        context: String::new(),
+    };
+    store.apply(&draft).expect("it can be kept");
+    app.set_secret_redactor(crate::secrets::SecretRegistry::new(store).redactor());
+    offer_skills_but(&mut app, &["docs:off-_secret_PIN_"]);
+    app.on_key(key(KeyCode::Enter)); // View skills
+    let mut says = Vec::new();
+    for digit in ['1', '2'] {
+        app.on_key(key(KeyCode::Char(digit)));
+        says.push(texts(&app)[4].trim().to_string());
+        app.on_key(key(KeyCode::Esc));
+    }
+    assert_eq!(
+        says,
+        [
+            "Command: /docs:ask-_secret_PIN_",
+            "Not offered: turned off in /skills",
+        ]
     );
 }
 

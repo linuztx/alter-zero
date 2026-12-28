@@ -1050,7 +1050,9 @@ fn skill_command(
         .skills
         .iter()
         .position(|other| other.uri == skill.uri);
-    let name = row.and_then(|row| skill_names(&server.name, &server.skills).swap_remove(row));
+    let mask = |text: &str| app.masked(text);
+    let names = skill_names(&server.name, &server.skills, mask);
+    let name = row.and_then(|row| names[row].clone());
     let Some(name) = name else {
         return Err(MCP_SKILL_UNNAMED.to_string());
     };

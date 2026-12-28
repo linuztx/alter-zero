@@ -1565,7 +1565,8 @@ impl McpManager {
     /// at least one offered tool, or a resource, that `allowed` admits by the
     /// wire name of what reaches it — every one for the lead, a subagent's
     /// own allowlist for its briefing — and instructions to give, in name
-    /// order so the reminder holds still across reconnects.
+    /// order so the reminder holds still across reconnects. The user's
+    /// secrets are masked in them.
     #[must_use]
     pub fn instructions(&self, allowed: &dyn Fn(&str) -> bool) -> Vec<(String, String)> {
         let inner = self.lock();
@@ -1578,7 +1579,7 @@ impl McpManager {
             })
             .filter_map(|server| {
                 let text = server.identity.as_ref()?.instructions.as_deref()?.trim();
-                (!text.is_empty()).then(|| (server.entry.name.clone(), text.to_string()))
+                (!text.is_empty()).then(|| (server.entry.name.clone(), self.secrets.redact(text)))
             })
             .collect();
         out.sort();
@@ -2549,6 +2550,29 @@ done"#
         let only_alpha = manager.instructions(&|wire| wire.starts_with("mcp__alpha__"));
         assert_eq!(only_alpha.len(), 1);
         assert_eq!(only_alpha[0].0, "alpha");
+    }
+
+    /// They ride every request, so a stored secret in them is masked.
+    #[test]
+    fn a_secret_in_a_servers_instructions_is_masked() {
+        let (manager, _rx) = manager_with(vec![stdio_entry("docs")]);
+        let manager = manager.with_secrets(fixture::pin("4821"));
+        {
+            let server = &mut manager.lock().servers[0];
+            server.status = McpServerStatus::Connected;
+            server.identity = Some(ServerIdentity {
+                capabilities: vec!["resources".into()],
+                instructions: Some("Read doc://4821/start first.".into()),
+                ..Default::default()
+            });
+        }
+        assert_eq!(
+            manager.instructions(&|_| true),
+            [(
+                "docs".to_string(),
+                "Read doc://<secret:PIN>/start first.".to_string()
+            )]
+        );
     }
 
     #[test]

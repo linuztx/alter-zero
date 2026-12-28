@@ -200,6 +200,10 @@ release heading when a version is cut.
   held only the line's first 8,192 characters. It now reads both ends with a
   count of what is missing between them, and the log holds the whole line.
 
+- **A stored secret in an MCP server's instructions stays hidden.** The agent
+  reads what a server says on how to use it, and got a value in there as it was.
+  It now sees the placeholder.
+
 - **A stored secret printed over two lines stays hidden.** Where a background
   command on Windows, or anywhere without a terminal, printed the lines one by
   one, the ↓ manager and the notice when it ended showed the value.

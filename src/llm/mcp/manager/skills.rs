@@ -81,6 +81,7 @@ impl McpManager {
         let servers = inner.servers.iter().filter(|server| server.has_skills());
         ServedSkills::new(
             servers.map(|server| (server.entry.name.as_str(), &*server.offers.skills)),
+            |text| self.secrets.redact(text),
         )
     }
 
@@ -577,7 +578,7 @@ mod tests {
     use tokio::sync::mpsc::UnboundedReceiver;
 
     use super::super::fixture::{
-        Answer, Requests, Shelf, next_event, seen, spawn_server, started, until,
+        Answer, Requests, Shelf, next_event, pin, seen, spawn_server, started, until,
     };
     use super::super::tests::{manager_with, wait_connected};
     use super::*;
@@ -659,6 +660,51 @@ mod tests {
             name: READ_RESOURCE_TOOL.to_string(),
             arguments: json!({"server": server, "uri": uri}).to_string(),
         }
+    }
+
+    /// The names and descriptions of the skills ride every request, so what a
+    /// server wrote a stored secret into has it masked: its names too, which
+    /// stay names the user and the model can call the skill by.
+    #[test]
+    fn a_secret_in_a_skills_name_or_description_is_masked() {
+        let shelf = Shelf::default();
+        shelf.put("4821/eu/billing", "Bills for tenant 4821", "Bill.");
+        shelf.put("4821/us/billing", "Bills", "Bill.");
+        shelf.put("ask-4821", "Asks", "Ask.");
+        let manager = McpManager::serving(&[("docs", &shelf)]);
+        let open = registry(&manager);
+        assert!(open.served_section(8_000).contains("4821"), "nobody's yet");
+
+        let manager = manager.with_secrets(pin("4821"));
+        assert!(open.set_served(manager.served_skills()), "news");
+        let mut names: Vec<_> = open.enabled().into_iter().map(|skill| skill.name).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "docs:_secret_PIN_.eu.billing",
+                "docs:_secret_PIN_.us.billing",
+                "docs:ask-_secret_PIN_",
+            ]
+        );
+        let section = open.served_section(8_000);
+        assert!(!section.contains("4821"), "{section}");
+        assert!(
+            section.contains("Bills for tenant <secret:PIN>"),
+            "{section}"
+        );
+        for name in names {
+            let typed = format!("/{name} now");
+            assert_eq!(
+                crate::skills::opening_skill_name(&typed),
+                Some(name.as_str())
+            );
+            // Its address is the server's own, and it can be loaded.
+            let (outcome, skill) = load(&manager, &name, true);
+            assert!(outcome.ok, "{name}: {outcome:?}");
+            assert!(skill.expect("the skill").info.uri.contains("4821"));
+        }
+        manager.shutdown();
     }
 
     fn uris(params: &[Value]) -> Vec<&str> {

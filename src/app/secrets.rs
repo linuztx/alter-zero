@@ -241,6 +241,12 @@ impl App {
         text
     }
 
+    /// `text` that a page names something by as the conversation has it, the
+    /// stored secrets in it masked.
+    pub(crate) fn masked(&self, text: &str) -> String {
+        self.secret_redactor.redact_message(text).text.into_owned()
+    }
+
     /// The masking alone: `text` redacted and the secrets it masked, nothing
     /// noted — for typed text that may never be sent (a cleared draft, an
     /// answer not yet submitted), which [`redact_typed`](App::redact_typed)
