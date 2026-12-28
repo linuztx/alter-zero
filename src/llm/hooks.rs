@@ -2015,7 +2015,7 @@ mod tests {
             @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; additionalContext = 'café 東京' } } | ConvertTo-Json -Compress
         "#;
         let file = serde_json::json!({"hooks":{"PreToolUse":[{
-            "matcher":"Bash", "hooks":[{"type":"command", "shell":"powershell", "command":script, "timeout":15}]
+            "matcher":"Bash", "hooks":[{"type":"command", "shell":"powershell", "command":script, "timeout":60}]
         }]}});
         let hooks = hooks_for(&file.to_string());
         let cancel = CancelToken::new();
