@@ -18,7 +18,10 @@
 #      it, its bucket and git's record of it;
 #   5. a second Continue, then a quit: the exit hint starts with -C, since the
 #      shell is still where the app was launched;
-#   6. outside a repository, the page closes again with a toast saying why;
+#   6. outside a repository, a toast says why over a composer that stayed: no
+#      page is drawn for the moment git takes, and what is typed right behind
+#      the command is in the box. With a git slow to answer the page is there
+#      to wait on, and closes again with the same toast;
 #   7. with checkpoints on, a new worktree, whose pool is under the config
 #      home, gets a checkpoint store of its own, not the state directory's
 #      refusal;
@@ -68,6 +71,9 @@ SETTINGS
 # …and a last mascot chosen anywhere, which a directory's first launch pins
 # as its own: the worktree session must not pin one for the worktree.
 printf '{ "mascot": "sprout" }\n' >"$SMOKE_CFG/mascot.json"
+
+# What the page says outside a repository.
+WT_NO_REPO="/worktree needs a git repository, and this directory is not in one"
 
 # The rollout files recorded so far.
 wt_rollouts() { find "$SMOKE_SESSIONS" -type f -name 'rollout-*.jsonl' | sort; }
@@ -236,17 +242,41 @@ printf '%s\n' "$wt_hint"
 wt_hint_id="$(printf '%s\n' "$wt_hint" | sed -n 's/.*--resume \([a-f0-9-]*\).*/\1/p' | tail -1)"
 tmux kill-session -t "$S183" 2>/dev/null
 
-# 6. Outside a repository: the page closes again, and a toast says why.
+# 6. Outside a repository: a toast says why, and no page flashes on the way
+#    to it. The bytes are recorded, since a frame that short is over before a
+#    capture sees it.
 S183P="${S}_worktreeplain"
 WT_PLAIN="$(work_dir plain)"
+WT_PLAIN_RAW="$SMOKE_TMP/plain.raw"
 launch -c "$WT_PLAIN" "$S183P" 160 24 "$APP_ABS"
 type_text "$S183P" "/worktree"
 wait_for 5 "$S183P" -F "Work in a separate git worktree" || fail "the palette never listed /worktree outside a repository"
-keys "$S183P" Enter
-wt_plain="$(wait_pane 10 "$S183P" -F "/worktree needs a git repository, and this directory is not in one")" || fail "/worktree outside a repository did not say why"
+tmux pipe-pane -t "$S183P" -o "cat > '$WT_PLAIN_RAW'"
+# One send, so the text is behind the command before git can answer.
+keys "$S183P" Enter h e l l o
+wait_for 10 "$S183P" -F "$WT_NO_REPO" || fail "/worktree outside a repository did not say why"
+wt_plain="$(wait_pane 5 "$S183P" -E '^❯ hello *$')" || fail "what was typed right behind /worktree never reached the box"
+tmux pipe-pane -t "$S183P"
 note "/worktree outside a repository"
 printf '%s\n' "$wt_plain"
 tmux kill-session -t "$S183P" 2>/dev/null
+
+#    …and with a git that takes a second over its answer.
+S183W="${S}_worktreewait"
+WT_SLOW_BIN="$SMOKE_TMP/slowbin"
+mkdir -p "$WT_SLOW_BIN"
+printf '#!/bin/sh\nsleep 1.5\nexec "%s" "$@"\n' "$(command -v git)" >"$WT_SLOW_BIN/git"
+chmod +x "$WT_SLOW_BIN/git"
+launch -c "$WT_PLAIN" "$S183W" 160 24 "env PATH='$WT_SLOW_BIN:$PATH' $APP_ABS"
+type_text "$S183W" "/worktree"
+wait_for 5 "$S183W" -F "Work in a separate git worktree" || fail "the palette never listed /worktree with a slow git"
+keys "$S183W" Enter
+wt_waited="$(wait_pane 10 "$S183W" -F "Reading the repository…")" || fail "a git slow to answer got no page"
+note "/worktree waiting on a slow git"
+printf '%s\n' "$wt_waited"
+wait_for 10 "$S183W" -F "$WT_NO_REPO" || fail "/worktree with a slow git did not say why"
+wt_waited_after="$(pane "$S183W")"
+tmux kill-session -t "$S183W" 2>/dev/null
 
 # 7. Checkpoints on (the suite turns them off): a new conversation in a new
 #    worktree, whose checkout is under the config home.
@@ -389,6 +419,10 @@ expect_has "$wt_hint" -F "alter-zero -C ${wt_second:-/nonexistent}/src --resume 
 expect_ne "$wt_hint_id" "" "the exit hint names no session"
 expect_eq "$(wt_rollouts | grep -c -- "-$wt_hint_id.jsonl")" "1" "the exit hint's id names no rollout file"
 expect_lacks "$wt_plain" -F "Browse worktrees" "a page stayed open outside a repository"
+expect_file_lacks "$WT_PLAIN_RAW" -F "Reading the repository" "the page flashed outside a repository"
+expect_file_has "$WT_PLAIN_RAW" -F "needs a git repository" "the recording missed the toast"
+expect_has "$wt_waited" -F "esc close" "the page that waits names no key"
+expect_lacks "$wt_waited_after" -F "Reading the repository" "the page stayed open once a slow git answered"
 expect_eq "$wt_stores" "1" "a checkout in the pool got no checkpoint store of its own"
 expect_has "$wt_rel_retry" -E "Error retry +5" "a relative ALTER_ZERO_CONFIG_DIR was read again in the worktree"
 expect_eq "$wt_rel_checkouts" "2" "a worktree made from a worktree went to a pool read again there"

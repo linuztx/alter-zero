@@ -130,6 +130,11 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **`/worktree` no longer flickers outside a git repository.** It put up a
+  page to read the repository, found there was none, and took the page down
+  again in the next frame. The input box now stays where it is and a message
+  above it says why. In a repository the menu opens in one step.
+
 - **A very long line of output is no longer cut without a word.** Of a one-line
   JSON file or a minified bundle the agent read the middle, or nothing at all
   when another line came after it, and the log it was sent to for the rest

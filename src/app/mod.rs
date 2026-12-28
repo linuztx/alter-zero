@@ -193,9 +193,10 @@ pub use self::usage::{
     USAGE_EMPTY_NOTICE, USAGE_REFRESH_SECS, UsagePage, UsageSection, UsageTarget,
 };
 pub use self::worktree::{
-    SwitchConversation, WORKTREE_BACKGROUND_NOTICE, WORKTREE_BUSY_NOTICE, WorktreeAction,
-    WorktreeCheckout, WorktreeChoice, WorktreeConversation, WorktreeCreated, WorktreePage,
-    WorktreeRepo, WorktreeRow, WorktreeScreen, WorktreeSource, WorktreeSwitch, moved_notice,
+    SwitchConversation, WORKTREE_BACKGROUND_NOTICE, WORKTREE_BUSY_NOTICE, WORKTREE_HEAD_START,
+    WorktreeAction, WorktreeCheckout, WorktreeChoice, WorktreeConversation, WorktreeCreated,
+    WorktreePage, WorktreeRepo, WorktreeRow, WorktreeScreen, WorktreeSource, WorktreeSwitch,
+    moved_notice,
 };
 
 /// All mutable conversation state: the editable input line, the reply currently

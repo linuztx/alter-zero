@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use super::*;
-use crate::app::{BackgroundView, CD_HEAD_START, View};
+use crate::app::{BackgroundView, CD_HEAD_START, View, WORKTREE_HEAD_START};
 use crate::ask::{AskOption, AskQuestion, AskRequest};
 use crate::permission::{PermissionKind, PermissionRequest};
 use crate::stream::{AgentCallDone, StreamEvent, ToolCallSummary};
@@ -27,6 +27,7 @@ struct Clocks {
     pulse: Duration,
     command: Option<Duration>,
     cd: Option<Duration>,
+    worktree: Option<Duration>,
     agents: Vec<(&'static str, Duration)>,
     shells: Vec<(&'static str, Duration)>,
     /// Whole Unix seconds, as the boundary reads them
@@ -55,6 +56,9 @@ impl Clocks {
         app.set_command_elapsed(self.command.map(|elapsed| elapsed + later));
         if let Some(elapsed) = self.cd {
             app.set_cd_elapsed(elapsed + later);
+        }
+        if let Some(elapsed) = self.worktree {
+            app.set_worktree_elapsed(elapsed + later);
         }
         for (id, runtime) in &self.agents {
             app.set_agent_runtime(id, *runtime + later);
@@ -584,4 +588,19 @@ fn a_cd_books_the_frame_its_row_opens_on_and_then_its_blinks() {
     // Over in an instant, and the screen is still again.
     app.drop_cd();
     assert_eq!(booked(&mut app, &looked_for(CD_HEAD_START)), None);
+}
+
+#[test]
+fn a_worktree_read_books_the_frame_its_page_opens_on() {
+    let mut app = super::worktree_view::reading_for(Duration::ZERO);
+    let read_for = |worktree| Clocks {
+        worktree: Some(worktree),
+        ..Clocks::default()
+    };
+    assert_eq!(
+        booked(&mut app, &read_for(ms(50))),
+        Some(WORKTREE_HEAD_START - ms(50))
+    );
+    // Open, it is still.
+    assert_eq!(booked(&mut app, &read_for(WORKTREE_HEAD_START)), None);
 }

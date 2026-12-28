@@ -149,8 +149,8 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
             biased;
 
             // 1. Terminal input, ahead of everything: a key waits behind
-            //    nothing but a `/cd` it was typed right behind, and behind
-            //    that not for long (docs/sessions/cd.md).
+            //    nothing but a `/cd` or a `/worktree` it was typed right
+            //    behind, and behind that not for long (docs/sessions/cd.md).
             maybe_read = next_event(&mut session.events), if keys_from.is_none() => {
                 // Stdin closing (or `read?` bailing below) can leave the loop
                 // with an overlay still up — no exit_overlay runs on these
