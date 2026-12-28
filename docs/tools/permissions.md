@@ -675,7 +675,9 @@ the user (`classifier::ClassifierContext`):
   own. A message sent while a turn was still running is never shown as
   answering anything: the user may have been typing it before the agent spoke,
   and pairing the two would invent a consent (`Message::queued`,
-  `docs/input/queue.md`).
+  `docs/input/queue.md`). A subagent's session follows the same rule: a reply
+  typed once it has settled answers its last words, and one queued while it ran
+  answers nothing (`spawn_agent_chat`'s `queued`).
 - **An option the user picked is their word**, though the agent wrote it, as a
   "yes" to what it said would be. That holds only for what they could read, so
   a label is shown whole and can hide nothing, and one the terminal has no room

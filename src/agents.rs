@@ -3087,7 +3087,14 @@ impl AgentRegistry {
     /// session-view chat that continues it with the message already in its
     /// conversation (`spawn_agent_chat`); a queued one is marked where its
     /// stream announces it ([`announce_read`](Self::announce_read)).
-    pub fn note_user_message(&self, id: &str, text: &str) {
+    ///
+    /// `answers` is the last message of that conversation, when the user could
+    /// read it before they wrote: a "yes" is shown to auto mode's reviewer
+    /// with the agent's question (docs/tools/permissions.md).
+    pub fn note_user_message(&self, id: &str, text: &str, answers: Option<&ChatMessage>) {
+        let said = answers
+            .filter(|last| last.role == "assistant" && last.tool_calls.is_empty())
+            .map(|last| crate::llm::flatten_text(&last.content));
         let mut inner = self.inner.lock().expect("agent registry poisoned");
         if let Some(slot) = inner.slots.get_mut(id) {
             let at = slot.calls.len();
@@ -3095,7 +3102,10 @@ impl AgentRegistry {
                 at,
                 from_user: Some(text.to_string()),
             });
-            slot.classifier.update(|log| log.push_request(text));
+            slot.classifier.update(|log| match said {
+                Some(said) => log.push_reply(text, &said),
+                None => log.push_request(text),
+            });
             self.changes.ring();
         }
     }
@@ -4864,7 +4874,7 @@ mod tests {
             log(&registry)
         );
         assert_eq!(registry.take_pending_inputs(&id).len(), 3);
-        registry.note_user_message(&id, "thanks, now push it");
+        registry.note_user_message(&id, "thanks, now push it", None);
         assert!(
             log(&registry).ends_with(
                 "\"Look around the repo.\"\n\n\
@@ -5210,7 +5220,7 @@ mod tests {
         let _ = registry.take_pending_texts(&id);
         rings("a message read", &|| registry.announce_read(&id));
         rings("a message from the user", &|| {
-            registry.note_user_message(&id, "and that");
+            registry.note_user_message(&id, "and that", None);
         });
         rings("a settle", &|| {
             registry.finish(&id, Ok("done".into()), Vec::new());
@@ -6506,7 +6516,7 @@ mod tests {
         assert!(registry.queue_input(&id, "also b"));
         let _ = read_queued(&registry, &id);
         registry.record_call(&id, "Read(b)");
-        registry.note_user_message(&id, "and c");
+        registry.note_user_message(&id, "and c", None);
         let at: Vec<usize> = registry
             .snapshot(&id)
             .unwrap()
@@ -6560,7 +6570,7 @@ mod tests {
         assert_eq!(registry.user_messages(&id), ["first"]);
         assert!(registry.begin_continuation(&id).is_some());
         assert!(registry.user_messages(&id).is_empty(), "a new run");
-        registry.note_user_message(&id, "second");
+        registry.note_user_message(&id, "second", None);
         assert_eq!(registry.user_messages(&id), ["second"]);
         assert!(registry.user_messages("nope").is_empty());
     }

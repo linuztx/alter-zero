@@ -194,7 +194,12 @@ impl Session<'_> {
             Action::StopAgent(id) => self.stop_agent(&id)?,
             Action::ViewAgent(_) => self.enter_agent_view()?,
             Action::LeaveAgentView => self.leave_agent_view()?,
-            Action::AgentChat { id, text } => self.agent_chat(&id, &text),
+            Action::AgentChat { id, text } => {
+                // As the screen had it when they sent this: the registry may
+                // know of an end the user hasn't seen.
+                let queued = self.app.viewed_agent_running();
+                self.agent_chat(&id, &text, queued);
+            }
             Action::ToggleToolView => self.toggle_tool_view()?,
             Action::OpenDiffReview => self.open_diff_review(),
             Action::RefreshDiffReview => self.load_diff_review(),

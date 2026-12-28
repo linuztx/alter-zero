@@ -500,7 +500,7 @@ fn the_dummy_queues_a_chat_message_into_a_running_agent() {
     let (id, _cancel) = registry.register(crate::agents::GENERAL_PURPOSE);
     let dummy = DummyAi::with_startup_delay(Duration::ZERO).with_agents(registry.clone());
     assert_eq!(
-        dummy.spawn_agent_chat(&id, "also add Elixir"),
+        dummy.spawn_agent_chat(&id, "also add Elixir", false),
         crate::stream::AgentChatDelivery::Queued
     );
     assert_eq!(registry.take_pending_texts(&id), vec!["also add Elixir"]);
@@ -510,7 +510,7 @@ fn the_dummy_queues_a_chat_message_into_a_running_agent() {
 fn the_dummy_declines_a_chat_with_no_subagents_attached() {
     let dummy = DummyAi::with_startup_delay(Duration::ZERO);
     assert_eq!(
-        dummy.spawn_agent_chat("a1", "hello"),
+        dummy.spawn_agent_chat("a1", "hello", false),
         crate::stream::AgentChatDelivery::Declined
     );
 }
@@ -536,7 +536,7 @@ fn the_dummys_chat_continuation_ends_as_its_settle_naming_its_run() {
         .unpaced()
         .with_agents(registry.clone());
     assert_eq!(
-        dummy.spawn_agent_chat(&id, "and the docs"),
+        dummy.spawn_agent_chat(&id, "and the docs", false),
         crate::stream::AgentChatDelivery::Started
     );
     let deadline = std::time::Instant::now() + Duration::from_secs(30);

@@ -1800,7 +1800,7 @@ impl ReplySource for LlmBackend {
     /// queued into its running loop, or a continuation run over its stored
     /// conversation when idle. `false` when agents aren't enabled here or the
     /// id is unknown/busy-less-stored.
-    fn spawn_agent_chat(&self, id: &str, text: &str) -> AgentChatDelivery {
+    fn spawn_agent_chat(&self, id: &str, text: &str, queued: bool) -> AgentChatDelivery {
         let Some(registry) = &self.agents else {
             return AgentChatDelivery::Declined;
         };
@@ -1816,7 +1816,8 @@ impl ReplySource for LlmBackend {
         };
         // In the conversation already, so no drain will mark it: the
         // `agentoutput` timeline is told here (docs/agents/agent-tools.md).
-        registry.note_user_message(id, text);
+        let answers = messages.last().filter(|_| !queued);
+        registry.note_user_message(id, text, answers);
         messages.push(ChatMessage::user(text));
         spawn_subagent_run(
             &self.subagent_config(),
@@ -5835,15 +5836,52 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             launched[0]
         );
         // What the user types into its session is theirs.
-        backend.spawn_agent_chat(&id, "go ahead with sudo");
+        backend.spawn_agent_chat(&id, "go ahead with sudo", false);
         let chatted = bodies
             .iter()
             .find_map(|body| review_in(&body))
             .expect("a second review");
         assert!(
-            chatted.contains("not run\n\nUser:\n> go ahead with sudo\n\n## Action"),
+            chatted.contains(
+                "not run\n\nUser, answering \"Blocked.\":\n> go ahead with sudo\n\n## Action"
+            ),
             "{chatted}"
         );
+    }
+
+    #[test]
+    fn a_reply_to_a_settled_subagent_shows_what_it_answers() {
+        let question = "nginx needs sudo to install. Shall I?";
+        for (queued, shown) in [
+            (false, format!("User, answering \"{question}\":\n> yes")),
+            // Sent before there was anything to answer.
+            (true, "User:\n> yes".to_string()),
+        ] {
+            let (port, bodies) = sse_server_recording(vec![
+                saying(question),
+                calling("c1", "bash", INSTALL),
+                blocking(),
+                saying("Blocked."),
+            ]);
+            let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+            let registry = AgentRegistry::new(events);
+            let backend = reviewed_backend(port).with_agents(registry.clone());
+            let id = settled_agent(
+                &backend,
+                &registry,
+                crate::agents::GENERAL_PURPOSE,
+                "Set up.",
+            );
+            backend.spawn_agent_chat(&id, "yes", queued);
+            let review = bodies
+                .iter()
+                .find_map(|body| review_in(&body))
+                .expect("a review");
+            assert!(
+                review.contains(&format!("\n\n{shown}\n\n## Action")),
+                "{review}"
+            );
+        }
     }
 
     // --- tool search (docs/tools/tool-search.md) -------------------------------
@@ -6258,7 +6296,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert_eq!(launched.last().expect("a prompt").1, "/commit is a skill");
         // What the user types into its session does.
         assert!(matches!(
-            backend.spawn_agent_chat(&id, "/commit the parser"),
+            backend.spawn_agent_chat(&id, "/commit the parser", false),
             AgentChatDelivery::Started
         ));
         let chatted = conversation(&bodies.recv().expect("its second run"));
@@ -6341,7 +6379,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let id = settled_agent(&backend, &registry, "reader", "Look around.");
         let _launched = bodies.recv().expect("its first run");
         assert!(matches!(
-            backend.spawn_agent_chat(&id, "/commit the parser"),
+            backend.spawn_agent_chat(&id, "/commit the parser", false),
             AgentChatDelivery::Started
         ));
         let told = conversation(&bodies.recv().expect("its second run"));
@@ -6360,7 +6398,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let _launched = bodies.recv().expect("its first run");
         std::fs::remove_dir_all(dir.path().join("commit")).expect("the skill goes");
         assert!(matches!(
-            backend.spawn_agent_chat(&id, "/commit the parser"),
+            backend.spawn_agent_chat(&id, "/commit the parser", false),
             AgentChatDelivery::Started
         ));
         let outcome = (0..400)
