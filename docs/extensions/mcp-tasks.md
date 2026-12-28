@@ -104,8 +104,9 @@ tasks`.
 | nobody can say | `… has an unknown outcome` |
 
 **The model has two tools for it**, offered while a connected server says that it
-keeps tasks, or there is one to look after. They are `agentoutput` and
-`agentkill` for a server's work, in their words:
+keeps tasks, or there is one to look after, whether or not its server, or any, is
+connected (`McpManager::has_calls`). They are `agentoutput` and `agentkill` for a
+server's work, in their words:
 
 - **`mcptaskoutput`** says how a task stands, and has its result once it is over.
   With `wait` it waits for the end, up to 600 seconds, and shows the server's

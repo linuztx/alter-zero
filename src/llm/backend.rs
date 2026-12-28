@@ -6420,6 +6420,14 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 .iter()
                 .any(|name| name.starts_with("mcptask"))
         );
+        // The job goes on when its server, the last there was, is not
+        // connected any more. A backend built then still looks after it.
+        manager.set_disabled("jobs", true).expect("switched off");
+        let rebuilt = windowed_backend(port, None).with_mcp(manager.clone());
+        let names = spec_names(&rebuilt.tool_set().specs);
+        for name in ["mcptaskoutput", "mcptaskkill"] {
+            assert!(names.contains(&name), "{name}: {names:?}");
+        }
         manager.shutdown();
     }
 

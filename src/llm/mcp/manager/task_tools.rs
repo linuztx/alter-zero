@@ -424,6 +424,22 @@ mod tests {
         manager.shutdown();
     }
 
+    /// A task is there to look after when its server is not, and the last
+    /// that was connected may be the one that went.
+    #[test]
+    fn the_tools_are_there_while_a_task_is() {
+        let (entry, _) = keeping(vec![working("Half way")]);
+        let manager = started(entry);
+        handed_over(&manager, &board());
+        manager.set_disabled("jobs", true).expect("switched off");
+        assert!(!manager.has_tools(), "its server is gone");
+        assert_eq!(names(&manager), [TASK_OUTPUT_TOOL, TASK_KILL_TOOL]);
+        assert!(manager.has_calls(), "and they can be called");
+        manager.follow_tasks(Vec::new());
+        assert!(!manager.has_calls(), "another conversation has none");
+        manager.shutdown();
+    }
+
     #[test]
     fn a_look_says_what_a_task_is_doing() {
         let (entry, _, _) = running_until(completed("All done."));

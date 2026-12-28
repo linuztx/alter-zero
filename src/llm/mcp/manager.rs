@@ -1613,10 +1613,11 @@ impl McpManager {
     }
 
     /// Is there anything here for the model to call: a server's tool, or one
-    /// of this app's for what else a server offers?
+    /// of this app's for what else a server offers or for a task it has,
+    /// which goes on when no server is connected any more?
     #[must_use]
     pub fn has_calls(&self) -> bool {
-        self.has_tools() || !self.own_specs().is_empty()
+        self.has_tools() || !self.own_specs().is_empty() || self.has_tasks()
     }
 
     /// Run a call to either kind ([`reaches_a_server`]). Every failure is a
