@@ -164,6 +164,10 @@ A JSON answer can say more:
 When several hooks answer the same event, any block wins, and among
 permission answers `deny` beats `ask`, which beats `allow`.
 
+`"ask"` works for every tool, those that never ask by themselves too, such as
+`Read`, and in every permission mode. The one exception is starting a subagent
+(`Task`): a hook can only block that.
+
 When you [run a skill by name](using-skills.md#run-a-skill-by-name), blocking
 its `skill` call stops the turn: the agent isn't asked to go on without it.
 

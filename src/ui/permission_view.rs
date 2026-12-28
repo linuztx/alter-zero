@@ -381,10 +381,22 @@ fn detail_rows(request: &PermissionRequest, room: u16) -> Vec<(String, Color)> {
 /// so the eye lands on the tool and not on the badge. The server's own
 /// description follows, dim. (The framed pretty-printed JSON this replaced
 /// spent five rows re-punctuating two arguments.)
-fn mcp_rows(request: &PermissionRequest, width: u16, budget: usize) -> (Vec<Line<'static>>, usize) {
+///
+/// A call of the app's own that a hook asks about reads the same way, without
+/// the marker.
+fn call_rows(
+    request: &PermissionRequest,
+    width: u16,
+    budget: usize,
+) -> (Vec<Line<'static>>, usize) {
     let indent = PERMISSION_COMMAND_INDENT;
     let room = width.saturating_sub(cols(indent) as u16).max(1);
-    let label = crate::permission::mcp_display_label(&request.target);
+    let is_servers = request.kind == PermissionKind::Mcp;
+    let label = if is_servers {
+        crate::permission::mcp_display_label(&request.target)
+    } else {
+        request.target.clone()
+    };
     let args = request.body.trim();
     let call = if args.is_empty() {
         label
@@ -406,6 +418,7 @@ fn mcp_rows(request: &PermissionRequest, width: u16, budget: usize) -> (Vec<Line
         last.iter().map(|s| cols(&s.content)).sum::<usize>() + cols(suffix) <= room as usize
     });
     match rows.last_mut() {
+        _ if !is_servers => {}
         Some(last) if fits => last.push(Span::styled(suffix.to_string(), dim)),
         _ => rows.push(vec![Span::styled(suffix.trim_start().to_string(), dim)]),
     }
@@ -712,8 +725,8 @@ pub fn permission_lines(app: &App, width: u16, term_height: u16) -> Vec<Line<'st
             width,
             PERMISSION_BODY_MAX_ROWS,
         )
-    } else if request.kind == PermissionKind::Mcp {
-        mcp_rows(request, width, PERMISSION_BODY_MAX_ROWS)
+    } else if matches!(request.kind, PermissionKind::Mcp | PermissionKind::Tool) {
+        call_rows(request, width, PERMISSION_BODY_MAX_ROWS)
     } else if request.kind == PermissionKind::Session {
         session_rows(request, width, PERMISSION_BODY_MAX_ROWS)
     } else {
@@ -872,7 +885,8 @@ pub fn permission_remember_label(request: &PermissionRequest) -> String {
         PermissionKind::Mcp
         | PermissionKind::PowerShell
         | PermissionKind::Skill
-        | PermissionKind::Resource => request.target.clone(),
+        | PermissionKind::Resource
+        | PermissionKind::Tool => request.target.clone(),
         PermissionKind::Session => "this session".to_string(),
         PermissionKind::Write | PermissionKind::Edit => "all edits".to_string(),
     }

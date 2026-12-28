@@ -154,7 +154,7 @@ impl PermissionStore {
                 }
                 // Neither a session's approval nor one read's is a rule —
                 // nothing new to save.
-                PermissionKind::Session | PermissionKind::Resource => {}
+                PermissionKind::Session | PermissionKind::Resource | PermissionKind::Tool => {}
             }
         }
     }
@@ -255,7 +255,7 @@ impl Session<'_> {
                 // Held in memory for as long as the session runs, never saved
                 // (docs/tools/interactive-shell.md).
                 PermissionKind::Session => "Won't ask again for input to this session".to_string(),
-                PermissionKind::Skill | PermissionKind::Resource => format!(
+                PermissionKind::Skill | PermissionKind::Resource | PermissionKind::Tool => format!(
                     "Won't ask again for {} until its files change",
                     ui::permission_remember_label(request)
                 ),

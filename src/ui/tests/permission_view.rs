@@ -143,6 +143,14 @@ fn every_prompt_hugs_its_frame() {
                 "From wiki",
             )),
         ),
+        (
+            "a call a hook asks about",
+            app_with(request(
+                PermissionKind::Tool,
+                "McpTaskKill",
+                "docs - render",
+            )),
+        ),
         ("the amend field", amending),
         (
             "a command a failed check sent here",
@@ -1936,6 +1944,36 @@ fn a_read_across_servers_names_both_and_is_asked_each_time() {
         ],
         "{text:?}"
     );
+}
+
+/// What a hook asks about reads as its cell does, says who asks, and can only
+/// be allowed the once.
+#[test]
+fn a_call_a_hook_asks_about_is_named_as_its_cell_names_it() {
+    let call = |body: &str| PermissionRequest {
+        detail: Some("Asked for by a PreToolUse hook".to_string()),
+        ..request(PermissionKind::Tool, "McpTaskKill", body)
+    };
+    let text = rows(&app_with(call("docs - render")), 90, 30);
+    assert_eq!(
+        text[1..],
+        [
+            " Tool use",
+            "",
+            "   McpTaskKill(docs - render)",
+            "   Asked for by a PreToolUse hook",
+            "",
+            " Do you want to proceed?",
+            " ❯ 1. Yes",
+            "   2. No",
+            "",
+            " Esc to cancel · Tab to amend",
+            &"─".repeat(90),
+        ],
+        "{text:?}"
+    );
+    let bare = rows(&app_with(call("")), 90, 30);
+    assert_eq!(bare[3], "   McpTaskKill");
 }
 
 /// The caret's seat and the region's height follow a prompt of two rows as

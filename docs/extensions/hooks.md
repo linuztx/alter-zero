@@ -204,6 +204,14 @@ and neither does any call when the permission gate is off entirely
 `PreToolUse` still fires in both cases — it is about the call, not about
 asking.
 
+**`ask` is a prompt, whatever the tool.** A `PreToolUse` hook's `ask` skips the
+standing rules, auto mode's classifier and `master`, and the user is asked. That
+goes for the tools no mode asks about as well (`read`, `bashkill`, `mcptaskkill`):
+their prompt names the call and says that a hook asks
+(`permission::PermissionKind::Tool`). In a run with nobody to ask the call is
+refused. Only an `agent` launch has no gate to ask at, so there `ask` does nothing,
+where a block does.
+
 ### One execution context — the premise that dissolved
 
 The original phasing assumed the six "loop-path" events had to run on the

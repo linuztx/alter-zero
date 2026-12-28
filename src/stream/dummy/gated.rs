@@ -41,7 +41,9 @@ pub(in crate::stream) fn unattended_refusal(
             crate::llm::tools::POWERSHELL_TOOL,
             serde_json::json!({ "command": request.target }),
         ),
-        PermissionKind::Mcp => (request.target.as_str(), serde_json::json!({})),
+        PermissionKind::Mcp | PermissionKind::Tool => {
+            (request.target.as_str(), serde_json::json!({}))
+        }
         PermissionKind::Session => (
             "bashsend",
             serde_json::json!({ "session_id": request.target }),

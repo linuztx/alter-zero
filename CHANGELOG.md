@@ -172,6 +172,11 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **A hook's `ask` is heard for every tool.** When a `PreToolUse` hook answered
+  `ask` for a tool that never needs your approval, such as `Read` or `BashKill`,
+  the call ran unasked. Now you get a prompt that says a hook wants one.
+  [Using hooks](docs/guides/using-hooks.md)
+
 - **Auto mode runs what you asked for.** Its reviewer blocked `sudo`, a cron
   job, an email or a script outside the project even when you had told the
   agent to do exactly that, and blocked it again when you answered "yes, go

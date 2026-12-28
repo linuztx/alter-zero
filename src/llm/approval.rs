@@ -51,11 +51,13 @@ pub type ClassifyCommand<'a> =
 /// server's own one-line description of that tool
 /// ([`crate::llm::mcp::McpManager::tool_description`], `docs/extensions/mcp.md`), and a
 /// `bash_session` call's session id → the command that session runs
-/// (`docs/tools/interactive-shell.md` — which its allowlist rule then covers). The
-/// two key spaces never meet: a wire name starts `mcp__`, a session id is
-/// letters and digits. `None` for an MCP tool leaves the row out; for a
-/// session it means nothing answers to that id, so there is nothing to type
-/// into and nothing to approve.
+/// (`docs/tools/interactive-shell.md` — which its allowlist rule then covers). An
+/// agent's id and a server's task's are named as their cells name them, for
+/// a hook that asks about the call ([`PermissionKind::Tool`]). The key spaces
+/// never meet: a wire name starts `mcp__`, a session id `b`, an agent's `a`, a
+/// task's `m`. `None` for an MCP tool leaves the row out; for a session it
+/// means nothing answers to that id, so there is nothing to type into and
+/// nothing to approve.
 pub type DescribeTool<'a> = dyn Fn(&str) -> Option<String> + 'a;
 
 /// What the user is being asked to approve for `call`, or `None` when the tool
@@ -180,6 +182,28 @@ pub fn permission_request(
     }
 }
 
+/// What a `PreToolUse` hook that wants a human to decide asks about a `call`
+/// nothing else asks about: a tool's that never needs an approval, or one
+/// that can't do anything as it is. The call reads as its cell does.
+fn hook_request(
+    call: &ToolCallRequest,
+    agent: Option<&str>,
+    describe: Option<&DescribeTool<'_>>,
+) -> PermissionRequest {
+    let named = |id: &str| describe.and_then(|describe| describe(id));
+    PermissionRequest {
+        id: String::new(),
+        kind: PermissionKind::Tool,
+        target: tools::display_name(&call.name),
+        body: tools::summarize_call_naming(&call.name, &call.arguments, &named),
+        detail: Some(ASKED_BY_HOOK.to_string()),
+        agent: agent.map(str::to_string),
+        agent_id: None,
+        why_asked: None,
+        skill: None,
+    }
+}
+
 /// What typing `input` into session `id` asks the user — `None` when it
 /// types nothing, or only a lone Ctrl+C, which interrupts rather than runs
 /// anything; or when nothing answers to the id (there is nothing to type
@@ -195,6 +219,10 @@ fn session_request(
         return None;
     }
     let id = id.trim().to_string();
+    // An agent and a task have a name too, and nothing can be typed there.
+    if describe.is_some() && !id.starts_with('b') {
+        return None;
+    }
     let command = match describe {
         Some(describe) => Some(describe(&id)?),
         None => None,
@@ -211,6 +239,9 @@ fn session_request(
         skill: None,
     })
 }
+
+/// Who asks about a call of a tool that never needs an approval.
+const ASKED_BY_HOOK: &str = "Asked for by a PreToolUse hook";
 
 /// [`crate::llm::agent::run_agent`]'s `approve` seam: consult the session
 /// rules, and when they don't already cover the call, raise the prompt and
@@ -254,7 +285,9 @@ pub fn approve_call(
         Ok(made) => made,
         Err(refused) => return refused,
     };
-    let Some(mut request) = permission_request(&made, agent, describe) else {
+    let asked = permission_request(&made, agent, describe);
+    let by_hook = || force_ask.then(|| hook_request(call, agent, describe));
+    let Some(mut request) = asked.or_else(by_hook) else {
         return Approval::Allow;
     };
     if let Some(secrets) = secrets {
@@ -1383,6 +1416,116 @@ mod tests {
         assert_eq!(refusals[0].tool_name, "bash");
         assert_eq!(refusals[0].tool_use_id, "c");
         assert_eq!(refusals[0].tool_input, r#"{"command":"rm -rf build"}"#);
+    }
+
+    /// The prompt names the call as its cell does, with what the ids in it
+    /// stand for, says who asks, and leaves nothing to remember.
+    #[test]
+    fn what_a_hook_asks_about_is_named_as_its_cell_names_it() {
+        let named = |id: &str| (id == "m1").then(|| "docs - render".to_string());
+        for (name, arguments, target, body) in [
+            (
+                crate::llm::mcp::TASK_KILL_TOOL,
+                r#"{"task_id":"m1"}"#,
+                "McpTaskKill",
+                "docs - render",
+            ),
+            (
+                crate::llm::mcp::TASK_KILL_TOOL,
+                r#"{"task_id":"m2"}"#,
+                "McpTaskKill",
+                "m2",
+            ),
+            (
+                "read",
+                r#"{"file_path":"/tmp/<secret:PIN>"}"#,
+                "Read",
+                "/tmp/<secret:PIN>",
+            ),
+        ] {
+            let mut store = crate::secrets::SecretStore::new();
+            let draft = crate::secrets::SecretDraft {
+                original: None,
+                name: "PIN".to_string(),
+                value: Some(crate::secrets::SecretValue::new("hunter22")),
+                context: String::new(),
+            };
+            store.apply(&draft).expect("it can be kept");
+            let gate = unattended(crate::permission::PermissionMode::Manual);
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            let approval = approve_call(
+                Some(&gate),
+                None,
+                Some(&named),
+                &NoHooks,
+                true,
+                &tx,
+                &CancelToken::new(),
+                Some("explore"),
+                &call(name, arguments),
+                Some(&crate::secrets::SecretRegistry::new(store)),
+            );
+            assert_eq!(approval, refused());
+            let request = gate.take_unattended_refusals().remove(0).request;
+            assert_eq!(request.kind, PermissionKind::Tool);
+            assert_eq!(
+                (request.target.as_str(), request.body.as_str()),
+                (target, body)
+            );
+            assert_eq!(request.detail.as_deref(), Some(ASKED_BY_HOOK));
+            assert_eq!(request.agent.as_deref(), Some("explore"));
+            assert_eq!(crate::permission::options(&request, None), ["Yes", "No"]);
+        }
+    }
+
+    /// A task is described by its id as a session is, and nothing can be
+    /// typed into it.
+    #[test]
+    fn typing_into_what_is_no_session_asks_nothing() {
+        let named = |_: &str| Some("docs - render".to_string());
+        let typed = |id: &str| {
+            let arguments = serde_json::json!({"session_id": id, "input": "y\n"});
+            let call = call(tools::BASH_SEND_TOOL, &arguments.to_string());
+            permission_request(&call, None, Some(&named)).map(|request| request.kind)
+        };
+        assert_eq!(typed("m1"), None);
+        assert_eq!(typed("b1"), Some(PermissionKind::Session));
+    }
+
+    /// A `PreToolUse` hook that wants a human to decide is heard on every
+    /// call, those of the tools no mode asks about too
+    /// (docs/extensions/hooks.md).
+    #[test]
+    fn a_forced_ask_is_heard_for_a_tool_that_never_asks() {
+        use crate::permission::PermissionMode;
+        for (name, arguments) in [
+            (crate::llm::mcp::TASK_KILL_TOOL, r#"{"task_id":"m1"}"#),
+            (crate::llm::mcp::TASK_OUTPUT_TOOL, r#"{"task_id":"m1"}"#),
+            (crate::llm::mcp::LIST_RESOURCES_TOOL, "{}"),
+            (
+                crate::llm::mcp::READ_RESOURCE_TOOL,
+                r#"{"server":"docs","uri":"lib://a"}"#,
+            ),
+            ("read", r#"{"file_path":"/etc/hosts"}"#),
+            (tools::BASH_KILL_TOOL, r#"{"session_id":"b1"}"#),
+            // Nothing to show a diff of, and still the hook's to stop.
+            (
+                "edit",
+                r#"{"file_path":"/no/such/file","old_string":"a","new_string":"b"}"#,
+            ),
+        ] {
+            let call = call(name, arguments);
+            for mode in [PermissionMode::Manual, PermissionMode::Master] {
+                let gate = unattended(mode);
+                let unasked = decide(&gate, None, false, &call);
+                assert_eq!(unasked, (Approval::Allow, false), "{name}");
+                let asked = decide(&gate, None, true, &call);
+                assert_eq!(asked, (refused(), false), "{name}");
+                let refusals = gate.take_unattended_refusals();
+                assert_eq!(refusals.len(), 1, "{name}");
+                assert_eq!(refusals[0].tool_name, name);
+            }
+        }
     }
 
     #[test]

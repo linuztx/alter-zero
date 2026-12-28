@@ -178,7 +178,9 @@ What option **2** remembers depends on the call:
 | Input to an interactive program | `Yes, and don't ask again for this session` | Remembered until you quit |
 | An MCP server's skill | `Yes, and don't ask again until its files change` | Saved for this directory, for the skill as it is now |
 
-A prompt with nothing to remember has only `Yes` and `No`, numbered 1 and 2.
+A prompt with nothing to remember has only `Yes` and `No`, numbered 1 and 2. That
+is the case when one of your [hooks](using-hooks.md) wants to be asked about a tool
+that never asks by itself.
 
 If several calls need approval at once, the prompts queue and come one after
 another. Whatever you had typed in the composer is kept and comes back when

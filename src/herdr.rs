@@ -352,7 +352,8 @@ fn permission_message(request: &PermissionRequest, paths: &PathDisplay) -> Strin
         PermissionKind::Bash
         | PermissionKind::PowerShell
         | PermissionKind::Skill
-        | PermissionKind::Resource => request.target.clone(),
+        | PermissionKind::Resource
+        | PermissionKind::Tool => request.target.clone(),
         PermissionKind::Mcp => permission::mcp_display_label(&request.target),
         PermissionKind::Session => request
             .detail

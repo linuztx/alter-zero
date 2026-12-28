@@ -1536,8 +1536,9 @@ impl ReplySource for LlmBackend {
                     // An MCP prompt shows the server's own description of the
                     // tool under the call (docs/extensions/mcp.md); a session's, the
                     // command it runs (docs/tools/interactive-shell.md).
-                    let describe =
-                        |key: &str| describe_for_prompt(key, mcp.as_ref(), background.as_ref());
+                    let describe = |key: &str| {
+                        describe_for_prompt(key, mcp.as_ref(), background.as_ref(), agents.as_ref())
+                    };
                     // A server's skill, and what may be read while one is
                     // loaded, take more than the call to ask about
                     // (docs/extensions/mcp-skills.md).
@@ -2969,7 +2970,7 @@ fn spawn_subagent_run(
                     classifier_log.review(|context| classifier.classify(request, context, &cancel))
                 };
                 let describe =
-                    |key: &str| describe_for_prompt(key, mcp.as_ref(), background.as_ref());
+                    |key: &str| describe_for_prompt(key, mcp.as_ref(), background.as_ref(), None);
                 let settled = permissions.as_ref().and_then(|gate| {
                     let approver = approval::Approver {
                         gate,
@@ -3432,19 +3433,22 @@ fn live_row(on_output: &mut dyn FnMut(super::exec::ToolProgress<'_>)) -> impl Fn
 
 /// The approve seam's description lookup ([`approval::DescribeTool`]): an
 /// MCP wire name → the server's description of the tool (`docs/extensions/mcp.md`), a
-/// session id → the command that session runs (`docs/tools/interactive-shell.md`).
+/// session id → the command that session runs (`docs/tools/interactive-shell.md`),
+/// an agent's id → its task, a server's task's → the call that began it.
 fn describe_for_prompt(
     key: &str,
     mcp: Option<&super::mcp::McpManager>,
     background: Option<&crate::background::BackgroundRegistry>,
+    agents: Option<&crate::agents::AgentRegistry>,
 ) -> Option<String> {
     if crate::mcp::is_mcp_tool(key) {
-        mcp.and_then(|manager| manager.tool_description(key))
-    } else {
-        background
-            .and_then(|registry| registry.session(key))
-            .map(|session| session.command)
+        return mcp.and_then(|manager| manager.tool_description(key));
     }
+    background
+        .and_then(|registry| registry.session(key))
+        .map(|session| session.command)
+        .or_else(|| agents.and_then(|registry| registry.description(key)))
+        .or_else(|| mcp.and_then(|manager| manager.task_call(key)))
 }
 
 #[cfg(test)]
@@ -6799,6 +6803,9 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         for part in [id.as_str(), "The server says"] {
             assert!(output.contains(part), "{part}: {output}");
         }
+        // What a prompt about a call that names it says of it.
+        let named = describe_for_prompt(id, Some(&manager), None, None);
+        assert_eq!(named.as_deref(), Some("jobs - echo"));
         // A subagent has no later turn to hear of it in, so it waits for its
         // own calls and looks after nobody else's.
         let (theirs, _) = subagent_tool_specs(

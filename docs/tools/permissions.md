@@ -39,7 +39,7 @@ don't cover.
 
 ## The shape
 
-Eight kinds, one layout, per `permission::PermissionKind`:
+Nine kinds, one layout, per `permission::PermissionKind`:
 
 | kind      | title           | body                              | question                              |
 | --------- | --------------- | --------------------------------- | ------------------------------------- |
@@ -51,6 +51,7 @@ Eight kinds, one layout, per `permission::PermissionKind`:
 | `Session` | `Session input` | the input on one line (`print(2 + 2)⏎`) + a dim `into {command} · session {id}` | `Do you want to send this input?` |
 | `Skill`   | `Load skill`    | the skill's name, the MCP server it is from, its files and their size, its description | `Do you want to load {skill}?` |
 | `Resource` | `Read resource` | the URI, the MCP server that has it, and which skill is loaded | `Do you want to proceed?` |
+| `Tool`    | `Tool use`      | the call as its cell names it (`McpTaskKill(docs - render)`) + who asks | `Do you want to proceed?` |
 
 On Windows, PowerShell scripts go through the same approval flow, but do
 not inherit Bash allowlists or its read-only shortcut. Remembering a
@@ -72,11 +73,16 @@ never asks: `bashwait` and `bashlist` only read, `bashkill` ends a command the
 model started (the ↓ manager's stop asks nothing either), and a lone `<C-c>`
 only interrupts.
 
-The last two are about MCP servers' skills, whose text is instructions somebody
+`Skill` and `Resource` are about MCP servers' skills, whose text is instructions somebody
 else wrote (`docs/extensions/mcp-skills.md` *Who is asked, and when*): the model
 wants to load one, or to read one server's resource while another server's skill
 is loaded. A skill on this machine loads unasked, and so does one the user
 starts.
+
+`Tool` is a call no mode asks about, which a `PreToolUse` hook wants a human to
+decide (`docs/extensions/hooks.md`): a `read`, a `bashkill`, a stop of an MCP
+server's task. Its `ask` is heard for every call that comes to the gate, whatever
+the tool (`approval::hook_request`), one that could do nothing as it is included.
 
 A `write` whose target **already exists** is an `Edit` — it shows the diff, not
 the whole file, exactly as the resulting `Updated {path} (+A -D)` cell will.
@@ -311,8 +317,8 @@ with ↑/↓ + Enter (the steps wrap — ↓ past
    session id, held on the gate for as long as the session runs and never
    written to `permissions.json` (an id means nothing to the next process);
    **Yes, and don't ask again until its files change** for a server's skill,
-   and no such row for one whose files the server doesn't list, or for a read
-   across servers.
+   and no such row for one whose files the server doesn't list, for a read
+   across servers, or for a call a hook asks about.
 3. **No** — reject; the model is told to stop and wait.
 
 A long option **word-wraps** instead of truncating (`option_rows`, the

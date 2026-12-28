@@ -152,6 +152,12 @@ pub enum PermissionKind {
     /// body whose it is, the detail the skill it is read for. Asked about
     /// every time.
     Resource,
+    /// A call of a tool no mode asks about, which a `PreToolUse` hook wants
+    /// the user to decide (`docs/extensions/hooks.md`): the target is the
+    /// tool as its cell names it (`McpTaskKill`), the body what the cell has
+    /// in its parentheses, the detail who asks. Asked about every time: what
+    /// is remembered is no answer to the hook.
+    Tool,
 }
 
 impl PermissionKind {
@@ -310,7 +316,7 @@ pub const fn title(kind: PermissionKind) -> &'static str {
         PermissionKind::PowerShell => "PowerShell command",
         // Claude Code's own title for a server tool: the user is approving a
         // *use*, and the body names the tool and server (`docs/extensions/mcp.md`).
-        PermissionKind::Mcp => "Tool use",
+        PermissionKind::Mcp | PermissionKind::Tool => "Tool use",
         PermissionKind::Session => "Session input",
         PermissionKind::Skill => "Load skill",
         PermissionKind::Resource => "Read resource",
@@ -341,7 +347,8 @@ pub fn question(request: &PermissionRequest) -> String {
         PermissionKind::Bash
         | PermissionKind::PowerShell
         | PermissionKind::Mcp
-        | PermissionKind::Resource => "Do you want to proceed?".to_string(),
+        | PermissionKind::Resource
+        | PermissionKind::Tool => "Do you want to proceed?".to_string(),
         PermissionKind::Session => "Do you want to send this input?".to_string(),
         PermissionKind::Skill => format!("Do you want to load {}?", request.target),
     }
@@ -374,12 +381,12 @@ pub fn mcp_display_label(wire: &str) -> String {
 }
 
 /// Whether an approval of this request can be kept. Not a read across
-/// servers, which is asked about each time, nor a skill whose files its
-/// server doesn't list: there is nothing to tell when it changes by
+/// servers nor what a hook asks about, each asked about every time, nor a
+/// skill whose files its server doesn't list: there is nothing to tell when it changes by
 /// (`docs/extensions/mcp-skills.md`).
 fn can_remember(request: &PermissionRequest) -> bool {
     match request.kind {
-        PermissionKind::Resource => false,
+        PermissionKind::Resource | PermissionKind::Tool => false,
         PermissionKind::Skill => {
             let scope = request.skill.as_ref();
             scope.is_some_and(|skill| skill.version.is_some())
@@ -441,7 +448,7 @@ pub fn options(request: &PermissionRequest, project: Option<&str>) -> Vec<String
         PermissionKind::Write | PermissionKind::Edit => {
             "Yes, allow all edits during this session (shift+tab)".to_string()
         }
-        PermissionKind::Skill | PermissionKind::Resource => {
+        PermissionKind::Skill | PermissionKind::Resource | PermissionKind::Tool => {
             "Yes, and don't ask again until its files change".to_string()
         }
     };
@@ -477,6 +484,7 @@ pub fn denied_display(request: &PermissionRequest, feedback: Option<&str>) -> St
         PermissionKind::Session => "User rejected input".to_string(),
         PermissionKind::Skill => format!("User rejected skill {}", request.target),
         PermissionKind::Resource => format!("User rejected read of {}", request.target),
+        PermissionKind::Tool => format!("User rejected {}", request.target),
     };
     // The agent picks the name in it, and one with a line break would write
     // the user's instructions for them ([`denied_feedback`]).
@@ -1143,8 +1151,8 @@ impl PermissionRules {
             PermissionKind::Skill => request.skill.as_ref().is_some_and(|skill| {
                 skill.version.is_some() && self.approved(skill) == skill.version.as_ref()
             }),
-            // Asked about read by read.
-            PermissionKind::Resource => false,
+            // Asked about read by read, and call by call.
+            PermissionKind::Resource | PermissionKind::Tool => false,
         }
     }
 
@@ -1204,8 +1212,8 @@ impl PermissionRules {
                     approve_skill(&mut self.skills, skill);
                 }
             }
-            // One answer for one read, which no prompt offers to keep.
-            PermissionKind::Resource => {}
+            // One answer for one read or call, which no prompt offers to keep.
+            PermissionKind::Resource | PermissionKind::Tool => {}
         }
     }
 }
