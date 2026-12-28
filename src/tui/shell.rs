@@ -237,6 +237,7 @@ pub(crate) fn spawn_shell_command(
                 exit_code: status.code(),
                 duration_ms: ran_for(),
                 error_kind: (!ok).then_some(alter_zero::stream::ToolErrorKind::ToolError),
+                started_by_user: false,
             },
         });
         let _ = tx.send(StreamEvent::StreamDone);

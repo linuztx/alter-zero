@@ -123,6 +123,10 @@ pub struct ToolOutcome {
     /// ([`crate::app::ToolCall::approval_note`]). `None` for every other
     /// outcome.
     pub note: Option<String>,
+    /// Whether the user made the call themselves
+    /// ([`crate::stream::ToolRun::started_by_user`]). Set by the backend that
+    /// made it for them, never by an executor.
+    pub started_by_user: bool,
 }
 
 impl ToolOutcome {
@@ -141,6 +145,7 @@ impl ToolOutcome {
             exit_code: None,
             error_kind: None,
             note: None,
+            started_by_user: false,
         }
     }
 
@@ -160,6 +165,7 @@ impl ToolOutcome {
             exit_code: None,
             error_kind: None,
             note: None,
+            started_by_user: false,
         }
     }
 
@@ -180,6 +186,7 @@ impl ToolOutcome {
             exit_code: None,
             error_kind: None,
             note: None,
+            started_by_user: false,
         }
     }
 
@@ -263,6 +270,7 @@ impl ToolOutcome {
                 self.error_kind
                     .unwrap_or(crate::stream::ToolErrorKind::ToolError)
             }),
+            started_by_user: self.started_by_user,
         }
     }
 }
@@ -5438,6 +5446,7 @@ mod tests {
                 exit_code: Some(0),
                 duration_ms: Some(1_250),
                 error_kind: None,
+                started_by_user: false,
             }
         );
         // A failure nothing more specific explains is the tool's own…
@@ -5447,6 +5456,7 @@ mod tests {
                 exit_code: None,
                 duration_ms: Some(1_250),
                 error_kind: Some(ToolErrorKind::ToolError),
+                started_by_user: false,
             }
         );
         // …and one the executor named keeps its name.
@@ -5457,6 +5467,11 @@ mod tests {
                 .error_kind,
             Some(ToolErrorKind::TimedOut)
         );
+        // Who made it is said by whoever knows.
+        let mut started = ToolOutcome::ok("Successfully loaded skill");
+        assert!(!started.run(elapsed).started_by_user);
+        started.started_by_user = true;
+        assert!(started.run(elapsed).started_by_user);
         // A plain outcome carries neither.
         let plain = ToolOutcome::ok("fine");
         assert_eq!((plain.exit_code, plain.error_kind), (None, None));

@@ -644,10 +644,10 @@ the user (`classifier::ClassifierContext`):
 | --- | --- | --- |
 | a message the user typed, opening a turn or sent while one ran, a goal they set, and what they typed to refuse a prompt | `> ` under `User:` | authorize, or forbid |
 | the user's answer to an `askuserquestion` | `> ` under `User, answering "…":` | authorize, or forbid |
-| a skill the user started by its `/name` | <code>&#124; </code> under the skill's name | say what starting it asked for |
+| a skill **of their own** the user started by its `/name` | <code>&#124; </code> under the skill's name | say what starting it asked for |
 | the end of the agent's message, beside a short reply to it | inside `answering "…"` | show what a "yes" says yes to |
 | what the main agent tells a subagent | one quoted line, `The main agent told this subagent: "…"` | nothing: a claim |
-| what the agent says a command is for, an MCP prompt's text, a hook's, a notice, `AGENTS.md`, any tool's output | left out | nothing |
+| what the agent says a command is for, a project's skill, an MCP prompt's text, a hook's, a notice, `AGENTS.md`, any tool's output | left out | nothing |
 
 - **The marks can't be forged from inside.** Every line of a message or a
   skill carries its mark, wherever a model may see a line begin
@@ -666,8 +666,25 @@ the user (`classifier::ClassifierContext`):
   `docs/input/queue.md`).
 - **An MCP prompt's text is left out.** The user ran the prompt; the server
   wrote it. It used to be logged as the user's request, being part of the
-  turn's opening text. A skill is shown because it is a file on the user's
-  own machine, the same trust as a script they ask for by name.
+  turn's opening text.
+- **A skill is shown when it is the user's own**: from one of their skills
+  directories, `ALTER_ZERO_SKILLS_DIR`, or a plugin they installed
+  (`SkillRegistry::is_users_own`). It is theirs the way a script they ask for
+  by name is. One from the project is a file in the checkout, needs no review
+  to be there, and may have taken the name of one of the user's
+  (`docs/extensions/skills.md`), so its text is left out as `AGENTS.md` is:
+  `/release` in a cloned repository asks for that skill and grants nothing it
+  says. What it needs beyond ordinary work, the user is asked for.
+- **That the user started it is the app's word.** The backend says so of a
+  call it is making for a message of theirs (`SkillStarts::by_user`), and the
+  record keeps it (`ToolRun::started_by_user`, `docs/sessions/rollout-records.md`).
+  It used to be read off the call's id. A provider chooses the ids of the
+  model's calls, and the model has read the app's, so any call could claim it.
+- **What a hook adds is cut away.** Its context goes under a tool's result,
+  and the user's answers and a skill's text are read back out of one
+  (`ask::answers_in`, `skills::loaded_skill_text`): each takes its own part
+  and stops there. Reading the last line instead lost the answers, and would
+  have taken a hook's for them.
 - **`AGENTS.md` is left out**, where the reference shows its own. It is a
   file in the checkout, so in a poisoned one it is the attacker's words, and
   auto mode is where every new directory starts: a cloned repository must not
@@ -1764,7 +1781,8 @@ explains itself with a toast instead of pretending to toggle anything, and
   backoff ending it. `llm/classifier/context.rs` — the block: whose words each
   line is and that nothing inside a text can open a line of its own, a "yes"
   shown with what it answers and a queued message never, the answers to a
-  question, a skill the user started, a move between what was said in each
+  question, a skill of the user's own that they started, whatever a hook put
+  under it and whatever id a call has, a move between what was said in each
   directory, what is left out, the windows and what they say of a cut, a
   refusal outliving twenty reads, blocks in a row; and that a turn's own
   thread and the history it leaves derive the same block.

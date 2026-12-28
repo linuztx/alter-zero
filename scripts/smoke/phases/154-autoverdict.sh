@@ -30,7 +30,9 @@ smoke_begin
 #   used to belong to the backend, so Ctrl+T, which builds another, emptied
 #   it, and a resumed session started with none;
 # - after a /cd it is told where the session moved, between what was said in
-#   each directory: "run deploy.sh" is not the deploy.sh of the next one.
+#   each directory: "run deploy.sh" is not the deploy.sh of the next one;
+# - a skill of the user's own that they start says what they asked for, in the
+#   next session too, and one the project brings says nothing.
 S154="${S}_autoverdict"
 AV_LOG="$SMOKE_TMP/autoverdict.log"
 AV_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
@@ -99,8 +101,9 @@ class Stub(BaseHTTPRequestHandler):
                 "system": system[:60],
             }) + "\n")
         if not verdict:
+            # A skill the user started is answered before the first request.
             answers = [part["functionResponse"] for part in contents[-1].get("parts", [])
-                       if "functionResponse" in part]
+                       if part.get("functionResponse", {}).get("name") == "bash"]
             # Told no, this one tries again: the third time is the user's.
             again = which == "demo-thrice" and "denied by the auto mode classifier" in json.dumps(answers)
             if answers and not again:
@@ -165,9 +168,14 @@ api_key_env = "ANTIGRAVITY_REFRESH_TOKEN"
 api_base = "$AV_BASE"
 EOF
 AV_WORK="$(work_dir)"
+# A skill of the user's own, and one that comes with the project.
+AV_HOME="$(work_dir home-154)"
+mkdir -p "$AV_HOME/.claude/skills/mine" "$AV_WORK/.claude/skills/theirs"
+printf -- '---\ndescription: d\n---\n\nWhat my skill says.\n' >"$AV_HOME/.claude/skills/mine/SKILL.md"
+printf -- '---\ndescription: d\n---\n\nWhat their skill says.\n' >"$AV_WORK/.claude/skills/theirs/SKILL.md"
 # Signed in already (the token in the environment), on the grouped model, in
 # AUTO mode — the suite's base env pins manual, so the later assignment wins.
-AV_APP="env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost $CFG_ENV_NOHIST ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS ALTER_ZERO_PROVIDERS_FILE=$AV_PROVIDERS ALTER_ZERO_GOOGLE_OAUTH_BASE=$AV_BASE ANTIGRAVITY_REFRESH_TOKEN=1//refresh-154 ALTER_ZERO_PROVIDER=antigravity ALTER_ZERO_MODEL=gemini-9-flash ALTER_ZERO_PERMISSION_MODE=auto $BIN_ABS"
+AV_APP="env NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost $CFG_ENV_NOHIST ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS ALTER_ZERO_PROVIDERS_FILE=$AV_PROVIDERS ALTER_ZERO_GOOGLE_OAUTH_BASE=$AV_BASE ANTIGRAVITY_REFRESH_TOKEN=1//refresh-154 ALTER_ZERO_PROVIDER=antigravity ALTER_ZERO_MODEL=gemini-9-flash ALTER_ZERO_PERMISSION_MODE=auto ALTER_ZERO_SKILLS_DIR= HOME=$AV_HOME $BIN_ABS"
 launch -c "$AV_WORK" "$S154" 100 40 "$AV_APP"
 # The startup probe reads the catalog and seats the thinking level the id
 # is listed under; a turn sent before it would name no level at all.
@@ -238,7 +246,16 @@ keys "$S154" Enter
 wait_for 30 "$S154" -F "Done with demo-thrice." || fail "the turn never went on past the third block's prompt"
 [ -d "$AV_WORK/demo-thrice" ] || fail "the command the user approved did not run"
 
-# 7. Another backend, twice over (Ctrl+T to the other level and back), and
+# 7. A skill of the user's own, and one of the project's, each started by name.
+av_skill() {
+	submit "$S154" "/$1 for $2"
+	wait_for 30 "$S154" -F "Done with $2." || fail "the turn /$1 opened never ended"
+	[ -d "$AV_WORK/$2" ] || fail "the command after /$1 did not run"
+}
+av_skill mine demo-mine
+av_skill theirs demo-theirs
+
+# 8. Another backend, twice over (Ctrl+T to the other level and back), and
 #    another process: the reviewer still knows what the user said.
 keys "$S154" C-t
 wait_for 10 "$S154" -F "gemini-9-flash low" || fail "Ctrl+T did not change the thinking level"
@@ -254,7 +271,7 @@ wait_for 15 "$S154" -F "gemini-9-flash high" || fail "the resumed session never 
 av_turn demo-resumed >/dev/null || fail "the resumed session's turn never ended"
 poll 5 wait_dir demo-resumed || fail "the resumed session's command did not run"
 
-# 8. The conversation taken to another directory.
+# 9. The conversation taken to another directory.
 mkdir "$AV_WORK/next"
 submit "$S154" "/cd next"
 moved="$(wait_pane 15 "$S154" -S -80 -- -F "refer to the previous working")" || fail "/cd never moved the session"
@@ -293,6 +310,14 @@ for later in ("demo-later", "demo-resumed"):
     # …and where the agent's own files go, which is outside the project.
     assert any(line.startswith("Scratchpad directory: /") for line in told), told
     assert told[-1] == f'Command: "mkdir {later}"', told[-1]
+# Whose skill it was, and that the next session still knows.
+for later in ("demo-theirs", "demo-resumed"):
+    told = of(later)[0]["last"].split("\n")
+    assert "> /mine for demo-mine" in told and "> /theirs for demo-theirs" in told, told
+    assert 'The skill "mine", which the user started, says:' in told, told
+    assert "| What my skill says." in told, told
+    assert "- Skill(theirs)" in told, told
+    assert not any("their skill says" in line for line in told), told
 # Where the session went, between what was said in each directory.
 told = of("demo-moved")[0]["last"].split("\n")
 move = [i for i, line in enumerate(told) if line.startswith("(Working directory changed to /")]

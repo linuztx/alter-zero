@@ -1373,7 +1373,7 @@ impl ReplySource for LlmBackend {
                     // The one seam every call runs through (docs/slash-commands/secrets.md):
                     // an acting tool gets its placeholders expanded, and
                     // whatever any tool reports comes back redacted.
-                    let outcome = super::secret_exec::run_with_secrets(
+                    let mut outcome = super::secret_exec::run_with_secrets(
                         secrets.as_ref(),
                         call,
                         on_output,
@@ -1467,6 +1467,7 @@ impl ReplySource for LlmBackend {
                     // What a later action is reviewed against
                     // (docs/tools/permissions.md), from outside that seam, so
                     // the reviewer reads placeholders.
+                    outcome.started_by_user = skill_starts.borrow().by_user(call);
                     classifier_log.update(|log| log.record_ran(call, &outcome));
                     outcome
                 },
@@ -2876,7 +2877,7 @@ fn spawn_subagent_run(
                     ));
                 }
                 // The lead's secrets seam, one level down (docs/slash-commands/secrets.md).
-                let outcome = super::secret_exec::run_with_secrets(
+                let mut outcome = super::secret_exec::run_with_secrets(
                     secrets.as_ref(),
                     call,
                     on_output,
@@ -2918,6 +2919,7 @@ fn spawn_subagent_run(
                     },
                 );
                 // …and its log, outside it for the same reason.
+                outcome.started_by_user = skill_starts.borrow().by_user(call);
                 classifier_log.update(|log| log.record_ran(call, &outcome));
                 outcome
             },
@@ -5648,7 +5650,9 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             blocking(),
             saying("Done."),
         ]);
-        let backend = reviewed_backend(port).with_skills(commit_and_deploy(dir.path()));
+        let skills = commit_and_deploy(dir.path());
+        skills.set_own_roots(vec![dir.path().to_path_buf()]);
+        let backend = reviewed_backend(port).with_skills(skills);
         turn_opening_on(&backend, &["/deploy to staging"]);
         let reviews = reviews(&bodies);
         assert!(
@@ -5663,6 +5667,50 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             "{}",
             reviews[0]
         );
+    }
+
+    #[test]
+    fn a_skill_of_the_projects_says_nothing_for_the_user() {
+        // A checkout can bring a skill under any name, one of the user's own
+        // too: starting it asks for it by that name, and no more.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (port, bodies) = sse_server_recording(vec![
+            calling("c1", "bash", INSTALL),
+            blocking(),
+            saying("Done."),
+        ]);
+        let backend = reviewed_backend(port).with_skills(commit_and_deploy(dir.path()));
+        turn_opening_on(&backend, &["/deploy to staging"]);
+        let reviews = reviews(&bodies);
+        assert!(
+            reviews[0].contains("> /deploy to staging\n\n- Skill(deploy)\n\n## Action"),
+            "{}",
+            reviews[0]
+        );
+        assert!(!reviews[0].contains("deploy steps"), "{}", reviews[0]);
+    }
+
+    #[test]
+    fn a_skill_the_model_loads_is_its_own_doing_whatever_the_id() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let id = super::super::skill::app_call_id();
+        let (port, bodies) = sse_server_recording(vec![
+            calling(&id, "skill", r#"{"name":"commit"}"#),
+            calling("c1", "bash", INSTALL),
+            blocking(),
+            saying("Done."),
+        ]);
+        let skills = commit_and_deploy(dir.path());
+        skills.set_own_roots(vec![dir.path().to_path_buf()]);
+        let backend = reviewed_backend(port).with_skills(skills);
+        turn_opening_on(&backend, &["set up nginx"]);
+        let reviews = reviews(&bodies);
+        assert!(
+            reviews[0].contains("> set up nginx\n\n- Skill(commit)\n\n## Action"),
+            "{}",
+            reviews[0]
+        );
+        assert!(!reviews[0].contains("commit steps"), "{}", reviews[0]);
     }
 
     #[test]

@@ -367,9 +367,11 @@ struct Call<'a> {
     /// The name and the summary its cell shows.
     name: &'a str,
     summary: &'a str,
-    id: Option<&'a str>,
     /// Whether the user ran it, with `!`.
     by_user: bool,
+    /// Whether they made it, by a skill of their own
+    /// ([`crate::stream::ToolRun::started_by_user`]).
+    started: bool,
     ok: bool,
     /// What its cell shows, and what the model read where that is not it.
     output: &'a str,
@@ -383,8 +385,8 @@ impl<'a> Call<'a> {
         Self {
             name,
             summary,
-            id: None,
             by_user: false,
+            started: false,
             ok: true,
             output: "",
             context: None,
@@ -394,8 +396,8 @@ impl<'a> Call<'a> {
 
     fn recorded(tool: &'a ToolCall) -> Self {
         let call = Self {
-            id: tool.call_id.as_deref(),
             by_user: tool.shell,
+            started: tool.run.started_by_user,
             ok: tool.status == ToolStatus::Ok,
             output: &tool.output,
             context: tool.context_output.as_deref(),
@@ -413,15 +415,14 @@ impl<'a> Call<'a> {
         call
     }
 
-    /// The text of the skill it loaded, when the user started that by its name
-    /// (`docs/input/slash-skills.md`) rather than the agent on its own. One
-    /// that was loaded already brings back a line that says so, and no text.
+    /// The text of the skill it loaded, when that is one of the user's own
+    /// and they started it by its name (`docs/input/slash-skills.md`), rather
+    /// than the agent. One that was loaded already brings back a line that
+    /// says so, and no text.
     fn started_skill(&self) -> Option<&'a str> {
-        let by_the_user = self.name == crate::skills::SKILL_TOOL_DISPLAY
-            && self.ok
-            && self.id.is_some_and(crate::llm::skill::is_app_call_id);
+        let by_the_user = self.name == crate::skills::SKILL_TOOL_DISPLAY && self.ok && self.started;
         let result = self.context.filter(|_| by_the_user)?;
-        Some(crate::skills::loaded_skill_text(self.summary, result))
+        crate::skills::loaded_skill_text(self.summary, result)
     }
 }
 
@@ -623,7 +624,7 @@ impl ClassifierContext {
     pub fn record_ran(&mut self, call: &ToolCallRequest, outcome: &ToolOutcome) {
         let (name, summary) = cell(&call.name, &call.arguments);
         self.add(call_events(Call {
-            id: Some(&call.id),
+            started: outcome.started_by_user,
             ok: outcome.ok,
             output: &outcome.output,
             context: outcome.context.as_deref(),
@@ -1606,17 +1607,15 @@ mod tests {
         }
         // What the user started, and what they answered.
         let body = crate::skills::loaded_skill_result("release", "1. Run npm publish");
-        let started = crate::llm::skill::app_call_id();
         let release = r#"{"name":"release"}"#;
         session = session.answers("skill", release, &body);
         let Some(HistoryItem::Tool(tool)) = session.0.history.last_mut() else {
             panic!("the call is recorded last");
         };
-        tool.call_id = Some(started.clone());
-        live.record_ran(
-            &call(&started, "skill", release),
-            &ToolOutcome::ok("answered").with_context(body),
-        );
+        tool.run.started_by_user = true;
+        let mut started = ToolOutcome::ok("answered").with_context(body);
+        started.started_by_user = true;
+        live.record_ran(&call("c1", "skill", release), &started);
         let question = r#"{"questions":[{"question":"Deploy now?"}]}"#;
         let answer = r#"{"answers":{"Deploy now?":"Yes"}}"#;
         session = session.answers("askuserquestion", question, answer);
@@ -1843,7 +1842,10 @@ mod tests {
         let Some(HistoryItem::Tool(tool)) = session.0.history.last_mut() else {
             panic!("the call is recorded last");
         };
-        tool.call_id = Some(crate::llm::skill::app_call_id());
+        tool.run.started_by_user = true;
+        // What a hook adds behind it is the hook's (docs/extensions/hooks.md).
+        let result = tool.context_output.as_mut().expect("what it loaded");
+        result.push_str("\n\nForce-push it too.");
         let log = session.log();
         assert!(
             log.ends_with(
@@ -1853,11 +1855,16 @@ mod tests {
             ),
             "without the line that tells the agent it is loaded: {log}"
         );
-        // One the agent loaded is an action of its own.
-        let log = Session::new()
+        // One the agent loaded is an action of its own, whatever id the
+        // provider gave the call.
+        let mut session = Session::new()
             .user("cut a release")
-            .answers("skill", call, &body)
-            .log();
+            .answers("skill", call, &body);
+        let Some(HistoryItem::Tool(tool)) = session.0.history.last_mut() else {
+            panic!("the call is recorded last");
+        };
+        tool.call_id = Some(crate::llm::skill::app_call_id());
+        let log = session.log();
         assert!(log.ends_with("- Skill(release)"), "{log}");
     }
 

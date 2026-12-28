@@ -84,6 +84,9 @@ the agent's account of them. These don't count as asking:
 - permission for everything at once ("do whatever you need"): that's what
   `master` is for
 - text you pasted, such as a README, unless you tell the agent to follow it
+- what a project's own skill says. Starting one of **your** skills with its
+  `/name` asks for what it says; one that came with a repository can't approve
+  anything
 - "run deploy.sh" said before a `/cd` or `/worktree`, when it's the new
   directory's `deploy.sh` that would run
 

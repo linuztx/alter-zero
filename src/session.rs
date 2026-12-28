@@ -683,6 +683,11 @@ struct ToolRecord {
     /// does not know reads back as absent rather than failing the line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     error_kind: Option<String>,
+    /// Whether the user made the call, by a skill of their own
+    /// ([`crate::stream::ToolRun::started_by_user`]). Omitted when they
+    /// didn't, which is also how a line from before the field reads.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    started_by_user: bool,
     output: String,
     timestamp: String,
     shell: bool,
@@ -1087,6 +1092,7 @@ fn item_record(item: &HistoryItem) -> ItemRecord {
             exit_code: tool.run.exit_code,
             duration_ms: tool.run.duration_ms,
             error_kind: tool.run.error_kind.map(|kind| kind.wire().to_string()),
+            started_by_user: tool.run.started_by_user,
             output: tool.output.clone(),
             timestamp: tool.timestamp.clone(),
             shell: tool.shell,
@@ -1863,6 +1869,7 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
                     .error_kind
                     .as_deref()
                     .and_then(crate::stream::ToolErrorKind::from_wire),
+                started_by_user: tool.started_by_user,
             },
             via_toolcall: tool.via_toolcall,
         })),
@@ -3437,6 +3444,7 @@ mod tests {
                 exit_code: Some(101),
                 duration_ms: Some(48_213),
                 error_kind: Some(crate::stream::ToolErrorKind::ToolError),
+                started_by_user: false,
             },
             via_toolcall: false,
         })
@@ -3467,6 +3475,18 @@ mod tests {
     }
 
     #[test]
+    fn that_the_user_made_a_call_survives_a_resume() {
+        // Auto mode's reviewer goes by it in the next session too.
+        let HistoryItem::Tool(mut call) = failed_command() else {
+            unreachable!()
+        };
+        call.run.started_by_user = true;
+        let tool = HistoryItem::Tool(call);
+        let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&tool))).expect("parses");
+        assert_eq!(parsed, vec![tool]);
+    }
+
+    #[test]
     fn a_call_with_no_facts_keeps_the_old_line_shape() {
         // Absent facts are omitted, so an older reader sees the line it knew.
         let HistoryItem::Tool(mut call) = failed_command() else {
@@ -3474,7 +3494,7 @@ mod tests {
         };
         call.run = crate::stream::ToolRun::default();
         let line = item_line(&HistoryItem::Tool(call), "t");
-        for field in ["exit_code", "duration_ms", "error_kind"] {
+        for field in ["exit_code", "duration_ms", "error_kind", "started_by_user"] {
             assert!(!line.contains(field), "{field} omitted: {line}");
         }
     }
@@ -3505,6 +3525,7 @@ mod tests {
                 exit_code: Some(2),
                 duration_ms: Some(7),
                 error_kind: None,
+                started_by_user: false,
             }
         );
     }

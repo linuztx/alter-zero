@@ -386,6 +386,11 @@ impl<'t> Session<'t> {
         let plugins = super::plugins::load_plugins(plugin_store.as_ref(), &started_in);
         found_skills.extend(plugins.skills());
         let skill_registry = alter_zero::skills::SkillRegistry::new(found_skills);
+        // Whose each one is (docs/tools/permissions.md): these directories don't
+        // move with the session, so a rescan has nothing to add.
+        skill_registry.set_own_roots(alter_zero::llm::skill::resolved_own_skill_roots(
+            config::config_home().as_deref(),
+        ));
         // …and this project's saved on/off choices from `skills.json`, applied
         // BEFORE the backend is built so a session that starts with its last
         // skill turned off is never offered the tool (`docs/extensions/skills.md`).

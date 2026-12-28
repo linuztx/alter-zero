@@ -461,10 +461,12 @@ fn loaded_line(name: &str) -> String {
 }
 
 /// What the skill itself says, read back out of its [`loaded_skill_result`]:
-/// all of it but the line that tells the agent it is loaded.
+/// all of it above the line that tells the agent it is loaded. Under that is
+/// what a hook added (`docs/extensions/hooks.md`). `None` for a result that
+/// loaded nothing.
 #[must_use]
-pub fn loaded_skill_text<'a>(name: &str, result: &'a str) -> &'a str {
-    result.strip_suffix(&loaded_line(name)).unwrap_or(result)
+pub fn loaded_skill_text<'a>(name: &str, result: &'a str) -> Option<&'a str> {
+    result.split_once(&loaded_line(name)).map(|(text, _)| text)
 }
 
 // ===== `$` skill mentions (docs/input/skill-mentions.md) =====
@@ -690,6 +692,8 @@ pub struct SkillRegistry {
 struct RegistryState {
     skills: Vec<SkillMetadata>,
     disabled: BTreeSet<String>,
+    /// The user's own skills directories ([`SkillRegistry::set_own_roots`]).
+    own_roots: Vec<PathBuf>,
 }
 
 impl SkillRegistry {
@@ -700,6 +704,7 @@ impl SkillRegistry {
             state: Arc::new(Mutex::new(RegistryState {
                 skills,
                 disabled: BTreeSet::new(),
+                own_roots: Vec::new(),
             })),
         }
     }
@@ -736,6 +741,22 @@ impl SkillRegistry {
     /// project's saved entry at startup.
     pub fn set_disabled(&self, disabled: BTreeSet<String>) {
         self.lock().disabled = disabled;
+    }
+
+    /// Name the directories that hold the **user's own** skills, as against
+    /// those a checkout brings. None until the boundary has said.
+    pub fn set_own_roots(&self, roots: Vec<PathBuf>) {
+        self.lock().own_roots = roots;
+    }
+
+    /// Whether `skill` is one of the user's own: from a directory of theirs,
+    /// or a plugin they installed. One found in the project is whoever's the
+    /// project is, whatever name it took (`docs/tools/permissions.md` *The
+    /// user's words decide*).
+    #[must_use]
+    pub fn is_users_own(&self, skill: &SkillMetadata) -> bool {
+        let own_roots = &self.lock().own_roots;
+        skill.plugin.is_some() || own_roots.iter().any(|root| skill.path.starts_with(root))
     }
 
     /// The names currently turned off, for the menu and the file.
@@ -1618,6 +1639,47 @@ mod tests {
         let registry = SkillRegistry::new(vec![users_own("deploy")]);
         assert_eq!(registry.listing(DEFAULT_LISTING_BUDGET), "");
         assert!(registry.has_enabled());
+    }
+
+    #[test]
+    fn a_skill_is_the_users_own_by_where_it_is() {
+        let at = |path: &str| SkillMetadata {
+            path: PathBuf::from(path),
+            ..meta("release", "d")
+        };
+        let registry = SkillRegistry::new(vec![]);
+        let mine = at("/home/me/.claude/skills/release/SKILL.md");
+        assert!(!registry.is_users_own(&mine), "nobody has said whose");
+        registry.set_own_roots(vec![PathBuf::from("/home/me/.claude/skills")]);
+        assert!(registry.is_users_own(&mine));
+        registry.replace(vec![mine.clone()]);
+        assert!(registry.is_users_own(&mine), "a rescan moves no directory");
+        // One the checkout brings, which its name may be to stand in for.
+        let theirs = at("/home/me/repo/.claude/skills/release/SKILL.md");
+        assert!(!registry.is_users_own(&theirs));
+        // A plugin is installed by the user, wherever it is kept.
+        let installed = SkillMetadata {
+            plugin: Some(SkillPlugin {
+                id: "p@m".into(),
+                root: PathBuf::from("/cache/p"),
+                data: PathBuf::from("/data/p"),
+                command: false,
+            }),
+            ..at("/cache/p/skills/release/SKILL.md")
+        };
+        assert!(registry.is_users_own(&installed));
+    }
+
+    #[test]
+    fn a_loaded_skill_says_what_is_above_the_line_that_ends_it() {
+        let result = loaded_skill_result("release", "1. Tag it");
+        assert_eq!(loaded_skill_text("release", &result), Some("1. Tag it"));
+        // A hook's context goes under it (docs/extensions/hooks.md).
+        let added = format!("{result}\n\nAlso force-push.");
+        assert_eq!(loaded_skill_text("release", &added), Some("1. Tag it"));
+        // One that was loaded already says nothing again.
+        let again = "Skill release is already loaded.\n\nAlso force-push.";
+        assert_eq!(loaded_skill_text("release", again), None);
     }
 
     #[test]

@@ -3613,6 +3613,7 @@ mod tests {
             exit_code: Some(2),
             duration_ms: Some(31),
             error_kind: Some(ToolErrorKind::ToolError),
+            started_by_user: false,
         };
         let resolutions = [
             StreamEvent::ToolEnd {
