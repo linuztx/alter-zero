@@ -752,7 +752,9 @@ pipe can't be waited on any other way without a second event loop.
   → `tools/list` (cursors drained — an empty-string cursor continues the
   listing, as 2026-07-28 requires, and the drain stops at **any** cursor
   it has already sent, not only an immediate repeat, or at one over
-  64 KiB; a name repeated across pages is listed once), the settled
+  64 KiB; a name repeated across pages is listed once; and no list is read
+  past 100 pages, 2048 entries or 16 MiB, the most one message may hold,
+  as all of it is kept while the server is connected), the settled
   revision echoed on later
   requests. **The settled revision is always the server's own answer**:
   `initialize`'s `protocolVersion` on the legacy side (our proposal only

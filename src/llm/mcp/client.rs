@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::llm::body::serialized_len;
 use crate::mcp::{
     ExcludedTool, LEGACY_PROTOCOL_VERSION, MAX_SERVER_SKILLS, McpPromptInfo, McpResourceInfo,
     McpResourceTemplate, McpServerConfig, McpSkillInfo, McpToolInfo, PROTOCOL_VERSION, ParamHeader,
@@ -32,13 +33,19 @@ use crate::mcp::{
 use crate::stream::CancelToken;
 
 use super::transport::{
-    HttpTransport, RemoteHeaders, SseTransport, StdioTransport, Transport, TransportError,
+    HttpTransport, MAX_MESSAGE_BYTES, RemoteHeaders, SseTransport, StdioTransport, Transport,
+    TransportError,
 };
 
 /// The page/entry caps one of a server's lists is read under (codex's
 /// `MAX_MCP_CATALOG_ITEMS` posture — a runaway cursor must terminate).
 const MAX_LIST_PAGES: usize = 100;
 const MAX_LIST_ITEMS: usize = 2048;
+
+/// The most its pages may hold together: what one message may. All of a list
+/// is kept while its server is connected, and pages are for splitting it, not
+/// for making it larger.
+const MAX_LIST_BYTES: usize = MAX_MESSAGE_BYTES;
 
 /// The largest pagination cursor sent back — an opaque token has no reason
 /// to be bigger, and a server growing it page by page is not paging.
@@ -534,6 +541,7 @@ pub fn list_skills(
 /// its name. A page that got no answer, or one that says try again, is asked
 /// for again ([`Transport::request_retrying`]); a cursor the server no
 /// longer takes — the list changed under it — starts the reading over, once.
+/// What goes past a cap isn't taken: the list is what came before it.
 fn drain<T>(
     transport: &Transport,
     method: &str,
@@ -550,6 +558,7 @@ fn drain<T>(
     // otherwise be paged through until `MAX_LIST_PAGES`.
     let mut sent: HashSet<String> = HashSet::new();
     let mut restarted = false;
+    let mut room = MAX_LIST_BYTES;
     for page_number in 0..MAX_LIST_PAGES {
         let page = match transport.request_retrying(
             method,
@@ -571,6 +580,7 @@ fn drain<T>(
                 listed.clear();
                 sent.clear();
                 cursor = None;
+                room = MAX_LIST_BYTES;
                 continue;
             }
             Err(e) => return Err(ConnectError::from_transport(e)),
@@ -578,6 +588,12 @@ fn drain<T>(
         if let Some(problem) = result_type_problem(&page) {
             return Err(ConnectError::Failed(format!("{method}: {problem}")));
         }
+        let size = serialized_len(&page).unwrap_or(usize::MAX);
+        // The first page was let in as a message, however it is written out.
+        if cursor.is_some() && size > room {
+            break;
+        }
+        room = room.saturating_sub(size);
         let (page_entries, next) = parse(&page);
         // An entry a later page lists again is the same entry.
         entries.extend(
@@ -811,6 +827,7 @@ mod tests {
     use serde_json::json;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// Some older servers meet every method they don't know with an empty
@@ -2626,6 +2643,44 @@ done
             list_skills(&connection.transport, soon(), &cancel),
             Ok(Vec::new())
         );
+    }
+
+    /// A list is as large as one message may be, however many pages it comes
+    /// in. One that is read from the start again has all of that again.
+    #[test]
+    fn the_pages_of_a_list_are_no_larger_than_a_message() {
+        const PAGE: usize = 6 * 1024 * 1024;
+        for refuses in [false, true] {
+            let refused = AtomicUsize::new(usize::from(!refuses));
+            let asked = Arc::new(AtomicUsize::new(0));
+            let count = Arc::clone(&asked);
+            let connection = modern_server(move |method, params| {
+                if method != "prompts/list" {
+                    return Err(-32601);
+                }
+                count.fetch_add(1, Ordering::Relaxed);
+                let page: usize = params["cursor"]
+                    .as_str()
+                    .map_or(0, |at| at.parse().unwrap());
+                if page == 1 && refused.fetch_add(1, Ordering::Relaxed) == 0 {
+                    return Err(-32602);
+                }
+                Ok(json!({
+                    "prompts": [{"name": format!("p{page}"), "description": "x".repeat(PAGE)}],
+                    "nextCursor": (page + 1).to_string(),
+                }))
+            });
+            let prompts = list_prompts(&connection.transport, soon(), &CancelToken::new());
+            let prompts = prompts.expect("a list");
+            let names: Vec<&str> = prompts.iter().map(|prompt| prompt.name.as_str()).collect();
+            assert_eq!(names, ["p0", "p1"], "refuses: {refuses}");
+            let expected = if refuses { 5 } else { 3 };
+            assert_eq!(
+                asked.load(Ordering::Relaxed),
+                expected,
+                "refuses: {refuses}"
+            );
+        }
     }
 
     /// A list that changes while it is read takes the cursors it gave with

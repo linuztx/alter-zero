@@ -39,7 +39,7 @@ pub use self::stdio::StdioTransport;
 /// The most one MCP message — a JSON body, one SSE line — may hold: 16 MiB,
 /// Claude Code's bound. Every network read is bounded (`docs/performance/memory.md`), and
 /// a server streaming without end must not grow this process without end.
-const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+pub(super) const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 
 /// Why a transport operation failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
