@@ -223,15 +223,12 @@ fn assert_stream_matches_batch(full: &str, width: u16, ctx: &str) {
             .collect();
         let mut render = StreamRender::new();
         let mut committed: Vec<Vec<Row>> = Vec::new();
-        let mut prev_preview_rows = 0usize;
         for end in 1..=full.len() {
             if !full.is_char_boundary(end) {
                 continue;
             }
             let prefix = &full[..end];
-            let committed_now = render.commit(prefix, width);
-            let committed_now_rows = committed_now.len();
-            committed.extend(committed_now.iter().map(styled));
+            committed.extend(render.commit(prefix, width).iter().map(styled));
             assert!(
                 committed.len() <= expected.len() && committed[..] == expected[..committed.len()],
                 "{ctx}: a committed row diverged at {prefix:?} (w={width})\nfull doc: {full:?}\n got {committed:?}\nwant a prefix of {expected:?}"
@@ -253,24 +250,20 @@ fn assert_stream_matches_batch(full: &str, width: u16, ctx: &str) {
             // strip share one frontier*).
             let mut on_screen = committed.clone();
             on_screen.extend(got_preview.iter().cloned());
-            // The one tolerance (`matches_up_to_padding`): the strip pads with
-            // blank rows rather than shrink between two tokens
-            // (`docs/architecture/slow-stream.md`), rows the batch render — trimming a
-            // reply's trailing blanks — does not hold.
+            // The one tolerance (`matches_up_to_trailing_blanks`): the blank
+            // lines an open fence ends on, which the strip leaves out until
+            // a line follows them.
             assert!(
-                matches_up_to_padding(&on_screen, &batch_prefix, |r| blank_row(r)),
+                matches_up_to_trailing_blanks(&on_screen, &batch_prefix, |r| blank_row(r)),
                 "{ctx}: scrollback + strip must be the reply so far at {prefix:?} (w={width}):\n             committed {committed:?}\npreview {got_preview:?}"
             );
-            // …and the strip never SHRINKS without a commit: the region is
-            // content-anchored, so rows leaving the preview must be rows that
-            // moved to scrollback, or the box hops up (the bounce a slow model
-            // makes visible on every fence, `docs/architecture/slow-stream.md`).
+            // …and the strip ends on a row that says something, or is empty:
+            // one blank row parts the reply from the status line, and that is
+            // the strip's own (`docs/architecture/slow-stream.md`).
             assert!(
-                got_preview.len() + committed_now_rows >= prev_preview_rows,
-                "{ctx}: the strip shrank from {prev_preview_rows} to {} rows with only {committed_now_rows} row(s) committing at {prefix:?} (w={width}): the box would hop up",
-                got_preview.len()
+                !got_preview.last().is_some_and(|row| blank_row(row)),
+                "{ctx}: the strip ends on a blank row at {prefix:?} (w={width}): {got_preview:?}"
             );
-            prev_preview_rows = got_preview.len();
         }
         committed.extend(render.finish(full, width).iter().map(styled));
         assert_eq!(
@@ -938,7 +931,7 @@ fn a_purge_rebuild_plus_the_strip_still_shows_the_whole_reply() {
                 // …and with room for all of it the reply is whole.
                 let screen = beside(usize::MAX, &mut render);
                 assert!(
-                    matches_up_to_padding(&screen, &batch, |s| blank_text(s)),
+                    matches_up_to_trailing_blanks(&screen, &batch, |s| blank_text(s)),
                     "case {case}: a rebuild at {prefix:?} (w={width}) does not \
                      reconstruct the reply: {screen:?} vs {batch:?}"
                 );
@@ -1120,7 +1113,7 @@ fn assert_agent_view_matches_batch(full: &str, width: u16, ctx: &str) {
             }
             let batch: Vec<Vec<Row>> = reply_so_far(prefix, width).iter().map(styled).collect();
             assert!(
-                matches_up_to_padding(&on_screen, &batch, |r| blank_row(r)),
+                matches_up_to_trailing_blanks(&on_screen, &batch, |r| blank_row(r)),
                 "{ctx}: the agent view's scrollback + strip must be its reply so far at {prefix:?} (w={width}): {on_screen:?} vs {batch:?}"
             );
         }

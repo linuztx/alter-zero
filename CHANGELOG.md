@@ -335,13 +335,19 @@ release heading when a version is cut.
   short messages and tool calls the box flickered. Every new line scrolled the
   whole screen and drew the box again, and the box rose each time a thought or
   a call finished, then dropped as the next one started. New lines now come in
-  above a box that isn't touched, and until the turn ends it only moves down,
-  except to close the gap under a command that has nothing to print. One that
-  prints everything as it ends, as a search does, goes straight to its result:
-  its output used to open for a blink and shrink again.
+  above a box that isn't touched, and the rows a finished step gives back stay
+  a moment for the next one to use. Then they close, however long the model or
+  a command goes on working. A command that prints everything as it ends, as a
+  search does, goes straight to its result: its output used to open for a blink
+  and shrink again.
   If your terminal turns out to miss lines when you scroll up, there is a
   switch for it.
   [Lines are missing when you scroll up](docs/guides/troubleshooting.md#lines-are-missing-when-you-scroll-up)
+
+- **One blank line under a code block.** While an answer was still coming, a
+  block of code that had just ended left two blank lines above the status line
+  until the next words arrived, and one more for each blank line in the code
+  it paused on.
 
 - **A full row of your message turns the corner.** Text ran right up to the
   edge of the window, with the cursor wedged in the last column. A row now

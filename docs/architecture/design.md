@@ -64,10 +64,11 @@ release before replacing the running copy and its short name in place
     another blank gap row so the status clears the box's top rule. Idle, that
     strip collapses and the box sits directly under the chat. While the turn
     runs the box goes down, not up: a cell that settles shorter than it ran
-    leaves its rows to the strip until something else takes them, or a running
-    call has left them empty for half a second
-    (`ui::StripFloor`, `docs/architecture/slow-stream.md` *The strip never
-    gives the composer's rows back*).
+    leaves its rows to the strip for the next one to take. They go when nothing
+    has landed on them for half a second, or 1.5 s while the model is writing,
+    which leaves one blank row over the status line (`ui::StripFloor`,
+    `docs/architecture/slow-stream.md` *The strip holds the rows a settled cell
+    gives back*).
 - Type a message, press **Enter** to send. The user message is flushed to
   scrollback, then the dummy AI streams a reply.
 - **Streaming → scrollback, line by line.** As the reply grows, each wrapped

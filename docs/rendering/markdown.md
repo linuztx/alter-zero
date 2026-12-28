@@ -302,10 +302,10 @@ Both render paths now drop a message's **trailing** blank rows: the batch
 they're never a committed-row regression) and trims them in `finish`. Interior
 blank lines (a paragraph break *between* two paragraphs) are untouched, and the
 trim is gated on `!in_code()` so a blank line inside an open fence — which is
-content — survives. `preview` skips trailing blanks the same way (checking the
-fence state *after* the trailing line, since a trailing `` ``` `` opens a fence
-and keeps the blank before it), so the strip's last row matches the trimmed
-batch render. A whitespace-only segment records no message at all
+content — survives. `preview` leaves trailing blanks out whatever the fence:
+there they would stand between the code and the status line, and the next line
+brings them with it (`docs/architecture/slow-stream.md`). A whitespace-only
+segment records no message at all
 (`App::flush_streaming_segment`/`finish_stream`), so a repaint can't resurrect a
 stray `●` bullet the live view never showed. `stream_render_matches_batch_render_on_every_prefix`
 covers this with trailing-`\n\n` corpus entries.

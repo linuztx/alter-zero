@@ -224,7 +224,7 @@ fn wrapped_code_and_heading_links_never_commit_partial_targets() {
                     let mut visible = committed.clone();
                     visible.extend(render.preview(prefix, width, usize::MAX));
                     assert!(
-                        matches_up_to_padding(
+                        matches_up_to_trailing_blanks(
                             &visible,
                             &reply_so_far(prefix, width),
                             crate::ui::assistant::row_is_blank,
@@ -699,28 +699,22 @@ fn stream_render_matches_batch_render_on_every_prefix() {
                     .iter()
                     .map(styled)
                     .collect();
-                // …allowing the strip's blank padding rows past the batch
-                // render's end (`docs/architecture/slow-stream.md`).
-                let content = got_preview
+                // …less the blank rows that ends on, an open fence's, which
+                // the strip never draws (`docs/architecture/slow-stream.md`).
+                let content = batch_prefix
                     .iter()
                     .rposition(|row| row.iter().any(|(t, ..)| !t.trim().is_empty()))
                     .map_or(0, |i| i + 1);
-                let is_suffix = |got: &[Vec<(String, Option<Color>, Modifier)>]| {
-                    got.len() <= batch_prefix.len()
-                        && got[..] == batch_prefix[batch_prefix.len() - got.len()..]
-                };
                 assert!(
-                    is_suffix(&got_preview) || is_suffix(&got_preview[..content]),
+                    batch_prefix[..content].ends_with(&got_preview),
                     "preview must be a suffix of the batch render at {prefix:?} (w={width}):\n got {got_preview:?}\nwant a tail of {batch_prefix:?}"
                 );
                 // (d) while a table is open, scrollback + strip together show
                 // the WHOLE render — the table streams visibly even though
-                // none of it has committed to scrollback yet. The strip's
-                // blank padding rows past the block (docs/architecture/slow-stream.md)
-                // are not content, so they are not counted.
+                // none of it has committed to scrollback yet.
                 if ends_in_open_table(prefix) {
                     assert_eq!(
-                        committed.len() + content,
+                        committed.len() + got_preview.len(),
                         batch_prefix.len(),
                         "open table: committed + preview must span the whole render at {prefix:?} (w={width})"
                     );
@@ -884,14 +878,12 @@ fn stream_render_preview_is_the_uncommitted_tail_of_the_render() {
             .collect();
 
         let mut expected: Vec<String> = reply_so_far(acc, width).iter().map(plain).collect();
-        // No trimming here: the batch render already drops a reply-trailing
-        // blank run outside a fence, and keeps it inside one — exactly the
-        // rule the preview follows. The one allowance is the strip's blank
-        // padding, kept so it never shrinks between two tokens
+        // The batch render drops a reply-trailing blank run outside a fence
+        // and keeps it inside one; the strip draws it in neither
         // (`docs/architecture/slow-stream.md`).
         expected.drain(..committed.len().min(expected.len()));
         assert!(
-            matches_up_to_padding(&got, &expected, |s| blank_text(s)),
+            matches_up_to_trailing_blanks(&got, &expected, |s| blank_text(s)),
             "preview mismatch at {acc:?}: {got:?} vs {expected:?}"
         );
     }
@@ -1211,63 +1203,25 @@ fn a_closing_fence_never_previews_an_already_committed_row() {
         .map(plain)
         .collect();
     assert!(
-        preview.iter().all(|row| row.trim().is_empty()),
-        "nothing is left uncommitted, so the strip previews no content: {preview:?}"
+        preview.is_empty(),
+        "nothing is left uncommitted, so the strip previews nothing: {preview:?}"
     );
 }
 
 #[test]
-fn the_strip_never_shrinks_between_two_tokens_without_a_commit() {
-    // The region is content-anchored, so rows leaving the strip must be rows
-    // that moved to scrollback — otherwise the box hops UP and drops back a
-    // token later, a bounce a slow model makes visible (`docs/architecture/slow-stream.md`).
-    // Two shapes did exactly that, both at a code fence streamed one
-    // backtick at a time: the closing ``` left nothing to preview (the slot
-    // and its gap vanished — two rows), and the opening ``` after a paragraph
-    // break rendered no row where `` `` `` had rendered one (one row). Drive
-    // the boundary's rhythm — commit, then preview, per character — and hold
-    // that the preview never loses more rows than that step committed.
-    // The table is the third shape: at a narrow width its header, wrapped
-    // as prose while the delimiter streams, collapses into a shorter grid
-    // when the delimiter confirms, and the grid into key/value records when
-    // the first row arrives.
-    for full in [
-        "Intro line.\n\n```py\nx = 1\n```\n\n```rs\nlet y = 2;\n```\n\nOutro.",
-        "## A table\n\n| Element | Rendered as | Streams as |\n|---------|-------------|------------|\n| Heading | bold text | one line |\n| Fence | code | held whole |\n\ndone",
-    ] {
-        for width in [20u16, 40, 80] {
-            let mut render = StreamRender::new();
-            let mut prev_rows = 0usize;
-            for end in 1..=full.len() {
-                let prefix = &full[..end];
-                let committed_now = render.commit(prefix, width).len();
-                let rows = render.preview(prefix, width, usize::MAX).len();
-                assert!(
-                    rows + committed_now >= prev_rows,
-                    "w={width}: the strip shrank from {prev_rows} to {rows} rows with \
-                     {committed_now} row(s) committing at {prefix:?} — the box would hop up"
-                );
-                prev_rows = rows;
-            }
-        }
-    }
-}
-
-#[test]
-fn a_fence_line_previews_one_blank_placeholder_row() {
-    // The two fence states behind the bounce, pinned by shape. A closing ```
-    // that committed every code row previews one blank row — the row the
-    // next line will land on — instead of nothing; an opening ``` after a
-    // paragraph break keeps the one row the strip had, since no backtick of
-    // it was ever drawn as prose and claimed another.
+fn a_line_that_says_nothing_yet_previews_nothing() {
+    // Where the reply so far ends on nothing but blank rows there is nothing
+    // to preview: scrollback has the rest. The strip used to pad that with a
+    // blank row over its gap, one more for each blank line of the code, two
+    // newlines or more over the status line for as long as the model paused
+    // (`docs/architecture/slow-stream.md`).
     // Streamed by prefix in the boundary's rhythm — a commit, then the
     // frame's preview, per piece (a one-shot commit of the whole text
     // withholds the last code row for the preview instead, since it never
-    // saw the fence open; and the floor the padding rests on is the height
-    // of the *previous* preview, so the strip has to be drawn between the
-    // pieces here as it is between tokens).
+    // saw the fence open).
     let width = 40;
-    let stream = |render: &mut StreamRender, text: &str| {
+    let stream = |text: &str| {
+        let mut render = StreamRender::new();
         let mut rows = Vec::new();
         for end in 1..=text.len() {
             let _ = render.commit(&text[..end], width);
@@ -1275,59 +1229,54 @@ fn a_fence_line_previews_one_blank_placeholder_row() {
         }
         rows.iter().map(plain).collect::<Vec<_>>()
     };
-    let mut render = StreamRender::new();
-    let closed = stream(&mut render, "```py\nx = 1\n```\n");
-    assert_eq!(
-        closed,
-        vec!["  ".to_string()],
-        "the closing fence: one blank row"
-    );
-    let mut render = StreamRender::new();
-    let opener = stream(&mut render, "Intro.\n\n```");
-    assert_eq!(
-        opener,
-        vec!["  ".to_string()],
-        "the opener after a paragraph break: the row the strip already had"
-    );
-    // …and the placeholder is geometry, not content: the next line takes
-    // its place rather than stacking under it.
-    let mut render = StreamRender::new();
-    let next = stream(&mut render, "```py\nx = 1\n```\nnext");
-    assert_eq!(next, vec!["  next".to_string()]);
-    // The bullet-home case is untouched: a reply that has committed nothing
-    // yet previews its bullet, never a bare blank.
-    let mut render = StreamRender::new();
-    let first = stream(&mut render, "```py");
-    assert_eq!(first, vec!["● ".to_string()]);
+    for (text, what) in [
+        ("```py\nx = 1\n", "a finished line of code"),
+        ("```py\nx = 1\n\n\n", "blank lines in the code"),
+        ("```py\nx = 1\n    ", "the next line's indent"),
+        ("```py\nx = 1\n```\n", "a closing fence"),
+        ("Intro.\n\n```", "an opening fence after a paragraph"),
+        ("Intro.\n\n```py\n", "the block's first line"),
+    ] {
+        assert_eq!(stream(text), Vec::<String>::new(), "{what}");
+    }
+    // The next line brings the blank ones it was waiting behind.
+    assert_eq!(stream("```py\nx = 1\n```\nnext"), ["  next"]);
+    assert_eq!(stream("```py\nx = 1\n\n\ny"), ["  ", "  ", "  y"]);
+    // A reply that has committed nothing yet previews its bullet.
+    assert_eq!(stream("```py"), ["● "]);
 }
 
 /// Stream `reply` in the boundary's rhythm — a commit, then the frame's
-/// preview, per character — and return the first strip that ends on a blank
-/// padding row (`docs/architecture/slow-stream.md`), with the prefix that drew it.
-fn first_padded_strip(reply: &str, width: u16) -> Option<(String, Vec<String>)> {
+/// preview, per character — and return the first strip that is shorter than
+/// the one before it by more than what committed, with the prefix that drew
+/// it: the rows it gives back stand blank under it
+/// (`docs/architecture/slow-stream.md`).
+fn first_shrinking_strip(reply: &str, width: u16) -> Option<(String, Vec<String>)> {
     let mut render = StreamRender::new();
+    let mut stood = 0;
     for end in (1..=reply.len()).filter(|&end| reply.is_char_boundary(end)) {
         let prefix = &reply[..end];
-        let _ = render.commit(prefix, width);
+        let committed = render.commit(prefix, width).len();
         let strip = render.preview(prefix, width, usize::MAX);
-        if strip.last().is_some_and(crate::ui::assistant::row_is_blank) {
+        if strip.len() + committed < stood {
             return Some((prefix.to_string(), strip.iter().map(plain).collect()));
         }
+        stood = strip.len();
     }
     None
 }
 
 #[test]
-fn a_forming_table_of_labelled_links_never_pads_the_strip() {
+fn a_forming_table_of_labelled_links_never_shrinks_the_strip() {
     // The reported bug (`docs/rendering/links.md` *A link still forming*):
     // where the terminal opens hyperlinks a `[See FAQs](https://…)` cell
     // shows its label alone, but while its target streamed the strip drew
     // the raw `[See FAQs](https://example.com/…` — a hundred columns the
     // finished cell never takes. The forming grid re-fit around it and its
     // rows wrapped taller; when the `)` landed the grid snapped back to its
-    // compact width, and the strip's no-shrink floor held the tall height:
-    // a band of blank rows between the table and the status line until the
-    // block closed. Both widths fit the finished grid on one row a record.
+    // compact width, and the strip held the tall height: a band of blank
+    // rows between the table and the status line until the block closed.
+    // Both widths fit the finished grid on one row a record.
     let reply = "| Title | Description | Link |\n|---|---|---|\n\
         | Example resource | A detailed reference page | [View](https://example.com/resources/a-very-long-and-descriptive-example-link/with-multiple-sections) |\n\
         | Getting started | An introductory guide for new users | [Read](https://example.com/guides/getting-started/an-introductory-guide-for-new-users-with-steps) |\n\
@@ -1336,7 +1285,7 @@ fn a_forming_table_of_labelled_links_never_pads_the_strip() {
         \nThat is the list.";
     crate::links::with_target_display(crate::links::TargetDisplay::Hidden, || {
         for width in [100u16, 135] {
-            assert_eq!(first_padded_strip(reply, width), None, "w={width}");
+            assert_eq!(first_shrinking_strip(reply, width), None, "w={width}");
         }
     });
 }
@@ -1346,7 +1295,7 @@ fn a_forming_table_of_links_keeps_one_blank_row_above_the_status() {
     // The reported screen, held on the live region the app draws: the
     // forming grid, one blank row, then the status line, on every chunk —
     // as a long target streams into a link's cell and when its `)` lands,
-    // in both display modes. The grid used to shrink there, and the floor
+    // in both display modes. The grid used to shrink there, and the strip
     // kept the rows it gave back between the grid and the status line.
     let width = 135;
     let url = format!("https://example.com/{}", "long-section/".repeat(40));
@@ -1397,9 +1346,9 @@ fn a_forming_table_of_links_keeps_one_blank_row_above_the_status() {
 }
 
 #[test]
-fn a_labelled_link_still_forming_never_pads_the_strip() {
+fn a_labelled_link_still_forming_never_shrinks_the_strip() {
     // The same shape in prose: the raw `[installation guide](https://…`
-    // wrapped across rows the finished link never needs, and the floor kept
+    // wrapped across rows the finished link never needs, and the strip kept
     // them as blank rows once the `)` landed — under the label alone, and
     // under `label (url)`, whose target breaks at other places than the raw
     // source's. Not at 30 columns: there `Read the [installation guide]`
@@ -1413,7 +1362,7 @@ fn a_labelled_link_still_forming_never_pads_the_strip() {
         crate::links::with_target_display(display, || {
             for width in [40u16, 60, 80] {
                 assert_eq!(
-                    first_padded_strip(reply, width),
+                    first_shrinking_strip(reply, width),
                     None,
                     "{display:?}, w={width}"
                 );
@@ -1499,7 +1448,7 @@ fn a_forming_table_never_shows_a_cell_s_raw_markers() {
         // At 24 columns the grid itself re-fits as its cells grow, into
         // records and back, whatever they hold.
         if width > 24 {
-            assert_eq!(first_padded_strip(reply, width), None, "w={width}");
+            assert_eq!(first_shrinking_strip(reply, width), None, "w={width}");
         }
     }
 }
@@ -1526,15 +1475,14 @@ fn a_fence_s_own_marker_never_shows() {
 
 #[test]
 fn a_backtick_that_starts_a_line_of_code_shows_with_the_next_character() {
-    // Inside a block the same run may be code: a template literal's. The
-    // row it will take is already the strip's.
+    // Inside a block the same run may be code: a template literal's.
     let mut render = StreamRender::new();
     let mut strip = |text: &str| {
         let _ = render.commit(text, 80);
         let rows = render.preview(text, 80, usize::MAX);
         rows.iter().map(plain).collect::<Vec<_>>()
     };
-    assert_eq!(strip("```js\nlet a =\n`"), ["  "]);
+    assert!(strip("```js\nlet a =\n`").is_empty());
     assert_eq!(strip("```js\nlet a =\n`h"), ["  `h"]);
 }
 

@@ -870,23 +870,22 @@ pub(super) fn spec(id: &str, desc: &str, background: bool) -> crate::stream::Age
 }
 
 /// Whether `screen` — scrollback plus the strip — is the batch render
-/// `batch`, or `batch` plus **trailing blank rows**: the padding the strip
-/// keeps so it never shrinks between two tokens by more than what moved to
-/// scrollback, and the box never hops up (`StreamRender::preview`'s floor,
-/// `docs/architecture/slow-stream.md`). The one tolerance the shared-frontier contract
-/// allows, and only in that shape — every content row must match exactly,
-/// and a blank tail row inside an open fence is content on both sides.
-pub(super) fn matches_up_to_padding<T: PartialEq>(
+/// `batch`, but for the **blank rows** that ends on: a fence still open keeps
+/// its blank lines as content, and the strip draws none before a line follows
+/// them (`StreamRender::preview`, `docs/architecture/slow-stream.md`). The one tolerance
+/// the shared-frontier contract allows, and only in that shape — every other
+/// row must match exactly, and the screen never holds one the batch doesn't.
+pub(super) fn matches_up_to_trailing_blanks<T: PartialEq>(
     screen: &[T],
     batch: &[T],
     blank: impl Fn(&T) -> bool,
 ) -> bool {
-    screen.len() >= batch.len()
-        && screen[..batch.len()] == batch[..]
-        && screen[batch.len()..].iter().all(blank)
+    screen.len() <= batch.len()
+        && screen[..] == batch[..screen.len()]
+        && batch[screen.len()..].iter().all(blank)
 }
 
-/// [`matches_up_to_padding`] for a single row's text.
+/// [`matches_up_to_trailing_blanks`] for a single row's text.
 pub(super) fn blank_text(row: &str) -> bool {
     row.trim().is_empty()
 }

@@ -660,6 +660,19 @@ impl ToolDrafts {
         self.generating.first()
     }
 
+    /// A reading that moves with every piece of the calls the model is still
+    /// writing, previewed or not: 0 while it writes none, and once they are
+    /// announced. What tells the strip that a cell is on its way
+    /// (`docs/architecture/slow-stream.md` *One blank row is all that stays*).
+    #[must_use]
+    pub fn written(&self) -> u64 {
+        if self.sealed || self.generating.is_empty() {
+            0
+        } else {
+            self.revision
+        }
+    }
+
     /// The previewed calls the queue holds, front first: the k-th queued
     /// previewed cell's draft is the k-th.
     pub fn queued(&self) -> impl Iterator<Item = &ToolDraft> {

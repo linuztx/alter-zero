@@ -563,11 +563,10 @@ the finished line never shows; and in a table it was text the forming grid
 re-fit its columns around. The link column widened to the raw address, the
 other columns wrapped taller or the grid fell back to key/value records, and
 when the `)` landed the grid snapped back to its compact width. The strip
-never shrinks between commits (`docs/architecture/slow-stream.md`) and a
-table commits nothing until it closes, so the rows the grid gave back stayed
-as blank rows between the table and the status line until the block closed:
-eleven of them under a six-row table of `[View](https://…)` cells at 135
-columns.
+keeps the rows a preview gives back (`docs/architecture/slow-stream.md`) and a
+table commits nothing until it closes, so they stood blank between the table
+and the status line: eleven of them under a six-row table of
+`[View](https://…)` cells at 135 columns.
 
 So on the line still growing, and only there, the strip previews the link
 as what it shows so far (`ui::inline::preview_forming_link`, over the parts
@@ -634,9 +633,9 @@ escaped address and a row's last cell; and `ui/tests/stream_render.rs`
 previews one in every block as its label alone, a label-less one as its
 address so far with nothing interned, each linked once the `)` lands. It
 streams the reported table of `[View](https://…)` cells and a labelled link
-in prose a character at a time, requiring the strip never to end on a
-padding row, and holds the one blank row between a forming table and the
-status line on the live region the app draws, in both display modes.
+in prose a character at a time, requiring the strip never to give a row back,
+and holds the one blank row between a forming table and the status line on the
+live region the app draws, in both display modes.
 Quote-delimited code URLs, punctuation-ending
 literals, carrier-only diff repaints, and combining marks in painted
 headings have explicit regressions. The decoration parens have both halves

@@ -165,7 +165,7 @@ pub(crate) struct Session<'t> {
     /// (`docs/agents/agent-tool.md`).
     agent_render: ui::StreamRender,
     /// The rows the last frame's streaming strip stood at, which the next one
-    /// keeps so the composer never rises mid-turn
+    /// keeps for the cell to come, so the composer doesn't bob mid-turn
     /// (`docs/architecture/slow-stream.md`).
     strip_floor: ui::StripFloor,
     /// Which live cells blinked in the last frame, so a cell that opens does

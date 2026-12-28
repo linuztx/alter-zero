@@ -11,8 +11,8 @@ use super::agent::agent_view_cell_lines;
 use super::assistant::expand_code_tabs;
 use super::file_cell::draft_cell_lines;
 use super::layout::{
-    content_preview_rows, fit_preview_rows, held_preview_rows, input_box, key_onboarding_rows,
-    live_layout, model_picker_rows, strip_other_rows, view_split,
+    content_preview_rows, fit_preview_rows, held_gap_rows, held_preview_rows, input_box,
+    key_onboarding_rows, live_layout, model_picker_rows, strip_other_rows, view_split,
 };
 use super::prompt_cell::{loading_prompt_line, under_way_line};
 use super::reasoning::live_reasoning_lines;
@@ -564,11 +564,15 @@ pub(super) fn strip_lines(
     preview_n: u16,
 ) -> Vec<Line<'static>> {
     let mut lines = preview_lines(app, width, stream_preview, preview_n);
-    if !lines.is_empty() {
-        // The blank gap under the preview, so the reply/cell never touches
-        // the status line below it (GAP_ROWS).
-        lines.push(Line::default());
-    }
+    // The blank gap under the preview, so the reply/cell never touches the
+    // status line below it — or that gap alone, over a slot with nothing in
+    // it (docs/architecture/slow-stream.md).
+    let gap = if lines.is_empty() {
+        held_gap_rows(app, width)
+    } else {
+        GAP_ROWS
+    };
+    lines.resize(lines.len() + usize::from(gap), Line::default());
     // The task checklist directly under the status line (inside the status
     // slot, above its trailing gap — docs/tools/task-tools.md). Built from the same
     // (app, width) as `task_rows` — the checklist's half of `hang_rows` — so
@@ -704,18 +708,41 @@ fn strip_preview_is_live_cells(app: &App) -> bool {
         || app.tool_group_range().is_some()
 }
 
-/// Whether the call at the front of the queue has a **cell of its own** in
-/// the strip, where its output will land: any call under **Verbose output**
-/// or in an agent's view, and otherwise one that joins no group. The
-/// collapsed group is one cell for all its calls, whose row changes with the
-/// call it names (`docs/tools/tool-groups.md` *The hint row*).
-pub(super) fn front_call_has_a_cell(app: &App) -> bool {
-    if let Some(run) = app.viewed_agent() {
-        return !run.tool_queue.is_empty();
-    }
-    app.tool_queue().front().is_some_and(|call| {
-        app.settings().verbose || crate::app::group_kind(call, app.path_display()).is_none()
-    })
+/// Whether the strip shows the open collapsed group's cell, whose row names
+/// one of its calls after another (`docs/tools/tool-groups.md` *The hint
+/// row*).
+pub(super) fn group_is_up(app: &App) -> bool {
+    app.viewed_agent().is_none() && app.group_hint(true).is_some()
+}
+
+/// How far the model is into what it is writing for the strip: the reply, an
+/// open thought, or the calls whose cells come next, which show nothing until
+/// their round is announced. The reading moves with every piece of them, and
+/// is 0 while it writes none. A thought under the collapsed group brings the
+/// strip nothing, and counts for nothing.
+pub(super) fn written_so_far(app: &App) -> u64 {
+    let (thought, drafts) = match app.viewed_agent() {
+        Some(run) => (run.live_thought(), run.drafts()),
+        None => (strip_thought(app), app.tool_drafts()),
+    };
+    let text =
+        app.preview_text().map_or(0, str::len) + thought.map_or(0, |thought| thought.text().len());
+    drafts.written() + text as u64
+}
+
+/// Whether the running command has begun to print and its tail is still
+/// waiting out a burst ([`tail_is_open`]): the rows it opens are a moment
+/// away. A command in the collapsed group opens none.
+pub(super) fn tail_is_opening(app: &App) -> bool {
+    let (queue, live, clock) = match app.viewed_agent() {
+        Some(run) => (&run.tool_queue, run.live_tail(), run.command_elapsed),
+        None => (app.tool_queue(), app.live_tail(), app.command_elapsed()),
+    };
+    queue
+        .front()
+        .is_some_and(|call| call.status == ToolStatus::Running && is_command_tool(call))
+        && !tail_is_open(live, clock)
+        && !group_is_up(app)
 }
 
 /// The rows the strip's content occupies at `preview_n` preview rows —
