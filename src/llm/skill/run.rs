@@ -196,7 +196,10 @@ impl SkillRun {
             Ok(made) => made,
             Err(refused) => return Some(refused),
         };
-        self.settle(approver, call, servers.read_to_approve(&made, caller)?)
+        match servers.read_to_approve(&made, caller) {
+            Ok(asked) => self.settle(approver, call, asked?),
+            Err(problem) => Some(self.cant_be_had(&problem)),
+        }
     }
 
     /// Settle what a call has to be `asked` about before it goes on to a
@@ -930,6 +933,32 @@ mod tests {
             assert_eq!((approval, shown), (Some(Approval::Allow), None), "{uri}");
         }
         session.servers.shutdown();
+    }
+
+    /// What a server has named can't be told while it is gone, and it may be
+    /// back by the time the call is made.
+    #[test]
+    fn nothing_is_settled_with_a_server_that_is_gone() {
+        let session = Session::new(&[("docs", &Shelf::with_pdf())]);
+        let run = session.run(&[]);
+        let refused = |server: &str, why: &str| {
+            let look = call("c1", &format!("{server}:skill://hidden/SKILL.md"));
+            for asked in [read(server, "page://one"), look] {
+                let (approval, shown) = session.approve(&run, &asked, YES);
+                let Some(Approval::Reject { result, kind, .. }) = approval else {
+                    panic!("{asked:?}: {approval:?}");
+                };
+                assert!(result.contains(why), "{asked:?}: {result}");
+                assert_eq!((kind, shown), (ToolErrorKind::ToolError, None));
+            }
+        };
+        let servers = &session.servers;
+        refused("wiki", "no MCP server is named");
+        servers.set_disabled("docs", true).expect("no file to save");
+        refused("docs", "not connected");
+        servers.set_active(false);
+        refused("docs", "MCP is off for this session");
+        servers.shutdown();
     }
 
     /// An address with a secret in it is settled by where it leads, and the

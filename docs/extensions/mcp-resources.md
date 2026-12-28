@@ -126,6 +126,9 @@ that one is put to the user first, in the prompt a tool of the server's has:
 - **An old list is read again first.** Where the server doesn't say when its list
   changes, or the list isn't in yet or failed to come, what the model wants may be
   there by now. The user is asked only when it still isn't.
+- **A server that is gone** can't be asked for anything, and what it named is
+  gone with it. The read is refused before it is tried, since the server may be
+  back a moment later.
 - **It is answered like a tool's call** (`docs/tools/permissions.md`): `manual` and
   `edit` ask, `auto` has the reviewer look at the address, `master` lets it
   through, and a run with nobody to ask refuses it unless a rule allows it.

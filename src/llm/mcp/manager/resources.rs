@@ -142,12 +142,7 @@ pub(super) struct Unlisted {
 /// What the user is asked before `uri`, which `server` never named, goes to
 /// it. That is asked about as a call to a tool of the server's would be, so
 /// that the mode and a "don't ask again" answer it the same way.
-pub(super) fn unlisted(
-    server: &str,
-    uri: &str,
-    list: Catalog,
-    caller: &McpCaller<'_>,
-) -> ToApprove {
+fn unlisted(server: &str, uri: &str, list: Catalog, caller: &McpCaller<'_>) -> ToApprove {
     let (name, said) = match list {
         Catalog::Skills => (skill_lookup_name(server), UNLISTED_SKILL),
         _ => (resource_read_name(server), UNLISTED_RESOURCE),
@@ -230,7 +225,7 @@ impl ServerState {
 
     /// Has the server named `uri`: in its list, as a skill in its list or a
     /// file or directory of one, in a result, or in its instructions?
-    pub(super) fn has_named(&self, uri: &str) -> bool {
+    fn has_named(&self, uri: &str) -> bool {
         let offers = &self.offers;
         let instructions = self
             .identity
@@ -442,13 +437,29 @@ impl McpManager {
         self.in_server(server, |state| state.has_named(uri)) == Some(true)
     }
 
+    /// What the user is asked before `uri` goes to `server`: nothing when the
+    /// server named it itself.
+    ///
+    /// # Errors
+    /// For the model, why the server is gone. What it named is gone with it,
+    /// and it may be back by the time the address would go out.
+    pub(super) fn unless_named(
+        &self,
+        server: &str,
+        uri: &str,
+        list: Catalog,
+        caller: &McpCaller<'_>,
+    ) -> Result<Option<ToApprove>, String> {
+        let Some(is_named) = self.in_server(server, |state| state.has_named(uri)) else {
+            let gone = self.route(server).err().unwrap_or(Unanswered::NotConnected);
+            return Err(gone.for_model(server, ""));
+        };
+        Ok((!is_named).then(|| unlisted(server, uri, list, caller)))
+    }
+
     /// Does `what` hold of the connected server `name`? `None` for one that
     /// is gone.
-    pub(super) fn in_server(
-        &self,
-        name: &str,
-        what: impl Fn(&ServerState) -> bool,
-    ) -> Option<bool> {
+    fn in_server(&self, name: &str, what: impl Fn(&ServerState) -> bool) -> Option<bool> {
         let inner = self.lock();
         let mut servers = inner.servers.iter();
         servers
@@ -1150,7 +1161,7 @@ mod tests {
             &call(READ_RESOURCE_TOOL, arguments),
             &McpCaller::new(Some("explore"), &CancelToken::new()),
         );
-        asked.map(|asked| asked.request)
+        asked.expect("connected").map(|asked| asked.request)
     }
 
     /// An address the model made up, or filled in, says to the server what
@@ -1176,7 +1187,7 @@ mod tests {
         let list = call(LIST_RESOURCES_TOOL, json!({}));
         let cancel = CancelToken::new();
         let caller = McpCaller::new(None, &cancel);
-        assert_eq!(manager.read_to_approve(&list, &caller), None);
+        assert_eq!(manager.read_to_approve(&list, &caller), Ok(None));
         manager.shutdown();
     }
 
