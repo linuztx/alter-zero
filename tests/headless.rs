@@ -433,7 +433,10 @@ fn a_conversation_open_in_another_app_is_refused_and_left_alone() {
         before,
         "left alone"
     );
-    // The other app quits, and the conversation is anyone's again.
+    // The other app quits, and the conversation is anyone's again. Unlocked,
+    // not only closed: a test beside this one that is starting a program has a
+    // copy of the handle until the program runs.
+    other.unlock().expect("the lock is ours to give up");
     drop(other);
     let again = world.demo(&["-p", "-c", "--output-format", "json", "hello again"]);
     assert!(again.status.success(), "{}", stderr(&again));
