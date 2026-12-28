@@ -16,7 +16,9 @@ use serde_json::{Map, Value};
 use crate::background::BackgroundRegistry;
 use crate::llm::secret_exec::redact_outcome;
 use crate::llm::tools::ToolOutcome;
-use crate::mcp::{InputRequest, McpTask, McpTaskState, parse_task, task_answers, task_params};
+use crate::mcp::{
+    InputRequest, McpTask, McpTaskState, RpcError, parse_task, task_answers, task_params,
+};
 use crate::stream::CancelToken;
 use crate::wake::{Bell, Wakes};
 
@@ -603,6 +605,9 @@ impl McpManager {
         let _stopped = followed.stop.wake_on_cancel(&bell.waker());
         let mut questions = Questions::new(self, followed, bell.clone());
         let mut heard = Instant::now();
+        // Since when it has said, each time it was asked, that it has no
+        // such task.
+        let mut denied: Option<Instant> = None;
         let mut poll = crate::mcp::TASK_POLL;
         while !followed.stop.is_cancelled() {
             let end = match questions
@@ -611,6 +616,7 @@ impl McpManager {
             {
                 Ok(task) => {
                     heard = Instant::now();
+                    denied = None;
                     poll = task.poll;
                     self.heard_of(followed, task, &mut questions)
                 }
@@ -621,7 +627,9 @@ impl McpManager {
                     Some(unknown(&what))
                 }
                 Err(Lost::Unanswered(unanswered)) => {
-                    self.lost(followed, &unanswered, heard.elapsed())
+                    let now = Instant::now();
+                    denied = denial(&unanswered).map(|_| denied.unwrap_or(now));
+                    self.lost(followed, &unanswered, now - denied.unwrap_or(heard))
                 }
             };
             // Left meanwhile, it may have another follower by now.
@@ -732,13 +740,13 @@ impl McpManager {
     ) -> Option<(McpTaskOutcome, ToolOutcome)> {
         let patience = self.tasks.lock().patience;
         let server = &followed.ticket.server;
-        let (limit, what) = match unanswered {
-            Unanswered::Cancelled => return None,
-            Unanswered::Failed(TransportError::Rpc(error)) if error.code == -32602 => (
+        let (limit, what) = match (unanswered, denial(unanswered)) {
+            (Unanswered::Cancelled, _) => return None,
+            (_, Some(error)) => (
                 patience.unknown,
                 format!("the {server} MCP server no longer knows the task ({error})"),
             ),
-            _ => (
+            (_, None) => (
                 patience.silence,
                 format!(
                     "the {server} MCP server could not be asked about the task ({})",
@@ -778,6 +786,14 @@ fn unknown(what: &str) -> (McpTaskOutcome, ToolOutcome) {
          call again"
     );
     (McpTaskOutcome::Unknown, ToolOutcome::error(why))
+}
+
+/// What a server says that answers, and has no such task.
+fn denial(unanswered: &Unanswered) -> Option<&RpcError> {
+    match unanswered {
+        Unanswered::Failed(TransportError::Rpc(error)) if error.code == -32602 => Some(error),
+        _ => None,
+    }
 }
 
 /// Why a question about a task got no answer.
@@ -1066,6 +1082,47 @@ mod tests {
             assert_eq!(seen(&requests, "tools/call").len(), 1, "never made again");
             // Once more, and it had its time.
             assert_eq!(seen(&requests, "tasks/get").len(), 2, "{expected}");
+            manager.shutdown();
+        }
+    }
+
+    /// The while a server gets to know a task again begins as it says that it
+    /// doesn't, whether it could not be asked before that or did know it.
+    #[test]
+    fn a_server_has_its_time_to_know_a_task_from_when_it_says_it_does_not() {
+        let unknown = Duration::from_millis(300);
+        for away in [true, false] {
+            let meanwhile = move || match away {
+                true => Answer::Error(-32000, "away"),
+                false => Answer::Result(working("Half way")),
+            };
+            let said = Mutex::new((0, Instant::now()));
+            let (entry, requests) = keeping_with(move |_, _| {
+                let mut said = said.lock().unwrap_or_else(PoisonError::into_inner);
+                let (at, since) = *said;
+                let (next, answer) = match at {
+                    0 => (1, Answer::Error(-32602, "not here")),
+                    // Then for longer than it has to know the task.
+                    1 => (2, meanwhile()),
+                    2 if since.elapsed() < unknown => (2, meanwhile()),
+                    2 => (3, Answer::Error(-32602, "not here yet")),
+                    _ => (3, Answer::Result(completed("All done."))),
+                };
+                *said = (next, if at == 1 { Instant::now() } else { since });
+                answer
+            });
+            let manager = started(entry);
+            manager.set_patience(Patience {
+                unknown,
+                ..Patience::default()
+            });
+            let outcome = run(&manager, JOB_CALL, &CancelToken::new());
+            assert_eq!(
+                (outcome.ok, outcome.output.as_str()),
+                (true, "All done."),
+                "away: {away}"
+            );
+            assert_eq!(seen(&requests, "tools/call").len(), 1, "never made again");
             manager.shutdown();
         }
     }

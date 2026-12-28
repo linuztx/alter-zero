@@ -168,10 +168,12 @@ anyway, and a server that keeps tasks is seldom one that keeps a stream open.
 be made again, by the app or by the user from `/mcp`, and the task is asked after
 over the new one. What ends it is time:
 
-- **Five minutes** without a word from the server (`Patience::silence`).
-- **Thirty seconds** of a server that answers, and says it has no such task
-  (`Patience::unknown`). One that keeps tasks in several places can take a moment
-  to know a new one everywhere.
+- **Five minutes** without any news of it (`Patience::silence`).
+- **Thirty seconds** of a server that answers, and says each time that it has no
+  such task (`Patience::unknown`). One that keeps tasks in several places can take a
+  moment to know one everywhere, a new one or all of them as it comes back. So they
+  begin with the first such answer: how long the server was away before it is no part
+  of them, and going away again starts them anew. The five minutes go on meanwhile.
 
 Its outcome is then *unknown*, and the model is told to look before it makes the
 call again: a deployment that nobody can say anything of may be out.
@@ -190,9 +192,9 @@ is left alone, and **asked after again when the conversation is resumed**.
 
 A remote server goes on with it meanwhile. A stdio server is a process of the
 app's, which ends with the app and takes with it what it keeps in memory. Its next
-process says that it knows no such task, and the outcome is *unknown* thirty
-seconds into the resumed conversation. It is asked all the same: a server may
-write its tasks down, or only pass requests on to a remote one.
+process says that it knows no such task, and thirty seconds later the outcome is
+*unknown*. It is asked all the same: a server may write its tasks down, or only
+pass requests on to a remote one.
 
 The rest is the same for both:
 
