@@ -646,31 +646,25 @@ mod tests {
     #[test]
     fn a_server_is_settled_once_it_has_answered_for_its_skills() {
         for answers in [true, false] {
-            let (entry, _) =
-                spawn_server(
-                    "docs",
-                    EVERYTHING(),
-                    Vec::new(),
-                    move |method, _| match method {
-                        "skills/list" => {
-                            std::thread::sleep(Duration::from_millis(600));
-                            if answers {
-                                Answer::Result(skills(&["refunds"]))
-                            } else {
-                                Answer::Error(-32603, "not today")
-                            }
+            let gate = Arc::new(Mutex::new(()));
+            let shut = gate.lock().unwrap_or_else(PoisonError::into_inner);
+            let (entry, _) = {
+                let gate = Arc::clone(&gate);
+                spawn_server("docs", EVERYTHING(), Vec::new(), move |method, _| {
+                    if method == "skills/list" {
+                        drop(gate.lock().unwrap_or_else(PoisonError::into_inner));
+                        if answers {
+                            return Answer::Result(skills(&["refunds"]));
                         }
-                        _ => Answer::Error(-32603, "not today"),
-                    },
-                );
+                    }
+                    Answer::Error(-32603, "not today")
+                })
+            };
             let manager = started(entry);
             assert!(!manager.is_settling(false), "its tools are in");
             assert!(manager.is_settling(true));
-            let settled = (0..400).any(|_| {
-                std::thread::sleep(Duration::from_millis(10));
-                !manager.is_settling(true)
-            });
-            assert!(settled);
+            drop(shut);
+            until(|| !manager.is_settling(true));
             let server = manager.snapshot().remove(0);
             let known: &[&str] = if answers { &["refunds"] } else { &[] };
             assert_eq!(skill_names(&server), known);

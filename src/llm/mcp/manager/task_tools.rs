@@ -539,18 +539,25 @@ mod tests {
         let id = handed_over(&manager, &board);
         // Pressed before the wait began, it belongs to nothing.
         board.request_background();
-        let pressed = Arc::new(AtomicBool::new(false));
-        let pressing = {
-            let (board, pressed) = (board.clone(), Arc::clone(&pressed));
-            std::thread::spawn(move || {
+        let (pressed, over) = (AtomicBool::new(false), AtomicBool::new(false));
+        let result = std::thread::scope(|scope| {
+            scope.spawn(|| {
                 std::thread::sleep(Duration::from_millis(400));
                 pressed.store(true, Ordering::Relaxed);
-                board.request_background();
-            })
-        };
-        let result = output(&manager, &board, &id, json!(60));
-        assert!(pressed.load(Ordering::Relaxed), "the stale one ended it");
-        pressing.join().unwrap();
+                // More than once, should the wait begin that late.
+                for _ in 0..200 {
+                    if over.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    board.request_background();
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            });
+            let result = output(&manager, &board, &id, json!(60));
+            over.store(true, Ordering::Relaxed);
+            assert!(pressed.load(Ordering::Relaxed), "the stale one ended it");
+            result
+        });
         assert!(result.output.ends_with(WAIT_ENDED), "{}", result.output);
         assert!(seen(&requests, "tasks/cancel").is_empty());
         manager.shutdown();

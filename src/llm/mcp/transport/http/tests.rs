@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::super::fixture::{
     Heard, LONG, ear, http_fixture, next_question, open_events, question, result_for, wait_closed,
-    write_event, write_json, write_status,
+    write_event, write_events, write_json, write_status,
 };
 use super::super::{MAX_MESSAGE_BYTES, Transport};
 use super::*;
@@ -244,21 +244,18 @@ fn a_legacy_answer_that_cannot_be_fetched_is_reported_lost() {
     let refused = "405 Method Not Allowed";
     let expired = "404 Not Found";
     for (first, then, gets) in [
-        (&b"id: c-1\ndata: \n\n"[..], Some(refused), 1),
-        (&b"id: c-1\ndata: \n\n"[..], Some(expired), 1),
-        (&b"id: c-1\ndata: \n\n"[..], Some("401 Unauthorized"), 1),
-        (&b"id: c-1\ndata: \n\n"[..], None, 4),
-        (&b"retry: 10\ndata: \n\n"[..], None, 0),
+        ("id: c-1\ndata: \n\n", Some(refused), 1),
+        ("id: c-1\ndata: \n\n", Some(expired), 1),
+        ("id: c-1\ndata: \n\n", Some("401 Unauthorized"), 1),
+        ("id: c-1\ndata: \n\n", None, 4),
+        ("retry: 10\ndata: \n\n", None, 0),
     ] {
         let (asked, asks) = mpsc::channel();
         let url = http_fixture(move |seen, stream| {
             let _ = asked.send(seen.method.clone());
             match then.filter(|_| seen.method == "GET") {
                 Some(status) => write_status(stream, status),
-                None => {
-                    open_events(stream);
-                    let _ = stream.write_all(first);
-                }
+                None => write_events(stream, first),
             }
         });
         let answer = call(&in_session(url), "tools/call", json!({"name": "x"}));
@@ -275,10 +272,9 @@ fn a_legacy_answer_that_cannot_be_fetched_is_reported_lost() {
 #[test]
 fn a_server_that_names_no_wait_is_not_hammered() {
     let (asked, asks) = mpsc::channel();
-    let url = http_fixture(move |seen, stream| {
-        let _ = asked.send(seen.method.clone());
-        open_events(stream);
-        let _ = stream.write_all(b"id: c-1\nretry: 0\ndata: \n\n");
+    let url = http_fixture(move |_, stream| {
+        let _ = asked.send(Instant::now());
+        write_events(stream, "id: c-1\nretry: 0\ndata: \n\n");
     });
     let answer = legacy_http(url).request(
         "tools/call",
@@ -287,8 +283,11 @@ fn a_server_that_names_no_wait_is_not_hammered() {
         &CancelToken::new(),
     );
     assert_eq!(answer, Err(TransportError::Timeout));
-    let gets = asks.try_iter().filter(|method| method == "GET").count();
-    assert!((1..=5).contains(&gets), "{gets}");
+    let asks: Vec<Instant> = asks.try_iter().collect();
+    for two in asks.windows(2) {
+        let pause = two[1].duration_since(two[0]);
+        assert!(pause >= RESUME_LEAST_PAUSE, "asked again after {pause:?}");
+    }
 }
 
 /// A redirect to another origin is not followed: the configured headers
@@ -553,14 +552,14 @@ fn a_question_mid_call_is_put_to_the_user() {
             t.request(
                 "tools/call",
                 json!({}),
-                Duration::from_millis(300),
+                Duration::from_millis(1500),
                 &CancelToken::new(),
             )
         });
         let (asked, reply) = next_question(&hears);
         assert_eq!(asked.params["message"], "Sure?");
         // The user takes longer than the call was given.
-        std::thread::sleep(Duration::from_millis(500));
+        std::thread::sleep(Duration::from_millis(1700));
         reply.give(Ok(json!({"action": "accept", "content": {}})));
         let answer = call.join().expect("no panic").expect("answered");
         assert_eq!(answer["id"], "q1");
@@ -683,7 +682,7 @@ fn a_stream_that_never_stays_open_is_no_reason_to_ask_for_more() {
     let (given, gives) = mpsc::channel();
     let url = http_fixture(move |seen, stream| {
         if seen.rpc_method() == "subscriptions/listen" {
-            open_events(stream);
+            write_events(stream, "");
             let _ = given.send(());
         } else {
             write_json(stream, "200 OK", "", &result_for(seen, json!({})));
@@ -750,6 +749,8 @@ fn a_server_that_tells_of_no_changes_has_missed_none() {
 #[test]
 fn a_stream_refused_for_its_token_comes_back_with_the_next_request() {
     let (opened, opens) = mpsc::channel();
+    let (cut, cuts) = mpsc::channel::<()>();
+    let cuts = Mutex::new(cuts);
     let url = http_fixture(move |seen, stream| {
         let bearer = seen.header("authorization").map(str::to_string);
         if seen.rpc_method() != "subscriptions/listen" {
@@ -762,8 +763,11 @@ fn a_stream_refused_for_its_token_comes_back_with_the_next_request() {
                 open_events(stream);
                 wait_closed(stream);
             }
-            // The first is taken, and cut; the ones after it are refused.
-            None => open_events(stream),
+            // The first is taken, and cut; the one after it is refused.
+            None => {
+                open_events(stream);
+                let _ = lock(&cuts).recv_timeout(LONG);
+            }
             Some(_) => write_status(stream, "401 Unauthorized"),
         }
     });
@@ -776,7 +780,8 @@ fn a_stream_refused_for_its_token_comes_back_with_the_next_request() {
     let next = || opens.recv_timeout(LONG).expect("asked for");
     assert_eq!(next(), None);
     t.set_bearer(Some("old".to_string()));
-    while next().is_none() {}
+    cut.send(()).expect("it is open");
+    assert_eq!(next().as_deref(), Some("Bearer old"));
     // Refused, and left alone until there is reason to ask.
     assert!(opens.recv_timeout(Duration::from_millis(100)).is_err());
     t.set_bearer(Some("new".to_string()));

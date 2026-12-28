@@ -147,12 +147,16 @@ fn the_servers_own_requests_are_answered() {
 fn a_request_given_up_on_is_cancelled_on_the_server() {
     let server = sse_server(|_| None);
     let give_up = |method: &str| {
-        let time = Duration::from_millis(50);
-        let given_up = server
-            .transport
-            .request(method, json!({}), time, &CancelToken::new());
-        assert_eq!(given_up, Err(TransportError::Timeout));
-        server.posts.recv_timeout(LONG).expect("the request").0
+        let cancel = CancelToken::new();
+        std::thread::scope(|scope| {
+            let asking = scope.spawn(|| server.transport.request(method, json!({}), LONG, &cancel));
+            // Not before it is there: that would be nothing to tell of.
+            let (request, _) = server.posts.recv_timeout(LONG).expect("the request");
+            cancel.cancel();
+            let given_up = asking.join().expect("no panic");
+            assert_eq!(given_up, Err(TransportError::Cancelled));
+            request
+        })
     };
     give_up("initialize");
     let request = give_up("tools/call");

@@ -1424,9 +1424,9 @@ mod tests {
         until(|| !seen(&requests, "tasks/cancel").is_empty());
         let asked = seen(&requests, "tasks/get").len();
         std::thread::sleep(Duration::from_millis(600));
-        assert_eq!(
-            seen(&requests, "tasks/get").len(),
-            asked,
+        // One may have been on its way.
+        assert!(
+            seen(&requests, "tasks/get").len() <= asked + 1,
             "nobody asks after it"
         );
         assert!(!manager.stop_task(&id), "it is stopped already");

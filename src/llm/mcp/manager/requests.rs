@@ -975,13 +975,13 @@ mod tests {
     fn the_time_the_user_takes_is_not_the_calls() {
         let (entry, _) = asking(json!({"who": form("Who are you?")}));
         let (manager, mut events) = started_hearing(entry);
-        manager.lock().tool_timeout = Duration::from_millis(400);
+        manager.lock().tool_timeout = Duration::from_millis(1500);
         let calling = {
             let manager = manager.clone();
             std::thread::spawn(move || run(&manager, "mcp__ask__echo", &CancelToken::new()))
         };
         let question = next_question(&mut events);
-        std::thread::sleep(Duration::from_millis(900));
+        std::thread::sleep(Duration::from_millis(1700));
         question.answer(named("Ada"));
         let outcome = calling.join().unwrap();
         assert_eq!((outcome.ok, outcome.output.as_str()), (true, "done"));

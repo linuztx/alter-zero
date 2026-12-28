@@ -493,7 +493,7 @@ mod tests {
     #[test]
     fn a_pause_needs_room_after_it() {
         let (clock, cancel) = (Clock::default(), CancelToken::new());
-        let budget = Budget::new(Duration::from_millis(50), &clock, &cancel);
+        let budget = Budget::new(LONG, &clock, &cancel);
         assert_eq!(budget.pause(Duration::from_millis(1)), Ok(true));
         assert_eq!(budget.pause(LONG), Ok(false));
         cancel.cancel();

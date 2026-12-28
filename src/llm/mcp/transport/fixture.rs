@@ -87,14 +87,25 @@ fn read_request(stream: &TcpStream) -> Option<Seen> {
 }
 
 pub fn write_json(stream: &mut TcpStream, status: &str, extra: &str, body: &Value) {
-    let body = body.to_string();
-    let _ = stream.write_all(
-        format!(
-            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        )
-        .as_bytes(),
+    let head = format!("{status}\r\nContent-Type: application/json\r\n{extra}");
+    write_whole(stream, &head, &body.to_string());
+}
+
+/// An event stream that is over with `events`. It comes as one piece, so
+/// that it is a short one on a slow machine too.
+pub fn write_events(stream: &mut TcpStream, events: &str) {
+    write_whole(
+        stream,
+        "200 OK\r\nContent-Type: text/event-stream\r\n",
+        events,
     );
+}
+
+fn write_whole(stream: &mut TcpStream, head: &str, body: &str) {
+    let length = body.len();
+    let answer =
+        format!("HTTP/1.1 {head}Content-Length: {length}\r\nConnection: close\r\n\r\n{body}");
+    let _ = stream.write_all(answer.as_bytes());
 }
 
 /// An answer with no body: `202 Accepted`, `404 Not Found`.
