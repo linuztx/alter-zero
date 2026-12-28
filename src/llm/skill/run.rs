@@ -14,8 +14,9 @@ use super::{
 };
 use crate::llm::ChatMessage;
 use crate::llm::agent::PendingInput;
-use crate::llm::approval::Approver;
-use crate::llm::mcp::{McpCaller, McpManager};
+use crate::llm::approval::{Approver, as_it_runs};
+use crate::llm::mcp::{McpCaller, McpManager, READ_RESOURCE_TOOL};
+use crate::llm::secret_exec::redact_request;
 use crate::llm::tools::{ToolCallRequest, ToolOutcome, parse_args};
 use crate::mcp::{HeldSkill, McpSkill, McpSkillFiles, byte_size, one_line, skill_address};
 use crate::permission::{Approval, PermissionKind, PermissionRequest, SkillScope};
@@ -111,18 +112,11 @@ impl SkillRun {
             skills: &held,
             ..McpCaller::new(agent, approver.cancel)
         };
+        if call.name == READ_RESOURCE_TOOL {
+            return self.approve_read(approver, call, &caller);
+        }
         if !is_skill_tool(&call.name) {
-            let servers = self.servers.as_ref()?;
-            let request = servers.read_to_approve(call, &caller)?;
-            // One nobody listed is looked for once more before the user is
-            // asked about it.
-            if request.kind == PermissionKind::Mcp
-                && (approver.force_ask || !approver.gate.allows(&request))
-                && servers.lists_by_now(call, approver.cancel)
-            {
-                return None;
-            }
-            return Some(approver.decide(call, request));
+            return None;
         }
         if self.starts.borrow().made(&call.id) {
             return None;
@@ -144,6 +138,36 @@ impl SkillRun {
         self.chosen
             .borrow_mut()
             .insert(call.id.clone(), (name, skill));
+        Some(approver.decide(call, request))
+    }
+
+    /// Settle a read of a resource by the address it will go to. A secret in
+    /// it stays hidden from the user and all else that is told of it
+    /// (`docs/slash-commands/secrets.md`).
+    fn approve_read(
+        &self,
+        approver: &Approver<'_>,
+        call: &ToolCallRequest,
+        caller: &McpCaller<'_>,
+    ) -> Option<Approval> {
+        let servers = self.servers.as_ref()?;
+        let secrets = self.secrets.as_ref();
+        let made = match as_it_runs(secrets, call) {
+            Ok(made) => made,
+            Err(refused) => return Some(refused),
+        };
+        let mut request = servers.read_to_approve(&made, caller)?;
+        if let Some(secrets) = secrets {
+            redact_request(secrets, &mut request);
+        }
+        // One nobody listed is looked for once more before the user is
+        // asked about it.
+        if request.kind == PermissionKind::Mcp
+            && (approver.force_ask || !approver.gate.allows(&request))
+            && servers.lists_by_now(&made, approver.cancel)
+        {
+            return None;
+        }
         Some(approver.decide(call, request))
     }
 
@@ -270,7 +294,7 @@ mod tests {
 
     use super::*;
     use crate::llm::hooks::NoHooks;
-    use crate::llm::mcp::{Answer, READ_RESOURCE_TOOL, Shelf, seen, spawn_server, started};
+    use crate::llm::mcp::{Answer, Shelf, pin, seen, spawn_server, started};
     use crate::llm::skill::{SkillStarter, discover_skills};
     use crate::permission::{PermissionDecision, PermissionGate, PermissionMode};
     use crate::skills::SKILL_LOADED_DISPLAY;
@@ -669,6 +693,55 @@ mod tests {
             let (approval, shown) = session.approve(&run, &read("docs", uri), YES);
             assert_eq!((approval, shown), (Some(Approval::Allow), None), "{uri}");
         }
+        session.servers.shutdown();
+    }
+
+    /// An address with a secret in it is settled by where it leads, and the
+    /// user is shown it as the model wrote it.
+    #[test]
+    fn a_read_of_a_secret_address_is_settled_by_where_it_leads() {
+        let (entry, _) =
+            spawn_server(
+                "docs",
+                json!({"resources": {}}),
+                Vec::new(),
+                |method, _| match method {
+                    "resources/list" => Answer::Result(json!({
+                        "resultType": "complete",
+                        "resources": [{"uri": "vault://4821/keys"}]
+                    })),
+                    _ => Answer::Error(-32601, "unknown"),
+                },
+            );
+        let servers = started(entry);
+        while servers.resource_mentions().is_empty() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let session = Session {
+            servers,
+            ..Session::new(&[])
+        };
+        let run = SkillRun::new(
+            None,
+            Some(session.servers.clone()),
+            Some(pin("4821")),
+            SkillStarts::default(),
+        );
+        let listed = read("docs", "vault://<secret:PIN>/keys");
+        assert_eq!(session.approve(&run, &listed, YES), (None, None));
+        let (approval, shown) =
+            session.approve(&run, &read("docs", "vault://<secret:PIN>/plans"), YES);
+        assert_eq!(approval, Some(Approval::Allow));
+        let shown = shown.expect("a prompt").body;
+        assert!(shown.contains("vault://<secret:PIN>/plans"), "{shown}");
+        // One that names no secret there is leads nowhere, so nobody is asked.
+        let (approval, shown) =
+            session.approve(&run, &read("docs", "vault://<secret:PIM>/keys"), YES);
+        assert!(
+            matches!(approval, Some(Approval::Reject { .. })),
+            "{approval:?}"
+        );
+        assert_eq!(shown, None);
         session.servers.shutdown();
     }
 

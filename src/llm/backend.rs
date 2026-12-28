@@ -6338,6 +6338,31 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert_eq!(read[0]["uri"], "note://keys");
     }
 
+    /// The model has a resource's address with the secret in it hidden, and
+    /// reads it by that (docs/slash-commands/secrets.md).
+    #[test]
+    fn a_resource_is_read_by_an_address_with_a_secret_in_it() {
+        let (manager, asked, _events) = library();
+        let (port, bodies) = sse_server_recording(vec![
+            calling(
+                "r1",
+                "readmcpresource",
+                r#"{"server":"library","uri":"note://<secret:PIN>/keys"}"#,
+            ),
+            saying("Under a stone."),
+        ]);
+        let backend = windowed_backend(port, None)
+            .with_mcp(manager)
+            .with_secrets(super::super::mcp::pin("third stone"));
+        let requests = requests_of_turn(&backend, &bodies, Vec::new());
+        let read = super::super::mcp::seen(&asked, "resources/read");
+        assert_eq!(read[0]["uri"], "note://third stone/keys");
+        assert_eq!(
+            answered(&requests[1], "r1"),
+            "The spare key is under the <secret:PIN>."
+        );
+    }
+
     #[test]
     fn a_subagent_reads_resources_where_its_type_may() {
         use crate::llm::tool_search::ToolSearchMode;

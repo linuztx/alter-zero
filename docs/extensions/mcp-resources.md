@@ -112,6 +112,10 @@ that one is put to the user first, in the prompt a tool of the server's has:
   was read, an entry of a directory (`mcp::linked_uris`). An address that is only
   *written* in a result's text is none, since the text may repeat what the model
   sent. The 512 newest links are kept, for as long as the connection lasts.
+- **A secret in an address** (`docs/slash-commands/secrets.md`) is hidden from
+  the model, which writes `<secret:NAME>` in its place. What counts is where the
+  read goes, the value put in, so a listed address is a listed one. The prompt
+  shows the placeholder.
 - **The files of a loaded skill** are covered by the yes to it.
 - **An old list is read again first.** Where the server doesn't say when its list
   changes, or the list isn't in yet or failed to come, what the model wants may be
@@ -166,8 +170,10 @@ once.
 `src/mcp/resources.rs` is the pure half: the lists' and the contents' parsing,
 the text the model reads, the mention and its matching.
 `src/llm/mcp/manager/resources.rs` has the two tools, the requests they make, and
-what is asked about an address nobody listed (`McpManager::unlisted_read`). The mentions reach the picker through `App::set_resource_mentions`, from
-`Session::sync_listings`, wherever the prompts do.
+what is asked about an address nobody listed (`McpManager::unlisted_read`, asked
+by `SkillRun::approve`). The mentions reach the picker through
+`App::set_resource_mentions`, from `Session::sync_listings`, wherever the prompts
+do.
 
 ## Testing
 

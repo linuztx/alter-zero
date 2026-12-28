@@ -8,6 +8,8 @@
 //! [`render_numbered_diff`]), so the
 //! prompt shows exactly what the resulting cell will.
 
+use std::borrow::Cow;
+
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::hooks::{HookPermissionVerdict, HookSink};
@@ -244,23 +246,11 @@ pub fn approve_call(
     // allowlist and the classifier then read is redacted back to the
     // placeholders — a file the call touches may already hold a value
     // (docs/slash-commands/secrets.md).
-    let expanded = match secrets.map(|secrets| super::secret_exec::expand_call(secrets, call)) {
-        // A placeholder naming nothing stored: nothing of the call may run,
-        // so there is nothing to ask — and a refusal decided here cannot be
-        // overtaken by a secret saved between the answer and the run.
-        Some(Err(refusal)) => {
-            return Approval::Reject {
-                display: refusal.clone(),
-                result: refusal,
-                // The call itself is malformed for this session.
-                kind: crate::stream::ToolErrorKind::ToolError,
-            };
-        }
-        Some(Ok(expanded)) => expanded,
-        None => None,
+    let made = match as_it_runs(secrets, call) {
+        Ok(made) => made,
+        Err(refused) => return refused,
     };
-    let Some(mut request) = permission_request(expanded.as_ref().unwrap_or(call), agent, describe)
-    else {
+    let Some(mut request) = permission_request(&made, agent, describe) else {
         return Approval::Allow;
     };
     if let Some(secrets) = secrets {
@@ -275,6 +265,30 @@ pub fn approve_call(
         cancel,
     };
     approver.decide(call, request)
+}
+
+/// `call` as it will run, its placeholders expanded
+/// ([`expand_call`](super::secret_exec::expand_call)): what the request about
+/// it is built from.
+///
+/// # Errors
+/// The refusal of one that names a secret nobody stored. Nothing of it may
+/// run, so there is nothing to ask — and a refusal decided here cannot be
+/// overtaken by a secret saved between the answer and the run.
+pub(super) fn as_it_runs<'c>(
+    secrets: Option<&crate::secrets::SecretRegistry>,
+    call: &'c ToolCallRequest,
+) -> Result<Cow<'c, ToolCallRequest>, Approval> {
+    let expanded = secrets.map(|secrets| super::secret_exec::expand_call(secrets, call));
+    match expanded.transpose() {
+        Ok(expanded) => Ok(expanded.flatten().map_or(Cow::Borrowed(call), Cow::Owned)),
+        Err(refusal) => Err(Approval::Reject {
+            display: refusal.clone(),
+            result: refusal,
+            // The call itself is malformed for this session.
+            kind: crate::stream::ToolErrorKind::ToolError,
+        }),
+    }
 }
 
 /// Who settles what a call may do, in the order they are asked: the standing

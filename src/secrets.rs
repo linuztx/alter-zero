@@ -289,7 +289,8 @@ pub fn validate_draft(draft: &SecretDraft, names: &[String]) -> Result<(), Secre
 }
 
 /// Whether a tool's arguments get their placeholders expanded. The tools
-/// that **act** — the shell family, the file tools, every MCP tool — do;
+/// that **act** — the shell family, the file tools, every MCP tool and a read
+/// of an MCP server's resource — do;
 /// the tools whose arguments are shown to a person or handed to another
 /// model (`agent`, `askuserquestion`, `skill`, the task tools) never do,
 /// since expanding there would put the value on the screen or in a context.
@@ -301,6 +302,7 @@ pub fn expands_placeholders(tool: &str) -> bool {
         || tool == BASH_SEND_TOOL
         || tool == BASH_SESSION_TOOL_NAME
         || crate::mcp::is_mcp_tool(tool)
+        || tool == crate::llm::mcp::READ_RESOURCE_TOOL
 }
 
 /// A placeholder in some text: its byte range and the name as written.
@@ -1931,6 +1933,7 @@ mod tests {
             "write",
             "edit",
             "mcp__github__create_issue",
+            "readmcpresource",
         ] {
             assert!(expands_placeholders(acting), "{acting}");
         }
@@ -1941,6 +1944,7 @@ mod tests {
             "taskcreate",
             "taskupdate",
             "bashlist",
+            "listmcpresources",
             "unknown",
         ] {
             assert!(!expands_placeholders(shown), "{shown}");

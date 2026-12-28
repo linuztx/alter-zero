@@ -80,7 +80,8 @@ writing a known one as text was never possible, since it expands.
 
 `secrets::expands_placeholders` decides per tool. The tools that **act** —
 `bash`, `bashsend` (and the legacy `bash_session`), `read`, `write`, `edit`,
-and every `mcp__server__tool` — get their arguments expanded
+every `mcp__server__tool`, and `readmcpresource`, whose address the model may
+have been given with a value in it hidden — get their arguments expanded
 (`secrets::expand_arguments`: every JSON **string** walked, keys left alone,
 the document re-serialized, so a value holding `"` or `\` is escaped
 correctly). The tools whose arguments are shown to a person or handed to
@@ -104,8 +105,10 @@ own arguments to the transcript and the rollout. The hooks see the
 placeholder too: `PreToolUse` runs before the closure.
 
 The refusal of an unknown placeholder is checked in four places, each
-before anything runs: `approval::approve_call`, so a call that cannot run
-never raises a prompt (resolving as a rejection there also means a secret
+before anything runs: `approval::as_it_runs`, which both builders of a
+permission request read the call through (`approve_call`, and
+`SkillRun::approve` for a read of a server's resource), so a call that cannot
+run never raises a prompt (resolving as a rejection there also means a secret
 saved between the answer and the run cannot slip an unasked call through);
 `run_with_secrets`, the authoritative check, for the paths that skip the
 prompt (no gate, a pre-approving hook); `run_session`, over the text a

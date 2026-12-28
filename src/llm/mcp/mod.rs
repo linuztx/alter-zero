@@ -22,7 +22,7 @@ pub use self::client::{
 pub use self::files::write_config_file;
 #[cfg(test)]
 pub(crate) use self::manager::{
-    Answer, JOB_CALL, Requests, Shelf, board, completed, resource_specs, seen, spawn_server,
+    Answer, JOB_CALL, Requests, Shelf, board, completed, pin, resource_specs, seen, spawn_server,
     started, stdio_entry, working,
 };
 pub use self::manager::{

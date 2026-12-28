@@ -384,7 +384,7 @@ pub(super) fn started_keeping(
 }
 
 /// The user's one secret, the `PIN` `value`.
-pub(super) fn pin(value: &str) -> SecretRegistry {
+pub(crate) fn pin(value: &str) -> SecretRegistry {
     let mut store = SecretStore::new();
     let draft = SecretDraft {
         original: None,
