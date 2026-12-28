@@ -12,6 +12,9 @@
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct Segment {
     pub(super) words: Vec<String>,
+    /// The file its input is read from (`< file`): to a shell or an
+    /// interpreter given no script, the program itself.
+    pub(super) input: Option<String>,
 }
 
 impl Segment {
@@ -189,6 +192,8 @@ fn tokenize(command: &str) -> Option<Lexed> {
     let mut word = Word::default();
     let mut chars = command.chars().peekable();
     let separator = |joins: bool, newline: bool| Token::Separator { joins, newline };
+    // Where the line being read starts among the tokens.
+    let mut line = 0;
 
     while let Some(c) = chars.next() {
         match c {
@@ -196,7 +201,9 @@ fn tokenize(command: &str) -> Option<Lexed> {
             '\n' | '\r' => {
                 hazards.newline = true;
                 word.end(&mut tokens, &mut hazards);
+                skip_heredocs(&tokens[line..], &mut chars);
                 tokens.push(separator(false, true));
+                line = tokens.len();
             }
             '\'' => {
                 word.open = true;
@@ -374,11 +381,16 @@ fn tokenize(command: &str) -> Option<Lexed> {
                     match chars.peek() {
                         Some('<') => {
                             chars.next();
-                            if chars.peek() == Some(&'<') {
-                                chars.next();
-                                "<<<"
-                            } else {
-                                "<<"
+                            match chars.peek() {
+                                Some('<') => {
+                                    chars.next();
+                                    "<<<"
+                                }
+                                Some('-') => {
+                                    chars.next();
+                                    "<<-"
+                                }
+                                _ => "<<",
                             }
                         }
                         Some('&') => {
@@ -408,6 +420,33 @@ fn tokenize(command: &str) -> Option<Lexed> {
     }
     word.end(&mut tokens, &mut hazards);
     Some(Lexed { tokens, hazards })
+}
+
+/// Move past the text of every heredoc the line of `tokens` names: data, not
+/// commands. What it holds goes unread, which hides nothing from a verdict: a
+/// heredoc is a [`Hazards::redirect`] whatever is in it.
+fn skip_heredocs(tokens: &[Token], chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    for pair in tokens.windows(2) {
+        let [Token::Redirect { op, .. }, Token::Word { text: end, .. }] = pair else {
+            continue;
+        };
+        let indented = match *op {
+            "<<" => false,
+            "<<-" => true,
+            _ => continue,
+        };
+        while chars.peek().is_some() {
+            let line: String = chars.by_ref().take_while(|&c| c != '\n').collect();
+            let line = if indented {
+                line.trim_start_matches('\t')
+            } else {
+                &line
+            };
+            if line == end {
+                break;
+            }
+        }
+    }
 }
 
 /// A redirection that writes nothing and reads nothing a reader would miss:
@@ -441,6 +480,8 @@ fn assemble(tokens: Vec<Token>, mut hazards: Hazards) -> Parsed {
             }
             Token::Separator { joins, newline } => {
                 if current.words.is_empty() {
+                    // `< file` with no command reads it into nothing.
+                    current.input = None;
                     // A blank line — or a line break right after `&&`/`|`,
                     // which only continues the command — is nothing at all.
                     if newline {
@@ -467,6 +508,9 @@ fn assemble(tokens: Vec<Token>, mut hazards: Hazards) -> Parsed {
                 Some(Token::Word { text, .. }) => {
                     if !harmless_redirect(fd.as_deref(), op, &text) {
                         hazards.redirect = true;
+                    }
+                    if op == "<" && matches!(fd.as_deref(), None | Some("0")) {
+                        current.input = Some(text);
                     }
                 }
                 _ => {

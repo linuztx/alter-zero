@@ -1121,7 +1121,7 @@ fn a_command_returns_to_the_draft_an_open_question_keeps() {
         detail: None,
         agent: None,
         agent_id: None,
-        check_failure: None,
+        why_asked: None,
         skill: None,
     });
     app.on_key(key(KeyCode::Tab));

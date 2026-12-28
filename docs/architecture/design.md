@@ -1781,8 +1781,16 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   paragraph, with `… +N lines` for omitted detail. Task context remains
   verbatim as the `USER` entry, followed by the shared action-review header
   and a placeholder for the next command or MCP call (`docs/tools/permissions.md`).
-- `Message { role, text, timestamp }` — one finished message (the `timestamp` is
-  displayed only for **user** messages, in the Ctrl+O transcript).
+- That task context is derived from `history` before every turn
+  (`ClassifierContext::from_history`) into the one `ClassifierLog` the
+  boundary owns and lends to every backend it builds, and the turn's own
+  thread adds to it while it runs. So a `/model`, a settings row or a resume,
+  each of which builds a backend, loses nothing the user said
+  (`docs/tools/permissions.md` *Where the context comes from*).
+- `Message { role, text, timestamp, images, queued }` — one finished message (the
+  `timestamp` is displayed only for **user** messages, in the Ctrl+O
+  transcript; `queued` marks one sent while a turn still ran, which follows
+  the agent's reply without answering it — `docs/input/queue.md`).
 - `ToolStatus { Running, Ok, Failed }` — a tool's lifecycle (blinking grey while
   it runs — `docs/rendering/tool-pulse.md` — then green/red).
 - `ToolCall { name, args, status, output, timestamp, shell, truncated,

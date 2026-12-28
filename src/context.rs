@@ -1238,6 +1238,7 @@ mod tests {
             text: text.to_string(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         })
     }
 
@@ -1456,6 +1457,7 @@ mod tests {
             text: "[Image #1] what is this?".to_string(),
             timestamp: String::new(),
             images: vec![PathBuf::from("/tmp/shot.png")],
+            queued: false,
         })];
         let ctx = context_messages(&history);
         assert_eq!(ctx.len(), 1);
@@ -2307,12 +2309,14 @@ mod tests {
                 text: "[Image #1] first".to_string(),
                 timestamp: String::new(),
                 images: vec![PathBuf::from("/a.png")],
+                queued: false,
             }),
             HistoryItem::Message(Message {
                 role: Role::User,
                 text: "[Image #1] second".to_string(),
                 timestamp: String::new(),
                 images: vec![PathBuf::from("/b.png")],
+                queued: false,
             }),
         ];
         let ctx = context_messages(&history);
@@ -2363,6 +2367,7 @@ mod tests {
                 text: "the answer".to_string(),
                 timestamp: String::new(),
                 images: Vec::new(),
+                queued: false,
             }),
         ];
         let messages = context_messages(&history);
@@ -3272,6 +3277,7 @@ mod tests {
                 text: "[Image #1] look".to_string(),
                 timestamp: String::new(),
                 images: vec![PathBuf::from("/tmp/shot.png")],
+                queued: false,
             }),
             compaction("saw it"),
         ];
@@ -3815,6 +3821,7 @@ mod tests {
                 text: "check both".into(),
                 timestamp: String::new(),
                 images: vec![],
+                queued: false,
             }),
             HistoryItem::AgentGroup(crate::app::AgentGroup {
                 background: false,

@@ -45,6 +45,7 @@ use alter_zero::app::{
     ToastKind, UsageTarget,
 };
 use alter_zero::background::BackgroundRegistry;
+use alter_zero::llm::classifier::ClassifierLog;
 use alter_zero::llm::model_cache::{CachedListing, FetchLedger, FetchPlan, Freshness};
 use alter_zero::llm::tool_search::ToolSearchMode;
 use alter_zero::llm::{
@@ -250,6 +251,11 @@ pub(crate) struct ModelSession {
     /// on every rebuild, so a refusal one build paid for is not paid again by
     /// the next.
     native_levels: alter_zero::llm::tool_search::NativeLevels,
+    /// What auto mode's classifier is told of the conversation
+    /// (`docs/tools/permissions.md` *Where the context comes from*) — derived
+    /// before each turn, and re-attached on every rebuild, so a `/model`
+    /// switch forgets nothing the user said.
+    classifier_log: ClassifierLog,
     permissions: Option<PermissionGate>,
     /// The `AskUserQuestion` gate — `None` in a headless run, where nobody
     /// could answer, so the tool is never offered (`docs/cli/headless.md`).
@@ -585,6 +591,7 @@ impl ModelSession {
                 .as_ref()
                 .is_some_and(|setup| setup.signin.get().is_some());
         let native_levels = alter_zero::llm::tool_search::NativeLevels::default();
+        let classifier_log = ClassifierLog::new();
         let backend: Box<dyn ReplySource> = match (stall_ms, real_config) {
             (Some(ms), _) => Box::new(stream::StallAi::new(Duration::from_millis(ms))),
             (None, Some(cfg)) => Box::new(session_backend(
@@ -600,6 +607,7 @@ impl ModelSession {
                 steer,
                 compaction,
                 &native_levels,
+                &classifier_log,
                 permissions,
                 ask,
                 tasks,
@@ -691,6 +699,7 @@ impl ModelSession {
             steer: steer.clone(),
             compaction: compaction.clone(),
             native_levels,
+            classifier_log,
             permissions: permissions.cloned(),
             ask: ask.cloned(),
             round_budget: round_budget.cloned(),
@@ -723,6 +732,12 @@ impl ModelSession {
     /// The backend a turn spawns on.
     pub(crate) fn backend(&self) -> &dyn ReplySource {
         self.backend.as_ref()
+    }
+
+    /// The log every backend reviews this session's actions against. The loop
+    /// writes it from the conversation; a running turn's thread adds to it.
+    pub(crate) fn classifier_log(&self) -> &ClassifierLog {
+        &self.classifier_log
     }
 
     /// Whether a real model answers — not the offline demo — which a
@@ -1032,6 +1047,7 @@ impl ModelSession {
             &self.steer,
             &self.compaction,
             &self.native_levels,
+            &self.classifier_log,
             self.permissions.as_ref(),
             self.ask.as_ref(),
             &self.tasks,
@@ -2213,6 +2229,7 @@ fn session_backend(
     steer: &alter_zero::steer::SteerQueue,
     compaction: &alter_zero::compaction::CompactionSlot,
     native_levels: &alter_zero::llm::tool_search::NativeLevels,
+    classifier_log: &ClassifierLog,
     permissions: Option<&PermissionGate>,
     ask: Option<&alter_zero::ask::AskGate>,
     tasks: &alter_zero::tasks::TaskRegistry,
@@ -2239,6 +2256,9 @@ fn session_backend(
         // …and how far refusals stepped loading them natively, kept over
         // every rebuild (docs/tools/tool-search.md *When a wire refuses*).
         .with_native_levels(native_levels)
+        // What a review is told of the conversation, kept over every rebuild
+        // (docs/tools/permissions.md *Where the context comes from*).
+        .with_classifier_log(classifier_log.clone())
         // The runtime half of the prompt, for a subagent definition whose
         // body replaces the persona (docs/agents/subagents.md).
         .with_prompt_context(prompt_context)

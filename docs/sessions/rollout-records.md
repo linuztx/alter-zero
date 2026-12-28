@@ -102,6 +102,11 @@ a line without them reads exactly as before:
 | `backend_error` | was in flight when the turn's request failed | `App::fail_stream` |
 | `cut_off` | never ran: the provider cut the reply off at its output-token cap while the call's arguments were still arriving (`docs/llm/unfinished-replies.md` *A call cut off part-way*) | `run_agent` |
 
+- **`started_by_user`** is `true` on a `skill` call the user made by the
+  `/name` of a skill of their own, and is left out of every other line. Auto
+  mode's classifier goes by it after a `/resume`
+  (`docs/tools/permissions.md` *The user's words decide*).
+
 The wire names are codex's where codex has one (`tool_error`, `timed_out`,
 `interrupted`, `rejected`). The rest name what only this app has: auto mode's
 classifier, hooks, headless runs, the call ceiling and a call cut off part-way.
@@ -115,7 +120,7 @@ The facts are produced where they are known and carried as data from there:
   one: the pipe runner, the terminal runner when the command exited, a session
   call that saw the exit, and the report of an exit claimed after the fact.
 - `run_agent` times the executor and builds the call's **`ToolRun`**
-  (`stream::ToolRun`: the three facts together). A failed outcome with no
+  (`stream::ToolRun`: the facts together). A failed outcome with no
   specific kind becomes `tool_error`. The refusals it decides itself (the
   hook block, the call limit) and the ones the approval seam hands it
   (`Approval::Reject` now names its `kind`) carry their kind and no duration.

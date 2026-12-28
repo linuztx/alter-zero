@@ -63,6 +63,9 @@ use super::workers::{PromptLoad, spawn_prompt_load};
 pub(crate) struct TurnInput {
     pub(crate) texts: Vec<String>,
     pub(crate) images: Vec<(String, PathBuf)>,
+    /// Whether they waited out a turn that was still running when they were
+    /// sent ([`Message::queued`](alter_zero::app::Message::queued)).
+    pub(crate) queued: bool,
 }
 
 /// Keep a prompt waiting for MCP in the ordinary in-flight slot. Esc,
@@ -108,9 +111,13 @@ impl Session<'_> {
     /// queue flush, so the paths can never drift. Empty batches are the caller's
     /// job to skip. See `docs/input/queue.md`.
     pub(crate) fn start_turn(&mut self, input: TurnInput) {
-        let TurnInput { mut texts, images } = input;
+        let TurnInput {
+            mut texts,
+            images,
+            queued,
+        } = input;
         let started = self.app.skills_started_by(&texts);
-        let (prompt, images, broken) = self.open_turn(&texts, images);
+        let (prompt, images, broken) = self.open_turn(&texts, images, queued);
         // The prompt runs a batch together, and only the start of a message
         // runs a skill, so the messages go to the backend beside it
         // (docs/input/slash-skills.md). A goal's objective is no message, and
@@ -145,7 +152,7 @@ impl Session<'_> {
     /// text the turn is about ([`Session::on_prompt_load`]).
     pub(crate) fn run_mcp_prompt(&mut self, run: McpPromptRun) {
         let images = self.app.take_submission_images();
-        let (prompt, images, _) = self.open_turn(&[run.text], images);
+        let (prompt, images, _) = self.open_turn(&[run.text], images, false);
         self.app.begin_prompt_load(&run.command.server);
         self.prompt_round += 1;
         let cancel = CancelToken::new();
@@ -207,6 +214,7 @@ impl Session<'_> {
         &mut self,
         texts: &[String],
         images: Vec<(String, PathBuf)>,
+        queued: bool,
     ) -> (String, Vec<PathBuf>, Vec<SkillError>) {
         let width = self.term.screen().width;
         // Each path is recorded onto the message whose text carries its
@@ -226,8 +234,12 @@ impl Session<'_> {
         // (invariant 4).
         let committing = self.commits_allowed();
         for (text, attached) in texts.iter().zip(&mut per_text) {
-            self.app
-                .record_user_message_with_images(text, std::mem::take(attached));
+            let attached = std::mem::take(attached);
+            if queued {
+                self.app.record_queued_message(text, attached);
+            } else {
+                self.app.record_user_message_with_images(text, attached);
+            }
             // Render the recorded item just as a resize would. This keeps
             // the goal heading, attached images and spacer in one place.
             if committing && let Some(item) = self.app.history.last() {
@@ -300,6 +312,7 @@ impl Session<'_> {
         self.start_turn(TurnInput {
             texts: vec![prompt],
             images: Vec::new(),
+            queued: false,
         });
     }
 
@@ -431,8 +444,8 @@ impl Session<'_> {
         self.rescan_mcp();
         self.rescan_skills();
         self.rescan_agents();
-        // The classifier logs the plain prompt as a request from the user.
-        // Only the demo needs a fallback string to select a scenario.
+        // A real turn reads all it needs from the derived context: only the
+        // demo needs a string, to select a scenario.
         let fallback = if self.models.is_real() {
             String::new()
         } else {
@@ -577,6 +590,7 @@ impl Session<'_> {
             self.app.listings.as_deref(),
             &self.app.history,
         );
+        self.derive_classifier_log();
         if synthetic {
             self.models.mark_synthetic_turn();
         } else {
@@ -604,6 +618,15 @@ impl Session<'_> {
             // The title worker must see this turn's opening-hook verdict.
             self.request_thread_title();
         }
+    }
+
+    /// Tell auto mode's classifier the conversation as it stands
+    /// (`docs/tools/permissions.md` *Where the context comes from*). Never
+    /// while a turn runs: its thread is adding to that log.
+    pub(crate) fn derive_classifier_log(&self) {
+        let context =
+            alter_zero::llm::classifier::ClassifierContext::from_history(&self.app.history);
+        self.models.classifier_log().set(context);
     }
 
     /// The every-turn-end dispatch (`docs/tools/background.md`, `docs/input/queue.md`):
@@ -693,7 +716,11 @@ impl Session<'_> {
             // (placeholder, path) pairs, so start_turn can record each path on
             // the message carrying its placeholder (docs/input/image-paste.md).
             Some(QueuedTurn::Messages { texts, images }) => {
-                self.start_turn(TurnInput { texts, images });
+                self.start_turn(TurnInput {
+                    texts,
+                    images,
+                    queued: true,
+                });
                 true
             }
             Some(QueuedTurn::Shell(command)) => {

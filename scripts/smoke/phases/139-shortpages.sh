@@ -158,6 +158,21 @@ expect_has "$short_ask" -E '^ ↓ 2 more below$' "the ask modal does not count t
 expect_has "$short_ask" -F "Esc to cancel" "the ask modal lost its hint on 12 rows"
 expect_has "$short_ask" -F "Coffee style" "the ask modal lost its chip strip on 12 rows"
 expect_lacks "$short_ask" -F "No milk" "the ask modal still shows its descriptions on 12 rows"
+# On six the question itself is off the top, so no choice can be read for what
+# it says and Enter takes none: the modal says why, and waits.
+tmux resize-window -t "$S139" -x 80 -y 6
+unread_ask="$(wait_pane 5 "$S139" -F "Make the terminal larger to read this choice")" ||
+	fail "the ask modal does not say its choice can't be read on 6 rows"
+echo "==== Phase 139: the ask modal on 6 rows ===="
+printf '%s\n' "$unread_ask"
+expect_lacks "$unread_ask" -F "favorite way to drink" "6 rows were expected to cut the question off"
+tmux send-keys -t "$S139" Enter
+sleep 0.4
+expect_has "$(pane "$S139")" -E '^ ❯ 1\. Black$' "Enter picked a choice whose question was off the screen"
+tmux resize-window -t "$S139" -x 80 -y 12
+read_ask="$(wait_pane 5 "$S139" -F "Enter to select")" ||
+	fail "the ask modal did not take its hint back on 12 rows"
+expect_has "$read_ask" -F "☐ Coffee style" "the question was answered while it couldn't be read"
 # The preview question: the notes line yields and the panel is cut to the
 # options' height, so the question and every option stay on screen.
 tmux send-keys -t "$S139" Tab

@@ -15,8 +15,8 @@ use crate::app::{ElicitDraft, ElicitPrompt, ElicitRow};
 use crate::mcp::{ElicitField, ElicitKind, ElicitUrl};
 
 use super::ask_view::{
-    AskBuild, chip_strip, content_col, entry_rows, flat, hint_row, label_row, marker_prefix,
-    option_label_spans, overflow_slot, review_rows, row_prefix, rule, text_rows,
+    AskBuild, chip_strip, entry_rows, flat, hint_row, label_row, marker_prefix, option_rows,
+    overflow_slot, review_rows, row_prefix, rule, text_rows,
 };
 use super::inline::wrap_inline;
 use super::model_view::{clauses_that_fit, list_window};
@@ -239,7 +239,7 @@ fn field_block(
     match &field.kind {
         ElicitKind::Choice { options, .. } | ElicitKind::Choices { options, .. } => {
             let labels: Vec<&str> = options.iter().map(|option| option.label.as_str()).collect();
-            option_rows(prompt, &labels, width, fit.window, build);
+            label_rows(prompt, &labels, width, fit.window, build);
         }
         ElicitKind::Text(_) | ElicitKind::Number(_) | ElicitKind::List { .. } => {
             build.lines.push(Line::default());
@@ -259,7 +259,7 @@ fn field_block(
 
 /// The options of a pick, `max` of them at once around the highlighted one,
 /// each label whole.
-fn option_rows(
+fn label_rows(
     prompt: &ElicitPrompt,
     labels: &[&str],
     width: u16,
@@ -275,7 +275,6 @@ fn option_rows(
         Some(ElicitKind::Choices { .. })
     );
     let numbers = prompt.numbers();
-    let room = usize::from(width).saturating_sub(content_col()).max(1);
     let (above, shown, below) = list_window(labels.len(), prompt.row.min(labels.len() - 1), max);
     build
         .lines
@@ -285,21 +284,15 @@ fn option_rows(
         if selected {
             build.marker = Some(build.lines.len());
         }
-        let label: Vec<(String, Style)> =
-            option_label_spans(any, labels[at], picked.contains(&at), selected)
-                .into_iter()
-                .map(|span| (span.content.into_owned(), span.style))
-                .collect();
-        let rows = wrap_inline(&label, u16::try_from(room).unwrap_or(u16::MAX));
-        for (i, row) in rows.into_iter().enumerate() {
-            let mut spans = if i == 0 {
-                row_prefix(selected, numbers[at])
-            } else {
-                vec![Span::raw(" ".repeat(content_col()))]
-            };
-            spans.extend(row);
-            build.lines.push(Line::from(spans));
-        }
+        let rows = option_rows(
+            any,
+            labels[at],
+            numbers[at],
+            picked.contains(&at),
+            selected,
+            usize::from(width),
+        );
+        build.lines.extend(rows.into_iter().map(Line::from));
     }
     build
         .lines

@@ -282,6 +282,7 @@ fn a_pasted_attachment_draws_under_its_own_bubble() {
             text: "[Image #1] look".to_string(),
             timestamp: String::new(),
             images: vec![std::path::PathBuf::from(path)],
+            queued: false,
         })
     };
     assert!(
@@ -315,6 +316,7 @@ fn every_file_a_picture_is_drawn_from_is_listed_for_the_recheck() {
                 std::path::PathBuf::from("/alter-zero-tests/paths/1.png"),
                 std::path::PathBuf::from("/alter-zero-tests/paths/2.png"),
             ],
+            queued: false,
         })
     };
     assert_eq!(
@@ -356,6 +358,7 @@ fn a_resumed_read_whose_file_is_gone_leaves_no_blank_rows() {
             text: "That is the desktop.".to_string(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         }),
     ];
     images::recheck_pictures(history.iter().flat_map(item_image_paths), |_| None);

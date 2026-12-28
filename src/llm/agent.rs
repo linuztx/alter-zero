@@ -4074,6 +4074,7 @@ mod tests {
                         exit_code: None,
                         error_kind: None,
                         note: None,
+                        started_by_user: false,
                     };
                     outcome.with_context(r#"{"answers":{"Q":"A"}}"#)
                 },

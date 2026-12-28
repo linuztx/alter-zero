@@ -116,6 +116,7 @@ fn a_refused_call_names_why_and_never_ran() {
             exit_code: None,
             duration_ms: None,
             error_kind: Some(ToolErrorKind::Rejected),
+            started_by_user: false,
         }
     );
     assert_eq!(ToolRun::default().error_kind, None);

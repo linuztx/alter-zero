@@ -62,6 +62,7 @@ fn record_system_message_appends_a_system_role_message() {
             text: "a notice".to_string(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         }))
     );
 }
@@ -138,12 +139,14 @@ fn load_session_installs_history_and_returns_to_the_conversation() {
             text: "hello".into(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         }),
         HistoryItem::Message(Message {
             role: Role::Assistant,
             text: "hi".into(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         }),
     ];
     app.load_session(items.clone());

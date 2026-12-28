@@ -106,7 +106,12 @@ It is deliberately narrow:
 
 - **`write` and `edit` only.** Their `target` *is* the thing being changed. A
   `bash` command naming a scratchpad path still asks — what it goes on to
-  touch is its own business — and so does an MCP call.
+  touch is its own business — and so does an MCP call. In auto mode that
+  command goes to the classifier, which is told where the scratchpad is, that
+  work in it is ordinary, and what the script it runs says
+  (`docs/tools/permissions.md` *What a command runs*). It used to know none of
+  that, and a temporary script outside the project looked like somewhere the
+  agent had no business.
 - **Strictly inside, lexically** (`scratchpad::contains`): both paths absolute
   (a relative target resolves against the cwd, which is the user's project), a
   `..` anywhere refuses outright rather than resolving, and the match is

@@ -23,6 +23,7 @@ fn failed_run() -> crate::stream::ToolRun {
         exit_code: Some(101),
         duration_ms: Some(48_213),
         error_kind: Some(crate::stream::ToolErrorKind::ToolError),
+        started_by_user: false,
     }
 }
 

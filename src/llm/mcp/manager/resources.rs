@@ -155,7 +155,7 @@ fn unlisted(server: &str, uri: &str, list: Catalog, caller: &McpCaller<'_>) -> T
             detail: Some(said.to_string()),
             agent: caller.agent.map(str::to_string),
             agent_id: None,
-            check_failure: None,
+            why_asked: None,
             skill: None,
         },
         unlisted: Some(Unlisted {

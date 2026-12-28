@@ -383,7 +383,7 @@ fn a_question_waits_behind_the_modal_that_is_open() {
         detail: None,
         agent: None,
         agent_id: None,
-        check_failure: None,
+        why_asked: None,
         skill: None,
     });
     app.open_elicit(approval());

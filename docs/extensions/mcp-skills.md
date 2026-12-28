@@ -90,6 +90,10 @@ not read at all: none of these is a server's to decide.
 ## Who is asked, and when
 
 **A skill the user starts with `/docs:release-notes` is loaded.** They named it.
+That goes for the call the app makes for them and no other: a later one of the
+model's under the same id is the model's (`SkillStarts::made`). Naming it is not
+saying what it says, either. Auto mode's reviewer is not shown its text as the
+user's words (`docs/tools/permissions.md` *The user's words decide*).
 
 **One the model wants is asked about first**, in every mode but `master`: also in
 `auto`, whose classifier is never put this question, and in `edit`. A classifier

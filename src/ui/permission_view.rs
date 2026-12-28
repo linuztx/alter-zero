@@ -7,8 +7,8 @@
 //! exactly that many, so the two can never drift.
 
 use crate::permission::{
-    PermissionKind, PermissionRequest, check_failure_notice, command_scope, hints, options,
-    question, title,
+    PermissionKind, PermissionRequest, command_scope, hints, options, question, title,
+    why_asked_notice,
 };
 
 use super::agent::live_agent_group_lines;
@@ -324,19 +324,19 @@ fn session_rows(
     (lines, hidden)
 }
 
-/// The words over the question, in the caution amber: what auto mode's
-/// safety check said when it failed ([`check_failure_notice`]), or whose
-/// instructions a skill is. **Wrapped**, never cut at the width — the tail
-/// is the part that says what to do (`… pick another with /model`) — and
-/// capped like an option's label, so a transport's pathological message
-/// cannot stack the question off the page.
+/// The words over the question, in the caution amber: why auto mode left the
+/// call to the user ([`why_asked_notice`]), or whose instructions a skill is.
+/// **Wrapped**, never cut at the width — the tail is the part that says what
+/// to do (`… pick another with /model`) — and capped like an option's label,
+/// so a transport's pathological message cannot stack the question off the
+/// page.
 fn notice_rows(notice: &str, width: u16) -> Vec<Line<'static>> {
     let room = (width as usize)
         .saturating_sub(cols(PERMISSION_INDENT))
         .max(1);
     let mut rows = wrap_output(notice, room as u16);
-    if rows.len() > PERMISSION_CHECK_FAILURE_MAX_ROWS {
-        rows.truncate(PERMISSION_CHECK_FAILURE_MAX_ROWS);
+    if rows.len() > PERMISSION_WHY_ASKED_MAX_ROWS {
+        rows.truncate(PERMISSION_WHY_ASKED_MAX_ROWS);
         let last = rows.last_mut().expect("the cap is nonzero");
         *last = format!("{}…", truncate_cols(last, room.saturating_sub(1)));
     }
@@ -344,7 +344,7 @@ fn notice_rows(notice: &str, width: u16) -> Vec<Line<'static>> {
         .map(|text| {
             Line::from(vec![
                 Span::raw(PERMISSION_INDENT),
-                Span::styled(text, Style::new().fg(permission_check_failure_color())),
+                Span::styled(text, Style::new().fg(permission_why_asked_color())),
             ])
         })
         .collect()
@@ -629,14 +629,13 @@ pub fn permission_lines(app: &App, width: u16, term_height: u16) -> Vec<Line<'st
     // options — or Tab's amend field, which is as tall as the feedback typed
     // — the hint row, and the closing frame.
     let mut below = Vec::new();
-    match &request.check_failure {
-        // The prompt stands in for a verdict auto mode's classifier failed
-        // to reach: what the check said takes the standing notice's place —
-        // it answers the same question, *why am I being asked?* — on every
-        // kind the classifier reviews.
-        Some(reason) => {
+    match &request.why_asked {
+        // Auto mode's classifier left this one to the user: why takes the
+        // standing notice's place — it answers the same question, *why am I
+        // being asked?* — on every kind the classifier reviews.
+        Some(why) => {
             below.push(Line::default());
-            below.extend(notice_rows(&check_failure_notice(reason), width));
+            below.extend(notice_rows(&why_asked_notice(why), width));
             below.push(Line::default());
         }
         None if request.kind.is_shell() => {

@@ -103,7 +103,7 @@ agent may do without asking. **Shift+Tab** cycles through the four:
 | --- | --- | --- |
 | `manual` | Ask first | Ask first |
 | `edit` | Run | Ask first |
-| `auto` (the default) | Run | Read-only ones run; a reviewer model checks the rest, letting routine work through and refusing anything risky, with the reason shown |
+| `auto` (the default) | Run | Read-only ones run; a reviewer model checks the rest, letting through routine work and what you asked for, and refusing anything else that is risky, with the reason shown |
 | `master` | Run | Run |
 
 For a first task, `manual` lets you see every step before it happens. When

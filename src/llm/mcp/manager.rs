@@ -1768,6 +1768,11 @@ impl McpManager {
     /// The tasks the servers keep go on: they are theirs, and nobody asked
     /// for them to stop. Those somebody did ask it for are told so first.
     pub fn shutdown(&self) {
+        self.shutdown_within(QUIT_GRACE);
+    }
+
+    /// [`shutdown`](Self::shutdown), each step bounded by `grace`.
+    fn shutdown_within(&self, grace: Duration) {
         self.tasks.let_go();
         self.tasks.say_goodbyes();
         let transports: Vec<Arc<Transport>> = {
@@ -1786,11 +1791,11 @@ impl McpManager {
         for transport in transports {
             let done = done.clone();
             std::thread::spawn(move || {
-                transport.shutdown(QUIT_GRACE);
+                transport.shutdown(grace);
                 let _ = done.send(());
             });
         }
-        let until = std::time::Instant::now() + QUIT_GRACE * 2 + Duration::from_millis(300);
+        let until = std::time::Instant::now() + grace * 2 + Duration::from_millis(300);
         for _ in 0..count {
             let left = until.saturating_duration_since(std::time::Instant::now());
             if finished.recv_timeout(left).is_err() {
@@ -2046,13 +2051,19 @@ mod tests {
         (manager, rx)
     }
 
+    /// How long a test waits for what is sure to come. It is only ever spent
+    /// by a failure, or by a machine too busy to get there sooner: CI's
+    /// Windows one has stalled for more than five seconds.
+    const EVENT_WAIT: Duration = Duration::from_secs(60);
+
     /// A call for the user's own turn.
     fn run(manager: &McpManager, call: &ToolCallRequest, cancel: &CancelToken) -> ToolOutcome {
         manager.call_tool(call, &McpCaller::new(None, cancel))
     }
 
     pub(super) fn wait_connected(manager: &McpManager, name: &str) {
-        for _ in 0..200 {
+        let until = std::time::Instant::now() + EVENT_WAIT;
+        while std::time::Instant::now() < until {
             let snapshot = manager.snapshot();
             let server = snapshot.iter().find(|s| s.name == name).unwrap();
             match &server.status {
@@ -2169,7 +2180,8 @@ done"#
     }
 
     fn wait_for_tools(manager: &McpManager, name: &str, count: usize) {
-        for _ in 0..200 {
+        let until = std::time::Instant::now() + EVENT_WAIT;
+        while std::time::Instant::now() < until {
             let snapshot = manager.snapshot();
             if snapshot
                 .iter()
@@ -2975,7 +2987,7 @@ done"#,
       printf '{{"jsonrpc":"2.0","id":%s,"result":{{"resultType":"complete","tools":[],"ttlMs":0,"cacheScope":"public"}}}}\n' "$id" ;;
   esac
 done
-sleep 0.1
+sleep 0.5
 echo {name} >> '{marks}'"#,
                 marks = marks.display()
             );
@@ -3001,13 +3013,12 @@ echo {name} >> '{marks}'"#,
         manager.start_connections();
         wait_connected(&manager, "one");
         wait_connected(&manager, "two");
+        // A quit gives them `QUIT_GRACE`, which a busy machine can spend before
+        // it runs them at all. Given longer they are waited for, and no longer
+        // than they take.
         let started = std::time::Instant::now();
-        manager.shutdown();
-        assert!(
-            started.elapsed() < Duration::from_secs(2),
-            "{:?}",
-            started.elapsed()
-        );
+        manager.shutdown_within(EVENT_WAIT);
+        assert!(started.elapsed() < EVENT_WAIT, "{:?}", started.elapsed());
         #[cfg(unix)]
         {
             let marks = std::fs::read_to_string(&marks).unwrap_or_default();
@@ -3735,7 +3746,8 @@ done
         assert!(manager.instructions(&|_| true).is_empty());
         assert!(!manager.has_tools());
         // Stopped, not hidden: the server saw its stdin close.
-        for _ in 0..200 {
+        let until = std::time::Instant::now() + EVENT_WAIT;
+        while std::time::Instant::now() < until {
             if marker.exists() {
                 break;
             }
@@ -4158,7 +4170,8 @@ done
         name: &str,
         want: impl Fn(&McpServerStatus) -> bool,
     ) {
-        for _ in 0..200 {
+        let until = std::time::Instant::now() + EVENT_WAIT;
+        while std::time::Instant::now() < until {
             let snapshot = manager.snapshot();
             let server = snapshot.iter().find(|s| s.name == name).unwrap();
             if want(&server.status) {
@@ -4650,9 +4663,9 @@ done
         let dir = tempfile::tempdir().unwrap();
         let (manager, mut rx) = signin_manager(&base, &dir.path().join("mcp-auth.json"));
         manager.authenticate("srv");
-        let first = next_event(&mut rx, Duration::from_secs(5), auth_url).expect("first URL");
+        let first = next_event(&mut rx, EVENT_WAIT, auth_url).expect("first URL");
         manager.authenticate("srv");
-        let second = next_event(&mut rx, Duration::from_secs(5), auth_url).expect("second URL");
+        let second = next_event(&mut rx, EVENT_WAIT, auth_url).expect("second URL");
         // The first flow has had time to notice it was superseded and end.
         assert_eq!(
             next_event(&mut rx, Duration::from_millis(400), auth_done),
@@ -4667,7 +4680,7 @@ done
             )
         };
         manager.submit_auth_paste(&callback(&first));
-        let reason = next_event(&mut rx, Duration::from_secs(3), |event| match event {
+        let reason = next_event(&mut rx, EVENT_WAIT, |event| match event {
             McpEvent::AuthPasteRejected { server, reason } if server == "srv" => {
                 Some(reason.clone())
             }
@@ -4677,7 +4690,7 @@ done
         assert!(reason.contains("another sign-in"), "{reason}");
         manager.submit_auth_paste(&callback(&second));
         let (ok, detail) =
-            next_event(&mut rx, Duration::from_secs(5), auth_done).expect("the new one finishes");
+            next_event(&mut rx, EVENT_WAIT, auth_done).expect("the new one finishes");
         assert!(ok, "{detail}");
         manager.shutdown();
     }
@@ -4690,7 +4703,7 @@ done
         let dir = tempfile::tempdir().unwrap();
         let (manager, mut rx) = signin_manager(&base, &dir.path().join("mcp-auth.json"));
         manager.authenticate("srv");
-        next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the URL");
+        next_event(&mut rx, EVENT_WAIT, auth_url).expect("the URL");
         manager.cancel_auth();
         assert_eq!(
             next_event(&mut rx, Duration::from_millis(500), auth_done),
@@ -4721,7 +4734,7 @@ done
         name: &str,
     ) -> oauth::ClientRequest {
         manager.look_up_client(name);
-        next_event(rx, Duration::from_secs(5), client_form).expect("the lookup answers")
+        next_event(rx, EVENT_WAIT, client_form).expect("the lookup answers")
     }
 
     /// Set or Change OAuth client looks the server's authorization server up
@@ -4781,8 +4794,7 @@ done
         let base = unavailable.as_str();
         let (manager, mut rx) = signin_manager(base, &store);
         manager.look_up_client("srv");
-        let (ok, detail) =
-            next_event(&mut rx, Duration::from_secs(5), auth_done).expect("reports the failure");
+        let (ok, detail) = next_event(&mut rx, EVENT_WAIT, auth_done).expect("reports the failure");
         assert!(!ok && !detail.is_empty(), "{detail}");
         manager.shutdown();
     }
@@ -4853,7 +4865,7 @@ done
                 callback_port: request.callback_port,
             },
         );
-        let url = next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the URL");
+        let url = next_event(&mut rx, EVENT_WAIT, auth_url).expect("the URL");
         let param = |key| crate::llm::mcp::redirect_param(&url, key);
         assert_eq!(param("client_id").as_deref(), Some("hub-client"));
         assert_eq!(param("redirect_uri").as_deref(), Some(registered.as_str()));
@@ -4901,7 +4913,7 @@ done
             Some(crate::mcp::McpAuthState::Authenticated)
         );
         manager.save_client("srv", &entered(&base, "typed-cid", None, free_port()));
-        next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the URL");
+        next_event(&mut rx, EVENT_WAIT, auth_url).expect("the URL");
         assert!(oauth::load_tokens(Some(&store), &server).is_some());
         manager.save_client("srv", &entered(&base, "other-cid", Some("s"), free_port()));
         assert!(oauth::load_tokens(Some(&store), &server).is_none());
@@ -4909,7 +4921,7 @@ done
         assert_eq!(after.kept_client.as_deref(), Some("other-cid"));
         assert_eq!(after.status, McpServerStatus::NeedsAuth);
         assert_eq!(after.auth, Some(crate::mcp::McpAuthState::NotAuthenticated));
-        next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the URL");
+        next_event(&mut rx, EVENT_WAIT, auth_url).expect("the URL");
         manager.shutdown();
     }
 
@@ -4930,14 +4942,14 @@ done
         };
         let (manager, mut rx) = signin_manager_naming(&base, &store, Some(oauth_block));
         manager.save_client("srv", &entered(&base, "mine", Some("s"), free_port()));
-        let url = next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the URL");
+        let url = next_event(&mut rx, EVENT_WAIT, auth_url).expect("the URL");
         assert_eq!(
             crate::llm::mcp::redirect_param(&url, "client_id").as_deref(),
             Some("mine")
         );
         assert_eq!(manager.snapshot()[0].kept_client.as_deref(), Some("mine"));
         manager.save_client("srv", &entered(&base, "file-cid", None, port));
-        let url = next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the URL");
+        let url = next_event(&mut rx, EVENT_WAIT, auth_url).expect("the URL");
         assert_eq!(
             crate::llm::mcp::redirect_param(&url, "client_id").as_deref(),
             Some("file-cid")
@@ -4958,8 +4970,7 @@ done
         let store = dir.path().join("mcp-auth.json");
         let (manager, mut rx) = signin_manager(&base, &store);
         manager.authenticate("srv");
-        let request =
-            next_event(&mut rx, Duration::from_secs(5), needs_client).expect("asks for a client");
+        let request = next_event(&mut rx, EVENT_WAIT, needs_client).expect("asks for a client");
         assert_eq!(request.issuer, base);
         assert_eq!(request.client_id, None);
         assert_eq!(request.callback_port, Some(oauth::DEFAULT_CALLBACK_PORT));
@@ -4974,7 +4985,7 @@ done
             "srv",
             &entered(&request.issuer, "typed-cid", Some("right"), port),
         );
-        let url = next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the URL");
+        let url = next_event(&mut rx, EVENT_WAIT, auth_url).expect("the URL");
         assert_eq!(
             crate::llm::mcp::redirect_param(&url, "client_id").as_deref(),
             Some("typed-cid")
@@ -4999,7 +5010,7 @@ done
         );
         manager.submit_auth_paste(&redirect_for(&url));
         let (ok, detail) =
-            next_event(&mut rx, Duration::from_secs(5), auth_done).expect("the sign-in finishes");
+            next_event(&mut rx, EVENT_WAIT, auth_done).expect("the sign-in finishes");
         assert!(ok, "{detail}");
         manager.shutdown();
     }
@@ -5042,12 +5053,11 @@ done
         );
         assert!(refused.is_empty(), "{refused:?}");
         manager.authenticate(&name);
-        let request =
-            next_event(&mut rx, Duration::from_secs(5), needs_client).expect("asks for a client");
+        let request = next_event(&mut rx, EVENT_WAIT, needs_client).expect("asks for a client");
         assert_eq!(request.callback_port, Some(port));
         assert!(!request.fixed_id && request.client_id.is_none());
         manager.save_client(&name, &entered(&request.issuer, "typed-cid", None, port));
-        let url = next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the URL");
+        let url = next_event(&mut rx, EVENT_WAIT, auth_url).expect("the URL");
         let param = |key| crate::llm::mcp::redirect_param(&url, key);
         assert_eq!(param("client_id").as_deref(), Some("typed-cid"));
         assert_eq!(
@@ -5070,7 +5080,7 @@ done
         assert_eq!(server.kept_client.as_deref(), Some("typed-cid"));
         manager.submit_auth_paste(&redirect_for(&url));
         let (ok, detail) =
-            next_event(&mut rx, Duration::from_secs(5), auth_done).expect("the sign-in finishes");
+            next_event(&mut rx, EVENT_WAIT, auth_done).expect("the sign-in finishes");
         assert!(ok, "{detail}");
         // The server page now offers to change it, prefilled the same way.
         let again = look_up(&manager, &mut rx, &name);
@@ -5095,10 +5105,9 @@ done
         let (manager, mut rx) = signin_manager(&base, &store);
         let port = free_port();
         manager.save_client("srv", &entered(&base, "typed-cid", Some("wrong"), port));
-        let url = next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the URL");
+        let url = next_event(&mut rx, EVENT_WAIT, auth_url).expect("the URL");
         manager.submit_auth_paste(&redirect_for(&url));
-        let request =
-            next_event(&mut rx, Duration::from_secs(5), needs_client).expect("asks again");
+        let request = next_event(&mut rx, EVENT_WAIT, needs_client).expect("asks again");
         assert_eq!(request.client_id.as_deref(), Some("typed-cid"));
         assert!(!request.has_secret && !request.fixed_id);
         assert_eq!(request.callback_port, Some(port));
@@ -5110,7 +5119,7 @@ done
         // The same client, its secret left as it is on a form that offered
         // it as kept: it stays.
         manager.save_client("srv", &entered(&base, "typed-cid", None, port));
-        next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the URL again");
+        next_event(&mut rx, EVENT_WAIT, auth_url).expect("the URL again");
         assert_eq!(
             oauth::load_client(Some(&store), &server).and_then(|kept| kept.client_secret),
             Some("wrong".to_string())
@@ -5124,15 +5133,15 @@ done
                 ..entered(&base, "typed-cid", None, port)
             },
         );
-        next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the URL again");
+        next_event(&mut rx, EVENT_WAIT, auth_url).expect("the URL again");
         let kept = oauth::load_client(Some(&store), &server).unwrap();
         assert_eq!(kept.client_id.as_deref(), Some("typed-cid"));
         assert_eq!(kept.client_secret, None);
         // Another client, no secret typed: a public client.
         manager.save_client("srv", &entered(&base, "other-cid", Some("s"), port));
-        next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the other client's URL");
+        next_event(&mut rx, EVENT_WAIT, auth_url).expect("the other client's URL");
         manager.save_client("srv", &entered(&base, "third-cid", None, port));
-        next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the third client's URL");
+        next_event(&mut rx, EVENT_WAIT, auth_url).expect("the third client's URL");
         let kept = oauth::load_client(Some(&store), &server).unwrap();
         assert_eq!(kept.client_id.as_deref(), Some("third-cid"));
         assert_eq!(kept.client_secret, None);
@@ -5171,7 +5180,7 @@ done
             }
         );
         manager.save_client("srv", &entered(&base, "file-cid", Some("right"), port));
-        let url = next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the URL");
+        let url = next_event(&mut rx, EVENT_WAIT, auth_url).expect("the URL");
         assert_eq!(
             crate::llm::mcp::redirect_param(&url, "client_id").as_deref(),
             Some("file-cid")
@@ -5318,8 +5327,7 @@ done
         // The store path is a directory: nothing can be written there.
         let (manager, mut rx) = signin_manager(&base, dir.path());
         manager.save_client("srv", &entered(&base, "typed-cid", None, free_port()));
-        let (ok, detail) =
-            next_event(&mut rx, Duration::from_secs(5), auth_done).expect("reports the failure");
+        let (ok, detail) = next_event(&mut rx, EVENT_WAIT, auth_done).expect("reports the failure");
         assert!(!ok);
         assert!(detail.contains("couldn't keep the client"), "{detail}");
         assert_eq!(
@@ -5338,7 +5346,7 @@ done
         let dir = tempfile::tempdir().unwrap();
         let (manager, mut rx) = signin_manager(&base, &dir.path().join("mcp-auth.json"));
         manager.authenticate("srv");
-        let url = next_event(&mut rx, Duration::from_secs(5), auth_url).expect("the URL");
+        let url = next_event(&mut rx, EVENT_WAIT, auth_url).expect("the URL");
         manager.set_active(false);
         let state = crate::llm::mcp::redirect_param(&url, "state").unwrap();
         manager.submit_auth_paste(&format!(

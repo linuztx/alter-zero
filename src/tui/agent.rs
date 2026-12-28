@@ -767,8 +767,11 @@ impl Session<'_> {
     ///   running again goes on the board like a completion's — read at the
     ///   lead's next round, or recorded at once when it is idle — so the
     ///   lead stops acting on "the agent failed" (docs/agents/agent-tools.md).
-    pub(crate) fn agent_chat(&mut self, id: &str, text: &str) {
-        match self.models.backend().spawn_agent_chat(id, text) {
+    ///
+    /// `queued` marks one sent while the agent was running, which answers
+    /// nothing the agent has said since (docs/tools/permissions.md).
+    pub(crate) fn agent_chat(&mut self, id: &str, text: &str, queued: bool) {
+        match self.models.backend().spawn_agent_chat(id, text, queued) {
             AgentChatDelivery::Queued => {
                 self.app.queue_agent_chat(id, text);
                 self.agent_expiry.remove(id);
@@ -836,7 +839,7 @@ impl Session<'_> {
             let Some(text) = self.app.take_agent_followup(&id) else {
                 continue;
             };
-            self.agent_chat(&id, &text);
+            self.agent_chat(&id, &text, true);
         }
     }
 

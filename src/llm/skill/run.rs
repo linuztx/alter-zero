@@ -93,6 +93,13 @@ impl SkillRun {
         self.starts.borrow_mut().steered(text)
     }
 
+    /// Whether the user made `call` themselves, for a skill of their own
+    /// ([`SkillStarts::by_user`]).
+    #[must_use]
+    pub fn by_user(&self, call: &ToolCallRequest) -> bool {
+        self.starts.borrow().by_user(call)
+    }
+
     /// Why the model's `call` can't run, when it is for a skill that is the
     /// user's to start.
     #[must_use]
@@ -128,7 +135,7 @@ impl SkillRun {
         if !is_skill_tool(&call.name) {
             return None;
         }
-        if self.starts.borrow().made(&call.id) {
+        if self.starts.borrow().made(call) {
             return None;
         }
         let wanted = match self.wanted(call) {
@@ -265,7 +272,7 @@ impl SkillRun {
             servers.keep_entry(&skill);
             return already_loaded(&name);
         }
-        let by_user = self.starts.borrow().made(&call.id);
+        let by_user = self.starts.borrow().made(call);
         let (outcome, loaded) = servers.load_skill(&name, &skill, by_user, &caller);
         let loaded = loaded.map(|skill| skill.held());
         self.loaded.borrow_mut().served.extend(loaded);
@@ -353,7 +360,7 @@ fn load_request(name: &str, skill: &McpSkill, agent: Option<&str>) -> Permission
         detail: Some(one_line(&info.description)).filter(|text| !text.is_empty()),
         agent: agent.map(str::to_string),
         agent_id: None,
-        check_failure: None,
+        why_asked: None,
         skill: Some(SkillScope {
             server: skill.server.clone(),
             uri: info.uri.clone(),
@@ -635,8 +642,17 @@ mod tests {
         let outcome = session.load(&run, &start.call);
         assert!(outcome.context_text().contains("Ask first."), "{outcome:?}");
 
-        // The model's own call for the same, under an id that looks like
-        // one of the app's, is.
+        // The next round is the model's, which has read the id by then, and
+        // whose provider may call anything by it.
+        assert!(run.take_starts().is_empty());
+        shelf.put("tax", "File taxes", "Send them off.");
+        session
+            .registry
+            .set_served(McpManager::serving(&[("docs", &shelf)]).served_skills());
+        let (_, shown) = session.approve(&run, &call(&start.call.id, "docs:tax"), YES);
+        assert_eq!(shown.map(|asked| asked.target).as_deref(), Some("docs:tax"));
+
+        // Nor is it enough that an id looks like one of the app's.
         let other = session.run(&[]);
         let (_, shown) = session.approve(&other, &call("appA1b2C3", "docs:pdf"), YES);
         assert!(shown.is_some());

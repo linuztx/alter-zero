@@ -103,7 +103,7 @@ impl App {
         if let Some(index) = waiting {
             self.steered.remove(index);
         }
-        self.record_user_message(text);
+        self.record_queued_message(text, Vec::new());
         // The uploaded text counts into this turn's `↑` tally, exactly as a
         // turn-start message does (`docs/screen/status-indicator.md`).
         self.count_user_input(text);

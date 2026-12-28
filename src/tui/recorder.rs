@@ -1090,6 +1090,7 @@ mod tests {
             text: text.into(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         })
     }
 
@@ -2178,6 +2179,7 @@ mod tests {
             text: text.into(),
             timestamp: String::new(),
             images: vec![PathBuf::from(picture)],
+            queued: false,
         })
     }
 

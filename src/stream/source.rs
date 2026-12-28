@@ -225,7 +225,12 @@ pub trait ReplySource {
     /// which it is, and says so in the [`AgentChatDelivery`] it returns; the
     /// loop renders the message accordingly. The default (the dummy, backends
     /// without a subagent registry) declines, and the loop raises a toast.
-    fn spawn_agent_chat(&self, _id: &str, _text: &str) -> AgentChatDelivery {
+    ///
+    /// `queued` says the user sent it while the agent was still running, so
+    /// before they could read how it ended: it follows the agent's last words
+    /// and does not answer them ([`Message::queued`](crate::app::Message::queued),
+    /// one level down).
+    fn spawn_agent_chat(&self, _id: &str, _text: &str, _queued: bool) -> AgentChatDelivery {
         AgentChatDelivery::Declined
     }
 

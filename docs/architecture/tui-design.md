@@ -5,7 +5,7 @@ Read this guide before changing `src/ui/`, a page's keys in `src/app/`, or what
 
 ## Build from the sibling
 
-Nothing on screen is designed twice. Before building a page, cell or band:
+Before building a page, cell or band:
 
 1. **Find its family and closest sibling** in *Every page* (cells and bands:
    *The transcript*, *The live region*).
@@ -21,7 +21,7 @@ Nothing on screen is designed twice. Before building a page, cell or band:
    router, the `ui` re-exports, `tests/api_surface.rs` — in the same order,
    then follow the sibling's `Action`s to their `Session::on_action` arms.
 4. **Say whose it is.** The module header and its `theme.rs` section name the
-   sibling and what it lends (`archive_view`: *"The `/export` page's frame"*).
+   sibling and what it lends.
 5. **Reuse; never fork.** Widen a helper or give it a parameter; never copy a
    builder to change three lines (*The kit*). Where a page says what a
    sibling says, alias its const so one edit moves both, as `ARCHIVE_HINT`
@@ -238,7 +238,7 @@ composer's place.
   the width allows. Never a description per row.
 - **Nothing to choose** is a dim placeholder in the list's place
   (`THEME_NO_MATCH`, `MODEL_LOADING`, `model_view::placeholder_window`).
-  Never open an empty page: a command with nothing to show raises an info
+  A command with nothing to show raises an info
   toast (`Nothing to export`).
 - **No text entry, no cursor**: the hardware cursor hides and its seat
   follows the highlighted row (`ui::cursor_visible`). A field brings the
@@ -309,7 +309,9 @@ composer's place.
   state in a column.
 - **Modals** — the permission prompt, the ask modal, an MCP server's
   question (a page per field): one builder for rows and the cursor's seat;
-  they queue behind each other.
+  they queue behind each other. A call auto mode hands over says why in
+  amber, wrapped above the question. In the ask modal an option not whole on
+  screen can't be picked, as the hint says.
 - **Pagers** — Ctrl+O, Ctrl+D, `/resume`, `/diff`: a spaced-capitals title
   (`T R A N S C R I P T`) or the page's title, a body that scrolls (Ctrl+O and
   Ctrl+D fill past its end with `~`, `TOOL_VIEW_FILL`), hint rows at the foot.
@@ -542,7 +544,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
 ## Every page
 
-Each page's sibling, hint and doc page; a new page adds its row.
+A new page adds its row.
 
 | module | page | family, built from | hint | doc |
 | --- | --- | --- | --- | --- |

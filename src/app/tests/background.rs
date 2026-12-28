@@ -192,7 +192,7 @@ fn a_shells_output_is_on_screen_only_while_its_details_page_shows() {
         detail: None,
         agent: None,
         agent_id: None,
-        check_failure: None,
+        why_asked: None,
         skill: None,
     });
     assert!(

@@ -658,7 +658,7 @@ fn the_permission_prompt_keeps_the_open_group_above_the_call_it_asks_about() {
         detail: None,
         agent: None,
         agent_id: None,
-        check_failure: None,
+        why_asked: None,
         skill: None,
     });
     let page = texts(&permission_lines(&app, 80, 40));
@@ -2071,7 +2071,7 @@ fn mcp_request() -> crate::permission::PermissionRequest {
         detail: None,
         agent: None,
         agent_id: None,
-        check_failure: None,
+        why_asked: None,
         skill: None,
     }
 }

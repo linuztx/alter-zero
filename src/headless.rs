@@ -1597,6 +1597,7 @@ mod tests {
             text: text.to_string(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         })
     }
 
@@ -2153,7 +2154,7 @@ mod tests {
                 detail: None,
                 agent: agent.map(Into::into),
                 agent_id: agent.map(|_| "a1".into()),
-                check_failure: None,
+                why_asked: None,
                 skill: None,
             },
             tool_name: "bash".into(),

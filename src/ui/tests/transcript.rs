@@ -632,6 +632,7 @@ fn the_tool_view_renders_a_shell_cell_headerless_with_full_output() {
             text: "ls".to_string(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         }),
         HistoryItem::Tool(t),
     ];
@@ -672,6 +673,7 @@ fn transcript_lines_keep_the_shell_cell_flush() {
             text: "pwd".to_string(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         }),
         HistoryItem::Tool(t),
     ];
@@ -975,7 +977,7 @@ fn the_quit_hint_tells_the_truth_about_esc() {
         detail: None,
         agent: Some("explorer".to_string()),
         agent_id: None,
-        check_failure: None,
+        why_asked: None,
         skill: None,
     });
     assert!(!asking.turn_active(), "a background agent's request: idle");

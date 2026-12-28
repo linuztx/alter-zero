@@ -215,8 +215,12 @@ nothing, so the two are kept as the one message the model read, and a job that
 outlasts a compaction still has its instructions (`context::kept_texts`). Over
 the budget, the loaded text gives way first and loses its middle; the command
 and the words typed after it are cut only where they wouldn't fit alone.
-`/context` counts the text under *Your messages*, as it does `/init`'s, and the
-auto mode reviewer reads both as the request, tag included.
+`/context` counts the text under *Your messages*, as it does `/init`'s.
+
+**Except as permission.** The auto mode reviewer allows what the user asked
+for, so it is told what the user typed, the command and the words after it, and
+not the text, which is the server's (`docs/tools/permissions.md` *The user's
+words decide*). It used to read both as the request, tag included.
 
 **How a prompt's messages become text** (`mcp::parse_prompt_result`). The
 messages' texts are joined by a blank line. A prompt may script an assistant's

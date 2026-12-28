@@ -423,7 +423,7 @@ fn live_deepwiki_tool_descriptions_drive_the_permission_prompt() {
         detail: Some(description.clone()),
         agent: None,
         agent_id: None,
-        check_failure: None,
+        why_asked: None,
         skill: None,
     };
     let mut app = App::new();

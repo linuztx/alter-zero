@@ -234,7 +234,7 @@ fn a_modal_prompt_holds_the_tip_back_until_it_closes() {
         detail: None,
         agent: None,
         agent_id: None,
-        check_failure: None,
+        why_asked: None,
         skill: None,
     });
     app.set_status_times(SECOND * 12, None);

@@ -179,6 +179,27 @@ pub fn skill_roots(
         .rev()
         .flat_map(|dir| project_dirs(dir))
         .collect();
+    roots.extend(own_skill_roots(config_home, home, None));
+    let mut seen = BTreeSet::new();
+    roots.retain(|root| seen.insert(root.clone()));
+    roots
+}
+
+/// Those of the [`skill_roots`] that are the **user's own**, the rest being
+/// whatever a checkout holds: the personal ones, or the directory
+/// `ALTER_ZERO_SKILLS_DIR` names. What a skill of theirs says is what they
+/// asked for by starting it (`docs/tools/permissions.md` *The user's words
+/// decide*).
+#[must_use]
+pub fn own_skill_roots(
+    config_home: Option<&Path>,
+    home: Option<&Path>,
+    override_dir: Option<&Path>,
+) -> Vec<PathBuf> {
+    if let Some(dir) = override_dir {
+        return vec![dir.to_path_buf()];
+    }
+    let mut roots = Vec::new();
     if let Some(config_home) = config_home {
         roots.push(config_home.join("skills"));
     }
@@ -186,8 +207,6 @@ pub fn skill_roots(
         roots.push(home.join(".agents").join("skills"));
         roots.push(home.join(".claude").join("skills"));
     }
-    let mut seen = BTreeSet::new();
-    roots.retain(|root| seen.insert(root.clone()));
     roots
 }
 
@@ -396,13 +415,7 @@ pub fn load_skills(
 /// is how a menu comes to advertise a directory nothing was ever read from.
 #[must_use]
 pub fn resolved_skill_roots(cwd: &Path, config_home: Option<&Path>) -> Vec<PathBuf> {
-    #[cfg(windows)]
-    let home_var = "USERPROFILE";
-    #[cfg(unix)]
-    let home_var = "HOME";
-    let home = std::env::var_os(home_var)
-        .map(PathBuf::from)
-        .filter(|dir| dir.is_absolute());
+    let home = native_home();
     let override_dir = override_dir();
     let project_root = crate::project_doc::find_project_root(cwd);
     skill_roots(
@@ -412,6 +425,24 @@ pub fn resolved_skill_roots(cwd: &Path, config_home: Option<&Path>) -> Vec<PathB
         home.as_deref(),
         override_dir.as_deref(),
     )
+}
+
+/// [`own_skill_roots`] with the same two reads applied: what the boundary
+/// hands [`SkillRegistry::set_own_roots`].
+#[must_use]
+pub fn resolved_own_skill_roots(config_home: Option<&Path>) -> Vec<PathBuf> {
+    own_skill_roots(
+        config_home,
+        native_home().as_deref(),
+        override_dir().as_deref(),
+    )
+}
+
+fn native_home() -> Option<PathBuf> {
+    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(home)
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
 }
 
 /// `ALTER_ZERO_SKILLS_DIR`, empty read as unset — the **one** place the
@@ -585,6 +616,8 @@ pub struct SkillStarts {
     starter: Option<SkillStarter>,
     waiting: Vec<AppCall>,
     taken: Vec<AppCall>,
+    /// The calls handed out for the round now being answered.
+    answering: Vec<ToolCallRequest>,
 }
 
 impl SkillStarts {
@@ -608,16 +641,26 @@ impl SkillStarts {
             .extend(call.map(|call| AppCall { call, opens }));
     }
 
-    /// Did the app make the call `id`, for a message of the user's? What a
-    /// provider calls its own is up to it, so the id's look says nothing.
+    /// Is `call` one the app is making for a message of the user's? It is
+    /// read off what was handed out for the round being answered, never off
+    /// the call: an id is the provider's to choose, and the model has read
+    /// every one the app has used.
     #[must_use]
-    pub fn made(&self, id: &str) -> bool {
-        self.taken.iter().any(|start| start.call.id == id)
+    pub fn made(&self, call: &ToolCallRequest) -> bool {
+        self.answering.contains(call)
     }
 
-    /// The calls to answer before the next request.
+    /// The calls to answer before the next request. Asked for once at the top
+    /// of every round, ahead of what is [`steered`](Self::steered) into it.
     pub fn take(&mut self) -> Vec<PendingInput> {
+        self.answering.clear();
+        self.hand_out()
+    }
+
+    fn hand_out(&mut self) -> Vec<PendingInput> {
         let waiting = std::mem::take(&mut self.waiting);
+        self.answering
+            .extend(waiting.iter().map(|start| start.call.clone()));
         self.taken.extend(waiting.iter().cloned());
         waiting.into_iter().map(PendingInput::Start).collect()
     }
@@ -627,8 +670,22 @@ impl SkillStarts {
     pub fn steered(&mut self, text: String) -> Vec<PendingInput> {
         self.add(&text, false);
         let mut inputs = vec![PendingInput::User(text)];
-        inputs.append(&mut self.take());
+        inputs.append(&mut self.hand_out());
         inputs
+    }
+
+    /// Whether `call` is one the **user** made: a call this run is
+    /// [making](Self::made) for a message of theirs, for a skill that is
+    /// their own ([`SkillRegistry::is_users_own`]).
+    #[must_use]
+    pub fn by_user(&self, call: &ToolCallRequest) -> bool {
+        let Some(starter) = self.starter.as_ref().filter(|_| self.made(call)) else {
+            return false;
+        };
+        super::tools::parse_args::<SkillArgs>(&call.arguments)
+            .ok()
+            .and_then(|args| starter.registry.find(&args.name))
+            .is_some_and(|skill| starter.registry.is_users_own(&skill))
     }
 
     /// A summary took the place of part of the conversation, which now holds
@@ -709,9 +766,7 @@ pub fn withheld_skill_message(
 
 /// The answer to a call for a skill whose instructions are in the context.
 fn already_loaded(name: &str) -> ToolOutcome {
-    ToolOutcome::ok(format!(
-        "Skill {name} is already loaded. Follow its instructions; do not load it again."
-    ))
+    ToolOutcome::ok(crate::skills::already_loaded_result(name))
 }
 
 /// Run one `skill` call: load the named skill's body for the model, closed by
@@ -850,6 +905,11 @@ mod tests {
             Some(Path::new("/override")),
         );
         assert_eq!(roots, vec![PathBuf::from("/override")]);
+        // The user said so, so what is there is theirs.
+        assert_eq!(
+            own_skill_roots(None, None, Some(Path::new("/override"))),
+            roots
+        );
     }
 
     #[test]
@@ -1680,6 +1740,46 @@ mod tests {
         // Where nothing can start a skill, a name is a word.
         let words = SkillStarts::opening_on(None, &opening).steered("/commit".to_string());
         assert_eq!(words, [PendingInput::User("/commit".to_string())]);
+    }
+
+    #[test]
+    fn the_user_made_the_calls_of_their_own_round_and_no_other() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let registry = found_skills(tmp.path(), &[("commit", ""), ("deploy", USERS_OWN)]);
+        let starts_of = |message: &str| {
+            let mut starts = SkillStarts::opening_on(
+                Some(SkillStarter::new(registry.clone(), true)),
+                &[message.to_string()],
+            );
+            let Some(PendingInput::Start(start)) = starts.take().into_iter().next() else {
+                panic!("{message} starts a skill");
+            };
+            (starts, start.call)
+        };
+        // A skill of the project's is not the user's say-so.
+        let (starts, call) = starts_of("/commit");
+        assert!(!starts.by_user(&call));
+        registry.set_own_roots(vec![tmp.path().to_path_buf()]);
+        let (mut starts, call) = starts_of("/commit");
+        assert!(starts.by_user(&call));
+        // Another call under its id is not it, nor is one a hook rewrote.
+        let forged = ToolCallRequest {
+            arguments: r#"{"name":"deploy"}"#.into(),
+            ..call.clone()
+        };
+        assert!(!starts.by_user(&forged));
+        // One steered in joins the round it is taken for.
+        let steered = starts.steered("/deploy".to_string());
+        let [_, PendingInput::Start(deploy)] = steered.as_slice() else {
+            panic!("{steered:?}");
+        };
+        assert!(starts.by_user(&deploy.call));
+        // The next round is the model's, which has read the ids of this one.
+        assert!(starts.take().is_empty());
+        assert!(!starts.by_user(&call));
+        assert!(!starts.by_user(&deploy.call));
+        // Where the user can start nothing, nothing is theirs.
+        assert!(!SkillStarts::default().by_user(&call));
     }
 
     #[test]

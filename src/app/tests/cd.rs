@@ -357,6 +357,22 @@ fn a_conversation_brought_along_is_told_where_it_was() {
     );
 }
 
+#[test]
+fn what_it_is_told_can_be_told_from_any_other_notice() {
+    let [app, api] = ["/home/me/dev/app", "/home/me/dev/api"].map(Path::new);
+    assert!(is_moved_notice(&moved_notice(app, api, ".")));
+    // `/worktree` says what the directory is, and may say more after it.
+    let checkout = moved_notice(app, api, ": another checkout of this repository (main).");
+    assert!(is_moved_notice(&format!("{checkout} Create a branch.")));
+    for other in [
+        "Working directory changed to ~/dev/api",
+        "Model set to x",
+        "",
+    ] {
+        assert!(!is_moved_notice(other), "{other:?}");
+    }
+}
+
 // ===== the directories under its path =====
 
 /// `/cd ` and `path` typed, with the loop answering each folder the band asks

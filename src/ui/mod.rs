@@ -112,7 +112,7 @@ pub use self::agent::{
 };
 pub use self::animation::animation_frame_in;
 pub use self::archive_view::{archive_confirm_height, archive_view_lines, render_archive_confirm};
-pub use self::ask_view::{ask_height, ask_lines, render_ask};
+pub use self::ask_view::{ask_height, ask_lines, ask_unread_options, render_ask};
 pub use self::background_view::{background_view_lines, render_background_view};
 pub use self::blink::BulletBlink;
 pub use self::classifier_view::{classifier_body, classifier_lines};

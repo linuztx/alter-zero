@@ -118,7 +118,9 @@ overlay machinery.
   - `"message"` → `{role: "user"|"assistant"|"system"|"local"|"error"|"shell",
     text, timestamp}` (the display stamp the item already carries). A user
     message submitted as an objective includes `"goal":true` to restore
-    the `Goal set` cell. Older messages keep their original appearance.
+    the `Goal set` cell. Older messages keep their original appearance. One
+    sent while a turn was running includes `"queued":true`: it follows that
+    turn's reply without answering it (`docs/input/queue.md`).
     A `"local"` notice, such as a `/goal` summary or confirmation, appears in the
     transcript and stays out of the model context and the picker's message
     preview and excerpt.

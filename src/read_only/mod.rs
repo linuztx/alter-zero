@@ -1,5 +1,6 @@
-//! Recognising the `bash` commands that only **read** — two questions with two
-//! answers, kept apart on purpose (`docs/tools/tool-groups.md`):
+//! What a `bash` command does, read off its words. Two questions are about the
+//! commands that only **read**, with two answers kept apart on purpose
+//! (`docs/tools/tool-groups.md`):
 //!
 //! - [`read_kind`] — *what* a command reads: a search, a file read or a
 //!   directory listing. What the collapsed tool cell counts ("Searched for 1
@@ -16,14 +17,22 @@
 //!   Claude Code's `checkReadOnlyConstraints`, ported. A miss costs a
 //!   classifier round trip, never a write run unasked.
 //!
-//! Both are pure functions of the command text.
+//! The third is about the ones that run something else: [`scripts_run`], the
+//! files a command hands to an interpreter or runs by name, which the auto
+//! mode classifier is shown (`docs/tools/permissions.md` *What a command
+//! runs*). It names what it is sure of and nothing more.
+//!
+//! All three are pure functions of the command text.
 
 mod flags;
 mod git;
 mod lex;
+mod scripts;
 
 use flags::Rules;
 use lex::Segment;
+pub(crate) use scripts::is_env_name;
+pub use scripts::{FileKind, is_script_name, scripts_run};
 
 /// What a command reads — the collapsed cell's three clauses, in the order
 /// the reference names them.

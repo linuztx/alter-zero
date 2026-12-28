@@ -333,7 +333,7 @@ fn words_that_must_be_read_whole_wrap() {
     let shown = body(&app, 30);
     assert!(
         shown.contains(
-            " ❯ 1. a rather long label that\n      a narrow terminal has no\n      room for on one row\n   2. short"
+            " ❯ 1. a rather long label\n      that a narrow terminal\n      has no room for on one\n      row\n   2. short"
         ),
         "{shown}"
     );

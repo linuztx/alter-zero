@@ -78,6 +78,7 @@ fn user_turn(prompt: &str) -> Vec<HistoryItem> {
         text: prompt.to_string(),
         timestamp: String::new(),
         images: Vec::new(),
+        queued: false,
     })]
 }
 

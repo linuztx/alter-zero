@@ -449,17 +449,17 @@ impl ReplySource for DummyAi {
     /// agent takes it onto its queue for the next round boundary, a settled
     /// one gets a short scripted continuation round. Declined without a
     /// registry attached — there is no agent to talk to.
-    fn spawn_agent_chat(&self, id: &str, text: &str) -> super::AgentChatDelivery {
+    fn spawn_agent_chat(&self, id: &str, text: &str, queued: bool) -> super::AgentChatDelivery {
         let Some(registry) = &self.agents else {
             return super::AgentChatDelivery::Declined;
         };
         if registry.queue_user_input(id, text) {
             return super::AgentChatDelivery::Queued;
         }
-        let Some((_messages, cancel)) = registry.begin_continuation(id) else {
+        let Some((messages, cancel)) = registry.begin_continuation(id) else {
             return super::AgentChatDelivery::Declined;
         };
-        registry.note_user_message(id, text);
+        registry.note_user_message(id, text, messages.last().filter(|_| !queued));
         agent::spawn_chat_continuation(registry.clone(), id.to_string(), cancel, self.pace);
         super::AgentChatDelivery::Started
     }

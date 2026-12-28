@@ -570,6 +570,7 @@ fn run_piped(
         exit_code,
         error_kind: None,
         note: None,
+        started_by_user: false,
     }
 }
 

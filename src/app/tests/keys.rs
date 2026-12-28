@@ -1253,6 +1253,7 @@ fn history_generation_bumps_on_every_non_append_mutation() {
         text: "loaded".to_string(),
         timestamp: String::new(),
         images: Vec::new(),
+        queued: false,
     })]);
     let after_load = app.history_generation();
     assert_ne!(after_load, after_undo, "a session load bumps");

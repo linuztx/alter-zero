@@ -524,7 +524,7 @@ impl McpManager {
                 )),
                 agent: caller.agent.map(str::to_string),
                 agent_id: None,
-                check_failure: None,
+                why_asked: None,
                 skill: None,
             },
             unlisted: None,

@@ -817,7 +817,7 @@ mod tests {
         let (bg_tx, _bg_rx) = tokio::sync::mpsc::unbounded_channel();
         let background = BackgroundRegistry::new(bg_tx, std::env::temp_dir());
         let _ = registry.begin_continuation(&id).expect("settled");
-        registry.note_user_message(&id, "continue with React");
+        registry.note_user_message(&id, "continue with React", None);
         let seq = registry
             .post_resume_notice(&id, &background, "running again".into())
             .expect("the run is going");
