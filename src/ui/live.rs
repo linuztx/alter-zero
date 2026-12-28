@@ -18,7 +18,8 @@ use super::prompt_cell::{loading_prompt_line, under_way_line};
 use super::reasoning::live_reasoning_lines;
 use super::theme::*;
 use super::tool::{
-    ctrl_b_hint, is_command_tool, live_tool_lines, running_command_lines, shell_running_line,
+    ctrl_b_hint, is_command_tool, live_tool_lines, quiet_command_lines, running_command_lines,
+    shell_running_line,
 };
 use super::wrap::{cols, spans_cols, truncate_cols};
 use super::*;
@@ -342,13 +343,15 @@ fn trim_preview(mut lines: Vec<Line<'static>>, rows: usize, tail: bool) -> Vec<L
 /// ([`super::agent::agent_view_cell_lines`]) — a subagent's running
 /// command tails its output exactly like the main turn's, which a second
 /// thinner copy of this walk did not (`docs/agents/agent-view-streaming.md`).
-/// `elapsed` is the **running command's own** runtime — what every `(Ns)`
+/// `clock` is the **running command's own** runtime — what every `(Ns)`
 /// here shows: the main strip's boundary-injected [`App::command_elapsed`],
 /// the agent view's [`AgentRun::command_elapsed`](crate::agents::AgentRun::command_elapsed)
 /// — never the turn's or the agent's elapsed, which the status line counts.
-/// `live` is that session's running call's live rows and when each last
+/// `None` until a frame has read it, as in most unit tests. `live` is that
+/// session's running call's live rows and when each last
 /// changed ([`App::live_tail`], [`AgentRun::live_tail`](crate::agents::AgentRun::live_tail)),
-/// which the command tail's window follows (`docs/tools/tool-streaming.md`).
+/// which the command tail's window follows (`docs/tools/tool-streaming.md`)
+/// once it has opened ([`tail_is_open`]).
 ///
 /// `draft` is the call's adopted draft when it is a previewed call the
 /// round streamed (`docs/tools/write-streaming.md`): a queued `Write` keeps the
@@ -359,11 +362,12 @@ pub(super) fn live_call_lines(
     tool: &ToolCall,
     draft: Option<&crate::app::ToolDraft>,
     live: &LiveTail,
-    elapsed: Duration,
+    clock: Option<Duration>,
     pulse: Duration,
     width: u16,
     paths: &PathDisplay,
 ) -> Vec<Line<'static>> {
+    let elapsed = clock.unwrap_or(Duration::ZERO);
     if let Some(draft) = draft
         && matches!(tool.status, ToolStatus::Waiting | ToolStatus::Running)
     {
@@ -373,7 +377,11 @@ pub(super) fn live_call_lines(
         return vec![shell_running_line(elapsed)];
     }
     if is_command_tool(tool) && tool.status == ToolStatus::Running {
-        return running_command_lines(tool, live, elapsed, pulse, width, paths);
+        return if tail_is_open(live, clock) {
+            running_command_lines(tool, live, elapsed, pulse, width, paths)
+        } else {
+            quiet_command_lines(tool, elapsed, pulse, width, paths)
+        };
     }
     if tool.status == ToolStatus::Running
         && tool
@@ -383,6 +391,18 @@ pub(super) fn live_call_lines(
         return super::tool::imagegen_running_lines(tool, elapsed, pulse, width, paths);
     }
     live_tool_lines(tool, width, pulse, paths)
+}
+
+/// Whether a running command shows the tail of its output yet: once the
+/// output has been coming for [`TOOL_TAIL_DELAY`] on the command's own
+/// `clock`, so one that prints as it exits settles from its `⎿ Running…` row
+/// (`docs/tools/tool-streaming.md` *The tail waits out a burst*). With no
+/// clock there is nothing to wait on.
+fn tail_is_open(live: &LiveTail, clock: Option<Duration>) -> bool {
+    match (live.began(), clock) {
+        (Some(began), Some(now)) => now.saturating_sub(began) >= TOOL_TAIL_DELAY,
+        _ => true,
+    }
 }
 
 /// The live tool queue rendered as preview rows: each call's collapsed cell,
@@ -407,11 +427,11 @@ pub(super) fn preview_tool_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     // number copied under a cell that had just begun
     // (docs/tools/tool-streaming.md). Never masked — `background_hint_elapsed` is
     // the Ctrl+B hint's *gate*, blanked under a picker that keeps this strip
-    // on screen. Zero until the first injection (the boundary injects before
-    // every draw; a unit test may not).
-    let elapsed = app.command_elapsed().unwrap_or(Duration::ZERO);
+    // on screen. `None` until the first injection (the boundary injects
+    // before every draw; a unit test may not).
+    let clock = app.command_elapsed();
     // The shared animation phase every running bullet in this strip blinks
-    // against (`docs/rendering/tool-pulse.md`) — distinct from `elapsed`, which is a
+    // against (`docs/rendering/tool-pulse.md`) — distinct from `clock`, which is a
     // measurement and is displayed.
     let pulse = app.blink();
     let mut lines = Vec::new();
@@ -468,7 +488,7 @@ pub(super) fn preview_tool_lines(app: &App, width: u16) -> Vec<Line<'static>> {
             tool,
             draft,
             app.live_tail(),
-            elapsed,
+            clock,
             pulse,
             width,
             app.path_display(),
@@ -682,6 +702,20 @@ fn strip_preview_is_live_cells(app: &App) -> bool {
         || strip_drafts(app).next().is_some()
         || strip_thought(app).is_some()
         || app.tool_group_range().is_some()
+}
+
+/// Whether the call at the front of the queue has a **cell of its own** in
+/// the strip, where its output will land: any call under **Verbose output**
+/// or in an agent's view, and otherwise one that joins no group. The
+/// collapsed group is one cell for all its calls, whose row changes with the
+/// call it names (`docs/tools/tool-groups.md` *The hint row*).
+pub(super) fn front_call_has_a_cell(app: &App) -> bool {
+    if let Some(run) = app.viewed_agent() {
+        return !run.tool_queue.is_empty();
+    }
+    app.tool_queue().front().is_some_and(|call| {
+        app.settings().verbose || crate::app::group_kind(call, app.path_display()).is_none()
+    })
 }
 
 /// The rows the strip's content occupies at `preview_n` preview rows —

@@ -826,6 +826,50 @@ fn command_clock_clause(elapsed: Duration, wait_ms: u64) -> String {
     )
 }
 
+/// The clause of a running call's cell ([`command_clock_clause`]): `elapsed`
+/// beside the wait that call runs under — a session call's own, not `bash`'s
+/// (`docs/tools/bash-tools.md`).
+fn running_clock(tool: &ToolCall, elapsed: Duration) -> String {
+    // A companion's display name lowercases to its wire name; the legacy
+    // tool's has an underscore to put back.
+    let arguments = tool.arguments.as_deref();
+    let wait_ms = match tool.name.as_str() {
+        "Bash" | crate::llm::tools::POWERSHELL_DISPLAY => {
+            crate::llm::tools::bash_wait_ms(arguments)
+        }
+        // A wait on an agent, not a session (docs/agents/agent-tools.md).
+        crate::llm::tools::AGENT_OUTPUT_DISPLAY => {
+            crate::llm::tools::agent_output_wait_ms(arguments)
+        }
+        // Nor one on a server's task (docs/extensions/mcp-tasks.md).
+        crate::llm::mcp::TASK_OUTPUT_DISPLAY => crate::llm::mcp::task_wait_ms(arguments),
+        crate::llm::tools::BASH_SESSION_TOOL_DISPLAY => {
+            crate::llm::tools::session_wait_ms(crate::llm::tools::BASH_SESSION_TOOL_NAME, arguments)
+        }
+        other => crate::llm::tools::session_wait_ms(&other.to_ascii_lowercase(), arguments),
+    };
+    command_clock_clause(elapsed, wait_ms)
+}
+
+/// A **running** command's cell with no tail under it: the header over
+/// `⎿ Running… ({elapsed} · wait {limit})`, the clock on the corner row
+/// itself, so a silent command still shows it is alive and how long it may
+/// be. What a command shows until it has printed, and until its output has
+/// been coming for [`TOOL_TAIL_DELAY`] (`docs/tools/tool-streaming.md` *The
+/// tail waits out a burst*).
+pub(super) fn quiet_command_lines(
+    tool: &ToolCall,
+    elapsed: Duration,
+    pulse: Duration,
+    width: u16,
+    paths: &PathDisplay,
+) -> Vec<Line<'static>> {
+    let mut lines = tool_header_lines(tool, width, /*collapsed=*/ true, Some(pulse), paths);
+    let clock = running_clock(tool, elapsed);
+    lines.push(result_row(0, format!("{TOOL_RUNNING} {clock}")));
+    lines
+}
+
 /// The live preview for a **running** command-style backend tool (`bash`): the
 /// coloured `● name(args)` header, a window of [`TOOL_PEEK_ROWS`] display
 /// **rows** of its output under the `⎿` gutter — the *tail*, what just
@@ -838,7 +882,8 @@ fn command_clock_clause(elapsed: Duration, wait_ms: u64) -> String {
 /// {limit})` when any display rows are fully hidden, above or below the
 /// window, the bare `({elapsed} · wait {limit})` when none are, and for a
 /// command that has printed nothing yet the clause rides the corner row itself:
-/// `⎿ Running… ({elapsed} · wait {limit})`. The clause is on the cell in
+/// `⎿ Running… ({elapsed} · wait {limit})` ([`quiet_command_lines`]). The
+/// clause is on the cell in
 /// **every** shape, so a silent `sleep 100` no longer sits on a bare
 /// `Running…` for as long as it takes, and the limit is the model's own
 /// `wait` read off the call's verbatim arguments
@@ -870,27 +915,6 @@ pub(super) fn running_command_lines(
     width: u16,
     paths: &PathDisplay,
 ) -> Vec<Line<'static>> {
-    let mut lines = tool_header_lines(tool, width, /*collapsed=*/ true, Some(pulse), paths);
-    // The wait the call runs under — a session call's own, not `bash`'s
-    // (`docs/tools/bash-tools.md`). A companion's display name lowercases to its
-    // wire name; the legacy tool's has an underscore to put back.
-    let arguments = tool.arguments.as_deref();
-    let wait_ms = match tool.name.as_str() {
-        "Bash" | crate::llm::tools::POWERSHELL_DISPLAY => {
-            crate::llm::tools::bash_wait_ms(arguments)
-        }
-        // A wait on an agent, not a session (docs/agents/agent-tools.md).
-        crate::llm::tools::AGENT_OUTPUT_DISPLAY => {
-            crate::llm::tools::agent_output_wait_ms(arguments)
-        }
-        // Nor one on a server's task (docs/extensions/mcp-tasks.md).
-        crate::llm::mcp::TASK_OUTPUT_DISPLAY => crate::llm::mcp::task_wait_ms(arguments),
-        crate::llm::tools::BASH_SESSION_TOOL_DISPLAY => {
-            crate::llm::tools::session_wait_ms(crate::llm::tools::BASH_SESSION_TOOL_NAME, arguments)
-        }
-        other => crate::llm::tools::session_wait_ms(&other.to_ascii_lowercase(), arguments),
-    };
-    let clock = command_clock_clause(elapsed, wait_ms);
     let peek_width = (width as usize)
         .saturating_sub(cols(TOOL_RESULT_PREFIX))
         .max(1);
@@ -910,11 +934,10 @@ pub(super) fn running_command_lines(
     let rest = split_display_lines(&body[settled.end..]);
     let line_count = settled.lines + rest.len();
     if line_count == 0 {
-        // Nothing printed yet: the clause rides the `⎿ Running…` row, so a
-        // silent command still shows it is alive and how long it may be.
-        lines.push(result_row(0, format!("{TOOL_RUNNING} {clock}")));
-        return lines;
+        return quiet_command_lines(tool, elapsed, pulse, width, paths);
     }
+    let mut lines = tool_header_lines(tool, width, /*collapsed=*/ true, Some(pulse), paths);
+    let clock = running_clock(tool, elapsed);
     // The line the window ends at: the lowest row still moving, else the last
     // one. A program redrawing rows above finished ones (pacman's parallel
     // downloads, every bar within the terminal's reach and so live) used to

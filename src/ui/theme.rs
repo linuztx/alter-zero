@@ -333,6 +333,14 @@ pub(super) const TOOL_GROUP_SAYS_COLS: usize = 40;
 /// away.
 pub(super) const TOOL_PEEK_ROWS: usize = 4;
 
+/// How long a running command's output must have been coming before its cell
+/// opens the tail under it — a thought's rule ([`REASONING_PREVIEW_DELAY`]).
+/// A command that prints everything as it exits settles straight from its
+/// `⎿ Running…` row, instead of flashing [`TOOL_PEEK_ROWS`] rows it gives
+/// back a frame later (`docs/tools/tool-streaming.md` *The tail waits out a
+/// burst*).
+pub(super) const TOOL_TAIL_DELAY: Duration = REASONING_PREVIEW_DELAY;
+
 /// The marker spliced in (before the closing `)`) when a collapsed header's
 /// command is cut at [`TOOL_HEADER_MAX_LINES`] lines,
 /// [`TOOL_HEADER_MAX_COLS`] columns or [`TOOL_HEADER_MAX_ROWS`] rows
@@ -4374,6 +4382,14 @@ pub(super) fn telemetry_text_color() -> Color {
 /// A blank gap row between the streaming preview and the box, so the live reply
 /// never butts up against the box's top rule. Present only while streaming.
 pub(super) const GAP_ROWS: u16 = 1;
+
+/// How long the strip keeps rows open under a running call that takes none of
+/// them ([`StripFloor`]). They are there for its output to land on, so this is
+/// long enough for a command that prints as it starts to open its tail
+/// ([`TOOL_TAIL_DELAY`] later); past it the call is a quiet one, and the rows
+/// are only blank lines under its batch (`docs/architecture/slow-stream.md`
+/// *Under a running call they don't wait*).
+pub(super) const STRIP_HOLD: Duration = Duration::from_millis(500);
 
 /// The input box's non-text rows: a top rule and a bottom rule.
 pub(super) const INPUT_CHROME_ROWS: u16 = 2;

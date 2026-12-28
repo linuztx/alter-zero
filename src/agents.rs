@@ -811,8 +811,8 @@ impl AgentRun {
                 if let Some(front) = self.tool_queue.front_mut()
                     && front.status == ToolStatus::Running
                 {
-                    front.output.push_str(chunk);
-                    self.tool_live.settle();
+                    let now = self.command_elapsed.unwrap_or_default();
+                    self.tool_live.append(&mut front.output, chunk, now);
                 }
             }
             // A terminal session's live output and a refined header, folded

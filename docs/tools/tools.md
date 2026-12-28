@@ -508,7 +508,7 @@ stays byte-exact. **While it runs the cell streams and tails its output** — th
 header, the last lines, and a `+N lines (22s · wait 1m 50s)` footer naming
 the command's own clock and the wait its call runs under (a bare `(10s · wait
 10m)` row when nothing is hidden, `⎿ Running… (10s · wait 2m)` before any
-output) — see `docs/tools/tool-streaming.md`.
+output and for its first 150 ms) — see `docs/tools/tool-streaming.md`.
 
 **The whole cell reads like a normal reply — Claude-Code's noticeable look.**
 The entire `(...)` header body — the command text, its framing `(`/`)`, **and** a
@@ -660,7 +660,8 @@ identically — but only the inline peek (and the live preview) cuts the command
 the streaming strip's preview slot shows the *full* live cell — the wrapped
 header **plus** its output. Before any output a `bash` cell shows
 `⎿ Running… (10s · wait 2m)` — the command's own clock beside the wait its
-call runs under; once output streams it **tails** — the last `TOOL_PEEK_ROWS`
+call runs under; once output has been streaming for 150 ms it **tails** — the
+last `TOOL_PEEK_ROWS`
 rows and a `+N lines (22s · wait 1m 50s)` footer, or the bare clock row
 when nothing is hidden (`ui::running_command_lines`; see
 `docs/tools/tool-streaming.md`) — so the running state is visible and a long command

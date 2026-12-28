@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 216 — /mcp counts all a server offers, and its resources are read
+# Phase 220 — /mcp counts all a server offers, and its resources are read
 #
 # A stdio server has one of everything: tools, resources, prompts and skills.
 # Its page counts them on one row and lists each kind. `@` names a resource in

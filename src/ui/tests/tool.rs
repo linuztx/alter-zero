@@ -5376,8 +5376,8 @@ fn the_running_window_counts_only_what_settled_since_the_last_frame() {
     let mut app = verbose_app();
     app.begin_stream();
     app.start_tool("Bash", "flood", None);
-    app.set_command_elapsed(Some(Duration::from_secs(1)));
     app.push_tool_screen(&flood_lines(0, 5_000), &flood_screen(5_000));
+    app.set_command_elapsed(Some(Duration::from_secs(1)));
     let (_, first) = strip_rows_and_scans(&app, 80);
     assert!(
         first >= 5_000,
@@ -5404,8 +5404,8 @@ fn a_piped_command_counts_only_what_it_printed_since_the_last_frame() {
     let mut app = verbose_app();
     app.begin_stream();
     app.start_tool("Bash", "flood", None);
-    app.set_command_elapsed(Some(Duration::from_secs(1)));
     app.push_tool_output(&flood_lines(0, 5_000));
+    app.set_command_elapsed(Some(Duration::from_secs(1)));
     let _ = strip_rows_and_scans(&app, 80);
     let mut next = 5_000;
     for frame in 0..10u64 {

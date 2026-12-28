@@ -862,7 +862,7 @@ pub(super) fn agent_view_cell_lines(
                 tool,
                 draft,
                 run.live_tail(),
-                run.command_elapsed.unwrap_or(Duration::ZERO),
+                run.command_elapsed,
                 pulse,
                 width,
                 paths,

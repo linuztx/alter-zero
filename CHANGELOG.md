@@ -403,7 +403,10 @@ release heading when a version is cut.
   short messages and tool calls the box flickered. Every new line scrolled the
   whole screen and drew the box again, and the box rose each time a thought or
   a call finished, then dropped as the next one started. New lines now come in
-  above a box that isn't touched, and until the turn ends it only moves down.
+  above a box that isn't touched, and until the turn ends it only moves down,
+  except to close the gap under a command that has nothing to print. One that
+  prints everything as it ends, as a search does, goes straight to its result:
+  its output used to open for a blink and shrink again.
   If your terminal turns out to miss lines when you scroll up, there is a
   switch for it.
   [Lines are missing when you scroll up](docs/guides/troubleshooting.md#lines-are-missing-when-you-scroll-up)
