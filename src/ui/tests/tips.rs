@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::tasks::TaskStore;
-use crate::tips::{TIP_DELAY, TIPS, for_program};
+use crate::tips::{TIPS, for_program};
 use crate::ui::theme::tool_dim_color;
 use crate::ui::wrap::cols;
 
@@ -105,7 +105,7 @@ fn the_tip_names_the_program_as_it_was_run() {
         .iter()
         .position(|tip| tip.contains("--continue"))
         .expect("a tip for --continue");
-    let mut app = turn_at(resume, TIP_DELAY);
+    let mut app = turn_at(resume, Duration::ZERO);
     let width = 80;
     let tip_row = |app: &App| plain(&crate::ui::live::strip_lines(app, width, None, 0)[1]);
     assert_eq!(
@@ -122,7 +122,7 @@ fn the_tip_names_the_program_as_it_was_run() {
 
 #[test]
 fn render_live_hangs_the_tip_directly_under_the_status() {
-    let app = turn_at(0, TIP_DELAY + Duration::from_secs(2));
+    let app = turn_at(0, Duration::from_secs(2));
     let width = 80;
     assert_eq!(tip_rows(&app, width), 1);
     assert_eq!(hang_rows(&app, width), 1);
@@ -142,23 +142,23 @@ fn render_live_hangs_the_tip_directly_under_the_status() {
 }
 
 #[test]
-fn before_the_delay_the_strip_is_the_status_alone() {
-    let app = turn_at(0, Duration::from_secs(1));
+fn a_turns_first_frame_already_holds_the_tips_row() {
+    // The strip opens at the height it keeps: no row arrives a moment later
+    // to push the box down.
     let width = 80;
-    assert_eq!(tip_rows(&app, width), 0);
-    let h = height(&app, width);
-    let mut buf = buffer(width, h);
-    render_live(buf.area, &mut buf, &app);
-    assert!(row(&buf, 0, width).contains("Hatching…"));
-    assert_eq!(row(&buf, 1, width), "");
-    assert!(row(&buf, 2, width).starts_with('─'));
+    let first = turn_at(0, Duration::ZERO);
+    assert_eq!(tip_rows(&first, width), 1);
+    assert_eq!(
+        height(&first, width),
+        height(&turn_at(0, Duration::from_secs(5)), width)
+    );
 }
 
 #[test]
 fn the_strip_counts_the_tip_it_paints() {
     // `strip_content_rows` is the flow check's cheap early-out; it must agree
     // with what `strip_lines` builds, tip included.
-    let app = turn_at(0, TIP_DELAY);
+    let app = turn_at(0, Duration::ZERO);
     let width = 80;
     let lines = crate::ui::live::strip_lines(&app, width, None, 0);
     let texts: Vec<String> = lines.iter().map(plain).collect();
@@ -185,7 +185,7 @@ fn the_checklist_takes_the_slot_from_the_tip() {
         true,
         store,
     );
-    app.set_status_times(TIP_DELAY * 4, None);
+    app.set_status_times(Duration::from_secs(12), None);
     let width = 80;
     assert_eq!(tip_rows(&app, width), 0);
     assert_eq!(hang_rows(&app, width), task_rows(&app, width));
@@ -202,7 +202,7 @@ fn the_checklist_takes_the_slot_from_the_tip() {
 fn a_picker_opened_mid_turn_keeps_the_tip_above_itself() {
     // The composer-replacing views keep the whole strip above them
     // (`docs/llm/llm.md`) — the tip hangs off the status line there too.
-    let mut app = turn_at(0, TIP_DELAY);
+    let mut app = turn_at(0, Duration::ZERO);
     app.open_settings();
     let width = 80;
     let h = crate::ui::settings_height(&app, width, 40).expect("the menu is open");

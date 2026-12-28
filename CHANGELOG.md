@@ -35,6 +35,12 @@ release heading when a version is cut.
   the picker to list one group.
   [Change how it looks](docs/guides/configuration.md#change-how-it-looks)
 
+- **Tips show right away.** The `⎿  Tip: …` row under the status line is
+  there as soon as a turn starts. It used to wait three seconds, so quick
+  turns never showed one and on longer ones it moved the composer down a line.
+  Turn tips off with **Show tips** in `/settings`.
+  [Follow its progress](docs/guides/everyday-use.md#follow-its-progress)
+
 - **A mark where each turn ends.** The line that sums up a finished turn now
   opens on a small star, as in `✻ Hatched for 12s · 11:14 PM · 8.2k tokens`.
   It was as plain as the lines each step leaves (`Read 2 files`,

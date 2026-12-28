@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::tasks::TaskStore;
-use crate::tips::{TIP_DELAY, TIP_ROTATION, TIPS};
+use crate::tips::{TIP_ROTATION, TIPS};
 
 const SECOND: Duration = Duration::from_secs(1);
 
@@ -29,29 +29,21 @@ fn finish(app: &mut App) {
 #[test]
 fn no_tip_shows_until_the_boundary_seeds_the_walk() {
     // The unit-test default: like the footer's session info, the walk is
-    // injected at the boundary, so every test that runs a turn past three
-    // seconds keeps the strip it always had.
+    // injected at the boundary, so every other test that runs a turn keeps
+    // the strip it always had.
     let mut app = App::new();
     turn(&mut app);
-    app.set_status_times(TIP_DELAY * 4, None);
+    app.set_status_times(SECOND * 12, None);
     assert_eq!(app.tip(), None);
     assert_eq!(app.tip_cursor(), None);
 }
 
 #[test]
-fn no_tip_shows_before_the_delay() {
-    let mut app = seeded(0);
-    turn(&mut app);
-    app.set_status_times(TIP_DELAY - Duration::from_millis(1), None);
-    assert_eq!(app.tip(), None);
-    assert_eq!(app.tip_cursor(), Some(0), "nothing was drawn");
-}
-
-#[test]
-fn the_tip_appears_at_the_delay_and_moves_the_cursor_on() {
+fn the_tip_is_there_on_the_turns_first_frame_and_moves_the_cursor_on() {
+    // No wait: the frame that first shows the status line shows its tip.
     let mut app = seeded(4);
     turn(&mut app);
-    app.set_status_times(TIP_DELAY, None);
+    app.set_status_times(Duration::ZERO, None);
     assert_eq!(app.tip(), Some(TIPS[4]));
     assert_eq!(app.tip_cursor(), Some(5));
 }
@@ -64,7 +56,7 @@ fn no_tip_hangs_under_a_status_line_waiting_for_the_connection() {
     // cursor spent — once the request gets through.
     let mut app = seeded(2);
     turn(&mut app);
-    app.set_status_times(TIP_DELAY, None);
+    app.set_status_times(Duration::ZERO, None);
     assert_eq!(app.tip(), Some(TIPS[2]));
     app.set_offline("api.venice.ai", 1);
     assert_eq!(app.tip(), None, "the outage row takes the slot");
@@ -77,14 +69,14 @@ fn no_tip_hangs_under_a_status_line_waiting_for_the_connection() {
 fn a_turn_keeps_its_tip_until_the_rotation_draws_the_next() {
     let mut app = seeded(0);
     turn(&mut app);
-    app.set_status_times(TIP_DELAY, None);
+    app.set_status_times(Duration::ZERO, None);
     assert_eq!(app.tip(), Some(TIPS[0]));
     // Every frame of the slot keeps the tip it drew, and draws nothing new.
-    app.set_status_times(TIP_DELAY + SECOND * 90, None);
+    app.set_status_times(SECOND * 90, None);
     assert_eq!(app.tip(), Some(TIPS[0]));
     assert_eq!(app.tip_cursor(), Some(1));
     // One rotation after it appeared, the next tip takes its place.
-    app.set_status_times(TIP_DELAY + TIP_ROTATION, None);
+    app.set_status_times(TIP_ROTATION, None);
     assert_eq!(app.tip(), Some(TIPS[1]));
     assert_eq!(app.tip_cursor(), Some(2));
 }
@@ -93,26 +85,24 @@ fn a_turn_keeps_its_tip_until_the_rotation_draws_the_next() {
 fn the_next_turn_opens_on_the_next_tip() {
     let mut app = seeded(0);
     turn(&mut app);
-    app.set_status_times(TIP_DELAY, None);
+    app.set_status_times(Duration::ZERO, None);
     assert_eq!(app.tip(), Some(TIPS[0]));
     finish(&mut app);
     assert_eq!(app.tip(), None, "the row goes with the turn");
     turn(&mut app);
-    assert_eq!(app.tip(), None, "a new turn waits out the delay again");
-    app.set_status_times(TIP_DELAY, None);
+    app.set_status_times(Duration::ZERO, None);
     assert_eq!(app.tip(), Some(TIPS[1]));
 }
 
 #[test]
-fn a_turn_that_ends_before_the_delay_leaves_the_cursor_alone() {
-    // A string of quick answers must not burn through the catalog unseen.
+fn a_turn_that_ends_before_its_first_frame_leaves_the_cursor_alone() {
+    // Nothing was on screen to see, so the tip is not spent.
     let mut app = seeded(3);
     turn(&mut app);
-    app.set_status_times(SECOND, None);
     finish(&mut app);
     assert_eq!(app.tip_cursor(), Some(3));
     turn(&mut app);
-    app.set_status_times(TIP_DELAY, None);
+    app.set_status_times(Duration::ZERO, None);
     assert_eq!(app.tip(), Some(TIPS[3]));
 }
 
@@ -121,7 +111,7 @@ fn the_cursor_wraps_at_the_end_of_the_catalog() {
     let last = TIPS.len() - 1;
     let mut app = seeded(last);
     turn(&mut app);
-    app.set_status_times(TIP_DELAY, None);
+    app.set_status_times(Duration::ZERO, None);
     assert_eq!(app.tip(), Some(TIPS[last]));
     assert_eq!(app.tip_cursor(), Some(0));
 }
@@ -131,7 +121,7 @@ fn a_seeded_cursor_past_the_catalog_lands_on_a_tip() {
     // `tips.json` written against a longer catalog.
     let mut app = seeded(TIPS.len() + 2);
     turn(&mut app);
-    app.set_status_times(TIP_DELAY, None);
+    app.set_status_times(Duration::ZERO, None);
     assert_eq!(app.tip(), Some(TIPS[2]));
     assert_eq!(app.tip_cursor(), Some(3));
 }
@@ -153,7 +143,7 @@ fn the_task_checklist_takes_the_tips_slot() {
         true,
         store,
     );
-    app.set_status_times(TIP_DELAY * 4, None);
+    app.set_status_times(SECOND * 12, None);
     assert_eq!(app.tip(), None);
     assert_eq!(app.tip_cursor(), Some(0), "an unseen tip is not spent");
 }
@@ -163,7 +153,7 @@ fn a_shell_turn_shows_no_tip() {
     // A `!` turn has no status line to hang one from.
     let mut app = seeded(0);
     app.begin_shell("sleep 10");
-    app.set_status_times(TIP_DELAY * 4, None);
+    app.set_status_times(SECOND * 12, None);
     assert_eq!(app.tip(), None);
     assert_eq!(app.tip_cursor(), Some(0));
 }
@@ -175,7 +165,7 @@ fn an_agent_session_view_shows_no_tip() {
     turn(&mut app);
     app.start_agent_group(false, &agent_specs(false));
     app.open_agent_view("a1");
-    app.set_status_times(TIP_DELAY * 4, None);
+    app.set_status_times(SECOND * 12, None);
     assert_eq!(app.tip(), None);
     assert_eq!(app.tip_cursor(), Some(0));
 }
@@ -185,7 +175,7 @@ fn a_compact_turn_shows_a_tip() {
     // Summarizing can take a while, and its status line is an ordinary one.
     let mut app = seeded(6);
     app.begin_compact(false);
-    app.set_status_times(TIP_DELAY, None);
+    app.set_status_times(Duration::ZERO, None);
     assert_eq!(app.tip(), Some(TIPS[6]));
 }
 
@@ -194,7 +184,7 @@ fn show_tips_off_hides_the_row_and_holds_the_cursor() {
     let mut app = seeded(0);
     app.settings_mut().tips = false;
     turn(&mut app);
-    app.set_status_times(TIP_DELAY * 4, None);
+    app.set_status_times(SECOND * 12, None);
     assert_eq!(app.tip(), None);
     assert_eq!(app.tip_cursor(), Some(0));
 }
@@ -203,15 +193,15 @@ fn show_tips_off_hides_the_row_and_holds_the_cursor() {
 fn a_hidden_tip_comes_back_as_the_same_tip() {
     let mut app = seeded(0);
     turn(&mut app);
-    app.set_status_times(TIP_DELAY, None);
+    app.set_status_times(Duration::ZERO, None);
     assert_eq!(app.tip(), Some(TIPS[0]));
     // Turned off mid-turn: gone at once, before the next frame's clock.
     app.settings_mut().tips = false;
     assert_eq!(app.tip(), None);
-    app.set_status_times(TIP_DELAY + SECOND * 10, None);
+    app.set_status_times(SECOND * 10, None);
     // …and back on within the same slot: the tip it drew, not the next.
     app.settings_mut().tips = true;
-    app.set_status_times(TIP_DELAY + SECOND * 20, None);
+    app.set_status_times(SECOND * 20, None);
     assert_eq!(app.tip(), Some(TIPS[0]));
     assert_eq!(app.tip_cursor(), Some(1));
 }
@@ -223,9 +213,9 @@ fn a_slot_first_seen_late_draws_the_cursors_tip() {
     let mut app = seeded(0);
     app.settings_mut().tips = false;
     turn(&mut app);
-    app.set_status_times(TIP_DELAY + TIP_ROTATION * 2, None);
+    app.set_status_times(TIP_ROTATION * 2, None);
     app.settings_mut().tips = true;
-    app.set_status_times(TIP_DELAY + TIP_ROTATION * 2 + SECOND, None);
+    app.set_status_times(TIP_ROTATION * 2 + SECOND, None);
     assert_eq!(app.tip(), Some(TIPS[0]));
     assert_eq!(app.tip_cursor(), Some(1));
 }
@@ -246,13 +236,13 @@ fn a_modal_prompt_holds_the_tip_back_until_it_closes() {
         agent_id: None,
         check_failure: None,
     });
-    app.set_status_times(TIP_DELAY * 4, None);
+    app.set_status_times(SECOND * 12, None);
     assert_eq!(app.tip(), None);
     assert_eq!(app.tip_cursor(), Some(0), "nothing was on screen to see");
     // Answered: the next frame draws the tip the prompt held back.
     app.on_key(key(KeyCode::Enter));
     assert!(!app.modal_open());
-    app.set_status_times(TIP_DELAY * 4 + SECOND, None);
+    app.set_status_times(SECOND * 12 + SECOND, None);
     assert_eq!(app.tip(), Some(TIPS[0]));
     assert_eq!(app.tip_cursor(), Some(1));
 }
@@ -263,11 +253,11 @@ fn an_overlay_holds_the_tip_back_until_the_conversation_returns() {
     let mut app = seeded(0);
     turn(&mut app);
     app.view = View::ToolOutput;
-    app.set_status_times(TIP_DELAY * 4, None);
+    app.set_status_times(SECOND * 12, None);
     assert_eq!(app.tip(), None);
     assert_eq!(app.tip_cursor(), Some(0));
     app.view = View::Conversation;
-    app.set_status_times(TIP_DELAY * 4 + SECOND, None);
+    app.set_status_times(SECOND * 12 + SECOND, None);
     assert_eq!(app.tip(), Some(TIPS[0]));
     assert_eq!(app.tip_cursor(), Some(1));
 }
