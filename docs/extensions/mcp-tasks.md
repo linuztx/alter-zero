@@ -137,6 +137,10 @@ with the same title and the same keys, and the task goes on with the answer
 
 - **Each question is put once**, however often the server lists it, and at most
   sixteen of one task (`MAX_QUESTIONS`).
+- **One that was taken back unanswered is put again** if the task comes to wait for
+  it again. A key stands for one question as long as the task runs, so nobody has
+  answered this one, and the task would wait for good. It counts as another of the
+  sixteen, or a server could keep it coming and going.
 - **One the task no longer waits for** leaves the screen, or is never put. It goes
   alone: the next of those that came with it is put, and an answer the user gave
   to it already is not sent, since a server may refuse the others for it. It is

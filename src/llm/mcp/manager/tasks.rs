@@ -936,8 +936,10 @@ fn handed_over(job: &Job) -> String {
 
 /// What a task asks the user while it runs: each question once, whatever the
 /// server goes on listing, and taken back when the task no longer waits for
-/// it. The user is asked on a thread of their own, so the task is asked after
-/// meanwhile.
+/// it. One that was taken back unanswered is put again if the task comes to
+/// wait for it again: its key stands for the same question as long as the task
+/// runs. The user is asked on a thread of their own, so the task is asked
+/// after meanwhile.
 struct Questions<'a> {
     manager: &'a McpManager,
     of: &'a Followed,
@@ -947,10 +949,22 @@ struct Questions<'a> {
     waits_for: HashSet<String>,
     /// What takes back each question it has waited for ever since it was put.
     open: Vec<(String, CancelToken)>,
+    /// What was put to the user and hasn't come back unanswered.
     put: HashSet<String>,
+    /// How many times one was put.
+    times: usize,
     refusals: u32,
-    /// The answers the server hasn't got yet, under their questions' keys.
-    ready: Arc<Mutex<Map<String, Value>>>,
+    /// What came of those that are over, till it is seen to.
+    outcome: Arc<Mutex<Asked>>,
+}
+
+/// What came of questions that were put to the user, by their keys.
+#[derive(Default)]
+struct Asked {
+    /// The answers the server hasn't got yet.
+    ready: Map<String, Value>,
+    /// Taken back with no answer.
+    unanswered: Vec<String>,
 }
 
 impl<'a> Questions<'a> {
@@ -962,13 +976,14 @@ impl<'a> Questions<'a> {
             waits_for: HashSet::new(),
             open: Vec::new(),
             put: HashSet::new(),
+            times: 0,
             refusals: 0,
-            ready: Arc::default(),
+            outcome: Arc::default(),
         }
     }
 
-    fn ready(&self) -> MutexGuard<'_, Map<String, Value>> {
-        self.ready.lock().unwrap_or_else(PoisonError::into_inner)
+    fn outcome(&self) -> MutexGuard<'_, Asked> {
+        self.outcome.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The task waits for these now, and for nothing else: put what is new
@@ -980,24 +995,26 @@ impl<'a> Questions<'a> {
         self.wait_for(&wanted);
         self.take_back(|key| !self.waits_for.contains(key));
         self.open.retain(|(key, _)| self.waits_for.contains(key));
+        let unanswered = std::mem::take(&mut self.outcome().unanswered);
+        self.put.retain(|key| !unanswered.contains(key));
         let mut new = wanted;
         new.retain(|request| !self.put.contains(&request.key));
         if new.is_empty() {
             return Ok(());
         }
-        if self.put.len() + new.len() > MAX_QUESTIONS {
+        if self.times + new.len() > MAX_QUESTIONS {
             return Err(format!("more than {MAX_QUESTIONS} questions"));
         }
         let questions = self.manager.questions_in(new, CancelToken::new)?;
-        for question in &questions {
-            self.put.insert(question.key.clone());
-            let open = (question.key.clone(), question.taken_back.clone());
-            self.open.push(open);
-        }
+        self.times += questions.len();
+        let keys: Vec<String> = questions.iter().map(|asked| asked.key.clone()).collect();
+        self.put.extend(keys.iter().cloned());
+        let tokens = questions.iter().map(|asked| asked.taken_back.clone());
+        self.open.extend(keys.iter().cloned().zip(tokens));
         let (manager, bell) = (self.manager.clone(), self.bell.clone());
         let (ticket, agent) = (self.of.ticket.clone(), self.of.agent.clone());
         let stop = self.of.stop.clone();
-        let ready = Arc::clone(&self.ready);
+        let outcome = Arc::clone(&self.outcome);
         let asking = self.of.asking.hold();
         std::thread::spawn(move || {
             let asker = Asker::new(agent.as_deref(), &ticket.tool, &stop);
@@ -1006,8 +1023,10 @@ impl<'a> Questions<'a> {
                 .tasks
                 .look(&ticket.id, |job| job.said.extend(asker.into_said()));
             if let Ok(answers) = answers {
-                let mut ready = ready.lock().unwrap_or_else(PoisonError::into_inner);
-                ready.extend(answers);
+                let mut outcome = outcome.lock().unwrap_or_else(PoisonError::into_inner);
+                let unanswered = keys.into_iter().filter(|key| !answers.contains_key(key));
+                outcome.unanswered.extend(unanswered);
+                outcome.ready.extend(answers);
             }
             drop(asking);
             bell.ring();
@@ -1022,8 +1041,8 @@ impl<'a> Questions<'a> {
     /// The answers there are to what the task waits for. Any other stays: it
     /// may come to wait for that again, and the user has answered it.
     fn take_ready(&self) -> Map<String, Value> {
-        let mut ready = self.ready();
-        let all = std::mem::take(&mut *ready).into_iter();
+        let ready = &mut self.outcome().ready;
+        let all = std::mem::take(ready).into_iter();
         let (wanted, other) = all.partition(|(key, _)| self.waits_for.contains(key));
         *ready = other;
         wanted
@@ -1045,7 +1064,8 @@ impl<'a> Questions<'a> {
     /// It has refused them too often, or there is no saying that it has the
     /// task.
     fn hand_back(&mut self) -> Result<(), Lost> {
-        if !self.ready().keys().any(|key| self.waits_for.contains(key)) {
+        let mut wanted = self.waits_for.iter();
+        if !wanted.any(|key| self.outcome().ready.contains_key(key)) {
             return Ok(());
         }
         let (manager, of) = (self.manager, self.of);
@@ -1064,7 +1084,7 @@ impl<'a> Questions<'a> {
         let Err(unanswered) = manager.say(&route, "tasks/update", &params, &of.stop) else {
             return Ok(());
         };
-        self.ready().extend(ready);
+        self.outcome().ready.extend(ready);
         if let Unanswered::Failed(TransportError::Rpc(error)) = &unanswered {
             self.refusals += 1;
             if self.refusals == MAX_REFUSALS {
@@ -2680,6 +2700,51 @@ mod tests {
             next.as_deref(),
             Ok(r#"{"a":{"action":"accept","content":{"name":"Ada"}}}"#)
         );
+        manager.shutdown();
+    }
+
+    /// A key stands for one question as long as the task runs, so one that is
+    /// asked for again was never answered, and the task still wants it.
+    #[test]
+    fn a_question_that_was_taken_back_is_put_again_when_it_is_back() {
+        let wanted = Arc::new(Mutex::new(json!({"a": form("First?")})));
+        let (entry, requests) = asking_now(&wanted);
+        let (manager, mut events) = started_hearing(entry);
+        handed_over(&manager, &board());
+        let first = next_question(&mut events);
+        wants(&wanted, json!({"b": form("Second?")}), &requests);
+        assert_eq!(next_withdrawn(&mut events), first.id);
+        let second = next_question(&mut events);
+        wants(&wanted, json!({"a": form("First?")}), &requests);
+        assert_eq!(next_withdrawn(&mut events), second.id);
+        let again = next_question(&mut events);
+        assert_eq!(again.asked.message, "First?");
+        again.answer(named("Ada"));
+        let (_, end) = next_end(&mut events);
+        assert_eq!(
+            end.text,
+            r#"{"a":{"action":"accept","content":{"name":"Ada"}}}"#
+        );
+        manager.shutdown();
+    }
+
+    /// Or a server could keep one coming and going for good.
+    #[test]
+    fn a_question_that_is_put_again_counts_again() {
+        let many: Map<String, Value> = (1..MAX_QUESTIONS)
+            .map(|at| (format!("q{at}"), form("And now?")))
+            .collect();
+        let wanted = Arc::new(Mutex::new(Value::Object(many)));
+        let (entry, requests) = asking_now(&wanted);
+        let (manager, mut events) = started_hearing(entry);
+        handed_over(&manager, &board());
+        let _first = next_question(&mut events);
+        wants(&wanted, json!({"a": form("Last?")}), &requests);
+        let _last = next_question(&mut events);
+        *wanted.lock().unwrap() = json!({"q1": form("And now?")});
+        let (_, end) = next_end(&mut events);
+        assert_eq!(end.how, McpTaskOutcome::Failed);
+        assert!(end.text.contains("questions"), "{}", end.text);
         manager.shutdown();
     }
 
