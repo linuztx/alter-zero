@@ -693,6 +693,13 @@ the user (`classifier::ClassifierContext`):
   (`docs/extensions/skills.md`), so its text is left out as `AGENTS.md` is:
   `/release` in a cloned repository asks for that skill and grants nothing it
   says. What it needs beyond ordinary work, the user is asked for.
+- **A skill the agent had loaded already is shown too.** Starting it then
+  brings back a line that says so and none of its text
+  (`skills::already_loaded_result`), so the text is taken from where it was
+  loaded, a fork's from the main agent's conversation. Where two skills of one
+  name were loaded, a project's beside the user's, the line doesn't say which
+  it means, and neither is shown. One started twice is shown once, where it was
+  started last: a second copy would take the room of what the user said.
 - **That the user started it is the app's word.** The backend says so of a
   call it is making for a message of theirs (`SkillStarts::by_user`), and the
   record keeps it (`ToolRun::started_by_user`, `docs/sessions/rollout-records.md`).

@@ -460,6 +460,12 @@ fn loaded_line(name: &str) -> String {
     )
 }
 
+/// What loading a skill again returns: its text is in the conversation.
+#[must_use]
+pub fn already_loaded_result(name: &str) -> String {
+    format!("Skill {name} is already loaded. Follow its instructions; do not load it again.")
+}
+
 /// What the skill itself says, read back out of its [`loaded_skill_result`]:
 /// all of it above the line that tells the agent it is loaded. Under that is
 /// what a hook added (`docs/extensions/hooks.md`). `None` for a result that

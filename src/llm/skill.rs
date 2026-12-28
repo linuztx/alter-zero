@@ -759,10 +759,7 @@ pub fn run_skill_tool(
         return ToolOutcome::error(unknown_skill_message(&args.name, &registry.names()));
     };
     if loaded.files.contains(&skill.path) {
-        return ToolOutcome::ok(format!(
-            "Skill {} is already loaded. Follow its instructions; do not load it again.",
-            skill.name
-        ));
+        return ToolOutcome::ok(crate::skills::already_loaded_result(&skill.name));
     }
     let contents = match std::fs::read_to_string(&skill.path) {
         Ok(contents) => contents,

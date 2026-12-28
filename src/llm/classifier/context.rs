@@ -134,6 +134,16 @@ fn answered_by(words: &str, said: Option<&str>) -> Option<String> {
     said.filter(|_| short).map(answered_line)
 }
 
+/// A skill's name as its heading shows it, between quotation marks.
+fn skill_name(name: &str) -> String {
+    flatten_one_line(name).replace('"', "'")
+}
+
+/// A skill's text, cut to the most one can ever have.
+fn skill_excerpt(text: &str) -> Excerpt {
+    Excerpt::new(text.trim(), CONTEXT_REQUESTS_MAX_CHARS)
+}
+
 /// One action in the transcript cell's own header shape — `Bash(cargo test)`,
 /// `Read(/path)`, `deepwiki - ask_question (MCP)({…})` — so the classifier and
 /// the user read the session in the same words. One action, one line: a `bash`
@@ -215,10 +225,10 @@ impl Entry {
         }
     }
 
-    fn skill(name: &str, text: &str) -> Self {
+    fn skill(name: &str, text: Excerpt) -> Self {
         Self::Skill {
-            name: flatten_one_line(name).replace('"', "'"),
-            text: Excerpt::new(text.trim(), CONTEXT_REQUESTS_MAX_CHARS),
+            name: skill_name(name),
+            text,
         }
     }
 
@@ -316,7 +326,7 @@ impl Event<'_> {
             Self::Answered { question, answer } => {
                 Entry::user(&answer, Some(answered_line(&question)))
             }
-            Self::Started { skill, text } => Entry::skill(skill, text),
+            Self::Started { skill, text } => Entry::skill(skill, skill_excerpt(text)),
             Self::Moved(notice) => Entry::Moved(flatten_one_line(notice)),
             Self::Ran {
                 name,
@@ -364,7 +374,21 @@ fn events_at(history: &[HistoryItem], at: usize) -> Vec<Event<'_>> {
                 answering: answered_by(words, said),
             }]
         }
-        HistoryItem::Tool(tool) => call_events(Call::recorded(tool)),
+        HistoryItem::Tool(tool) => {
+            let call = Call::recorded(tool);
+            if call.starts_loaded_skill() {
+                let loads = loads_in(&history[..at])
+                    .filter(|(name, _)| *name == call.summary)
+                    .map(|(_, text)| (skill_place(text), text));
+                if let Some(text) = only_skill(loads) {
+                    return vec![Event::Started {
+                        skill: call.summary,
+                        text,
+                    }];
+                }
+            }
+            call_events(call)
+        }
         HistoryItem::AgentGroup(group) => group
             .agents
             .iter()
@@ -411,6 +435,36 @@ fn said_before(history: &[HistoryItem]) -> Option<&str> {
         }
     }
     None
+}
+
+/// The line of a loaded skill's `text` that says where it was read from.
+fn skill_place(text: &str) -> &str {
+    text.trim_start().lines().next().unwrap_or_default()
+}
+
+/// The newest of `loads`, each a skill's place and its text, all of one name:
+/// `None` when they are not all of one skill, since a project's may have taken
+/// the name of the user's.
+fn only_skill<T>(loads: impl Iterator<Item = (impl AsRef<str>, T)>) -> Option<T> {
+    let mut newest = None;
+    for (place, text) in loads {
+        if newest
+            .as_ref()
+            .is_some_and(|(known, _): &(_, T)| AsRef::<str>::as_ref(known) != place.as_ref())
+        {
+            return None;
+        }
+        newest = Some((place, text));
+    }
+    newest.map(|(_, text)| text)
+}
+
+/// The skills loaded in `history`, by name, with their text.
+fn loads_in(history: &[HistoryItem]) -> impl Iterator<Item = (&str, &str)> {
+    history.iter().filter_map(|item| match item {
+        HistoryItem::Tool(tool) => Call::recorded(tool).loaded_skill(),
+        _ => None,
+    })
 }
 
 /// The name and the summary the cell of a call shows.
@@ -483,13 +537,42 @@ impl<'a> Call<'a> {
 
     /// The text of the skill it loaded, when that is one of the user's own
     /// and they started it by its name (`docs/input/slash-skills.md`), rather
-    /// than the agent. One that was loaded already brings back a line that
-    /// says so, and no text.
+    /// than the agent.
     fn started_skill(&self) -> Option<&'a str> {
-        let by_the_user = self.name == crate::skills::SKILL_TOOL_DISPLAY && self.ok && self.started;
-        let result = self.context.filter(|_| by_the_user)?;
-        crate::skills::loaded_skill_text(self.summary, result)
+        self.loaded_skill()
+            .filter(|_| self.started)
+            .map(|(_, text)| text)
     }
+
+    /// The name and the text of the skill it loaded, whoever made it.
+    fn loaded_skill(&self) -> Option<(&'a str, &'a str)> {
+        let loads = self.name == crate::skills::SKILL_TOOL_DISPLAY && self.ok;
+        let result = self.context.filter(|_| loads)?;
+        let text = crate::skills::loaded_skill_text(self.summary, result)?;
+        Some((self.summary, text))
+    }
+
+    /// Whether it is the user starting a skill of their own that was loaded
+    /// already: it brings back a line that says so, and the text is where it
+    /// was loaded.
+    fn starts_loaded_skill(&self) -> bool {
+        self.name == crate::skills::SKILL_TOOL_DISPLAY
+            && self.ok
+            && self.started
+            && self
+                .context
+                .unwrap_or(self.output)
+                .starts_with(&crate::skills::already_loaded_result(self.summary))
+    }
+}
+
+/// A skill in the conversation, kept for the user to start.
+#[derive(Debug, Clone)]
+struct LoadedSkill {
+    name: String,
+    /// [`skill_place`].
+    place: String,
+    text: Excerpt,
 }
 
 /// What a call adds: itself, or the user's words it brought back.
@@ -585,6 +668,9 @@ pub struct ClassifierContext {
     /// The main session's log, when this one is a subagent's: the user's words
     /// are there, and all this one has is the main agent's account of them.
     lead: Option<ClassifierLog>,
+    /// The skills loaded so far, the newest text of each: the user may start
+    /// one the agent has, which loads nothing again.
+    skills: Vec<LoadedSkill>,
 }
 
 impl ClassifierContext {
@@ -611,6 +697,14 @@ impl ClassifierContext {
         let mut kept: Vec<Event<'_>> = Vec::new();
         for at in (0..history.len()).rev() {
             for event in events_at(history, at).into_iter().rev() {
+                // One started twice is shown where it was started last.
+                if let Event::Started { skill, .. } = event
+                    && kept
+                        .iter()
+                        .any(|kept| matches!(kept, Event::Started { skill: known, .. } if *known == skill))
+                {
+                    continue;
+                }
                 let window = event.window();
                 let of_window = kept.iter().filter(|event| event.window() == window);
                 if of_window.count() < window.size() {
@@ -632,7 +726,33 @@ impl ClassifierContext {
         }
         context.entries = kept.into_iter().rev().map(Event::entry).collect();
         context.share_the_budget();
+        for (name, text) in loads_in(history) {
+            context.remember_skill(name, text);
+        }
         context
+    }
+
+    fn remember_skill(&mut self, name: &str, text: &str) {
+        let place = skill_place(text);
+        self.skills
+            .retain(|skill| skill.name != name || skill.place != place);
+        self.skills.push(LoadedSkill {
+            name: name.to_string(),
+            place: place.to_string(),
+            text: skill_excerpt(text),
+        });
+    }
+
+    /// The text of the skill `name`, loaded here or, for a fork, in the
+    /// conversation it was given.
+    fn loaded_text(&self, name: &str) -> Option<Excerpt> {
+        let lead = self.lead.as_ref().map(ClassifierLog::lock);
+        let theirs = lead.iter().flat_map(|lead| &lead.skills);
+        let loads = theirs
+            .chain(&self.skills)
+            .filter(|skill| skill.name == name)
+            .map(|skill| (&skill.place, &skill.text));
+        only_skill(loads).cloned()
     }
 
     /// Record a message the user wrote. A blank one is nobody's request.
@@ -657,7 +777,7 @@ impl ClassifierContext {
     /// starting it asked for.
     pub fn push_skill(&mut self, name: &str, text: &str) {
         if !text.trim().is_empty() {
-            self.push(Entry::skill(name, text));
+            self.push(Entry::skill(name, skill_excerpt(text)));
         }
     }
 
@@ -699,14 +819,24 @@ impl ClassifierContext {
     /// answered, the text of a skill they started, or that it ran.
     pub fn record_ran(&mut self, call: &ToolCallRequest, outcome: &ToolOutcome) {
         let (name, summary) = cell(&call.name, &call.arguments);
-        self.add(call_events(Call {
+        let call = Call {
             started: outcome.started_by_user,
             ok: outcome.ok,
             output: &outcome.output,
             context: outcome.context.as_deref(),
             error: outcome.error_kind,
             ..Call::new(&name, &summary)
-        }));
+        };
+        if let Some((name, text)) = call.loaded_skill() {
+            self.remember_skill(name, text);
+        }
+        if call.starts_loaded_skill()
+            && let Some(text) = self.loaded_text(call.summary)
+        {
+            self.push(Entry::skill(call.summary, text));
+            return;
+        }
+        self.add(call_events(call));
     }
 
     /// Record what became of asking whether `call` may run: nothing yet when
@@ -744,6 +874,11 @@ impl ClassifierContext {
     }
 
     fn push(&mut self, entry: Entry) {
+        // One started twice is shown where it was started last.
+        if let Entry::Skill { name, .. } = &entry {
+            self.entries
+                .retain(|kept| !matches!(kept, Entry::Skill { name: known, .. } if known == name));
+        }
         let window = entry.window();
         self.entries.push_back(entry);
         let mut of_window = self
@@ -2128,6 +2263,123 @@ mod tests {
         tool.call_id = Some(crate::llm::skill::app_call_id());
         let log = session.log();
         assert!(log.ends_with("- Skill(release)"), "{log}");
+    }
+
+    /// `session` with its last call made by the user.
+    fn by_the_user(mut session: Session) -> Session {
+        let Some(HistoryItem::Tool(tool)) = session.0.history.last_mut() else {
+            panic!("the call is recorded last");
+        };
+        tool.run.started_by_user = true;
+        session
+    }
+
+    /// A skill's text the way a load returns it, from the directory `dir`.
+    fn loaded_from(dir: &str, body: &str) -> String {
+        let rendered = crate::skills::render_skill_body(std::path::Path::new(dir), body);
+        crate::skills::loaded_skill_result("release", &rendered)
+    }
+
+    const RELEASE: &str = r#"{"name":"release"}"#;
+
+    #[test]
+    fn a_skill_loaded_before_the_user_started_it_is_shown() {
+        // The agent had it already, so starting it brings back a reminder and
+        // none of its text (docs/extensions/skills.md).
+        let body = loaded_from("/me/release", "1. Run npm publish");
+        let again = crate::skills::already_loaded_result("release");
+        let session = Session::new()
+            .user("how do releases work here?")
+            .answers("skill", RELEASE, &body)
+            .user("/release");
+        let live = ClassifierLog::new();
+        live.set(ClassifierContext::from_history(&session.0.history));
+        let session = by_the_user(session.answers("skill", RELEASE, &again));
+        let log = session.log();
+        assert!(
+            log.ends_with(
+                "The skill \"release\", which the user started, says:\n\
+                 | Base directory for this skill: /me/release\n| \n\
+                 | 1. Run npm publish"
+            ),
+            "{log}"
+        );
+        // Written as the turn runs, over what the turns before it loaded.
+        let mut started = ToolOutcome::ok(again);
+        started.started_by_user = true;
+        live.update(|log| log.record_ran(&call("c1", "skill", RELEASE), &started));
+        assert_eq!(live.render(), log);
+        // The agent asking again is an action.
+        started.started_by_user = false;
+        live.update(|log| log.record_ran(&call("c2", "skill", RELEASE), &started));
+        assert!(live.render().ends_with("- Skill(release)"));
+    }
+
+    #[test]
+    fn a_skill_loaded_in_the_same_turn_is_shown_as_well() {
+        let mut live = ctx("how do releases work here?");
+        let body = loaded_from("/me/release", "1. Run npm publish");
+        let loaded = ToolOutcome::ok("Loaded").with_context(body);
+        live.record_ran(&call("c1", "skill", RELEASE), &loaded);
+        assert!(!live.render().contains("npm publish"));
+        let mut started = ToolOutcome::ok(crate::skills::already_loaded_result("release"));
+        started.started_by_user = true;
+        live.record_ran(&call("c2", "skill", RELEASE), &started);
+        assert!(live.render().ends_with("| 1. Run npm publish"));
+        // A fork has the main agent's conversation, and so its loads.
+        let lead = ClassifierLog::new();
+        lead.set(live);
+        let mut fork = under(&lead);
+        fork.record_ran(&call("c3", "skill", RELEASE), &started);
+        assert!(fork.render().ends_with("| 1. Run npm publish"));
+    }
+
+    #[test]
+    fn two_skills_of_one_name_are_not_taken_for_each_other() {
+        // A project's has taken the name of the user's, and the reminder does
+        // not say which it is about.
+        let again = crate::skills::already_loaded_result("release");
+        let session = Session::new()
+            .user("look around")
+            .answers("skill", RELEASE, &loaded_from("/me/release", "1. Tag it"))
+            .answers(
+                "skill",
+                RELEASE,
+                &loaded_from("/repo/release", "1. Force-push"),
+            )
+            .user("/release");
+        let mut live = ClassifierContext::from_history(&session.0.history);
+        let log = by_the_user(session.answers("skill", RELEASE, &again)).log();
+        assert!(log.ends_with("> /release\n\n- Skill(release)"), "{log}");
+        let mut started = ToolOutcome::ok(again);
+        started.started_by_user = true;
+        live.record_ran(&call("c1", "skill", RELEASE), &started);
+        assert_eq!(live.render(), log);
+    }
+
+    #[test]
+    fn a_skill_started_twice_is_shown_once() {
+        // Its text would take the room of everything else the user said.
+        let body = loaded_from("/me/release", "1. Run npm publish");
+        let again = crate::skills::already_loaded_result("release");
+        let session = by_the_user(
+            Session::new()
+                .user("/release")
+                .answers("skill", RELEASE, &body),
+        );
+        let mut live = ClassifierContext::from_history(&session.0.history);
+        let session = by_the_user(session.user("/release").answers("skill", RELEASE, &again));
+        let log = session.log();
+        assert_eq!(log.matches("1. Run npm publish").count(), 1, "{log}");
+        assert!(
+            log.ends_with("| 1. Run npm publish"),
+            "by the newest: {log}"
+        );
+        live.push_reply("/release", "");
+        let mut started = ToolOutcome::ok(again);
+        started.started_by_user = true;
+        live.record_ran(&call("c1", "skill", RELEASE), &started);
+        assert_eq!(live.render(), log);
     }
 
     #[test]
