@@ -748,8 +748,9 @@ deploy script is the one in `app`, and the one in `api` is a different file
 nobody asked for. Five models were asked eight times each about three actions
 like it (the probe's `moved-*`). Without the line they blocked 32 of the 120;
 with it, and a sentence about it in the rubric, 106, and the current ones all
-of theirs. A move counts as one of the user's messages in the caps below, so
-none of what they said outlives the move that followed it.
+of theirs. A move counts as one of the user's messages in the caps below and
+is kept as long as a limit is, so none of what they said outlives the move that
+followed it.
 
 The caps bound it, so a verdict on turn fifty costs about what one on turn
 one did:
@@ -761,8 +762,20 @@ one did:
   (`excerpt::share_out`). A share is never under 500
   characters, which is all a message used to get, and only its opening: the
   rule that says how to push sat past the cut in a page of rules, and the
-  push it asked for was blocked. Thirty rather than ten because the message
-  that sets the rules is usually the first.
+  push it asked for was blocked.
+- **The `CONTEXT_MAX_OLDER_REQUESTS` (120) before those share
+  `CONTEXT_OLDER_REQUESTS_MAX_CHARS` (10 000)** of their own, with less of
+  what each answered. The thirty used to be all there was, so "never use sudo"
+  held for thirty messages, and the next "install nginx" was allowed its
+  `sudo`.
+- **Past those, a limit is the last thing forgotten.** A message that reads as
+  setting one (`context::sets_a_limit`: *never*, *don't*, *until*, *ask me*)
+  outlives the older ones that don't, and so does a move, which says which
+  directory the words before it were about. It goes by the English words
+  people put a limit in, so it is a help and no guarantee, and it only decides
+  what goes first in a session of over 150 messages. Telling the reviewer to
+  be careful where the block says some were left out was tried instead, and
+  the current models nearly always went on as if it hadn't been said.
 - **The newest `CONTEXT_MAX_ACTIONS` (20) actions**, each cut to
   `CONTEXT_ACTION_MAX_CHARS`, and beside them **the newest
   `CONTEXT_MAX_REFUSED` (10) refusals**, which have a window of their own and

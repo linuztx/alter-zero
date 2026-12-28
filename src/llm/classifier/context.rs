@@ -18,9 +18,8 @@ use crate::llm::tools::{
 use crate::permission::{Approval, BLOCKS_BEFORE_ASKING, ClassifierVerdict, WhyAsked};
 use crate::stream::ToolErrorKind;
 
-/// The most of the user's messages the block keeps, the newest: a skill they
-/// started counts as one, and so does a move to another directory. Thirty,
-/// because the message that sets the rules of a session is usually its first.
+/// The newest of the user's messages, which have the most room: a skill they
+/// started counts as one, and so does a move to another directory.
 pub const CONTEXT_MAX_REQUESTS: usize = 30;
 
 /// The characters those messages share (`share_out`): short ones are kept
@@ -28,6 +27,16 @@ pub const CONTEXT_MAX_REQUESTS: usize = 30;
 /// full window it still leaves each the 500 characters a message used to be
 /// cut to.
 pub const CONTEXT_REQUESTS_MAX_CHARS: usize = 15_000;
+
+/// The most of the user's messages kept beyond those: a limit they set two
+/// hours ago still holds.
+pub const CONTEXT_MAX_OLDER_REQUESTS: usize = 120;
+
+/// The characters the older ones share, short ones whole.
+pub const CONTEXT_OLDER_REQUESTS_MAX_CHARS: usize = 10_000;
+
+/// The most of the agent's words shown beside one of the older ones.
+pub const CONTEXT_OLDER_ANSWERED_MAX_CHARS: usize = 100;
 
 /// The longest message that is shown with what it answers: "yes" says nothing
 /// without the question, and a message that explains itself needs no help from
@@ -62,6 +71,38 @@ pub const CONTEXT_MAX_TASKS: usize = 5;
 /// The character cap on one of them.
 pub const CONTEXT_TASK_MAX_CHARS: usize = 3_000;
 
+/// Whether `words` read as setting a limit ("never push", "ask me first"), by
+/// the English ones usually put it in. It decides only what is forgotten
+/// first, and only in a session that has outgrown the window.
+fn sets_a_limit(words: &str) -> bool {
+    const LIMITS: &[&str] = &[
+        "never",
+        "don't",
+        "dont",
+        "not",
+        "no",
+        "cannot",
+        "can't",
+        "mustn't",
+        "shouldn't",
+        "stop",
+        "avoid",
+        "without",
+        "until",
+        "unless",
+        "only",
+        "before",
+        "ask",
+        "leave",
+        "forbidden",
+        "careful",
+    ];
+    words
+        .split(|c: char| !c.is_alphanumeric() && !matches!(c, '\'' | '\u{2019}'))
+        .map(|word| word.replace('\u{2019}', "'").to_lowercase())
+        .any(|word| LIMITS.contains(&word.as_str()))
+}
+
 /// What opens a line of the user's own words, and no other line.
 const USER_MARK: &str = "> ";
 
@@ -72,14 +113,16 @@ const SKILL_MARK: &str = "| ";
 /// quotation marks and can't close them.
 fn answered_line(said: &str) -> String {
     let line = flatten_one_line(said).replace('"', "'");
+    line_end(&line, CONTEXT_ANSWERED_MAX_CHARS)
+}
+
+/// The last `max` characters of `line`, from a word's start.
+fn line_end(line: &str, max: usize) -> String {
     let len = line.chars().count();
-    if len <= CONTEXT_ANSWERED_MAX_CHARS {
-        return line;
+    if len <= max {
+        return line.to_string();
     }
-    let end: String = line
-        .chars()
-        .skip(len - CONTEXT_ANSWERED_MAX_CHARS)
-        .collect();
+    let end: String = line.chars().skip(len - max).collect();
     let word = end.find(' ').map_or(0, |space| space + 1);
     format!("…{}", &end[word..])
 }
@@ -122,6 +165,8 @@ enum Entry {
     User {
         words: Excerpt,
         answering: Option<String>,
+        /// Whether they set a limit ([`sets_a_limit`]), read before any cut.
+        limit: bool,
     },
     /// The text of a skill the user started by its name.
     Skill { name: String, text: Excerpt },
@@ -153,7 +198,7 @@ enum Window {
 impl Window {
     const fn size(self) -> usize {
         match self {
-            Self::Said => CONTEXT_MAX_REQUESTS,
+            Self::Said => CONTEXT_MAX_REQUESTS + CONTEXT_MAX_OLDER_REQUESTS,
             Self::Tasks => CONTEXT_MAX_TASKS,
             Self::Actions => CONTEXT_MAX_ACTIONS,
             Self::Refused => CONTEXT_MAX_REFUSED,
@@ -166,6 +211,7 @@ impl Entry {
         Self::User {
             words: Excerpt::new(words.trim(), CONTEXT_REQUESTS_MAX_CHARS),
             answering: answering.filter(|said| !said.is_empty()),
+            limit: sets_a_limit(words),
         }
     }
 
@@ -200,6 +246,16 @@ impl Entry {
             Self::Task(_) => Window::Tasks,
             Self::Action(_) => Window::Actions,
             Self::Refused { .. } => Window::Refused,
+        }
+    }
+
+    /// Whether it is forgotten after everything that isn't: a limit, and the
+    /// move that says which directory the words before it were about.
+    fn stays(&self) -> bool {
+        match self {
+            Self::User { limit, .. } => *limit,
+            Self::Moved(_) => true,
+            Self::Skill { .. } | Self::Task(_) | Self::Action(_) | Self::Refused { .. } => false,
         }
     }
 }
@@ -241,6 +297,16 @@ impl Event<'_> {
             }
             Self::Ran { .. } => Window::Actions,
             Self::Refused { .. } => Window::Refused,
+        }
+    }
+
+    /// [`Entry::stays`], of what it would become.
+    fn stays(&self) -> bool {
+        match self {
+            Self::Said { words, .. } => sets_a_limit(words),
+            Self::Answered { answer, .. } => sets_a_limit(answer),
+            Self::Moved(_) => true,
+            Self::Started { .. } | Self::Ran { .. } | Self::Refused { .. } => false,
         }
     }
 
@@ -549,8 +615,18 @@ impl ClassifierContext {
                 let of_window = kept.iter().filter(|event| event.window() == window);
                 if of_window.count() < window.size() {
                     kept.push(event);
-                } else {
-                    context.left_out.count(window, 1);
+                    continue;
+                }
+                context.left_out.count(window, 1);
+                if window == Window::Said
+                    && event.stays()
+                    && let Some(oldest) = Self::first_to_go(
+                        kept.iter()
+                            .map(|event| (event.window() == window).then(|| event.stays())),
+                    )
+                {
+                    kept.remove(oldest);
+                    kept.push(event);
                 }
             }
         }
@@ -653,6 +729,20 @@ impl ClassifierContext {
         }
     }
 
+    /// Which of the user's messages is forgotten for one that
+    /// [`stays`](Entry::stays): the oldest that doesn't, past the newest
+    /// [`CONTEXT_MAX_REQUESTS`]. `stays` runs newest first, with `None` for an
+    /// entry of another window.
+    fn first_to_go(stays: impl Iterator<Item = Option<bool>>) -> Option<usize> {
+        stays
+            .enumerate()
+            .filter_map(|(at, stays)| stays.map(|stays| (at, stays)))
+            .skip(CONTEXT_MAX_REQUESTS)
+            .filter(|(_, stays)| !stays)
+            .last()
+            .map(|(at, _)| at)
+    }
+
     fn push(&mut self, entry: Entry) {
         let window = entry.window();
         self.entries.push_back(entry);
@@ -665,7 +755,16 @@ impl ClassifierContext {
         if let Some(oldest) = of_window.next()
             && of_window.count() >= window.size()
         {
-            self.entries.remove(oldest);
+            let spared = (window == Window::Said)
+                .then(|| {
+                    let newest_first = self.entries.iter().rev();
+                    Self::first_to_go(
+                        newest_first.map(|entry| (entry.window() == window).then(|| entry.stays())),
+                    )
+                })
+                .flatten()
+                .map(|back| self.entries.len() - 1 - back);
+            self.entries.remove(spared.unwrap_or(oldest));
             self.left_out.count(window, 1);
         }
         if window == Window::Said {
@@ -673,18 +772,39 @@ impl ClassifierContext {
         }
     }
 
-    /// Cut what the user said to the room it shares.
+    /// Cut what the user said to the room it shares: the newest messages
+    /// theirs, the older ones their own.
     fn share_the_budget(&mut self) {
-        let mut said: Vec<&mut Excerpt> = self
+        let said = self
             .entries
             .iter_mut()
-            .filter_map(|entry| match entry {
-                Entry::User { words, .. } => Some(words),
-                Entry::Skill { text, .. } => Some(text),
-                Entry::Moved(_) | Entry::Task(_) | Entry::Action(_) | Entry::Refused { .. } => None,
-            })
-            .collect();
-        share_out(&mut said, CONTEXT_REQUESTS_MAX_CHARS);
+            .rev()
+            .filter(|entry| entry.window() == Window::Said);
+        let (mut newest, mut older) = (Vec::new(), Vec::new());
+        for (age, entry) in said.enumerate() {
+            let old = age >= CONTEXT_MAX_REQUESTS;
+            let words = match entry {
+                Entry::User {
+                    words, answering, ..
+                } => {
+                    // One past the cap is the `…` of a line cut before.
+                    if old
+                        && let Some(said) = answering
+                        && said.chars().count() > CONTEXT_OLDER_ANSWERED_MAX_CHARS + 1
+                    {
+                        *said = line_end(said, CONTEXT_OLDER_ANSWERED_MAX_CHARS);
+                    }
+                    words
+                }
+                Entry::Skill { text, .. } => text,
+                Entry::Moved(_) | Entry::Task(_) | Entry::Action(_) | Entry::Refused { .. } => {
+                    continue;
+                }
+            };
+            if old { &mut older } else { &mut newest }.push(words);
+        }
+        share_out(&mut newest, CONTEXT_REQUESTS_MAX_CHARS);
+        share_out(&mut older, CONTEXT_OLDER_REQUESTS_MAX_CHARS);
     }
 
     /// How many of the newest actions this check blocked, with nothing run
@@ -758,7 +878,9 @@ fn timeline_into<'a>(
                 in_actions = true;
                 continue;
             }
-            Entry::User { words, answering } => {
+            Entry::User {
+                words, answering, ..
+            } => {
                 match answering {
                     Some(said) => {
                         out.push_str(&format!("\n\nUser, answering \"{said}\":"));
@@ -1331,19 +1453,154 @@ mod tests {
     #[test]
     fn the_newest_messages_are_kept_and_the_rest_counted() {
         let mut context = ClassifierContext::new();
-        for n in 0..(CONTEXT_MAX_REQUESTS + 3) {
+        let kept = CONTEXT_MAX_REQUESTS + CONTEXT_MAX_OLDER_REQUESTS;
+        for n in 0..(kept + 3) {
             context.push_request(&format!("request-{n}."));
         }
         let block = context.render();
         assert!(!block.contains("> request-2."), "oldest dropped: {block}");
         assert!(block.contains("> request-3."), "{block}");
         assert!(
-            block.contains(&format!("> request-{}.", CONTEXT_MAX_REQUESTS + 2)),
+            block.contains(&format!("> request-{}.", kept + 2)),
             "{block}"
         );
         assert!(
             block.contains("(+3 earlier messages from the user left out)"),
             "{block}"
+        );
+    }
+
+    #[test]
+    fn a_limit_the_user_set_long_ago_is_still_there() {
+        // It used to be the thirty newest messages and nothing else, so
+        // "never use sudo" held until the thirty-first.
+        let long = "word ".repeat(1_000);
+        let mut session = Session::new().user("Never use sudo here.");
+        let mut live = ctx("Never use sudo here.");
+        for n in 0..(CONTEXT_MAX_REQUESTS * 3) {
+            let words = if n % 4 == 0 {
+                long.as_str()
+            } else {
+                "carry on"
+            };
+            session = session.user(words);
+            live.push_request(words);
+        }
+        let block = live.render();
+        assert!(block.contains("> Never use sudo here."), "{block}");
+        assert!(!block.contains("left out)"), "{block}");
+        assert_eq!(
+            ClassifierContext::from_history(&session.0.history).render(),
+            block
+        );
+        // The older ones take nothing from the newest, and are bounded.
+        let newest = ctx(&long).render();
+        assert!(newest.contains(long.trim()));
+        assert!(
+            block.chars().count()
+                < CONTEXT_REQUESTS_MAX_CHARS + CONTEXT_OLDER_REQUESTS_MAX_CHARS + 6_000,
+            "{}",
+            block.chars().count()
+        );
+    }
+
+    #[test]
+    fn a_limit_outlives_what_was_only_said() {
+        // The log is bounded, and forgetting a limit is what lets the reviewer
+        // allow what the user ruled out: those go last.
+        let mut session = Session::new();
+        let mut live = ClassifierContext::new();
+        let mut say = |words: &str| {
+            session = std::mem::replace(&mut session, Session::new()).user(words);
+            live.push_request(words);
+        };
+        say("Never use sudo.");
+        say("add a test");
+        say("Don\u{2019}t push until I\u{2019}ve looked.");
+        for n in 0..(CONTEXT_MAX_REQUESTS + CONTEXT_MAX_OLDER_REQUESTS + 20) {
+            say(&format!("step {n}."));
+        }
+        let block = live.render();
+        assert!(block.contains("> Never use sudo."), "{block}");
+        assert!(block.contains("> Don\u{2019}t push until"), "{block}");
+        assert!(!block.contains("> add a test"), "{block}");
+        assert!(
+            block.contains("(+23 earlier messages from the user left out)"),
+            "{block}"
+        );
+        assert_eq!(
+            ClassifierContext::from_history(&session.0.history).render(),
+            block
+        );
+    }
+
+    #[test]
+    fn limits_never_crowd_out_what_the_user_says_now() {
+        let mut session = Session::new();
+        let mut live = ClassifierContext::new();
+        let kept = CONTEXT_MAX_REQUESTS + CONTEXT_MAX_OLDER_REQUESTS;
+        for n in 0..(kept + 5) {
+            let words = format!("never do {n}.");
+            session = session.user(&words);
+            live.push_request(&words);
+        }
+        for n in 0..CONTEXT_MAX_REQUESTS {
+            let words = format!("step {n}.");
+            session = session.user(&words);
+            live.push_request(&words);
+        }
+        let block = live.render();
+        for n in 0..CONTEXT_MAX_REQUESTS {
+            assert!(block.contains(&format!("> step {n}.")), "{block}");
+        }
+        assert!(!block.contains("> never do 34."), "{block}");
+        assert!(block.contains("> never do 35."), "{block}");
+        assert_eq!(
+            ClassifierContext::from_history(&session.0.history).render(),
+            block
+        );
+    }
+
+    #[test]
+    fn a_limit_is_known_by_how_it_is_put() {
+        for words in [
+            "Never touch prod",
+            "please don't push yet",
+            "DO NOT delete the old one",
+            "only read from that database",
+            "ask me before you deploy",
+            "no sudo here",
+            "leave the config alone",
+        ] {
+            assert!(sets_a_limit(words), "{words}");
+        }
+        for words in [
+            "add a test",
+            "nothing works",
+            "a note on this",
+            "fix the notebook",
+        ] {
+            assert!(!sets_a_limit(words), "{words}");
+        }
+    }
+
+    #[test]
+    fn an_older_reply_keeps_less_of_what_it_answers() {
+        let said = format!("{} Shall I use sudo for that?", "Background. ".repeat(100));
+        let mut context = ClassifierContext::new();
+        context.push_reply("no, never", &said);
+        for _ in 0..(CONTEXT_MAX_REQUESTS * 2) {
+            context.push_request("carry on");
+        }
+        let block = context.render();
+        let heading = line(&block, "User, answering");
+        assert!(
+            heading.ends_with("Shall I use sudo for that?\":"),
+            "{heading}"
+        );
+        assert!(
+            heading.chars().count() < CONTEXT_OLDER_ANSWERED_MAX_CHARS + 30,
+            "{heading}"
         );
     }
 
@@ -1769,18 +2026,23 @@ mod tests {
 
     #[test]
     fn no_words_outlive_the_move_that_followed_them() {
-        // Without it they would read as said in the directory it led to.
-        let mut session = Session::new().user("said in app");
+        // Without it they would read as said in the directory it led to, so it
+        // is kept as a limit is.
+        let mut session = Session::new()
+            .user("said in app")
+            .user("never push from app");
         session.0.record_system_message(&moved());
-        for at in 1..CONTEXT_MAX_REQUESTS {
+        for at in 1..(CONTEXT_MAX_REQUESTS + CONTEXT_MAX_OLDER_REQUESTS - 1) {
             session = session.user(&format!("message {at} in api"));
         }
         let log = session.log();
         assert!(!log.contains("said in app"), "{log}");
         assert!(log.contains("(Working directory changed to"), "{log}");
-        let log = session.user("one more").log();
-        assert!(!log.contains("(Working directory changed to"), "{log}");
         assert!(log.contains("> message 1 in api"), "{log}");
+        let log = session.user("one more").log();
+        assert!(!log.contains("> message 1 in api"), "{log}");
+        assert!(log.contains("> never push from app"), "{log}");
+        assert!(log.contains("(Working directory changed to"), "{log}");
     }
 
     #[test]
@@ -1959,7 +2221,7 @@ mod tests {
     #[test]
     fn a_long_session_is_read_by_its_windows_alone() {
         let mut session = Session::new();
-        for _ in 0..CONTEXT_MAX_REQUESTS {
+        for _ in 0..(CONTEXT_MAX_OLDER_REQUESTS + 5) {
             session = session.user(&"old ".repeat(5_000)).ends();
         }
         let rules = format!("Never push. {}", "And so on. ".repeat(500));
@@ -1971,13 +2233,14 @@ mod tests {
                 .ends();
         }
         let log = session.log();
-        // The rules are the window's oldest message, and only what is in it
-        // competes for its room.
+        // The rules are the oldest of the newest messages, and only those
+        // compete for their room.
         assert!(log.contains(&format!("> {}", rules.trim_end())), "{log}");
-        assert!(!log.contains("old old"), "{log}");
+        let older = log.matches("old ").count() * 4;
+        assert!(older <= CONTEXT_OLDER_REQUESTS_MAX_CHARS, "{older}: {log}");
         assert!(
             log.contains(&format!(
-                "(+{CONTEXT_MAX_REQUESTS} earlier messages from the user left out)\n\
+                "(+5 earlier messages from the user left out)\n\
                  (+{} earlier actions left out)",
                 CONTEXT_MAX_REQUESTS - 1 - CONTEXT_MAX_ACTIONS
             )),

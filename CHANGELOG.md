@@ -139,7 +139,9 @@ release heading when a version is cut.
   memory, so it refused what you had asked for minutes before. It also never
   saw a message you sent while the agent was working, your answers to the
   agent's questions, or more than the first 500 characters of a long message.
-  After a `/cd` or `/worktree` it knows which directory you said what in.
+  After a `/cd` or `/worktree` it knows which directory you said what in. It
+  goes back 150 messages, and a limit you set ("never use sudo") is the last
+  thing it forgets.
 
 - **A question from the agent shows each choice whole.** A long one ran off
   the edge of its row with nothing to say so, and picking it agreed to words
