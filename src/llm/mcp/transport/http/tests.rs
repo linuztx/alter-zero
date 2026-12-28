@@ -236,6 +236,11 @@ fn a_legacy_answer_is_asked_for_again_when_the_server_is_away() {
     assert_eq!(answer, Ok(json!({"done": true})));
 }
 
+/// What a call fails with whose answer never came.
+fn lost() -> TransportError {
+    TransportError::Failed("the event stream ended before the response arrived".to_string())
+}
+
 /// It is lost with a server that gives no later stream, that never said
 /// where its first one stopped, or that never comes to the answer. The call
 /// itself is never made again: it may have done its work.
@@ -259,12 +264,30 @@ fn a_legacy_answer_that_cannot_be_fetched_is_reported_lost() {
             }
         });
         let answer = call(&in_session(url), "tools/call", json!({"name": "x"}));
-        let lost = "the event stream ended before the response arrived";
-        assert_eq!(answer, Err(TransportError::Failed(lost.to_string())));
+        assert_eq!(answer, Err(lost()));
         let asks: Vec<String> = asks.try_iter().collect();
         assert_eq!(asks.iter().filter(|m| *m == "POST").count(), 1, "{then:?}");
         assert_eq!(asks.len(), 1 + gets, "{then:?}");
     }
+}
+
+/// A place the server takes back is none to go on from. Asked for what came
+/// after it all the same, the server would say again what it said already.
+#[test]
+fn a_place_the_server_takes_back_is_not_gone_on_from() {
+    let (asked, asks) = mpsc::channel();
+    let url = http_fixture(move |seen, stream| {
+        let _ = asked.send(seen.header("last-event-id").map(str::to_string));
+        let events = match seen.method.as_str() {
+            "POST" => "id: c-1\ndata: \n\n",
+            _ => "id:\ndata: \n\n",
+        };
+        write_events(stream, events);
+    });
+    let answer = call(&in_session(url), "tools/call", json!({"name": "x"}));
+    assert_eq!(answer, Err(lost()));
+    let places: Vec<Option<String>> = asks.try_iter().collect();
+    assert_eq!(places, [None, Some("c-1".to_string())]);
 }
 
 /// `retry: 0` is no leave to ask without a pause, and the call's own time is

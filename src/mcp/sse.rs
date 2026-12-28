@@ -84,7 +84,8 @@ impl SseParser {
 
     /// Where the stream got to: the id of the last event read to its end, or
     /// of the last one before it that had any. What a server that lets a
-    /// stream be taken up is asked to go on after.
+    /// stream be taken up is asked to go on after. Empty once the server took
+    /// it back, and `None` while it has named none.
     #[must_use]
     pub fn last_id(&self) -> Option<&str> {
         self.last_id.as_deref()
@@ -114,8 +115,8 @@ impl SseParser {
             line.strip_prefix('\u{feff}').unwrap_or(line)
         };
         if line.is_empty() {
-            if let Some(id) = self.next_id.take() {
-                self.last_id = Some(id).filter(|id| !id.is_empty());
+            if self.next_id.is_some() {
+                self.last_id = self.next_id.take();
             }
             if std::mem::take(&mut self.passing_over) {
                 return Ok(None);
@@ -396,11 +397,12 @@ mod tests {
         assert_eq!(after(&[""]).as_deref(), Some("s_1"));
         // It stands for the events after it that have none.
         assert_eq!(after(&["data: y", ""]).as_deref(), Some("s_1"));
-        // An empty one takes it back, and one that can't be sent is none.
-        assert_eq!(after(&["id", "data: z", ""]), None);
+        // An empty one takes it back, and so does one that can't be sent.
+        assert_eq!(after(&["id", "data: z", ""]).as_deref(), Some(""));
         let long = format!("id: {}", "x".repeat(MAX_ID_BYTES + 1));
         for unusable in ["id: a\0b", "id: a\tb", "id: é", long.as_str()] {
-            assert_eq!(after(&["id: ok", "", unusable, ""]), None, "{unusable:.12}");
+            let place = after(&["id: ok", "", unusable, ""]);
+            assert_eq!(place.as_deref(), Some(""), "{unusable:.12}");
         }
     }
 

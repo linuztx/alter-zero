@@ -156,7 +156,8 @@ impl Resumption {
     fn ended(&mut self, stream: &Events, lived: Duration) {
         let (place, retry) = stream.place();
         if let Some(place) = place {
-            self.place = Some(place.to_string());
+            // One the server took back is none to come back to.
+            self.place = Some(place.to_string()).filter(|place| !place.is_empty());
         }
         self.retry = retry.or(self.retry);
         if self.retry.is_some() || lived >= LISTEN_MIN_LIFE {

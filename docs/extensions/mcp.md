@@ -609,8 +609,10 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
     stream's `retry:` named (never under 100 ms, whatever it says) or a growing
     one, and again each time that stream ends too, for as long as the call has
     time (`Wire::read_answer`). The answer is lost when no event had an id, when
-    the server gives no such stream, or after five tries in a row that came to
-    nothing. The call itself is **never made again**: it may have done its work.
+    the last id was empty (how a server takes the place back,
+    `SseParser::last_id`), when the server gives no such stream, or after five
+    tries in a row that came to nothing. The call itself is **never made again**:
+    it may have done its work.
     A 401 or an expired session met while asking counts as lost for the same
     reason, since either would have the manager send the call once more.
 
