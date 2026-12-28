@@ -127,11 +127,14 @@ pub fn write_event(stream: &mut TcpStream, message: &Value) {
     let _ = stream.flush();
 }
 
-/// Wait for the client to close `stream`.
+/// Wait for the client to close `stream`. A client that had not read all it was
+/// sent closes with a reset, which is told once: the next read finds an end.
 pub fn wait_closed(stream: &mut TcpStream) -> bool {
     let _ = stream.set_read_timeout(Some(LONG));
-    matches!(stream.read(&mut [0u8; 16]), Ok(0))
-        || matches!(stream.read(&mut [0u8; 16]), Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset)
+    match stream.read(&mut [0u8; 16]) {
+        Ok(count) => count == 0,
+        Err(e) => e.kind() == std::io::ErrorKind::ConnectionReset,
+    }
 }
 
 pub fn result_for(seen: &Seen, result: Value) -> Value {
