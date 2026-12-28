@@ -602,7 +602,7 @@ impl ElicitField {
     /// What to change about it.
     pub fn typed(&self, text: &str) -> Result<Option<Value>, String> {
         if text.trim().is_empty() {
-            return self.left_out();
+            return self.nothing();
         }
         match &self.kind {
             ElicitKind::Text(rules) => rules.read(text).map(Some),
@@ -610,7 +610,7 @@ impl ElicitField {
             ElicitKind::List { count, .. } => {
                 let words = read_words(text)?;
                 if words.is_empty() {
-                    return self.left_out();
+                    return self.nothing();
                 }
                 count.check(words.len(), "Enter", "")?;
                 Ok(Some(json!(words)))
@@ -628,7 +628,7 @@ impl ElicitField {
             options.get(index).map(|option| option.value.clone())
         };
         match &self.kind {
-            _ if picked.is_empty() => self.left_out(),
+            _ if picked.is_empty() => self.nothing(),
             ElicitKind::Choice { options, .. } => Ok(value(options, picked[0])),
             ElicitKind::Choices { options, count, .. } => {
                 count.check(picked.len(), "Pick", "")?;
@@ -642,11 +642,19 @@ impl ElicitField {
         }
     }
 
-    fn left_out(&self) -> Result<Option<Value>, String> {
-        if self.required {
-            Err(REQUIRED.to_string())
-        } else {
-            Ok(None)
+    /// What a field that was given nothing sends: it is left out where it may
+    /// be, and otherwise an empty list where that is an answer.
+    fn nothing(&self) -> Result<Option<Value>, String> {
+        let least = match &self.kind {
+            ElicitKind::Choices { count, .. } | ElicitKind::List { count, .. } => {
+                count.min.unwrap_or(0)
+            }
+            ElicitKind::Text(_) | ElicitKind::Number(_) | ElicitKind::Choice { .. } => 1,
+        };
+        match least {
+            _ if !self.required => Ok(None),
+            0 => Ok(Some(json!([]))),
+            _ => Err(REQUIRED.to_string()),
         }
     }
 }
@@ -1518,7 +1526,7 @@ mod tests {
             json!({"type": "string", "minLength": 2}),
             json!({"type": "string", "format": "email"}),
             json!({"type": "number"}),
-            json!({"type": "array", "items": {"type": "string"}}),
+            json!({"type": "array", "items": {"type": "string"}, "minItems": 1}),
         ] {
             assert_eq!(optional(schema.clone()).typed("  "), Ok(None));
             assert_eq!(
@@ -1536,6 +1544,22 @@ mod tests {
                 field(schema).picked(&[]),
                 Err("This one is required".to_string())
             );
+        }
+    }
+
+    /// Nothing is an answer to which of them, where the server takes it: the
+    /// field has to be there, and what is in it need not.
+    #[test]
+    fn a_required_list_may_be_an_empty_one() {
+        for least in [Value::Null, json!(0)] {
+            let words = json!({"type": "array", "items": {"type": "string"}, "minItems": least});
+            assert_eq!(optional(words.clone()).typed(""), Ok(None));
+            for nothing in ["", "  ", ","] {
+                assert_eq!(field(words.clone()).typed(nothing), Ok(Some(json!([]))));
+            }
+            let options = json!({"type": "array", "items": {"enum": ["a"]}, "minItems": least});
+            assert_eq!(optional(options.clone()).picked(&[]), Ok(None));
+            assert_eq!(field(options).picked(&[]), Ok(Some(json!([]))));
         }
     }
 

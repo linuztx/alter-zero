@@ -247,6 +247,24 @@ fn a_list_is_sent_as_it_was_suggested() {
 }
 
 #[test]
+fn none_of_them_is_an_answer_where_the_server_takes_it() {
+    for items in [json!({"enum": ["ui", "cli"]}), json!({"type": "string"})] {
+        let extras = json!({"extras": {"type": "array", "items": items}});
+        let mut app = asking(form(extras, &["extras"]));
+        // Past the options, to the row that sends them.
+        if !app.elicit().expect("open").typing() {
+            press(&mut app, KeyCode::Down);
+            press(&mut app, KeyCode::Down);
+        }
+        assert_eq!(
+            sent(press(&mut app, KeyCode::Enter)),
+            json!({"extras": []}),
+            "{items}"
+        );
+    }
+}
+
+#[test]
 fn several_fields_are_a_page_each_and_a_review_at_the_end() {
     let mut app = asking(ticket());
     assert_eq!(app.elicit().expect("open").pages(), 3);

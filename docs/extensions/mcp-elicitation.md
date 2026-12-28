@@ -96,6 +96,10 @@ review at the end:
   as another number: then the field says `Enter a number with fewer digits`.
 - **A default is already there**, to be changed or sent as it is. An answer a
   field can do without is `· optional`, and a pick of one offers `Leave empty`.
+- **Picking none is an answer where the server takes it.** A list that has to be
+  there may still be empty unless its schema wants an item (`minItems`), and is
+  sent as `[]`. Its tab stays `☐`, and the review says `none` of it, so an empty
+  one isn't sent by mistake.
 - **Nothing is sent before the review.** It lists every answer, warns when a
   required one is missing, and `Submit answers` goes to the field that needs
   one instead of sending the rest.

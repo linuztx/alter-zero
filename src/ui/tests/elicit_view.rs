@@ -226,6 +226,30 @@ fn the_review_says_when_an_answer_is_missing() {
     assert!(!shown.contains("●"), "nothing is answered: {shown}");
 }
 
+/// Sent all the same, an empty list is said to be one: its tab isn't ticked,
+/// and the review names it.
+#[test]
+fn the_review_says_which_lists_are_sent_empty() {
+    let mut app = asking(&json!({
+        "message": "Which of them?",
+        "requestedSchema": {"required": ["picks", "words"], "properties": {
+            "picks": {"title": "Picks", "type": "array", "items": {"enum": ["ui", "cli"]}},
+            "words": {"title": "Words", "type": "array", "items": {"type": "string"}},
+        }},
+    }));
+    press(&mut app, &[KeyCode::BackTab]);
+    let shown = body(&app, 80);
+    assert!(
+        shown.contains(" ←   ☐ Picks    ☐ Words    ✔ Submit   →"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains(" ● Picks\n   → none\n ● Words\n   → none\n"),
+        "{shown}"
+    );
+    assert!(!shown.contains(ASK_WARNING), "{shown}");
+}
+
 #[test]
 fn a_page_to_visit_shows_its_whole_address_and_whose_it_is() {
     let url = "https://example.com/connect?state=0123456789abcdefghij&scope=calendar";
@@ -439,7 +463,7 @@ fn pages() -> Vec<(&'static str, App)> {
             "a pick of any's problem",
             on_page(
                 json!({"message": "Pick", "requestedSchema": {"required": ["a"], "properties": {
-                    "a": {"type": "array", "items": {"enum": ["x", "y"]}},
+                    "a": {"type": "array", "items": {"enum": ["x", "y"]}, "minItems": 1},
                 }}}),
                 &[KeyCode::End, KeyCode::Up, KeyCode::Enter],
             ),
