@@ -150,8 +150,9 @@ release heading when a version is cut.
 
 - **Auto mode's reviewer reads the scripts a command runs.** All it saw was
   `bash cleanup.sh`, so it refused scripts it couldn't see into, and let
-  through one the agent had written to do something else than you asked. The
-  script goes to the provider you are using, with any stored secret's value
+  through one the agent had written to do something else than you asked. A
+  script you name may do what it's for, but not what its name wouldn't tell
+  you, such as a `test.sh` that adds a cron job. The script goes to the provider you are using, with any stored secret's value
   left out.
 
 - **A very long line of output is no longer cut without a word.** Of a one-line

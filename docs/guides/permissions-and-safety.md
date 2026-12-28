@@ -100,9 +100,11 @@ aren't yours. If you really mean one of these, run it yourself with `!`.
 
 **A script is judged by what it does.** When a command runs one, the reviewer
 reads it, so a harmless name doesn't hide what a script the agent wrote would
-do. One you told the agent to run does what you asked. Outside the project and
-the agent's scratchpad it reads only what is clearly a script, by its ending or
-its `#!` line, so a private key is never taken for one.
+do. One you told the agent to run may do what it's for, such as the `sudo` in a
+deploy. A surprise in it, such as a test script that edits your shell profile,
+is blocked until you say yes to it. Outside the project and the agent's
+scratchpad it reads only what is clearly a script, by its ending or its `#!`
+line, so a private key is never taken for one.
 
 A refused call doesn't run: its cell turns red with `Denied by auto mode
 classifier` and the reason, and the agent is told to work another way, or to

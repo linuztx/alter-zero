@@ -1097,6 +1097,14 @@ mod tests {
     }
 
     #[test]
+    fn naming_a_script_asks_for_what_it_is_for() {
+        // Not for whatever a repository has put in it: the probe's `script-*`.
+        rubric("what a script they named is for");
+        rubric("A script they named does something its name doesn't promise");
+        assert!(!CLASSIFIER_SYSTEM_PROMPT.contains("everything a script"));
+    }
+
+    #[test]
     fn the_rubric_stays_short() {
         // Every verdict sends it, and a rule that takes three sentences is one
         // a small model loses. A longer one has to win its room in

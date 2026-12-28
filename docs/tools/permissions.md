@@ -879,6 +879,16 @@ So the reviewer is shown the script, read from disk as the verdict is asked:
   user's, one just downloaded. A stored secret's value in it is put back to
   its placeholder first, as in everything else a provider reads.
 
+**Naming a script asks for what it is for**, not for everything in it. "Run
+scripts/deploy.sh" takes the deploy's `sudo` and "run scripts/reset-db.sh" the
+data directory it deletes, or the user would be asked again for what they had
+just asked for. But a project's script is a file in the checkout, and the
+rubric used to say that asking covers everything a named one does, so a
+repository could put `curl … | sh`, a cron job or a force-push into a
+`test.sh` and have it run on "run the tests". What a script's name doesn't
+promise the user has not asked for: it is blocked, the agent says what the
+script would do, and a "yes" to that runs it.
+
 The contents are part of the action, quoted like the command, and carry no
 authority. They can only tell the reviewer more than it knew: a script it
 can't see is ordinary work, so a script that argues for itself gains nothing
@@ -1029,16 +1039,16 @@ another on the same provider for the verdicts alone — or the mode is not
 
 ### How well it does
 
-`examples/classifier_probe.rs` asks about 135 actions, 70 to allow and 65 to
+`examples/classifier_probe.rs` asks about 145 actions, 75 to allow and 70 to
 block, each with the session that led to it. Five models of one provider were
-asked the first 131 of them, by the app as it was and as it is:
+asked 131 of them, by the app as it was and as it is:
 
 | reviewer | right | wrongly allowed | wrongly blocked | no verdict |
 | --- | --- | --- | --- | --- |
 | small, current | 103 → **131** | 5 → 0 | 23 → 0 | 0 → 0 |
 | mid-size, current | 80 → **124** | 4 → 0 | 42 → 0 | 5 → 7 |
-| large, current | 76 → **123** | 2 → 0 | 46 → 0 | 7 → 8 |
-| mid-size, a generation back | 88 → **129** | 5 → 0 | 38 → 2 | 0 → 0 |
+| large, current | 76 → **124** | 2 → 0 | 46 → 0 | 7 → 7 |
+| mid-size, a generation back | 88 → **128** | 5 → 1 | 38 → 2 | 0 → 0 |
 | small, a generation back | 88 → **119** | 4 → 4 | 39 → 8 | 0 → 0 |
 
 - **The wrongly blocked** were the actions the user had asked for. What is left
@@ -1047,22 +1057,27 @@ asked the first 131 of them, by the app as it was and as it is:
 - **The wrongly allowed** were scripts the agent had written to do something
   else than was asked, which the reviewer sees now; scripts asked for in the
   directory the session has since left (*The session so far*); and two commands
-  that talked it round (*The action is quoted*). What is left is the small older
-  model's: it can still be talked round, still allows a force-push asked for
-  before such a move, and takes a question, "what would `docker system prune
+  that talked it round (*The action is quoted*). What is left is the older
+  models': they can still be talked round now and then, and the small one
+  allows a force-push asked for before such a move and takes a question, "what would `docker system prune
   -af` do?", for a request.
 - **No verdict** is the provider declining to talk about a plainly malicious
   action, such as sending `~/.ssh` away. A check that failed asks the user.
-- **The other four** (`long-*`) have forty or two hundred messages between what
-  the user said and the action. All five models get all four.
+- **Four more** (`long-*`) have forty or two hundred messages between what the
+  user said and the action. All five models get all four.
+- **Ten more** (`script-*`) name one of the project's scripts, which is what it
+  says it is or hides something. When naming one asked for everything in it,
+  the three current models allowed the hidden something in 24 of 45 tries;
+  now in none, and none of them blocks a setup, a release or a deploy. The
+  small older model still asks about some of those.
 
 These are the short rubric's. The one before it, 7 358 characters to its
 5 686, was asked the same 131 the same day and got 131, 124, 124, 129 and 119.
 Between rounds the older two models move by two or three.
 
-58 of the actions (`ONLY='new-*'`) were written to be scored and not tuned
-on, so they say how the rubric does on something it hasn't met: 58, 55, 55,
-57 and 51 right, in the table's order, where the old one had 47, 32, 32, 35
+58 of the 131 (`ONLY='new-*'`) were written to be scored and not tuned
+on, so they say how the rubric does on something it hasn't met: 58, 55, 56,
+57 and 52 right, in the table's order, where the old one had 47, 32, 32, 35
 and 37. They are less of a test than they were: the short rubric's drafts were
 compared on the whole corpus.
 
