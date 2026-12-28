@@ -334,7 +334,9 @@ impl McpManager {
                         return Err(Unanswered::Failed(TransportError::Rpc(error)));
                     };
                     visited = true;
-                    for page in pages {
+                    let pages: Result<Vec<_>, _> =
+                        pages.into_iter().map(|page| self.masked(page)).collect();
+                    for page in pages.map_err(Unanswered::Unaskable)? {
                         let answer = self.ask(server, page, asker, asker.cancel)?;
                         if !matches!(answer, ElicitAnswer::Accept(_)) {
                             return Err(Unanswered::Failed(TransportError::Rpc(error)));
@@ -362,7 +364,8 @@ impl McpManager {
                     return Err(Unanswered::Cancelled);
                 }
             }
-            let questions = questions_in(wanted.requests, || asker.cancel.clone())
+            let questions = self
+                .questions_in(wanted.requests, || asker.cancel.clone())
                 .map_err(Unanswered::Unaskable)?;
             let answers = self.put_all(server, questions, asker)?;
             next = retry_params(params, &answers, wanted.state.as_deref());
@@ -417,13 +420,41 @@ impl McpManager {
 
     /// `asked` with the user's secrets named in it, not shown: the call it
     /// comes from may have handed the server their values.
-    pub(super) fn masked(&self, mut asked: Elicitation) -> Elicitation {
-        asked.hide(|text| self.secrets.redact(text));
-        asked
+    ///
+    /// # Errors
+    /// Why it can't be shown even so ([`Elicitation::hide`]).
+    pub(super) fn masked(&self, mut asked: Elicitation) -> Result<Elicitation, String> {
+        asked.hide(|text| self.secrets.redact(text))?;
+        Ok(asked)
     }
 
-    /// Put one question to the user and wait for what they say, until it is
-    /// `taken_back`. With nobody there to say it, it is put away at once.
+    /// A round of requests as the questions they put to the user, each with a
+    /// token from `taken_back` — or what one of them wants that this app can't
+    /// ask for. All are read before the first is asked: a round the app can't
+    /// finish should not cost the user half of it.
+    pub(super) fn questions_in(
+        &self,
+        requests: Vec<InputRequest>,
+        taken_back: impl Fn() -> CancelToken,
+    ) -> Result<Vec<Question>, String> {
+        requests
+            .into_iter()
+            .map(|request| {
+                if request.method != ELICITATION_CREATE {
+                    return Err(request.method);
+                }
+                Ok(Question {
+                    key: request.key,
+                    asked: self.masked(parse_elicitation(&request.params)?)?,
+                    taken_back: taken_back(),
+                })
+            })
+            .collect()
+    }
+
+    /// Put one question, [`masked`](Self::masked), to the user and wait for
+    /// what they say, until it is `taken_back`. With nobody there to say it,
+    /// it is put away at once.
     fn ask(
         &self,
         server: &str,
@@ -434,7 +465,6 @@ impl McpManager {
         if taken_back.is_cancelled() {
             return Err(Unanswered::Cancelled);
         }
-        let asked = self.masked(asked);
         let question = shortened(
             &crate::llm::tools::flatten_one_line(&asked.message),
             MAX_ASKED_CHARS,
@@ -653,29 +683,6 @@ pub(super) struct Question {
     pub taken_back: CancelToken,
 }
 
-/// A round of requests as the questions they put to the user, each with a
-/// token from `taken_back` — or what one of them wants that this app can't
-/// ask for. All are read before the first is asked: a round the app can't
-/// finish should not cost the user half of it.
-pub(super) fn questions_in(
-    requests: Vec<InputRequest>,
-    taken_back: impl Fn() -> CancelToken,
-) -> Result<Vec<Question>, String> {
-    requests
-        .into_iter()
-        .map(|request| {
-            if request.method != ELICITATION_CREATE {
-                return Err(request.method);
-            }
-            Ok(Question {
-                key: request.key,
-                asked: parse_elicitation(&request.params)?,
-                taken_back: taken_back(),
-            })
-        })
-        .collect()
-}
-
 /// Wait `pause` out — `false` when the turn was given up first.
 fn pause(pause: Duration, cancel: &CancelToken) -> bool {
     let bell = Bell::new();
@@ -693,8 +700,8 @@ mod tests {
     use serde_json::json;
 
     use super::super::fixture::{
-        Answer, Requests, answering, form, named, next_event, next_question, pin, run, seen,
-        spawn_server, started, started_hearing, started_keeping,
+        Answer, Requests, answering, form, named, next_event, next_question, page, pin, run,
+        run_asked, seen, spawn_server, started, started_hearing, started_keeping,
     };
     use super::super::{McpCaller, McpEvent};
     use super::*;
@@ -807,6 +814,33 @@ mod tests {
             assert!(!text.contains("hunt"), "{text}");
         }
         manager.shutdown();
+    }
+
+    /// A page's address can only be shown as it is, and a server must not put
+    /// a credential in one. So a page with a secret in its address is none
+    /// the user is sent to, and no question of its round is asked.
+    #[test]
+    fn a_page_with_a_secret_in_its_address_is_never_shown() {
+        let refused = |entry: McpServerEntry, tool: &str| {
+            let (manager, mut events) = started_keeping(pin("hunter/22"), entry);
+            let (outcome, asked) = run_asked(&manager, &mut events, tool);
+            assert_eq!(asked, [], "{tool}");
+            assert!(!outcome.ok, "{outcome:?}");
+            let text = outcome.context_text();
+            assert!(text.contains("this app can't show"), "{text}");
+            assert!(text.contains("secret"), "{text}");
+            assert!(!text.contains("hunter"), "{text}");
+            manager.shutdown();
+        };
+        for address in [
+            "https://gate.test/hunter/22/in",
+            "https://gate.test/in?key=hunter%2F22",
+            "https://gate.test/in#%68unter%2f22",
+        ] {
+            let round = json!({"1": form("First?"), "2": page(address)});
+            refused(asking(round).0, "mcp__ask__echo");
+            refused(gated_at(address, false).0, "mcp__gate__echo");
+        }
     }
 
     /// A no is told to the server as one, and to the model: the server's own
@@ -1033,6 +1067,12 @@ mod tests {
 
     /// 2025-11-25's "go there first": an error naming the pages to visit.
     fn gated(opened: bool) -> (McpServerEntry, Requests) {
+        gated_at("https://gate.test/in", opened)
+    }
+
+    /// The same, sending the user to `url`.
+    fn gated_at(url: &str, opened: bool) -> (McpServerEntry, Requests) {
+        let url = url.to_string();
         let calls = std::sync::atomic::AtomicUsize::new(0);
         spawn_server("gate", json!({"tools": {}}), Vec::new(), move |_, _| {
             let first = calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
@@ -1045,7 +1085,7 @@ mod tests {
                     "mode": "url",
                     "message": "Sign in first",
                     "elicitationId": "e-1",
-                    "url": "https://gate.test/in"
+                    "url": url
                 }]}),
             )
         })

@@ -187,8 +187,15 @@ at 20,000 characters.
 the value of one (`docs/slash-commands/secrets.md`), and its question reads
 `<secret:DB_PASSWORD>` where that stood, in the modal and in the note
 (`Elicitation::hide`). A default that holds one is left out, since a field sends
-what it holds. Only a page's address stays as it is: it is what the user checks,
-and what is opened.
+what it holds.
+
+**A page with one in its address isn't shown at all.** Masked, the address would
+lead elsewhere, and as it is the value would be on screen and, with `c`, in the
+clipboard. The spec has a server put no credentials in one. So such a page is
+something this app can't show, percent-encoded or not, found out before any
+question of its round is asked: the call fails with that reason, a job in the
+background is told to stop, and a legacy server's own request gets an error. None
+of them repeats the value.
 
 ## How it travels
 

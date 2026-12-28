@@ -25,7 +25,7 @@ use crate::wake::{Bell, Wakes};
 
 use super::super::transport::TransportError;
 use super::super::waiting::{Budget, Clock};
-use super::requests::{Route, Said, questions_in};
+use super::requests::{Route, Said};
 use super::task_tools::{TASK_KILL_TOOL, TASK_OUTPUT_TOOL};
 use super::{Asker, McpCaller, McpEvent, McpManager, ServerState, Unanswered, call_result};
 
@@ -970,7 +970,7 @@ impl<'a> Questions<'a> {
         if self.put.len() + new.len() > MAX_QUESTIONS {
             return Err(format!("more than {MAX_QUESTIONS} questions"));
         }
-        let questions = questions_in(new, CancelToken::new)?;
+        let questions = self.manager.questions_in(new, CancelToken::new)?;
         for question in &questions {
             self.put.insert(question.key.clone());
             let open = (question.key.clone(), question.taken_back.clone());
@@ -1062,8 +1062,8 @@ mod tests {
     use super::super::fixture::{
         Answer, JOB_CALL, Requests, board, completed, form, handed_over, handing, handing_once,
         job_call, job_state, keeping, keeping_with, named, next_end, next_event, next_question,
-        next_start, pin, run, run_in_turn, seen, started, started_hearing, started_keeping, until,
-        working,
+        next_start, page, pin, run, run_asked, run_in_turn, seen, started, started_hearing,
+        started_keeping, until, working,
     };
     use super::super::tests::{http_entry, manager_with, wait_connected};
     use super::super::{McpCaller, McpEvent, McpSources};
@@ -2255,6 +2255,22 @@ mod tests {
     }
 
     // ===== what a task asks =====
+
+    /// The user can't be sent to such a page, and a task that waits for them
+    /// to have been there would never end.
+    #[test]
+    fn a_task_that_asks_for_a_page_with_a_secret_in_its_address_is_given_up() {
+        let (entry, requests) = asking(json!({"in": page("https://jobs.test/in?key=hunter22")}));
+        let (manager, mut events) = started_keeping(pin("hunter22"), entry);
+        let (outcome, asked) = run_asked(&manager, &mut events, JOB_CALL);
+        assert_eq!(asked, []);
+        assert!(!outcome.ok, "{outcome:?}");
+        let text = outcome.context_text();
+        assert!(text.contains("this app can't show"), "{text}");
+        assert!(!text.contains("hunter22"), "{text}");
+        until(|| !seen(&requests, "tasks/cancel").is_empty());
+        manager.shutdown();
+    }
 
     /// A task that wants `requests` until it is told something, and is then
     /// done with what it was told.

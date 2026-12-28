@@ -24,15 +24,25 @@ pub struct Elicitation {
 }
 
 impl Elicitation {
-    /// Put what the user reads of it through `hide`. What the server gets
-    /// back stays as it said it, so a value it suggests that `hide` would
-    /// change is not suggested any more.
-    pub fn hide(&mut self, hide: impl Fn(&str) -> String) {
-        self.message = hide(&self.message);
-        let ElicitAsk::Form(fields) = &mut self.ask else {
-            return;
-        };
+    /// Put what the user reads of it through `hide`, which masks their
+    /// secrets. What the server gets back stays as it said it, so a value it
+    /// suggests that `hide` would change is not suggested any more.
+    ///
+    /// # Errors
+    /// Why it can't be shown at all: it is a page with a secret in its
+    /// address, which leads there only as it is.
+    pub fn hide(&mut self, hide: impl Fn(&str) -> String) -> Result<(), String> {
         let stays = |text: &str| hide(text) == text;
+        self.message = hide(&self.message);
+        let fields = match &mut self.ask {
+            ElicitAsk::Form(fields) => fields,
+            ElicitAsk::Url(page) if stays(&page.url) && stays(&percent_decoded(&page.url)) => {
+                return Ok(());
+            }
+            ElicitAsk::Url(_) => {
+                return Err("the address of the page has a stored secret in it".to_string());
+            }
+        };
         for field in fields {
             field.title = hide(&field.title);
             if let Some(description) = &mut field.description {
@@ -51,7 +61,26 @@ impl Elicitation {
                 }
             }
         }
+        Ok(())
     }
+}
+
+/// `address` with what is percent-encoded in it written out, as the server it
+/// leads to reads it.
+fn percent_decoded(address: &str) -> String {
+    let hex = |byte: &u8| char::from(*byte).to_digit(16);
+    let mut rest = address.as_bytes();
+    let mut decoded = Vec::with_capacity(rest.len());
+    while let [first, after @ ..] = rest {
+        let encoded = match after {
+            [high, low, ..] if *first == b'%' => hex(high).zip(hex(low)),
+            _ => None,
+        };
+        let byte = encoded.and_then(|(high, low)| u8::try_from(high * 16 + low).ok());
+        decoded.push(byte.unwrap_or(*first));
+        rest = &after[if byte.is_some() { 2 } else { 0 }..];
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
 }
 
 /// How it wants to be answered.
@@ -1160,7 +1189,8 @@ mod tests {
             }}
         }))
         .expect("a form");
-        asked.hide(|text| text.replace("hunter22", "***").replace("4821", "***"));
+        let shown = asked.hide(|text| text.replace("hunter22", "***").replace("4821", "***"));
+        assert_eq!(shown, Ok(()));
         assert_eq!(asked.message, "Is it ***?");
         let ElicitAsk::Form(fields) = asked.ask else {
             panic!("a form");
@@ -1239,6 +1269,25 @@ mod tests {
             "http://[::1]/",
         ] {
             assert_eq!(page(own).caution, None, "{own}");
+        }
+    }
+
+    /// Masked, it would lead elsewhere. The server at its end reads what is
+    /// percent-encoded as what it stands for.
+    #[test]
+    fn a_page_with_something_hidden_in_its_address_cant_be_shown() {
+        let hide = |text: &str| text.replace("pa/s é", "***");
+        for (address, shown) in [
+            ("https://docs.example/in?state=1", true),
+            ("https://docs.example/in?state=100%&x=%zz%4", true),
+            ("https://docs.example/in?key=pa/s é", false),
+            ("https://docs.example/pa%2Fs%20%C3%A9/in", false),
+            ("https://docs.example/in#%70a/s%20%c3%a9", false),
+        ] {
+            let params = json!({"mode": "url", "message": "Is it pa/s é?", "url": address});
+            let mut asked = parse_elicitation(&params).expect("a page");
+            assert_eq!(asked.hide(hide).is_ok(), shown, "{address}");
+            assert_eq!(asked.message, "Is it ***?");
         }
     }
 

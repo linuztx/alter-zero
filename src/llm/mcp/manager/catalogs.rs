@@ -392,9 +392,8 @@ impl ServerEar for Ear {
             let why = format!("{MAX_OPEN} questions are waiting for the user already");
             return reply.give(Err(unaskable(&why)));
         }
-        match parse_elicitation(&asked.params) {
+        match parse_elicitation(&asked.params).and_then(|asked| manager.masked(asked)) {
             Ok(elicitation) => {
-                let elicitation = manager.masked(elicitation);
                 let question = McpQuestion::from_server(&self.server, elicitation, reply);
                 questions.push(Open {
                     id: asked.id,
@@ -455,7 +454,7 @@ mod tests {
 
     use super::super::DEFAULT_STARTUP_TIMEOUT;
     use super::super::fixture::{
-        Answer, next_event, next_question, pin, run, seen, spawn_asking_server, spawn_server,
+        Answer, next_event, next_question, page, pin, run, seen, spawn_asking_server, spawn_server,
         started, started_hearing, started_keeping, until,
     };
     use super::super::tests::{http_entry, manager_with};
@@ -1091,6 +1090,18 @@ done"#;
         let why = answer["error"]["message"].as_str().unwrap_or_default();
         assert!(why.contains("hologram"), "{why}");
         assert!(events.try_recv().is_err());
+        // Nor is a page with one of the user's secrets in its address.
+        let keeping = manager.with_secrets(pin("hunter22"));
+        let (reply, answers) = ServerReply::overheard();
+        let to = page("https://old.test/in?key=hunter22");
+        keeping
+            .ear("old", 1)
+            .asked(asked(to["params"].clone()), None, reply);
+        let answer = answers.try_recv().expect("an answer at once");
+        let why = answer["error"]["message"].as_str().unwrap_or_default();
+        assert!(why.contains("secret") && !why.contains("hunter22"), "{why}");
+        assert!(events.try_recv().is_err());
+        let manager = keeping;
         // What it hears of it doesn't repeat all it said.
         let (reply, answers) = ServerReply::overheard();
         let odd = json!({"mode": "hologram".repeat(1000), "message": "Look"});

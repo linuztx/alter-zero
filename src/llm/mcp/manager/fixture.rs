@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 use crate::background::BackgroundRegistry;
-use crate::mcp::{ElicitAnswer, McpServerEntry};
+use crate::mcp::{ElicitAnswer, Elicitation, McpServerEntry};
 use crate::secrets::{SecretDraft, SecretRegistry, SecretStore, SecretValue};
 use crate::stream::CancelToken;
 
@@ -457,6 +457,39 @@ pub(super) fn answering(
                 question.asked.message
             })
             .collect()
+    })
+}
+
+/// Call `tool`, putting away whatever is asked meanwhile: how it went, and
+/// what was asked.
+pub(super) fn run_asked(
+    manager: &McpManager,
+    events: &mut UnboundedReceiver<McpEvent>,
+    tool: &str,
+) -> (ToolOutcome, Vec<Elicitation>) {
+    let mut asked = Vec::new();
+    let outcome = std::thread::scope(|scope| {
+        let calling = scope.spawn(|| run(manager, tool, &CancelToken::new()));
+        while !calling.is_finished() {
+            match events.try_recv() {
+                Ok(McpEvent::Question(question)) => {
+                    question.answer(ElicitAnswer::Cancel);
+                    asked.push(question.asked.clone());
+                }
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+        calling.join().expect("the call returned")
+    });
+    (outcome, asked)
+}
+
+/// A page to visit, as a server asks for it.
+pub(super) fn page(url: &str) -> Value {
+    json!({
+        "method": "elicitation/create",
+        "params": {"mode": "url", "message": "Sign in", "elicitationId": "e-1", "url": url}
     })
 }
 
