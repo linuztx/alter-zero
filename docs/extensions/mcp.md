@@ -538,7 +538,10 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
     kept for good. A request given up on — Esc, its deadline — is
     **cancelled on the server** with `notifications/cancelled` naming it
     (a MUST on stdio, where there is no stream to close; never for
-    `initialize`), and a turn already cancelled sends nothing at all. A
+    `initialize`). One that still waits behind what a server that stopped
+    reading hasn't taken is never written, nor is word of it: read later, a
+    call nobody waits for would be run all the same (`stdio::Departure`).
+    A turn already cancelled sends nothing at all. A
     legacy server's own request is answered on stdin, as over HTTP; a modern
     client MUST NOT write responses, and doesn't. Stopping a server follows
     the spec: close stdin and allow time to exit on its own. Unix then

@@ -251,6 +251,76 @@ fn a_server_that_stops_reading_cannot_wedge_a_call() {
     );
 }
 
+/// A call that waits behind one the server hasn't read yet, and is given up
+/// on there, never goes out: the server would run it once it reads on.
+#[cfg(unix)]
+#[test]
+fn a_call_given_up_on_before_it_went_out_never_does() {
+    let (dir, seen) = fixture_file("seen");
+    let go = dir.path().join("go");
+    let t = stdio_script(&format!(
+        "while [ ! -e '{}' ]; do sleep 0.02; done; cat > '{}'",
+        go.display(),
+        seen.display()
+    ));
+    let call = |name: &str, blob: usize, wait: u64, cancel: &CancelToken| {
+        let arguments = json!({"blob": "x".repeat(blob)});
+        t.request(
+            "tools/call",
+            json!({"name": name, "arguments": arguments}),
+            Duration::from_millis(wait),
+            cancel,
+        )
+    };
+    // More than a pipe holds: it is begun, and the rest waits behind it.
+    let never = CancelToken::new();
+    assert_eq!(
+        call("begun", 512 * 1024, 200, &never),
+        Err(TransportError::Timeout)
+    );
+    assert_eq!(call("late", 0, 50, &never), Err(TransportError::Timeout));
+    let esc = CancelToken::new();
+    let escaped = std::thread::scope(|scope| {
+        let calling = scope.spawn(|| call("escaped", 0, 5_000, &esc));
+        std::thread::sleep(Duration::from_millis(50));
+        esc.cancel();
+        calling.join().expect("it returned")
+    });
+    assert_eq!(escaped, Err(TransportError::Cancelled));
+    t.notify(
+        "notifications/last",
+        json!({}),
+        Duration::from_secs(1),
+        &never,
+    )
+    .expect("queued");
+
+    std::fs::write(&go, "").expect("the server reads on");
+    let text = wait_for_file(&seen, "notifications/last");
+    let sent: Vec<Value> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("a message"))
+        .collect();
+    let said: Vec<(&str, &Value)> = sent
+        .iter()
+        .map(|message| {
+            let of = match message["method"].as_str() {
+                Some("tools/call") => &message["params"]["name"],
+                _ => &message["params"]["requestId"],
+            };
+            (message["method"].as_str().unwrap_or_default(), of)
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("tools/call", &json!("begun")),
+            ("notifications/cancelled", &json!(1)),
+            ("notifications/last", &Value::Null),
+        ]
+    );
+}
+
 /// One line of bytes that aren't UTF-8 (a log line in Latin-1) used to
 /// end the reader thread, and with it the session.
 #[cfg(unix)]

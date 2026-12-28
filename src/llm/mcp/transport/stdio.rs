@@ -67,21 +67,41 @@ struct Message {
     line: Vec<u8>,
     /// An answer's, until it is written.
     _room: Option<Room>,
+    /// A request's, which may be given up on before it goes out.
+    departure: Option<Arc<Departure>>,
+}
+
+impl Message {
+    fn new(message: &Value) -> Self {
+        let mut line = message.to_string();
+        line.push('\n');
+        Self {
+            line: line.into_bytes(),
+            _room: None,
+            departure: None,
+        }
+    }
+}
+
+/// Whether a request that waits its turn goes out. The first to ask has it:
+/// the thread that writes, which then begins its line, or whoever gave up on
+/// it, and then not a byte of it is written.
+#[derive(Default)]
+struct Departure(AtomicBool);
+
+impl Departure {
+    fn take(&self) -> bool {
+        !self.0.swap(true, Ordering::Relaxed)
+    }
 }
 
 impl Line {
     /// Write `message` — `false` when the pipe is gone.
     fn send(&self, message: &Value) -> bool {
-        self.queue(message, None)
+        self.queue(Message::new(message))
     }
 
-    fn queue(&self, message: &Value, room: Option<Room>) -> bool {
-        let mut line = message.to_string();
-        line.push('\n');
-        let message = Message {
-            line: line.into_bytes(),
-            _room: room,
-        };
+    fn queue(&self, message: Message) -> bool {
         lock(&self.writer)
             .as_ref()
             .is_some_and(|writer| writer.send(message).is_ok())
@@ -94,7 +114,10 @@ impl Line {
             message,
             self.legacy.load(Ordering::Relaxed),
             move |answer, room| {
-                line.queue(&answer, Some(room));
+                line.queue(Message {
+                    _room: Some(room),
+                    ..Message::new(&answer)
+                });
             },
         );
     }
@@ -235,8 +258,8 @@ impl StdioTransport {
         }
     }
 
-    fn send(&self, message: &Value) -> Result<(), TransportError> {
-        if self.line.send(message) {
+    fn send(&self, message: Message) -> Result<(), TransportError> {
+        if self.line.queue(message) {
             Ok(())
         } else {
             // The writer thread is gone: the pipe broke, so the child died —
@@ -284,7 +307,12 @@ impl StdioTransport {
             None => params,
         };
         let (id, slot) = self.line.inbox.answers.expect();
-        if let Err(error) = self.send(&request(id, method, params)) {
+        let departure = Arc::new(Departure::default());
+        let message = Message {
+            departure: Some(Arc::clone(&departure)),
+            ..Message::new(&request(id, method, params))
+        };
+        if let Err(error) = self.send(message) {
             self.line.inbox.answers.forget(id);
             return Err(error);
         }
@@ -295,6 +323,11 @@ impl StdioTransport {
             Err(TransportError::Failed(_)) => Err(self.exit_error()),
             Err(given_up) => {
                 self.line.inbox.answers.forget(id);
+                // Still behind what a server that stopped reading hasn't
+                // taken: it hears nothing of it, and won't run it later.
+                if departure.take() {
+                    return Err(given_up);
+                }
                 // On stdio there is no stream to close, so this is the only
                 // way the server learns nobody waits for it any more: a MUST
                 // in 2026-07-28, the cancellation of the revisions before.
@@ -307,7 +340,7 @@ impl StdioTransport {
     }
 
     pub(super) fn notify(&self, method: &str, params: Value) -> Result<(), TransportError> {
-        self.send(&notification(method, params))
+        self.send(Message::new(&notification(method, params)))
     }
 }
 
@@ -337,6 +370,9 @@ fn write_messages(mut stdin: impl Write + Send + 'static) -> mpsc::Sender<Messag
     let (writer, queue) = mpsc::channel::<Message>();
     std::thread::spawn(move || {
         for message in queue {
+            if message.departure.is_some_and(|departure| !departure.take()) {
+                continue;
+            }
             if stdin
                 .write_all(&message.line)
                 .and_then(|()| stdin.flush())
