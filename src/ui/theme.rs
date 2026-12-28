@@ -1095,7 +1095,7 @@ pub(super) const CLASSIFIER_VIEW_NOTE_OFF: &str =
 /// — three rows of an 80-column terminal, enough to read what a section is
 /// about. The overflowing line is cut and closed with `…`; the section's
 /// remaining lines fold into the counted row under it. Shown whole, the
-/// rubric would push the live block the page exists for sixty rows down
+/// rubric would push the live block the page exists for a hundred rows down
 /// (`docs/tools/permissions.md`).
 pub(super) const CLASSIFIER_PROMPT_PEEK_COLS: usize = 240;
 
@@ -4464,19 +4464,18 @@ pub(super) fn permission_notice_color() -> Color {
     tool_dim_color()
 }
 
-/// The row that takes the standing notice's place when the prompt stands in
-/// for a verdict auto mode's classifier failed to reach
-/// (`permission::check_failure_notice`) — the caution amber: nothing is
-/// wrong with the call, but something is with the check that should have
-/// answered for it.
-pub(super) fn permission_check_failure_color() -> Color {
+/// The row that takes the standing notice's place when auto mode's classifier
+/// left the call to the user (`permission::why_asked_notice`) — the caution
+/// amber: the check that should have answered for the call couldn't, or keeps
+/// saying no.
+pub(super) fn permission_why_asked_color() -> Color {
     ask_warning_color()
 }
 
 /// The most rows that notice wraps to. A provider's own message is cut to a
 /// few hundred characters where it is read; a transport's is not, and an
 /// unbounded one would push the question and its options off the page.
-pub(super) const PERMISSION_CHECK_FAILURE_MAX_ROWS: usize = 6;
+pub(super) const PERMISSION_WHY_ASKED_MAX_ROWS: usize = 6;
 
 /// The `❯ ` on the highlighted option row (the unselected rows indent by its
 /// width so the list stays aligned).
@@ -4604,6 +4603,10 @@ pub(super) const ASK_OTHER_LABEL: &str = "Type something.";
 
 /// A multi-select question's own confirm row (unnumbered, per the reference).
 pub(super) const ASK_CONFIRM_LABEL: &str = "Submit";
+
+/// What the hint says while the highlighted option isn't whole on the screen,
+/// and so can't be picked (`docs/tools/ask.md`).
+pub(super) const ASK_UNREAD_HINT: &str = "Make the terminal larger to read this choice";
 
 /// The row that resolves the whole call as "let's talk instead".
 pub(super) const ASK_CHAT_LABEL: &str = "Chat about this";

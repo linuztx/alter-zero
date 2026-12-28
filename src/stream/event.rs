@@ -232,6 +232,12 @@ pub struct ToolRun {
     pub duration_ms: Option<u64>,
     /// Why it failed — `None` for a call that succeeded.
     pub error_kind: Option<ToolErrorKind>,
+    /// Whether the **user** made the call, by the `/name` of a skill of their
+    /// own (`docs/input/slash-skills.md`): what it loaded is then something
+    /// they asked for, which auto mode's reviewer goes by
+    /// (`docs/tools/permissions.md`). The app says so of a call it made; no
+    /// id, name or text of one does.
+    pub started_by_user: bool,
 }
 
 impl ToolRun {
@@ -243,6 +249,7 @@ impl ToolRun {
             exit_code: None,
             duration_ms: None,
             error_kind: Some(kind),
+            started_by_user: false,
         }
     }
 

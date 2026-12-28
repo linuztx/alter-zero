@@ -149,6 +149,34 @@ fn digits_jump_activate_the_numbered_rows() {
 }
 
 #[test]
+fn a_choice_the_screen_does_not_show_whole_is_not_taken() {
+    // Picking one says all of it (docs/tools/ask.md).
+    let mut app = App::new();
+    app.open_ask(request("ask_0", vec![coffee_question()]));
+    app.set_ask_unread([0, 1].into());
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    // A digit goes to the row, where it can be read.
+    assert_eq!(app.on_key(key(KeyCode::Char('2'))), Action::None);
+    let prompt = app.ask().expect("still open");
+    assert_eq!(prompt.row, 1);
+    assert!(!prompt.answers[0].answered());
+    app.set_ask_unread([0].into());
+    assert!(matches!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::ResolveAsk { .. }
+    ));
+
+    // What was picked while it could be read can be put back.
+    app.open_ask(request("ask_1", vec![topics_question()]));
+    app.on_key(key(KeyCode::Enter));
+    app.set_ask_unread([0, 1].into());
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Enter));
+    let prompt = app.ask().expect("still open");
+    assert!(!prompt.answers[0].answered(), "{:?}", prompt.answers[0]);
+}
+
+#[test]
 fn answering_a_question_advances_to_the_next_tab_then_the_submit_page() {
     let mut app = App::new();
     app.open_ask(request("ask_0", vec![coffee_question(), topics_question()]));
@@ -381,7 +409,7 @@ fn an_ask_arriving_while_a_permission_prompt_is_open_queues_behind_it() {
         detail: None,
         agent: None,
         agent_id: None,
-        check_failure: None,
+        why_asked: None,
     });
     app.open_ask(request("ask_0", vec![coffee_question()]));
     assert!(app.permission().is_some(), "the prompt keeps the screen");
@@ -404,7 +432,7 @@ fn a_permission_arriving_while_the_ask_is_open_queues_behind_it() {
         detail: None,
         agent: None,
         agent_id: None,
-        check_failure: None,
+        why_asked: None,
     });
     assert!(app.ask().is_some(), "the modal keeps the screen");
     assert!(app.permission().is_none());
@@ -660,7 +688,7 @@ fn permission(id: &str) -> PermissionRequest {
         detail: None,
         agent: None,
         agent_id: None,
-        check_failure: None,
+        why_asked: None,
     }
 }
 

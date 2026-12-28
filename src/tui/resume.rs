@@ -1293,6 +1293,7 @@ mod tests {
             text: "hello".into(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         });
         let stamp = "2026-12-07T09:05:00.000Z";
         let text = format!(
@@ -1397,6 +1398,7 @@ mod tests {
             text: format!("hello from {id}"),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         });
         let stamp = "2026-12-07T09:05:00.000Z";
         let text = format!(
@@ -1668,6 +1670,7 @@ mod tests {
                         text: format!("reply {n}"),
                         timestamp: String::new(),
                         images: Vec::new(),
+                        queued: false,
                     }),
                     "t",
                 )
@@ -1788,6 +1791,7 @@ mod tests {
             text: "[Image #1] [Image #2]".to_string(),
             timestamp: String::new(),
             images: vec![pasted.clone(), gone.clone()],
+            queued: false,
         })];
         let fork = dir.path().join("image-cache").join("fork");
         own_pictures(&mut items, &fork);

@@ -275,7 +275,7 @@ Each tool is offered to the model as `mcp__<server>__<tool>` and shown to you as
 | Mode | An MCP call |
 | --- | --- |
 | `manual`, `edit` | Asks first |
-| `auto` | Goes to the reviewer, which lets lookups through and refuses calls that destroy data, post or send as you, or spend money |
+| `auto` | Goes to the reviewer, which lets lookups through, and calls that destroy data, post or send as you, or spend money only when you asked for them |
 | `master` | Runs |
 
 **Yes, and don't ask again** on the prompt allows that one tool in the current

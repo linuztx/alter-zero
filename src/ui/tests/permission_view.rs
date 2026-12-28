@@ -3,13 +3,13 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::super::theme::{
-    PERMISSION_CHECK_FAILURE_MAX_ROWS, PERMISSION_OPTION_MAX_ROWS, permission_agent_color,
-    permission_check_failure_color, permission_detail_color, permission_selected_color,
-    permission_title_color,
+    PERMISSION_OPTION_MAX_ROWS, PERMISSION_WHY_ASKED_MAX_ROWS, permission_agent_color,
+    permission_detail_color, permission_selected_color, permission_title_color,
+    permission_why_asked_color,
 };
 use super::super::wrap::cols;
 use super::*;
-use crate::permission::{PermissionKind, PermissionRequest};
+use crate::permission::{PermissionKind, PermissionRequest, WhyAsked};
 use crate::stream::{AgentSpec, ToolCallSummary};
 
 pub(super) fn request(kind: PermissionKind, target: &str, body: &str) -> PermissionRequest {
@@ -21,7 +21,7 @@ pub(super) fn request(kind: PermissionKind, target: &str, body: &str) -> Permiss
         detail: None,
         agent: None,
         agent_id: None,
-        check_failure: None,
+        why_asked: None,
     }
 }
 
@@ -270,7 +270,7 @@ const CHECK_FAILURE: &str =
 
 /// `request`, as it reaches the user after auto mode's classifier failed.
 fn unreviewed(mut request: PermissionRequest) -> PermissionRequest {
-    request.check_failure = Some(CHECK_FAILURE.to_string());
+    request.why_asked = Some(WhyAsked::CheckFailed(CHECK_FAILURE.to_string()));
     request
 }
 
@@ -330,6 +330,26 @@ fn a_command_auto_mode_could_not_review_says_why_in_the_notices_place() {
 }
 
 #[test]
+fn a_command_auto_mode_keeps_blocking_says_so_in_the_notices_place() {
+    let mut blocked = request(PermissionKind::Bash, "sudo apt install nginx", "");
+    for (reason, notice) in [
+        (
+            "installs a system package",
+            "Auto mode's safety check has blocked 3 actions in a row. This one: installs a \
+             system package",
+        ),
+        (
+            "",
+            "Auto mode's safety check has blocked 3 actions in a row",
+        ),
+    ] {
+        blocked.why_asked = Some(WhyAsked::CheckBlocked(reason.to_string()));
+        let lines = rows(&app_with(blocked.clone()), 60, 40);
+        assert_eq!(notice_text(&lines), notice);
+    }
+}
+
+#[test]
 fn the_failed_check_notice_wears_the_caution_colour() {
     let app = app_with(unreviewed(request(PermissionKind::Bash, "cargo build", "")));
     let lines = permission_lines(&app, 60, 40);
@@ -342,10 +362,7 @@ fn the_failed_check_notice_wears_the_caution_colour() {
         .collect();
     assert!(notice.len() >= 2, "every wrapped row is found");
     for row in notice {
-        assert_eq!(
-            row.spans[1].style.fg,
-            Some(permission_check_failure_color())
-        );
+        assert_eq!(row.spans[1].style.fg, Some(permission_why_asked_color()));
     }
 }
 
@@ -380,7 +397,9 @@ fn every_kind_of_reviewed_request_says_why_it_was_not() {
 fn a_pathological_failure_caps_its_rows_instead_of_eating_the_page() {
     // A transport's message has no length of its own to stop at.
     let mut req = request(PermissionKind::Bash, "cargo build", "");
-    req.check_failure = Some("request failed: ".to_string() + &"x ".repeat(2_000));
+    req.why_asked = Some(WhyAsked::CheckFailed(
+        "request failed: ".to_string() + &"x ".repeat(2_000),
+    ));
     let lines = rows(&app_with(req), 60, 40);
     let first = lines
         .iter()
@@ -392,7 +411,7 @@ fn a_pathological_failure_caps_its_rows_instead_of_eating_the_page() {
         .expect("the question");
     assert_eq!(
         question - 1 - first,
-        PERMISSION_CHECK_FAILURE_MAX_ROWS,
+        PERMISSION_WHY_ASKED_MAX_ROWS,
         "{lines:?}"
     );
     assert!(lines[question - 2].ends_with('…'), "the cut is visible");
@@ -1773,7 +1792,7 @@ fn a_session_prompts_description_row_is_dim() {
                     detail: None,
                     agent: None,
                     agent_id: None,
-                    check_failure: None,
+                    why_asked: None,
                 }
             })
             .permission()

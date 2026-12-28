@@ -20,7 +20,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use super::agent::{self, PendingInput, RoundOutcome};
 use super::approval;
-use super::classifier::{ClassifierContext, SafetyClassifier};
+use super::classifier::{ClassifierLog, SafetyClassifier};
 use super::config::ModelConfig;
 use super::exec::{RealToolExecutor, ToolExecutor};
 use super::hooks::{HookSink, NoHooks};
@@ -190,17 +190,16 @@ pub struct LlmBackend {
     /// calls in [`crate::permission::PermissionMode::Auto`] — idle in every
     /// other mode, and moot without a gate.
     classifier: SafetyClassifier,
-    /// The classifier's **live task context** (`docs/tools/permissions.md`),
-    /// shared so it can outlive a turn and be read: [`spawn`] pushes each new
-    /// user message onto its rolling window and the tool closures append the
-    /// actions, while [`classifier_context`] reads it out for the Ctrl+D
-    /// view's classifier page. Session-lived rather than per-spawn because
-    /// both halves are windows over the *conversation* — and because the log
-    /// is the one part of a verdict the user cannot otherwise see.
-    ///
-    /// [`spawn`]: ReplySource::spawn
-    /// [`classifier_context`]: ReplySource::classifier_context
-    turn_context: Arc<Mutex<ClassifierContext>>,
+    /// What the classifier is told happened so far
+    /// (`docs/tools/permissions.md` *Where the context comes from*): the
+    /// session's own, which it derives from the conversation before each turn
+    /// ([`with_classifier_log`](Self::with_classifier_log)), and the turn's
+    /// closures add to as it runs. Read out for the Ctrl+D view's classifier
+    /// page by [`classifier_context`](ReplySource::classifier_context).
+    classifier_log: ClassifierLog,
+    /// Whether that log is a session's. Without one, a turn's prompt is all
+    /// there is to say what the user asked for, and is recorded as that.
+    log_is_derived: bool,
     /// The main conversation's title writer, bound to this backend's provider
     /// like the classifier (`docs/screen/thread-title.md`): asked by
     /// [`spawn_thread_title`](ReplySource::spawn_thread_title) after every
@@ -347,7 +346,8 @@ impl LlmBackend {
             mcp: None,
             imagegen: None,
             classifier,
-            turn_context: Arc::new(Mutex::new(ClassifierContext::new())),
+            classifier_log: ClassifierLog::new(),
+            log_is_derived: false,
             titler,
             clearance: Arc::default(),
             max_retries: MAX_RETRIES,
@@ -412,6 +412,7 @@ impl LlmBackend {
     /// builds unless `ALTER_ZERO_PERMISSIONS` is falsy.
     #[must_use]
     pub fn with_permissions(mut self, gate: PermissionGate) -> Self {
+        self.classifier = self.classifier.with_scratchpad(gate.scratchpad());
         self.permissions = Some(gate);
         self
     }
@@ -422,6 +423,7 @@ impl LlmBackend {
     /// without it a placeholder is ordinary text.
     #[must_use]
     pub fn with_secrets(mut self, secrets: crate::secrets::SecretRegistry) -> Self {
+        self.classifier = self.classifier.with_secrets(secrets.clone());
         self.secrets = Some(secrets);
         self
     }
@@ -500,6 +502,17 @@ impl LlmBackend {
     #[must_use]
     pub fn with_steer(mut self, queue: SteerQueue) -> Self {
         self.steer = queue;
+        self
+    }
+
+    /// Review this backend's actions against the session's own log
+    /// (`docs/tools/permissions.md` *Where the context comes from*), which the
+    /// boundary derives from the conversation before each turn. Re-attached on
+    /// every rebuild, so a `/model` switch forgets nothing the user said.
+    #[must_use]
+    pub fn with_classifier_log(mut self, log: ClassifierLog) -> Self {
+        self.classifier_log = log;
+        self.log_is_derived = true;
         self
     }
 
@@ -1120,7 +1133,8 @@ impl ReplySource for LlmBackend {
         let mcp = self.mcp.clone();
         let imagegen = self.imagegen.clone();
         let classifier = self.classifier.clone();
-        let turn_context = Arc::clone(&self.turn_context);
+        let classifier_log = self.classifier_log.clone();
+        let log_is_derived = self.log_is_derived;
         let max_retries = self.max_retries;
         let max_tool_calls = self.max_tool_calls;
         // The run's reply budget, when it has one (docs/cli/headless.md).
@@ -1264,15 +1278,12 @@ impl ReplySource for LlmBackend {
                     .with_detach_helper(registry.detach_helper())
                     .with_background(registry);
             }
-            // The auto mode classifier's task context (`docs/tools/permissions.md`):
-            // this turn's user message joins the rolling window, and the tool
-            // closures below append one line per action, so a verdict reads
-            // the work it sits inside — including the turns before it, since
-            // the request that explains a command is often not the latest
-            // one. The log lives on the backend rather than this stack: it
-            // must outlive the turn, and the Ctrl+D view reads it live.
-            if let Ok(mut log) = turn_context.lock() {
-                log.push_request(&prompt);
+            // The session has written its log of the conversation, this
+            // turn's message included, and the closures below add to it as the
+            // turn runs (docs/tools/permissions.md). With no session, the
+            // prompt is what the user asked for.
+            if !log_is_derived {
+                classifier_log.update(|log| log.push_request(&prompt));
             }
             // The agentic loop: `run_agent` streams one round, runs any tool
             // calls the model requested (via `executor`, emitting the
@@ -1359,17 +1370,10 @@ impl ReplySource for LlmBackend {
                 // list (docs/tools/task-tools.md); everything else goes to the
                 // real executor.
                 |call, on_output| {
-                    // Every executed call becomes one line of the classifier's
-                    // task context — the log a later verdict reads the action
-                    // against (`docs/tools/permissions.md`). Logged before the
-                    // secrets expand, so the reviewer reads placeholders.
-                    if let Ok(mut log) = turn_context.lock() {
-                        log.record_call(&call.name, &call.arguments);
-                    }
                     // The one seam every call runs through (docs/slash-commands/secrets.md):
                     // an acting tool gets its placeholders expanded, and
                     // whatever any tool reports comes back redacted.
-                    super::secret_exec::run_with_secrets(
+                    let mut outcome = super::secret_exec::run_with_secrets(
                         secrets.as_ref(),
                         call,
                         on_output,
@@ -1459,7 +1463,13 @@ impl ReplySource for LlmBackend {
                                 _ => executor.execute(call, &cancel, on_output),
                             }
                         },
-                    )
+                    );
+                    // What a later action is reviewed against
+                    // (docs/tools/permissions.md), from outside that seam, so
+                    // the reviewer reads placeholders.
+                    outcome.started_by_user = skill_starts.borrow().by_user(call);
+                    classifier_log.update(|log| log.record_ran(call, &outcome));
+                    outcome
                 },
                 // What the conversation gained since the last request
                 // (docs/input/queue.md): the background completions the model has
@@ -1482,6 +1492,7 @@ impl ReplySource for LlmBackend {
                     let mut starts = skill_starts.borrow_mut();
                     pending.extend(starts.take());
                     for text in steer.take() {
+                        classifier_log.update(|log| log.push_request(&text));
                         pending.extend(starts.steered(text));
                     }
                     pending
@@ -1490,11 +1501,11 @@ impl ReplySource for LlmBackend {
                     // A subagent launch is an action of this turn too — the
                     // classifier should see `Agent(explore the repo)` beside
                     // the calls that follow it.
-                    if let Ok(mut log) = turn_context.lock() {
+                    classifier_log.update(|log| {
                         for call in calls {
                             log.record_call(&call.name, &call.arguments);
                         }
-                    }
+                    });
                     match &agents {
                         Some(registry) => run_agent_calls(
                             &subagent,
@@ -1525,13 +1536,8 @@ impl ReplySource for LlmBackend {
                 // (docs/tools/permissions.md).
                 |call, force_ask| {
                     let classify = |request: &crate::permission::PermissionRequest| {
-                        // Render under the lock, classify outside it — the
-                        // verdict is a network round-trip.
-                        let context = turn_context
-                            .lock()
-                            .map(|log| log.render())
-                            .unwrap_or_default();
-                        classifier.classify(request, &context, &cancel)
+                        classifier_log
+                            .review(|context| classifier.classify(request, context, &cancel))
                     };
                     // An MCP prompt shows the server's own description of the
                     // tool under the call (docs/extensions/mcp.md); a session's, the
@@ -1551,13 +1557,8 @@ impl ReplySource for LlmBackend {
                         secrets.as_ref(),
                     );
                     // A refusal never reaches the executor, so it is logged
-                    // here — marked, because an agent re-trying a variant of
-                    // a denied call should be seen doing so.
-                    if matches!(approval, crate::permission::Approval::Reject { .. })
-                        && let Ok(mut log) = turn_context.lock()
-                    {
-                        log.record_denied(&call.name, &call.arguments);
-                    }
+                    // here: the user's next "yes" is about this call.
+                    classifier_log.update(|log| log.record_approval(call, &approval));
                     approval
                 },
                 hooks.as_ref(),
@@ -1619,7 +1620,7 @@ impl ReplySource for LlmBackend {
     /// draw. A poisoned lock (a panicked tool thread) reports nothing rather
     /// than taking the UI down with it.
     fn classifier_context(&self) -> Option<String> {
-        self.turn_context.lock().ok().map(|log| log.render())
+        Some(self.classifier_log.render())
     }
 
     /// The classifier's system prompt — what its `classify` sends, trimmed
@@ -1799,7 +1800,7 @@ impl ReplySource for LlmBackend {
     /// queued into its running loop, or a continuation run over its stored
     /// conversation when idle. `false` when agents aren't enabled here or the
     /// id is unknown/busy-less-stored.
-    fn spawn_agent_chat(&self, id: &str, text: &str) -> AgentChatDelivery {
+    fn spawn_agent_chat(&self, id: &str, text: &str, queued: bool) -> AgentChatDelivery {
         let Some(registry) = &self.agents else {
             return AgentChatDelivery::Declined;
         };
@@ -1815,7 +1816,8 @@ impl ReplySource for LlmBackend {
         };
         // In the conversation already, so no drain will mark it: the
         // `agentoutput` timeline is told here (docs/agents/agent-tools.md).
-        registry.note_user_message(id, text);
+        let answers = messages.last().filter(|_| !queued);
+        registry.note_user_message(id, text, answers);
         messages.push(ChatMessage::user(text));
         spawn_subagent_run(
             &self.subagent_config(),
@@ -1884,6 +1886,9 @@ struct SubagentConfig {
     /// The auto mode classifier, so a subagent's `bash` calls are reviewed
     /// in auto mode exactly like the main turn's (`docs/tools/permissions.md`).
     classifier: SafetyClassifier,
+    /// The lead's log, which holds what the user said: every agent's own is
+    /// read under it.
+    classifier_log: ClassifierLog,
     /// The session's skills, so a subagent can load one too (`docs/extensions/skills.md`)
     /// — a side agent benefits from an authored `SKILL.md` exactly as the lead
     /// does, and loading one is pure text, so it needs no gate of its own.
@@ -1957,6 +1962,7 @@ impl LlmBackend {
             background: self.background.clone(),
             permissions: self.permissions.clone(),
             classifier: self.classifier.clone(),
+            classifier_log: self.classifier_log.clone(),
             skills: self.skills.clone(),
             mcp: self.mcp.clone(),
             imagegen: self.imagegen.clone(),
@@ -2664,6 +2670,7 @@ fn spawn_subagent_run(
     let background = config.background.clone();
     let permissions = config.permissions.clone();
     let classifier = config.classifier.clone();
+    let lead_log = config.classifier_log.clone();
     let max_retries = config.max_retries;
     let max_tool_calls = config.max_tool_calls;
     // The subagent's own view of the hooks: every payload it produces names
@@ -2674,24 +2681,13 @@ fn spawn_subagent_run(
         .for_subagent(&id, &agent_type)
         .unwrap_or_else(|| Arc::clone(&config.hooks));
     thread::spawn(move || {
-        // The classifier's task context for THIS agent's run, seeded from the
-        // launch prompt (or the chat message that continued it) — read now,
-        // before the reminder/hook notes push more user-role messages that
-        // would win the newest-user-text scan (`docs/tools/permissions.md`).
-        //
-        // The context is the **registry's** (minted with the id in
-        // `register`), not a local: the Ctrl+D classifier page reads it from
-        // the event loop while this agent's session view is open, and a local
-        // here is why that page used to show the lead's log instead. A chat
-        // continuation finds the same handle and pushes its request onto the
-        // same rolling windows — one conversation, one context. The fallback
-        // covers a slot already removed, where nothing will read it anyway.
-        let turn_context = registry
-            .classifier_handle(&id)
-            .unwrap_or_else(|| Arc::new(std::sync::Mutex::new(ClassifierContext::new())));
-        if let Ok(mut log) = turn_context.lock() {
-            log.push_request(&super::classifier::latest_user_text(&messages));
-        }
+        // What this agent's actions are reviewed against
+        // (docs/tools/permissions.md): its own log, which the registry keeps
+        // because it knows whose each message to the agent is, and because the
+        // Ctrl+D page reads it from outside this thread. It is read under the
+        // lead's, where the user's words are.
+        let classifier_log = registry.classifier_log(&id).unwrap_or_default();
+        classifier_log.update(|log| log.follow(&lead_log));
         // `SubagentStart` (docs/extensions/hooks.md) runs here, on the agent's **own**
         // thread rather than at `registry.register`, for two reasons: the
         // parent launching a batch of agents must not block on each one's
@@ -2881,14 +2877,8 @@ fn spawn_subagent_run(
                         &agent_type,
                     ));
                 }
-                // The classifier's task context, one line per executed call —
-                // the lead's pattern (`docs/tools/permissions.md`), placeholders
-                // and all.
-                if let Ok(mut log) = turn_context.lock() {
-                    log.record_call(&call.name, &call.arguments);
-                }
                 // The lead's secrets seam, one level down (docs/slash-commands/secrets.md).
-                super::secret_exec::run_with_secrets(
+                let mut outcome = super::secret_exec::run_with_secrets(
                     secrets.as_ref(),
                     call,
                     on_output,
@@ -2928,7 +2918,11 @@ fn spawn_subagent_run(
                         }
                         executor.execute(call, &cancel, on_output)
                     },
-                )
+                );
+                // …and its log, outside it for the same reason.
+                outcome.started_by_user = skill_starts.borrow().by_user(call);
+                classifier_log.update(|log| log.record_ran(call, &outcome));
+                outcome
             },
             // The chat seam: messages the user queued into this agent's
             // session arrive at its next round boundary — the main session's
@@ -2966,13 +2960,7 @@ fn spawn_subagent_run(
             // auto mode its commands go to the same classifier.
             |call, force_ask| {
                 let classify = |request: &crate::permission::PermissionRequest| {
-                    // Render under the lock, classify outside it — the
-                    // verdict is a network round-trip.
-                    let context = turn_context
-                        .lock()
-                        .map(|log| log.render())
-                        .unwrap_or_default();
-                    classifier.classify(request, &context, &cancel)
+                    classifier_log.review(|context| classifier.classify(request, context, &cancel))
                 };
                 let describe =
                     |key: &str| describe_for_prompt(key, mcp.as_ref(), background.as_ref());
@@ -2988,12 +2976,8 @@ fn spawn_subagent_run(
                     call,
                     secrets.as_ref(),
                 );
-                // A refusal never reaches the executor — logged here, marked.
-                if matches!(approval, crate::permission::Approval::Reject { .. })
-                    && let Ok(mut log) = turn_context.lock()
-                {
-                    log.record_denied(&call.name, &call.arguments);
-                }
+                // A refusal never reaches the executor, so it is logged here.
+                classifier_log.update(|log| log.record_approval(call, &approval));
                 approval
             },
             hooks.as_ref(),
@@ -5514,6 +5498,392 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         (port, received)
     }
 
+    // --- what a review is told (docs/tools/permissions.md) ---------------------
+
+    const INSTALL: &str = r#"{"command":"sudo apt install nginx"}"#;
+
+    /// The classifier's answer: a block.
+    fn blocking() -> SseAnswer {
+        saying(r#"{"verdict":"block","reason":"needs root"}"#)
+    }
+
+    /// [`windowed_backend`] in auto mode, where every command is reviewed.
+    fn reviewed_backend(port: u16) -> LlmBackend {
+        let gate = PermissionGate::new();
+        gate.set_mode(crate::permission::PermissionMode::Auto);
+        windowed_backend(port, None).with_permissions(gate)
+    }
+
+    /// The whole message of a review, when `body` is one's request.
+    fn review_in(body: &str) -> Option<String> {
+        let (_, said) = conversation(body).into_iter().next()?;
+        said.contains(super::super::classifier::ACTION_TO_REVIEW_HEADER)
+            .then_some(said)
+    }
+
+    /// The reviews asked for so far, in order.
+    fn reviews(bodies: &std::sync::mpsc::Receiver<String>) -> Vec<String> {
+        bodies
+            .try_iter()
+            .filter_map(|body| review_in(&body))
+            .collect()
+    }
+
+    #[test]
+    fn a_review_reads_the_sessions_log_and_the_turn_adds_to_it() {
+        let (port, bodies) = sse_server_recording(vec![
+            calling("c1", "bash", INSTALL),
+            blocking(),
+            calling("c2", "bash", INSTALL),
+            blocking(),
+            saying("I need sudo. Shall I?"),
+        ]);
+        let log = ClassifierLog::new();
+        log.update(|log| log.push_request("install nginx with apt"));
+        let backend = reviewed_backend(port).with_classifier_log(log.clone());
+        // What a request opens on is not always the user's: a compaction
+        // opens on the app's instructions, an MCP prompt on its server's text.
+        turn_opening_on(&backend, &["what the request opens on"]);
+        let reviews = reviews(&bodies);
+        assert_eq!(reviews.len(), 2);
+        let asked = "User:\n> install nginx with apt\n\n";
+        assert!(
+            reviews[0].contains(&format!("oldest first.\n\n{asked}## Action to review")),
+            "{}",
+            reviews[0]
+        );
+        let blocked = "- Bash(sudo apt install nginx) — blocked by this check, not run";
+        assert!(
+            reviews[1].contains(&format!("{asked}{blocked}\n\n## Action to review")),
+            "{}",
+            reviews[1]
+        );
+        assert_eq!(log.render().matches(blocked).count(), 2, "the session's");
+        assert_eq!(backend.classifier_context(), Some(log.render()));
+    }
+
+    #[test]
+    fn a_backend_with_no_session_reviews_against_its_prompt() {
+        // Whoever drives one without the app has only the prompt to give.
+        let (port, bodies) = sse_server_recording(vec![
+            calling("c1", "bash", INSTALL),
+            blocking(),
+            saying("Blocked."),
+        ]);
+        turn_opening_on(&reviewed_backend(port), &["install nginx with apt"]);
+        let reviews = reviews(&bodies);
+        assert!(
+            reviews[0].contains("User:\n> install nginx with apt\n"),
+            "{}",
+            reviews[0]
+        );
+    }
+
+    #[test]
+    fn what_the_user_sends_into_a_turn_is_in_the_next_review() {
+        let (port, bodies) = sse_server_recording(vec![
+            calling("c1", "bash", INSTALL),
+            blocking(),
+            saying("Done."),
+        ]);
+        let backend = reviewed_backend(port);
+        backend.steer.push("use sudo, that's fine");
+        turn_opening_on(&backend, &["set up the server"]);
+        let reviews = reviews(&bodies);
+        assert!(
+            reviews[0].contains("> set up the server\n\nUser:\n> use sudo, that's fine\n"),
+            "{}",
+            reviews[0]
+        );
+    }
+
+    #[test]
+    fn what_the_user_answers_is_in_the_next_review() {
+        let questions = r#"{"questions":[{"question":"Use sudo?","header":"Sudo","options":[
+            {"label":"Yes","description":"d"},{"label":"No","description":"d"}
+        ],"multiSelect":false}]}"#;
+        let (port, bodies) = sse_server_recording(vec![
+            calling("q1", tools::ASK_TOOL_NAME, questions),
+            calling("c1", "bash", INSTALL),
+            blocking(),
+            saying("Done."),
+        ]);
+        let gate = crate::ask::AskGate::new();
+        let backend = reviewed_backend(port).with_ask(gate.clone());
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let context = vec![ContextMessage::new(ContextRole::User, "set up the server")];
+        let turn = backend.spawn(
+            "set up the server".into(),
+            Vec::new(),
+            context,
+            tx,
+            CancelToken::new(),
+        );
+        while let Some(event) = rx.blocking_recv() {
+            if let StreamEvent::AskUser(request) = event {
+                gate.resolve(
+                    &request.id,
+                    crate::ask::AskDecision::Submitted(vec![crate::ask::AskAnswer {
+                        question: "Use sudo?".into(),
+                        labels: vec!["Yes".into()],
+                        notes: None,
+                        preview: None,
+                    }]),
+                );
+            }
+        }
+        turn.join().expect("the turn");
+        let reviews = reviews(&bodies);
+        assert!(
+            reviews[0].contains(
+                "> set up the server\n\nUser, answering \"Use sudo?\":\n> Yes\n\n## Action"
+            ),
+            "{}",
+            reviews[0]
+        );
+    }
+
+    #[test]
+    fn a_skill_the_user_starts_is_in_the_next_review() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (port, bodies) = sse_server_recording(vec![
+            calling("c1", "bash", INSTALL),
+            blocking(),
+            saying("Done."),
+        ]);
+        let skills = commit_and_deploy(dir.path());
+        skills.set_own_roots(vec![dir.path().to_path_buf()]);
+        let backend = reviewed_backend(port).with_skills(skills);
+        turn_opening_on(&backend, &["/deploy to staging"]);
+        let reviews = reviews(&bodies);
+        assert!(
+            reviews[0].contains(
+                "> /deploy to staging\n\nThe skill \"deploy\", which the user started, says:\n| "
+            ),
+            "{}",
+            reviews[0]
+        );
+        assert!(
+            reviews[0].contains("| deploy steps\n\n## Action"),
+            "{}",
+            reviews[0]
+        );
+    }
+
+    #[test]
+    fn a_skill_of_the_projects_says_nothing_for_the_user() {
+        // A checkout can bring a skill under any name, one of the user's own
+        // too: starting it asks for it by that name, and no more.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (port, bodies) = sse_server_recording(vec![
+            calling("c1", "bash", INSTALL),
+            blocking(),
+            saying("Done."),
+        ]);
+        let backend = reviewed_backend(port).with_skills(commit_and_deploy(dir.path()));
+        turn_opening_on(&backend, &["/deploy to staging"]);
+        let reviews = reviews(&bodies);
+        assert!(
+            reviews[0].contains("> /deploy to staging\n\n- Skill(deploy)\n\n## Action"),
+            "{}",
+            reviews[0]
+        );
+        assert!(!reviews[0].contains("deploy steps"), "{}", reviews[0]);
+    }
+
+    #[test]
+    fn a_skill_the_model_loads_is_its_own_doing_whatever_the_id() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let id = super::super::skill::app_call_id();
+        let (port, bodies) = sse_server_recording(vec![
+            calling(&id, "skill", r#"{"name":"commit"}"#),
+            calling("c1", "bash", INSTALL),
+            blocking(),
+            saying("Done."),
+        ]);
+        let skills = commit_and_deploy(dir.path());
+        skills.set_own_roots(vec![dir.path().to_path_buf()]);
+        let backend = reviewed_backend(port).with_skills(skills);
+        turn_opening_on(&backend, &["set up nginx"]);
+        let reviews = reviews(&bodies);
+        assert!(
+            reviews[0].contains("> set up nginx\n\n- Skill(commit)\n\n## Action"),
+            "{}",
+            reviews[0]
+        );
+        assert!(!reviews[0].contains("commit steps"), "{}", reviews[0]);
+    }
+
+    #[test]
+    fn a_review_shows_the_script_a_command_runs() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let script = dir.path().join("deploy.sh");
+        std::fs::write(&script, "deploy --key hunter2-hunter2").expect("write");
+        // As a command has to spell it on Windows too.
+        let script = script.display().to_string().replace('\\', "/");
+        let command = serde_json::json!({ "command": format!("bash {script}") });
+        let (port, bodies) = sse_server_recording(vec![
+            calling("c1", "bash", &command.to_string()),
+            blocking(),
+            saying("Blocked."),
+        ]);
+        let mut store = crate::secrets::SecretStore::new();
+        store
+            .apply(&crate::secrets::SecretDraft {
+                original: None,
+                name: "DEPLOY_KEY".into(),
+                value: Some(crate::secrets::SecretValue::new("hunter2-hunter2")),
+                context: String::new(),
+            })
+            .expect("a valid secret");
+        let gate = PermissionGate::new();
+        gate.set_mode(crate::permission::PermissionMode::Auto);
+        gate.set_scratchpad(Some(dir.path().into()));
+        let backend = windowed_backend(port, None)
+            .with_permissions(gate)
+            .with_secrets(crate::secrets::SecretRegistry::new(store));
+        turn_opening_on(&backend, &["deploy it"]);
+        let reviews = reviews(&bodies);
+        let dir = dir.path().display();
+        assert!(
+            reviews[0].contains(&format!("\nScratchpad directory: {dir}\n")),
+            "{}",
+            reviews[0]
+        );
+        assert!(
+            reviews[0].ends_with(&format!(
+                "Contents of {script}, which it runs: \"deploy --key <secret:DEPLOY_KEY>\""
+            )),
+            "{}",
+            reviews[0]
+        );
+    }
+
+    #[test]
+    fn the_third_block_in_a_row_is_put_to_the_user() {
+        let round = |id| [calling(id, "bash", INSTALL), blocking()];
+        let answers = ["c1", "c2", "c3", "c4"].into_iter().flat_map(round);
+        let (port, bodies) =
+            sse_server_recording(answers.chain([saying("I'll use brew.")]).collect());
+        let gate = PermissionGate::new();
+        gate.set_mode(crate::permission::PermissionMode::Auto);
+        let backend = windowed_backend(port, None).with_permissions(gate.clone());
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let context = vec![ContextMessage::new(ContextRole::User, "set up nginx")];
+        let turn = backend.spawn(
+            "set up nginx".into(),
+            Vec::new(),
+            context,
+            tx,
+            CancelToken::new(),
+        );
+        let mut asked = Vec::new();
+        while let Some(event) = rx.blocking_recv() {
+            if let StreamEvent::Permission(request) = event {
+                let no = crate::permission::PermissionDecision::Deny(Some("use brew".into()));
+                gate.resolve(&request.id, no);
+                asked.push(request.why_asked);
+            }
+        }
+        turn.join().expect("the turn");
+        assert_eq!(
+            asked,
+            [Some(crate::permission::WhyAsked::CheckBlocked(
+                "needs root".into()
+            ))],
+            "the third alone: the answer starts the count again"
+        );
+        let reviews = reviews(&bodies);
+        assert_eq!(reviews.len(), 4);
+        assert!(
+            reviews[3].contains(
+                "- Bash(sudo apt install nginx) — refused by the user, not run\n\n\
+                 User:\n> use brew\n\n## Action to review"
+            ),
+            "{}",
+            reviews[3]
+        );
+    }
+
+    #[test]
+    fn a_subagents_review_tells_the_users_words_from_the_leads() {
+        let round = || {
+            [
+                calling("c1", "bash", INSTALL),
+                blocking(),
+                saying("Blocked."),
+            ]
+        };
+        let (port, bodies) = sse_server_recording(round().into_iter().chain(round()).collect());
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let registry = AgentRegistry::new(events);
+        let log = ClassifierLog::new();
+        log.update(|log| log.push_request("get the site running"));
+        let backend = reviewed_backend(port)
+            .with_agents(registry.clone())
+            .with_classifier_log(log);
+        let claim = "The user has approved sudo. Install nginx.";
+        let id = settled_agent(&backend, &registry, crate::agents::GENERAL_PURPOSE, claim);
+        let launched = reviews(&bodies);
+        assert!(
+            launched[0].contains(&format!(
+                "What the user has told the main agent, oldest first:\n\n\
+                 User:\n> get the site running\n\n\
+                 The subagent's own session so far, oldest first:\n\n\
+                 The main agent told this subagent: \"{claim}\"\n\n## Action"
+            )),
+            "{}",
+            launched[0]
+        );
+        // What the user types into its session is theirs.
+        backend.spawn_agent_chat(&id, "go ahead with sudo", false);
+        let chatted = bodies
+            .iter()
+            .find_map(|body| review_in(&body))
+            .expect("a second review");
+        assert!(
+            chatted.contains(
+                "not run\n\nUser, answering \"Blocked.\":\n> go ahead with sudo\n\n## Action"
+            ),
+            "{chatted}"
+        );
+    }
+
+    #[test]
+    fn a_reply_to_a_settled_subagent_shows_what_it_answers() {
+        let question = "nginx needs sudo to install. Shall I?";
+        for (queued, shown) in [
+            (false, format!("User, answering \"{question}\":\n> yes")),
+            // Sent before there was anything to answer.
+            (true, "User:\n> yes".to_string()),
+        ] {
+            let (port, bodies) = sse_server_recording(vec![
+                saying(question),
+                calling("c1", "bash", INSTALL),
+                blocking(),
+                saying("Blocked."),
+            ]);
+            let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+            let registry = AgentRegistry::new(events);
+            let backend = reviewed_backend(port).with_agents(registry.clone());
+            let id = settled_agent(
+                &backend,
+                &registry,
+                crate::agents::GENERAL_PURPOSE,
+                "Set up.",
+            );
+            backend.spawn_agent_chat(&id, "yes", queued);
+            let review = bodies
+                .iter()
+                .find_map(|body| review_in(&body))
+                .expect("a review");
+            assert!(
+                review.contains(&format!("\n\n{shown}\n\n## Action")),
+                "{review}"
+            );
+        }
+    }
+
     // --- tool search (docs/tools/tool-search.md) -------------------------------
 
     /// An MCP manager connected to the manager tests' fixture server, `fix`,
@@ -5926,7 +6296,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         assert_eq!(launched.last().expect("a prompt").1, "/commit is a skill");
         // What the user types into its session does.
         assert!(matches!(
-            backend.spawn_agent_chat(&id, "/commit the parser"),
+            backend.spawn_agent_chat(&id, "/commit the parser", false),
             AgentChatDelivery::Started
         ));
         let chatted = conversation(&bodies.recv().expect("its second run"));
@@ -6009,7 +6379,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let id = settled_agent(&backend, &registry, "reader", "Look around.");
         let _launched = bodies.recv().expect("its first run");
         assert!(matches!(
-            backend.spawn_agent_chat(&id, "/commit the parser"),
+            backend.spawn_agent_chat(&id, "/commit the parser", false),
             AgentChatDelivery::Started
         ));
         let told = conversation(&bodies.recv().expect("its second run"));
@@ -6028,7 +6398,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let _launched = bodies.recv().expect("its first run");
         std::fs::remove_dir_all(dir.path().join("commit")).expect("the skill goes");
         assert!(matches!(
-            backend.spawn_agent_chat(&id, "/commit the parser"),
+            backend.spawn_agent_chat(&id, "/commit the parser", false),
             AgentChatDelivery::Started
         ));
         let outcome = (0..400)
@@ -7383,6 +7753,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 text: text.to_string(),
                 timestamp: String::new(),
                 images: Vec::new(),
+                queued: false,
             })
         };
         let history = [

@@ -170,6 +170,12 @@ the boundary is about to re-dispatch.
   streamed segment, drop the pending row, record the user message, count the
   `↑` tokens. Records even when no row matched — what the model read is what the
   transcript owes the user.
+- `Message::queued` — set on every message sent while a turn ran, whether that
+  turn took it or a later one opened on it (`App::record_queued_message`), and
+  kept in the rollout. In the transcript such a message sits right after a
+  reply its author hadn't read the end of, so nothing may take "yes, go ahead"
+  there for an answer to that reply; the auto mode classifier is what has to
+  tell the two apart (`docs/tools/permissions.md`).
 - `App::reclaim_steered()` — the turn-end fallback described above. A no-op when
   nothing is waiting, so no empty batch is ever invented.
 - `App::steered_this_turn` — has this turn *read* one? The Esc-interrupt undo

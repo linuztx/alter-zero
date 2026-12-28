@@ -159,6 +159,13 @@ impl WorktreeSwitch {
     }
 }
 
+/// What a [`moved_notice`] opens on.
+const MOVED_TO: &str = "Working directory changed to ";
+
+/// What it says of everything above it.
+const MOVED_FROM: &str =
+    " Paths and command output above refer to the previous working directory, ";
+
 /// What a conversation is told when it is carried from `from` into `to`,
 /// whose name `about` ends: a full stop, or a colon and what the directory
 /// is. Its history is full of the old directory's paths, and without this the
@@ -166,11 +173,18 @@ impl WorktreeSwitch {
 #[must_use]
 pub fn moved_notice(from: &Path, to: &Path, about: &str) -> String {
     format!(
-        "Working directory changed to {}{about} Paths and command output above refer to the \
-         previous working directory, {}.",
+        "{MOVED_TO}{}{about}{MOVED_FROM}{}.",
         to.display(),
         from.display()
     )
+}
+
+/// Whether `notice` is a [`moved_notice`], which auto mode's reviewer is told
+/// too: what the user asked for above it, they asked for in the directory they
+/// were in (`docs/tools/permissions.md` *The session so far*).
+#[must_use]
+pub(crate) fn is_moved_notice(notice: &str) -> bool {
+    notice.starts_with(MOVED_TO) && notice.contains(MOVED_FROM)
 }
 
 /// The screen the page shows.

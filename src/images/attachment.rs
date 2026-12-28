@@ -34,7 +34,9 @@ use std::fmt;
 use std::io::{self, Read};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
+#[cfg(not(test))]
+use std::sync::{Mutex, OnceLock};
 
 use image::ImageFormat;
 
@@ -242,14 +244,25 @@ impl AttachmentCache {
     }
 }
 
-fn cache() -> &'static Mutex<AttachmentCache> {
+#[cfg(not(test))]
+fn with_cache<T>(f: impl FnOnce(&mut AttachmentCache) -> T) -> Option<T> {
     static CACHE: OnceLock<Mutex<AttachmentCache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(AttachmentCache::with_cap(ATTACHMENT_CACHE_MAX_BYTES)))
+    let cache =
+        CACHE.get_or_init(|| Mutex::new(AttachmentCache::with_cap(ATTACHMENT_CACHE_MAX_BYTES)));
+    let mut guard = cache.lock().ok()?;
+    Some(f(&mut guard))
 }
 
+/// The unit tests' cache, one a thread: they share a process, and a turn run
+/// by one lets go of the pictures another is holding. The process-wide one is
+/// what `tests/image_turn_memory.rs` drives.
+#[cfg(test)]
 fn with_cache<T>(f: impl FnOnce(&mut AttachmentCache) -> T) -> Option<T> {
-    let mut guard = cache().lock().ok()?;
-    Some(f(&mut guard))
+    thread_local! {
+        static CACHE: std::cell::RefCell<AttachmentCache> =
+            std::cell::RefCell::new(AttachmentCache::with_cap(ATTACHMENT_CACHE_MAX_BYTES));
+    }
+    CACHE.with(|cache| Some(f(&mut cache.borrow_mut())))
 }
 
 /// The `data:` URL the request carries for the picture at `path` — the

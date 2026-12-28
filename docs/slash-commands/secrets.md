@@ -99,7 +99,8 @@ reversed.
 It happens in `llm::secret_exec::run_with_secrets`, which both execute
 closures in `llm::backend` call — the main turn's and a subagent's — **after**
 the classifier's action log records the call, so auto mode's reviewer reads
-the placeholder, and after `ToolStart`/`RoundCalls` have carried the model's
+the placeholder (as it does where a script it is shown holds a stored value,
+which `SafetyClassifier::with_secrets` puts back), and after `ToolStart`/`RoundCalls` have carried the model's
 own arguments to the transcript and the rollout. The hooks see the
 placeholder too: `PreToolUse` runs before the closure.
 

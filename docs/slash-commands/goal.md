@@ -116,7 +116,10 @@ continuation until the choice is settled. The next goal turn refreshes
 project instructions, the branch and listings. Its prompt travels in
 history as a cell-less `HookNote` at the frontier of the model request.
 This leaves the system prompt stable and adds no user bubble, input-history
-entry, submission hook or permission classifier request.
+entry, submission hook or permission classifier request. The reviewer in auto
+mode is told the objective once, as the user set or edited it, among the other
+things they said (`docs/tools/permissions.md` *The user's words decide*); an
+objective the model gave itself is not.
 
 An objective is task data. It grants no additional authority. Continuations
 and active changes name the active goal and include the entire JSON-quoted

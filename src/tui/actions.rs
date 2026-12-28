@@ -57,6 +57,14 @@ impl Session<'_> {
                 // A key says the user is here: a waiting question's idle
                 // clock starts over (docs/tools/ask.md).
                 self.note_user_activity();
+                // Picking an answer says all of it, so the modal is told
+                // which ones the screen has room for (docs/tools/ask.md).
+                if self.app.ask().is_some() {
+                    let screen = self.term.screen();
+                    let unread =
+                        alter_zero::ui::ask_unread_options(&self.app, screen.width, screen.height);
+                    self.app.set_ask_unread(unread);
+                }
                 let goal_page_open = self.app.goal_page.is_some();
                 let action = self.app.on_key(key);
                 // A send that masked a typed secret's value says so — first,
@@ -123,6 +131,7 @@ impl Session<'_> {
                 self.start_turn(TurnInput {
                     texts: vec![text],
                     images,
+                    queued: false,
                 });
             }
             Action::RunMcpPrompt(run) => self.run_mcp_prompt(run),
@@ -185,7 +194,12 @@ impl Session<'_> {
             Action::StopAgent(id) => self.stop_agent(&id)?,
             Action::ViewAgent(_) => self.enter_agent_view()?,
             Action::LeaveAgentView => self.leave_agent_view()?,
-            Action::AgentChat { id, text } => self.agent_chat(&id, &text),
+            Action::AgentChat { id, text } => {
+                // As the screen had it when they sent this: the registry may
+                // know of an end the user hasn't seen.
+                let queued = self.app.viewed_agent_running();
+                self.agent_chat(&id, &text, queued);
+            }
             Action::ToggleToolView => self.toggle_tool_view()?,
             Action::OpenDiffReview => self.open_diff_review(),
             Action::RefreshDiffReview => self.load_diff_review(),
@@ -419,6 +433,11 @@ impl Session<'_> {
             Action::GoalChanged(message) => {
                 self.commit_local_notice(&message);
                 if self.app.turn_steerable() {
+                    // The running turn's reviews were told the conversation
+                    // before this (docs/tools/permissions.md).
+                    self.models
+                        .classifier_log()
+                        .update(|log| log.record_newest(&self.app.history));
                     self.models
                         .backend()
                         .steer_goal(self.app.goal_update().map(str::to_owned));

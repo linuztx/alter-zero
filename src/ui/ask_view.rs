@@ -12,8 +12,12 @@
 //! taller than even that paints bottom-anchored and flows its skipped top
 //! into real scrollback like every framed view (`docs/architecture/view-flow.md`).
 
+use std::collections::BTreeSet;
+use std::ops::Range;
+
 use crate::app::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
 use crate::ask::{AskOption, AskQuestion};
+use crate::llm::classifier::CONTEXT_ANSWERED_MAX_CHARS;
 
 use super::layout::{FieldRows, field_rows, text_field_width};
 use super::model_view::{chip, list_window};
@@ -169,36 +173,70 @@ fn content_col() -> usize {
     cols(ASK_INDENT) + cols(PERMISSION_MARKER) + cols("1. ")
 }
 
-/// One option's label spans: the multi-select checkbox, the label, and the
-/// single-select `✔` on the recorded answer.
-fn option_label_spans(
+/// The columns an option's label and description start at: past the
+/// multi-select checkbox, where there is one.
+fn label_col(question: &AskQuestion) -> usize {
+    let checkbox = if question.multi_select {
+        cols(ASK_CHECKED)
+    } else {
+        0
+    };
+    content_col() + checkbox
+}
+
+/// One option's rows in a column `width` wide: the `❯ N. ` lead, the
+/// multi-select checkbox, the label, and the single-select `✔` on the recorded
+/// answer. The label is wrapped, never cut, as picking it says all of it; the
+/// `✔` has its room kept, so that picking moves nothing.
+fn option_rows(
     question: &AskQuestion,
     option: &AskOption,
+    number: Option<usize>,
     picked: bool,
     selected: bool,
-) -> Vec<Span<'static>> {
+    width: usize,
+) -> Vec<Vec<Span<'static>>> {
     let style = if selected {
         Style::new().fg(permission_selected_color())
     } else {
         Style::default()
     };
-    let mut spans = Vec::new();
+    let mark_room = if question.multi_select {
+        0
+    } else {
+        cols(ASK_PICKED_MARK)
+    };
+    let room = width.saturating_sub(label_col(question) + mark_room).max(1);
+    let mut lead = row_prefix(selected, number);
     if question.multi_select {
         let (mark, mark_style) = if picked {
             (ASK_CHECKED, Style::new().fg(ask_picked_color()))
         } else {
             (ASK_UNCHECKED, style)
         };
-        spans.push(Span::styled(mark.to_string(), mark_style));
+        lead.push(Span::styled(mark.to_string(), mark_style));
     }
-    spans.push(Span::styled(option.label.clone(), style));
-    if !question.multi_select && picked {
-        spans.push(Span::styled(
+    let label = wrap_output(&option.label, u16::try_from(room).unwrap_or(u16::MAX));
+    let mut rows: Vec<Vec<Span<'static>>> = Vec::with_capacity(label.len());
+    for text in label {
+        let mut spans = if rows.is_empty() {
+            std::mem::take(&mut lead)
+        } else {
+            vec![Span::raw(" ".repeat(label_col(question)))]
+        };
+        spans.push(Span::styled(text, style));
+        rows.push(spans);
+    }
+    if !question.multi_select
+        && picked
+        && let Some(last) = rows.last_mut()
+    {
+        last.push(Span::styled(
             ASK_PICKED_MARK.to_string(),
             Style::new().fg(ask_picked_color()),
         ));
     }
-    spans
+    rows
 }
 
 /// What the modal builds: every row of the region; the live entry field, when
@@ -209,6 +247,11 @@ struct AskBuild {
     lines: Vec<Line<'static>>,
     entry: Option<Entry>,
     marker: Option<usize>,
+    /// The row the question is read from: all of it, or as much of a long one
+    /// as its answer is shown with ([`question_read_from`]).
+    question: usize,
+    /// The rows each option's label is on, but for those a window leaves out.
+    options: Vec<(usize, Range<usize>)>,
 }
 
 /// The live entry field (the Other row, the notes line) inside the rows it
@@ -350,23 +393,53 @@ fn ask_build(app: &App, width: u16, height: u16) -> AskBuild {
     } else {
         &LIST_FITS
     };
-    let height = usize::from(height);
+    let rows = usize::from(height);
     let mut build = AskBuild::default();
     for fit in fits {
         build = ask_page(app, prompt, width, *fit);
-        if build.lines.len() <= height {
-            return build;
+        if build.lines.len() <= rows {
+            break;
         }
     }
-    if let (Some(smallest), Some(entry)) = (fits.last(), build.entry) {
-        let over = build.lines.len() - height;
+    if let (Some(smallest), Some(entry), true) =
+        (fits.last(), build.entry, build.lines.len() > rows)
+    {
+        let over = build.lines.len() - rows;
         let fit = Fit {
             entry: entry.rows.saturating_sub(over).max(1),
             ..*smallest
         };
         build = ask_page(app, prompt, width, fit);
     }
+    // Enter does nothing on a choice that isn't all there, so the hint says
+    // what would change that.
+    if let Some(question) = prompt.current_question()
+        && let Some(AskRow::Option(at)) = ask_rows(question).get(prompt.row)
+        && !prompt.answers[prompt.tab].selected.contains(at)
+        && build.unread(question, height).contains(at)
+        && let Some(hint) = build.lines.iter_mut().nth_back(1)
+    {
+        *hint = hint_row(&[("", ASK_UNREAD_HINT), ("Esc", " to cancel")]);
+    }
     build
+}
+
+impl AskBuild {
+    /// The options of `question` a region of `height` rows doesn't show whole,
+    /// or shows without the question. The paint keeps the page's end
+    /// ([`render_ask`]), so what is missing is its top.
+    fn unread(&self, question: &AskQuestion, height: u16) -> BTreeSet<usize> {
+        let top = super::view_flow::view_body_skip(self.lines.len(), height.max(1));
+        let mut unread: BTreeSet<usize> = (0..question.options.len()).collect();
+        if self.question >= top {
+            for (option, rows) in &self.options {
+                if rows.start >= top {
+                    unread.remove(option);
+                }
+            }
+        }
+        unread
+    }
 }
 
 /// One page of the modal at `width`, keeping what `fit` keeps: rule → chip
@@ -380,11 +453,15 @@ fn ask_page(app: &App, prompt: &AskPrompt, width: u16, fit: Fit) -> AskBuild {
     }
     let mut entry = None;
     let mut marker = None;
+    let mut options = Vec::new();
+    let mut read_from = lines.len();
     if prompt.on_submit_tab() {
         build_review_page(prompt, width, &mut lines, &mut marker);
         lines.push(Line::default());
     } else if let Some(question) = prompt.current_question() {
-        lines.extend(text_rows(&question.question, Color::Reset, width));
+        let rows = text_rows(&question.question, Color::Reset, width);
+        read_from += question_read_from(&rows);
+        lines.extend(rows);
         if question.has_previews() {
             lines.push(Line::default());
             build_preview_page(
@@ -396,6 +473,7 @@ fn ask_page(app: &App, prompt: &AskPrompt, width: u16, fit: Fit) -> AskBuild {
                 &mut lines,
                 &mut entry,
                 &mut marker,
+                &mut options,
             );
             lines.push(Line::default());
         } else {
@@ -410,6 +488,7 @@ fn ask_page(app: &App, prompt: &AskPrompt, width: u16, fit: Fit) -> AskBuild {
                 &mut lines,
                 &mut entry,
                 &mut marker,
+                &mut options,
             );
         }
     } else {
@@ -421,7 +500,25 @@ fn ask_page(app: &App, prompt: &AskPrompt, width: u16, fit: Fit) -> AskBuild {
         lines,
         entry,
         marker,
+        question: read_from,
+        options,
     }
+}
+
+/// Which of a question's `rows` it has to be read from before it is answered.
+/// A long one is context with the question at its end, and the end is what
+/// auto mode's reviewer is told the answer is to
+/// ([`CONTEXT_ANSWERED_MAX_CHARS`], `docs/tools/permissions.md`).
+fn question_read_from(rows: &[Line<'_>]) -> usize {
+    let mut chars = 0;
+    for (at, row) in rows.iter().enumerate().rev() {
+        let text = row.spans.iter().flat_map(|span| span.content.chars());
+        chars += text.filter(|c| !c.is_whitespace()).count();
+        if chars >= CONTEXT_ANSWERED_MAX_CHARS {
+            return at;
+        }
+    }
+    0
 }
 
 /// The hint pairs for the modal's current state. The entry fields name the
@@ -462,6 +559,8 @@ fn hints(prompt: &AskPrompt) -> Vec<(&'static str, &'static str)> {
 /// `❯`).
 struct RowBlock {
     lines: Vec<Line<'static>>,
+    /// The option it is, and how many of its lines are the label.
+    label: Option<(usize, usize)>,
     entry: Option<Entry>,
     selected: bool,
 }
@@ -497,6 +596,7 @@ fn build_list_page(
     lines: &mut Vec<Line<'static>>,
     entry: &mut Option<Entry>,
     marker: &mut Option<usize>,
+    options: &mut Vec<(usize, Range<usize>)>,
 ) {
     let blocks = list_row_blocks(app, prompt, question, width, fit);
     let selected = prompt.row.min(blocks.len().saturating_sub(1));
@@ -511,6 +611,9 @@ fn build_list_page(
         }
         if let Some(field) = block.entry {
             *entry = Some(field.below(lines.len()));
+        }
+        if let Some((option, rows)) = block.label {
+            options.push((option, lines.len()..lines.len() + rows));
         }
         lines.extend(block.lines.iter().cloned());
     }
@@ -527,14 +630,7 @@ fn list_row_blocks(
     fit: Fit,
 ) -> Vec<RowBlock> {
     let state = &prompt.answers[prompt.tab];
-    let desc_indent = " ".repeat(
-        content_col()
-            + if question.multi_select {
-                cols(ASK_CHECKED)
-            } else {
-                0
-            },
-    );
+    let desc_indent = " ".repeat(label_col(question));
     let room = (width as usize).saturating_sub(content_col()).max(1);
     let mut blocks = Vec::new();
     for (at, row) in ask_rows(question).iter().enumerate() {
@@ -542,20 +638,23 @@ fn list_row_blocks(
         let number = ask_row_number(question, *row);
         let mut block = RowBlock {
             lines: Vec::new(),
+            label: None,
             entry: None,
             selected,
         };
         match *row {
             AskRow::Option(i) => {
                 let picked = state.selected.contains(&i);
-                let mut spans = row_prefix(selected, number);
-                spans.extend(option_label_spans(
+                let rows = option_rows(
                     question,
                     &question.options[i],
+                    number,
                     picked,
                     selected,
-                ));
-                block.lines.push(Line::from(spans));
+                    usize::from(width),
+                );
+                block.label = Some((i, rows.len()));
+                block.lines.extend(rows.into_iter().map(Line::from));
                 let description = question.options[i].description.trim();
                 if !description.is_empty() {
                     let desc_room = (width as usize).saturating_sub(cols(&desc_indent)).max(1);
@@ -710,6 +809,7 @@ fn build_preview_page(
     lines: &mut Vec<Line<'static>>,
     entry: &mut Option<Entry>,
     marker: &mut Option<usize>,
+    options: &mut Vec<(usize, Range<usize>)>,
 ) {
     let state = &prompt.answers[prompt.tab];
     let rows = ask_rows(question);
@@ -727,7 +827,9 @@ fn build_preview_page(
         .map(|row| {
             content_col()
                 + match *row {
-                    AskRow::Option(i) => cols(&question.options[i].label),
+                    AskRow::Option(i) => {
+                        label_col(question) - content_col() + cols(&question.options[i].label)
+                    }
                     AskRow::Other => cols(ASK_OTHER_LABEL).max(cols(state.other.trim())),
                     AskRow::Confirm => cols(ASK_CONFIRM_LABEL),
                     AskRow::Chat => 0,
@@ -762,7 +864,7 @@ fn build_preview_page(
         .or_else(|| question.options.iter().position(|o| o.preview.is_some()));
     // The left column, one or more **visual** rows per logical row: the Other
     // entry wraps to the column while it is edited (Shift+Enter newlines, a
-    // pasted placeholder), everything else stays a single row. The field is
+    // pasted placeholder), an option's label always. The field is
     // remembered by its visual rows and made absolute once the zip below
     // fixes where the columns start.
     let entry_room = left_width.saturating_sub(content_col()).max(1);
@@ -779,14 +881,17 @@ fn build_preview_page(
         match *row {
             AskRow::Option(idx) => {
                 let picked = state.selected.contains(&idx);
-                let mut spans = row_prefix(selected, ask_row_number(question, *row));
-                spans.extend(option_label_spans(
+                let label = option_rows(
                     question,
                     &question.options[idx],
+                    ask_row_number(question, *row),
                     picked,
                     selected,
-                ));
-                left.push(spans);
+                    left_width,
+                );
+                let at = lines.len() + left.len();
+                options.push((idx, at..at + label.len()));
+                left.extend(label);
             }
             AskRow::Other => {
                 let (rows, field) = other_rows(
@@ -1101,6 +1206,16 @@ pub fn ask_height(app: &App, width: u16, term_height: u16) -> Option<u16> {
     app.ask()?;
     let rows = u16::try_from(ask_lines(app, width, term_height).len()).unwrap_or(u16::MAX);
     Some(rows.min(term_height.max(1)))
+}
+
+/// The options of the open page that a terminal this size doesn't show whole,
+/// which it takes no key for ([`App::set_ask_unread`]).
+#[must_use]
+pub fn ask_unread_options(app: &App, width: u16, term_height: u16) -> BTreeSet<usize> {
+    app.ask()
+        .and_then(AskPrompt::current_question)
+        .map(|question| ask_build(app, width, term_height).unread(question, term_height))
+        .unwrap_or_default()
 }
 
 /// The hardware cursor's `(x, y)` inside the modal's region: the live entry

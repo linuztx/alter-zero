@@ -1269,6 +1269,25 @@ fn retain_attachments_keeps_only_the_pictures_still_in_the_conversation() {
 }
 
 #[test]
+fn a_turn_in_another_test_leaves_this_ones_pictures_held() {
+    // Every turn lets go of the pictures it doesn't carry, and the backend's
+    // tests run theirs beside these.
+    let _guard = policy_lock();
+    set_policy(ImagePolicy::default());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("kept.png");
+    std::fs::write(&path, encode_png(10, 10)).unwrap();
+    let held = attachment_data_url(&path).unwrap();
+    std::thread::spawn(|| retain_attachments(&[]))
+        .join()
+        .unwrap();
+    assert!(AttachmentUrl::ptr_eq(
+        &held,
+        &attachment_data_url(&path).unwrap()
+    ));
+}
+
+#[test]
 fn the_attachment_cache_is_bounded_by_bytes_and_keeps_the_newest() {
     // Pure: the cache struct itself, with a tiny cap.
     let mut cache = AttachmentCache::with_cap(100);

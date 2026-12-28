@@ -22,7 +22,7 @@ use crate::app::{
     FinishClock, HistoryItem, Message, Role, StatusVerb, ToolCall, ToolStatus, TurnSummary,
 };
 use crate::llm::ChatMessage;
-use crate::llm::classifier::ClassifierContext;
+use crate::llm::classifier::ClassifierLog;
 use crate::stream::{CancelToken, StreamEvent};
 use crate::wake::{Armed, Bell, Wakes};
 
@@ -483,6 +483,7 @@ impl AgentRun {
                 text: prompt,
                 timestamp: String::new(),
                 images: Vec::new(),
+                queued: false,
             })],
             streaming: None,
             queued: Vec::new(),
@@ -1230,6 +1231,7 @@ impl AgentRun {
             text: text.to_string(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         }));
     }
 
@@ -1470,6 +1472,7 @@ impl AgentRun {
             text: text.clone(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         }));
         Some(text)
     }
@@ -2147,16 +2150,14 @@ struct AgentSlot {
     /// Messages awaiting delivery into the running loop (taken per round via
     /// the `pending_notices` seam), each remembering whether the user sent it.
     pending_inputs: Vec<PendingInput>,
-    /// The auto-mode classifier's task context for **this agent's** run — its
-    /// own launch prompt and its own executed calls, never the lead's
-    /// (`docs/tools/permissions.md`). It lives here rather than as a local in the
-    /// agent's thread for one reason: the Ctrl+D classifier page reads it from
-    /// the event loop while that agent's session view is open, and a page that
-    /// showed the lead's log there would be describing decisions no one on
-    /// screen made. Shared with the thread, which seeds it from the launch
-    /// prompt and records one line per call; a chat continuation pushes onto
-    /// the same rolling windows, because it is the same agent's conversation.
-    classifier: Arc<Mutex<ClassifierContext>>,
+    /// What the auto mode classifier is told of **this agent's** session, read
+    /// under what the user told the lead (`docs/tools/permissions.md`). It
+    /// lives here rather than on the agent's thread because the registry knows
+    /// whose each message to the agent is, and because the Ctrl+D classifier
+    /// page reads it from the event loop while that agent's session view is
+    /// open. The thread adds what the agent does, and a chat continuation goes
+    /// on in the same log, being the same agent's conversation.
+    classifier: ClassifierLog,
 }
 
 impl AgentSlot {
@@ -2399,10 +2400,12 @@ impl AgentRegistry {
         };
         let cancel = CancelToken::new();
         let launched = inner.stamp();
+        let classifier = ClassifierLog::new();
+        classifier.update(|log| log.push_task(prompt));
         inner.slots.insert(
             id.clone(),
             AgentSlot {
-                classifier: Arc::new(Mutex::new(ClassifierContext::new())),
+                classifier,
                 cancel: cancel.clone(),
                 busy: true,
                 agent_type: agent_type.to_string(),
@@ -2569,13 +2572,12 @@ impl AgentRegistry {
         }
     }
 
-    /// The shared handle to `id`'s classifier context — for the agent's own
-    /// thread, which seeds it from the launch prompt and records one line per
-    /// executed call. `None` once the slot is gone.
+    /// `id`'s own classifier log, for the agent's thread to write to. `None`
+    /// once the slot is gone.
     #[must_use]
-    pub fn classifier_handle(&self, id: &str) -> Option<Arc<Mutex<ClassifierContext>>> {
+    pub fn classifier_log(&self, id: &str) -> Option<ClassifierLog> {
         let inner = self.inner.lock().expect("agent registry poisoned");
-        inner.slots.get(id).map(|slot| Arc::clone(&slot.classifier))
+        inner.slots.get(id).map(|slot| slot.classifier.clone())
     }
 
     /// `id`'s classifier context, rendered — exactly what its own auto-mode
@@ -2586,12 +2588,11 @@ impl AgentRegistry {
     /// (`docs/tools/permissions.md`).
     #[must_use]
     pub fn classifier_context(&self, id: &str) -> Option<String> {
-        // Take the handle first, so the registry lock is released before the
-        // context's own is acquired: the draw tick calls this every frame the
+        // Take the log first, so the registry lock is released before the
+        // log's own is acquired: the draw tick calls this every frame the
         // classifier page is open, and it must never queue behind the whole
         // map while an agent thread records a call.
-        let handle = self.classifier_handle(id)?;
-        handle.lock().ok().map(|log| log.render())
+        Some(self.classifier_log(id)?.render())
     }
 
     /// The registered subagent type (for a chat continuation's tool set).
@@ -3038,6 +3039,17 @@ impl AgentRegistry {
                 announcements: taken.len(),
             });
         }
+        // Whose words they are decides what they can authorize
+        // (docs/tools/permissions.md), and a routed note is nobody's.
+        slot.classifier.update(|log| {
+            for input in &taken {
+                if input.from_user {
+                    log.push_request(&input.text);
+                } else if input.routed.is_none() {
+                    log.push_task(&input.text);
+                }
+            }
+        });
         taken
             .into_iter()
             .map(|input| AgentInput {
@@ -3075,13 +3087,24 @@ impl AgentRegistry {
     /// session-view chat that continues it with the message already in its
     /// conversation (`spawn_agent_chat`); a queued one is marked where its
     /// stream announces it ([`announce_read`](Self::announce_read)).
-    pub fn note_user_message(&self, id: &str, text: &str) {
+    ///
+    /// `answers` is the last message of that conversation, when the user could
+    /// read it before they wrote: a "yes" is shown to auto mode's reviewer
+    /// with the agent's question (docs/tools/permissions.md).
+    pub fn note_user_message(&self, id: &str, text: &str, answers: Option<&ChatMessage>) {
+        let said = answers
+            .filter(|last| last.role == "assistant" && last.tool_calls.is_empty())
+            .map(|last| crate::llm::flatten_text(&last.content));
         let mut inner = self.inner.lock().expect("agent registry poisoned");
         if let Some(slot) = inner.slots.get_mut(id) {
             let at = slot.calls.len();
             slot.follow_ups.push(FollowUp {
                 at,
                 from_user: Some(text.to_string()),
+            });
+            slot.classifier.update(|log| match said {
+                Some(said) => log.push_reply(text, &said),
+                None => log.push_request(text),
             });
             self.changes.ring();
         }
@@ -3600,6 +3623,7 @@ mod tests {
             exit_code: Some(2),
             duration_ms: Some(31),
             error_kind: Some(ToolErrorKind::ToolError),
+            started_by_user: false,
         };
         let resolutions = [
             StreamEvent::ToolEnd {
@@ -4798,12 +4822,11 @@ mod tests {
         let registry = test_registry();
         let (id1, _c1) = registry.register(GENERAL_PURPOSE);
         let (id2, _c2) = registry.register(GENERAL_PURPOSE);
-        let handle = registry.classifier_handle(&id1).expect("registered");
-        {
-            let mut log = handle.lock().expect("poisoned");
-            log.push_request("count the rust files");
+        let log = registry.classifier_log(&id1).expect("registered");
+        log.update(|log| {
+            log.push_task("count the rust files");
             log.record_call("bash", r#"{"command":"ls -1 src"}"#);
-        }
+        });
         let first = registry.classifier_context(&id1).expect("registered");
         assert!(
             first.contains("count the rust files") && first.contains("ls -1 src"),
@@ -4817,13 +4840,61 @@ mod tests {
     }
 
     #[test]
+    fn an_agents_classifier_log_says_who_wrote_what() {
+        // What the lead tells an agent is a claim, whatever it says about the
+        // user; what the user types into its session is theirs; and a note
+        // from the app is nobody's (docs/tools/permissions.md).
+        let registry = test_registry();
+        let (id, _cancel) =
+            registry.register_agent(GENERAL_PURPOSE, "Look around", "Look around the repo.");
+        let log = |registry: &AgentRegistry| registry.classifier_context(&id).expect("registered");
+        assert!(
+            log(&registry)
+                .ends_with("The main agent told this subagent: \"Look around the repo.\""),
+            "{}",
+            log(&registry)
+        );
+        assert!(registry.queue_input(&id, "Now the tests."));
+        assert!(registry.queue_user_input(&id, "and the docs"));
+        registry.queue(
+            &id,
+            PendingInput {
+                text: "Shell b1 exited with code 0.".to_string(),
+                from_user: false,
+                routed: Some(RoutedNote {
+                    seq: 1,
+                    shell: "b1".to_string(),
+                    exit: None,
+                }),
+            },
+        );
+        assert!(
+            !log(&registry).contains("Now the tests."),
+            "nothing has been read yet: {}",
+            log(&registry)
+        );
+        assert_eq!(registry.take_pending_inputs(&id).len(), 3);
+        registry.note_user_message(&id, "thanks, now push it", None);
+        assert!(
+            log(&registry).ends_with(
+                "\"Look around the repo.\"\n\n\
+                 The main agent told this subagent: \"Now the tests.\"\n\n\
+                 User:\n> and the docs\n\n\
+                 User:\n> thanks, now push it"
+            ),
+            "{}",
+            log(&registry)
+        );
+    }
+
+    #[test]
     fn an_unknown_agent_has_no_classifier_context() {
         // The page falls back to its empty placeholder rather than to the
         // lead's context — showing the wrong agent's review log is the bug
         // this exists to fix.
         let registry = test_registry();
         assert!(registry.classifier_context("nope").is_none());
-        assert!(registry.classifier_handle("nope").is_none());
+        assert!(registry.classifier_log("nope").is_none());
     }
 
     #[test]
@@ -5149,7 +5220,7 @@ mod tests {
         let _ = registry.take_pending_texts(&id);
         rings("a message read", &|| registry.announce_read(&id));
         rings("a message from the user", &|| {
-            registry.note_user_message(&id, "and that");
+            registry.note_user_message(&id, "and that", None);
         });
         rings("a settle", &|| {
             registry.finish(&id, Ok("done".into()), Vec::new());
@@ -6445,7 +6516,7 @@ mod tests {
         assert!(registry.queue_input(&id, "also b"));
         let _ = read_queued(&registry, &id);
         registry.record_call(&id, "Read(b)");
-        registry.note_user_message(&id, "and c");
+        registry.note_user_message(&id, "and c", None);
         let at: Vec<usize> = registry
             .snapshot(&id)
             .unwrap()
@@ -6499,7 +6570,7 @@ mod tests {
         assert_eq!(registry.user_messages(&id), ["first"]);
         assert!(registry.begin_continuation(&id).is_some());
         assert!(registry.user_messages(&id).is_empty(), "a new run");
-        registry.note_user_message(&id, "second");
+        registry.note_user_message(&id, "second", None);
         assert_eq!(registry.user_messages(&id), ["second"]);
         assert!(registry.user_messages("nope").is_empty());
     }

@@ -251,7 +251,8 @@ Four things differ from `/fork`:
   checkout's paths, and without the note the model keeps using them, editing
   the checkout the user left. On a detached HEAD it also says to make a branch
   before committing: a commit on no branch is reachable from nothing once the
-  checkout moves on.
+  checkout moves on. Auto mode's reviewer reads it as well
+  (`docs/tools/permissions.md` *The session so far*).
 - **The prompt cache misses once.** The system prompt's `CWD` line changes, so
   the first request after the switch rewrites the cached prefix. That is the
   cost of the directory changing, paid once.

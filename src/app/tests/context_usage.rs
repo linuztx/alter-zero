@@ -158,6 +158,7 @@ fn the_conversations_parts_name_what_the_user_did_not_type() {
         text: "Copied last message to clipboard".to_string(),
         timestamp: String::new(),
         images: Vec::new(),
+        queued: false,
     }));
     app.record_user_message("next");
     app.open_context_usage();

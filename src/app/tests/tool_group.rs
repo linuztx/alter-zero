@@ -22,6 +22,7 @@ fn assistant(text: &str) -> HistoryItem {
         text: text.to_string(),
         timestamp: String::new(),
         images: Vec::new(),
+        queued: false,
     })
 }
 

@@ -522,6 +522,7 @@ use alter_zero::ui::{
     DebugBody,
     ask_height,
     ask_lines,
+    ask_unread_options,
     conversation_lines,
     cursor_position,
     display_cwd,

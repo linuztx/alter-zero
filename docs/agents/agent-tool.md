@@ -312,8 +312,9 @@ again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
   `ReplySource::agent_system_prompt()` injected at the boundary as
   `App::agent_system_prompt` — and no AGENTS.md section, since subagent
   conversations start without one; `docs/context/context.md`), **and Tab from there
-  its own classifier context** — the launch prompt it was given plus the
-  calls it has made, the block its own auto-mode verdicts are reviewed
+  its own classifier context** — what the main agent told it, what the user
+  asked the main agent for and the calls it has made, the block its own
+  auto-mode verdicts are reviewed
   against, read from its registry slot rather than from the lead's backend
   (`AgentRegistry::classifier_context`, `docs/tools/permissions.md`); only `!` shell
   mode stays off — a leading bang is literal chat text. **The footer's model

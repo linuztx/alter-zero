@@ -528,9 +528,11 @@ impl Session<'_> {
     /// The block is pulled from the **backend** per draw rather than cached:
     /// it grows as the turn runs (every tool call appends a line) and rolls
     /// its windows as the conversation goes on, so a page left open must show
-    /// the log as it lands. Cheap by construction — the context is bounded to
-    /// `CONTEXT_MAX_REQUESTS` + `CONTEXT_MAX_ACTIONS` short lines, which is
-    /// why this needs no `ContextCache` sibling.
+    /// the log as it lands. With no turn to add to it, it is derived from the
+    /// conversation as the next one's will be, so a resumed session's page
+    /// says what its first verdict would be told. Cheap by construction — the
+    /// block is bounded by `classifier::context`'s caps, which is why this
+    /// needs no `ContextCache` sibling.
     fn draw_classifier_page(&mut self) -> io::Result<()> {
         // Whose review log? An open agent session view debugs the **viewed
         // agent's** run, so its classifier page must show that agent's own
@@ -542,6 +544,9 @@ impl Session<'_> {
         // no longer holds yields `None`, which renders as the page's empty
         // placeholder rather than silently falling back to the lead.
         // See `docs/tools/permissions.md` / `docs/agents/agent-tool.md`.
+        if self.inflight.is_none() {
+            self.derive_classifier_log();
+        }
         let context = match self.app.agent_view.as_deref() {
             Some(id) => self.agent_registry.classifier_context(id),
             None => self.models.backend().classifier_context(),

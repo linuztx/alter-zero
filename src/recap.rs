@@ -821,6 +821,7 @@ mod tests {
             text: text.into(),
             timestamp: String::new(),
             images: Vec::new(),
+            queued: false,
         })
     }
 

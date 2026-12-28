@@ -2,6 +2,8 @@
 //! the option pages, the preview panel, the Submit review page, and the
 //! resolved cell's headline header.
 
+use std::collections::BTreeSet;
+
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::super::theme::ask_chip_current_bg;
@@ -849,8 +851,8 @@ fn a_rule_too_narrow_for_the_countdown_stays_plain_and_the_height_holds() {
 
 #[test]
 fn whatever_a_question_page_cuts_ends_on_the_mark() {
-    // An answer is chosen by its words. A chip, a label, a line of a preview
-    // or a saved answer that just stopped at the edge read as the whole of it.
+    // A chip, a line of a preview or a saved answer that just stopped at the
+    // edge read as the whole of it. What an option says is never cut.
     const WORDY: &str = "supercalifragilisticexpialidocious in every single file";
     let row = |app: &App, needle: &str| {
         let rows = page_at(app, 44, TALL);
@@ -862,7 +864,6 @@ fn whatever_a_question_page_cuts_ends_on_the_mark() {
 
     let mut app = App::new();
     let mut question = preview_question();
-    question.options[0].label = WORDY.to_string();
     question.options[0].preview = Some(WORDY.repeat(2));
     open(
         &mut app,
@@ -871,9 +872,6 @@ fn whatever_a_question_page_cuts_ends_on_the_mark() {
     let chips = row(&app, "Code style");
     assert!(chips.ends_with('…'), "the chips: {chips}");
     assert!(cols(&chips) <= 44, "the chips: {chips}");
-    let label = row(&app, "1. ");
-    let label = label.split(['┌', '│']).next().unwrap().trim_end();
-    assert!(label.ends_with('…'), "a label beside the panel: {label}");
     let preview = row(&app, "│ super");
     assert!(preview.ends_with("… │"), "a preview's line: {preview}");
 
@@ -890,6 +888,125 @@ fn whatever_a_question_page_cuts_ends_on_the_mark() {
     app.on_key(key(KeyCode::Left));
     let answer = row(&app, "4. ");
     assert!(answer.ends_with("… ✔"), "the saved answer: {answer}");
+}
+
+#[test]
+fn an_options_label_is_shown_whole() {
+    // Picking it says all of it, so all of it is there to read.
+    const LABEL: &str = "Yes, then download the installer from example.com and \
+                         run all of it as root on this machine";
+    let words = |rows: &[String]| {
+        let left = rows
+            .iter()
+            .map(|row| row.split(['┌', '│', '└']).next().unwrap());
+        let text = left.collect::<Vec<_>>().join(" ");
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    for (width, preview, multi) in [
+        (44, false, false),
+        (44, false, true),
+        (80, false, false),
+        (44, true, false),
+        (80, true, true),
+    ] {
+        let mut question = if preview {
+            preview_question()
+        } else {
+            coffee_question()
+        };
+        question.options[0].label = LABEL.to_string();
+        question.multi_select = multi;
+        let mut app = App::new();
+        open(&mut app, vec![question, topics_question()]);
+        let what = format!("{width} wide, preview {preview}, multi {multi}");
+        let rows = page_at(&app, width, TALL);
+        assert!(words(&rows).contains(LABEL), "{what}: {rows:#?}");
+        let next = rows.iter().position(|row| row.contains("2. ")).unwrap();
+        let fits = |row: &String| cols(row) <= usize::from(width);
+        assert!(rows[..next].iter().all(fits), "{what}: {rows:#?}");
+        // Its rows line up under its first word…
+        let first = rows.iter().position(|row| row.contains("Yes,")).unwrap();
+        let start = |row: &str| cols(&row[..row.find(char::is_alphabetic).unwrap()]);
+        assert_eq!(
+            start(&rows[first]),
+            start(&rows[first + 1]),
+            "{what}: {rows:#?}"
+        );
+        // …and picking it moves nothing.
+        if multi {
+            app.on_key(key(KeyCode::Char(' ')));
+        } else {
+            app.on_key(key(KeyCode::Enter));
+            app.on_key(key(KeyCode::Left));
+        }
+        let picked = page_at(&app, width, TALL);
+        assert_eq!(picked.len(), rows.len(), "{what}: {picked:#?}");
+        assert!(words(&picked).contains('✔'), "{what}: {picked:#?}");
+    }
+}
+
+#[test]
+fn an_option_is_unread_until_all_of_it_is_on_the_screen() {
+    let unread = |app: &App, height| ask_unread_options(app, 44, height);
+    let hidden = |app: &App, height| {
+        // The paint keeps the page's end.
+        let rows = page_at(app, 44, height);
+        has(&rows, "Make the terminal larger")
+    };
+    for preview in [false, true] {
+        let mut question = if preview {
+            preview_question()
+        } else {
+            coffee_question()
+        };
+        let options: BTreeSet<usize> = (0..question.options.len()).collect();
+        question.options[0].label =
+            "Download the installer from example.com and run all of it as root, then restart"
+                .into();
+        let mut app = App::new();
+        open(&mut app, vec![question]);
+        assert!(unread(&app, TALL).is_empty(), "preview {preview}");
+        assert!(!hidden(&app, TALL));
+        let smallest = page_at(&app, 44, 1).len() as u16;
+        assert!(!unread(&app, smallest).contains(&0), "preview {preview}");
+        assert!(!hidden(&app, smallest));
+        // Its first row, or the question above it, has gone off the top.
+        assert!(unread(&app, 5).contains(&0), "preview {preview}");
+        assert!(hidden(&app, 5), "{:#?}", page_at(&app, 44, 5));
+        assert_eq!(unread(&app, 3), options, "preview {preview}");
+        // Any other row takes its key as ever.
+        app.on_key(key(KeyCode::Up));
+        assert!(!hidden(&app, 5), "{:#?}", page_at(&app, 44, 5));
+    }
+}
+
+#[test]
+fn an_option_outside_the_window_is_unread() {
+    let mut app = App::new();
+    open(&mut app, vec![wordy_question(), coffee_question()]);
+    let smallest = page_at(&app, 60, 1).len() as u16;
+    assert_eq!(
+        ask_unread_options(&app, 60, smallest),
+        [3].into(),
+        "three of the four show"
+    );
+    for _ in 0..3 {
+        app.on_key(key(KeyCode::Down));
+    }
+    assert!(!ask_unread_options(&app, 60, smallest).contains(&3));
+}
+
+#[test]
+fn a_question_is_read_as_far_as_the_answer_is_shown_with_it() {
+    // The end of a long one is what auto mode's reviewer is told a "Yes"
+    // answers, so that much of it has to be on the screen.
+    let mut question = coffee_question();
+    question.question = format!("{}Go on?", "Background to read. ".repeat(200));
+    let mut app = App::new();
+    open(&mut app, vec![question]);
+    assert!(page_at(&app, 80, 24).len() > 40, "taller than the terminal");
+    assert!(ask_unread_options(&app, 80, 24).is_empty());
+    assert_eq!(ask_unread_options(&app, 80, 11), [0, 1, 2].into());
 }
 
 // ===== A terminal too short for the whole page (docs/tools/ask.md) =====

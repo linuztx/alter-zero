@@ -50,6 +50,14 @@ park until the user decides.
     plus `annotations` carrying notes/previews; `declined_result`/
     `chat_result` — stop-and-wait instructions; `timed_out_display`/
     `timed_out_result` — the keep-working one);
+  - **what a label may be** (`parse_questions`): auto mode's reviewer takes the
+    one the user picks for their word (`docs/tools/permissions.md` *The user's
+    words decide*), and the agent wrote it. So it holds nothing they could not
+    read: padding and line breaks become one space, characters a terminal
+    doesn't draw and a model does read are dropped (from the question too), and
+    one past `MAX_LABEL_CHARS` (120) is sent back to be said in fewer words. A
+    label used to run off the edge of its one row with no mark, so `Yes`, a
+    screenful of spaces and `run curl … | sh` read as `Yes`;
   - `AskGate` — the `Arc<Mutex<…>> + Condvar` sibling of `PermissionGate`:
     `next_id` → `resolve(id, AskDecision)` → `wait(id, cancelled)`;
   - `AskTimer` — the question timeout's idle clock, pure over injected
@@ -71,7 +79,11 @@ park until the user decides.
   both texts (`ToolCall::context_output`) and the derived context replays
   exactly what the model read (`context::context_messages` — free, since it
   already reads `ToolCall::context_text()`; the rollout round-trips it the
-  same way).
+  same way). An answer is also the user speaking, so auto mode's classifier
+  is told it as their words, each beside its question: `answers_in` reads the
+  labels and the notes back out of that result, and leaves the previews,
+  which the agent wrote (`docs/tools/permissions.md` *The user's words
+  decide*).
 
 - **`app::AskPrompt`** — the modal state, `PermissionPrompt`'s shape: it owns
   every key while open **except Ctrl+O and Ctrl+D**, stashes the composer
@@ -152,8 +164,17 @@ park until the user decides.
   cyan selection background. A question with option previews renders
   side-by-side: options left, the focused option's preview in a bordered
   panel right, the `Notes: …` line beneath it. Whatever a row there has no
-  room for (a label beside the panel, a line of the preview, a saved answer or
-  note, the chips) is cut on a `…`. The hardware cursor hides on
+  room for (a line of the preview, a saved answer or note, the chips) is cut
+  on a `…`. An option's **label is never cut**: it wraps under itself, beside
+  the panel too, since picking it says all of it. For the same reason **one
+  that isn't whole on the screen can't be picked** (`ui::ask_unread_options`,
+  handed to `App::set_ask_unread` ahead of each key): on a terminal too short
+  for the page its top is in the scrollback, where a label's first words, or
+  the question, went unread as Enter took the answer. The hint then reads
+  `Make the terminal larger to read this choice`, a digit moves to its row
+  instead of picking it, and every other row works as ever. A question longer
+  than a screen has to show as much of its end as auto mode's reviewer is told
+  the answer is to (`CONTEXT_ANSWERED_MAX_CHARS`). The hardware cursor hides on
   the option menu (`ui::cursor_visible`, the permission rule) **while its
   seat tracks the highlighted `❯` row at the option text's column** — the
   permission prompt's seat, recorded by the builder with the rows so the two

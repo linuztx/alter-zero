@@ -292,6 +292,11 @@ Within the project the mode the user cycled to stays. In another project:
 The mode carried is the run's and is saved for neither directory, as a
 `/worktree` switch's is not.
 
+In auto mode what the user asked for is what clears a command, so the reviewer
+is told of the move too, at the same point of the conversation
+(`docs/tools/permissions.md` *The session so far*). "Run deploy.sh", said in
+the old directory, doesn't clear the new one's.
+
 ### Going back
 
 Every move remembers the directory it left, `/worktree`'s included, so
