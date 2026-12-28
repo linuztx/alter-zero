@@ -200,9 +200,11 @@ have been created when the task was (`createdAt`, ten seconds apart at most:
 outcome is unknown. That goes for the connection that began the task too: a remote
 server can be started again behind it, and nothing shows.
 
-Over any other connection it is looked at before it gets an answer or is told to
-stop, and there a server that doesn't say when it created it leaves the outcome
-unknown as well. On the one that began it, such a server is taken at its word.
+For the same reason it is looked at right before it gets an answer or is told to
+stop, however lately it was asked after.
+
+A server that doesn't say when it created a task is taken at its word on the
+connection that began it. Over any other, that leaves the outcome unknown as well.
 
 The key itself isn't compared. One that is renewed, or a sign-in that is made again,
 mostly leads to the same account, whose task is there and still has its result.

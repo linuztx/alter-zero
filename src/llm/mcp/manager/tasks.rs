@@ -637,10 +637,7 @@ impl McpManager {
             };
             if let Ok(mut route) = route {
                 route.timeout = GOODBYE_TIMEOUT;
-                if manager
-                    .make_sure_of(&ticket, &known_on, &route, &cancel)
-                    .is_ok()
-                {
+                if manager.look_at(&ticket, &known_on, &route, &cancel).is_ok() {
                     let params = task_params(&ticket.task);
                     let _ = manager.say(&route, "tasks/cancel", &params, &cancel);
                 }
@@ -719,6 +716,10 @@ impl McpManager {
     /// is started again may count its tasks from one. So what has the id must
     /// have been created when it was. Where a server doesn't say, only the
     /// connection it is known on will do.
+    ///
+    /// Nothing is said to a task, neither an answer nor to stop, that wasn't
+    /// looked at just before: a connection doesn't show that a remote server
+    /// was started again behind it.
     fn look_at(
         &self,
         ticket: &McpTaskTicket,
@@ -741,21 +742,6 @@ impl McpManager {
         }
         known_on.store(route.generation, Ordering::Relaxed);
         Ok(task)
-    }
-
-    /// Nothing is said to a task, neither an answer nor to stop, over a
-    /// connection that hasn't shown it has this very one.
-    fn make_sure_of(
-        &self,
-        ticket: &McpTaskTicket,
-        known_on: &KnownOn,
-        route: &Route,
-        cancel: &CancelToken,
-    ) -> Result<(), Lost> {
-        if known_on.load(Ordering::Relaxed) != route.generation {
-            self.look_at(ticket, known_on, route, cancel)?;
-        }
-        Ok(())
     }
 
     /// One request about a task.
@@ -1032,7 +1018,7 @@ impl<'a> Questions<'a> {
         let (manager, of) = (self.manager, self.of);
         let ticket = &of.ticket;
         let route = manager.way_to(ticket)?;
-        manager.make_sure_of(ticket, &of.known_on, &route, &of.stop)?;
+        manager.look_at(ticket, &of.known_on, &route, &of.stop)?;
         let mut ready = std::mem::take(&mut *self.ready());
         ready.retain(|key, _| self.open.iter().any(|(open, _)| open == key));
         if ready.is_empty() {
@@ -2189,6 +2175,54 @@ mod tests {
         let connected = methods.iter().rposition(|method| *method == "tools/list");
         let since = &methods[connected.expect("it connected")..];
         assert_eq!(since[1..], ["tasks/get", "tasks/cancel"]);
+    }
+
+    /// What has its id may be another by the time there is something to say
+    /// to it, whichever connection it is known on: it is looked at first, and
+    /// a stop or an answer meant for the one never reaches the other.
+    #[test]
+    fn nothing_is_said_to_a_task_that_took_anothers_id() {
+        for asks in [false, true] {
+            let swapped = Arc::new(AtomicBool::new(false));
+            let now = Arc::clone(&swapped);
+            let (entry, requests) = keeping_with(move |method, _| {
+                if method != "tasks/get" {
+                    return Answer::Result(json!({"resultType": "complete"}));
+                }
+                let mut state = if asks {
+                    job_state(
+                        "input_required",
+                        json!({"inputRequests": {"who": form("Who?")}}),
+                    )
+                } else {
+                    working("Half way")
+                };
+                if now.load(Ordering::Relaxed) {
+                    state = created(state, json!("2026-12-27T08:30:00Z"));
+                }
+                // It isn't asked after again before something is said to it.
+                state["pollIntervalMs"] = json!(30_000);
+                Answer::Result(state)
+            });
+            let (manager, mut events) = started_hearing(entry);
+            let id = handed_over(&manager, &board());
+            until(|| !seen(&requests, "tasks/get").is_empty());
+            let said = if asks {
+                let question = next_question(&mut events);
+                swapped.store(true, Ordering::Relaxed);
+                question.answer(named("Ada"));
+                let (ended, end) = next_end(&mut events);
+                assert_eq!((&ended, end.how), (&id, McpTaskOutcome::Unknown));
+                "tasks/update"
+            } else {
+                swapped.store(true, Ordering::Relaxed);
+                assert!(manager.stop_task(&id));
+                "tasks/cancel"
+            };
+            manager.shutdown();
+            assert!(seen(&requests, said).is_empty(), "{said}");
+            assert_eq!(seen(&requests, "tasks/get").len(), 2, "{said}");
+        }
     }
 
     /// Another conversation's tasks are its own: they go on, and are asked
