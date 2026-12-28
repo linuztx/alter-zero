@@ -522,13 +522,14 @@ impl McpManager {
             )
         };
         if lists_directories && is_directory {
-            return self.read_directory(server, uri, asker).map(Read::Directory);
+            let list = self.read_directory(server, uri, uri, asker);
+            return list.map(Read::Directory);
         }
         match self.request(server, "resources/read", &read_params(uri), asker) {
             Err(Unanswered::Failed(TransportError::Rpc(error)))
                 if lists_directories && error.code == -32602 =>
             {
-                match self.read_directory(server, uri, asker) {
+                match self.read_directory(server, uri, unslashed(uri), asker) {
                     Ok(list) => Ok(Read::Directory(list)),
                     Err(Unanswered::Cancelled) => Err(Unanswered::Cancelled),
                     // It is neither: what was said of the resource stands.
@@ -539,17 +540,16 @@ impl McpManager {
         }
     }
 
-    /// What the directory `uri` holds: page after page of it, until the
-    /// answer is full.
+    /// What the directory `uri` holds, which its server is asked for as
+    /// `address`: page after page of it, until the answer is full.
     fn read_directory(
         &self,
         server: &str,
         uri: &str,
+        address: &str,
         asker: &Asker<'_>,
     ) -> Result<DirectoryList, Unanswered> {
-        // A URI is written without the slash a directory's path often ends
-        // on.
-        let mut params = read_params(uri.trim_end_matches('/'));
+        let mut params = read_params(address);
         let mut list = DirectoryList::new(uri, TOOL_OUTPUT_MAX_BYTES);
         let mut sent = HashSet::new();
         loop {
@@ -570,6 +570,13 @@ impl McpManager {
             params["cursor"] = json!(next);
         }
     }
+}
+
+/// A directory's URI as the spec writes it: without the slash a path of one
+/// often ends on, unless the slashes are all there is after the scheme.
+fn unslashed(uri: &str) -> &str {
+    let trimmed = uri.trim_end_matches('/');
+    if trimmed.ends_with(':') { uri } else { trimmed }
 }
 
 #[cfg(test)]
@@ -1015,6 +1022,57 @@ mod tests {
             neither.output
         );
         manager.shutdown();
+    }
+
+    /// A listed directory is asked for by the address the server gave it. Any
+    /// other goes without the slash it may end on, as the spec writes them,
+    /// but for the ones that are no address without.
+    #[test]
+    fn a_directory_is_asked_for_by_its_address() {
+        for (address, listed_too, asked_for) in [
+            ("file:///", true, "file:///"),
+            ("docs://guides/", true, "docs://guides/"),
+            ("docs://guides", true, "docs://guides"),
+            ("file:///", false, "file:///"),
+            ("docs://", false, "docs://"),
+            ("docs://guides/", false, "docs://guides"),
+            ("file:///srv/", false, "file:///srv"),
+        ] {
+            let (entry, requests) = spawn_server(
+                "tree",
+                json!({
+                    "resources": {},
+                    "extensions": {"io.modelcontextprotocol/skills": {"directoryRead": true}}
+                }),
+                Vec::new(),
+                move |method, _| match method {
+                    "resources/list" => Answer::Result(json!({
+                        "resultType": "complete",
+                        "resources": [{
+                            "uri": if listed_too { address } else { "docs://other" },
+                            "mimeType": "inode/directory"
+                        }]
+                    })),
+                    "resources/directory/read" => Answer::Result(json!({
+                        "resultType": "complete",
+                        "resources": [{"uri": "docs://one.md", "name": "one.md"}]
+                    })),
+                    "resources/read" => Answer::Error(-32602, "no such resource"),
+                    _ => Answer::Error(-32601, "unknown"),
+                },
+            );
+            let manager = started(entry);
+            listed(&manager);
+            let arguments = json!({"server": "tree", "uri": address});
+            let outcome = run(&manager, READ_RESOURCE_TOOL, arguments);
+            assert!(outcome.output.contains("one.md"), "{}", outcome.output);
+            let asked = seen(&requests, "resources/directory/read");
+            assert_eq!(
+                asked[0]["uri"], asked_for,
+                "{address}, listed: {listed_too}"
+            );
+            manager.shutdown();
+        }
     }
 
     /// A server that always has one more page of a directory is asked for

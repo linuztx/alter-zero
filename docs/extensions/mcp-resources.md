@@ -80,7 +80,9 @@ other call leads to them, and at 193 tokens for the two there is little to save.
   a method of its own, `resources/directory/read`, and only one that declares
   `directoryRead` may be asked. It is asked first where the server's list calls
   the URI a directory (`inode/directory`), and otherwise when reading it was
-  refused. It answers in pages, as many and as large as it likes, so each is made
+  refused, by the address without the slash it may end on, as the extension writes
+  one. A listed address is asked for as it is, since `file:///` is none without its
+  slashes. It answers in pages, as many and as large as it likes, so each is made
   into its lines as it comes (`mcp::DirectoryList`), and no more are asked for once
   the answer is full, or after 20. The model is told when there is more.
 - **A server may want something first** — an answer from the user
