@@ -245,7 +245,7 @@ impl McpManager {
     }
 
     /// The resources a message can name behind an `@`, in the servers' order
-    /// and each server's own.
+    /// and each server's own, without the user's secrets.
     #[must_use]
     pub fn resource_mentions(&self) -> Vec<ResourceMention> {
         self.lock()
@@ -254,7 +254,13 @@ impl McpManager {
             .filter(|server| server.has_resources())
             .flat_map(|server| {
                 let resources = server.offers.resources.iter();
-                resources.map(|resource| ResourceMention::new(&server.entry.name, resource))
+                resources.map(|resource| {
+                    let mention = ResourceMention::new(&server.entry.name, resource);
+                    ResourceMention {
+                        label: self.secrets.redact(&mention.label),
+                        target: self.secrets.redact(&mention.target),
+                    }
+                })
             })
             .collect()
     }
@@ -587,7 +593,7 @@ mod tests {
     use serde_json::Map;
 
     use super::super::fixture::{
-        Answer, Requests, answering, seen, spawn_server, started, started_hearing,
+        Answer, Requests, answering, pin, seen, spawn_server, started, started_hearing,
     };
     use super::super::tests::{manager_with, wait_connected};
     use super::*;
@@ -789,6 +795,27 @@ mod tests {
             manager.resource_mentions().is_empty(),
             "gone with its server"
         );
+        manager.shutdown();
+    }
+
+    /// The `@` list is on screen, and what is picked there goes into the
+    /// message. The placeholder an address then holds is filled in when the
+    /// model reads it.
+    #[test]
+    fn a_secret_in_what_a_message_can_name_is_masked() {
+        let (entry, _) = spawn_server("docs", LISTED(), Vec::new(), |method, _| match method {
+            "resources/list" => Answer::Result(json!({
+                "resultType": "complete",
+                "resources": [{"uri": "lib://hunter22/notes", "name": "Notes of hunter22"}]
+            })),
+            _ => Answer::Error(-32601, "unknown"),
+        });
+        let manager = started(entry).with_secrets(pin("hunter22"));
+        listed(&manager);
+        let named = manager.resource_mentions();
+        assert_eq!(named.len(), 1);
+        assert_eq!(named[0].label, "Notes of <secret:PIN>");
+        assert_eq!(named[0].target, "docs:lib://<secret:PIN>/notes");
         manager.shutdown();
     }
 

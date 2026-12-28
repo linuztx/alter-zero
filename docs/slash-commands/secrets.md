@@ -142,6 +142,7 @@ The paths:
 | what an MCP server asks the user in the middle of a call: its words in the modal, and the note under the call's cell that repeats them | `McpManager` (`with_secrets`), on the question as it comes in. A value the server suggests for a field is dropped if it holds one, since a field sends what it holds, and a page with one in its address isn't shown (`docs/extensions/mcp-elicitation.md`) |
 | what an MCP server says of a call it goes on with as a task, and what the call comes to in the end | `McpManager`, as it hears it. The call's cell, the ↓ manager, the notice, the model and the conversation's file all have it from there (`docs/extensions/mcp-tasks.md`) |
 | what an MCP server says of itself in every request: its instructions, and the names and descriptions of its skills | `McpManager::instructions` and `McpManager::served_skills`, taken anew when a secret changes (`Session::sync_secrets`) |
+| the names and addresses of the resources that `@` lists | `McpManager::resource_mentions`, taken anew with them |
 | the permission prompt's preview, and the address the approval of an MCP server's skill is kept with | `redact_request`, for `approval::approve_call` (see below) and for `SkillRun` |
 | a `!` command's output | `tui::shell`, before its `ToolEnd` (the command itself expanded with `expand_checked`, so an unknown placeholder runs nothing) |
 | the `/diff` review | `tui::diff`, on the loaded snapshot |
