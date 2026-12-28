@@ -226,7 +226,9 @@ The rest is the same for both:
 
 - As a task goes to the background, a record of it goes into the conversation's
   file (`mcp_task`, `docs/sessions/rollout-records.md`): the server, the tool, the
-  server's id for it, and when it began. It holds no argument and no key.
+  server's id for it, and when it began. It holds no argument and no key. An id
+  with one of the user's secrets in it, which a server can choose after a call that
+  handed it over, is left out, and the outcome is unknown after a quit.
 - **A resume** takes up every task whose end isn't in the file, under the id the
   model knows it by, its clock where it would be. One that ended meanwhile
   reports at once.

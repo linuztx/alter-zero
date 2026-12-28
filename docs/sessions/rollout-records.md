@@ -310,7 +310,8 @@ outlives the app, so what it takes to ask after it is written as it goes there:
 ```
 
 - `id` is what the app calls it and has told the model, and `task` what its server
-  does.
+  does. That one is empty if a stored secret is in it, and the task isn't asked
+  after again.
 - `connection` is a fingerprint of how the server was reached, the variables in its
   address filled in. A server that has the name but is another one is not asked,
   and an address may hold a key, so the address itself is not written.

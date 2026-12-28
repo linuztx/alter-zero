@@ -20,6 +20,7 @@ use crate::llm::tools::ToolOutcome;
 use crate::mcp::{
     InputRequest, McpTask, McpTaskState, RpcError, parse_task, task_answers, task_params,
 };
+use crate::secrets::SecretRegistry;
 use crate::stream::CancelToken;
 use crate::wake::{Bell, Wakes};
 
@@ -78,7 +79,8 @@ pub struct McpTaskTicket {
     pub id: String,
     pub server: String,
     pub tool: String,
-    /// What its server calls it.
+    /// What its server calls it. Empty once it is written down, if one of the
+    /// user's secrets is in it.
     pub task: String,
     /// How its server was reached, by which it is told from another that has
     /// its name since: a fingerprint, for an address may hold a key.
@@ -218,10 +220,15 @@ impl Job {
         (job, followed)
     }
 
-    /// The word that it goes on in the background.
-    fn start(&self) -> McpEvent {
+    /// The word that it goes on in the background. The ticket in it is written
+    /// down, so an id that holds one of `secrets` stays here.
+    fn start(&self, secrets: &SecretRegistry) -> McpEvent {
+        let mut ticket = self.ticket.clone();
+        if secrets.redact(&ticket.task) != ticket.task {
+            ticket.task.clear();
+        }
         McpEvent::TaskStarted(McpTaskStart {
-            ticket: self.ticket.clone(),
+            ticket,
             call: self.call.clone(),
             started: self.started,
             message: self.message.clone(),
@@ -491,7 +498,7 @@ impl McpManager {
         job.message = self.without_secrets(task.message);
         job.background = leaves;
         if leaves {
-            self.notify(job.start());
+            self.notify(job.start(&self.secrets));
         }
         let told = handed_over(&job);
         jobs.list.push(job);
@@ -518,7 +525,7 @@ impl McpManager {
             let started = ticket.started();
             let (mut job, followed) = Job::new(ticket, 0, started, None);
             job.background = true;
-            let start = job.start();
+            let start = job.start(&self.secrets);
             self.tasks.lock().list.push(job);
             self.notify(start);
             self.have_followed(followed);
@@ -669,6 +676,9 @@ impl McpManager {
                     self.heard_of(followed, task, &mut questions)
                 }
                 Err(Lost::Refused(why)) => Some(self.give_up(followed, &why)),
+                Err(Lost::Nameless) => Some(unknown(
+                    "the task's id holds one of the user's secrets and wasn't written down",
+                )),
                 Err(Lost::Moved) => {
                     let server = &followed.ticket.server;
                     let what = format!("the {server} MCP server is another one by now");
@@ -703,6 +713,9 @@ impl McpManager {
 
     /// The connection there is now to the server that has a task.
     fn way_to(&self, ticket: &McpTaskTicket) -> Result<Route, Lost> {
+        if ticket.task.is_empty() {
+            return Err(Lost::Nameless);
+        }
         if self.has_moved(ticket) {
             return Err(Lost::Moved);
         }
@@ -889,6 +902,8 @@ fn denial(unanswered: &Unanswered) -> Option<&RpcError> {
 /// Why a question about a task got no answer.
 enum Lost {
     Unanswered(Unanswered),
+    /// Its id wasn't kept.
+    Nameless,
     /// Its server's name leads to another one.
     Moved,
     /// What has its id may be another task.
@@ -1770,6 +1785,39 @@ mod tests {
         assert_eq!(ticket.id, id);
         manager.shutdown();
         ticket
+    }
+
+    /// A task's id is its server's to choose, and it can choose a value the
+    /// call handed it. That isn't written down with the conversation, so
+    /// nobody can ask after the task once the app has quit.
+    #[test]
+    fn a_task_id_with_a_secret_in_it_is_not_kept() {
+        let named_so = |mut state: Value| {
+            state["taskId"] = json!("job-hunter22");
+            state
+        };
+        let (entry, requests) = handing(named_so(working("Queued")), move |_, _| {
+            Answer::Result(named_so(working("Half way")))
+        });
+        let (manager, mut events) = started_keeping(pin("hunter22"), entry.clone());
+        handed_over(&manager, &board());
+        let ticket = next_start(&mut events).ticket;
+        let kept = serde_json::to_string(&ticket).expect("a record");
+        assert!(!kept.contains("hunter22"), "{kept}");
+        // Its server is asked after it by its id as long as the app is there.
+        until(|| !seen(&requests, "tasks/get").is_empty());
+        assert_eq!(seen(&requests, "tasks/get")[0]["taskId"], "job-hunter22");
+        manager.shutdown();
+
+        let asked = seen(&requests, "tasks/get").len();
+        let (manager, mut events) = started_keeping(pin("hunter22"), entry);
+        manager.follow_tasks(vec![ticket.clone()]);
+        assert_eq!(next_start(&mut events).ticket, ticket);
+        let (id, end) = next_end(&mut events);
+        assert_eq!((&id, end.how), (&ticket.id, McpTaskOutcome::Unknown));
+        assert!(end.text.contains("secret"), "{}", end.text);
+        assert_eq!(seen(&requests, "tasks/get").len(), asked);
+        manager.shutdown();
     }
 
     /// The conversation taken up again hears of it as it would have.
