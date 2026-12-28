@@ -928,7 +928,9 @@ struct Questions<'a> {
     of: &'a Followed,
     /// Rung as an answer comes in.
     bell: Bell,
-    /// What the task waits for, by its key, and what takes each back.
+    /// What the task waits for, by its key, as it last said.
+    waits_for: HashSet<String>,
+    /// What takes back each question it has waited for ever since it was put.
     open: Vec<(String, CancelToken)>,
     put: HashSet<String>,
     refusals: u32,
@@ -942,6 +944,7 @@ impl<'a> Questions<'a> {
             manager,
             of,
             bell,
+            waits_for: HashSet::new(),
             open: Vec::new(),
             put: HashSet::new(),
             refusals: 0,
@@ -959,9 +962,9 @@ impl<'a> Questions<'a> {
     /// # Errors
     /// What it wants that this app can't ask for.
     fn put(&mut self, wanted: Vec<InputRequest>) -> Result<(), String> {
-        let waits = |key: &String| wanted.iter().any(|request| request.key == *key);
-        self.take_back(|key| !waits(key));
-        self.open.retain(|(key, _)| waits(key));
+        self.wait_for(&wanted);
+        self.take_back(|key| !self.waits_for.contains(key));
+        self.open.retain(|(key, _)| self.waits_for.contains(key));
         let mut new = wanted;
         new.retain(|request| !self.put.contains(&request.key));
         if new.is_empty() {
@@ -997,6 +1000,20 @@ impl<'a> Questions<'a> {
         Ok(())
     }
 
+    fn wait_for(&mut self, wanted: &[InputRequest]) {
+        self.waits_for = wanted.iter().map(|request| request.key.clone()).collect();
+    }
+
+    /// The answers there are to what the task waits for. Any other stays: it
+    /// may come to wait for that again, and the user has answered it.
+    fn take_ready(&self) -> Map<String, Value> {
+        let mut ready = self.ready();
+        let all = std::mem::take(&mut *ready).into_iter();
+        let (wanted, other) = all.partition(|(key, _)| self.waits_for.contains(key));
+        *ready = other;
+        wanted
+    }
+
     /// Take back what is open and `goes`, the last first: the next would be
     /// put as soon as the one before it is gone.
     fn take_back(&self, goes: impl Fn(&String) -> bool) {
@@ -1005,22 +1022,26 @@ impl<'a> Questions<'a> {
         }
     }
 
-    /// Give the server the answers it hasn't got and still waits for. One
-    /// that couldn't be asked gets them next time.
+    /// Give the server the answers it hasn't got and, by the look right
+    /// before, still waits for. One that couldn't be asked gets them next
+    /// time.
     ///
     /// # Errors
     /// It has refused them too often, or there is no saying that it has the
     /// task.
     fn hand_back(&mut self) -> Result<(), Lost> {
-        if self.ready().is_empty() {
+        if !self.ready().keys().any(|key| self.waits_for.contains(key)) {
             return Ok(());
         }
         let (manager, of) = (self.manager, self.of);
         let ticket = &of.ticket;
         let route = manager.way_to(ticket)?;
-        manager.look_at(ticket, &of.known_on, &route, &of.stop)?;
-        let mut ready = std::mem::take(&mut *self.ready());
-        ready.retain(|key, _| self.open.iter().any(|(open, _)| open == key));
+        let task = manager.look_at(ticket, &of.known_on, &route, &of.stop)?;
+        self.wait_for(match &task.state {
+            McpTaskState::InputRequired(wanted) => wanted,
+            _ => &[],
+        });
+        let ready = self.take_ready();
         if ready.is_empty() {
             return Ok(());
         }
@@ -2314,6 +2335,101 @@ mod tests {
             McpEvent::Withdrawn(id) => Some(id),
             _ => None,
         })
+    }
+
+    /// The look before an answer goes out says what the task waits for by
+    /// then. One it has no use for any more stays here: a server may refuse
+    /// it, and with it the answers it came with.
+    #[test]
+    fn an_answer_to_a_question_taken_back_meanwhile_is_not_sent() {
+        for left in [&["who"][..], &[]] {
+            let changed = Arc::new(AtomicBool::new(false));
+            let now = Arc::clone(&changed);
+            let told: Mutex<Option<Value>> = Mutex::default();
+            let (entry, requests) = keeping_with(move |method, params| {
+                let mut told = told.lock().unwrap_or_else(PoisonError::into_inner);
+                if method == "tasks/update" {
+                    *told = Some(params["inputResponses"].clone());
+                }
+                if method != "tasks/get" {
+                    return Answer::Result(json!({"resultType": "complete"}));
+                }
+                if let Some(answers) = &*told {
+                    return Answer::Result(completed(&answers.to_string()));
+                }
+                let waits: &[&str] = if now.load(Ordering::Relaxed) {
+                    left
+                } else {
+                    &["who", "where"]
+                };
+                let wanted: Map<String, Value> = waits
+                    .iter()
+                    .map(|key| ((*key).to_string(), form(key)))
+                    .collect();
+                let mut state = if wanted.is_empty() {
+                    working("Doing without")
+                } else {
+                    job_state("input_required", json!({"inputRequests": wanted}))
+                };
+                // It isn't asked after again before the answers go out.
+                state["pollIntervalMs"] = json!(30_000);
+                Answer::Result(state)
+            });
+            let (manager, mut events) = started_hearing(entry);
+            handed_over(&manager, &board());
+            let first = next_question(&mut events);
+            first.answer(named("Ada"));
+            let second = next_question(&mut events);
+            changed.store(true, Ordering::Relaxed);
+            second.answer(named("Turin"));
+            if left.is_empty() {
+                until(|| seen(&requests, "tasks/get").len() >= 3);
+                assert_eq!(seen(&requests, "tasks/update"), Vec::<Value>::new());
+            } else {
+                let (_, end) = next_end(&mut events);
+                assert_eq!(end.how, McpTaskOutcome::Done, "{}", end.text);
+                let sent = seen(&requests, "tasks/update");
+                assert_eq!(sent.len(), 1);
+                let answers = sent[0]["inputResponses"].as_object().expect("answers");
+                assert_eq!(answers.keys().collect::<Vec<_>>(), left);
+            }
+            manager.shutdown();
+        }
+    }
+
+    /// A key is one question for as long as the task lasts. If the task
+    /// stops waiting for it and does so again, the user has answered it.
+    #[test]
+    fn an_answer_the_task_had_no_use_for_waits_until_it_has() {
+        let answered = Arc::new(AtomicBool::new(false));
+        let now = Arc::clone(&answered);
+        let told: Mutex<Option<Value>> = Mutex::default();
+        let (entry, requests) = keeping_with(move |method, params| {
+            let mut told = told.lock().unwrap_or_else(PoisonError::into_inner);
+            if method == "tasks/update" {
+                *told = Some(params["inputResponses"].clone());
+            }
+            Answer::Result(match (method, &*told) {
+                ("tasks/get", Some(answers)) => completed(&answers.to_string()),
+                // The look right before the answer goes out.
+                ("tasks/get", None) if now.swap(false, Ordering::Relaxed) => working("Busy"),
+                ("tasks/get", None) => job_state(
+                    "input_required",
+                    json!({"inputRequests": {"who": form("Who are you?")}}),
+                ),
+                _ => json!({"resultType": "complete"}),
+            })
+        });
+        let (manager, mut events) = started_hearing(entry);
+        handed_over(&manager, &board());
+        let question = next_question(&mut events);
+        answered.store(true, Ordering::Relaxed);
+        question.answer(named("Ada"));
+        let (_, end) = next_end(&mut events);
+        assert_eq!(end.how, McpTaskOutcome::Done, "{}", end.text);
+        assert!(end.text.contains("Ada"), "{}", end.text);
+        assert_eq!(seen(&requests, "tasks/update").len(), 1);
+        manager.shutdown();
     }
 
     /// The user's answer is for the task that asked, and waits until a

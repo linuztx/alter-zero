@@ -139,7 +139,8 @@ with the same title and the same keys, and the task goes on with the answer
   sixteen of one task (`MAX_QUESTIONS`).
 - **One the task no longer waits for** leaves the screen, or is never put. It goes
   alone: the next of those that came with it is put, and an answer the user gave
-  to it already is not sent, since a server may refuse the others for it.
+  to it already is not sent, since a server may refuse the others for it. It is
+  kept, and goes if the task comes back to that question.
 - **Answers to questions that came together go back together.** A server may take
   some of what it waits for, and doesn't have to.
 - **An answer that doesn't get through** is sent until it does. One the server
@@ -201,7 +202,8 @@ outcome is unknown. That goes for the connection that began the task too: a remo
 server can be started again behind it, and nothing shows.
 
 For the same reason it is looked at right before it gets an answer or is told to
-stop, however lately it was asked after.
+stop, however lately it was asked after. That look also says what it waits for by
+then, and only those answers go to it.
 
 A server that doesn't say when it created a task is taken at its word on the
 connection that began it. Over any other, that leaves the outcome unknown as well.
