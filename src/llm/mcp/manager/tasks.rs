@@ -820,18 +820,12 @@ struct Questions<'a> {
     of: &'a Followed,
     /// Rung as an answer comes in.
     bell: Bell,
-    rounds: Vec<Round>,
+    /// What the task waits for, by its key, and what takes each back.
+    open: Vec<(String, CancelToken)>,
     put: HashSet<String>,
     refusals: u32,
     /// The answers the server hasn't got yet, under their questions' keys.
     ready: Arc<Mutex<Map<String, Value>>>,
-}
-
-/// Questions that came together.
-struct Round {
-    keys: Vec<String>,
-    /// Tripped once none of them is open.
-    closed: CancelToken,
 }
 
 impl<'a> Questions<'a> {
@@ -840,7 +834,7 @@ impl<'a> Questions<'a> {
             manager,
             of,
             bell,
-            rounds: Vec::new(),
+            open: Vec::new(),
             put: HashSet::new(),
             refusals: 0,
             ready: Arc::default(),
@@ -857,15 +851,9 @@ impl<'a> Questions<'a> {
     /// # Errors
     /// What it wants that this app can't ask for.
     fn put(&mut self, wanted: Vec<InputRequest>) -> Result<(), String> {
-        self.rounds.retain(|round| {
-            let waits = wanted
-                .iter()
-                .any(|request| round.keys.contains(&request.key));
-            if !waits {
-                round.closed.cancel();
-            }
-            waits
-        });
+        let waits = |key: &String| wanted.iter().any(|request| request.key == *key);
+        self.take_back(|key| !waits(key));
+        self.open.retain(|(key, _)| waits(key));
         let mut new = wanted;
         new.retain(|request| !self.put.contains(&request.key));
         if new.is_empty() {
@@ -874,20 +862,19 @@ impl<'a> Questions<'a> {
         if self.put.len() + new.len() > MAX_QUESTIONS {
             return Err(format!("more than {MAX_QUESTIONS} questions"));
         }
-        let questions = questions_in(new)?;
-        let keys: Vec<String> = questions.iter().map(|(key, _)| key.clone()).collect();
-        self.put.extend(keys.iter().cloned());
-        let closed = CancelToken::new();
-        self.rounds.push(Round {
-            keys,
-            closed: closed.clone(),
-        });
+        let questions = questions_in(new, CancelToken::new)?;
+        for question in &questions {
+            self.put.insert(question.key.clone());
+            let open = (question.key.clone(), question.taken_back.clone());
+            self.open.push(open);
+        }
         let (manager, bell) = (self.manager.clone(), self.bell.clone());
         let (ticket, agent) = (self.of.ticket.clone(), self.of.agent.clone());
+        let stop = self.of.stop.clone();
         let ready = Arc::clone(&self.ready);
         let asking = self.of.asking.hold();
         std::thread::spawn(move || {
-            let asker = Asker::new(agent.as_deref(), &ticket.tool, &closed);
+            let asker = Asker::new(agent.as_deref(), &ticket.tool, &stop);
             let answers = manager.put_all(&ticket.server, questions, &asker);
             manager
                 .tasks
@@ -897,19 +884,27 @@ impl<'a> Questions<'a> {
                 ready.extend(answers);
             }
             drop(asking);
-            closed.cancel();
             bell.ring();
         });
         Ok(())
     }
 
-    /// Give the server the answers it hasn't got. One that couldn't be asked
-    /// gets them next time.
+    /// Take back what is open and `goes`, the last first: the next would be
+    /// put as soon as the one before it is gone.
+    fn take_back(&self, goes: impl Fn(&String) -> bool) {
+        for (_, taken_back) in self.open.iter().rev().filter(|(key, _)| goes(key)) {
+            taken_back.cancel();
+        }
+    }
+
+    /// Give the server the answers it hasn't got and still waits for. One
+    /// that couldn't be asked gets them next time.
     ///
     /// # Errors
     /// It has refused them too often.
     fn hand_back(&mut self) -> Result<(), Lost> {
-        let ready = std::mem::take(&mut *self.ready());
+        let mut ready = std::mem::take(&mut *self.ready());
+        ready.retain(|key, _| self.open.iter().any(|(open, _)| open == key));
         if ready.is_empty() {
             return Ok(());
         }
@@ -935,9 +930,7 @@ impl<'a> Questions<'a> {
 /// Nobody is there to take an answer any more.
 impl Drop for Questions<'_> {
     fn drop(&mut self) {
-        for round in &self.rounds {
-            round.closed.cancel();
-        }
+        self.take_back(|_| true);
     }
 }
 
@@ -1743,6 +1736,12 @@ mod tests {
     /// A task that wants `requests` until it is told something, and is then
     /// done with what it was told.
     fn asking(requests: Value) -> (McpServerEntry, Requests) {
+        asking_now(&Arc::new(Mutex::new(requests)))
+    }
+
+    /// The same, which wants what `wanted` has at the time.
+    fn asking_now(wanted: &Arc<Mutex<Value>>) -> (McpServerEntry, Requests) {
+        let wanted = Arc::clone(wanted);
         let told: Mutex<Option<Value>> = Mutex::default();
         keeping_with(move |method, params| {
             let mut told = told.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1753,10 +1752,28 @@ mod tests {
                 }
                 "tasks/get" => Answer::Result(match &*told {
                     Some(answers) => completed(&answers.to_string()),
-                    None => job_state("input_required", json!({"inputRequests": requests})),
+                    None => {
+                        let wanted = wanted.lock().unwrap_or_else(PoisonError::into_inner);
+                        job_state("input_required", json!({"inputRequests": *wanted}))
+                    }
                 }),
                 _ => Answer::Result(json!({"resultType": "complete"})),
             }
+        })
+    }
+
+    /// The server's task wants `now` from here on, and this app has heard so.
+    fn wants(wanted: &Mutex<Value>, now: Value, requests: &Requests) {
+        *wanted.lock().unwrap_or_else(PoisonError::into_inner) = now;
+        // The one on its way may have been answered before.
+        let asked = seen(requests, "tasks/get").len();
+        until(|| seen(requests, "tasks/get").len() >= asked + 3);
+    }
+
+    fn next_withdrawn(events: &mut UnboundedReceiver<McpEvent>) -> u64 {
+        next_event(events, |event| match event {
+            McpEvent::Withdrawn(id) => Some(id),
+            _ => None,
         })
     }
 
@@ -1866,11 +1883,7 @@ mod tests {
             std::thread::spawn(move || run(&manager, JOB_CALL, &CancelToken::new()))
         };
         let question = next_question(&mut events);
-        let withdrawn = next_event(&mut events, |event| match event {
-            McpEvent::Withdrawn(id) => Some(id),
-            _ => None,
-        });
-        assert_eq!(withdrawn, question.id);
+        assert_eq!(next_withdrawn(&mut events), question.id);
         assert_eq!(calling.join().unwrap().output, "All done.");
         assert!(seen(&requests, "tasks/update").is_empty());
         manager.shutdown();
@@ -1883,11 +1896,78 @@ mod tests {
         let id = handed_over(&manager, &board());
         let question = next_question(&mut events);
         manager.stop_task(&id);
-        let withdrawn = next_event(&mut events, |event| match event {
-            McpEvent::Withdrawn(id) => Some(id),
+        assert_eq!(next_withdrawn(&mut events), question.id);
+        manager.shutdown();
+    }
+
+    /// Of questions that came together, one that is taken back goes alone.
+    /// It keeps neither the next from the user nor its answer from the
+    /// server.
+    #[test]
+    fn a_question_that_is_taken_back_leaves_the_others() {
+        let wanted = Arc::new(Mutex::new(
+            json!({"a": form("First?"), "b": form("Second?")}),
+        ));
+        let (entry, requests) = asking_now(&wanted);
+        let (manager, mut events) = started_hearing(entry);
+        handed_over(&manager, &board());
+        let first = next_question(&mut events);
+        assert_eq!(first.asked.message, "First?");
+        wants(&wanted, json!({"b": form("Second?")}), &requests);
+        assert_eq!(next_withdrawn(&mut events), first.id);
+        let second = next_question(&mut events);
+        assert_eq!(second.asked.message, "Second?");
+        second.answer(named("Ada"));
+        let (_, end) = next_end(&mut events);
+        assert_eq!(
+            end.text,
+            r#"{"b":{"action":"accept","content":{"name":"Ada"}}}"#
+        );
+        assert_eq!(end.answers.as_deref(), Some("User accepted “Second?”"));
+        manager.shutdown();
+    }
+
+    #[test]
+    fn a_question_that_is_taken_back_before_its_turn_is_never_put() {
+        let wanted = Arc::new(Mutex::new(
+            json!({"a": form("First?"), "b": form("Second?")}),
+        ));
+        let (entry, requests) = asking_now(&wanted);
+        let (manager, mut events) = started_hearing(entry);
+        handed_over(&manager, &board());
+        let first = next_question(&mut events);
+        wants(&wanted, json!({"a": form("First?")}), &requests);
+        first.answer(named("Ada"));
+        let next = next_event(&mut events, |event| match event {
+            McpEvent::Question(question) => Some(Err(question.asked.message)),
+            McpEvent::TaskEnded { end, .. } => Some(Ok(end.text)),
             _ => None,
         });
-        assert_eq!(withdrawn, question.id);
+        assert_eq!(
+            next.as_deref(),
+            Ok(r#"{"a":{"action":"accept","content":{"name":"Ada"}}}"#)
+        );
+        manager.shutdown();
+    }
+
+    /// A server may refuse every answer for one it no longer asked for.
+    #[test]
+    fn an_answer_nobody_waits_for_any_more_is_not_sent() {
+        let wanted = Arc::new(Mutex::new(
+            json!({"a": form("First?"), "b": form("Second?")}),
+        ));
+        let (entry, requests) = asking_now(&wanted);
+        let (manager, mut events) = started_hearing(entry);
+        handed_over(&manager, &board());
+        next_question(&mut events).answer(named("Ada"));
+        let second = next_question(&mut events);
+        wants(&wanted, json!({"b": form("Second?")}), &requests);
+        second.answer(named("Grace"));
+        let (_, end) = next_end(&mut events);
+        assert_eq!(
+            end.text,
+            r#"{"b":{"action":"accept","content":{"name":"Grace"}}}"#
+        );
         manager.shutdown();
     }
 

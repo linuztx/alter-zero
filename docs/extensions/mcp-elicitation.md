@@ -207,9 +207,9 @@ reply goes back when the user answers (`Ear::asked`, `catalogs.rs`). Which call
 made it ask, the protocol doesn't say, so the title doesn't either and no cell
 carries a note. A question the server takes back (`notifications/cancelled`; the
 older SDKs give up after a minute) leaves the screen with `docs no longer needs
-an answer`, and so does one whose connection is gone. Another way of asking there
-is an *error*, `-32042`, that names pages to visit first: they are asked for, and
-the call is made once more.
+an answer to “Which branch?”`, and so does one whose connection is gone. Another
+way of asking there is an *error*, `-32042`, that names pages to visit first: they
+are asked for, and the call is made once more.
 
 **The clock stands still** while the user is asked. The time they take isn't the
 server's, so no call times out over it.

@@ -136,7 +136,11 @@ with the same title and the same keys, and the task goes on with the answer
 
 - **Each question is put once**, however often the server lists it, and at most
   sixteen of one task (`MAX_QUESTIONS`).
-- **One the task no longer waits for** leaves the screen.
+- **One the task no longer waits for** leaves the screen, or is never put. It goes
+  alone: the next of those that came with it is put, and an answer the user gave
+  to it already is not sent, since a server may refuse the others for it.
+- **Answers to questions that came together go back together.** A server may take
+  some of what it waits for, and doesn't have to.
 - **An answer that doesn't get through** is sent until it does. One the server
   *refuses* three times ends the task here, with its reason: without it the
   server would wait for good.

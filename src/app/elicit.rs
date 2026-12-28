@@ -257,7 +257,8 @@ impl App {
     }
 
     /// Nobody waits for the question `id` any more — its server stopped
-    /// asking, or its turn is over. Said only of one that was on screen.
+    /// asking, or its turn is over. Said only of one that was on screen, and
+    /// by its words: the next the server asks may be in its place already.
     pub fn withdraw_elicit(&mut self, id: u64) {
         self.pending_elicits.retain(|question| question.id != id);
         if self
@@ -268,8 +269,14 @@ impl App {
             return;
         }
         if let Some(question) = self.close_elicit() {
+            let asked = crate::llm::tools::flatten_one_line(&question.asked.message);
+            let which = if asked.is_empty() {
+                String::new()
+            } else {
+                format!(" to “{asked}”")
+            };
             self.show_toast(
-                format!("{} no longer needs an answer", question.server),
+                format!("{} no longer needs an answer{which}", question.server),
                 ToastKind::Info,
             );
         }

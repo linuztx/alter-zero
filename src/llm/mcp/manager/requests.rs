@@ -318,7 +318,8 @@ impl McpManager {
                     };
                     visited = true;
                     for page in pages {
-                        if !matches!(self.ask(server, page, asker)?, ElicitAnswer::Accept(_)) {
+                        let answer = self.ask(server, page, asker, asker.cancel)?;
+                        if !matches!(answer, ElicitAnswer::Accept(_)) {
                             return Err(Unanswered::Failed(TransportError::Rpc(error)));
                         }
                     }
@@ -335,7 +336,8 @@ impl McpManager {
             if wanted.requests.is_empty() && !pause(REPEAT_PAUSE, asker.cancel) {
                 return Err(Unanswered::Cancelled);
             }
-            let questions = questions_in(wanted.requests).map_err(Unanswered::Unaskable)?;
+            let questions = questions_in(wanted.requests, || asker.cancel.clone())
+                .map_err(Unanswered::Unaskable)?;
             let answers = self.put_all(server, questions, asker)?;
             next = retry_params(params, &answers, wanted.state.as_deref());
         }
@@ -360,23 +362,28 @@ impl McpManager {
     /// Put a round of questions to the user, one after another, and hand
     /// back the answers under the keys they go back under. Putting one away
     /// puts away those that would come after it: they asked for nothing
-    /// more.
+    /// more. One the server takes back gets no answer, and leaves the others
+    /// as they were.
     pub(super) fn put_all(
         &self,
         server: &str,
-        questions: Vec<(String, Elicitation)>,
+        questions: Vec<Question>,
         asker: &Asker<'_>,
     ) -> Result<Map<String, Value>, Unanswered> {
         let mut answers = Map::new();
         let mut put_away = false;
-        for (key, question) in questions {
+        for question in questions {
             let answer = if put_away {
                 ElicitAnswer::Cancel
             } else {
-                self.ask(server, question, asker)?
+                match self.ask(server, question.asked, asker, &question.taken_back) {
+                    Ok(answer) => answer,
+                    Err(Unanswered::Cancelled) if !asker.cancel.is_cancelled() => continue,
+                    Err(unanswered) => return Err(unanswered),
+                }
             };
             put_away |= answer == ElicitAnswer::Cancel;
-            answers.insert(key, answer.result());
+            answers.insert(question.key, answer.result());
         }
         Ok(answers)
     }
@@ -388,14 +395,18 @@ impl McpManager {
         asked
     }
 
-    /// Put one question to the user and wait for what they say. With nobody
-    /// there to say it, it is put away at once.
-    pub(super) fn ask(
+    /// Put one question to the user and wait for what they say, until it is
+    /// `taken_back`. With nobody there to say it, it is put away at once.
+    fn ask(
         &self,
         server: &str,
         asked: Elicitation,
         asker: &Asker<'_>,
+        taken_back: &CancelToken,
     ) -> Result<ElicitAnswer, Unanswered> {
+        if taken_back.is_cancelled() {
+            return Err(Unanswered::Cancelled);
+        }
         let asked = self.masked(asked);
         let question = shortened(
             &crate::llm::tools::flatten_one_line(&asked.message),
@@ -407,7 +418,7 @@ impl McpManager {
             request.agent = asker.agent.map(str::to_string);
             let id = request.id;
             self.notify(McpEvent::Question(request));
-            let Some(answer) = wait_for_answer(&slot, asker.cancel) else {
+            let Some(answer) = wait_for_answer(&slot, taken_back) else {
                 self.notify(McpEvent::Withdrawn(id));
                 return Err(Unanswered::Cancelled);
             };
@@ -606,20 +617,34 @@ pub(super) fn answerable(requests: &[InputRequest]) -> bool {
         .all(|request| request.method == ELICITATION_CREATE)
 }
 
-/// A round of requests as the questions they put to the user, each beside
-/// its key — or what one of them wants that this app can't ask for. All are
-/// read before the first is asked: a round the app can't finish should not
-/// cost the user half of it.
+/// One question of a round.
+pub(super) struct Question {
+    /// What its answer goes back under.
+    pub key: String,
+    asked: Elicitation,
+    /// Tripped once nobody waits for the answer.
+    pub taken_back: CancelToken,
+}
+
+/// A round of requests as the questions they put to the user, each with a
+/// token from `taken_back` — or what one of them wants that this app can't
+/// ask for. All are read before the first is asked: a round the app can't
+/// finish should not cost the user half of it.
 pub(super) fn questions_in(
     requests: Vec<InputRequest>,
-) -> Result<Vec<(String, Elicitation)>, String> {
+    taken_back: impl Fn() -> CancelToken,
+) -> Result<Vec<Question>, String> {
     requests
         .into_iter()
         .map(|request| {
             if request.method != ELICITATION_CREATE {
                 return Err(request.method);
             }
-            Ok((request.key, parse_elicitation(&request.params)?))
+            Ok(Question {
+                key: request.key,
+                asked: parse_elicitation(&request.params)?,
+                taken_back: taken_back(),
+            })
         })
         .collect()
 }

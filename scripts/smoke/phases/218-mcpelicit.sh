@@ -189,6 +189,6 @@ expect_has "$visit" -F "https://bank.example/confirm?id=1" "the page's address i
 touch "$gate"
 gone="$(wait_settled 10 "$session" -F "Answer 6")" || fail "the call never ended"
 dump "a question taken back" "$gone"
-expect_has "$gone" -F "bank no longer needs an answer" "nothing says why the question is gone"
-expect_lacks "$gone" -F "Confirm the payment" "the question stayed on screen"
+expect_has "$gone" -F "bank no longer needs an answer to “Confirm the payment”" "nothing says why the question is gone"
+expect_lacks "$gone" -F "asks you to open a page" "the question stayed on screen"
 tmux kill-session -t "$session"

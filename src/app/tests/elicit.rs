@@ -416,8 +416,29 @@ fn a_question_its_server_took_back_leaves() {
     assert!(app.elicit().is_none());
     assert_eq!(app.input.text(), "draft");
     let toast = &app.toast().expect("it was on screen").text;
-    assert_eq!(toast, "docs no longer needs an answer");
+    assert_eq!(toast, "docs no longer needs an answer to “Which one?”");
     app.withdraw_elicit(first.id);
+}
+
+#[test]
+fn a_question_taken_back_is_named_beside_the_next() {
+    for (message, said) in [
+        (
+            "Which city?\n\nAny will do.",
+            "docs no longer needs an answer to “Which city? Any will do.”",
+        ),
+        ("", "docs no longer needs an answer"),
+    ] {
+        let first = question(&json!({
+            "message": message,
+            "requestedSchema": {"type": "object", "properties": {}},
+        }));
+        let mut app = asking(first.clone());
+        app.open_elicit(approval());
+        app.withdraw_elicit(first.id);
+        assert!(app.elicit().is_some(), "the next one is in its place");
+        assert_eq!(app.toast().expect("a word about it").text, said);
+    }
 }
 
 #[test]
