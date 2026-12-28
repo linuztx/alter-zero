@@ -5,7 +5,7 @@
 //! (`docs/extensions/mcp-elicitation.md`).
 
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
@@ -185,6 +185,14 @@ impl McpManager {
         self.lock().servers.iter().any(|server| {
             server.status == McpServerStatus::Pending || (skills && server.awaits(Catalog::Skills))
         })
+    }
+
+    /// How long a server may take to be settled: each step
+    /// [`is_settling`](Self::is_settling) waits for has the startup budget to
+    /// itself, the connect and then the list of its skills.
+    #[must_use]
+    pub fn settles_within(&self, skills: bool) -> Duration {
+        self.lock().startup_timeout * (1 + u32::from(skills))
     }
 
     /// Read one of a server's lists on a worker, outside its connect: again
@@ -441,11 +449,11 @@ impl Inner {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Duration;
 
     use serde_json::json;
     use tokio::sync::mpsc::UnboundedReceiver;
 
+    use super::super::DEFAULT_STARTUP_TIMEOUT;
     use super::super::fixture::{
         Answer, next_event, next_question, pin, run, seen, spawn_asking_server, spawn_server,
         started, started_hearing, started_keeping, until,
@@ -743,6 +751,15 @@ mod tests {
             assert_eq!(server.skills_error.is_some(), !answers);
             manager.shutdown();
         }
+    }
+
+    /// Either step it is waited for in, the connect and the list, may take
+    /// all of the startup budget. A server slow at both is still in time.
+    #[test]
+    fn a_slow_server_has_time_for_both_steps() {
+        let (manager, _events) = manager_with(Vec::new());
+        assert_eq!(manager.settles_within(false), DEFAULT_STARTUP_TIMEOUT);
+        assert_eq!(manager.settles_within(true), DEFAULT_STARTUP_TIMEOUT * 2);
     }
 
     /// What a reading cut short by a reconnect says is not said of the

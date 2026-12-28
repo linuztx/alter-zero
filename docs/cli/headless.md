@@ -213,7 +213,8 @@ with a note on stderr: a log with one stray byte is still worth reading.
    the demo, which is how the tests run offline.
 4. **MCP servers settle first**. A headless run uses its startup snapshot
    and waits until no server is `Pending` and each has listed its skills
-   (each has its own startup timeout) before the first request. The TUI
+   before the first request. Either step has the whole startup timeout, so a
+   server slow at both is still in time (`McpManager::settles_within`). The TUI
    connects startup servers in the background and waits for personal
    additions approved mid-session.
 5. **The prompt is submitted** through the same path as the `[PROMPT]`

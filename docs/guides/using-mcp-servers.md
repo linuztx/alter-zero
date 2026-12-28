@@ -473,9 +473,10 @@ The command exits with `0` on success, `1` when something failed (such as
 
 ## Timeouts
 
-A server has 30 seconds to start and list its tools, and each tool call has 120
-seconds. Change them with `ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS` and
-`ALTER_ZERO_MCP_TOOL_TIMEOUT_MS`, in milliseconds.
+A server has 30 seconds to start and list its tools, and as long again for each of
+its other lists. Each tool call has 120 seconds. Change them with
+`ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS` and `ALTER_ZERO_MCP_TOOL_TIMEOUT_MS`, in
+milliseconds.
 
 ## When a server doesn't work
 

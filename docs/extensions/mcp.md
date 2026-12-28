@@ -191,7 +191,8 @@ session* below), `ALTER_ZERO_MCP_FILE` (replaces the
 layer's own kill switch, shared with hooks, and the smoke suite's
 hermeticity mechanism; `docs/config/project-config.md`),
 `ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS` (per-server initialize + tools/list
-budget, default 30 000 — both references' default),
+budget, and that of each list read after them; default 30 000 — both
+references' default),
 `ALTER_ZERO_MCP_TOOL_TIMEOUT_MS` (per `tools/call`, default 120 000).
 
 ## MCP off for the session — the `/settings` **MCP** row
