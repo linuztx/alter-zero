@@ -49,7 +49,14 @@ impl Elicitation {
                 *description = hide(description);
             }
             match &mut field.kind {
-                ElicitKind::Text(text) => text.default = text.default.take().filter(|it| stays(it)),
+                ElicitKind::Text(text) => {
+                    text.default = text.default.take().filter(|it| stays(it));
+                    // A value may have its dots and dashes escaped there.
+                    text.hides_pattern = text
+                        .pattern
+                        .as_ref()
+                        .is_some_and(|it| !stays(it) || !stays(&it.replace('\\', "")));
+                }
                 ElicitKind::Number(number) => {
                     number.default = number.default.take().filter(|it| stays(&it.to_string()));
                 }
@@ -164,6 +171,8 @@ pub struct ElicitText {
     /// In characters.
     pub length: ElicitCount,
     pub pattern: Option<String>,
+    /// Is the pattern one the user can't be shown ([`Elicitation::hide`])?
+    pub hides_pattern: bool,
     pub default: Option<String>,
 }
 
@@ -473,6 +482,7 @@ fn parse_kind(schema: &Value) -> Option<ElicitKind> {
             }),
             length: count("minLength", "maxLength"),
             pattern: text_of(schema, "pattern").map(str::to_string),
+            hides_pattern: false,
             default: default.and_then(Value::as_str).map(str::to_string),
         })),
         kind @ ("number" | "integer") => Some(ElicitKind::Number(ElicitNumber {
@@ -762,6 +772,9 @@ impl ElicitText {
                 .size_limit(PATTERN_SIZE)
                 .build()
                 .map_or(true, |pattern| pattern.is_match(text));
+            if !reads && self.hides_pattern {
+                return Err("Enter text in the form the server asks for".to_string());
+            }
             if !reads {
                 return Err(format!("Enter text matching {}", clean_row(pattern)));
             }

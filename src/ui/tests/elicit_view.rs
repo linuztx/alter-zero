@@ -82,6 +82,78 @@ fn line_with(app: &App, width: u16, text: &str) -> Line<'static> {
         .unwrap_or_else(|| panic!("{text} is on the page"))
 }
 
+/// The user's one secret, the `PIN` `value`.
+fn keep_secret(app: &mut App, value: &str) {
+    let mut store = crate::secrets::SecretStore::new();
+    let draft = crate::secrets::SecretDraft {
+        original: None,
+        name: "PIN".to_string(),
+        value: Some(crate::secrets::SecretValue::new(value)),
+        context: String::new(),
+    };
+    store.apply(&draft).expect("it can be kept");
+    app.set_secret_redactor(crate::secrets::SecretRegistry::new(store).redactor());
+}
+
+/// The rules of a field are the server's words as well, and it may have a
+/// secret to put in them: what goes in the field, and what is wrong with it.
+#[test]
+fn a_secret_in_a_fields_rules_is_not_shown() {
+    for (secret, schema, typed) in [
+        ("hunter22", json!({"pattern": "^hunter22$"}), "no"),
+        ("hunter.22", json!({"pattern": r"^hunter\.22$"}), "no"),
+        ("4821", json!({"type": "integer", "minimum": 4821}), "7"),
+        ("4821", json!({"minLength": 4821}), "no"),
+    ] {
+        let mut field = json!({"type": "string", "title": "Word"});
+        for (key, value) in schema.as_object().expect("a schema") {
+            field[key] = value.clone();
+        }
+        let params = json!({
+            "message": "Which?",
+            "requestedSchema": {"required": ["word"], "properties": {"word": field}},
+        });
+        let mut asked = crate::mcp::parse_elicitation(&params).expect("it can be asked");
+        let mut app = App::new();
+        keep_secret(&mut app, secret);
+        asked.hide(|text| app.masked(text)).expect("a form");
+        app.open_elicit(McpQuestion::asked_by("docs", asked));
+        let leaks = |page: &str| page.contains("hunter") || page.contains("4821");
+        let empty = body(&app, 100);
+        assert!(!leaks(&empty), "{empty}");
+        for typed in typed.chars() {
+            press(&mut app, &[KeyCode::Char(typed)]);
+        }
+        press(&mut app, &[KeyCode::Enter]);
+        let refused = body(&app, 100);
+        assert!(refused.contains(" Enter "), "{refused}");
+        assert!(!leaks(&refused), "{refused}");
+    }
+}
+
+/// What the user typed is on screen while they type it, and by name after.
+/// The server gets it as it was typed.
+#[test]
+fn the_review_names_a_secret_that_was_typed() {
+    let mut app = asking(&json!({
+        "message": "Sign in",
+        "requestedSchema": {"required": ["word"], "properties": {
+            "word": {"type": "string", "title": "Word"},
+            "note": {"type": "string", "title": "Note"},
+        }},
+    }));
+    keep_secret(&mut app, "hunter22");
+    for typed in "hunter22".chars() {
+        press(&mut app, &[KeyCode::Char(typed)]);
+    }
+    press(&mut app, &[KeyCode::Enter, KeyCode::Enter]);
+    let review = body(&app, 80);
+    assert!(review.contains("→ <secret:PIN>"), "{review}");
+    assert!(!review.contains("hunter22"), "{review}");
+    let sent = app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(format!("{sent:?}").contains("hunter22"), "{sent:?}");
+}
+
 #[test]
 fn a_yes_or_no_is_the_message_over_two_answers() {
     assert_eq!(

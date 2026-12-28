@@ -187,7 +187,11 @@ at 20,000 characters.
 the value of one (`docs/slash-commands/secrets.md`), and its question reads
 `<secret:DB_PASSWORD>` where that stood, in the modal and in the note
 (`Elicitation::hide`). A default that holds one is left out, since a field sends
-what it holds.
+what it holds. A field's rules may have one too, and are kept as they are: what
+goes in the field and what is wrong with it name the secret, and a pattern with
+one in it isn't quoted (`Enter text in the form the server asks for`). One the
+user types is on screen until they go on. The review names it, and the server
+gets it as it was typed.
 
 **A page with one in its address isn't shown at all.** Masked, the address would
 lead elsewhere, and as it is the value would be on screen and, with `c`, in the

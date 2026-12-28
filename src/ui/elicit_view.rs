@@ -128,7 +128,7 @@ fn elicit_page(app: &App, prompt: &ElicitPrompt, width: u16, fit: Fit) -> AskBui
     } else if let Some(field) = prompt.field() {
         field_block(app, prompt, field, width, fit, &mut build);
     } else if prompt.on_review() {
-        build.lines.extend(answers_review(prompt, width));
+        build.lines.extend(answers_review(app, prompt, width));
     }
     page_rows(prompt, width, &mut build);
     // What a key here did is said here: the modal has the strip's place, and
@@ -254,7 +254,10 @@ fn field_block(
         if build.lines.last().is_some_and(|line| line.width() == 0) {
             build.lines.pop();
         }
-        build.lines.extend(text_rows(problem, error_color(), width));
+        let problem = app.masked(problem);
+        build
+            .lines
+            .extend(text_rows(&problem, error_color(), width));
         build.lines.push(Line::default());
     }
 }
@@ -323,7 +326,8 @@ fn text_field(
     let example = field
         .example()
         .filter(|_| app.input.text().is_empty())
-        .map(|example| Span::styled(ellipsize(&example, room), Style::new().fg(ask_desc_color())));
+        .map(|example| ellipsize(&app.masked(&example), room))
+        .map(|example| Span::styled(example, Style::new().fg(ask_desc_color())));
     for (i, text) in rows.into_iter().enumerate() {
         let mut spans = if i == 0 {
             marker_prefix(typing)
@@ -338,13 +342,14 @@ fn text_field(
     }
 }
 
-/// The review of a form of several fields, over the rows that send it.
-fn answers_review(prompt: &ElicitPrompt, width: u16) -> Vec<Line<'static>> {
+/// The review of a form of several fields, over the rows that send it. A
+/// secret the user typed was on screen as they did, and is named here.
+fn answers_review(app: &App, prompt: &ElicitPrompt, width: u16) -> Vec<Line<'static>> {
     let mut answered: Vec<(&str, String)> = Vec::new();
     let mut partial = false;
     for (field, draft) in prompt.fields().iter().zip(&prompt.answers) {
         match draft.value(field) {
-            Ok(Some(_)) => answered.push((&field.title, shown_answer(field, draft))),
+            Ok(Some(_)) => answered.push((&field.title, app.masked(&shown_answer(field, draft)))),
             Ok(None) => {}
             Err(_) => partial = true,
         }
