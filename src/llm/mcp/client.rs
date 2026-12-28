@@ -42,7 +42,7 @@ const MAX_LIST_ITEMS: usize = 2048;
 
 /// The largest pagination cursor sent back — an opaque token has no reason
 /// to be bigger, and a server growing it page by page is not paging.
-const MAX_CURSOR_BYTES: usize = 64 * 1024;
+pub(super) const MAX_CURSOR_BYTES: usize = 64 * 1024;
 
 /// The modern probe's deadline slice. A modern server answers
 /// `server/discover` at once and a legacy one errors it at once, so the

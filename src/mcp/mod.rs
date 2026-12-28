@@ -90,8 +90,8 @@ pub use self::protocol::{
     task_only_tools, unanswered_input, unsupported_versions, user_agent, with_meta,
 };
 pub use self::resources::{
-    DIRECTORY_MIME_TYPE, McpResourceInfo, McpResourceTemplate, ResourceContent, ResourceMention,
-    ResourceShelf, directory_list, linked_uris, matching_mentions, parse_content,
+    DIRECTORY_MIME_TYPE, DirectoryList, McpResourceInfo, McpResourceTemplate, ResourceContent,
+    ResourceMention, ResourceShelf, linked_uris, matching_mentions, parse_content,
     parse_read_result, parse_resources_page, parse_templates_page, read_params, resource_list,
     writes_uri,
 };

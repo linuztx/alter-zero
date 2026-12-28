@@ -438,24 +438,68 @@ pub fn matching_mentions(query: &str, mentions: &[ResourceMention]) -> Vec<Resou
         .collect()
 }
 
-/// What the directory `uri` holds, as the model reads it.
-#[must_use]
-pub fn directory_list(uri: &str, entries: &[McpResourceInfo]) -> String {
-    if entries.is_empty() {
-        return format!("{uri} is an empty directory.");
+/// What a directory holds, as the model reads it. Its server gives that a
+/// page at a time and as much as it likes, so an entry becomes its line as it
+/// comes, and there are only as many as the answer has room for.
+#[derive(Debug)]
+pub struct DirectoryList {
+    uri: String,
+    lines: String,
+    room: usize,
+    is_cut: bool,
+}
+
+/// What a [`DirectoryList`] that isn't all of it ends on.
+const MORE_IN_DIRECTORY: &str = "\n\nThere is more in it than is shown here.";
+
+impl DirectoryList {
+    /// The list of the directory `uri`, in up to `room` bytes.
+    #[must_use]
+    pub fn new(uri: &str, room: usize) -> Self {
+        Self {
+            uri: uri.to_string(),
+            lines: String::new(),
+            room: room.saturating_sub(uri.len() + 100),
+            is_cut: false,
+        }
     }
-    let mut out = format!("{uri} is a directory. It holds:");
-    for entry in entries {
-        let size = entry.size.map(byte_size);
-        out.push('\n');
-        out.push_str(&listed(
-            &entry.uri,
-            entry.label(),
-            &entry.description,
-            &[entry.mime_type.as_deref(), size.as_deref()],
-        ));
+
+    /// Add `entries`, as far as they fit. Is there room for more?
+    pub fn add(&mut self, entries: &[McpResourceInfo]) -> bool {
+        for entry in entries {
+            let size = entry.size.map(byte_size);
+            let line = listed(
+                &entry.uri,
+                entry.label(),
+                &entry.description,
+                &[entry.mime_type.as_deref(), size.as_deref()],
+            );
+            if self.lines.len() + line.len() + 1 > self.room {
+                self.is_cut = true;
+                break;
+            }
+            self.lines.push('\n');
+            self.lines.push_str(&line);
+        }
+        !self.is_cut
     }
-    out
+
+    /// Say that there is more than was added.
+    pub fn cut(&mut self) {
+        self.is_cut = true;
+    }
+
+    /// The list as it is read.
+    #[must_use]
+    pub fn text(&self) -> String {
+        let Self { uri, lines, .. } = self;
+        let more = if self.is_cut { MORE_IN_DIRECTORY } else { "" };
+        if lines.is_empty() && !self.is_cut {
+            format!("{uri} is an empty directory.")
+        } else {
+            format!("{uri} is a directory. It holds:{lines}{more}")
+        }
+    }
 }
 
 /// One line of the list: the URI, what it is called where that says more,
@@ -774,13 +818,22 @@ mod tests {
             {"uri": "s://t/a.md", "name": "a.md", "mimeType": "text/markdown", "size": 90},
             {"uri": "s://t/more", "name": "more", "mimeType": "inode/directory"}
         ]}));
-        assert_eq!(
-            directory_list("s://t", &entries),
-            "s://t is a directory. It holds:\n\
-             - s://t/a.md (a.md) [text/markdown, 90 bytes]\n\
-             - s://t/more (more) [inode/directory]"
-        );
-        assert_eq!(directory_list("s://t", &[]), "s://t is an empty directory.");
+        let mut list = DirectoryList::new("s://t", 1_000);
+        assert_eq!(list.text(), "s://t is an empty directory.");
+        assert!(list.add(&entries));
+        let both = "s://t is a directory. It holds:\n\
+                    - s://t/a.md (a.md) [text/markdown, 90 bytes]\n\
+                    - s://t/more (more) [inode/directory]";
+        assert_eq!(list.text(), both);
+        list.cut();
+        assert_eq!(list.text(), format!("{both}{MORE_IN_DIRECTORY}"));
+        // Never more than there is room for, and it says so.
+        for room in 0..300 {
+            let mut list = DirectoryList::new("s://t", room);
+            let fits = list.add(&entries);
+            assert_eq!(fits, list.text() == both, "{room}");
+            assert!(room < 105 || list.text().len() <= room, "{room}");
+        }
     }
 
     #[test]

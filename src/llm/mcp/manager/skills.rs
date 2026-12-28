@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use url::Url;
 
-use crate::llm::tools::{ToolCallRequest, ToolOutcome};
+use crate::llm::tools::{TOOL_OUTPUT_MAX_BYTES, ToolCallRequest, ToolOutcome};
 use crate::mcp::{
-    HeldSkill, McpResourceInfo, McpServerStatus, McpSkill, McpSkillInfo, directory_list,
+    DirectoryList, HeldSkill, McpResourceInfo, McpServerStatus, McpSkill, McpSkillInfo,
     file_content, is_skill_file, one_line, parse_content, parse_skill, read_params,
     result_type_problem, skill_block, skill_params,
 };
@@ -360,7 +360,9 @@ impl McpManager {
             }
             if let Some(names) = skill.info.directory(uri) {
                 let files = listed_files(&skill.info, uri, &names);
-                return Ok(Reading::Listing(directory_list(uri, &files)));
+                let mut list = DirectoryList::new(uri, TOOL_OUTPUT_MAX_BYTES);
+                list.add(&files);
+                return Ok(Reading::Listing(list.text()));
             }
             // A file it didn't list is a change to the skill, as another
             // digest is: the server is asked which it is now.

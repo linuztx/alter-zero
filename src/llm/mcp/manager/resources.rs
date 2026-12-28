@@ -13,15 +13,14 @@ use crate::llm::tools::{
     TOOL_OUTPUT_MAX_BYTES, ToolCallRequest, ToolOutcome, function_spec, parse_args, truncate_output,
 };
 use crate::mcp::{
-    DIRECTORY_MIME_TYPE, McpResourceInfo, McpServerStatus, ResourceContent, ResourceMention,
-    ResourceShelf, directory_list, parse_read_result, parse_resources_page, pretty_args,
-    read_params, resource_list, resource_read_name, result_type_problem, skill_lookup_name,
-    writes_uri,
+    DIRECTORY_MIME_TYPE, DirectoryList, McpServerStatus, ResourceContent, ResourceMention,
+    ResourceShelf, parse_read_result, parse_resources_page, pretty_args, read_params,
+    resource_list, resource_read_name, result_type_problem, skill_lookup_name, writes_uri,
 };
 use crate::permission::{PermissionKind, PermissionRequest};
 use crate::stream::CancelToken;
 
-use super::super::client::ConnectError;
+use super::super::client::{ConnectError, MAX_CURSOR_BYTES};
 use super::super::transport::TransportError;
 use super::skills::Reading;
 use super::{Asker, Catalog, McpCaller, McpEvent, McpManager, ServerState, Unanswered};
@@ -105,7 +104,7 @@ pub(super) struct ReadArgs {
 /// What a read came back with.
 enum Read {
     Contents(Value),
-    Directory(Vec<McpResourceInfo>),
+    Directory(DirectoryList),
 }
 
 /// What was read, as the call's result.
@@ -477,7 +476,7 @@ impl McpManager {
         let outcome = match self.reading(&server, uri, caller, &asker) {
             Ok(Reading::Plain(uri)) => {
                 let outcome = match self.read(&server, &uri, &asker) {
-                    Ok(Read::Directory(entries)) => listing_outcome(directory_list(&uri, &entries)),
+                    Ok(Read::Directory(list)) => listing_outcome(list.text()),
                     Ok(Read::Contents(result)) => match parse_read_result(&result, true) {
                         Ok(content) => read_outcome(content),
                         Err(problem) => ToolOutcome::error(format!(
@@ -530,7 +529,7 @@ impl McpManager {
                 if lists_directories && error.code == -32602 =>
             {
                 match self.read_directory(server, uri, asker) {
-                    Ok(entries) => Ok(Read::Directory(entries)),
+                    Ok(list) => Ok(Read::Directory(list)),
                     Err(Unanswered::Cancelled) => Err(Unanswered::Cancelled),
                     // It is neither: what was said of the resource stands.
                     Err(_) => Err(Unanswered::Failed(TransportError::Rpc(error))),
@@ -540,17 +539,18 @@ impl McpManager {
         }
     }
 
-    /// What the directory `uri` holds, every page of it.
+    /// What the directory `uri` holds: page after page of it, until the
+    /// answer is full.
     fn read_directory(
         &self,
         server: &str,
         uri: &str,
         asker: &Asker<'_>,
-    ) -> Result<Vec<McpResourceInfo>, Unanswered> {
+    ) -> Result<DirectoryList, Unanswered> {
         // A URI is written without the slash a directory's path often ends
         // on.
         let mut params = read_params(uri.trim_end_matches('/'));
-        let mut entries = Vec::new();
+        let mut list = DirectoryList::new(uri, TOOL_OUTPUT_MAX_BYTES);
         let mut sent = HashSet::new();
         loop {
             let page = self.request(server, "resources/directory/read", &params, asker)?;
@@ -558,13 +558,16 @@ impl McpManager {
                 return Err(Unanswered::Failed(TransportError::Failed(problem)));
             }
             let (found, next) = parse_resources_page(&page);
-            entries.extend(found);
-            match next {
-                Some(next) if sent.len() + 1 < MAX_DIRECTORY_PAGES && sent.insert(next.clone()) => {
-                    params["cursor"] = json!(next);
-                }
-                _ => return Ok(entries),
+            let has_room = list.add(&found);
+            let Some(next) = next.filter(|_| has_room) else {
+                return Ok(list);
+            };
+            let goes_on = sent.len() + 1 < MAX_DIRECTORY_PAGES && next.len() <= MAX_CURSOR_BYTES;
+            if !goes_on || !sent.insert(next.clone()) {
+                list.cut();
+                return Ok(list);
             }
+            params["cursor"] = json!(next);
         }
     }
 }
@@ -1059,6 +1062,63 @@ mod tests {
             let so_far = seen(&requests, "resources/directory/read").len();
             assert_eq!(so_far - asked, pages, "{uri}");
             asked = so_far;
+        }
+        manager.shutdown();
+    }
+
+    /// What a directory holds is read as far as the answer has room for it,
+    /// however much a server says is in it, and the answer says that there is
+    /// more.
+    #[test]
+    fn a_directory_is_read_as_far_as_the_answer_goes() {
+        let capabilities = json!({
+            "resources": {"listChanged": true},
+            "extensions": {"io.modelcontextprotocol/skills": {"directoryRead": true}}
+        });
+        let pages = AtomicUsize::new(0);
+        let (entry, requests) =
+            spawn_server("deep", capabilities, Vec::new(), move |method, params| {
+                if method != "resources/directory/read" {
+                    return Answer::Error(-32602, "no such resource");
+                }
+                let page = pages.fetch_add(1, Ordering::Relaxed);
+                let (entries, cursor) = match params["uri"].as_str().unwrap_or_default() {
+                    // 300 lines of a hundred bytes and more a page.
+                    "deep://wide" => (300, page.to_string()),
+                    // A page marker too large to be one.
+                    "deep://marked" => (1, format!("{page}{}", "x".repeat(100_000))),
+                    _ => (1, page.to_string()),
+                };
+                let entries: Vec<Value> = (0..entries)
+                    .map(|n| json!({"uri": format!("deep://{page}/{n}/{}", "x".repeat(100))}))
+                    .collect();
+                Answer::Result(json!({
+                    "resultType": "complete", "resources": entries, "nextCursor": cursor
+                }))
+            });
+        let manager = started(entry);
+        let mut asked = 0;
+        for (uri, pages) in [
+            ("deep://wide", 2),
+            ("deep://marked", 1),
+            ("deep://long", MAX_DIRECTORY_PAGES),
+        ] {
+            let read = run(
+                &manager,
+                READ_RESOURCE_TOOL,
+                json!({"server": "deep", "uri": uri}),
+            );
+            let so_far = seen(&requests, "resources/directory/read").len();
+            assert_eq!(so_far - asked, pages, "{uri}");
+            asked = so_far;
+            assert!(read.ok && !read.truncated, "{uri}");
+            assert!(read.output.len() <= TOOL_OUTPUT_MAX_BYTES, "{uri}");
+            assert!(
+                read.output
+                    .ends_with("\n\nThere is more in it than is shown here."),
+                "{uri}: {}",
+                &read.output[read.output.len() - 200..]
+            );
         }
         manager.shutdown();
     }
