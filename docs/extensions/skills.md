@@ -125,9 +125,8 @@ from `~/.agents/skills` and from `.agents/skills` in each directory of the
 project (`docs/config/agents-dir.md`). A repository that ships skills for Codex
 offers them here unchanged. The one difference is depth. Codex looks for a
 `SKILL.md` up to six directories below a root, while the walk here reads
-`<root>/<name>/SKILL.md` only. That is the layout this page and
-`skill-creator` teach, and it keeps the per-turn rescan to one `read_dir` per
-root.
+`<root>/<name>/SKILL.md` only. That is the layout this page and the user guide
+teach, and it keeps the per-turn rescan to one `read_dir` per root.
 
 The project rows sit deliberately **outside** the startup review that guards
 the project's hooks and MCP servers (`docs/config/config-review.md`): a `SKILL.md`
@@ -148,10 +147,10 @@ skills that share a name in different places are told apart.
 
 ### Built-in skills
 
-Six skills ship with the binary: **`skill-creator`**, **`web-search`**,
-**`yt-dlp`**, **`flaredantic`**, **`alter-zero`** and **`imagegen`**. All use
-the same seed and discovery path described below; `imagegen` alone is withheld
-from discovery while the session does not offer its tool.
+Five skills ship with the binary: **`web-search`**, **`yt-dlp`**,
+**`flaredantic`**, **`alter-zero`** and **`imagegen`**. All use the same seed
+and discovery path described below; `imagegen` alone is withheld from discovery
+while the session does not offer its tool.
 
 **Their prompts are short.** A loaded body stays in the conversation, so a long
 one costs tokens on every request and buries the rules it was loaded for. A
@@ -164,33 +163,15 @@ room: `alter-zero`'s (9 KiB) carries the links, the guide map and the donation
 addresses, and `imagegen`'s (20 KiB) is Codex's own, kept whole for the design
 guidance a prompt is written from (`docs/tools/imagegen.md` *The skill*).
 
-#### `skill-creator`
-
-**`skill-creator`** teaches this
-format — the frontmatter contract, where to write the folder, how to word a
-description that actually triggers, and how to update an existing skill
-without clobbering it. It opens on one small skill shown whole, since a model
-copies a shape better than it follows a description of one. The limits, the
-example and the order of the folders are held to the loader's own by
-`skill_creator_teaches_the_loaders_own_rules`,
-`the_skill_that_skill_creator_shows_is_one_the_loader_takes` and
-`skill_creator_lists_the_folders_in_the_order_the_walk_reads_them`.
-
-It exists because the format is *ours*. A model asked to "write me a skill"
-without it writes something plausible — a lone `my-skill.md` at a root, an
-`allowed-tools:` line it expects to be honoured, a description that reads like
-a persona — and every one of those fails silently: the walk only looks for
-`<root>/<name>/SKILL.md`, and a skill that is never listed is a skill that is
-never chosen. The rules are cheap to state and impossible to guess.
-
-Authored in `prompts/skills/<name>/` and `include_str!`'d beside every
-other markdown this crate carries, then **written into `{config_home}/skills`
-at startup when the file is absent** — the agent definitions' rule
-(`docs/agents/subagents.md`), for the agent definitions' reasons: a default that is a
-real file on disk can be read, edited and diffed, and a release that improves
-it ships the improvement — to every install that left it unedited, whose copy
-the next launch replaces (`docs/extensions/builtin-updates.md`). `every_authored_built_in_file_is_embedded` keeps the
-directory and the embedded list in step: a file authored under
+**They are files on disk, not only strings in the binary.** Each is authored in
+`prompts/skills/<name>/` and `include_str!`'d beside every other markdown this
+crate carries, then **written into `{config_home}/skills` at startup when the
+file is absent** — the agent definitions' rule (`docs/agents/subagents.md`), for
+the agent definitions' reasons: a default that is a real file on disk can be
+read, edited and diffed, and a release that improves it ships the improvement —
+to every install that left it unedited, whose copy the next launch replaces
+(`docs/extensions/builtin-updates.md`). `every_authored_built_in_file_is_embedded`
+keeps the directory and the embedded list in step: a file authored under
 `prompts/skills/` but left out of `BUILTIN_SKILL_FILES` fails the test suite
 instead of quietly missing from every install (a script's `test_*` unit tests
 stay out on purpose). The seed runs *before* the walk, so the session that
@@ -207,24 +188,14 @@ works without, where a built-in *agent type* has to resolve because
 literally: nothing of ours is written into a directory the user curates, and a
 hermetic run (`smoke.sh`) keeps the empty root it made.
 
-#### Why `skill-creator` is two files
-
-The skill is a directory holding `SKILL.md` **and** `reference.md`, and the
-split is forced by the loader itself. A body is rendered through the
-`${…SKILL_DIR}` expansion before the model sees it — so a body that
-*documents* those tokens has them rewritten out from under it. The first live
-run of an earlier draft is the evidence: the sentence naming both
-`${…SKILL_DIR}` spellings arrived as the same absolute path twice, explaining
-nothing. (`$ARGUMENTS` was caught by the very same trap in that run, reaching
-the model as `` `create commit-style` ``; retiring the `args` parameter is
-what makes that token safe in a body today, and the skill-dir pair the only
-one left that is not.)
-
-Detail that has to survive verbatim therefore lives in a sibling file the
-model **reads** — which is also the multi-file pattern the skill teaches, so
-the built-in demonstrates it rather than only describing it.
-`no_built_in_body_carries_a_placeholder_the_loader_would_eat` keeps a body
-from re-acquiring one: it renders every built-in and requires the body back
+**A body can't spell out what the loader replaces.** It is rendered through the
+`${…SKILL_DIR}` expansion before the model sees it, so a body that *documents*
+those tokens has them rewritten out from under it. In a live run of a built-in
+that did, the sentence naming both spellings arrived as the same absolute path
+twice, explaining nothing. Detail that has to survive verbatim goes in a file the
+model **reads**: one beside the body, or a guide it points at.
+`no_built_in_body_carries_a_placeholder_the_loader_would_eat` keeps a body from
+acquiring one: it renders every built-in and requires the body back
 byte-for-byte.
 
 #### `web-search`
@@ -532,6 +503,26 @@ unread. A new command, option or guide fails the suite until the skill names
 it, and then until the changed file's hash is recorded in
 `prompts/shipped.sha256`.
 
+**It is also how a skill gets written.** The format is *ours*, so a model asked
+to "write me a skill" without help writes something plausible: a lone
+`my-skill.md` at a root, an `allowed-tools:` line it expects to be honoured, a
+description that reads like a persona. Each fails silently, since the walk only
+looks for `<root>/<name>/SKILL.md` and a skill that is never listed is never
+chosen. So the description, which is all a model sees before it chooses, names the
+job (`create or edit a skill`). The body's *Write a skill* sends the model to
+*Write your own* in `docs/guides/using-skills.md`, and says where the folder goes
+and what a description is for, enough for a session that can't fetch the guide.
+`alter_zero_says_how_a_skill_is_written` holds that section, and the guide is held
+to the loader's own limits, folder order and format by `the_skills_guide_teaches_the_loaders_own_rules`,
+`the_skills_guide_lists_the_folders_in_the_order_the_walk_reads_them` and
+`the_skill_the_skills_guide_shows_is_one_the_loader_takes`.
+
+**`skill-creator` is retired.** It was a built-in of its own that taught the same
+format: a second copy of the guide, to be kept true beside it, and one more
+listing line in every request for a job that comes up rarely. The next launch
+removes an unedited copy and says so (`docs/extensions/builtin-updates.md`). An
+edited copy stays, as a skill of the user's own.
+
 **`/donate`'s addresses are copied, and the page stays the one to trust.**
 `/donate` compiles its catalogue in so that nobody who can write the config
 home can redirect it (`docs/slash-commands/donate.md`), and a seeded skill
@@ -808,8 +799,8 @@ it is gone. Three things were wrong with it:
 - **It rewrote the body's own prose.** The substitution pass ran over the
   whole text — prose, code fences, examples alike — so a skill could not
   *document* the tokens it was written to use. That is not a hypothetical: the
-  built-in `skill-creator` had to be split into two files over it, because a
-  live run read `` `create commit-style` `` where its `SKILL.md` said
+  built-in `skill-creator`, since retired, had to be split into two files over
+  it, because a live run read `` `create commit-style` `` where its `SKILL.md` said
   `$ARGUMENTS`. A body that means `$ARGUMENTS` literally now says so.
 - **Nothing needed it.** What a user types after `/name`
   (`docs/input/slash-skills.md`) or around a `$name`
@@ -1043,20 +1034,15 @@ Against a live model, with three skills on disk:
 | restart | the menu opens with the same skills off |
 | re-enable | the skill loads again and the signature is back |
 
-The built-in `skill-creator` has its own two live runs (`tests/live_openrouter.rs`,
-on the `a0_venice` key):
-
-| test | observed |
-|---|---|
-| `live_the_built_in_skill_creator_writes_a_skill_this_crate_can_load` | the prompt never names the skill — the **description alone** earns the load — and the `commit-style/SKILL.md` the model then writes is one this crate's own walk discovers and parser accepts |
-| `live_the_skill_creator_sends_the_model_to_its_reference_file` | asked for a skill that takes an argument, the model follows the body's pointer, `Read`s `reference.md`, and writes a body using a live `$1` — the indirection works on a real model, not just on paper |
-
-The second is the one worth keeping: the reference file only earns its
-existence if a model actually opens it.
-
 The signature is the useful probe: it is *in the skill body and nowhere else*,
 so its presence proves the body reached the model and its absence proves it
 didn't — better evidence than the cell, which only shows what the TUI drew.
+
+Writing a skill has a live test of its own (`tests/live_openrouter.rs`, on the
+`a0_venice` key), `live_the_built_in_alter_zero_skill_writes_a_skill_this_crate_can_load`:
+the prompt never names `alter-zero`, so the **description alone** has to earn the
+load, and the `commit-style/SKILL.md` the model then writes has to be one this
+crate's own walk discovers and parser accepts.
 
 ## Settings
 
@@ -1090,7 +1076,7 @@ here unchanged (`hooks::claude_code_alias`, `docs/extensions/hooks.md`).
 | Where | What |
 |---|---|
 | `src/skills.rs` | **pure**: `SkillMetadata`, frontmatter parse, who may start a skill (`SkillInvocation`), name validation, listing + budget, body render and its load-once closing line, the `SkillRegistry` handle |
-| `prompts/skills/` | embedded and seeded built-ins: `skill-creator` and `flaredantic` (`SKILL.md` + `reference.md` each), `alter-zero` (those and `reporting.md`), `web-search` (`SKILL.md` + `search.py`, its unit tests beside it unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `yt-dlp` (one `SKILL.md`) |
+| `prompts/skills/` | embedded and seeded built-ins: `flaredantic` (`SKILL.md` + `reference.md`), `alter-zero` (those and `reporting.md`), `web-search` (`SKILL.md` + `search.py`, its unit tests beside it unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `yt-dlp` (one `SKILL.md`) |
 | `src/llm/skill.rs` | root resolution, the `read_dir` walk, the built-in sync (`sync_builtin_skills`, over `crate::builtins` — `docs/extensions/builtin-updates.md`), context-derived `LoadedSkills`, the tool executor (`run_skill_tool`), and the calls the app makes for a `/name` (`SkillStarter`, `SkillStarts`) |
 | `src/llm/tools.rs` | `skill_spec()`, `display_name`, `summarize_call` |
 | `src/llm/backend.rs` | `with_skills` — the `with_tasks` pattern |

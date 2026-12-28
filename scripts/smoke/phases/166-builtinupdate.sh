@@ -12,7 +12,7 @@ smoke_begin
 # — prompts/shipped.sha256 lists the older bytes, so the launch knows nobody
 # edited them — and a toast says so. The unedited jina-reader, a skill this
 # release no longer ships, is removed with its folder, and the toast says that
-# first. The edited skill-creator/SKILL.md is kept, this release's version
+# first. The edited flaredantic/SKILL.md is kept, this release's version
 # written beside it as SKILL.md.new, and an `Edited built-ins` card committed
 # under the banner — once: a second launch, the .new deleted after merging, is
 # quiet and writes nothing back.
@@ -30,14 +30,14 @@ smoke_begin
 S166="${S}_builtinupdate"
 BU_SESSIONS="$(mktemp -d)"
 # What the older build recorded for the edited file: the version it started
-# from, a development version of skill-creator/SKILL.md the history lists.
-BU_OLD_BASE=d6b0ec10ef9db48a98e16e572bfa017437bc4470d535fd08cc4498439ee7695a
+# from, an older version of flaredantic/SKILL.md the history lists.
+BU_OLD_BASE=119b189f258c8374f7649d2b419052125eefa35f8b2b6bc553122edd909dbcbc
 
 # plant_older_install HOME — the config home under HOME as the older build
 # left it.
 plant_older_install() {
 	local cfg="$1/.alter-zero"
-	mkdir -p "$cfg/agents" "$cfg/skills/skill-creator" "$cfg/skills/jina-reader"
+	mkdir -p "$cfg/agents" "$cfg/skills/flaredantic" "$cfg/skills/jina-reader"
 	# explore.md byte for byte as a development build of 2026-08-27 seeded
 	# it — one of the versions prompts/shipped.sha256 lists for it.
 	cat >"$cfg/agents/explore.md" <<'EOF'
@@ -199,10 +199,10 @@ Read the product page through Reader with:
 curl -fsSL --max-time 90 'https://r.jina.ai/https://jina.ai/reader/'
 ```
 RETIRED_SKILL
-	# skill-creator's SKILL.md as the user rewrote it.
-	printf '%s\n' "---" "name: skill-creator" "description: MINE-NOT-YOURS." "---" \
-		>"$cfg/skills/skill-creator/SKILL.md"
-	printf '{"files": {"skill-creator/SKILL.md": {"base": "%s"}}}\n' "$BU_OLD_BASE" \
+	# flaredantic's SKILL.md as the user rewrote it.
+	printf '%s\n' "---" "name: flaredantic" "description: MINE-NOT-YOURS." "---" \
+		>"$cfg/skills/flaredantic/SKILL.md"
+	printf '{"files": {"flaredantic/SKILL.md": {"base": "%s"}}}\n' "$BU_OLD_BASE" \
 		>"$cfg/skills/.alter-zero-builtins.json"
 }
 
@@ -230,7 +230,7 @@ expect_has "$bu_first" -F "  Removed the built-in jina-reader skill this release
 expect_has "$bu_first" -F "; updated the explore agent" \
 	"no toast for the agent brought up to date"
 expect_has "$bu_first" -F "Edited built-ins" "no card for the edited built-in"
-expect_has "$bu_first" -F "~/.alter-zero/skills/skill-creator/SKILL.md.new" \
+expect_has "$bu_first" -F "~/.alter-zero/skills/flaredantic/SKILL.md.new" \
 	"the card does not name the .new it wrote"
 bu_quit
 
@@ -243,14 +243,14 @@ fi
 if ! cmp -s "$SMOKE_ROOT/prompts/agents/general-purpose.md" "$BU_CFG/agents/general-purpose.md"; then
 	fail "general-purpose.md, already this release's, was changed"
 fi
-if ! grep -q "MINE-NOT-YOURS" "$BU_CFG/skills/skill-creator/SKILL.md" 2>/dev/null; then
+if ! grep -q "MINE-NOT-YOURS" "$BU_CFG/skills/flaredantic/SKILL.md" 2>/dev/null; then
 	fail "the launch wrote over an edited SKILL.md"
 fi
-if ! cmp -s "$SMOKE_ROOT/prompts/skills/skill-creator/SKILL.md" "$BU_CFG/skills/skill-creator/SKILL.md.new"; then
+if ! cmp -s "$SMOKE_ROOT/prompts/skills/flaredantic/SKILL.md" "$BU_CFG/skills/flaredantic/SKILL.md.new"; then
 	fail "this release's SKILL.md was not written beside the edited one"
 fi
 # Every other built-in was missing, so it was seeded as before.
-if ! cmp -s "$SMOKE_ROOT/prompts/skills/skill-creator/reference.md" "$BU_CFG/skills/skill-creator/reference.md"; then
+if ! cmp -s "$SMOKE_ROOT/prompts/skills/flaredantic/reference.md" "$BU_CFG/skills/flaredantic/reference.md"; then
 	fail "a missing built-in file was not seeded beside the edited one"
 fi
 for record in "$BU_CFG/skills/.alter-zero-builtins.json" "$BU_CFG/agents/.alter-zero-builtins.json"; do
@@ -261,17 +261,17 @@ expect_file_has "$BU_CFG/skills/.alter-zero-builtins.json" -F '"offered"' \
 
 # The user merges and deletes the .new: the next launch has nothing to say,
 # and does not write it again.
-rm -f "$BU_CFG/skills/skill-creator/SKILL.md.new"
+rm -f "$BU_CFG/skills/flaredantic/SKILL.md.new"
 launch "$S166" 100 30 "$(bu_env "$BU_A") $BIN_ABS"
 bu_second="$(pane "$S166")"
 dump "the second launch" "$bu_second"
 expect_lacks "$bu_second" -F "Edited built-ins" "the card came back on the second launch"
 expect_lacks "$bu_second" -E "(Updated|Removed) the built-in" "the second launch announced an update again"
 bu_quit
-if [ -e "$BU_CFG/skills/skill-creator/SKILL.md.new" ]; then
+if [ -e "$BU_CFG/skills/flaredantic/SKILL.md.new" ]; then
 	fail "the .new the user deleted was written again"
 fi
-if ! grep -q "MINE-NOT-YOURS" "$BU_CFG/skills/skill-creator/SKILL.md" 2>/dev/null; then
+if ! grep -q "MINE-NOT-YOURS" "$BU_CFG/skills/flaredantic/SKILL.md" 2>/dev/null; then
 	fail "the second launch wrote over the edited SKILL.md"
 fi
 
@@ -286,7 +286,7 @@ expect_has "$bu_headless" -F "Removed the built-in jina-reader skill this releas
 if [ -e "$BU_B/.alter-zero/skills/jina-reader" ]; then
 	fail "the headless run left the unedited jina-reader behind"
 fi
-if [ -e "$BU_B/.alter-zero/skills/skill-creator/SKILL.md.new" ]; then
+if [ -e "$BU_B/.alter-zero/skills/flaredantic/SKILL.md.new" ]; then
 	fail "a headless run wrote the offer it has no card to show"
 fi
 launch "$S166" 100 30 "$(bu_env "$BU_B") $BIN_ABS"
@@ -295,7 +295,7 @@ dump "the interactive launch after it" "$bu_after_headless"
 expect_has "$bu_after_headless" -F "Edited built-ins" \
 	"the launch after a headless run did not make the offer it left"
 bu_quit
-if ! cmp -s "$SMOKE_ROOT/prompts/skills/skill-creator/SKILL.md" "$BU_B/.alter-zero/skills/skill-creator/SKILL.md.new"; then
+if ! cmp -s "$SMOKE_ROOT/prompts/skills/flaredantic/SKILL.md" "$BU_B/.alter-zero/skills/flaredantic/SKILL.md.new"; then
 	fail "the interactive launch after a headless run did not write the .new"
 fi
 
