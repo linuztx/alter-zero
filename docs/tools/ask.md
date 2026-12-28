@@ -166,7 +166,15 @@ park until the user decides.
   panel right, the `Notes: …` line beneath it. Whatever a row there has no
   room for (a line of the preview, a saved answer or note, the chips) is cut
   on a `…`. An option's **label is never cut**: it wraps under itself, beside
-  the panel too, since picking it says all of it. The hardware cursor hides on
+  the panel too, since picking it says all of it. For the same reason **one
+  that isn't whole on the screen can't be picked** (`ui::ask_unread_options`,
+  handed to `App::set_ask_unread` ahead of each key): on a terminal too short
+  for the page its top is in the scrollback, where a label's first words, or
+  the question, went unread as Enter took the answer. The hint then reads
+  `Make the terminal larger to read this choice`, a digit moves to its row
+  instead of picking it, and every other row works as ever. A question longer
+  than a screen has to show as much of its end as auto mode's reviewer is told
+  the answer is to (`CONTEXT_ANSWERED_MAX_CHARS`). The hardware cursor hides on
   the option menu (`ui::cursor_visible`, the permission rule) **while its
   seat tracks the highlighted `❯` row at the option text's column** — the
   permission prompt's seat, recorded by the builder with the rows so the two

@@ -57,6 +57,14 @@ impl Session<'_> {
                 // A key says the user is here: a waiting question's idle
                 // clock starts over (docs/tools/ask.md).
                 self.note_user_activity();
+                // Picking an answer says all of it, so the modal is told
+                // which ones the screen has room for (docs/tools/ask.md).
+                if self.app.ask().is_some() {
+                    let screen = self.term.screen();
+                    let unread =
+                        alter_zero::ui::ask_unread_options(&self.app, screen.width, screen.height);
+                    self.app.set_ask_unread(unread);
+                }
                 let goal_page_open = self.app.goal_page.is_some();
                 let action = self.app.on_key(key);
                 // A send that masked a typed secret's value says so — first,

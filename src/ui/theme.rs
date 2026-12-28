@@ -4604,6 +4604,10 @@ pub(super) const ASK_OTHER_LABEL: &str = "Type something.";
 /// A multi-select question's own confirm row (unnumbered, per the reference).
 pub(super) const ASK_CONFIRM_LABEL: &str = "Submit";
 
+/// What the hint says while the highlighted option isn't whole on the screen,
+/// and so can't be picked (`docs/tools/ask.md`).
+pub(super) const ASK_UNREAD_HINT: &str = "Make the terminal larger to read this choice";
+
 /// The row that resolves the whole call as "let's talk instead".
 pub(super) const ASK_CHAT_LABEL: &str = "Chat about this";
 

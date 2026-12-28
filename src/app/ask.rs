@@ -121,6 +121,9 @@ pub struct AskPrompt {
     /// when a submission carries them, never while an answer is only kept
     /// (`docs/slash-commands/secrets.md` *What the user types*).
     masked: Vec<String>,
+    /// The options of the current page that aren't whole on the screen, which
+    /// can't be picked ([`App::set_ask_unread`]).
+    unread: BTreeSet<usize>,
 }
 
 impl AskPrompt {
@@ -217,7 +220,18 @@ impl App {
             remaining: None,
             saved,
             masked: Vec::new(),
+            unread: BTreeSet::new(),
         });
+    }
+
+    /// Say which options of the open page the user can't read in full
+    /// (`ui::ask_unread_options`), as the boundary does ahead of each key.
+    /// Picking one says all of it, so a terminal too small to show it doesn't
+    /// take it (`docs/tools/ask.md`).
+    pub fn set_ask_unread(&mut self, unread: BTreeSet<usize>) {
+        if let Some(prompt) = self.ask.as_mut() {
+            prompt.unread = unread;
+        }
     }
 
     /// Close the open modal, restoring the stashed draft. The resolve paths
@@ -389,6 +403,9 @@ impl App {
         match row {
             AskRow::Option(i) => {
                 let state = &mut prompt.answers[tab];
+                if prompt.unread.contains(&i) && !state.selected.contains(&i) {
+                    return Action::None;
+                }
                 if multi {
                     // Toggle — the checkbox flips, the page stays.
                     if !state.selected.remove(&i) {

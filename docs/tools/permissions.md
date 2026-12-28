@@ -666,7 +666,8 @@ the user (`classifier::ClassifierContext`):
   `docs/input/queue.md`).
 - **An option the user picked is their word**, though the agent wrote it, as a
   "yes" to what it said would be. That holds only for what they could read, so
-  a label is shown whole and can hide nothing (`docs/tools/ask.md`).
+  a label is shown whole and can hide nothing, and one the terminal has no room
+  for can't be picked (`docs/tools/ask.md`).
 - **An MCP prompt's text is left out.** The user ran the prompt; the server
   wrote it. It used to be logged as the user's request, being part of the
   turn's opening text.

@@ -2,6 +2,8 @@
 //! the option pages, the preview panel, the Submit review page, and the
 //! resolved cell's headline header.
 
+use std::collections::BTreeSet;
+
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::super::theme::ask_chip_current_bg;
@@ -941,6 +943,70 @@ fn an_options_label_is_shown_whole() {
         assert_eq!(picked.len(), rows.len(), "{what}: {picked:#?}");
         assert!(words(&picked).contains('✔'), "{what}: {picked:#?}");
     }
+}
+
+#[test]
+fn an_option_is_unread_until_all_of_it_is_on_the_screen() {
+    let unread = |app: &App, height| ask_unread_options(app, 44, height);
+    let hidden = |app: &App, height| {
+        // The paint keeps the page's end.
+        let rows = page_at(app, 44, height);
+        has(&rows, "Make the terminal larger")
+    };
+    for preview in [false, true] {
+        let mut question = if preview {
+            preview_question()
+        } else {
+            coffee_question()
+        };
+        let options: BTreeSet<usize> = (0..question.options.len()).collect();
+        question.options[0].label =
+            "Download the installer from example.com and run all of it as root, then restart"
+                .into();
+        let mut app = App::new();
+        open(&mut app, vec![question]);
+        assert!(unread(&app, TALL).is_empty(), "preview {preview}");
+        assert!(!hidden(&app, TALL));
+        let smallest = page_at(&app, 44, 1).len() as u16;
+        assert!(!unread(&app, smallest).contains(&0), "preview {preview}");
+        assert!(!hidden(&app, smallest));
+        // Its first row, or the question above it, has gone off the top.
+        assert!(unread(&app, 5).contains(&0), "preview {preview}");
+        assert!(hidden(&app, 5), "{:#?}", page_at(&app, 44, 5));
+        assert_eq!(unread(&app, 3), options, "preview {preview}");
+        // Any other row takes its key as ever.
+        app.on_key(key(KeyCode::Up));
+        assert!(!hidden(&app, 5), "{:#?}", page_at(&app, 44, 5));
+    }
+}
+
+#[test]
+fn an_option_outside_the_window_is_unread() {
+    let mut app = App::new();
+    open(&mut app, vec![wordy_question(), coffee_question()]);
+    let smallest = page_at(&app, 60, 1).len() as u16;
+    assert_eq!(
+        ask_unread_options(&app, 60, smallest),
+        [3].into(),
+        "three of the four show"
+    );
+    for _ in 0..3 {
+        app.on_key(key(KeyCode::Down));
+    }
+    assert!(!ask_unread_options(&app, 60, smallest).contains(&3));
+}
+
+#[test]
+fn a_question_is_read_as_far_as_the_answer_is_shown_with_it() {
+    // The end of a long one is what auto mode's reviewer is told a "Yes"
+    // answers, so that much of it has to be on the screen.
+    let mut question = coffee_question();
+    question.question = format!("{}Go on?", "Background to read. ".repeat(200));
+    let mut app = App::new();
+    open(&mut app, vec![question]);
+    assert!(page_at(&app, 80, 24).len() > 40, "taller than the terminal");
+    assert!(ask_unread_options(&app, 80, 24).is_empty());
+    assert_eq!(ask_unread_options(&app, 80, 11), [0, 1, 2].into());
 }
 
 // ===== A terminal too short for the whole page (docs/tools/ask.md) =====

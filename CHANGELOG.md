@@ -143,7 +143,8 @@ release heading when a version is cut.
 
 - **A question from the agent shows each choice whole.** A long one ran off
   the edge of its row with nothing to say so, and picking it agreed to words
-  you couldn't see. It wraps now.
+  you couldn't see. It wraps now, and where the terminal is too small to show
+  all of it, the hint says so and the choice isn't taken.
 
 - **Auto mode's reviewer reads the scripts a command runs.** All it saw was
   `bash cleanup.sh`, so it refused scripts it couldn't see into, and let
