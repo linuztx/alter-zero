@@ -3050,12 +3050,14 @@ mod tests {
         }
     }
 
-    /// The guide `alter-zero` has the model follow to write a skill.
+    /// The guide `alter-zero` has the model follow to write a skill, with the
+    /// line endings it is committed with: a Windows checkout has CRLF ones.
     fn skills_guide() -> String {
         std::fs::read_to_string(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/guides/using-skills.md"),
         )
         .expect("docs/guides/using-skills.md is readable")
+        .replace("\r\n", "\n")
     }
 
     #[test]
