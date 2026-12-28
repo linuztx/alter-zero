@@ -1143,6 +1143,30 @@ fn a_screen_update_is_stamped_with_the_commands_clock() {
 }
 
 #[test]
+fn the_live_tail_remembers_when_the_output_began() {
+    // The running cell opens its tail a moment after this
+    // (docs/tools/tool-streaming.md): the first thing printed, by the
+    // command's clock, whichever way it arrived.
+    let mut app = App::new();
+    let at = |app: &mut App, secs| app.set_command_elapsed(Some(Duration::from_secs(secs)));
+    app.start_tool("Bash", "search", None);
+    at(&mut app, 1);
+    app.push_tool_screen("", "");
+    assert_eq!(
+        app.live_tail().began(),
+        None,
+        "a cleared screen says nothing"
+    );
+    at(&mut app, 2);
+    app.push_tool_output("one\n");
+    at(&mut app, 3);
+    app.push_tool_screen("", "two");
+    assert_eq!(app.live_tail().began(), Some(Duration::from_secs(2)));
+    app.end_tool("one\ntwo", true);
+    assert_eq!(app.live_tail().began(), None, "the next call's is its own");
+}
+
+#[test]
 fn appended_output_settles_the_live_rows() {
     // A backend mixing the two forms: text appended after the live rows
     // makes them final, so the next screen update replaces nothing of them.

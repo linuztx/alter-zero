@@ -7,8 +7,8 @@ use crate::ui::frame_memo::live_cell_builds;
 use crate::ui::live::{preview_lines, preview_tool_lines};
 use crate::ui::theme::{
     FOOTER_ROWS, INPUT_CHROME_ROWS, STATUS_GAP_ROWS, STATUS_ROWS, TOOL_BACKGROUND_HINT,
-    TOOL_BACKGROUND_HINT_DELAY, TOOL_PULSE_PERIOD, footer_focus_bg, footer_focus_fg,
-    tool_dim_color, tool_name_color, tool_running_color,
+    TOOL_BACKGROUND_HINT_DELAY, TOOL_PULSE_PERIOD, TOOL_TAIL_DELAY, footer_focus_bg,
+    footer_focus_fg, tool_dim_color, tool_name_color, tool_running_color,
 };
 use crate::ui::wrap::cols;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -42,6 +42,72 @@ fn render_live_tails_a_running_bash_tool_with_its_streamed_output() {
         all.contains("+5 lines (9s · wait 2m)"),
         "the footer shows: {all:?}"
     );
+}
+
+/// The strip's rows with the running command's clock at `elapsed`.
+fn strip_at(app: &mut App, elapsed: Duration) -> Vec<String> {
+    app.set_command_elapsed(Some(elapsed));
+    preview_tool_lines(app, 80).iter().map(plain).collect()
+}
+
+#[test]
+fn a_running_commands_tail_waits_out_a_burst() {
+    // A search, an API call, a small script: silent while it works, then all
+    // it has to say as it exits. The tail opened on the first of it and was
+    // gone a frame later with the call, so the strip took four rows and gave
+    // them back for nothing. The cell keeps its `⎿ Running…` row until the
+    // output has been coming for a moment, on the command's own clock
+    // (docs/tools/tool-streaming.md).
+    let mut app = verbose_app();
+    app.begin_stream();
+    app.start_tool("Bash", "python3 search.py", None);
+    let quiet = ["● Bash(python3 search.py)", "  ⎿  Running… (1s · wait 2m)"];
+    let began = Duration::from_millis(1200);
+    assert_eq!(strip_at(&mut app, began), quiet);
+    app.push_tool_output("one\n");
+    assert_eq!(strip_at(&mut app, began), quiet, "a burst may end here");
+    app.push_tool_screen("two\n", "three");
+    assert_eq!(
+        strip_at(&mut app, began + TOOL_TAIL_DELAY - Duration::from_millis(1)),
+        quiet,
+        "nor does more of it open the tail early"
+    );
+    let tail = [
+        "● Bash(python3 search.py)",
+        "  ⎿  one",
+        "     two",
+        "     three",
+        "     (1s · wait 2m)",
+    ];
+    assert_eq!(
+        strip_at(&mut app, began + TOOL_TAIL_DELAY),
+        tail,
+        "it opens on everything printed so far"
+    );
+    // Later output lands on the open tail: the wait is the first line's.
+    app.push_tool_screen("three\n", "four");
+    assert_eq!(
+        strip_at(&mut app, began + TOOL_TAIL_DELAY)[4..],
+        ["     four", "     (1s · wait 2m)"]
+    );
+}
+
+#[test]
+fn each_calls_tail_waits_for_its_own_output() {
+    // The next call of a batch starts from scratch: what the last one printed
+    // opens nothing for it.
+    let mut app = verbose_app();
+    app.begin_stream();
+    app.start_tool("Bash", "one", None);
+    app.push_tool_output("first\n");
+    assert!(strip_at(&mut app, Duration::from_secs(3))[1].contains("first"));
+    app.end_tool("first", true);
+    app.start_tool("Bash", "two", None);
+    let three = Duration::from_secs(3);
+    let _ = strip_at(&mut app, three);
+    app.push_tool_output("second\n");
+    assert!(strip_at(&mut app, three)[1].contains("Running…"));
+    assert!(strip_at(&mut app, three + TOOL_TAIL_DELAY)[1].contains("second"));
 }
 
 #[test]

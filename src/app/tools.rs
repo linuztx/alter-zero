@@ -316,8 +316,8 @@ impl App {
         if let Some(tool) = self.tool_queue.front_mut()
             && tool.status == ToolStatus::Running
         {
-            tool.output.push_str(chunk);
-            self.tool_live.settle();
+            let now = self.command_elapsed.unwrap_or_default();
+            self.tool_live.append(&mut tool.output, chunk, now);
             self.tool_revision += 1;
         }
     }
@@ -544,13 +544,17 @@ pub const LIVE_ACTIVE_SPAN: Duration = Duration::from_secs(2);
 ///
 /// It also answers the cell's other per-frame question, **how many rows sit
 /// above the window**, without measuring the whole output again
-/// ([`settled_lines`](LiveTail::settled_lines)).
+/// ([`settled_lines`](LiveTail::settled_lines)), and remembers **when the
+/// output began** ([`began`](LiveTail::began)), which is what the cell waits
+/// on before it opens the window at all.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LiveTail {
     /// How many bytes at the end of the output are the live rows.
     len: usize,
     /// One stamp per live row, in order: when its text last changed.
     changed: Vec<Duration>,
+    /// The command clock's reading at the call's first output.
+    began: Option<Duration>,
     /// The settled lines' display rows, counted as they settle — filled by
     /// the render path ([`settled_lines`](LiveTail::settled_lines)).
     counts: SettledCounts,
@@ -772,18 +776,45 @@ impl LiveTail {
             .collect();
         self.len = apply_tool_screen(output, self.len, settled, live);
         self.changed = changed;
+        self.printed(output, now);
+    }
+
+    /// Append `chunk` to `output` for good ([`App::push_tool_output`]): the
+    /// live rows before it are final now, so the next update replaces
+    /// nothing of them. `now` is the command clock's reading, as
+    /// [`apply`](LiveTail::apply) takes it.
+    pub fn append(&mut self, output: &mut String, chunk: &str, now: Duration) {
+        output.push_str(chunk);
+        self.settle();
+        self.printed(output, now);
+    }
+
+    /// Remember the first time `output` had anything in it.
+    fn printed(&mut self, output: &str, now: Duration) {
+        if !output.is_empty() {
+            self.began.get_or_insert(now);
+        }
+    }
+
+    /// The command clock's reading when the call's output began, `None` until
+    /// it prints. The running cell's tail opens a moment after this
+    /// (`docs/tools/tool-streaming.md` *The tail waits out a burst*).
+    #[must_use]
+    pub const fn began(&self) -> Option<Duration> {
+        self.began
     }
 
     /// Forget everything: a call started or resolved.
     pub fn reset(&mut self) {
         self.settle();
+        self.began = None;
         self.counts = SettledCounts::default();
     }
 
     /// Forget the live rows only: appended text made them final. The
     /// settled lines' counts stay — the text they cover is unchanged, and
     /// the rows just made final are counted the next frame.
-    pub fn settle(&mut self) {
+    fn settle(&mut self) {
         self.len = 0;
         self.changed.clear();
     }
