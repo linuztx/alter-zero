@@ -44,8 +44,16 @@ const LISTEN_PAUSE: Duration = Duration::from_millis(5);
 const LISTEN_MAX_FAILURES: u32 = 5;
 
 /// A stream that ends sooner than this after opening counts as a failure —
-/// a server closing it at once must not have it reopened in a tight loop.
+/// a server closing it at once must not have it reopened in a tight loop,
+/// nor its lists read for each. Short under test.
+#[cfg(not(test))]
 const LISTEN_MIN_LIFE: Duration = Duration::from_secs(2);
+#[cfg(test)]
+const LISTEN_MIN_LIFE: Duration = Duration::from_millis(200);
+
+/// How long the lists are let be, once they were read for what a server said
+/// unheard, before a stream that was only cut has them read again.
+const RELIST_PAUSE: Duration = Duration::from_secs(5 * 60);
 
 /// The least wait before the rest of an answer is asked for, whatever the
 /// server named: `retry: 0` must not have it asked in a tight loop.
@@ -177,6 +185,41 @@ impl Resumption {
     }
 }
 
+/// What a server may have said while no stream of its was open. Its lists
+/// are read again for it: nothing else would ever tell of a change.
+#[derive(Default)]
+struct Unheard {
+    /// From when on they are, once a stream stays open.
+    due: Option<Instant>,
+    /// Until when they are let be ([`RELIST_PAUSE`]).
+    rest: Option<Instant>,
+}
+
+impl Unheard {
+    /// A stream ended at `now`.
+    fn cut(&mut self, now: Instant) {
+        let rested = self.rest.map_or(now, |rest| rest.max(now));
+        self.due.get_or_insert(rested);
+    }
+
+    /// The server gave no stream at `now`: it was away, and may have come
+    /// back another.
+    fn away(&mut self, now: Instant) {
+        self.due = Some(now);
+    }
+
+    /// When the lists are to be read, if the stream `opened` then lasts.
+    fn due(&self, opened: Instant) -> Option<Instant> {
+        self.due.map(|due| due.max(opened + LISTEN_MIN_LIFE))
+    }
+
+    /// They are, at `now`.
+    fn made_up_for(&mut self, now: Instant) {
+        self.due = None;
+        self.rest = Some(now + RELIST_PAUSE);
+    }
+}
+
 /// What became of one message.
 enum Outcome {
     /// The request's own answer.
@@ -287,8 +330,9 @@ impl HttpTransport {
         let mut listener = lock(&self.listener);
         if listener.is_none() {
             let wire = Arc::clone(&self.wire);
+            let tells = listen.is_some();
             let listen = listen.filter(|_| modern);
-            *listener = net::start(async move { wire.keep_listening(listen).await }).ok();
+            *listener = net::start(async move { wire.keep_listening(listen, tells).await }).ok();
         }
     }
 
@@ -726,10 +770,14 @@ impl Wire {
     /// pause. A server that never gives one is not asked again; one that
     /// stops (it is down, the token or the session expired) is asked after
     /// the next request it takes, which is when there is reason to.
-    async fn keep_listening(self: Arc<Self>, listen: Option<Value>) {
+    ///
+    /// What it says in between is missed, which is made up for once a stream
+    /// lasts again ([`Unheard`]). One that never said it `tells` of changes
+    /// has told of none, unless it was away.
+    async fn keep_listening(self: Arc<Self>, listen: Option<Value>, tells: bool) {
         let mut failures = 0;
         let mut heard = false;
-        let mut down = false;
+        let mut unheard = Unheard::default();
         loop {
             // Before the stream is asked for: a request taken meanwhile
             // counts.
@@ -737,13 +785,11 @@ impl Wire {
             match self.open_stream(listen.as_ref(), None).await {
                 Opening::Open(response) => {
                     heard = true;
-                    if std::mem::take(&mut down) {
-                        self.ears.missed();
-                    }
                     let opened = Instant::now();
-                    let mut events = Events::of(response);
-                    while let Ok(event) = events.next().await {
-                        self.hear(event.data, listen.is_none());
+                    self.hear_out(response, listen.is_none(), &mut unheard)
+                        .await;
+                    if tells {
+                        unheard.cut(Instant::now());
                     }
                     failures = if opened.elapsed() < LISTEN_MIN_LIFE {
                         failures + 1
@@ -751,14 +797,19 @@ impl Wire {
                         0
                     };
                 }
-                Opening::Never => return,
+                Opening::Never => {
+                    if heard && unheard.due.is_some() {
+                        self.ears.missed();
+                    }
+                    return;
+                }
                 Opening::Refused => {
                     failures = LISTEN_MAX_FAILURES;
-                    down = true;
+                    unheard.away(Instant::now());
                 }
                 Opening::Failed => {
                     failures += 1;
-                    down = true;
+                    unheard.away(Instant::now());
                 }
             }
             if failures < LISTEN_MAX_FAILURES {
@@ -769,6 +820,34 @@ impl Wire {
             } else {
                 return;
             }
+        }
+    }
+
+    /// Hear a stream of the server's own to its end, and make up for what was
+    /// `unheard` before it once it has lasted.
+    async fn hear_out(
+        self: &Arc<Self>,
+        response: reqwest::Response,
+        legacy: bool,
+        unheard: &mut Unheard,
+    ) {
+        let opened = Instant::now();
+        let mut events = Events::of(response);
+        loop {
+            let event = match unheard.due(opened) {
+                None => events.next().await,
+                // Nothing of the stream is lost when the time comes first.
+                Some(due) => match tokio::time::timeout_at(due.into(), events.next()).await {
+                    Ok(event) => event,
+                    Err(_) => {
+                        unheard.made_up_for(Instant::now());
+                        self.ears.missed();
+                        continue;
+                    }
+                },
+            };
+            let Ok(event) = event else { return };
+            self.hear(event.data, legacy);
         }
     }
 

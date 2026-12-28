@@ -164,6 +164,11 @@ release heading when a version is cut.
   close the connection while a tool works and hand the answer over later. The
   call failed at that point. Now the answer is fetched when it is ready.
 
+- **What an MCP server changed while it was cut off is seen.** A server says
+  when its tools change, over a connection that a proxy or a restart can cut.
+  What it said meanwhile was lost, and the agent kept the old tools until you
+  reconnected. They are now looked up again.
+
 - **An older MCP server isn't taken for a new one.** One that answers a question
   it doesn't know with nothing in particular was spoken to in the newest
   revision of MCP, and its calls could fail.

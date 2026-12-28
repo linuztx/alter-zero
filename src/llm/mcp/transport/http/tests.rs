@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::io::Write;
+use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc;
 
 use serde_json::json;
@@ -608,6 +609,139 @@ fn a_server_with_no_stream_is_not_asked_again() {
     asks.recv_timeout(LONG).expect("asked");
     call(&t, "tools/list", json!({})).expect("answered");
     assert!(asks.recv_timeout(Duration::from_millis(100)).is_err());
+}
+
+/// A proxy cuts an idle stream every minute, day and night: that has the
+/// lists read once, and from then on every few minutes, for every cut since.
+#[test]
+fn a_stream_cut_over_and_over_has_the_lists_read_now_and_then() {
+    let start = Instant::now();
+    let at = |secs| start + Duration::from_secs(secs);
+    let mut unheard = Unheard::default();
+    assert_eq!(unheard.due(at(0)), None, "nothing was missed");
+    unheard.cut(at(60));
+    assert_eq!(unheard.due(at(61)), Some(at(61) + LISTEN_MIN_LIFE));
+    unheard.made_up_for(at(63));
+    assert_eq!(unheard.due(at(61)), None);
+    let next = at(63) + RELIST_PAUSE;
+    for cut in [120, 180, 240, 300] {
+        unheard.cut(at(cut));
+        assert_eq!(unheard.due(at(cut + 1)), Some(next));
+    }
+    unheard.made_up_for(next);
+    // One that stayed open for long is not waited for.
+    let late = next + RELIST_PAUSE * 2;
+    unheard.cut(late);
+    assert_eq!(unheard.due(late), Some(late + LISTEN_MIN_LIFE));
+}
+
+/// One that was away, not only cut off, may have come back with other tools.
+#[test]
+fn a_server_that_was_away_is_not_waited_for() {
+    let start = Instant::now();
+    let at = |secs| start + Duration::from_secs(secs);
+    let mut unheard = Unheard::default();
+    unheard.cut(at(60));
+    unheard.made_up_for(at(63));
+    unheard.cut(at(70));
+    unheard.away(at(71));
+    assert_eq!(unheard.due(at(75)), Some(at(75) + LISTEN_MIN_LIFE));
+}
+
+/// What a server that promised it all is asked for on its stream.
+fn changes() -> Option<Value> {
+    Some(json!({"notifications": {"toolsListChanged": true}}))
+}
+
+/// Long enough for a word that is not to come.
+const A_WHILE: Duration = Duration::from_millis(500);
+
+/// Nobody hears a server while its stream is shut: once another is open, and
+/// stays so, what it said in between is known to be missed.
+#[test]
+fn what_is_said_between_two_streams_is_known_to_be_missed() {
+    let given = AtomicUsize::new(0);
+    let url = http_fixture(move |_, stream| {
+        open_events(stream);
+        // The first is cut.
+        if given.fetch_add(1, Ordering::Relaxed) > 0 {
+            wait_closed(stream);
+        }
+    });
+    let t = modern_http(url);
+    let (ear, hears) = ear();
+    t.listen(ear, changes());
+    assert!(matches!(hears.recv_timeout(LONG), Ok(Heard::Missed)));
+    assert!(hears.recv_timeout(A_WHILE).is_err(), "it is known once");
+}
+
+/// The lists are read again for what was missed, and a request the server
+/// takes has its stream asked for again. One that closes each at once would
+/// be asked for its lists for good.
+#[test]
+fn a_stream_that_never_stays_open_is_no_reason_to_ask_for_more() {
+    let (given, gives) = mpsc::channel();
+    let url = http_fixture(move |seen, stream| {
+        if seen.rpc_method() == "subscriptions/listen" {
+            open_events(stream);
+            let _ = given.send(());
+        } else {
+            write_json(stream, "200 OK", "", &result_for(seen, json!({})));
+        }
+    });
+    let t = modern_http(url);
+    let (ear, hears) = ear();
+    t.listen(ear, changes());
+    let next = || gives.recv_timeout(LONG).expect("asked for");
+    for _ in 0..LISTEN_MAX_FAILURES {
+        next();
+    }
+    for _ in 0..3 {
+        call(&t, "tools/list", json!({})).expect("answered");
+        next();
+    }
+    assert!(hears.recv_timeout(A_WHILE).is_err());
+}
+
+/// A server that has no stream to give any more was heard until its last one
+/// ended, and is not heard again.
+#[test]
+fn a_server_that_gives_its_last_stream_is_asked_for_its_lists_once_more() {
+    let given = AtomicUsize::new(0);
+    let url = http_fixture(move |_, stream| {
+        if given.fetch_add(1, Ordering::Relaxed) == 0 {
+            open_events(stream);
+        } else {
+            write_status(stream, "405 Method Not Allowed");
+        }
+    });
+    let t = modern_http(url);
+    let (ear, hears) = ear();
+    t.listen(ear, changes());
+    assert!(matches!(hears.recv_timeout(LONG), Ok(Heard::Missed)));
+    assert!(hears.recv_timeout(A_WHILE).is_err(), "it is known once");
+}
+
+/// An earlier server gets a stream for its questions. One that never said it
+/// would tell of a change told of none while it was shut.
+#[test]
+fn a_server_that_tells_of_no_changes_has_missed_none() {
+    let (given, gives) = mpsc::channel();
+    let first = AtomicUsize::new(0);
+    let url = http_fixture(move |_, stream| {
+        open_events(stream);
+        let _ = given.send(());
+        if first.fetch_add(1, Ordering::Relaxed) > 0 {
+            wait_closed(stream);
+        }
+    });
+    let t = in_session(url);
+    let (ear, hears) = ear();
+    t.listen(ear, None);
+    for _ in 0..2 {
+        gives.recv_timeout(LONG).expect("asked for");
+    }
+    assert!(hears.recv_timeout(A_WHILE).is_err());
 }
 
 /// A stream the server stopped giving — its token expired — is asked for

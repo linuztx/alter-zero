@@ -1946,8 +1946,22 @@ it may put its questions there. It is reopened when it ends with a growing
 pause, given up on for a server that offers none (400/401/403/404/405, or an
 answer that isn't an event stream) or fails every opening in a row, reads each
 reopening's bearer and session off the connection as the last request left
-them, and stops with the transport. What was said while it was shut is lost, so
-one that is open again has every list read once more.
+them, and stops with the transport.
+
+**What was said while it was shut is lost**, so every list is read once more
+(`Unheard`, `transport/http.rs`):
+
+- **Once a stream lasts again**, which is two seconds. A server that closes each
+  at once would be asked for its lists at every one, and the asking is itself a
+  request that has the stream opened again.
+- **At most every five minutes for a stream that was only cut** (`RELIST_PAUSE`).
+  A proxy cuts an idle one every minute, day and night. A cut in between is made
+  up for when the five minutes are over. A server that gave no stream for a time,
+  for it was down or the session was gone, isn't waited for: it may have come back
+  with other tools.
+- **Not for a cut where the server never promised to say what changes.** It said
+  nothing there was to miss.
+- **One last time when it stops offering a stream.** It was heard until then.
 
 The manager reads the list again on a worker (`catalogs.rs`) — never on the
 thread that heard of it, and never under the manager lock — coalescing a burst

@@ -300,8 +300,8 @@ pub trait ServerEar: Send + Sync {
     /// carries the answer whenever there is one.
     fn asked(&self, asked: ServerRequest, reply: ServerReply);
 
-    /// The stream the server talks on was down for a while, and is back:
-    /// whatever it said in between was missed.
+    /// The stream the server talks on was shut for a while: whatever it said
+    /// in between was missed.
     fn missed(&self);
 }
 
