@@ -918,11 +918,12 @@ release before replacing the running copy and its short name in place
   `/effort`, behind the speed tiers, so `/f` + Enter still toggles `/fast`.
 - **`/worktree` moves the session into another checkout**
   (`docs/sessions/worktree.md`). Idle, with no background shell or subagent
-  running, it opens a page in the composer's place that reads the repository
-  on a worker, then offers to continue this conversation or start a new one in
-  a new worktree (detached at HEAD, under `<config home>/worktrees/<bucket>/`),
-  or to browse the checkouts git lists, each with its branch, changes and
-  newest conversation, to switch to, copy or remove one. A switch ends the
+  running, it reads the repository on a worker and opens a page in the
+  composer's place that offers to continue this conversation or start a new
+  one in a new worktree (detached at HEAD, under
+  `<config home>/worktrees/<bucket>/`), or to browse the checkouts git lists,
+  each with its branch, changes and newest conversation, to switch to, copy or
+  remove one. A switch ends the
   session the way a quit does (`Session::wind_down`), and `event_loop::run`
   builds the next one in the new directory with `Session::bootstrap`, on the
   same terminal with the same `EventStream` and herdr pane: everything the

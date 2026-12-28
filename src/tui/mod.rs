@@ -331,6 +331,8 @@ pub(crate) struct Session<'t> {
     worktree_rx: tokio::sync::mpsc::UnboundedReceiver<worktree::WorktreeResult>,
     worktree_cancel: Option<CancelToken>,
     worktree_workers: Vec<JoinHandle<()>>,
+    /// When the `/worktree` page last asked for the repository.
+    worktree_read_at: Option<Instant>,
     /// A `/worktree` or `/cd` switch, checked, that the loop ended for: the
     /// session `event_loop::run` starts next.
     next_session: Option<switch::NextSession>,

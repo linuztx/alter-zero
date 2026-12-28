@@ -1010,7 +1010,7 @@ pub fn render_live_with_preview(
     }
     // …and the `/worktree` page, the `/export` page's sibling with screens
     // of its own. See `docs/sessions/worktree.md`.
-    if app.worktree_page.is_some() {
+    if app.worktree_page_shown() {
         let [strip, body] = view_split(
             area,
             super::worktree_view::worktree_menu_rows(app, area.width, area.height),
