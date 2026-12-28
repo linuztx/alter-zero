@@ -375,6 +375,7 @@ impl App {
             && (self.turn_active()
                 || self.recapping()
                 || self.cd_stands()
+                || self.worktree_reading()
                 || self.background_view.is_some()
                 || self.spinner_picker.is_some()
                 || self.model_picker.is_some()

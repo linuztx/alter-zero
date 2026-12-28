@@ -81,7 +81,7 @@ pub struct TurnStatus {
     /// Never `Some` beside [`retry`](Self::retry).
     pub offline: Option<OfflineInfo>,
     /// The tip this turn's line is showing — or last drew, while something
-    /// hides it — once the turn has run [`crate::tips::TIP_DELAY`]; drawn by
+    /// hides it — drawn on the turn's first frame by
     /// [`App::set_status_times`] (`docs/screen/tips.md`). `None` until then, and
     /// for every status built with no turn behind it (a preview, a copy).
     pub tip: Option<ShownTip>,

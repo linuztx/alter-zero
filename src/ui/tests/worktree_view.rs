@@ -4,7 +4,8 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::app::{
-    WorktreeCheckout, WorktreeConversation, WorktreePage, WorktreeRepo, WorktreeScreen,
+    WORKTREE_HEAD_START, WorktreeCheckout, WorktreeConversation, WorktreePage, WorktreeRepo,
+    WorktreeScreen,
 };
 use crate::ui::theme::{model_meta_color, model_selected_color, toast_error_color};
 use crate::ui::wrap::cols;
@@ -67,7 +68,15 @@ fn page_on(screen: WorktreeScreen, repo: Option<WorktreeRepo>) -> App {
         repo,
         round: 1,
         error: None,
+        elapsed: WORKTREE_HEAD_START,
     });
+    app
+}
+
+/// `/worktree` just run, its repository read for `elapsed`.
+pub(super) fn reading_for(elapsed: Duration) -> App {
+    let mut app = page_on(WorktreeScreen::Reading, None);
+    app.set_worktree_elapsed(elapsed);
     app
 }
 
@@ -531,4 +540,34 @@ fn a_lone_checkout_is_not_said_to_come_first() {
         !texts.iter().any(|text| text.contains("first")),
         "{texts:#?}"
     );
+}
+
+// ===== the read's head start =====
+
+#[test]
+fn the_composer_stays_until_the_repository_is_slow_to_answer() {
+    // Outside a repository git says so in milliseconds, and a page opened
+    // for them would close again at once: a flicker.
+    let area = Rect::new(0, 0, 80, 24);
+    let paint = |app: &App| {
+        let mut buf = Buffer::empty(area);
+        render_live(area, &mut buf, app);
+        buf
+    };
+    let quick = reading_for(WORKTREE_HEAD_START - Duration::from_millis(1));
+    let mut composer = reading_for(Duration::ZERO);
+    composer.worktree_page = None;
+    assert!(paint(&quick) == paint(&composer), "nothing of it is drawn");
+    assert_eq!(worktree_page_height(&quick, 80, 24), None);
+    assert!(view_flow_signature(&quick, 80, 4, 100).is_none());
+    assert!(cursor_visible(&quick));
+    assert_eq!(
+        cursor_position(area, &quick),
+        cursor_position(area, &composer)
+    );
+
+    let slow = reading_for(WORKTREE_HEAD_START);
+    assert!(paint(&slow) != paint(&composer));
+    assert!(worktree_page_height(&slow, 80, 24).is_some());
+    assert!(!cursor_visible(&slow));
 }

@@ -203,8 +203,9 @@ at once.
   answers, so a key taken before that would edit it: the next message would
   end up in the path, and the move would be off. The look therefore has a head
   start of 400 ms (`CD_HEAD_START`), in which the loop leaves the keys in the
-  terminal (`Session::keys_from`). Past it the disk is slow, so the row
-  appears and the keys come first again.
+  terminal (`Session::keys_from`). `/worktree`'s read has the same one
+  (`docs/sessions/worktree.md` *The page waits for the read*). Past it the
+  disk is slow, so the row appears and the keys come first again.
 - **The gates are asked again** with the answer, since a slow one leaves time
   for something to start.
 - **The answer waits for the box** while Ctrl+O, Ctrl+D or Ctrl+R has the

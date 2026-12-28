@@ -184,6 +184,7 @@ use alter_zero::app::{
     View,
     Withdrawn,
     SwitchConversation,
+    WORKTREE_HEAD_START,
     WorktreeAction,
     WorktreeCheckout,
     WorktreeChoice,

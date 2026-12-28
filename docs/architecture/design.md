@@ -920,11 +920,12 @@ release before replacing the running copy and its short name in place
   `/effort`, behind the speed tiers, so `/f` + Enter still toggles `/fast`.
 - **`/worktree` moves the session into another checkout**
   (`docs/sessions/worktree.md`). Idle, with no background shell or subagent
-  running, it opens a page in the composer's place that reads the repository
-  on a worker, then offers to continue this conversation or start a new one in
-  a new worktree (detached at HEAD, under `<config home>/worktrees/<bucket>/`),
-  or to browse the checkouts git lists, each with its branch, changes and
-  newest conversation, to switch to, copy or remove one. A switch ends the
+  running, it reads the repository on a worker and opens a page in the
+  composer's place that offers to continue this conversation or start a new
+  one in a new worktree (detached at HEAD, under
+  `<config home>/worktrees/<bucket>/`), or to browse the checkouts git lists,
+  each with its branch, changes and newest conversation, to switch to, copy or
+  remove one. A switch ends the
   session the way a quit does (`Session::wind_down`), and `event_loop::run`
   builds the next one in the new directory with `Session::bootstrap`, on the
   same terminal with the same `EventStream` and herdr pane: everything the
@@ -1099,10 +1100,9 @@ release before replacing the running copy and its short name in place
   list survives `/resume`, the Esc-Esc backtrack, and `/clear` via
   per-record snapshots.
 - **Spinner tips** (`docs/screen/tips.md`): Claude Code's dim `⎿  Tip: …` row under
-  the status line — not at once but once the turn has run three seconds, so a
-  quick answer never flashes one; the next tip in a fixed catalog each turn
-  and a fresh one every three minutes of a long turn; live only, never
-  committed; giving way to the task checklist, which takes the same slot. The
+  the status line, there from the turn's first frame; the next tip in a
+  fixed catalog each turn and a fresh one every three minutes of a long
+  turn; live only, never committed; giving way to the task checklist, which takes the same slot. The
   walk's cursor moves only when a tip is actually seen and persists per user
   in `tips.json` beside the `/settings` **Show tips** switch, so every tip
   comes round before any repeats, across sessions.

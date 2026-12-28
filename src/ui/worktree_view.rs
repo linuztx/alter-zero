@@ -606,18 +606,20 @@ pub(super) fn worktree_menu_rows(app: &App, width: u16, height: u16) -> u16 {
 }
 
 /// The inline live-region height when the `/worktree` page is open, or
-/// `None` when it isn't (the caller then falls back to `live_height`). Like
-/// every sibling page it replaces the composer — and only the composer.
-/// Clamped to the terminal height.
+/// `None` when it isn't, or the repository still has its head start
+/// ([`App::worktree_page_shown`]; the caller then falls back to
+/// `live_height`). Like every sibling page it replaces the composer — and
+/// only the composer. Clamped to the terminal height.
 #[must_use]
 pub fn worktree_page_height(app: &App, width: u16, term_height: u16) -> Option<u16> {
-    app.worktree_page.as_ref()?;
-    Some(super::layout::view_height(
-        app,
-        width,
-        worktree_menu_rows(app, width, term_height),
-        term_height,
-    ))
+    app.worktree_page_shown().then(|| {
+        super::layout::view_height(
+            app,
+            width,
+            worktree_menu_rows(app, width, term_height),
+            term_height,
+        )
+    })
 }
 
 /// Render the inline `/worktree` page into the live region, in place of the

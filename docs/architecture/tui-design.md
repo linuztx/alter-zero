@@ -443,7 +443,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   under a shimmer, then metrics in parentheses joined by ` · `, ending
   `esc to interrupt` (`STATUS_INTERRUPT_HINT`); amber while offline. Rows hang
   off it on `⎿` (the offline ripple, compaction row, task checklist, a tip
-  after `TIP_DELAY`) in one slot sized by `ui::hang_rows`
+  at once) in one slot sized by `ui::hang_rows`
   (`docs/screen/status-indicator.md`).
 - **A toast** (`App::toast`) is one row straight above the box, dim, or
   softened red for a failure, cleared by time. It confirms or refuses; it

@@ -152,6 +152,33 @@ fn slash_worktree_opens_the_page_reading_the_repository() {
 }
 
 #[test]
+fn only_a_repository_slow_to_answer_is_waited_for_on_the_page() {
+    let ms = std::time::Duration::from_millis;
+    let (mut app, round) = opened();
+    assert!(!app.worktree_page_shown(), "it would only flash");
+    assert_eq!(app.worktree_page_in(), Some(WORKTREE_HEAD_START));
+    app.set_worktree_elapsed(WORKTREE_HEAD_START - ms(1));
+    assert!(!app.worktree_page_shown());
+    assert_eq!(app.worktree_page_in(), Some(ms(1)));
+    app.set_worktree_elapsed(WORKTREE_HEAD_START);
+    assert!(app.worktree_page_shown());
+    assert_eq!(app.worktree_page_in(), None, "it is there");
+
+    app.on_key(key(KeyCode::Esc));
+    app.set_worktree_elapsed(WORKTREE_HEAD_START);
+    assert!(!app.worktree_page_shown(), "closed, there is no page");
+    assert_eq!(app.worktree_read(round, Ok(repo())), Action::None);
+    assert_eq!(app.worktree_page_in(), None);
+}
+
+#[test]
+fn the_menu_is_shown_the_moment_the_repository_is_read() {
+    let app = menu_app();
+    assert!(app.worktree_page_shown());
+    assert_eq!(app.worktree_page_in(), None);
+}
+
+#[test]
 fn slash_worktree_mid_turn_is_a_toast() {
     let mut app = App::new();
     app.record_user_message("fix the login form");

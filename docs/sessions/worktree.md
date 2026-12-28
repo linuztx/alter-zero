@@ -19,9 +19,11 @@ of both.
 ## What the user sees
 
 `/worktree` takes no argument. It opens a page in place of the composer, the
-way `/export` and `/resume` do (`docs/architecture/view-flow.md`). The page
-reads the repository first. That takes a few milliseconds, and the page says
-`Reading the repository…` while it does. Then:
+way `/export` and `/resume` do (`docs/architecture/view-flow.md`). The
+repository is read first. That takes a few milliseconds, and the composer
+stays until it is done; only a read still going after 400 ms gets a page of
+its own, `Reading the repository…`, that Esc closes (*The page waits for the
+read*, below). Then:
 
 ```text
  Worktrees
@@ -134,8 +136,8 @@ menu, and from the menu out. Ctrl+C closes the page from anywhere. Digits pick
 a numbered row on the menu, the actions and the confirmation.
 
 When the repository can't be read (the directory is not in a git repository,
-git can't be run, or the repository has no commit yet) the page closes again
-and a toast says why.
+git can't be run, or the repository has no commit yet) a toast says why and
+the composer is as it was. A page that had opened on a slow read closes.
 
 ### After a switch
 
@@ -164,6 +166,25 @@ The way back is the same page: **Browse worktrees** lists the main checkout
 first.
 
 ## Decisions
+
+### The page waits for the read
+
+The page used to open on `Reading the repository…` the moment the command
+ran. Outside a repository git says so in a few milliseconds, so the composer
+gave way to a page and was back in the next frame: a flicker, over a toast
+that was the whole answer. In a repository the short page flashed too, on its
+way to the menu.
+
+So the read has a head start of 400 ms (`WORKTREE_HEAD_START`), as a `/cd`'s
+directory has (`docs/sessions/cd.md` *The directory is looked at off the
+loop*). The page is open from the start, but until the repository answers or
+the head start is over it isn't shown (`App::worktree_page_shown`): the
+composer is drawn, at its own height, with its caret. The draw tick books the
+one frame the page would appear in (`App::worktree_page_in`).
+
+The keys wait in the terminal meanwhile (`Session::keys_from`). With the
+composer on screen, one the hidden page swallowed would be lost without a
+sign; held, it goes to the menu, or into the box when there is none.
 
 ### The session restarts in the new directory
 
@@ -437,9 +458,10 @@ for a page that moved on is rolled back, but only when it is one
   conversation's checkout, the status count.
 - `app::tests::worktree`: the gates, every screen's keys, Esc stepping back,
   the dimmed actions, where a switch lands, stale answers dropped and a late
-  checkout discarded.
+  checkout discarded, the read's head start.
 - `ui::tests::worktree_view`: each screen hugs its rules, stacks no blank
-  rows and sheds rows on a short terminal; what each line says.
+  rows and sheds rows on a short terminal; what each line says; the composer
+  drawn cell for cell while the read has its head start.
 - `checkpoint::tests`: the exemption, and the state dir still refused around
   it.
 - `env_paths::tests`: a relative value read against the pinned directory,
@@ -456,9 +478,12 @@ for a page that moved on is rolled back, but only when it is one
   starting directory's `/settings` value holds there and that no config file
   gained an entry for it, the notice, the fork's file and where the checkout
   went, resumes the first conversation back in the main checkout, and removes
-  the worktree. Outside a repository it checks the page closes with the
-  toast that says why, and with checkpoints on that a new worktree gets a
-  checkpoint store of its own. With the config home and the conversations
+  the worktree. Outside a repository it checks that the toast says why, that
+  the bytes sent to the terminal hold no page, and that text typed right
+  behind the command is in the box; then, with a git that takes over a
+  second, that the page waits and closes with the same toast. With
+  checkpoints on it checks that a new worktree gets a checkpoint store of its
+  own. With the config home and the conversations
   named relative to the starting directory, it switches twice and checks the
   setting held, the second worktree joined the first in the pool, its
   conversation was recorded with the others, and no second state directory

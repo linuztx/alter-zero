@@ -93,6 +93,11 @@ impl Session<'_> {
         if let Some(elapsed) = self.cd_elapsed() {
             self.app.set_cd_elapsed(elapsed);
         }
+        // …and `/worktree`'s repository read, for the page that waits for it
+        // (docs/sessions/worktree.md).
+        if let Some(since) = self.worktree_read_since() {
+            self.app.set_worktree_elapsed(since.elapsed());
+        }
         // The animation phase for the live region's pulsing bullets — a phase,
         // not a measurement: nothing displays it (docs/rendering/tool-pulse.md).
         let now = self.clocks.loop_start.elapsed();

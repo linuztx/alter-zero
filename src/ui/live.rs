@@ -591,8 +591,7 @@ pub(super) fn strip_lines(
         // lost-connection row first, right under the line whose verb it
         // explains (docs/llm/offline.md); then the checklist's `⎿` rows — Claude
         // Code's live task list (docs/tools/task-tools.md) — or, with no list and
-        // no wait, the tip, once the turn has run a few seconds
-        // (docs/screen/tips.md).
+        // no wait, the tip (docs/screen/tips.md).
         lines.extend(super::offline::status_offline_lines(app, width));
         // …then the background compaction's row, while a summary of the
         // conversation is written or held (docs/context/background-compaction.md).
@@ -1016,7 +1015,7 @@ pub fn render_live_with_preview(
     }
     // …and the `/worktree` page, the `/export` page's sibling with screens
     // of its own. See `docs/sessions/worktree.md`.
-    if app.worktree_page.is_some() {
+    if app.worktree_page_shown() {
         let [strip, body] = view_split(
             area,
             super::worktree_view::worktree_menu_rows(app, area.width, area.height),

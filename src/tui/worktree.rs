@@ -123,6 +123,7 @@ pub(crate) enum WorktreeResult {
 impl Session<'_> {
     /// [`Action::ReadWorktrees`]: read the repository on a worker.
     pub(crate) fn read_worktrees(&mut self, round: u64) {
+        self.worktree_read_at = Some(Instant::now());
         let tx = self.worktree_tx.clone();
         let cwd = self.cwd.clone();
         let home = host::home_dir();
@@ -143,6 +144,12 @@ impl Session<'_> {
             );
             let _ = tx.send(WorktreeResult::Read { round, outcome });
         });
+    }
+
+    /// Since when the page has waited for the repository, while it does.
+    pub(crate) fn worktree_read_since(&self) -> Option<Instant> {
+        self.worktree_read_at
+            .filter(|_| self.app.worktree_reading())
     }
 
     /// [`Action::CreateWorktree`]: make the worktree on a worker, under a
