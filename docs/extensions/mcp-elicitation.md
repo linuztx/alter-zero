@@ -254,7 +254,9 @@ answer to “Which branch?”`, as soon as nobody waits for the answer:
 A server can also ask faster than anyone answers, so what it can have waiting is
 bounded. One that asks for more is told so, not queued:
 
-- **Sixteen questions of one connection** (`MAX_OPEN`, `catalogs.rs`). The next
+- **Sixteen questions of one connection** (`MAX_OPEN`, `catalogs.rs`), and as many
+  of one server's tasks, which wait for room instead
+  (`docs/extensions/mcp-tasks.md`). The next
   gets `16 questions are waiting for the user already` for an answer. One that is
   over counts until whoever has it lets go: a server that asks and takes it back
   at once has them all on their way to the screen.

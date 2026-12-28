@@ -26,12 +26,17 @@ use crate::wake::{Bell, Wakes};
 
 use super::super::transport::TransportError;
 use super::super::waiting::{Budget, Clock};
+use super::catalogs::MAX_OPEN;
 use super::requests::{Route, Said};
 use super::task_tools::{TASK_KILL_TOOL, TASK_OUTPUT_TOOL};
 use super::{Asker, McpCaller, McpEvent, McpManager, ServerState, Unanswered, call_result};
 
 /// The most questions one task may put to the user.
 const MAX_QUESTIONS: usize = 16;
+
+/// The most tasks of one server that run at a time. Each has a thread that asks
+/// after it, and whether a call becomes one is up to the server.
+const MAX_RUNNING: usize = 32;
 
 /// How often a server may refuse the user's answers before its task is given
 /// up: without them it would wait for good.
@@ -281,6 +286,23 @@ impl Jobs {
         self.list.iter_mut().find(|job| job.ticket.id == id)
     }
 
+    fn of<'a>(&'a self, server: &'a str) -> impl Iterator<Item = &'a Job> {
+        self.list
+            .iter()
+            .filter(move |job| job.ticket.server == server)
+    }
+
+    /// Has `server` all the tasks running that it may have?
+    fn is_full(&self, server: &str) -> bool {
+        self.of(server).filter(|job| job.end.is_none()).count() >= MAX_RUNNING
+    }
+
+    /// How many more questions the tasks of `server` may have open.
+    fn room_to_ask(&self, server: &str) -> usize {
+        let open: usize = self.of(server).map(|job| job.asking.holders()).sum();
+        MAX_OPEN.saturating_sub(open)
+    }
+
     /// Let go of the oldest the app is done with, past the [`KEPT`] newest.
     fn trim(&mut self) {
         let done_with = self.list.iter().filter(|job| job.done_with).count();
@@ -301,6 +323,18 @@ impl Tasks {
     /// Look at the task this app calls `id`.
     pub fn look<T>(&self, id: &str, look: impl FnOnce(&mut Job) -> T) -> Option<T> {
         self.lock().find(id).map(look)
+    }
+
+    /// What the model reads in place of a call to a server that has all the
+    /// tasks running that it may have.
+    pub fn no_room(&self, server: &str) -> Option<ToolOutcome> {
+        self.lock().is_full(server).then(|| {
+            ToolOutcome::error(format!(
+                "the {server} MCP server has {MAX_RUNNING} tasks running, the most there may be, \
+                 so this call was not made. Make it again once one is over, or stop one with \
+                 {TASK_KILL_TOOL}."
+            ))
+        })
     }
 
     /// Have the task this app calls `id`, and keep it no longer.
@@ -447,7 +481,14 @@ impl McpManager {
             && self.lock().attended
             && !task.over
             && !caller.cancel.is_cancelled();
-        let (id, told) = self.take_on(route, tool, task, caller.agent, leaves);
+        let server = route.server.clone();
+        let Some((id, told)) = self.take_on(route, tool, task, caller.agent, leaves) else {
+            return ToolOutcome::error(format!(
+                "the {server} MCP server has {MAX_RUNNING} tasks running, the most there may be, \
+                 so it was told to stop the one it began for this call. What that has done \
+                 already stays done."
+            ));
+        };
         if leaves {
             return ToolOutcome::backgrounded(id, told);
         }
@@ -466,6 +507,8 @@ impl McpManager {
 
     /// Start following a task, in the background if the turn `leaves` it
     /// there: what this app calls it, and what the model reads of it then.
+    /// `None` when its server has too many running, and is told to stop it:
+    /// more calls may have been on their way than there was room for.
     ///
     /// It is the task of the connection its call went out on. There may be
     /// another by now, to another server even: one takes its time to answer.
@@ -476,8 +519,9 @@ impl McpManager {
         task: McpTask,
         agent: Option<&str>,
         leaves: bool,
-    ) -> (String, String) {
+    ) -> Option<(String, String)> {
         let mut jobs = self.tasks.lock();
+        let too_many = !task.over && jobs.is_full(&route.server);
         let id = loop {
             jobs.made += 1;
             let id = crate::background::fresh_id('m', jobs.made);
@@ -495,6 +539,11 @@ impl McpManager {
             started_at: unix_now(),
         };
         let (mut job, followed) = Job::new(ticket, route.generation, Instant::now(), agent);
+        if too_many {
+            drop(jobs);
+            self.say_goodbye(&job.ticket, &job.known_on);
+            return None;
+        }
         job.message = self.without_secrets(task.message);
         job.background = leaves;
         if leaves {
@@ -504,7 +553,7 @@ impl McpManager {
         jobs.list.push(job);
         drop(jobs);
         self.have_followed(followed);
-        (id, told)
+        Some((id, told))
     }
 
     fn have_followed(&self, followed: Followed) {
@@ -1005,7 +1054,17 @@ impl<'a> Questions<'a> {
         if self.times + new.len() > MAX_QUESTIONS {
             return Err(format!("more than {MAX_QUESTIONS} questions"));
         }
-        let questions = self.manager.questions_in(new, CancelToken::new)?;
+        let mut questions = self.manager.questions_in(new, CancelToken::new)?;
+        let asking: Vec<_> = {
+            let jobs = self.manager.tasks.lock();
+            // The others are put once there is room: the server goes on
+            // listing them.
+            questions.truncate(jobs.room_to_ask(&self.of.ticket.server));
+            questions.iter().map(|_| self.of.asking.hold()).collect()
+        };
+        if questions.is_empty() {
+            return Ok(());
+        }
         self.times += questions.len();
         let keys: Vec<String> = questions.iter().map(|asked| asked.key.clone()).collect();
         self.put.extend(keys.iter().cloned());
@@ -1015,7 +1074,6 @@ impl<'a> Questions<'a> {
         let (ticket, agent) = (self.of.ticket.clone(), self.of.agent.clone());
         let stop = self.of.stop.clone();
         let outcome = Arc::clone(&self.outcome);
-        let asking = self.of.asking.hold();
         std::thread::spawn(move || {
             let asker = Asker::new(agent.as_deref(), &ticket.tool, &stop);
             let answers = manager.put_all(&ticket.server, questions, &asker);
@@ -1402,6 +1460,43 @@ mod tests {
             (false, "tool call cancelled")
         );
         until(|| !seen(&requests, "tasks/cancel").is_empty());
+        manager.shutdown();
+    }
+
+    /// Each has a thread that asks after it. A call too many isn't made, and
+    /// one that was on its way when there came to be so many is stopped.
+    #[test]
+    fn a_server_has_only_so_many_tasks_running() {
+        let (entry, requests) = keeping(vec![working("At work")]);
+        let manager = started(entry);
+        let board = board();
+        let running: Vec<_> = (0..MAX_RUNNING)
+            .map(|_| handed_over(&manager, &board))
+            .collect();
+        let outcome = run_in_turn(&manager, &board, &CancelToken::new());
+        assert!(!outcome.ok && outcome.background.is_none());
+        let says = |what: &str| {
+            assert!(outcome.output.contains(what), "{what}: {}", outcome.output);
+        };
+        says(&format!("{MAX_RUNNING} tasks"));
+        says("was not made");
+        says(TASK_KILL_TOOL);
+        assert_eq!(seen(&requests, "tools/call").len(), MAX_RUNNING);
+
+        let route = manager.route("jobs").expect("connected");
+        let task = parse_task(&working("At work")).expect("a task");
+        let cancel = CancelToken::new();
+        let caller = McpCaller {
+            background: Some(&board),
+            ..McpCaller::new(None, &cancel)
+        };
+        let late = manager.keep(route, "echo", task, &caller);
+        assert!(!late.ok && late.background.is_none());
+        assert!(late.output.contains("told to stop"), "{}", late.output);
+        until(|| !seen(&requests, "tasks/cancel").is_empty());
+
+        manager.stop_task(&running[0]);
+        handed_over(&manager, &board);
         manager.shutdown();
     }
 
@@ -2745,6 +2840,31 @@ mod tests {
         let (_, end) = next_end(&mut events);
         assert_eq!(end.how, McpTaskOutcome::Failed);
         assert!(end.text.contains("questions"), "{}", end.text);
+        manager.shutdown();
+    }
+
+    /// The user can't be asked faster by many tasks than by one: what is
+    /// over the limit waits for those before it.
+    #[test]
+    fn the_tasks_of_a_server_share_the_questions_there_may_be() {
+        let many: Map<String, Value> = (0..MAX_QUESTIONS)
+            .map(|at| (format!("q{at:02}"), form("And now?")))
+            .collect();
+        let (entry, requests) = asking(Value::Object(many));
+        let (manager, mut events) = started_hearing(entry);
+        let board = board();
+        let first = handed_over(&manager, &board);
+        let _open = next_question(&mut events);
+        handed_over(&manager, &board);
+        let asked = seen(&requests, "tasks/get").len();
+        until(|| seen(&requests, "tasks/get").len() >= asked + 6);
+        assert!(
+            !std::iter::from_fn(|| events.try_recv().ok())
+                .any(|event| matches!(event, McpEvent::Question(_))),
+            "a question over the limit was put"
+        );
+        manager.stop_task(&first);
+        next_question(&mut events);
         manager.shutdown();
     }
 

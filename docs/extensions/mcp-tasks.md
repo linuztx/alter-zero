@@ -60,6 +60,13 @@ subagent's running call:
 (`tasks/cancel`). One in the background is left alone when the turn is stopped, as
 a background shell is.
 
+**A server has thirty-two running at most** (`MAX_RUNNING`), those of subagents
+among them. Each has a thread that asks after it, and it is the server that says
+whether a call becomes one. So a call to a server that has them all running isn't
+made, and the model reads that it can make it again once one is over, or stop one.
+Calls that were on their way already may bring more: the server is told to stop
+those, and the model that it was.
+
 ## In the background
 
 It is in the list the background shells are in (`docs/tools/background.md`), which
@@ -145,6 +152,9 @@ with the same title and the same keys, and the task goes on with the answer
   alone: the next of those that came with it is put, and an answer the user gave
   to it already is not sent, since a server may refuse the others for it. It is
   kept, and goes if the task comes back to that question.
+- **The tasks of one server have sixteen questions open at most**, as a connection
+  has (`MAX_OPEN`). Any more are put once there is room: the server goes on listing
+  them.
 - **Answers to questions that came together go back together.** A server may take
   some of what it waits for, and doesn't have to.
 - **An answer that doesn't get through** is sent until it does. One the server

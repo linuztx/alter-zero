@@ -411,6 +411,8 @@ working. The job goes to the background at once, and the conversation goes on:
   a `command`) stops when you quit, and its jobs usually stop with it. When you
   resume, such a job `has an unknown outcome`, and the agent is told.
 - `/clear` and `/archive` stop the conversation's jobs.
+- One server can have 32 jobs running. After that, the agent has to wait for one
+  to finish, or stop one, before it uses that server's tools again.
 - An `az -p` run waits until its jobs are done, and so does a subagent.
 
 Whether a call becomes such a job is up to the server.

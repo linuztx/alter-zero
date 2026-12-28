@@ -91,6 +91,12 @@ impl Clock {
         self.held(Instant::now()).1
     }
 
+    /// How many are holding it now.
+    #[must_use]
+    pub fn holders(&self) -> usize {
+        lock(&self.0.held).holders
+    }
+
     /// How long it has stood still in all, and whether it does now.
     fn held(&self, now: Instant) -> (Duration, bool) {
         let held = lock(&self.0.held);

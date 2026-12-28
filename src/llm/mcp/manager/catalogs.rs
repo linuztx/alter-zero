@@ -307,11 +307,12 @@ struct Ear {
     questions: Mutex<Vec<Open>>,
 }
 
-/// How many questions of one connection there may be at a time. They wait for
-/// the user one behind the other, and a server can ask faster than anyone
-/// answers. One that is over counts until whoever has it lets go: it may still
-/// be on its way to the screen, with what it holds.
-const MAX_OPEN: usize = 16;
+/// How many questions of one connection there may be at a time, and as many of
+/// one server's tasks ([`super::tasks`]). They wait for the user one behind the
+/// other, and a server can ask faster than anyone answers. One that is over
+/// counts until whoever has it lets go: it may still be on its way to the
+/// screen, with what it holds.
+pub(super) const MAX_OPEN: usize = 16;
 
 /// A question of the server's.
 struct Open {

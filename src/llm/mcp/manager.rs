@@ -1697,6 +1697,9 @@ impl McpManager {
                 call.name
             ));
         };
+        if let Some(no_room) = self.tasks.no_room(&server) {
+            return no_room;
+        }
         let arguments: Value = match serde_json::from_str(call.arguments.trim()) {
             Ok(value) => value,
             Err(_) if call.arguments.trim().is_empty() => Value::Object(Default::default()),
