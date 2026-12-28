@@ -17,7 +17,11 @@ use tokio::task::JoinHandle;
 
 use crate::mcp::{SseEvent, SseParser};
 
-use super::{MAX_MESSAGE_BYTES, TransportError, cap_size, lossy_text, too_large};
+use super::{MAX_MESSAGE_BYTES, Room, TransportError, cap_size, lossy_text, too_large};
+
+/// How long a message nobody waits for — an answer to the server, a
+/// cancellation — may take to be delivered.
+const SEND_OFF_TIME: Duration = Duration::from_secs(30);
 
 /// How much of an error body is kept for the message that reports it.
 const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
@@ -38,10 +42,20 @@ pub(super) fn start(
     Ok(Work(network()?.spawn(work)))
 }
 
-/// Start `work` and leave it to run to its end.
-pub(super) fn send_off(work: impl Future<Output = ()> + Send + 'static) {
+/// Start delivering a message nobody waits for, and leave it to its end. An
+/// answer waits its turn, and keeps its `room` until it is delivered.
+pub(super) fn send_off(room: Option<Room>, deliver: impl Future<Output = ()> + Send + 'static) {
     if let Ok(network) = network() {
-        network.spawn(work);
+        network.spawn(async move {
+            let deliver = async {
+                let _turn = match &room {
+                    Some(room) => room.turn().await,
+                    None => None,
+                };
+                deliver.await;
+            };
+            let _ = tokio::time::timeout(SEND_OFF_TIME, deliver).await;
+        });
     }
 }
 
@@ -292,6 +306,10 @@ impl LineBuffer {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use tokio::sync::Semaphore;
+
     use super::*;
 
     /// The lines are the text between the `\n`s wherever the chunks end, and
@@ -352,9 +370,35 @@ mod tests {
         drop(work);
         assert_eq!(told.recv_timeout(wait), Ok("ended"));
         let (done, finished) = std::sync::mpsc::channel();
-        send_off(async move {
+        send_off(None, async move {
             let _ = done.send(());
         });
         finished.recv_timeout(wait).expect("it runs to its end");
+    }
+
+    /// An answer takes up its room, and its turn, until it is delivered.
+    #[test]
+    fn an_answer_keeps_its_room_until_it_is_delivered() {
+        let [rooms, turns] = [(); 2].map(|()| Arc::new(Semaphore::new(1)));
+        let room = Room {
+            _kept: Arc::clone(&rooms).try_acquire_owned().expect("room"),
+            turns: Arc::clone(&turns),
+        };
+        let (tell, told) = std::sync::mpsc::channel();
+        let (deliver, delivered) = tokio::sync::oneshot::channel::<()>();
+        send_off(Some(room), async move {
+            let _ = tell.send(());
+            let _ = delivered.await;
+        });
+        let wait = Duration::from_secs(10);
+        told.recv_timeout(wait).expect("it is under way");
+        let free = || [&rooms, &turns].map(|kept| kept.available_permits());
+        assert_eq!(free(), [0, 0]);
+        drop(deliver);
+        let started = std::time::Instant::now();
+        while free() != [1, 1] {
+            assert!(started.elapsed() < wait, "kept for good");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 }

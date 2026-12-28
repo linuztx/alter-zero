@@ -597,8 +597,8 @@ a scripted `sh` stdio server, `std::net::TcpListener` HTTP servers):
     wait for the answer before its result. `elicitation/create` goes to the
     user (`docs/extensions/mcp-elicitation.md`); the rest is answered at once,
     `ping` with `{}` and anything else `-32601` (`mcp::server_request_answer`).
-    Either way by a POST of its own, session id and all; unanswered, the call
-    sat out its whole deadline. A modern stream
+    Either way by a POST of its own, session id and all, sixteen at a time;
+    unanswered, the call sat out its whole deadline. A modern stream
     that **ends before its answer** loses the request — 2026-07-28 removed
     resumption and says the client MUST re-issue it under a new id — so it
     is re-issued once.

@@ -18,7 +18,7 @@ use crate::subprocess::{self, ShellChild, ShellStdio};
 
 use super::super::waiting::{Budget, Clock};
 use super::{
-    Inbox, MAX_MESSAGE_BYTES, ServerEar, TransportError, cancellation, lossy_text, too_large,
+    Inbox, MAX_MESSAGE_BYTES, Room, ServerEar, TransportError, cancellation, lossy_text, too_large,
 };
 
 /// How often a stopping server is looked at.
@@ -55,21 +55,36 @@ struct Line {
     /// of its own, so a server that stops reading (a full pipe) costs a call
     /// its deadline rather than the turn's thread for good. Dropping it
     /// closes the server's stdin — the spec's graceful-shutdown signal.
-    writer: Mutex<Option<mpsc::Sender<Vec<u8>>>>,
+    writer: Mutex<Option<mpsc::Sender<Message>>>,
     inbox: Inbox,
     /// Whether the server may send requests of its own, which only a legacy
     /// one may: a modern client MUST NOT send responses.
     legacy: AtomicBool,
 }
 
+/// A message on its way to the server's stdin.
+struct Message {
+    line: Vec<u8>,
+    /// An answer's, until it is written.
+    _room: Option<Room>,
+}
+
 impl Line {
     /// Write `message` — `false` when the pipe is gone.
     fn send(&self, message: &Value) -> bool {
+        self.queue(message, None)
+    }
+
+    fn queue(&self, message: &Value, room: Option<Room>) -> bool {
         let mut line = message.to_string();
         line.push('\n');
+        let message = Message {
+            line: line.into_bytes(),
+            _room: room,
+        };
         lock(&self.writer)
             .as_ref()
-            .is_some_and(|writer| writer.send(line.into_bytes()).is_ok())
+            .is_some_and(|writer| writer.send(message).is_ok())
     }
 
     /// One line the server wrote.
@@ -78,8 +93,8 @@ impl Line {
         self.inbox.take(
             message,
             self.legacy.load(Ordering::Relaxed),
-            move |answer| {
-                line.send(&answer);
+            move |answer, room| {
+                line.queue(&answer, Some(room));
             },
         );
     }
@@ -318,12 +333,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// The thread that writes the server's stdin, and the way to it. It ends,
 /// closing the pipe, once the way is dropped or a write fails.
-fn write_messages(mut stdin: impl Write + Send + 'static) -> mpsc::Sender<Vec<u8>> {
-    let (writer, queue) = mpsc::channel::<Vec<u8>>();
+fn write_messages(mut stdin: impl Write + Send + 'static) -> mpsc::Sender<Message> {
+    let (writer, queue) = mpsc::channel::<Message>();
     std::thread::spawn(move || {
         for message in queue {
             if stdin
-                .write_all(&message)
+                .write_all(&message.line)
                 .and_then(|()| stdin.flush())
                 .is_err()
             {

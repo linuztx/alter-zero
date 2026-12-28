@@ -10,10 +10,11 @@
 //! being asked goes to the connection's [`ServerEar`].
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, SemaphorePermit};
 
 use crate::mcp::{
     CANCELLED, ELICITATION_COMPLETE, ElicitAnswer, Incoming, PROMPTS_LIST_CHANGED, ParamHeader,
@@ -368,27 +369,62 @@ impl Drop for ServerReply {
     }
 }
 
-/// A connection's ear, shared with whatever reads its server.
-#[derive(Clone, Default)]
-struct Ears(Arc<Mutex<Option<Arc<dyn ServerEar>>>>);
+/// How many answers are kept for a legacy server that hasn't taken them yet.
+/// One that asks without end and takes none gets no more past that: what is
+/// kept for it would grow for as long as it went on. A burst is well under it.
+const MAX_ANSWERS: usize = 1024;
+
+/// How many of them go out at once where each takes a connection of its own.
+const ANSWERS_AT_ONCE: usize = 16;
+
+/// The room an answer takes until its server has it.
+struct Room {
+    _kept: OwnedSemaphorePermit,
+    turns: Arc<Semaphore>,
+}
+
+impl Room {
+    /// Wait for one of the [`ANSWERS_AT_ONCE`].
+    async fn turn(&self) -> Option<SemaphorePermit<'_>> {
+        self.turns.acquire().await.ok()
+    }
+}
+
+/// A connection's ear, for whatever reads its server.
+struct Ears {
+    ear: Mutex<Option<Arc<dyn ServerEar>>>,
+    room: Arc<Semaphore>,
+    turns: Arc<Semaphore>,
+}
+
+impl Default for Ears {
+    fn default() -> Self {
+        Self {
+            ear: Mutex::default(),
+            room: Arc::new(Semaphore::new(MAX_ANSWERS)),
+            turns: Arc::new(Semaphore::new(ANSWERS_AT_ONCE)),
+        }
+    }
+}
 
 impl Ears {
+    fn ear(&self) -> MutexGuard<'_, Option<Arc<dyn ServerEar>>> {
+        self.ear.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn set(&self, ear: Arc<dyn ServerEar>) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(ear);
+        *self.ear() = Some(ear);
     }
 
     fn get(&self) -> Option<Arc<dyn ServerEar>> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.ear().clone()
     }
 
     /// The connection is over: let go of its ear, and so of what its server
     /// asked. That has to be said here. An open question holds the way back
     /// to its server, and with it these, for as long as it is on screen.
     fn close(&self) {
-        let ear = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let ear = self.ear().take();
         drop(ear);
     }
 
@@ -435,14 +471,22 @@ impl Ears {
 
     /// See that a legacy server's request is answered through `send`: at
     /// once where no one has to think about it (a `ping`), by the ear
-    /// otherwise. `during` is as [`ServerEar::asked`] has it.
+    /// otherwise. `during` is as [`ServerEar::asked`] has it. An answer comes
+    /// with its room, to be held until the server has it, and is not sent
+    /// when there is none left ([`MAX_ANSWERS`]).
     fn ask(
         &self,
         asked: ServerRequest,
         during: Option<u64>,
         clock: &Clock,
-        send: impl FnOnce(Value) + Send + 'static,
+        send: impl FnOnce(Value, Room) + Send + 'static,
     ) {
+        let (room, turns) = (Arc::clone(&self.room), Arc::clone(&self.turns));
+        let send = move |answer| {
+            if let Ok(kept) = room.try_acquire_owned() {
+                send(answer, Room { _kept: kept, turns });
+            }
+        };
         if let Some(answer) = server_request_answer(&asked) {
             send(answer);
             return;
@@ -478,7 +522,12 @@ impl Inbox {
     /// Hand one message to whoever it is for; anything that is none — a log
     /// line on the wrong stream — is ignored. `answer` takes the reply to a
     /// `legacy` server's own request: a modern client MUST NOT send any.
-    fn take(&self, message: String, legacy: bool, answer: impl FnOnce(Value) + Send + 'static) {
+    fn take(
+        &self,
+        message: String,
+        legacy: bool,
+        answer: impl FnOnce(Value, Room) + Send + 'static,
+    ) {
         if self.ears.tell(&message) {
             return;
         }

@@ -14,7 +14,7 @@ use crate::stream::CancelToken;
 
 use super::super::waiting::{Budget, Clock, Reply, slot};
 use super::net::{self, Events, RemoteHeaders, Work};
-use super::{Inbox, ServerEar, TransportError, cancellation};
+use super::{Inbox, Room, ServerEar, TransportError, cancellation};
 
 pub struct SseTransport {
     session: Arc<Session>,
@@ -127,7 +127,7 @@ impl SseTransport {
         if let Err(error) = &answer {
             answers.forget(id);
             if let Some(message) = cancellation(id, method, error) {
-                self.session.send_off(&message);
+                self.session.send_off(&message, None);
             }
         }
         answer
@@ -177,11 +177,11 @@ impl Session {
     }
 
     /// Send a message nobody waits for — the answer to the server's own
-    /// request, a cancellation.
-    fn send_off(self: &Arc<Self>, message: &Value) {
+    /// request, which has its `room`, or a cancellation.
+    fn send_off(self: &Arc<Self>, message: &Value, room: Option<Room>) {
         let session = Arc::clone(self);
         let message = message.to_string();
-        net::send_off(async move {
+        net::send_off(room, async move {
             let _ = session.post(message).await;
         });
     }
@@ -198,8 +198,9 @@ impl Session {
         while let Ok(event) = events.next().await {
             let Some(waiting) = opened.take() else {
                 let session = Arc::clone(&self);
-                self.inbox
-                    .take(event.data, true, move |answer| session.send_off(&answer));
+                self.inbox.take(event.data, true, move |answer, room| {
+                    session.send_off(&answer, Some(room));
+                });
                 continue;
             };
             if event.event != "endpoint" {

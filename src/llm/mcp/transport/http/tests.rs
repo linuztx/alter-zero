@@ -9,7 +9,7 @@ use super::super::fixture::{
     Heard, LONG, ear, http_fixture, let_go, next_question, open_events, question, result_for,
     wait_closed, write_event, write_events, write_json, write_status,
 };
-use super::super::{MAX_MESSAGE_BYTES, Transport};
+use super::super::{ANSWERS_AT_ONCE, MAX_MESSAGE_BYTES, Transport};
 use super::*;
 use crate::stream::CancelToken;
 
@@ -588,6 +588,52 @@ fn a_question_mid_call_is_put_to_the_user() {
         assert_eq!(answer["id"], "q1");
         assert_eq!(answer["result"]["action"], "accept");
     });
+}
+
+/// A legacy server that makes `asks` requests at once, in the middle of a
+/// call, and leaves every answer hanging or takes it. What is counted is the
+/// answers that came.
+fn asks_at_once(asks: usize, hanging: bool) -> mpsc::Receiver<()> {
+    let (posted, posts) = mpsc::channel();
+    let url = http_fixture(move |seen, stream| {
+        if seen.rpc_method().is_empty() {
+            let _ = posted.send(());
+            if hanging {
+                wait_closed(stream);
+            } else {
+                write_status(stream, "202 Accepted");
+            }
+            return;
+        }
+        open_events(stream);
+        for id in 0..asks {
+            write_event(
+                stream,
+                &json!({"jsonrpc": "2.0", "id": id, "method": "ping"}),
+            );
+        }
+        write_event(stream, &result_for(seen, json!({})));
+    });
+    assert_eq!(
+        call(&in_session(url), "tools/call", json!({})),
+        Ok(json!({}))
+    );
+    posts
+}
+
+/// Each answer goes out on a connection of its own, and only so many of them
+/// are open at a time. The rest wait: none is lost for coming in a burst.
+#[test]
+fn only_so_many_answers_are_on_their_way_at_once() {
+    let hang = asks_at_once(5 * ANSWERS_AT_ONCE, true);
+    for _ in 0..ANSWERS_AT_ONCE {
+        hang.recv_timeout(LONG).expect("answered");
+    }
+    assert!(hang.recv_timeout(Duration::from_millis(100)).is_err());
+    let taken = asks_at_once(5 * ANSWERS_AT_ONCE, false);
+    for _ in 0..5 * ANSWERS_AT_ONCE {
+        taken.recv_timeout(LONG).expect("answered");
+    }
 }
 
 /// What a legacy server says on no request's stream it says on one of its

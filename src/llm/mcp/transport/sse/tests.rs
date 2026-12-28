@@ -2,11 +2,11 @@ use std::sync::mpsc;
 
 use serde_json::json;
 
-use super::super::Transport;
 use super::super::fixture::{
     Heard, LONG, ear, http_fixture, let_go, next_question, open_events, question, wait_closed,
     write_event, write_json, write_status,
 };
+use super::super::{ANSWERS_AT_ONCE, Transport};
 use super::*;
 
 #[test]
@@ -163,6 +163,40 @@ fn a_request_given_up_on_is_cancelled_on_the_server() {
     let (cancelled, _) = server.posts.recv_timeout(LONG).expect("told");
     assert_eq!(cancelled["method"], "notifications/cancelled");
     assert_eq!(cancelled["params"]["requestId"], request["id"]);
+}
+
+/// Each answer goes out on a connection of its own, and only so many of them
+/// are open at a time. The rest wait: none is lost for coming in a burst.
+#[test]
+fn only_so_many_answers_are_on_their_way_at_once() {
+    for hanging in [true, false] {
+        let (posted, posts) = mpsc::channel();
+        let url = http_fixture(move |seen, stream| {
+            if seen.method == "GET" {
+                open_events(stream);
+                let _ = std::io::Write::write_all(stream, b"event: endpoint\ndata: /messages\n\n");
+                for id in 0..5 * ANSWERS_AT_ONCE {
+                    write_event(
+                        stream,
+                        &json!({"jsonrpc": "2.0", "id": id, "method": "ping"}),
+                    );
+                }
+            } else {
+                let _ = posted.send(());
+                if !hanging {
+                    write_status(stream, "202 Accepted");
+                    return;
+                }
+            }
+            wait_closed(stream);
+        });
+        let _t = SseTransport::connect(&url, RemoteHeaders::default(), LONG, &CancelToken::new())
+            .expect("connects");
+        for _ in 0..if hanging { 1 } else { 5 } * ANSWERS_AT_ONCE {
+            posts.recv_timeout(LONG).expect("answered");
+        }
+        assert!(posts.recv_timeout(Duration::from_millis(100)).is_err());
+    }
 }
 
 /// The session is over with its stream: whoever waits on it is told, and so

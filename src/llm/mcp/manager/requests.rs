@@ -417,7 +417,7 @@ impl McpManager {
             request.during = Some(asker.during.to_string());
             request.agent = asker.agent.map(str::to_string);
             let id = request.id;
-            self.notify(McpEvent::Question(request));
+            self.put(request);
             let Some(answer) = wait_for_answer(&slot, taken_back) else {
                 self.notify(McpEvent::Withdrawn(id));
                 return Err(Unanswered::Cancelled);
@@ -1019,6 +1019,30 @@ mod tests {
         let calls = seen(&requests, "tools/call");
         assert_eq!(calls.len(), 2);
         assert_eq!(calls[0], calls[1], "the same call, nothing added");
+        manager.shutdown();
+    }
+
+    /// The server sees for itself when the user is done there, and may say so.
+    #[test]
+    fn a_page_to_visit_first_can_be_done_by_the_servers_word() {
+        let (entry, _requests) = gated(true);
+        let (manager, mut events) = started_hearing(entry);
+        let calling = {
+            let manager = manager.clone();
+            std::thread::spawn(move || run(&manager, "mcp__gate__echo", &CancelToken::new()))
+        };
+        let question = next_question(&mut events);
+        manager.ear("gate", 1).told(
+            crate::mcp::ELICITATION_COMPLETE,
+            &json!({"elicitationId": "e-1"}),
+        );
+        let page = next_event(&mut events, |event| match event {
+            McpEvent::PageDone { page, .. } => Some(page),
+            _ => None,
+        });
+        assert_eq!(page, "e-1");
+        question.answer(ElicitAnswer::Accept(None));
+        assert!(calling.join().unwrap().ok);
         manager.shutdown();
     }
 

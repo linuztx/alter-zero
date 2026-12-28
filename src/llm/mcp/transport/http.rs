@@ -16,7 +16,7 @@ use crate::mcp::{
 
 use super::super::waiting::{Budget, Clock, slot};
 use super::net::{self, Events, NoEvent, Work};
-use super::{Ears, ServerEar, TransportError, cancellation};
+use super::{Ears, Room, ServerEar, TransportError, cancellation};
 
 pub use super::net::RemoteHeaders;
 
@@ -27,10 +27,6 @@ pub use super::net::RemoteHeaders;
 const RETRY_PAUSES: [Duration; 2] = [Duration::from_millis(250), Duration::from_secs(1)];
 #[cfg(test)]
 const RETRY_PAUSES: [Duration; 2] = [Duration::from_millis(10), Duration::from_millis(20)];
-
-/// How long a message nobody waits for — an answer to the server, a
-/// cancellation — may take to be delivered.
-const SEND_OFF_TIME: Duration = Duration::from_secs(30);
 
 /// The pause before the server's stream is opened again, doubled for each
 /// time in a row it failed. Short under test.
@@ -453,7 +449,7 @@ impl HttpTransport {
             && !self.is_modern()
             && let Some(message) = cancellation(id, method, given_up)
         {
-            self.wire.send_off(&message);
+            self.wire.send_off(&message, None);
         }
         outcome
     }
@@ -621,26 +617,24 @@ impl Wire {
 
     /// Send a message nobody waits for: the answer to a legacy server's
     /// request, a cancellation. Best-effort, and tried again where that may
-    /// help — a server that drops it gets nothing worse than silence.
-    fn send_off(self: &Arc<Self>, message: &Value) {
+    /// help — a server that drops it gets nothing worse than silence. An
+    /// answer has its `room`.
+    fn send_off(self: &Arc<Self>, message: &Value, room: Option<Room>) {
         let wire = Arc::clone(self);
         let body = message.to_string();
-        net::send_off(async move {
-            let deliver = async {
-                for pause in std::iter::once(Duration::ZERO).chain(RETRY_PAUSES) {
-                    tokio::time::sleep(pause).await;
-                    let message = Outgoing {
-                        body: body.clone(),
-                        id: None,
-                        opens: false,
-                        metadata: Vec::new(),
-                    };
-                    if !matches!(wire.exchange(message).await, Outcome::Unavailable(_)) {
-                        break;
-                    }
+        net::send_off(room, async move {
+            for pause in std::iter::once(Duration::ZERO).chain(RETRY_PAUSES) {
+                tokio::time::sleep(pause).await;
+                let message = Outgoing {
+                    body: body.clone(),
+                    id: None,
+                    opens: false,
+                    metadata: Vec::new(),
+                };
+                if !matches!(wire.exchange(message).await, Outcome::Unavailable(_)) {
+                    break;
                 }
-            };
-            let _ = tokio::time::timeout(SEND_OFF_TIME, deliver).await;
+            }
         });
     }
 
@@ -801,9 +795,10 @@ impl Wire {
             Some(Incoming::Request(asked)) => {
                 if legacy {
                     let wire = Arc::clone(self);
-                    self.ears.ask(asked, during, &self.clock, move |answer| {
-                        wire.send_off(&answer)
-                    });
+                    self.ears
+                        .ask(asked, during, &self.clock, move |answer, room| {
+                            wire.send_off(&answer, Some(room));
+                        });
                 }
                 None
             }

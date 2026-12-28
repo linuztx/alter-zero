@@ -52,7 +52,7 @@ fn every_question_is_answered() {
     let (sent, answers) = mpsc::channel();
     let ask = |message: &Value| {
         let sent = sent.clone();
-        ears.ask(asked(message), None, &clock, move |answer| {
+        ears.ask(asked(message), None, &clock, move |answer, _| {
             let _ = sent.send(answer);
         });
     };
@@ -86,12 +86,36 @@ fn every_question_is_answered() {
     assert!(answers.try_recv().is_err(), "nothing is owed for it");
 }
 
+/// A server that asks without end and takes no answer has only so many kept
+/// for it. Each that it takes makes room for another.
+#[test]
+fn answers_a_server_takes_none_of_are_not_kept_without_end() {
+    let (ears, clock) = (Ears::default(), Clock::default());
+    let (sent, answers) = mpsc::channel();
+    let ping = asked(&json!({"jsonrpc": "2.0", "id": 0, "method": "ping"}));
+    let ask = |times: usize| {
+        for _ in 0..times {
+            let sent = sent.clone();
+            ears.ask(ping.clone(), None, &clock, move |answer, room| {
+                let _ = sent.send((answer, room));
+            });
+        }
+        answers.try_iter().collect::<Vec<_>>()
+    };
+    assert_eq!(ask(1000).len(), 1000, "a burst is answered in full");
+    let mut kept = ask(3 * MAX_ANSWERS);
+    assert_eq!(kept.len(), MAX_ANSWERS);
+    assert_eq!(ask(1).len(), 0);
+    kept.truncate(MAX_ANSWERS - 2);
+    assert_eq!(ask(3).len(), 2);
+}
+
 #[test]
 fn a_question_holds_the_clock_while_it_is_open() {
     let (ears, clock) = (Ears::default(), Clock::default());
     let (ear, hears) = ear();
     ears.set(ear);
-    ears.ask(asked(&question("q")), None, &clock, |_| {});
+    ears.ask(asked(&question("q")), None, &clock, |_, _| {});
     let (_, reply) = fixture::next_question(&hears);
     let cancel = CancelToken::new();
     let budget = Budget::new(Duration::from_millis(5), &clock, &cancel);
@@ -112,7 +136,7 @@ fn a_modern_servers_request_gets_no_answer() {
     let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}).to_string();
     for legacy in [false, true] {
         let sent = sent.clone();
-        inbox.take(ping.clone(), legacy, move |answer| {
+        inbox.take(ping.clone(), legacy, move |answer, _| {
             let _ = sent.send(answer);
         });
         assert_eq!(answers.try_recv().is_ok(), legacy);

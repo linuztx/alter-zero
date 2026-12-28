@@ -11,10 +11,10 @@ use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::mcp::{
-    CANCELLED, ELICITATION_COMPLETE, ExcludedTool, McpPromptInfo, McpResourceInfo,
-    McpResourceTemplate, McpServerStatus, McpSkillInfo, McpToolInfo, PROMPTS_LIST_CHANGED,
-    RESOURCES_LIST_CHANGED, ServerIdentity, ServerRequest, TOOLS_LIST_CHANGED,
-    completed_elicitation, parse_elicitation,
+    CANCELLED, ELICITATION_COMPLETE, ElicitAsk, ElicitUrl, ExcludedTool, McpPromptInfo,
+    McpResourceInfo, McpResourceTemplate, McpServerStatus, McpSkillInfo, McpToolInfo,
+    PROMPTS_LIST_CHANGED, RESOURCES_LIST_CHANGED, ServerIdentity, ServerRequest,
+    TOOLS_LIST_CHANGED, completed_elicitation, parse_elicitation,
 };
 use crate::secrets::SecretRegistry;
 use crate::stream::CancelToken;
@@ -242,6 +242,48 @@ impl McpManager {
     }
 }
 
+/// A page a question sends the user to, by what the legacy server that asks
+/// calls it.
+pub(super) struct OpenPage {
+    server: String,
+    page: String,
+    question: WatchedQuestion,
+}
+
+impl McpManager {
+    /// Put `question` to the user. It goes on before the lock is let go of:
+    /// the word that its page is done with must not come ahead of it.
+    pub(super) fn put(&self, question: McpQuestion) {
+        let mut inner = self.lock();
+        if let ElicitAsk::Url(ElicitUrl { id: Some(page), .. }) = &question.asked.ask {
+            inner.pages.retain(|open| open.question.is_held());
+            inner.pages.push(OpenPage {
+                server: question.server.clone(),
+                page: page.clone(),
+                question: question.watch(),
+            });
+        }
+        self.notify(McpEvent::Question(question));
+    }
+
+    /// `server` says the user is done on `page`. That goes on once, and only
+    /// of a page they are asked about still: a server can say it of any
+    /// other as often as it likes.
+    fn page_done(&self, server: &str, page: &str) {
+        let done: Vec<OpenPage> = self
+            .lock()
+            .pages
+            .extract_if(.., |open| open.server == server && open.page == page)
+            .collect();
+        if done.iter().any(|open| open.question.is_held()) {
+            self.notify(McpEvent::PageDone {
+                server: server.to_string(),
+                page: page.to_string(),
+            });
+        }
+    }
+}
+
 /// What a connection's server says reaches the manager through this: a
 /// changed list is read again, a legacy server's question goes to the user.
 /// Holds the manager weakly — the transport that holds this lives inside the
@@ -253,11 +295,17 @@ struct Ear {
     secrets: SecretRegistry,
     server: String,
     generation: u64,
-    /// The server's questions the user hasn't answered.
+    /// The server's questions that somebody holds.
     questions: Mutex<Vec<Open>>,
 }
 
-/// A question of the server's, while it is open.
+/// How many questions of one connection there may be at a time. They wait for
+/// the user one behind the other, and a server can ask faster than anyone
+/// answers. One that is over counts until whoever has it lets go: it may still
+/// be on its way to the screen, with what it holds.
+const MAX_OPEN: usize = 16;
+
+/// A question of the server's.
 struct Open {
     /// The id it asked under.
     id: Value,
@@ -293,12 +341,8 @@ impl Ear {
     /// The questions `which` picks are over. Each is taken back as `how` does
     /// it, and whoever shows it told so.
     fn end(&self, which: impl Fn(&Open) -> bool, how: impl Fn(&WatchedQuestion) -> bool) {
-        let over: Vec<Open> = self
-            .questions()
-            .extract_if(.., |open| which(open))
-            .collect();
-        for Open { question, .. } in over {
-            if how(&question) {
+        for Open { question, .. } in self.questions().iter().filter(|open| which(open)) {
+            if how(question) {
                 let _ = self.events.send(McpEvent::Withdrawn(question.id));
             }
         }
@@ -318,11 +362,9 @@ impl ServerEar for Ear {
                 self.end(|open| open.id == *taken_back, WatchedQuestion::withdraw);
             }
             ELICITATION_COMPLETE => {
-                if let Some(page) = completed_elicitation(params) {
-                    let _ = self.events.send(McpEvent::PageDone {
-                        server: self.server.clone(),
-                        page: page.to_string(),
-                    });
+                if let (Some(manager), Some(page)) = (self.manager(), completed_elicitation(params))
+                {
+                    manager.page_done(&self.server, page);
                 }
             }
             _ => {}
@@ -336,12 +378,16 @@ impl ServerEar for Ear {
         if !manager.lock().attended {
             return;
         }
+        let mut questions = self.questions();
+        questions.retain(|open| open.question.is_held());
+        if questions.len() >= MAX_OPEN {
+            let why = format!("{MAX_OPEN} questions are waiting for the user already");
+            return reply.give(Err(unaskable(&why)));
+        }
         match parse_elicitation(&asked.params) {
             Ok(elicitation) => {
                 let elicitation = manager.masked(elicitation);
                 let question = McpQuestion::from_server(&self.server, elicitation, reply);
-                let mut questions = self.questions();
-                questions.retain(|open| open.question.is_open());
                 questions.push(Open {
                     id: asked.id,
                     during,
@@ -349,9 +395,9 @@ impl ServerEar for Ear {
                 });
                 // Before anyone can end it: the word that it is over must not
                 // come ahead of the question.
-                manager.notify(McpEvent::Question(question));
+                manager.put(question);
             }
-            Err(why) => reply.give(Err(unaskable(why))),
+            Err(why) => reply.give(Err(unaskable(&why))),
         }
     }
 
@@ -869,21 +915,44 @@ done"#;
         manager.shutdown();
     }
 
-    /// The word that the user is done on a page is for whoever shows it.
+    /// The word that the user is done on a page is for whoever shows it: it
+    /// goes on when it is of a page they were sent to and are asked about
+    /// still, and once.
     #[test]
     fn a_page_the_user_is_done_on_is_told_of() {
         let (manager, mut events) =
             manager_with(vec![http_entry("old", "http://127.0.0.1:1/mcp", None)]);
         let ear = manager.ear("old", 1);
+        let done = |page: &str| ear.told(ELICITATION_COMPLETE, &json!({"elicitationId": page}));
+        let mut sent_to = |page: &str| {
+            let (reply, _answers) = ServerReply::overheard();
+            let visit = json!({
+                "mode": "url", "message": "Sign in",
+                "url": "https://old.test/in", "elicitationId": page
+            });
+            ear.asked(asked(visit), None, reply);
+            next_question(&mut events)
+        };
+        let _open = sent_to("e-1");
+        drop(sent_to("e-2"));
         ear.told(ELICITATION_COMPLETE, &json!({}));
-        assert!(events.try_recv().is_err(), "of no page at all");
-        ear.told(ELICITATION_COMPLETE, &json!({"elicitationId": "e-1"}));
+        for page in ["e-0", "e-2"] {
+            done(page);
+        }
+        manager
+            .ear("new", 1)
+            .told(ELICITATION_COMPLETE, &json!({"elicitationId": "e-1"}));
+        assert!(events.try_recv().is_err(), "of a page nobody is on");
+        for _ in 0..2 {
+            done("e-1");
+        }
         match events.try_recv() {
             Ok(McpEvent::PageDone { server, page }) => {
                 assert_eq!((server.as_str(), page.as_str()), ("old", "e-1"));
             }
             other => panic!("{other:?}"),
         }
+        assert!(events.try_recv().is_err(), "it is done already");
     }
 
     /// A legacy server's request for what `params` asks the user.
@@ -959,6 +1028,37 @@ done"#;
         }
     }
 
+    /// A server has only so many questions open, and is told so of the next,
+    /// which the user hears nothing of. One counts for as long as anybody
+    /// holds it: it may be over, and still on its way to the screen.
+    #[test]
+    fn a_server_has_only_so_many_questions_open() {
+        let (manager, mut events) =
+            manager_with(vec![http_entry("old", "http://127.0.0.1:1/mcp", None)]);
+        let ear = manager.ear("old", 1);
+        let mut open: Vec<_> = (0..MAX_OPEN)
+            .map(|_| asks_if_sure(&ear, None, &mut events))
+            .collect();
+        let refused = |events: &mut UnboundedReceiver<McpEvent>| {
+            let (reply, answers) = ServerReply::overheard();
+            ear.asked(asked(json!({"message": "Sure?"})), None, reply);
+            let answer = answers.try_recv().expect("an answer at once");
+            assert_eq!(answer["error"]["code"], -32602, "{answer}");
+            let why = answer["error"]["message"].as_str().unwrap_or_default();
+            assert!(why.contains(&format!("{MAX_OPEN} questions")), "{why}");
+            assert!(events.try_recv().is_err());
+        };
+        refused(&mut events);
+        ear.session_over();
+        while let Ok(event) = events.try_recv() {
+            assert!(matches!(event, McpEvent::Withdrawn(_)), "{event:?}");
+        }
+        refused(&mut events);
+        open.pop();
+        let _one = asks_if_sure(&ear, None, &mut events);
+        refused(&mut events);
+    }
+
     /// A question this app can't show is an error of the server's, and the
     /// user hears nothing of it.
     #[test]
@@ -974,5 +1074,11 @@ done"#;
         let why = answer["error"]["message"].as_str().unwrap_or_default();
         assert!(why.contains("hologram"), "{why}");
         assert!(events.try_recv().is_err());
+        // What it hears of it doesn't repeat all it said.
+        let (reply, answers) = ServerReply::overheard();
+        let odd = json!({"mode": "hologram".repeat(1000), "message": "Look"});
+        manager.ear("old", 1).asked(asked(odd), None, reply);
+        let answer = answers.try_recv().expect("an answer at once");
+        assert!(answer.to_string().len() < 1000, "{answer}");
     }
 }

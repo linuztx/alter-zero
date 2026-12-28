@@ -148,10 +148,9 @@ impl WatchedQuestion {
         way.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
-    pub fn is_open(&self) -> bool {
-        self.way
-            .upgrade()
-            .is_some_and(|way| way.lock().unwrap_or_else(PoisonError::into_inner).is_some())
+    /// Does anybody hold it still? It may be over by then.
+    pub fn is_held(&self) -> bool {
+        self.way.strong_count() > 0
     }
 }
 
@@ -166,11 +165,12 @@ pub(super) fn wait_for_answer(
     Some(answer.unwrap_or(ElicitAnswer::Cancel))
 }
 
-/// The error a legacy server gets for a question this app can't ask.
-pub(super) fn unaskable(why: String) -> RpcError {
+/// The error a legacy server gets for a question this app can't ask. `why`
+/// may repeat what the server said, so no more of it goes back than it takes.
+pub(super) fn unaskable(why: &str) -> RpcError {
     RpcError {
         code: -32602,
-        message: why,
+        message: crate::mcp::body_line(why, 300),
         data: None,
     }
 }
@@ -206,9 +206,9 @@ mod tests {
     fn a_question_nobody_keeps_is_put_away() {
         let (question, slot) = McpQuestion::waited_on("docs", sure());
         let watched = question.watch();
-        assert!(watched.is_open());
+        assert!(watched.is_held());
         drop(question);
-        assert!(!watched.is_open());
+        assert!(!watched.is_held());
         assert_eq!(
             wait_for_answer(&slot, &CancelToken::new()),
             Some(ElicitAnswer::Cancel)
@@ -233,7 +233,7 @@ mod tests {
         let watched = question.watch();
         assert!(watched.withdraw());
         assert!(!watched.withdraw(), "it is taken back already");
-        assert!(!watched.is_open());
+        assert!(watched.is_held(), "whoever shows it has it still");
         let (other, _slot) = McpQuestion::waited_on("docs", sure());
         assert_ne!(question, other, "two questions that read the same");
     }

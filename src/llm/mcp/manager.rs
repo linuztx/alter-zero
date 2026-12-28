@@ -323,6 +323,9 @@ struct Inner {
     /// The skills loaded in this process, each as the server listed it then:
     /// what their other files are held against (`manager/skills.rs`).
     loaded_skills: Vec<McpSkill>,
+    /// The pages the user is sent to, until their questions are over
+    /// (`manager/catalogs.rs`).
+    pages: Vec<catalogs::OpenPage>,
 }
 
 impl Inner {
@@ -601,6 +604,7 @@ impl McpManager {
                 protected_env: sources.protected_env,
                 attended: true,
                 loaded_skills: Vec::new(),
+                pages: Vec::new(),
             })),
             events,
             tasks: Tasks::default(),

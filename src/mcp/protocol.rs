@@ -158,7 +158,7 @@ pub fn parse_incoming(text: &str) -> Option<Incoming> {
     if let Some(method) = value.get("method").and_then(Value::as_str) {
         // A message with a method is the server's: with an id it is a
         // request of us, without one a notification.
-        return Some(match value.get("id").filter(|id| !id.is_null()) {
+        return Some(match value.get("id").filter(|id| is_request_id(id)) {
             Some(id) => Incoming::Request(ServerRequest {
                 id: id.clone(),
                 method: method.to_string(),
@@ -189,6 +189,19 @@ pub fn parse_incoming(text: &str) -> Option<Incoming> {
         id,
         result: Ok(result),
     })
+}
+
+/// The longest id of a server's request that is taken for one.
+const MAX_REQUEST_ID_BYTES: usize = 1024;
+
+/// Can `id` be a server's request's? It is kept until the request is
+/// answered, and goes back with that.
+fn is_request_id(id: &Value) -> bool {
+    match id {
+        Value::Number(_) => true,
+        Value::String(text) => text.len() <= MAX_REQUEST_ID_BYTES,
+        _ => false,
+    }
 }
 
 /// One of our request ids as a server echoed it: the integer we sent, or
@@ -238,7 +251,10 @@ pub fn server_request_answer(asked: &ServerRequest) -> Option<Value> {
         "ping" => Ok(json!({})),
         method => Err(RpcError {
             code: -32601,
-            message: format!("Method not found: {method} (this client did not offer it)"),
+            message: format!(
+                "Method not found: {} (this client did not offer it)",
+                body_line(method, 200)
+            ),
             data: None,
         }),
     };
@@ -1630,12 +1646,13 @@ mod tests {
         value.get("method")?.as_str().map(str::to_string)
     }
 
-    /// [`parse_incoming`] as it was when it copied the result out.
+    /// [`parse_incoming`] as it was when it copied the result out, but for
+    /// what may be a request's id, which was anything then.
     fn parse_incoming_copying(text: &str) -> Option<Incoming> {
         let value: Value = serde_json::from_str(text.trim()).ok()?;
         let error = value.get("error").filter(|error| !error.is_null());
         if let Some(method) = value.get("method").and_then(Value::as_str) {
-            return Some(match value.get("id").filter(|id| !id.is_null()) {
+            return Some(match value.get("id").filter(|id| is_request_id(id)) {
                 Some(id) => Incoming::Request(ServerRequest {
                     id: id.clone(),
                     method: method.to_string(),
@@ -1673,10 +1690,12 @@ mod tests {
             r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#,
             r#"{"jsonrpc":"2.0","id":"p1","method":"roots/list","params":{}}"#,
             r#"{"method":"ping","id":0}"#,
+            r#"{"method":"ping","id":-3.5}"#,
+            r#"{"method":"ping","id":""}"#,
+            // What has no id a request can have.
             r#"{"method":"ping","id":{"nested":[1,2]}}"#,
             r#"{"method":"ping","id":[1]}"#,
             r#"{"method":"ping","id":false}"#,
-            r#"{"method":"ping","id":-3.5}"#,
             // Answers, in both orders the SDKs write them.
             r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
             r#"{"result":{"content":[{"type":"text","text":"a\nb \"c\" é"}]},"jsonrpc":"2.0","id":2}"#,
@@ -1807,7 +1826,7 @@ mod tests {
             .filter(|message| server_request(message).is_some())
             .count();
         assert!(notifications >= 8, "{notifications}");
-        assert!(requests >= 8, "{requests}");
+        assert!(requests >= 7, "{requests}");
     }
 
     /// `serde_json` still reads an object whose first key is its raw-value
@@ -1993,6 +2012,43 @@ mod tests {
                 data: None,
             }))
         );
+    }
+
+    /// The id of a server's request is kept and sent back, so it has to be
+    /// one: a number or a string, of a length an id has.
+    #[test]
+    fn a_servers_request_has_an_id_that_is_one() {
+        let asks = |id: &Value| {
+            let ping = json!({"jsonrpc": "2.0", "id": id, "method": "ping"}).to_string();
+            assert!(parse_incoming(&ping).is_some());
+            server_request(&ping).map(|asked| asked.id)
+        };
+        for id in [json!(0), json!(-1), json!("q-1"), json!("x".repeat(1024))] {
+            assert_eq!(asks(&id), Some(id));
+        }
+        for id in [
+            json!("x".repeat(1025)),
+            json!({"a": 1}),
+            json!([1]),
+            json!(true),
+        ] {
+            assert_eq!(asks(&id), None);
+        }
+    }
+
+    /// Nor does the answer to a request repeat all of what it asked for.
+    #[test]
+    fn an_answer_names_only_so_much_of_a_method() {
+        let asked = ServerRequest {
+            id: json!(1),
+            method: "sampling/createMessage".repeat(1000),
+            params: Value::Null,
+        };
+        let answer = server_request_answer(&asked)
+            .expect("nobody has to think")
+            .to_string();
+        assert!(answer.contains("sampling/createMessage"), "{answer}");
+        assert!(answer.len() < 1000, "{answer}");
     }
 
     /// A legacy server waits for an answer to what it asks: `ping` gets one at

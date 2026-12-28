@@ -226,6 +226,23 @@ answer to “Which branch?”`, as soon as nobody waits for the answer:
   tired of it, and answers with a 404. A reply would go to the session opened in
   its place, where nobody asked.
 
+A server can also ask faster than anyone answers, so what it can have waiting is
+bounded. One that asks for more is told so, not queued:
+
+- **Sixteen questions of one connection** (`MAX_OPEN`, `catalogs.rs`). The next
+  gets `16 questions are waiting for the user already` for an answer. One that is
+  over counts until whoever has it lets go: a server that asks and takes it back
+  at once has them all on their way to the screen.
+- **256 KB in a question**, of either protocol (`MAX_QUESTION_BYTES`,
+  `src/mcp/elicitation.rs`), and a kilobyte in the id it is asked under.
+- **1,024 answers the server hasn't taken**, those to a `ping` among them
+  (`MAX_ANSWERS`, `transport.rs`). A request past that gets none: a server that
+  asked without end and never read its input took the app to 1.7 GB in six
+  seconds. Over HTTP, where each answer is a connection of its own, sixteen go
+  out at a time (`ANSWERS_AT_ONCE`).
+- **The word that the user is done on a page** goes on once, and only of a page
+  they are asked about still (`McpManager::page_done`).
+
 Another way of asking there is an *error*, `-32042`, that names pages to visit
 first: they are asked for, and the call is made once more.
 
@@ -275,6 +292,9 @@ and keys, and `src/ui/elicit_view.rs` paints it. `src/tui/mcp.rs` opens it on
 - `src/llm/mcp/manager/requests.rs`: scripted servers that ask in rounds, ask for
   what can't be asked, ask without end, or take a question back, of either
   protocol.
+- `src/llm/mcp/manager/catalogs.rs` and `src/llm/mcp/transport/`: an older
+  server's questions, when each leaves the screen, and what one that asks without
+  end gets.
 - `src/app/tests/elicit.rs`: each key on each kind of page, the review, the queue
   with the other two modals, and the draft.
 - `src/ui/tests/elicit_view.rs`: the pages, the caret, and short and narrow

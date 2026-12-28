@@ -234,8 +234,14 @@ pub fn answers_in(note: &str) -> Option<&str> {
 ///
 /// # Errors
 /// What this app can't ask, for the server or the model to read: a mode or a
-/// kind of field it doesn't know, or a page that is none.
+/// kind of field it doesn't know, a page that is none, or more than it keeps.
 pub fn parse_elicitation(params: &Value) -> Result<Elicitation, String> {
+    if is_over(params, MAX_QUESTION_BYTES) {
+        return Err(format!(
+            "the question is over {} KB",
+            MAX_QUESTION_BYTES / 1024
+        ));
+    }
     let ask = match params.get("mode") {
         None | Some(Value::Null) => ElicitAsk::Form(parse_form(params)?),
         Some(Value::String(mode)) if mode == "form" => ElicitAsk::Form(parse_form(params)?),
@@ -277,6 +283,28 @@ pub fn completed_elicitation(params: &Value) -> Option<&str> {
 
 fn text_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str)
+}
+
+/// The most a question may hold, as JSON: it is kept for as long as the user
+/// takes to answer, and others behind it.
+const MAX_QUESTION_BYTES: usize = 256 * 1024;
+
+/// Is `value` over `most` bytes as JSON? It is written to nowhere to find
+/// out, and no further than it takes.
+fn is_over(value: &Value, most: usize) -> bool {
+    struct Room(usize);
+    impl std::io::Write for Room {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let left = self.0.checked_sub(bytes.len());
+            self.0 = left.ok_or(std::io::ErrorKind::StorageFull)?;
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    serde_json::to_writer(Room(most), value).is_err()
 }
 
 /// The most of a server's message that is shown. It is built anew with each
@@ -890,6 +918,27 @@ mod tests {
             let error = parse_elicitation(&params).expect_err("unknown");
             assert!(error.contains(why), "{error}");
         }
+    }
+
+    /// A question is kept for as long as the user thinks it over, so there is
+    /// a limit to what one holds. A long list to choose from is well under it.
+    #[test]
+    fn a_question_too_big_to_keep_is_refused() {
+        let choosing = |options: usize| {
+            let options: Vec<String> = (0..options).map(|n| format!("project-{n}")).collect();
+            json!({
+                "message": "Which project?",
+                "requestedSchema": {
+                    "type": "object",
+                    "properties": {"project": {"type": "string", "enum": options}}
+                }
+            })
+        };
+        assert!(parse_elicitation(&choosing(5_000)).is_ok());
+        assert_eq!(
+            parse_elicitation(&choosing(50_000)),
+            Err("the question is over 256 KB".to_string())
+        );
     }
 
     #[test]

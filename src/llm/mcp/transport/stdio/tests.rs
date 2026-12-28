@@ -1,8 +1,9 @@
 #[cfg(unix)]
 use super::super::ServerReply;
-use super::super::Transport;
+use super::super::fixture::LONG;
 #[cfg(unix)]
-use super::super::fixture::{Heard, LONG, ear, let_go, next_question};
+use super::super::fixture::{Heard, ear, let_go, next_question};
+use super::super::{MAX_ANSWERS, Transport};
 use super::*;
 #[cfg(unix)]
 use crate::mcp::RpcError;
@@ -646,6 +647,53 @@ fn a_connection_let_go_of_takes_its_question_with_it() {
     let line = Arc::clone(&server.line);
     drop(server);
     assert!(line.inbox.ears.get().is_none());
+}
+
+/// A stdin nobody reads until the gate is gone.
+struct Unread {
+    gate: mpsc::Receiver<()>,
+    read: Arc<Mutex<Vec<u8>>>,
+}
+
+impl Write for Unread {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let _ = self.gate.recv();
+        lock(&self.read).extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A server that writes requests and never reads what it is answered has
+/// only so many answers waiting for it.
+#[test]
+fn a_server_that_reads_no_answers_has_only_so_many_waiting() {
+    let (gate, shut) = mpsc::channel();
+    let read = Arc::new(Mutex::new(Vec::new()));
+    let line = Arc::new(Line {
+        writer: Mutex::new(Some(write_messages(Unread {
+            gate: shut,
+            read: Arc::clone(&read),
+        }))),
+        inbox: Inbox::default(),
+        legacy: AtomicBool::new(true),
+    });
+    for id in 0..3 * MAX_ANSWERS {
+        line.read(json!({"jsonrpc": "2.0", "id": id, "method": "ping"}).to_string());
+    }
+    assert_eq!(line.inbox.ears.room.available_permits(), 0);
+    drop(gate);
+    // Every one it has room for is written by the time there is room again.
+    let started = Instant::now();
+    while line.inbox.ears.room.available_permits() < MAX_ANSWERS {
+        assert!(started.elapsed() < LONG, "never written");
+        std::thread::sleep(POLL);
+    }
+    let read = String::from_utf8(lock(&read).clone()).expect("text");
+    assert_eq!(read.lines().count(), MAX_ANSWERS);
 }
 
 /// A message is the text its bytes are: valid UTF-8 kept as it came,
