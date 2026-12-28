@@ -292,6 +292,18 @@ pub struct HeldSkill {
 }
 
 impl HeldSkill {
+    /// Is `skill` what a conversation that has loaded `held`, the last one
+    /// last, goes by? A skill is what it was the last time it was loaded, so
+    /// a version from before that isn't: its text is there, but the skill's
+    /// files are held to the other's.
+    #[must_use]
+    pub fn is_current(held: &[Self], skill: &McpSkill) -> bool {
+        held.iter()
+            .rev()
+            .find(|held| held.is_at(&skill.server, &skill.info.uri))
+            .is_some_and(|held| held.is(skill))
+    }
+
     /// Is it `skill`, in the same version?
     #[must_use]
     pub fn is(&self, skill: &McpSkill) -> bool {

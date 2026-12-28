@@ -210,6 +210,10 @@ version is answered with `already loaded`, a resumed session knows from the tag
 what it holds, and a compaction puts back what the user started
 (`docs/extensions/skills.md`).
 
+Where several versions of one were loaded, the last is the one that counts, and
+its files are held to it. So a version the server went back to is asked about and
+loaded again, though its text is further up (`HeldSkill::is_current`).
+
 ### A secret in its address
 
 A stored secret is masked in the skill's name and description

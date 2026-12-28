@@ -157,7 +157,7 @@ impl SkillRun {
             Err(problem) => return Some(self.cant_be_had(&problem)),
         };
         // One that is there already has nothing to ask about.
-        let is_news = !held.iter().any(|held| held.is(&skill));
+        let is_news = !HeldSkill::is_current(&held, &skill);
         let request = is_news.then(|| load_request(&name, &skill, agent));
         self.chosen
             .borrow_mut()
@@ -268,7 +268,7 @@ impl SkillRun {
         let Some(servers) = &self.servers else {
             return ToolOutcome::error(format!("Skill {name} has no server to load it from."));
         };
-        if held.iter().any(|held| held.is(&skill)) {
+        if HeldSkill::is_current(&held, &skill) {
             servers.keep_entry(&skill);
             return already_loaded(&name);
         }
@@ -624,6 +624,58 @@ mod tests {
         assert!(asked.expect("a prompt").body.contains("1 file, "));
         let outcome = session.load(&run, &again);
         assert!(outcome.context_text().contains("keys"), "{outcome:?}");
+        session.servers.shutdown();
+    }
+
+    /// What was loaded last is what a skill's files are held to. So a version
+    /// the server went back to is loaded again, though its text is further up,
+    /// or its files could never be read.
+    #[test]
+    fn a_version_the_server_went_back_to_is_loaded_again() {
+        let shelf = Shelf::with_pdf();
+        let session = Session::new(&[("docs", &shelf)]);
+        let run = session.run(&[]);
+        let load_now = |id: &str| {
+            let load = call(id, "docs:pdf");
+            let (_, shown) = session.approve(&run, &load, YES);
+            (shown.is_some(), session.load(&run, &load))
+        };
+        // Another load finds out what the server has by now.
+        let catch_up = || {
+            let listed = session.registry.find("docs:pdf").and_then(|s| s.mcp);
+            let cancel = CancelToken::new();
+            let caller = McpCaller::new(None, &cancel);
+            session
+                .servers
+                .load_skill("docs:pdf", &listed.expect("listed"), false, &caller);
+            assert!(session.registry.set_served(session.servers.served_skills()));
+        };
+        let forms = read("docs", "skill://pdf/references/FORMS.md");
+        let (asked, first) = load_now("c1");
+        assert!(asked && first.ok, "{first:?}");
+        assert!(session.load(&run, &forms).ok);
+
+        shelf.put("pdf", "Fill in PDF forms", "Ask first.");
+        catch_up();
+        let (asked, second) = load_now("c2");
+        assert!(asked && second.context_text().contains("Ask first."));
+
+        shelf.put(
+            "pdf",
+            "Fill in PDF forms",
+            "Read references/FORMS.md first.",
+        );
+        shelf.add("pdf", "references/FORMS.md", "Every form has fields.");
+        catch_up();
+        let (asked, third) = load_now("c3");
+        assert!(third.context_text().contains("FORMS.md first"), "{third:?}");
+        assert!(asked, "the user is told");
+        let outcome = session.load(&run, &forms);
+        assert!(outcome.ok, "{outcome:?}");
+        // And that one is there now.
+        let (asked, again) = load_now("c4");
+        assert!(again.output.contains("already loaded"), "{again:?}");
+        assert!(!asked);
         session.servers.shutdown();
     }
 
