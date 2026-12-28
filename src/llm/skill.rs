@@ -489,7 +489,11 @@ impl LoadedSkills {
                 && pending.remove(id)
                 && let MessageContent::Text(text) = &message.content
             {
-                if let Some(skill) = held_skill(text) {
+                let unmask = |line: &str| match secrets {
+                    Some(secrets) => secrets.expand(line),
+                    None => line.to_string(),
+                };
+                if let Some(skill) = held_skill(text, unmask) {
                     loaded.served.push(skill);
                     continue;
                 }

@@ -108,10 +108,10 @@ fn redact_settled(store: &SecretStore, stream: &mut StreamRedactor, text: &str) 
 }
 
 /// A permission request built from an expanded call, redacted before
-/// anything reads it: the target, the preview body and the detail line —
-/// so the prompt, the allowlist and the auto-mode classifier see the
-/// placeholders the user approves, never the values
-/// (`llm::approval::approve_call`).
+/// anything reads it: the target, the preview body, the detail line and the
+/// address a skill's approval is kept with — so the prompt, the allowlist
+/// and the auto-mode classifier see the placeholders the user approves,
+/// never the values (`llm::approval::approve_call`).
 pub fn redact_request(
     secrets: &SecretRegistry,
     request: &mut crate::permission::PermissionRequest,
@@ -120,6 +120,7 @@ pub fn redact_request(
         for text in [&mut request.target, &mut request.body]
             .into_iter()
             .chain(request.detail.as_mut())
+            .chain(request.skill.as_mut().map(|skill| &mut skill.uri))
         {
             if let Cow::Owned(redacted) = store.redact(text) {
                 *text = redacted;

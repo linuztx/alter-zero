@@ -202,6 +202,23 @@ version is answered with `already loaded`, a resumed session knows from the tag
 what it holds, and a compaction puts back what the user started
 (`docs/extensions/skills.md`).
 
+### A secret in its address
+
+A stored secret is masked in the tag, as in all that a tool answers
+(`docs/slash-commands/secrets.md`), and in the questions about the skill and what
+is kept of their answers: `skill://<secret:TENANT>/billing/SKILL.md`. Reading the
+tag again puts it back (`mcp::held_skill`), so on the next turn, or in a resumed
+session, it is still the skill that was loaded. A `<secret:…>` its server wrote is
+no mask: the tag has its `<` escaped.
+
+**What is put back is what the secret is today**, which may be news to the
+server, and nothing is where the secret was deleted since. Such an address is
+looked for in the entries this session has, and no server is asked about it
+(`HeldSkill::masked`). Where none has it, the model is told to load the skill
+again, by an address it may write with the placeholder in it. That goes by the
+usual question (*Who is asked, and when*), and the skill's files can be read from
+then on.
+
 ## What a skill may reach
 
 **Its own files**, with `readmcpresource`. The skill's text names them the way a

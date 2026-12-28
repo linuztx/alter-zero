@@ -146,10 +146,12 @@ impl Shelf {
         shelf
     }
 
-    /// Put a skill on it, or another version in its place. Its description
-    /// may go on with further lines of frontmatter.
+    /// Put a skill on it, or another version in its place. Its name may be a
+    /// path (`eu/billing`), and its description go on with further lines of
+    /// frontmatter.
     pub(crate) fn put(&self, name: &str, description: &str, body: &str) {
-        let text = format!("---\nname: {name}\ndescription: {description}\n---\n\n{body}\n");
+        let own = name.rsplit('/').next().unwrap_or(name);
+        let text = format!("---\nname: {own}\ndescription: {description}\n---\n\n{body}\n");
         let mut skills = self.lock();
         skills.retain(|skill| skill.name != name);
         skills.push(Shelved {

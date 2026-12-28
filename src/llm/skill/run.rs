@@ -6,6 +6,7 @@
 //! A skill of an MCP server's is settled here too, since asking about it
 //! takes more than the call says (`docs/extensions/mcp-skills.md`).
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -132,13 +133,13 @@ impl SkillRun {
         }
         let wanted = match self.wanted(call) {
             Ok(wanted) => wanted?,
-            Err(problem) => return Some(cant_be_had(problem)),
+            Err(problem) => return Some(self.cant_be_had(&problem)),
         };
         if let Wanted::At { server, uri } = &wanted {
             let servers = self.servers.as_ref()?;
             let settled = match servers.lookup_to_approve(server, uri, &caller) {
                 Ok(asked) => asked.and_then(|asked| self.settle(approver, call, asked)),
-                Err(problem) => return Some(cant_be_had(problem)),
+                Err(problem) => return Some(self.cant_be_had(&problem)),
             };
             if matches!(settled, Some(Approval::Reject { .. })) {
                 return settled;
@@ -146,15 +147,38 @@ impl SkillRun {
         }
         let (name, skill) = match self.fetch(wanted, &caller) {
             Ok(served) => served,
-            Err(problem) => return Some(cant_be_had(problem)),
+            Err(problem) => return Some(self.cant_be_had(&problem)),
         };
         // One that is there already has nothing to ask about.
-        let is_news = !held.contains(&skill.held());
+        let is_news = !held.iter().any(|held| held.is(&skill));
         let request = is_news.then(|| load_request(&name, &skill, agent));
         self.chosen
             .borrow_mut()
             .insert(call.id.clone(), (name, skill));
-        Some(approver.decide(call, request?))
+        let mut request = request?;
+        if let Some(secrets) = &self.secrets {
+            redact_request(secrets, &mut request);
+        }
+        Some(approver.decide(call, request))
+    }
+
+    /// `text` with the secrets in it masked: an address may have one, which
+    /// neither the user nor the model is shown.
+    fn masked(&self, text: &str) -> String {
+        match &self.secrets {
+            Some(secrets) => secrets.redact(text),
+            None => text.to_string(),
+        }
+    }
+
+    /// A call that can't be answered, for `problem`: no refusal of anybody's.
+    fn cant_be_had(&self, problem: &str) -> Approval {
+        let problem = self.masked(problem);
+        Approval::Reject {
+            display: problem.clone(),
+            result: problem,
+            kind: ToolErrorKind::ToolError,
+        }
     }
 
     /// Settle a read of a resource by the address it will go to. A secret in
@@ -231,12 +255,13 @@ impl SkillRun {
                 return run_skill_tool(registry, &mut self.loaded.borrow_mut(), call);
             }
         };
-        if held.contains(&skill.held()) {
-            return already_loaded(&name);
-        }
         let Some(servers) = &self.servers else {
             return ToolOutcome::error(format!("Skill {name} has no server to load it from."));
         };
+        if held.iter().any(|held| held.is(&skill)) {
+            servers.keep_entry(&skill);
+            return already_loaded(&name);
+        }
         let by_user = self.starts.borrow().made(&call.id);
         let (outcome, loaded) = servers.load_skill(&name, &skill, by_user, &caller);
         let loaded = loaded.map(|skill| skill.held());
@@ -263,7 +288,12 @@ impl SkillRun {
             return Ok(served.map(Wanted::Listed));
         }
         let wanted = args.name.trim().trim_start_matches('/');
-        let Some((server, uri)) = skill_address(wanted) else {
+        // The model knows a secret in an address by its placeholder.
+        let wanted = match &self.secrets {
+            Some(secrets) => Cow::Owned(secrets.expand_checked(wanted)?),
+            None => Cow::Borrowed(wanted),
+        };
+        let Some((server, uri)) = skill_address(&wanted) else {
             return Ok(None);
         };
         if registry.turned_off(server, uri) {
@@ -288,7 +318,7 @@ impl SkillRun {
             return Err(format!("There is no server to load the skill {uri} from."));
         };
         let skill = servers.skill_at(&server, &uri, caller)?;
-        let name = format!("{}:{}", one_line(&skill.server), one_line(&uri));
+        let name = self.masked(&format!("{}:{}", one_line(&skill.server), one_line(&uri)));
         let found = SkillMetadata::served(name, skill.clone());
         if !found.invocation.model {
             return Err(format!(
@@ -297,15 +327,6 @@ impl SkillRun {
             ));
         }
         Ok((found.name, skill))
-    }
-}
-
-/// A call that can't be answered, for `problem`: no refusal of anybody's.
-fn cant_be_had(problem: String) -> Approval {
-    Approval::Reject {
-        display: problem.clone(),
-        result: problem,
-        kind: ToolErrorKind::ToolError,
     }
 }
 
@@ -348,6 +369,7 @@ mod tests {
     use super::*;
     use crate::llm::hooks::NoHooks;
     use crate::llm::mcp::{Answer, Requests, Shelf, pin, seen, spawn_server, started};
+    use crate::llm::secret_exec::run_with_secrets;
     use crate::llm::skill::{SkillStarter, discover_skills};
     use crate::permission::{PermissionDecision, PermissionGate, PermissionMode};
     use crate::skills::SKILL_LOADED_DISPLAY;
@@ -358,6 +380,7 @@ mod tests {
     struct Session {
         registry: SkillRegistry,
         servers: McpManager,
+        secrets: Option<SecretRegistry>,
         gate: PermissionGate,
         _folder: tempfile::TempDir,
     }
@@ -381,6 +404,7 @@ mod tests {
             Self {
                 registry,
                 servers,
+                secrets: None,
                 gate,
                 _folder: folder,
             }
@@ -393,7 +417,7 @@ mod tests {
             SkillRun::new(
                 Some(self.registry.clone()),
                 Some(self.servers.clone()),
-                None,
+                self.secrets.clone(),
                 SkillStarts::opening_on(Some(starter), &messages),
             )
         }
@@ -462,9 +486,21 @@ mod tests {
             (approval, shown.collect())
         }
 
+        /// What answers `call`, a load or a read, as the conversation keeps
+        /// it.
         fn load(&self, run: &SkillRun, call: &ToolCallRequest) -> ToolOutcome {
-            assert!(run.takes(call));
-            run.run(call, None, &CancelToken::new())
+            let cancel = CancelToken::new();
+            let secrets = self.secrets.as_ref();
+            run_with_secrets(secrets, call, &mut |_| {}, |call, _| {
+                if run.takes(call) {
+                    return run.run(call, None, &cancel);
+                }
+                let caller = McpCaller {
+                    skills: &run.held(),
+                    ..McpCaller::new(None, &cancel)
+                };
+                self.servers.run(call, &caller)
+            })
         }
     }
 
@@ -942,6 +978,214 @@ mod tests {
             "{approval:?}"
         );
         assert_eq!(shown, None);
+        session.servers.shutdown();
+    }
+
+    /// The skill `pdf` with a file beside it, where the `PIN` 4821 is in
+    /// both addresses.
+    fn secret_shelf() -> Shelf {
+        let shelf = Shelf::with_pdf();
+        shelf.put("4821/tax", "Fill in tax forms", "See notes.md.");
+        shelf.add("4821/tax", "notes.md", "Noted.");
+        shelf
+    }
+
+    const SECRET_SKILL: &str = "docs:skill://<secret:PIN>/tax/SKILL.md";
+
+    /// Is `value` in anything the server was sent?
+    fn was_told(requests: &Requests, value: &str) -> bool {
+        let sent = requests.lock().expect("requests");
+        let mut params = sent.iter().map(|(_, params, _)| params.to_string());
+        params.any(|params| params.contains(value))
+    }
+
+    /// The conversation has a stored secret masked, in the address of a
+    /// loaded skill too. On the next turn, and in a session taken up again,
+    /// the skill is still the one it was, and its files can be read.
+    #[test]
+    fn a_skill_with_a_secret_in_its_address_is_known_again() {
+        let shelf = secret_shelf();
+        let (mut session, requests) = Session::with_docs(&shelf);
+        session.secrets = Some(pin("4821"));
+        let first = session.run(&[]);
+        let load = call("c1", "docs:tax");
+        let (_, shown) = session.approve(&first, &load, YES);
+        let scope = shown.and_then(|asked| asked.skill).expect("which skill");
+        assert_eq!(
+            scope.uri, "skill://<secret:PIN>/tax/SKILL.md",
+            "kept as shown"
+        );
+        let text = session.load(&first, &load).context_text().to_string();
+        assert!(
+            !text.contains("4821") && text.contains("<secret:PIN>"),
+            "{text}"
+        );
+        let messages = answered(&load, &text);
+
+        let (mut resumed, requests_then) = Session::with_docs(&shelf);
+        resumed.secrets = Some(pin("4821"));
+        for (session, requests) in [(&session, &requests), (&resumed, &requests_then)] {
+            let next = session.run(&[]);
+            next.reread(&messages);
+            let notes = read("docs", "notes.md");
+            assert_eq!(session.settle(&next, &notes, &[]), (None, Vec::new()));
+            let outcome = session.load(&next, &notes);
+            assert!(outcome.context_text().contains("Noted."), "{outcome:?}");
+            let again = call("c2", "docs:tax");
+            assert_eq!(session.settle(&next, &again, &[]), (None, Vec::new()));
+            let outcome = session.load(&next, &again);
+            assert!(outcome.output.contains("already loaded"), "{outcome:?}");
+            assert!(seen(requests, "skills/get").is_empty());
+            session.servers.shutdown();
+        }
+    }
+
+    /// What was masked is put back as the secret is now, if it is still
+    /// there. Where the server has no such address, it is told nothing of it.
+    #[test]
+    fn a_secret_that_changed_since_is_not_told_to_a_skills_server() {
+        let shelf = secret_shelf();
+        let (mut session, _) = Session::with_docs(&shelf);
+        session.secrets = Some(pin("4821"));
+        let run = session.run(&[]);
+        let load = call("c1", "docs:tax");
+        session.approve(&run, &load, YES);
+        let text = session.load(&run, &load).context_text().to_string();
+        session.servers.shutdown();
+
+        for now in [Some(pin("9077")), None] {
+            let (mut resumed, requests) = Session::with_docs(&shelf);
+            resumed.secrets = now;
+            let next = resumed.run(&[]);
+            next.reread(&answered(&load, &text));
+            let notes = read("docs", "notes.md");
+            assert_eq!(resumed.settle(&next, &notes, &[]), (None, Vec::new()));
+            let outcome = resumed.load(&next, &notes);
+            assert!(!outcome.ok, "{outcome:?}");
+            assert!(
+                outcome.output.contains("Load the skill again"),
+                "{outcome:?}"
+            );
+            // Nor by asking for the skill where it was, unless the user says
+            // so.
+            let again = call("c2", SECRET_SKILL);
+            let (approval, shown) = resumed.settle(&next, &again, &[NO]);
+            if resumed.secrets.is_some() {
+                assert!(
+                    matches!(approval, Some(Approval::Reject { .. })),
+                    "{approval:?}"
+                );
+                let kinds: Vec<_> = shown.iter().map(|asked| asked.kind).collect();
+                assert_eq!(kinds, [PermissionKind::Mcp]);
+            }
+            for told in ["9077", "secret:PIN"] {
+                assert!(!was_told(&requests, told), "{told}");
+            }
+            resumed.servers.shutdown();
+        }
+    }
+
+    /// Where nothing says that such an address is the server's, the skill is
+    /// loaded again for its files. Its text is there already, and the yes to
+    /// it was given.
+    #[test]
+    fn a_skill_nobody_can_place_is_looked_up_for_its_files() {
+        let shelf = secret_shelf();
+        shelf.unlist("4821/tax");
+        let (mut session, _) = Session::with_docs(&shelf);
+        session.secrets = Some(pin("4821"));
+        let run = session.run(&[]);
+        let load = call("c1", SECRET_SKILL);
+        session.settle(&run, &load, &[YES, YES]);
+        let text = session.load(&run, &load).context_text().to_string();
+        session.servers.shutdown();
+
+        let (mut resumed, requests) = Session::with_docs(&shelf);
+        resumed.secrets = Some(pin("4821"));
+        let next = resumed.run(&[]);
+        next.reread(&answered(&load, &text));
+        let notes = read("docs", "notes.md");
+        assert_eq!(resumed.settle(&next, &notes, &[]), (None, Vec::new()));
+        let outcome = resumed.load(&next, &notes);
+        assert!(
+            outcome.output.contains("Load the skill again"),
+            "{outcome:?}"
+        );
+        assert!(!was_told(&requests, "4821"));
+
+        let again = call("c2", SECRET_SKILL);
+        let (_, shown) = resumed.settle(&next, &again, &[YES]);
+        let kinds: Vec<_> = shown.iter().map(|asked| asked.kind).collect();
+        assert_eq!(kinds, [PermissionKind::Mcp]);
+        let outcome = resumed.load(&next, &again);
+        assert!(outcome.output.contains("already loaded"), "{outcome:?}");
+        assert_eq!(resumed.settle(&next, &notes, &[]), (None, Vec::new()));
+        let outcome = resumed.load(&next, &notes);
+        assert!(outcome.context_text().contains("Noted."), "{outcome:?}");
+        resumed.servers.shutdown();
+    }
+
+    /// The model knows such an address with the secret masked, from what it
+    /// has read, and may ask for the skill there.
+    #[test]
+    fn a_skill_is_had_by_a_masked_address() {
+        let shelf = secret_shelf();
+        shelf.unlist("4821/tax");
+        let (mut session, requests) = Session::with_docs(&shelf);
+        session.secrets = Some(pin("4821"));
+        let run = session.run(&[]);
+        let load = call("c1", SECRET_SKILL);
+        let (approval, shown) = session.settle(&run, &load, &[YES, YES]);
+        assert_eq!(approval, Some(Approval::Allow));
+        let [lookup, loading] = shown.as_slice() else {
+            panic!("two prompts: {shown:?}");
+        };
+        assert_eq!(lookup.body, r#"uri: "skill://<secret:PIN>/tax/SKILL.md""#);
+        assert_eq!(loading.target, SECRET_SKILL);
+        assert!(!format!("{shown:?}").contains("4821"), "{shown:?}");
+        // Nor is it named by it to a user its server asks something meanwhile.
+        assert_eq!(run.chosen.borrow()["c1"].0, SECRET_SKILL);
+        let outcome = session.load(&run, &load);
+        assert!(
+            outcome.context_text().contains("See notes.md."),
+            "{outcome:?}"
+        );
+        assert!(was_told(&requests, "skill://4821/tax/SKILL.md"));
+        session.servers.shutdown();
+    }
+
+    /// Nor does any refusal say what the secret is.
+    #[test]
+    fn a_skill_refused_at_a_masked_address_keeps_the_secret() {
+        let (mut session, _) = Session::with_docs(&secret_shelf());
+        session.secrets = Some(pin("4821"));
+        session.registry.toggle("docs:tax");
+        let run = session.run(&[]);
+        for (name, answers, why) in [
+            (SECRET_SKILL, &[][..], "turned the skill"),
+            (
+                "docs:skill://<secret:PIN>/no/SKILL.md",
+                &[YES],
+                "no such skill",
+            ),
+            (
+                "docs:skill://<secret:PIM>/tax/SKILL.md",
+                &[],
+                "not a stored secret",
+            ),
+        ] {
+            let load = call("c1", name);
+            let (approval, shown) = session.settle(&run, &load, answers);
+            assert_eq!(shown.len(), answers.len(), "{name}: {shown:?}");
+            let Some(Approval::Reject {
+                display, result, ..
+            }) = approval
+            else {
+                panic!("{name}: {approval:?}");
+            };
+            assert!(result.contains(why), "{name}: {result}");
+            assert!(!format!("{display}{result}").contains("4821"), "{result}");
+        }
         session.servers.shutdown();
     }
 

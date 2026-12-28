@@ -50,6 +50,16 @@ fn changed_since(name: &str, uri: &str) -> String {
     )
 }
 
+/// Why a file of the loaded skill `name` can't be read: a secret was masked
+/// in the skill's address, and nothing says that its server has one at what
+/// that is today.
+fn not_as_loaded(name: &str, uri: &str) -> String {
+    format!(
+        "Its server doesn't list the skill {name} as it was loaded, so {uri} can't be read for \
+         it. Load the skill again."
+    )
+}
+
 impl ServerState {
     /// Does it serve skills? By its own word: its list may be empty, or not
     /// in yet.
@@ -88,7 +98,8 @@ impl McpManager {
         caller: &McpCaller<'_>,
     ) -> Result<Option<ToApprove>, String> {
         let server = self.server_having("skills", server, ServerState::has_skills)?;
-        if caller.skills.iter().any(|skill| skill.is_at(&server, uri)) {
+        let mut held = caller.skills.iter();
+        if held.any(|skill| self.served_from(&server, skill, uri)) {
             return Ok(None);
         }
         match self.in_server(&server, |state| state.has_named(uri)) {
@@ -254,16 +265,24 @@ impl McpManager {
 
     /// Keep the entry `skill` was loaded with: what its other files are held
     /// against, whatever the server lists later.
-    fn keep_entry(&self, skill: &McpSkill) {
+    pub(crate) fn keep_entry(&self, skill: &McpSkill) {
         let mut inner = self.lock();
         if !inner.loaded_skills.contains(skill) {
             inner.loaded_skills.push(skill.clone());
         }
     }
 
+    /// Did `server` serve `held` from the address `uri`? One that had a
+    /// secret masked in it is its server's only if an entry has it too.
+    fn served_from(&self, server: &str, held: &HeldSkill, uri: &str) -> bool {
+        held.is_at(server, uri) && (!held.masked || self.known_entry(server, held).is_some())
+    }
+
     /// The entry `held`, a skill of `server`'s, was loaded with, or one that
     /// says the same: this process may not be the one that loaded it. `None`
-    /// when the server has only another version of it by now.
+    /// when the server has only another version of it by now, or can't be
+    /// asked: at an address that had a secret masked in it, it would be told
+    /// what the secret is today.
     fn entry_of(
         &self,
         server: &str,
@@ -273,13 +292,16 @@ impl McpManager {
         if let Some(known) = self.known_entry(server, held) {
             return Ok(Some(known));
         }
+        if held.masked {
+            return Ok(None);
+        }
         let now = self.ask_for_skill(server, &held.uri, asker)?;
-        Ok(Some(now).filter(|skill| skill.held() == *held))
+        Ok(Some(now).filter(|skill| held.is(skill)))
     }
 
     /// The entry of `held`, as far as this process has it.
     fn known_entry(&self, server: &str, held: &HeldSkill) -> Option<McpSkill> {
-        let is_it = |skill: &McpSkill| skill.held() == *held;
+        let is_it = |skill: &McpSkill| held.is(skill);
         let kept = {
             let inner = self.lock();
             inner.loaded_skills.iter().find(|s| is_it(s)).cloned()
@@ -322,7 +344,10 @@ impl McpManager {
         for held in held {
             let name = called(&held.server, &held.name);
             let Some(skill) = self.entry_of(server, held, asker)? else {
-                refusal.get_or_insert_with(|| changed_since(&name, uri));
+                refusal.get_or_insert_with(|| match held.masked {
+                    true => not_as_loaded(&name, uri),
+                    false => changed_since(&name, uri),
+                });
                 continue;
             };
             if let Ok(uri) = skill.info.resolve(uri) {
@@ -360,7 +385,7 @@ impl McpManager {
         for held in held {
             if held.version.is_none() {
                 if let Some(address) = held.address_of(uri) {
-                    return Some(address).filter(|address| !held.is_at(server, address));
+                    return Some(address).filter(|uri| !self.served_from(server, held, uri));
                 }
             } else if let Some(skill) = self.known_entry(server, held) {
                 let info = &skill.info;
@@ -661,7 +686,7 @@ mod tests {
         assert!(text.contains("the MCP server docs"), "{text}");
         assert!(text.contains("Skill docs:pdf is now loaded"), "{text}");
         assert!(!text.contains("description:"), "its frontmatter: {text}");
-        let held = held_skill(text).expect("the mark of a loaded skill");
+        let held = held_skill(text, str::to_string).expect("the mark of a loaded skill");
         assert_eq!(loaded.expect("the skill").held(), held);
         assert_eq!(uris(&seen(&requests[0], "resources/read")), [SKILL]);
         assert!(seen(&requests[0], "skills/get").is_empty());
@@ -1078,7 +1103,10 @@ mod tests {
         for uri in [SKILL, "skill://hidden/SKILL.md"] {
             let outcome = read(&manager, "docs", uri, &[]);
             assert!(outcome.ok, "{outcome:?}");
-            assert!(held_skill(outcome.context_text()).is_none(), "{outcome:?}");
+            assert!(
+                held_skill(outcome.context_text(), str::to_string).is_none(),
+                "{outcome:?}"
+            );
             let note = format!("load docs:{uri} with the Skill tool");
             assert!(outcome.output.contains(&note), "{outcome:?}");
         }

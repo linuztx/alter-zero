@@ -87,7 +87,9 @@ the document re-serialized, so a value holding `"` or `\` is escaped
 correctly). The tools whose arguments are shown to a person or handed to
 another model never do: `agent` (the subagent gets the placeholder and its
 own listing), `askuserquestion` (the modal would show the value), `skill`,
-and the task tools.
+and the task tools. Where a `skill` call gives the address of an MCP server's
+skill, `SkillRun::wanted` expands that alone, for the server that is asked
+(`docs/extensions/mcp-skills.md` *A secret in its address*).
 
 **Typed input is the one exception.** A `bashsend` input is read for key
 notation — `<Enter>`, a slipped `\\n` undone into a line break, `&lt;Esc&gt;`
@@ -104,7 +106,7 @@ the placeholder, and after `ToolStart`/`RoundCalls` have carried the model's
 own arguments to the transcript and the rollout. The hooks see the
 placeholder too: `PreToolUse` runs before the closure.
 
-The refusal of an unknown placeholder is checked in four places, each
+The refusal of an unknown placeholder is checked in five places, each
 before anything runs: `approval::as_it_runs`, which both builders of a
 permission request read the call through (`approve_call`, and
 `SkillRun::approve` for a read of a server's resource), so a call that cannot
@@ -113,7 +115,8 @@ saved between the answer and the run cannot slip an unasked call through);
 `run_with_secrets`, the authoritative check, for the paths that skip the
 prompt (no gate, a pre-approving hook); `run_session`, over the text a
 `bashsend` input's key notation leaves — so a placeholder escaped as
-`&lt;secret:X&gt;` is caught too; and `tui::shell`, for a `!` command.
+`&lt;secret:X&gt;` is caught too; `SkillRun::wanted`, for a skill's address;
+and `tui::shell`, for a `!` command.
 
 ## Redaction: every way output leaves a tool
 
@@ -137,7 +140,7 @@ The paths:
 | a background task's output, screen, command, description | `BackgroundRegistry` (`with_secrets`): `send_output`, `send_screen`, the stored `Launch` — the description too, which the executor expanded with the rest of the call and which the ↓ manager, the completion notice and the model's completion note all name |
 | what an MCP server asks the user in the middle of a call: its words in the modal, and the note under the call's cell that repeats them | `McpManager` (`with_secrets`), on the question as it comes in. A value the server suggests for a field is dropped if it holds one, since a field sends what it holds (`docs/extensions/mcp-elicitation.md`) |
 | what an MCP server says of a call it goes on with as a task, and what the call comes to in the end | `McpManager`, as it hears it. The call's cell, the ↓ manager, the notice, the model and the conversation's file all have it from there (`docs/extensions/mcp-tasks.md`) |
-| the permission prompt's preview | `approval::approve_call` (see below) |
+| the permission prompt's preview, and the address the approval of an MCP server's skill is kept with | `redact_request`, for `approval::approve_call` (see below) and for `SkillRun` |
 | a `!` command's output | `tui::shell`, before its `ToolEnd` (the command itself expanded with `expand_checked`, so an unknown placeholder runs nothing) |
 | the `/diff` review | `tui::diff`, on the loaded snapshot |
 

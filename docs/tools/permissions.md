@@ -1223,8 +1223,9 @@ more, never less. The key was left out for `manual` while manual was the
 default, so an entry from before the default moved has none and reads as
 auto now, exactly like a project that never saved one; Shift+Tab back to
 manual and the entry says so. `allow_mcp_skills` has the MCP servers' skills
-option 2 was picked for, by server and address, each with the version it was
-picked for; another version of one asks again, and replaces it when allowed.
+option 2 was picked for, by server and address (a stored secret in one masked),
+each with the version it was picked for; another version of one asks again, and
+replaces it when allowed.
 
 The pure format/parse is `permission::PermissionsFile`/`ProjectPermissions`
 (the `Settings` pattern); `tui::config` and `tui::permission` own the file

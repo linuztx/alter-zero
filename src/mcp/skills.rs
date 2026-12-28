@@ -269,6 +269,7 @@ impl McpSkill {
             name: one_line(&self.info.name),
             uri: one_line(&self.info.uri),
             version: self.info.version(),
+            masked: false,
         }
     }
 }
@@ -284,9 +285,23 @@ pub struct HeldSkill {
     pub uri: String,
     /// The version it was loaded in ([`McpSkillInfo::version`]).
     pub version: Option<String>,
+    /// Was a secret in its address masked in the conversation? The address
+    /// has the secret's value of today put back then, which may be another
+    /// than its server knows, or its placeholder where it is stored no more.
+    pub masked: bool,
 }
 
 impl HeldSkill {
+    /// Is it `skill`, in the same version?
+    #[must_use]
+    pub fn is(&self, skill: &McpSkill) -> bool {
+        *self
+            == Self {
+                masked: self.masked,
+                ..skill.held()
+            }
+    }
+
     /// Is it the one at `uri` on the server `server`?
     #[must_use]
     pub fn is_at(&self, server: &str, uri: &str) -> bool {
@@ -313,12 +328,14 @@ impl HeldSkill {
 }
 
 /// The skill whose text a [`skill_block`] is, for a conversation that is
-/// taken up again. `None` for any other text.
+/// taken up again. `None` for any other text. The conversation has the user's
+/// secrets masked, and `unmask` puts back the ones in a line: a placeholder
+/// in this one is never the server's own, whose `<` is escaped in it.
 #[must_use]
-pub fn held_skill(text: &str) -> Option<HeldSkill> {
-    let mut rest = text
-        .lines()
-        .next()?
+pub fn held_skill(text: &str, unmask: impl Fn(&str) -> String) -> Option<HeldSkill> {
+    let kept = text.lines().next()?;
+    let opening = unmask(kept);
+    let mut rest = opening
         .strip_prefix(&format!("<{BLOCK_TAG} "))?
         .strip_suffix('>')?;
     let mut value = |name: &str| {
@@ -327,17 +344,18 @@ pub fn held_skill(text: &str) -> Option<HeldSkill> {
             .strip_prefix("=\"")?
             .split_once('"')?;
         rest = after.trim_start();
-        Some(plain(value))
+        Some(value)
     };
-    let server = value("server")?;
-    let name = value("name")?;
+    let server = plain(value("server")?);
+    let name = plain(value("name")?);
     let uri = value("uri")?;
-    let version = value("version")?;
+    let version = plain(value("version")?);
     Some(HeldSkill {
         server,
         name,
-        uri,
+        uri: plain(uri),
         version: Some(version).filter(|version| version != DYNAMIC),
+        masked: uri.contains('<') || !kept.contains(&format!("uri=\"{uri}\"")),
     })
 }
 
@@ -1318,7 +1336,7 @@ mod tests {
     fn a_loaded_skill_is_read_back_from_its_text() {
         let skill = skill();
         let block = skill_block("my  \"docs\" & <co>", &skill, "Do it.");
-        let held = held_skill(&block).expect("a loaded skill");
+        let held = held_skill(&block, str::to_string).expect("a loaded skill");
         assert_eq!(held.server, "my \"docs\" & <co>");
         assert_eq!(held.uri, skill.uri);
         assert_eq!(held.version, skill.version());
@@ -1337,7 +1355,7 @@ mod tests {
             entry["resources"] = json!("dynamic");
         });
         assert_eq!(
-            held_skill(&skill_block("docs", &dynamic, "x"))
+            held_skill(&skill_block("docs", &dynamic, "x"), str::to_string)
                 .unwrap()
                 .version,
             None
@@ -1349,8 +1367,54 @@ mod tests {
             "<mcp_skill server=\"docs\">",
             "say <mcp_skill server=\"docs\" name=\"a\" uri=\"b\" version=\"c\">",
         ] {
-            assert_eq!(held_skill(text), None, "{text}");
+            assert_eq!(held_skill(text, str::to_string), None, "{text}");
         }
+    }
+
+    /// The conversation keeps a block with every secret in it masked. The
+    /// skill is the one that was loaded all the same.
+    #[test]
+    fn a_masked_block_says_which_skill_it_was() {
+        let mask = |text: String| text.replace("4821", "<secret:PIN>");
+        let unmask = |line: &str| line.replace("<secret:PIN>", "4821");
+        let whose = |server: &str, uri: &str| McpSkill {
+            server: server.to_string(),
+            info: Arc::new(named("pdf", uri)),
+        };
+        // Whether its address is what the server gave is known where nothing
+        // of it was masked.
+        for (skill, masked) in [
+            (whose("docs", "skill://4821/a&b/pdf/SKILL.md"), true),
+            (whose("4821 <docs>", "skill://pdf/SKILL.md"), false),
+            // A placeholder of the server's own making stands for nothing.
+            (whose("docs", "skill://a/<secret:PIN>/pdf/SKILL.md"), false),
+        ] {
+            let uri = &skill.info.uri;
+            let block = mask(skill_block(&skill.server, &skill.info, "Do it."));
+            assert!(!block.contains("4821"), "{block}");
+            let held = held_skill(&block, unmask).unwrap_or_else(|| panic!("{uri}: no skill"));
+            assert!(held.is(&skill), "{held:?}");
+            assert_eq!((&held.uri, held.masked), (uri, masked));
+        }
+        // One nobody has stored any more is a mask all the same.
+        let block = mask(skill_block(
+            "docs",
+            &named("pdf", "skill://a/4821/pdf/SKILL.md"),
+            "",
+        ));
+        let held = held_skill(&block, str::to_string).expect("a loaded skill");
+        assert!(held.masked, "{held:?}");
+        let other = whose("docs", "skill://9999/a&b/pdf/SKILL.md");
+        let block = mask(skill_block(
+            "docs",
+            &named("pdf", "skill://4821/a&b/pdf/SKILL.md"),
+            "",
+        ));
+        assert!(
+            !held_skill(&block, unmask)
+                .expect("a loaded skill")
+                .is(&other)
+        );
     }
 
     #[test]
