@@ -301,7 +301,7 @@ A call an MCP server goes on with in the background (`docs/extensions/mcp-tasks.
 outlives the app, so what it takes to ask after it is written as it goes there:
 
 ```jsonl
-{"timestamp":"…","type":"mcp_task","payload":{"id":"m1a2b3c4d","server":"docs","tool":"render","task":"786512e2-9e0d-44bd-8f29-789f320fe840","connection":"5f1c0e7a93bd42e8","started_at":1780000041}}
+{"timestamp":"…","type":"mcp_task","payload":{"id":"m1a2b3c4d","server":"docs","tool":"render","task":"786512e2-9e0d-44bd-8f29-789f320fe840","connection":"sha256:5f1c0e7a93bd42e8…","created_at":1780000042,"started_at":1780000041}}
 ```
 
 - `id` is what the app calls it and has told the model, and `task` what its server
@@ -309,6 +309,8 @@ outlives the app, so what it takes to ask after it is written as it goes there:
 - `connection` is a fingerprint of how the server was reached, the variables in its
   address filled in. A server that has the name but is another one is not asked,
   and an address may hold a key, so the address itself is not written.
+- `created_at` is when the server says it created the task, in Unix seconds, by which
+  the task is told from another with its id. Absent if the server doesn't say.
 - `started_at` is when the call was made, in Unix seconds.
 
 **Its end is a `background_shell` line** with the same `id` and `mcp_task: true`,

@@ -4911,6 +4911,7 @@ mod tests {
             tool: "render".into(),
             task: "t-1".into(),
             connection: "sha256:ab".into(),
+            created_at: Some(1_700_000_001),
             started_at: 1_700_000_000,
         }
     }
@@ -4936,6 +4937,7 @@ mod tests {
                 "tool": "render",
                 "task": "t-1",
                 "connection": "sha256:ab",
+                "created_at": 1_700_000_001,
                 "started_at": 1_700_000_000
             })
         );
@@ -4956,6 +4958,18 @@ mod tests {
         // No part of what was said, and nothing an older build trips on.
         let (_, items) = parse_session(&text).expect("parses");
         assert_eq!(items, [message(Role::User, "hi")]);
+    }
+
+    /// Its server may not say when it created it.
+    #[test]
+    fn a_task_nobody_knows_the_age_of_is_on_file_too() {
+        let task = McpTaskTicket {
+            created_at: None,
+            ..ticket("m1")
+        };
+        let line = mcp_task_line(&task, "t");
+        assert!(!line.contains("created_at"), "{line}");
+        assert_eq!(tasks_in(&format!("{}{line}\n", file_of(&[]))), [task]);
     }
 
     #[test]

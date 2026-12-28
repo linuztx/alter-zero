@@ -25,10 +25,16 @@ const TASK_POLL_RANGE: (Duration, Duration) = (Duration::from_millis(250), Durat
 /// The longest id a task may have. It rides an HTTP header.
 const MAX_TASK_ID: usize = 1024;
 
+/// How far apart, in seconds, a server's words on when it created one task may
+/// be: it can name the time before it writes it down, or keep it less exactly.
+const CREATED_WITHIN: u64 = 10;
+
 /// A task as its server last described it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct McpTask {
     pub id: String,
+    /// When its server created it, in seconds since the epoch, if it says.
+    pub created_at: Option<u64>,
     /// Where it stands. The handle of a task doesn't tell: it is `Working`
     /// until it is asked after.
     pub state: McpTaskState,
@@ -38,6 +44,18 @@ pub struct McpTask {
     pub message: Option<String>,
     /// How long to wait before the next question.
     pub poll: Duration,
+}
+
+impl McpTask {
+    /// Is it the task its server created `at` that time? An id alone doesn't
+    /// tell where a server gives each account its own, or counts from one each
+    /// time it is started. A task nobody says the time of may be any.
+    #[must_use]
+    pub fn was_created(&self, at: Option<u64>) -> bool {
+        self.created_at
+            .zip(at)
+            .is_some_and(|(this, that)| this.abs_diff(that) <= CREATED_WITHIN)
+    }
 }
 
 /// Where a task stands.
@@ -109,6 +127,7 @@ fn described(id: String, result: &Value, state: McpTaskState) -> McpTask {
     let status = result.get("status").and_then(Value::as_str);
     McpTask {
         id,
+        created_at: created_at(result),
         state,
         over: matches!(status, Some("completed" | "failed" | "cancelled")),
         message: status_message(result),
@@ -133,6 +152,20 @@ fn task_id(result: &Value) -> Result<String, String> {
         })
         .map(str::to_string)
         .ok_or_else(|| "the server started a task with no usable id".to_string())
+}
+
+/// When a task was created. A time that names no zone is UTC.
+fn created_at(result: &Value) -> Option<u64> {
+    let said = result.get("createdAt")?.as_str()?;
+    let at = match chrono::DateTime::parse_from_rfc3339(said) {
+        Ok(at) => at.timestamp(),
+        Err(_) => said
+            .parse::<chrono::NaiveDateTime>()
+            .ok()?
+            .and_utc()
+            .timestamp(),
+    };
+    u64::try_from(at).ok()
 }
 
 fn status_message(result: &Value) -> Option<String> {
@@ -215,6 +248,51 @@ mod tests {
                 (over, McpTaskState::Working),
                 "{status}"
             );
+        }
+    }
+
+    /// Servers write a time in more than one way, and give it with the
+    /// handle too.
+    #[test]
+    fn a_task_says_when_it_was_created() {
+        const TEN: Option<u64> = Some(1_798_279_200);
+        for (said, expected) in [
+            (json!("2026-12-26T10:00:00Z"), TEN),
+            (json!("2026-12-26T10:00:00.123456Z"), TEN),
+            (json!("2026-12-26T12:00:00+02:00"), TEN),
+            // No zone: Python's `utcnow().isoformat()`.
+            (json!("2026-12-26T10:00:00"), TEN),
+            (json!("2026-12-26T10:00:00.5"), TEN),
+            (json!("1969-12-31T23:59:59Z"), None),
+            (json!("yesterday"), None),
+            (json!(1_798_279_200), None),
+            (Value::Null, None),
+        ] {
+            let state = task("working", json!({"createdAt": said}));
+            assert_eq!(parse_task(&state).unwrap().created_at, expected, "{said}");
+            let handle = task("working", json!({"resultType": "task", "createdAt": said}));
+            let handle = created_task(&handle).expect("a task").unwrap();
+            assert_eq!(handle.created_at, expected, "{said}");
+        }
+    }
+
+    /// One id may be two tasks', which are told apart by when each was
+    /// created. A server needn't write one task's time down to the second.
+    #[test]
+    fn a_task_is_told_from_another_with_its_id() {
+        for (this, that, same) in [
+            (Some(100), Some(100), true),
+            (Some(100), Some(101), true),
+            (Some(101), Some(100), true),
+            (Some(100), Some(160), false),
+            (Some(160), Some(100), false),
+            (Some(100), None, false),
+            (None, Some(100), false),
+            (None, None, false),
+        ] {
+            let mut known = parse_task(&task("working", json!({}))).unwrap();
+            known.created_at = this;
+            assert_eq!(known.was_created(that), same, "{this:?} and {that:?}");
         }
     }
 

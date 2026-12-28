@@ -1993,6 +1993,7 @@ mod tests {
             tool: "render".into(),
             task: format!("t-{id}"),
             connection: "sha256:ab".into(),
+            created_at: None,
             started_at: 1_700_000_000,
         }
     }

@@ -185,6 +185,19 @@ with, its variables filled in (`McpTaskTicket::connection`, a fingerprint, since
 address may hold a key). Under another one its outcome is unknown and nothing is
 sent.
 
+**The same address may have another task under the id.** Another key in a header,
+another variable or another sign-in leads to another account, and a server that is
+started again may count its tasks from one. The extension wants ids nobody can
+guess, so it takes a server that doesn't keep to it. But that task's result would be
+told as this one's, and a stop would end work nobody meant. So over any connection
+but the one that began a task, what has its id must have been created when the task
+was (`createdAt`, ten seconds apart at most: `McpTask::was_created`). It is looked at
+before anything it says counts, before it gets an answer and before it is told to
+stop. If it is another one, or its server doesn't say, the outcome is unknown.
+
+The key itself isn't compared. One that is renewed, or a sign-in that is made again,
+mostly leads to the same account, whose task is there and still has its result.
+
 ## Leaving and coming back
 
 A task is the server's. Where a background shell is stopped with the app, a task
