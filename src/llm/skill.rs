@@ -31,15 +31,15 @@ use crate::skills::{
 /// The built-in skills the binary carries, as `<name>/SKILL.md` → its bytes.
 ///
 /// `alter-zero` is the app's knowledge of itself — who makes it, where its
-/// code and docs are, its commands, and how to report a bug — each fact held
-/// to its source in the code by this module's tests; `skill-creator` teaches
-/// this runtime's own skill format; `web-search` searches the web and reads
-/// pages with its own script; `yt-dlp` teaches downloading media from any site
-/// and `flaredantic` sharing a local service, both through external CLIs
-/// (`docs/extensions/skills.md`); `imagegen`, OpenAI Codex's system skill,
-/// makes images with the `imagegen` tool and is listed only while that tool is
-/// offered (`docs/tools/imagegen.md`). A skill is a *directory*, so extra files
-/// are seeded too.
+/// code and docs are, its commands, how to write a skill for it, and how to
+/// report a bug — each fact held to its source in the code by this module's
+/// tests; `web-search` searches the web and reads pages with its own script;
+/// `yt-dlp` teaches downloading media from any site and `flaredantic` sharing
+/// a local service, both through external CLIs (`docs/extensions/skills.md`);
+/// `imagegen`, OpenAI Codex's system skill, makes images with the `imagegen`
+/// tool and is listed only while that tool is offered
+/// (`docs/tools/imagegen.md`). A skill is a *directory*, so extra files are
+/// seeded too.
 ///
 /// [`sync_builtin_skills`] writes exactly these, so what a session discovers
 /// on a fresh install is what is authored in `prompts/skills/` — beside every
@@ -47,7 +47,7 @@ use crate::skills::{
 /// once it is there. Every version of each is listed in
 /// `prompts/shipped.sha256`, which is how a later release knows an unedited
 /// copy from an edit (`docs/extensions/builtin-updates.md`).
-const BUILTIN_SKILL_FILES: [(&str, &str); 18] = [
+const BUILTIN_SKILL_FILES: [(&str, &str); 16] = [
     (
         "alter-zero/SKILL.md",
         include_str!("../../prompts/skills/alter-zero/SKILL.md"),
@@ -106,16 +106,6 @@ const BUILTIN_SKILL_FILES: [(&str, &str); 18] = [
     (
         "imagegen/scripts/remove_chroma_key.py",
         include_str!("../../prompts/skills/imagegen/scripts/remove_chroma_key.py"),
-    ),
-    (
-        "skill-creator/SKILL.md",
-        include_str!("../../prompts/skills/skill-creator/SKILL.md"),
-    ),
-    // Its sibling reference — the loader's own substitution tokens, which a
-    // *body* cannot spell out (it would expand them) and a read file can.
-    (
-        "skill-creator/reference.md",
-        include_str!("../../prompts/skills/skill-creator/reference.md"),
     ),
     (
         "web-search/SKILL.md",
@@ -2592,8 +2582,15 @@ mod tests {
         let registry = SkillRegistry::new(skills);
         let listing = registry.listing(crate::skills::listing_budget(None));
         assert!(listing.contains("- alter-zero: "), "{listing}");
-        // The words a user types when the app itself is the subject.
-        for trigger in [crate::APP_NAME, "report a bug", "request a feature"] {
+        // The words a user types when the app itself is the subject, and when
+        // they want a skill: the description is all a model sees before it
+        // chooses, and no other built-in says how one is written.
+        for trigger in [
+            crate::APP_NAME,
+            "report a bug",
+            "request a feature",
+            "create or edit a skill",
+        ] {
             assert!(listing.contains(trigger), "{trigger}: {listing}");
         }
         assert!(!listing.contains("githubusercontent"), "body on demand");
@@ -3089,41 +3086,73 @@ mod tests {
         }
     }
 
-    #[test]
-    fn skill_creator_teaches_the_loaders_own_rules() {
-        // A skill written to rules the loader doesn't have is refused, cut
-        // or never listed, and the model that wrote it is told nothing.
-        let body = built_in_file("skill-creator/SKILL.md");
-        for rule in [
-            format!("{} characters", crate::skills::MAX_SKILL_NAME_LEN),
-            format!("{} characters", crate::skills::MAX_LISTING_DESC_CHARS),
-            "underscores".to_string(),
-            "`disable-model-invocation: true`".to_string(),
-            "`user-invocable: false`".to_string(),
-            "`when_to_use`".to_string(),
-            ".alter-zero-builtins.json".to_string(),
-        ] {
-            assert!(body.contains(&rule), "SKILL.md does not say {rule}");
-        }
-        assert!(crate::skills::validate_skill_name("release_notes-2").is_ok());
-        let reference = built_in_file("skill-creator/reference.md");
-        for limit in [
-            format!("{} KiB", crate::skills::SKILL_BODY_MAX_BYTES / 1024),
-            "`${ALTER_ZERO_SKILL_DIR}`".to_string(),
-            "`${CLAUDE_SKILL_DIR}`".to_string(),
-        ] {
-            assert!(reference.contains(&limit), "reference.md lacks {limit}");
-        }
+    /// The guide `alter-zero` has the model follow to write a skill.
+    fn skills_guide() -> String {
+        std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/guides/using-skills.md"),
+        )
+        .expect("docs/guides/using-skills.md is readable")
     }
 
     #[test]
-    fn the_skill_that_skill_creator_shows_is_one_the_loader_takes() {
+    fn alter_zero_says_how_a_skill_is_written() {
+        // The format is this loader's own, and a skill written to a guess at
+        // it fails silently: a lone `my-skill.md` is never found, and a vague
+        // description is never chosen. The body holds what a session that
+        // can't fetch the guide needs, and sends every other one there.
+        let body = built_in_file("alter-zero/SKILL.md");
+        let section = body
+            .split_once("\n## Write a skill\n")
+            .and_then(|(_, rest)| rest.split("\n## ").next())
+            .expect("SKILL.md has a section on writing a skill");
+        for rule in [
+            "`docs/guides/using-skills.md`".to_string(),
+            "*Write your own*".to_string(),
+            format!("`<name>/{SKILL_FILE_NAME}`"),
+            "`.alter-zero/skills/`".to_string(),
+            "`~/.alter-zero/skills/`".to_string(),
+            "`name`".to_string(),
+            "`description`".to_string(),
+            "Use when".to_string(),
+            format!("{} characters", crate::skills::MAX_LISTING_DESC_CHARS),
+        ] {
+            assert!(section.contains(&rule), "the section does not say {rule}");
+        }
+        assert!(
+            skills_guide().contains("\n## Write your own\n"),
+            "the guide lost the section the skill sends the model to"
+        );
+    }
+
+    #[test]
+    fn the_skills_guide_teaches_the_loaders_own_rules() {
+        // A skill written to rules the loader doesn't have is refused, cut
+        // or never listed, and the model that wrote it is told nothing.
+        let guide = skills_guide();
+        for rule in [
+            format!("{} characters", crate::skills::MAX_SKILL_NAME_LEN),
+            format!("{} characters", crate::skills::MAX_LISTING_DESC_CHARS),
+            format!("{} KiB", crate::skills::SKILL_BODY_MAX_BYTES / 1024),
+            "`disable-model-invocation`".to_string(),
+            "`user-invocable`".to_string(),
+            "`when_to_use`".to_string(),
+            "`${ALTER_ZERO_SKILL_DIR}`".to_string(),
+            "`${CLAUDE_SKILL_DIR}`".to_string(),
+        ] {
+            assert!(guide.contains(&rule), "the guide does not say {rule}");
+        }
+        assert!(guide.contains("Lowercase letters, digits, `_` and single hyphens"));
+        assert!(crate::skills::validate_skill_name("release_notes-2").is_ok());
+    }
+
+    #[test]
+    fn the_skill_the_skills_guide_shows_is_one_the_loader_takes() {
         // A model copies the shape of the one whole skill it is shown.
-        let body = built_in_file("skill-creator/SKILL.md");
-        let example = body
+        let guide = skills_guide();
+        let example = guide
             .split_once("```markdown\n")
             .and_then(|(_, rest)| rest.split_once("\n```"))
-            .expect("SKILL.md shows a whole skill")
+            .expect("the guide shows a whole skill")
             .0;
         let name = example
             .lines()
@@ -3137,17 +3166,22 @@ mod tests {
     }
 
     #[test]
-    fn skill_creator_lists_the_folders_in_the_order_the_walk_reads_them() {
+    fn the_skills_guide_lists_the_folders_in_the_order_the_walk_reads_them() {
         // The first skill of a name wins, so the order decides which copy of
         // two is the one used.
-        let body = built_in_file("skill-creator/SKILL.md");
-        assert!(body.contains("read in that order"));
-        let at = |dir: &str| body.find(&format!("| `{dir}/skills` |")).expect("a row");
-        let order: Vec<_> = project_dirs(Path::new(""))
+        let guide = skills_guide();
+        let (_, order) = guide
+            .split_once("In one directory, ")
+            .expect("the guide says which folder of a directory comes first");
+        let at = |dir: &str| order.find(&format!("`{dir}/skills`")).expect("named");
+        let positions: Vec<_> = project_dirs(Path::new(""))
             .iter()
             .map(|dir| at(dir.parent().and_then(Path::to_str).expect("a folder")))
             .collect();
-        assert!(order.is_sorted() && order.len() == 3, "{order:?}");
+        assert!(
+            positions.is_sorted() && positions.len() == 3,
+            "{positions:?}"
+        );
     }
 
     #[test]
@@ -3227,11 +3261,11 @@ mod tests {
     fn no_built_in_body_carries_a_placeholder_the_loader_would_eat() {
         // A skill body is rendered through the `${…SKILL_DIR}` expansion
         // before the model ever sees it, so a body that *documents* those
-        // tokens has them rewritten out from under it: a live run of
-        // `skill-creator` read the sentence naming both spellings as the same
-        // path twice, explaining nothing. Detail that has to survive verbatim
-        // belongs in a sibling file the model *reads* — which is also the
-        // multi-file pattern this skill teaches. (`$ARGUMENTS` used to be the
+        // tokens has them rewritten out from under it: in a live run of a
+        // built-in that taught the format, the sentence naming both spellings
+        // arrived as the same path twice, explaining nothing. Detail that has
+        // to survive verbatim belongs in a file the model *reads*: one beside
+        // the body, or a guide it points at. (`$ARGUMENTS` used to be the
         // other half of this trap; the `args` parameter that fed it is gone,
         // so that token is ordinary prose now.)
         for (path, contents) in BUILTIN_SKILL_FILES {
@@ -3289,7 +3323,7 @@ mod tests {
         let (skills, errors) = discover_skills(std::slice::from_ref(&root));
         assert!(errors.is_empty(), "{errors:?}");
         assert!(
-            skills.iter().any(|skill| skill.name == "skill-creator"),
+            skills.iter().any(|skill| skill.name == "alter-zero"),
             "the first launch's walk finds the seeded skill: {skills:?}"
         );
         // Every file of the skill, not just its SKILL.md: the body sends the
@@ -3374,6 +3408,8 @@ mod tests {
         let history = crate::builtins::ShippedHistory::embedded();
         for retired in [
             "jina-reader/SKILL.md",
+            "skill-creator/SKILL.md",
+            "skill-creator/reference.md",
             "web-search/scripts/exa_search.py",
             "web-search/scripts/jina_web_search.py",
             "web-search/scripts/keenable_search.py",
@@ -3418,7 +3454,6 @@ mod tests {
                 "alter-zero",
                 "flaredantic",
                 "imagegen",
-                "skill-creator",
                 "web-search",
                 "yt-dlp"
             ]
@@ -3431,12 +3466,12 @@ mod tests {
         // every restart — the agent definitions' rule (docs/agents/subagents.md).
         let tmp = tempfile::tempdir().expect("tempdir");
         let root = tmp.path().to_path_buf();
-        write_skill(&root, "skill-creator", &skill_md("Mine.", "my own body"));
+        write_skill(&root, "yt-dlp", &skill_md("Mine.", "my own body"));
 
         assert!(sync_builtin_skills(&root, true).errors.is_empty());
 
-        let kept = std::fs::read_to_string(root.join("skill-creator").join(SKILL_FILE_NAME))
-            .expect("read");
+        let kept =
+            std::fs::read_to_string(root.join("yt-dlp").join(SKILL_FILE_NAME)).expect("read");
         assert!(kept.contains("my own body"), "the edit survives: {kept}");
     }
 }

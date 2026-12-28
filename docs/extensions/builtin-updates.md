@@ -1,6 +1,6 @@
 # Built-in updates — a release reaches the skills and agent types it changed
 
-The six built-in skills and the three built-in agent types are files on disk:
+The five built-in skills and the three built-in agent types are files on disk:
 a launch writes each one into `{config_home}/skills` or the agents directory
 when it is absent, so a default is something the user can read, edit and diff
 (`docs/extensions/skills.md`, `docs/agents/subagents.md`). Until now that write was the *only*
@@ -188,9 +188,11 @@ A file the user added to a built-in's folder is never looked at: the history
 names the files the seed owns, and nothing else is touched.
 
 **What has been retired so far.** `web-search`'s six `scripts/` became the one
-`search.py` beside its `SKILL.md`, and `jina-reader` went whole, since
-`web-search` reads pages too (`docs/extensions/skills.md` *web-search*). Their
-lines stay in the history, which is how a launch knows those files; the test
+`search.py` beside its `SKILL.md`; `jina-reader` went whole, since
+`web-search` reads pages too (`docs/extensions/skills.md` *web-search*); and so
+did `skill-creator`, since `alter-zero` sends the model to the guide that says
+how a skill is written (`docs/extensions/skills.md` *alter-zero*). Their lines
+stay in the history, which is how a launch knows those files; the test
 `a_retired_built_in_file_keeps_its_lines_in_the_shipped_history` names each. A
 file retired later joins that test.
 
@@ -264,7 +266,7 @@ whoever runs the newest build must not rewrite it.
 `smoke.sh` Phase 166 plays an install an older build made against the real
 binary, once for each way a release can first be launched. Interactive: the
 unedited `explore.md` it seeded replaced and the unedited `jina-reader` removed
-with its folder, the toast saying both, an edited `skill-creator/SKILL.md` kept
+with its folder, the toast saying both, an edited `flaredantic/SKILL.md` kept
 with its `.new` and the card, and a second launch — the `.new` deleted — quiet
 and writing nothing back. Headless first: the agent brought up to date, the
 retired skill gone, no `.new` written, and the interactive launch after it making

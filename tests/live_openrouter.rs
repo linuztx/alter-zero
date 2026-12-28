@@ -4496,11 +4496,12 @@ fn venice_skill_backend(registry: &alter_zero::skills::SkillRegistry) -> LlmBack
 
 #[test]
 #[ignore = "hits the network; needs A0_VENICE_API_KEY"]
-fn live_the_built_in_skill_creator_writes_a_skill_this_crate_can_load() {
-    // The built-in `skill-creator` end to end (docs/extensions/skills.md): the real seed
-    // writes it, the real walk discovers it, its description alone gets it
-    // chosen — the prompt never names it — and the `SKILL.md` the model then
-    // writes is one THIS crate's own walk discovers and parser accepts.
+fn live_the_built_in_alter_zero_skill_writes_a_skill_this_crate_can_load() {
+    // How the built-in `alter-zero` has a skill written, end to end
+    // (docs/extensions/skills.md): the real seed writes it, the real walk
+    // discovers it, its description alone gets it chosen — the prompt never
+    // names it — and the `SKILL.md` the model then writes is one THIS crate's
+    // own walk discovers and parser accepts.
     //
     // That last assertion is the whole point of the test. A built-in that
     // taught a frontmatter shape our parser refuses (or a directory layout the
@@ -4508,7 +4509,7 @@ fn live_the_built_in_skill_creator_writes_a_skill_this_crate_can_load() {
     // here: the skill's body is a claim about this parser, and the parser is
     // the only thing that can check it.
     let work = std::env::temp_dir().join(format!(
-        "alter-zero-live-skill-creator-{}",
+        "alter-zero-live-write-skill-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&work);
@@ -4533,7 +4534,7 @@ fn live_the_built_in_skill_creator_writes_a_skill_this_crate_can_load() {
         &registry.listing(alter_zero::skills::listing_budget(None)),
     );
     assert!(
-        listing.contains("skill-creator"),
+        listing.contains("- alter-zero: "),
         "the reminder offers the built-in: {listing}"
     );
     let context = vec![
@@ -4545,7 +4546,7 @@ fn live_the_built_in_skill_creator_writes_a_skill_this_crate_can_load() {
     // The description alone earned the load — nothing in the prompt named it.
     let loaded = recorded_call(&history, alter_zero::skills::SKILL_TOOL_DISPLAY);
     assert!(
-        loaded.context_text().contains("Writing a skill"),
+        loaded.context_text().contains("## Write a skill"),
         "the model read the built-in's body: {:?}",
         loaded.context_text()
     );
@@ -4566,60 +4567,4 @@ fn live_the_built_in_skill_creator_writes_a_skill_this_crate_can_load() {
         !written.description.is_empty(),
         "the new skill carries the description the listing needs"
     );
-}
-
-#[test]
-#[ignore = "hits the network; needs A0_VENICE_API_KEY"]
-fn live_the_skill_creator_sends_the_model_to_its_reference_file() {
-    // The other half of the built-in (docs/extensions/skills.md): the loader's skill-dir
-    // tokens cannot be written in a *body* — it would expand them — so they
-    // live in `reference.md` beside it and the body says to read it. That
-    // indirection is only worth anything if a real model follows it, and the
-    // proof is the skill it writes: a body carrying a live `${…SKILL_DIR}`
-    // placeholder is one written from the reference, since the `SKILL.md`
-    // that sent it there cannot spell the token out.
-    let work = std::env::temp_dir().join(format!(
-        "alter-zero-live-skill-reference-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&work);
-    let root = work.join("skills");
-    assert!(
-        alter_zero::llm::skill::sync_builtin_skills(&root, true)
-            .errors
-            .is_empty()
-    );
-    let (seeded, errors) = alter_zero::llm::skill::discover_skills(std::slice::from_ref(&root));
-    assert!(errors.is_empty(), "{errors:?}");
-    let registry = alter_zero::skills::SkillRegistry::new(seeded);
-
-    let prompt = format!(
-        "Write a new skill `haiku` under {} whose body tells the reader to run \
-         the `render.py` script that sits in that skill's own folder — the body \
-         must name that script by an absolute path built from the placeholder \
-         for the skill's own directory, not by a hard-coded path. Then reply \
-         with just: done",
-        root.display()
-    );
-    let listing = alter_zero::skills::listing_message(
-        &registry.listing(alter_zero::skills::listing_budget(None)),
-    );
-    let context = vec![
-        ContextMessage::new(ContextRole::User, &listing),
-        ContextMessage::new(ContextRole::User, &prompt),
-    ];
-    let history = recorded_turn_with(&venice_skill_backend(&registry), &prompt, context);
-
-    let written = std::fs::read_to_string(root.join("haiku").join("SKILL.md"))
-        .expect("the model wrote the skill");
-    let _ = std::fs::remove_dir_all(&work);
-    println!("wrote:\n{written}");
-    assert!(
-        written.contains("${ALTER_ZERO_SKILL_DIR}") || written.contains("${CLAUDE_SKILL_DIR}"),
-        "the body uses a real skill-dir token, so the reference was read: {written}"
-    );
-    let read_the_reference = history
-        .iter()
-        .any(|item| matches!(item, HistoryItem::Tool(call) if call.args.contains("reference.md")));
-    println!("read reference.md: {read_the_reference}");
 }

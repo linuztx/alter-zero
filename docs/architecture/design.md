@@ -738,7 +738,7 @@ release before replacing the running copy and its short name in place
   their own and never installed until a plugin is, which adds the
   marketplace. Not ported: Codex's six-level skill walk, `agents/openai.yaml`,
   and the read-only `.agents` its sandbox keeps.
-- **Built-in skills are editable defaults** (`docs/extensions/skills.md`): `skill-creator`,
+- **Built-in skills are editable defaults** (`docs/extensions/skills.md`):
   `web-search`, `yt-dlp`, `flaredantic`, `alter-zero` and `imagegen` ship embedded and seed absent files
   in the personal root before discovery. An edited file is never overwritten,
   an unedited one an older release wrote is replaced with this release's — the
@@ -754,11 +754,11 @@ release before replacing the running copy and its short name in place
   CLI, with Cloudflare HTTP by default, deliberate Serveo TCP or Microsoft
   anonymous hosting with port-inventory checks, tracked sessions, verification
   and cleanup; `alter-zero` is the app's knowledge of itself (its maintainer,
-  repository and docs, its commands and options, and how to report a bug,
-  drafted for the user's approval and never filed unasked), each fact held
-  to its source in the code by `llm::skill`'s tests. None of those five adds a
-  native tool/dependency or runs on load; shell permissions and
-  public-exposure/privacy checks still apply. `imagegen`,
+  repository and docs, its commands and options, how to write a skill, and
+  how to report a bug, drafted for the user's approval and never filed
+  unasked), each fact held to its source in the code by `llm::skill`'s tests.
+  None of those four adds a native tool/dependency or runs on load; shell
+  permissions and public-exposure/privacy checks still apply. `imagegen`,
   OpenAI Codex's image skill, drives the native `imagegen` tool and is
   withheld from discovery while the tool is not offered (below).
 - **Image generation rides the ChatGPT sign-in, whatever the provider**
