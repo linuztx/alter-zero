@@ -201,6 +201,10 @@ a resource can ask as well as a tool (`McpManager::converse`,
 - **A result with a state and no question** is a server that only wants to be
   asked again, one that sheds its load for instance. It is, after a quarter of
   a second, inside the same ten rounds.
+- **The rounds share the call's time** (`ALTER_ZERO_MCP_TOOL_TIMEOUT_MS`). It goes
+  by while the server has the request and between two tries, and stands still
+  while the user is asked. A server can't make it longer by wanting to be asked
+  again.
 - **A state is echoed and never read, or kept.** One that has run out comes back
   as the server's error, which is the call's.
 

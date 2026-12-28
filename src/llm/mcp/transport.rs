@@ -162,7 +162,7 @@ impl Transport {
 
     /// The clock this connection's budgets run on, which stands still while
     /// the user answers something its server asked.
-    fn clock(&self) -> &Clock {
+    pub fn clock(&self) -> &Clock {
         match self {
             Self::Stdio(t) => t.clock(),
             Self::Http(t) => t.clock(),

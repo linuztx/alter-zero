@@ -22,6 +22,7 @@ use crate::wake::Bell;
 use super::super::oauth;
 use super::super::question::{McpQuestion, wait_for_answer};
 use super::super::transport::{Transport, TransportError};
+use super::super::waiting::Budget;
 use super::{McpEvent, McpManager, RESTART_COOLDOWN, ServerState};
 
 /// How many times a server may answer one request with something it wants
@@ -299,6 +300,9 @@ impl McpManager {
     /// connection as it is then: the user may have taken their time, and the
     /// server may have been started again meanwhile.
     ///
+    /// The time a request has is for all of it. It goes by while the server
+    /// has the request and between two tries, not while the user is asked.
+    ///
     /// The result comes with the connection it came over, which may be an
     /// older one by then. One that still asks is handed back as it came, for
     /// the caller's reader to say so.
@@ -311,9 +315,17 @@ impl McpManager {
     ) -> Result<(Value, Route), Unanswered> {
         let mut next = params.clone();
         let mut visited = false;
+        let mut left = Duration::MAX;
         for round in 0.. {
-            let route = self.route(server)?;
-            let result = match leg(&route, &next) {
+            let mut route = self.route(server)?;
+            route.timeout = route.timeout.min(left);
+            let answered = {
+                let budget = Budget::new(route.timeout, route.transport.clock(), asker.cancel);
+                let answered = leg(&route, &next);
+                left = budget.left();
+                answered
+            };
+            let result = match answered {
                 Ok(result) => result,
                 // A legacy server's "go there first" (`-32042`): once the
                 // user has been, the request is made again as it was.
@@ -341,8 +353,14 @@ impl McpManager {
             // The user may take their time, and a connection that is let go of
             // meanwhile is not to be kept for this.
             drop(route);
-            if wanted.requests.is_empty() && !pause(REPEAT_PAUSE, asker.cancel) {
-                return Err(Unanswered::Cancelled);
+            if wanted.requests.is_empty() {
+                left = left.saturating_sub(REPEAT_PAUSE);
+                if left.is_zero() {
+                    return Err(Unanswered::Failed(TransportError::Timeout));
+                }
+                if !pause(REPEAT_PAUSE, asker.cancel) {
+                    return Err(Unanswered::Cancelled);
+                }
             }
             let questions = questions_in(wanted.requests, || asker.cancel.clone())
                 .map_err(Unanswered::Unaskable)?;
@@ -994,6 +1012,22 @@ mod tests {
         question.answer(named("Ada"));
         let outcome = calling.join().unwrap();
         assert_eq!((outcome.ok, outcome.output.as_str()), (true, "done"));
+        manager.shutdown();
+    }
+
+    /// However often it is made again, a call has its time once.
+    #[test]
+    fn a_server_that_only_wants_to_be_asked_again_runs_out_of_time() {
+        let (entry, requests) = spawn_server("ask", json!({"tools": {}}), Vec::new(), |_, _| {
+            Answer::Result(json!({"resultType": "input_required", "requestState": "busy"}))
+        });
+        let manager = started(entry);
+        manager.lock().tool_timeout = REPEAT_PAUSE * 5 / 2;
+        let outcome = run(&manager, "mcp__ask__echo", &CancelToken::new());
+        assert!(!outcome.ok);
+        assert!(outcome.output.contains("timed out"), "{}", outcome.output);
+        let calls = seen(&requests, "tools/call").len();
+        assert!((1..=3).contains(&calls), "{calls} calls");
         manager.shutdown();
     }
 
