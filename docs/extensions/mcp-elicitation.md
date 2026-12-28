@@ -91,6 +91,9 @@ review at the end:
   schema, and what is wrong is said under it in red: `Enter an email address`,
   `Enter at least 2 characters`, `This one is required`. A pattern this app's
   matcher can't read (a look-ahead) is left for the server to check.
+- **A whole number is sent as it was typed**, `3.0` as `3`, or not at all. It may
+  be an id, and one of more than 64 bits goes out as a float, which mostly means
+  as another number: then the field says `Enter a number with fewer digits`.
 - **A default is already there**, to be changed or sent as it is. An answer a
   field can do without is `· optional`, and a pick of one offers `Leave empty`.
 - **Nothing is sent before the review.** It lists every answer, warns when a

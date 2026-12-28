@@ -747,16 +747,37 @@ impl ElicitNumber {
         if let Some(max) = self.max.filter(|max| number > *max) {
             return Err(format!("Enter {max} or less"));
         }
-        // Whole ones as they were typed: past 2^53 a float is another
-        // number, and `3.0` is no integer to a strict server.
-        if let Ok(whole) = text.parse::<i64>() {
-            return Ok(json!(whole));
+        if number.fract() != 0.0 {
+            return Ok(json!(number));
         }
-        if number.fract() == 0.0 && number.abs() < MAX_EXACT {
-            return Ok(json!(number as i64));
+        // `3.0` is no integer to a strict server.
+        let whole = if let Ok(whole) = text.parse::<i64>() {
+            json!(whole)
+        } else if let Ok(whole) = text.parse::<u64>() {
+            json!(whole)
+        } else if number.abs() < MAX_EXACT {
+            json!(number as i64)
+        } else {
+            json!(number)
+        };
+        // It may be an id, and past 2^53 the nearest float is another one.
+        if digits(&whole.to_string()) == digits(text) {
+            Ok(whole)
+        } else {
+            Err("Enter a number with fewer digits".to_string())
         }
-        Ok(json!(number))
     }
+}
+
+/// The digits of a number without the zeros around them, which are the same
+/// however it is written: `3` for `3.0`, `300` and `3e2`.
+fn digits(number: &str) -> String {
+    let digits: String = number
+        .chars()
+        .take_while(|c| !matches!(c, 'e' | 'E'))
+        .filter(char::is_ascii_digit)
+        .collect();
+    digits.trim_matches('0').to_string()
 }
 
 /// Up to here a float holds every whole number exactly.
@@ -1286,6 +1307,11 @@ mod tests {
             ("3.25", "3.25"),
             ("-1e3", "-1000"),
             ("9007199254740993", "9007199254740993"),
+            ("9223372036854775809", "9223372036854775809"),
+            ("18446744073709551615", "18446744073709551615"),
+            ("6.02e23", "6.02e+23"),
+            ("100000000000000000000", "1e+20"),
+            ("3.14159265358979323846", "3.141592653589793"),
         ] {
             let read = number.typed(typed).expect("a number").expect("a value");
             assert_eq!(read.to_string(), value, "{typed}");
@@ -1303,6 +1329,32 @@ mod tests {
         assert_eq!(whole.typed("2.5"), Err("Enter a whole number".to_string()));
         assert_eq!(whole.typed("0"), Err("Enter 1 or more".to_string()));
         assert_eq!(whole.typed("11"), Err("Enter 10 or less".to_string()));
+    }
+
+    /// A whole number may be an id: one that can't be sent as it is typed is
+    /// refused, never sent as another.
+    #[test]
+    fn a_whole_number_is_never_rounded() {
+        for kind in ["integer", "number"] {
+            let id = field(json!({"type": kind, "default": 9_223_372_036_854_775_809_u64}));
+            assert_eq!(
+                id.typed(&id.default_text()),
+                Ok(Some(json!(9_223_372_036_854_775_809_u64)))
+            );
+            for typed in [
+                "18446744073709551616",
+                "-9223372036854775809",
+                "123456789012345678901",
+                "9007199254740993.0",
+                "1.2345678901234567891e19",
+            ] {
+                assert_eq!(
+                    id.typed(typed),
+                    Err("Enter a number with fewer digits".to_string()),
+                    "{kind}: {typed}"
+                );
+            }
+        }
     }
 
     /// Nothing typed is no answer: a required field asks for one, and an
