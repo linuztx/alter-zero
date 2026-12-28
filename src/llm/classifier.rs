@@ -564,6 +564,7 @@ impl SafetyClassifier {
                 Scripts::read(
                     &request.target,
                     Path::new(&self.cwd),
+                    self.scratchpad.as_deref().map(Path::new),
                     home.as_deref(),
                     |text| match &self.secrets {
                         Some(secrets) => secrets.with(|store| store.redact(text).into_owned()),

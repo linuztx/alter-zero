@@ -5670,7 +5670,9 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         let dir = tempfile::tempdir().expect("tempdir");
         let script = dir.path().join("deploy.sh");
         std::fs::write(&script, "deploy --key hunter2-hunter2").expect("write");
-        let command = serde_json::json!({ "command": format!("bash {}", script.display()) });
+        // As a command has to spell it on Windows too.
+        let script = script.display().to_string().replace('\\', "/");
+        let command = serde_json::json!({ "command": format!("bash {script}") });
         let (port, bodies) = sse_server_recording(vec![
             calling("c1", "bash", &command.to_string()),
             blocking(),
@@ -5693,7 +5695,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             .with_secrets(crate::secrets::SecretRegistry::new(store));
         turn_opening_on(&backend, &["deploy it"]);
         let reviews = reviews(&bodies);
-        let (dir, script) = (dir.path().display(), script.display());
+        let dir = dir.path().display();
         assert!(
             reviews[0].contains(&format!("\nScratchpad directory: {dir}\n")),
             "{}",

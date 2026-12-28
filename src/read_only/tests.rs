@@ -818,6 +818,29 @@ fn what_a_script_is_given_to_read_is_not_named() {
 }
 
 #[test]
+fn a_script_that_is_not_there_hands_its_place_to_nothing() {
+    // The words after it are still for it to read: running this says the
+    // script can't be opened, and reads no key.
+    for command in [
+        "python3 gone.py /home/me/.ssh/id_rsa",
+        "python3 -u gone.py /home/me/.ssh/id_rsa",
+        "python3 gone.py < /home/me/.ssh/id_rsa",
+        "python3 -u gone.py < /home/me/.ssh/id_rsa",
+        "python3 gone.py other.py",
+        "bash gone.sh /home/me/.ssh/id_rsa",
+        "bash gone.sh < /home/me/.ssh/id_rsa",
+    ] {
+        let found = scripts(command, &["/home/me/.ssh/id_rsa", "other.py"]);
+        assert!(found.is_empty(), "{command}: {found:?}");
+    }
+    // A flag's value may stand before it, and is no more there than it is.
+    assert_eq!(
+        scripts("python3 -W ignore x.py data.csv", &["x.py", "data.csv"]),
+        ["x.py"]
+    );
+}
+
+#[test]
 fn a_heredocs_body_is_text_and_what_follows_it_runs() {
     for command in [
         "cat > a.sh <<'EOF'\nit's here\n./no.sh\nEOF\n./x.sh\n",

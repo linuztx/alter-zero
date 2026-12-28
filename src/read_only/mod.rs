@@ -31,6 +31,7 @@ mod scripts;
 
 use flags::Rules;
 use lex::Segment;
+pub(crate) use scripts::is_env_name;
 pub use scripts::{FileKind, is_script_name, scripts_run};
 
 /// What a command reads — the collapsed cell's three clauses, in the order

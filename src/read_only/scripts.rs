@@ -85,7 +85,8 @@ pub fn is_script_name(path: &str) -> bool {
 
 /// Whether `path` is named like a file of variables, which are often
 /// credentials.
-fn is_env_name(path: &str) -> bool {
+#[must_use]
+pub(crate) fn is_env_name(path: &str) -> bool {
     let name = base_name(path);
     name.starts_with(".env") || name.ends_with(".env")
 }
@@ -378,15 +379,16 @@ impl Walk<'_> {
         }
     }
 
-    /// Name what another interpreter is given to run: the first of its words
-    /// that is a file, or else the file it reads its code from.
+    /// Name what another interpreter is given to run: the first of its words,
+    /// or the file it reads its code from when it is given none.
     ///
     /// A word after a flag may be that flag's value (`node -r ./setup.js
     /// app.js`), so the search goes on past one. What it then finds is named
     /// beside the first, so that neither hides the other — when it is a script
-    /// too: past its script, a command names what that is to read.
+    /// too: past its script, a command names what that is to read. A script
+    /// that isn't there is still the script, and the words after it are its
+    /// own: the first file among them would be somebody's data.
     fn interpreter(&mut self, args: &[String], input: Option<&str>, from: &[String]) {
-        let mut named = false;
         let mut flag: Option<&str> = None;
         let mut tried = 0;
         for word in args {
@@ -399,21 +401,23 @@ impl Walk<'_> {
             if tried > MAX_CANDIDATES {
                 break;
             }
-            let mut files = self.files(word, from);
-            if files.is_empty() {
-                continue;
-            }
             // `--env-file` is given credentials, whatever they are called.
-            if named || after.is_some_and(|flag| flag.contains("env")) {
-                files.retain(|(_, kind)| *kind == FileKind::Script);
+            if tried > 1 || after.is_some_and(|flag| flag.contains("env")) {
+                self.name_scripts(word, from);
+            } else {
+                let files = self.files(word, from);
+                self.name(files);
             }
-            named |= !files.is_empty();
-            self.name(files);
             if after.is_none() {
-                break;
+                return;
             }
         }
-        if !named && let Some(input) = input {
+        let Some(input) = input else {
+            return;
+        };
+        if tried > 0 {
+            self.name_scripts(input, from);
+        } else {
             let files = self.files(input, from);
             self.name(files);
         }

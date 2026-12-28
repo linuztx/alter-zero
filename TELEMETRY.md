@@ -339,7 +339,8 @@ paths of the working directory and the agent's scratchpad, your own messages
 and the agent's last actions cut to a fixed size, and no tool output. If the
 command runs a script, the script's text goes with it, which may be a file the
 agent has not read: up to three of them, 12,000 characters in all, and never
-an `.env` file. The values of your stored secrets are left out of everything
+an `.env` file. Outside the working directory and the scratchpad only a file
+that is a script, by its ending or its `#!` line, is read. The values of your stored secrets are left out of everything
 in it.
 
 **Ctrl+D** then **Tab** shows the conversation it reads. The other permission

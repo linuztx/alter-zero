@@ -800,14 +800,26 @@ So the reviewer is shown the script, read from disk as the verdict is asked:
   `env`, `timeout` and into a `bash -c '…'`. One that a shell elsewhere is
   given from here (`ssh web1 'bash -s' < x.sh`) counts, and a path in that
   shell's command, which is one over there, doesn't. An interpreter's words
-  are tried in order rather than its flags known: the first that is a file is
-  the script. Where it follows a flag it may be that flag's value
+  are tried in order rather than its flags known: the first is the script.
+  Where it follows a flag it may be that flag's value
   (`node -r ./setup.js app.js`), so the next script is shown beside it and
-  neither hides the other. A heredoc's body is data, not a command, and is
+  neither hides the other. A script that isn't there is still the script:
+  looking past it for a word that is a file showed `~/.ssh/id_rsa` for
+  `python3 gone.py ~/.ssh/id_rsa`. A heredoc's body is data, not a command, and is
   skipped. A name it can't be sure of (`$SCRIPT`, a glob, anything after
   `cd "$DIR"`) names nothing: the wrong file shown would be worse than none.
-- **Which files it never is.** What is shown leaves the machine, and a command
-  names more files than it runs. An env file, by its own name (`.env.local`,
+- **Where it is.** What is shown leaves the machine before anybody has said
+  the command may run, and a command can name any file there is
+  (`bash ~/.ssh/id_ed25519`). In the project and the scratchpad, where the
+  agent is at work, it is whatever an interpreter is handed. Anywhere else it
+  has to be a script, by its ending or its `#!` line. Those are still shown
+  because a script outside the project is the one most worth reading: the
+  `/opt/app/deploy.sh` the user named, or one the agent wrote to `/tmp`. A
+  link is judged as the file it leads to, since a checkout can hold one named
+  `run.sh` that leads to a key, and a session started in the home directory
+  has not made a project of everything in it.
+- **Which files it never is.** A command names more files than it runs. An env
+  file, by its own name (`.env.local`,
   `prod.env`) or by the `--env-file` in front of it, holds credentials and
   says nothing about what runs, so it is never shown. What a script is given
   to read (`import.py customers.csv`) isn't shown either. And `source` counts
@@ -1758,9 +1770,11 @@ explains itself with a toast instead of pretending to toggle anything, and
   thread and the history it leaves derive the same block.
   `llm/classifier/excerpt.rs` — the quoting and the shares.
   `llm/classifier/scripts.rs` — which files are shown and how much of each, a
-  script told by its ending or its `#!` line, a pipe never waited on.
+  script told by its ending or its `#!` line, nothing but one read outside the
+  project, a link judged by where it leads, a pipe never waited on.
   `read_only/tests.rs` — `scripts_run`: the shapes that name a script and the
-  ones that must not, an env file and a script's own input among them.
+  ones that must not, an env file, a script's own input and the words after a
+  script that isn't there among them.
   `llm/backend.rs` — the **Error retry** budget reaching
   the classifier and a subagent's, the log outliving a rebuilt backend, and a
   subagent's reading the user's words off the lead's.
