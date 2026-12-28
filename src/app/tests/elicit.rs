@@ -231,6 +231,22 @@ fn a_default_is_there_to_be_changed() {
 }
 
 #[test]
+fn a_list_is_sent_as_it_was_suggested() {
+    let names = json!(["Smith, Jane"]);
+    let mut app = asking(form(
+        json!({"names": {
+            "type": "array", "items": {"type": "string"}, "maxItems": 1, "default": names,
+        }}),
+        &["names"],
+    ));
+    assert_eq!(app.input.text(), "\"Smith, Jane\"");
+    assert_eq!(
+        sent(press(&mut app, KeyCode::Enter)),
+        json!({"names": names})
+    );
+}
+
+#[test]
 fn several_fields_are_a_page_each_and_a_review_at_the_end() {
     let mut app = asking(ticket());
     assert_eq!(app.elicit().expect("open").pages(), 3);

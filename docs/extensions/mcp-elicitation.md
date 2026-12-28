@@ -53,7 +53,7 @@ number or a pick.
 | `boolean` | `Yes`, `No` |
 | `enum`, or `oneOf` with `const` and `title` | the options, numbered |
 | `array` of either | the options with ticks |
-| `array` of plain strings | a line of words with commas between them |
+| `array` of plain strings | a line of words with commas between them, and quotes around one that has a comma in it: `"Smith, Jane", Bob` |
 
 **A page to visit** (`mode: "url"`): the server wants something this app must
 not see, such as a password or a card number, so the user goes to its website

@@ -591,7 +591,7 @@ impl ElicitField {
                 .default
                 .as_ref()
                 .map_or_else(String::new, Value::to_string),
-            ElicitKind::List { default, .. } => default.join(", "),
+            ElicitKind::List { default, .. } => written_words(default),
             ElicitKind::Choice { .. } | ElicitKind::Choices { .. } => String::new(),
         }
     }
@@ -608,11 +608,7 @@ impl ElicitField {
             ElicitKind::Text(rules) => rules.read(text).map(Some),
             ElicitKind::Number(rules) => rules.read(text.trim()).map(Some),
             ElicitKind::List { count, .. } => {
-                let words: Vec<&str> = text
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|word| !word.is_empty())
-                    .collect();
+                let words = read_words(text)?;
                 if words.is_empty() {
                     return self.left_out();
                 }
@@ -711,6 +707,70 @@ impl ElicitText {
             }
         }
         Ok(json!(text))
+    }
+}
+
+/// `words` on one line, as [`read_words`] takes them apart again: a comma
+/// between two, and quotes around one that has a comma in it, or anything
+/// else a plain one would lose.
+fn written_words(words: &[String]) -> String {
+    let written = |word: &String| {
+        let is_plain = !word.is_empty()
+            && word.trim() == word
+            && !word.starts_with('"')
+            && !word.contains(',');
+        if is_plain {
+            word.clone()
+        } else {
+            format!("\"{}\"", word.replace('"', "\"\""))
+        }
+    };
+    words.iter().map(written).collect::<Vec<_>>().join(", ")
+}
+
+/// The words of a typed list: what is between the commas, without the spaces
+/// around it. One that opens on a quote goes on to the next, commas and all,
+/// and has a quote of its own doubled, as a spreadsheet writes them.
+fn read_words(text: &str) -> Result<Vec<String>, String> {
+    let mut words = Vec::new();
+    let mut rest = text;
+    loop {
+        rest = rest.trim_start();
+        let after = if let Some(quoted) = rest.strip_prefix('"') {
+            let mut word = String::new();
+            let mut left = quoted;
+            loop {
+                let (part, after) = left.split_once('"').ok_or("Add the closing \"")?;
+                word.push_str(part);
+                match after.strip_prefix('"') {
+                    Some(after) => {
+                        word.push('"');
+                        left = after;
+                    }
+                    None => {
+                        left = after.trim_start();
+                        break;
+                    }
+                }
+            }
+            words.push(word);
+            if left.is_empty() {
+                return Ok(words);
+            }
+            left.strip_prefix(',')
+                .ok_or("Put a comma after the closing \"")?
+        } else {
+            let (word, after) = rest.split_once(',').unwrap_or((rest, ""));
+            let word = word.trim();
+            if !word.is_empty() {
+                words.push(word.to_string());
+            }
+            after
+        };
+        if after.is_empty() {
+            return Ok(words);
+        }
+        rest = after;
     }
 }
 
@@ -1283,6 +1343,50 @@ mod tests {
             field(json!({"type": "array", "items": {"type": "string"}, "default": ["a", "b"]}));
         assert_eq!(list.default_text(), "a, b");
         assert_eq!(list.typed(" x ,, y"), Ok(Some(json!(["x", "y"]))));
+    }
+
+    /// What a list opens with is what it sends, whatever is in its words.
+    #[test]
+    fn a_lists_default_is_sent_as_it_came() {
+        for default in [
+            json!(["Smith, Jane"]),
+            json!(["Smith, Jane", "Bob"]),
+            json!(["say \"hi\"", "\"quoted\"", "\"", "\"\""]),
+            json!(["", " spaced ", "a\nb", ",", "\",\""]),
+            json!(["5\" pipe", "it's"]),
+        ] {
+            let schema = json!({
+                "type": "array", "items": {"type": "string"}, "default": default,
+                "maxItems": default.as_array().map(Vec::len)
+            });
+            let list = field(schema);
+            let text = list.default_text();
+            assert_eq!(list.typed(&text), Ok(Some(default)), "{text}");
+        }
+    }
+
+    /// A word with a comma in it is typed in quotes.
+    #[test]
+    fn a_word_in_quotes_keeps_its_commas() {
+        let list = optional(json!({"type": "array", "items": {"type": "string"}}));
+        let sent = |text: &str| list.typed(text).map(Option::unwrap_or_default);
+        assert_eq!(
+            sent(r#" "Smith, Jane" ,Bob, "a ""b"", c""#),
+            Ok(json!(["Smith, Jane", "Bob", r#"a "b", c"#]))
+        );
+        assert_eq!(
+            sent(r#"5" pipe, 6" pipe"#),
+            Ok(json!([r#"5" pipe"#, r#"6" pipe"#]))
+        );
+        for (text, problem) in [
+            (r#""Smith, Jane"#, "Add the closing \""),
+            (
+                r#""Smith, Jane" Jr, Bob"#,
+                "Put a comma after the closing \"",
+            ),
+        ] {
+            assert_eq!(sent(text), Err(problem.to_string()), "{text}");
+        }
     }
 
     // ===== what an answer has to be =====

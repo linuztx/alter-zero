@@ -373,6 +373,8 @@ server's name in its title:
 
 - **Enter** picks or confirms, and **Tab** goes from one field to the next. With
   several fields you see all your answers once more before they are sent.
+- **Several values in one field** have commas between them. Put quotes around one
+  that has a comma in it: `"Smith, Jane", Bob`.
 - **Decline** tells the server no. **Esc** puts the question away without an
   answer. The tool then does what it does without one.
 - **For a web page**, you get its address. Alter Zero never opens it: check whose
