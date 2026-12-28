@@ -4,9 +4,8 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# the spinner tip (docs/screen/tips.md). A turn's first seconds show the status line
-# alone; once it has run three, a dim `⎿  Tip: …` row hangs directly under it
-# with the status slot's gap below, and it goes with the turn — never a row
+# the spinner tip (docs/screen/tips.md). From a turn's first frame a dim
+# `⎿  Tip: …` row hangs directly under the status line with the status slot's gap below, and it goes with the turn — never a row
 # of scrollback. Each turn opens on the next tip in the catalog, and the
 # walk's position lives in the per-user tips.json, so a relaunch carries on
 # where the last session left off. `/settings` → Show tips turns the row off
@@ -15,7 +14,7 @@ smoke_begin
 #
 # The suite exports ALTER_ZERO_TIPS=0 (lib.sh), so these launches build their
 # own string that UNSETS it and let tips.json decide. A long pre-stream pause
-# (6 s) holds each turn still past the delay, so the tip reads off a quiet
+# (6 s) holds each turn still, so the tip reads off a quiet
 # strip — and an Esc then undoes the turn (nothing streamed yet,
 # docs/input/interrupt.md) instead of leaving a reply to wait out. One turn runs to
 # its summary, for the commit path.
@@ -56,20 +55,20 @@ tip_shown() {
 	if ! printf '%s\n' "$after" | sed -n 3p | grep -qE '^(─)+$'; then
 		fail "$label: the box's rule does not follow the tip's gap"
 	fi
-	# The tip waited out the delay: the clock beside it reads at least 3s.
+	# The tip came up with the turn: the clock beside it is still under 3s.
 	local secs
 	secs="$(printf '%s\n' "$frame" | grep -F "esc to interrupt" | sed -n 's/.*… (\([0-9]*\)s · .*/\1/p' | head -1)"
-	if [ -z "$secs" ] || [ "$secs" -lt 3 ]; then
-		fail "$label: the tip showed before the turn had run three seconds (clock '${secs:-?}s')"
+	if [ -z "$secs" ] || [ "$secs" -ge 3 ]; then
+		fail "$label: the tip did not show as the turn opened (clock '${secs:-?}s')"
 	fi
 }
-# no_tip_past_delay SESSION LABEL — wait until the turn's clock reads 4s or
-# more and check no tip row hangs anywhere.
-no_tip_past_delay() {
+# no_tip SESSION LABEL — wait until the turn's clock reads 1s or more and
+# check no tip row hangs anywhere.
+no_tip() {
 	local sess="$1" label="$2" frame
-	frame="$(wait_pane 10 "$sess" -E '… \([4-9]s · ')"
+	frame="$(wait_pane 10 "$sess" -E '… \([1-9]s · ')"
 	dump "$label" "$frame"
-	expect_has "$frame" -E '… \([4-9]s · ' "$label: the turn never reached four seconds"
+	expect_has "$frame" -E '… \([1-9]s · ' "$label: the turn never reached its first second"
 	expect_lacks "$frame" -F "$TIP_ROW" "$label: a tip showed"
 }
 # status_gone SESSION — no status line left in the pane.
@@ -94,7 +93,7 @@ quit_app() {
 note "ALTER_ZERO_TIPS=0 keeps a turn tipless and tips.json untouched"
 launch "$S125" 100 40 "$TIPS_BASE ALTER_ZERO_TIPS=0 $BIN"
 submit "$S125" "hello there"
-no_tip_past_delay "$S125" "a turn past the delay with ALTER_ZERO_TIPS=0"
+no_tip "$S125" "a turn with ALTER_ZERO_TIPS=0"
 undo_turn "$S125"
 quit_app "$S125"
 if [ -e "$TIPS_JSON" ]; then
@@ -102,14 +101,10 @@ if [ -e "$TIPS_JSON" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-note "a fresh config home: no tip at first, the first tip after three seconds"
+note "a fresh config home: the first tip, as the turn opens"
 launch "$S125" 100 40 "$APP_TIPS"
 submit "$S125" "hello there"
-early="$(wait_pane 5 "$S125" -F "esc to interrupt")"
-dump "the turn's first moments" "$early"
-expect_has "$early" -F "esc to interrupt" "the turn's status line never showed"
-expect_lacks "$early" -F "$TIP_ROW" "a tip showed in the turn's first moments"
-tip_shown "$S125" 0 "the first turn, past the delay"
+tip_shown "$S125" 0 "the first turn"
 # The first turn runs to its summary: the tip leaves with the strip and no
 # row of it is committed.
 settled="$(wait_summaries 40 "$S125" 1 -S -200)"
@@ -158,7 +153,7 @@ if [ -f "$SMOKE_CFG/settings.json" ] && grep -q "tips" "$SMOKE_CFG/settings.json
 	fail "the per-user switch leaked into settings.json: $(cat "$SMOKE_CFG/settings.json")"
 fi
 submit "$S125" "and now?"
-no_tip_past_delay "$S125" "a turn with Show tips off"
+no_tip "$S125" "a turn with Show tips off"
 undo_turn "$S125"
 quit_app "$S125"
 
@@ -166,7 +161,7 @@ quit_app "$S125"
 note "the switch survives a relaunch"
 launch "$S125" 100 40 "$APP_TIPS"
 submit "$S125" "still off?"
-no_tip_past_delay "$S125" "the relaunch with tips.json off"
+no_tip "$S125" "the relaunch with tips.json off"
 undo_turn "$S125"
 quit_app "$S125"
 

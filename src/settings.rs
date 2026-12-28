@@ -344,7 +344,7 @@ impl SettingKey {
                 "How long a question waits for your answer before the agent goes on without it — any key restarts the wait"
             }
             Self::Tips => {
-                "Show a tip under the spinner once a turn has run a few seconds — a key or command worth knowing"
+                "Show a tip under the spinner while a turn runs — a key or command worth knowing"
             }
             Self::UpdateCheck => {
                 "Ask GitHub once a day whether a newer release is out and say so under the banner — one request that carries nothing about you"

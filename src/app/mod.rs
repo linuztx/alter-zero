@@ -194,9 +194,10 @@ pub use self::usage::{
 };
 pub(crate) use self::worktree::is_moved_notice;
 pub use self::worktree::{
-    SwitchConversation, WORKTREE_BACKGROUND_NOTICE, WORKTREE_BUSY_NOTICE, WorktreeAction,
-    WorktreeCheckout, WorktreeChoice, WorktreeConversation, WorktreeCreated, WorktreePage,
-    WorktreeRepo, WorktreeRow, WorktreeScreen, WorktreeSource, WorktreeSwitch, moved_notice,
+    SwitchConversation, WORKTREE_BACKGROUND_NOTICE, WORKTREE_BUSY_NOTICE, WORKTREE_HEAD_START,
+    WorktreeAction, WorktreeCheckout, WorktreeChoice, WorktreeConversation, WorktreeCreated,
+    WorktreePage, WorktreeRepo, WorktreeRow, WorktreeScreen, WorktreeSource, WorktreeSwitch,
+    moved_notice,
 };
 
 /// All mutable conversation state: the editable input line, the reply currently

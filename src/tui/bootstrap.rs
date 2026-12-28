@@ -785,6 +785,7 @@ impl<'t> Session<'t> {
             worktree_rx,
             worktree_cancel: None,
             worktree_workers: Vec::new(),
+            worktree_read_at: None,
             next_session: None,
             plugin_store,
             plugins,

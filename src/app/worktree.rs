@@ -27,6 +27,12 @@ pub const WORKTREE_BUSY_NOTICE: &str = "/worktree is disabled while a task is in
 pub const WORKTREE_BACKGROUND_NOTICE: &str =
     "/worktree is disabled while background shells or agents are running";
 
+/// How long the repository is read before the page says so, and before the
+/// next key is taken: git answers in milliseconds as a rule, outside a
+/// repository above all, so a page opened for the wait would only flash, and
+/// what is typed right behind the command is for the menu it leads to.
+pub const WORKTREE_HEAD_START: Duration = PLUGINS_JOB_DELAY;
+
 /// The repository as the loop's git runs read it when the page opened.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorktreeRepo {
@@ -215,6 +221,8 @@ pub struct WorktreePage {
     /// Why the last creation or removal failed, in git's words: said under
     /// the rows until the next key.
     pub error: Option<String>,
+    /// How long the repository has been read, as of the last draw.
+    pub elapsed: Duration,
 }
 
 /// One of the menu's three choices.
@@ -329,7 +337,8 @@ impl App {
 
     /// Open the page on `Reading the repository…`, abandoning any `?` band,
     /// palette or file picker (every picker's open rule), and ask the loop
-    /// to read the repository under a new round.
+    /// to read the repository under a new round. It is on screen once the
+    /// read is slow or has answered ([`App::worktree_page_shown`]).
     pub fn open_worktree_page(&mut self) -> Action {
         self.shortcuts_open = false;
         self.command_menu = None;
@@ -342,8 +351,47 @@ impl App {
             repo: None,
             round,
             error: None,
+            elapsed: Duration::ZERO,
         });
         Action::ReadWorktrees { round }
+    }
+
+    /// Inject how long the repository has been read, before a draw (the
+    /// [`set_cd_elapsed`](Self::set_cd_elapsed) pattern).
+    pub fn set_worktree_elapsed(&mut self, elapsed: Duration) {
+        if let Some(page) = &mut self.worktree_page {
+            page.elapsed = elapsed;
+        }
+    }
+
+    /// Whether the page is on screen: open, and with something to say. While
+    /// the repository has its head start ([`WORKTREE_HEAD_START`]) the
+    /// composer stays, so a refusal is a toast over a box that never moved.
+    #[must_use]
+    pub fn worktree_page_shown(&self) -> bool {
+        self.worktree_page.as_ref().is_some_and(|page| {
+            page.screen != WorktreeScreen::Reading || page.elapsed >= WORKTREE_HEAD_START
+        })
+    }
+
+    /// Whether the page waits for the repository, on screen or not yet.
+    #[must_use]
+    pub fn worktree_reading(&self) -> bool {
+        self.worktree_page
+            .as_ref()
+            .is_some_and(|page| page.screen == WorktreeScreen::Reading)
+    }
+
+    /// How long until the page is shown, should the repository not answer
+    /// first.
+    pub(crate) fn worktree_page_in(&self) -> Option<Duration> {
+        let page = self
+            .worktree_page
+            .as_ref()
+            .filter(|page| page.screen == WorktreeScreen::Reading)?;
+        WORKTREE_HEAD_START
+            .checked_sub(page.elapsed)
+            .filter(|wait| !wait.is_zero())
     }
 
     /// Close the page (Esc on the menu, Ctrl+C, a switch): the composer

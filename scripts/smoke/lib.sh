@@ -157,9 +157,9 @@ smoke_sanitize_env() {
 	export ALTER_ZERO_TELEMETRY=0
 	# …nor may one ask github.com for a newer release (docs/distribution/update.md).
 	export ALTER_ZERO_UPDATE_CHECK=0
-	# The spinner tip (docs/screen/tips.md) hangs a row under the status line once a
-	# turn has run three seconds — a row every phase that holds a turn that
-	# long would find in the strip it asserts on. Off for the suite; the
+	# The spinner tip (docs/screen/tips.md) hangs a row under the status line
+	# of every turn — a row each phase that runs one would find in the strip
+	# it asserts on. Off for the suite; the
 	# tips phase (125) turns them back on for its own launches.
 	export ALTER_ZERO_TIPS=0
 	# The project's AGENTS.md (docs/context/project-doc.md) leads every context the

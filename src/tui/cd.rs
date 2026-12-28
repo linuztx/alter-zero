@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use alter_zero::app::{CD_HEAD_START, ToastKind, moved_notice};
+use alter_zero::app::{CD_HEAD_START, ToastKind, WORKTREE_HEAD_START, moved_notice};
 use alter_zero::cd::{self, Origins};
 use alter_zero::file_search::sibling_order;
 use alter_zero::{session, ui};
@@ -62,13 +62,11 @@ pub(crate) struct DirectoryCheck {
 /// it is there already, or why it can't.
 pub(crate) type Reached = Result<Option<Place>, String>;
 
-impl DirectoryCheck {
-    /// When the next key is taken, while the check still has its head start
-    /// over it ([`CD_HEAD_START`]).
-    fn keys_from(&self, now: Instant) -> Option<Instant> {
-        let from = self.since + CD_HEAD_START;
-        (now < from).then_some(from)
-    }
+/// When the next key is taken, while a look begun at `since` still has its
+/// `head_start` over it.
+fn keys_from(since: Instant, head_start: Duration, now: Instant) -> Option<Instant> {
+    let from = since + head_start;
+    (now < from).then_some(from)
 }
 
 impl Session<'_> {
@@ -130,10 +128,16 @@ impl Session<'_> {
     }
 
     /// When the next key is taken: at once, but for one typed right behind a
-    /// `/cd`. It is for wherever that leads, so it waits for the directory to
-    /// answer, as long as the look has its head start.
+    /// `/cd` or a `/worktree`. It is for wherever that leads, so it waits for
+    /// the directory or the repository to answer, as long as the look has its
+    /// head start ([`CD_HEAD_START`], [`WORKTREE_HEAD_START`]).
     pub(crate) fn keys_from(&self) -> Option<Instant> {
-        self.cd_check.as_ref()?.keys_from(Instant::now())
+        let now = Instant::now();
+        let directory = self.cd_check.as_ref().map(|check| check.since);
+        let directory = directory.and_then(|since| keys_from(since, CD_HEAD_START, now));
+        let repository = self.worktree_read_since();
+        let repository = repository.and_then(|since| keys_from(since, WORKTREE_HEAD_START, now));
+        directory.max(repository)
     }
 
     /// How long the directory has been looked at, for the strip.
@@ -322,13 +326,14 @@ mod tests {
 
     #[test]
     fn a_key_waits_for_a_directorys_answer_only_so_long() {
-        let check = DirectoryCheck {
-            since: Instant::now(),
-            answer: ask(|| Ok(None)),
-        };
-        let from = check.since + CD_HEAD_START;
-        assert_eq!(check.keys_from(check.since), Some(from));
-        assert_eq!(check.keys_from(from), None, "then it goes first again");
+        let since = Instant::now();
+        let from = since + CD_HEAD_START;
+        assert_eq!(keys_from(since, CD_HEAD_START, since), Some(from));
+        assert_eq!(
+            keys_from(since, CD_HEAD_START, from),
+            None,
+            "then it goes first again"
+        );
     }
 
     #[test]
