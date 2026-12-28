@@ -15,7 +15,8 @@ use crate::llm::tools::{
 use crate::mcp::{
     DIRECTORY_MIME_TYPE, McpResourceInfo, McpServerStatus, ResourceContent, ResourceMention,
     ResourceShelf, directory_list, parse_read_result, parse_resources_page, pretty_args,
-    read_params, resource_list, resource_read_name, result_type_problem,
+    read_params, resource_list, resource_read_name, result_type_problem, skill_lookup_name,
+    writes_uri,
 };
 use crate::permission::{PermissionKind, PermissionRequest};
 use crate::stream::CancelToken;
@@ -116,8 +117,60 @@ pub(super) fn read_outcome(content: ResourceContent) -> ToolOutcome {
     }
 }
 
-/// What the user is told of a read of something its server hasn't listed.
+/// What the user is told of something its server hasn't listed.
 const UNLISTED_RESOURCE: &str = "The server hasn't listed this resource.";
+const UNLISTED_SKILL: &str = "The server hasn't listed this skill.";
+
+/// What the user is asked before a call goes on to a server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ToApprove {
+    pub request: PermissionRequest,
+    /// The address it is about, when the reason is that no list has it.
+    pub(super) unlisted: Option<Unlisted>,
+}
+
+/// An address the model wrote, or filled a template in for, that its server
+/// never named: sending it tells the server what the model put in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Unlisted {
+    server: String,
+    uri: String,
+    /// The list it would be in.
+    list: Catalog,
+}
+
+/// What the user is asked before `uri`, which `server` never named, goes to
+/// it. That is asked about as a call to a tool of the server's would be, so
+/// that the mode and a "don't ask again" answer it the same way.
+pub(super) fn unlisted(
+    server: &str,
+    uri: &str,
+    list: Catalog,
+    caller: &McpCaller<'_>,
+) -> ToApprove {
+    let (name, said) = match list {
+        Catalog::Skills => (skill_lookup_name(server), UNLISTED_SKILL),
+        _ => (resource_read_name(server), UNLISTED_RESOURCE),
+    };
+    ToApprove {
+        request: PermissionRequest {
+            id: String::new(),
+            kind: PermissionKind::Mcp,
+            target: name,
+            body: pretty_args(&json!({"uri": uri}).to_string()),
+            detail: Some(said.to_string()),
+            agent: caller.agent.map(str::to_string),
+            agent_id: None,
+            check_failure: None,
+            skill: None,
+        },
+        unlisted: Some(Unlisted {
+            server: server.to_string(),
+            uri: uri.to_string(),
+            list,
+        }),
+    }
+}
 
 /// The most links a connection keeps, and the longest of them.
 const MAX_LINKED: usize = 512;
@@ -166,24 +219,27 @@ impl ServerState {
                 .is_some_and(|identity| identity.offers("resources") || identity.skills)
     }
 
-    /// Is its list as old as the last reading of it? One whose server says
-    /// when it changes is kept current. Of any other, what is there by now
-    /// may be what a tool has just made.
-    fn list_is_dated(&self) -> bool {
-        self.identity.as_ref().is_some_and(|identity| {
-            identity.offers("resources") && !identity.resources_list_changed
-        })
+    /// Is its list of resources, or the one of its skills, as old as the last
+    /// reading of it? One whose server says when it changes is kept current.
+    /// Of any other, what is there by now may be what a tool has just made.
+    fn list_is_dated(&self, list: Catalog) -> bool {
+        self.identity
+            .as_ref()
+            .is_some_and(|identity| list.offered_by(identity) && !identity.resources_list_changed)
     }
 
-    /// Has the server named `uri` as something to read: in its list, as a
-    /// file or a directory of a skill in its list, or in a result?
-    fn has_named(&self, uri: &str) -> bool {
+    /// Has the server named `uri`: in its list, as a skill in its list or a
+    /// file or directory of one, in a result, or in its instructions?
+    pub(super) fn has_named(&self, uri: &str) -> bool {
         let offers = &self.offers;
+        let instructions = self
+            .identity
+            .as_ref()
+            .and_then(|identity| identity.instructions.as_deref());
         offers.resources.iter().any(|resource| resource.uri == uri)
+            || offers.skills.iter().any(|skill| skill.names(uri))
             || offers.linked.has(uri)
-            || offers.skills.iter().any(|skill| {
-                skill.uri == uri || skill.file(uri).is_some() || skill.directory(uri).is_some()
-            })
+            || instructions.is_some_and(|text| writes_uri(text, uri))
     }
 }
 
@@ -301,12 +357,12 @@ impl McpManager {
             .lock()
             .servers
             .iter()
-            .filter(|server| asked(server) && server.list_is_dated())
+            .filter(|server| asked(server) && server.list_is_dated(Catalog::Resources))
             .map(|server| server.entry.name.clone())
             .collect();
         std::thread::scope(|scope| {
             for name in &stale {
-                scope.spawn(move || self.reread_resources(name, cancel));
+                scope.spawn(move || self.reread(name, Catalog::Resources, cancel));
             }
         });
         if cancel.is_cancelled() {
@@ -334,32 +390,26 @@ impl McpManager {
         ))
     }
 
-    /// Read `name`'s list again and wait for it, the way a call is made: a
+    /// Read `name`'s `list` again and wait for it, the way a call is made: a
     /// grant that lapsed since is renewed.
-    fn reread_resources(&self, name: &str, cancel: &CancelToken) {
+    fn reread(&self, name: &str, list: Catalog, cancel: &CancelToken) {
         let Ok(route) = self.route(name) else {
             return;
         };
         let budget = self.lock().startup_timeout;
         let mut read = None;
-        let answered = self.send(
-            &route,
+        let answered = self.send(&route, cancel, &mut |transport| match list.read(
+            transport,
+            Instant::now() + budget,
             cancel,
-            &mut |transport| match Catalog::Resources.read(
-                transport,
-                Instant::now() + budget,
-                cancel,
-            ) {
-                Ok(listing) => {
-                    read = Some(listing);
-                    Ok(Value::Null)
-                }
-                Err(ConnectError::NeedsAuth(challenge)) => {
-                    Err(TransportError::NeedsAuth(challenge))
-                }
-                Err(ConnectError::Failed(detail)) => Err(TransportError::Failed(detail)),
-            },
-        );
+        ) {
+            Ok(listing) => {
+                read = Some(listing);
+                Ok(Value::Null)
+            }
+            Err(ConnectError::NeedsAuth(challenge)) => Err(TransportError::NeedsAuth(challenge)),
+            Err(ConnectError::Failed(detail)) => Err(TransportError::Failed(detail)),
+        });
         let listing = match answered {
             Err(Unanswered::Cancelled) => return,
             Err(unanswered) => Err(ConnectError::Failed(unanswered.for_user(name))),
@@ -369,65 +419,36 @@ impl McpManager {
             },
         };
         if let Some(server) = self.lock().connection(name, route.generation) {
-            server.take_listing(Catalog::Resources, listing);
+            server.take_listing(list, listing);
         }
         self.notify(McpEvent::Changed);
     }
 
-    /// What the user is asked before `uri` is read from `server`, when the
-    /// server never named it: an address the model wrote, or filled a
-    /// template in for, tells the server what the model put in it. Asked
-    /// about as a call to a tool of the server's would be, so that the mode
-    /// and a "don't ask again" answer it the same way.
-    pub(super) fn unlisted_read(
-        &self,
-        server: &str,
-        uri: &str,
-        caller: &McpCaller<'_>,
-    ) -> Option<PermissionRequest> {
-        if self.in_server(server, |state| state.has_named(uri))? {
-            return None;
-        }
-        Some(PermissionRequest {
-            id: String::new(),
-            kind: PermissionKind::Mcp,
-            target: resource_read_name(server),
-            body: pretty_args(&json!({"uri": uri}).to_string()),
-            detail: Some(UNLISTED_RESOURCE.to_string()),
-            agent: caller.agent.map(str::to_string),
-            agent_id: None,
-            check_failure: None,
-            skill: None,
-        })
-    }
-
-    /// Has the server named what `call` reads after all? Its list is read
+    /// Has the server named what `asked` is about after all? Its list is read
     /// again first where it may lack what is there by now: the server doesn't
     /// say when it changes, or it isn't in, or couldn't be had.
     #[must_use]
-    pub fn lists_by_now(&self, call: &ToolCallRequest, cancel: &CancelToken) -> bool {
-        let Ok(args) = parse_args::<ReadArgs>(&call.arguments) else {
-            return false;
-        };
-        let Ok(server) = self.server_to_read(args.server.trim()) else {
+    pub(crate) fn lists_by_now(&self, asked: &ToApprove, cancel: &CancelToken) -> bool {
+        let Some(Unlisted { server, uri, list }) = &asked.unlisted else {
             return false;
         };
         let may_lack = |state: &ServerState| {
-            state.list_is_dated()
-                || state.awaits(Catalog::Resources)
-                || state.offers.error(Catalog::Resources).is_some()
+            state.list_is_dated(*list) || state.awaits(*list) || state.offers.error(*list).is_some()
         };
-        if self.in_server(&server, may_lack) != Some(true) {
+        if self.in_server(server, may_lack) != Some(true) {
             return false;
         }
-        self.reread_resources(&server, cancel);
-        let named = |state: &ServerState| state.has_named(args.uri.trim());
-        self.in_server(&server, named) == Some(true)
+        self.reread(server, *list, cancel);
+        self.in_server(server, |state| state.has_named(uri)) == Some(true)
     }
 
     /// Does `what` hold of the connected server `name`? `None` for one that
     /// is gone.
-    fn in_server(&self, name: &str, what: impl Fn(&ServerState) -> bool) -> Option<bool> {
+    pub(super) fn in_server(
+        &self,
+        name: &str,
+        what: impl Fn(&ServerState) -> bool,
+    ) -> Option<bool> {
         let inner = self.lock();
         let mut servers = inner.servers.iter();
         servers
@@ -1125,10 +1146,11 @@ mod tests {
     /// What the user would be asked before `uri` of `docs` is read.
     fn asked(manager: &McpManager, uri: &str) -> Option<PermissionRequest> {
         let arguments = json!({"server": "Docs", "uri": uri});
-        manager.read_to_approve(
+        let asked = manager.read_to_approve(
             &call(READ_RESOURCE_TOOL, arguments),
             &McpCaller::new(Some("explore"), &CancelToken::new()),
-        )
+        );
+        asked.map(|asked| asked.request)
     }
 
     /// An address the model made up, or filled in, says to the server what

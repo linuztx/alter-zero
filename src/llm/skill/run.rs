@@ -15,7 +15,7 @@ use super::{
 use crate::llm::ChatMessage;
 use crate::llm::agent::PendingInput;
 use crate::llm::approval::{Approver, as_it_runs};
-use crate::llm::mcp::{McpCaller, McpManager, READ_RESOURCE_TOOL};
+use crate::llm::mcp::{McpCaller, McpManager, READ_RESOURCE_TOOL, ToApprove};
 use crate::llm::secret_exec::redact_request;
 use crate::llm::tools::{ToolCallRequest, ToolOutcome, parse_args};
 use crate::mcp::{HeldSkill, McpSkill, McpSkillFiles, byte_size, one_line, skill_address};
@@ -26,6 +26,14 @@ use crate::stream::{CancelToken, ToolErrorKind};
 
 /// A server's skill and what it is called here.
 type Served = (String, McpSkill);
+
+/// The skill of a server's that a call asks for.
+enum Wanted {
+    /// One its server lists.
+    Listed(Served),
+    /// One at an address, which its server has to be asked for.
+    At { server: String, uri: String },
+}
 
 /// See the module's own words.
 pub struct SkillRun {
@@ -98,9 +106,10 @@ impl SkillRun {
     }
 
     /// Settle a call that a server's skill is in: a load of one, which the
-    /// user is asked about, or a read of a resource its server never listed,
-    /// or of one server's while another's skill is loaded. `None` for any
-    /// other, a skill the user called for themselves among them.
+    /// user is asked about, as they are before a server is told of an address
+    /// it never listed; or a read of a resource its server never listed, or
+    /// of one server's while another's skill is loaded. `None` for any other,
+    /// a skill the user called for themselves among them.
     pub fn approve(
         &self,
         approver: &Approver<'_>,
@@ -121,24 +130,31 @@ impl SkillRun {
         if self.starts.borrow().made(&call.id) {
             return None;
         }
-        let (name, skill) = match self.served(call, &caller) {
-            Ok(served) => served?,
-            Err(problem) => {
-                return Some(Approval::Reject {
-                    display: problem.clone(),
-                    result: problem,
-                    kind: ToolErrorKind::ToolError,
-                });
-            }
+        let wanted = match self.wanted(call) {
+            Ok(wanted) => wanted?,
+            Err(problem) => return Some(cant_be_had(problem)),
         };
-        if held.contains(&skill.held()) {
-            return None;
+        if let Wanted::At { server, uri } = &wanted {
+            let servers = self.servers.as_ref()?;
+            let settled = match servers.lookup_to_approve(server, uri, &caller) {
+                Ok(asked) => asked.and_then(|asked| self.settle(approver, call, asked)),
+                Err(problem) => return Some(cant_be_had(problem)),
+            };
+            if matches!(settled, Some(Approval::Reject { .. })) {
+                return settled;
+            }
         }
-        let request = load_request(&name, &skill, agent);
+        let (name, skill) = match self.fetch(wanted, &caller) {
+            Ok(served) => served,
+            Err(problem) => return Some(cant_be_had(problem)),
+        };
+        // One that is there already has nothing to ask about.
+        let is_news = !held.contains(&skill.held());
+        let request = is_news.then(|| load_request(&name, &skill, agent));
         self.chosen
             .borrow_mut()
             .insert(call.id.clone(), (name, skill));
-        Some(approver.decide(call, request))
+        Some(approver.decide(call, request?))
     }
 
     /// Settle a read of a resource by the address it will go to. A secret in
@@ -156,19 +172,29 @@ impl SkillRun {
             Ok(made) => made,
             Err(refused) => return Some(refused),
         };
-        let mut request = servers.read_to_approve(&made, caller)?;
-        if let Some(secrets) = secrets {
-            redact_request(secrets, &mut request);
+        self.settle(approver, call, servers.read_to_approve(&made, caller)?)
+    }
+
+    /// Settle what a call has to be `asked` about before it goes on to a
+    /// server. Something nobody listed is looked for once more before the
+    /// user is asked about it: `None` when the server has it listed by now.
+    fn settle(
+        &self,
+        approver: &Approver<'_>,
+        call: &ToolCallRequest,
+        mut asked: ToApprove,
+    ) -> Option<Approval> {
+        if let Some(secrets) = &self.secrets {
+            redact_request(secrets, &mut asked.request);
         }
-        // One nobody listed is looked for once more before the user is
-        // asked about it.
-        if request.kind == PermissionKind::Mcp
-            && (approver.force_ask || !approver.gate.allows(&request))
-            && servers.lists_by_now(&made, approver.cancel)
+        let would_ask = approver.force_ask || !approver.gate.allows(&asked.request);
+        if would_ask
+            && let Some(servers) = &self.servers
+            && servers.lists_by_now(&asked, approver.cancel)
         {
             return None;
         }
-        Some(approver.decide(call, request))
+        Some(approver.decide(call, asked.request))
     }
 
     /// Is `call` this run's to answer ([`run`](Self::run))?
@@ -192,7 +218,9 @@ impl SkillRun {
         let chosen = self.chosen.borrow_mut().remove(&call.id);
         let served = match chosen {
             Some(chosen) => Ok(Some(chosen)),
-            None => self.served(call, &caller),
+            None => self
+                .wanted(call)
+                .and_then(|wanted| wanted.map(|it| self.fetch(it, &caller)).transpose()),
         };
         let (name, skill) = match served {
             Err(problem) => return ToolOutcome::error(problem),
@@ -218,23 +246,21 @@ impl SkillRun {
 
     /// The server's skill `call` asks for: one its server lists, by the name
     /// it goes by here, or any other by where it is. `None` when it asks for
-    /// a skill found on this machine, or for none there is.
+    /// a skill found on this machine, or for none there is. No server is told
+    /// of it yet.
     ///
     /// # Errors
     /// Why a skill that is a server's can't be had, for the model.
-    fn served(
-        &self,
-        call: &ToolCallRequest,
-        caller: &McpCaller<'_>,
-    ) -> Result<Option<Served>, String> {
-        let (Some(registry), Some(servers)) = (&self.registry, &self.servers) else {
+    fn wanted(&self, call: &ToolCallRequest) -> Result<Option<Wanted>, String> {
+        let (Some(registry), Some(_)) = (&self.registry, &self.servers) else {
             return Ok(None);
         };
         let Ok(args) = parse_args::<SkillArgs>(&call.arguments) else {
             return Ok(None);
         };
         if let Some(skill) = registry.find(&args.name) {
-            return Ok(skill.mcp.map(|served| (skill.name, served)));
+            let served = skill.mcp.map(|served| (skill.name, served));
+            return Ok(served.map(Wanted::Listed));
         }
         let wanted = args.name.trim().trim_start_matches('/');
         let Some((server, uri)) = skill_address(wanted) else {
@@ -243,8 +269,26 @@ impl SkillRun {
         if registry.turned_off(server, uri) {
             return Err(format!("The user turned the skill {wanted} off."));
         }
-        let skill = servers.skill_at(server, uri, caller)?;
-        let name = format!("{}:{}", one_line(&skill.server), one_line(uri));
+        Ok(Some(Wanted::At {
+            server: server.to_string(),
+            uri: uri.to_string(),
+        }))
+    }
+
+    /// The skill that is `wanted`, its server asked for one at an address.
+    ///
+    /// # Errors
+    /// Why it can't be had, for the model.
+    fn fetch(&self, wanted: Wanted, caller: &McpCaller<'_>) -> Result<Served, String> {
+        let (server, uri) = match wanted {
+            Wanted::Listed(served) => return Ok(served),
+            Wanted::At { server, uri } => (server, uri),
+        };
+        let Some(servers) = &self.servers else {
+            return Err(format!("There is no server to load the skill {uri} from."));
+        };
+        let skill = servers.skill_at(&server, &uri, caller)?;
+        let name = format!("{}:{}", one_line(&skill.server), one_line(&uri));
         let found = SkillMetadata::served(name, skill.clone());
         if !found.invocation.model {
             return Err(format!(
@@ -252,7 +296,16 @@ impl SkillRun {
                 found.name
             ));
         }
-        Ok(Some((found.name, skill)))
+        Ok((found.name, skill))
+    }
+}
+
+/// A call that can't be answered, for `problem`: no refusal of anybody's.
+fn cant_be_had(problem: String) -> Approval {
+    Approval::Reject {
+        display: problem.clone(),
+        result: problem,
+        kind: ToolErrorKind::ToolError,
     }
 }
 
@@ -294,7 +347,7 @@ mod tests {
 
     use super::*;
     use crate::llm::hooks::NoHooks;
-    use crate::llm::mcp::{Answer, Shelf, pin, seen, spawn_server, started};
+    use crate::llm::mcp::{Answer, Requests, Shelf, pin, seen, spawn_server, started};
     use crate::llm::skill::{SkillStarter, discover_skills};
     use crate::permission::{PermissionDecision, PermissionGate, PermissionMode};
     use crate::skills::SKILL_LOADED_DISPLAY;
@@ -345,6 +398,21 @@ mod tests {
             )
         }
 
+        /// The same with the server `docs` alone, and what that one is sent.
+        fn with_docs(shelf: &Shelf) -> (Self, Requests) {
+            let (entry, requests) = shelf.server("docs");
+            let servers = started(entry);
+            while servers.is_settling(true) {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            let session = Self {
+                servers,
+                ..Self::new(&[])
+            };
+            session.registry.set_served(session.servers.served_skills());
+            (session, requests)
+        }
+
         /// Settle `call`, answering the prompt with `answer` if it raises
         /// one: how it was settled, and what the prompt showed.
         fn approve(
@@ -353,6 +421,20 @@ mod tests {
             call: &ToolCallRequest,
             answer: PermissionDecision,
         ) -> (Option<Approval>, Option<PermissionRequest>) {
+            let (approval, mut shown) = self.settle(run, call, &[answer]);
+            assert!(shown.len() < 2, "one prompt: {shown:?}");
+            (approval, shown.pop())
+        }
+
+        /// Settle `call`, answering the prompts it raises with `answers`, one
+        /// after the other, and any more with a no: how it was settled, and
+        /// what each prompt showed.
+        fn settle(
+            &self,
+            run: &SkillRun,
+            call: &ToolCallRequest,
+            answers: &[PermissionDecision],
+        ) -> (Option<Approval>, Vec<PermissionRequest>) {
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
             let cancel = CancelToken::new();
             let approver = Approver {
@@ -366,14 +448,18 @@ mod tests {
             // Posted ahead: a decision waits on the board for its request.
             let id = self.gate.next_id();
             let number: u64 = id["perm_".len()..].parse().expect("a number");
-            self.gate.resolve(&format!("perm_{}", number + 1), answer);
+            for (n, answer) in (1..).zip(answers.iter().chain([&NO, &NO])) {
+                self.gate
+                    .resolve(&format!("perm_{}", number + n), answer.clone());
+            }
             let approval = run.approve(&approver, call, None);
             self.gate.clear();
-            let shown = rx.try_recv().ok().and_then(|event| match event {
+            let events = std::iter::from_fn(|| rx.try_recv().ok());
+            let shown = events.filter_map(|event| match event {
                 StreamEvent::Permission(request) => Some(request),
                 _ => None,
             });
-            (approval, shown)
+            (approval, shown.collect())
         }
 
         fn load(&self, run: &SkillRun, call: &ToolCallRequest) -> ToolOutcome {
@@ -399,6 +485,8 @@ mod tests {
     }
 
     const YES: PermissionDecision = PermissionDecision::Approve;
+    const NO: PermissionDecision = PermissionDecision::Deny(None);
+    const ALWAYS: PermissionDecision = PermissionDecision::ApproveAlways;
 
     /// The conversation in which `call` was answered with `result`.
     fn answered(call: &ToolCallRequest, result: &str) -> Vec<ChatMessage> {
@@ -452,8 +540,7 @@ mod tests {
     fn a_no_loads_nothing() {
         let session = Session::new(&[("docs", &Shelf::with_pdf())]);
         let run = session.run(&[]);
-        let no = PermissionDecision::Deny(None);
-        let (approval, _) = session.approve(&run, &call("c1", "docs:pdf"), no);
+        let (approval, _) = session.approve(&run, &call("c1", "docs:pdf"), NO);
         let Some(Approval::Reject { display, .. }) = approval else {
             panic!("a no: {approval:?}");
         };
@@ -549,23 +636,30 @@ mod tests {
         let session = Session::new(&[("docs", &shelf)]);
         let run = session.run(&[]);
         let load = call("c1", "docs:skill://hidden/SKILL.md");
-        let (_, shown) = session.approve(&run, &load, YES);
+        let (_, shown) = session.settle(&run, &load, &[YES, YES]);
         assert_eq!(
-            shown.expect("a prompt").target,
+            shown.last().expect("a prompt").target,
             "docs:skill://hidden/SKILL.md"
         );
         let outcome = session.load(&run, &load);
         assert!(outcome.context_text().contains("Shh."), "{outcome:?}");
 
         session.registry.toggle("docs:pdf");
-        for (name, why) in [
-            ("docs:skill://pdf/SKILL.md", "turned the skill"),
-            ("docs:skill://release/SKILL.md", "not the model's to start"),
-            ("docs:skill://none/SKILL.md", "no such skill"),
+        for (name, why, looked_up) in [
+            ("docs:skill://pdf/SKILL.md", "turned the skill", false),
+            (
+                "docs:skill://release/SKILL.md",
+                "not the model's to start",
+                true,
+            ),
+            ("docs:skill://none/SKILL.md", "no such skill", true),
+            ("wiki:skill://pdf/SKILL.md", "no MCP server is named", false),
         ] {
             let load = call("c2", name);
-            let (approval, shown) = session.approve(&run, &load, YES);
-            assert_eq!(shown, None, "{name}: nothing to ask");
+            let (approval, shown) = session.settle(&run, &load, &[YES, YES]);
+            let kinds: Vec<_> = shown.iter().map(|asked| asked.kind).collect();
+            let lookup = [PermissionKind::Mcp];
+            assert_eq!(kinds, lookup[usize::from(!looked_up)..], "{name}");
             let Some(Approval::Reject { result, kind, .. }) = approval else {
                 panic!("{name}: {approval:?}");
             };
@@ -575,6 +669,113 @@ mod tests {
             let outcome = session.load(&run, &load);
             assert!(outcome.output.contains(why), "{name}: {outcome:?}");
         }
+        session.servers.shutdown();
+    }
+
+    /// The address of a skill its server never named is the model's own
+    /// words. The server is told them once the user has said yes, which is
+    /// no yes to the skill.
+    #[test]
+    fn a_skill_nobody_listed_is_not_looked_up_unasked() {
+        let shelf = Shelf::with_pdf();
+        shelf.put("hidden", "Only by its address", "Shh.");
+        shelf.unlist("hidden");
+        let (session, requests) = Session::with_docs(&shelf);
+        let run = session.run(&[]);
+        let load = call("c1", "docs:skill://hidden/SKILL.md");
+        let lookups = || seen(&requests, "skills/get").len();
+
+        let (approval, shown) = session.settle(&run, &load, &[NO]);
+        assert!(
+            matches!(approval, Some(Approval::Reject { .. })),
+            "{approval:?}"
+        );
+        let [asked] = shown.as_slice() else {
+            panic!("one prompt: {shown:?}");
+        };
+        assert_eq!(asked.kind, PermissionKind::Mcp);
+        assert_eq!(asked.target, "mcp__docs__skills/get");
+        assert_eq!(asked.body, r#"uri: "skill://hidden/SKILL.md""#);
+        assert_eq!(
+            asked.detail.as_deref(),
+            Some("The server hasn't listed this skill.")
+        );
+        assert_eq!(lookups(), 0, "it was told nothing");
+
+        let kinds = |shown: &[PermissionRequest]| -> Vec<_> {
+            shown.iter().map(|asked| asked.kind).collect()
+        };
+        let both = [PermissionKind::Mcp, PermissionKind::Skill];
+        let (approval, shown) = session.settle(&run, &load, &[YES, NO]);
+        assert!(
+            matches!(approval, Some(Approval::Reject { .. })),
+            "{approval:?}"
+        );
+        assert_eq!(kinds(&shown), both);
+        let (approval, shown) = session.settle(&run, &load, &[ALWAYS, YES]);
+        assert_eq!(approval, Some(Approval::Allow));
+        assert_eq!(kinds(&shown), both);
+        // From here on lookups are allowed, and loads as ever asked about.
+        let (_, shown) = session.settle(&run, &load, &[NO]);
+        assert_eq!(kinds(&shown), [PermissionKind::Skill]);
+        assert_eq!(lookups(), 3, "once each time");
+        session.servers.shutdown();
+    }
+
+    /// One whose text is in the conversation has its address from the
+    /// server, so asking for it again tells nobody anything, in a session
+    /// that takes the conversation up again either.
+    #[test]
+    fn a_loaded_skill_nobody_listed_is_looked_up_again_unasked() {
+        let shelf = Shelf::with_pdf();
+        shelf.put("hidden", "Only by its address", "Shh.");
+        shelf.unlist("hidden");
+        let (session, _) = Session::with_docs(&shelf);
+        let run = session.run(&[]);
+        let load = call("c1", "docs:skill://hidden/SKILL.md");
+        session.settle(&run, &load, &[YES, YES]);
+        let text = session.load(&run, &load).context_text().to_string();
+        session.servers.shutdown();
+
+        let (session, requests) = Session::with_docs(&shelf);
+        let run = session.run(&[]);
+        run.reread(&answered(&load, &text));
+        assert_eq!(run.held().len(), 1);
+        let again = call("c2", "docs:skill://hidden/SKILL.md");
+        assert_eq!(session.settle(&run, &again, &[]), (None, Vec::new()));
+        let outcome = session.load(&run, &again);
+        assert!(outcome.output.contains("already loaded"), "{outcome:?}");
+        assert_eq!(seen(&requests, "skills/get").len(), 1, "once a call");
+
+        // Another version of it is a skill nobody was asked about.
+        shelf.put("hidden", "Only by its address", "Louder.");
+        shelf.unlist("hidden");
+        let (_, shown) = session.settle(&run, &again, &[YES]);
+        let [asked] = shown.as_slice() else {
+            panic!("one prompt: {shown:?}");
+        };
+        assert_eq!(asked.kind, PermissionKind::Skill);
+        session.servers.shutdown();
+    }
+
+    /// A list nobody keeps current may lack a skill the server has added.
+    /// It is read again before the user is asked about the address.
+    #[test]
+    fn a_skill_listed_by_now_is_asked_about_as_any_is() {
+        let shelf = Shelf::with_pdf();
+        let (session, requests) = Session::with_docs(&shelf);
+        let run = session.run(&[]);
+        shelf.put("late", "Added since", "Better late.");
+        let load = call("c1", "docs:skill://late/SKILL.md");
+        let (approval, shown) = session.settle(&run, &load, &[YES]);
+        assert_eq!(approval, Some(Approval::Allow));
+        let [asked] = shown.as_slice() else {
+            panic!("one prompt: {shown:?}");
+        };
+        assert_eq!(asked.kind, PermissionKind::Skill);
+        assert!(session.load(&run, &load).ok);
+        assert!(seen(&requests, "skills/get").is_empty());
+        assert_eq!(seen(&requests, "skills/list").len(), 2);
         session.servers.shutdown();
     }
 
@@ -682,11 +883,10 @@ mod tests {
         let session = Session::new(&[("docs", &Shelf::with_pdf())]);
         let run = session.run(&[]);
         let page = read("docs", "page://one");
-        let (approval, shown) = session.approve(&run, &page, PermissionDecision::Deny(None));
+        let (approval, shown) = session.approve(&run, &page, NO);
         assert!(matches!(approval, Some(Approval::Reject { .. })));
         assert_eq!(shown.expect("a prompt").kind, PermissionKind::Mcp);
-        let always = PermissionDecision::ApproveAlways;
-        let (approval, shown) = session.approve(&run, &page, always);
+        let (approval, shown) = session.approve(&run, &page, ALWAYS);
         assert_eq!(approval, Some(Approval::Allow));
         assert!(shown.is_some());
         for uri in ["page://one", "page://two"] {
@@ -771,7 +971,6 @@ mod tests {
             ..Session::new(&[])
         };
         let run = session.run(&[]);
-        let always = PermissionDecision::ApproveAlways;
         for (uri, asked, listings) in [
             ("made://1", false, 1),
             ("made://2", false, 2),
@@ -780,7 +979,7 @@ mod tests {
             ("made://8", false, 3),
         ] {
             let page = read("docs", uri);
-            let (_, shown) = session.approve(&run, &page, always.clone());
+            let (_, shown) = session.approve(&run, &page, ALWAYS);
             assert_eq!(shown.is_some(), asked, "{uri}");
             assert_eq!(seen(&requests, "resources/list").len(), listings, "{uri}");
         }

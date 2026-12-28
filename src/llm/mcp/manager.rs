@@ -45,6 +45,7 @@ pub(crate) use self::fixture::{
 };
 pub use self::prompts::PromptError;
 use self::requests::{Asker, Unanswered};
+pub(crate) use self::resources::ToApprove;
 #[cfg(test)]
 pub(crate) use self::resources::resource_specs;
 pub use self::resources::{

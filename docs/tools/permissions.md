@@ -58,7 +58,9 @@ The PowerShell wait, list and stop tools do not require approval.
 
 A read of a resource its MCP server never listed is an `Mcp` request too, for
 `{server} - resources/read` (`docs/extensions/mcp-resources.md` *Reading what
-isn't listed*).
+isn't listed*). So is looking up a skill the server never listed, for
+`{server} - skills/get`, before the `Skill` request about loading it
+(`docs/extensions/mcp-skills.md` *Who is asked, and when*).
 
 The `Mcp` row is the `Bash` row with a different target: it names a call
 rather than a command, so it wears the same shape (`docs/extensions/mcp.md`). So is the

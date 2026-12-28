@@ -344,6 +344,10 @@ as it follows your own instructions. What it does on the way, such as running a
 command, is approved as usual. While a server's skill is loaded, you're also
 asked before the agent reads another server's resources.
 
+A server may have skills it doesn't list. The agent asks before it looks one up,
+as it does for [a resource](#point-the-agent-at-a-servers-resources), since the
+address it wants to look at goes to the server.
+
 Alter Zero checks each file against the list the server gave, so you get the
 skill you said yes to. **View skills** in `/mcp` shows that list, and why a skill
 can't be loaded when one can't. `/skills` turns one off.

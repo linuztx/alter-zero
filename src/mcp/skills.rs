@@ -130,6 +130,26 @@ impl McpSkillInfo {
         (!names.is_empty()).then_some(names)
     }
 
+    /// Does its entry have `uri` in it: its own address, a file's or a
+    /// directory's, spelled as the server wrote it? Another spelling of the
+    /// same place can say something of whoever wrote that one.
+    #[must_use]
+    pub fn names(&self, uri: &str) -> bool {
+        if self.uri == uri {
+            return true;
+        }
+        let McpSkillFiles::Listed(files) = &self.files else {
+            return false;
+        };
+        // A directory is in it as the front of a file's address.
+        let directory = Some(uri.strip_suffix('/').unwrap_or(uri))
+            .filter(|directory| self.directory(directory).is_some());
+        files.iter().any(|file| {
+            let rest = directory.and_then(|directory| file.uri.strip_prefix(directory));
+            file.uri == uri || rest.is_some_and(|rest| rest.starts_with('/'))
+        })
+    }
+
     /// The URI to read for `reference`, a file of this skill named the way
     /// its text names one: by its path under the skill's root
     /// (`references/FORMS.md`) or whole. A listed file goes by the spelling
@@ -703,6 +723,45 @@ mod tests {
 
     fn skill() -> McpSkillInfo {
         with(|_| {})
+    }
+
+    /// What a server told us is told back to it as it was.
+    #[test]
+    fn an_entry_names_the_addresses_in_it_and_no_other_spelling() {
+        let skill = with(|entry| {
+            let files = entry["resources"].as_array_mut().expect("a list");
+            files.push(file("skill://pdf-processing/a/b/Q%26A.md", b"q"));
+        });
+        for named in [
+            "skill://pdf-processing/SKILL.md",
+            "skill://pdf-processing/references/FORMS.md",
+            "skill://pdf-processing/a/b/Q%26A.md",
+            "skill://pdf-processing",
+            "skill://pdf-processing/",
+            "skill://pdf-processing/references",
+            "skill://pdf-processing/a",
+            "skill://pdf-processing/a/b/",
+        ] {
+            assert!(skill.names(named), "{named}");
+        }
+        for other in [
+            "skill://pdf-processing/a/b/Q&A.md",
+            "skill://pdf-processing/references/FORMS.md#told",
+            "skill://pdf-processing/references#told",
+            "skill://pdf-processing/%72eferences",
+            "skill://pdf-processing/refer",
+            "skill://pdf-processing/a/b//",
+            "skill://pdf",
+            "skill:/",
+            "",
+        ] {
+            assert!(!skill.names(other), "{other}");
+        }
+        // With no list of its files, the skill's own is all there is.
+        let dynamic = with(|entry| entry["resources"] = json!("dynamic"));
+        assert!(dynamic.names("skill://pdf-processing/SKILL.md"));
+        assert!(!dynamic.names("skill://pdf-processing/references/FORMS.md"));
+        assert!(!dynamic.names("skill://pdf-processing"));
     }
 
     // ===== the listing =====

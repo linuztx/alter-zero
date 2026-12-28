@@ -66,9 +66,9 @@ pub use self::instructions::{
 pub use self::names::{
     MAX_WIRE_NAME_LEN, MCP_DISPLAY_SUFFIX, MCP_TOOL_PREFIX, batch_label, capitalize_display,
     capitalize_server, display_from_wire, display_server, display_tool, is_mcp_display_name,
-    is_mcp_tool, is_resource_read, label_from_wire, normalize_name, parse_wire_name,
-    resource_read_name, server_name_problems, servers_label, tool_display_name, tool_label,
-    tool_wire_name, validate_server_name, wire_from_display, wire_names,
+    is_mcp_tool, is_unlisted_request, label_from_wire, normalize_name, parse_wire_name,
+    resource_read_name, server_name_problems, servers_label, skill_lookup_name, tool_display_name,
+    tool_label, tool_wire_name, validate_server_name, wire_from_display, wire_names,
 };
 pub(crate) use self::prompts::one_line;
 pub use self::prompts::{
@@ -93,6 +93,7 @@ pub use self::resources::{
     DIRECTORY_MIME_TYPE, McpResourceInfo, McpResourceTemplate, ResourceContent, ResourceMention,
     ResourceShelf, directory_list, linked_uris, matching_mentions, parse_content,
     parse_read_result, parse_resources_page, parse_templates_page, read_params, resource_list,
+    writes_uri,
 };
 pub use self::skills::{
     HeldSkill, MAX_SERVER_SKILLS, MAX_SKILL_BYTES, MAX_SKILL_FILES, McpSkill, McpSkillFile,

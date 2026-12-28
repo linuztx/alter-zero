@@ -70,7 +70,8 @@ as the user's.
 - **One that no list has is asked for by its address**,
   `docs:skill://billing/SKILL.md`. A server need not list every skill, and its
   tools or its instructions may point at one. Its entry is then asked for with
-  `skills/get`, and it is a skill like any other from there.
+  `skills/get`, once the user has allowed that (*Who is asked, and when*), and it
+  is a skill like any other from there.
 
 They are offered where the user's own are: the `/` palette (`[MCP skill]`), the
 `$` band, `/skills`, which turns one off for a directory, and the page of its
@@ -97,6 +98,34 @@ The prompt says what there is to go by: the server, how many files and how large
 and the server's description of it. `/mcp` has the file list. A pre-approval from
 one of the user's hooks counts as theirs (`docs/extensions/hooks.md`), and a run
 with nobody there (`-p`) refuses unless its mode or a kept approval says yes.
+
+**One that no list has is asked about before its server is.** Its address is the
+model's own words and can carry whatever the model put in it, as that of a
+resource can (`docs/extensions/mcp-resources.md` *Reading what isn't listed*). So
+looking it up is put to the user first, as a call to a tool of the server's is:
+
+```
+ Tool use
+
+   Docs - skills/get(uri: "skill://billing/SKILL.md") (MCP)
+   The server hasn't listed this skill.
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for Docs - skills/get commands in ~/repo
+   3. No
+```
+
+- **It is no yes to the skill**, which is asked about like any other once its
+  server has said what it is. What the user is shown then is what is loaded: it
+  isn't looked up a second time.
+- **It is answered like a tool's call**, unlike the load: `auto` has the reviewer
+  look at the address, and the rule a "don't ask again" keeps is
+  `mcp__docs__skills/get` (`mcp::skill_lookup_name`).
+- **Nothing is asked where the server gave the address away itself**, which its
+  instructions may do and the protocol says they may, or where the skill's text is
+  in the conversation. Nor is it where the skill is in the server's list by now: an
+  old list is read again first.
 
 **`Yes, and don't ask again until its files change`** keeps the answer for the
 project, in `permissions.json`:
@@ -218,8 +247,8 @@ does. A skill's text gets no tool allowed.
 - `src/mcp/skills.rs`: the entries and their rules, the version, the check of a
   file, the names, the block. `src/mcp/yaml.rs`: the frontmatter.
 - `src/llm/mcp/manager/skills.rs`: every request, what a loaded skill's files are
-  held against (`McpManager::reading`), and when another server's resource is
-  asked about (`read_to_approve`).
+  held against (`McpManager::reading`), and what is asked about before a skill is
+  looked up (`lookup_to_approve`) or a resource is read (`read_to_approve`).
 - `src/llm/skill/run.rs`: one agent's run. Which skill a call means, whether it
   has to be asked about, and that what was shown is what is loaded, whatever the
   server lists by the time the user answers. The lead and each subagent have one.
@@ -237,7 +266,8 @@ is left to the model to load, and then asks.
   version, a file that is not what was listed, the names, the block, and the YAML.
 - `src/llm/mcp/manager/skills.rs`, `src/llm/skill/run.rs`: a scripted server whose
   skills change between the list and the load, or between the question and the
-  answer, and whose files are read by their path.
+  answer, and whose files are read by their path. A server is told of an address
+  it never named only after a yes.
 - `src/permission.rs`, `src/llm/approval.rs`: who is asked, in which mode, and what
   a kept answer covers.
 - `src/skills.rs`, `src/context_usage.rs`: what the model is told of them.

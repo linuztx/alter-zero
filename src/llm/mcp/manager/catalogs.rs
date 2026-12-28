@@ -40,7 +40,7 @@ impl Catalog {
     pub(super) const AFTER_CONNECT: [Self; 3] = [Self::Prompts, Self::Resources, Self::Skills];
 
     /// Does the server say it has such a list?
-    fn offered_by(self, identity: &ServerIdentity) -> bool {
+    pub(super) fn offered_by(self, identity: &ServerIdentity) -> bool {
         match self {
             Self::Tools => true,
             Self::Prompts => identity.offers("prompts"),

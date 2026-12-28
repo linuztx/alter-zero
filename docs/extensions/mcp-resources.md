@@ -107,11 +107,16 @@ that one is put to the user first, in the prompt a tool of the server's has:
 ```
 
 - **Named by the server** is what is in its resource list, a file or directory of
-  a skill in its skill list, and what its results linked to: a `resource_link` or
-  a file sent along in what a tool, a prompt or a task gave back, a part of what
-  was read, an entry of a directory (`mcp::linked_uris`). An address that is only
-  *written* in a result's text is none, since the text may repeat what the model
-  sent. The 512 newest links are kept, for as long as the connection lasts.
+  a skill in its skill list, an address in its instructions (`mcp::writes_uri`),
+  and what its results linked to: a `resource_link` or a file sent along in what a
+  tool, a prompt or a task gave back, a part of what was read, an entry of a
+  directory (`mcp::linked_uris`). An address that is only *written* in a result's
+  text is none, since the text may repeat what the model sent. The 512 newest
+  links are kept, for as long as the connection lasts.
+- **In the server's spelling.** `skill://pdf/references#…` leads where
+  `skill://pdf/references` does and says more, so it isn't the address the server
+  named (`McpSkillInfo::names`). A file of a listed skill may be written in any: it
+  is read under the address in the list.
 - **A secret in an address** (`docs/slash-commands/secrets.md`) is hidden from
   the model, which writes `<secret:NAME>` in its place. What counts is where the
   read goes, the value put in, so a listed address is a listed one. The prompt
@@ -126,6 +131,10 @@ that one is put to the user first, in the prompt a tool of the server's has:
 - **"Don't ask again" is for the server**, in this directory. The rule is
   `mcp__docs__resources/read`, which no tool can be called: a tool's name keeps no
   `/` (`mcp::resource_read_name`).
+
+The address of a skill that no list has goes to a server the same way, and is put
+to the user the same way (`docs/extensions/mcp-skills.md` *Who is asked, and
+when*).
 
 ## Naming one in a message
 
@@ -170,10 +179,10 @@ once.
 `src/mcp/resources.rs` is the pure half: the lists' and the contents' parsing,
 the text the model reads, the mention and its matching.
 `src/llm/mcp/manager/resources.rs` has the two tools, the requests they make, and
-what is asked about an address nobody listed (`McpManager::unlisted_read`, asked
-by `SkillRun::approve`). The mentions reach the picker through
-`App::set_resource_mentions`, from `Session::sync_listings`, wherever the prompts
-do.
+what is asked about an address nobody listed (`ServerState::has_named`,
+`unlisted`), which `SkillRun::settle` puts to the user. The mentions reach the
+picker through `App::set_resource_mentions`, from `Session::sync_listings`,
+wherever the prompts do.
 
 ## Testing
 

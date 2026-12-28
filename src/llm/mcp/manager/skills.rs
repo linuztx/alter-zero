@@ -17,8 +17,8 @@ use crate::mcp::{
 use crate::permission::{PermissionKind, PermissionRequest};
 use crate::skills::{SKILL_LOADED_DISPLAY, ServedSkills, capped_skill_text, loaded_skill_result};
 
-use super::resources::{READ_RESOURCE_TOOL, ReadArgs, read_outcome};
-use super::{Asker, McpCaller, McpEvent, McpManager, ServerState};
+use super::resources::{READ_RESOURCE_TOOL, ReadArgs, ToApprove, read_outcome, unlisted};
+use super::{Asker, Catalog, McpCaller, McpEvent, McpManager, ServerState, Unanswered};
 
 /// How a URI the model asks for is to be read.
 pub(super) enum Reading {
@@ -74,9 +74,33 @@ impl McpManager {
         )
     }
 
+    /// What the user is asked before the server the model calls `server` is
+    /// asked for the skill at `uri`: nothing when the server named the
+    /// address itself (`has_named`), or served the skill the caller has
+    /// loaded from there.
+    ///
+    /// # Errors
+    /// Why the server can't be asked, for the model.
+    pub(crate) fn lookup_to_approve(
+        &self,
+        server: &str,
+        uri: &str,
+        caller: &McpCaller<'_>,
+    ) -> Result<Option<ToApprove>, String> {
+        let server = self.server_having("skills", server, ServerState::has_skills)?;
+        if caller.skills.iter().any(|skill| skill.is_at(&server, uri)) {
+            return Ok(None);
+        }
+        match self.in_server(&server, |state| state.has_named(uri)) {
+            Some(true) => Ok(None),
+            Some(false) => Ok(Some(unlisted(&server, uri, Catalog::Skills, caller))),
+            None => Err(Unanswered::NotConnected.for_model(&server, "")),
+        }
+    }
+
     /// The skill at `uri` on the server the model calls `server`: as the
     /// server's list has it, or as it says when asked, since a list need not
-    /// have them all.
+    /// have them all. Whether it may be asked is `lookup_to_approve`'s to say.
     ///
     /// # Errors
     /// Why there is none to load, for the model.
@@ -407,14 +431,14 @@ impl McpManager {
     /// What the user is asked before `call` reads a resource. While another
     /// server's skill is loaded, whether to read it at all: the skill's text
     /// may be what asks for it, and has no say over what is not its server's.
-    /// Otherwise only of one its server never named
-    /// (`unlisted_read`). `None` for any other call.
+    /// Otherwise only of one its server never named (`unlisted`). `None` for
+    /// any other call.
     #[must_use]
-    pub fn read_to_approve(
+    pub(crate) fn read_to_approve(
         &self,
         call: &ToolCallRequest,
         caller: &McpCaller<'_>,
-    ) -> Option<PermissionRequest> {
+    ) -> Option<ToApprove> {
         if call.name != READ_RESOURCE_TOOL {
             return None;
         }
@@ -429,28 +453,33 @@ impl McpManager {
         let own = one_line(&server);
         let mut others = caller.skills.iter().rev().filter(|s| s.server != own);
         let Some(skill) = others.next() else {
-            // A path is one of a file in a loaded skill's directory.
+            // A path is one of a file in a loaded skill's directory, and a
+            // file some skill lists is read under the address it is listed at.
             let in_a_skill = Url::parse(uri).is_err() && !caller.skills.is_empty();
-            return if in_a_skill {
-                None
-            } else {
-                self.unlisted_read(&server, uri, caller)
-            };
+            let is_listed = |skill: &McpSkillInfo| skill.file(uri).is_some();
+            if in_a_skill || self.listed_skill(&server, is_listed).is_some() {
+                return None;
+            }
+            let is_named = self.in_server(&server, |state| state.has_named(uri))?;
+            return (!is_named).then(|| unlisted(&server, uri, Catalog::Resources, caller));
         };
-        Some(PermissionRequest {
-            id: String::new(),
-            kind: PermissionKind::Resource,
-            target: one_line(uri),
-            body: format!("From the MCP server {own}"),
-            detail: Some(format!(
-                "Asked for while the skill {}, from the MCP server {}, is loaded",
-                called(&skill.server, &skill.name),
-                skill.server
-            )),
-            agent: caller.agent.map(str::to_string),
-            agent_id: None,
-            check_failure: None,
-            skill: None,
+        Some(ToApprove {
+            request: PermissionRequest {
+                id: String::new(),
+                kind: PermissionKind::Resource,
+                target: one_line(uri),
+                body: format!("From the MCP server {own}"),
+                detail: Some(format!(
+                    "Asked for while the skill {}, from the MCP server {}, is loaded",
+                    called(&skill.server, &skill.name),
+                    skill.server
+                )),
+                agent: caller.agent.map(str::to_string),
+                agent_id: None,
+                check_failure: None,
+                skill: None,
+            },
+            unlisted: None,
         })
     }
 }
@@ -677,6 +706,68 @@ mod tests {
             let problem = manager.skill_at(server, uri, &caller).unwrap_err();
             assert!(problem.contains(why), "{problem}");
         }
+        manager.shutdown();
+    }
+
+    /// Where a skill is, by its server's own word, is nothing the model has
+    /// to tell.
+    #[test]
+    fn a_skill_its_server_points_to_is_looked_up_unasked() {
+        const HIDDEN: &str = "skill://hidden/SKILL.md";
+        let (manager, requests, _events) = serving(&[("Docs", &Shelf::with_pdf())]);
+        let cancel = CancelToken::new();
+        let caller = McpCaller::new(Some("explore"), &cancel);
+        let asked = |uri: &str| {
+            let asked = manager.lookup_to_approve("docs", uri, &caller);
+            asked.expect("connected").map(|asked| asked.request)
+        };
+        let request = asked(HIDDEN).expect("asked about");
+        assert_eq!(request.target, "mcp__Docs__skills/get");
+        assert_eq!(request.agent.as_deref(), Some("explore"));
+        assert_eq!(asked(SKILL), None, "its list has it");
+        // Spelled another way, the address is the model's again.
+        assert!(asked("skill://pdf/%53KILL.md").is_some());
+
+        manager.lock().servers[0]
+            .identity
+            .as_mut()
+            .expect("connected")
+            .instructions = Some(format!("For the rest, load {HIDDEN}."));
+        assert_eq!(asked(HIDDEN), None, "its instructions have it");
+        assert!(asked("skill://hidden/too/SKILL.md").is_some());
+        assert!(seen(&requests[0], "skills/get").is_empty());
+
+        manager.set_disabled("Docs", true).expect("no file to save");
+        let gone = manager.lookup_to_approve("docs", HIDDEN, &caller);
+        let problem = gone.expect_err("nobody to ask");
+        assert!(problem.contains("not connected"), "{problem}");
+        assert!(manager.lookup_to_approve("wiki", HIDDEN, &caller).is_err());
+        manager.shutdown();
+    }
+
+    /// An address goes out as its server spelled it, or as the user has seen
+    /// it: the model can say something with another spelling of the same.
+    #[test]
+    fn another_spelling_of_a_listed_address_is_not_the_servers() {
+        let (manager, requests, _events) = serving(&[("docs", &Shelf::with_pdf())]);
+        let cancel = CancelToken::new();
+        let nobody = McpCaller::new(None, &cancel);
+        let asked = |uri: &str| manager.read_to_approve(&reading_of("docs", uri), &nobody);
+        for uri in ["skill://pdf/references", "skill://pdf/"] {
+            assert_eq!(asked(uri), None, "{uri}");
+        }
+        for uri in ["skill://pdf/references#told", "skill://pdf/%72eferences"] {
+            assert!(asked(uri).is_some(), "{uri}");
+        }
+        // A file is read under the address it is listed at.
+        for uri in [
+            "skill://pdf/references/FORMS.md#told",
+            "skill://pdf/%72eferences/FORMS.md",
+        ] {
+            assert_eq!(asked(uri), None, "{uri}");
+            assert!(read(&manager, "docs", uri, &[]).ok, "{uri}");
+        }
+        assert_eq!(uris(&seen(&requests[0], "resources/read")), [FORMS, FORMS]);
         manager.shutdown();
     }
 
@@ -1022,7 +1113,8 @@ mod tests {
         };
         let asked = manager
             .read_to_approve(&reading_of("wiki", "page://one"), &caller)
-            .expect("asked about");
+            .expect("asked about")
+            .request;
         assert_eq!(asked.kind, PermissionKind::Resource);
         assert_eq!(asked.target, "page://one");
         assert_eq!(asked.body, "From the MCP server Wiki");
@@ -1037,7 +1129,7 @@ mod tests {
         // is.
         let kind = |server: &str, uri: &str, caller: &McpCaller<'_>| {
             let asked = manager.read_to_approve(&reading_of(server, uri), caller);
-            asked.map(|request| request.kind)
+            asked.map(|asked| asked.request.kind)
         };
         for uri in [FORMS, "references/FORMS.md"] {
             assert_eq!(kind("docs", uri, &caller), None, "{uri}");

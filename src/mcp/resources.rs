@@ -101,6 +101,20 @@ pub fn parse_resources_page(result: &Value) -> (Vec<McpResourceInfo>, Option<Str
     (resources, next_cursor(result))
 }
 
+/// Is `uri` written in `text`, whole: a word of its own, in quotes, in a
+/// markdown link, or at the end of a sentence?
+#[must_use]
+pub fn writes_uri(text: &str, uri: &str) -> bool {
+    // What a longer address could go on with on either side.
+    let goes_on = |c: char| c.is_alphanumeric() || "-._~:/?#@!$&+,;=%".contains(c);
+    !uri.is_empty()
+        && text.match_indices(uri).any(|(at, _)| {
+            let after = &text[at + uri.len()..];
+            let after = after.trim_start_matches(['.', ',', ';', ':', '!', '?']);
+            !text[..at].ends_with(goes_on) && !after.starts_with(goes_on)
+        })
+}
+
 /// The URIs a result names as something to read: the links and files in a
 /// call's, a prompt's or a finished task's content, the parts of what was
 /// read, and what a directory holds. One only written in a text is no link.
@@ -777,6 +791,47 @@ mod tests {
         let list = resource_list(&[shelf("s", &resources, &[])], None, usize::MAX);
         assert_eq!(list.lines().nth(1).unwrap().chars().count(), 209, "{list}");
         assert!(list.ends_with("word…"), "{list}");
+    }
+
+    /// An address a server writes in a text of its own is one it has named.
+    /// Another that only shares a part with it is not.
+    #[test]
+    fn a_text_writes_an_address_when_all_of_it_is_there() {
+        const BILLING: &str = "skill://billing/SKILL.md";
+        for text in [
+            BILLING,
+            "For a refund, load skill://billing/SKILL.md.",
+            "Load skill://billing/SKILL.md, then skill://refunds/SKILL.md",
+            "Read \"skill://billing/SKILL.md\" first",
+            "See [billing](skill://billing/SKILL.md) or `lib://notes`",
+            "**skill://billing/SKILL.md**\n\nRefunds",
+            "One\nskill://billing/SKILL.md\nTwo",
+            "Not skill://billing/SKILL.md.bak but <skill://billing/SKILL.md>",
+        ] {
+            assert!(writes_uri(text, BILLING), "{text}");
+        }
+        for text in [
+            "",
+            "Billing is at skill://billing",
+            "skill://billing/SKILL.md.bak",
+            "skill://billing/SKILL.md#v2",
+            "skill://billing/SKILL.md?v=2",
+            "myskill://billing/SKILL.md",
+        ] {
+            assert!(!writes_uri(text, BILLING), "{text}");
+        }
+        for part in [
+            "skill://billing",
+            "skill://billing/SKILL",
+            "billing/SKILL.md",
+            "",
+        ] {
+            assert!(!writes_uri(BILLING, part), "{part}");
+        }
+        // Punctuation of its own is no end of it.
+        let odd = "lib://notes(old)/etc.";
+        assert!(writes_uri("Start at lib://notes(old)/etc. and go on", odd));
+        assert!(!writes_uri("Start at lib://notes(old)/etc", odd));
     }
 
     /// What a server puts in front of the model to be read: links, files it

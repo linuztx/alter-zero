@@ -20,6 +20,7 @@ pub use self::client::{
     list_skills,
 };
 pub use self::files::write_config_file;
+pub(crate) use self::manager::ToApprove;
 #[cfg(test)]
 pub(crate) use self::manager::{
     Answer, JOB_CALL, Requests, Shelf, board, completed, pin, resource_specs, seen, spawn_server,
