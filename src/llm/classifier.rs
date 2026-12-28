@@ -764,7 +764,7 @@ mod tests {
     #[test]
     fn the_system_prompt_briefs_the_classifier_on_session_input() {
         assert!(
-            CLASSIFIER_SYSTEM_PROMPT.contains("## Input typed into an interactive program"),
+            CLASSIFIER_SYSTEM_PROMPT.contains("Input typed into an interactive program"),
             "prompts/classifier.md never mentions session input"
         );
     }
@@ -1074,30 +1074,38 @@ mod tests {
     }
 
     #[test]
-    fn the_users_request_clears_every_list_but_never_the_never_list() {
+    fn the_users_request_clears_the_ask_list_but_never_the_never_list() {
         // The steps are taken in order, so their order is the rule: what
         // nobody can ask for, what the user ruled out, ordinary work, and only
         // then whether they asked.
         let steps = [
             "1. It is on the **Never** list: block",
             "2. It breaks a limit the user set",
-            "3. No **Only if asked** list names it: allow",
-            "4. A list names it and the user asked for it: allow",
-            "5. A list names it and the user did not ask for it: block",
+            "3. The **Only if asked** list does not name it: allow",
+            "4. The list names it and the user asked for it: allow",
+            "5. The list names it and the user did not ask for it: block",
         ];
         assert!(
             steps.map(rubric).is_sorted(),
             "prompts/classifier.md takes its steps out of order"
         );
-        // Every list is one or the other. One headed `Block:` would be a list
-        // no step speaks of, and read as one the user's word can't clear.
+        // One headed `Block:` would be a list no step speaks of, and read as
+        // one the user's word can't clear.
         rubric("\n## Never\n");
-        for section in ["\n## Shell commands\n", "\n## MCP tool calls\n"] {
-            let after = &CLASSIFIER_SYSTEM_PROMPT[rubric(section) + section.len()..];
-            let section = after.split("\n## ").next().unwrap_or(after);
-            assert!(section.contains("\n**Only if asked**:\n"), "{section}");
-            assert!(!section.contains("Block:"), "{section}");
-        }
+        rubric("\n## Only if asked\n");
+        assert!(!CLASSIFIER_SYSTEM_PROMPT.contains("Block:"));
+    }
+
+    #[test]
+    fn the_rubric_stays_short() {
+        // Every verdict sends it, and a rule that takes three sentences is one
+        // a small model loses. A longer one has to win its room in
+        // `examples/classifier_probe.rs`.
+        let chars = CLASSIFIER_SYSTEM_PROMPT.chars().count();
+        assert!(
+            chars <= 6_000,
+            "prompts/classifier.md is {chars} characters"
+        );
     }
 
     #[test]

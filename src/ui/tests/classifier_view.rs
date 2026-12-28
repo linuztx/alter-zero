@@ -440,8 +440,8 @@ fn the_real_prompt_abridges_to_its_sections() {
     for heading in [
         "## What the user asked for",
         "## Never",
-        "## Shell commands",
-        "## MCP tool calls",
+        "## Only if asked",
+        "## Reading the action",
         "## Output Format",
     ] {
         assert!(texts.iter().any(|t| t == heading), "{heading}: {texts:?}");
