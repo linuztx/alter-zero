@@ -121,7 +121,8 @@ that one is put to the user first, in the prompt a tool of the server's has:
   the model, which writes `<secret:NAME>` in its place. What counts is where the
   read goes, the value put in, so a listed address is a listed one. The prompt
   shows the placeholder.
-- **The files of a loaded skill** are covered by the yes to it.
+- **The files of a loaded skill** are covered by the yes to it, where it lists
+  them (`docs/extensions/mcp-skills.md` *What a skill may reach*).
 - **An old list is read again first.** Where the server doesn't say when its list
   changes, or the list isn't in yet or failed to come, what the model wants may be
   there by now. The user is asked only when it still isn't.

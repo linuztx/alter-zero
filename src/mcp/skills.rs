@@ -168,17 +168,13 @@ impl McpSkillInfo {
             )
         };
         let root = root_of(&self.uri).ok_or_else(outside)?;
-        let mut target = Url::parse(&format!("{root}/"))
-            .ok()
-            .and_then(|root| root.join(reference.trim()).ok())
-            .ok_or_else(outside)?;
-        target.set_fragment(None);
-        let place = place_of(&root, target.as_str()).ok_or_else(outside)?;
+        let target = address_in(&root, reference).ok_or_else(outside)?;
+        let place = place_of(&root, &target);
         match &self.files {
-            McpSkillFiles::Dynamic => Ok(target.into()),
+            McpSkillFiles::Dynamic => Ok(target),
             McpSkillFiles::Listed(files) => files
                 .iter()
-                .find(|file| place_of(&root, &file.uri).as_ref() == Some(&place))
+                .find(|file| place_of(&root, &file.uri) == place)
                 .map(|file| file.uri.clone())
                 .ok_or_else(outside),
         }
@@ -304,6 +300,15 @@ impl HeldSkill {
             && root_of(&self.uri).is_some_and(|root| {
                 uri.trim_end_matches('/') == root || place_of(&root, uri).is_some()
             })
+    }
+
+    /// The address `reference` leads to, as a path under this skill's root
+    /// or a whole address ([`McpSkillInfo::resolve`]): what a server that
+    /// lists no files for it is told of a read. `None` when that is nowhere
+    /// in its directory.
+    #[must_use]
+    pub fn address_of(&self, reference: &str) -> Option<String> {
+        address_in(&root_of(&self.uri)?, reference)
     }
 }
 
@@ -588,6 +593,16 @@ fn root_of(uri: &str) -> Option<String> {
     let root = root.as_str().strip_suffix(SKILL_FILE)?.strip_suffix('/')?;
     // `skill://SKILL.md` is in no directory.
     (!root.ends_with(['/', ':'])).then(|| root.to_string())
+}
+
+/// The address `reference` leads to from the directory `root`, when that is
+/// in it.
+fn address_in(root: &str, reference: &str) -> Option<String> {
+    let root_url = Url::parse(&format!("{root}/")).ok()?;
+    let mut target = root_url.join(reference.trim()).ok()?;
+    target.set_fragment(None);
+    place_of(root, target.as_str())?;
+    Some(target.into())
 }
 
 /// Where the file at `uri` is under `root`, in the one spelling its

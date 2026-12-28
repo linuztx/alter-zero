@@ -350,7 +350,9 @@ address it wants to look at goes to the server.
 
 Alter Zero checks each file against the list the server gave, so you get the
 skill you said yes to. **View skills** in `/mcp` shows that list, and why a skill
-can't be loaded when one can't. `/skills` turns one off.
+can't be loaded when one can't. `/skills` turns one off. A skill can also come
+without a list, when its server writes the files as they're asked for. Then you're
+asked each time it's loaded, and before each of its files is read.
 
 ## Answer a server's question
 

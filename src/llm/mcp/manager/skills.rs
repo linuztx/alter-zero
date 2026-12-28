@@ -270,17 +270,24 @@ impl McpManager {
         held: &HeldSkill,
         asker: &Asker<'_>,
     ) -> Result<Option<McpSkill>, String> {
+        if let Some(known) = self.known_entry(server, held) {
+            return Ok(Some(known));
+        }
+        let now = self.ask_for_skill(server, &held.uri, asker)?;
+        Ok(Some(now).filter(|skill| skill.held() == *held))
+    }
+
+    /// The entry of `held`, as far as this process has it.
+    fn known_entry(&self, server: &str, held: &HeldSkill) -> Option<McpSkill> {
         let is_it = |skill: &McpSkill| skill.held() == *held;
         let kept = {
             let inner = self.lock();
             inner.loaded_skills.iter().find(|s| is_it(s)).cloned()
         };
-        let listed = || self.listed_skill(server, |skill| skill.uri == held.uri);
-        if let Some(known) = kept.or_else(|| listed().filter(is_it)) {
-            return Ok(Some(known));
-        }
-        let now = self.ask_for_skill(server, &held.uri, asker)?;
-        Ok(Some(now).filter(is_it))
+        kept.or_else(|| {
+            self.listed_skill(server, |skill| skill.uri == held.uri)
+                .filter(is_it)
+        })
     }
 
     /// How the resource at `uri` on `server` is to be read, for a caller
@@ -297,18 +304,8 @@ impl McpManager {
         caller: &McpCaller<'_>,
         asker: &Asker<'_>,
     ) -> Result<Reading, String> {
-        let is_path = Url::parse(uri).is_err();
-        // Loaded twice, a skill is what it was the second time.
-        let mut seen = HashSet::new();
-        let mut held = caller.skills.iter().rev().filter(|skill| {
-            let is_its = if is_path {
-                skill.server == one_line(server)
-            } else {
-                skill.covers(server, uri)
-            };
-            is_its && seen.insert(&skill.uri)
-        });
-        let Some(first) = held.next() else {
+        let held = held_for(server, uri, caller);
+        if held.is_empty() {
             // Listed by a skill that isn't loaded, it is still that file.
             let skill = self.listed_skill(server, |skill| skill.file(uri).is_some());
             let checked = skill.and_then(|skill| {
@@ -320,9 +317,9 @@ impl McpManager {
                 })
             });
             return Ok(checked.unwrap_or_else(|| Reading::Plain(uri.to_string())));
-        };
+        }
         let mut refusal = None;
-        for held in std::iter::once(first).chain(held) {
+        for held in held {
             let name = called(&held.server, &held.name);
             let Some(skill) = self.entry_of(server, held, asker)? else {
                 refusal.get_or_insert_with(|| changed_since(&name, uri));
@@ -352,6 +349,27 @@ impl McpManager {
             });
         }
         Err(refusal.unwrap_or_else(|| format!("{uri} is no file of a loaded skill")))
+    }
+
+    /// The address a read of `uri` tells `server`, where that is a file of a
+    /// skill that lists none: `held` are the skills it may be about
+    /// ([`held_for`]), and it is [`reading`](Self::reading) that reads it.
+    /// `None` when nothing of the model's goes out, because the file is one
+    /// the skill was loaded with or there is none to read.
+    fn unlisted_file(&self, server: &str, uri: &str, held: &[&HeldSkill]) -> Option<String> {
+        for held in held {
+            if held.version.is_none() {
+                if let Some(address) = held.address_of(uri) {
+                    return Some(address).filter(|address| !held.is_at(server, address));
+                }
+            } else if let Some(skill) = self.known_entry(server, held) {
+                let info = &skill.info;
+                if info.resolve(uri).is_ok() || info.directory(uri).is_some() {
+                    return None;
+                }
+            }
+        }
+        None
     }
 
     /// Read the file `skill` lists at `uri`, and hand it over only if it is
@@ -431,8 +449,9 @@ impl McpManager {
     /// What the user is asked before `call` reads a resource. While another
     /// server's skill is loaded, whether to read it at all: the skill's text
     /// may be what asks for it, and has no say over what is not its server's.
-    /// Otherwise only of one its server never named (`unlisted`). `None` for
-    /// any other call.
+    /// Otherwise only of one its server never named (`unlisted`). The yes to
+    /// a skill covers the files it lists, and none where it lists none.
+    /// `None` for any other call.
     #[must_use]
     pub(crate) fn read_to_approve(
         &self,
@@ -447,21 +466,24 @@ impl McpManager {
             .server_having("resources", args.server.trim(), ServerState::has_resources)
             .ok()?;
         let uri = args.uri.trim();
-        if caller.skills.iter().any(|skill| skill.covers(&server, uri)) {
-            return None;
+        let unless_named = |uri: &str| {
+            let is_named = self.in_server(&server, |state| state.has_named(uri))?;
+            (!is_named).then(|| unlisted(&server, uri, Catalog::Resources, caller))
+        };
+        let held = held_for(&server, uri, caller);
+        if !held.is_empty() {
+            return unless_named(&self.unlisted_file(&server, uri, &held)?);
         }
         let own = one_line(&server);
         let mut others = caller.skills.iter().rev().filter(|s| s.server != own);
         let Some(skill) = others.next() else {
-            // A path is one of a file in a loaded skill's directory, and a
-            // file some skill lists is read under the address it is listed at.
-            let in_a_skill = Url::parse(uri).is_err() && !caller.skills.is_empty();
+            // A file some skill lists is read under the address it is listed
+            // at, however it is spelled here.
             let is_listed = |skill: &McpSkillInfo| skill.file(uri).is_some();
-            if in_a_skill || self.listed_skill(&server, is_listed).is_some() {
+            if self.listed_skill(&server, is_listed).is_some() {
                 return None;
             }
-            let is_named = self.in_server(&server, |state| state.has_named(uri))?;
-            return (!is_named).then(|| unlisted(&server, uri, Catalog::Resources, caller));
+            return unless_named(uri);
         };
         Some(ToApprove {
             request: PermissionRequest {
@@ -482,6 +504,23 @@ impl McpManager {
             unlisted: None,
         })
     }
+}
+
+/// The loaded skills of `server`'s a read of `uri` may be about, the last one
+/// loaded first: for an address those whose directory it is in, and for a path
+/// all of them. Loaded twice, a skill is what it was the second time.
+fn held_for<'a>(server: &str, uri: &str, caller: &McpCaller<'a>) -> Vec<&'a HeldSkill> {
+    let is_path = Url::parse(uri).is_err();
+    let mut seen = HashSet::new();
+    let held = caller.skills.iter().rev().filter(|skill| {
+        let is_its = if is_path {
+            skill.server == one_line(server)
+        } else {
+            skill.covers(server, uri)
+        };
+        is_its && seen.insert(&skill.uri)
+    });
+    held.collect()
 }
 
 /// The files `names` in `directory` of a skill, as a listing has them.
@@ -565,6 +604,18 @@ mod tests {
         let cancel = CancelToken::new();
         let caller = McpCaller::new(None, &cancel);
         manager.load_skill(name, &skill.expect("a served skill"), by_user, &caller)
+    }
+
+    /// The skill at `uri` on `docs`, loaded as its server has it now.
+    fn loaded_from(manager: &McpManager, uri: &str) -> HeldSkill {
+        let cancel = CancelToken::new();
+        let asker = Asker::new(None, "skill", &cancel);
+        let skill = manager.ask_for_skill("docs", uri, &asker);
+        let caller = McpCaller::new(None, &cancel);
+        let (outcome, loaded) =
+            manager.load_skill("skill", &skill.expect("an entry"), false, &caller);
+        assert!(outcome.ok, "{outcome:?}");
+        loaded.expect("the skill").held()
     }
 
     /// Read `uri` from `server` with `held` loaded.
@@ -1093,6 +1144,106 @@ mod tests {
         manager.shutdown();
     }
 
+    /// Nor is there anything to say that a file is one of its files. The yes
+    /// to the skill covers what its server listed, which is nothing: the
+    /// address is the model's, and told to the server like any it writes.
+    #[test]
+    fn a_dynamic_skills_files_are_asked_about_as_any_address_is() {
+        let shelf = Shelf::with_pdf();
+        shelf.make_dynamic("pdf");
+        shelf.unlist("pdf");
+        shelf.put("notes", "Take notes", "Write it down.");
+        let (manager, _requests, _events) = serving(&[("docs", &shelf)]);
+        let held = [loaded_from(&manager, SKILL)];
+        manager.shutdown();
+        // In a session that takes the conversation up again.
+        let (manager, _requests, _events) = serving(&[("docs", &shelf)]);
+        let cancel = CancelToken::new();
+        let caller = McpCaller {
+            skills: &held,
+            ..McpCaller::new(None, &cancel)
+        };
+        let asked = |uri: &str| {
+            let asked = manager.read_to_approve(&reading_of("docs", uri), &caller);
+            asked.map(|asked| asked.request)
+        };
+        // By a path too, and by the address the read of it goes to.
+        for uri in [FORMS, "references/FORMS.md", "./references/FORMS.md#told"] {
+            let request = asked(uri).unwrap_or_else(|| panic!("{uri}: not asked about"));
+            assert_eq!(request.target, "mcp__docs__resources/read", "{uri}");
+            assert_eq!(request.body, format!("uri: {FORMS:?}"), "{uri}");
+        }
+        // The server served it from its own address, and what is no file of
+        // it isn't read at all.
+        for uri in [SKILL, "SKILL.md", "references//FORMS.md"] {
+            assert_eq!(asked(uri), None, "{uri}");
+        }
+        let linked = vec![FORMS.to_string()];
+        manager.lock().servers[0].offers.linked.note(linked);
+        assert_eq!(
+            asked("references/FORMS.md"),
+            None,
+            "its server linked to it"
+        );
+        manager.shutdown();
+    }
+
+    /// Of several skills with a file at a path, the last one loaded has it
+    /// read, and one loaded twice is what it was the second time. Which one
+    /// that is decides whether the user is asked.
+    #[test]
+    fn a_path_is_asked_about_by_where_it_leads() {
+        const MADE: &str = "skill://made/SKILL.md";
+        let shelf = Shelf::with_pdf();
+        shelf.put("made", "Files made as they are asked for", "See notes.md.");
+        shelf.add("made", "references/FORMS.md", "Made up.");
+        shelf.add("made", "notes.md", "Noted.");
+        shelf.unlist("made");
+        let (manager, _requests, _events) = serving(&[("docs", &shelf)]);
+        let [pdf, made] = [SKILL, MADE].map(|uri| loaded_from(&manager, uri));
+        shelf.make_dynamic("made");
+        let dynamic = loaded_from(&manager, MADE);
+        assert!(made.version.is_some() && dynamic.version.is_none());
+
+        let cancel = CancelToken::new();
+        let asker = Asker::new(None, READ_RESOURCE_TOOL, &cancel);
+        let forms = "references/FORMS.md";
+        for (held, path, leads_to, is_asked) in [
+            (
+                [&pdf, &dynamic],
+                forms,
+                "skill://made/references/FORMS.md",
+                true,
+            ),
+            ([&dynamic, &pdf], forms, FORMS, false),
+            ([&dynamic, &pdf], "notes.md", "skill://made/notes.md", true),
+            ([&made, &dynamic], "notes.md", "skill://made/notes.md", true),
+            (
+                [&dynamic, &made],
+                "notes.md",
+                "skill://made/notes.md",
+                false,
+            ),
+        ] {
+            let held = held.map(Clone::clone);
+            let caller = McpCaller {
+                skills: &held,
+                ..McpCaller::new(None, &cancel)
+            };
+            let asked = manager.read_to_approve(&reading_of("docs", path), &caller);
+            let body = asked.map(|asked| asked.request.body);
+            let expected = is_asked.then(|| format!("uri: {leads_to:?}"));
+            assert_eq!(body, expected, "{path} of {held:?}");
+            // It is what is read then.
+            let reading = manager.reading("docs", path, &caller, &asker);
+            let Ok(Reading::Plain(read) | Reading::Checked { uri: read, .. }) = reading else {
+                panic!("{path} of {held:?} isn't read");
+            };
+            assert_eq!(read, leads_to, "{path} of {held:?}");
+        }
+        manager.shutdown();
+    }
+
     /// A skill has no say over what is not its server's.
     #[test]
     fn a_read_of_another_server_is_asked_about_while_a_skill_is_loaded() {
@@ -1152,6 +1303,7 @@ mod tests {
         };
         let call = reading_of("wiki", "skill://notes/SKILL.md");
         assert_eq!(manager.read_to_approve(&call, &caller), None);
+        assert_eq!(kind("docs", "references/FORMS.md", &caller), None);
         let call = reading_of("wiki", "page://one");
         assert!(manager.read_to_approve(&call, &caller).is_some());
         manager.shutdown();

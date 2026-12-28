@@ -54,7 +54,7 @@ read before somebody asks for the skill, and none is kept on disk after.
   model reads with every request, and no row is dropped from it.
 - **A server may list no files** and say `"dynamic"`: it writes them as they are
   asked for. There is nothing to hold them against then, so such a skill is asked
-  about at every load.
+  about at every load, and its files one by one (*What a skill may reach*).
 
 ## What one is called
 
@@ -212,6 +212,11 @@ skill does, `references/STYLE.md`, and that path is enough:
   to load the skill again.
 - **A file in its directory that isn't in the manifest is refused** too. It is a
   change to the skill as much as another digest is.
+- **A file of a skill that lists none is asked about**, by the address it is read
+  at, unless its server has linked to it. The yes to a skill covers the files it
+  lists. Here the address is all the model's, and goes to the server like any
+  other it makes up (`docs/extensions/mcp-resources.md` *Reading what isn't
+  listed*).
 - **What is in one of its directories** is answered from the manifest, without
   asking the server.
 - **A file of a skill that isn't loaded** can be read, as any resource can, and is
@@ -233,11 +238,10 @@ server is loaded, a read from another one asks each time, naming both:
    2. No
 ```
 
-Reading what a server lists is otherwise unasked
-(`docs/extensions/mcp-resources.md` *Reading what isn't listed*). But the text of `docs`' skill may be what asks for
-this one, and what `wiki` holds is none of its business. There is nothing to
-remember about such a read, so there is no such row, and the mode decides as it
-does for a load.
+Reading what a server lists is otherwise unasked. But the text of `docs`' skill
+may be what asks for this one, and what `wiki` holds is none of its business.
+There is nothing to remember about such a read, so there is no such row, and the
+mode decides as it does for a load.
 
 **Commands and edits** go through the permission prompt like everything the model
 does. A skill's text gets no tool allowed.
