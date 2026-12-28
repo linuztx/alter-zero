@@ -154,6 +154,7 @@ impl Session<'_> {
         if let Some(completion) = self.app.mcp_task_ended(id, end) {
             self.report_bg_completion(completion);
         }
+        self.mcp.done_with_task(id);
         self.frame.schedule_frame();
     }
 

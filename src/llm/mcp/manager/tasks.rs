@@ -46,8 +46,9 @@ const GOODBYE_RETRY: Duration = Duration::from_millis(250);
 /// How long a quit waits for that word to go out.
 const GOODBYE_GRACE: Duration = Duration::from_secs(1);
 
-/// How many tasks that are over in the background are kept, the newest: each
-/// holds what it returned for [`TASK_OUTPUT_TOOL`] to show.
+/// How many tasks that are over in the background are kept, the newest, once
+/// the app is done with them: each holds what it returned for
+/// [`TASK_OUTPUT_TOOL`] to show.
 const KEPT: usize = 16;
 
 /// How long a word on a task is waited for before its outcome is given up on.
@@ -169,6 +170,8 @@ pub(super) struct Job {
     pub end: Option<End>,
     /// Does the model know how it ended?
     pub told: bool,
+    /// Does the app ([`McpManager::done_with_task`])?
+    done_with: bool,
 }
 
 /// How a [`Job`] ended.
@@ -210,6 +213,7 @@ impl Job {
             stop,
             end: None,
             told: false,
+            done_with: false,
         };
         (job, followed)
     }
@@ -270,12 +274,12 @@ impl Jobs {
         self.list.iter_mut().find(|job| job.ticket.id == id)
     }
 
-    /// Let go of the oldest that are over, past the [`KEPT`] newest.
+    /// Let go of the oldest the app is done with, past the [`KEPT`] newest.
     fn trim(&mut self) {
-        let over = self.list.iter().filter(|job| job.end.is_some()).count();
-        let mut excess = over.saturating_sub(KEPT);
+        let done_with = self.list.iter().filter(|job| job.done_with).count();
+        let mut excess = done_with.saturating_sub(KEPT);
         self.list.retain(|job| {
-            let goes = excess > 0 && job.end.is_some();
+            let goes = excess > 0 && job.done_with;
             excess -= usize::from(goes);
             !goes
         });
@@ -544,9 +548,7 @@ impl McpManager {
             job.told = told;
             job.over(McpTaskOutcome::Stopped, ToolOutcome::error(why));
             self.tell_end(job);
-            let stopped = (job.ticket.clone(), Arc::clone(&job.known_on));
-            jobs.trim();
-            stopped
+            (job.ticket.clone(), Arc::clone(&job.known_on))
         };
         self.tasks.changed.ring();
         self.say_goodbye(&stopped.0, &stopped.1);
@@ -575,6 +577,18 @@ impl McpManager {
             return None;
         }
         post()
+    }
+
+    /// The app has seen to the end of task `id` ([`McpEvent::TaskEnded`]).
+    /// What it returned is still there for [`TASK_OUTPUT_TOOL`] to show, until
+    /// newer ones take its place. Never before: any number may be over by the
+    /// time the app comes to the first of them.
+    pub fn done_with_task(&self, id: &str) {
+        let mut jobs = self.tasks.lock();
+        if let Some(job) = jobs.find(id).filter(|job| job.end.is_some()) {
+            job.done_with = true;
+        }
+        jobs.trim();
     }
 
     /// The call that began the task this app calls `id`, as the user knows
@@ -855,7 +869,6 @@ impl McpManager {
             };
             job.over(how, outcome);
             self.tell_end(job);
-            jobs.trim();
         }
         self.tasks.changed.ring();
     }
@@ -1619,12 +1632,40 @@ mod tests {
         for id in &ids[1..] {
             assert!(manager.stop_task(id));
         }
+        for id in ids.iter().rev() {
+            manager.done_with_task(id);
+        }
         let kept: Vec<&String> = ids
             .iter()
             .filter(|id| manager.task_call(id).is_some())
             .collect();
         let expected: Vec<&String> = ids[..1].iter().chain(&ids[2..]).collect();
         assert_eq!(kept, expected, "all but the first that ended");
+        manager.shutdown();
+    }
+
+    /// More of them than are kept may be over before the app has taken in the
+    /// word of any, as when it takes up a conversation that began them long
+    /// ago. It tells of each, one after the other.
+    #[test]
+    fn an_end_the_app_has_yet_to_take_in_is_kept() {
+        let (entry, _) = keeping(vec![working("Half way"), completed("All done.")]);
+        let ticket = left_behind(&entry);
+        let tickets: Vec<McpTaskTicket> = (0..KEPT + 4)
+            .map(|n| McpTaskTicket {
+                id: format!("m{n:08}"),
+                ..ticket.clone()
+            })
+            .collect();
+        let (manager, mut events) = started_hearing(entry);
+        manager.follow_tasks(tickets.clone());
+        for _ in &tickets {
+            next_end(&mut events);
+        }
+        for ticket in &tickets {
+            assert!(manager.task_call(&ticket.id).is_some(), "{}", ticket.id);
+            manager.done_with_task(&ticket.id);
+        }
         manager.shutdown();
     }
 

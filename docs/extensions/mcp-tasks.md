@@ -230,7 +230,10 @@ The rest is the same for both:
 - **`/worktree` and `/cd` are refused while one runs**, as they are while a shell
   does. A move starts the conversation anew in another place.
 
-Up to sixteen that are over are kept in memory, for `mcptaskoutput` to show.
+Sixteen that are over are kept in memory, for `mcptaskoutput` to show. One whose
+end the app has yet to tell of is kept beside them
+(`McpManager::done_with_task`): of a conversation taken up again, any number may be
+over by the time the app comes to the first.
 
 ## What is left out
 
