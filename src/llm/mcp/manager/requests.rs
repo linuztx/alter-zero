@@ -46,6 +46,8 @@ pub(super) struct Route {
     /// The connection it goes out on: an answer that comes back after a
     /// reconnect changes nothing about the newer one.
     pub generation: u64,
+    /// How the server is reached over it ([`ServerState::reached_by`]).
+    pub reached_by: String,
     pub transport: Arc<Transport>,
     url: Option<String>,
     auth_path: Option<PathBuf>,
@@ -58,6 +60,7 @@ impl ServerState {
         Some(Route {
             server: self.entry.name.clone(),
             generation: self.generation,
+            reached_by: self.reached_by()?,
             transport: self.transport.clone()?,
             url: self.url().map(str::to_string),
             auth_path: auth_path.cloned(),
@@ -296,19 +299,21 @@ impl McpManager {
     /// connection as it is then: the user may have taken their time, and the
     /// server may have been started again meanwhile.
     ///
-    /// A result that still asks is handed back as it came, for the caller's
-    /// reader to say so.
+    /// The result comes with the connection it came over, which may be an
+    /// older one by then. One that still asks is handed back as it came, for
+    /// the caller's reader to say so.
     pub(super) fn converse(
         &self,
         server: &str,
         params: &Value,
         asker: &Asker<'_>,
         leg: &mut dyn FnMut(&Route, &Value) -> Result<Value, Unanswered>,
-    ) -> Result<Value, Unanswered> {
+    ) -> Result<(Value, Route), Unanswered> {
         let mut next = params.clone();
         let mut visited = false;
         for round in 0.. {
-            let result = match leg(&self.route(server)?, &next) {
+            let route = self.route(server)?;
+            let result = match leg(&route, &next) {
                 Ok(result) => result,
                 // A legacy server's "go there first" (`-32042`): once the
                 // user has been, the request is made again as it was.
@@ -328,11 +333,14 @@ impl McpManager {
                 Err(unanswered) => return Err(unanswered),
             };
             let Some(wanted) = input_required(&result) else {
-                return Ok(result);
+                return Ok((result, route));
             };
             if round == MAX_ROUNDS || !wanted.can_retry() || !answerable(&wanted.requests) {
-                return Ok(result);
+                return Ok((result, route));
             }
+            // The user may take their time, and a connection that is let go of
+            // meanwhile is not to be kept for this.
+            drop(route);
             if wanted.requests.is_empty() && !pause(REPEAT_PAUSE, asker.cancel) {
                 return Err(Unanswered::Cancelled);
             }
@@ -352,11 +360,12 @@ impl McpManager {
         params: &Value,
         asker: &Asker<'_>,
     ) -> Result<Value, Unanswered> {
-        self.converse(server, params, asker, &mut |route, params| {
+        let answered = self.converse(server, params, asker, &mut |route, params| {
             self.send(route, asker.cancel, &mut |transport| {
                 transport.request(method, params.clone(), route.timeout, asker.cancel)
             })
-        })
+        });
+        answered.map(|(result, _)| result)
     }
 
     /// Put a round of questions to the user, one after another, and hand

@@ -185,6 +185,11 @@ with, its variables filled in (`McpTaskTicket::connection`, a fingerprint, since
 address may hold a key). Under another one its outcome is unknown and nothing is
 sent.
 
+What it was begun with is what its call went out on. A server may take a minute to
+answer a call with a task, and by then the user may have connected it again, or
+have edited where its name leads. So the answer comes with its connection
+(`McpManager::converse`), and the one there is by then isn't asked for.
+
 **The same address may have another task under the id.** Another key in a header,
 another variable or another sign-in leads to another account, and a server that is
 started again may count its tasks from one. The extension wants ids nobody can

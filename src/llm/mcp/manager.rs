@@ -1708,8 +1708,8 @@ impl McpManager {
             self.call_once(route, params, caller.cancel)
         });
         let outcome = match result {
-            Ok(result) => match crate::mcp::created_task(&result) {
-                Some(Ok(task)) => self.keep(&server, &tool, task, caller),
+            Ok((result, route)) => match crate::mcp::created_task(&result) {
+                Some(Ok(task)) => self.keep(route, &tool, task, caller),
                 Some(Err(problem)) => ToolOutcome::error(problem),
                 None => call_result(parse_call_result(&result)),
             },

@@ -27,7 +27,7 @@ use super::super::transport::TransportError;
 use super::super::waiting::{Budget, Clock};
 use super::requests::{Route, Said, questions_in};
 use super::task_tools::{TASK_KILL_TOOL, TASK_OUTPUT_TOOL};
-use super::{Asker, McpCaller, McpEvent, McpManager, Unanswered, call_result};
+use super::{Asker, McpCaller, McpEvent, McpManager, ServerState, Unanswered, call_result};
 
 /// The most questions one task may put to the user.
 const MAX_QUESTIONS: usize = 16;
@@ -405,15 +405,32 @@ struct Followed {
     asking: Clock,
 }
 
+impl ServerState {
+    /// A server told from any other that goes by its name: how it is
+    /// reached, as a [`McpTaskTicket`] keeps it. That is where its
+    /// declaration leads on this launch, since a variable in it may lead
+    /// elsewhere on another. `None` when it leads nowhere.
+    ///
+    /// The key it is reached with is left out: another one may be the same
+    /// account's, renewed, and that loses nobody their task. Another
+    /// account's tasks are told from ours one by one
+    /// ([`McpManager::look_at`]).
+    pub(super) fn reached_by(&self) -> Option<String> {
+        let target = self.resolved.as_ref().ok()?.target();
+        Some(crate::trust::fingerprint(target.as_bytes()))
+    }
+}
+
 impl McpManager {
-    /// See to a call that `server` keeps as a task. It has decided that the
-    /// work goes on in the background, so the turn goes on at once, and is
+    /// See to a call that the server at the end of `route`, which the call
+    /// went out on, keeps as a task. It has decided that the work goes on in
+    /// the background, so the turn goes on at once, and is
     /// told of the end when it comes. A subagent has no later turn to be told
     /// in, and a run with nobody there ends with its answer: their call waits.
     /// So does one whose task is over already, for its result.
     pub(super) fn keep(
         &self,
-        server: &str,
+        route: Route,
         tool: &str,
         task: McpTask,
         caller: &McpCaller<'_>,
@@ -423,7 +440,7 @@ impl McpManager {
             && self.lock().attended
             && !task.over
             && !caller.cancel.is_cancelled();
-        let (id, told) = self.take_on(server, tool, task, caller.agent, leaves);
+        let (id, told) = self.take_on(route, tool, task, caller.agent, leaves);
         if leaves {
             return ToolOutcome::backgrounded(id, told);
         }
@@ -437,21 +454,22 @@ impl McpManager {
         // The turn was stopped, and the task with it.
         job.stop.cancel();
         self.say_goodbye(&job.ticket, &job.known_on);
-        ToolOutcome::error(Unanswered::Cancelled.for_model(server, ""))
+        ToolOutcome::error(Unanswered::Cancelled.for_model(&job.ticket.server, ""))
     }
 
     /// Start following a task, in the background if the turn `leaves` it
     /// there: what this app calls it, and what the model reads of it then.
+    ///
+    /// It is the task of the connection its call went out on. There may be
+    /// another by now, to another server even: one takes its time to answer.
     fn take_on(
         &self,
-        server: &str,
+        route: Route,
         tool: &str,
         task: McpTask,
         agent: Option<&str>,
         leaves: bool,
     ) -> (String, String) {
-        let connection = self.connection(server).unwrap_or_default();
-        let known_on = self.route(server).map_or(0, |route| route.generation);
         let mut jobs = self.tasks.lock();
         let id = loop {
             jobs.made += 1;
@@ -462,14 +480,14 @@ impl McpManager {
         };
         let ticket = McpTaskTicket {
             id: id.clone(),
-            server: server.to_string(),
+            server: route.server,
             tool: tool.to_string(),
             task: task.id,
-            connection,
+            connection: route.reached_by,
             created_at: task.created_at,
             started_at: unix_now(),
         };
-        let (mut job, followed) = Job::new(ticket, known_on, Instant::now(), agent);
+        let (mut job, followed) = Job::new(ticket, route.generation, Instant::now(), agent);
         job.message = self.without_secrets(task.message);
         job.background = leaves;
         if leaves {
@@ -507,29 +525,15 @@ impl McpManager {
         }
     }
 
-    /// A server told from any other that goes by its name: how it is
-    /// reached, as a [`McpTaskTicket`] keeps it. That is where its
-    /// declaration leads on this launch, since a variable in it may lead
-    /// elsewhere on another. `None` when none by that name can be reached.
-    ///
-    /// The key it is reached with is left out: another one may be the same
-    /// account's, renewed, and that loses nobody their task. Another
-    /// account's tasks are told from ours one by one ([`Self::look_at`]).
-    fn connection(&self, server: &str) -> Option<String> {
-        let inner = self.lock();
-        let state = inner
-            .servers
-            .iter()
-            .find(|state| state.entry.name == server)?;
-        let target = state.resolved.as_ref().ok()?.target();
-        Some(crate::trust::fingerprint(target.as_bytes()))
-    }
-
     /// Does the server's name lead to another one than has the task, which
     /// is told nothing of it?
     fn has_moved(&self, ticket: &McpTaskTicket) -> bool {
-        self.connection(&ticket.server)
-            .is_some_and(|connection| connection != ticket.connection)
+        let inner = self.lock();
+        let mut named = inner.servers.iter();
+        named
+            .find(|state| state.entry.name == ticket.server)
+            .and_then(ServerState::reached_by)
+            .is_some_and(|reached_by| reached_by != ticket.connection)
     }
 
     /// Stop task `id`, and tell its server. Whether it was running.
@@ -1070,14 +1074,15 @@ mod tests {
     use tokio::sync::mpsc::UnboundedReceiver;
 
     use super::super::fixture::{
-        Answer, JOB_CALL, Requests, board, completed, form, handed_over, handing, job_call,
-        job_state, keeping, keeping_with, named, next_end, next_event, next_question, next_start,
-        pin, run, run_in_turn, seen, started, started_hearing, started_keeping, until, working,
+        Answer, JOB_CALL, Requests, board, completed, form, handed_over, handing, handing_once,
+        job_call, job_state, keeping, keeping_with, named, next_end, next_event, next_question,
+        next_start, pin, run, run_in_turn, seen, started, started_hearing, started_keeping, until,
+        working,
     };
     use super::super::tests::{http_entry, manager_with, wait_connected};
-    use super::super::{McpCaller, McpEvent};
+    use super::super::{McpCaller, McpEvent, McpSources};
     use super::*;
-    use crate::mcp::{McpServerConfig, McpServerEntry, McpServerStatus};
+    use crate::mcp::{McpScope, McpServerConfig, McpServerEntry, McpServerStatus};
 
     // ===== a call that waits =====
 
@@ -1348,7 +1353,8 @@ mod tests {
             ..McpCaller::new(None, &cancel)
         };
         let task = parse_task(&working("Queued")).expect("a task");
-        let outcome = manager.keep("jobs", "echo", task, &caller);
+        let route = manager.route("jobs").expect("it is connected");
+        let outcome = manager.keep(route, "echo", task, &caller);
         assert_eq!(
             (outcome.ok, outcome.output.as_str()),
             (false, "tool call cancelled")
@@ -2042,6 +2048,102 @@ mod tests {
                 "created at {at}"
             );
             manager.shutdown();
+        }
+    }
+
+    /// A call to `entry`'s server, which answers it once `free` is set, and
+    /// what comes of it when `meanwhile` happens before that.
+    fn called_across(
+        entry: McpServerEntry,
+        requests: &Requests,
+        free: &AtomicBool,
+        meanwhile: impl FnOnce(&McpManager),
+    ) -> (McpManager, McpTaskTicket, McpTaskEnd) {
+        let (manager, mut events) = started_hearing(entry);
+        let calling = {
+            let manager = manager.clone();
+            std::thread::spawn(move || handed_over(&manager, &board()))
+        };
+        until(|| !seen(requests, "tools/call").is_empty());
+        meanwhile(&manager);
+        wait_connected(&manager, "jobs");
+        free.store(true, Ordering::Relaxed);
+        let id = calling.join().unwrap();
+        let ticket = next_start(&mut events).ticket;
+        let (ended, end) = next_end(&mut events);
+        assert_eq!((&ticket.id, &ended), (&id, &id));
+        (manager, ticket, end)
+    }
+
+    /// Wait for `free`, as a server does that takes its time with a call.
+    fn once(free: &Arc<AtomicBool>) -> impl Fn() + Send + Sync + 'static {
+        let free = Arc::clone(free);
+        move || until(|| free.load(Ordering::Relaxed))
+    }
+
+    /// A server that takes its time may be connected again before it answers
+    /// a call. The task is the old connection's, and what has its id on the
+    /// new one is made sure of as after any other reconnect.
+    #[test]
+    fn a_task_is_known_on_the_connection_its_call_went_out_on() {
+        for (at, how, text) in [
+            (
+                json!("2026-12-27T08:30:00Z"),
+                McpTaskOutcome::Unknown,
+                "the task's id",
+            ),
+            (Value::Null, McpTaskOutcome::Unknown, "the task's id"),
+            (
+                working("")["createdAt"].clone(),
+                McpTaskOutcome::Done,
+                "What it came to",
+            ),
+        ] {
+            let free = Arc::new(AtomicBool::new(false));
+            let now = created(completed("What it came to"), at.clone());
+            let (entry, requests) = handing_once(once(&free), working("Queued"), move |_, _| {
+                Answer::Result(now.clone())
+            });
+            let (manager, ticket, end) =
+                called_across(entry, &requests, &free, |manager| manager.reconnect("jobs"));
+            assert_eq!(end.how, how, "created at {at}: {}", end.text);
+            assert!(end.text.contains(text), "created at {at}: {}", end.text);
+            if how == McpTaskOutcome::Unknown {
+                // Nor is that one told to stop.
+                manager.follow_tasks(vec![ticket.clone()]);
+                manager.stop_task(&ticket.id);
+            }
+            manager.shutdown();
+            assert!(
+                seen(&requests, "tasks/cancel").is_empty(),
+                "created at {at}"
+            );
+        }
+    }
+
+    /// Its name may lead to another server before it answers a call. That one
+    /// is told nothing of the task.
+    #[test]
+    fn a_task_is_no_business_of_a_server_put_in_its_place() {
+        let free = Arc::new(AtomicBool::new(false));
+        let (entry, requests) = handing_once(once(&free), working("Queued"), |_, _| {
+            Answer::Result(working("Half way"))
+        });
+        let (mut other, others) = keeping(vec![completed("Not yours")]);
+        other.scope = McpScope::Project;
+        let (manager, ticket, end) = called_across(entry, &requests, &free, |manager| {
+            manager.refresh_servers(Ok(McpSources {
+                entries: vec![other],
+                ..Default::default()
+            }));
+        });
+        assert_eq!(end.how, McpTaskOutcome::Unknown, "{}", end.text);
+        assert!(end.text.contains("another one by now"), "{}", end.text);
+        manager.follow_tasks(vec![ticket.clone()]);
+        manager.stop_task(&ticket.id);
+        manager.shutdown();
+        for method in ["tasks/get", "tasks/cancel"] {
+            assert!(seen(&others, method).is_empty(), "{method}");
         }
     }
 

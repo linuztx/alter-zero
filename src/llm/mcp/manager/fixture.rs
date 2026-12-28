@@ -521,6 +521,15 @@ pub(super) fn keeping_with(
 /// The same, whose task stands as `handle` says when the call is answered
 /// with it.
 pub(super) fn handing(
+    handle: Value,
+    about: impl Fn(&str, &Value) -> Answer + Send + Sync + 'static,
+) -> (McpServerEntry, Requests) {
+    handing_once(|| (), handle, about)
+}
+
+/// The same, which answers a call as soon as `ready` returns.
+pub(super) fn handing_once(
+    ready: impl Fn() + Send + Sync + 'static,
     mut handle: Value,
     about: impl Fn(&str, &Value) -> Answer + Send + Sync + 'static,
 ) -> (McpServerEntry, Requests) {
@@ -534,7 +543,10 @@ pub(super) fn handing(
         capabilities,
         Vec::new(),
         move |method, params| match method {
-            "tools/call" => Answer::Result(handle.clone()),
+            "tools/call" => {
+                ready();
+                Answer::Result(handle.clone())
+            }
             _ => about(method, params),
         },
     )
