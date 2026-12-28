@@ -49,12 +49,12 @@ pub struct McpTask {
 impl McpTask {
     /// Is it the task its server created `at` that time? An id alone doesn't
     /// tell where a server gives each account its own, or counts from one each
-    /// time it is started. A task nobody says the time of may be any.
+    /// time it is started. `None` where nobody says the time of either: it may
+    /// be any.
     #[must_use]
-    pub fn was_created(&self, at: Option<u64>) -> bool {
-        self.created_at
-            .zip(at)
-            .is_some_and(|(this, that)| this.abs_diff(that) <= CREATED_WITHIN)
+    pub fn was_created(&self, at: Option<u64>) -> Option<bool> {
+        let (this, that) = self.created_at.zip(at)?;
+        Some(this.abs_diff(that) <= CREATED_WITHIN)
     }
 }
 
@@ -281,14 +281,14 @@ mod tests {
     #[test]
     fn a_task_is_told_from_another_with_its_id() {
         for (this, that, same) in [
-            (Some(100), Some(100), true),
-            (Some(100), Some(101), true),
-            (Some(101), Some(100), true),
-            (Some(100), Some(160), false),
-            (Some(160), Some(100), false),
-            (Some(100), None, false),
-            (None, Some(100), false),
-            (None, None, false),
+            (Some(100), Some(100), Some(true)),
+            (Some(100), Some(101), Some(true)),
+            (Some(101), Some(100), Some(true)),
+            (Some(100), Some(160), Some(false)),
+            (Some(160), Some(100), Some(false)),
+            (Some(100), None, None),
+            (None, Some(100), None),
+            (None, None, None),
         ] {
             let mut known = parse_task(&task("working", json!({}))).unwrap();
             known.created_at = this;

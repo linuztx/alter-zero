@@ -716,8 +716,9 @@ impl McpManager {
     ///
     /// Its id alone doesn't make it the one it was. With another key or
     /// sign-in the same address leads to another account, and a server that
-    /// is started again may count its tasks from one. So over a connection
-    /// it isn't known on, what has the id must have been created when it was.
+    /// is started again may count its tasks from one. So what has the id must
+    /// have been created when it was. Where a server doesn't say, only the
+    /// connection it is known on will do.
     fn look_at(
         &self,
         ticket: &McpTaskTicket,
@@ -734,12 +735,11 @@ impl McpManager {
             }
         });
         let task = task.map_err(|why| Unanswered::Failed(TransportError::Failed(why)))?;
-        if known_on.load(Ordering::Relaxed) != route.generation {
-            if !task.was_created(ticket.created_at) {
-                return Err(Lost::Another);
-            }
-            known_on.store(route.generation, Ordering::Relaxed);
+        let known = known_on.load(Ordering::Relaxed) == route.generation;
+        if !task.was_created(ticket.created_at).unwrap_or(known) {
+            return Err(Lost::Another);
         }
+        known_on.store(route.generation, Ordering::Relaxed);
         Ok(task)
     }
 
@@ -2031,23 +2031,46 @@ mod tests {
         manager.shutdown();
     }
 
-    /// The connection that began a task is enough to know it by, whatever
-    /// its server makes of the time.
+    /// The connection that began a task is enough to know it by, where its
+    /// server says nothing of the time.
     #[test]
     fn a_task_is_known_on_the_connection_that_began_it() {
-        for at in [json!("2031-01-01T00:00:00Z"), Value::Null] {
-            let (entry, _) = keeping(vec![
-                created(working("Half way"), at.clone()),
-                created(completed("All done."), at.clone()),
-            ]);
-            let manager = started(entry);
-            let outcome = run(&manager, JOB_CALL, &CancelToken::new());
-            assert_eq!(
-                (outcome.ok, outcome.output.as_str()),
-                (true, "All done."),
-                "created at {at}"
+        let (entry, _) = keeping(vec![
+            created(working("Half way"), Value::Null),
+            created(completed("All done."), Value::Null),
+        ]);
+        let manager = started(entry);
+        let outcome = run(&manager, JOB_CALL, &CancelToken::new());
+        assert_eq!((outcome.ok, outcome.output.as_str()), (true, "All done."));
+        manager.shutdown();
+    }
+
+    /// A remote server can be started again behind a connection that shows
+    /// nothing of it, and count its tasks from one once more.
+    #[test]
+    fn a_task_is_told_from_another_on_its_own_connection() {
+        let another = json!("2026-12-27T08:30:00Z");
+        for states in [
+            vec![
+                working("Half way"),
+                created(completed("Someone else's report"), another.clone()),
+            ],
+            vec![created(working("Someone else's step"), another.clone())],
+        ] {
+            let (entry, requests) = keeping(states);
+            let (manager, mut events) = started_hearing(entry);
+            let id = handed_over(&manager, &board());
+            let (ended, end) = next_end(&mut events);
+            assert_eq!((&ended, end.how), (&id, McpTaskOutcome::Unknown));
+            assert!(
+                end.text.contains("the task's id to another"),
+                "{}",
+                end.text
             );
+            assert!(!end.text.contains("Someone else's"), "{}", end.text);
+            // Nor is that one told to stop.
             manager.shutdown();
+            assert!(seen(&requests, "tasks/cancel").is_empty());
         }
     }
 

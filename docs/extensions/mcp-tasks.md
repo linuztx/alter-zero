@@ -194,11 +194,15 @@ have edited where its name leads. So the answer comes with its connection
 another variable or another sign-in leads to another account, and a server that is
 started again may count its tasks from one. The extension wants ids nobody can
 guess, so it takes a server that doesn't keep to it. But that task's result would be
-told as this one's, and a stop would end work nobody meant. So over any connection
-but the one that began a task, what has its id must have been created when the task
-was (`createdAt`, ten seconds apart at most: `McpTask::was_created`). It is looked at
-before anything it says counts, before it gets an answer and before it is told to
-stop. If it is another one, or its server doesn't say, the outcome is unknown.
+told as this one's, and a stop would end work nobody meant. So what has its id must
+have been created when the task was (`createdAt`, ten seconds apart at most:
+`McpTask::was_created`), each time it is asked after. If it is another one, the
+outcome is unknown. That goes for the connection that began the task too: a remote
+server can be started again behind it, and nothing shows.
+
+Over any other connection it is looked at before it gets an answer or is told to
+stop, and there a server that doesn't say when it created it leaves the outcome
+unknown as well. On the one that began it, such a server is taken at its word.
 
 The key itself isn't compared. One that is renewed, or a sign-in that is made again,
 mostly leads to the same account, whose task is there and still has its result.
