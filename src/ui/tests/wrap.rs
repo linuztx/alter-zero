@@ -577,8 +577,8 @@ fn preview_rows_counts_a_wrapped_running_tail() {
     app.settings_mut().verbose = true;
     app.begin_stream();
     app.start_tool("Bash", "cat log", None);
-    app.set_command_elapsed(Some(Duration::from_secs(3)));
     app.push_tool_output(&"y".repeat(70)); // 35 content cols → 2 rows
+    app.set_command_elapsed(Some(Duration::from_secs(3)));
     assert_eq!(
         preview_rows(&app, 40),
         4,

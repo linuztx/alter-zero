@@ -11,12 +11,21 @@
 //! one. So the strip keeps the rows it had, less what moved to scrollback, as
 //! blank rows for the next cell to land on. [`StreamRender`]'s own floor is
 //! this rule inside one reply, whose rows only it can count.
+//!
+//! In a batch the next cell is up already, and it may be a call that prints
+//! nothing for a minute. So under a running call the rows are kept for
+//! [`STRIP_HOLD`] and then let go, rather than stand as a hole between its
+//! batch and the status line.
+
+use std::time::Duration;
 
 use super::App;
 use super::layout::{
-    fitted_preview_rows, hang_rows, region_is_modal, strip_has_status, strip_rows,
+    content_preview_rows, fitted_preview_rows, hang_rows, region_is_modal, strip_has_status,
+    strip_rows,
 };
-use super::theme::GAP_ROWS;
+use super::live::front_call_has_a_cell;
+use super::theme::{GAP_ROWS, STRIP_HOLD};
 
 /// How tall the last painted frame's strip stood: what the next one is held
 /// to ([`settle`](Self::settle)).
@@ -25,6 +34,9 @@ pub struct StripFloor {
     /// The preview and status slots of the last frame, their gaps included;
     /// 0 when that frame had no turn to hold rows for.
     rows: u16,
+    /// The frame clock's reading when the running call was first drawn over
+    /// held rows it wasn't using, while it still is.
+    idle_since: Option<Duration>,
 }
 
 impl StripFloor {
@@ -39,6 +51,8 @@ impl StripFloor {
     /// the status line stands still with the box and the next cell takes
     /// them rather than stacking under them. A single row to hold costs one
     /// more, the slot's gap: the box may step down by a row there, never up.
+    /// It steps up in one case, over the rows a running call has left empty
+    /// for `STRIP_HOLD`, by the frame clock ([`App::set_pulse`]).
     pub fn settle(&mut self, app: &mut App, width: u16, height: u16, committed: usize) {
         // A prompt over the region paints no strip, and what comes back after
         // it is laid out afresh; a finished turn holds nothing.
@@ -51,15 +65,31 @@ impl StripFloor {
         } else {
             0
         };
-        app.set_strip_floor(match held {
+        let floor = match held {
             0 => 0,
             rows => rows.saturating_sub(GAP_ROWS).max(1),
-        });
+        };
+        let let_go = self.running_call_leaves_empty(app, width, floor);
+        app.set_strip_floor(if let_go { 0 } else { floor });
         self.rows = if steady {
             strip_rows(true, fitted_preview_rows(app, width, height), hang)
         } else {
             0
         };
+    }
+
+    /// Whether the rows held at `floor` have stood empty under a running call
+    /// for all of [`STRIP_HOLD`]. The call's own cell is what they are held
+    /// for: a command that prints as it starts is on them well within that.
+    /// The collapsed group's cell never lets go: its row is as tall as the
+    /// call it names, so the box would bob as it steps through them.
+    fn running_call_leaves_empty(&mut self, app: &App, width: u16, floor: u16) -> bool {
+        if floor <= content_preview_rows(app, width) || !front_call_has_a_cell(app) {
+            self.idle_since = None;
+            return false;
+        }
+        let since = *self.idle_since.get_or_insert(app.pulse());
+        app.pulse().saturating_sub(since) >= STRIP_HOLD
     }
 
     /// Settle the strip of a screen laid out afresh — a purge rebuild, whose

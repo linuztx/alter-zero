@@ -5,8 +5,8 @@ use crate::app::STATUS_VERBS;
 use crate::ui::agent::{AgentCellView, agent_cell_lines, agent_group_full_cells};
 use crate::ui::live::preview_lines;
 use crate::ui::theme::{
-    TOOL_BULLET, TOOL_PULSE_PERIOD, tool_dim_color, tool_fail_color, tool_ok_color,
-    tool_output_color, tool_running_color,
+    TOOL_BULLET, TOOL_PULSE_PERIOD, TOOL_TAIL_DELAY, tool_dim_color, tool_fail_color,
+    tool_ok_color, tool_output_color, tool_running_color,
 };
 use crate::ui::wrap::cols;
 
@@ -835,6 +835,44 @@ fn an_agent_views_running_command_tails_its_streamed_output() {
         Duration::from_secs(60),
         "the status line still carries the agent's runtime"
     );
+}
+
+#[test]
+fn an_agent_views_running_command_waits_out_a_burst() {
+    // The main strip's rule (docs/tools/tool-streaming.md), on the agent's own
+    // command clock: the tail opens once the output has been coming for a
+    // moment, so a command that prints as it exits never flashes one.
+    use crate::stream::StreamEvent;
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_agent_group(false, &[spec("a1", "Search", false)]);
+    app.apply_agent_event(
+        "a1",
+        &StreamEvent::ToolStart {
+            name: "Bash".into(),
+            args: "python3 search.py".into(),
+            detail: None,
+            arguments: None,
+        },
+    );
+    app.open_agent_view("a1");
+    let row_at = |app: &mut App, elapsed: Duration| {
+        app.set_agent_command_elapsed("a1", elapsed);
+        plain(&preview_lines(app, 60, None, preview_rows(app, 60))[1])
+    };
+    let began = Duration::from_secs(4);
+    let quiet = "  ⎿  Running… (4s · wait 2m)";
+    assert_eq!(row_at(&mut app, began), quiet);
+    app.apply_agent_event("a1", &StreamEvent::ToolOutput("one\n".into()));
+    app.apply_agent_event(
+        "a1",
+        &StreamEvent::ToolScreen {
+            settled: "two\n".into(),
+            live: String::new(),
+        },
+    );
+    assert_eq!(row_at(&mut app, began), quiet);
+    assert_eq!(row_at(&mut app, began + TOOL_TAIL_DELAY), "  ⎿  one");
 }
 
 /// The verb pair the agent session view's status line wears for `id`.

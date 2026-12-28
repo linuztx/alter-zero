@@ -295,18 +295,20 @@ connection's row, a queued call resolving into fewer rows than it waited in
 and a group's cell losing its hint did it too.
 
 So the invariant covers the turn: **while a turn runs, the composer never
-rises.** `ui::StripFloor` keeps how tall the strip stood on the last painted
-frame. Each frame, once the reply's preview has said its height and before
-anything is sized, the boundary calls `settle` with the rows waiting to
-commit: the strip must stay as tall as it was less what moves to scrollback,
-and the difference becomes `App::strip_floor`, the fewest rows
-`ui::preview_rows` may reserve. `ui::live::preview_lines` draws the rows it
-has and blank ones under them.
+rises**, except to close rows that a running call has left empty (*Under a
+running call they don't wait*, below). `ui::StripFloor` keeps how tall the
+strip stood on the last painted frame. Each frame, once the reply's preview
+has said its height and before anything is sized, the boundary calls `settle`
+with the rows waiting to commit: the strip must stay as tall as it was less
+what moves to scrollback, and the difference becomes `App::strip_floor`, the
+fewest rows `ui::preview_rows` may reserve. `ui::live::preview_lines` draws the
+rows it has and blank ones under them.
 
 - **They are held above the status line**, in the preview slot, so the status
   line stands still with the box, and what comes next lands on them rather
   than stacking under them. At most they are the last cell's rows, for as long
-  as the model takes to start the next one.
+  as the model takes to start the next one, or for half a second when the next
+  one is up already.
 - **One row to hold costs two.** The slot comes with its gap, so a strip one
   row short opens the slot and steps down by one. Down is what a growing
   region does anyway; the box never steps up.
@@ -328,6 +330,54 @@ in the cells: each builder knows how tall it is, and none knows what stood in
 the strip before it or what has committed since. `StreamRender` keeps its own
 floor for the same reason one level down, where only it knows what it
 answered a token ago.
+
+### Under a running call they don't wait
+
+After a lone call, the cell the rows are kept for is the model's next step,
+which hasn't come yet. In a **parallel batch** it is already up: the calls
+behind the running one have stood there as `⎿ Waiting…` since the round was
+announced (`docs/tools/parallel-tools.md`). Nothing was coming for the rows,
+and they stood as a hole between the batch and the status line until some call
+printed enough to fill it. Reported from five web searches run at once, with
+**Verbose output** on:
+
+```
+● Bash(python3 search.py 'linuztx site:x.com')
+  ⎿  Waiting…
+
+● Bash(python3 search.py 'linuztx site:youtube.com')
+  ⎿  Waiting…
+
+
+
+⣀⣀⣀⣀⣀⣛⣀⣀ Harmonizing… (8s · ↑ 8k tokens · esc to interrupt)
+```
+
+One blank row belongs there, the strip's own gap. Two rules keep it to one:
+
+- **A command that prints as it exits has nothing to give back.** Each search
+  printed its hundred lines on the way out, so the tail of its output opened
+  for a single frame (13 ms, recorded) and the settled cell was two rows
+  shorter. The tail waits out such a burst now, and the cell goes from
+  `⎿ Running…` straight to its settled shape (`docs/tools/tool-streaming.md`
+  *The tail waits out a burst*).
+- **What a running call leaves empty is let go after `STRIP_HOLD`**, 500 ms on
+  the frame clock (`App::set_pulse`). A command that did run with its tail
+  open settles one to three rows shorter, and the next call's own output is
+  what those rows are for: a ping, a test run or a build prints within that
+  time and is drawn on them. A call still silent after it may be silent for
+  minutes, so the box steps up once, to its one blank row.
+
+Not at once: a batch of pings would then lift the box at the end of every call
+and drop it again as the next one prints, the flicker this section is about,
+and a command that redraws its output shorter for a moment would bounce it.
+
+The rule is for a call with a cell of its own (`ui::live::front_call_has_a_cell`):
+any call under **Verbose output** or in an agent's session view, and otherwise
+one that joins no group. The **collapsed group** is one cell for all its
+calls, and the row under its header is as tall as the command it names, so
+letting go there would bob the box as that row steps through the batch. With
+**no call up**, between two steps, the rows wait for the model as before.
 
 ## What stays as it was, and why
 
@@ -377,7 +427,15 @@ answered a token ago.
   `no_turn_ever_lifts_the_composer`, four hundred random turns of thoughts,
   replies, calls and batches.
   `held_rows_never_squeeze_or_flow_a_short_terminal` walks the heights.
+  The batches run on a clock, a frame every 32 ms:
+  `a_batch_printing_as_it_exits_keeps_one_blank_row_over_the_status_line` is
+  the report, `a_quiet_call_lets_go_of_the_rows_the_last_one_gave_back` and
+  `a_call_that_prints_as_it_starts_takes_the_held_rows` the two ends of
+  `STRIP_HOLD`, and `held_rows_never_outstay_a_running_call` random commands at
+  random paces, where nothing but letting go lifts the composer.
 - `scripts/smoke.sh` Phase 121: the three watches, the settled transcript,
   the narrow session; Phase 15: the synchronized-update rule, its liveness
   check on the frames; Phase 208: the box never rises while a turn runs
-  (`docs/architecture/flicker.md` *Testing*).
+  (`docs/architecture/flicker.md` *Testing*); Phase 216: a batch of real
+  commands keeps one blank row over the status line, whether a call prints as
+  it exits or hands its rows to one that says nothing.

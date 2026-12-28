@@ -70,9 +70,10 @@ never repainted; only the live region at the bottom is redrawn.
   `ui::menu_rows`, `live::strip_lines`), counted by the builder that paints
   it, so reserved and painted rows agree; the box keeps `LIVE_MIN_HEIGHT` and
   the preview gives way first (`docs/architecture/strip-flow.md`).
-- While a turn runs the strip keeps the rows it has taken (`ui::strip_floor`):
-  what leaves it leaves blanks; the box goes down, never up
-  (`docs/architecture/slow-stream.md`).
+- While a turn runs the strip keeps the rows it has taken (`ui::strip_floor`),
+  so the box goes down, never up: what leaves it leaves blanks. Under a
+  running call they close in half a second, and one blank row parts a batch
+  from the status line (`docs/architecture/slow-stream.md`).
 
 ## Tokens
 
@@ -419,13 +420,14 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **Fold in Ctrl+O units**. Show `TOOL_FOLD_ROWS` command rows above
   `… +N lines (ctrl+o to expand)` or a lone extra row whole. Files
   peek `FILE_PEEK_LINES`. Never fold `!` or grow a cell on settlement.
-- **Live cells settle into facts**. With **Verbose output** off, the timer
-  and **Hide thinking**'s block wait 150 ms. `● Thinking…` becomes dim,
-  bullet-less `Thought for 5s · 1.5k tokens`, `● Reading 2 files…` becomes
-  `Read 2 files`, an MCP prompt's `● Loading prompt from Notes…` becomes
-  `Loaded prompt · 12 lines`, and `● Recapping…` the recap. A slow `/cd`
-  has one: `CD_LIVE`. A turn ends on `✻ Hatched for 12s · 11:14 PM`
-  (`docs/rendering/thinking-stream.md`, `docs/tools/tool-groups.md`).
+- **Live cells settle into facts**. A running command's tail waits 150 ms, as
+  do, with **Verbose output** off, the timer and **Hide thinking**'s block.
+  `● Thinking…` becomes dim, bullet-less `Thought for 5s · 1.5k tokens`,
+  `● Reading 2 files…` becomes `Read 2 files`, an MCP prompt's `● Loading
+  prompt from Notes…` becomes `Loaded prompt · 12 lines`, and `● Recapping…`
+  the recap. A slow `/cd` has one: `CD_LIVE`. A turn ends on `✻ Hatched for
+  12s · 11:14 PM` (`docs/rendering/thinking-stream.md`,
+  `docs/tools/tool-groups.md`).
 - **A resolution is said where it happened**: a red `⎿ User rejected write to
   hello.py`; a dim `⎿` note for an allow the user didn't give; a hook's block
   as a red cell naming the hook and its file; a background shell's or
@@ -494,7 +496,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
 - **Sentence case.** No closing period on a title, row, label, hint,
   placeholder or toast; a description or blurb of whole sentences ends on
-  one. A confirmation's title is its question.
+  one.
 - **Titles**: `Select {thing}` for a picker (`Select theme`), a noun for a
   place (`Settings`, `Context usage`). The subtitle says what a choice
   changes and how far it reaches (`The interface's colours — applies in
@@ -537,8 +539,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   books its next frame through `ui::animation_frame_in()`, so a still screen
   books none (`docs/performance/idle-cpu.md`).
 - Nothing animates under an overlay or in a committed copy, and an unseeded
-  `App` never animates; a new always-on animation is pinned off in
-  `scripts/smoke/lib.sh`, as `ALTER_ZERO_TIPS=0` is.
+  `App` never animates.
 - What moves at 32 ms is keyed on content, never rows (`FlowSign::Frozen`),
   and chrome reacts to *that* a key was taken, never to *which*.
 

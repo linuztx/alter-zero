@@ -70,10 +70,11 @@ omits them — `ToolStart`/`ToolEnd` still work unchanged.
 
 ## App state — `push_tool_output` / `push_tool_screen`
 
-`App::push_tool_output(chunk)` appends `chunk` to the front call's `output`;
-`App::push_tool_screen(settled, live)` truncates the `live` tail it appended
-last (`App::tool_live_len`), appends `settled`, then the new `live`
-(`app::apply_tool_screen`, which the subagent fold in `agents` shares). Both
+`App::push_tool_output(chunk)` appends `chunk` to the front call's `output`
+(`LiveTail::append`); `App::push_tool_screen(settled, live)` truncates the
+`live` tail it appended last, appends `settled`, then the new `live`
+(`LiveTail::apply`, over `app::apply_tool_screen`). The subagent fold in
+`agents` goes through the same two. Both
 act **only when the front call is `Running`** (a no-op otherwise), and both
 bump `App::tool_revision`, which the Ctrl+O transcript cache signs on — a
 redraw can leave the output the same length. Neither counts tokens — the
@@ -149,8 +150,10 @@ A **command-style** tool (a non-shell backend tool that is not a `read`/`write`/
   `TOOL_PEEK_ROWS` display **rows** of output, then the **clock row** —
   `+{hidden} lines ({elapsed} · wait {limit})` when any rows are fully
   hidden above the window, the bare `({elapsed} · wait {limit})` when
-  none are. No output yet → `⎿ Running… ({elapsed} · wait {limit})`, the
-  clause on the corner row itself. The `{elapsed}` is the **command's own**
+  none are. No output yet, or none for long enough (*The tail waits out a
+  burst*, below) → `⎿ Running… ({elapsed} · wait {limit})`, the
+  clause on the corner row itself (`quiet_command_lines`). The `{elapsed}` is
+  the **command's own**
   runtime, never the turn's — *Whose clock the footer shows*, below — and
   the `{limit}` is the wait the call runs under — *The clock row is
   always there*, below. Long lines **word-wrap** the same way (`wrap_output`)
@@ -267,6 +270,33 @@ The row is live-only, like the tail it closes: `tool_lines` (scrollback
 commits, the permission prompt's context, the frozen Ctrl+O transcript)
 still renders a running command at rest as `⎿ Running…`, since those
 surfaces have no clock to tick.
+
+### The tail waits out a burst
+
+A search, an `ls` or a `git log` works in silence and prints everything on its
+way out. All of its output is there a few milliseconds before the call ends,
+and the tail used to open for that one frame: the cell went from its single
+`⎿ Running…` row to five, and then to the three or four it settles into. In the
+strip above the box that is a jump at the end of every quick call, and since
+the strip keeps the rows a settled cell gives up, a parallel batch was left
+with a hole under it (`docs/architecture/slow-stream.md` *Under a running call
+they don't wait*).
+
+So the tail opens once the output has been coming for `TOOL_TAIL_DELAY`,
+150 ms: a thought's rule, for the same reason (`REASONING_PREVIEW_DELAY`,
+`docs/rendering/thinking-stream.md`). Until then the cell keeps its
+`⎿ Running… (3s · wait 2m)` row, and a command that is over by then settles
+straight from it. A command that goes on printing opens its tail a moment
+later than it did, with everything it has printed so far.
+
+`LiveTail::began` is when the output began, by the command clock: stamped at
+the first text that arrives, in either form, and cleared with the rest of the
+tail at the call's start and end, so each call of a batch waits for its own.
+`ui::live::tail_is_open` compares it with the clock the cell shows, for both
+strips. Nothing schedules a frame for the moment the tail opens, since the
+status line's own frames run under every call (`ui::animation_frame_in`), and
+with no clock injected, as in most unit tests, it is open from the first line.
+Ctrl+O waits for nothing: it shows the output as it arrives.
 
 ### The window follows what is still moving
 
