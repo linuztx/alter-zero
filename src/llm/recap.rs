@@ -45,18 +45,35 @@ pub const RECAP_ANSWER_MAX_BYTES: usize = 128 * 1024;
 /// loop there would take hours to reach the bytes above.
 const RECAP_UNASKED_LIMIT: Duration = Duration::from_secs(10 * 60);
 
-/// The config a recap is asked with, from the session's: the classifier's
-/// ([`verdict_config`]), for the classifier's reasons — no thinking level, so
-/// the model reasons at its own default, and the standard speed tier. Thinking
-/// switched **off** stays off: left unsaid, a model that thinks by default
-/// would think anyway, and this one is known to take being told. No variable
-/// names another model, as one does for a title: a recap weighs the work
-/// itself, and the model that did it is the one to say where it stands. Pure —
-/// unit-tested.
+/// The config a recap is asked with, from the session's
+/// (`conversation_config`). No variable names another model, as one does for
+/// a title: a recap weighs the work itself, and the model that did it is the
+/// one to say where it stands. Pure — unit-tested.
 #[must_use]
 pub fn recap_config(session: &ModelConfig) -> ModelConfig {
-    let mut cfg = verdict_config(session, None);
-    cfg.thinking = session.thinking.filter(|mode| *mode == ThinkingMode::Off);
+    conversation_config(session, None)
+}
+
+/// The config for a request beside the conversation that sends some of it: a
+/// recap's, and a suggestion's (`llm::prompt_suggestion`). It is the
+/// classifier's ([`verdict_config`]), for the classifier's reasons — no
+/// thinking level, so the model reasons at its own default, and the standard
+/// speed tier — but for two things. Thinking switched **off** stays off: left
+/// unsaid, a model that thinks by default would think anyway, and the
+/// session's own is known to take being told; whether one that
+/// `model_override` names does is not. And what a provider's settings hold for
+/// the turns alone is left out ([`leave_to_the_turns`]).
+pub(super) fn conversation_config(
+    session: &ModelConfig,
+    model_override: Option<&str>,
+) -> ModelConfig {
+    let mut cfg = verdict_config(session, model_override);
+    let another = model_override
+        .map(str::trim)
+        .is_some_and(|model| !model.is_empty() && model != session.model);
+    cfg.thinking = session
+        .thinking
+        .filter(|mode| !another && *mode == ThinkingMode::Off);
     leave_to_the_turns(&mut cfg.extra_body);
     cfg
 }
@@ -290,40 +307,53 @@ impl RecapWriter {
         streamed > RECAP_ANSWER_MAX_BYTES || elapsed > self.limit
     }
 
-    /// One request. An answer that [runs on](Self::runs_on) is hung up on, and
-    /// is one cut at a limit: a recap that was whole by then is one. The time
-    /// is looked at as an answer arrives. A server that sends nothing is the
-    /// client's to give up on, and one that only keeps the line open costs
-    /// nothing to wait for.
+    /// One request ([`stream_within`]).
     fn send(
         &self,
         messages: Vec<ChatMessage>,
         cancel: &CancelToken,
     ) -> super::Result<StreamOutcome> {
-        let started = Instant::now();
-        let (mut said, mut streamed, mut cut) = (String::new(), 0, false);
-        let outcome = self.client.stream_chat(messages, cancel, |delta| {
-            said.push_str(&delta.response);
-            streamed += delta.response.len() + delta.reasoning.len();
-            // A recap offers no tools, and a model may write a call anyway.
-            for call in &delta.tool_calls {
-                streamed += call.name.len() + call.arguments.len();
-            }
-            if self.runs_on(streamed, started.elapsed()) {
-                cut = true;
-                cancel.cancel();
-            }
-        });
-        if cut {
-            let mut outcome = StreamOutcome {
-                finish_reason: Some("length".to_string()),
-                ..StreamOutcome::default()
-            };
-            outcome.text.response = said;
-            return Ok(outcome);
-        }
-        outcome
+        stream_within(&self.client, messages, cancel, |streamed, elapsed| {
+            self.runs_on(streamed, elapsed)
+        })
     }
+}
+
+/// One request beside the conversation, streamed in silence. An answer that
+/// `runs_on` — by the bytes it has streamed and the time it has taken — is
+/// hung up on through `cancel`, and is one cut at a limit: what was whole by
+/// then is as good as any. The time is looked at as an answer arrives. A
+/// server that sends nothing is the client's to give up on, and one that only
+/// keeps the line open costs nothing to wait for.
+pub(super) fn stream_within(
+    client: &OpenAiClient,
+    messages: Vec<ChatMessage>,
+    cancel: &CancelToken,
+    runs_on: impl Fn(usize, Duration) -> bool,
+) -> super::Result<StreamOutcome> {
+    let started = Instant::now();
+    let (mut said, mut streamed, mut cut) = (String::new(), 0, false);
+    let outcome = client.stream_chat(messages, cancel, |delta| {
+        said.push_str(&delta.response);
+        streamed += delta.response.len() + delta.reasoning.len();
+        // Such a request offers no tools, and a model may write a call anyway.
+        for call in &delta.tool_calls {
+            streamed += call.name.len() + call.arguments.len();
+        }
+        if runs_on(streamed, started.elapsed()) {
+            cut = true;
+            cancel.cancel();
+        }
+    });
+    if cut {
+        let mut outcome = StreamOutcome {
+            finish_reason: Some("length".to_string()),
+            ..StreamOutcome::default()
+        };
+        outcome.text.response = said;
+        return Ok(outcome);
+    }
+    outcome
 }
 
 #[cfg(test)]
