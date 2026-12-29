@@ -98,7 +98,7 @@ modules is `cargo test --lib -- --skip pty:: --skip background::tests:: --skip l
 | `prompts/skills/`, `prompts/agents/` | `scripts/shipped_history.sh --check` + `cargo test --lib -- llm::skill:: llm::subagent::` |
 | `build.rs`, `layout/`, `scripts/text_layout.sh`, `scripts/text_layout/` | `cargo test --test text_layout` (`ALTER_ZERO_TEXT_LAYOUT=1` relinks a dev binary with the layout and checks the section) |
 | a per-turn, per-request or per-picture allocation | the matching `tests/*_memory.rs` gate |
-| work at startup, a new always-on thread or channel | not a gate: `cargo build --release`, then `scripts/text_layout.sh check target/release/alter-zero` (what newly runs that the layout's lists lack) and `measure` (`docs/performance/text-layout.md`) |
+| work at startup, a new always-on thread or channel | `cargo build --release`, then `scripts/text_layout.sh check target/release/alter-zero` (what newly runs that the layout's lists lack; CI runs it on `main`) and `measure` (`docs/performance/text-layout.md`) |
 | what a keystroke waits behind (`src/frame.rs`, the loop's order, per-frame work) | unit tests count the work; time it with `cargo run --release --example latency_probe -- --scenario <shape>` (`docs/performance/input-latency.md`) |
 | `scripts/smoke.sh`, `scripts/smoke/lib.sh` | `bash scripts/smoke/selftest.sh` (under a second) |
 | `scripts/ci_test.sh`, a new `tests/live_*` or `tests/*_memory` file | `bash scripts/ci_test_selftest.sh` |

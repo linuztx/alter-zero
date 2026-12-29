@@ -6,7 +6,8 @@
 # binary in tmux, the release tooling's own fixture tests plus the version/changelog agreement, the shipped history
 # of built-in files against every version git has, and the npm launcher's
 # tests, the telemetry collector's pure-half tests, and the script the
-# built-in web-search skill seeds.
+# built-in web-search skill seeds. `main` alone also has the idle layout's lists
+# checked against what sessions run.
 # The release workflow re-runs the gate and the tooling tests before it builds
 # anything. container.yml tests the optional local Kali archive builds,
 # and release.yml tests the Kali images made from the Linux artifacts.
@@ -234,6 +235,28 @@ jobs:
             target/smoke/logs-parallel
           if-no-files-found: ignore
           retention-days: 7
+
+  idle-layout:
+    # The lists the idle text layout is linked by (docs/performance/text-layout.md)
+    # against what sessions run now. A function they lack still runs, and
+    # keeps the code around it in memory: they fell sixteen functions behind
+    # once, which was 1.4 MB of every session, and nothing said so. Not on a
+    # pull request: one that adds much to the startup would have to take the
+    # profile again to pass, and would conflict with the next that did.
+    name: idle layout is current
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      # A cache of its own: no other job builds the release profile.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: idle-layout
+      - run: sudo apt-get update && sudo apt-get install -y tmux valgrind
+      - run: cargo build --release --locked
+      - run: scripts/text_layout.sh check target/release/alter-zero
 
   smoke-readers-bsd:
     # The smoke suite's phase readers and selector (scripts/smoke/selftest.sh)

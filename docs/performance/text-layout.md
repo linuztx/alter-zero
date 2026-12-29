@@ -402,6 +402,11 @@ reports how much of the code is resident out there. One missing function is no
 failure, since each costs a window and some run on one timing in ten. More than
 eight windows in a scenario are.
 
+CI runs `check` on `main`, over a `release` build (*idle layout is current*). It
+doesn't on a pull request: one that adds a function to the startup would have
+to take the profile again to pass, and two that did would conflict over the
+lists.
+
 `profile` had a fault of its own, which `check` brought to light. It looked
 the session up by its command line and found the tmux server, which had been
 told the same words, so the dump it asked for never came. What it read was the
