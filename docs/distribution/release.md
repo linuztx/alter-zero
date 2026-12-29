@@ -515,10 +515,8 @@ platform), **test** (Linux, macOS, Windows x64 and ARM64), **smoke** (the tmux
 suite over the real Unix binary, split across three machines), **clipboard
 (X11)**, **release tooling** (`shellcheck` over the scripts and
 `install.sh`, `selftest`, `check`, and the npm launcher's `node --test`),
-**telemetry** (the collector's `node --test`), **built-in skill scripts**
-(the offline `unittest`s of the script the `web-search` skill seeds) and, on
-`main` alone, **idle layout is current** (`scripts/text_layout.sh check` over
-a `release` build). The
+**telemetry** (the collector's `node --test`), and **built-in skill scripts**
+(the offline `unittest`s of the script the `web-search` skill seeds). The
 smoke job runs one worker per core rather than the suite's default of twice
 that: a `-j 8`
 run on a four-core box here failed phases 58 and 61 — the permission
@@ -530,6 +528,11 @@ tooling jobs rather than trusting a CI run that may not have happened on
 the tagged commit. The smoke suite is in CI because it is the only
 automated coverage of the terminal I/O boundary (`docs/testing/smoke.md`); it is
 not in the release workflow, whose tag is a commit CI has already proven.
+
+`.github/workflows/idle-layout.yml` is one job, **idle layout is current**:
+`scripts/text_layout.sh check` over a `release` build. It runs on every push to
+`main`, and on a pull request only when that changes the lists or what takes
+them ([`docs/performance/text-layout.md`](../performance/text-layout.md)).
 
 What a run waits for is compiling and linking far more than testing: with
 everything in one job, Windows x64 took 29 minutes, 16 of them building tests

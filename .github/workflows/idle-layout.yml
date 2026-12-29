@@ -1,0 +1,56 @@
+# .github/workflows/idle-layout.yml — whether the idle code layout is current
+# (docs/performance/text-layout.md).
+#
+# The lists it is linked by, against what sessions run now. A function they
+# lack still runs, and keeps the code around it in memory: they fell sixteen
+# functions behind once, which was 1.4 MB of every session, and nothing said
+# so.
+name: idle layout
+
+on:
+  push:
+    branches: [main]
+  # A pull request pays for it only when it changes the lists, or what they
+  # are taken with and built by. Any other that adds much to the startup would
+  # have to take the profile again to pass, and would conflict with the next
+  # that did.
+  pull_request:
+    paths:
+      - layout/**
+      - build.rs
+      - .cargo/config.toml
+      - rust-toolchain.toml
+      - scripts/text_layout.sh
+      - scripts/text_layout/**
+      - .github/workflows/idle-layout.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: idle-layout-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: idle layout is current
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      # A cache of its own: no other job builds the release profile.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: idle-layout
+      - run: sudo apt-get update && sudo apt-get install -y tmux valgrind
+      # The build people make, which is what the lists are taken from. The
+      # release profile is incremental and the cache action turns that off,
+      # and then up to three hundred of the functions a session runs are
+      # others than the listed ones.
+      - run: env -u CARGO_INCREMENTAL cargo build --release --locked
+      - run: scripts/text_layout.sh check target/release/alter-zero
