@@ -361,7 +361,11 @@ rest, KiB, medians of five):
 | with the lists taken again | 2,128 | 80 | 7,704 |
 
 Read back from disk, where the windows are larger, the tree after it took 11.2 MB
-and takes 8.3.
+and takes 8.3. A `release` build, the one people make from source, fared worse.
+It inlines less, so it has more functions to miss: 34 of them, 32 KB, the event
+loop's own among them. It took 10.7 MB just written and 13.9 MB read back from
+disk, where v0.25.0's takes 8.0 and 8.5, and takes 7.9 and 8.7 with the lists
+taken again.
 
 Nothing said so: the list is valid and the section is in the binary either
 way, and the memory is only seen by someone who measures. So the script now

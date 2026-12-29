@@ -1206,9 +1206,9 @@ sessions: an empty one, one with a provider and a model, with 60 and with 300
 skills, and with MCP servers of 5 to 300 tools, over stdio and over HTTPS.
 Skills were the first suspect, and cost the same in all three. Two things had
 grown. One was code, in the tree after v0.25.0 alone: the idle layout's list
-had gone stale, which cost every session about 1.5 MB
-(`docs/performance/text-layout.md` *What a stale list costs*). The other, in
-both, was the heap of a session with a large MCP server.
+had gone stale, which cost every session about 1.5 MB, and 3 to 5 MB in a
+`release` build (`docs/performance/text-layout.md` *What a stale list costs*).
+The other, in both, was the heap of a session with a large MCP server.
 
 One server of 300 tools over HTTPS, at rest (KiB, medians of 25):
 
