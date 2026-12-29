@@ -9,6 +9,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::context::ContextMessage;
 use crate::context_usage::ToolDefinition;
+use crate::prompt_suggestion::{SuggestionAnswer, SuggestionRequest};
 use crate::recap::{RecapAnswer, RecapRequest};
 use crate::thread_title::{TitleAnswer, TitleRequest};
 
@@ -213,6 +214,22 @@ pub trait ReplySource {
         &self,
         request: RecapRequest,
         tx: UnboundedSender<RecapAnswer>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let _ = (request, tx, cancel);
+        None
+    }
+
+    /// Ask what the user is likely to send next
+    /// (`docs/input/prompt-suggestion.md`) on a thread of its own, between
+    /// turns, and send the one answer on `tx`, as a recap's is: one answer
+    /// whatever came of it, told apart by its round, and `cancel` this
+    /// request's alone. Returns the thread's handle, or `None` from a backend
+    /// that cannot say — the default, whose input box stays empty.
+    fn spawn_prompt_suggestion(
+        &self,
+        request: SuggestionRequest,
+        tx: UnboundedSender<SuggestionAnswer>,
         cancel: CancelToken,
     ) -> Option<JoinHandle<()>> {
         let _ = (request, tx, cancel);

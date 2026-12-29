@@ -66,7 +66,7 @@ come last.
 | Key | What it does |
 | --- | --- |
 | **Enter** | Send. While a turn runs, hand the message to the running turn |
-| **Tab** | While a turn runs, queue the message as the next turn |
+| **Tab** | On an empty composer, take the dim message suggested there ([more](everyday-use.md#take-the-suggested-message)). While a turn runs, queue the message as the next turn |
 | **Shift+Enter**, **Alt+Enter**, **Ctrl+J** | New line |
 | **↑** / **↓** (**Ctrl+P** / **Ctrl+N**) | On an empty composer, earlier and later messages; in a draft of several lines, move between lines; while a list is open under the composer, move through it |
 | **Ctrl+R** | Search earlier messages |

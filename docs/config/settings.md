@@ -25,7 +25,7 @@ change.
     Animate mascot       ✔ on
     Thread title         ✔ on
     Terminal title         thread + project
-    (1/26)
+    (1/27)
 
   ↑/↓ to navigate · ←/→ or Enter/Space to change · Esc to close
 ──────────────────────────────────────────────────────────────────────────────────────────
@@ -33,7 +33,7 @@ change.
 
 ## The settings
 
-Twenty-six rows, each one a knob the running session actually reads. Every one
+Twenty-seven rows, each one a knob the running session actually reads. Every one
 is a short list of values, the default in **bold** here — there is no free-text
 field anywhere, so ←/→, Enter and Space mean the same thing on every row and the
 menu never needs an edit mode.
@@ -54,6 +54,7 @@ menu never needs an edit mode.
 | **Checkpoints** | **`off`** / `on` | Per-turn working-directory snapshots (`docs/sessions/checkpoint.md`). **Off until a directory turns it on** (`docs/config/per-directory-state.md`); seeded from `ALTER_ZERO_CHECKPOINTS`; **unavailable** when the store can't run at all (no git, no config home, or a cwd the feature refuses — see *Unavailable settings*). |
 | **Auto compact** | **`on`** / `off` | Whether the loop runs the summarization turn on its own past 90 % of the context window (`docs/context/compact.md`). `/compact` by hand is unaffected. |
 | **Auto recap** | `5m` / `10m` / **`30m`** / `1h` / `never` | How long the user is away, with nothing left for the agent to do, before the conversation is recapped unasked — where the work stands and what is next, in a few sentences (`docs/slash-commands/recap.md`). They are away from the moment the terminal loses the focus, or from their last key where it doesn't say. One small side request on the session's own model at its default thinking level, whose answer only the user reads. `never` leaves it to `/recap`, which works whatever the row says. Seeded from `ALTER_ZERO_AUTO_RECAP_SECS`, in seconds, `0` being `never`. Needs nothing from the host, so it is never unavailable. |
+| **Prompt suggestions** | **`on`** / `off` | Whether the message the user is likely to send next is written into the empty input box after every turn, dim until Tab takes it (`docs/input/prompt-suggestion.md`). Each turn costs one small side request on the session's model (or `ALTER_ZERO_PROMPT_SUGGESTION_MODEL`), which never enters the conversation. `off` sends no request, stops one under way and hides the one there is; on again, it is back if the conversation still stands where it did. Seeded from `ALTER_ZERO_PROMPT_SUGGESTION`. Needs nothing from the host — the offline demo suggests too — so it is never unavailable. |
 | **Project docs** | **`on`** / `off` | Whether the project's `AGENTS.md` files are re-read each turn into the context's leading user entry (`docs/context/project-doc.md`). Seeded from `ALTER_ZERO_PROJECT_DOC_MAX_BYTES=0`. |
 | **Hooks** | **`on`** / `off` | Whether the lifecycle hooks the user trusted run — the user's `~/.alter-zero/hooks.json` and a project's — around tool calls, turns, and the session boundaries (`docs/extensions/hooks.md`). **On until a directory turns it off** (`docs/config/per-directory-state.md`); each hook runs once it is trusted in the startup review (`docs/config/config-review.md`); seeded from `ALTER_ZERO_HOOKS`; **unavailable** when no hooks file resolved or it had nothing runnable in it. |
 | **Skills** | **`on`** / `off` | Whether the `skill` tool is offered and the `<system-reminder>` listing rides the context (`docs/extensions/skills.md`). Seeded from `ALTER_ZERO_SKILLS`; **unavailable** when no `SKILL.md` loaded — there is nothing to turn on. |
@@ -249,7 +250,7 @@ then the family's five rows, and the page wraps its description whole:
     Verbose output       ◯ off
     Show images          ✔ on
     Image width            120
-    (1/26)
+    (1/27)
 
   Hide thinking
    on (default)   off
@@ -396,7 +397,9 @@ and returns an [`Action`] for the loop, which is where every knob is actually
   - **Auto recap** needs nothing either: the loop bottom reads the row
     through `App::recap_wait`, so `never` ends a wait under way and drops a
     recap nobody asked for that is being written
-    (`docs/slash-commands/recap.md`).
+    (`docs/slash-commands/recap.md`). **Prompt suggestions** is read there
+    too, and by the frame that draws the empty box
+    (`docs/input/prompt-suggestion.md`).
   - **Hide thinking** and **Auto compact** need nothing beyond the pure flag:
     `tui::stream` consults `App::settings().show_thinking()` per phase, and
     `App::compaction_window` gates on the flag — the loop bottom configures

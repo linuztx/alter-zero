@@ -866,18 +866,30 @@ pub fn band_rows(app: &App, width: u16) -> u16 {
         + skill_menu_rows(app, width)
 }
 
+/// What the entries that follow the context say now.
+#[derive(Clone, Copy)]
+struct ShortcutState {
+    turn: ShortcutTurn,
+    /// Whether Tab would take the message suggested in the empty box
+    /// (`docs/input/prompt-suggestion.md`).
+    suggested: bool,
+}
+
 /// Both Esc and Ctrl+C interrupt a running goal. On other turns only
 /// Esc interrupts. While idle Esc can also offer to edit a prior message.
 #[derive(Clone, Copy)]
-enum ShortcutState {
+enum ShortcutTurn {
     Idle,
     Backtrack,
     Running,
     Goal,
 }
 
-impl ShortcutState {
-    fn for_turn(turn_active: bool, can_backtrack: bool) -> Self {
+impl ShortcutTurn {
+    /// Every state, for the widest text an entry can show.
+    const ALL: [Self; 4] = [Self::Idle, Self::Backtrack, Self::Running, Self::Goal];
+
+    fn new(turn_active: bool, can_backtrack: bool) -> Self {
         if turn_active {
             Self::Running
         } else if can_backtrack {
@@ -912,10 +924,11 @@ fn shortcut_text(
     state: ShortcutState,
     terse: bool,
 ) -> (&'static str, &'static str) {
-    let (key, label) = match (entry.0, state) {
-        ("esc", ShortcutState::Running | ShortcutState::Goal) => SHORTCUTS_INTERRUPT,
-        ("esc", ShortcutState::Backtrack) => SHORTCUTS_BACKTRACK,
-        ("ctrl+c", ShortcutState::Goal) => (entry.0, SHORTCUTS_INTERRUPT.1),
+    let (key, label) = match (entry.0, state.turn) {
+        ("tab", _) if state.suggested => SHORTCUTS_SUGGESTION,
+        ("esc", ShortcutTurn::Running | ShortcutTurn::Goal) => SHORTCUTS_INTERRUPT,
+        ("esc", ShortcutTurn::Backtrack) => SHORTCUTS_BACKTRACK,
+        ("ctrl+c", ShortcutTurn::Goal) => (entry.0, SHORTCUTS_INTERRUPT.1),
         _ => entry,
     };
     (key, if terse { terse_label(label) } else { label })
@@ -925,19 +938,15 @@ fn shortcut_text(
 /// context state — what a column holding it is sized by, so a context swap
 /// under an open band never slides the columns after it.
 fn shortcut_widest(entry: (&'static str, &'static str), terse: bool) -> usize {
-    [
-        ShortcutState::Idle,
-        ShortcutState::Running,
-        ShortcutState::Goal,
-        ShortcutState::Backtrack,
-    ]
-    .into_iter()
-    .map(|state| {
-        let (key, label) = shortcut_text(entry, state, terse);
-        cols(key) + cols(label)
-    })
-    .max()
-    .unwrap_or(0)
+    ShortcutTurn::ALL
+        .into_iter()
+        .flat_map(|turn| [false, true].map(|suggested| ShortcutState { turn, suggested }))
+        .map(|state| {
+            let (key, label) = shortcut_text(entry, state, terse);
+            cols(key) + cols(label)
+        })
+        .max()
+        .unwrap_or(0)
 }
 
 /// How the `?` band lays its entries out at one terminal width
@@ -1103,22 +1112,26 @@ pub fn shortcuts_lines(
     width: u16,
     height: u16,
 ) -> Vec<Line<'static>> {
-    shortcut_grid_lines(
-        ShortcutState::for_turn(turn_active, can_backtrack),
-        width,
-        height,
-    )
+    let state = ShortcutState {
+        turn: ShortcutTurn::new(turn_active, can_backtrack),
+        suggested: false,
+    };
+    shortcut_grid_lines(state, width, height)
 }
 
 pub(super) fn shortcuts_for_app(app: &App, width: u16, height: u16) -> Vec<Line<'static>> {
-    let state = if app.running_goal() {
-        ShortcutState::Goal
+    let turn = if app.running_goal() {
+        ShortcutTurn::Goal
     } else {
         // A recap takes Esc as a turn does (docs/slash-commands/recap.md).
-        ShortcutState::for_turn(
+        ShortcutTurn::new(
             app.turn_active() || app.recapping(),
             app.has_backtrack_target(),
         )
+    };
+    let state = ShortcutState {
+        turn,
+        suggested: app.prompt_suggestion().is_some(),
     };
     shortcut_grid_lines(state, width, height)
 }

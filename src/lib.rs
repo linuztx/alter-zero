@@ -88,6 +88,9 @@
 //!   root→cwd under a 32 KiB cap and rendered, one `Contents of {path}`
 //!   block per file, as the `<system-reminder>`'s instructions section (see
 //!   `docs/context/project-doc.md`).
+//! - [`prompt_suggestion`] — the message the user is likely to send next:
+//!   what one request carries and asks, and how an answer is read (pure; see
+//!   `docs/input/prompt-suggestion.md`).
 //! - [`pty`]         — the model's interactive shells: the `input` key
 //!   notation, the transcript and screen views of a pseudo-terminal's output,
 //!   and when a waiting call returns (pure; the processes live in
@@ -210,6 +213,7 @@ pub mod paste;
 pub mod permission;
 pub mod plugins;
 pub mod project_doc;
+pub mod prompt_suggestion;
 pub mod pty;
 pub mod read_only;
 pub mod recap;

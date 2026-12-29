@@ -27,6 +27,24 @@ whole paste.
 searches them as you type. The history is shared by all your sessions and
 folders.
 
+## Take the suggested message
+
+When a reply is finished, the message you are likely to send next appears dim in
+the empty input box: the answer to the question it ended on, say, or the next
+step of the plan.
+
+- **Tab** takes it. It is yours to edit then, and **Enter** sends it.
+- Type anything else and it is gone. Delete what you typed and it is back.
+
+Nothing is ever sent for you, and when nothing obvious comes next the box stays
+empty.
+
+Each finished turn asks the model you are using for one, with your newest
+messages and its replies, about 12 KiB at most. GitHub Copilot doesn't count it
+as a message of yours. Turn it off with **Prompt suggestions** in `/settings`, or
+name a cheaper model from the same provider with
+`ALTER_ZERO_PROMPT_SUGGESTION_MODEL`.
+
 ## Set a goal
 
 Describe the task and how the agent can verify that it has finished.

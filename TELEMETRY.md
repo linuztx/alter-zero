@@ -263,8 +263,9 @@ commands. Point your build at it with that variable, or change
 
 ## The update check
 
-Two other requests leave your machine on their own: this one, and
-[the automatic recap](#the-automatic-recap) below. **Once a day**, after the
+Three other requests leave your machine on their own: this one, and
+[the automatic recap](#the-automatic-recap) and
+[the prompt suggestion](#the-prompt-suggestion) below. **Once a day**, after the
 first frame, the app asks whether a newer release is out, so it can say so
 under the banner and point you at `alter-zero update` (or, for an npm
 install, at `npm install -g @linuztx/alter-zero@latest`). It is a separate
@@ -328,6 +329,21 @@ for that directory; `ALTER_ZERO_AUTO_RECAP_SECS=0` does for one run. The
 offline demo sends nothing.
 [`docs/slash-commands/recap.md`](docs/slash-commands/recap.md) says exactly
 what the request carries.
+
+## The prompt suggestion
+
+This one goes to the model provider you are using too, never to this project.
+When a turn finishes, the app asks the model for the message you are likely to
+send next and shows it dim in the empty input box. It sends the conversation's
+newest messages and replies, the goal if it has one, the error a turn failed
+with, and the title when older messages are left out: 12 KiB at most, and no
+tool output. What the automatic recap leaves out of your provider's settings is
+left out here as well.
+
+**Prompt suggestions** in `/settings` turns it off for that directory, and
+`ALTER_ZERO_PROMPT_SUGGESTION=0` for one run. `-p` runs and the offline demo send
+nothing. [`docs/input/prompt-suggestion.md`](docs/input/prompt-suggestion.md)
+says exactly what the request carries.
 
 ## The auto mode reviewer
 

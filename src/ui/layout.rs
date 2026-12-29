@@ -314,7 +314,7 @@ pub(super) fn status_hang_rows(app: &App, width: u16) -> u16 {
 /// Columns the input field's text occupies: the box spans the full width (no side
 /// borders) minus the prompt/indent that prefixes every text row, minus what
 /// is kept for the caret ([`text_field_width`]).
-fn field_width(width: u16) -> u16 {
+pub(super) fn field_width(width: u16) -> u16 {
     text_field_width(width.saturating_sub(BULLET_WIDTH))
 }
 

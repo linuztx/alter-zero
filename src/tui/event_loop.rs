@@ -1,14 +1,15 @@
 //! The async event loop: a `select!` over every source that can wake the app.
 //!
-//! Twenty-two sources fan onto one thread — terminal input, coalesced draw
+//! Twenty-three sources fan onto one thread — terminal input, coalesced draw
 //! ticks, the streamed reply, `@` file-search results, finished Ctrl+V
 //! clipboard reads, the git review's workers, the `/login` sign-in worker,
 //! `/usage` reads, the `/plugins` page's jobs, `/model` list fetches, the
 //! startup capability probe, background-shell events, subagent events, MCP
 //! server events, an MCP prompt's text, the background summary's worker, the
-//! conversation's title, its recap, the telemetry ping's report, the update
-//! check's, the rows the transcript worker has rendered, and the `/worktree`
-//! page's git runs — and one timer, for a recap nobody asked for.
+//! conversation's title, its recap, the next message's suggestion, the
+//! telemetry ping's report, the update check's, the rows the transcript worker
+//! has rendered, and the `/worktree` page's git runs — and one timer, for a
+//! recap nobody asked for.
 //!
 //! **Input and a due frame come first, in that order** (`biased`), and every
 //! other source is chosen fairly among the rest ([`next_wake`]'s own
@@ -58,6 +59,7 @@ use tokio_stream::StreamExt;
 use alter_zero::agents::AgentEvent;
 use alter_zero::background::BgEvent;
 use alter_zero::llm::mcp::McpEvent;
+use alter_zero::prompt_suggestion::SuggestionAnswer;
 use alter_zero::recap::RecapAnswer;
 use alter_zero::stream::StreamEvent;
 use alter_zero::telemetry::Delivery;
@@ -191,6 +193,7 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
                 compaction: &mut session.compaction_rx,
                 title: &mut session.title_rx,
                 recap: session.recap_job.as_mut().map(|job| &mut job.answer),
+                suggestion: session.suggestion_job.as_mut().map(|job| &mut job.answer),
                 folder: session.folder_read.as_mut().map(|read| &mut read.answer),
                 directory: session
                     .cd_check
@@ -269,6 +272,9 @@ enum Wake {
     /// The recap being written is, or failed
     /// (`docs/slash-commands/recap.md`).
     Recap(RecapAnswer),
+    /// The next message's suggestion is written, or there is none
+    /// (`docs/input/prompt-suggestion.md`).
+    Suggestion(SuggestionAnswer),
     /// The directories in the folder a `/cd` being typed has reached
     /// (`docs/sessions/cd.md`).
     Folder(Directories),
@@ -313,6 +319,8 @@ struct Sources<'a> {
     title: &'a mut UnboundedReceiver<TitleAnswer>,
     /// The channel of the recap being written, which goes with it.
     recap: Option<&'a mut UnboundedReceiver<RecapAnswer>>,
+    /// The channel of the suggestion being written, which goes with it.
+    suggestion: Option<&'a mut UnboundedReceiver<SuggestionAnswer>>,
     /// The channel of the folder being read, which goes with it.
     folder: Option<&'a mut UnboundedReceiver<Directories>>,
     /// The channel of the directory being looked at, which goes with it.
@@ -350,6 +358,7 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
         Some(done) = sources.compaction.recv() => Wake::Compaction(done),
         Some(answer) = sources.title.recv() => Wake::Title(answer),
         Some(answer) = next_answer(sources.recap) => Wake::Recap(answer),
+        Some(answer) = next_answer(sources.suggestion) => Wake::Suggestion(answer),
         Some(found) = next_answer(sources.folder) => Wake::Folder(found),
         Some(reached) = next_answer(sources.directory) => Wake::Directory(reached),
         Some(delivered) = sources.telemetry.recv() => Wake::Telemetry(delivered),
@@ -389,6 +398,7 @@ impl Session<'_> {
             Wake::Compaction(done) => self.on_compaction_done(done),
             Wake::Title(answer) => self.on_thread_title(answer),
             Wake::Recap(answer) => self.on_recap(answer),
+            Wake::Suggestion(answer) => self.on_prompt_suggestion(answer),
             Wake::Folder(found) => self.on_cd_directories(found),
             Wake::Directory(reached) => return Ok(self.on_cd_reached(reached)),
             Wake::Telemetry(delivered) => self.on_telemetry_result(&delivered),

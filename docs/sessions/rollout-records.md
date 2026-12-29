@@ -237,10 +237,12 @@ each, so the line lands right after the items recorded before it.
 - **Auto mode's classifier checks.** They are requests on the session's
   provider, but the classifier reports nothing back to the loop, so they are
   in no tally today: not the turn's, not `/context`'s, and not the rollout's.
-- **The requests for a title and for a recap** (`docs/screen/thread-title.md`,
-  `docs/slash-commands/recap.md`). They are asked beside the conversation. A
-  title's is in no tally either; a recap's is in `/context`'s **Since launch**
-  row alone. The recap itself is recorded, as a `recap` line.
+- **The requests for a title, a recap and a prompt suggestion**
+  (`docs/screen/thread-title.md`, `docs/slash-commands/recap.md`,
+  `docs/input/prompt-suggestion.md`). They are asked beside the conversation. A
+  title's is in no tally either; the other two are in `/context`'s **Since
+  launch** row alone. The recap itself is recorded, as a `recap` line; a
+  suggestion is in the file only once the user has sent it, as their message.
 - **A subagent's own tool calls.** The rollout keeps a subagent as its
   `agent_group` entry, never its transcript (`docs/agents/agent-tool.md`), so its
   calls' exit codes and durations are not in the file. Its requests' usage

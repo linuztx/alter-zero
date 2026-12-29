@@ -859,6 +859,7 @@ impl<'t> Session<'t> {
             reaping: Vec::new(),
             title_job: None,
             recap_job: None,
+            suggestion_job: None,
             folder_read: None,
             cd_check: None,
             recap_timer: alter_zero::recap::AwayTimer::default(),
@@ -1430,9 +1431,11 @@ impl<'t> Session<'t> {
         // (docs/context/background-compaction.md).
         self.let_go_of_compaction();
         // …and the thread title's request, likewise (docs/screen/thread-title.md),
-        // and a recap's (docs/slash-commands/recap.md).
+        // a recap's (docs/slash-commands/recap.md) and a prompt suggestion's
+        // (docs/input/prompt-suggestion.md).
         self.stop_title_job();
         self.stop_recap_job();
+        self.stop_suggestion_job();
         // …and a `/plugins` clone or fetch, whose git child is killed
         // (docs/extensions/plugins.md), and a `/worktree` checkout under way,
         // whose half-made worktree goes before the end (below).
@@ -1493,6 +1496,9 @@ impl<'t> Session<'t> {
         // moved on is let go, and the wait for the next follows whether the
         // user is away with work behind them.
         self.sync_recap();
+        // …and the next message's suggestion, for the empty input box of a
+        // turn that is over (docs/input/prompt-suggestion.md).
+        self.sync_prompt_suggestion();
         // A newer release the check found mid-turn is announced here, at the
         // first idle loop bottom, never inside a streaming reply (docs/distribution/update.md).
         self.flush_pending_update_notice();

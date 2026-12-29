@@ -48,6 +48,8 @@ One flag — our footer has exactly two modes (closed/open), so codex's
 - `?` (`Char('?')`, no CTRL/ALT — SHIFT allowed, codex's dual binding) with an
   **empty input** toggles the flag and consumes the key. Works mid-turn too
   (the band is below the box; the streaming strip above is untouched).
+  The `tab` entry reads `to use suggestion` while the empty box shows one
+  (`docs/input/prompt-suggestion.md`), and `to queue next turn` otherwise.
   During a running goal the Ctrl+C hint follows the Esc interrupt hint.
   Both interrupt and pause the goal with an empty composer
   (`docs/slash-commands/goal.md`).

@@ -210,7 +210,7 @@ composer's place.
 
   → Hide thinking        ✔ on              the window: `→` under the `❯`
     Verbose output       ◯ off
-    (1/26)                                 the counter, under the names
+    (1/27)                                 the counter, under the names
 
   Hide thinking                            the highlighted row's detail
    on (default)   off
@@ -378,7 +378,7 @@ it.
   takes it as no. The ↓ manager's pages close on Esc and go back
   on ← (`docs/tools/background.md`).
 - Ctrl+C closes a page rather than quit; the permission prompt takes it as
-  Esc. Two quit: the startup review opened at startup, and the
+  Esc. Two quit: the startup review at startup, and the
   open-elsewhere notice.
 - Ctrl+O and Ctrl+D reach their overlays over a modal, an info page and the
   open-elsewhere notice (`App::on_key_overlay_toggle`), and the return
@@ -388,8 +388,8 @@ it.
 - A paste follows the keys: a page's field takes it, and a page without one
   swallows it in its arm of `App::on_paste`, so it never reaches the
   hidden draft.
-- The page returns an `Action` for the boundary to run; it starts no work
-  itself, and using it mid-turn leaves the turn running.
+- The page returns an `Action` for the boundary to run and starts no work
+  itself; the turn under it runs on.
 
 ## The transcript
 
@@ -450,13 +450,15 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   at once) in one slot sized by `ui::hang_rows`
   (`docs/screen/status-indicator.md`).
 - **A toast** (`App::toast`) is one row straight above the box, dim, or
-  softened red for a failure, cleared by time. It confirms or refuses; it
-  never asks, never enters `history`, and nothing is refused silently
+  softened red for a failure, cleared by time. It confirms or refuses, never
+  asks or enters `history`; nothing is refused silently
   (`docs/screen/toast.md`).
+- **The empty box** shows the suggested next message, dim, on one row: Tab
+  takes it, typing hides it (`docs/input/prompt-suggestion.md`).
 - **A band**: rows on `→ ` or its blank (`MENU_MARKER`, `MENU_INDENT`), the
   whole selected row in the accent, a centred window over a dim `(n/total)`
   (`ui::menu_rows`). `/cd`'s marks none until ↑/↓ pick one
-  (`docs/sessions/cd.md`). The `?` band is a grid of accent keys over dim
+  (`docs/sessions/cd.md`). The `?` band is a grid of accent keys, dim
   labels (`docs/input/shortcuts.md`).
 - **The `/` palette** lists commands, then skills (`[Skill] …`), then MCP
   prompts (`[MCP] …`). Enter fills in a skill's name, or `/cd`, until typed in
@@ -466,17 +468,15 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **Goal controls** share that band. Tab on `/goal` fills `/goal ` and lists
   `clear`, `edit`, `pause`, `resume`. ↑/↓ and Ctrl+P/N wrap,
   Tab completes the first word in place, Esc hides them until the next edit.
-  Enter submits the draft as typed, never a suggestion. `@` and `$` mentions
-  take priority. In a goal turn the `?` grid labels Esc and Ctrl+C
-  `to interrupt`.
-- **Edit goal** uses the multiline composer, its label in the title's place
-  on the top rule and its hint in the model row. Enter saves, Ctrl+J starts
-  a line, Esc or Ctrl+C cancels.
+  Enter submits the draft as typed. `@` and `$` mentions come first. In a
+  goal turn the `?` grid labels Esc and Ctrl+C `to interrupt`.
+- **Edit goal** is the multiline composer, its label in the title's place and
+  its hint in the model row. Enter saves, Ctrl+J starts a line, Esc or Ctrl+C
+  cancels.
 - **The footer** is two rows, each led by its mark in the colour of the name
   it leads. The model row: `◆` and the model in the accent, its thinking and
   speed modes in purple, `· N shells`, and pinned right the context gauge — a
-  bar of `▰` over `▱`, the counts, the whole percent — dim, then amber, then
-  red. The workspace row: `▸` in the link blue and the cwd's name bold in
+  bar of `▰` over `▱`, the counts, the whole percent — dim, amber, then red. The workspace row: `▸` in the link blue and the cwd's name bold in
   it, its folders, ` ⎇ ` and the branch dim (the banner's cwd wears the
   same), and pinned right the permission mode, warming with its autonomy,
   behind `⏵⏵`. A mark and what is pinned are never cut: the gauge sheds
@@ -485,12 +485,11 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   mode; a narrow row sheds its parentheses, then all of it.
 - A clipped command in a collapsed group makes room before its `…` for
   the clock and line count or the result (`docs/tools/tool-groups.md`).
-- A running tool's delayed Ctrl+B hint is dim and shares its last preview
-  row, left out where it would grow the cell or cut its clock
+- A running tool's delayed Ctrl+B hint is dim, on its last preview row, left
+  out where it would grow the cell or cut its clock
   (`docs/tools/background.md`).
-- The region is never blanked to repaint it: commits ride inside the
-  synchronized frame and leave the box unwritten
-  (`docs/architecture/flicker.md`).
+- The region is never blanked to repaint: commits ride inside the
+  synchronized frame, the box unwritten (`docs/architecture/flicker.md`).
 
 ## Copy
 
@@ -534,12 +533,12 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
 ## Motion and frames
 
-- Nothing draws on its own: a state change calls `frame.schedule_frame()`,
+- Nothing draws unasked: a state change calls `frame.schedule_frame()`,
   and what moves by the clock alone (a spinner, a blink, an age, a preview)
   books its next frame through `ui::animation_frame_in()`, so a still screen
   books none (`docs/performance/idle-cpu.md`).
-- Nothing animates under an overlay or in a committed copy, and an unseeded
-  `App` never animates.
+- Nothing animates under an overlay, in a committed copy or on an unseeded
+  `App`.
 - What moves at 32 ms is keyed on content, never rows (`FlowSign::Frozen`),
   and chrome reacts to *that* a key was taken, never to *which*.
 
@@ -587,7 +586,7 @@ and the Ctrl+O transcript (`ui::transcript`).
 
 ## Known drift (do not copy)
 
-Code that breaks a rule above. Fix it when you touch it; never cite it.
+Code that breaks a rule above: fix it when you touch it, never cite it.
 
 - Hints: `/skills` joins terse words with ` · ` and capitalised keys; the
   permission prompt (`ctrl+e` after `Esc` and `Tab`) and the open-elsewhere
@@ -608,7 +607,7 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
   emoji no theme colours.
 - `/resume` gives Ctrl+O (density) and Ctrl+T (a preview) meanings of its own.
 - Six copies of the frame's block-join loop wait for
-  `model_view::framed_page`, four keyed-hint builders for one helper.
+  `model_view::framed_page`, four keyed-hint builders for a helper.
 - Terse hints without `model_view::terse_hint_row` cut on a `…`.
 - `HOOKS_EMPTY` and the pagers' empty lines (`TOOL_VIEW_EMPTY`) end on a period.
 - `/diff` marks its selected file with the quote's `▎` (`DIFF_SELECTED`),

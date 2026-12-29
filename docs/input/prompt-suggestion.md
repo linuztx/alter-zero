@@ -1,0 +1,155 @@
+# The prompt suggestion
+
+Date: 2026-12-29
+
+Once a turn is over, the message its user is likely to send next is written
+into the empty input box, dim. **Tab** takes it, and it is the user's own text
+from then on; typing anything else hides it, and emptying the box brings it
+back.
+
+```
+● Fixed: the cache key left the lockfile out. Shall I add a test for it?
+
+✻ Hatched for 12s · 11:14 PM
+
+────────────────────────────────────────────────── Fix the CI cache ─
+❯ yes, add the test                                    ← dim, not typed
+─────────────────────────────────────────────────────────────────────
+```
+
+It saves typing the obvious: the answer to the question a reply ended on, the
+next step of a plan, "run the tests". Where nothing obvious comes next there is
+none, and the box is as empty as it ever was.
+
+It is written like the thread title (`docs/screen/thread-title.md`) and the
+recap (`docs/slash-commands/recap.md`): one silent request beside the
+conversation, on a thread and a channel of its own. It never enters the history
+or the session file, and the model never reads it unless the user sends it.
+
+## What the box shows
+
+`App::prompt_suggestion` reads it off the box at every look and keeps no "is it
+hidden" of its own, so there is nothing to fall out of step:
+
+| the box | shows |
+| --- | --- |
+| empty, after a turn that finished | the suggestion, in the `dim` role (`prompt_suggestion_color`) |
+| with anything in it, a space included | what was typed, and nothing else |
+| emptied again: Backspace, Ctrl+U, Ctrl+C | the suggestion |
+| Tab on the suggestion | the suggestion as a draft, in the terminal's own ink, the cursor at its end |
+| that draft deleted | the suggestion |
+| a `!` command, a Ctrl+R search, the goal editor, an agent's session view | none: the box is for something else there |
+| while a turn or a `/compact` runs | none |
+
+- **Only Tab takes it.** Enter on an empty box stays the nothing it was: a stray
+  one must not speak for the user. Tab did nothing there before, and the
+  suggestion shows only where that was so: with no draft, no band open and no
+  running turn to queue behind. The `?` band says `tab to use suggestion` while
+  one shows (`docs/input/shortcuts.md`).
+- **A taken suggestion is set as a recalled message is** (`App::recall_input`),
+  so a path in it opens no `@` picker. It is a draft like any other then: edited,
+  sent, or deleted.
+- **It takes one row, and `…` where it is cut.** It lands on its own, under a
+  user who may be about to type, so it moves neither the box nor the caret, which
+  stays where the first character goes. Tab shows the whole of it before it is
+  sent.
+
+## When one is written
+
+At the first loop bottom after a turn of the main agent's ends, once nothing
+runs (`App::prompt_suggestion_request`):
+
+- the turn **finished**. After one the user stopped, or one an error ended, what
+  comes next is theirs to say;
+- **nothing is left to happen**, by the recap's rule (`App::at_rest`): a subagent
+  whose end would start a turn holds it off until then, and a conversation open
+  in another terminal has none;
+- the **Prompt suggestions** row in `/settings` is on, as it is by default;
+- the run has a screen: `-p` asks for none.
+
+One turn is asked about once, whatever comes of it. The answer lands only in the
+round and the history epoch it was asked in, so one that comes late says nothing
+in a conversation that has moved on.
+
+| what happens | the suggestion |
+| --- | --- |
+| a turn starts: a message, a goal's next turn, a finished background job | gone, and a request still out is stopped |
+| Esc takes that message back before anything streamed (`docs/input/interrupt.md`) | back with the conversation it followed; one that was still being written is asked for again |
+| a `!` command | gone: it may have been what was suggested |
+| `/compact` | stays: the conversation stands where it did |
+| `/clear`, `/resume`, a rewind | gone with the conversation it followed |
+| typing | hidden, and a request still out is left to answer: the box may be empty again by then |
+
+A resumed conversation has none until its next turn ends.
+
+## What is asked
+
+One tools-free `[system, user]` request, streamed and drained silently
+(`llm::prompt_suggestion`).
+
+- **The prompt** is `prompts/prompt_suggestion.md`, and short, since it goes out
+  after every turn: write what this user would type, answer the question or the
+  offer the agent ended on or else take the next step, in their language, on one
+  line, under twelve words, and say `null` when nothing obvious comes next.
+- **The conversation** is the recap's excerpt (`recap::Conversation`, *What is
+  asked* in `docs/slash-commands/recap.md`) in a smaller frame: the newest six
+  exchanges and the goal, in **12 KiB at most** with the prompt
+  (`SUGGESTION_PROMPT_MAX_BYTES`), about three thousand tokens. Long messages
+  lose their middle, and tool calls, their output and `!` commands are never in
+  it. It is read off the history on borrowed text, so an old conversation costs
+  what a new one does.
+- **The config** is the recap's too (`llm::recap::conversation_config`): the
+  session's provider and model at the model's own thinking level, off if the
+  session has it off, at the standard speed tier, with no search and nothing kept
+  on the provider's servers.
+- **`ALTER_ZERO_PROMPT_SUGGESTION_MODEL`** names another model of the same
+  provider, as `ALTER_ZERO_THREAD_TITLE_MODEL` does for titles: a small, fast one
+  does well at a dozen words. A session's "thinking off" is not passed on to it,
+  since not every model takes being told.
+- **It is the app's own request**, never billed as a message of the user's on
+  GitHub Copilot (`docs/providers/copilot.md`). `/context` counts it in **Since
+  launch**.
+- It is asked again on the session's **Error retry** budget where that can help.
+  An answer that runs past 32 KiB or two minutes, thinking included, is hung up
+  on. A failure is silent: nobody asked.
+
+## Reading the answer
+
+`{"suggestion": "…"}`, or `null` for none. The last such object in the reply
+counts, past a code fence, a preamble or a thought
+(`prompt_suggestion::parse_suggestion`), as one plain line with no control or
+bidi characters. A reply without one is no suggestion, however much it looks like
+one: a refusal is as short, and must never be put in the user's mouth. Nor is
+
+- a `/` or `!` command, which the box would take as one;
+- anything over 200 characters. A title is cut to its cap, but half a message is
+  not one to send;
+- the user's last message over again, which has just been answered
+  (`SuggestionRequest::read`).
+
+## The offline demo
+
+`DummyAi` suggests the next demo to try, 400 ms after its reply
+(`stream::dummy::suggestion`): the first of four prompts the conversation hasn't
+asked for, so Tab and Enter walk through a table, a diff, a shell batch and some
+markdown, and then it has nothing more to say.
+
+## Where it lives
+
+| part | where |
+| --- | --- |
+| the request, the prompt, the reading of an answer | `src/prompt_suggestion.rs`, `prompts/prompt_suggestion.md` |
+| the model call and its config | `src/llm/prompt_suggestion.rs` |
+| when one is due, whose answer lands, what the box shows, Tab | `src/app/prompt_suggestion.rs` |
+| the request's thread and its channel | `src/tui/prompt_suggestion.rs`, `src/tui/side_job.rs` |
+| the row | `src/ui/live.rs` |
+| the demo's | `src/stream/dummy/suggestion.rs` |
+
+## Tests
+
+The unit tests sit beside each part; `app::tests::prompt_suggestion` has the
+rules above, and `ui::tests::prompt_suggestion` the row, its colour and the
+caret. `scripts/smoke.sh 221` drives the whole of it in a terminal: the dim row,
+typing over it, Tab, and what is sent. Every other phase runs with
+`ALTER_ZERO_PROMPT_SUGGESTION=0`, since a suggestion in the box is not the empty
+prompt they wait for (`docs/testing/smoke.md`).

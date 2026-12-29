@@ -46,6 +46,7 @@ mod model_picker;
 mod open_elsewhere;
 mod permission;
 mod plugins_menu;
+mod prompt_suggestion;
 mod queue;
 mod reasoning;
 mod recap;
