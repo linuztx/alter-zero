@@ -402,9 +402,10 @@ reports how much of the code is resident out there. One missing function is no
 failure, since each costs a window and some run on one timing in ten. More than
 eight windows in a scenario are.
 
-CI runs `check` on `main`, over a `release` build (*idle layout is current*). It
-doesn't on a pull request: one that adds a function to the startup would have
-to take the profile again to pass, and two that did would conflict over the
+CI runs `check` over a `release` build (`.github/workflows/idle-layout.yml`), on
+every push to `main` and on a pull request that changes the lists or what takes
+them. On any other it doesn't: one that adds a function to the startup would
+have to take the profile again to pass, and two that did would conflict over the
 lists.
 
 It has to be the build people make. The `release` profile is incremental, and
