@@ -255,7 +255,11 @@ jobs:
         with:
           shared-key: idle-layout
       - run: sudo apt-get update && sudo apt-get install -y tmux valgrind
-      - run: cargo build --release --locked
+      # The build people make, which is what the lists are taken from. The
+      # release profile is incremental and the cache action turns that off,
+      # and then up to three hundred of the functions a session runs are
+      # others than the listed ones.
+      - run: env -u CARGO_INCREMENTAL cargo build --release --locked
       - run: scripts/text_layout.sh check target/release/alter-zero
 
   smoke-readers-bsd:

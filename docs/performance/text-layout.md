@@ -407,6 +407,15 @@ doesn't on a pull request: one that adds a function to the startup would have
 to take the profile again to pass, and two that did would conflict over the
 lists.
 
+It has to be the build people make. The `release` profile is incremental, and
+the job's cache action sets `CARGO_INCREMENTAL=0`, as CI does for its other jobs.
+rustc then compiles the crate in 16 units instead of 256, so other functions are
+inlined and other ones are left to be called. The job's first run was over such a
+build. It counted 123 functions the list lacks at rest, in 32 windows, and 316
+after two turns, in 66, though the profile had just been taken. Whoever builds
+with the variable set does pay for them: that build takes 10.5 MB at rest and
+21.7 after two turns, where the usual one takes 8.0 and 17.1.
+
 `profile` had a fault of its own, which `check` brought to light. It looked
 the session up by its command line and found the tmux server, which had been
 told the same words, so the dump it asked for never came. What it read was the
