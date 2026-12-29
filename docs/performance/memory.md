@@ -1206,8 +1206,9 @@ sessions: an empty one, one with a provider and a model, with 60 and with 300
 skills, and with MCP servers of 5 to 300 tools, over stdio and over HTTPS.
 Skills were the first suspect, and cost the same in all three. Two things had
 grown. One was code, in the tree after v0.25.0 alone: the idle layout's list
-had gone stale, which cost every session about 1.5 MB. The other, in both, was
-the heap of a session with a large MCP server.
+had gone stale, which cost every session about 1.5 MB
+(`docs/performance/text-layout.md` *What a stale list costs*). The other, in
+both, was the heap of a session with a large MCP server.
 
 One server of 300 tools over HTTPS, at rest (KiB, medians of 25):
 
@@ -1314,7 +1315,8 @@ And a seventh for the code itself: **what runs at startup can stay resident
 with whatever the linker left beside it.** Keep the functions an idle
 session runs listed in both `layout/idle-functions.txt` and
 `layout/idle-functions-legacy.txt` (`docs/performance/text-layout.md`), and
-refresh both profiles when startup changes.
+refresh both profiles when startup changes: `scripts/text_layout.sh check`
+names what they lack.
 
 And an eighth for anything a session reads: **read what you need, a line at a
 time, never the whole file to take a part of it.** A log the model reads

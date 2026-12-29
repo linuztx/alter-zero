@@ -9,10 +9,14 @@
 #       executed, one group a scenario. Build again afterwards and the
 #       linker gathers the new list. --names keeps the raw lists of
 #       executed symbols in DIR.
+#   scripts/text_layout.sh check [--idle SECS] [--first-run | --plugins] BINARY...
+#       What an idle session of each binary runs that the lists don't have,
+#       by name. Fails when there is any: take the profile again.
 #   scripts/text_layout.sh measure [--runs N] [--settle SECS] [--first-run | --plugins |
 #                                  --config-home DIR [--env KEY=VALUE]...] BINARY...
 #       Each binary's resident memory at rest — launched, nothing typed —
-#       freshly written and read back from disk, beside its idle section.
+#       freshly written and read back from disk, beside its idle section,
+#       and how much of its code is resident outside that section.
 #       A configured session unless another scenario is named; --config-home
 #       starts from a copy of DIR instead (--env adds to the environment).
 #   scripts/text_layout.sh section BINARY...
@@ -37,7 +41,8 @@
 # check land there and the launches that are measured find both done for the
 # day — as a session that is not the day's first does.
 #
-# Needs tmux, python3 and binutils (nm, readelf); `profile` needs valgrind.
+# Needs tmux, python3 and binutils (nm, readelf); `profile` and `check` need
+# valgrind.
 
 set -euo pipefail
 
@@ -379,13 +384,15 @@ executed() {
 		"--callgrind-out-file=$WORK/callgrind.out" "$bin"
 	wait_screen "Alter Zero" 300
 	sleep "$idle"
-	pid="$(pgrep -f "callgrind.*$bin" | head -1 || true)"
-	[ -n "$pid" ] || die "the profiled session is gone"
+	# The pane became valgrind, which is where the session runs. A search by
+	# command line finds the tmux server first: it was told the same words.
+	pid="$(tmux -L "$SOCK" list-panes -a -F '#{pane_pid}' | head -1)"
 	callgrind_control -d "$pid" >/dev/null 2>&1 || true
-	sleep 2
+	# The first dump is numbered. What the session runs from here on goes to
+	# another, which nobody reads.
+	[ -s "$WORK/callgrind.out.1" ] || die "callgrind dumped nothing for $bin"
 	stop
-	sleep 1
-	cat "$WORK"/callgrind.out* 2>/dev/null | python3 -I -c '
+	python3 -I -c '
 import re, sys
 names, ids = set(), {}
 for line in sys.stdin:
@@ -397,61 +404,19 @@ for line in sys.stdin:
         names.add(ids.get(number, ""))
 names.discard("")
 print("\n".join(sorted(names)))
-' >"$out"
+' <"$WORK/callgrind.out.1" >"$out"
 	rm -f "$WORK"/callgrind.out*
-	[ -s "$out" ] || die "callgrind recorded nothing for $bin"
 }
 
-cmd_profile() {
-	local idle=150 build=1 keep=""
-	while [ $# -gt 0 ]; do
-		case "$1" in
-		--idle)
-			idle="${2:?--idle takes seconds}"
-			shift 2
-			;;
-		--no-build)
-			build=0
-			shift
-			;;
-		--names)
-			keep="${2:?--names takes a directory}"
-			shift 2
-			;;
-		*) die "profile: unknown argument '$1'" ;;
-		esac
-	done
-	need tmux python3 nm valgrind callgrind_control
-	local target="${CARGO_TARGET_DIR:-$ROOT/target}"
-	local names
-	if [ -n "$keep" ]; then
-		mkdir -p "$keep"
-		names="$(cd "$keep" && pwd)"
-	else
-		names="$(mktemp -d)"
-	fi
-	local profile bin name secs runs=()
-	for profile in release dist; do
-		bin="$target/$profile/alter-zero"
-		if [ "$build" = 1 ]; then
-			printf 'building the %s binary\n' "$profile" >&2
-			(cd "$ROOT" && cargo build --profile "$profile" --bin alter-zero)
-		fi
-		[ -x "$bin" ] || die "$bin is not built (drop --no-build)"
-		bin="$(readlink -f "$bin")"
-		# The configured session is watched the longest: long enough for the
-		# banner mascot's nap, which every scenario would run the same.
-		for name in configured first-run plugins; do
-			secs=30
-			[ "$name" != configured ] || secs="$idle"
-			printf 'profiling the %s binary, %s, idle for %ss\n' "$profile" "$name" "$secs" >&2
-			scenario "$name" "$bin"
-			executed "$bin" "$secs" "$names/$profile-$name.txt"
-			runs+=("$name:$names/$profile-$name.txt:$bin")
-		done
-	done
-	python3 -I - "$LIST" "${runs[@]}" <<'PY'
+# lists write|check RUN... — what the sessions of each RUN executed, against
+# the list for the names its binary has: write that list, or name what it
+# lacks and fail when that is anything. A RUN is SCENARIO:NAMES:BINARY.
+lists() {
+	local mode="$1"
+	shift
+	python3 -I - "$mode" "$LIST" "$@" <<'PY'
 import re
+import shutil
 import subprocess
 import sys
 
@@ -515,53 +480,188 @@ def functions(binary):
     return BODIES[binary]
 
 
-ran_by = {key: set() for key, _ in GROUPS}
-for run in sys.argv[2:]:
+def executed(run):
+    """Its scenario, its binary, and which of the binary's bodies it ran."""
     scenario, names, binary = run.split(":", 2)
-    defined = functions(binary)
     ran = {line.strip() for line in open(names) if line.strip()}
     # LLVM can fold identical functions together. Callgrind sees one name,
     # but the input section may be named after any alias of the same body.
-    own = [body for body, aliases in defined.items() if not aliases.isdisjoint(ran)]
-    usable = {pattern(name) for body in own for name in defined[body]}
-    usable = {p for p in usable if PATTERN.fullmatch(p)}
-    # Estimate from normalized names: legacy patterns include a generic
-    # function's whole family, v0 normally only copies of the same instance.
-    taken = sum(size for (_, size), aliases in defined.items()
-                if any(pattern(name) in usable for name in aliases))
-    print(
-        f"{binary}, {scenario}: ran {len(ran)} functions, {len(own)} its own"
-        f" ({sum(size for _, size in own) // 1024} kB);"
-        f" {len(usable)} patterns, which take {taken // 1024} kB of it",
-        file=sys.stderr,
-    )
-    ran_by[scenario] |= usable
+    own = [body for body, aliases in functions(binary).items() if not aliases.isdisjoint(ran)]
+    if not own:
+        sys.exit(f"{binary}, {scenario}: ran nothing of its own: the profile did not work")
+    return scenario, binary, len(ran), own
 
-listed, groups = set(), []
-for key, title in GROUPS:
-    fresh = sorted(ran_by[key] - listed)
-    listed |= set(fresh)
-    groups.append((title, fresh))
-if len(groups[0][1]) < 500:
-    sys.exit(f"only {len(groups[0][1])} functions found: the profile did not work")
-# Inspect the actual binaries, not this shell's flags (--no-build). Even
-# legacy builds have v0 allocator shims; look at this crate's own names.
-formats = {any(n.startswith("_R") and "10alter_zero" in n
-               for aliases in bodies.values() for n in aliases)
-           for bodies in BODIES.values()}
-if len(formats) != 1:
-    sys.exit("release and dist use different mangling; rebuild both before profiling")
-path = sys.argv[1] if formats.pop() else sys.argv[1].removesuffix(".txt") + "-legacy.txt"
-print(f"writing {path}", file=sys.stderr)
-with open(path, "w") as out:
-    out.write(HEADER)
+
+def list_for(binaries):
+    """The list of the names the binaries were built with."""
+    # Inspect the actual binaries, not this shell's flags (--no-build). Even
+    # legacy builds have v0 allocator shims; look at this crate's own names.
+    formats = {any(n.startswith("_R") and "10alter_zero" in n
+                   for aliases in functions(binary).values() for n in aliases)
+               for binary in binaries}
+    if len(formats) != 1:
+        sys.exit("release and dist use different mangling; rebuild both before profiling")
+    v0 = sys.argv[2]
+    return v0 if formats.pop() else v0.removesuffix(".txt") + "-legacy.txt"
+
+
+def write(runs):
+    ran_by = {key: set() for key, _ in GROUPS}
+    for scenario, binary, ran, own in runs:
+        defined = functions(binary)
+        usable = {pattern(name) for body in own for name in defined[body]}
+        usable = {p for p in usable if PATTERN.fullmatch(p)}
+        # Estimate from normalized names: legacy patterns include a generic
+        # function's whole family, v0 normally only copies of the same instance.
+        taken = sum(size for (_, size), aliases in defined.items()
+                    if any(pattern(name) in usable for name in aliases))
+        print(
+            f"{binary}, {scenario}: ran {ran} functions, {len(own)} its own"
+            f" ({sum(size for _, size in own) // 1024} kB);"
+            f" {len(usable)} patterns, which take {taken // 1024} kB of it",
+            file=sys.stderr,
+        )
+        ran_by[scenario] |= usable
+
+    listed, groups = set(), []
+    for key, title in GROUPS:
+        fresh = sorted(ran_by[key] - listed)
+        listed |= set(fresh)
+        groups.append((title, fresh))
+    if len(groups[0][1]) < 500:
+        sys.exit(f"only {len(groups[0][1])} functions found: the profile did not work")
+    path = list_for({binary for _, binary, _, _ in runs})
+    print(f"writing {path}", file=sys.stderr)
+    with open(path, "w") as out:
+        out.write(HEADER)
+        for title, patterns in groups:
+            out.write(f"[{title}]\n" + "".join(f"{p}\n" for p in patterns))
     for title, patterns in groups:
-        out.write(f"[{title}]\n" + "".join(f"{p}\n" for p in patterns))
-for title, patterns in groups:
-    print(f"[{title}]: {len(patterns)} functions", file=sys.stderr)
+        print(f"[{title}]: {len(patterns)} functions", file=sys.stderr)
+
+
+def readable(names):
+    """The names as their source has them, where a demangler is at hand."""
+    if not shutil.which("c++filt"):
+        return names
+    out = subprocess.run(["c++filt"], input="\n".join(names), capture_output=True, text=True)
+    return out.stdout.splitlines() if out.returncode == 0 else names
+
+
+def check(runs):
+    stale = False
+    for scenario, binary, _, own in runs:
+        path = list_for({binary})
+        listed = {line.strip() for line in open(path)}
+        defined = functions(binary)
+        missing = sorted(
+            (min(defined[body]), body[1])
+            for body in own
+            if not any(pattern(name) in listed for name in defined[body])
+        )
+        size = sum(size for _, size in missing)
+        print(
+            f"{binary}, {scenario}: ran {len(own)} functions of its own,"
+            f" {len(missing)} of them not in {path} ({size} bytes)"
+        )
+        for (_, size), name in zip(missing, readable([name for name, _ in missing])):
+            print(f"  {size:>6}  {name}")
+        stale |= bool(missing)
+    if stale:
+        sys.exit("take the profile again (scripts/text_layout.sh profile) and build with it")
+
+
+{"write": write, "check": check}[sys.argv[1]]([executed(run) for run in sys.argv[3:]])
 PY
+}
+
+cmd_profile() {
+	local idle=150 build=1 keep=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		--idle)
+			idle="${2:?--idle takes seconds}"
+			shift 2
+			;;
+		--no-build)
+			build=0
+			shift
+			;;
+		--names)
+			keep="${2:?--names takes a directory}"
+			shift 2
+			;;
+		*) die "profile: unknown argument '$1'" ;;
+		esac
+	done
+	need tmux python3 nm valgrind callgrind_control
+	local target="${CARGO_TARGET_DIR:-$ROOT/target}"
+	local names
+	if [ -n "$keep" ]; then
+		mkdir -p "$keep"
+		names="$(cd "$keep" && pwd)"
+	else
+		names="$(mktemp -d)"
+	fi
+	local profile bin name secs runs=()
+	for profile in release dist; do
+		bin="$target/$profile/alter-zero"
+		if [ "$build" = 1 ]; then
+			printf 'building the %s binary\n' "$profile" >&2
+			(cd "$ROOT" && cargo build --profile "$profile" --bin alter-zero)
+		fi
+		[ -x "$bin" ] || die "$bin is not built (drop --no-build)"
+		bin="$(readlink -f "$bin")"
+		# The configured session is watched the longest: long enough for the
+		# banner mascot's nap, which every scenario would run the same.
+		for name in configured first-run plugins; do
+			secs=30
+			[ "$name" != configured ] || secs="$idle"
+			printf 'profiling the %s binary, %s, idle for %ss\n' "$profile" "$name" "$secs" >&2
+			scenario "$name" "$bin"
+			executed "$bin" "$secs" "$names/$profile-$name.txt"
+			runs+=("$name:$names/$profile-$name.txt:$bin")
+		done
+	done
+	lists write "${runs[@]}"
 	[ -n "$keep" ] || rm -rf "$names"
 	printf 'build again (cargo build --release) and the binary is linked with the new list\n' >&2
+}
+
+# ---------------------------------------------------------------------------
+# check
+# ---------------------------------------------------------------------------
+
+cmd_check() {
+	local idle=30 name=configured bins=()
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		--idle)
+			idle="${2:?--idle takes seconds}"
+			shift 2
+			;;
+		--first-run | --plugins)
+			name="${1#--}"
+			shift
+			;;
+		-*) die "check: unknown argument '$1'" ;;
+		*)
+			bins+=("$1")
+			shift
+			;;
+		esac
+	done
+	need tmux python3 nm valgrind callgrind_control
+	[ ${#bins[@]} -gt 0 ] || die "check: name a binary"
+	local bin stale=0
+	for bin in "${bins[@]}"; do
+		[ -x "$bin" ] || die "$bin: not an executable"
+		bin="$(readlink -f "$bin")"
+		scenario "$name" "$bin"
+		executed "$bin" "$idle" "$WORK/ran"
+		lists check "$name:$WORK/ran:$bin" || stale=1
+	done
+	return "$stale"
 }
 
 # ---------------------------------------------------------------------------
@@ -611,32 +711,69 @@ text_rss() {
 		END { print total + 0 }' "/proc/$1/smaps"
 }
 
-# idle_once BINARY SETTLE — "VmRSS RssAnon RssFile TEXT" of one launch, kB.
+# The part of that which is not in the idle section, in kB, or `?` where the
+# kernel won't say which pages are there: what it costs that something ran
+# which the list doesn't have.
+stray_rss() {
+	python3 -I - "$1" "$2" "$SECTION" <<'PY' 2>/dev/null || printf '?\n'
+import struct
+import subprocess
+import sys
+
+pid, binary, section = sys.argv[1:]
+PAGE = 4096
+table = subprocess.run(["readelf", "-SW", binary], capture_output=True, text=True, check=True)
+first = last = 0
+for line in table.stdout.splitlines():
+    cells = line.replace("[", " ").replace("]", " ").split()
+    if len(cells) > 5 and cells[1] == section:
+        first = int(cells[4], 16)
+        last = first + int(cells[5], 16)
+stray = 0
+with open(f"/proc/{pid}/pagemap", "rb") as pages:
+    for line in open(f"/proc/{pid}/maps"):
+        span, access, offset, _, _, *path = line.split(None, 5)
+        if "x" not in access or path != [binary + "\n"]:
+            continue
+        start, end = (int(at, 16) for at in span.split("-"))
+        pages.seek(start // PAGE * 8)
+        entries = struct.iter_unpack("<Q", pages.read((end - start) // PAGE * 8))
+        for index, (entry,) in enumerate(entries):
+            at = int(offset, 16) + index * PAGE
+            stray += entry >> 63 and not first <= at < last
+print(stray * PAGE // 1024)
+PY
+}
+
+# idle_once BINARY SETTLE — "VmRSS RssAnon RssFile TEXT STRAY" of one launch, kB.
 idle_once() {
-	local bin="$1" settle="$2" pid
+	local bin="$1" settle="$2" pid row
 	launch "$bin"
 	wait_screen "Alter Zero" 60
 	sleep "$settle"
 	pid="$(app_pid "$bin")" || die "the session is gone"
-	printf '%s %s %s %s\n' "$(status_field "$pid" VmRSS)" "$(status_field "$pid" RssAnon)" \
-		"$(status_field "$pid" RssFile)" "$(text_rss "$pid" "$bin")"
+	row="$(status_field "$pid" VmRSS) $(status_field "$pid" RssAnon) $(status_field "$pid" RssFile)"
+	row+=" $(text_rss "$pid" "$bin") $(stray_rss "$pid" "$bin")"
 	stop
+	printf '%s\n' "$row"
 }
 
 # measure_state LABEL BINARY RUNS SETTLE — the median launch.
 measure_state() {
 	local label="$1" bin="$2" runs="$3" settle="$4"
-	local rss=() anon=() file=() text=() r a f t i
+	local rss=() anon=() file=() text=() stray=() r a f t s i
 	for i in $(seq 1 "$runs"); do
-		read -r r a f t < <(idle_once "$bin" "$settle")
+		read -r r a f t s < <(idle_once "$bin" "$settle")
 		rss+=("$r")
 		anon+=("$a")
 		file+=("$f")
 		text+=("$t")
+		stray+=("$s")
 	done
 	r="$(median "${rss[@]}")"
-	printf '  %-14s %6d kB (%5.2f MB)   anonymous %5d kB   file-backed %6d kB   its code %5d kB\n' \
-		"$label" "$r" "$(echo "$r / 1024" | bc -l)" "$(median "${anon[@]}")" "$(median "${file[@]}")" "$(median "${text[@]}")"
+	printf '  %-14s %6d kB (%5.2f MB)   anonymous %5d kB   file-backed %6d kB   its code %5d kB, %s kB of it outside %s\n' \
+		"$label" "$r" "$(echo "$r / 1024" | bc -l)" "$(median "${anon[@]}")" "$(median "${file[@]}")" \
+		"$(median "${text[@]}")" "$(median "${stray[@]}")" "$SECTION"
 }
 
 cmd_measure() {
@@ -652,12 +789,8 @@ cmd_measure() {
 			settle="${2:?--settle takes seconds}"
 			shift 2
 			;;
-		--first-run)
-			name=first-run
-			shift
-			;;
-		--plugins)
-			name=plugins
+		--first-run | --plugins)
+			name="${1#--}"
 			shift
 			;;
 		--config-home)
@@ -716,6 +849,10 @@ case "${1:-}" in
 profile)
 	shift
 	cmd_profile "$@"
+	;;
+check)
+	shift
+	cmd_check "$@"
 	;;
 measure)
 	shift

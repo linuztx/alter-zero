@@ -185,6 +185,31 @@ fn the_checked_in_list_is_valid_sorted_and_names_no_instance_by_its_hash() {
     }
 }
 
+/// Both lists have a group for every scenario the script profiles, in the
+/// order it lays them out. A list without one still links: the sessions that
+/// group is for go back to megabytes of scattered code, and nothing says so.
+#[test]
+fn each_list_has_the_groups_the_script_writes() {
+    let script = include_str!("../scripts/text_layout.sh");
+    let written: Vec<&str> = script
+        .split_once("GROUPS = [\n")
+        .and_then(|(_, rest)| rest.split_once("\n]"))
+        .expect("the script names its groups")
+        .0
+        .lines()
+        .map(|line| line.split('"').nth(3).expect("a scenario and its title"))
+        .collect();
+    assert!(written.contains(&"a configured session"), "{written:?}");
+    for list in [LIST, LEGACY] {
+        let listed = groups(list).unwrap();
+        let names: Vec<&str> = listed.iter().map(|group| group.name).collect();
+        assert_eq!(names, written);
+        for group in &listed {
+            assert!(!group.patterns.is_empty(), "[{}] is empty", group.name);
+        }
+    }
+}
+
 fn check_profile(list: &str) {
     let listed = groups(list).unwrap();
     // What a configured session runs comes first and is the bulk of it.

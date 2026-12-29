@@ -184,8 +184,8 @@ anything runs.
 **The list is in groups, and a group is one run of code.** A linker places
 the sections one input statement matches together, so each `[group]` of the
 list is a statement of its own, in the list's order: `[a configured
-session]` first — 2,243 patterns in the v0 profile — then `[a first run]`,
-the 40 only the offline demo adds, then `[with plugins]`, the 288 a session
+session]` first — 2,272 patterns in the v0 profile — then `[a first run]`,
+the 36 only the offline demo adds, then `[with plugins]`, the 289 a session
 with a plugin on adds. The aim is for a configured session to touch the
 first group, and one with plugins the first and the last. That is also how a new
 always-on feature should join the list — as a group, profiled in a scenario
@@ -337,6 +337,40 @@ flag applies to dependencies and development builds too, but the linker
 script still runs only for the builds in the table above. This needs no
 change to startup work, provider or plugin discovery, or the mascot.
 
+## What a stale list costs
+
+v0.25.0's list was taken the day before its release. In the tree after it the
+list was taken once more, and then came a few more features that do something
+at startup: `/cd`'s band, the classifier's record of the session, the strip's
+floor, more of MCP. **Sixteen functions, 11 KB of them**, ran in an idle
+session from outside `.text.idle`. Each sat in a 64 or 128 kB window of its
+own, and the windows came to 1.4 MB (`dist` builds, a configured session at
+rest, KiB, medians of five):
+
+| | Its code, resident | of it outside `.text.idle` | RSS |
+|---|---:|---:|---:|
+| v0.24.0 | 2,080 | 164 | 7,596 |
+| v0.25.0 | 2,060 | 120 | 7,532 |
+| the tree after it | 3,620 | 1,556 | 9,176 |
+| with the lists taken again | 2,128 | 80 | 7,704 |
+
+Read back from disk, where the windows are larger, the tree after it took 11.2 MB
+and takes 8.3.
+
+Nothing said so: the list is valid and the section is in the binary either
+way, and the memory is only seen by someone who measures. So the script now
+says which functions a list lacks. `check` runs an idle session of a binary
+under callgrind, a minute's work, and names what it ran that the list doesn't
+have, and `measure` reports how much of the code is resident outside the
+section. `check` is a tool and not a gate: a pull request that adds a function
+to the startup would have to take a quarter-of-an-hour profile to pass, and two
+that did would conflict over the lists.
+
+`profile` had a fault of its own, which `check` brought to light. It looked
+the session up by its command line and found the tmux server, which had been
+told the same words, so the dump it asked for never came. What it read was the
+one callgrind writes as the session ends, with the way out in it.
+
 ## What it leaves
 
 **It is one profile of three states.** A session with MCP servers running,
@@ -352,7 +386,8 @@ not listed sits in the ordinary code and costs what any scattered function
 costs — a 64 kB window — until the list is taken again, so the figure creeps
 back toward the old one a window at a time rather than falling off a cliff.
 Take both lists again after a startup change, at each release and after a
-toolchain bump. Start without `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS` set:
+toolchain bump; `check` says whether it is due. Start without `RUSTFLAGS` or
+`CARGO_ENCODED_RUSTFLAGS` set:
 
 ```bash
 scripts/text_layout.sh profile               # checkout default: v0
@@ -395,6 +430,7 @@ file were looked at:
 
 ```bash
 scripts/text_layout.sh profile [--idle SECS] [--no-build] [--names DIR]
+scripts/text_layout.sh check [--first-run | --plugins] BINARY…   # what ran that the list lacks
 scripts/text_layout.sh measure [--runs N] [--first-run | --plugins] BINARY…
 scripts/text_layout.sh measure --config-home DIR [--env KEY=VALUE]… BINARY…   # your own config home, copied
 scripts/text_layout.sh section BINARY…    # .text.idle beside the rest of the code
@@ -402,6 +438,6 @@ ALTER_ZERO_TEXT_LAYOUT=0 cargo build --release   # the same build without it, to
 ALTER_ZERO_TEXT_LAYOUT=1 cargo test --test text_layout   # the binary check, on a dev build
 ```
 
-`profile` needs valgrind; everything needs tmux, python3 and binutils. A
-`profile` is six sessions under callgrind, about a quarter of an hour once
-the two binaries are built.
+`profile` and `check` need valgrind; everything needs tmux, python3 and
+binutils. A `profile` is six sessions under callgrind, about a quarter of an
+hour once the two binaries are built.
