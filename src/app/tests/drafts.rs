@@ -441,6 +441,36 @@ fn sealing_finishes_every_draft_and_the_next_piece_opens_a_new_round() {
 }
 
 #[test]
+fn the_calls_read_as_being_written_until_they_are_announced() {
+    // Every piece moves the reading, whether or not its call previews.
+    let mut drafts = ToolDrafts::default();
+    assert_eq!(drafts.written(), 0, "nothing yet");
+    let mut last = 0;
+    for piece in [
+        piece(0, "bash", ""),
+        piece(0, "", r#"{"command":"ls"}"#),
+        piece(1, "write", ""),
+    ] {
+        drafts.push(&piece);
+        assert!(drafts.written() > last, "{piece:?}");
+        last = drafts.written();
+    }
+    // The announcement ends it, however it is told, and so does a round that
+    // never announces them; the next round's first piece starts over.
+    let ends: [fn(&mut ToolDrafts); 3] = [
+        ToolDrafts::seal,
+        |drafts| drafts.adopt(["Bash", "Write"]),
+        ToolDrafts::drop_unannounced,
+    ];
+    for end in ends {
+        end(&mut drafts);
+        assert_eq!(drafts.written(), 0);
+        drafts.push(&piece(0, "bash", ""));
+        assert!(drafts.written() > last);
+    }
+}
+
+#[test]
 fn the_announced_batch_adopts_the_previews_one_per_queued_write() {
     let mut drafts = ToolDrafts::default();
     drafts.push(&piece(0, "write", r#"{"file_path":"a.py","content":"A"}"#));

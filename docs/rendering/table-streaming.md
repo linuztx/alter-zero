@@ -469,10 +469,10 @@ the bottom of its own strip.
   `committed + preview` to be the *whole* batch render).
 - `preview_never_shows_a_committed_row_while_streaming` — unchanged property,
   now over every preview row.
-- `a_forming_table_of_labelled_links_never_pads_the_strip` — the blank-rows
+- `a_forming_table_of_labelled_links_never_shrinks_the_strip` — the blank-rows
   bug: a table of `[View](https://…)` cells, streamed a character at a time at
-  100 and 135 columns where the terminal opens hyperlinks, never leaves the
-  strip ending on a padding row.
+  100 and 135 columns where the terminal opens hyperlinks, never gives back a
+  row it had taken, which would stand blank under the grid.
 - The fit: `allocate_column_widths_spends_the_surplus_where_the_content_is`
   (the screenshot's shape → [23, 48], not a levelled [35, 36]),
   `allocate_column_widths_wraps_words_before_shattering_a_token` (the ping

@@ -38,11 +38,7 @@ use super::*;
 /// separately by [`live_height`]/[`live_layout`] since their height depends on
 /// the queue.
 pub(super) const fn strip_rows(has_status: bool, preview_rows: u16, hang_rows: u16) -> u16 {
-    let preview = if preview_rows > 0 {
-        preview_rows + GAP_ROWS
-    } else {
-        0
-    };
+    let preview = slot_rows(preview_rows);
     // The status slot carries the checklist — or the tip — under the
     // spinner; with no status line the same slot holds the **idle** task
     // block alone (its count line + rows), keeping its trailing gap so the
@@ -56,6 +52,33 @@ pub(super) const fn strip_rows(has_status: bool, preview_rows: u16, hang_rows: u
         0
     };
     preview + status
+}
+
+/// The preview slot's height over `preview_rows` rows: theirs and the gap
+/// under them, or nothing at all.
+const fn slot_rows(preview_rows: u16) -> u16 {
+    if preview_rows > 0 {
+        preview_rows + GAP_ROWS
+    } else {
+        0
+    }
+}
+
+/// The preview slot's height for its **content** alone, the gap included. A
+/// reply with nothing left to preview keeps the gap: its last row is in
+/// scrollback with no spacer under it yet, and it is the one blank row
+/// between them and the status line ([`held_gap_rows`]).
+pub(super) fn content_slot_rows(app: &App, width: u16) -> u16 {
+    match content_preview_rows(app, width) {
+        0 if app.preview_text().is_some() => GAP_ROWS,
+        rows => slot_rows(rows),
+    }
+}
+
+/// The rows a live region of `height` has for the preview slot, its gap
+/// included: what everything else it owes leaves over.
+pub(super) fn slot_room(app: &App, width: u16, height: u16) -> u16 {
+    height.saturating_sub(non_preview_rows(app, width))
 }
 
 /// The number of **preview** rows the streaming strip *wants* for `app` at
@@ -73,16 +96,29 @@ pub fn preview_rows(app: &App, width: u16) -> u16 {
 }
 
 /// The rows the preview slot keeps open under its content while a turn runs
-/// ([`StripFloor`]), so a cell that settles shorter than it ran leaves the
-/// composer where it was. They are held for the turn's next cell, so there
-/// are none without a status line — the frame that ends the turn lets go of
-/// them whatever the last one held.
+/// ([`StripFloor`]), its gap left out, so a cell that settles shorter than it
+/// ran leaves the composer where it was. They are held for the turn's next
+/// cell, so there are none without a status line — the frame that ends the
+/// turn lets go of them whatever the last one held.
 pub(super) fn held_preview_rows(app: &App) -> u16 {
+    held_slot_rows(app).saturating_sub(GAP_ROWS)
+}
+
+/// [`held_preview_rows`] with the slot's gap: what the floor counts.
+fn held_slot_rows(app: &App) -> u16 {
     if strip_has_status(app) {
         app.strip_floor()
     } else {
         0
     }
+}
+
+/// The gap of a preview slot held open with **nothing in it**: 1 when the
+/// floor is that one row, else 0. A slot of two rows or more is rows and the
+/// gap under them; one row has no content to hang the gap from, so it rides
+/// in the status slot, over the line ([`hang_rows`]).
+pub(super) fn held_gap_rows(app: &App, width: u16) -> u16 {
+    u16::from(held_slot_rows(app) == GAP_ROWS && content_preview_rows(app, width) == 0)
 }
 
 /// The preview rows the strip's **content** fills (0 during the pre-stream
@@ -103,10 +139,8 @@ pub(super) fn content_preview_rows(app: &App, width: u16) -> u16 {
     }
     // A streaming reply previews the rows scrollback does not hold yet — its
     // last row for ordinary prose, every wrapped row of a withheld source
-    // line, the whole forming table — padded with blank rows to the height
-    // it had a token ago, less what committed since, so a closing ``` or a
-    // re-laid-out table never drops rows and bounces the box
-    // (docs/architecture/slow-stream.md). Only the
+    // line, the whole forming table, and none at all once a closing ``` has
+    // committed its block. Only the
     // boundary's `StreamRender` knows that height, so it injects the count each
     // frame via [`App::set_stream_preview_rows`] (the `set_status_times`
     // pattern; docs/rendering/table-streaming.md) and this reports it verbatim — a floor
@@ -184,10 +218,10 @@ fn non_preview_rows(app: &App, width: u16) -> u16 {
 /// The strip's own rows **besides** the preview slot: the status line and its
 /// hanging rows (the checklist, else the tip) with their trailing gap, the
 /// queued messages, and the toast. [`strip_above_rows`] is this plus the
-/// preview slot; `render_strip_above` subtracts it from the rows
-/// [`view_split`] left the strip.
+/// preview slot, a gap held open alone included; `render_strip_above`
+/// subtracts it from the rows [`view_split`] left the strip.
 pub(super) fn strip_other_rows(app: &App, width: u16) -> u16 {
-    strip_rows(strip_has_status(app), 0, hang_rows(app, width))
+    strip_rows(strip_has_status(app), 0, status_hang_rows(app, width))
         .saturating_add(queued_rows(app, width))
         .saturating_add(toast_rows(app))
 }
@@ -248,22 +282,29 @@ pub fn strip_has_status(app: &App) -> bool {
     app.status().is_some_and(|status| !status.shell)
 }
 
-/// The rows **hanging off the status line**, inside its slot and above its
-/// trailing gap: the lost-connection row while the backend waits for the
+/// The status slot's rows besides the line and its trailing gap: what hangs
+/// off the line — the lost-connection row while the backend waits for the
 /// network (`docs/llm/offline.md`), the task checklist (`docs/tools/task-tools.md`),
-/// and — with neither to show — the spinner tip (`docs/screen/tips.md`). They share
-/// one slot, so they share this one count, and every caller hands it to
+/// and, with neither to show, the spinner tip (`docs/screen/tips.md`) — and, over
+/// it, the gap of a preview slot with nothing in it (`held_gap_rows`). They
+/// share one slot, so they share this one count, and every caller hands it to
 /// `strip_rows` / [`live_height`] / `live_layout` / `input_box` where the
 /// checklist's alone used to go — the sum spelled once, so the rows the
 /// region reserves and the rows `strip_lines` paints cannot disagree.
+#[must_use]
+pub fn hang_rows(app: &App, width: u16) -> u16 {
+    status_hang_rows(app, width).saturating_add(held_gap_rows(app, width))
+}
+
+/// The rows **hanging off the status line** themselves, which is all the
+/// strip has besides its preview slot ([`strip_other_rows`]).
 ///
 /// A plain sum is exact: a tip hides while any task is listed or the
 /// connection is gone (`App::tip`), a wait and a checklist may hang
 /// together (a plan's rows and the network's state are both worth a row),
 /// and at rest — where the checklist becomes the standalone block — there is
 /// no turn to draw a tip or to wait on.
-#[must_use]
-pub fn hang_rows(app: &App, width: u16) -> u16 {
+pub(super) fn status_hang_rows(app: &App, width: u16) -> u16 {
     super::tasks::task_rows(app, width)
         .saturating_add(super::tips::tip_rows(app, width))
         .saturating_add(super::offline::offline_rows(app, width))

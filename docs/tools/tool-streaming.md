@@ -278,9 +278,9 @@ way out. All of its output is there a few milliseconds before the call ends,
 and the tail used to open for that one frame: the cell went from its single
 `⎿ Running…` row to five, and then to the three or four it settles into. In the
 strip above the box that is a jump at the end of every quick call, and since
-the strip keeps the rows a settled cell gives up, a parallel batch was left
-with a hole under it (`docs/architecture/slow-stream.md` *Under a running call
-they don't wait*).
+the strip holds the rows a settled cell gives back, a parallel batch was left
+with a hole under it (`docs/architecture/slow-stream.md` *One blank row is all
+that stays*).
 
 So the tail opens once the output has been coming for `TOOL_TAIL_DELAY`,
 150 ms: a thought's rule, for the same reason (`REASONING_PREVIEW_DELAY`,

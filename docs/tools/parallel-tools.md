@@ -45,7 +45,7 @@ context cells keep the one-row `⎿ Waiting…`, since the prompt shows the file
 call that ran with its tail open settles into fewer rows, and the strip holds
 the difference for the next call to print on, for half a second: under one that
 stays silent they would be a hole in the middle of the screen
-(`docs/architecture/slow-stream.md` *Under a running call they don't wait*).
+(`docs/architecture/slow-stream.md` *One blank row is all that stays*).
 
 This lifts the old limitation (`docs/tools/tools.md`, before this change: *"Parallel
 tool calls … are executed sequentially (the TUI shows one running tool at a

@@ -104,9 +104,10 @@ which reach no buffer until they resolve, flow.
 
 ### Held rows never flow either
 
-While a turn runs the strip keeps blank rows open where a cell has settled, so
-the composer doesn't rise (`docs/architecture/slow-stream.md` *The strip never
-gives the composer's rows back*). They are geometry, not content:
+While a turn runs the strip keeps blank rows open for a moment where a cell
+has settled, so the composer doesn't rise and drop again
+(`docs/architecture/slow-stream.md` *The strip holds the rows a settled cell
+gives back*). They are geometry, not content:
 `strip_content_preview_rows` asks for the cells' own rows
 (`content_preview_rows`) or what the region reserved, whichever is more, and
 never for the rows held beyond that. On a terminal too short for both, the

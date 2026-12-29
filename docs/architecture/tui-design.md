@@ -70,10 +70,10 @@ never repainted; only the live region at the bottom is redrawn.
   `ui::menu_rows`, `live::strip_lines`), counted by the builder that paints
   it, so reserved and painted rows agree; the box keeps `LIVE_MIN_HEIGHT` and
   the preview gives way first (`docs/architecture/strip-flow.md`).
-- While a turn runs the strip keeps the rows it has taken (`ui::strip_floor`),
-  so the box goes down, never up: what leaves it leaves blanks. Under a
-  running call they close in half a second, and one blank row parts a batch
-  from the status line (`docs/architecture/slow-stream.md`).
+- One blank row parts what is live from the status line. A cell that settles
+  shorter leaves its rows blank for the next, so the box doesn't bob; unused,
+  they close in half a second, or 1.5 s while the model is writing
+  (`ui::strip_floor`, `docs/architecture/slow-stream.md`).
 
 ## Tokens
 

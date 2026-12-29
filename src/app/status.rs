@@ -559,7 +559,8 @@ impl App {
     }
     /// The boundary-injected streaming-preview row count (see
     /// [`set_stream_preview_rows`]). A turn starts it at 1, the single-row
-    /// preview; a draw that finds no room for the slot injects 0.
+    /// preview; a draw injects 0 when the slot has no room, or when every row
+    /// of the reply is in scrollback.
     ///
     /// [`set_stream_preview_rows`]: App::set_stream_preview_rows
     #[must_use]
@@ -568,9 +569,9 @@ impl App {
     }
 
     /// Record how many rows the strip's preview slot must keep open for the
-    /// frame about to be drawn (`ui::StripFloor::settle`): the rows a cell
-    /// that just settled gave back, held blank so the composer does not rise
-    /// (`docs/architecture/slow-stream.md`).
+    /// frame about to be drawn, its gap included (`ui::StripFloor::settle`):
+    /// the rows a cell that just settled gave back, held blank so the
+    /// composer does not rise (`docs/architecture/slow-stream.md`).
     pub fn set_strip_floor(&mut self, rows: u16) {
         self.strip_floor = rows;
     }

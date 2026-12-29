@@ -204,12 +204,12 @@ impl Session<'_> {
     /// The strip's streaming preview: **the rows scrollback does not hold
     /// yet** — the uncommitted tail of the render, which is the reply's last
     /// row for settled prose, every wrapped row of a withheld source line, the
-    /// whole forming table — never fewer rows than a token ago less what
-    /// committed since, padded with blanks so the box holds still,
-    /// `docs/architecture/slow-stream.md` (capped to `ui::stream_preview_max_rows` so a tall tail
-    /// tail-follows on a small screen) — computed cheaply by
-    /// `ui::StreamRender::preview`; `None` when idle or while a tool runs (the
-    /// tool's own header previews instead).
+    /// whole forming table, and nothing at all once every row that says
+    /// something is committed (`docs/architecture/slow-stream.md`) — capped to
+    /// `ui::stream_preview_max_rows` so a tall tail tail-follows on a small
+    /// screen, and computed cheaply by `ui::StreamRender::preview`; `None`
+    /// when idle or while a tool runs (the tool's own header previews
+    /// instead).
     /// Called before every conversation-view draw so the status animation never
     /// pays to re-render the whole reply, and **injects the row count into
     /// `App`** (`App::set_stream_preview_rows`) so `ui::preview_rows` — and with
@@ -265,8 +265,9 @@ impl Session<'_> {
             // `docs/rendering/table-streaming.md`.
             let preview = self.stream_preview_lines();
             // What settled since the last frame may have shrunk the strip by
-            // more than it commits: the rows between are held, so the
-            // composer stays where it is (docs/architecture/slow-stream.md).
+            // more than it commits: the rows between are held for a moment,
+            // so the composer stays where it is
+            // (docs/architecture/slow-stream.md).
             let screen = self.term.screen();
             self.strip_floor.settle(
                 &mut self.app,

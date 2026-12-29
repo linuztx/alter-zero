@@ -4299,13 +4299,24 @@ pub(super) fn telemetry_text_color() -> Color {
 /// never butts up against the box's top rule. Present only while streaming.
 pub(super) const GAP_ROWS: u16 = 1;
 
-/// How long the strip keeps rows open under a running call that takes none of
-/// them ([`StripFloor`]). They are there for its output to land on, so this is
-/// long enough for a command that prints as it starts to open its tail
-/// ([`TOOL_TAIL_DELAY`] later); past it the call is a quiet one, and the rows
-/// are only blank lines under its batch (`docs/architecture/slow-stream.md`
-/// *Under a running call they don't wait*).
+/// How long the strip keeps the rows a settled cell gave back while nothing
+/// lands on them ([`StripFloor`]). They are there for the next cell, so this
+/// is long enough for a command that prints as it starts to open its tail
+/// ([`TOOL_TAIL_DELAY`] later), and for a quick model's next step; past it
+/// they are only blank lines over the status line
+/// (`docs/architecture/slow-stream.md` *One blank row is all that stays*).
 pub(super) const STRIP_HOLD: Duration = Duration::from_millis(500);
+
+/// [`STRIP_HOLD`] under the collapsed group's cell, whose row names each call
+/// of a batch for [`GROUP_HINT_HOLD`](crate::app::GROUP_HINT_HOLD): past
+/// that, so stepping through long commands and short ones never bobs the box.
+pub(super) const GROUP_STRIP_HOLD: Duration = Duration::from_millis(750);
+
+/// [`STRIP_HOLD`] while the model is writing what lands on the rows, a line of
+/// its reply or the calls whose cells come next: long enough to fill a row of
+/// a wide terminal, or to write a short call or two, at the pace most models
+/// write. One slower than that isn't waited for.
+pub(super) const WRITING_STRIP_HOLD: Duration = Duration::from_millis(1500);
 
 /// The input box's non-text rows: a top rule and a bottom rule.
 pub(super) const INPUT_CHROME_ROWS: u16 = 2;

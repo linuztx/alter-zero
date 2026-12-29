@@ -219,52 +219,54 @@ Phase 15's liveness self-check moved with it: it used to fail on a recording
 with no clears, as proof the meter had seen the commit path; it now fails on
 one with no synchronized frames, and Phase 121 pins `clears=0` as the design.
 
-## The change: the preview never shrinks between commits
+## The change: a preview that shrinks leaves its rows
 
 The strip is the region's only elastic content, and between two tokens
 nothing about a reply that is still streaming has changed except the
-frontier — so the rows it reserves must never *shrink* unless rows moved
-to scrollback. Stated as an invariant: **the preview never loses more rows
-than that step committed.** All three shapes break it, and no per-shape
-rule covers the third (a table's re-layout is shorter or taller by an
-amount only the layout knows), so `StreamRender` keeps a **floor**: the
-height of the last preview, lowered by every row `commit` moves to
-scrollback, and `preview` pads its rows with blank ones up to it — the
-rows the next content will land on. The closer's case keeps the slot and
-its gap; the opener's case kept the row the `` `` `` prose held a token
-earlier (that prose is no longer drawn, `docs/rendering/markdown.md` *A marker
-still open*); the table's case keeps the wrapped header's rows until its data
-rows fill them. The padding is geometry, not content: the next content
-takes those rows rather than stacking under them, the tail-follow cap
-spends its rows on content first, the bullet-home case is untouched (a
-reply that has committed nothing yet still previews its bullet), and
-`finish` never consults the preview, so the settled reply is
-byte-identical.
+frontier, so the rows it reserves must not go because the next token reads
+the same lines differently. All three shapes do that, and no per-shape rule
+covers the third (a table's re-layout is shorter or taller by an amount only
+the layout knows). So the strip keeps the height it stood at, less every row
+that moved to scrollback, and what the preview no longer fills stays blank
+for the next content to land on. The closer's case keeps the slot's gap; the
+opener's case keeps the row the `` `` `` prose held a token earlier (that
+prose is no longer drawn, `docs/rendering/markdown.md` *A marker still open*);
+the table's case keeps the wrapped header's rows until its data rows fill
+them. Those rows are geometry, not content: the next content takes them
+rather than stacking under them, and a terminal short of room gives them up
+first.
 
-The floor's cost is that a partial state drawn taller than what it becomes
-leaves blank rows until later content fills them, and under a forming table
-nothing fills them before the block closes, since a table commits nothing
-until then. A link's target streaming in a table cell was the worst such
-state: the raw `[See FAQs](https://…` widened its column until the `)`
-landed and the grid shrank back to its labels, leaving eleven blank rows
-under a six-row grid at 135 columns. So the strip previews a link still
-forming as its label (one with no label, as its address so far), whose
-finished form is never narrower (`docs/rendering/links.md` *A link still
-forming*).
+`StreamRender` kept that floor at first, padding its own preview up to it. It
+is the strip's now (`ui::StripFloor`, the next section): one floor for a
+reply, a thought and a call alike. `StreamRender::preview` answers with what
+the reply has to show and nothing else. It ends on a row that says something,
+and is empty when no such row is left outside scrollback: after a closing
+fence, an opening one, a finished line of code, the blank lines inside a
+block. The renderer could not tell a pause between two tokens from a model
+gone quiet, so its padding stood under every code block for as long as the
+model took to go on: two blank rows, and one more for each blank line the text
+had stopped on.
 
-The rule lives in the renderer rather than the strip because only the
-renderer knows what it answered a token ago and what committed since:
-from a bare `Vec<Line>` the strip cannot tell "one withheld row and a
-pending fence" from "one withheld row". The one-frontier contract
-(`committed ++ preview == assistant_lines(prefix)`) gains its single
-tolerance for it: the batch render trims a reply's trailing blank rows, so
-the screen may hold **trailing blank rows** the batch render does not
-(`matches_up_to_padding`) — that shape and nothing else; every content row
-still has to match, and a blank tail row inside an open fence is content
-on both sides. And the differential harness now carries the invariant
-itself: `assert_stream_matches_batch` fails any step whose preview shrinks
-by more than that step committed, over the whole hostile-soup fuzz corpus
-at every width — which is how the table's shape was found at all.
+A partial state drawn taller than what it becomes still leaves rows behind
+it, and under a forming table nothing takes them before the block closes,
+since a table commits nothing until then. A link's target streaming in a
+table cell was the worst such state: the raw `[See FAQs](https://…` widened
+its column until the `)` landed and the grid shrank back to its labels,
+leaving eleven blank rows under a six-row grid at 135 columns. So the strip
+previews a link still forming as its label (one with no label, as its address
+so far), whose finished form is never narrower (`docs/rendering/links.md` *A
+link still forming*).
+
+The one-frontier contract (`committed ++ preview == assistant_lines(prefix)`)
+has a single tolerance: a fence still open keeps its blank lines as content,
+and the strip draws none of them before a line follows, so the screen may
+lack the **blank rows the batch render ends on**
+(`matches_up_to_trailing_blanks`). Every other row still has to match, and the
+screen never holds one the batch render doesn't. `assert_stream_matches_batch`
+fails any step whose preview ends on a blank row, over the whole hostile-soup
+fuzz corpus at every width, and
+`no_reply_lifts_the_composer_between_two_tokens` drives the three shapes
+through the strip a character at a time.
 
 The smoke phase's own hop watch confirms a lower footer against a second
 capture a beat later, since `tmux capture-pane` can read a frame
@@ -272,7 +274,7 @@ half-parsed — the screen scrolled, the region not yet repainted, the old
 footer a row up — and a real hop lasts a token where a torn frame lasts
 microseconds.
 
-## The strip never gives the composer's rows back
+## The strip holds the rows a settled cell gives back
 
 The rule above holds inside one streamed reply. A turn is more than one: a
 thought, a sentence, a round of calls, another sentence. What is live in the
@@ -288,30 +290,27 @@ its steps, with the thinking shown:
 | the thought settles | 3 rows up | 25 ms |
 | the reply's first words | 3 rows down | until the next thought |
 
-Once a step, at whatever pace the model works. On a fast one it is a frame or
-two, which is a flicker of the whole box, its rules and the footer; on a slow
-one the box sits up there until the model has something to say. A lost
-connection's row, a queued call resolving into fewer rows than it waited in
-and a group's cell losing its hint did it too.
+Once a step, and on a quick model that is a flicker of the whole box, its
+rules and the footer. A lost connection's row, a queued call resolving into
+fewer rows than it waited in and a group's cell losing its hint did it too.
 
-So the invariant covers the turn: **while a turn runs, the composer never
-rises**, except to close rows that a running call has left empty (*Under a
-running call they don't wait*, below). `ui::StripFloor` keeps how tall the
-strip stood on the last painted frame. Each frame, once the reply's preview
-has said its height and before anything is sized, the boundary calls `settle`
-with the rows waiting to commit: the strip must stay as tall as it was less
-what moves to scrollback, and the difference becomes `App::strip_floor`, the
-fewest rows `ui::preview_rows` may reserve. `ui::live::preview_lines` draws the
-rows it has and blank ones under them.
+So the rows are held for whatever comes next, and between quick steps **the
+composer never rises**. `ui::StripFloor` keeps how tall the strip stood on the
+last painted frame. Each frame, once the reply's preview has said its height
+and before anything is sized, the boundary calls `settle` with the rows
+waiting to commit: the strip must stay as tall as it was less what moves to
+scrollback, and the difference becomes `App::strip_floor`, the fewest rows the
+preview slot may take, its gap included.
 
 - **They are held above the status line**, in the preview slot, so the status
   line stands still with the box, and what comes next lands on them rather
-  than stacking under them. At most they are the last cell's rows, for as long
-  as the model takes to start the next one, or for half a second when the next
-  one is up already.
-- **One row to hold costs two.** The slot comes with its gap, so a strip one
-  row short opens the slot and steps down by one. Down is what a growing
-  region does anyway; the box never steps up.
+  than stacking under them.
+- **The slot can be one row, its gap, with nothing in it.** A reply whose
+  every row is in scrollback has no spacer under it yet, so the gap stays; and
+  where a settled cell gave back a single row, that row is all there is to
+  hold. It rides over the status line then (`ui::layout::held_gap_rows`,
+  counted by `ui::hang_rows`). The slot used to cost two rows wherever it
+  opened, so the box stepped down by one under every command that streamed.
 - **The rows above the box that come and go on their own aren't counted.** A
   toast and a queued message sit straight above the composer, under the
   status line, and leave when their time or their turn comes. Holding rows
@@ -320,26 +319,21 @@ rows it has and blank ones under them.
   last rows, `term::set_view_height`), under a modal, which paints no strip,
   and on every purge rebuild (`StripFloor::restart`), whose box has no last
   place to keep. Between turns it is always 0.
-- **A short terminal comes first.** The held rows are part of what
-  `ui::fitted_preview_rows` clamps, so they are the first to go when the
-  region has no room, and they never flow into scrollback: they are not
-  content (`docs/architecture/strip-flow.md`).
+- **A short terminal comes first.** The held rows are clamped to what the
+  region has left for the slot, so they are the first to go when there is no
+  room, and they never flow into scrollback: they are not content
+  (`docs/architecture/strip-flow.md`).
 
 It is one number about the frame, not about any cell, which is why it is not
 in the cells: each builder knows how tall it is, and none knows what stood in
-the strip before it or what has committed since. `StreamRender` keeps its own
-floor for the same reason one level down, where only it knows what it
-answered a token ago.
+the strip before it or what has committed since.
 
-### Under a running call they don't wait
+### One blank row is all that stays
 
-After a lone call, the cell the rows are kept for is the model's next step,
-which hasn't come yet. In a **parallel batch** it is already up: the calls
-behind the running one have stood there as `⎿ Waiting…` since the round was
-announced (`docs/tools/parallel-tools.md`). Nothing was coming for the rows,
-and they stood as a hole between the batch and the status line until some call
-printed enough to fill it. Reported from five web searches run at once, with
-**Verbose output** on:
+The rows are worth holding while something is about to land on them. They used
+to be held until it did, and a slow step left them standing as a hole over the
+status line, where one blank row belongs. It was reported from five web
+searches run at once, with **Verbose output** on:
 
 ```
 ● Bash(python3 search.py 'linuztx site:x.com')
@@ -353,31 +347,57 @@ printed enough to fill it. Reported from five web searches run at once, with
 ⣀⣀⣀⣀⣀⣛⣀⣀ Harmonizing… (8s · ↑ 8k tokens · esc to interrupt)
 ```
 
-One blank row belongs there, the strip's own gap. Two rules keep it to one:
+A scripted model playing 160 turns against the real binary, sampled some
+eighty times a second, found the same hole behind most ways a turn can slow
+down:
 
-- **A command that prints as it exits has nothing to give back.** Each search
-  printed its hundred lines on the way out, so the tail of its output opened
-  for a single frame (13 ms, recorded) and the settled cell was two rows
-  shorter. The tail waits out such a burst now, and the cell goes from
-  `⎿ Running…` straight to its settled shape (`docs/tools/tool-streaming.md`
-  *The tail waits out a burst*).
-- **What a running call leaves empty is let go after `STRIP_HOLD`**, 500 ms on
-  the frame clock (`App::set_pulse`). A command that did run with its tail
-  open settles one to three rows shorter, and the next call's own output is
-  what those rows are for: a ping, a test run or a build prints within that
-  time and is drawn on them. A call still silent after it may be silent for
-  minutes, so the box steps up once, to its one blank row.
+| while the turn waited on | blank rows | for |
+| --- | --- | --- |
+| the next call of a batch, behind one that streamed | 4 | as long as it ran |
+| the model's next step, after a command that streamed, cleared its screen or failed | 3 to 5 | the whole wait |
+| the arguments of the next call, after that or a shown thought | 4 | until it opened |
+| a request being retried, an agent in the background, a session step | 3 to 4 | the whole wait |
+| the reply, after a code block closed (every view) | 2 to 4 | until the next line |
+| a short command, after a long one in the collapsed group (the default view) | 2 | as long as it ran |
+
+So the rows are let go once they have stood as they are for `STRIP_HOLD`,
+500 ms on the frame clock (`App::set_pulse`), **whatever is or isn't live**.
+The box steps up once, to its one blank row, and stands there.
 
 Not at once: a batch of pings would then lift the box at the end of every call
-and drop it again as the next one prints, the flicker this section is about,
-and a command that redraws its output shorter for a moment would bounce it.
+and drop it again as the next one prints, the flicker this section is about.
+Steps quicker than the hold never move the box at all. Four things keep a slow
+one from moving it twice:
 
-The rule is for a call with a cell of its own (`ui::live::front_call_has_a_cell`):
-any call under **Verbose output** or in an agent's session view, and otherwise
-one that joins no group. The **collapsed group** is one cell for all its
-calls, and the row under its header is as tall as the command it names, so
-letting go there would bob the box as that row steps through the batch. With
-**no call up**, between two steps, the rows wait for the model as before.
+- **The hold counts from the last change.** It starts again whenever a held
+  row is taken or a settling cell adds one. A thought that comes and goes over
+  rows already waiting leaves all of them to the cell after it, and an output
+  redrawn shorter and longer never bobs the box.
+- **What the model is writing holds them longer**, `WRITING_STRIP_HOLD`,
+  1.5 s: a line of the reply, an open thought, or the calls it is about to
+  make (`ui::live::written_so_far`). A reply at forty tokens a second takes
+  700 ms to fill a row of 120 columns, and a model that has just thought a
+  step through takes about as long to write its calls, which show nothing
+  until their round is announced. With one hold for everything the box rose
+  in the middle of either and dropped again. It counts as writing until
+  `STRIP_HOLD` after the last piece, since a round is announced a step ahead
+  of its cells: hooks run and agents are launched in between. An edit of a
+  hundred lines takes far longer, and lifts the box once.
+- **A tail about to open is waited for.** A running command's output is shown
+  once it has been coming for `TOOL_TAIL_DELAY`
+  (`docs/tools/tool-streaming.md` *The tail waits out a burst*). A hold that
+  ran out inside that moment would lift the box just before the tail opened on
+  the rows (`ui::live::tail_is_opening`).
+- **The collapsed group holds them for `GROUP_STRIP_HOLD`**, 750 ms. Its row
+  names each call of a batch for 700 ms (`docs/tools/tool-groups.md` *The hint
+  row*), as tall as the command it names, and a shorter hold would bob the box
+  as it stepped through long commands and short ones.
+
+And a command that prints as it exits has nothing to give back. Each search
+printed its hundred lines on the way out, so the tail of its output opened for
+a single frame (13 ms, recorded) and the settled cell was two rows shorter.
+The tail waits out such a burst, and the cell goes from `⎿ Running…` straight
+to its settled shape.
 
 ## What stays as it was, and why
 
@@ -411,31 +431,35 @@ letting go there would bob the box as that row steps through the batch. With
   the tour is distinct; the registry example selects it and `/init`'s prompt
   never does.
 - `ui::tests::stream_render`:
-  `the_strip_never_shrinks_between_two_tokens_without_a_commit` (two
-  fenced blocks between paragraphs and a two-row table, every prefix,
-  three widths) and `a_fence_line_previews_one_blank_placeholder_row` (the
-  closer's one blank row, the opener keeping the row the strip had, the next
-  line replacing it, the bullet home untouched);
-  `a_forming_table_of_labelled_links_never_pads_the_strip` and
-  `a_labelled_link_still_forming_never_pads_the_strip` (no padding row while
-  a link's target streams, in a table or in prose).
-- `ui::tests::stream_stress`: the two tour tests above, and the no-shrink
-  invariant inside `assert_stream_matches_batch` over the fuzz corpus.
+  `a_line_that_says_nothing_yet_previews_nothing` (a fence line, a finished
+  line of code, the blank lines of a block, the bullet home untouched);
+  `a_forming_table_of_labelled_links_never_shrinks_the_strip` and
+  `a_labelled_link_still_forming_never_shrinks_the_strip` (a link's target
+  streaming, in a table or in prose).
+- `ui::tests::stream_stress`: the two tour tests above, and the preview never
+  ending on a blank row, inside `assert_stream_matches_batch` over the fuzz
+  corpus.
 - `ui::tests::strip_floor`: a turn driven a frame at a time in the boundary's
-  order (an event, the commit, the preview, `settle`, the geometry): each way
-  a cell settles shorter, the row held above a single one, what lets go, and
+  order (an event, the commit, the preview, `settle`, the geometry). With no
+  clock running: each way a cell settles shorter, what lets go,
+  `no_reply_lifts_the_composer_between_two_tokens` and
   `no_turn_ever_lifts_the_composer`, four hundred random turns of thoughts,
   replies, calls and batches.
   `held_rows_never_squeeze_or_flow_a_short_terminal` walks the heights.
-  The batches run on a clock, a frame every 32 ms:
+  On a clock, a frame every 32 ms:
   `a_batch_printing_as_it_exits_keeps_one_blank_row_over_the_status_line` is
-  the report, `a_quiet_call_lets_go_of_the_rows_the_last_one_gave_back` and
-  `a_call_that_prints_as_it_starts_takes_the_held_rows` the two ends of
-  `STRIP_HOLD`, and `held_rows_never_outstay_a_running_call` random commands at
-  random paces, where nothing but letting go lifts the composer.
+  the report; a quiet call, a slow model, a stalled reply and a short command
+  in the group each let go, and each of the four things above has the test
+  that holds the box still.
+  `a_streaming_reply_keeps_one_blank_row_over_the_status_line` pauses after
+  every character of the tour, and `held_rows_never_outstay_their_hold` plays
+  random turns at random paces: always one blank row, more of them only for
+  their hold, and nothing but letting go lifts the composer.
 - `scripts/smoke.sh` Phase 121: the three watches, the settled transcript,
   the narrow session; Phase 15: the synchronized-update rule, its liveness
   check on the frames; Phase 208: the box never rises while a turn runs
   (`docs/architecture/flicker.md` *Testing*); Phase 216: a batch of real
   commands keeps one blank row over the status line, whether a call prints as
-  it exits or hands its rows to one that says nothing.
+  it exits or hands its rows to one that says nothing; Phase 217: so does a
+  model that stops after a command, inside a code block and after one, and a
+  short command behind a long one in the collapsed group.
