@@ -13,7 +13,7 @@ how it rides the request, and how it persists.
 ```
   ❯ ask something…
 ────────────────────────────────────────────────
-  ◆ qwen3-5-35b-a3b medium                         (the footer's model row: {model} {mode})
+  ◆ qwen3-5-35b-a3b medium (venice)        (the footer's model row: {model} {mode} ({provider}))
   ▸ ~/alter-zero ⎇ main
 ```
 

@@ -199,7 +199,7 @@ expect_lacks "$ultra_palette" -E "${PALETTE_ROW}fast" "/ultra matched /fast"
 keys "$S117B" Enter
 ultra_on="$(wait_pane 8 "$S117B" -F "Speed: ultrafast — The fastest available responses.")"
 dump "/ultrafast selected" "$ultra_on"
-expect_has "$ultra_on" -E "$(footer_model_re 'gpt-5\.6-sol ultrafast')" "the footer does not wear the selected tier"
+expect_has "$ultra_on" -E "$(footer_model_re 'gpt-5\.6-sol ultrafast \(chatgpt-codex\)')" "the footer does not wear the selected tier"
 expect_lacks "$ultra_on" -F "❯ /ultra" "/ultrafast was sent as a message instead of run"
 
 # The same command again is the way back to standard.
@@ -209,7 +209,7 @@ keys "$S117B" Enter
 ultra_off="$(wait_pane 8 "$S117B" -F "Speed: standard")"
 dump "/ultrafast again" "$ultra_off"
 expect_lacks "$ultra_off" -F "gpt-5.6-sol ultrafast" "the footer kept the tier after the switch back to standard"
-expect_has "$ultra_off" -E "$(footer_model_re 'gpt-5\.6-sol')" "the footer lost the model name"
+expect_has "$ultra_off" -E "$(footer_model_re 'gpt-5\.6-sol \(chatgpt-codex\)')" "the footer lost the model name"
 
 # Each tier is its own switch: /fast selects fast, and /ultrafast on a fast
 # session switches straight over, with no standard step between.
@@ -218,11 +218,11 @@ sleep 0.3
 keys "$S117B" Enter
 fast_on="$(wait_pane 8 "$S117B" -F "Speed: fast — 1.5x speed, increased usage")"
 dump "/fast selected" "$fast_on"
-expect_has "$fast_on" -E "$(footer_model_re 'gpt-5\.6-sol fast')" "the footer does not wear fast"
+expect_has "$fast_on" -E "$(footer_model_re 'gpt-5\.6-sol fast \(chatgpt-codex\)')" "the footer does not wear fast"
 type_text "$S117B" "/ultra"
 sleep 0.3
 keys "$S117B" Enter
-switched="$(wait_pane 8 "$S117B" -E "$(footer_model_re 'gpt-5\.6-sol ultrafast')")"
+switched="$(wait_pane 8 "$S117B" -E "$(footer_model_re 'gpt-5\.6-sol ultrafast \(chatgpt-codex\)')")"
 dump "/ultrafast over fast" "$switched"
 expect_has "$switched" -F "Speed: ultrafast" "the switch from fast to ultrafast did not toast"
 expect_lacks "$switched" -F "Speed: standard" "the switch between two tiers went through standard"

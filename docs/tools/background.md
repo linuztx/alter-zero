@@ -305,8 +305,8 @@ while every other footer segment keeps its text *and* its own styling:
 ────────────────────────────────────────────────────────────────────
 ❯
 ────────────────────────────────────────────────────────────────────
-  ◆ kimi-k3 medium · 1 shell                  ▰▱▱▱▱▱▱▱ 1.8k/1M (<1%)
-                     ▔▔▔▔▔▔▔ cyan
+  ◆ kimi-k3 medium (openrouter) · 1 shell     ▰▱▱▱▱▱▱▱ 1.8k/1M (<1%)
+                                  ▔▔▔▔▔▔▔ cyan
   ▸ ~/Codes/rust/alter-zero ⎇ main                           ⏵⏵ auto
 ```
 

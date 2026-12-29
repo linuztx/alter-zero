@@ -20,6 +20,30 @@ fn set_session_info_stores_the_display_strings() {
     let session = app.session.as_ref().expect("session info stored");
     assert_eq!(session.model, "dummy_model_name");
     assert_eq!(session.cwd, "~/alter-zero");
+    // The offline demo has no provider behind it.
+    assert_eq!(session.provider, None);
+}
+
+#[test]
+fn the_sessions_provider_is_one_clean_line_and_goes_with_its_model() {
+    // Whose model it is, for the footer (docs/screen/footer.md). It is a key
+    // of the user's file: a control character would be measured as a column
+    // and painted as none, or read by the terminal as an escape.
+    let provider = |app: &App| app.session.as_ref().and_then(|s| s.provider.clone());
+    let mut app = App::new();
+    app.set_model_provider(Some("nowhere".into()));
+    assert!(app.session.is_none(), "no session, nothing to name");
+    app.set_session_info("gpt-6.1-terra", "~/alter-zero");
+    app.set_model_provider(Some("chatgpt_codex".into()));
+    assert_eq!(provider(&app).as_deref(), Some("chatgpt_codex"));
+    app.set_model_provider(Some(" team\tproxy\u{1b}[2J\n".into()));
+    assert_eq!(provider(&app).as_deref(), Some("team proxy [2J"));
+    app.set_model_provider(Some("\u{7}".into()));
+    assert_eq!(provider(&app), None, "a blank name is no name");
+    // Another model is not shown as the last one's provider's.
+    app.set_model_provider(Some("chatgpt_codex".into()));
+    app.set_session_info("kimi-k3", "~/alter-zero");
+    assert_eq!(provider(&app), None);
 }
 
 #[test]

@@ -133,7 +133,7 @@ C_APP="env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 $CFG_ENV_NOHIST ALTER_ZERO_STAR
 # The footer's model row. The page's subtitle names the model at the same
 # inset (`stub-model · ≈…`), which this never matches, so it tells the composer
 # from the page.
-C_FOOTER="$(footer_model_re stub-model)"
+C_FOOTER="$(footer_model_re 'stub-model \(stub\)')"
 
 # c_select SESSION LABEL — press ↓ until LABEL's row is the selected one
 # (its detail heading `LABEL · …` beside the legend), printing the page.

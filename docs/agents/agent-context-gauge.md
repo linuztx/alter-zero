@@ -77,7 +77,8 @@ Three small pieces, each the main session's own rule one level down:
   `App::set_agent_context_window` (`ModelSession::agent_context_window(inherits)`:
   the session's window for an inheriting type, only the
   `ALTER_ZERO_CONTEXT_WINDOW` override for a pinned one). The footer then names
-  the pinned model in place of the session's — without the session's thinking
+  the pinned model in place of the session's — with the session's provider,
+  which serves it too, and without the session's thinking
   mode, which the launch dropped with the model it replaced — while an
   inheriting type keeps the session's pair. A pinned type with no override
   shows no gauge, exactly as the main footer shows none for a model whose

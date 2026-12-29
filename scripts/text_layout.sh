@@ -306,10 +306,11 @@ TOML
 	press Enter
 	# The footer names the model once the session runs on it, at the row's
 	# two-column inset, where no picker row starts: behind the row's `◆`, or
-	# bare in a build from before the mark, then how far it thinks and the gap
-	# before the gauge, the row's end, or the ` · ` of the one-row footer
-	# before that. Any of those builds can then be measured as a baseline.
-	wait_screen "^  (◆ )?layout-model( [a-z]+)?( {2,}| ·|$)" 30
+	# bare in a build from before the mark, then how far it thinks, its
+	# provider in a build that names it, and the gap before the gauge, the
+	# row's end, or the ` · ` of the one-row footer before that. Any of those
+	# builds can then be measured as a baseline.
+	wait_screen "^  (◆ )?layout-model( [a-z]+)?( \\(layout\\))?( {2,}| ·|$)" 30
 	say_hello 1
 	wait_screen "$TURN_OVER" 60
 	type_text "/theme"

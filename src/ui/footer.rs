@@ -326,11 +326,12 @@ pub fn backtrack_hint_line() -> Line<'static> {
 /// (codex's status line with theme colours on), a reasoning-capable model's
 /// thinking mode (Ctrl+T, `docs/llm/reasoning.md`) and a selected speed tier
 /// (`docs/llm/fast-mode.md`) beside it in the status line's thinking colour,
+/// the provider serving it dim in parentheses,
 /// then ` · {n} shell(s)` while background shells run, ` · {n} MCP task(s)`
 /// while a server's tasks do — and the context
 /// gauge pinned at the right edge, over the permission mode. Too narrow, the
-/// gauge sheds its counts, then its bar, and only then is the chain behind
-/// the mark cut with a trailing `…`; the mark never is
+/// provider goes, then the gauge sheds its counts, then its bar, and only then
+/// is the chain behind the mark cut with a trailing `…`; the mark never is
 /// (`docs/screen/footer.md`). Empty when no session info has been injected.
 #[must_use]
 pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
@@ -363,6 +364,7 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
             model
         }
     };
+    let named = chain.len();
     // Running background shells append a `· {n} shell(s)` count — the ↓
     // manager's ambient reminder (docs/tools/background.md) — and the calls
     // MCP servers keep as tasks an `· {n} MCP task(s)` one
@@ -398,6 +400,19 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
     // gauge's form is chosen in, and the names behind it take any cut.
     let mut left = vec![Span::styled(FOOTER_MODEL_MARK, model_style), Span::raw(" ")];
     let mark_cols = spans_cols(&left);
+    // The provider, spelled as `/model`'s tags spell it, behind the model
+    // and its modes and ahead of what runs — a pinned agent model runs on the
+    // session's too. It takes only columns nothing else wants: whole, beside
+    // the whole gauge, or not at all.
+    if let Some(provider) = &session.provider {
+        let provider = ModelPicker::provider_label(provider);
+        let provider = format!("{FOOTER_PROVIDER_OPEN}{provider}{FOOTER_PROVIDER_CLOSE}");
+        let provider = Span::styled(provider, dim);
+        let chain_cols = mark_cols + spans_cols(&chain) + cols(&provider.content);
+        if fits_beside(chain_cols, forms.first(), width) {
+            chain.insert(named, provider);
+        }
+    }
     let (form, budget) = pin(mark_cols + spans_cols(&chain), forms, width);
     left.extend(cut_chain(chain, budget.saturating_sub(mark_cols)));
     seat(left, form, width)
@@ -641,14 +656,25 @@ fn pin<'a>(
     forms: &'a [Vec<Span<'static>>],
     width: u16,
 ) -> (Option<&'a [Span<'static>]>, usize) {
-    let room = usize::from(width).saturating_sub(cols(FOOTER_INDENT));
-    let reserve = |form: &[Span<'static>]| spans_cols(form) + FOOTER_EDGE_GAP;
     let form = forms
         .iter()
-        .find(|form| chain_cols + reserve(form) <= room)
-        .or(forms.last())
-        .map(Vec::as_slice);
-    (form, room.saturating_sub(form.map_or(0, reserve)))
+        .find(|form| fits_beside(chain_cols, Some(form), width))
+        .or(forms.last());
+    let room = usize::from(width).saturating_sub(cols(FOOTER_INDENT));
+    let budget = room.saturating_sub(pinned_cols(form));
+    (form.map(Vec::as_slice), budget)
+}
+
+/// Whether a left chain `chain_cols` wide fits whole between the
+/// `FOOTER_INDENT` and `form` pinned at the right edge — or, with none, the
+/// edge itself.
+fn fits_beside(chain_cols: usize, form: Option<&Vec<Span<'static>>>, width: u16) -> bool {
+    cols(FOOTER_INDENT) + chain_cols + pinned_cols(form) <= usize::from(width)
+}
+
+/// The columns a pinned form takes off its row, the gap before it included.
+fn pinned_cols(form: Option<&Vec<Span<'static>>>) -> usize {
+    form.map_or(0, |form| spans_cols(form) + FOOTER_EDGE_GAP)
 }
 
 /// A footer row: the `FOOTER_INDENT`, the `left` chain, and the pinned

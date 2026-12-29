@@ -49,7 +49,7 @@ never repainted; only the live region at the bottom is redrawn.
 ─────────────────────────────── fix the wrap bug ─  the composer; its top rule
 ❯ type here                                         carries the thread's title
 ──────────────────────────────────────────────────
-  ◆ gpt-5.5 high · 1 shell  ▰▱▱▱▱▱▱▱ 18k/300k (6%)  the footer: what the session
+  ◆ gpt-5.5 high (venice)   ▰▱▱▱▱▱▱▱ 18k/300k (6%)  the footer: what the session
   ▸ ~/src/alter-zero ⎇ main                ⏵⏵ auto  talks to and where; or one band
 ```
 
@@ -475,15 +475,15 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   cancels.
 - **The footer** is two rows, each led by its mark in the colour of the name
   it leads. The model row: `◆` and the model in the accent, its thinking and
-  speed modes in purple, `· N shells`, and pinned right the context gauge — a
-  bar of `▰` over `▱`, the counts, the whole percent — dim, amber, then red.
-  The workspace row: `▸` in the link blue and the cwd's name bold in it, its
-  folders, ` ⎇ ` and the branch dim (the banner's cwd wears the same), and
-  pinned right the permission mode, warming with its autonomy, behind `⏵⏵`. A
-  mark and what is pinned are never cut: the gauge sheds its counts, then its
-  bar, and the path and branch share their row (`docs/screen/footer.md`). A
-  goal's dim status goes before the permission mode; a narrow row sheds its
-  parentheses, then all of it.
+  speed modes in purple, its provider dim in parentheses, `· N shells`, and
+  pinned right the context gauge: a bar of `▰` over `▱`, counts (`4.5k`, whole
+  from `10k`), the percent; dim, amber, then red. The workspace row: `▸` in
+  the link blue and the cwd's name bold in it, its folders, ` ⎇ ` and the
+  branch dim (as in the banner), and pinned right the permission mode, warming
+  with its autonomy, behind `⏵⏵`. A mark is never cut, nor the mode: the
+  provider goes first, then the counts, the bar; the path and branch share a
+  row (`docs/screen/footer.md`). A goal's dim status goes before the
+  mode; a narrow row sheds its parentheses, then all of it.
 - A clipped command in a collapsed group makes room before its `…` for
   the clock and line count or the result (`docs/tools/tool-groups.md`).
 - A running tool's delayed Ctrl+B hint is dim, on its last preview row, left

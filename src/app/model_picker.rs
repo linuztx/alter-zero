@@ -115,8 +115,9 @@ pub struct ProviderLoad {
 }
 
 impl ModelPicker {
-    /// The provider spelling shown in the picker. The configured id stays
-    /// on the entry for selection, active checks and persistence.
+    /// The provider spelling shown in the picker and the footer. The
+    /// configured id stays on the entry, and on the session, for selection,
+    /// active checks and persistence.
     pub(crate) fn provider_label(id: &str) -> String {
         id.replace('_', "-")
     }
