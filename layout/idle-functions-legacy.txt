@@ -179,6 +179,7 @@ _ZN10alter_zero2ui6footer17footer_model_line17h*
 _ZN10alter_zero2ui6footer17with_queued_lines17h*
 _ZN10alter_zero2ui6footer18build_queued_lines17h*
 _ZN10alter_zero2ui6footer21footer_workspace_line17h*
+_ZN10alter_zero2ui6footer3pin17h*
 _ZN10alter_zero2ui6footer4seat17h*
 _ZN10alter_zero2ui6footer9cwd_spans17h*
 _ZN10alter_zero2ui6header12styled_spans17h*
@@ -279,6 +280,7 @@ _ZN10alter_zero3app3App14set_unix_clock17h*
 _ZN10alter_zero3app3App16set_session_info17h*
 _ZN10alter_zero3app3App17set_system_prompt17h*
 _ZN10alter_zero3app3App18history_generation17h*
+_ZN10alter_zero3app3App18set_model_provider17h*
 _ZN10alter_zero3app3App21set_user_instructions17h*
 _ZN10alter_zero3app3App23set_agent_system_prompt17h*
 _ZN10alter_zero3app3App23take_unpersisted_inputs17h*
@@ -1978,6 +1980,7 @@ _ZN3std3sys4sync5mutex5futex5Mutex4wake17h*
 _ZN3std3sys4sync7condvar5futex7Condvar12wait_timeout17h*
 _ZN3std3sys4sync7condvar5futex7Condvar21wait_optional_timeout17h*
 _ZN3std6thread9functions12park_timeout17h*
+_ZN3std6thread9functions4park17h*
 _ZN3url3Url8password17h*
 _ZN3url3Url8username17h*
 _ZN45_$LT$bool$u20$as$u20$webpki..der..FromDer$GT$8from_der17h*
@@ -2887,10 +2890,7 @@ _ZN3std4sync4mpmc4list16Channel$LT$T$GT$4send17h*
 _ZN3std4sync4mpmc5waker9SyncWaker10disconnect17h*
 _ZN3std4sync4mpmc5waker9SyncWaker10unregister17h*
 _ZN3std4sync6poison7condvar7Condvar10notify_all17h*
-_ZN3std4sync6poison7condvar7Condvar10notify_one17h*
 _ZN3std4sync9nonpoison7condvar7Condvar10notify_all17h*
-_ZN3std4sync9nonpoison7condvar7Condvar10notify_one17h*
-_ZN3std6thread9functions4park17h*
 _ZN3std6thread9lifecycle18JoinInner$LT$T$GT$4join17h*
 _ZN3std7process7Command5spawn17h*
 _ZN45_$LT$T$u20$as$u20$alloc..string..ToString$GT$9to_string17h*
@@ -2925,7 +2925,6 @@ _ZN59_$LT$std..process..ChildStderr$u20$as$u20$std..io..Read$GT$4read17h*
 _ZN59_$LT$std..process..ChildStdout$u20$as$u20$std..io..Read$GT$4read17h*
 _ZN5alloc11collections5btree4node29BalancingContext$LT$K$C$V$GT$25merge_tracking_child_edge17h*
 _ZN5alloc3ffi5c_str7CString8from_raw17h*
-_ZN5alloc4task9raw_waker4wake17h*
 _ZN5hyper4body8incoming6Sender10poll_ready17h*
 _ZN5hyper4body8incoming6Sender13try_send_data17h*
 _ZN5hyper4body8incoming8Incoming11new_channel17h*
@@ -3075,7 +3074,6 @@ _ZN10alter_zero3llm3mcp9transport9Transport3ask17h*
 _ZN10alter_zero3llm3mcp9transport9Transport6listen17h*
 _ZN10alter_zero3llm3mcp9transport9Transport6notify17h*
 _ZN10alter_zero3llm7backend10LlmBackend17assemble_tool_set28_$u7b$$u7b$closure$u7d$$u7d$28_$u7b$$u7b$closure$u7d$$u7d$17h*
-_ZN10alter_zero3llm7backend14SubagentConfig12briefing_for28_$u7b$$u7b$closure$u7d$$u7d$28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN10alter_zero3mcp12instructions8one_line17h*
 _ZN10alter_zero3mcp12instructions9contained17h*
 _ZN10alter_zero3mcp3sse9SseParser9push_line17h*
@@ -3156,7 +3154,9 @@ _ZN3std3sys7process4unix6common7Command3cwd17h*
 _ZN3std4path4Path15_with_extension17h*
 _ZN3std4path7PathBuf14_set_extension17h*
 _ZN3std4sync4mpmc4list16Channel$LT$T$GT$8try_recv17h*
+_ZN3std4sync6poison7condvar7Condvar10notify_one17h*
 _ZN3std4sync6poison7condvar7Condvar18wait_timeout_while17h*
+_ZN3std4sync9nonpoison7condvar7Condvar10notify_one17h*
 _ZN3std6thread7builder7Builder15spawn_unchecked17h*
 _ZN3std6thread9functions5spawn17h*
 _ZN3url3Url4path17h*
@@ -3251,7 +3251,6 @@ _ZN59_$LT$std..io..pipe..PipeReader$u20$as$u20$std..io..Read$GT$8read_buf17h*
 _ZN59_$LT$std..process..ChildStderr$u20$as$u20$std..io..Read$GT$8read_buf17h*
 _ZN59_$LT$std..process..ChildStdin$u20$as$u20$std..io..Write$GT$5write17h*
 _ZN59_$LT$std..process..ChildStdout$u20$as$u20$std..io..Read$GT$8read_buf17h*
-_ZN5alloc11collections5btree4node29BalancingContext$LT$K$C$V$GT$16bulk_steal_right17h*
 _ZN5hyper5proto2h14role18set_content_length17h*
 _ZN5serde7private2de14borrow_cow_str17h*
 _ZN5tokio4sync6notify15NotifiedProject13drop_notified17h*
@@ -4314,10 +4313,12 @@ _ZN5alloc3fmt6format17h*
 _ZN5alloc3str21_$LT$impl$u20$str$GT$12to_lowercase17h*
 _ZN5alloc3str21_$LT$impl$u20$str$GT$8replacen17h*
 _ZN5alloc3vec16Vec$LT$T$C$A$GT$16extend_desugared17h*
+_ZN5alloc3vec16Vec$LT$T$C$A$GT$4push17h*
 _ZN5alloc3vec16Vec$LT$T$C$A$GT$8dedup_by17h*
 _ZN5alloc3vec6splice55_$LT$impl$u20$alloc..vec..drain..Drain$LT$T$C$A$GT$$GT$4fill17h*
 _ZN5alloc3vec9from_elem17h*
 _ZN5alloc3vec9into_iter21IntoIter$LT$T$C$A$GT$32forget_allocation_drop_remaining17h*
+_ZN5alloc4task9raw_waker4wake17h*
 _ZN5alloc5boxed4iter117_$LT$impl$u20$core..iter..traits..collect..FromIterator$LT$I$GT$$u20$for$u20$alloc..boxed..Box$LT$$u5b$I$u5d$$GT$$GT$9from_iter17h*
 _ZN5alloc5slice29_$LT$impl$u20$$u5b$T$u5d$$GT$11sort_by_key28_$u7b$$u7b$closure$u7d$$u7d$17h*
 _ZN5alloc5slice29_$LT$impl$u20$$u5b$T$u5d$$GT$6to_vec17h*
