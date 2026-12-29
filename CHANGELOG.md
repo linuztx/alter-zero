@@ -60,6 +60,9 @@ release heading when a version is cut.
 
 ### Changed
 
+- **The footer's context count is in whole thousands from ten
+  thousand up**: `24k/258k` where it said `23.7k/258.4k`.
+
 - **Tips change more often.** The `⎿  Tip: …` row under the status line still
   shows up three seconds into a turn, and now moves on to the next tip every 15
   seconds. It took three minutes, so most turns only ever showed one.

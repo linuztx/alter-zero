@@ -179,8 +179,8 @@ turn overflowed before it got the chance.
   compaction on its own.
 - **The gauge** shows at the right edge of the footer's model row whenever
   the window is known: a bar, then `{used}/{window} ({pct}%)` (e.g.
-  `▰▱▱▱▱▱▱▱ 1.3k/160k (1%)` — both counts humanized by the summary's token
-  formatter, the share a whole percent; `docs/screen/footer.md`).
+  `▰▱▱▱▱▱▱▱ 24k/258k (9%)` — counts in whole thousands from ten thousand,
+  the share a whole percent; `docs/screen/footer.md`).
   Showing the raw size beside the share is the divergence from codex, which
   prints the percentage alone: the absolute number is what tells you how much
   room a big paste or a long tool output just cost. `used` is kept in the

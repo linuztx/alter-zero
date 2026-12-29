@@ -291,7 +291,7 @@ request carries the system prompt, your project instructions, the tools on
 offer, and the conversation so far.
 
 The footer's top row shows how full the window is at its right edge, for
-example `▰▰▱▱▱▱▱▱ 48.2k/200k (24%)`. It turns amber from 75%, and red as
+example `▰▰▱▱▱▱▱▱ 48k/200k (24%)`. It turns amber from 75%, and red as
 automatic compaction approaches.
 
 `/context` breaks the total down: the system prompt, the tools, MCP tools,

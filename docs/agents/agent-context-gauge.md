@@ -94,8 +94,8 @@ Three small pieces, each the main session's own rule one level down:
 - `app`: `context_gauge` follows the viewed agent and comes back to the lead's
   pair on close; a viewed agent with no known window has no gauge;
   `viewed_agent_model` answers only inside a view.
-- `ui`: `footer_model_line` inside an agent session view shows `64.9k/1M (6%)`
-  and never the lead's `23.7k`; a pinned model is named without the session's
+- `ui`: `footer_model_line` inside an agent session view shows `65k/1M (6%)`
+  and never the lead's `24k`; a pinned model is named without the session's
   thinking mode, and an inheriting type keeps `kimi-k3 medium`.
 - `llm::backend`: `agent_model` is the definition's pinned model, `None` for
   the inheriting built-in and for an unknown type.

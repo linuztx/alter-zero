@@ -7,7 +7,7 @@ directly below the input box's bottom rule, giving ambient session context —
 ──────────────────────────────────────── Ping google.com 50 times in background ─
 ❯
 ─────────────────────────────────────────────────────────────────────────────────
-  ◆ gpt-6.1-terra low fast · 1 shell                     ▰▱▱▱▱▱▱▱ 4.75k/475k (1%)
+  ◆ gpt-6.1-terra low fast · 1 shell                      ▰▱▱▱▱▱▱▱ 4.8k/475k (1%)
   ▸ ~/Codes/rust/alter-zero ⎇ feat/two-row-footer                       ⏵⏵ master
 ```
 
@@ -187,8 +187,15 @@ pins `▰▱▱▱▱▱▱▱ 18k/300k (6%)` at its right edge (`docs/context/c
   `ui::meter::filled_cells`, `/usage`'s bar rule: any use at all keeps one
   cell, so a fresh session's few hundred tokens still show, and a share short
   of the whole never fills the bar.
-- **The counts** — `{used}/{window}`, both humanized by the status line's
-  `format_token_count` (`842/160k`, `1.3k/160k`, `23.7k/1M`).
+- **The counts** — `{used}/{window}`, bare under a thousand (`850`), to a
+  tenth under ten thousand (`4.5k`) and in whole thousands from there (`28k`,
+  `258k`): the status line's `format_token_count`, over a count of ten
+  thousand or more rounded first (`gauge_count`). ChatGPT's windows are 95% of
+  a round number, so the row read `23.7k/258.4k`, and a tenth of a thousand
+  says nothing there that the bar and the percent don't; under ten thousand it
+  is how a young conversation is seen to grow. A million keeps its tenth
+  (`1.2M`), which is a hundred thousand tokens. `/context` and `/model` still
+  give the window to the tenth.
 - **The percent** — whole, through `ui::meter::percent_text`, the rule
   `/usage` and `/context`'s cache line read too: `<1%` for a sliver, `>99%`
   short of the whole, never `0%` for something or `100%` for less than all.
@@ -402,7 +409,9 @@ accounts for both rows.
   the workspace row; each row leads with its mark, one column wide, in the
   colour of the name behind it, and a narrow row cuts those names, never the
   mark; the model row names the model in the accent with its thinking mode
-  and speed tier in the thinking colour; the gauge's bar, counts and whole
+  and speed tier in the thinking colour; the gauge's counts bare, in
+  tenths, then in whole thousands from ten thousand, a million's in tenths;
+  the gauge's bar, counts and whole
   percent, its colours resting and warming, its fill apart from its track
   and from every hue in every theme; a narrow model row sheds the counts,
   then the bar, then cuts the model, never wider than the width; the

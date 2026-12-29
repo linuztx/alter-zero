@@ -524,15 +524,27 @@ fn gauge_forms(used: u64, window: u64, threshold: Option<u64>) -> [Vec<Span<'sta
         ));
     }
     let percent = meter::percent_text(percent);
-    let tokens = |count: u64| format_token_count(usize::try_from(count).unwrap_or(usize::MAX));
     let mut full = bar.clone();
     full.push(Span::styled(
-        format!(" {}/{} ({percent})", tokens(used), tokens(window)),
+        format!(" {}/{} ({percent})", gauge_count(used), gauge_count(window)),
         words,
     ));
     let mut compact = bar;
     compact.push(Span::styled(format!(" {percent}"), words));
     [full, compact, vec![Span::styled(percent, words)]]
+}
+
+/// One of the gauge's counts: [`format_token_count`] (`850`, `4.5k`), in
+/// whole thousands from ten thousand (`258k` of a 258,400-token window),
+/// where the bar and the percent beside it carry the grain. A million keeps
+/// its tenth (`1.2M`), since the whole number would misstate a window by up
+/// to half of one. What rounds up to a thousand thousands is `1M`.
+fn gauge_count(tokens: u64) -> String {
+    let shown = match tokens {
+        10_000..1_000_000 => (tokens + 500) / 1_000 * 1_000,
+        _ => tokens,
+    };
+    format_token_count(usize::try_from(shown).unwrap_or(usize::MAX))
 }
 
 /// The workspace row's left chain in `budget` columns: the cwd in its dress

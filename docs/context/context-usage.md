@@ -62,7 +62,8 @@ heavier choice for a page whose whole content fits a quarter of the terminal.
 The title wears the pages' one title dress (`ui::header::page_title_line`).
 The subtitle names the model of the conversation on screen and the window's
 fill: `{model} · ≈{total} of {window} tokens ({pct}%)`, every count through
-`ui::format_token_count` — the footer's and the receipt's humanizer. The `≈`
+`ui::format_token_count` — the receipt's humanizer, to the tenth of a thousand
+the footer's gauge rounds away from ten thousand up. The `≈`
 is deliberate (*Estimated and reported*, below). The share turns amber past
 75% and red past the auto-compact threshold, the one colour on the line, so
 a window about to compact says so before anything is read. The rule is one
