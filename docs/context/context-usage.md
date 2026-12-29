@@ -216,8 +216,8 @@ estimated (`docs/llm/prompt-caching.md` *Real or estimated*):
   (each omitted when zero). A provider that reports no cache accounting
   (Ollama) reads `0%`.
 - **Since launch** — every request this process has made, the subagents'
-  included, and a background compaction's and a recap's
-  (`App::record_side_usage`): their count, input and output totals, and the
+  included, and a background compaction's, a recap's and a prompt
+  suggestion's (`App::record_side_usage`): their count, input and output totals, and the
   share of all input that was a cache read. The requests for a title and Auto
   mode's checks report nothing to count
   (`docs/sessions/rollout-records.md` *What is not recorded*).

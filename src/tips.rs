@@ -72,6 +72,7 @@ pub const TIPS: &[&str] = &[
     "Run /mcp to manage MCP servers, or {bin} mcp add to add one",
     "Run {bin} update to install the latest release",
     "Run /mascot to change the banner mascot",
+    "Press tab on an empty prompt to take the message suggested there",
     "Run /settings to change retries, temperature, tools and more",
 ];
 

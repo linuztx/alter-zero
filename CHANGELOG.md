@@ -14,6 +14,14 @@ release heading when a version is cut.
 
 ### Added
 
+- **Your next message, suggested.** When a reply is finished, the message you
+  are likely to send next appears dim in the empty input box: a yes to what the
+  agent offered, or the next step of the plan. **Tab** takes it, typing hides
+  it, and deleting what you typed brings it back. Nothing is sent until you press
+  **Enter**. Each one is a small extra request to your model;
+  **Prompt suggestions** in `/settings` turns them off.
+  [Take the suggested message](docs/guides/everyday-use.md#take-the-suggested-message)
+
 - **MCP servers can bring skills.** A server's own instructions for working
   with it, such as how to write your release notes, are listed under `/` as
   `/server:skill`, beside your own. The agent can load one too. It asks you
@@ -171,6 +179,10 @@ release heading when a version is cut.
   or on `gravity`, which is still the default.
 
 ### Fixed
+
+- **A conversation's title keeps the quotes in it.** A title that began and
+  ended on a quoted word, such as `` `getUser` or `fetchUser` ``, lost its first
+  and last mark and read ``getUser` or `fetchUser``.
 
 - **A hook's `ask` is heard for every tool.** When a `PreToolUse` hook answered
   `ask` for a tool that never needs your approval, such as `Read` or `BashKill`,

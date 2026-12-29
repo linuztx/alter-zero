@@ -146,6 +146,9 @@ pub enum SettingKey {
     /// How long the user is away before the conversation is recapped on its
     /// own (`docs/slash-commands/recap.md`); `never` leaves it to `/recap`.
     AutoRecap,
+    /// Suggest the next message in the empty input box after a turn, asking
+    /// the model for it (`docs/input/prompt-suggestion.md`).
+    PromptSuggestions,
     /// Re-read the project's `AGENTS.md` each turn (`docs/context/project-doc.md`).
     ProjectDocs,
     /// Run the user's `hooks.json` lifecycle hooks (`docs/extensions/hooks.md`).
@@ -202,6 +205,7 @@ impl SettingKey {
         Self::Temperature,
         Self::AutoCompact,
         Self::AutoRecap,
+        Self::PromptSuggestions,
         Self::ProjectDocs,
         Self::Hooks,
         Self::Skills,
@@ -232,7 +236,9 @@ impl SettingKey {
             | Self::AskTimeout
             | Self::ErrorRetry
             | Self::Temperature => SettingGroup::Agent,
-            Self::AutoCompact | Self::AutoRecap | Self::ProjectDocs => SettingGroup::Context,
+            Self::AutoCompact | Self::AutoRecap | Self::PromptSuggestions | Self::ProjectDocs => {
+                SettingGroup::Context
+            }
             Self::Hooks | Self::Skills | Self::Mcp | Self::ImageGen | Self::ToolSearch => {
                 SettingGroup::Extensions
             }
@@ -265,6 +271,7 @@ impl SettingKey {
             Self::Checkpoints => "Checkpoints",
             Self::AutoCompact => "Auto compact",
             Self::AutoRecap => "Auto recap",
+            Self::PromptSuggestions => "Prompt suggestions",
             Self::ProjectDocs => "Project docs",
             Self::Hooks => "Hooks",
             Self::Skills => "Skills",
@@ -321,6 +328,9 @@ impl SettingKey {
             }
             Self::AutoRecap => {
                 "How long you are away before the conversation is recapped for your return — any key restarts the wait"
+            }
+            Self::PromptSuggestions => {
+                "Suggest your next message in the empty input box after each reply — tab takes it, typing hides it"
             }
             Self::ProjectDocs => "Load the project's AGENTS.md instructions into every request",
             Self::Hooks => {
@@ -537,6 +547,12 @@ pub struct SessionSettings {
     /// (`docs/slash-commands/recap.md`).
     #[serde(skip_serializing_if = "is_default_auto_recap")]
     pub auto_recap_secs: u64,
+    /// Ask the model after every turn for the message the user is likely to
+    /// send next, and show it dim in the empty input box (default `true` — a
+    /// directory turning it off is what its entry records,
+    /// `docs/input/prompt-suggestion.md`).
+    #[serde(skip_serializing_if = "is_true")]
+    pub prompt_suggestions: bool,
     /// Load `AGENTS.md` into the context (default `true`).
     #[serde(skip_serializing_if = "is_true")]
     pub project_docs: bool,
@@ -622,6 +638,7 @@ impl Default for SessionSettings {
             checkpoints: false,
             auto_compact: true,
             auto_recap_secs: crate::recap::DEFAULT_AUTO_RECAP.as_secs(),
+            prompt_suggestions: true,
             project_docs: true,
             hooks: true,
             skills: true,
@@ -887,6 +904,7 @@ impl SessionSettings {
             SettingKey::Tools => &mut self.tools,
             SettingKey::Checkpoints => &mut self.checkpoints,
             SettingKey::AutoCompact => &mut self.auto_compact,
+            SettingKey::PromptSuggestions => &mut self.prompt_suggestions,
             SettingKey::ProjectDocs => &mut self.project_docs,
             SettingKey::Hooks => &mut self.hooks,
             SettingKey::Skills => &mut self.skills,
@@ -977,6 +995,7 @@ impl SessionSettings {
             SettingKey::Checkpoints => self.checkpoints = live.checkpoints,
             SettingKey::AutoCompact => self.auto_compact = live.auto_compact,
             SettingKey::AutoRecap => self.auto_recap_secs = live.auto_recap_secs,
+            SettingKey::PromptSuggestions => self.prompt_suggestions = live.prompt_suggestions,
             SettingKey::ProjectDocs => self.project_docs = live.project_docs,
             SettingKey::Hooks => self.hooks = live.hooks,
             SettingKey::Skills => self.skills = live.skills,

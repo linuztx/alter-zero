@@ -168,7 +168,8 @@ the thread title's and auto mode's verdicts' shape, over the same five wire
 formats (`OpenAiClient::stream_chat`).
 
 **The session's own model, at its default thinking level.** The config is the
-classifier's (`classifier::verdict_config` through `llm::recap::recap_config`):
+classifier's (`classifier::verdict_config` through
+`llm::recap::conversation_config`, a prompt suggestion's too):
 
 - the provider and the model the conversation runs on. A title needs only a
   cheap model, and `ALTER_ZERO_THREAD_TITLE_MODEL` names one; a recap weighs
@@ -212,7 +213,9 @@ classifier's (`classifier::verdict_config` through `llm::recap::recap_config`):
 system prompt (`RECAP_PROMPT_MAX_BYTES`), whatever the conversation has grown
 to. An exchange is what the user said and what the agent answered. The request
 carries the newest eight, and a newer message with no answer to it rides along
-(`RecapRequest::new`):
+(`RecapRequest::new`). The excerpt is `recap::Conversation`, which the message
+suggested after a turn is asked with as well, in a smaller frame
+(`docs/input/prompt-suggestion.md`):
 
 ```
 <conversation>

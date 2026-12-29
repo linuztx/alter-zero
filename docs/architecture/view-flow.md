@@ -151,7 +151,7 @@ the same thing in the same place on every one (`model_view`'s
   → Hide thinking        ✔ on                the window: `→` under the `❯`
     Verbose output       ◯ off
     …                                        (five rows; /model 7, /theme 10)
-    (1/26)                                   the counter, under the names
+    (1/27)                                   the counter, under the names
                                              gap
   Hide thinking                              the highlighted row's detail,
    on (default)   off                        beside the list where it fits

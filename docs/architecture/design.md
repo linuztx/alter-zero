@@ -657,6 +657,15 @@ release before replacing the running copy and its short name in place
   cancel**, restoring the pre-search draft *and cursor* (Esc never reaches
   interrupt/quit — the palette-dismiss precedent; Ctrl+C neither clears nor
   quits); Ctrl+O cancels first, then opens the overlay.
+- **The next message is suggested in the empty box**
+  (`docs/input/prompt-suggestion.md`): after a turn the backend is asked for
+  what the user is likely to send next (`llm::prompt_suggestion`, one silent
+  tools-free request on a thread of its own, the recap's shape in a smaller
+  frame), and the answer stands dim where nothing was typed. Tab makes it the
+  draft; typing hides it and an emptied box shows it again, since
+  `App::prompt_suggestion` reads it off the box at every look rather than
+  keeping whether it shows. The **Prompt suggestions** row turns it off
+  (`smoke.sh` Phase 221).
 - **`!` runs a local shell command** (codex's `!` shell mode — see
   `docs/input/shell-command.md`): typing `!` first **absorbs** into `App::shell_mode`
   (codex's `is_bash_mode`) — the bang becomes the composer's red `! ` prompt
@@ -2271,14 +2280,15 @@ a phase run on its own is as hermetic as one run by the suite):
   developer's real multiplexer — `docs/cli/herdr.md`) before its first
   launch, then spells out per launch the ones
   it wants —
-  exporting six switches off for every phase besides (`ALTER_ZERO_TELEMETRY`,
+  exporting seven switches off for every phase besides (`ALTER_ZERO_TELEMETRY`,
   `ALTER_ZERO_UPDATE_CHECK`, `ALTER_ZERO_TIPS`, whose row under a turn's
   status line would otherwise land in every strip a phase holds past three
   seconds, `ALTER_ZERO_MASCOT_ANIMATION`, whose blinks would put whatever
   pose the lot fell on in a capture of a fresh screen,
   `ALTER_ZERO_THREAD_TITLE`, whose title on the box's top rule would change
-  the composer row of every phase that sends a message, and
-  `ALTER_ZERO_TERMINAL_TITLE`, which would add OSC 0 to raw captures).
+  the composer row of every phase that sends a message,
+  `ALTER_ZERO_PROMPT_SUGGESTION`, whose text would stand in the empty box
+  the phases wait for, and `ALTER_ZERO_TERMINAL_TITLE`, which would add OSC 0 to raw captures).
   The phases that test each feature turn it back on for themselves. Each
   is load-bearing: a resolvable key reaches a live provider instead of the
   dummy; `NO_COLOR` makes crossterm emit no SGR at all, so every colour

@@ -103,6 +103,7 @@ For a whole area:
 | `src/cli.rs`, `src/headless.rs` | [cli/](cli/) |
 | `src/secrets.rs`, `src/git_diff.rs`, `src/goal.rs` | [slash-commands/secrets](slash-commands/secrets.md), [slash-commands/diff](slash-commands/diff.md), [slash-commands/goal](slash-commands/goal.md) |
 | `src/recap.rs`, `src/llm/recap.rs`, `src/app/recap.rs`, `src/ui/recap_cell.rs`, `src/tui/recap.rs`, `src/stream/dummy/recap.rs` | [slash-commands/recap](slash-commands/recap.md) |
+| `src/prompt_suggestion.rs`, `src/llm/prompt_suggestion.rs`, `src/app/prompt_suggestion.rs`, `src/tui/prompt_suggestion.rs`, `src/stream/dummy/suggestion.rs` | [input/prompt-suggestion](input/prompt-suggestion.md) |
 | `src/tips.rs` | [screen/tips](screen/tips.md) |
 | `src/thread_title.rs`, `src/llm/thread_title.rs`, `src/app/thread_title.rs`, `src/tui/thread_title.rs`, `src/stream/dummy/title.rs` | [screen/thread-title](screen/thread-title.md) |
 | `src/terminal_title.rs`, `src/tui/terminal_title.rs` | [screen/terminal-title](screen/terminal-title.md) |
@@ -110,7 +111,7 @@ For a whole area:
 | `src/update.rs`, `src/telemetry.rs` | [distribution/update](distribution/update.md), [distribution/telemetry](distribution/telemetry.md) |
 | `.cargo/config.toml`, `build.rs`, `layout/`, `scripts/text_layout.sh`, `scripts/text_layout/` | [performance/text-layout](performance/text-layout.md), [extensions/builtin-updates](extensions/builtin-updates.md), [testing/test-time](testing/test-time.md) (the test threads) |
 | `providers.toml` | [llm/llm](llm/llm.md), [providers/user-providers](providers/user-providers.md) |
-| `prompts/` (persona, environment, classifier, compaction, the thread title, the recap, the subagent and fork notes) | [context/environment](context/environment.md), [context/system-prompt](context/system-prompt.md), [tools/permissions](tools/permissions.md), [context/compact](context/compact.md), [screen/thread-title](screen/thread-title.md), [slash-commands/recap](slash-commands/recap.md), [agents/agent-tool](agents/agent-tool.md), [agents/fork-agent](agents/fork-agent.md) |
+| `prompts/` (persona, environment, classifier, compaction, the thread title, the recap, the prompt suggestion, the subagent and fork notes) | [context/environment](context/environment.md), [context/system-prompt](context/system-prompt.md), [tools/permissions](tools/permissions.md), [context/compact](context/compact.md), [screen/thread-title](screen/thread-title.md), [slash-commands/recap](slash-commands/recap.md), [input/prompt-suggestion](input/prompt-suggestion.md), [agents/agent-tool](agents/agent-tool.md), [agents/fork-agent](agents/fork-agent.md) |
 | `scripts/smoke.sh`, `scripts/smoke/` | [testing/smoke](testing/smoke.md) |
 | `scripts/idle_mem.py`, `scripts/test_idle_mem.py` | [performance/idle-cpu](performance/idle-cpu.md), [performance/memory](performance/memory.md) |
 | `scripts/active_cpu.py`, `scripts/test_active_cpu.py` | [performance/startup](performance/startup.md), [performance/input-latency](performance/input-latency.md) |
@@ -164,6 +165,7 @@ For a whole area:
 | Esc while a `/recap` is being written | [slash-commands/recap](slash-commands/recap.md) |
 | Esc Esc | [input/backtrack](input/backtrack.md) |
 | Enter or Tab while a turn runs | [input/queue](input/queue.md) |
+| Tab on the dim message in an empty composer | [input/prompt-suggestion](input/prompt-suggestion.md) |
 | ↑/↓ from an empty composer | [input/input-history](input/input-history.md) |
 | Ctrl+R | [input/history-search](input/history-search.md) |
 | Shift+Enter, Ctrl+J | [input/shift-enter](input/shift-enter.md) |
@@ -292,6 +294,7 @@ message — is the page of that name below.
 | [project-config](config/project-config.md) | config |
 | [project-doc](context/project-doc.md) | context |
 | [prompt-caching](llm/prompt-caching.md) | llm |
+| [prompt-suggestion](input/prompt-suggestion.md) | input |
 | [queue](input/queue.md) | input |
 | [quickstart](guides/quickstart.md) | guides |
 | [reasoning](llm/reasoning.md) | llm |

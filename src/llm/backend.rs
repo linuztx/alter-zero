@@ -25,6 +25,7 @@ use super::config::ModelConfig;
 use super::exec::{RealToolExecutor, ToolExecutor};
 use super::hooks::{HookSink, NoHooks};
 use super::openai::{Delta, OpenAiClient};
+use super::prompt_suggestion::SuggestionWriter;
 use super::recap::RecapWriter;
 use super::retry::{self, AttemptResult, MAX_RETRIES};
 use super::skill::{SkillRun, SkillStarter, SkillStarts};
@@ -38,6 +39,7 @@ use crate::context::ContextMessage;
 use crate::context_usage::ToolDefinition;
 use crate::images::AttachmentUrl;
 use crate::permission::PermissionGate;
+use crate::prompt_suggestion::{SuggestionAnswer, SuggestionRequest};
 use crate::recap::{RecapAnswer, RecapRequest};
 use crate::steer::SteerQueue;
 use crate::stream::{
@@ -1684,6 +1686,21 @@ impl ReplySource for LlmBackend {
         cancel: CancelToken,
     ) -> Option<JoinHandle<()>> {
         let writer = RecapWriter::new(self.client.config(), request.trigger(), self.max_retries);
+        Some(thread::spawn(move || {
+            let _ = tx.send(writer.answer(&request, &cancel));
+        }))
+    }
+
+    /// Ask the session's provider what the user is likely to send next on a
+    /// thread of its own (`docs/input/prompt-suggestion.md`). Its client is
+    /// built here and goes with the thread, as a recap's does.
+    fn spawn_prompt_suggestion(
+        &self,
+        request: SuggestionRequest,
+        tx: UnboundedSender<SuggestionAnswer>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let writer = SuggestionWriter::new(self.client.config(), self.max_retries);
         Some(thread::spawn(move || {
             let _ = tx.send(writer.answer(&request, &cancel));
         }))
@@ -8221,6 +8238,61 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             cut: false,
         }]);
         assert_eq!(recapped(&titling_backend(port)).usage, None);
+    }
+
+    #[test]
+    fn a_suggestion_is_asked_on_a_thread_and_a_channel_of_its_own() {
+        // docs/input/prompt-suggestion.md
+        let billed = serde_json::json!({"choices": [], "usage":
+            {"prompt_tokens": 700, "completion_tokens": 12}})
+        .to_string();
+        let (port, bodies) = sse_server_recording(vec![SseAnswer {
+            frames: vec![
+                delta_frame("content", r#"{"suggestion": "run the tests"}"#),
+                billed,
+            ],
+            cut: false,
+        }]);
+        let message = |role, text: &str| {
+            crate::app::HistoryItem::Message(crate::app::Message {
+                role,
+                text: text.to_string(),
+                timestamp: String::new(),
+                images: Vec::new(),
+                queued: false,
+            })
+        };
+        let history = [
+            message(crate::app::Role::User, "fix CI"),
+            message(crate::app::Role::Assistant, "Fixed the cache key."),
+        ];
+        let request = SuggestionRequest::new(7, &history, None).expect("a request");
+        let (tx, mut answers) = tokio::sync::mpsc::unbounded_channel();
+        titling_backend(port)
+            .spawn_prompt_suggestion(request, tx, CancelToken::new())
+            .expect("a real backend suggests what to say next")
+            .join()
+            .expect("the suggestion thread");
+        let answer = answers.try_recv().expect("an answer");
+        assert!(answers.try_recv().is_err(), "one answer per request");
+        assert_eq!(answer.round, 7);
+        assert_eq!(answer.suggestion.as_deref(), Some("run the tests"));
+        let usage = answer.usage.expect("what the provider reported");
+        assert_eq!((usage.input, usage.output), (700, 12));
+        let body: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the request")).expect("json");
+        assert!(body.get("tools").is_none(), "tools-free: {body}");
+        let messages = body["messages"].as_array().expect("messages");
+        assert_eq!(messages.len(), 2, "[system, user]: {body}");
+        assert_eq!(
+            body_text(&messages[0]),
+            crate::prompt_suggestion::PROMPT_SUGGESTION_SYSTEM_PROMPT.trim(),
+            "the suggestion's own prompt, never the lead's"
+        );
+        assert!(
+            body_text(&messages[1]).contains("Fixed the cache key."),
+            "{body}"
+        );
     }
 
     #[test]

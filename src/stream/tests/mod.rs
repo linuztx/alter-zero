@@ -18,6 +18,7 @@ mod scenario;
 mod script;
 mod source;
 mod stall;
+mod suggestion;
 mod title;
 mod turns;
 

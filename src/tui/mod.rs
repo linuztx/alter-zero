@@ -115,6 +115,7 @@ pub(crate) mod models;
 pub(crate) mod permission;
 pub(crate) mod plugin_cli;
 pub(crate) mod plugins;
+pub(crate) mod prompt_suggestion;
 pub(crate) mod recap;
 pub(crate) mod recorder;
 pub(crate) mod resume;
@@ -122,6 +123,7 @@ pub(crate) mod secrets;
 pub(crate) mod session_lock;
 pub(crate) mod settings;
 pub(crate) mod shell;
+pub(crate) mod side_job;
 pub(crate) mod spinner;
 pub(crate) mod sponsor;
 pub(crate) mod startup;
@@ -539,7 +541,10 @@ pub(crate) struct Session<'t> {
     title_job: Option<(CancelToken, JoinHandle<()>)>,
     /// The conversation recap being written, if any
     /// (`docs/slash-commands/recap.md`).
-    recap_job: Option<recap::RecapJob>,
+    recap_job: Option<side_job::SideJob<alter_zero::recap::RecapAnswer>>,
+    /// The next message's suggestion being written, if any
+    /// (`docs/input/prompt-suggestion.md`).
+    suggestion_job: Option<side_job::SideJob<alter_zero::prompt_suggestion::SuggestionAnswer>>,
     /// The folder being read for the directories under a `/cd`, if any
     /// (`docs/sessions/cd.md`).
     folder_read: Option<cd::FolderRead>,

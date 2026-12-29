@@ -918,6 +918,11 @@ At rest a session with the feature holds the memory it held without it
 (`docs/performance/text-layout.md`): the wait before a recap nobody asked for
 is one deadline in the loop's `select!`.
 
+A **prompt suggestion** (`docs/input/prompt-suggestion.md`) follows every turn,
+and is the same request in a smaller frame: 12 KiB at most, an answer hung up on
+past 32 KiB, and nothing kept but the one line the input box shows. The gate asks
+for twenty of those too, over the same conversation and inside the same bounds.
+
 ## A read held the whole file
 
 The `read` tool took the window the model asked for — `offset`, `limit`, a

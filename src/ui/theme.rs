@@ -213,6 +213,13 @@ pub(super) fn prompt_color() -> Color {
     palette().text
 }
 
+/// The message suggested in the empty input box
+/// (`docs/input/prompt-suggestion.md`): dim, as a field's placeholder is,
+/// until Tab makes it the user's own words, in the terminal's own ink.
+pub(super) fn prompt_suggestion_color() -> Color {
+    tool_dim_color()
+}
+
 pub(super) fn border_color() -> Color {
     palette().border
 }
@@ -3950,6 +3957,11 @@ pub(super) const SHORTCUTS: &[(&str, &str)] = &[
     ("esc", " to quit"),
     ("ctrl+c", " to quit"),
 ];
+
+/// The `tab` entry while the empty box shows a suggestion, which Tab takes
+/// (`docs/input/prompt-suggestion.md`): there is no running turn to queue
+/// behind then. Shorter than the entry it stands in for, so no column moves.
+pub(super) const SHORTCUTS_SUGGESTION: (&str, &str) = ("tab", " to use suggestion");
 
 /// The `esc` entry while a turn is in flight, where Esc interrupts it (see
 /// [`shortcuts_lines`]; the idle edit hint is [`SHORTCUTS_BACKTRACK`]).

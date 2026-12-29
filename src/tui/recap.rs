@@ -7,31 +7,19 @@
 //!
 //! [`AwayTimer`]: alter_zero::recap::AwayTimer
 
-use std::thread::JoinHandle;
 use std::time::Instant;
 
 use ratatui::text::Line;
-use tokio::sync::mpsc::UnboundedReceiver;
 
 use alter_zero::app::{RECAP_OVERTAKEN_NOTICE, RecapOutcome, ToastKind};
 use alter_zero::recap::{NoRecap, Recap, RecapAnswer, RecapRequest, RecapTrigger};
-use alter_zero::stream::CancelToken;
 use alter_zero::ui;
 
 use super::Session;
+use super::side_job::SideJob;
 
 /// Why there is no recap from a backend that cannot write one.
 const NO_WRITER: &str = "this model can't write one";
-
-/// A recap being written: what stops it, its thread, and the channel its one
-/// answer comes back on. The channel is the job's own: a recap let go of has
-/// nowhere left to answer, and a session with none being written — nearly
-/// every session, nearly always — holds nothing for one.
-pub(crate) struct RecapJob {
-    cancel: CancelToken,
-    handle: JoinHandle<()>,
-    pub(super) answer: UnboundedReceiver<RecapAnswer>,
-}
 
 impl Session<'_> {
     /// Ask the backend for a recap, in the place of any still being written:
@@ -40,19 +28,9 @@ impl Session<'_> {
     pub(crate) fn start_recap(&mut self, request: RecapRequest) {
         self.stop_recap_job();
         let round = request.round();
-        let cancel = CancelToken::new();
-        let (tx, answer) = tokio::sync::mpsc::unbounded_channel();
-        let spawned = self
-            .models
-            .backend()
-            .spawn_recap(request, tx, cancel.clone());
-        if let Some(handle) = spawned {
-            self.recap_job = Some(RecapJob {
-                cancel,
-                handle,
-                answer,
-            });
-        } else {
+        let backend = self.models.backend();
+        self.recap_job = SideJob::start(|tx, cancel| backend.spawn_recap(request, tx, cancel));
+        if self.recap_job.is_none() {
             self.on_recap(RecapAnswer {
                 round,
                 recap: Err(NoRecap {
@@ -68,8 +46,7 @@ impl Session<'_> {
     /// `reaping` like an abandoned turn's — never joined on the loop.
     pub(crate) fn stop_recap_job(&mut self) {
         if let Some(job) = self.recap_job.take() {
-            job.cancel.cancel();
-            self.reaping.push(job.handle);
+            self.reaping.push(job.stop());
         }
     }
 

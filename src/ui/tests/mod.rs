@@ -55,6 +55,7 @@ mod open_elsewhere_view;
 mod palette;
 mod permission_view;
 mod plugins_view;
+mod prompt_suggestion;
 mod reasoning;
 mod recap_cell;
 mod resume_view;

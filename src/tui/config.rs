@@ -1033,6 +1033,10 @@ const MASCOT_ANIMATION_ENV: &str = "ALTER_ZERO_MASCOT_ANIMATION";
 /// (`docs/screen/thread-title.md`).
 const THREAD_TITLE_ENV: &str = "ALTER_ZERO_THREAD_TITLE";
 
+/// The variable that seeds the `/settings` **Prompt suggestions** row for a
+/// run (`docs/input/prompt-suggestion.md`).
+const PROMPT_SUGGESTION_ENV: &str = "ALTER_ZERO_PROMPT_SUGGESTION";
+
 /// An **explicitly set** `ALTER_ZERO_*` on/off flag, or `None` when the
 /// variable is absent. The `/settings` seed needs the distinction [`env_flag`]
 /// erases: an unset variable must leave the saved value alone, where a set one
@@ -1573,6 +1577,12 @@ pub(crate) fn apply_setting_overrides(mut settings: SessionSettings) -> SessionS
     // the composer rule its phases read (docs/screen/thread-title.md).
     if let Some(on) = env_flag_set(THREAD_TITLE_ENV) {
         settings.thread_title = on;
+    }
+    // …and the Prompt suggestions row, by `ALTER_ZERO_PROMPT_SUGGESTION` in
+    // the same way, so the empty box those phases read is empty
+    // (docs/input/prompt-suggestion.md).
+    if let Some(on) = env_flag_set(PROMPT_SUGGESTION_ENV) {
+        settings.prompt_suggestions = on;
     }
     // The Terminal title mode is independent of whether the model names
     // the thread. An unrecognised value leaves the directory's choice alone.

@@ -442,8 +442,10 @@ impl App {
     pub fn begin_stream(&mut self) {
         self.streaming = Some(String::new());
         self.begin_goal_turn();
-        // What a recap would tell is moving on (docs/slash-commands/recap.md).
+        // What a recap would tell is moving on (docs/slash-commands/recap.md),
+        // and past the message suggested for it (docs/input/prompt-suggestion.md).
         self.overtake_recap();
+        self.overtake_prompt_suggestion();
         // A fresh turn has been handed nothing yet (docs/input/queue.md).
         self.steered_this_turn = false;
         // A round announced in the previous turn stamps nothing in this one.
@@ -512,6 +514,7 @@ impl App {
         self.record_message(Role::Shell, command);
         self.streaming = Some(String::new());
         self.overtake_recap();
+        self.drop_prompt_suggestion();
         // A shell turn never receives usage (nor thinks), but the per-turn
         // accumulators reset with every turn machinery start all the same.
         self.turn_usage_tokens = 0;
@@ -639,6 +642,8 @@ impl App {
             return None;
         }
         self.finish_goal_turn(status.elapsed.max(Duration::from_secs(elapsed_secs)));
+        // The user's move: suggest one (docs/input/prompt-suggestion.md).
+        self.expect_prompt_suggestion();
         // A finished turn's tokens are its frames' alone: the receipt is
         // never a guess (docs/llm/prompt-caching.md).
         Some(self.turn_summary(&status, elapsed_secs, 0))
@@ -1089,6 +1094,9 @@ impl App {
             // What the conversation was named after them goes with them
             // (docs/screen/thread-title.md *When it goes*).
             self.withdraw_thread_title();
+            // …and the suggestion they moved past is back
+            // (docs/input/prompt-suggestion.md).
+            self.restore_prompt_suggestion();
         }
         messages.reverse();
         let mut pairs = Vec::new();

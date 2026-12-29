@@ -57,6 +57,7 @@ resource. A line that starts with `!` runs a shell command.
 | Shift+Enter, Ctrl+J, Alt+Enter | Start a new line |
 | ↑ / ↓ | Recall earlier input |
 | Ctrl+R | Search earlier input |
+| Tab in an empty composer | Take the dim message suggested there after a reply. Typing hides it, and **Prompt suggestions** in `/settings` turns it off |
 | Esc | Interrupt the running turn |
 | Esc Esc | Step back to an earlier message, restoring files when a checkpoint has them |
 | Ctrl+O | Open the full transcript |
@@ -175,6 +176,7 @@ Each applies to the run it is set for and is never saved;
 | `ALTER_ZERO_TELEMETRY=0`, `DO_NOT_TRACK=1` | Send no telemetry ping |
 | `ALTER_ZERO_UPDATE_CHECK=0` | Skip the update check |
 | `ALTER_ZERO_THREAD_TITLE=0` | Don't name conversations |
+| `ALTER_ZERO_PROMPT_SUGGESTION=0` | Don't suggest the next message |
 | `ALTER_ZERO_TERMINAL_TITLE` | The terminal's title: `1` for thread and project, `thread` for the thread alone, `0` to leave it alone |
 | `ALTER_ZERO_AUTO_RECAP_SECS` | How many seconds the user is away before a recap nobody asked for; `0` is never. **Auto recap** in `/settings` takes `5m`, `10m`, `30m`, `1h` or `never`, and `/recap` works either way. Away is the terminal out of focus, or nothing typed where it doesn't report that, as in tmux without `set -g focus-events on` |
 | `ALTER_ZERO_HERDR=0` | Register no launcher and send no titles or status in Herdr |

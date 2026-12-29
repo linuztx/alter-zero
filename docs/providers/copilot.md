@@ -292,7 +292,8 @@ The static half rides `extra_headers` in `providers.toml`. Three headers are
   **side request** — one the app asks on its own, beside a user message that
   already paid its premium request: the thread title
   (`docs/screen/thread-title.md`), a recap nobody asked for
-  (`docs/slash-commands/recap.md`) and auto mode's verdicts
+  (`docs/slash-commands/recap.md`), the message suggested after a turn
+  (`docs/input/prompt-suggestion.md`) and auto mode's verdicts
   (`docs/tools/permissions.md`) — is the agent's whatever closes it
   (`OpenAiClient::as_side_request`): its user message is the app's prompt. A
   `/recap` is not one, and nor is a `/compact`: the user typed them.

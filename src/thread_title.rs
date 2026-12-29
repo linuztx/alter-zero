@@ -261,8 +261,9 @@ const fn is_bidi_control(c: char) -> bool {
 /// `title` with one layer of wrapping taken off — a markdown heading's `#`s
 /// (only with the space a heading has after them, so `#123` stays a ticket
 /// reference), or a pair of quotes, backticks or bold marks around the whole
-/// of it — or `title` unchanged when it has none.
-fn peel(title: &str) -> String {
+/// of it — or `title` unchanged when it has none. One that opens and ends on
+/// words it quotes itself (`` `a` or `b` ``) has none around it.
+pub(crate) fn peel(title: &str) -> String {
     const PAIRS: &[(&str, &str)] = &[
         ("\"", "\""),
         ("“", "”"),
@@ -282,8 +283,21 @@ fn peel(title: &str) -> String {
             title
                 .strip_prefix(open)
                 .and_then(|rest| rest.strip_suffix(close))
+                .filter(|inner| !closes_within(inner, open, close))
         })
         .map_or_else(|| title.to_string(), |inner| inner.trim().to_string())
+}
+
+/// Whether the mark that opens a line is closed before its end, `inner` being
+/// what stands between the two: the first one in it ends a word. One that
+/// opens a word there is a quote within the quote, and an apostrophe has a
+/// letter on both sides.
+fn closes_within(inner: &str, open: &str, close: &str) -> bool {
+    inner.split_once(close).is_some_and(|(before, after)| {
+        let apostrophe =
+            matches!(close, "'" | "\u{2019}") && after.starts_with(char::is_alphanumeric);
+        !before.contains(open) && !before.ends_with(char::is_whitespace) && !apostrophe
+    })
 }
 
 /// `text` cut to at most `max` characters, a real cut closed with `…` (the
@@ -314,6 +328,35 @@ mod tests {
     }
 
     // ===== the request =====
+
+    #[test]
+    fn marks_a_title_has_of_its_own_stay_on_it() {
+        // It opens and ends on words it quotes, and nothing is around it.
+        for own in [
+            "`getUser` or `fetchUser`",
+            "\"yes\" and not \"no\"",
+            "“alpha” against “beta”",
+            "**docs** then **tests**",
+            "'a' and 'b'",
+        ] {
+            assert_eq!(clean_title(own).as_deref(), Some(own));
+        }
+        // A mark inside one that is around it is no end of it.
+        for (raw, title) in [
+            (
+                "\"Add \"dry run\" to the pruner\"",
+                "Add \"dry run\" to the pruner",
+            ),
+            (
+                "“Add “dry run” to the pruner”",
+                "Add “dry run” to the pruner",
+            ),
+            ("'Say why it's slow'", "Say why it's slow"),
+            ("‘Say why it’s slow’", "Say why it’s slow"),
+        ] {
+            assert_eq!(clean_title(raw).as_deref(), Some(title), "{raw}");
+        }
+    }
 
     #[test]
     fn a_request_carries_the_newest_messages_oldest_first() {

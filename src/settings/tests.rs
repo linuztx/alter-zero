@@ -1281,6 +1281,48 @@ fn a_cycled_auto_recap_row_is_what_the_directory_records() {
     );
 }
 
+// ===== the Prompt suggestions row (docs/input/prompt-suggestion.md) =====
+
+#[test]
+fn the_prompt_suggestions_row_is_on_by_default_beside_the_recaps() {
+    // The two ask the model about the conversation once a turn is over, and
+    // need nothing of the host.
+    let s = SessionSettings::default();
+    assert!(s.prompt_suggestions);
+    let at = |key| SettingKey::ALL.iter().position(|k| *k == key).unwrap();
+    assert_eq!(
+        at(SettingKey::PromptSuggestions),
+        at(SettingKey::AutoRecap) + 1
+    );
+    assert_eq!(SettingKey::PromptSuggestions.label(), "Prompt suggestions");
+    assert!(s.is_available(SettingKey::PromptSuggestions, None));
+    assert_eq!(strip(&s, SettingKey::PromptSuggestions), "[on]* off");
+    let description = SettingKey::PromptSuggestions.description();
+    for word in ["next message", "input box", "tab"] {
+        assert!(description.contains(word), "{word:?} in {description:?}");
+    }
+}
+
+#[test]
+fn a_cycled_prompt_suggestions_row_is_what_the_directory_records() {
+    let mut live = SessionSettings::default();
+    assert!(live.cycle(SettingKey::PromptSuggestions));
+    let mut file = SettingsFile::default();
+    file.record_value("/a", SettingKey::PromptSuggestions, &live);
+    let json = file.to_json();
+    assert!(json.contains(r#""prompt_suggestions": false"#), "{json}");
+    assert!(
+        !SettingsFile::parse(&json)
+            .settings_for("/a")
+            .prompt_suggestions
+    );
+    assert!(
+        SettingsFile::parse(&json)
+            .settings_for("/b")
+            .prompt_suggestions
+    );
+}
+
 // ===== the Terminal title row (docs/screen/terminal-title.md) =====
 
 #[test]
@@ -1752,7 +1794,12 @@ fn the_rows_are_listed_group_by_group() {
             ),
             (
                 "Context",
-                vec!["Auto compact", "Auto recap", "Project docs"]
+                vec![
+                    "Auto compact",
+                    "Auto recap",
+                    "Prompt suggestions",
+                    "Project docs"
+                ]
             ),
             (
                 "Extensions",

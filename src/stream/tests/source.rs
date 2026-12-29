@@ -48,6 +48,16 @@ fn a_backend_that_cannot_name_a_conversation_shows_no_title() {
             .is_none()
     );
     assert!(answers.try_recv().is_err());
+
+    // Nor say what comes next in it (docs/input/prompt-suggestion.md).
+    let (tx, mut answers) = unbounded_channel();
+    let request = super::suggestion::request(1, &[("hi there", "Hello!")]);
+    assert!(
+        Untitled
+            .spawn_prompt_suggestion(request, tx, CancelToken::new())
+            .is_none()
+    );
+    assert!(answers.try_recv().is_err());
 }
 
 #[test]

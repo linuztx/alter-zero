@@ -89,6 +89,7 @@ once and is kept.
 | Checkpoints | `off` | `on` | Snapshot files each turn so a rewind restores them |
 | Auto compact | `on` | `off` | Summarize the conversation as the context window fills |
 | Auto recap | `30m` | `5m`, `10m`, `1h`, `never` | How long you are away before you are told where the work stands ([Everyday use](everyday-use.md#catch-up-after-a-break)) |
+| Prompt suggestions | `on` | `off` | Suggest your next message in the empty input box after each reply, asking the model for it ([Everyday use](everyday-use.md#take-the-suggested-message)) |
 | Project docs | `on` | `off` | Send the project's `AGENTS.md` with every request |
 | Hooks | `on` | `off` | Run your trusted hooks |
 | Skills | `on` | `off` | Offer the agent your skills |
@@ -236,6 +237,7 @@ there when `/worktree` or `/cd` moves the session.
 | `ALTER_ZERO_TEMPERATURE` | The sampling temperature |
 | `ALTER_ZERO_CLASSIFIER_MODEL` | The model `auto` mode's reviewer uses, from the same provider |
 | `ALTER_ZERO_THREAD_TITLE_MODEL` | The model that names the conversation, from the same provider |
+| `ALTER_ZERO_PROMPT_SUGGESTION_MODEL` | The model that suggests your next message, from the same provider |
 | `ALTER_ZERO_SYSTEM_PROMPT` | A system prompt replacing the built-in one |
 | `ALTER_ZERO_CA_FILE` | Extra certificate authorities, as a PEM file |
 | `ALTER_ZERO_DUMMY=1` | Run the offline demo |
@@ -259,6 +261,7 @@ there when `/worktree` or `/cd` moves the session.
 | `ALTER_ZERO_TERMINAL_TITLE` | Terminal title for this run. Use `1` for thread and project, `thread` for the thread alone or `0` for off |
 | `ALTER_ZERO_THREAD_TITLE` | Thread title |
 | `ALTER_ZERO_AUTO_RECAP_SECS` | Auto recap, in seconds; `0` is never |
+| `ALTER_ZERO_PROMPT_SUGGESTION` | Prompt suggestions |
 | `ALTER_ZERO_TELEMETRY=0`, `ALTER_ZERO_UPDATE_CHECK=0` | No telemetry ping, no update check |
 
 **Features and limits**

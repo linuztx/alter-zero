@@ -50,7 +50,7 @@ chrome paints is one of these or derived from one:
 | --- | --- |
 | `text` | the reply text, the composer prompt, a tool's name/arguments/output, the shimmer's crest |
 | `text_muted` | an unselected model id, a settings value, the footer gauge's filled cells while there is room, the thinking header's shimmer floor |
-| `dim` | the `⎿` corners and placeholders, the footer's separators, the folders above its cwd, its branch, its gauge's hollow cells and the gauge's words while there is room, the hints, the counters, a waiting or running bullet (the one grey it blinks in), timestamps, a thought's and a recap's words, a reply's table borders and the bar down a quote's left edge |
+| `dim` | the `⎿` corners and placeholders, the footer's separators, the folders above its cwd, its branch, its gauge's hollow cells and the gauge's words while there is room, the hints, the counters, a waiting or running bullet (the one grey it blinks in), timestamps, a thought's and a recap's words, the message suggested in the empty input box, a reply's table borders and the bar down a quote's left edge |
 | `border` | the composer box's rules and every framed view's |
 | `user_fg` / `user_bg` | the `❯ …` user bubble (and a `!` command's header) — muted on purpose; `user_bg` is also the ground of the `/resume` toolbar's unfocused chosen value |
 | `selection_bg` | the `/resume` picker's selected row |

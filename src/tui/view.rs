@@ -923,7 +923,7 @@ fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
     }
     let band = ui::band_rows(app, screen.width);
     ui::live_height(
-        &app.input,
+        app.composer(),
         screen.width,
         screen.height,
         ui::strip_has_status(app),

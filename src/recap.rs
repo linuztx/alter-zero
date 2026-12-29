@@ -70,11 +70,11 @@ const REASON_MAX_CHARS: usize = 200;
 /// this much says what the work is for.
 const GOAL_ROOM: usize = 2 * 1024;
 
-/// The bytes [`RecapRequest::prompt`] adds around what was said: the tags of
-/// nine exchanges and of the goal, a note on each exchange, the title and the
-/// closing line. Held back from the texts, so the whole stays inside
-/// [`RECAP_PROMPT_MAX_BYTES`].
-const FRAME_ROOM: usize = 1280;
+/// The bytes a request adds around what was said: the tags of nine exchanges
+/// and of the goal, a note on each exchange, the title and the closing line.
+/// Held back from the texts, so the whole stays inside the request's budget
+/// ([`RECAP_PROMPT_MAX_BYTES`] here).
+pub(crate) const FRAME_ROOM: usize = 1280;
 
 /// What is left for the texts themselves, counted as they are sent — escaped.
 const TEXT_ROOM: usize = RECAP_PROMPT_MAX_BYTES - FRAME_ROOM - RECAP_SYSTEM_PROMPT.len();
@@ -92,7 +92,7 @@ const MIN_EXCERPT: usize = 64;
 /// The line that closes every request's user message, where the model reads
 /// it last: the answer's shape, and the language, which small models lose
 /// when the conversation is not in the instructions' own.
-const ANSWER_REMINDER: &str =
+pub(crate) const ANSWER_REMINDER: &str =
     "Answer with the JSON object alone, in the language the user writes in.";
 
 /// A recap: where the work stands, and what to do next when the
@@ -158,6 +158,14 @@ impl Ending {
 pub struct RecapRequest {
     round: u64,
     trigger: RecapTrigger,
+    conversation: Conversation,
+}
+
+/// The end of a conversation as a request beside it carries it, cut to that
+/// request's window and budget: a recap's here, the next message's
+/// suggestion in [`crate::prompt_suggestion`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Conversation {
     /// Whether the conversation holds exchanges older than these.
     older: bool,
     /// Its title, where it does ([`titled`](Self::titled)).
@@ -189,17 +197,9 @@ pub struct NoRecap {
 
 impl RecapRequest {
     /// The request for a conversation asked in `round`, or `None` when the
-    /// user has said nothing in it yet.
-    ///
-    /// The history is read from its end on borrowed text, and only until the
-    /// newest [`RECAP_WINDOW`] exchanges are found: nothing older is
-    /// looked at, and nothing is copied but what the request sends. Too much
-    /// for one request is shared out fairly — the short texts stay whole and
-    /// the long ones are cut to one length — so a pasted log cannot push the
-    /// rest of the conversation out.
-    ///
-    /// `goal` is the conversation's, if it has one. The exchange that set it
-    /// may be out of reach, and how it stands is in none of them.
+    /// user has said nothing in it yet. It carries the newest
+    /// [`RECAP_WINDOW`] exchanges and `goal`, the conversation's if it has
+    /// one.
     #[must_use]
     pub fn new(
         round: u64,
@@ -207,7 +207,66 @@ impl RecapRequest {
         history: &[HistoryItem],
         goal: Option<&Goal>,
     ) -> Option<Self> {
-        let (spans, older) = newest_exchanges(history);
+        Some(Self {
+            round,
+            trigger,
+            conversation: Conversation::new(history, goal, RECAP_WINDOW, TEXT_ROOM)?,
+        })
+    }
+
+    /// The round this request was asked in — what its answer carries back.
+    #[must_use]
+    pub const fn round(&self) -> u64 {
+        self.round
+    }
+
+    /// Why it was asked for: whose request it is, the user's or the app's.
+    #[must_use]
+    pub const fn trigger(&self) -> RecapTrigger {
+        self.trigger
+    }
+
+    /// Name the conversation, where the request leaves its beginning out
+    /// (`Conversation::titled`).
+    #[must_use]
+    pub fn titled(mut self, title: Option<&str>) -> Self {
+        self.conversation = self.conversation.titled(title);
+        self
+    }
+
+    /// The exchanges the request carries, oldest first — never empty.
+    #[must_use]
+    pub fn exchanges(&self) -> &[Exchange] {
+        self.conversation.exchanges()
+    }
+
+    /// The request's user message (`Conversation::prompt`).
+    #[must_use]
+    pub fn prompt(&self) -> String {
+        self.conversation.prompt()
+    }
+}
+
+impl Conversation {
+    /// The newest `window` exchanges of `history` in at most `room` bytes of
+    /// text, or `None` when the user has said nothing in it yet.
+    ///
+    /// The history is read from its end on borrowed text, and only until the
+    /// newest exchanges are found: nothing older is looked at, and nothing is
+    /// copied but what the request sends. Too much for one request is shared
+    /// out fairly — the short texts stay whole and the long ones are cut to
+    /// one length — so a pasted log cannot push the rest of the conversation
+    /// out.
+    ///
+    /// `goal` is the conversation's, if it has one. The exchange that set it
+    /// may be out of reach, and how it stands is in none of them.
+    pub(crate) fn new(
+        history: &[HistoryItem],
+        goal: Option<&Goal>,
+        window: usize,
+        room: usize,
+    ) -> Option<Self> {
+        let (spans, older) = newest_exchanges(history, window, room);
         let mut newer = history.len();
         let endings: Vec<Option<Ending>> = spans
             .iter()
@@ -229,7 +288,7 @@ impl RecapRequest {
             .sum();
         let cap = fair_cap(
             spans.iter().flat_map(|s| [s.asked, s.answered]).collect(),
-            TEXT_ROOM.saturating_sub(told),
+            room.saturating_sub(told),
         );
         let mut exchanges: Vec<Exchange> = spans
             .into_iter()
@@ -245,8 +304,6 @@ impl RecapRequest {
             .collect();
         exchanges.reverse();
         (!exchanges.is_empty()).then_some(Self {
-            round,
-            trigger,
             older,
             title: None,
             goal,
@@ -254,23 +311,10 @@ impl RecapRequest {
         })
     }
 
-    /// The round this request was asked in — what its answer carries back.
-    #[must_use]
-    pub const fn round(&self) -> u64 {
-        self.round
-    }
-
-    /// Why it was asked for: whose request it is, the user's or the app's.
-    #[must_use]
-    pub const fn trigger(&self) -> RecapTrigger {
-        self.trigger
-    }
-
     /// Name the conversation, where the request leaves its beginning out: the
     /// newest exchanges may be the last small steps of something, and the
     /// title still says of what. One the request holds whole needs no name.
-    #[must_use]
-    pub fn titled(mut self, title: Option<&str>) -> Self {
+    pub(crate) fn titled(mut self, title: Option<&str>) -> Self {
         self.title = title
             .filter(|_| self.older)
             .map(|title| cut_chars(title, TITLE_MAX_CHARS));
@@ -278,8 +322,7 @@ impl RecapRequest {
     }
 
     /// The exchanges the request carries, oldest first — never empty.
-    #[must_use]
-    pub fn exchanges(&self) -> &[Exchange] {
+    pub(crate) fn exchanges(&self) -> &[Exchange] {
         &self.exchanges
     }
 
@@ -288,8 +331,7 @@ impl RecapRequest {
     /// cannot close its tag and write the prompt's structure after it — the
     /// app's own notes in square brackets between them, and the answer's shape
     /// restated last.
-    #[must_use]
-    pub fn prompt(&self) -> String {
+    pub(crate) fn prompt(&self) -> String {
         let mut prompt = String::from("<conversation>\n");
         if self.older {
             prompt.push_str("[Earlier exchanges left out");
@@ -368,8 +410,8 @@ fn said(item: &HistoryItem) -> Option<(Side, &str)> {
 }
 
 /// One exchange as it lies in the history: the items it spans, and how long
-/// each side is once escaped — `TEXT_ROOM + 1` standing for anything longer
-/// than one request could carry.
+/// each side is once escaped — one more than the request's room standing for
+/// anything longer than it could carry.
 #[derive(Default)]
 struct Span {
     items: Range<usize>,
@@ -378,8 +420,9 @@ struct Span {
 }
 
 impl Span {
-    /// Take in the message at `at`, which stands before all the span holds.
-    fn take_in(&mut self, at: usize, side: Side, text: &str) {
+    /// Take in the message at `at`, which stands before all the span holds,
+    /// for a request with `room` for its texts.
+    fn take_in(&mut self, at: usize, side: Side, text: &str, room: usize) {
         if self.asked + self.answered == 0 {
             self.items.end = at + 1;
         }
@@ -388,17 +431,18 @@ impl Span {
             Side::Asked => &mut self.asked,
             Side::Answered => &mut self.answered,
         };
-        if *length <= TEXT_ROOM {
+        if *length <= room {
             let gap = if *length == 0 { 0 } else { TEXT_GAP.len() };
-            let added = escaped_len(text, TEXT_ROOM).unwrap_or(TEXT_ROOM + 1);
-            *length = (*length + gap + added).min(TEXT_ROOM + 1);
+            let added = escaped_len(text, room).unwrap_or(room + 1);
+            *length = (*length + gap + added).min(room + 1);
         }
     }
 }
 
-/// The newest exchanges in `history`, newest first: up to [`RECAP_WINDOW`] of
-/// them, and a newer message with no answer to it — with whether the
-/// conversation goes further back than they do.
+/// The newest exchanges in `history`, newest first: up to `window` of them,
+/// and a newer message with no answer to it — with whether the conversation
+/// goes further back than they do. `room` is what the request has for their
+/// texts.
 ///
 /// Read from the end, an exchange opens where its answer ends and closes at
 /// what was said before its request. So a reply recorded in pieces around its
@@ -407,8 +451,8 @@ impl Span {
 /// request of its own, or the next one's answer would read as the answer to
 /// both. A message sent once the agent had spoken opens an exchange too,
 /// which keeps what was said in its order.
-fn newest_exchanges(history: &[HistoryItem]) -> (Vec<Span>, bool) {
-    let mut spans: Vec<Span> = Vec::with_capacity(RECAP_WINDOW + 1);
+fn newest_exchanges(history: &[HistoryItem], window: usize, room: usize) -> (Vec<Span>, bool) {
+    let mut spans: Vec<Span> = Vec::with_capacity(window + 1);
     let mut open = Span::default();
     // Whether a turn ended between the item at hand and what `open` holds.
     let mut ended = false;
@@ -419,11 +463,11 @@ fn newest_exchanges(history: &[HistoryItem]) -> (Vec<Span>, bool) {
         };
         if open.asked > 0 && (side == Side::Answered || ended) {
             spans.push(std::mem::take(&mut open));
-            if spans.len() == RECAP_WINDOW + usize::from(spans[0].answered == 0) {
+            if spans.len() == window + usize::from(spans[0].answered == 0) {
                 return (spans, true);
             }
         }
-        open.take_in(at, side, text);
+        open.take_in(at, side, text, room);
         ended = false;
     }
     // Words with no request behind them are no exchange.
@@ -677,12 +721,12 @@ fn unlabelled(text: &str, labels: &[&str]) -> String {
 
 /// Whether `text` holds a word, in any script: an ellipsis is a form left
 /// empty.
-fn says_something(text: &str) -> bool {
+pub(crate) fn says_something(text: &str) -> bool {
     text.chars().any(char::is_alphanumeric)
 }
 
 /// Whether a model spelled its `null` out: such a next action is none.
-fn spells_null(text: &str) -> bool {
+pub(crate) fn spells_null(text: &str) -> bool {
     let word = text.trim_end_matches('.');
     ["null", "none", "n/a", "nothing"]
         .iter()

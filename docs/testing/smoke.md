@@ -163,7 +163,10 @@ and `SMOKE_BIN` are the environment spellings of the knobs.
   half an hour without a key would have a conversation recapped mid-phase on
   a machine slow enough to get there — Phases 179 and 206 set a wait of their
   own, and type the terminal's focus reports in, which a tmux nobody is
-  attached to never sends, `docs/slash-commands/recap.md`), run before the
+  attached to never sends, `docs/slash-commands/recap.md`; and **Prompt
+  suggestions** exported off, since a suggestion in the empty box is not the
+  bare prompt the phases wait for — Phase 221 turns it on,
+  `docs/input/prompt-suggestion.md`), run before the
   phase's first launch, so a phase run on its own is as hermetic as one run by
   the suite.
 

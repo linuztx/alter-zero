@@ -48,6 +48,7 @@ pub mod model_cache;
 pub mod models;
 pub mod ollama;
 pub mod openai;
+pub mod prompt_suggestion;
 pub mod reasoning;
 pub mod recap;
 pub mod responses;

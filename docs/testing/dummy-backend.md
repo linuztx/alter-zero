@@ -361,6 +361,13 @@ work, quotes the last message and says whether it has its reply, and names
 `/login` and `/model` as the next step, written in the answer's JSON and read
 back through the real `parse_recap`. `stream::tests::recap` pins it.
 
+## After a turn: the prompt suggestion
+
+The demo suggests the next demo to try, 400 ms after its reply
+(`docs/input/prompt-suggestion.md`): the first of `dummy::suggestion::DEMO_PROMPTS`
+the conversation hasn't asked for, or none once it has them all. Each has to
+select a demo of its own, which `stream::tests::suggestion` holds.
+
 ## What did not change
 
 The event *shape*. Every scenario still emits the same sequence it did: the

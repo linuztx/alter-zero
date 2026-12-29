@@ -403,6 +403,11 @@ impl App {
             // reach the model as chat (docs/extensions/mcp-prompts.md).
             KeyCode::Tab if self.is_prompt_command() => self.explain_prompt_refusal(),
             KeyCode::Tab if self.is_cd_command() => self.complete_cd(),
+            // Tab takes the message suggested in the empty box
+            // (docs/input/prompt-suggestion.md). None shows over a draft, a
+            // running turn or an agent's session, so this never shadows the
+            // queueing arms below.
+            KeyCode::Tab if self.prompt_suggestion().is_some() => self.accept_prompt_suggestion(),
             // Tab inside an agent session view queues a follow-up turn for
             // **that agent** — the same intent one level down, over that
             // agent's own queue (docs/input/queue.md). It has to be checked before

@@ -81,7 +81,7 @@ impl App {
     /// would start one, and a conversation that is this process's to carry on
     /// — not another's shown read-only, nor one whose startup review is still
     /// to be answered.
-    fn at_rest(&self) -> bool {
+    pub(super) fn at_rest(&self) -> bool {
         !self.turn_active()
             && self.open_elsewhere.is_none()
             && self.config_review.is_none()

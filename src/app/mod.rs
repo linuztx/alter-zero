@@ -59,6 +59,7 @@ mod model_picker;
 mod open_elsewhere;
 mod permission;
 mod plugins_menu;
+mod prompt_suggestion;
 mod queue;
 mod reasoning;
 mod recap;
@@ -475,6 +476,10 @@ pub struct App {
     /// (`docs/slash-commands/recap.md`); read through
     /// [`recapping`](Self::recapping) and [`recap_wait`](Self::recap_wait).
     recap: recap::RecapState,
+    /// The next message as the model would have it, for the empty input box
+    /// (`docs/input/prompt-suggestion.md`); read through
+    /// [`prompt_suggestion`](Self::prompt_suggestion).
+    prompt_suggestion: prompt_suggestion::PromptSuggestionState,
     /// Which screen is showing (Ctrl+O toggles to the tool-output view).
     pub view: View,
     /// The Git review snapshot and navigation state, released on close.

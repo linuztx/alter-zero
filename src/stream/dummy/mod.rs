@@ -16,6 +16,8 @@
 //!   (`docs/screen/thread-title.md`).
 //! - `recap` — where the conversation stands, for `/recap`
 //!   (`docs/slash-commands/recap.md`).
+//! - `suggestion` — the next demo to try, dim in the empty box
+//!   (`docs/input/prompt-suggestion.md`).
 //!
 //! This module holds only the driver: select the scenario for the prompt, then
 //! either play its script back with the delays that make streaming visible, or
@@ -32,6 +34,7 @@ use crate::llm::agent::{AppCall, PendingInput};
 use crate::llm::recap::NO_RECAP;
 use crate::llm::secret_exec::run_with_secrets;
 use crate::llm::skill::{SkillRun, SkillStarter, SkillStarts};
+use crate::prompt_suggestion::{SuggestionAnswer, SuggestionRequest};
 use crate::recap::{NoRecap, RecapAnswer, RecapRequest};
 use crate::thread_title::{TitleAnswer, TitleRequest};
 
@@ -43,6 +46,7 @@ mod gated;
 pub(super) mod recap;
 pub(super) mod scenario;
 pub(super) mod script;
+pub(super) mod suggestion;
 pub(super) mod title;
 mod turns;
 
@@ -439,6 +443,25 @@ impl ReplySource for DummyAi {
                     reason: NO_RECAP.to_string(),
                     try_again: false,
                 }),
+                usage: None,
+            });
+        }))
+    }
+
+    /// Suggests the next demo `suggestion::SUGGESTION_DELAY` after it is asked
+    /// (`suggestion::demo_suggestion`).
+    fn spawn_prompt_suggestion(
+        &self,
+        request: SuggestionRequest,
+        tx: UnboundedSender<SuggestionAnswer>,
+        cancel: CancelToken,
+    ) -> Option<JoinHandle<()>> {
+        let pace = self.pace;
+        Some(thread::spawn(move || {
+            pace.nap(suggestion::SUGGESTION_DELAY, &cancel);
+            let _ = tx.send(SuggestionAnswer {
+                round: request.round(),
+                suggestion: suggestion::demo_suggestion(&request),
                 usage: None,
             });
         }))

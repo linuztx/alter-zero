@@ -1213,7 +1213,16 @@ pub fn render_live_with_preview(
     // label (docs/slash-commands/goal.md), or the main conversation's
     // title (docs/screen/thread-title.md).
     let bx = input_box(
-        area, &app.input, has_status, preview_n, hang_n, queued, toast, band, footer, agent_rows,
+        area,
+        app.composer(),
+        has_status,
+        preview_n,
+        hang_n,
+        queued,
+        toast,
+        band,
+        footer,
+        agent_rows,
     );
     let mut block = Block::new()
         .borders(Borders::TOP | Borders::BOTTOM)
@@ -1274,7 +1283,16 @@ pub fn render_live_with_preview(
                 (PROMPT, Style::new().fg(prompt_color()))
             };
             let mut spans = vec![Span::styled(prefix, style)];
-            spans.extend(highlight_row_spans(app.input.text(), range, &highlights));
+            // The empty box shows the message suggested for it, wrapped as
+            // the draft Tab makes of it (docs/input/prompt-suggestion.md).
+            if let Some(text) = app.prompt_suggestion() {
+                spans.push(Span::styled(
+                    text[range.clone()].to_string(),
+                    Style::new().fg(prompt_suggestion_color()),
+                ));
+            } else {
+                spans.extend(highlight_row_spans(app.input.text(), range, &highlights));
+            }
             Line::from(spans)
         })
         .collect();

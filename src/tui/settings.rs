@@ -392,6 +392,8 @@ impl Session<'_> {
             // back to rest on the very next draw (docs/screen/mascot-animation.md);
             // Thread title is read by the frame that draws the composer's
             // rule and by the next message's request (docs/screen/thread-title.md).
+            // Prompt suggestions is too, by the frame that draws the empty box
+            // and by the loop bottom that asks (docs/input/prompt-suggestion.md).
             // The loop reads Terminal title between frames (docs/screen/terminal-title.md).
             SettingKey::HideThinking
             | SettingKey::AutoCompact
@@ -399,6 +401,7 @@ impl Session<'_> {
             | SettingKey::AskTimeout
             | SettingKey::AnimateMascot
             | SettingKey::ThreadTitle
+            | SettingKey::PromptSuggestions
             | SettingKey::TerminalTitle => {}
             // Shift+Tab's path owns this one; the menu never routes it here.
             SettingKey::PermissionMode => {}
