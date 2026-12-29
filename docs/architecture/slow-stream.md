@@ -361,7 +361,7 @@ down:
 | a short command, after a long one in the collapsed group (the default view) | 2 | as long as it ran |
 
 So the rows are let go once they have stood as they are for `STRIP_HOLD`,
-500 ms on the frame clock (`App::set_pulse`), **whatever is or isn't live**.
+250 ms on the frame clock (`App::set_pulse`), **whatever is or isn't live**.
 The box steps up once, to its one blank row, and stands there.
 
 Not at once: a batch of pings would then lift the box at the end of every call
@@ -374,9 +374,9 @@ one from moving it twice:
   rows already waiting leaves all of them to the cell after it, and an output
   redrawn shorter and longer never bobs the box.
 - **What the model is writing holds them longer**, `WRITING_STRIP_HOLD`,
-  1.5 s: a line of the reply, an open thought, or the calls it is about to
+  1 s: a line of the reply, an open thought, or the calls it is about to
   make (`ui::live::written_so_far`). A reply at forty tokens a second takes
-  700 ms to fill a row of 120 columns, and a model that has just thought a
+  700 ms to fill a row of 120 columns and the whole second for 140, and a model that has just thought a
   step through takes about as long to write its calls, which show nothing
   until their round is announced. With one hold for everything the box rose
   in the middle of either and dropped again. It counts as writing until
@@ -388,10 +388,19 @@ one from moving it twice:
   (`docs/tools/tool-streaming.md` *The tail waits out a burst*). A hold that
   ran out inside that moment would lift the box just before the tail opened on
   the rows (`ui::live::tail_is_opening`).
-- **The collapsed group holds them for `GROUP_STRIP_HOLD`**, 750 ms. Its row
-  names each call of a batch for 700 ms (`docs/tools/tool-groups.md` *The hint
-  row*), as tall as the command it names, and a shorter hold would bob the box
-  as it stepped through long commands and short ones.
+- **The collapsed group holds them while it has a call left to step to**, for
+  `GROUP_STRIP_HOLD`, 750 ms. Its row names each call of a batch for 700 ms
+  (`docs/tools/tool-groups.md` *The hint row*), as tall as the command it
+  names, and a shorter hold would bob the box as it stepped through long
+  commands and short ones. On the last one there is nothing to wait for, and
+  the plain hold applies (`ui::live::group_will_step`).
+
+The holds were twice as long at first, 500 ms and 1.5 s, and the wait showed:
+an extra blank line that stood for a moment and then closed. Some hundred
+turns were played in three views at each of a dozen settings, counting how
+often a rise of the box was taken back within 600 ms. At 250 ms and 1 s the
+typical gap is half as long (0.28 s, from 0.53 s) and the box is taken back no
+more often. With 150 ms and 500 ms it was four times as often.
 
 And a command that prints as it exits has nothing to give back. Each search
 printed its hundred lines on the way out, so the tail of its output opened for

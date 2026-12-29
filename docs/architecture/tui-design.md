@@ -70,7 +70,7 @@ never repainted; only the live region at the bottom is redrawn.
   the preview gives way first (`docs/architecture/strip-flow.md`).
 - One blank row parts what is live from the status line. A cell that settles
   shorter leaves its rows blank for the next, so the box doesn't bob; unused,
-  they close in half a second, or 1.5 s while the model is writing
+  they close in 250 ms, or 1 s while the model is writing
   (`ui::strip_floor`, `docs/architecture/slow-stream.md`).
 
 ## Tokens

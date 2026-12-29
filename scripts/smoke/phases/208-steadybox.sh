@@ -13,9 +13,9 @@ smoke_begin
 # rows itself, inside margins that end above the box
 # (docs/architecture/flicker.md *The box is never rewritten*), and the strip
 # holds the rows a settled cell gives back for the next one to take
-# (docs/architecture/slow-stream.md). They go once nothing has come for half a
-# second, or for a second and a half while the model is writing: the turn below
-# thinks and then writes five calls, which takes the demo three quarters of one.
+# (docs/architecture/slow-stream.md). They go once nothing has come for a quarter
+# of a second, or for a second while the model is writing: the turn below thinks
+# and then writes five calls, which takes the demo three quarters of one.
 #
 # The dummy's default turn has every one of those steps. This phase
 #   1. records its raw bytes and counts how often the box's rule was written:
