@@ -1260,6 +1260,12 @@ tools and does on each of its events what the event loop does. A listing of
 read (half an emoji, from a server that cuts its text by UTF-16 units) costs
 only itself now, where it took the whole listing with it.
 
+**Servers that connect together share a client.** The cache of HTTP clients was
+asked before one was built and told after, so each thread that came meanwhile
+built its own, a blocking one with a runtime thread, and all but one were thrown
+away. The first builds it now, and the rest wait for that (`Shared` in
+`src/llm/mod.rs`).
+
 ## The rule
 
 The pattern generalises past this one function: **do not build a tree of a
