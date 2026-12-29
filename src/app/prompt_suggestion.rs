@@ -34,8 +34,9 @@ enum Stage {
     Due,
     /// Asked for in this round, and being written.
     Asked(u64),
-    /// Here, for whenever the box is empty.
-    Ready(String),
+    /// Here, for whenever the box is empty: laid out as the draft it would be
+    /// ([`App::composer`]), the caret where typing starts.
+    Ready(TextArea),
 }
 
 impl App {
@@ -118,9 +119,13 @@ impl App {
         {
             return false;
         }
-        self.prompt_suggestion.newest = answer.suggestion.map(|text| Suggestion {
-            epoch: self.history_epoch,
-            stage: Stage::Ready(text),
+        self.prompt_suggestion.newest = answer.suggestion.map(|text| {
+            let mut shown = TextArea::new();
+            shown.set_text_with_cursor(&text, 0);
+            Suggestion {
+                epoch: self.history_epoch,
+                stage: Stage::Ready(shown),
+            }
         });
         self.prompt_suggestion().is_some()
     }
@@ -131,6 +136,19 @@ impl App {
     /// every look, so typing hides it and deleting the draft shows it again.
     #[must_use]
     pub fn prompt_suggestion(&self) -> Option<&str> {
+        self.shown_suggestion().map(TextArea::text)
+    }
+
+    /// The text the input box shows, for whatever sizes it, wraps it or seats
+    /// its caret: the draft, or the suggestion in its place, which takes the
+    /// rows it would as a draft with the caret on its first character. What
+    /// the user typed is [`input`](Self::input) alone.
+    #[must_use]
+    pub fn composer(&self) -> &TextArea {
+        self.shown_suggestion().unwrap_or(&self.input)
+    }
+
+    fn shown_suggestion(&self) -> Option<&TextArea> {
         let free = self.input.is_empty()
             && !self.shell_mode
             && !self.turn_active()

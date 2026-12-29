@@ -190,6 +190,20 @@ fn typing_hides_the_suggestion_and_an_empty_box_shows_it_again() {
 }
 
 #[test]
+fn the_box_holds_the_suggestion_until_there_is_a_draft() {
+    // What the renderers size, wrap and seat the caret by: the suggestion with
+    // the caret where typing starts, else the draft.
+    let mut app = suggested();
+    let text = app.prompt_suggestion().expect("one shows").to_string();
+    assert_eq!(app.composer().text(), text);
+    assert_eq!(app.composer().cursor(), 0);
+    assert_eq!(app.input.text(), "", "nothing was typed");
+    app.on_key(key(KeyCode::Char('n')));
+    assert_eq!(app.composer().text(), "n");
+    assert_eq!(app.composer().cursor(), 1);
+}
+
+#[test]
 fn an_answer_that_lands_on_a_draft_waits_for_the_box_to_empty() {
     let mut app = asked_back();
     let round = app.prompt_suggestion_request().unwrap().round();

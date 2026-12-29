@@ -33,6 +33,17 @@ dump "suggested" "$ps_first"
 expect_has "$(ps_box)" -F "${PS_DIM}show me a table" "the suggestion is not dim"
 expect_eq "$(ps_caret)" "2" "the suggestion moved the caret"
 
+#    One too long for its row wraps as typed text does, and the box grows
+#    for it: every word shows, dim, with the caret on the first.
+tmux resize-window -t "$S221" -x 14 -y 40
+ps_wrapped() { pane "$S221" | grep -A1 -E '^❯ show me a *$' | grep -qE '^  table *$'; }
+poll 10 ps_wrapped || fail "a suggestion wider than the box did not wrap"
+dump "wrapped" "$(pane "$S221")"
+expect_has "$(pane "$S221" -e | grep -F "table" | tail -1)" -F "${PS_DIM}table" "the suggestion's second row is not dim"
+expect_eq "$(ps_caret)" "2" "the wrapped suggestion moved the caret"
+tmux resize-window -t "$S221" -x 100 -y 40
+wait_for 10 "$S221" -E '^❯ show me a table$' || fail "the suggestion did not go back to one row"
+
 # 2. Typing hides it, and an empty box shows it again.
 type_text "$S221" "no"
 wait_for 5 "$S221" -E '^❯ no$' || fail "the typed text did not replace the suggestion"

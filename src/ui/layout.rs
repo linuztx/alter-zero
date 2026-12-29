@@ -209,7 +209,9 @@ fn non_preview_rows(app: &App, width: u16) -> u16 {
     let band = band_rows(app, width);
     strip_other_rows(app, width)
         .saturating_add(INPUT_CHROME_ROWS)
-        .saturating_add(u16::try_from(app.input.row_count(field_width(width))).unwrap_or(u16::MAX))
+        .saturating_add(
+            u16::try_from(app.composer().row_count(field_width(width))).unwrap_or(u16::MAX),
+        )
         .saturating_add(band)
         .saturating_add(footer_rows(app, band))
         .saturating_add(agent_list_rows(app))
@@ -314,7 +316,7 @@ pub(super) fn status_hang_rows(app: &App, width: u16) -> u16 {
 /// Columns the input field's text occupies: the box spans the full width (no side
 /// borders) minus the prompt/indent that prefixes every text row, minus what
 /// is kept for the caret ([`text_field_width`]).
-pub(super) fn field_width(width: u16) -> u16 {
+fn field_width(width: u16) -> u16 {
     text_field_width(width.saturating_sub(BULLET_WIDTH))
 }
 
@@ -518,7 +520,7 @@ pub(super) fn live_layout_for(area: Rect, rows: &LiveRows) -> [Rect; 5] {
 #[must_use]
 pub fn strip_paint_rows(app: &App, width: u16, term_height: u16) -> u16 {
     let rows = live_rows(app, width, term_height);
-    let height = live_height_for(&app.input, width, term_height, &rows);
+    let height = live_height_for(app.composer(), width, term_height, &rows);
     live_layout_for(
         Rect {
             x: 0,
@@ -1516,7 +1518,7 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     }
     let bx = input_box(
         area,
-        &app.input,
+        app.composer(),
         has_status,
         preview,
         hang,

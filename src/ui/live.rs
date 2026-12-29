@@ -11,8 +11,8 @@ use super::agent::agent_view_cell_lines;
 use super::assistant::expand_code_tabs;
 use super::file_cell::draft_cell_lines;
 use super::layout::{
-    content_preview_rows, field_width, fit_preview_rows, held_gap_rows, held_preview_rows,
-    input_box, key_onboarding_rows, live_layout, model_picker_rows, strip_other_rows, view_split,
+    content_preview_rows, fit_preview_rows, held_gap_rows, held_preview_rows, input_box,
+    key_onboarding_rows, live_layout, model_picker_rows, strip_other_rows, view_split,
 };
 use super::prompt_cell::{loading_prompt_line, under_way_line};
 use super::reasoning::live_reasoning_lines;
@@ -21,7 +21,7 @@ use super::tool::{
     ctrl_b_hint, is_command_tool, live_tool_lines, quiet_command_lines, running_command_lines,
     shell_running_line,
 };
-use super::wrap::{cols, ellipsize, spans_cols, truncate_cols};
+use super::wrap::{cols, spans_cols, truncate_cols};
 use super::*;
 
 /// The composer's top-rule label — ` {text} ` — clipped to what the rule can
@@ -1206,7 +1206,16 @@ pub fn render_live_with_preview(
     // label (docs/slash-commands/goal.md), or the main conversation's
     // title (docs/screen/thread-title.md).
     let bx = input_box(
-        area, &app.input, has_status, preview_n, hang_n, queued, toast, band, footer, agent_rows,
+        area,
+        app.composer(),
+        has_status,
+        preview_n,
+        hang_n,
+        queued,
+        toast,
+        band,
+        footer,
+        agent_rows,
     );
     let mut block = Block::new()
         .borders(Borders::TOP | Borders::BOTTOM)
@@ -1267,12 +1276,11 @@ pub fn render_live_with_preview(
                 (PROMPT, Style::new().fg(prompt_color()))
             };
             let mut spans = vec![Span::styled(prefix, style)];
-            // The empty box's one row shows the message suggested for it
-            // (docs/input/prompt-suggestion.md), cut to the row a draft would
-            // have, so neither the box nor the caret moves for it.
+            // The empty box shows the message suggested for it, wrapped as
+            // the draft Tab makes of it (docs/input/prompt-suggestion.md).
             if let Some(text) = app.prompt_suggestion() {
                 spans.push(Span::styled(
-                    ellipsize(text, usize::from(field_width(bx.text.width))),
+                    text[range.clone()].to_string(),
                     Style::new().fg(prompt_suggestion_color()),
                 ));
             } else {

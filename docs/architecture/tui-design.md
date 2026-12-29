@@ -453,8 +453,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   softened red for a failure, cleared by time. It confirms or refuses, never
   asks or enters `history`; nothing is refused silently
   (`docs/screen/toast.md`).
-- **The empty box** shows the suggested next message, dim, on one row: Tab
-  takes it, typing hides it (`docs/input/prompt-suggestion.md`).
+- **The empty box** shows the suggested next message, dim, wrapped:
+  Tab takes it, typing hides it (`docs/input/prompt-suggestion.md`).
 - **A band**: rows on `→ ` or its blank (`MENU_MARKER`, `MENU_INDENT`), the
   whole selected row in the accent, a centred window over a dim `(n/total)`
   (`ui::menu_rows`). `/cd`'s marks none until ↑/↓ pick one

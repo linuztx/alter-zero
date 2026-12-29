@@ -49,10 +49,12 @@ hidden" of its own, so there is nothing to fall out of step:
 - **A taken suggestion is set as a recalled message is** (`App::recall_input`),
   so a path in it opens no `@` picker. It is a draft like any other then: edited,
   sent, or deleted.
-- **It takes one row, and `…` where it is cut.** It lands on its own, under a
-  user who may be about to type, so it moves neither the box nor the caret, which
-  stays where the first character goes. Tab shows the whole of it before it is
-  sent.
+- **It is laid out as typed text.** A long one wraps, and the box grows for it
+  as it does for a draft, so all of it can be read before Tab takes it and
+  nothing moves when it does. The renderers size the box, wrap it and seat the
+  caret by `App::composer`, which is the suggestion while one shows and the draft
+  otherwise. The caret stays where the first character typed will go, and typing
+  that character gives the rows back.
 
 ## When one is written
 
@@ -142,14 +144,14 @@ markdown, and then it has nothing more to say.
 | the model call and its config | `src/llm/prompt_suggestion.rs` |
 | when one is due, whose answer lands, what the box shows, Tab | `src/app/prompt_suggestion.rs` |
 | the request's thread and its channel | `src/tui/prompt_suggestion.rs`, `src/tui/side_job.rs` |
-| the row | `src/ui/live.rs` |
+| the box's rows | `src/ui/live.rs`, `src/ui/layout.rs` |
 | the demo's | `src/stream/dummy/suggestion.rs` |
 
 ## Tests
 
 The unit tests sit beside each part; `app::tests::prompt_suggestion` has the
-rules above, and `ui::tests::prompt_suggestion` the row, its colour and the
-caret. `scripts/smoke.sh 221` drives the whole of it in a terminal: the dim row,
-typing over it, Tab, and what is sent. Every other phase runs with
-`ALTER_ZERO_PROMPT_SUGGESTION=0`, since a suggestion in the box is not the empty
-prompt they wait for (`docs/testing/smoke.md`).
+rules above, and `ui::tests::prompt_suggestion` the rows, their colour and the
+caret. `scripts/smoke.sh 221` drives the whole of it in a terminal: the dim text,
+on one row and wrapped, typing over it, Tab, and what is sent. Every other phase
+runs with `ALTER_ZERO_PROMPT_SUGGESTION=0`, since a suggestion in the box is not
+the empty prompt they wait for (`docs/testing/smoke.md`).
