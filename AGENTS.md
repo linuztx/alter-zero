@@ -96,7 +96,7 @@ modules is `cargo test --lib -- --skip pty:: --skip background::tests:: --skip l
 | `src/plugins/`, the `plugin` CLI | `cargo test --lib plugins::` + `cargo test --test plugin_cli` |
 | `prompts/*.md` | the tests of the module that `include_str!`s it (`grep -rn 'prompts/<file>' src`) |
 | `prompts/skills/`, `prompts/agents/` | `scripts/shipped_history.sh --check` + `cargo test --lib -- llm::skill:: llm::subagent::` |
-| `build.rs`, `layout/`, `scripts/text_layout.sh` | `cargo test --test text_layout` (`ALTER_ZERO_TEXT_LAYOUT=1` relinks a dev binary with the layout and checks the section) |
+| `build.rs`, `layout/`, `scripts/text_layout.sh`, `scripts/text_layout/` | `cargo test --test text_layout` (`ALTER_ZERO_TEXT_LAYOUT=1` relinks a dev binary with the layout and checks the section) |
 | a per-turn, per-request or per-picture allocation | the matching `tests/*_memory.rs` gate |
 | work at startup, a new always-on thread or channel | not a gate: `cargo build --release`, then `scripts/text_layout.sh check target/release/alter-zero` (what newly runs that the layout's lists lack) and `measure` (`docs/performance/text-layout.md`) |
 | what a keystroke waits behind (`src/frame.rs`, the loop's order, per-frame work) | unit tests count the work; time it with `cargo run --release --example latency_probe -- --scenario <shape>` (`docs/performance/input-latency.md`) |
@@ -376,7 +376,7 @@ before changing anything a user sees. The rules that drift first:
 | a slash command | a `COMMANDS` entry, an effect arm in `App::run_selected_command`, a row in `docs/README.md`, its row in `docs/guides/commands-and-keys.md`, and its row in the README's *Slash commands* table |
 | a slash command, a long option or subcommand, a `docs/guides/` page, a file `docs/guides/configuration.md` lists, a link or `/donate` address the app shows | the `alter-zero` skill (`prompts/skills/alter-zero/`), which names each, and its new hash; `cargo test --lib llm::skill::` says what it lacks |
 | anything a user types or sees: a key, flag, setting, file location, `ALTER_ZERO_*` variable, sign-in, install or update step | the user guide in `docs/guides/` that describes it (`docs/guides/README.md` lists them) |
-| code that newly runs at startup | regenerate `layout/idle-functions.txt` with `scripts/text_layout.sh profile`, never by hand; also at each release and toolchain bump |
+| code that newly runs at startup, as an MCP server connects or in every turn | regenerate `layout/idle-functions.txt` with `scripts/text_layout.sh profile`, never by hand; also at each release and toolchain bump |
 | a C library newly linked from `Cargo.toml` | a `depends` entry in `aur/alter-zero/PKGBUILD` (`docs/distribution/aur.md`) |
 | a new wall-clock (frame-budget) test | add it to that `PKGBUILD`'s `check()` skip list |
 | any `PKGBUILD` | regenerate its `.SRCINFO`: `makepkg --printsrcinfo > .SRCINFO` |

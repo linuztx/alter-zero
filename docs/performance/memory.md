@@ -1192,8 +1192,10 @@ configured session of the shipped binary went from 13.96 to
 8.02 MB at rest (15.86 to 8.90 MB once read back from disk). In a later
 comparison against a binary that already had this layout, selecting generic
 functions by type took the configured Linux `dist` median from 9.86 to
-**8.30 MiB**. The saving was in file-backed code, not the heap. See
-`docs/performance/text-layout.md` for both measurements. When comparing
+**8.30 MiB**. The layout has since taken in what a session runs once it is
+used, and after two turns one holds 16.5 MB where it held 24.5. The saving
+was in file-backed code each time, not the heap. See
+`docs/performance/text-layout.md` for the measurements. When comparing
 allocations between builds, **keep the layout and page-cache state the
 same**; `scripts/text_layout.sh measure` reports both cache states.
 
@@ -1314,12 +1316,12 @@ transient that was harmless on the loop thread, where the next allocation
 filled the hole it left, is a high-water mark of its own on a worker. Build
 the final form directly, in pieces the size of a line.
 
-And a seventh for the code itself: **what runs at startup can stay resident
-with whatever the linker left beside it.** Keep the functions an idle
-session runs listed in both `layout/idle-functions.txt` and
+And a seventh for the code itself: **what has run once can stay resident
+with whatever the linker left beside it.** Keep the functions a session runs,
+as it starts and as it is used, listed in both `layout/idle-functions.txt` and
 `layout/idle-functions-legacy.txt` (`docs/performance/text-layout.md`), and
-refresh both profiles when startup changes: `scripts/text_layout.sh check`
-names what they lack.
+refresh both profiles when they change: `scripts/text_layout.sh check` names
+what the lists lack.
 
 And an eighth for anything a session reads: **read what you need, a line at a
 time, never the whole file to take a part of it.** A log the model reads

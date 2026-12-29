@@ -236,12 +236,19 @@ release heading when a version is cut.
   job, since withdrawn. The agent was offered them, and every call failed. The
   server's page in `/mcp` now names them, with the reason.
 
+- **A session takes less memory.** On Linux the code a turn runs was scattered
+  over the whole program, so your first message brought most of the program into
+  memory, and it stayed there. That code is now kept together, and so is more of
+  what a session runs before it. After two turns a session takes about 17 MB,
+  where 0.25.0 took 23.5 MB. At rest it takes 7.5 MB, where it took 8.7 MB, and
+  the first one you open in a day 9.6 MB, where it took 14.1 MB.
+
 - **MCP servers take less memory.** Everything a server lists was kept several
   times over, at many times its size, and 0.25.0 could end up keeping it once
   more. On Linux the code that talks to a server was also scattered over the
-  whole program, and is now kept together. A session at rest takes 10.1 MB with
-  one small server connected, where 0.25.0 took 13.5 MB, and 11.5 MB with one of
-  300 tools, where it took 21.1 MB.
+  whole program, and is now kept together. A session at rest takes 10.2 MB with
+  one small server connected, where 0.25.0 took 13.6 MB, and 11.5 MB with one of
+  300 tools, where it took 21.0 MB.
 
 - **One broken tool doesn't cost you an MCP server's others.** A server that
   cut a description in the middle of an emoji didn't connect at all, since its

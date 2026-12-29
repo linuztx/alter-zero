@@ -461,9 +461,8 @@ and `dist` and profiles them under valgrind. Commit both generated files.
 Do this after a toolchain bump or startup change too: a missing function
 still runs but can bring a window of unrelated code into memory
 ([`docs/performance/text-layout.md`](../performance/text-layout.md)).
-`scripts/text_layout.sh check target/release/alter-zero` says in a minute
-whether the lists are behind, and by which functions. Run it with `--mcp`
-too, whose session is the one that runs the most.
+`scripts/text_layout.sh check target/release/alter-zero` says in a minute or two
+whether the lists are behind, and by which functions.
 
 **npm follows the GitHub release in the same run.** Once the repository
 sets `NPM_PUBLISH`, the tag push publishes the npm packages right after the
