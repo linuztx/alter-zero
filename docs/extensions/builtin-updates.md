@@ -189,7 +189,9 @@ names the files the seed owns, and nothing else is touched.
 
 **What has been retired so far.** `web-search`'s six `scripts/` became the one
 `search.py` beside its `SKILL.md`; `jina-reader` went whole, since
-`web-search` reads pages too (`docs/extensions/skills.md` *web-search*); and so
+`web-search` reads pages too (`docs/extensions/skills.md` *web-search*);
+`flaredantic`'s `reference.md` went when the project's own one-file skill took
+its place (`docs/extensions/skills.md` *flaredantic*); and so
 did `skill-creator`, since `alter-zero` sends the model to the guide that says
 how a skill is written (`docs/extensions/skills.md` *alter-zero*). Their lines
 stay in the history, which is how a launch knows those files; the test

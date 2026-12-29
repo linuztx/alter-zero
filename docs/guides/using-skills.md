@@ -14,7 +14,7 @@ Codex.
 | `alter-zero` | Answers questions about Alter Zero from its own docs, helps you write a skill or fix one that never triggers, and drafts a bug report or feature request for you to check and submit | |
 | `web-search` | Searches the web and reads pages and PDFs through Keenable, with Exa, Parallel, Tavily and Jina Reader as fallbacks | `python3`; no API key |
 | `yt-dlp` | Downloads video, audio, playlists and subtitles from YouTube, TikTok, Instagram, X, SoundCloud and over a thousand other sites | The `yt-dlp` command, and `ffmpeg` for some formats |
-| `flaredantic` | Shares a local service on a public URL through Cloudflare, Microsoft Dev Tunnels or Serveo | The `flare` command |
+| `flaredantic` | Shares a local service on a public URL through Cloudflare, Microsoft Dev Tunnels, Tailscale Funnel, Pinggy, localhost.run, Serveo or bore | The `flare` command, 0.2.0 or newer (`pip install -U flaredantic`) |
 | `imagegen` | Makes and edits images | A ChatGPT sign-in; hidden otherwise |
 
 `web-search` asks Keenable first and moves on to the next provider when one is
@@ -26,7 +26,8 @@ want to use your own account with one. To use Keenable's
 add the server once; those tools don't need Python.
 
 A skill that makes something public, such as `flaredantic`, does exactly that,
-so check what you expose.
+so check what you expose. Quitting Alter Zero doesn't close a tunnel:
+`flare stop --all` does.
 
 An MCP server can bring skills of its own, named `server:skill`. They work like the
 rest of this page says, except that the agent asks you before it loads one:

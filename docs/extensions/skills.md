@@ -165,9 +165,10 @@ built-in's `SKILL.md` says what to do, in order, with the real commands, then th
 rules that are easy to get wrong. It leaves out what the model already knows, and
 the reasons for its rules, which are on this page. Detail needed only sometimes
 goes in a file beside it, and the body says when to read that one.
-`every_built_in_prompt_is_short` holds each `SKILL.md` to 5 KiB. Two have more
+`every_built_in_prompt_is_short` holds each `SKILL.md` to 5 KiB. Three have more
 room: `alter-zero`'s (9 KiB) carries the links, the guide map and the donation
-addresses, and `imagegen`'s (20 KiB) is Codex's own, kept whole for the design
+addresses, `flaredantic`'s (9 KiB) is its project's own, kept whole (below), and
+`imagegen`'s (20 KiB) is Codex's own, kept whole for the design
 guidance a prompt is written from (`docs/tools/imagegen.md` *The skill*).
 
 **They are files on disk, not only strings in the binary.** Each is authored in
@@ -398,37 +399,21 @@ and an `ALTER_ZERO_SKILLS_DIR` override is never seeded.
 #### `flaredantic`
 
 **`flaredantic`** guides public localhost shares, webhooks and TCP forwarding
-with Flaredantic's external `flare` CLI. Its `SKILL.md` is the four steps, check
-what becomes public, start, test, report, and how to stop; `reference.md` under
-`prompts/skills/flaredantic/` has the options, each provider's caveats, the
-Python API and troubleshooting. Cloudflare is the HTTP default; raw TCP
-deliberately uses Serveo (`--tcp` forces it), whose allocated public port may
-differ from the local port. Microsoft is an explicit choice: it hosts with
-`--allow-anonymous`, so provider login is not visitor authentication, and its CLI
-always hosts the same tunnel ID, which may expose other ports. The body sends the
-model to the reference before that one, to list the ports first.
+with Flaredantic's external `flare` CLI, 0.2.0 or newer. Its one `SKILL.md` is
+the project's own, copied byte for byte from `skills/flaredantic/SKILL.md` in
+https://github.com/linuztx/flaredantic, so a fix goes there first. Its
+description is longer than the 250 characters the listing keeps: what it does
+and every provider's name come before the cut.
 
-The agent checks that the port is the app the user means and that it answers,
-then asks before exposing a debug console, admin pages, a file listing, private
-data, a database or SSH; HTTPS alone is not app authentication. The tunnel runs in
-a tracked background shell, its address is read from its output and never
-guessed, and a request to the public address is compared with the local answer
-before it is called live: a provider may answer with a page of its own, an error
-or a warning to visitors. Stopping it goes through that shell and verifies the
-exact wrapper and child have stopped, never a global process kill, which could take another tunnel
-down. The check matters: `flare` 0.1.5 handles Ctrl+C and no other signal, so a
-plain `kill` of it leaves `cloudflared` running and the address up. A program that
-uses the package has the same gap, which the reference's Python example closes.
-Nor does `flare` say when a tunnel drops later, since it stops reading its
-program's output once it has the address. Microsoft shutdown leaves cloud-side resources; deleting
-them needs separate intent.
+`flare start` runs the tunnel in a session of its own, so it is not one of the
+app's background shells: `flare stop` or its `--ttl` closes it, not quitting.
 
 This is a temporary share from a running machine, not deployment. The skill
-adds **no native tool or dependency**, does not bundle or install `flare`, and
-loading it executes nothing and starts no tunnel. Later CLI calls use the
-ordinary shell permission gate. Its seeded files preserve edits, deleted files
-return next launch, project skills take precedence, `/skills` disables it, and
-an `ALTER_ZERO_SKILLS_DIR` override receives no built-ins.
+adds **no native tool or dependency**, does not bundle `flare`, and loading it
+executes nothing and starts no tunnel. Later CLI calls use the ordinary shell
+permission gate. Its seeded file preserves edits, a deleted one returns next
+launch, project skills take precedence, `/skills` disables it, and an
+`ALTER_ZERO_SKILLS_DIR` override receives no built-ins.
 
 #### `alter-zero`
 
@@ -1091,7 +1076,7 @@ here unchanged (`hooks::claude_code_alias`, `docs/extensions/hooks.md`).
 | Where | What |
 |---|---|
 | `src/skills.rs` | **pure**: `SkillMetadata`, frontmatter parse, who may start a skill (`SkillInvocation`), name validation, listing + budget, body render and its load-once closing line, the `SkillRegistry` handle |
-| `prompts/skills/` | embedded and seeded built-ins: `flaredantic` (`SKILL.md` + `reference.md`), `alter-zero` (those and `reporting.md`), `web-search` (`SKILL.md` + `search.py`, its unit tests beside it unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `yt-dlp` (one `SKILL.md`) |
+| `prompts/skills/` | embedded and seeded built-ins: `flaredantic` (one `SKILL.md`, Flaredantic's own), `alter-zero` (`SKILL.md`, `reference.md` and `reporting.md`), `web-search` (`SKILL.md` + `search.py`, its unit tests beside it unseeded), `imagegen` (`SKILL.md`, `LICENSE.txt`, four `references/*.md`, two `scripts/*.py`), `yt-dlp` (one `SKILL.md`) |
 | `src/llm/skill.rs` | root resolution, the `read_dir` walk, the built-in sync (`sync_builtin_skills`, over `crate::builtins` — `docs/extensions/builtin-updates.md`), context-derived `LoadedSkills`, the tool executor (`run_skill_tool`), and the calls the app makes for a `/name` (`SkillStarter`, `SkillStarts`) |
 | `src/llm/tools.rs` | `skill_spec()`, `display_name`, `summarize_call` |
 | `src/llm/backend.rs` | `with_skills` — the `with_tasks` pattern |

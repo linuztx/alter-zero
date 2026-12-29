@@ -47,7 +47,7 @@ use crate::skills::{
 /// once it is there. Every version of each is listed in
 /// `prompts/shipped.sha256`, which is how a later release knows an unedited
 /// copy from an edit (`docs/extensions/builtin-updates.md`).
-const BUILTIN_SKILL_FILES: [(&str, &str); 16] = [
+const BUILTIN_SKILL_FILES: [(&str, &str); 15] = [
     (
         "alter-zero/SKILL.md",
         include_str!("../../prompts/skills/alter-zero/SKILL.md"),
@@ -63,13 +63,11 @@ const BUILTIN_SKILL_FILES: [(&str, &str); 16] = [
         "alter-zero/reporting.md",
         include_str!("../../prompts/skills/alter-zero/reporting.md"),
     ),
+    // Flaredantic's own skill, kept byte for byte
+    // (docs/extensions/skills.md *flaredantic*).
     (
         "flaredantic/SKILL.md",
         include_str!("../../prompts/skills/flaredantic/SKILL.md"),
-    ),
-    (
-        "flaredantic/reference.md",
-        include_str!("../../prompts/skills/flaredantic/reference.md"),
     ),
     (
         "imagegen/SKILL.md",
@@ -2069,7 +2067,7 @@ mod tests {
         let listing = registry.listing(crate::skills::listing_budget(None));
         assert!(listing.contains("flaredantic"), "{listing}");
         assert!(listing.contains("localhost"), "{listing}");
-        assert!(!listing.contains("--timeout 60"), "body stays on demand");
+        assert!(!listing.contains("flare start"), "body stays on demand");
 
         let outcome = run_skill_tool(
             &registry,
@@ -2082,73 +2080,7 @@ mod tests {
             "Base directory for this skill: {}",
             root.join("flaredantic").display()
         )));
-        assert!(body.contains("reference.md"));
-        assert!(body.contains("flare --port 8080 --tunnel cloudflare --timeout 60 --verbose"));
-        assert!(
-            body.contains(
-                "HTTPS at the public endpoint does not supply application authentication"
-            )
-        );
-        assert!(body.contains("Do not start a public tunnel as a documentation test"));
-        // It may answer with one, an error or a warning to visitors.
-        assert!(body.contains("a provider's own page is not the app"));
-        // `flare` handles Ctrl+C and no other signal: killed, it leaves the
-        // program that holds the tunnel running, and the address up.
-        assert!(body.contains("`kill` of `flare` alone leaves the tunnel up"));
-        let reference = std::fs::read_to_string(root.join("flaredantic/reference.md"))
-            .expect("seeded reference");
-        assert!(reference.contains("from flaredantic import FlareConfig, FlareTunnel"));
-        assert!(reference.contains("--allow-anonymous"));
-        // A program using the package has the same gap, so the example closes it.
-        assert!(reference.contains("signal.signal(signal.SIGTERM"));
-        // Nothing reads that program's output once the address is known.
-        assert!(reference.contains("`flare` doesn't say when the tunnel drops"));
-    }
-
-    #[test]
-    fn flaredantic_seed_preserves_edits_and_restores_each_deleted_file() {
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let root = tmp.path().join("skills");
-        assert!(sync_builtin_skills(&root, true).errors.is_empty());
-        let dir = root.join("flaredantic");
-        let skill = dir.join(SKILL_FILE_NAME);
-        let reference = dir.join("reference.md");
-        assert!(skill.is_file(), "Flaredantic must be seeded");
-        let original_skill = std::fs::read_to_string(&skill).expect("skill");
-        let original_reference = std::fs::read_to_string(&reference).expect("reference");
-        write_skill(
-            &root,
-            "flaredantic",
-            &skill_md("Mine.", "custom tunnel workflow"),
-        );
-        std::fs::write(&reference, "custom reference").expect("edit reference");
-        assert!(sync_builtin_skills(&root, true).errors.is_empty());
-        assert!(
-            std::fs::read_to_string(&skill)
-                .expect("read")
-                .contains("custom tunnel workflow")
-        );
-        assert_eq!(
-            std::fs::read_to_string(&reference).expect("read"),
-            "custom reference"
-        );
-        std::fs::remove_file(&reference).expect("delete reference");
-        assert!(sync_builtin_skills(&root, true).errors.is_empty());
-        assert_eq!(
-            std::fs::read_to_string(&reference).expect("restored"),
-            original_reference
-        );
-        assert!(
-            std::fs::read_to_string(&skill)
-                .expect("read")
-                .contains("custom tunnel workflow")
-        );
-        std::fs::remove_file(&skill).expect("delete skill");
-        assert!(sync_builtin_skills(&root, true).errors.is_empty());
-        assert_eq!(
-            std::fs::read_to_string(&skill).expect("restored"),
-            original_skill
-        );
+        assert!(body.contains("flare start 8080 --ttl 2h"));
     }
 
     #[test]
@@ -3051,8 +2983,11 @@ mod tests {
             skills += 1;
             let parsed = parse_skill(contents, dir).expect("the built-in parses");
             assert_eq!(parsed.name, dir, "the frontmatter name matches its folder");
+            // Flaredantic's own skill is kept as its project writes it, with a
+            // longer description (docs/extensions/skills.md *flaredantic*).
             assert!(
-                !parsed.description.is_empty() && !parsed.description.ends_with('…'),
+                !parsed.description.is_empty()
+                    && (dir == "flaredantic" || !parsed.description.ends_with('…')),
                 "the listing carries the description whole, uncut: {}",
                 parsed.description
             );
@@ -3063,9 +2998,10 @@ mod tests {
     #[test]
     fn every_built_in_prompt_is_short() {
         // A body stays in the conversation from the load on, and a long one
-        // buries the rules it was loaded for. Two have more room:
+        // buries the rules it was loaded for. Three have more room:
         // `alter-zero` carries the links, the guide map and the donation
-        // addresses, `imagegen` the design guidance a prompt is written from
+        // addresses, `flaredantic` is its project's own, kept whole, and
+        // `imagegen` has the design guidance a prompt is written from
         // (docs/extensions/skills.md *Built-in skills*).
         for (path, contents) in BUILTIN_SKILL_FILES {
             let Some(skill) = path.strip_suffix("/SKILL.md") else {
@@ -3073,7 +3009,7 @@ mod tests {
             };
             let most = 1024
                 * match skill {
-                    "alter-zero" => 9,
+                    "alter-zero" | "flaredantic" => 9,
                     "imagegen" => 20,
                     _ => 5,
                 };
@@ -3409,6 +3345,7 @@ mod tests {
         // (docs/extensions/builtin-updates.md).
         let history = crate::builtins::ShippedHistory::embedded();
         for retired in [
+            "flaredantic/reference.md",
             "jina-reader/SKILL.md",
             "skill-creator/SKILL.md",
             "skill-creator/reference.md",

@@ -762,9 +762,9 @@ release before replacing the running copy and its short name in place
   Keenable, Exa, Parallel, Tavily and Jina Reader in turn, with no key, until one
   answers; `yt-dlp` guides the external media CLI (not bundled) for any site it
   knows; `flaredantic` guides public tunnels through the external `flare`
-  CLI, with Cloudflare HTTP by default, deliberate Serveo TCP or Microsoft
-  anonymous hosting with port-inventory checks, tracked sessions, verification
-  and cleanup; `alter-zero` is the app's knowledge of itself (its maintainer,
+  CLI with that project's own `SKILL.md`, copied byte for byte: consent first, a
+  tunnel in the background with a time to live, verification and cleanup;
+  `alter-zero` is the app's knowledge of itself (its maintainer,
   repository and docs, its commands and options, how to write a skill, and
   how to report a bug, drafted for the user's approval and never filed
   unasked), each fact held to its source in the code by `llm::skill`'s tests.

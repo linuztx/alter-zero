@@ -8,10 +8,10 @@ smoke_begin
 # (docs/extensions/skills.md). `flaredantic` is a `skills/<name>/SKILL.md` under
 # the user config home, not a string in the binary, so the same three things
 # are filesystem behaviour no unit test can see: the first launch has to WRITE
-# it — the whole directory, its `reference.md` included, since the body sends
-# the model there for the detail it leaves out — a later launch must never
-# clobber a copy the user edited, and a deleted file has to come back. The
-# fourth is the difference from the agent definitions: an
+# it — a skill's whole directory, `alter-zero`'s `reference.md` included,
+# since the body sends the model there for the detail it leaves out — a later
+# launch must never clobber a copy the user edited, and a deleted file has to
+# come back. The fourth is the difference from the agent definitions: an
 # ALTER_ZERO_SKILLS_DIR override is NEVER seeded into (it says "these are the
 # skills, and only these" — and this suite's own hermetic sessions depend on
 # that dir staying exactly as empty as it was made).
@@ -61,7 +61,7 @@ ls -1 "$SK_CFG/skills/flaredantic" 2>&1
 if ! grep -q "^name: yt-dlp" "$SK_CFG/skills/yt-dlp/SKILL.md" 2>/dev/null; then
 	fail "the first launch did not seed yt-dlp/SKILL.md"
 fi
-for seeded in flaredantic/SKILL.md flaredantic/reference.md \
+for seeded in flaredantic/SKILL.md \
 	alter-zero/SKILL.md alter-zero/reference.md alter-zero/reporting.md; do
 	if ! cmp -s "$SMOKE_ROOT/prompts/skills/$seeded" "$SK_CFG/skills/$seeded"; then
 		fail "the first launch did not seed the authored $seeded"
@@ -89,7 +89,7 @@ fi
 # every restart.
 printf '%s\n' "---" "name: yt-dlp" "description: MY-MEDIA-WORKFLOW." "---" >"$SK_CFG/skills/yt-dlp/SKILL.md"
 printf '%s\n' "---" "name: flaredantic" "description: MY-TUNNEL-WORKFLOW." "---" >"$SK_CFG/skills/flaredantic/SKILL.md"
-rm -f "$SK_CFG/skills/flaredantic/reference.md"
+rm -f "$SK_CFG/skills/alter-zero/reference.md"
 rm -f "$SK_WEB/search.py"
 tmux new-session -d -s "$S102" -x 100 -y 24 "$APP_SK"
 sleep 1.2
@@ -102,8 +102,8 @@ fi
 if ! grep -q "MY-TUNNEL-WORKFLOW" "$SK_CFG/skills/flaredantic/SKILL.md" 2>/dev/null; then
 	fail "the relaunch clobbered an edited flaredantic/SKILL.md"
 fi
-if ! cmp -s "$SMOKE_ROOT/prompts/skills/flaredantic/reference.md" "$SK_CFG/skills/flaredantic/reference.md"; then
-	fail "a deleted flaredantic/reference.md did not come back on the next launch"
+if ! cmp -s "$SMOKE_ROOT/prompts/skills/alter-zero/reference.md" "$SK_CFG/skills/alter-zero/reference.md"; then
+	fail "a deleted alter-zero/reference.md did not come back on the next launch"
 fi
 if ! cmp -s "$SMOKE_ROOT/prompts/skills/web-search/search.py" "$SK_WEB/search.py"; then
 	fail "a deleted web-search/search.py did not come back on the next launch"
