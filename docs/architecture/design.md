@@ -65,7 +65,7 @@ release before replacing the running copy and its short name in place
     strip collapses and the box sits directly under the chat. While the turn
     runs the box goes down, not up: a cell that settles shorter than it ran
     leaves its rows to the strip for the next one to take. They go when nothing
-    has landed on them for half a second, or 1.5 s while the model is writing,
+    has landed on them for 250 ms, or 1 s while the model is writing,
     which leaves one blank row over the status line (`ui::StripFloor`,
     `docs/architecture/slow-stream.md` *The strip holds the rows a settled cell
     gives back*).

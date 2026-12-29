@@ -23,7 +23,7 @@ use super::layout::{
     content_slot_rows, fitted_preview_rows, hang_rows, region_is_modal, slot_room,
     status_hang_rows, strip_has_status, strip_rows,
 };
-use super::live::{group_is_up, tail_is_opening, written_so_far};
+use super::live::{group_will_step, tail_is_opening, written_so_far};
 use super::theme::{GROUP_STRIP_HOLD, STRIP_HOLD, WRITING_STRIP_HOLD};
 
 /// How tall the last painted frame's strip stood: what the next one is held
@@ -128,7 +128,7 @@ impl StripFloor {
         self.waiting = Some(waiting);
         let hold = if writing {
             WRITING_STRIP_HOLD
-        } else if group_is_up(app) {
+        } else if group_will_step(app) {
             GROUP_STRIP_HOLD
         } else {
             STRIP_HOLD

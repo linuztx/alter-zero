@@ -906,7 +906,7 @@ fn a_call_just_written_keeps_the_rows_until_its_cell_is_up() {
     // The round ends a step ahead of its cells. A frame drawn in between saw
     // nothing being written and the hold long out: it let the rows go, and
     // the next one took them back.
-    for wait in [1, 100, 400] {
+    for wait in [1, 100, 200] {
         let mut stage = Stage::clocked(80, 40, true);
         stage.think(THOUGHT);
         stage.pass(Duration::from_secs(2));
@@ -967,7 +967,7 @@ const PARAGRAPH: &str = "The wrap keeps a row of its own for the caret, so a \
      who is typing would expect it to.";
 
 /// The pause after each word of a model that writes thirty of them a second,
-/// some forty tokens: over a second to fill a row of a wide terminal.
+/// some forty tokens: most of a second to fill a row of a wide terminal.
 const TYPED: Duration = Duration::from_millis(33);
 
 #[test]
@@ -975,7 +975,7 @@ fn a_reply_that_keeps_coming_fills_the_held_rows() {
     // Each row that lands starts the hold again, and the line on its way to
     // the next one counts for something too: the hold ran out under it, and
     // the box rose and then dropped again as it wrapped.
-    for width in [87, 120, 200] {
+    for width in [87, 120, 140] {
         let mut stage = Stage::clocked(width, 60, true);
         stage.cleared();
         assert_eq!(stage.blanks(), 5, "{:#?}", stage.rows);
@@ -1015,7 +1015,7 @@ fn a_reply_too_slow_for_the_held_rows_lets_them_go() {
 
 #[test]
 fn a_thought_being_written_fills_the_held_rows_too() {
-    let mut stage = Stage::clocked(200, 60, true);
+    let mut stage = Stage::clocked(140, 60, true);
     stage.cleared();
     stage.seen.clear();
     stage.think("");
@@ -1121,15 +1121,18 @@ fn the_collapsed_groups_row_never_bobs_the_box_as_it_steps() {
         stage.end("done");
         stage.frame();
     }
-    stage.pass(GROUP_HINT_HOLD * 4);
+    stage.pass(GROUP_HINT_HOLD * 3 - STATUS_FRAME_INTERVAL);
     assert_never_rose(&stage.seen);
-    assert_eq!(stage.blanks(), 2, "the last is short: {:#?}", stage.rows);
+    // The last is short, and nothing is left to take the row it doesn't need.
+    stage.pass(STRIP_HOLD + STATUS_FRAME_INTERVAL * 5);
+    assert_eq!(stage.blanks(), 1, "{:#?}", stage.rows);
 }
 
 #[test]
 fn the_collapsed_groups_row_lets_go_once_it_rests() {
-    // …and with no step left the row under it goes like any other, whatever
-    // the model is thinking: the group's cell hides that.
+    // …and with no step left the row under it goes as soon as any other,
+    // whatever the model is thinking: the group's cell hides that. It waited
+    // out a step that wasn't coming, half as long again.
     for thinks in [false, true] {
         let mut stage = Stage::clocked(87, 60, false);
         let commands = [SEARCHES[1], "sleep 60"];
@@ -1153,10 +1156,7 @@ fn the_collapsed_groups_row_lets_go_once_it_rests() {
         }
         let held = stage.seen.iter().take_while(|seen| seen.blanks == 2);
         let last = held.last().expect("held at first").at - stage.seen[0].at;
-        assert!(
-            last < GROUP_STRIP_HOLD,
-            "held for {last:?}, thinks {thinks}"
-        );
+        assert!(last < STRIP_HOLD, "held for {last:?}, thinks {thinks}");
         assert_eq!(stage.blanks(), 1, "{:#?}", stage.rows);
     }
 }

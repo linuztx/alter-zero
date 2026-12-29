@@ -716,6 +716,12 @@ pub(super) fn group_is_up(app: &App) -> bool {
     app.viewed_agent().is_none() && app.group_hint(true).is_some()
 }
 
+/// Whether that row still has a call to step to, which may be as tall as the
+/// last one was.
+pub(super) fn group_will_step(app: &App) -> bool {
+    group_is_up(app) && app.group_hint_step_in(true, app.pulse()).is_some()
+}
+
 /// How far the model is into what it is writing for the strip: the reply, an
 /// open thought, or the calls whose cells come next, which show nothing until
 /// their round is announced. The reading moves with every piece of them, and

@@ -43,7 +43,7 @@ context cells keep the one-row `⎿ Waiting…`, since the prompt shows the file
 
 **One blank row** stands between the batch's last cell and the status line. A
 call that ran with its tail open settles into fewer rows, and the strip holds
-the difference for the next call to print on, for half a second: under one that
+the difference for the next call to print on, for a quarter of a second: under one that
 stays silent they would be a hole in the middle of the screen
 (`docs/architecture/slow-stream.md` *One blank row is all that stays*).
 
