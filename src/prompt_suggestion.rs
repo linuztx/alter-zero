@@ -16,7 +16,7 @@ use crate::app::HistoryItem;
 use crate::goal::Goal;
 use crate::recap::{Conversation, Exchange, FRAME_ROOM, says_something, spells_null};
 use crate::stream::TokenUsage;
-use crate::thread_title::{json_objects, peel, plain_line, same_title};
+use crate::thread_title::{json_objects, peel, plain_line};
 
 /// The system prompt every suggestion is asked under — authored in
 /// [`prompts/prompt_suggestion.md`](../../prompts/prompt_suggestion.md), the
@@ -57,7 +57,7 @@ pub struct SuggestionRequest {
 pub struct SuggestionAnswer {
     /// The round of the request it answers ([`SuggestionRequest::round`]).
     pub round: u64,
-    /// The message suggested, already read ([`SuggestionRequest::read`]), or
+    /// The message suggested, already read ([`parse_suggestion`]), or
     /// `None` when the request failed or nothing obvious comes next.
     pub suggestion: Option<String>,
     /// What it was billed, where the provider said.
@@ -101,15 +101,6 @@ impl SuggestionRequest {
     #[must_use]
     pub fn prompt(&self) -> String {
         self.conversation.prompt()
-    }
-
-    /// Read the suggestion out of the model's reply ([`parse_suggestion`]) —
-    /// unless it is only the user's last message over again, which has just
-    /// been answered.
-    #[must_use]
-    pub fn read(&self, reply: &str) -> Option<String> {
-        let latest = self.exchanges().last().map_or("", |last| &last.asked);
-        parse_suggestion(reply).filter(|text| !same_title(text, latest))
     }
 }
 
@@ -249,6 +240,10 @@ mod tests {
         assert!(prompt.len() < 1536, "{} bytes", prompt.len());
         assert!(prompt.contains(crate::APP_NAME), "{prompt}");
         assert!(prompt.contains(r#"{"suggestion": null}"#), "{prompt}");
+        assert!(
+            prompt.contains("their goal"),
+            "a request carries it: {prompt}"
+        );
     }
 
     // ===== the answer =====
@@ -338,18 +333,5 @@ mod tests {
         };
         assert!(of(SUGGESTION_MAX_CHARS).is_some());
         assert_eq!(of(SUGGESTION_MAX_CHARS + 1), None);
-    }
-
-    #[test]
-    fn the_message_just_answered_is_no_suggestion() {
-        let request = request(&[
-            ("run the tests", "All green."),
-            ("Commit it on a branch", "Committed."),
-        ]);
-        let read =
-            |text: &str| request.read(&serde_json::json!({ "suggestion": text }).to_string());
-        assert_eq!(read("commit it  on a branch"), None);
-        // One from further back may well come again.
-        assert_eq!(read("run the tests").as_deref(), Some("run the tests"));
     }
 }

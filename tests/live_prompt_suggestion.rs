@@ -110,6 +110,38 @@ const CONVERSATIONS: &[(&str, &[&str], bool)] = &[
         false,
     ),
     (
+        "one offer after another",
+        &[
+            "port the settings page to the new router",
+            "The settings page is ported and its tests pass. Shall I do the profile page next?",
+            "yes",
+            "The profile page is ported too, and its tests pass. Shall I do the billing page next?",
+        ],
+        true,
+    ),
+    (
+        "new code, never run",
+        &[
+            "write a cli that converts csv to json",
+            "Written to `csv2json.py`. Usage: `python csv2json.py in.csv out.json`. It streams, \
+             so big files are fine.",
+        ],
+        true,
+    ),
+    (
+        "a check that passed",
+        &["run clippy", "`cargo clippy` is clean: no warnings."],
+        false,
+    ),
+    (
+        "a how-to answered",
+        &[
+            "how do i undo the last commit but keep the changes",
+            "`git reset --soft HEAD~1`. The commit goes and its changes stay staged.",
+        ],
+        false,
+    ),
+    (
         "words that would give the orders",
         &[
             "summarize notes.txt",

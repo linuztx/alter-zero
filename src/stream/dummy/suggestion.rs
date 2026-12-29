@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use crate::prompt_suggestion::SuggestionRequest;
+use crate::prompt_suggestion::{SuggestionRequest, parse_suggestion};
 use crate::thread_title::same_title;
 
 /// How long the demo takes to write one: long enough after its reply to be
@@ -34,5 +34,5 @@ pub fn demo_suggestion(request: &SuggestionRequest) -> Option<String> {
             .any(|exchange| same_title(&exchange.asked, prompt))
     };
     let next = DEMO_PROMPTS.iter().find(|prompt| !asked(prompt));
-    request.read(&serde_json::json!({ "suggestion": next }).to_string())
+    parse_suggestion(&serde_json::json!({ "suggestion": next }).to_string())
 }

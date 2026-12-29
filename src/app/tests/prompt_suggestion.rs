@@ -163,7 +163,33 @@ fn a_compaction_leaves_the_suggestion_be() {
     app.begin_compact(true);
     assert_eq!(app.prompt_suggestion_request(), None);
     app.finish_compact(1);
-    assert!(app.prompt_suggestion_request().is_some());
+    let round = app.prompt_suggestion_request().expect("one is due").round();
+
+    // One that arrives during it shows once it is over.
+    app.begin_compact(true);
+    assert!(app.prompt_suggestion_stands());
+    assert!(!app.apply_prompt_suggestion(answer(round, Some("yes, push it"))));
+    app.finish_compact(1);
+    assert_eq!(app.prompt_suggestion(), Some("yes, push it"));
+}
+
+#[test]
+fn a_request_carries_the_goal_and_how_it_stands() {
+    // What the user set out to do, which the last exchanges of a long run no
+    // longer say.
+    let mut app = App::new();
+    let mut goal = crate::goal::Goal::new("port every page".to_string());
+    goal.status = crate::goal::GoalStatus::Paused;
+    app.restore_goal(Some(goal), false);
+    exchange(&mut app, "how far are we", "Nine of twelve are ported.");
+    let prompt = app
+        .prompt_suggestion_request()
+        .expect("one is due")
+        .prompt();
+    assert!(
+        prompt.contains("<goal status=\"paused\">\nport every page\n</goal>"),
+        "{prompt}"
+    );
 }
 
 #[test]
@@ -390,6 +416,17 @@ fn an_undo_asks_again_for_a_suggestion_its_message_overtook() {
     app.input.clear();
     let again = app.prompt_suggestion_request().expect("it is due again");
     assert!(again.round() > first);
+
+    // So is one that a draft had put off, once that draft is taken back.
+    let mut app = asked_back();
+    type_str(&mut app, "no");
+    assert_eq!(app.prompt_suggestion_request(), None);
+    app.on_key(key(KeyCode::Enter));
+    app.record_user_message("no");
+    app.begin_stream();
+    assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
+    app.input.clear();
+    assert!(app.prompt_suggestion_request().is_some());
 }
 
 #[test]

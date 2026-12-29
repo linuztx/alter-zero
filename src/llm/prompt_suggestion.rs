@@ -16,7 +16,7 @@ use super::openai::{OpenAiClient, StopReason, StreamOutcome};
 use super::recap::{conversation_config, stream_within};
 use super::{ChatMessage, retry};
 use crate::prompt_suggestion::{
-    PROMPT_SUGGESTION_SYSTEM_PROMPT, SuggestionAnswer, SuggestionRequest,
+    PROMPT_SUGGESTION_SYSTEM_PROMPT, SuggestionAnswer, SuggestionRequest, parse_suggestion,
 };
 use crate::stream::CancelToken;
 
@@ -51,7 +51,7 @@ pub fn suggestion_config(session: &ModelConfig, model_override: Option<&str>) ->
 /// One `[system, user]` request under [`PROMPT_SUGGESTION_SYSTEM_PROMPT`],
 /// asked again after a failure by the classifier's own rule
 /// (`classifier::request_with_retries`). The reply is read by
-/// [`SuggestionRequest::read`]. Nobody asked for a suggestion, so nobody is
+/// [`parse_suggestion`]. Nobody asked for a suggestion, so nobody is
 /// told why there is none: a request that failed, one that was cancelled and
 /// an answer with nothing to suggest are all `None`.
 pub fn reach_suggestion(
@@ -76,7 +76,7 @@ pub fn reach_suggestion(
     );
     (!taken_back)
         .then_some(answer.text.response.as_str())
-        .and_then(|reply| request.read(reply))
+        .and_then(parse_suggestion)
 }
 
 /// The suggestion's writer bound to one provider: a tools-free client on the
@@ -235,8 +235,6 @@ mod tests {
         for reply in [
             ok(r#"{"suggestion": null}"#),
             ok("I cannot help with that."),
-            // The message that was just answered.
-            ok(r#"{"suggestion": "Fix CI"}"#),
             // One its provider took back is none, however much of it came.
             ended("content_filter", r#"{"suggestion": "push it"}"#),
             ended("refusal", r#"{"suggestion": "push it"}"#),
@@ -249,6 +247,14 @@ mod tests {
         // One that was whole when it was cut is as good as any.
         let whole = Script::default().run(vec![ended("length", r#"{"suggestion": "push it"}"#)]);
         assert_eq!(whole.as_deref(), Some("push it"));
+    }
+
+    #[test]
+    fn the_users_last_message_may_be_their_next_one_too() {
+        // Whoever says "yes" to one offer after another is about to say it
+        // again.
+        let again = Script::default().run(vec![ok(r#"{"suggestion": "fix CI"}"#)]);
+        assert_eq!(again.as_deref(), Some("fix CI"));
     }
 
     #[test]

@@ -82,7 +82,7 @@ in a conversation that has moved on.
 | a turn starts: a message, a goal's next turn, a finished background job | gone, and a request still out is stopped |
 | Esc takes that message back before anything streamed (`docs/input/interrupt.md`) | back with the conversation it followed; one that was still being written is asked for again once the box, which has the message in it, is empty |
 | a `!` command | gone: it may have been what was suggested |
-| `/compact` | stays: the conversation stands where it did |
+| `/compact` | stays, and one still being written lands after it: the conversation stands where it did |
 | `/clear`, `/resume`, a rewind | gone with the conversation it followed |
 | typing | hidden, and a request still out is left to answer: the box may be empty again by then |
 
@@ -98,8 +98,9 @@ One tools-free `[system, user]` request, streamed and drained silently
   the offer the agent ended on, then all that is left of what was asked for, then
   the obvious next step. Without the second, small models name the first of two
   parts left and drop the other. It asks for the user's own language and style,
-  on one line, under twelve words, and for `null` when nothing obvious comes
-  next.
+  on one line, under twelve words, and for `null` when none of those fits. It
+  names the cases, a greeting, an answered question, a check that passed: without
+  the last, a clean lint was followed by "run the tests".
 - **The conversation** is the recap's excerpt (`recap::Conversation`, *What is
   asked* in `docs/slash-commands/recap.md`) in a smaller frame: the newest six
   exchanges and the goal, in **12 KiB at most** with the prompt
@@ -128,14 +129,17 @@ One tools-free `[system, user]` request, streamed and drained silently
 counts, past a code fence, a preamble or a thought
 (`prompt_suggestion::parse_suggestion`), as one plain line with no control or
 bidi characters, out of the quotes, backticks or bold marks some models put
-around the whole of it. A reply without one is no suggestion, however much it looks like
-one: a refusal is as short, and must never be put in the user's mouth. Nor is
+around the whole of it. A reply without one is no suggestion, however much it
+looks like one: a refusal is as short, and must never be put in the user's mouth.
+Nor is
 
 - a `/` or `!` command, which the box would take as one;
 - anything over 200 characters. A title is cut to its cap, but half a message is
-  not one to send;
-- the user's last message over again, which has just been answered
-  (`SuggestionRequest::read`).
+  not one to send.
+
+The user's last message over again is one like any other. Whoever says "yes" to
+one offer after another is about to say it again, and a bare "yes" is what models
+mostly answer there.
 
 ## The offline demo
 
