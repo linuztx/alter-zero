@@ -453,7 +453,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   softened red for a failure, cleared by time. It confirms or refuses, never
   asks or enters `history`; nothing is refused silently
   (`docs/screen/toast.md`).
-- **The empty box** shows the suggested next message, dim, wrapped:
+- **The empty box** shows the suggested message, dim, wrapped:
   Tab takes it, typing hides it (`docs/input/prompt-suggestion.md`).
 - **A band**: rows on `→ ` or its blank (`MENU_MARKER`, `MENU_INDENT`), the
   whole selected row in the accent, a centred window over a dim `(n/total)`
@@ -476,13 +476,14 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **The footer** is two rows, each led by its mark in the colour of the name
   it leads. The model row: `◆` and the model in the accent, its thinking and
   speed modes in purple, `· N shells`, and pinned right the context gauge — a
-  bar of `▰` over `▱`, the counts, the whole percent — dim, amber, then red. The workspace row: `▸` in the link blue and the cwd's name bold in
-  it, its folders, ` ⎇ ` and the branch dim (the banner's cwd wears the
-  same), and pinned right the permission mode, warming with its autonomy,
-  behind `⏵⏵`. A mark and what is pinned are never cut: the gauge sheds
-  its counts, then its bar, and the path and branch share their row
-  (`docs/screen/footer.md`). A goal's dim status goes before the permission
-  mode; a narrow row sheds its parentheses, then all of it.
+  bar of `▰` over `▱`, the counts, the whole percent — dim, amber, then red.
+  The workspace row: `▸` in the link blue and the cwd's name bold in it, its
+  folders, ` ⎇ ` and the branch dim (the banner's cwd wears the same), and
+  pinned right the permission mode, warming with its autonomy, behind `⏵⏵`. A
+  mark and what is pinned are never cut: the gauge sheds its counts, then its
+  bar, and the path and branch share their row (`docs/screen/footer.md`). A
+  goal's dim status goes before the permission mode; a narrow row sheds its
+  parentheses, then all of it.
 - A clipped command in a collapsed group makes room before its `…` for
   the clock and line count or the result (`docs/tools/tool-groups.md`).
 - A running tool's delayed Ctrl+B hint is dim, on its last preview row, left
@@ -615,7 +616,7 @@ Code that breaks a rule above: fix it when you touch it, never cite it.
 
 ## Keeping this page true
 
-Update this guide in the same commit as the code. `ui::tests::tui_design`
+Update it in the same commit as the code. `ui::tests::tui_design`
 checks each `*_view` row in *Every page*, each `Palette` role in *Colour*,
 cited names and the 40 KiB limit. Keep rules here and reasons on the
 feature's page.
