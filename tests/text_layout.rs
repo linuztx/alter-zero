@@ -185,11 +185,50 @@ fn the_checked_in_list_is_valid_sorted_and_names_no_instance_by_its_hash() {
     }
 }
 
+/// Both lists have the functions of every scenario the script profiles, in
+/// the order it lays them out: what one shares with a later one, then what it
+/// alone runs. A list without one still links: that scenario's sessions go
+/// back to megabytes of scattered code, and nothing says so.
+#[test]
+fn each_list_has_the_groups_the_script_writes() {
+    // By line, since a checkout on Windows may end each in CRLF.
+    let titles: Vec<&str> = include_str!("../scripts/text_layout/lists.py")
+        .lines()
+        .skip_while(|line| *line != "SCENARIOS = [")
+        .skip(1)
+        .take_while(|line| *line != "]")
+        .map(|line| line.split('"').nth(3).expect("a scenario and its title"))
+        .collect();
+    for title in ["with mcp servers", "after two turns"] {
+        assert!(titles.contains(&title), "{titles:?}");
+    }
+    for list in [LIST, LEGACY] {
+        let listed = groups(list).unwrap();
+        let names: Vec<&str> = listed.iter().map(|group| group.name).collect();
+        // One of the two is left out where there is nothing to put in it.
+        let written: Vec<String> = titles
+            .iter()
+            .flat_map(|title| [format!("{title} - shared"), format!("{title} - alone")])
+            .filter(|name| names.contains(&name.as_str()))
+            .collect();
+        assert_eq!(names, written);
+        for title in &titles {
+            assert!(
+                written.iter().any(|name| name.starts_with(title)),
+                "nothing is listed for {title}"
+            );
+        }
+        for group in &listed {
+            assert!(!group.patterns.is_empty(), "[{}] is empty", group.name);
+        }
+    }
+}
+
 fn check_profile(list: &str) {
     let listed = groups(list).unwrap();
     // What a configured session runs comes first and is the bulk of it.
     let first = listed.first().expect("the list has a group");
-    assert_eq!(first.name, "a configured session");
+    assert_eq!(first.name, "a configured session - shared");
     assert!(
         first.patterns.len() > 500,
         "only {} functions in the first group",
@@ -244,6 +283,74 @@ fn the_linux_profile_selects_generic_instances_not_whole_families() {
     }
 }
 
+/// v0 numbers a module's impl blocks (`Ms0_`) and a function's closures
+/// (`s_0`) by their place, so one more ahead of them renames every function
+/// in the block. A list that kept the numbers would lose them all at once.
+#[test]
+fn no_pattern_names_a_block_or_a_closure_by_its_place() {
+    let numbered =
+        regex::Regex::new(r"[MX](s[0-9A-Za-z]{0,2}_)?[NCB]|s[0-9A-Za-z]{0,2}_0").unwrap();
+    for group in groups(LIST).unwrap() {
+        for name in group.patterns.iter().filter(|name| name.starts_with("_R")) {
+            assert_eq!(
+                numbered.find(name).map(|place| place.as_str()),
+                None,
+                "{name}"
+            );
+        }
+    }
+}
+
+/// A fixture that leaves something out leaves it out of the list and out of
+/// every check against the list, so nothing else would say that it did. One
+/// function of each thing one once lacked, by what both manglings call it
+/// (`docs/performance/text-layout.md` *A list is as good as its fixture*).
+#[test]
+fn the_profiled_sessions_are_like_peoples() {
+    let assert_listed = |list, what: &str, function: &str| {
+        assert!(
+            groups(list)
+                .unwrap()
+                .iter()
+                .any(|group| group.patterns.iter().any(|name| name.contains(function))),
+            "no session had {what}: {function} is not listed"
+        );
+    };
+    for (what, function) in [
+        ("a model that thinks", "16ReasoningSupport5modes"),
+        (
+            "a terminal that says which it is",
+            "24names_a_linking_terminal",
+        ),
+        (
+            "a terminal that has to be asked",
+            "29answers_as_a_linking_terminal",
+        ),
+        (
+            "a window too narrow for the project's name",
+            "15ellipsize_start",
+        ),
+        ("a checkout with a branch", "14set_git_branch"),
+        (
+            "a host whose name is not of letters alone",
+            "5Uts4617process_innermost",
+        ),
+        ("an update check that succeeded", "6update8is_newer"),
+        ("an update to tell of", "19update_notice_lines"),
+        ("a model in Anthropic's format", "9anthropic7request"),
+        ("a model in the Responses format", "9responses7request"),
+    ] {
+        for list in [LIST, LEGACY] {
+            assert_listed(list, what, function);
+        }
+    }
+    // The session then lets go of the catalog the others' tools had filled, by
+    // a function that the two manglings spell apart.
+    let what = "an MCP server that is up after the others";
+    assert_listed(LIST, what, "11tool_search12DeferredToolEB");
+    assert_listed(LEGACY, what, "tool_search..DeferredTool$GT$17h");
+}
+
 #[test]
 fn the_profile_covers_both_names_of_a_shared_startup_body() {
     // In the pinned release build Callgrind reports Instant, but LLVM
@@ -263,9 +370,12 @@ fn the_idle_profile_does_not_pull_in_every_stable_sort() {
     // Collecting 22 built-in skill files into a BTreeMap crossed the
     // insertion-sort threshold. One driftsort then brought 86 copies of
     // its code along. Check the generated profile, not a noisy RSS limit.
+    // A turn's highlighting sorts a theme's scopes, more than twenty of them,
+    // in a library.
     for group in [LIST, LEGACY]
         .into_iter()
         .flat_map(|list| groups(list).unwrap())
+        .filter(|group| !group.name.starts_with("after two turns"))
     {
         for pattern in group.patterns {
             assert!(
@@ -341,9 +451,9 @@ fn the_binary_is_linked_with_the_idle_functions_together() {
         idle_at < text_at,
         "{SECTION} ({idle_at:#x}) sits ahead of .text ({text_at:#x})"
     );
-    // What an idle session runs is on the order of a megabyte, and the hash
-    // wildcards bring about as much again along with it. Far less means the
-    // patterns stopped matching; far more means one started matching
+    // What the profiled sessions run is a few megabytes, and a legacy name's
+    // hash wildcard brings about as much again along with it. Far less means
+    // the patterns stopped matching; far more means one started matching
     // everything.
     let kib = idle_size / 1024;
     assert!(kib >= 512, "{SECTION} holds only {kib} KiB");

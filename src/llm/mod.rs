@@ -68,6 +68,8 @@ mod wire_history;
 pub mod xai;
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 pub use crate::images::AttachmentUrl;
@@ -519,14 +521,12 @@ pub(crate) fn http_client(op_timeout: Duration) -> Result<reqwest::blocking::Cli
 /// # Errors
 /// Returns [`LlmError::Http`] if the client can't be built.
 pub(crate) fn mcp_http_client() -> Result<reqwest::Client> {
-    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    if let Some(client) = CLIENT.get() {
-        return Ok(client.clone());
-    }
-    let client = client_builder(ClientKind::McpServer)
-        .build()
-        .map_err(|e| LlmError::Http(e.to_string()))?;
-    Ok(CLIENT.get_or_init(|| client).clone())
+    static CLIENT: Shared<(), reqwest::Client> = Shared::new();
+    CLIENT.get((), || {
+        client_builder(ClientKind::McpServer)
+            .build()
+            .map_err(|e| LlmError::Http(e.to_string()))
+    })
 }
 
 /// [`http_client`] for an **MCP sign-in** — the metadata documents, the
@@ -544,7 +544,7 @@ pub(crate) fn mcp_auth_http_client(op_timeout: Duration) -> Result<reqwest::bloc
 
 /// What a cached client is for, which decides the redirects it follows and
 /// whether its requests name this app by themselves.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum ClientKind {
     /// A model provider's: reqwest's default redirects (any, ten hops at
     /// most) and no `User-Agent` of its own — the requests that need one
@@ -561,25 +561,46 @@ enum ClientKind {
 }
 
 fn cached_client(op_timeout: Duration, kind: ClientKind) -> Result<reqwest::blocking::Client> {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    type Cache = Mutex<HashMap<(Duration, ClientKind), reqwest::blocking::Client>>;
-    static CLIENTS: OnceLock<Cache> = OnceLock::new();
-    let cache = CLIENTS.get_or_init(|| Mutex::new(HashMap::new()));
-    let key = (op_timeout, kind);
-    if let Ok(map) = cache.lock()
-        && let Some(client) = map.get(&key)
-    {
-        return Ok(client.clone());
+    static CLIENTS: Shared<(Duration, ClientKind), reqwest::blocking::Client> = Shared::new();
+    CLIENTS.get((op_timeout, kind), || {
+        reqwest::blocking::ClientBuilder::from(client_builder(kind))
+            .timeout(op_timeout)
+            .build()
+            .map_err(|e| LlmError::Http(e.to_string()))
+    })
+}
+
+/// One value for each key, made as it is first asked for. Whoever asks for
+/// it meanwhile waits for that one rather than make another: MCP servers
+/// connect all at once, and a blocking client too many was a thread with a
+/// runtime of its own, put up only to be taken down. Asking for one waits
+/// for no other key's.
+struct Shared<K, V>(Mutex<BTreeMap<K, Arc<Mutex<Option<V>>>>>);
+
+impl<K: Ord, V: Clone> Shared<K, V> {
+    const fn new() -> Self {
+        Self(Mutex::new(BTreeMap::new()))
     }
-    let client = reqwest::blocking::ClientBuilder::from(client_builder(kind))
-        .timeout(op_timeout)
-        .build()
-        .map_err(|e| LlmError::Http(e.to_string()))?;
-    if let Ok(mut map) = cache.lock() {
-        map.insert(key, client.clone());
+
+    /// The value of `key`, by `make` if there is none yet. An error is not
+    /// kept: the next to ask tries again.
+    fn get<E>(
+        &self,
+        key: K,
+        make: impl FnOnce() -> std::result::Result<V, E>,
+    ) -> std::result::Result<V, E> {
+        let place = {
+            let mut places = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            Arc::clone(places.entry(key).or_default())
+        };
+        let mut place = place.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(made) = &*place {
+            return Ok(made.clone());
+        }
+        let made = make()?;
+        *place = Some(made.clone());
+        Ok(made)
     }
-    Ok(client)
 }
 
 /// What every client of a `kind` is built from, blocking or not.
@@ -632,6 +653,48 @@ fn extra_root_certificates() -> Vec<reqwest::Certificate> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Barrier;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Threads that ask for one at the same time share the first's: a
+    /// client no one keeps is a thread and its memory for nothing.
+    #[test]
+    fn those_who_ask_at_once_share_one() {
+        let shared: Shared<u8, usize> = Shared::new();
+        let made = AtomicUsize::new(0);
+        let together = Barrier::new(8);
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    together.wait();
+                    let got = shared.get(1, || {
+                        std::thread::sleep(Duration::from_millis(20));
+                        Ok::<_, ()>(made.fetch_add(1, Ordering::Relaxed))
+                    });
+                    assert_eq!(got, Ok(0));
+                });
+            }
+        });
+        assert_eq!(made.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn one_that_could_not_be_made_is_tried_again() {
+        let shared: Shared<u8, usize> = Shared::new();
+        assert_eq!(shared.get(1, || Err("no")), Err("no"));
+        assert_eq!(shared.get(1, || Ok::<_, &str>(7)), Ok(7));
+        assert_eq!(shared.get(1, || Err("not asked")), Ok(7));
+    }
+
+    #[test]
+    fn nobody_waits_for_one_of_another_kind() {
+        let shared: Shared<u8, usize> = Shared::new();
+        let got = shared.get(1, || {
+            assert_eq!(shared.get(2, || Ok::<_, ()>(2)), Ok(2));
+            Ok::<_, ()>(1)
+        });
+        assert_eq!(got, Ok(1));
+    }
 
     #[test]
     fn off_thread_hands_back_what_the_work_returned() {

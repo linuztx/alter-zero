@@ -335,10 +335,11 @@ pub fn subagent_tool_specs(tools: &crate::subagents::AgentTools) -> Vec<Value> {
     allowed_specs(tool_specs(), tools)
 }
 
-/// `specs` filtered by an agent definition's allowlist — the one place that
-/// filter is applied, so the `skill` spec and the MCP servers' specs obey the
-/// file exactly as the built-ins do. A `tools:` line that governed only the
-/// built-ins would be a half-truth about what the agent can reach.
+/// `specs` filtered by an agent definition's allowlist, so the `skill` spec
+/// and this app's own for the MCP servers obey the file exactly as the
+/// built-ins do. A `tools:` line that governed only the built-ins would be a
+/// half-truth about what the agent can reach. The servers' own tools go by
+/// the same list as they are made (`McpManager::tool_specs`).
 #[must_use]
 pub fn allowed_specs(specs: Vec<Value>, tools: &crate::subagents::AgentTools) -> Vec<Value> {
     specs

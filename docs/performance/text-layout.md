@@ -16,7 +16,9 @@ in `layout/idle-functions.txt`; `build.rs` has the linker put them side by
 side in a section of their own, `.text.idle`, ahead of the rest of the code.
 The original comparison below measured that change against no layout at
 all. [Selecting generic functions by type](#selecting-generic-functions-by-type)
-measures the next change against a binary that already had the layout.
+measures the next change against a binary that already had the layout, and
+[With MCP servers](#with-mcp-servers) and [In use](#in-use) what the list has
+taken in since: the code of a session that is not empty any more.
 
 ## The measurement
 
@@ -35,18 +37,28 @@ again:
   measures, by driving the binary under test through a short session of
   its own, and no file in it is in a format the script knows:
   - **a configured session** — the state nearly every session is in: a
-    provider with a key and a model chosen from its listing, a turn taken,
-    a theme, a setting and a permission mode changed, in a git checkout
-    with an `AGENTS.md`;
+    provider with a key and a model that thinks chosen from its listing, a
+    turn taken, a theme, a setting and a permission mode changed, in a git
+    checkout with an `AGENTS.md`;
   - **a first run** — an empty config home and the offline demo backend;
   - **with plugins** — the configured session with a plugin on that brings
-    a skill, a command, an agent and a hook, the hook trusted in the review.
+    a skill, a command, an agent and a hook, the hook trusted in the review;
+  - **the first launch of a day** — the configured session as it sends the
+    telemetry ping, checks for an update and says there is one;
+  - **with MCP servers** — the configured session with four servers
+    connected: one it starts, and three over HTTPS, signed in to, open to
+    anyone and with a key ([With MCP servers](#with-mcp-servers));
+  - **after two turns** — the configured session once the agent has thought,
+    read, written, edited and run something and answered in markdown, `/` was
+    opened and closed, and the next message was answered ([In use](#in-use)):
+    one with a provider spoken to in Chat Completions, one in Anthropic's
+    format and one in OpenAI's Responses.
 
-  Nothing leaves the machine: the provider is a stub on the loopback, which
-  also stands in for the telemetry collector and the release page, so the
-  first launch's daily ping and update check land there and the launches
-  that are measured find both done for the day, as a session that is not
-  the day's first does. Each launch is in a 120×40 pane of a private tmux
+  Nothing leaves the machine: a stub on the loopback is the provider, the
+  telemetry collector, the release page and the MCP servers, over HTTPS as
+  they all are. The first launch's daily ping and update check land there, so
+  the launches that are measured find both done for the day, as a session
+  that is not the day's first does. Each launch is in a 120×40 pane of a private tmux
   server, in an environment holding `PATH`, `TERM` and nothing of the
   user's. `measure` waits for the banner, then eight seconds, reads `VmRSS`,
   `RssAnon` and `RssFile` from `/proc/{pid}/status` and the resident part
@@ -63,9 +75,9 @@ again:
   or two, which is why two builds measured in different cache states cannot
   be compared at all.
 - **What an idle session runs.** `scripts/text_layout.sh profile` runs the
-  same launches under valgrind's callgrind — the configured one for 150
-  seconds, long enough for the banner mascot's nap
-  (`docs/screen/mascot-animation.md`) — and lists every function that executed.
+  same launches under valgrind's callgrind for 150 seconds, long enough for
+  the banner mascot's nap (`docs/screen/mascot-animation.md`), and lists every
+  function that executed.
 - **Whose pages are resident.** The present bit of every page of the
   executable mapping (`/proc/{pid}/pagemap`), joined to the symbol table.
 
@@ -130,15 +142,18 @@ SECTIONS
 {
   .text.idle :
   {
-    /* a configured session */
+    /* a configured session - shared */
     *(
       ".text._ZN4core3fmt5write17h*" ".text.unlikely._ZN4core3fmt5write17h*"
       …
     )
-    /* a first run */
+    /* a first run - shared */
     *( … )
-    /* with plugins */
+    /* a first run - alone */
     *( … )
+    /* with plugins - shared */
+    *( … )
+    …
   }
 }
 INSERT BEFORE .text;
@@ -162,6 +177,13 @@ types but masks the crate disambiguators (`Cs…_`) and short base-62
 backreferences (`B…_`) whose offsets can move when a hash changes length.
 A final `*` covers optional local suffixes such as `.llvm.123` and `.6455`.
 
+v0 also numbers a module's `impl` blocks (`Ms0_`) and a function's closures
+(`s_0`) by their place. One more ahead of them renames every function in the
+block, though none of them changed and none is new, so these numbers are
+masked as well. v0.25.0's list lacked 117 of the functions the next version's
+`release` build runs at rest, 74 KB of them; masked, it lacks the 73 that are
+new to it. The mask takes nothing else along.
+
 LLVM sometimes gives several names to one body. Callgrind can report
 `Instant::checked_add`, for example, when the input section is named for
 `SystemTime::checked_add`. The generator uses `nm -S` to include all names
@@ -183,13 +205,22 @@ anything runs.
 
 **The list is in groups, and a group is one run of code.** A linker places
 the sections one input statement matches together, so each `[group]` of the
-list is a statement of its own, in the list's order: `[a configured
-session]` first — 2,243 patterns in the v0 profile — then `[a first run]`,
-the 40 only the offline demo adds, then `[with plugins]`, the 288 a session
-with a plugin on adds. The aim is for a configured session to touch the
-first group, and one with plugins the first and the last. That is also how a new
-always-on feature should join the list — as a group, profiled in a scenario
-of its own in the script — rather than by widening the first.
+list is a statement of its own, in the list's order. The scenarios come in
+the order above, each with what it adds to those before it, in two groups:
+first what a later scenario runs as well (`shared`), then the rest (`alone`).
+In the v0 profile that is 2,298 patterns for a configured session, 39 more for a
+first run, 285 with plugins, 1,369 for the day's first launch, 774 with MCP
+servers, 1,922 after two turns, and 49 and 37 for the two other formats. The aim
+is for a configured session to touch the first group, and one with plugins the
+first and its own. That is also how a new always-on feature should join the
+list — as a scenario of its own in the script — rather than by widening the
+first.
+
+The two groups are for a session that runs a part of what another adds. Two
+turns run a sixth of the code a session with servers adds to the day's first
+launch, and with that sixth spread over the rest they would keep the rest in
+memory too. In a `release` build the split spares them 0.5 MB, and a session
+with servers 0.1 MB.
 
 **The build script** asks for the script on the `alter-zero` binary's link
 (`cargo::rustc-link-arg-bins`: `-T {script}`, never on a test or an
@@ -337,22 +368,232 @@ flag applies to dependencies and development builds too, but the linker
 script still runs only for the builds in the table above. This needs no
 change to startup work, provider or plugin discovery, or the mascot.
 
+## What a stale list costs
+
+v0.25.0's list was taken the day before its release. In the tree after it the
+list was taken once more, and then came a few more features that do something
+at startup: `/cd`'s band, the classifier's record of the session, the strip's
+floor, more of MCP. **Sixteen functions, 11 KB of them**, ran in an idle
+session from outside `.text.idle`. Each sat in a 64 or 128 kB window of its
+own, and the windows came to 1.4 MB (`dist` builds, a configured session at
+rest, KiB, medians of five):
+
+| | Its code, resident | of it outside `.text.idle` | RSS |
+|---|---:|---:|---:|
+| v0.24.0 | 2,080 | 164 | 7,596 |
+| v0.25.0 | 2,060 | 120 | 7,532 |
+| the tree after it | 3,620 | 1,556 | 9,176 |
+| with the lists taken again | 2,128 | 80 | 7,704 |
+
+Read back from disk, where the windows are larger, the tree after it took 11.2 MB
+and takes 8.3. A `release` build, the one people make from source, fared worse.
+It inlines less, so it has more functions to miss: 34 of them, 32 KB, the event
+loop's own among them. It took 10.7 MB just written and 13.9 MB read back from
+disk, where v0.25.0's takes 8.0 and 8.5, and takes 7.9 and 8.7 with the lists
+taken again. (The sessions measured here were not quite like people's yet, whose
+take more: *A list is as good as its fixture*.)
+
+Nothing said so: the list is valid and the section is in the binary either
+way, and the memory is only seen by someone who measures. So the script now
+says which functions a list lacks. `check` runs a session of each scenario
+under callgrind, side by side, which takes a minute and a half on four cores. It
+names what ran outside the section that the list doesn't have, and `measure`
+reports how much of the code is resident out there. One missing function is no
+failure, since each costs a window and some run on one timing in ten. More than
+eight windows in a scenario are.
+
+CI runs `check` on `main`, over a `release` build (*idle layout is current*). It
+doesn't on a pull request: one that adds a function to the startup would have
+to take the profile again to pass, and two that did would conflict over the
+lists.
+
+`profile` had a fault of its own, which `check` brought to light. It looked
+the session up by its command line and found the tmux server, which had been
+told the same words, so the dump it asked for never came. What it read was the
+one callgrind writes as the session ends, with the way out in it. The dump has
+to be asked for in the session's own environment, too: valgrind listens on a
+pipe with the user in its name, and the session's environment names none.
+
+## With MCP servers
+
+A session with MCP servers was in none of the scenarios, and *What it leaves*
+said so. It is not a small thing to leave out. It runs a TLS client, an HTTP
+client and all that reads what a server offers, about as many functions again
+as the rest of the startup, and none of them were together. With one stdio
+server 5.3 MB of code was resident, and with one over HTTPS 7.4 to 7.7 MB, in
+v0.24.0 as in v0.25.0, where a session without any had 2 MB.
+
+The scenario connects what such sessions connect:
+
+- **A server it starts**, given an environment variable.
+- **One the user has signed in to**, whose token has run out since, as it has
+  at a day's first launch: the session renews it and keeps the new one. It
+  speaks today's protocol, the others the one before.
+- **One open to anyone**, which is asked how it is signed in to all the same,
+  and sends its answers as events, in chunks, under a session id. It is up after
+  the others, since servers don't come up together, and what the session had
+  made of their tools is made again.
+- **One with a key** in an `Authorization` header.
+- **Certificates like a real server's**: a chain of three, with an RSA, a P-384
+  and a P-256 key, since each kind is other code to verify.
+- **A hundred and twenty tools**, which is more than a request takes along, so
+  the session keeps the catalog `toolsearch` loads from
+  (`docs/tools/tool-search.md`), and instructions, prompts and resources beside
+  them.
+
+Each session shows its `/mcp` page once it has been looked at, and the script
+stops unless the four read `✔ connected`: a list taken from servers that failed
+would look like any other. **`profile` looks at three such sessions of each
+binary**, because some of what one runs hangs on which of its threads gets
+there first. Each is watched past half a minute, when the connections nobody
+uses are closed.
+
+**Look at what the servers leave out.** The group had passed for whole with three
+of the four in it. The fourth, signed in to, brought some forty functions more,
+59 KB of them, which every session with a hosted server like it would have run
+from outside the group.
+
+With more than twenty tools the manager's specs, its fingerprint and
+`toolsearch`'s catalog each called for the large stable sort (*When a small
+sort brings in a large one*). Each entry goes to its place as it comes now.
+
+RSS at rest, `dist` builds (KiB, medians of five, for the 300 tools of 25):
+
+| | v0.25.0 | Before | After |
+|---|---:|---:|---:|
+| One stdio server, 5 tools | 11,160 | 12,752 | 8,976 |
+| One over HTTPS, 5 tools | 13,928 | 15,344 | 10,460 |
+| Two over HTTPS, 90 tools | 16,812 | 18,032 | 11,116 |
+| One over HTTPS, 300 tools | 21,476 | 23,096 | 11,780 |
+| of which its code | 7,712 | 9,184 | 4,116 |
+| The scenario's four, just written | 17,956 | 18,500 | 12,028 |
+| The scenario's four, read from disk | 21,220 | 22,868 | 12,848 |
+
+The last two rows are the script's own (`measure --mcp`). A session with many
+tools has a smaller heap as well (`docs/performance/memory.md` *An MCP server's
+tools*), which is the other half of what it saves. The TLS library's
+hand-written assembly stays where it is: an object of it is one section, which
+no pattern can split.
+
+## In use
+
+A session is at rest between turns too, and that is where it is for most of
+its life. A turn runs more than twice the code the startup does, and what it
+adds was in no list. So a session that had taken one kept most of the
+program: in v0.25.0 11.8 MB of its 14.1 MB of code in a binary just written and
+13.2 MB in one read from disk, and v0.24.0 as much. The first launch of a day
+is the same on a smaller scale: it checks for an update and sends the telemetry
+ping, each over HTTPS, and keeps what that took.
+
+What a turn runs depends on how it goes, so the scenario's are as a user's:
+
+- **In auto mode**, where a session is until it is told otherwise. A model is
+  asked about a command before the command runs.
+- **The model's words come a few at a time**, so a file is drawn while it is
+  being written, and a command's output while it runs.
+- **The next message** takes the first turn along, with its calls and their
+  results. That is 25 functions the first turn doesn't run, in 15 windows.
+- **After a pause** that message finds its connection closed, and resumes the
+  TLS session on a new one. `profile` sends one more when it has waited.
+- **In three formats**, a session each: Chat Completions, Anthropic's, which a
+  Claude sign-in or key is spoken to in, and OpenAI's Responses, which a ChatGPT
+  one is. What writes and reads each is some forty functions of its own, 46 KB
+  of them. The list first had the first format's alone. With the other two in it
+  a session in one of them takes 0.6 to 0.8 MB less, and about 1 MB less read
+  from disk. In a `release` build it is 1.6 to 1.9 MB, and 3.3 to 3.5.
+
+**Callgrind makes a session some fifty times slower, and the stub slows down
+with it.** At the pace it has otherwise, a whole call could be there at once.
+Nothing was drawn on the way then, and the eleven functions that draw were
+missing from the list. With the next message's twenty-five they kept 2.1 MB of a
+`release` build around them, and 3.9 MB once it was read back from disk, where a
+single function can keep a block of 1.3 MB. What found them was a session at full
+speed with a breakpoint on each function outside the section. In one laid out by
+the present lists that stops at `_start`, in cryptography picked by what the
+processor can do (callgrind's can do less than most), and at one or two small
+functions more. Some of what hangs on which thread is first comes up in no look.
+And with several servers the standard library's record of its threads is
+rebalanced from the other end: callgrind gives each new thread a higher address,
+Linux a lower one.
+
+The highlighter sorts a theme's scopes, which are more than twenty, so two
+turns do need the large stable sort (*When a small sort brings in a large
+one*). By type that is one copy of it. With legacy names all of them come
+along.
+
+RSS (`dist` builds, KiB, `measure`'s medians of three, just written and read from
+disk):
+
+| | v0.25.0 | Before | After |
+|---|---:|---:|---:|
+| The first launch of a day, just written | 14,460 | 15,440 | 9,780 |
+| The first launch of a day, read from disk | 17,500 | 18,136 | 10,328 |
+| After two turns, Chat Completions, just written | 23,784 | 25,116 | 16,936 |
+| After two turns, Chat Completions, read from disk | 25,708 | 27,208 | 17,468 |
+| of which its code | 13,476 | 15,160 | 5,456 |
+| After two turns, Anthropic's format, just written | 24,256 | 25,856 | 17,456 |
+| After two turns, Anthropic's format, read from disk | 26,108 | 28,080 | 18,296 |
+| After two turns, Responses, just written | 24,220 | 25,628 | 17,384 |
+| After two turns, Responses, read from disk | 25,880 | 27,708 | 17,928 |
+
+## A list is as good as its fixture
+
+`check` compares a list with sessions like those the list was taken from. What
+they leave out is missing from both, and nothing says so. So the fixture is like
+what people have, down to what looks like detail:
+
+- **A model that thinks**, as nearly all do.
+- **A checkout with a commit and a branch.** An empty `.git` was enough to pass
+  for one, and the footer had no branch to show.
+- **Two terminals.** Most have to be asked which they are. A few say so in
+  `TERM_PROGRAM`, and that is other code. The first run is in one of those, in a
+  small window the project's name doesn't fit.
+- **A host whose name is not of letters alone**, as the telemetry collector's
+  isn't. It takes 11 KB of other code to read. The stub's collector goes by its
+  address, which takes the same.
+- **An update to be told of**, and proof that it was: a day whose check failed is
+  noted like any other.
+- **Tools whose arguments are written as the TypeScript SDK writes them, as the
+  Python one does and by hand**, each with its keys in another order.
+
+The first two and the terminal that says which it is were missing from the first
+list on. They hid 19 functions that a configured session runs at rest, 10 KB of
+them, in 13 windows of a `release` build. With all the rest listed that build
+took 9.8 MB for them just written and 12.0 MB read from disk, and takes 7.9 and
+8.7 with these listed too. What people have, then, is this (a configured session
+at rest, KiB, medians of three):
+
+| | v0.24.0 | v0.25.0 | Before | After |
+|---|---:|---:|---:|---:|
+| `dist`, just written | 8,160 | 8,912 | 9,864 | 7,640 |
+| `dist`, read from disk | 10,820 | 11,620 | 13,448 | 8,488 |
+| `release`, just written | 9,652 | 9,816 | 12,060 | 8,100 |
+| `release`, read from disk | 11,496 | 12,060 | 16,204 | 8,864 |
+
+What was tried and added nothing: kitty's and GNOME's terminals, skills and
+instructions of the user's own, and a long prompt history.
+`the_profiled_sessions_are_like_peoples` in `tests/text_layout.rs` wants one
+function of each thing above that has one.
+
 ## What it leaves
 
-**It is one profile of three states.** A session with MCP servers running,
-with hooks of its own, or signed in to a provider whose wire format has a
-startup step of its own runs functions no scenario here ran; they sit in
-the ordinary code, as everything did before. The scenarios are the
-script's (`scenario_configured` and its kin); one more is one more
-function there and one more group in the list.
+**It is one profile of eight states.** A session with hooks of its own, or
+signed in to a provider whose sign-in has a startup step of its own, runs
+functions no scenario here ran; they sit in the ordinary code, as everything
+did before. So does the code of a page once it has been opened, and what speaks
+Ollama's format or Google's. The scenarios are the script's
+(`scenario_configured` and its kin); one more is one more function there and
+one more row in `scripts/text_layout/lists.py`.
 
 **A stale list degrades, it does not break.** A listed function that no
 longer exists matches nothing. A function that newly runs at startup and is
 not listed sits in the ordinary code and costs what any scattered function
-costs — a 64 kB window — until the list is taken again, so the figure creeps
-back toward the old one a window at a time rather than falling off a cliff.
-Take both lists again after a startup change, at each release and after a
-toolchain bump. Start without `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS` set:
+costs — a 64 kB window, or a whole block of the cache in a file read from
+disk — until the list is taken again, so the figure creeps back toward the
+old one a window at a time rather than falling off a cliff.
+Take both lists again after a change to what the scenarios run, at each release
+and after a toolchain bump; `check` says whether it is due. Start without
+`RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS` set:
 
 ```bash
 scripts/text_layout.sh profile               # checkout default: v0
@@ -395,13 +636,15 @@ file were looked at:
 
 ```bash
 scripts/text_layout.sh profile [--idle SECS] [--no-build] [--names DIR]
-scripts/text_layout.sh measure [--runs N] [--first-run | --plugins] BINARY…
+scripts/text_layout.sh check [--windows N] [--SCENARIO]… BINARY…   # what ran that the list lacks
+scripts/text_layout.sh measure [--runs N] [--SCENARIO] BINARY…     # --configured, --first-run, --plugins, --daily, --mcp, --turns, --anthropic, --responses
 scripts/text_layout.sh measure --config-home DIR [--env KEY=VALUE]… BINARY…   # your own config home, copied
 scripts/text_layout.sh section BINARY…    # .text.idle beside the rest of the code
 ALTER_ZERO_TEXT_LAYOUT=0 cargo build --release   # the same build without it, to compare
 ALTER_ZERO_TEXT_LAYOUT=1 cargo test --test text_layout   # the binary check, on a dev build
 ```
 
-`profile` needs valgrind; everything needs tmux, python3 and binutils. A
-`profile` is six sessions under callgrind, about a quarter of an hour once
-the two binaries are built.
+`profile` and `check` need valgrind, and everything tmux, python3, git, openssl
+and binutils. Sessions are run side by side, each with a stub and a tmux server
+of its own: a `profile` is twelve of each build, seven minutes once the two are
+built.

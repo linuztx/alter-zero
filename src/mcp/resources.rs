@@ -5,9 +5,10 @@
 use serde_json::{Value, json};
 
 use crate::file_search::fuzzy_match;
+use crate::json_text::JsonText;
 
 use super::protocol::{
-    MAX_TOOL_DESCRIPTION_CHARS, byte_size, encoded_size, next_cursor, result_type_problem,
+    MAX_TOOL_DESCRIPTION_CHARS, byte_size, encoded_size, page_entries, result_type_problem,
     unanswered_input,
 };
 
@@ -79,26 +80,19 @@ fn is_app_page(uri: &str, mime_type: Option<&str>) -> bool {
 /// the listing continues. One with no URI can't be asked for, and an MCP
 /// App's page is not for reading.
 #[must_use]
-pub fn parse_resources_page(result: &Value) -> (Vec<McpResourceInfo>, Option<String>) {
-    let resources = result
-        .get("resources")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|item| {
-            let uri = text(item, "uri")?;
-            Some(McpResourceInfo {
-                name: text(item, "name").unwrap_or_else(|| uri.clone()),
-                title: text(item, "title"),
-                description: description(item),
-                mime_type: text(item, "mimeType"),
-                size: item.get("size").and_then(Value::as_u64),
-                uri,
-            })
-        })
-        .filter(|resource| !is_app_page(&resource.uri, resource.mime_type.as_deref()))
-        .collect();
-    (resources, next_cursor(result))
+pub fn parse_resources_page(page: &JsonText) -> (Vec<McpResourceInfo>, Option<String>) {
+    page_entries(page, "resources", |item| {
+        let uri = text(item, "uri")?;
+        let resource = McpResourceInfo {
+            name: text(item, "name").unwrap_or_else(|| uri.clone()),
+            title: text(item, "title"),
+            description: description(item),
+            mime_type: text(item, "mimeType"),
+            size: item.get("size").and_then(Value::as_u64),
+            uri,
+        };
+        (!is_app_page(&resource.uri, resource.mime_type.as_deref())).then_some(resource)
+    })
 }
 
 /// Is `uri` written in `text`, whole: a word of its own, in quotes, in a
@@ -156,25 +150,18 @@ pub fn linked_uris(result: &Value) -> Vec<String> {
 /// Parse one `resources/templates/list` page, under
 /// [`parse_resources_page`]'s rules.
 #[must_use]
-pub fn parse_templates_page(result: &Value) -> (Vec<McpResourceTemplate>, Option<String>) {
-    let templates = result
-        .get("resourceTemplates")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|item| {
-            let uri_template = text(item, "uriTemplate")?;
-            Some(McpResourceTemplate {
-                name: text(item, "name").unwrap_or_else(|| uri_template.clone()),
-                title: text(item, "title"),
-                description: description(item),
-                mime_type: text(item, "mimeType"),
-                uri_template,
-            })
-        })
-        .filter(|template| !is_app_page(&template.uri_template, template.mime_type.as_deref()))
-        .collect();
-    (templates, next_cursor(result))
+pub fn parse_templates_page(page: &JsonText) -> (Vec<McpResourceTemplate>, Option<String>) {
+    page_entries(page, "resourceTemplates", |item| {
+        let uri_template = text(item, "uriTemplate")?;
+        let template = McpResourceTemplate {
+            name: text(item, "name").unwrap_or_else(|| uri_template.clone()),
+            title: text(item, "title"),
+            description: description(item),
+            mime_type: text(item, "mimeType"),
+            uri_template,
+        };
+        (!is_app_page(&template.uri_template, template.mime_type.as_deref())).then_some(template)
+    })
 }
 
 /// A string field that says something, with the white space around it gone.
@@ -534,16 +521,19 @@ mod tests {
     /// Vercel's `resources/list`, its one resource being its skill's body.
     #[test]
     fn a_resources_page_parses_and_chains() {
-        let (resources, cursor) = parse_resources_page(&json!({
-            "resources": [
-                {"uri": "skill://vercel/optimize-performance/SKILL.md",
-                 "name": "optimize-performance", "mimeType": "text/markdown",
-                 "description": " Optimize a deployment ", "size": 7917},
-                {"uri": "postgres://db/users", "name": "users", "title": "The users table"},
-                {"uri": "file:///bare"}
-            ],
-            "nextCursor": "p2"
-        }));
+        let (resources, cursor) = parse_resources_page(
+            &json!({
+                "resources": [
+                    {"uri": "skill://vercel/optimize-performance/SKILL.md",
+                     "name": "optimize-performance", "mimeType": "text/markdown",
+                     "description": " Optimize a deployment ", "size": 7917},
+                    {"uri": "postgres://db/users", "name": "users", "title": "The users table"},
+                    {"uri": "file:///bare"}
+                ],
+                "nextCursor": "p2"
+            })
+            .into(),
+        );
         assert_eq!(resources.len(), 3);
         assert_eq!(resources[0].name, "optimize-performance");
         assert_eq!(resources[0].description, "Optimize a deployment");
@@ -569,13 +559,13 @@ mod tests {
                 {"uri": "https://e.com/w", "name": "w", "mimeType": "text/html; profile=mcp-app"},
                 {"uri": "https://e.com/p", "name": "p", "mimeType": "text/html"}
             ]
-        }));
+        }).into());
         assert_eq!(resources.len(), 1);
         assert_eq!(resources[0].uri, "https://e.com/p");
         assert_eq!(cursor, None);
-        assert!(parse_resources_page(&json!({})).0.is_empty());
+        assert!(parse_resources_page(&json!({}).into()).0.is_empty());
         assert!(
-            parse_resources_page(&json!({"resources": "none"}))
+            parse_resources_page(&json!({"resources": "none"}).into())
                 .0
                 .is_empty()
         );
@@ -583,15 +573,18 @@ mod tests {
 
     #[test]
     fn a_templates_page_parses_and_chains() {
-        let (templates, cursor) = parse_templates_page(&json!({
-            "resourceTemplates": [
-                {"uriTemplate": "skill://vercel/{+path}", "name": "skill-file",
-                 "title": "A skill's file", "mimeType": "text/plain"},
-                {"name": "no template"},
-                {"uriTemplate": "ui://widget/{id}", "name": "widget"}
-            ],
-            "nextCursor": ""
-        }));
+        let (templates, cursor) = parse_templates_page(
+            &json!({
+                "resourceTemplates": [
+                    {"uriTemplate": "skill://vercel/{+path}", "name": "skill-file",
+                     "title": "A skill's file", "mimeType": "text/plain"},
+                    {"name": "no template"},
+                    {"uriTemplate": "ui://widget/{id}", "name": "widget"}
+                ],
+                "nextCursor": ""
+            })
+            .into(),
+        );
         assert_eq!(templates.len(), 1);
         assert_eq!(templates[0].uri_template, "skill://vercel/{+path}");
         assert_eq!(templates[0].label(), "A skill's file");
@@ -711,15 +704,21 @@ mod tests {
     }
 
     fn lab() -> (Vec<McpResourceInfo>, Vec<McpResourceTemplate>) {
-        let (resources, _) = parse_resources_page(&json!({"resources": [
-            {"uri": "lab://readme", "name": "readme", "title": "README",
-             "description": "How the lab\nworks", "mimeType": "text/markdown", "size": 1229},
-            {"uri": "lab://logo.png", "name": "lab://logo.png", "mimeType": "image/png"},
-            {"uri": "lab://bare"}
-        ]}));
-        let (templates, _) = parse_templates_page(&json!({"resourceTemplates": [
-            {"uriTemplate": "lab://notes/{name}", "name": "note", "description": "A note."}
-        ]}));
+        let (resources, _) = parse_resources_page(
+            &json!({"resources": [
+                {"uri": "lab://readme", "name": "readme", "title": "README",
+                 "description": "How the lab\nworks", "mimeType": "text/markdown", "size": 1229},
+                {"uri": "lab://logo.png", "name": "lab://logo.png", "mimeType": "image/png"},
+                {"uri": "lab://bare"}
+            ]})
+            .into(),
+        );
+        let (templates, _) = parse_templates_page(
+            &json!({"resourceTemplates": [
+                {"uriTemplate": "lab://notes/{name}", "name": "note", "description": "A note."}
+            ]})
+            .into(),
+        );
         (resources, templates)
     }
 
@@ -795,7 +794,7 @@ mod tests {
         let page: Vec<Value> = (0..500)
             .map(|n| json!({"uri": format!("db://rows/{n}"), "description": "A row"}))
             .collect();
-        let (resources, _) = parse_resources_page(&json!({"resources": page}));
+        let (resources, _) = parse_resources_page(&json!({"resources": page}).into());
         let (_, templates) = lab();
         let shelves = [shelf("db", &resources, &templates)];
         let list = resource_list(&shelves, None, 1000);
@@ -814,10 +813,13 @@ mod tests {
 
     #[test]
     fn a_directory_lists_what_is_in_it() {
-        let (entries, _) = parse_resources_page(&json!({"resources": [
-            {"uri": "s://t/a.md", "name": "a.md", "mimeType": "text/markdown", "size": 90},
-            {"uri": "s://t/more", "name": "more", "mimeType": "inode/directory"}
-        ]}));
+        let (entries, _) = parse_resources_page(
+            &json!({"resources": [
+                {"uri": "s://t/a.md", "name": "a.md", "mimeType": "text/markdown", "size": 90},
+                {"uri": "s://t/more", "name": "more", "mimeType": "inode/directory"}
+            ]})
+            .into(),
+        );
         let mut list = DirectoryList::new("s://t", 1_000);
         assert_eq!(list.text(), "s://t is an empty directory.");
         assert!(list.add(&entries));
@@ -838,9 +840,12 @@ mod tests {
 
     #[test]
     fn a_long_description_is_cut_in_the_list() {
-        let (resources, _) = parse_resources_page(&json!({"resources": [
-            {"uri": "a://b", "description": "word ".repeat(100)}
-        ]}));
+        let (resources, _) = parse_resources_page(
+            &json!({"resources": [
+                {"uri": "a://b", "description": "word ".repeat(100)}
+            ]})
+            .into(),
+        );
         let list = resource_list(&[shelf("s", &resources, &[])], None, usize::MAX);
         assert_eq!(list.lines().nth(1).unwrap().chars().count(), 209, "{list}");
         assert!(list.ends_with("word…"), "{list}");

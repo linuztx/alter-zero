@@ -1180,7 +1180,7 @@ mod tests {
         started_keeping, until, working,
     };
     use super::super::tests::{http_entry, manager_with, wait_connected};
-    use super::super::{McpCaller, McpEvent, McpSources};
+    use super::super::{McpCaller, McpEvent, McpQuestion, McpSources};
     use super::*;
     use crate::mcp::{McpScope, McpServerConfig, McpServerEntry, McpServerStatus};
 
@@ -2500,6 +2500,20 @@ mod tests {
         })
     }
 
+    /// The question that comes in the place of `old`, which is withdrawn. A
+    /// thread of its own says each, so either may be heard first.
+    fn next_instead_of(events: &mut UnboundedReceiver<McpEvent>, old: u64) -> McpQuestion {
+        let (mut withdrawn, mut new) = (false, None);
+        next_event(events, |event| {
+            match event {
+                McpEvent::Withdrawn(id) => withdrawn |= id == old,
+                McpEvent::Question(question) => new = Some(question),
+                _ => {}
+            }
+            new.take_if(|_| withdrawn)
+        })
+    }
+
     /// The look before an answer goes out says what the task waits for by
     /// then. One it has no use for any more stays here: a server may refuse
     /// it, and with it the answers it came with.
@@ -2808,11 +2822,10 @@ mod tests {
         handed_over(&manager, &board());
         let first = next_question(&mut events);
         wants(&wanted, json!({"b": form("Second?")}), &requests);
-        assert_eq!(next_withdrawn(&mut events), first.id);
-        let second = next_question(&mut events);
+        let second = next_instead_of(&mut events, first.id);
+        assert_eq!(second.asked.message, "Second?");
         wants(&wanted, json!({"a": form("First?")}), &requests);
-        assert_eq!(next_withdrawn(&mut events), second.id);
-        let again = next_question(&mut events);
+        let again = next_instead_of(&mut events, second.id);
         assert_eq!(again.asked.message, "First?");
         again.answer(named("Ada"));
         let (_, end) = next_end(&mut events);

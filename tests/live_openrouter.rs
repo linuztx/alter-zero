@@ -3819,11 +3819,11 @@ fn live_mcp_deepwiki_tool_call_round_trips() {
             .map(|t| &t.name)
             .collect::<Vec<_>>()
     );
-    let specs = manager.tool_specs();
+    let specs = manager.tool_specs(&|_| true);
     assert!(
         specs
             .iter()
-            .any(|s| s["function"]["name"] == "mcp__deepwiki__ask_question"),
+            .any(|spec| spec.value()["function"]["name"] == "mcp__deepwiki__ask_question"),
         "the wire names ride the offered specs"
     );
 

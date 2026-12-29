@@ -784,7 +784,7 @@ unless what they are built from does, and what is new goes at the frontier.
 
 | what | where |
 | --- | --- |
-| the catalog of deferred specs, BM25 ranking, `select:` and `+word`, the listing and its budget, the two specs, the unwrap | `src/llm/tool_search.rs` |
+| the catalog of deferred specs, each kept as its text (`JsonText`, `docs/performance/memory.md` *An MCP server's tools*), BM25 ranking, `select:` and `+word`, the listing and its budget, the two specs, the unwrap | `src/llm/tool_search.rs` |
 | the split into loaded and deferred | `tool_search::defer_mcp`, through `split_for_search`, which `LlmBackend::assemble_tool_set` calls for the lead and `subagent_tool_specs` for a fresh agent's launch, briefing and `/context` count (`src/llm/backend.rs`) |
 | routing a `toolsearch` call | `tool_search::run_tool_search`, beside `is_skill_tool` and `is_mcp_tool` in the lead's and the subagent's execute closures, a fresh agent's over its own catalog and a fork's over `SubagentConfig::lead_deferred` (`src/llm/backend.rs`) |
 | loading a tool once | `tool_search::LoadedTools`, read off a round's messages in the lead's and a subagent's round closures when its reply searches (`src/llm/backend.rs`), and handed to `run_tool_search` |

@@ -9,12 +9,13 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::json_text::JsonText;
 use crate::mcp::{
     Incoming, LEGACY_PROTOCOL_VERSION, ParamHeader, RpcError, body_line, header_value,
     initialize_params_for, notification, param_header_values, parse_incoming, request, with_meta,
 };
 
-use super::super::waiting::{Budget, Clock, slot};
+use super::super::waiting::{Answer, Budget, Clock, slot};
 use super::net::{self, Events, NoEvent, Work};
 use super::{Ears, Room, ServerEar, TransportError, cancellation};
 
@@ -237,7 +238,7 @@ impl Drop for Awaited<'_> {
 /// What became of one message.
 enum Outcome {
     /// The request's own answer.
-    Answered(Result<Value, RpcError>),
+    Answered(Result<JsonText, RpcError>),
     /// Taken without a word (any 2xx to a notification, a 202 or 204, an
     /// empty body).
     Accepted,
@@ -355,12 +356,7 @@ impl HttpTransport {
         drop(lock(&self.listener).take());
     }
 
-    pub(super) fn request(
-        &self,
-        method: &str,
-        params: Value,
-        budget: &Budget<'_>,
-    ) -> Result<Value, TransportError> {
+    pub(super) fn request(&self, method: &str, params: Value, budget: &Budget<'_>) -> Answer {
         self.request_with(method, params, budget, &[])
     }
 
@@ -371,7 +367,7 @@ impl HttpTransport {
         method: &str,
         params: Value,
         budget: &Budget<'_>,
-    ) -> Result<Value, TransportError> {
+    ) -> Answer {
         self.request_with(method, params, budget, &RETRY_PAUSES)
     }
 
@@ -383,7 +379,7 @@ impl HttpTransport {
         params: Value,
         budget: &Budget<'_>,
         pauses: &[Duration],
-    ) -> Result<Value, TransportError> {
+    ) -> Answer {
         let params = self.wire.terms().dress(params);
         let mut pauses = pauses.iter();
         let (mut renewed, mut reissued) = (false, false);

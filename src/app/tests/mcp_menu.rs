@@ -29,7 +29,7 @@ fn snapshot(name: &str, status: McpServerStatus, tools: usize) -> McpServerSnaps
         identity: None,
         excluded: Vec::new(),
         kept_client: None,
-        prompts: Vec::new(),
+        prompts: [].into(),
         prompts_error: None,
         resources: [].into(),
         templates: [].into(),
@@ -40,7 +40,7 @@ fn snapshot(name: &str, status: McpServerStatus, tools: usize) -> McpServerSnaps
             .map(|i| McpToolInfo {
                 name: format!("tool_{i}"),
                 description: format!("Tool {i}."),
-                input_schema: serde_json::json!({"type": "object", "properties": {}}),
+                input_schema: serde_json::json!({"type": "object", "properties": {}}).into(),
             })
             .collect(),
     }

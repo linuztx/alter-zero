@@ -24,7 +24,7 @@ fn server(name: &str, prompts: Vec<McpPromptInfo>) -> McpPromptServer {
     McpPromptServer {
         name: name.to_string(),
         status: McpServerStatus::Connected,
-        prompts,
+        prompts: prompts.into(),
     }
 }
 
@@ -433,7 +433,7 @@ fn a_command_its_server_cant_run_says_why_and_stays() {
     let down = |name: &str, status: McpServerStatus| McpPromptServer {
         name: name.to_string(),
         status,
-        prompts: Vec::new(),
+        prompts: [].into(),
     };
     let mut app = app_with(vec![
         everything(),
