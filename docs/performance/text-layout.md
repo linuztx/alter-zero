@@ -40,7 +40,10 @@ again:
     with an `AGENTS.md`;
   - **a first run** — an empty config home and the offline demo backend;
   - **with plugins** — the configured session with a plugin on that brings
-    a skill, a command, an agent and a hook, the hook trusted in the review.
+    a skill, a command, an agent and a hook, the hook trusted in the review;
+  - **with MCP servers** — the configured session with four servers
+    connected: one it starts, and three over HTTPS, signed in to, open to
+    anyone and with a key ([With MCP servers](#with-mcp-servers)).
 
   Nothing leaves the machine: the provider is a stub on the loopback, which
   also stands in for the telemetry collector and the release page, so the
@@ -139,6 +142,8 @@ SECTIONS
     *( … )
     /* with plugins */
     *( … )
+    /* with mcp servers */
+    *( … )
   }
 }
 INSERT BEFORE .text;
@@ -186,10 +191,11 @@ the sections one input statement matches together, so each `[group]` of the
 list is a statement of its own, in the list's order: `[a configured
 session]` first — 2,272 patterns in the v0 profile — then `[a first run]`,
 the 36 only the offline demo adds, then `[with plugins]`, the 289 a session
-with a plugin on adds. The aim is for a configured session to touch the
-first group, and one with plugins the first and the last. That is also how a new
-always-on feature should join the list — as a group, profiled in a scenario
-of its own in the script — rather than by widening the first.
+with a plugin on adds, then `[with mcp servers]`, the 1,996 one with servers
+connected adds. The aim is for a configured session to touch the first
+group, and one with plugins or servers the first and its own. That is also
+how a new always-on feature should join the list — as a group, profiled in a
+scenario of its own in the script — rather than by widening the first.
 
 **The build script** asks for the script on the `alter-zero` binary's link
 (`cargo::rustc-link-arg-bins`: `-T {script}`, never on a test or an
@@ -371,14 +377,75 @@ the session up by its command line and found the tmux server, which had been
 told the same words, so the dump it asked for never came. What it read was the
 one callgrind writes as the session ends, with the way out in it.
 
+## With MCP servers
+
+A session with MCP servers was in none of the scenarios, and *What it leaves*
+said so. It is not a small thing to leave out. It runs a TLS client, an HTTP
+client and all that reads what a server offers, about as many functions again
+as the rest of the startup, and none of them were together. With one stdio
+server 5.3 MB of code was resident, and with one over HTTPS 7.4 to 7.7 MB, in
+v0.24.0 as in v0.25.0, where a session without any had 2 MB.
+
+The scenario connects what such sessions connect:
+
+- **A server it starts**, given an environment variable.
+- **One the user has signed in to**, whose token has run out since, as it has
+  at a day's first launch: the session renews it and keeps the new one. It
+  speaks today's protocol, the others the one before.
+- **One open to anyone**, which is asked how it is signed in to all the same,
+  and sends its answers as events, in chunks, under a session id.
+- **One with a key** in an `Authorization` header.
+- **Certificates like a real server's**: a chain of three, with an RSA, a P-384
+  and a P-256 key, since each kind is other code to verify.
+- **A hundred and twenty tools**, which is more than a request takes along, so
+  the session keeps the catalog `toolsearch` loads from
+  (`docs/tools/tool-search.md`), and instructions, prompts and resources beside
+  them.
+
+Each session shows its `/mcp` page once it has been looked at, and the script
+stops unless the four read `✔ connected`: a list taken from servers that failed
+would look like any other. **`profile` looks at three such sessions of each
+binary.** The first is watched past 90 seconds, when the connections nobody
+uses are closed. The other two are there because some of what a session runs
+hangs on which of its threads gets there first. A `check` of a fresh list may
+still name a function or two of that kind, a few hundred bytes of the standard
+library's.
+
+**Look at what the servers leave out.** The group had passed for whole with three
+of the four in it. The fourth, signed in to, brought some forty functions more,
+59 KB of them, which every session with a hosted server like it would have run
+from outside the group.
+
+With more than twenty tools the manager's specs, its fingerprint and
+`toolsearch`'s catalog each called for the large stable sort (*When a small
+sort brings in a large one*). Each entry goes to its place as it comes now.
+
+RSS at rest, `dist` builds (KiB, medians of five, for the 300 tools of 25):
+
+| | v0.25.0 | Before | After |
+|---|---:|---:|---:|
+| One stdio server, 5 tools | 11,112 | 12,944 | 9,084 |
+| One over HTTPS, 5 tools | 13,836 | 15,460 | 10,332 |
+| Two over HTTPS, 90 tools | 17,180 | 18,116 | 10,980 |
+| One over HTTPS, 300 tools | 21,572 | 23,132 | 11,736 |
+| of which its code | 7,764 | 9,132 | 4,016 |
+| The scenario's four, just written | 18,088 | 18,916 | 11,800 |
+| The scenario's four, read from disk | 21,364 | 22,696 | 12,620 |
+
+The last two rows are the script's own (`measure --mcp`). A session with many
+tools has a smaller heap as well (`docs/performance/memory.md` *An MCP server's
+tools*), which is the other half of what it saves. The TLS library's
+hand-written assembly stays where it is: an object of it is one section, which
+no pattern can split.
+
 ## What it leaves
 
-**It is one profile of three states.** A session with MCP servers running,
-with hooks of its own, or signed in to a provider whose wire format has a
-startup step of its own runs functions no scenario here ran; they sit in
-the ordinary code, as everything did before. The scenarios are the
-script's (`scenario_configured` and its kin); one more is one more
-function there and one more group in the list.
+**It is one profile of four states.** A session with hooks of its own, or
+signed in to a provider whose wire format has a startup step of its own, runs
+functions no scenario here ran; they sit in the ordinary code, as everything
+did before. So does all that a turn runs. The scenarios are the script's
+(`scenario_configured` and its kin); one more is one more function there and
+one more group in the list.
 
 **A stale list degrades, it does not break.** A listed function that no
 longer exists matches nothing. A function that newly runs at startup and is
@@ -430,14 +497,15 @@ file were looked at:
 
 ```bash
 scripts/text_layout.sh profile [--idle SECS] [--no-build] [--names DIR]
-scripts/text_layout.sh check [--first-run | --plugins] BINARY…   # what ran that the list lacks
-scripts/text_layout.sh measure [--runs N] [--first-run | --plugins] BINARY…
+scripts/text_layout.sh check [--first-run | --plugins | --mcp] BINARY…   # what ran that the list lacks
+scripts/text_layout.sh measure [--runs N] [--first-run | --plugins | --mcp] BINARY…
 scripts/text_layout.sh measure --config-home DIR [--env KEY=VALUE]… BINARY…   # your own config home, copied
 scripts/text_layout.sh section BINARY…    # .text.idle beside the rest of the code
 ALTER_ZERO_TEXT_LAYOUT=0 cargo build --release   # the same build without it, to compare
 ALTER_ZERO_TEXT_LAYOUT=1 cargo test --test text_layout   # the binary check, on a dev build
 ```
 
-`profile` and `check` need valgrind; everything needs tmux, python3 and
-binutils. A `profile` is six sessions under callgrind, about a quarter of an
-hour once the two binaries are built.
+`profile` and `check` need valgrind, the MCP servers openssl for their
+certificates, and everything tmux, python3 and binutils. A `profile` is twelve
+sessions under callgrind, about a quarter of an hour once the two binaries are
+built.

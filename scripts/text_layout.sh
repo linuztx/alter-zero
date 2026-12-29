@@ -9,10 +9,10 @@
 #       executed, one group a scenario. Build again afterwards and the
 #       linker gathers the new list. --names keeps the raw lists of
 #       executed symbols in DIR.
-#   scripts/text_layout.sh check [--idle SECS] [--first-run | --plugins] BINARY...
+#   scripts/text_layout.sh check [--idle SECS] [--first-run | --plugins | --mcp] BINARY...
 #       What an idle session of each binary runs that the lists don't have,
 #       by name. Fails when there is any: take the profile again.
-#   scripts/text_layout.sh measure [--runs N] [--settle SECS] [--first-run | --plugins |
+#   scripts/text_layout.sh measure [--runs N] [--settle SECS] [--first-run | --plugins | --mcp |
 #                                  --config-home DIR [--env KEY=VALUE]...] BINARY...
 #       Each binary's resident memory at rest — launched, nothing typed —
 #       freshly written and read back from disk, beside its idle section,
@@ -33,6 +33,9 @@
 #   a first run            an empty config home, the offline demo backend
 #   with plugins           the configured session with a plugin on that
 #                          brings a skill, a command, an agent and a hook
+#   with mcp servers       the configured session with four MCP servers
+#                          connected: one it starts, and three over HTTPS,
+#                          signed in to, open to anyone and with a key
 #
 # Nothing leaves the machine. Every launch is in a private tmux server, in an
 # environment holding nothing but PATH, TERM and what is set below; the
@@ -42,7 +45,7 @@
 # day — as a session that is not the day's first does.
 #
 # Needs tmux, python3 and binutils (nm, readelf); `profile` and `check` need
-# valgrind.
+# valgrind, and the MCP servers openssl for their certificates.
 
 set -euo pipefail
 
@@ -63,15 +66,24 @@ need() {
 
 WORK=""
 SOCK="az-layout-$$"
-STUB_PID=""
+# What stands in for the network, to be stopped with the fixture.
+STUBS=()
 STUB_PORT=""
-# Variables `measure --env` adds to every launch.
+# Variables `measure --env` adds to every launch, and those of the scenario.
 EXTRA_ENV=()
+SCENARIO_ENV=()
+# What tells, once a session has been looked at, that it was in the state its
+# scenario is of.
+PROOF=:
+stop_stubs() {
+	[ ${#STUBS[@]} = 0 ] || kill "${STUBS[@]}" 2>/dev/null || true
+	STUBS=()
+}
 cleanup() {
 	tmux -L "$SOCK" kill-server 2>/dev/null || true
 	# tmux leaves a dead server's socket behind.
 	rm -f "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$SOCK"
-	[ -z "$STUB_PID" ] || kill "$STUB_PID" 2>/dev/null || true
+	stop_stubs
 	[ -z "$WORK" ] || rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -80,13 +92,28 @@ trap cleanup EXIT
 # The fixture: a home, a config home, a project, a stub on the loopback.
 # ---------------------------------------------------------------------------
 
+free_port() {
+	python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
+}
+# listens PORT — wait for the stub just started to answer there.
+listens() {
+	local i
+	for i in $(seq 1 50); do
+		if python3 -I -c "import socket, sys; s = socket.socket(); s.settimeout(0.2); sys.exit(0 if s.connect_ex(('127.0.0.1', $1)) == 0 else 1)" 2>/dev/null; then
+			return 0
+		fi
+		sleep 0.1
+	done
+	return 1
+}
+
 # One process for everything a session would reach over the network: an
 # OpenAI-compatible provider listing one model and streaming one reply, the
 # telemetry collector (any other POST: 204) and the release page (a HEAD of
 # /releases/latest redirects to the running version's tag: nothing newer).
 start_stub() {
-	local version="$1" i
-	STUB_PORT="$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+	local version="$1"
+	STUB_PORT="$(free_port)"
 	python3 -I - "$STUB_PORT" "$version" <<'PY' &
 import json
 import sys
@@ -151,14 +178,8 @@ class Stub(BaseHTTPRequestHandler):
 
 ThreadingHTTPServer(("127.0.0.1", port), Stub).serve_forever()
 PY
-	STUB_PID=$!
-	for i in $(seq 1 50); do
-		if python3 -I -c "import socket, sys; s = socket.socket(); s.settimeout(0.2); sys.exit(0 if s.connect_ex(('127.0.0.1', $STUB_PORT)) == 0 else 1)" 2>/dev/null; then
-			return 0
-		fi
-		sleep 0.1
-	done
-	die "the stub provider did not start"
+	STUBS+=("$!")
+	listens "$STUB_PORT" || die "the stub provider did not start"
 }
 
 # A fresh fixture for BINARY: an empty home and config home, a project that
@@ -166,8 +187,9 @@ PY
 fixture() {
 	local bin="$1" version
 	tmux -L "$SOCK" kill-server 2>/dev/null || true
-	[ -z "$STUB_PID" ] || kill "$STUB_PID" 2>/dev/null || true
-	STUB_PID=""
+	stop_stubs
+	SCENARIO_ENV=()
+	PROOF=:
 	[ -z "$WORK" ] || rm -rf "$WORK"
 	WORK="$(mktemp -d)"
 	mkdir -p "$WORK/home" "$WORK/cfg" "$WORK/bin" "$WORK/proj/.git"
@@ -183,8 +205,8 @@ session_env() {
 		"ALTER_ZERO_CONFIG_DIR=$WORK/cfg" "ALTER_ZERO_SESSIONS_DIR=$WORK/sessions" \
 		"ALTER_ZERO_TELEMETRY_URL=http://127.0.0.1:$STUB_PORT/ping" \
 		"ALTER_ZERO_UPDATE_URL=http://127.0.0.1:$STUB_PORT" \
-		"NO_PROXY=127.0.0.1" "no_proxy=127.0.0.1" \
-		"${EXTRA_ENV[@]}"
+		"NO_PROXY=127.0.0.1,localhost" "no_proxy=127.0.0.1,localhost" \
+		"${SCENARIO_ENV[@]}" "${EXTRA_ENV[@]}"
 }
 
 # launch COMMAND... — the command in a new 120x40 pane of the private server,
@@ -360,6 +382,219 @@ JSON
 	quit_session
 }
 
+# The certificates of a remote server: its own, the authority's that signed
+# it and the root's that signed that one, each with a key of another kind, as
+# in the chains real servers send. The sessions trust the root.
+certificates() {
+	local dir="$1"
+	mkdir -p "$dir"
+	openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=layout root" \
+		-keyout "$dir/root.key" -out "$dir/root.pem"
+	certificate "$dir" authority P-384 root "basicConstraints=critical,CA:TRUE"
+	certificate "$dir" server P-256 authority "subjectAltName=DNS:localhost"
+	cat "$dir/server.pem" "$dir/authority.pem" >"$dir/chain.pem"
+}
+# certificate DIR NAME CURVE SIGNER EXTENSION
+certificate() {
+	printf '%s\n' "$5" >"$1/$2.ext"
+	openssl req -newkey ec -pkeyopt "ec_paramgen_curve:$3" -nodes -subj "/CN=layout $2" \
+		-keyout "$1/$2.key" -out "$1/$2.csr"
+	openssl x509 -req -in "$1/$2.csr" -CA "$1/$4.pem" -CAkey "$1/$4.key" -CAcreateserial \
+		-days 2 -extfile "$1/$2.ext" -out "$1/$2.pem"
+}
+
+# With MCP servers: the configured session, plus one server it starts and
+# three it reaches over HTTPS: one the user has signed in to, whose token has
+# run out since, one open to anyone, and one with a key in its config. Between
+# them they have more tools than a request takes along, so the session keeps
+# the catalog it searches, and one prompt and one resource each.
+scenario_mcp() {
+	local bin="$1" server="$WORK/mcp-server.py" port
+	command -v openssl >/dev/null 2>&1 || die "openssl is needed for the MCP servers' certificates"
+	scenario_configured "$bin"
+	certificates "$WORK/tls" 2>"$WORK/tls.log" || die "no certificates: $(tail -3 "$WORK/tls.log")"
+	cat >"$server" <<'PY'
+import json
+import ssl
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+TOOLS = [
+    {
+        "name": f"tool_{i:02}",
+        "description": f"Does thing number {i} to a repository. Use it when the user asks about item {i}.",
+        "inputSchema": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "type": "object",
+            "properties": {
+                "owner": {"type": "string", "description": "Repository owner, an account or an organization"},
+                "repo": {"type": "string", "description": "Repository name, without the .git suffix"},
+                "query": {"type": "string", "description": "What to look for, in the search syntax of the site"},
+                "page": {"type": "number", "description": "Page number for pagination (min 1)", "minimum": 1},
+                "state": {"type": "string", "enum": ["open", "closed", "all"], "description": "Which state to filter by"},
+                "labels": {"type": "array", "items": {"type": "string"}, "description": "Labels to filter by"},
+            },
+            "required": ["owner", "repo"],
+            "additionalProperties": False,
+        },
+    }
+    for i in range(30)
+]
+LISTS = {
+    "tools/list": {"tools": TOOLS},
+    "prompts/list": {
+        "prompts": [
+            {
+                "name": "summary",
+                "description": "Writes a summary",
+                "arguments": [{"name": "topic", "required": True}],
+            }
+        ]
+    },
+    "resources/list": {
+        "resources": [{"uri": "file:///docs/a.md", "name": "a.md", "mimeType": "text/markdown"}]
+    },
+    "resources/templates/list": {
+        "resourceTemplates": [{"uriTemplate": "file:///docs/{name}", "name": "Docs"}]
+    },
+}
+OFFERS = {kind: {"listChanged": True} for kind in ("tools", "prompts", "resources")}
+INFO = {"name": "layout", "version": "1.0.0"}
+ADVICE = "Look a repository up before you change anything in it."
+TOKEN = "layout"
+
+
+def answer(asked, modern):
+    method = asked["method"]
+    if method in LISTS:
+        result = LISTS[method]
+    elif modern and method == "server/discover":
+        result = {
+            "supportedVersions": ["2026-07-28"],
+            "capabilities": OFFERS,
+            "instructions": ADVICE,
+            "_meta": {"io.modelcontextprotocol/serverInfo": INFO},
+        }
+    elif not modern and method == "initialize":
+        result = {
+            "protocolVersion": asked["params"]["protocolVersion"],
+            "capabilities": OFFERS,
+            "instructions": ADVICE,
+            "serverInfo": INFO,
+        }
+    else:
+        error = {"code": -32601, "message": "Method not found"}
+        return {"jsonrpc": "2.0", "id": asked["id"], "error": error}
+    if modern:
+        result = {"resultType": "complete", **result}
+    return {"jsonrpc": "2.0", "id": asked["id"], "result": result}
+
+
+class Remote(BaseHTTPRequestHandler):
+    """Three servers: /mcp speaks today's protocol, /older the one before, in
+    events, and /keyed the same in plain answers. All but /older want TOKEN,
+    which /token hands out for a second at a time."""
+
+    protocol_version = "HTTP/1.1"
+
+    def do_GET(self):
+        self.listen() if self.path == "/older" else self.reply(405)
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["content-length"]))
+        if self.path == "/token":
+            grant = {"access_token": TOKEN, "token_type": "Bearer", "expires_in": 1}
+            return self.reply(200, json.dumps(grant), "application/json")
+        if self.path != "/older" and self.headers["authorization"] != f"Bearer {TOKEN}":
+            return self.reply(401)
+        asked = json.loads(body)
+        if "id" not in asked:
+            self.reply(202)
+        elif asked["method"] == "subscriptions/listen":
+            self.listen()
+        elif self.path == "/older":
+            self.stream()
+            self.chunk(f"event: message\ndata: {json.dumps(answer(asked, False))}\n\n")
+            self.chunk("")
+        else:
+            said = answer(asked, self.path == "/mcp")
+            self.reply(200, json.dumps(said), "application/json")
+
+    def head(self, status, kind, length, value):
+        self.send_response(status)
+        self.send_header("content-type", kind)
+        self.send_header(length, value)
+        if self.path == "/older":
+            self.send_header("mcp-session-id", "layout")
+        self.end_headers()
+
+    def reply(self, status, body="", kind="text/plain"):
+        self.head(status, kind, "content-length", str(len(body)))
+        self.wfile.write(body.encode())
+
+    def stream(self):
+        self.head(200, "text/event-stream", "transfer-encoding", "chunked")
+
+    def chunk(self, text):
+        self.wfile.write(f"{len(text):x}\r\n{text}\r\n".encode())
+
+    def listen(self):
+        """The stream a server says its changes on: open, and quiet."""
+        self.stream()
+        while True:
+            self.chunk(": still here\n\n")
+            time.sleep(15)
+
+    def log_message(self, *_args):
+        pass
+
+
+if len(sys.argv) > 1:
+    port, chain, key = sys.argv[1:]
+    server = ThreadingHTTPServer(("127.0.0.1", int(port)), Remote)
+    server.daemon_threads = True
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(chain, key)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    server.serve_forever()
+for line in sys.stdin:
+    asked = json.loads(line)
+    if "id" in asked:
+        print(json.dumps(answer(asked, False)), flush=True)
+PY
+	port="$(free_port)"
+	# All it would say is that a session it was serving is gone.
+	python3 -I "$server" "$port" "$WORK/tls/chain.pem" "$WORK/tls/server.key" 2>/dev/null &
+	STUBS+=("$!")
+	listens "$port" || die "the stub MCP server did not start"
+	SCENARIO_ENV=("SSL_CERT_FILE=$WORK/tls/root.pem")
+	run_plain "$bin" mcp add local -e LOG_LEVEL=info -- python3 -I "$server" >/dev/null ||
+		die "this binary has no mcp commands (measure it without --mcp)"
+	run_plain "$bin" mcp add remote --url "https://localhost:$port/mcp" >/dev/null
+	cat >"$WORK/cfg/mcp-auth.json" <<JSON
+{"servers": {"https://localhost:$port/mcp": {"access_token": "old", "refresh_token": "layout",
+  "expires_at": 1, "client_id": "layout", "token_endpoint": "https://localhost:$port/token"}}}
+JSON
+	run_plain "$bin" mcp add older --url "https://localhost:$port/older" >/dev/null
+	run_plain "$bin" mcp add keyed --url "https://localhost:$port/keyed" \
+		-H "Authorization: Bearer layout" >/dev/null
+	PROOF=servers_connected
+	launch "$bin"
+	wait_screen "Alter Zero" 60
+	servers_connected
+	press Escape
+	quit_session
+}
+servers_connected() {
+	local name
+	type_text "/mcp"
+	press Enter
+	for name in local remote older keyed; do
+		wait_screen "$name · ✔ connected · 30 tools" 60
+	done
+}
+
 # scenario NAME BINARY — a fresh fixture left as that scenario's sessions find it.
 scenario() {
 	local name="$1" bin="$2"
@@ -368,6 +603,7 @@ scenario() {
 	configured) scenario_configured "$bin" ;;
 	first-run) scenario_first_run "$bin" ;;
 	plugins) scenario_plugins "$bin" ;;
+	mcp) scenario_mcp "$bin" ;;
 	*) die "no scenario named $name" ;;
 	esac
 }
@@ -391,6 +627,7 @@ executed() {
 	# The first dump is numbered. What the session runs from here on goes to
 	# another, which nobody reads.
 	[ -s "$WORK/callgrind.out.1" ] || die "callgrind dumped nothing for $bin"
+	"$PROOF"
 	stop
 	python3 -I -c '
 import re, sys
@@ -427,8 +664,9 @@ HEADER = """\
 #
 # A [group] is one run of code, in this order: what a configured session
 # runs, then what only a first run adds, then what a session with plugins
-# adds. One symbol pattern a line, sorted within its group. A v0 name keeps
-# its type arguments; a legacy name keeps its path. `*` covers build details.
+# adds, then one with MCP servers. One symbol pattern a line, sorted within
+# its group. A v0 name keeps its type arguments; a legacy name keeps its
+# path. `*` covers build details.
 #
 # Written by scripts/text_layout.sh profile from idle sessions of the
 # release and the dist build — take it again there, never edit it by hand.
@@ -440,6 +678,7 @@ GROUPS = [
     ("configured", "a configured session"),
     ("first-run", "a first run"),
     ("plugins", "with plugins"),
+    ("mcp", "with mcp servers"),
 ]
 
 # A legacy-mangled Rust symbol: `_ZN{path}17h{16 hex}E`, and after it
@@ -603,7 +842,7 @@ cmd_profile() {
 	else
 		names="$(mktemp -d)"
 	fi
-	local profile bin name secs runs=()
+	local profile bin name secs looks look runs=()
 	for profile in release dist; do
 		bin="$target/$profile/alter-zero"
 		if [ "$build" = 1 ]; then
@@ -612,15 +851,25 @@ cmd_profile() {
 		fi
 		[ -x "$bin" ] || die "$bin is not built (drop --no-build)"
 		bin="$(readlink -f "$bin")"
-		# The configured session is watched the longest: long enough for the
-		# banner mascot's nap, which every scenario would run the same.
-		for name in configured first-run plugins; do
-			secs=30
-			[ "$name" != configured ] || secs="$idle"
-			printf 'profiling the %s binary, %s, idle for %ss\n' "$profile" "$name" "$secs" >&2
+		# Two sessions are watched for longer than the rest: the configured
+		# one, for the banner mascot's nap, which every scenario would run the
+		# same, and one with servers, which closes its unused connections
+		# after 90 seconds. Two more with servers are looked at, since some of
+		# what they run hangs on which of their threads gets there first.
+		for name in configured first-run plugins mcp; do
+			looks=1
+			[ "$name" != mcp ] || looks=3
 			scenario "$name" "$bin"
-			executed "$bin" "$secs" "$names/$profile-$name.txt"
-			runs+=("$name:$names/$profile-$name.txt:$bin")
+			for look in $(seq "$looks"); do
+				secs=30
+				case "$name $look" in
+				"configured 1" | "mcp 1") secs="$idle" ;;
+				esac
+				printf 'profiling the %s binary, %s, idle for %ss (%s of %s)\n' \
+					"$profile" "$name" "$secs" "$look" "$looks" >&2
+				executed "$bin" "$secs" "$names/$profile-$name-$look.txt"
+				runs+=("$name:$names/$profile-$name-$look.txt:$bin")
+			done
 		done
 	done
 	lists write "${runs[@]}"
@@ -640,7 +889,7 @@ cmd_check() {
 			idle="${2:?--idle takes seconds}"
 			shift 2
 			;;
-		--first-run | --plugins)
+		--first-run | --plugins | --mcp)
 			name="${1#--}"
 			shift
 			;;
@@ -754,6 +1003,7 @@ idle_once() {
 	pid="$(app_pid "$bin")" || die "the session is gone"
 	row="$(status_field "$pid" VmRSS) $(status_field "$pid" RssAnon) $(status_field "$pid" RssFile)"
 	row+=" $(text_rss "$pid" "$bin") $(stray_rss "$pid" "$bin")"
+	"$PROOF"
 	stop
 	printf '%s\n' "$row"
 }
@@ -789,7 +1039,7 @@ cmd_measure() {
 			settle="${2:?--settle takes seconds}"
 			shift 2
 			;;
-		--first-run | --plugins)
+		--first-run | --plugins | --mcp)
 			name="${1#--}"
 			shift
 			;;

@@ -1217,7 +1217,10 @@ One server of 300 tools over HTTPS, at rest (KiB, medians of 25):
 | v0.24.0 | 19,924 | 7,372 | 2,836 | 3,616 |
 | v0.25.0 | 21,572 | 9,480 | 4,872 | 3,680 |
 | the tree after it | 23,132 | 9,316 | 4,912 | 3,496 |
-| with what follows | 16,852 | 3,032 | 1,076 | 1,048 |
+| with what follows | 11,736 | 3,032 | 1,076 | 1,048 |
+
+The last row's RSS has a second saving in it, of code: such a session's was laid
+out at the same time (`docs/performance/text-layout.md` *With MCP servers*).
 
 The tools' schemas are 220 KB of text, and as `serde_json::Value` trees they
 are 2 MB: every object is a hash table, and every key and string a block of

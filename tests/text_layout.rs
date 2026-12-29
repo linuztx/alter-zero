@@ -199,7 +199,7 @@ fn each_list_has_the_groups_the_script_writes() {
         .lines()
         .map(|line| line.split('"').nth(3).expect("a scenario and its title"))
         .collect();
-    assert!(written.contains(&"a configured session"), "{written:?}");
+    assert!(written.contains(&"with mcp servers"), "{written:?}");
     for list in [LIST, LEGACY] {
         let listed = groups(list).unwrap();
         let names: Vec<&str> = listed.iter().map(|group| group.name).collect();

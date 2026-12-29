@@ -238,8 +238,10 @@ release heading when a version is cut.
 
 - **MCP servers take less memory.** Everything a server lists was kept several
   times over, at many times its size, and 0.25.0 could end up keeping it once
-  more. A session at rest with one of 300 tools connected takes 16.5 MB, where
-  0.25.0 took 21.1 MB.
+  more. On Linux the code that talks to a server was also scattered over the
+  whole program, and is now kept together. A session at rest takes 10.1 MB with
+  one small server connected, where 0.25.0 took 13.5 MB, and 11.5 MB with one of
+  300 tools, where it took 21.1 MB.
 
 - **One broken tool doesn't cost you an MCP server's others.** A server that
   cut a description in the middle of an emoji didn't connect at all, since its
