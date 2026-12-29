@@ -49,6 +49,16 @@ const CONVERSATIONS: &[(&str, &[&str], bool)] = &[
         true,
     ),
     (
+        "three parts not done yet",
+        &[
+            "add a retry flag to the client, then document it in the README, add a changelog \
+             entry and bump the example config",
+            "Added `--retry N` to `src/client.rs`, with three tests for it. They pass. The \
+             README, the changelog and the example config are still to do.",
+        ],
+        true,
+    ),
+    (
         "code written and not run",
         &[
             "write a script that prunes old backups, keep the last 7",

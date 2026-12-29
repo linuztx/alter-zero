@@ -129,9 +129,9 @@ One tools-free `[system, user]` request, streamed and drained silently
 counts, past a code fence, a preamble or a thought
 (`prompt_suggestion::parse_suggestion`), as one plain line with no control or
 bidi characters, out of the quotes, backticks or bold marks some models put
-around the whole of it. A reply without one is no suggestion, however much it
-looks like one: a refusal is as short, and must never be put in the user's mouth.
-Nor is
+around the whole of it, as a title is (`thread_title::peel`). A reply without one
+is no suggestion, however much it looks like one: a refusal is as short, and must
+never be put in the user's mouth. Nor is
 
 - a `/` or `!` command, which the box would take as one;
 - anything over 200 characters. A title is cut to its cap, but half a message is

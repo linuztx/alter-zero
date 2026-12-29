@@ -180,6 +180,10 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **A conversation's title keeps the quotes in it.** A title that began and
+  ended on a quoted word, such as `` `getUser` or `fetchUser` ``, lost its first
+  and last mark and read ``getUser` or `fetchUser``.
+
 - **A hook's `ask` is heard for every tool.** When a `PreToolUse` hook answered
   `ask` for a tool that never needs your approval, such as `Read` or `BashKill`,
   the call ran unasked. Now you get a prompt that says a hook wants one.

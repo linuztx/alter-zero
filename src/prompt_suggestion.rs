@@ -126,21 +126,12 @@ fn said_or_null<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D
 #[must_use]
 pub fn parse_suggestion(reply: &str) -> Option<String> {
     let said = json_objects::<WireSuggestion>(reply).last()?.suggestion?;
-    let text = unquoted(plain_line(&said));
+    let text = peel(&plain_line(&said));
     let sendable = says_something(&text)
         && !spells_null(&text)
         && !text.starts_with(['/', '!'])
         && text.chars().count() <= SUGGESTION_MAX_CHARS;
     sendable.then_some(text)
-}
-
-/// `line` out of the quotes, backticks or bold marks a model put around the
-/// whole of it ([`peel`]). A line that has the mark inside as well opens and
-/// ends on words quoted in it (`` `a` or `b` ``), and is left as it is.
-fn unquoted(line: String) -> String {
-    let inner = peel(&line);
-    let own = line.chars().next().is_some_and(|mark| inner.contains(mark));
-    if own { line } else { inner }
 }
 
 #[cfg(test)]
@@ -299,10 +290,21 @@ mod tests {
         ] {
             assert_eq!(read(quoted).as_deref(), Some("run the tests"), "{quoted}");
         }
+        // An apostrophe or a quote inside one that is around it ends nothing.
+        for (quoted, bare) in [
+            ("'say why it's slow'", "say why it's slow"),
+            (
+                "\"add \"dry run\" to the pruner\"",
+                "add \"dry run\" to the pruner",
+            ),
+        ] {
+            assert_eq!(read(quoted).as_deref(), Some(bare));
+        }
         // Marks the message itself has at its ends are not around it.
         for own in [
             "`getUser` or `fetchUser`",
             "\"yes\" and not \"no\"",
+            "**docs** first, then **tests**",
             "rename it to `fetchUser`",
         ] {
             assert_eq!(read(own).as_deref(), Some(own));
