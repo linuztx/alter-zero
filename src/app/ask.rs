@@ -191,25 +191,14 @@ impl App {
     /// [`crate::stream::StreamEvent::AskUser`]). The composer's draft and `!`
     /// shell mode are stashed and the field cleared — the Other/notes entries
     /// start empty and closing hands the draft straight back. A request
-    /// arriving while any modal is open (this one or a permission prompt)
+    /// arriving while any modal is open ([`modal_open`](Self::modal_open))
     /// **queues** instead of replacing it.
     pub fn open_ask(&mut self, request: AskRequest) {
-        if self.permission.is_some() || self.ask.is_some() {
+        if self.modal_open() {
             self.pending_asks.push_back(request);
             return;
         }
-        // The modal takes the composer over, so the bands that hang off it go
-        // — and the footer's ↓ selections with them (the permission prompt's
-        // rule, `open_permission`).
-        self.shortcuts_open = false;
-        self.command_menu = None;
-        self.file_search = None;
-        self.skill_picker = None;
-        self.history_search = None;
-        self.backtrack = Backtrack::default();
-        self.background_focus = false;
-        self.agent_selection = None;
-        let saved = self.set_draft_aside();
+        let saved = self.make_room_for_modal();
         let answers = vec![AskAnswerState::default(); request.questions.len()];
         self.ask = Some(AskPrompt {
             request,
@@ -247,13 +236,16 @@ impl App {
 
     /// Open the next queued modal, if any — the shared tail of every resolve:
     /// the main turn's questions first (it is what the user is working with),
-    /// then the permission requests other threads queued behind it.
+    /// then what MCP servers ask, whose own patience may be short, then the
+    /// permission requests other threads queued behind them.
     pub(super) fn open_next_pending(&mut self) {
-        if self.permission.is_some() || self.ask.is_some() {
+        if self.modal_open() {
             return;
         }
         if let Some(request) = self.pending_asks.pop_front() {
             self.open_ask(request);
+        } else if let Some(question) = self.pending_elicits.pop_front() {
+            self.open_elicit(question);
         } else if let Some(request) = self.pending_permissions.pop_front() {
             self.open_permission(request);
         }

@@ -493,8 +493,13 @@ pub(crate) fn http_client(op_timeout: Duration) -> Result<reqwest::blocking::Cli
     cached_client(op_timeout, ClientKind::Provider)
 }
 
-/// [`http_client`] for **MCP servers**, with two differences
-/// (`docs/extensions/mcp.md`).
+/// The client **MCP servers** are spoken to with (`docs/extensions/mcp.md`).
+/// It is reqwest's own rather than the blocking one: a server is waited on
+/// for minutes at a time, by several requests at once and by a stream that
+/// stays open all session, and a request here is a task its caller can drop
+/// at once instead of a thread that sits in a read. It has no deadline of
+/// its own, every request running on its caller's budget. Two more
+/// differences from [`http_client`]:
 ///
 /// **Every request names this client** — a `User-Agent` of
 /// [`crate::mcp::user_agent`], set on the client so no request can go out
@@ -513,8 +518,15 @@ pub(crate) fn http_client(op_timeout: Duration) -> Result<reqwest::blocking::Cli
 ///
 /// # Errors
 /// Returns [`LlmError::Http`] if the client can't be built.
-pub(crate) fn mcp_http_client(op_timeout: Duration) -> Result<reqwest::blocking::Client> {
-    cached_client(op_timeout, ClientKind::McpServer)
+pub(crate) fn mcp_http_client() -> Result<reqwest::Client> {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client.clone());
+    }
+    let client = client_builder(ClientKind::McpServer)
+        .build()
+        .map_err(|e| LlmError::Http(e.to_string()))?;
+    Ok(CLIENT.get_or_init(|| client).clone())
 }
 
 /// [`http_client`] for an **MCP sign-in** — the metadata documents, the
@@ -560,10 +572,21 @@ fn cached_client(op_timeout: Duration, kind: ClientKind) -> Result<reqwest::bloc
     {
         return Ok(client.clone());
     }
-    let mut builder = reqwest::blocking::Client::builder()
+    let client = reqwest::blocking::ClientBuilder::from(client_builder(kind))
+        .timeout(op_timeout)
+        .build()
+        .map_err(|e| LlmError::Http(e.to_string()))?;
+    if let Ok(mut map) = cache.lock() {
+        map.insert(key, client.clone());
+    }
+    Ok(client)
+}
+
+/// What every client of a `kind` is built from, blocking or not.
+fn client_builder(kind: ClientKind) -> reqwest::ClientBuilder {
+    let mut builder = reqwest::Client::builder()
         .pool_idle_timeout(Duration::from_secs(30))
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(op_timeout);
+        .connect_timeout(Duration::from_secs(10));
     if kind != ClientKind::Provider {
         builder = builder.user_agent(crate::mcp::user_agent());
     }
@@ -587,11 +610,7 @@ fn cached_client(op_timeout: Duration, kind: ClientKind) -> Result<reqwest::bloc
     for cert in extra_root_certificates() {
         builder = builder.add_root_certificate(cert);
     }
-    let client = builder.build().map_err(|e| LlmError::Http(e.to_string()))?;
-    if let Ok(mut map) = cache.lock() {
-        map.insert(key, client.clone());
-    }
-    Ok(client)
+    builder
 }
 
 /// Extra trust roots loaded from `ALTER_ZERO_CA_FILE` or `SSL_CERT_FILE` — the
@@ -988,17 +1007,25 @@ mod tests {
         // clients MCP traffic rides send a `User-Agent` by construction: the
         // one a server's requests go out on, and the one its sign-in uses.
         let expected = format!("user-agent: {}\r\n", crate::mcp::user_agent());
-        type Build = fn(Duration) -> Result<reqwest::blocking::Client>;
-        for build in [mcp_http_client as Build, mcp_auth_http_client as Build] {
-            let (url, head) = one_request_head();
-            build(Duration::from_secs(5))
-                .unwrap()
-                .get(&url)
-                .send()
-                .unwrap();
+        let (url, served) = one_request_head();
+        get(&url, |request| request);
+        let (auth_url, auth) = one_request_head();
+        let client = mcp_auth_http_client(Duration::from_secs(5)).unwrap();
+        client.get(&auth_url).send().unwrap();
+        for head in [served, auth] {
             let head = head.recv_timeout(Duration::from_secs(5)).unwrap();
             assert!(head.contains(&expected), "no client named in: {head}");
         }
+    }
+
+    /// One GET through the client MCP servers are spoken to with.
+    fn get(url: &str, with: impl FnOnce(reqwest::RequestBuilder) -> reqwest::RequestBuilder) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let request = with(mcp_http_client().unwrap().get(url));
+        runtime.block_on(request.send()).unwrap();
     }
 
     #[test]
@@ -1006,12 +1033,9 @@ mod tests {
         // An entry's `headers` may name a client of their own (a server that
         // gates on one): it is sent alone, never beside ours.
         let (url, head) = one_request_head();
-        mcp_http_client(Duration::from_secs(5))
-            .unwrap()
-            .get(&url)
-            .header("User-Agent", "their-client/2")
-            .send()
-            .unwrap();
+        get(&url, |request| {
+            request.header("User-Agent", "their-client/2")
+        });
         let head = head.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(head.contains("user-agent: their-client/2\r\n"), "{head}");
         assert_eq!(head.matches("user-agent:").count(), 1, "{head}");

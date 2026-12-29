@@ -32,11 +32,18 @@
 //! A session that stops to **ask for input** with nobody watching reaches
 //! both audiences the same way (`docs/tools/bash-tools.md`) — the amber `● … is
 //! waiting for input` cell, a note naming the session — while it runs on.
+//!
+//! A call an **MCP server keeps as a task** goes the same way once its turn
+//! has gone on without it (`docs/extensions/mcp-tasks.md`), its events off the
+//! MCP channel: listed with the shells, its end told as an exit is. Only the
+//! process is somebody else's, so the manager stops it, not the registry, and
+//! a quit leaves it be.
 
 use ratatui::text::Line;
 
-use alter_zero::app::BgCompletion;
+use alter_zero::app::{BgCompletion, BgKind};
 use alter_zero::background::BgEvent;
+use alter_zero::llm::mcp::{McpTaskEnd, McpTaskStart, McpTaskTicket};
 use alter_zero::ui;
 
 use super::Session;
@@ -105,6 +112,50 @@ impl Session<'_> {
         if redraw {
             self.frame.schedule_frame();
         }
+    }
+
+    /// Another conversation is on screen, which knows nothing of the shells
+    /// and tasks the last one had running. Its own `tasks` are asked after
+    /// from now on; the last one's are as they were once it is back.
+    pub(crate) fn follow_tasks(&mut self, tasks: Vec<McpTaskTicket>) {
+        self.bg_clocks.clear();
+        self.mcp.follow_tasks(tasks);
+    }
+
+    /// A call goes on as a task of its MCP server's, or a resumed
+    /// conversation has one that did: list it with the shells, start its
+    /// clock, and put it on file. Not one a `/clear` has stopped since, whose
+    /// end nobody would hear.
+    pub(crate) fn on_task_started(&mut self, start: McpTaskStart) {
+        let id = &start.ticket.id;
+        if self.mcp.task_call(id).is_none() {
+            return;
+        }
+        self.app
+            .mcp_task_started(id, &start.call, start.message.as_deref());
+        self.bg_clocks.insert(id.clone(), start.started);
+        self.recorder.open_task(start.ticket);
+        self.frame.schedule_frame();
+    }
+
+    /// Its server says what it is doing now, which only its page shows.
+    pub(crate) fn on_task_news(&mut self, id: &str, message: &str) {
+        self.app.mcp_task_news(id, message);
+        if self.app.bg_output_shown(id) {
+            self.frame.schedule_frame();
+        }
+    }
+
+    /// It is over: told as a shell's exit is.
+    pub(crate) fn on_task_ended(&mut self, id: &str, end: &McpTaskEnd) {
+        if let Some(started) = self.bg_clocks.remove(id) {
+            self.app.set_background_runtime(id, started.elapsed());
+        }
+        if let Some(completion) = self.app.mcp_task_ended(id, end) {
+            self.report_bg_completion(completion);
+        }
+        self.mcp.done_with_task(id);
+        self.frame.schedule_frame();
     }
 
     /// Give each running shell its runtime, off the clock its start handed
@@ -179,12 +230,17 @@ impl Session<'_> {
         let seq = match routed {
             Some(seq) => seq,
             None => {
+                let (id, from_model) = (&completion.id, completion.from_model);
                 let posted = if completion.waiting {
-                    self.registry
-                        .post_waiting_notice(&completion.id, note, completion.from_model)
+                    self.registry.post_waiting_notice(id, note, from_model)
                 } else {
-                    self.registry
-                        .post_exit_notice(&completion.id, note, completion.from_model)
+                    let post = || self.registry.post_exit_notice(id, note, from_model);
+                    match completion.kind {
+                        BgKind::Shell => post(),
+                        // An `mcptaskoutput` may have told of its end first,
+                        // which its keeper knows.
+                        BgKind::McpTask => self.mcp.post_task_notice(id, post),
+                    }
                 };
                 let Some(seq) = posted else {
                     return;
@@ -199,9 +255,12 @@ impl Session<'_> {
     }
 
     /// `x` in the ↓ manager: stop the task. The registry's `Exited` event then
-    /// marks the shell stopped and commits the notice.
+    /// marks the shell stopped and commits the notice, or the MCP manager's
+    /// `TaskEnded` a server's task.
     pub(crate) fn kill_background(&self, id: &str) {
-        self.registry.kill(id);
+        if !self.mcp.stop_task(id) {
+            self.registry.kill(id);
+        }
     }
 
     /// Ctrl+B on a running command: raise the latch the runner's poll loop

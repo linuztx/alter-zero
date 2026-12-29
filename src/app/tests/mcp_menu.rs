@@ -1,7 +1,9 @@
 //! The `/mcp` manager's state machine (`docs/extensions/mcp.md`).
 
 use super::*;
-use crate::app::{McpClientField, McpClientForm, McpOp, McpPage, McpServerAction, server_actions};
+use crate::app::{
+    McpClientField, McpClientForm, McpOffer, McpOp, McpPage, McpServerAction, server_actions,
+};
 use crate::mcp::{
     McpAuthState, McpClientRequest, McpScope, McpServerConfig, McpServerSnapshot, McpServerStatus,
     McpToolInfo, OAuthClientConfig,
@@ -29,6 +31,11 @@ fn snapshot(name: &str, status: McpServerStatus, tools: usize) -> McpServerSnaps
         kept_client: None,
         prompts: Vec::new(),
         prompts_error: None,
+        resources: [].into(),
+        templates: [].into(),
+        resources_error: None,
+        skills: [].into(),
+        skills_error: None,
         tools: (0..tools)
             .map(|i| McpToolInfo {
                 name: format!("tool_{i}"),
@@ -68,18 +75,21 @@ fn enter_walks_list_to_server_to_tools_to_tool_and_esc_walks_back() {
     assert_eq!(menu.server, 0);
     // The connected server's first action is View tools — Enter opens them.
     assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
-    assert_eq!(app.mcp_menu.as_ref().unwrap().page, McpPage::Tools);
+    assert_eq!(
+        app.mcp_menu.as_ref().unwrap().page,
+        McpPage::Listing(McpOffer::Tools)
+    );
     // Down to the second tool, Enter opens its detail.
     app.on_key(key(KeyCode::Down));
     assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
     assert_eq!(
         app.mcp_menu.as_ref().unwrap().page,
-        McpPage::Tool { tool: 1 }
+        McpPage::Detail(McpOffer::Tools, 1)
     );
     // Esc walks back up, remembering the selections.
     app.on_key(key(KeyCode::Esc));
     let menu = app.mcp_menu.as_ref().unwrap();
-    assert_eq!(menu.page, McpPage::Tools);
+    assert_eq!(menu.page, McpPage::Listing(McpOffer::Tools));
     assert_eq!(menu.selected, 1);
     app.on_key(key(KeyCode::Esc));
     assert_eq!(app.mcp_menu.as_ref().unwrap().page, McpPage::Server);
@@ -107,15 +117,63 @@ fn offering(tools: usize, prompts: usize) -> McpServerSnapshot {
 }
 
 #[test]
+fn a_server_offers_to_show_each_kind_it_has() {
+    use McpServerAction as A;
+    let mut server = offering(1, 1);
+    server.resources = [crate::mcp::McpResourceInfo {
+        uri: "docs://a".to_string(),
+        name: "a".to_string(),
+        title: None,
+        description: String::new(),
+        mime_type: None,
+        size: None,
+    }]
+    .into();
+    server.templates = [crate::mcp::McpResourceTemplate {
+        uri_template: "docs://{+page}".to_string(),
+        name: "page".to_string(),
+        title: None,
+        description: String::new(),
+        mime_type: None,
+    }]
+    .into();
+    assert_eq!(
+        server_actions(&server),
+        [
+            A::View(McpOffer::Tools),
+            A::View(McpOffer::Resources),
+            A::View(McpOffer::Prompts),
+            A::Reconnect,
+            A::Disable,
+        ]
+    );
+    // The templates have rows after the resources, on the one page.
+    let mut app = App::new();
+    app.open_mcp_menu(vec![server]);
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Char('2')));
+    app.on_key(key(KeyCode::Char('2')));
+    assert_eq!(at(&app).0, McpPage::Detail(McpOffer::Resources, 1));
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(at(&app), (McpPage::Server, 1), "back on View resources");
+}
+
+#[test]
 fn a_server_with_prompts_offers_to_show_them() {
     use McpServerAction as A;
     assert_eq!(
         server_actions(&offering(2, 3)),
-        [A::ViewTools, A::ViewPrompts, A::Reconnect, A::Disable]
+        [
+            A::View(McpOffer::Tools),
+            A::View(McpOffer::Prompts),
+            A::Reconnect,
+            A::Disable
+        ]
     );
     assert_eq!(
         server_actions(&offering(0, 1)),
-        [A::ViewPrompts, A::Reconnect, A::Disable]
+        [A::View(McpOffer::Prompts), A::Reconnect, A::Disable]
     );
 }
 
@@ -132,21 +190,21 @@ fn the_prompts_pages_take_the_tools_pages_keys() {
     app.on_key(key(KeyCode::Enter));
     app.on_key(key(KeyCode::Down));
     app.on_key(key(KeyCode::Enter)); // View prompts
-    assert_eq!(at(&app), (McpPage::Prompts, 0));
+    assert_eq!(at(&app), (McpPage::Listing(McpOffer::Prompts), 0));
     app.on_key(key(KeyCode::Up)); // wraps
     app.on_key(key(KeyCode::Enter));
-    assert_eq!(at(&app).0, McpPage::Prompt { prompt: 2 });
+    assert_eq!(at(&app).0, McpPage::Detail(McpOffer::Prompts, 2));
     app.on_key(key(KeyCode::Esc));
-    assert_eq!(at(&app), (McpPage::Prompts, 2));
+    assert_eq!(at(&app), (McpPage::Listing(McpOffer::Prompts), 2));
     app.on_key(key(KeyCode::Char('2')));
-    assert_eq!(at(&app).0, McpPage::Prompt { prompt: 1 });
+    assert_eq!(at(&app).0, McpPage::Detail(McpOffer::Prompts, 1));
     app.on_key(key(KeyCode::Backspace));
-    assert_eq!(at(&app), (McpPage::Prompts, 1));
+    assert_eq!(at(&app), (McpPage::Listing(McpOffer::Prompts), 1));
     app.on_key(key(KeyCode::Char('9'))); // no such row
     app.on_key(key(KeyCode::Home));
-    assert_eq!(at(&app), (McpPage::Prompts, 0));
+    assert_eq!(at(&app), (McpPage::Listing(McpOffer::Prompts), 0));
     app.on_key(key(KeyCode::End));
-    assert_eq!(at(&app), (McpPage::Prompts, 2));
+    assert_eq!(at(&app), (McpPage::Listing(McpOffer::Prompts), 2));
     // Back on the action that opened them.
     app.on_key(key(KeyCode::Esc));
     assert_eq!(at(&app), (McpPage::Server, 1));
@@ -159,11 +217,15 @@ fn open_prompt_pages_follow_the_servers_list() {
     app.on_key(key(KeyCode::Enter));
     app.on_key(key(KeyCode::Char('2'))); // View prompts
     app.on_key(key(KeyCode::Char('3')));
-    assert_eq!(at(&app).0, McpPage::Prompt { prompt: 2 });
+    assert_eq!(at(&app).0, McpPage::Detail(McpOffer::Prompts, 2));
     app.update_mcp_snapshot(vec![offering(2, 2)]);
-    assert_eq!(at(&app), (McpPage::Prompts, 1), "the prompt shown is gone");
+    assert_eq!(
+        at(&app),
+        (McpPage::Listing(McpOffer::Prompts), 1),
+        "the prompt shown is gone"
+    );
     app.update_mcp_snapshot(vec![offering(2, 1)]);
-    assert_eq!(at(&app), (McpPage::Prompts, 0));
+    assert_eq!(at(&app), (McpPage::Listing(McpOffer::Prompts), 0));
 }
 
 #[test]
@@ -172,14 +234,14 @@ fn server_actions_follow_the_state() {
     let connected = snapshot("d", McpServerStatus::Connected, 2);
     assert_eq!(
         server_actions(&connected),
-        [A::ViewTools, A::Reconnect, A::Disable]
+        [A::View(McpOffer::Tools), A::Reconnect, A::Disable]
     );
     let mut authed = snapshot("d", McpServerStatus::Connected, 2);
     authed.auth = Some(McpAuthState::Authenticated);
     assert_eq!(
         server_actions(&authed),
         [
-            A::ViewTools,
+            A::View(McpOffer::Tools),
             A::Reauthenticate,
             A::ClearAuth,
             A::Reconnect,
@@ -220,7 +282,7 @@ fn server_actions_follow_the_state() {
     header.auth = Some(McpAuthState::Header);
     assert_eq!(
         server_actions(&header),
-        [A::ViewTools, A::Reconnect, A::Disable]
+        [A::View(McpOffer::Tools), A::Reconnect, A::Disable]
     );
 }
 
@@ -325,7 +387,10 @@ fn a_snapshot_update_clamps_selections_in_place() {
     app.on_key(key(KeyCode::Enter)); // tools
     app.on_key(key(KeyCode::Enter)); // tool 0
     app.update_mcp_snapshot(vec![snapshot("deepwiki", McpServerStatus::Connected, 0)]);
-    assert_eq!(app.mcp_menu.as_ref().unwrap().page, McpPage::Tools);
+    assert_eq!(
+        app.mcp_menu.as_ref().unwrap().page,
+        McpPage::Listing(McpOffer::Tools)
+    );
     // An empty snapshot resets to the list without panicking.
     app.update_mcp_snapshot(vec![]);
     assert_eq!(app.mcp_menu.as_ref().unwrap().page, McpPage::List);
@@ -435,7 +500,10 @@ fn arrows_wrap_at_the_ends_on_every_page() {
     assert_eq!(app.mcp_menu.as_ref().unwrap().selected, 0);
     // Tools page: deepwiki's 3 tools.
     app.on_key(key(KeyCode::Enter)); // View tools is the first action
-    assert_eq!(app.mcp_menu.as_ref().unwrap().page, McpPage::Tools);
+    assert_eq!(
+        app.mcp_menu.as_ref().unwrap().page,
+        McpPage::Listing(McpOffer::Tools)
+    );
     app.on_key(key(KeyCode::Up));
     assert_eq!(
         app.mcp_menu.as_ref().unwrap().selected,
@@ -1145,7 +1213,7 @@ fn server_actions_offer_the_client_rows_wherever_a_sign_in_can_be_made() {
     assert_eq!(
         server_actions(&signed_in),
         [
-            A::ViewTools,
+            A::View(McpOffer::Tools),
             A::Reauthenticate,
             A::ClearAuth,
             A::ChangeClient,
@@ -1179,13 +1247,13 @@ fn server_actions_offer_the_client_rows_wherever_a_sign_in_can_be_made() {
     header.kept_client = Some("typed-cid".to_string());
     assert_eq!(
         server_actions(&header),
-        [A::ViewTools, A::Reconnect, A::Disable]
+        [A::View(McpOffer::Tools), A::Reconnect, A::Disable]
     );
     let public = snapshot("p", McpServerStatus::Connected, 1);
     assert_eq!(public.auth, Some(McpAuthState::NotRequired));
     assert_eq!(
         server_actions(&public),
-        [A::ViewTools, A::Reconnect, A::Disable]
+        [A::View(McpOffer::Tools), A::Reconnect, A::Disable]
     );
     for status in [
         McpServerStatus::Disabled,

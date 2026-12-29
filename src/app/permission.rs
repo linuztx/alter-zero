@@ -4,7 +4,7 @@
 
 use super::*;
 
-use crate::permission::OPTION_COUNT;
+use crate::permission::decisions;
 
 /// A tool call waiting on the user, shown where the composer was.
 ///
@@ -16,7 +16,8 @@ use crate::permission::OPTION_COUNT;
 pub struct PermissionPrompt {
     /// What is being asked, as the backend built it.
     pub request: PermissionRequest,
-    /// Which option row is highlighted (0-based, `< OPTION_COUNT`).
+    /// Which option row is highlighted (0-based, one of
+    /// [`crate::permission::options`]).
     pub selected: usize,
     /// Whether Tab's **amend** field is showing in place of the option rows:
     /// the composer is back (empty), and Enter rejects with what was typed.
@@ -90,28 +91,14 @@ impl App {
     /// [`crate::stream::StreamEvent::Permission`]). The composer's draft and
     /// `!` shell mode are stashed and the field cleared, so Tab's amend
     /// field starts empty and closing can hand the draft straight back. A
-    /// request arriving while any modal is open — another permission prompt
-    /// or the ask modal (`docs/tools/ask.md`) — **queues** instead of replacing it.
+    /// request arriving while any modal is open
+    /// ([`modal_open`](Self::modal_open)) **queues** instead of replacing it.
     pub fn open_permission(&mut self, request: PermissionRequest) {
-        if self.permission.is_some() || self.ask.is_some() {
+        if self.modal_open() {
             self.pending_permissions.push_back(request);
             return;
         }
-        // The prompt takes the composer over, so the bands that hang off it go
-        // (the `/model` picker's rule) — and so do the footer's ↓ selections,
-        // which the prompt paints over: a highlight left lit is one the user
-        // can neither see nor clear (the modal routes above its key handler)
-        // and that comes back armed at the close, where the next Enter opens
-        // the manager band instead of doing what they meant.
-        self.shortcuts_open = false;
-        self.command_menu = None;
-        self.file_search = None;
-        self.skill_picker = None;
-        self.history_search = None;
-        self.backtrack = Backtrack::default();
-        self.background_focus = false;
-        self.agent_selection = None;
-        let saved = self.set_draft_aside();
+        let saved = self.make_room_for_modal();
         self.permission = Some(PermissionPrompt {
             request,
             selected: 0,
@@ -245,19 +232,28 @@ impl App {
         Action::ResolvePermission { request, decision }
     }
 
-    /// The decision the currently highlighted option row stands for.
-    fn selected_decision(&self) -> PermissionDecision {
-        match self.permission.as_ref().map_or(0, |p| p.selected) {
-            0 => PermissionDecision::Approve,
-            1 => PermissionDecision::ApproveAlways,
-            _ => PermissionDecision::Deny(None),
+    /// Take the option row `row`, if the open prompt has one there.
+    fn pick_permission(&mut self, row: usize) -> Action {
+        let rows = self.permission.as_ref().map(|p| decisions(&p.request));
+        match rows.and_then(|rows| rows.into_iter().nth(row)) {
+            Some(decision) => self.resolve_permission(decision),
+            None => Action::None,
         }
+    }
+
+    /// Move the highlight `step` rows, wrapping at the ends.
+    fn step_permission(&mut self, step: isize) -> Action {
+        if let Some(prompt) = self.permission.as_mut() {
+            let rows = decisions(&prompt.request).len();
+            prompt.selected = wrap_step(prompt.selected, rows, step);
+        }
+        Action::None
     }
 
     /// Keys while a permission prompt is open — it owns all of them.
     ///
     /// Options: ↑/↓ move (wrapping at the ends), Enter takes the highlighted
-    /// one, and `1`/`2`/`3` take one directly. **Shift+Tab** — the permission-mode
+    /// one, and its number takes any row directly. **Shift+Tab** — the permission-mode
     /// toggle — selects the remember row on a `write`/`edit` prompt (choosing it
     /// *is* the switch to edit mode), and on a shell prompt just flips the mode,
     /// the prompt staying open (the mode never covers commands). Esc aborts
@@ -318,25 +314,13 @@ impl App {
             return self.toggle_permission_mode();
         }
         match key.code {
-            KeyCode::Up => {
-                if let Some(prompt) = self.permission.as_mut() {
-                    prompt.selected = wrap_step(prompt.selected, OPTION_COUNT, -1);
-                }
-                Action::None
-            }
-            KeyCode::Down => {
-                if let Some(prompt) = self.permission.as_mut() {
-                    prompt.selected = wrap_step(prompt.selected, OPTION_COUNT, 1);
-                }
-                Action::None
-            }
+            KeyCode::Up => self.step_permission(-1),
+            KeyCode::Down => self.step_permission(1),
             KeyCode::Enter => {
-                let decision = self.selected_decision();
-                self.resolve_permission(decision)
+                let selected = self.permission.as_ref().map_or(0, |p| p.selected);
+                self.pick_permission(selected)
             }
-            KeyCode::Char('1') => self.resolve_permission(PermissionDecision::Approve),
-            KeyCode::Char('2') => self.resolve_permission(PermissionDecision::ApproveAlways),
-            KeyCode::Char('3') => self.resolve_permission(PermissionDecision::Deny(None)),
+            KeyCode::Char(row @ '1'..='9') => self.pick_permission(row as usize - '1' as usize),
             KeyCode::Tab => {
                 if let Some(prompt) = self.permission.as_mut() {
                     prompt.amend = true;

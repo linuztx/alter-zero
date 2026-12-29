@@ -302,10 +302,11 @@ is waiting on it, which would otherwise hold the server open
 
 ## `/mcp`
 
-A server's page has a `Prompts:` row under `Tools:` (`4 prompts`, or a red
-`Couldn't load: {reason}`), and `View prompts` opens the list; Enter on one
-shows its command, title, description and arguments. Both pages are the tools'
-pages over another list (`src/ui/mcp_view.rs`).
+A server's page counts them in its `Capabilities:` row (`327 tools · 13
+prompts`), with a red `Prompts:` row under it, `Couldn't load: {reason}`, when
+they couldn't be listed, and `View prompts` opens the list; Enter on one shows
+its command, title, description and arguments. Both pages are the tools' pages
+over another list (`src/ui/mcp_view.rs`).
 
 ## What stays out
 

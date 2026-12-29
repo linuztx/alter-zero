@@ -23,9 +23,9 @@ pub const PROTOCOL_VERSION: &str = "2026-07-28";
 pub const LEGACY_PROTOCOL_VERSION: &str = "2025-11-25";
 
 /// Every revision this client speaks, newest first — the modern revision,
-/// then the handshake ones (whose differences don't touch our tools-only
-/// surface). What [`choose_version`] picks from when a server names its own
-/// list. Revision dates compare lexicographically.
+/// then the handshake ones, which differ from each other in nothing this
+/// client reads. What [`choose_version`] picks from when a server names its
+/// own list. Revision dates compare lexicographically.
 pub const SUPPORTED_VERSIONS: [&str; 5] = [
     "2026-07-28",
     "2025-11-25",
@@ -33,6 +33,14 @@ pub const SUPPORTED_VERSIONS: [&str; 5] = [
     "2025-03-26",
     "2024-11-05",
 ];
+
+/// The Tasks extension: a tool call that runs on as a job of the server's,
+/// asked after with `tasks/get` (`docs/extensions/mcp-tasks.md`).
+pub const TASKS_EXTENSION: &str = "io.modelcontextprotocol/tasks";
+
+/// The Skills extension: `SKILL.md`s a server offers beside its tools
+/// (`docs/extensions/mcp-skills.md`).
+pub const SKILLS_EXTENSION: &str = "io.modelcontextprotocol/skills";
 
 /// How many characters of a server's tool description ride the tool spec —
 /// Claude Code's `MAX_MCP_DESCRIPTION_LENGTH`, 4,096 since it doubled the
@@ -75,13 +83,22 @@ pub enum Incoming {
     /// when it could not read the request at all (a parse error, a missing
     /// header). With one request in flight, it is that request's answer.
     OrphanError(RpcError),
-    /// A server→client request (`ping`, `roots/list`, …), its `id` kept
-    /// exactly as it came so an answer can echo it. A legacy-era server
-    /// waits for one — JSON-RPC's "MUST reply" — while a modern server
-    /// never sends any (they ride `input_required` results instead).
-    Request { id: Value, method: String },
+    /// A server→client request (`ping`, `elicitation/create`, …).
+    Request(ServerRequest),
     /// A notification — not one of ours to answer.
     Other,
+}
+
+/// A request a server makes of this client, its `id` kept exactly as it came
+/// so an answer can echo it. A legacy-era server waits for that answer —
+/// JSON-RPC's "MUST reply" — while a modern server never sends one: what it
+/// needs rides an `input_required` result instead ([`input_required`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerRequest {
+    pub id: Value,
+    pub method: String,
+    /// `Null` when it sent none (`ping`).
+    pub params: Value,
 }
 
 /// A JSON-RPC error object, flattened for display. `data` is kept whole —
@@ -107,7 +124,16 @@ impl std::fmt::Display for RpcError {
                 .and_then(Value::as_object)
             && !needed.is_empty()
         {
-            let names: Vec<&str> = needed.keys().map(String::as_str).collect();
+            // An extension goes by its own identifier.
+            let names: Vec<&str> = needed
+                .iter()
+                .flat_map(|(name, value)| match value.as_object() {
+                    Some(extensions) if name == "extensions" => {
+                        extensions.keys().map(String::as_str).collect()
+                    }
+                    _ => vec![name.as_str()],
+                })
+                .collect();
             write!(f, " — it needs: {}", names.join(", "))?;
         }
         Ok(())
@@ -132,11 +158,12 @@ pub fn parse_incoming(text: &str) -> Option<Incoming> {
     if let Some(method) = value.get("method").and_then(Value::as_str) {
         // A message with a method is the server's: with an id it is a
         // request of us, without one a notification.
-        return Some(match value.get("id").filter(|id| !id.is_null()) {
-            Some(id) => Incoming::Request {
+        return Some(match value.get("id").filter(|id| is_request_id(id)) {
+            Some(id) => Incoming::Request(ServerRequest {
                 id: id.clone(),
                 method: method.to_string(),
-            },
+                params: value.get("params").cloned().unwrap_or(Value::Null),
+            }),
             None => Incoming::Other,
         });
     }
@@ -164,6 +191,19 @@ pub fn parse_incoming(text: &str) -> Option<Incoming> {
     })
 }
 
+/// The longest id of a server's request that is taken for one.
+const MAX_REQUEST_ID_BYTES: usize = 1024;
+
+/// Can `id` be a server's request's? It is kept until the request is
+/// answered, and goes back with that.
+fn is_request_id(id: &Value) -> bool {
+    match id {
+        Value::Number(_) => true,
+        Value::String(text) => text.len() <= MAX_REQUEST_ID_BYTES,
+        _ => false,
+    }
+}
+
 /// One of our request ids as a server echoed it: the integer we sent, or
 /// that integer spelled as a string or an integral float.
 fn request_id(id: &Value) -> Option<u64> {
@@ -180,7 +220,7 @@ fn request_id(id: &Value) -> Option<u64> {
 }
 
 /// A JSON-RPC error object, flattened.
-fn rpc_error(error: &Value) -> RpcError {
+pub(super) fn rpc_error(error: &Value) -> RpcError {
     RpcError {
         code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
         message: error
@@ -192,33 +232,57 @@ fn rpc_error(error: &Value) -> RpcError {
     }
 }
 
-/// This client's answer to a server→client request — what a **legacy**
-/// (handshake-era) server is owed: JSON-RPC's "MUST reply", and 2025-11-25's
-/// `ping` "MUST respond promptly". `ping` gets the empty result; anything
-/// else gets method-not-found, since this client declares no capability
-/// that would make it a request it could serve. A modern server never sends
-/// one (its requests ride `input_required` results).
+/// The method a server asks the user something with
+/// (`docs/extensions/mcp-elicitation.md`): the one request of a server's this
+/// client puts to a person.
+pub const ELICITATION_CREATE: &str = "elicitation/create";
+
+/// This client's answer to a server→client request, where it needs no one to
+/// give it — what a **legacy** (handshake-era) server is owed: JSON-RPC's
+/// "MUST reply", and 2025-11-25's `ping` "MUST respond promptly". `ping` gets
+/// the empty result, and anything this client declares no capability for
+/// method-not-found. `None` for an [`ELICITATION_CREATE`], which the user
+/// answers ([`server_response`]). A modern server never sends one (its
+/// requests ride `input_required` results).
 #[must_use]
-pub fn server_request_answer(id: &Value, method: &str) -> Value {
-    if method == "ping" {
-        return json!({"jsonrpc": "2.0", "id": id, "result": {}});
-    }
-    json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "error": {
-            "code": -32601,
-            "message": format!("Method not found: {method} (this client declares no capabilities)")
+pub fn server_request_answer(asked: &ServerRequest) -> Option<Value> {
+    let answer = match asked.method.as_str() {
+        ELICITATION_CREATE => return None,
+        "ping" => Ok(json!({})),
+        method => Err(RpcError {
+            code: -32601,
+            message: format!(
+                "Method not found: {} (this client did not offer it)",
+                body_line(method, 200)
+            ),
+            data: None,
+        }),
+    };
+    Some(server_response(&asked.id, answer))
+}
+
+/// The JSON-RPC response that answers a server's request `id`.
+#[must_use]
+pub fn server_response(id: &Value, answer: Result<Value, RpcError>) -> Value {
+    match answer {
+        Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+        Err(error) => {
+            let mut said = json!({"code": error.code, "message": error.message});
+            if let Some(data) = error.data {
+                said["data"] = data;
+            }
+            json!({"jsonrpc": "2.0", "id": id, "error": said})
         }
-    })
+    }
 }
 
 /// Why a result can't be read as an ordinary one — `None` for an absent
 /// `resultType` (an earlier-revision server; "MUST treat … as complete") and
 /// for `"complete"`. Anything else is "considered invalid" (2026-07-28), so a
-/// task handle or a value from a revision to come never passes for an empty
-/// success. `input_required` is the one other value this client handles,
-/// and only on `tools/call` ([`input_required`]).
+/// value from a revision to come never passes for an empty success. The two
+/// others this client reads are read before this is asked: `input_required`
+/// ([`input_required`]) and a tool call's `task`
+/// ([`created_task`](super::created_task)).
 #[must_use]
 pub fn result_type_problem(result: &Value) -> Option<String> {
     match result.get("resultType") {
@@ -230,17 +294,37 @@ pub fn result_type_problem(result: &Value) -> Option<String> {
     }
 }
 
-/// What an `input_required` result asks of the client (2026-07-28's
-/// multi-round-trip requests).
+/// What an `input_required` result asks of the client before the server goes
+/// on (2026-07-28's multi-round-trip requests): what a `tools/call`, a
+/// `prompts/get` or a `resources/read` may answer with instead of its
+/// result, as many times as it needs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InputRequired {
+    /// What the server wants, in the order it asked. None at all is a server
+    /// asking to be asked again — a load-shedding one's "try me later".
+    pub requests: Vec<InputRequest>,
+    /// The `requestState` to hand back exactly as it came, never read: the
+    /// server's own notes to itself.
+    pub state: Option<String>,
+}
+
+/// One request inside an [`InputRequired`], under the key its answer goes
+/// back under.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum InputRequired {
-    /// Only a `requestState`: the server wants the same call again with the
-    /// state echoed — a load-shedding server's "ask me again", which a
-    /// client declaring no capabilities can still answer.
-    Retry { request_state: String },
-    /// `inputRequests` this client can't fulfil (it declares no elicitation,
-    /// sampling or roots) — named by method for the error the model reads.
-    Unsupported { methods: Vec<String> },
+pub struct InputRequest {
+    pub key: String,
+    /// `elicitation/create` is the one this client answers.
+    pub method: String,
+    pub params: Value,
+}
+
+impl InputRequired {
+    /// Is there anything to send back? A result with neither half is
+    /// malformed: asking again would get the same.
+    #[must_use]
+    pub fn can_retry(&self) -> bool {
+        self.state.is_some() || !self.requests.is_empty()
+    }
 }
 
 /// Read an `input_required` result — `None` for any other result.
@@ -249,34 +333,77 @@ pub fn input_required(result: &Value) -> Option<InputRequired> {
     if result.get("resultType").and_then(Value::as_str) != Some("input_required") {
         return None;
     }
-    let methods: Vec<String> = result
+    Some(InputRequired {
+        requests: input_requests(result),
+        state: result
+            .get("requestState")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    })
+}
+
+/// Why an `input_required` result ended a request: what the server wanted
+/// that this app can't give, or that it wanted something again without end.
+/// `None` for any other result. The client answers what it can and asks
+/// again before a result gets this far.
+#[must_use]
+pub fn unanswered_input(result: &Value) -> Option<String> {
+    let asked = input_required(result)?;
+    if asked.requests.is_empty() {
+        return Some("the server kept asking for the request to be repeated".to_string());
+    }
+    let methods: Vec<&str> = asked
+        .requests
+        .iter()
+        .map(|request| request.method.as_str())
+        .filter(|method| *method != ELICITATION_CREATE)
+        .collect();
+    if methods.is_empty() {
+        return Some("the server kept asking for more input".to_string());
+    }
+    Some(format!(
+        "the server asked for input this app can't provide ({})",
+        methods.join(", ")
+    ))
+}
+
+/// The `inputRequests` map of an `input_required` result or of a task that
+/// waits for input, in the server's order.
+pub(super) fn input_requests(result: &Value) -> Vec<InputRequest> {
+    result
         .get("inputRequests")
         .and_then(Value::as_object)
         .map(|requests| {
             requests
-                .values()
-                .map(|request| {
-                    request
+                .iter()
+                .map(|(key, request)| InputRequest {
+                    key: key.clone(),
+                    method: request
                         .get("method")
                         .and_then(Value::as_str)
                         .unwrap_or("an unknown request")
-                        .to_string()
+                        .to_string(),
+                    params: request.get("params").cloned().unwrap_or(Value::Null),
                 })
                 .collect()
         })
-        .unwrap_or_default();
-    if !methods.is_empty() {
-        return Some(InputRequired::Unsupported { methods });
+        .unwrap_or_default()
+}
+
+/// The params of the retry an [`InputRequired`] asks for: `params` as they
+/// were first sent, with the `answers` under their requests' keys and the
+/// server's `requestState` echoed **exactly** — neither where the server gave
+/// none (the multi-round-trip rules).
+#[must_use]
+pub fn retry_params(params: &Value, answers: &Map<String, Value>, state: Option<&str>) -> Value {
+    let mut params = params.clone();
+    if !answers.is_empty() {
+        params["inputResponses"] = Value::Object(answers.clone());
     }
-    match result.get("requestState").and_then(Value::as_str) {
-        Some(state) => Some(InputRequired::Retry {
-            request_state: state.to_string(),
-        }),
-        // Neither: a malformed interim result — nothing to answer it with.
-        None => Some(InputRequired::Unsupported {
-            methods: Vec::new(),
-        }),
+    if let Some(state) = state {
+        params["requestState"] = Value::String(state.to_string());
     }
+    params
 }
 
 /// This client's identity — the legacy `clientInfo` and the modern
@@ -300,17 +427,37 @@ pub fn user_agent() -> String {
     format!("alter-zero/{}", env!("CARGO_PKG_VERSION"))
 }
 
+/// What this client can do for a server, the same in both eras.
+///
+/// - `elicitation`: it asks the user what a server wants to know, on a form
+///   or by a link (`docs/extensions/mcp-elicitation.md`). Both modes are
+///   named, since an empty object means forms alone.
+/// - `extensions`: the ones it speaks, [`TASKS_EXTENSION`] and
+///   [`SKILLS_EXTENSION`]. A server may use an extension only with a client
+///   that named it.
+///
+/// Nothing else: no `sampling`, no `roots`.
+#[must_use]
+pub fn client_capabilities() -> Value {
+    json!({
+        "elicitation": {"form": {}, "url": {}},
+        "extensions": {
+            SKILLS_EXTENSION: {},
+            TASKS_EXTENSION: {},
+        },
+    })
+}
+
 /// The `_meta` object every modern (2026-07-28) request carries: the
-/// protocol version, this client's identity, and its capabilities — an
-/// empty object, the schema's own spelling for "no optional capabilities"
-/// (servers MUST NOT infer capabilities from prior requests, so it is
-/// required on every request, never elided).
+/// protocol version, this client's identity, and what it can do
+/// ([`client_capabilities`]). Servers MUST NOT infer capabilities from prior
+/// requests, so it is on every one, never elided.
 #[must_use]
 pub fn request_meta(version: &str) -> Value {
     json!({
         "io.modelcontextprotocol/protocolVersion": version,
         "io.modelcontextprotocol/clientInfo": client_info(),
-        "io.modelcontextprotocol/clientCapabilities": {},
+        "io.modelcontextprotocol/clientCapabilities": client_capabilities(),
     })
 }
 
@@ -349,12 +496,6 @@ pub fn parse_discover(result: &Value, negotiated: &str) -> (ServerIdentity, Vec<
             .unwrap_or_default()
             .to_string()
     };
-    let mut capabilities: Vec<String> = result
-        .get("capabilities")
-        .and_then(Value::as_object)
-        .map(|map| map.keys().cloned().collect())
-        .unwrap_or_default();
-    capabilities.sort();
     let supported = result
         .get("supportedVersions")
         .and_then(Value::as_array)
@@ -370,18 +511,41 @@ pub fn parse_discover(result: &Value, negotiated: &str) -> (ServerIdentity, Vec<
             protocol_version: negotiated.to_string(),
             name: field(info, "name"),
             version: field(info, "version"),
-            capabilities,
-            instructions: result
-                .get("instructions")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string),
-            tools_list_changed: promises_changes(result, "tools"),
-            prompts_list_changed: promises_changes(result, "prompts"),
+            ..declared(result)
         },
         supported,
     )
+}
+
+/// The half of an identity both eras spell alike: the server's capabilities,
+/// its extensions and its instructions.
+fn declared(result: &Value) -> ServerIdentity {
+    let mut capabilities: Vec<String> = result
+        .get("capabilities")
+        .and_then(Value::as_object)
+        .map(|map| map.keys().cloned().collect())
+        .unwrap_or_default();
+    capabilities.sort();
+    let skills = extension(result, SKILLS_EXTENSION);
+    ServerIdentity {
+        capabilities,
+        instructions: result
+            .get("instructions")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        tools_list_changed: promises_changes(result, "tools"),
+        prompts_list_changed: promises_changes(result, "prompts"),
+        resources_list_changed: promises_changes(result, "resources"),
+        tasks: extension(result, TASKS_EXTENSION).is_some(),
+        skills: skills.is_some(),
+        skill_directories: skills
+            .and_then(|settings| settings.get("directoryRead"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        ..ServerIdentity::default()
+    }
 }
 
 /// Is this one of the 2026-07-28 error codes (`-32020` header mismatch,
@@ -429,13 +593,13 @@ pub fn choose_version(supported: &[String]) -> Option<&'static str> {
 }
 
 /// The `initialize` request params — the legacy handshake, proposing
-/// `version`. What this client is and can do; we advertise **no** client
-/// capabilities, the tools surface needing none.
+/// `version`: what this client is and what it can do
+/// ([`client_capabilities`]).
 #[must_use]
 pub fn initialize_params_for(version: &str) -> Value {
     json!({
         "protocolVersion": version,
-        "capabilities": {},
+        "capabilities": client_capabilities(),
         "clientInfo": client_info(),
     })
 }
@@ -456,7 +620,7 @@ pub struct ServerIdentity {
     pub name: String,
     pub version: String,
     /// The capability keys the server advertises (`tools`, `resources`,
-    /// `prompts`, …) — the detail page's `Capabilities:` row.
+    /// `prompts`, …), in alphabetical order.
     pub capabilities: Vec<String>,
     /// The server's optional usage instructions — shown in the detail page
     /// and carried by the `<system-reminder>` (`mcp::instructions_section`).
@@ -467,6 +631,18 @@ pub struct ServerIdentity {
     /// `capabilities.prompts.listChanged`: the same promise for its prompts
     /// (`docs/extensions/mcp-prompts.md`).
     pub prompts_list_changed: bool,
+    /// `capabilities.resources.listChanged`: the same for its resources and
+    /// their templates (`docs/extensions/mcp-resources.md`). Skills are
+    /// served as resources and have no notification of their own.
+    pub resources_list_changed: bool,
+    /// The server speaks [`TASKS_EXTENSION`]: any of its tool calls may come
+    /// back as a job.
+    pub tasks: bool,
+    /// The server speaks [`SKILLS_EXTENSION`]: it may have skills to list.
+    pub skills: bool,
+    /// That extension's `directoryRead`: `resources/directory/read` lists
+    /// what a skill whose files aren't in its manifest has beside it.
+    pub skill_directories: bool,
 }
 
 impl ServerIdentity {
@@ -477,8 +653,19 @@ impl ServerIdentity {
     }
 }
 
+/// What a server's answer to `server/discover` or `initialize` says of its
+/// extensions' settings: the object declared under `name`. Declaring one is
+/// naming it with an object, empty or not.
+fn extension<'a>(result: &'a Value, name: &str) -> Option<&'a Map<String, Value>> {
+    result
+        .get("capabilities")?
+        .get("extensions")?
+        .get(name)?
+        .as_object()
+}
+
 /// Do a result's `capabilities` promise to say when `list` (`tools`,
-/// `prompts`) changes?
+/// `prompts`, `resources`) changes?
 fn promises_changes(result: &Value, list: &str) -> bool {
     result
         .get("capabilities")
@@ -493,6 +680,18 @@ pub const TOOLS_LIST_CHANGED: &str = "notifications/tools/list_changed";
 
 /// The notification a server sends when its prompt list changed.
 pub const PROMPTS_LIST_CHANGED: &str = "notifications/prompts/list_changed";
+
+/// The notification a server sends when its resources or their templates
+/// changed.
+pub const RESOURCES_LIST_CHANGED: &str = "notifications/resources/list_changed";
+
+/// What either side says to give a request up: ours, when the user or the
+/// clock did, and a legacy server's, when it stopped waiting for the user.
+pub const CANCELLED: &str = "notifications/cancelled";
+
+/// What a legacy server says once the user is done with a page it sent them
+/// to ([`completed_elicitation`](super::completed_elicitation)).
+pub const ELICITATION_COMPLETE: &str = "notifications/elicitation/complete";
 
 /// A notification's method — a message with a `method` and no `id` — when
 /// `message` is one.
@@ -516,20 +715,19 @@ pub fn notification_method(message: &str) -> Option<String> {
     value.get("method")?.as_str().map(str::to_string)
 }
 
-/// A server's own request — its `id` and `method` — when `message` is one:
-/// [`parse_incoming`]'s [`Incoming::Request`], for a reader that answers
-/// requests and passes every other message on. Read like
-/// [`notification_method`]: the top level first, the whole message only
-/// when it could be a request.
+/// A server's own request when `message` is one: [`parse_incoming`]'s
+/// [`Incoming::Request`], for a reader that answers requests and passes
+/// every other message on. Read like [`notification_method`]: the top level
+/// first, the whole message only when it could be a request.
 #[must_use]
-pub fn server_request(message: &str) -> Option<(Value, String)> {
+pub fn server_request(message: &str) -> Option<ServerRequest> {
     let top = TopLevel::of(message)?;
     let could_be = top.reparsed || (top.method && matches!(top.id, Some(Kind::Str | Kind::Other)));
     if !could_be {
         return None;
     }
     match parse_incoming(message)? {
-        Incoming::Request { id, method } => Some((id, method)),
+        Incoming::Request(asked) => Some(asked),
         _ => None,
     }
 }
@@ -698,6 +896,7 @@ pub fn listen_params(identity: &ServerIdentity) -> Option<Value> {
     let kinds: Map<String, Value> = [
         ("toolsListChanged", identity.tools_list_changed),
         ("promptsListChanged", identity.prompts_list_changed),
+        ("resourcesListChanged", identity.resources_list_changed),
     ]
     .into_iter()
     .filter(|(_, promised)| *promised)
@@ -716,25 +915,11 @@ pub fn parse_initialize(result: &Value) -> ServerIdentity {
             .unwrap_or_default()
             .to_string()
     };
-    let mut capabilities: Vec<String> = result
-        .get("capabilities")
-        .and_then(Value::as_object)
-        .map(|map| map.keys().cloned().collect())
-        .unwrap_or_default();
-    capabilities.sort();
     ServerIdentity {
         protocol_version: field(Some(result), "protocolVersion"),
         name: field(info, "name"),
         version: field(info, "version"),
-        capabilities,
-        instructions: result
-            .get("instructions")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string),
-        tools_list_changed: promises_changes(result, "tools"),
-        prompts_list_changed: promises_changes(result, "prompts"),
+        ..declared(result)
     }
 }
 
@@ -793,6 +978,29 @@ pub fn parse_tools_page(result: &Value) -> (Vec<McpToolInfo>, Option<String>) {
         })
         .unwrap_or_default();
     (tools, next_cursor(result))
+}
+
+/// Why a tool of [`task_only_tools`] is not offered to the model.
+pub const TASK_ONLY_PROBLEM: &str = "it only runs as an experimental task of the 2025-11-25 \
+     protocol, which is not supported; try a newer version of the server";
+
+/// The tools on one `tools/list` page that only run as the experimental tasks
+/// of the 2025-11-25 revision (`execution.taskSupport` is `required`). A
+/// client that doesn't have those must not call them
+/// (`docs/extensions/mcp-tasks.md` *What is left out*).
+#[must_use]
+pub fn task_only_tools(page: &Value) -> Vec<String> {
+    page.get("tools")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|tool| {
+            tool.pointer("/execution/taskSupport")
+                .and_then(Value::as_str)
+                == Some("required")
+        })
+        .filter_map(|tool| tool.get("name")?.as_str().map(str::to_string))
+        .collect()
 }
 
 /// A list page's `nextCursor`. An empty string is a cursor like any other
@@ -968,24 +1176,12 @@ pub fn list_params(cursor: Option<&str>) -> Value {
 /// model sent is wrapped defensively so the request stays schema-valid.
 #[must_use]
 pub fn call_params(tool: &str, arguments: &Value) -> Value {
-    call_params_retrying(tool, arguments, None)
-}
-
-/// [`call_params`] for the retry an [`InputRequired::Retry`] asks for: the
-/// same name and arguments, the server's `requestState` echoed **exactly**
-/// (and none at all when it sent none — the MRTR rules).
-#[must_use]
-pub fn call_params_retrying(tool: &str, arguments: &Value, request_state: Option<&str>) -> Value {
     let arguments = match arguments {
         Value::Object(_) => arguments.clone(),
         Value::Null => json!({}),
         other => json!({"value": other}),
     };
-    let mut params = json!({"name": tool, "arguments": arguments});
-    if let Some(state) = request_state {
-        params["requestState"] = Value::String(state.to_string());
-    }
-    params
+    json!({"name": tool, "arguments": arguments})
 }
 
 /// A `tools/call` result mapped for the cell and the model: the text, the
@@ -1009,10 +1205,10 @@ pub struct CallOutcome {
 /// text. `isError` flips the cell red.
 ///
 /// The `resultType` rules (2026-07-28): absent means complete (an earlier
-/// server), `input_required` is a recoverable failure here — the caller
-/// answers the retryable kind before it gets this far
-/// ([`input_required`]) — and anything else is invalid
-/// ([`result_type_problem`]), never a silent empty success.
+/// server), `input_required` is a recoverable failure here
+/// ([`unanswered_input`]) — the caller answers what it can before it gets
+/// this far — and anything else is invalid ([`result_type_problem`]), never
+/// a silent empty success.
 #[must_use]
 pub fn parse_call_result(result: &Value) -> CallOutcome {
     let fail = |text: String| CallOutcome {
@@ -1020,23 +1216,7 @@ pub fn parse_call_result(result: &Value) -> CallOutcome {
         ok: false,
         image: None,
     };
-    match input_required(result) {
-        Some(InputRequired::Unsupported { methods }) if !methods.is_empty() => {
-            return fail(format!(
-                "the server asked for input this client can't provide ({}) — \
-                 try the call another way, or tell the user it needs this",
-                methods.join(", ")
-            ));
-        }
-        Some(_) => {
-            return fail(
-                "the server kept asking for the call to be repeated — try again shortly"
-                    .to_string(),
-            );
-        }
-        None => {}
-    }
-    if let Some(problem) = result_type_problem(result) {
+    if let Some(problem) = unanswered_input(result).or_else(|| result_type_problem(result)) {
         return fail(problem);
     }
     let ok = !result
@@ -1153,12 +1333,19 @@ pub(super) fn content_text(item: &Value, image: Option<&mut Option<String>>) -> 
 }
 
 /// The decoded size of a base64 payload, for a placeholder line.
-fn encoded_size(base64: &str) -> String {
-    let bytes = base64.trim().len() / 4 * 3;
+pub(super) fn encoded_size(base64: &str) -> String {
+    byte_size((base64.trim().len() / 4 * 3) as u64)
+}
+
+/// A size as people read one: `7.7 KB`.
+#[must_use]
+pub fn byte_size(bytes: u64) -> String {
     if bytes >= 1024 * 1024 {
         format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
     } else if bytes >= 1024 {
         format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else if bytes == 1 {
+        "1 byte".to_string()
     } else {
         format!("{bytes} bytes")
     }
@@ -1434,10 +1621,19 @@ mod tests {
                 "tools": changing, "prompts": changing, "resources": changing
             })),
             Some(serde_json::json!({
-                "notifications": {"toolsListChanged": true, "promptsListChanged": true}
+                "notifications": {
+                    "toolsListChanged": true,
+                    "promptsListChanged": true,
+                    "resourcesListChanged": true
+                }
             }))
         );
         assert_eq!(promising(serde_json::json!({"tools": {}})), None);
+        // `completions` is a capability whose list this client doesn't read.
+        assert_eq!(
+            promising(serde_json::json!({"completions": changing})),
+            None
+        );
     }
 
     /// [`notification_method`] as it was when it read every message whole —
@@ -1450,16 +1646,18 @@ mod tests {
         value.get("method")?.as_str().map(str::to_string)
     }
 
-    /// [`parse_incoming`] as it was when it copied the result out.
+    /// [`parse_incoming`] as it was when it copied the result out, but for
+    /// what may be a request's id, which was anything then.
     fn parse_incoming_copying(text: &str) -> Option<Incoming> {
         let value: Value = serde_json::from_str(text.trim()).ok()?;
         let error = value.get("error").filter(|error| !error.is_null());
         if let Some(method) = value.get("method").and_then(Value::as_str) {
-            return Some(match value.get("id").filter(|id| !id.is_null()) {
-                Some(id) => Incoming::Request {
+            return Some(match value.get("id").filter(|id| is_request_id(id)) {
+                Some(id) => Incoming::Request(ServerRequest {
                     id: id.clone(),
                     method: method.to_string(),
-                },
+                    params: value.get("params").cloned().unwrap_or(Value::Null),
+                }),
                 None => Incoming::Other,
             });
         }
@@ -1492,10 +1690,12 @@ mod tests {
             r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#,
             r#"{"jsonrpc":"2.0","id":"p1","method":"roots/list","params":{}}"#,
             r#"{"method":"ping","id":0}"#,
+            r#"{"method":"ping","id":-3.5}"#,
+            r#"{"method":"ping","id":""}"#,
+            // What has no id a request can have.
             r#"{"method":"ping","id":{"nested":[1,2]}}"#,
             r#"{"method":"ping","id":[1]}"#,
             r#"{"method":"ping","id":false}"#,
-            r#"{"method":"ping","id":-3.5}"#,
             // Answers, in both orders the SDKs write them.
             r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
             r#"{"result":{"content":[{"type":"text","text":"a\nb \"c\" é"}]},"jsonrpc":"2.0","id":2}"#,
@@ -1606,7 +1806,7 @@ mod tests {
                 "{message}"
             );
             let whole = match parse_incoming_copying(&message) {
-                Some(Incoming::Request { id, method }) => Some((id, method)),
+                Some(Incoming::Request(asked)) => Some(asked),
                 _ => None,
             };
             assert_eq!(server_request(&message), whole, "{message}");
@@ -1626,7 +1826,7 @@ mod tests {
             .filter(|message| server_request(message).is_some())
             .count();
         assert!(notifications >= 8, "{notifications}");
-        assert!(requests >= 8, "{requests}");
+        assert!(requests >= 7, "{requests}");
     }
 
     /// `serde_json` still reads an object whose first key is its raw-value
@@ -1666,8 +1866,52 @@ mod tests {
             "2026-07-28",
         );
         assert!(modern.prompts_list_changed && !modern.tools_list_changed);
+        assert!(!modern.resources_list_changed);
         let quiet = parse_initialize(&serde_json::json!({"capabilities": {"tools": {}}}));
         assert!(!quiet.tools_list_changed && !quiet.prompts_list_changed);
+        for identity in [
+            parse_initialize(
+                &serde_json::json!({"capabilities": {"resources": {"listChanged": true}}}),
+            ),
+            parse_discover(
+                &serde_json::json!({"capabilities": {"resources": {"listChanged": true}}}),
+                "2026-07-28",
+            )
+            .0,
+        ] {
+            assert!(identity.resources_list_changed && !identity.tools_list_changed);
+        }
+    }
+
+    /// A server names the extensions it speaks under its capabilities, in
+    /// either era. Only what it declared is used: `skills/list` sent to a
+    /// server that never named the extension is a call it doesn't know.
+    #[test]
+    fn a_server_names_the_extensions_it_speaks() {
+        // Vercel's own `server/discover`, cut to what matters here.
+        let (vercel, _) = parse_discover(
+            &json!({"capabilities": {
+                "tools": {"listChanged": false},
+                "resources": {"listChanged": true},
+                "extensions": {"io.modelcontextprotocol/skills": {"directoryRead": true}}
+            }}),
+            PROTOCOL_VERSION,
+        );
+        assert!(vercel.skills && vercel.skill_directories && !vercel.tasks);
+        let tasks = parse_initialize(&json!({"capabilities": {
+            "extensions": {"io.modelcontextprotocol/tasks": {}, "com.example/other": {}}
+        }}));
+        assert!(tasks.tasks && !tasks.skills && !tasks.skill_directories);
+        // Supabase names none, and a malformed declaration is none.
+        for capabilities in [
+            json!({"tools": {}}),
+            json!({"extensions": null}),
+            json!({"extensions": ["io.modelcontextprotocol/tasks"]}),
+            json!({"extensions": {"io.modelcontextprotocol/tasks": null}}),
+        ] {
+            let identity = parse_initialize(&json!({"capabilities": capabilities}));
+            assert!(!identity.tasks && !identity.skills, "{identity:?}");
+        }
     }
 
     #[test]
@@ -1715,10 +1959,23 @@ mod tests {
         // `ping` must be answered, with its id as it came.
         assert_eq!(
             parse_incoming(r#"{"jsonrpc":"2.0","id":9,"method":"ping"}"#),
-            Some(Incoming::Request {
+            Some(Incoming::Request(ServerRequest {
                 id: json!(9),
                 method: "ping".to_string(),
-            })
+                params: Value::Null,
+            }))
+        );
+        // Its params come with it: an `elicitation/create` is all params.
+        assert_eq!(
+            parse_incoming(
+                r#"{"jsonrpc":"2.0","id":"e-1","method":"elicitation/create",
+                    "params":{"message":"Which branch?"}}"#
+            ),
+            Some(Incoming::Request(ServerRequest {
+                id: json!("e-1"),
+                method: "elicitation/create".to_string(),
+                params: json!({"message": "Which branch?"}),
+            }))
         );
         assert_eq!(parse_incoming("not json"), None);
     }
@@ -1757,20 +2014,89 @@ mod tests {
         );
     }
 
-    /// A legacy server's request is answered the way JSON-RPC requires:
-    /// `ping` with the empty result, anything else (a `roots/list` from a
-    /// server ignoring our empty capabilities) with method-not-found — the
-    /// id echoed as it came.
+    /// The id of a server's request is kept and sent back, so it has to be
+    /// one: a number or a string, of a length an id has.
     #[test]
-    fn a_server_request_is_answered_ping_with_empty_the_rest_unknown() {
+    fn a_servers_request_has_an_id_that_is_one() {
+        let asks = |id: &Value| {
+            let ping = json!({"jsonrpc": "2.0", "id": id, "method": "ping"}).to_string();
+            assert!(parse_incoming(&ping).is_some());
+            server_request(&ping).map(|asked| asked.id)
+        };
+        for id in [json!(0), json!(-1), json!("q-1"), json!("x".repeat(1024))] {
+            assert_eq!(asks(&id), Some(id));
+        }
+        for id in [
+            json!("x".repeat(1025)),
+            json!({"a": 1}),
+            json!([1]),
+            json!(true),
+        ] {
+            assert_eq!(asks(&id), None);
+        }
+    }
+
+    /// Nor does the answer to a request repeat all of what it asked for.
+    #[test]
+    fn an_answer_names_only_so_much_of_a_method() {
+        let asked = ServerRequest {
+            id: json!(1),
+            method: "sampling/createMessage".repeat(1000),
+            params: Value::Null,
+        };
+        let answer = server_request_answer(&asked)
+            .expect("nobody has to think")
+            .to_string();
+        assert!(answer.contains("sampling/createMessage"), "{answer}");
+        assert!(answer.len() < 1000, "{answer}");
+    }
+
+    /// A legacy server waits for an answer to what it asks: `ping` gets one at
+    /// once, what this client never offered is refused by name, and a
+    /// question for the user is left for the user.
+    #[test]
+    fn a_server_request_is_answered_or_left_for_the_user() {
+        let asked = |id: Value, method: &str| ServerRequest {
+            id,
+            method: method.to_string(),
+            params: Value::Null,
+        };
         assert_eq!(
-            server_request_answer(&json!("p-1"), "ping"),
-            json!({"jsonrpc": "2.0", "id": "p-1", "result": {}})
+            server_request_answer(&asked(json!("p-1"), "ping")),
+            Some(json!({"jsonrpc": "2.0", "id": "p-1", "result": {}}))
         );
-        let refused = server_request_answer(&json!(7), "roots/list");
+        let refused = server_request_answer(&asked(json!(7), "roots/list")).expect("answered");
         assert_eq!(refused["id"], json!(7));
         assert_eq!(refused["error"]["code"], json!(-32601));
-        assert!(refused.get("result").is_none());
+        assert!(
+            refused["error"]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("roots/list"))
+        );
+        assert_eq!(
+            server_request_answer(&asked(json!(8), ELICITATION_CREATE)),
+            None
+        );
+    }
+
+    #[test]
+    fn a_server_response_carries_the_answer_or_the_refusal() {
+        assert_eq!(
+            server_response(&json!(8), Ok(json!({"action": "decline"}))),
+            json!({"jsonrpc": "2.0", "id": 8, "result": {"action": "decline"}})
+        );
+        assert_eq!(
+            server_response(
+                &json!("e"),
+                Err(RpcError {
+                    code: -32602,
+                    message: "no".to_string(),
+                    data: Some(json!({"mode": "x"})),
+                })
+            ),
+            json!({"jsonrpc": "2.0", "id": "e",
+                   "error": {"code": -32602, "message": "no", "data": {"mode": "x"}}})
+        );
     }
 
     /// A server that needs a capability this client didn't declare says
@@ -1787,6 +2113,21 @@ mod tests {
         assert!(
             shown.contains("elicitation") && shown.contains("sampling"),
             "{shown}"
+        );
+        // An extension is named by its own identifier: "extensions" alone
+        // says nothing about which one.
+        let error = RpcError {
+            code: -32021,
+            message: "Missing required client capability".to_string(),
+            data: Some(json!({"requiredCapabilities": {
+                "sampling": {},
+                "extensions": {"com.example/checkout": {}, "io.modelcontextprotocol/ui": {}}
+            }})),
+        };
+        assert_eq!(
+            error.to_string(),
+            "Missing required client capability (code -32021) — it needs: sampling, \
+             com.example/checkout, io.modelcontextprotocol/ui"
         );
     }
 
@@ -1808,6 +2149,27 @@ mod tests {
             user_agent(),
             format!("alter-zero/{}", env!("CARGO_PKG_VERSION"))
         );
+    }
+
+    /// The two things a server may ask of this client, form and link, and the
+    /// two extensions it speaks: an elicitation capability with no modes
+    /// named would mean forms alone, and an extension not named is one a
+    /// server MUST NOT use.
+    #[test]
+    fn the_client_declares_elicitation_tasks_and_skills_in_both_eras() {
+        let declared = json!({
+            "elicitation": {"form": {}, "url": {}},
+            "extensions": {
+                "io.modelcontextprotocol/skills": {},
+                "io.modelcontextprotocol/tasks": {}
+            }
+        });
+        assert_eq!(client_capabilities(), declared);
+        assert_eq!(
+            request_meta(PROTOCOL_VERSION)["io.modelcontextprotocol/clientCapabilities"],
+            declared
+        );
+        assert_eq!(initialize_params()["capabilities"], declared);
     }
 
     #[test]
@@ -1842,11 +2204,11 @@ mod tests {
             params["_meta"]["io.modelcontextprotocol/clientInfo"]["name"],
             "alter-zero"
         );
-        // An empty capabilities object is the schema's own "no optional
-        // capabilities" — required on every request, never elided.
+        // What this client can do rides every request: a server MUST NOT
+        // remember it from an earlier one.
         assert_eq!(
             params["_meta"]["io.modelcontextprotocol/clientCapabilities"],
-            json!({})
+            client_capabilities()
         );
         assert_eq!(params["name"], "t");
         // Null params still become the bare `{"_meta": …}` object — modern
@@ -1958,34 +2320,111 @@ mod tests {
         assert!(result_type_problem(&json!({"resultType": "later"})).is_some());
     }
 
-    /// An `input_required` result carrying only `requestState` is a server
-    /// asking to be asked again (load shedding) — retryable by a client that
-    /// declared nothing; one carrying `inputRequests` asks for what this
-    /// client can't give, and names it.
+    /// What is left of an `input_required` result once nothing more can be
+    /// sent back: the request failed, and the words say at whose hands.
     #[test]
-    fn input_required_tells_a_retry_from_a_request_for_input() {
+    fn input_nothing_answers_says_what_was_asked() {
+        assert_eq!(
+            unanswered_input(&json!({
+                "resultType": "input_required",
+                "inputRequests": {"a": {"method": "roots/list"},
+                                  "b": {"method": "sampling/createMessage"}}
+            }))
+            .as_deref(),
+            Some(
+                "the server asked for input this app can't provide \
+                 (roots/list, sampling/createMessage)"
+            )
+        );
+        assert_eq!(
+            unanswered_input(&json!({"resultType": "input_required", "requestState": "s"}))
+                .as_deref(),
+            Some("the server kept asking for the request to be repeated")
+        );
+        // What this app can ask the user for is only left over when the
+        // server had it, and wanted more each time.
+        let more = json!({"method": "elicitation/create", "params": {"message": "Again?"}});
+        assert_eq!(
+            unanswered_input(&json!({
+                "resultType": "input_required",
+                "inputRequests": {"a": more}
+            }))
+            .as_deref(),
+            Some("the server kept asking for more input")
+        );
+        assert_eq!(
+            unanswered_input(&json!({
+                "resultType": "input_required",
+                "inputRequests": {"a": more, "b": {"method": "roots/list"}}
+            }))
+            .as_deref(),
+            Some("the server asked for input this app can't provide (roots/list)")
+        );
+        assert_eq!(unanswered_input(&json!({"resultType": "complete"})), None);
+        assert_eq!(unanswered_input(&json!({})), None);
+    }
+
+    /// An `input_required` result says what the server wants before it goes
+    /// on, each request under the key its answer goes back under, and the
+    /// state to hand back. One carrying only `requestState` is a server
+    /// asking to be asked again (load shedding).
+    #[test]
+    fn input_required_reads_the_requests_and_the_state() {
         assert_eq!(
             input_required(&json!({"resultType": "input_required", "requestState": "s1"})),
-            Some(InputRequired::Retry {
-                request_state: "s1".to_string()
+            Some(InputRequired {
+                requests: Vec::new(),
+                state: Some("s1".to_string()),
             })
         );
         assert_eq!(
             input_required(&json!({
                 "resultType": "input_required",
-                "inputRequests": {"who": {"method": "elicitation/create", "params": {}}},
+                "inputRequests": {
+                    "who": {"method": "elicitation/create", "params": {"message": "Who?"}},
+                    "where": {"method": "roots/list"}
+                },
                 "requestState": "s2"
             })),
-            Some(InputRequired::Unsupported {
-                methods: vec!["elicitation/create".to_string()]
+            Some(InputRequired {
+                requests: vec![
+                    InputRequest {
+                        key: "who".to_string(),
+                        method: "elicitation/create".to_string(),
+                        params: json!({"message": "Who?"}),
+                    },
+                    InputRequest {
+                        key: "where".to_string(),
+                        method: "roots/list".to_string(),
+                        params: Value::Null,
+                    },
+                ],
+                state: Some("s2".to_string()),
             })
         );
+        // Neither half: nothing to answer and nothing to hand back, which is
+        // a malformed result rather than a reason to ask again.
+        let neither = input_required(&json!({"resultType": "input_required"})).expect("reads");
+        assert!(neither.requests.is_empty() && neither.state.is_none());
+        assert!(!neither.can_retry());
         assert_eq!(input_required(&json!({"resultType": "complete"})), None);
-        // The retry echoes the state exactly, beside the same name and
-        // arguments.
+    }
+
+    /// The retry is the same request again with the answers beside it and the
+    /// state echoed exactly, and with neither where the server gave none (the
+    /// multi-round-trip rules).
+    #[test]
+    fn a_retry_carries_the_answers_and_the_state() {
+        let call = call_params("t", &json!({"a": 1}));
         assert_eq!(
-            call_params_retrying("t", &json!({"a": 1}), Some("s1")),
+            retry_params(&call, &Map::new(), Some("s1")),
             json!({"name": "t", "arguments": {"a": 1}, "requestState": "s1"})
+        );
+        let answers = json!({"who": {"action": "decline"}});
+        assert_eq!(
+            retry_params(&call, answers.as_object().unwrap(), None),
+            json!({"name": "t", "arguments": {"a": 1},
+                   "inputResponses": {"who": {"action": "decline"}}})
         );
     }
 
@@ -2164,6 +2603,23 @@ mod tests {
         assert!(
             input_schema_problem(&json!({"type": "object", "properties": {long: {}}})).is_some()
         );
+    }
+
+    /// Only a tool that says it runs as an old task and in no other way is
+    /// one. What is no such word, or no tool, is none.
+    #[test]
+    fn the_tools_that_only_run_as_an_old_task_are_told_apart() {
+        let page = json!({"tools": [
+            {"name": "plain"},
+            {"name": "never", "execution": {"taskSupport": "forbidden"}},
+            {"name": "either", "execution": {"taskSupport": "optional"}},
+            {"name": "only", "execution": {"taskSupport": "required"}},
+            {"name": "odd", "execution": {"taskSupport": true}},
+            {"name": "odder", "execution": "required"},
+            {"execution": {"taskSupport": "required"}}
+        ]});
+        assert_eq!(task_only_tools(&page), ["only"]);
+        assert!(task_only_tools(&json!({})).is_empty());
     }
 
     #[test]

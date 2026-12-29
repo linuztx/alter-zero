@@ -29,6 +29,7 @@ mod discord;
 mod donate;
 mod drafts;
 mod effort;
+mod elicit;
 mod export;
 mod file_picker;
 mod fork;
@@ -153,6 +154,7 @@ pub(super) fn skill(name: &str, description: &str) -> SkillMetadata {
             .join(name)
             .join(crate::skills::SKILL_FILE_NAME),
         plugin: None,
+        mcp: None,
         invocation: SkillInvocation::default(),
     }
 }
@@ -160,6 +162,7 @@ pub(super) fn skill(name: &str, description: &str) -> SkillMetadata {
 /// A skill marked `disable-model-invocation: true`: the user's to start.
 pub(super) fn users_skill(name: &str) -> SkillMetadata {
     SkillMetadata {
+        mcp: None,
         invocation: SkillInvocation {
             user: true,
             model: false,
@@ -171,6 +174,7 @@ pub(super) fn users_skill(name: &str) -> SkillMetadata {
 /// A skill marked `user-invocable: false`: the model's to load.
 pub(super) fn models_skill(name: &str) -> SkillMetadata {
     SkillMetadata {
+        mcp: None,
         invocation: SkillInvocation {
             user: false,
             model: true,

@@ -5,12 +5,7 @@
 use crate::mcp::{McpPromptServer, McpServerStatus, parse_prompt_result, prompt_params};
 use crate::stream::CancelToken;
 
-use super::{McpManager, Unanswered, call_once};
-use crate::llm::mcp::transport::TransportError;
-
-/// How much of a server's own error message is repeated: it is read in one
-/// notice, and some hand back a whole validation report.
-const MAX_ERROR_CHARS: usize = 400;
+use super::{Asker, Catalog, McpManager, Unanswered};
 
 /// Why a prompt's text couldn't be had.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,23 +19,21 @@ pub enum PromptError {
 impl McpManager {
     /// Every configured server as far as its prompts go, in the order `/mcp`
     /// lists them — what [`crate::mcp::McpPrompts`] makes the slash commands
-    /// from. One still reading its list for the first time is still
-    /// connecting: "it has no such prompt" isn't known yet.
+    /// from. One that has yet to answer for its list is still connecting:
+    /// "it has no such prompt" isn't known yet.
     #[must_use]
     pub fn prompt_servers(&self) -> Vec<McpPromptServer> {
         self.lock()
             .servers
             .iter()
-            .map(|server| {
-                let reading = server.prompts_relisting.running && server.prompts.is_empty();
-                McpPromptServer {
-                    name: server.entry.name.clone(),
-                    status: match &server.status {
-                        McpServerStatus::Connected if reading => McpServerStatus::Pending,
-                        status => status.clone(),
-                    },
-                    prompts: server.prompts.clone(),
-                }
+            .map(|server| McpPromptServer {
+                name: server.entry.name.clone(),
+                status: if server.awaits(Catalog::Prompts) {
+                    McpServerStatus::Pending
+                } else {
+                    server.status.clone()
+                },
+                prompts: server.offers.prompts.clone(),
             })
             .collect()
     }
@@ -57,215 +50,32 @@ impl McpManager {
         arguments: &[(String, String)],
         cancel: &CancelToken,
     ) -> Result<String, PromptError> {
-        let failed = |why: String| Err(PromptError::Failed(why));
-        let route = {
-            let inner = self.lock();
-            if !inner.active {
-                return failed("MCP is off — /settings".to_string());
-            }
-            inner
-                .servers
-                .iter()
-                .find(|entry| entry.entry.name == server)
-                .and_then(|entry| entry.route(inner.auth_path.as_ref(), inner.tool_timeout))
-        };
-        let Some(route) = route else {
-            return failed(format!("{server} is not connected — /mcp"));
-        };
-        let params = |state: Option<&str>| prompt_params(prompt, arguments, state);
-        let result = self.send(&route, cancel, &mut |transport| {
-            call_once(transport, "prompts/get", &params, route.timeout, cancel)
-        });
-        match result {
+        let params = prompt_params(prompt, arguments);
+        let asker = Asker::new(None, prompt, cancel);
+        match self.request(server, "prompts/get", &params, &asker) {
             Ok(result) => parse_prompt_result(&result).map_err(PromptError::Failed),
             Err(Unanswered::Cancelled) => Err(PromptError::Cancelled),
-            Err(Unanswered::RefreshFailed(detail)) => failed(format!(
-                "{server}'s sign-in couldn't be renewed ({detail}) — try again in a moment"
-            )),
-            Err(Unanswered::NeedsAuth) => failed(format!("{server} needs authentication — /mcp")),
-            Err(Unanswered::Stopped {
-                detail,
-                restarting: true,
-            }) => failed(format!(
-                "{server} stopped ({detail}) and is being restarted — try again in a moment"
-            )),
-            Err(Unanswered::Stopped {
-                detail,
-                restarting: false,
-            }) => failed(format!(
-                "{server} stopped again ({detail}) — check it in /mcp"
-            )),
-            // The server's own words: it knows which argument it didn't like.
-            Err(Unanswered::Failed(TransportError::Rpc(error))) => {
-                let message = crate::llm::tools::flatten_one_line(&error.message);
-                failed(if message.is_empty() {
-                    format!("the server gave error {}", error.code)
-                } else if message.chars().count() > MAX_ERROR_CHARS {
-                    let head: String = message.chars().take(MAX_ERROR_CHARS - 1).collect();
-                    format!("{}…", head.trim_end())
-                } else {
-                    message
-                })
-            }
-            Err(Unanswered::Failed(error)) => failed(error.to_string()),
+            Err(unanswered) => Err(PromptError::Failed(unanswered.for_user(server))),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::{BufRead, BufReader, Read, Write};
-    use std::net::TcpStream;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
 
     use serde_json::{Value, json};
 
+    use super::super::fixture::{Answer, seen, spawn_server, started};
+    #[cfg(unix)]
+    use super::super::tests::http_entry;
     use super::super::tests::{
-        TokenMode, http_entry, manager_with, oauth_manager, seed_tokens, spawn_oauth_fixture,
-        wait_connected, wait_status,
+        TokenMode, manager_with, oauth_manager, seed_tokens, spawn_oauth_fixture, wait_connected,
+        wait_status,
     };
     use super::*;
     use crate::llm::mcp::McpEvent;
-
-    /// What the scripted server says to one request.
-    enum Answer {
-        Result(Value),
-        Error(i64, &'static str),
-        /// The result, but not before this long.
-        Late(Duration, Value),
-    }
-
-    /// Every request the scripted server was sent: its method, its params
-    /// and its `Mcp-Name` header.
-    type Seen = Arc<Mutex<Vec<(String, Value, Option<String>)>>>;
-
-    fn seen(seen: &Seen, method: &str) -> Vec<Value> {
-        seen.lock()
-            .unwrap()
-            .iter()
-            .filter(|(asked, ..)| asked == method)
-            .map(|(_, params, _)| params.clone())
-            .collect()
-    }
-
-    /// Read one HTTP request, its body as JSON.
-    fn read_request(stream: &TcpStream) -> Option<(Value, Option<String>)> {
-        let mut reader = BufReader::new(stream.try_clone().ok()?);
-        let mut line = String::new();
-        reader.read_line(&mut line).ok()?;
-        let (mut length, mut name) = (0usize, None);
-        loop {
-            let mut header = String::new();
-            if reader.read_line(&mut header).is_err() || header.trim().is_empty() {
-                break;
-            }
-            let Some((key, value)) = header.split_once(':') else {
-                continue;
-            };
-            match key.to_ascii_lowercase().as_str() {
-                "content-length" => length = value.trim().parse().unwrap_or(0),
-                "mcp-name" => name = Some(value.trim().to_string()),
-                _ => {}
-            }
-        }
-        let mut body = vec![0u8; length];
-        reader.read_exact(&mut body).ok()?;
-        Some((serde_json::from_slice(&body).unwrap_or_default(), name))
-    }
-
-    /// A 2026-07-28 server on a real socket with `capabilities` and one tool,
-    /// everything else answered by `answer`, each request on a thread of its
-    /// own. `events` go out on the change stream the client opens, each once
-    /// its wait is over. Returns its entry and what it was sent.
-    fn spawn_server(
-        name: &str,
-        capabilities: Value,
-        events: Vec<(Duration, &'static str)>,
-        answer: impl Fn(&str, &Value) -> Answer + Send + Sync + 'static,
-    ) -> (crate::mcp::McpServerEntry, Seen) {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-        let url = format!(
-            "http://127.0.0.1:{}/mcp",
-            listener.local_addr().unwrap().port()
-        );
-        let requests = Seen::default();
-        let record = Arc::clone(&requests);
-        let answer = Arc::new(answer);
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { break };
-                let (record, answer) = (Arc::clone(&record), Arc::clone(&answer));
-                let (capabilities, events) = (capabilities.clone(), events.clone());
-                std::thread::spawn(move || {
-                    let Some((request, name)) = read_request(&stream) else {
-                        return;
-                    };
-                    // The connect also looks for a sign-in the server would
-                    // offer, with a GET that has no method: not a request
-                    // the script answers, or counts.
-                    let Some(method) = request["method"].as_str().map(str::to_string) else {
-                        let _ = stream.write_all(
-                            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                        );
-                        return;
-                    };
-                    let id = request["id"].clone();
-                    let params = request["params"].clone();
-                    record
-                        .lock()
-                        .unwrap()
-                        .push((method.clone(), params.clone(), name));
-                    if method == "subscriptions/listen" {
-                        let _ = stream.write_all(
-                            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n",
-                        );
-                        for (wait, method) in events {
-                            std::thread::sleep(wait);
-                            let event = json!({"jsonrpc": "2.0", "method": method, "params": {}});
-                            let _ = stream.write_all(format!("data: {event}\n\n").as_bytes());
-                        }
-                        std::thread::sleep(Duration::from_secs(10));
-                        return;
-                    }
-                    let answer = match method.as_str() {
-                        "server/discover" => Answer::Result(json!({
-                            "resultType": "complete",
-                            "supportedVersions": ["2026-07-28"],
-                            "capabilities": capabilities
-                        })),
-                        "tools/list" => Answer::Result(json!({
-                            "resultType": "complete",
-                            "tools": [{"name": "echo", "inputSchema": {"type": "object"}}]
-                        })),
-                        _ => answer(&method, &params),
-                    };
-                    let reply = match answer {
-                        Answer::Result(result) => {
-                            json!({"jsonrpc": "2.0", "id": id, "result": result})
-                        }
-                        Answer::Late(wait, result) => {
-                            std::thread::sleep(wait);
-                            json!({"jsonrpc": "2.0", "id": id, "result": result})
-                        }
-                        Answer::Error(code, message) => json!({
-                            "jsonrpc": "2.0", "id": id,
-                            "error": {"code": code, "message": message}
-                        }),
-                    }
-                    .to_string();
-                    let _ = stream.write_all(
-                        format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
-                            reply.len()
-                        )
-                        .as_bytes(),
-                    );
-                });
-            }
-        });
-        (http_entry(name, &url, None), requests)
-    }
 
     fn listing(names: &[&str]) -> Value {
         let prompts: Vec<Value> = names.iter().map(|name| json!({"name": name})).collect();
@@ -302,14 +112,6 @@ mod tests {
             "{server} never offered {wanted:?} (has {:?})",
             names(manager, server)
         );
-    }
-
-    fn started(entry: crate::mcp::McpServerEntry) -> McpManager {
-        let name = entry.name.clone();
-        let (manager, _rx) = manager_with(vec![entry]);
-        manager.start_connections();
-        wait_connected(&manager, &name);
-        manager
     }
 
     #[test]

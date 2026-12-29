@@ -14,6 +14,32 @@ release heading when a version is cut.
 
 ### Added
 
+- **MCP servers can bring skills.** A server's own instructions for working
+  with it, such as how to write your release notes, are listed under `/` as
+  `/server:skill`, beside your own. The agent can load one too. It asks you
+  first, except in `master` mode, since a skill's text is somebody else's
+  instructions, and it never reads a file that isn't the one the server listed.
+  [Use a server's skills](docs/guides/using-mcp-servers.md#use-a-servers-skills)
+
+- **MCP servers' resources.** The agent finds and reads the pages, logs and
+  other data your servers offer. To point it at one, type `@`: they are listed
+  under your files. It asks you before it reads an address the server never
+  listed.
+  [Point the agent at a server's resources](docs/guides/using-mcp-servers.md#point-the-agent-at-a-servers-resources)
+
+- **Long MCP jobs in the background.** A server can go on with a slow call, such
+  as a render or a report, while you go on with the conversation. The job goes
+  straight to the list behind **↓**, which shows what the server says it is doing
+  and can stop it. The agent gets the result when it is done. A remote server's
+  job goes on when you quit, and its result comes once you resume.
+  [Long-running jobs](docs/guides/using-mcp-servers.md#long-running-jobs)
+
+- **Answer an MCP server's questions.** A tool can ask for your approval, for a
+  few details or for a visit to a web page while it runs. The question takes the
+  input box's place, with the server's name in its title. What you answer goes to
+  the server alone.
+  [Answer a server's question](docs/guides/using-mcp-servers.md#answer-a-servers-question)
+
 - **Move to another directory with `/cd`.** `/cd ~/dev/api` or `/cd ../web`
   takes the session there without quitting, and the conversation comes along
   with a note that tells the agent where it is now and where it was. The
@@ -25,6 +51,16 @@ release heading when a version is cut.
   [Move to another directory](docs/guides/saving-and-resuming.md#move-to-another-directory)
 
 ### Changed
+
+- **`/mcp` says what a server has on one row**, as in
+  `Capabilities: 327 tools · 1 resource · 13 prompts · 1 skill`. Tools and
+  prompts each had a row for their number. The resources and the skills have
+  their own lists, like the tools and the prompts.
+  [See and control your servers](docs/guides/using-mcp-servers.md#see-and-control-your-servers-with-mcp)
+
+- **Agents don't wait for each other's MCP calls.** Two agents that called one
+  server at once took turns, so a call of two minutes held the other one up for
+  as long.
 
 - **Spinners that move like what they draw.** The styles in `/spinner` all
   hurried, whatever they drew. Now each keeps its own pace: `tide`, `ripple`
@@ -136,6 +172,11 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **A hook's `ask` is heard for every tool.** When a `PreToolUse` hook answered
+  `ask` for a tool that never needs your approval, such as `Read` or `BashKill`,
+  the call ran unasked. Now you get a prompt that says a hook wants one.
+  [Using hooks](docs/guides/using-hooks.md)
+
 - **Auto mode runs what you asked for.** Its reviewer blocked `sudo`, a cron
   job, an email or a script outside the project even when you had told the
   agent to do exactly that, and blocked it again when you answered "yes, go
@@ -172,11 +213,38 @@ release heading when a version is cut.
   again in the next frame. The input box now stays where it is and a message
   above it says why. In a repository the menu opens in one step.
 
+- **A long call to an older MCP server brings its answer.** Such a server may
+  close the connection while a tool works and hand the answer over later. The
+  call failed at that point. Now the answer is fetched when it is ready.
+
+- **What an MCP server changed while it was cut off is seen.** A server says
+  when its tools change, over a connection that a proxy or a restart can cut.
+  What it said meanwhile was lost, and the agent kept the old tools until you
+  reconnected. They are now looked up again.
+
+- **An older MCP server isn't taken for a new one.** One that answers a question
+  it doesn't know with nothing in particular was spoken to in the newest
+  revision of MCP, and its calls could fail.
+
+- **MCP tools load the first time.** Some models put a dot in a tool's name as
+  they load it, as in `mcp__github__.create_issue`. The search answered
+  `No matching tools`, and the agent had to search again. It is now told how
+  the name is written, and a name with the dot loads its tool too.
+
+- **MCP tools that could never run are no longer offered.** Servers of the
+  2025-11-25 protocol can have tools that only run as an experimental kind of
+  job, since withdrawn. The agent was offered them, and every call failed. The
+  server's page in `/mcp` now names them, with the reason.
+
 - **A very long line of output is no longer cut without a word.** Of a one-line
   JSON file or a minified bundle the agent read the middle, or nothing at all
   when another line came after it, and the log it was sent to for the rest
   held only the line's first 8,192 characters. It now reads both ends with a
   count of what is missing between them, and the log holds the whole line.
+
+- **A stored secret in an MCP server's instructions stays hidden.** The agent
+  reads what a server says on how to use it, and got a value in there as it was.
+  It now sees the placeholder.
 
 - **A stored secret printed over two lines stays hidden.** Where a background
   command on Windows, or anywhere without a terminal, printed the lines one by

@@ -88,6 +88,15 @@ pub fn claude_code_alias(tool: &str) -> Option<&'static str> {
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => {
             Some(crate::llm::imagegen::IMAGEGEN_TOOL_DISPLAY)
         }
+        // The reference's own names for the two that read a server's
+        // resources, a little longer than the ones shown here
+        // (docs/extensions/mcp-resources.md).
+        crate::llm::mcp::LIST_RESOURCES_TOOL => Some("ListMcpResourcesTool"),
+        crate::llm::mcp::READ_RESOURCE_TOOL => Some("ReadMcpResourceTool"),
+        // It has none for a server's tasks: the headers' names again
+        // (docs/extensions/mcp-tasks.md).
+        crate::llm::mcp::TASK_OUTPUT_TOOL => Some(crate::llm::mcp::TASK_OUTPUT_DISPLAY),
+        crate::llm::mcp::TASK_KILL_TOOL => Some(crate::llm::mcp::TASK_KILL_DISPLAY),
         _ => None,
     }
 }

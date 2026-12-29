@@ -229,6 +229,37 @@ pub fn is_mcp_tool(name: &str) -> bool {
         .is_some_and(|rest| rest.contains("__"))
 }
 
+/// The "tools" that what a server hasn't listed is asked about as: a read of
+/// a resource, and a lookup of a skill.
+const RESOURCE_READ: &str = "resources/read";
+const SKILL_LOOKUP: &str = "skills/get";
+
+/// What a read of something `server` hasn't listed is asked about as, and
+/// remembered by (`docs/extensions/mcp-resources.md`). It has a wire name's
+/// shape, so that a prompt and a rule take it for one, and no tool can have
+/// it: [`normalize_name`] leaves no `/` in a name.
+#[must_use]
+pub fn resource_read_name(server: &str) -> String {
+    unlisted_name(server, RESOURCE_READ)
+}
+
+/// The same for the lookup of a skill `server` hasn't listed
+/// (`docs/extensions/mcp-skills.md`).
+#[must_use]
+pub fn skill_lookup_name(server: &str) -> String {
+    unlisted_name(server, SKILL_LOOKUP)
+}
+
+fn unlisted_name(server: &str, request: &str) -> String {
+    format!("{MCP_TOOL_PREFIX}{}__{request}", normalize_name(server))
+}
+
+/// Is `name` a [`resource_read_name`] or a [`skill_lookup_name`]?
+#[must_use]
+pub fn is_unlisted_request(name: &str) -> bool {
+    parse_wire_name(name).is_some_and(|(_, tool)| matches!(tool, RESOURCE_READ | SKILL_LOOKUP))
+}
+
 /// Split a wire name back into `(server, tool)`. The server part never
 /// contains `__` ([`normalize_name`] collapses runs), so the first `__` after
 /// the prefix is the delimiter; the tool keeps any later underscores.
@@ -726,5 +757,23 @@ mod tests {
             wire_from_display(&capitalize_display(&display)).as_deref(),
             Some("mcp__Deepwiki__ask_question")
         );
+    }
+
+    /// Asking for what a server hasn't listed goes by a name of its own,
+    /// which no tool's can be: a slash is never kept in one.
+    #[test]
+    fn what_is_unlisted_goes_by_a_name_no_tool_has() {
+        for (name, request) in [
+            (resource_read_name("My Wiki"), "resources/read"),
+            (skill_lookup_name("My Wiki"), "skills/get"),
+        ] {
+            assert_eq!(name, format!("mcp__My_Wiki__{request}"));
+            assert_eq!(label_from_wire(&name), Some(format!("My_Wiki - {request}")));
+            assert!(is_unlisted_request(&name), "{name}");
+            let tool = tool_wire_name("My Wiki", request);
+            assert_ne!(tool, name);
+            assert!(!is_unlisted_request(&tool), "{tool}");
+        }
+        assert!(!is_unlisted_request("cat mcp__a__resources/read"));
     }
 }

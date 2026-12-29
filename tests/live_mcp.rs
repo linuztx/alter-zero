@@ -16,6 +16,7 @@
 //! ```sh
 //! cargo test --test live_mcp -- --ignored --nocapture live_deepwiki_tool_descriptions
 //! cargo test --test live_mcp prompts -- --ignored --nocapture
+//! cargo test --test live_mcp skills -- --ignored --nocapture
 //! ```
 //!
 //! `ALTER_ZERO_LIVE_MODEL` overrides the model (default `openai/gpt-4o-mini`).
@@ -24,9 +25,10 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use alter_zero::app::{App, ToolStatus};
-use alter_zero::llm::mcp::{McpManager, McpSources};
+use alter_zero::llm::mcp::{McpCaller, McpManager, McpSources};
 use alter_zero::llm::{LlmBackend, ModelConfig};
 use alter_zero::permission::{PermissionKind, PermissionRequest, options, title};
+use alter_zero::skills::SkillRegistry;
 use alter_zero::stream::{CancelToken, ReplySource, StreamEvent, ToolCallSummary};
 use alter_zero::{mcp, ui};
 
@@ -218,6 +220,46 @@ fn live_a_servers_prompts_are_commands_that_load_their_text() {
     }
 }
 
+/// Real public servers' skills (`docs/extensions/mcp-skills.md`): the list
+/// comes in after the connect, and what a skill's address serves is what the
+/// list says of it, by its size, its SHA-256 and its frontmatter, so it
+/// loads.
+#[test]
+#[ignore = "hits the network (huggingface.co, context7.com)"]
+fn live_a_servers_skills_load_as_it_lists_them() {
+    let cancel = CancelToken::new();
+    for (server, url) in [
+        ("hugging-face", "https://huggingface.co/mcp"),
+        ("context7", "https://mcp.context7.com/mcp"),
+    ] {
+        let manager = connected_server(server, url);
+        let skills = SkillRegistry::default();
+        let deadline = Instant::now() + Duration::from_secs(45);
+        while skills.enabled().is_empty() && Instant::now() < deadline {
+            skills.set_served(manager.served_skills());
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let offered = skills.enabled();
+        assert!(!offered.is_empty(), "{server} lists no skill");
+        for offer in &offered {
+            let skill = offer.mcp.as_ref().expect("a server's skill");
+            let caller = McpCaller::new(None, &cancel);
+            let (outcome, loaded) = manager.load_skill(&offer.name, skill, true, &caller);
+            assert!(outcome.ok, "{}: {}", offer.name, outcome.output);
+            let text = outcome.context.unwrap_or_default();
+            println!(
+                "{} ({} bytes): {}",
+                offer.name,
+                text.len(),
+                offer.description
+            );
+            assert!(text.starts_with("<mcp_skill "), "{}", offer.name);
+            assert_eq!(loaded.as_ref(), Some(skill), "{}", offer.name);
+        }
+        manager.shutdown();
+    }
+}
+
 /// The model under test.
 fn live_model() -> String {
     std::env::var("ALTER_ZERO_LIVE_MODEL").unwrap_or_else(|_| "openai/gpt-4o-mini".to_string())
@@ -382,6 +424,7 @@ fn live_deepwiki_tool_descriptions_drive_the_permission_prompt() {
         agent: None,
         agent_id: None,
         why_asked: None,
+        skill: None,
     };
     let mut app = App::new();
     app.set_session_info("live", "~/Codes/tests");

@@ -13,6 +13,7 @@ fn meta(name: &str, description: &str) -> SkillMetadata {
         dir: PathBuf::from("/skills").join(name),
         path: PathBuf::from("/skills").join(name).join("SKILL.md"),
         plugin: None,
+        mcp: None,
         invocation: crate::skills::SkillInvocation::default(),
     }
 }
@@ -53,6 +54,7 @@ fn a_row_says_what_to_type_for_its_skill() {
     // mention where it doesn't — the model's own skill, and one whose name a
     // command keeps.
     let kept = |name: &str, user: bool, model: bool| SkillMetadata {
+        mcp: None,
         invocation: crate::skills::SkillInvocation { user, model },
         ..meta(name, "d")
     };
@@ -78,6 +80,40 @@ fn a_row_says_what_to_type_for_its_skill() {
         typed,
         ["/commit", "/deploy", "$house-rules", "$init", "retired"]
     );
+}
+
+#[test]
+fn a_servers_skills_row_says_where_it_is() {
+    let info = crate::mcp::parse_skill(&serde_json::json!({"skill": {
+        "uri": "skill://pdf/SKILL.md",
+        "frontmatter": {"name": "pdf", "description": "Fill in PDF forms"},
+        "resources": "dynamic",
+    }}));
+    let served = crate::mcp::McpSkill {
+        server: "my docs".to_string(),
+        info: std::sync::Arc::new(info.expect("a skill")),
+    };
+    let mut app = App::new();
+    app.open_skills_menu(
+        vec![
+            meta("commit", "Write a commit message"),
+            SkillMetadata::served("my_docs:pdf".to_string(), served),
+        ],
+        BTreeSet::new(),
+        true,
+        Vec::new(),
+    );
+    let rows = app.skill_menu_rows();
+    assert_eq!(rows[0].served_by, None);
+    assert_eq!(
+        rows[1].served_by,
+        Some(("my docs".to_string(), "skill://pdf/SKILL.md".to_string()))
+    );
+    assert_eq!(rows[1].typed, "/my_docs:pdf");
+    // A search finds what a server serves by the server's name.
+    app.on_key(key(KeyCode::Char('d')));
+    app.on_key(key(KeyCode::Char('o')));
+    assert_eq!(app.skill_menu_rows().len(), 1);
 }
 
 #[test]

@@ -1,7 +1,6 @@
 # TUI design guide
 
-`CLAUDE.md` loads this guide beside `AGENTS.md`.
-Read it before changing `src/ui/`, a page's keys in `src/app/`, or what
+Read this before changing `src/ui/`, a page's keys in `src/app/`, or what
 `src/tui/` paints. Where the code differs, follow the guide (*Known drift*).
 
 ## Build from the sibling
@@ -61,11 +60,10 @@ never repainted; only the live region at the bottom is redrawn.
   `@` files, `$` skills, `?` shortcuts — and displaces the footer.
   The Ctrl+R search line, the Esc-Esc hint, the `!` shell hint, the roster's
   hints and the goal editor's hint take the footer's model row, its workspace
-  row staying under them. What sits below
-  the box is reserved below it, so the box and caret never move.
-- A modal (the permission prompt, the ask modal) replaces the whole region,
-  never the cells that raised it. The pagers — Ctrl+O, Ctrl+D, `/resume`,
-  `/diff` — take the alternate screen.
+  row staying under them. What sits below the box is reserved below it, so the
+  box and caret never move.
+- A modal replaces the whole region, never the cells that raised it. The
+  pagers take the alternate screen.
 - A new strip element or band joins exactly one shared sum (`ui::hang_rows`,
   `ui::menu_rows`, `live::strip_lines`), counted by the builder that paints
   it, so reserved and painted rows agree; the box keeps `LIVE_MIN_HEIGHT` and
@@ -310,10 +308,11 @@ composer's place.
 - **A question is not a list**: two or three rows asking *how*
   (`Select login method`) are a menu under a picker's header, each answer's
   state in a column.
-- **Modals** — the permission prompt, the ask modal: one builder for rows
-  and the cursor's seat; the two queue behind each other. A call auto mode
-  hands over says why in amber, wrapped above the question. An option not
-  whole on the screen can't be picked, and the hint says so.
+- **Modals** — the permission prompt, the ask modal, an MCP server's
+  question (a page per field): one builder for rows and the cursor's seat;
+  they queue behind each other. A call auto mode hands over says why in
+  amber, wrapped above the question. In the ask modal an option not whole on
+  screen can't be picked, as the hint says.
 - **Pagers** — Ctrl+O, Ctrl+D, `/resume`, `/diff`: a spaced-capitals title
   (`T R A N S C R I P T`) or the page's title, a body that scrolls (Ctrl+O and
   Ctrl+D fill past its end with `~`, `TOOL_VIEW_FILL`), hint rows at the foot.
@@ -431,7 +430,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **A resolution is said where it happened**: a red `⎿ User rejected write to
   hello.py`; a dim `⎿` note for an allow the user didn't give; a hook's block
   as a red cell naming the hook and its file; a background shell's or
-  agent's end as a green or red `●` notice where the model read it.
+  agent's end as a green or red `●` notice where the model read it, an MCP
+  task's answers under it.
 - **A committed row never changes**, text or colour (AGENTS.md invariant 2);
   what still moves lives in the strip until it settles, and streaming text
   is flushed before a tool or a thought (invariant 4).
@@ -560,6 +560,7 @@ A new page adds its row.
 | `discord_view` | `/discord` | boxed, `sponsor_view` | terse | `docs/slash-commands/discord.md` |
 | `donate_view` | `/donate` | boxed (the first), `hooks_view` | terse | `docs/slash-commands/donate.md` |
 | `effort_view` | `/effort` | slider in the picker frame | spoken | `docs/slash-commands/effort.md` |
+| `elicit_view` | MCP question | modal, `ask_view` | keyed | `docs/extensions/mcp-elicitation.md` |
 | `export_view` | `/export` | menu, `donate_view` | terse | `docs/slash-commands/export.md` |
 | `goal_view` | `/goal` | confirmations, `archive_view`, and the composer | terse, editor spoken | `docs/slash-commands/goal.md` |
 | `hooks_view` | `/hooks` | menu, `background_view` | spoken | `docs/extensions/hooks-menu.md` |
@@ -612,7 +613,6 @@ Code that breaks a rule above. Fix it when you touch it; never cite it.
 - `HOOKS_EMPTY` and the pagers' empty lines (`TOOL_VIEW_EMPTY`) end on a period.
 - `/diff` marks its selected file with the quote's `▎` (`DIFF_SELECTED`),
   where a highlighted row takes `❯` or `→`.
-- Comments that lag: `ToolStatus::Running` says blue.
 
 ## Keeping this page true
 

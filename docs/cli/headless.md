@@ -212,9 +212,11 @@ with a note on stderr: a log with one stray byte is still worth reading.
    failure a misconfiguration could have. `ALTER_ZERO_DUMMY=1` still forces
    the demo, which is how the tests run offline.
 4. **MCP servers settle first**. A headless run uses its startup snapshot
-   and waits until no server is `Pending` (each has its own startup
-   timeout) before the first request. The TUI connects startup servers in
-   the background and waits for personal additions approved mid-session.
+   and waits until no server is `Pending` and each has listed its skills
+   before the first request. Either step has the whole startup timeout, so a
+   server slow at both is still in time (`McpManager::settles_within`). The TUI
+   connects startup servers in the background and waits for personal
+   additions approved mid-session.
 5. **The prompt is submitted** through the same path as the `[PROMPT]`
    shortcut — redacted against the secrets, then `start_turn`. A
    `--continue`d conversation already past its start line starts a summary
@@ -261,6 +263,17 @@ replaces the persona with `--system-prompt` or appends to it with
 `AskUserQuestion` is not offered at all (the ask gate is never attached), so
 the model cannot wait on an answer that will not come.
 
+An **MCP server's question** (`docs/extensions/mcp-elicitation.md`) can't be kept
+from coming, since the server decides to ask. It is put away at once, `cancel` in
+the protocol's words, and the model reads `The server asked “Which city?”, and
+nobody can answer in this run` with whatever the server made of that.
+
+A call an MCP server keeps as a **task** (`docs/extensions/mcp-tasks.md`) is waited
+for where it was made, however long it takes. The run ends with its turn, so an
+end that comes later would reach nobody. Tasks that a continued conversation
+left open are none of this run's: they are neither asked after nor stopped, and
+the session that takes the conversation up in the terminal goes on with them.
+
 ### Permissions: nothing is asked
 
 The gate is the same, and so is everything that answers before a prompt —
@@ -273,7 +286,9 @@ since nobody is shown anything. The model reads
 `permission::UNATTENDED_RESULT`: the call did not run, nobody can approve it,
 carry on without it or say what was needed. The cell reads `Not run: needs
 approval (headless run)`. Subagents share the gate, so theirs are refused the
-same way.
+same way. An MCP server's skill (`docs/extensions/mcp-skills.md`) is refused in
+every mode but `master` unless it was approved in the TUI, since no classifier
+answers for one.
 
 A **failed safety check** is told apart. When auto mode's classifier errors
 before it reaches a verdict — the network, a rate limit, a reply it cannot

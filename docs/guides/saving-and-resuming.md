@@ -167,8 +167,8 @@ a new conversation* confirms it. The original stays as it was when you forked,
 and `/resume` brings it back.
 
 The fork keeps what the conversation had: its model, its task list, its
-finished background shells, and any shells or agents still running, which
-report to the fork. With checkpoints on, rewinding in the fork can still take
+finished background shells, and any shells, agents or MCP servers' jobs still
+running, which report to the fork. With checkpoints on, rewinding in the fork can still take
 your files back to a turn before it.
 
 `/fork` works between turns, once you've sent a message. The two conversations
@@ -215,9 +215,9 @@ started.
 files and says so; ignored files, such as build output, go with it. The
 repository's main checkout, and the one the session is in, can't be removed.
 
-`/worktree` works between turns, but not while a background shell or a
-subagent is running, since those run in the current checkout: stop them, or
-let them finish, first.
+`/worktree` works between turns, but not while a background shell, a subagent
+or an MCP server's long job is running, since those belong to the session in the
+current checkout: stop them, or let them finish, first.
 
 ## Move to another directory
 
@@ -258,10 +258,10 @@ choices saved for you depend on where you go:
   started there. A conversation you bring stays in the permission mode it was
   in, unless that directory's is stricter.
 
-`/cd` works between turns, but not while a background shell or a subagent is
-running: stop them, or let them finish, first. When you quit, the resume
-command Alter Zero prints starts with `-C` and the directory, since your shell
-is still where you started.
+`/cd` works between turns, but not while a background shell, a subagent or an
+MCP server's long job is running: stop them, or let them finish, first. When
+you quit, the resume command Alter Zero prints starts with `-C` and the
+directory, since your shell is still where you started.
 
 ## Start fresh
 

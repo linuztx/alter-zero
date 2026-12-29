@@ -156,7 +156,9 @@ painted the same way, and then:
 - **Nothing starts.** A background shell or agent left over from the previous
   conversation can finish while the notice is up. It starts no follow-up turn
   (`Session::dispatch_after_turn` returns at once), and what it brought stays
-  held until a turn ends in a conversation this process owns.
+  held until a turn ends in a conversation this process owns. A task that an MCP
+  server goes on with for the conversation on screen is the other process's to ask
+  after, until R takes the conversation over (`docs/extensions/mcp-tasks.md`).
 - **The hooks wait.** Opening a conversation read-only ends the one it
   replaces for the hooks (`SessionEnd(resume)`, as a `/resume` does). The
   read-only one has not begun in this process, so nothing that leaves it

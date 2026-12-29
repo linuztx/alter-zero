@@ -303,7 +303,8 @@ TOML
 	type_text "hello"
 	press Enter
 	wait_screen "Stub reply" 60
-	wait_screen "^[A-Z][a-z]+ for [0-9]+s" 60
+	# The turn is over, behind its `✻`, or bare in a build from before the mark.
+	wait_screen "^(✻ )?[A-Z][a-z]+ for [0-9]+s" 60
 	type_text "/theme"
 	press Enter
 	wait_screen "Select theme" 20

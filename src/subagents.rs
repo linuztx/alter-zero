@@ -211,6 +211,7 @@ impl AgentTools {
         };
         let offered = crate::llm::tools::TOOL_NAMES
             .into_iter()
+            .chain([crate::llm::mcp::READ_RESOURCE_TOOL])
             .filter(|tool| crate::secrets::expands_placeholders(tool));
         // The legacy input tool remains callable on Unix, not in the catalog.
         let legacy = (!cfg!(windows)).then_some(crate::llm::tools::BASH_SESSION_TOOL_NAME);
@@ -705,7 +706,8 @@ mod tests {
     fn a_type_reaches_secrets_through_any_tool_that_expands_them() {
         // A subagent is briefed on the user's secrets when its tools can use
         // a placeholder (docs/slash-commands/secrets.md): the shell family, the file tools,
-        // an MCP tool. A type that can only plan or load skills cannot.
+        // an MCP tool, a read of a server's resource. A type that can only plan
+        // or load skills cannot.
         assert!(AgentTools::All.reaches_secrets());
         for tools in [
             "Bash",
@@ -714,6 +716,7 @@ mod tests {
             "Edit",
             "mcp__deepwiki__*",
             "mcp__gh__issue",
+            "ReadMcpResource",
         ] {
             assert!(AgentTools::parse(tools).reaches_secrets(), "{tools}");
         }
@@ -721,7 +724,12 @@ mod tests {
             AgentTools::parse("bashsend").reaches_secrets(),
             !cfg!(windows)
         );
-        for tools in ["Skill", "TaskCreate, TaskUpdate", "Agent"] {
+        for tools in [
+            "Skill",
+            "TaskCreate, TaskUpdate",
+            "Agent",
+            "ListMcpResources",
+        ] {
             assert!(!AgentTools::parse(tools).reaches_secrets(), "{tools}");
         }
     }

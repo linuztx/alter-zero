@@ -11,15 +11,27 @@ mod client;
 mod files;
 mod manager;
 mod oauth;
+mod question;
 mod transport;
+mod waiting;
 
-pub use self::client::{ConnectError, Connection, connect, connect_with_helper, list_prompts};
+pub use self::client::{
+    ConnectError, Connection, connect, connect_with_helper, list_prompts, list_resources,
+    list_skills,
+};
 pub use self::files::write_config_file;
+pub(crate) use self::manager::ToApprove;
 #[cfg(test)]
-pub(crate) use self::manager::stdio_entry;
+pub(crate) use self::manager::{
+    Answer, JOB_CALL, Requests, Shelf, board, completed, pin, resource_specs, seen, spawn_server,
+    started, stdio_entry, working,
+};
 pub use self::manager::{
-    DEFAULT_STARTUP_TIMEOUT, DEFAULT_TOOL_TIMEOUT, McpEvent, McpHold, McpManager, McpSources,
-    PromptError,
+    DEFAULT_STARTUP_TIMEOUT, DEFAULT_TOOL_TIMEOUT, LIST_RESOURCES_DISPLAY, LIST_RESOURCES_TOOL,
+    McpCaller, McpEvent, McpHold, McpManager, McpSources, McpTaskEnd, McpTaskOutcome, McpTaskStart,
+    McpTaskTicket, PromptError, READ_RESOURCE_DISPLAY, READ_RESOURCE_TOOL, TASK_KILL_DISPLAY,
+    TASK_KILL_TOOL, TASK_OUTPUT_DISPLAY, TASK_OUTPUT_TOOL, called_task, is_mcp_task_tool,
+    is_resource_tool, reaches_a_server, task_wait_ms,
 };
 pub use self::oauth::{
     AUTH_FLOW_TIMEOUT, AuthError, AuthProgress, AuthServerMeta, ClientChange, ClientIdentity,
@@ -34,6 +46,8 @@ pub use self::oauth::{
     save_client_secret, save_tokens, tokens_fresh, url_decode, url_encode, validate_issuer,
     with_offline_access,
 };
+pub use self::question::McpQuestion;
 pub use self::transport::{
-    HttpTransport, RemoteHeaders, SseTransport, StdioTransport, Transport, TransportError,
+    HttpTransport, RemoteHeaders, ServerEar, ServerReply, SseTransport, StdioTransport, Transport,
+    TransportError,
 };

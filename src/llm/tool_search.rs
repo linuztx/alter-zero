@@ -65,8 +65,10 @@ pub const LISTING_HEADER: &str = "The following tools are deferred: their schema
      A loaded tool stays loaded in later turns.";
 
 /// The sentence the listing adds when it names an MCP tool: how to read a
-/// line [`line_prefix`] heads.
-const LISTING_MCP_NAMES: &str = "An MCP tool's full name is its line's prefix, then its name.";
+/// line [`line_prefix`] heads. It rules out the dot some models put between
+/// the two ([`undotted`]).
+const LISTING_MCP_NAMES: &str = "An MCP tool's full name is its line's prefix, then its name, \
+     with no \".\" between: mcp__server__tool.";
 
 /// What a `toolsearch` call with no query is answered with.
 const SEARCH_NEEDS_QUERY: &str =
@@ -311,19 +313,21 @@ impl Catalog {
         search
     }
 
-    /// The full names `asked` can mean, case aside: the tool of that full
-    /// name, else every tool of that short name.
+    /// The full names `asked` can mean, case and a namespace's dot
+    /// ([`undotted`]) aside: the tool of that full name, else every tool of
+    /// that short name.
     fn resolve(&self, asked: &str) -> Vec<String> {
+        let asked = undotted(asked);
         if let Some(tool) = self
             .tools
             .iter()
-            .find(|tool| tool.name.eq_ignore_ascii_case(asked))
+            .find(|tool| tool.name.eq_ignore_ascii_case(&asked))
         {
             return vec![tool.name.clone()];
         }
         self.tools
             .iter()
-            .filter(|tool| tool.short.eq_ignore_ascii_case(asked))
+            .filter(|tool| tool.short.eq_ignore_ascii_case(&asked))
             .map(|tool| tool.name.clone())
             .collect()
     }
@@ -480,6 +484,14 @@ fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> 
     let head = text.get(..prefix.len())?;
     head.eq_ignore_ascii_case(prefix)
         .then(|| &text[prefix.len()..])
+}
+
+/// `name` without the dot a model puts after a server's prefix when it takes
+/// the prefix for a namespace: `mcp__github__.get_issue`. No tool's name holds
+/// a `.` ([`normalize_name`](crate::mcp::normalize_name)), so nothing else
+/// changes.
+fn undotted(name: &str) -> String {
+    name.replace("__.", "__")
 }
 
 /// What a `toolsearch` query found: the full names it loads, in order, those
@@ -927,7 +939,8 @@ pub fn tool_call_spec() -> Value {
 
 /// The call a `toolcall` names, under the wrapper's id, or why it can't be
 /// made (`docs/tools/tool-search.md` *`toolcall`*). Arguments sent as a JSON
-/// string are parsed; missing ones are an empty object.
+/// string are parsed; missing ones are an empty object. A dot after a
+/// server's prefix is dropped, as a search drops it.
 ///
 /// # Errors
 ///
@@ -941,6 +954,7 @@ pub fn unwrap_tool_call(call: &ToolCallRequest) -> Result<ToolCallRequest, Strin
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|name| !name.is_empty())
+        .map(undotted)
         .ok_or_else(|| {
             format!("{TOOL_CALL_TOOL_NAME} needs the deferred tool's full name in \"name\".")
         })?;
@@ -949,7 +963,7 @@ pub fn unwrap_tool_call(call: &ToolCallRequest) -> Result<ToolCallRequest, Strin
     if name == TOOL_CALL_TOOL_NAME
         || name == TOOL_SEARCH_TOOL_NAME
         || name == super::tools::AGENT_TOOL_NAME
-        || crate::tasks::is_task_tool(name)
+        || crate::tasks::is_task_tool(&name)
     {
         return Err(format!(
             "{name} can't be called through {TOOL_CALL_TOOL_NAME}; call it directly."
@@ -972,7 +986,7 @@ pub fn unwrap_tool_call(call: &ToolCallRequest) -> Result<ToolCallRequest, Strin
     };
     Ok(ToolCallRequest {
         id: call.id.clone(),
-        name: name.to_string(),
+        name,
         arguments: arguments.to_string(),
     })
 }
@@ -1542,10 +1556,14 @@ fn called_tool(call: &super::ToolCallSpec) -> Cow<'_, str> {
 /// The task tools a task's existence makes usable, which no result names.
 const TASK_FAMILY: &[&str] = &[crate::tasks::TASK_GET_TOOL, crate::tasks::TASK_LIST_TOOL];
 
+/// What looks after a call a server keeps as a task
+/// (`docs/extensions/mcp-tasks.md`).
+const MCP_TASK_FAMILY: &[&str] = &[super::mcp::TASK_OUTPUT_TOOL, super::mcp::TASK_KILL_TOOL];
+
 /// The companions, by family: what makes one usable makes its siblings
 /// usable too — a session to type into is one to wait on, stop and list —
 /// so they load together (*Built-in tools*).
-const FAMILIES: [&[&str]; 5] = [
+const FAMILIES: [&[&str]; 6] = [
     &[
         super::tools::BASH_SEND_TOOL,
         super::tools::BASH_WAIT_TOOL,
@@ -1564,13 +1582,15 @@ const FAMILIES: [&[&str]; 5] = [
         super::tools::AGENT_LIST_TOOL,
     ],
     TASK_FAMILY,
+    MCP_TASK_FAMILY,
     &[super::imagegen::IMAGEGEN_TOOL_NAME],
 ];
 
 /// Whether the result `text` of a call to `parent` makes `companion`
 /// usable: it names a member of the companion's family as a whole word,
 /// or `parent` is a task tool and `companion` a task tool too, a task
-/// existing once either answers.
+/// existing once either answers. A server's own tool leaves nothing behind
+/// but a task of the server's.
 fn family_named(parent: &str, text: &str, companion: &str) -> bool {
     let task_parent = matches!(
         parent,
@@ -1579,6 +1599,7 @@ fn family_named(parent: &str, text: &str, companion: &str) -> bool {
     FAMILIES
         .iter()
         .find(|family| family.contains(&companion))
+        .filter(|family| **family == MCP_TASK_FAMILY || !crate::mcp::is_mcp_tool(parent))
         .is_some_and(|family| {
             family.iter().any(|member| names_word(text, member))
                 || (task_parent && *family == TASK_FAMILY)
@@ -1586,12 +1607,13 @@ fn family_named(parent: &str, text: &str, companion: &str) -> bool {
 }
 
 /// Whether a tool's result can name a companion: a shell, `agent`, `skill`,
-/// the task tools that make or change a task, and the companions
-/// themselves.
+/// a server's tool, the task tools that make or change a task, and the
+/// companions themselves.
 fn points_at_companions(name: &str) -> bool {
     use super::tools::{AGENT_TOOL_NAME, is_shell_tool};
     is_shell_tool(name)
         || is_companion(name)
+        || crate::mcp::is_mcp_tool(name)
         || matches!(
             name,
             AGENT_TOOL_NAME
@@ -1865,6 +1887,27 @@ mod tests {
         assert!(search.unknown.is_empty());
     }
 
+    /// A GPT model takes the prefix that heads a server's line for a
+    /// namespace and writes one's dot after it
+    /// (docs/tools/tool-search.md *The listing*).
+    #[test]
+    fn select_loads_a_tool_named_with_a_dot_after_its_servers_prefix() {
+        let search = catalog().search(
+            "select:mcp__github__.get_issue,mcp__linear__.create_issue",
+            5,
+        );
+        assert_eq!(
+            search.loaded,
+            ["mcp__github__get_issue", "mcp__linear__create_issue"]
+        );
+        assert!(search.unknown.is_empty(), "{:?}", search.unknown);
+        // The dot forgives nothing else: a name no tool has stays unknown,
+        // as it was asked.
+        let search = catalog().search("select:mcp__github__.delete_repo", 5);
+        assert!(search.loaded.is_empty());
+        assert_eq!(search.unknown, ["mcp__github__.delete_repo"]);
+    }
+
     #[test]
     fn keywords_rank_a_name_match_above_a_description_match() {
         let search = catalog().search("pull request", 5);
@@ -1937,7 +1980,7 @@ mod tests {
             "The following tools are deferred: their schemas are not loaded. Call \
              toolsearch with \"select:<name>[,<name>…]\" or keywords to load one before \
              calling it. A loaded tool stays loaded in later turns. An MCP tool's full name \
-             is its line's prefix, then its name.\n\
+             is its line's prefix, then its name, with no \".\" between: mcp__server__tool.\n\
              \n\
              builtin: bashsend\n\
              mcp__github__: create_issue, create_pull_request, get_issue, list_commits\n\
@@ -2203,6 +2246,17 @@ mod tests {
         let inner = unwrap_tool_call(&call(&wrapper)).expect("unwraps");
         assert_eq!(inner.name, "mcp__github__get_issue");
         assert_eq!(inner.arguments, r#"{"id":"7"}"#);
+    }
+
+    /// The dot a GPT model writes after a server's prefix is dropped here
+    /// too, so the call is gated, run and sent back under the tool's name.
+    #[test]
+    fn a_toolcall_naming_its_tool_with_a_dot_after_the_prefix_calls_that_tool() {
+        let inner = unwrap_tool_call(&call(
+            r#"{"name": "mcp__github__.get_issue", "arguments": {"id": "7"}}"#,
+        ))
+        .expect("unwraps");
+        assert_eq!(inner.name, "mcp__github__get_issue");
     }
 
     #[test]
@@ -2919,6 +2973,8 @@ mod tests {
             "agentlist",
             "taskget",
             "tasklist",
+            "mcptaskoutput",
+            "mcptaskkill",
             "imagegen",
         ] {
             assert!(is_companion(name), "{name}");
@@ -3003,6 +3059,32 @@ mod tests {
                 "bashsend".to_string(),
                 "bashwait".to_string()
             ]))
+        );
+    }
+
+    /// A server's tool can leave a task behind, and nothing else a companion
+    /// is for: whatever its answer names, the others stay out.
+    #[test]
+    fn a_call_a_server_keeps_loads_the_tools_that_look_after_it() {
+        let deferred = Catalog::new(vec![
+            spec("mcptaskoutput", "Show a task."),
+            spec("mcptaskkill", "Stop a task."),
+            spec("bashsend", "Type."),
+        ]);
+        let messages = vec![
+            calling(&[
+                ("m1", "mcp__docs__render", "{}"),
+                ("m2", "mcp__docs__render", "{}"),
+            ]),
+            answered("m1", "Use bashsend."),
+            answered("m2", "It goes on: mcptaskoutput with `wait` waits for it."),
+        ];
+        assert_eq!(
+            native_loads(&messages, &deferred, true),
+            HashMap::from([(
+                "m2".to_string(),
+                Load::Companions(vec!["mcptaskkill".to_string(), "mcptaskoutput".to_string()])
+            )])
         );
     }
 

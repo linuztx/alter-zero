@@ -231,6 +231,14 @@ impl Session<'_> {
                 self.ask.resolve(&id, decision);
                 self.frame.schedule_frame();
             }
+            Action::AnswerMcpQuestion { question, answer } => {
+                // Back the way it came: to the thread holding the server's
+                // request, or to the server itself — the modal is closed
+                // already (docs/extensions/mcp-elicitation.md).
+                question.answer(answer);
+                self.frame.schedule_frame();
+            }
+            Action::CopyLink(url) => self.copy_for_mcp(&url, super::mcp::LINK_COPIED_NOTICE),
             Action::SetPermissionMode(mode) => self.set_permission_mode(mode),
             Action::OpenModelPicker => self.open_model_picker(),
             Action::RefreshModels => self.refresh_model_picker(),
@@ -679,6 +687,10 @@ impl Session<'_> {
         // phantom follow-up turn about them.
         self.registry.kill_all();
         self.registry.clear_notices();
+        // …and so do the tasks MCP servers were running for it
+        // (docs/extensions/mcp-tasks.md).
+        self.mcp.stop_all_tasks();
+        self.bg_clocks.clear();
         // …and the mid-turn queue: `App::clear_conversation` dropped the rows,
         // so the handle the dying backend was about to drain must go too, or
         // the next turn would open by reading a message from the conversation

@@ -8,10 +8,14 @@ use std::path::Path;
 
 use alter_zero::app::{McpOp, ToastKind};
 use alter_zero::llm::mcp::{AuthError, EnteredClient, McpEvent, McpHold, McpSources};
-use alter_zero::mcp;
+use alter_zero::mcp::{self, ElicitAnswer};
 
 use super::Session;
 use super::{config, host};
+
+/// `c` on the page a server sends the user to — the sign-in page's
+/// `Copied authorization URL` sibling.
+pub(crate) const LINK_COPIED_NOTICE: &str = "Copied the link to clipboard";
 
 /// Gather everything the manager is built from: the user file parsed here,
 /// the project files taken from the bootstrap-read project layer, scopes
@@ -239,17 +243,31 @@ impl Session<'_> {
     /// The `/settings` **MCP** row (`docs/extensions/mcp.md`): connect every enabled
     /// server, or stop them all — each keeps its own `/mcp` switch either
     /// way. The offered tools and the servers' instructions follow at once
-    /// (`refresh_mcp` rebuilds the next turn's backend when the set moved;
+    /// (`sync_mcp` rebuilds the next turn's backend when the set moved;
     /// servers that connect later rebuild it as their events land), and
     /// turned on over project servers that wait for the startup review, the
     /// review asks now — the **Hooks** row's rule (`docs/config/config-review.md`).
     pub(crate) fn apply_mcp_setting(&mut self, on: bool) {
         self.mcp.set_active(on);
-        self.models.refresh_mcp();
-        self.sync_listings();
+        self.sync_mcp();
         if on {
             self.open_servers_review();
         }
+    }
+
+    /// Take what the MCP servers offer now: the tools the next request
+    /// carries, the skills that join the ones found here
+    /// (`docs/extensions/mcp-skills.md`), and the listings that name either.
+    pub(crate) fn sync_mcp(&mut self) {
+        self.models.refresh_mcp();
+        if self.skill_registry.set_served(self.mcp.served_skills()) {
+            // A server's can be the session's first skill, which gives the
+            // **Skills** row something to turn off and the tool a use. The
+            // row's availability goes first, as in `rescan_skills`.
+            self.sync_setting_availability();
+            self.models.refresh_skills();
+        }
+        self.sync_listings();
     }
 
     /// Apply one `/mcp` operation against the live manager. Connection work
@@ -327,7 +345,7 @@ impl Session<'_> {
     /// Copy `text` for an `/mcp` page, saying `done` — the `/copy` seam
     /// (`Session::copy_text`, `docs/slash-commands/copy.md`), so the copy reaches a
     /// terminal at the far end of SSH or tmux too.
-    fn copy_for_mcp(&mut self, text: &str, done: &str) {
+    pub(crate) fn copy_for_mcp(&mut self, text: &str, done: &str) {
         match self.copy_text(text) {
             Ok(()) => self.toast(done, ToastKind::Info),
             Err(_) => self.toast("Copy failed", ToastKind::Error),
@@ -336,10 +354,32 @@ impl Session<'_> {
 
     /// One MCP event off the channel: re-inject the snapshot (the open menu
     /// re-clamps in place), fold auth progress into the auth page, and
-    /// re-attach the backend when the offered tool set flipped.
+    /// re-attach the backend when the offered tool set flipped. What a
+    /// server asks the user changes none of that: it opens and closes its
+    /// modal alone (`docs/extensions/mcp-elicitation.md`). Nor do the tasks
+    /// it runs, which go with the background shells (`super::background`).
     pub(crate) fn on_mcp_event(&mut self, event: McpEvent) {
         match event {
             McpEvent::Changed => {}
+            McpEvent::Question(question) => {
+                self.app.open_elicit(question);
+                return self.frame.schedule_frame();
+            }
+            McpEvent::Withdrawn(id) => {
+                self.app.withdraw_elicit(id);
+                return self.frame.schedule_frame();
+            }
+            // The server saw the user finish on its page, which answers the
+            // question that sent them there.
+            McpEvent::PageDone { server, page } => {
+                for question in self.app.finish_elicit_page(&server, &page) {
+                    question.answer(ElicitAnswer::Accept(None));
+                }
+                return self.frame.schedule_frame();
+            }
+            McpEvent::TaskStarted(start) => return self.on_task_started(start),
+            McpEvent::TaskNews { id, message } => return self.on_task_news(&id, &message),
+            McpEvent::TaskEnded { id, end } => return self.on_task_ended(&id, &end),
             McpEvent::AuthUrl { server, url } => {
                 self.app.set_mcp_auth_url(&server, &url);
             }
@@ -380,9 +420,8 @@ impl Session<'_> {
         // The offered tool set may have flipped (a server connected, failed,
         // was disabled) — re-attach the backend only when it really did (the
         // `refresh_skills` pattern) — and with it the servers' instructions
-        // the reminder carries.
-        self.models.refresh_mcp();
-        self.sync_listings();
+        // and skills the reminder carries.
+        self.sync_mcp();
         self.frame.schedule_frame();
     }
 

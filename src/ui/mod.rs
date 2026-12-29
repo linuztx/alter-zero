@@ -23,12 +23,12 @@ use ratatui::widgets::{Block, Borders, Paragraph, Widget};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::app::{
-    App, BackgroundShell, BackgroundView, CommandEffect, DeviceLogin, DeviceStatus, HistoryItem,
-    HistorySearch, KeyOnboarding, KeyStep, LiveTail, ModelLoad, ModelPicker, PathDisplay,
-    ProviderList, QueuedTurn, ResumeControl, ResumeDensity, ResumeExcerpt, ResumeFilter,
-    ResumeNotice, ResumePicker, ResumePreview, ResumePreviewState, ResumeSort, ResumeStatus, Role,
-    SearchState, SigninKind, SlashCommand, ToastKind, TokenArrow, ToolCall, ToolStatus, TurnStatus,
-    TurnSummary, command_query, matching_commands,
+    App, BackgroundShell, BackgroundView, BgKind, CommandEffect, DeviceLogin, DeviceStatus,
+    HistoryItem, HistorySearch, KeyOnboarding, KeyStep, LiveTail, ModelLoad, ModelPicker,
+    PathDisplay, ProviderList, QueuedTurn, ResumeControl, ResumeDensity, ResumeExcerpt,
+    ResumeFilter, ResumeNotice, ResumePicker, ResumePreview, ResumePreviewState, ResumeSort,
+    ResumeStatus, Role, SearchState, SigninKind, SlashCommand, ToastKind, TokenArrow, ToolCall,
+    ToolStatus, TurnStatus, TurnSummary, command_query, matching_commands,
 };
 use crate::file_search::FileMatch;
 use crate::highlight;
@@ -54,6 +54,7 @@ mod diff_view;
 mod discord_view;
 mod donate_view;
 mod effort_view;
+mod elicit_view;
 mod export_view;
 mod file_cell;
 mod footer;
@@ -131,6 +132,7 @@ pub use self::diff_view::{diff_body_rows, render_diff_view};
 pub use self::discord_view::{discord_page_height, discord_view_lines, render_discord_page};
 pub use self::donate_view::{donate_picker_height, donate_view_lines, render_donate_picker};
 pub use self::effort_view::{effort_picker_height, effort_view_lines, render_effort_picker};
+pub use self::elicit_view::{elicit_height, elicit_lines, render_elicit};
 pub use self::export_view::{
     export_picker_height, export_text, export_view_lines, render_export_picker,
 };

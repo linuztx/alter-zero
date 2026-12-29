@@ -3,6 +3,7 @@
 //! See `docs/input/file-search.md`.
 
 use super::*;
+use crate::mcp::{ResourceMention, matching_mentions};
 
 /// The open `@` file picker (when the cursor is in an `@token`); `None` when
 /// closed. Unlike the slash palette — whose matches derive from the input —
@@ -24,6 +25,23 @@ pub struct FileSearch {
     /// The walk behind `matches` stopped at its cap, so the list — and the
     /// count the band shows for it — may be missing entries.
     pub truncated: bool,
+    /// The MCP servers' resources that match, under the files
+    /// (`docs/extensions/mcp-resources.md`). In only once the files are, so
+    /// that no row moves under the highlight.
+    pub resources: Vec<ResourceMention>,
+}
+
+impl FileSearch {
+    /// How many rows there are to choose from.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.matches.len() + self.resources.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.matches.is_empty() && self.resources.is_empty()
+    }
 }
 
 impl App {
@@ -64,9 +82,8 @@ impl App {
                     self.file_search = Some(FileSearch {
                         selected: 0,
                         query: tok.query,
-                        matches: Vec::new(),
                         waiting: true,
-                        truncated: false,
+                        ..FileSearch::default()
                     });
                 }
                 // Dismissed earlier and still in the same token → stay closed.
@@ -100,19 +117,40 @@ impl App {
             return;
         }
         if let Some(fs) = &mut self.file_search {
-            fs.selected = fs.selected.min(matches.len().saturating_sub(1));
             fs.matches = matches;
+            fs.resources = matching_mentions(query, &self.resource_mentions);
+            fs.selected = fs.selected.min(fs.len().saturating_sub(1));
             fs.query = query.to_string();
             fs.waiting = false;
             fs.truncated = truncated;
         }
     }
 
+    /// Take the resources the connected MCP servers have now. An open picker
+    /// that lists some keeps its highlight on the one it was on.
+    pub fn set_resource_mentions(&mut self, mentions: Vec<ResourceMention>) {
+        if self.resource_mentions == mentions {
+            return;
+        }
+        self.resource_mentions = mentions;
+        let highlighted = self.highlighted_resource().cloned();
+        let Some(fs) = self.file_search.as_mut().filter(|fs| !fs.waiting) else {
+            return;
+        };
+        fs.resources = matching_mentions(&fs.query, &self.resource_mentions);
+        let kept =
+            highlighted.and_then(|kept| fs.resources.iter().position(|resource| *resource == kept));
+        fs.selected = kept.map_or_else(
+            || fs.selected.min(fs.len().saturating_sub(1)),
+            |at| fs.matches.len() + at,
+        );
+    }
+
     /// Move the file-picker highlight one step over the current matches,
     /// wrapping at the ends (`wrap_step` — the palette's grammar).
     pub(super) fn move_file_selection(&mut self, delta: isize) {
         if let Some(fs) = &mut self.file_search {
-            fs.selected = wrap_step(fs.selected, fs.matches.len(), delta);
+            fs.selected = wrap_step(fs.selected, fs.len(), delta);
         }
     }
 
@@ -123,12 +161,31 @@ impl App {
         fs.matches.get(fs.selected)
     }
 
-    /// Accept the highlighted file: replace the `@token` under the cursor with the
-    /// path plus a trailing space (codex's `insert_selected_path`; paths with
-    /// whitespace are quoted), and close the picker. `Action::None` if nothing is
-    /// highlighted.
+    /// The MCP resource highlighted in the picker, if one is.
+    #[must_use]
+    pub fn highlighted_resource(&self) -> Option<&ResourceMention> {
+        let fs = self.file_search.as_ref()?;
+        fs.resources.get(fs.selected.checked_sub(fs.matches.len())?)
+    }
+
+    /// Is there a highlighted row for Tab and Enter to take?
+    pub(super) fn picks_a_file(&self) -> bool {
+        self.file_search
+            .as_ref()
+            .is_some_and(|fs| fs.selected < fs.len())
+    }
+
+    /// Accept the highlighted row: replace the `@token` under the cursor with
+    /// the file's path, or with the resource behind its `@`, plus a trailing
+    /// space (codex's `insert_selected_path`; one with whitespace is quoted),
+    /// and close the picker. `Action::None` if nothing is highlighted.
     pub(super) fn accept_file_selection(&mut self) -> Action {
-        let Some(path) = self.highlighted_file().map(|m| m.path.clone()) else {
+        let named = self.highlighted_file().map(|file| file.path.clone());
+        let named = named.or_else(|| {
+            self.highlighted_resource()
+                .map(|resource| format!("@{}", resource.target))
+        });
+        let Some(path) = named else {
             return Action::None;
         };
         if let Some(tok) = at_token(self.input.text(), self.input.cursor()) {

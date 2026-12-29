@@ -26,7 +26,7 @@ changes about the run.
 name: explore
 description: Read-only search agent for broad fan-out searches …
 model: inherit
-tools: Bash, Read, Skill, mcp__*
+tools: Bash, Read, Skill, mcp__*, ListMcpResources, ReadMcpResource
 ---
 
 You are Alter Zero's explore subagent. …
@@ -37,7 +37,7 @@ You are Alter Zero's explore subagent. …
 | `name` | optional | the type the model passes as `subagent_type`. Defaults to the file stem, so `reviewer.md` needs no `name:` |
 | `description` | **required** | the one-line pitch the model chooses from — it is the whole basis for picking a type, so a file without one is refused |
 | `model` | optional | a provider model id (`kimi-k3`) run this type on, or `inherit` for the session's own model. The seeded files say `inherit` rather than omitting it: the key is then *there* to edit |
-| `tools` | optional | comma-separated allowlist. **Omit for every tool.** Built-ins are Capitalized (`Bash`, `Read`, `Write`, `Edit`, `Skill`); MCP tools keep their wire spelling (`mcp__deepwiki__ask_question`), and a trailing `*` globs (`mcp__deepwiki__*`, `mcp__*`) |
+| `tools` | optional | comma-separated allowlist. **Omit for every tool.** Built-ins are Capitalized (`Bash`, `Read`, `Write`, `Edit`, `Skill`); MCP tools keep their wire spelling (`mcp__deepwiki__ask_question`), and a trailing `*` globs (`mcp__deepwiki__*`, `mcp__*`). Reading the servers' resources is `ListMcpResources` and `ReadMcpResource`, as `ReadMcpResource(docs)` for one server's (`docs/extensions/mcp-resources.md`) |
 | `context` | optional | `fork` (in any case) starts this type's agents from a copy of the conversation that launches them, on the session's model and the lead's tools (`docs/agents/fork-agent.md`). Omitted, or any other value, the agent starts fresh |
 | body | optional | **the subagent's system prompt**, replacing the `prompts/alter_zero.md` persona for this type. Omit it and the type runs the session's own persona. A fork has no prompt of its own: its body is a standing directive, read after the fork note |
 
@@ -117,9 +117,12 @@ directive) change anything; `parse_agent` reads its `model:` as `inherit`.
 `llm::backend::spawn_subagent_run` resolves the definition once, at launch:
 
 - **tools** — `subagent_tool_specs(def)` filters `bash`/`read`/`write`/`edit`,
-  the `skill` spec, and every connected MCP tool through
+  the `skill` spec, the two that read MCP servers' resources
+  (`docs/extensions/mcp-resources.md`) and every connected MCP tool through
   `AgentTools::allows`. `agent` is never in the set, whatever the file says:
-  agents don't nest. The same predicate guards the **executor**, not just the
+  agents don't nest. Nor are the MCP task tools: a server's long job is waited
+  for where a subagent called it (`docs/extensions/mcp-tasks.md`). The same
+  predicate guards the **executor**, not just the
   offered specs: a model can name a tool it was never given (some providers
   pass one through), and a `tools:` line that only shaped the request would be
   a promise the executor doesn't keep — a withheld call resolves as a
@@ -168,7 +171,7 @@ The following skills are available for use with the Skill tool:
 Available agent types for the Agent tool:
 
 - general-purpose: General-purpose agent for researching complex questions … (Tools: *)
-- explore: Read-only search agent … (Tools: Bash, Read, Skill, mcp__*)
+- explore: Read-only search agent … (Tools: Bash, Read, Skill, mcp__*, ListMcpResources, ReadMcpResource)
 - fork: A copy of you that starts with this whole conversation … (Tools: *)
 </system-reminder>
 ```

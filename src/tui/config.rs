@@ -33,7 +33,7 @@ use alter_zero::llm::{
     self, AuthScheme, EnvFile, ModelConfig, ModelSelection, ProvidersFile, ReasoningSupport,
     Selection, Settings, ThinkingMode, ThinkingSettings,
 };
-use alter_zero::permission::{PermissionMode, PermissionRules, PermissionsFile};
+use alter_zero::permission::{PermissionMode, PermissionRules, PermissionsFile, SkillScope};
 use alter_zero::scratchpad;
 use alter_zero::settings::{SessionSettings, SettingKey, SettingsFile};
 use alter_zero::stream;
@@ -566,6 +566,12 @@ pub(crate) fn save_permission_commands(
 /// mode the project saved (`PermissionsFile::record_powershell_script`).
 pub(crate) fn save_permission_powershell_script(path: Option<&Path>, project: &str, script: &str) {
     save_permissions(path, |file| file.record_powershell_script(project, script));
+}
+
+/// Remember one MCP server's skill in the version the user approved, without
+/// touching what else the project allows (`PermissionsFile::record_skill`).
+pub(crate) fn save_permission_skill(path: Option<&Path>, project: &str, skill: &SkillScope) {
+    save_permissions(path, |file| file.record_skill(project, skill));
 }
 
 /// Persist `mode` — one the user picked — as this project's saved mode,

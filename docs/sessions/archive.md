@@ -108,8 +108,8 @@ swallow the Ctrl+B.
 3. On success, the App is wiped as `/clear` wipes it
    (`App::conversation_archived`), and `/clear`'s boundary routine runs:
    the running turn is cancelled and detached, background shells and
-   subagents are killed, the permission and ask gates and the task list are
-   cleared, `SessionEnd(clear)` fires for the archived conversation and
+   subagents are killed, MCP servers are told to stop their tasks, the
+   permission and ask gates and the task list are cleared, `SessionEnd(clear)` fires for the archived conversation and
    `SessionStart(clear)` for the new one (the reasons `/clear` gives,
    `docs/extensions/hooks.md`), the recorder starts a new conversation with a
    fresh checkpoint, and the screen is purge-rebuilt with the banner. A

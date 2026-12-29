@@ -672,7 +672,8 @@ impl App {
             // still running` suffix (docs/tools/background.md). A shell that just
             // finished has already left `self.background` (at `bg_exited`),
             // so settling its notice next doesn't change this count.
-            shells: self.background.len(),
+            shells: self.running_count(BgKind::Shell),
+            mcp_tasks: self.running_count(BgKind::McpTask),
             // The turn's real billed usage (`apply_usage`) — 0 (hidden) when
             // the backend reported none. See docs/llm/prompt-caching.md.
             tokens: self.turn_usage_tokens,

@@ -50,7 +50,7 @@ fn notifications_between_calls_are_not_kept() {
         None,
     )
     .expect("the server starts");
-    let mut transport = Transport::Stdio(stdio);
+    let transport = Transport::Stdio(stdio);
     let cancel = CancelToken::new();
     let first = transport
         .request(

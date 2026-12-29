@@ -99,7 +99,8 @@ line per group: `builtin` first, then each server in name order.
 The following tools are deferred: their schemas are not loaded. Call
 toolsearch with "select:<name>[,<name>…]" or keywords to load one before
 calling it. A loaded tool stays loaded in later turns. An MCP tool's full
-name is its line's prefix, then its name.
+name is its line's prefix, then its name, with no "." between:
+mcp__server__tool.
 
 builtin: agentkill, agentlist, agentoutput, agentsend, bashkill, bashlist, …
 mcp__github__: add_issue_comment, create_issue, create_pull_request, …
@@ -117,6 +118,14 @@ mcp__linear__: create_issue, list_issues, update_issue, …
   18 of 24 and then 5. Every name spelled in full costs twice the tokens and
   had the model load one tool at a time: 33 of 40 third turns searched,
   against 4 (*Loaded once* has the sessions).
+- **No dot.** A GPT model wrote `select:mcp__everything__.echo` each time it
+  loaded a tool, found nothing and searched again without the dot. Most
+  likely it took the prefix for a namespace: that is how codex gives such a
+  model a server's tools, `create_event` in `mcp__calendar`. So the header
+  rules the dot out and shows a whole name, and a name written with one is
+  read without it, in a `select:` and in a `toolcall`
+  (`tool_search::undotted`). No tool's name holds a `.`, so nothing else can
+  be meant.
 - **Size.** About 4 tokens a name, and 5 a server for its prefix: 133 MCP
   tools of two servers list in about 650 tokens.
 - **Budget.** The listing gets the smaller of 4,000 tokens and 5% of the
@@ -282,6 +291,9 @@ What each part did, in 48 sessions an arm:
   call (*Permissions, hooks and the record*).
 - **Stringified arguments.** Models often send `arguments` as a JSON string
   when it holds nested objects, so a string is parsed first.
+- **The tool's own name.** A dot after the server's prefix is dropped
+  (*The listing*), so the gate, the cell and the wrapper sent back all have
+  the name the tool goes by.
 
 ### A deferred tool called before it was loaded
 
@@ -494,6 +506,11 @@ Of the 2,769 tokens of built-in schemas, 1,096 are the ten companions:
 | agent (`docs/agents/agent-tools.md`) | `agent` | `agentsend`, `agentoutput`, `agentkill`, `agentlist` | 402 | an `agent` result names an agent's id: every launch, every foreground result |
 | tasks (`docs/tools/task-tools.md`) | `taskcreate`, `taskupdate` | `taskget`, `tasklist` | 167 | a task exists: either has answered |
 
+A session with an MCP server that keeps calls as tasks has one family more, in
+none of these counts: `mcptaskoutput` and `mcptaskkill`
+(`docs/extensions/mcp-tasks.md`), 210 tokens, usable once a server's own tool has
+left a task behind.
+
 None of them can do anything before its parent has run: there is no session
 to type into, no agent to message and no task to read. Many turns never get
 that far. So no search is needed: **the parent's result loads its
@@ -510,6 +527,9 @@ usable.
 - No task result names `taskget` or `tasklist`, so a `taskcreate` or
   `taskupdate` result loads them whatever it says: a task exists once
   either answers.
+- A server's tool loads the task family and no other. What a server returns is
+  its own text, and one that says `bashsend` in it has left no session to type
+  into.
 - There is no extra model call and nothing for the model to remember.
 - A parent called through `toolcall`, which a conversation the bridge
   started replays, is read as the tool it wraps, so its result loads the
@@ -553,8 +573,10 @@ which teaches it and is listed whenever the tool is offered, or by
 `select:imagegen`.
 
 **The core stays loaded**: `bash`, `read`, `write`, `edit`, `agent`,
-`taskcreate`, `taskupdate` and `skill`, 1,673 tokens together, and
-`askuserquestion`'s 443 wherever someone can answer it. The model has to
+`taskcreate`, `taskupdate` and `skill`, 1,673 tokens together,
+`askuserquestion`'s 443 wherever someone can answer it, and
+`listmcpresources` and `readmcpresource`, 193, where a server has resources
+(`docs/extensions/mcp-resources.md`). The model has to
 reach for these unprompted, and a tool it can't see is one it forgets or
 pays a search for:
 
@@ -646,6 +668,12 @@ unless what they are built from does, and what is new goes at the frontier.
   - The one cost: a `PreToolUse` hook that rewrites a call's arguments
     (`updatedInput`) can't supply one the schema requires, since the answer
     comes first.
+- **A tool of the app's own is not its server's.** The four for what else a
+  server has go to the MCP manager as a server's tools do
+  (`llm::mcp::reaches_a_server`), but no server's rules cover them: a read of a
+  resource asks only when its server never listed it
+  (`docs/extensions/mcp-resources.md`), or when a skill of another server is
+  loaded (`docs/extensions/mcp-skills.md`).
 - **A load is not an action.** `toolsearch` and a parent's loads run nothing,
   so they ask nothing. The loaded tool asks when it is called, as it always
   did: `bashsend` as session input, an MCP tool by its server's rules.
@@ -786,6 +814,8 @@ unless what they are built from does, and what is new goes at the frontier.
   - the split for each wire and each setting;
   - the unwrap's repair of stringified arguments, and the wrappers it
     refuses;
+  - a dot after a server's prefix read as nothing, in a `select:` and in a
+    `toolcall`;
   - a `toolcall` hooked, gated and run as the call it wraps, and the
     wrapper it goes back in (`llm::agent`'s tests);
   - a call `precheck` answers neither hooked, gated nor run, the one beside
@@ -890,7 +920,8 @@ unless what they are built from does, and what is new goes at the frontier.
   - `additional_tools`;
   - namespaces;
   - `gpt-5.4` and later.
-- `openai/codex`: `tool_search` over deferred MCP tools, ranked by BM25.
+- `openai/codex`: `tool_search` over deferred MCP tools, ranked by BM25, each
+  server's declared in a namespace (`mcp__calendar`, holding `create_event`).
 - `nousresearch/hermes-agent`:
   - `tool_search`, `tool_describe` and `tool_call`;
   - the listing budget;

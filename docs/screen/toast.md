@@ -47,6 +47,7 @@ there" and fades it after a few seconds.
 | `/compact` with an empty context | `Nothing to compact` | info |
 | `/cd` run mid-turn | `/cd is disabled while a task is in progress` | info |
 | `/cd` with a background shell or agent running | `/cd is disabled while background shells or agents are running` | info |
+| `/cd` while an MCP server runs a task | `/cd is disabled while MCP tasks are running` | info |
 | `/cd` to a directory the session can't run in | `Can't change directory: {reason}`, the command kept in the box (`docs/sessions/cd.md`) | error |
 | `/cd` to the directory the session is in | `Already in {path}` | info |
 | `/cd` before anything was said | `Working directory changed to {path}` | info |
@@ -58,6 +59,10 @@ there" and fades it after a few seconds.
 | `/recap` stopped by a message, a `!` command, `/compact` or a turn that started by itself | `Recap stopped: the conversation has moved on`, unless the same step raised another | info |
 | An MCP prompt without a required argument | `Missing argument: {name}` | info |
 | An MCP prompt that can't run now | the server's state (`{server} is still connecting`), a running turn, an agent's view (`docs/extensions/mcp-prompts.md`) | info |
+| A question an MCP server took back | `{server} no longer needs an answer to “{question}”`, since its next question may be on screen by then (`docs/extensions/mcp-elicitation.md`) | info |
+| `c` on a page an MCP server asks the user to visit | `Copied the link to clipboard` | info |
+| A server's skill allowed for good | `Won't ask again for {skill} until its files change` (`docs/extensions/mcp-skills.md`) | info |
+| `/worktree` while an MCP server works on a task | `/worktree is disabled while MCP tasks are running` | info |
 
 Successful goal changes have their own transcript cells
 (`docs/slash-commands/goal.md`). Refusals still use a toast. An accepted

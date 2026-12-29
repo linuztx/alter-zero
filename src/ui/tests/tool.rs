@@ -2206,6 +2206,46 @@ fn a_resolved_mcp_cell_stays_quiet_without_the_classifier_note() {
     );
 }
 
+/// What the user was asked and said is their own record: it stays where they
+/// gave it, wrapped rather than cut.
+#[test]
+fn a_quiet_mcp_cell_keeps_what_the_user_answered() {
+    let mut cell = mcp_tool(ToolStatus::Ok, "done");
+    cell.add_note("Allowed by auto mode classifier");
+    cell.add_note("User accepted “Delete the project shop and everything in it?”");
+    let texts = |width: u16| -> Vec<String> {
+        tool_lines(&cell, width, &PathDisplay::VERBATIM)
+            .iter()
+            .map(plain)
+            .collect()
+    };
+    assert_eq!(
+        texts(100),
+        [
+            format!("{MCP_CALLED_PREFIX}Deepwiki{EXPAND_HINT}"),
+            "  ⎿  User accepted “Delete the project shop and everything in it?”".to_string(),
+        ]
+    );
+    assert_eq!(
+        texts(45)[1..],
+        [
+            "  ⎿  User accepted “Delete the project shop",
+            "     and everything in it?”"
+        ]
+    );
+    // Behind Ctrl+O, all of the note.
+    let full: Vec<String> = tool_full_lines(&cell, 100, &PathDisplay::VERBATIM)
+        .iter()
+        .map(plain)
+        .collect();
+    assert!(
+        full.join("").replace("     ", " ").contains(
+            "Allowed by auto mode classifier · User accepted “Delete the project shop and"
+        ),
+        "got {full:?}"
+    );
+}
+
 #[test]
 fn a_failed_noted_mcp_cell_keeps_the_note() {
     // A failed MCP call falls to the loud generic cell, where the note still
@@ -2327,6 +2367,36 @@ fn an_all_mcp_batch_collapses_the_strip_to_one_aggregated_cell() {
         plain(&lines[0]),
         format!("● {MCP_CALLING_PREFIX}Deepwiki, Plugin:context7:context7 3 times…{EXPAND_HINT}")
     );
+}
+
+#[test]
+fn the_aggregated_cell_hangs_what_the_running_calls_server_says() {
+    // A server that keeps the call as a task (docs/extensions/mcp-tasks.md)
+    // says how far it is, on one `⎿` row, whatever it takes to say it.
+    let mut app = app_calling(&[
+        "deepwiki - ask_question (MCP)",
+        "deepwiki - read_wiki_structure (MCP)",
+    ]);
+    let rows = |app: &App, width: u16| -> Vec<String> {
+        let lines = mcp_batch_lines(app, Some(Duration::ZERO), width).expect("all-MCP batch");
+        lines.iter().map(|line| plain(line)).collect()
+    };
+    app.push_tool_screen("", "Reading\npage 3 of 12");
+    assert_eq!(
+        rows(&app, 120),
+        [
+            format!("● {MCP_CALLING_PREFIX}Deepwiki 2 times…{EXPAND_HINT}"),
+            "  ⎿  Reading page 3 of 12".to_string(),
+        ]
+    );
+    app.push_tool_screen("", &"Reading page 3 of 12 ".repeat(9));
+    let long = rows(&app, 40);
+    assert_eq!(long.len(), 2);
+    assert_eq!(long[1], "  ⎿  Reading page 3 of 12 Reading page…");
+    // What the first call came to is not what the next one's server says.
+    app.end_tool("{\"answer\":\"…\"}", true);
+    app.start_tool("deepwiki - read_wiki_structure (MCP)", "", None);
+    assert_eq!(rows(&app, 120).len(), 1);
 }
 
 #[test]

@@ -142,6 +142,22 @@ pub enum PermissionKind {
     /// the command the session runs — whose allowlist rule covers its input
     /// too, since `python3 *` already trusts that program with anything.
     Session,
+    /// A skill an MCP server serves, about to be loaded
+    /// (`docs/extensions/mcp-skills.md`): the target is its name here
+    /// (`docs:pdf`), the body whose it is and how much, the detail its
+    /// description. What is approved is [`PermissionRequest::skill`].
+    Skill,
+    /// A read of another MCP server's resource while a server's skill is
+    /// loaded (`docs/extensions/mcp-skills.md`): the target is the URI, the
+    /// body whose it is, the detail the skill it is read for. Asked about
+    /// every time.
+    Resource,
+    /// A call of a tool no mode asks about, which a `PreToolUse` hook wants
+    /// the user to decide (`docs/extensions/hooks.md`): the target is the
+    /// tool as its cell names it (`McpTaskKill`), the body what the cell has
+    /// in its parentheses, the detail who asks. Asked about every time: what
+    /// is remembered is no answer to the hook.
+    Tool,
 }
 
 impl PermissionKind {
@@ -150,6 +166,24 @@ impl PermissionKind {
     pub const fn is_shell(self) -> bool {
         matches!(self, Self::Bash | Self::PowerShell)
     }
+}
+
+/// Which skill, in which version, a [`PermissionKind::Skill`] request is for:
+/// what an approval of it is kept with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkillScope {
+    /// The MCP server that serves it, by the name it has in the config.
+    pub server: String,
+    /// The skill's own URI there.
+    pub uri: String,
+    /// What its files are, all of them
+    /// ([`crate::mcp::McpSkillInfo::version`]); `None` for a skill whose
+    /// server lists no files, which no approval can be kept for.
+    pub version: Option<String>,
+    /// Whether an approval was kept for other files than these
+    /// ([`PermissionRules::skill_changed`]), so the prompt can say why it
+    /// asks again.
+    pub changed: bool,
 }
 
 /// One tool call waiting on the user's approval.
@@ -192,6 +226,9 @@ pub struct PermissionRequest {
     /// check was asked about — one the mode never reviews, one a hook sent to
     /// the user, any call outside auto mode.
     pub why_asked: Option<WhyAsked>,
+    /// The skill a [`PermissionKind::Skill`] request is for, `None` for any
+    /// other kind.
+    pub skill: Option<SkillScope>,
 }
 
 /// Why auto mode puts a call to the user that its classifier was to decide
@@ -279,8 +316,10 @@ pub const fn title(kind: PermissionKind) -> &'static str {
         PermissionKind::PowerShell => "PowerShell command",
         // Claude Code's own title for a server tool: the user is approving a
         // *use*, and the body names the tool and server (`docs/extensions/mcp.md`).
-        PermissionKind::Mcp => "Tool use",
+        PermissionKind::Mcp | PermissionKind::Tool => "Tool use",
         PermissionKind::Session => "Session input",
+        PermissionKind::Skill => "Load skill",
+        PermissionKind::Resource => "Read resource",
     }
 }
 
@@ -305,10 +344,13 @@ pub fn question(request: &PermissionRequest) -> String {
         // The body above already names the tool, the server and the arguments,
         // so the question asks the one thing left (`docs/extensions/mcp.md`) — the `bash`
         // prompt's wording, for the same reason.
-        PermissionKind::Bash | PermissionKind::PowerShell | PermissionKind::Mcp => {
-            "Do you want to proceed?".to_string()
-        }
+        PermissionKind::Bash
+        | PermissionKind::PowerShell
+        | PermissionKind::Mcp
+        | PermissionKind::Resource
+        | PermissionKind::Tool => "Do you want to proceed?".to_string(),
         PermissionKind::Session => "Do you want to send this input?".to_string(),
+        PermissionKind::Skill => format!("Do you want to load {}?", request.target),
     }
 }
 
@@ -338,13 +380,35 @@ pub fn mcp_display_label(wire: &str) -> String {
     crate::mcp::capitalize_display(&mcp_label(wire))
 }
 
-/// How many options every prompt offers (Yes / remember / No) — the length of
-/// [`options`]. Shared so the key map's clamp and the cursor's seat on the
-/// highlighted row (`ui::cursor_position`) count the same rows the renderer
-/// draws.
-pub const OPTION_COUNT: usize = 3;
+/// Whether an approval of this request can be kept. Not a read across
+/// servers nor what a hook asks about, each asked about every time, nor a
+/// skill whose files its server doesn't list: there is nothing to tell when it changes by
+/// (`docs/extensions/mcp-skills.md`).
+fn can_remember(request: &PermissionRequest) -> bool {
+    match request.kind {
+        PermissionKind::Resource | PermissionKind::Tool => false,
+        PermissionKind::Skill => {
+            let scope = request.skill.as_ref();
+            scope.is_some_and(|skill| skill.version.is_some())
+        }
+        _ => true,
+    }
+}
 
-/// The three option labels, in order — the numbered rows under the question.
+/// What each row of [`options`] answers, in order. The key map picks from
+/// these, so a digit and the highlight count the rows the renderer draws.
+#[must_use]
+pub fn decisions(request: &PermissionRequest) -> Vec<PermissionDecision> {
+    let remember = can_remember(request).then_some(PermissionDecision::ApproveAlways);
+    std::iter::once(PermissionDecision::Approve)
+        .chain(remember)
+        .chain([PermissionDecision::Deny(None)])
+        .collect()
+}
+
+/// The option labels, in order — the numbered rows under the question: Yes,
+/// the row that remembers, No. A request there is nothing to remember about
+/// has only the first and the last.
 ///
 /// The `bash` remember row names the rule it would store —
 /// [`CommandScope::display`]'s `{prefix} *`, the star saying "this program,
@@ -359,7 +423,10 @@ pub const OPTION_COUNT: usize = 3;
 /// footer names, since the allowlist is per project (`docs/extensions/mcp.md`). `None`
 /// (no session info injected yet) simply leaves that clause off.
 #[must_use]
-pub fn options(request: &PermissionRequest, project: Option<&str>) -> [String; OPTION_COUNT] {
+pub fn options(request: &PermissionRequest, project: Option<&str>) -> Vec<String> {
+    if !can_remember(request) {
+        return vec!["Yes".to_string(), "No".to_string()];
+    }
     let remember = match request.kind {
         PermissionKind::Bash => format!(
             "Yes, and don't ask again for: {}",
@@ -381,8 +448,11 @@ pub fn options(request: &PermissionRequest, project: Option<&str>) -> [String; O
         PermissionKind::Write | PermissionKind::Edit => {
             "Yes, allow all edits during this session (shift+tab)".to_string()
         }
+        PermissionKind::Skill | PermissionKind::Resource | PermissionKind::Tool => {
+            "Yes, and don't ask again until its files change".to_string()
+        }
     };
-    ["Yes".to_string(), remember, "No".to_string()]
+    vec!["Yes".to_string(), remember, "No".to_string()]
 }
 
 /// The hint row's `(key, label)` pairs — Ctrl+E only exists for a command.
@@ -412,6 +482,9 @@ pub fn denied_display(request: &PermissionRequest, feedback: Option<&str>) -> St
         PermissionKind::Bash | PermissionKind::PowerShell => "User rejected command".to_string(),
         PermissionKind::Mcp => format!("User rejected {}", mcp_display(&request.target)),
         PermissionKind::Session => "User rejected input".to_string(),
+        PermissionKind::Skill => format!("User rejected skill {}", request.target),
+        PermissionKind::Resource => format!("User rejected read of {}", request.target),
+        PermissionKind::Tool => format!("User rejected {}", request.target),
     };
     // The agent picks the name in it, and one with a line break would write
     // the user's instructions for them ([`denied_feedback`]).
@@ -1029,7 +1102,14 @@ pub struct PermissionRules {
     /// Allow-listed PowerShell scripts, matched byte-for-byte. Neither Bash's
     /// scope syntax nor an exact rule for another dialect applies here.
     pub powershell_scripts: BTreeSet<String>,
+    /// The MCP servers' skills that may be loaded unasked, each by its
+    /// server and URI, in the version that was approved.
+    pub skills: ApprovedSkills,
 }
+
+/// Approved skills ([`PermissionRules::skills`]): server, then the skill's
+/// URI, then the version ([`SkillScope::version`]) the user said yes to.
+pub type ApprovedSkills = BTreeMap<String, BTreeMap<String, String>>;
 
 impl PermissionRules {
     /// Does a standing approval already cover this request? File changes are
@@ -1064,7 +1144,30 @@ impl PermissionRules {
                 .detail
                 .as_deref()
                 .is_some_and(|command| self.allows_command(command)),
+            // Only as the files it was approved with, and in no mode but
+            // master: what a server's skill says is to be followed, and a
+            // person has to have said yes to that
+            // (docs/extensions/mcp-skills.md).
+            PermissionKind::Skill => request.skill.as_ref().is_some_and(|skill| {
+                skill.version.is_some() && self.approved(skill) == skill.version.as_ref()
+            }),
+            // Asked about read by read, and call by call.
+            PermissionKind::Resource | PermissionKind::Tool => false,
         }
+    }
+
+    /// The version of `skill` the user approved, if any.
+    fn approved(&self, skill: &SkillScope) -> Option<&String> {
+        self.skills.get(&skill.server)?.get(&skill.uri)
+    }
+
+    /// Whether the user approved this skill when its files were others.
+    #[must_use]
+    pub fn skill_changed(&self, request: &PermissionRequest) -> bool {
+        request.skill.as_ref().is_some_and(|skill| {
+            let approved = self.approved(skill);
+            approved.is_some() && approved != skill.version.as_ref()
+        })
     }
 
     /// Does the command allowlist cover `command` — every segment's prefix
@@ -1104,8 +1207,25 @@ impl PermissionRules {
             // gate keeps it in memory ([`PermissionGate::remember`]) and
             // nothing reaches `permissions.json`.
             PermissionKind::Session => {}
+            PermissionKind::Skill => {
+                if let Some(skill) = &request.skill {
+                    approve_skill(&mut self.skills, skill);
+                }
+            }
+            // One answer for one read or call, which no prompt offers to keep.
+            PermissionKind::Resource | PermissionKind::Tool => {}
         }
     }
+}
+
+/// Keep the user's yes to `skill`, in place of one to any earlier version.
+/// One whose files nobody lists has none to keep.
+fn approve_skill(approved: &mut ApprovedSkills, skill: &SkillScope) {
+    let Some(version) = &skill.version else {
+        return;
+    };
+    let on_server = approved.entry(skill.server.clone()).or_default();
+    on_server.insert(skill.uri.clone(), version.clone());
 }
 
 /// The suffix marking a persisted **prefix** rule (`"python3 *"`); an entry
@@ -1135,7 +1255,8 @@ const PREFIX_RULE_SUFFIX: &str = " *";
 /// startup to seed the gate ([`starting_mode`](Self::starting_mode)) and, on
 /// every change, re-reads it and rewrites only what changed in this
 /// project's entry ([`record_commands`](Self::record_commands),
-/// [`record_powershell_script`](Self::record_powershell_script), or
+/// [`record_powershell_script`](Self::record_powershell_script),
+/// [`record_skill`](Self::record_skill), or
 /// [`record_mode`](Self::record_mode)).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermissionsFile {
@@ -1154,6 +1275,10 @@ pub struct ProjectPermissions {
     /// Allow-listed PowerShell scripts; a ` *` suffix, if present, is literal.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub allow_powershell_scripts: BTreeSet<String>,
+    /// MCP servers' skills loaded unasked while their files stay the ones
+    /// approved (`docs/extensions/mcp-skills.md`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub allow_mcp_skills: ApprovedSkills,
     /// The project's saved [`PermissionMode`] label; absent = the default,
     /// `auto` ([`saved_mode`](Self::saved_mode)). Only a mode moved off the
     /// default is written — `manual` included.
@@ -1269,6 +1394,15 @@ impl PermissionsFile {
             .or_default()
             .allow_powershell_scripts
             .insert(script.to_string());
+    }
+
+    /// Add an approved skill to `dir`, over an approval of any earlier
+    /// version of it. A skill with no version saves nothing.
+    pub fn record_skill(&mut self, dir: &str, skill: &SkillScope) {
+        if skill.version.is_some() {
+            let project = self.projects.entry(dir.to_string()).or_default();
+            approve_skill(&mut project.allow_mcp_skills, skill);
+        }
     }
 
     /// Record `mode` as `dir`'s saved mode, **keeping its allowlist** — a mode
@@ -1454,6 +1588,18 @@ impl PermissionGate {
         self.lock().rules.powershell_scripts.extend(scripts);
     }
 
+    /// Seed the approved skills of the current project.
+    pub fn seed_skills(&self, skills: ApprovedSkills) {
+        self.lock().rules.skills = skills;
+    }
+
+    /// Whether the user approved the skill `request` is for when its files
+    /// were others ([`PermissionRules::skill_changed`]).
+    #[must_use]
+    pub fn skill_changed(&self, request: &PermissionRequest) -> bool {
+        self.lock().rules.skill_changed(request)
+    }
+
     /// Post the user's decision for `id`, waking the thread waiting on it.
     pub fn resolve(&self, id: &str, decision: PermissionDecision) {
         self.lock().decisions.insert(id.to_string(), decision);
@@ -1601,7 +1747,165 @@ mod tests {
             agent: None,
             agent_id: None,
             why_asked: None,
+            skill: None,
         }
+    }
+
+    // --- a skill of an MCP server (docs/extensions/mcp-skills.md) ---
+
+    fn skill_at(server: &str, uri: &str, version: Option<&str>) -> PermissionRequest {
+        PermissionRequest {
+            skill: Some(SkillScope {
+                server: server.to_string(),
+                uri: uri.to_string(),
+                version: version.map(str::to_string),
+                changed: false,
+            }),
+            ..request(PermissionKind::Skill, "docs:pdf")
+        }
+    }
+
+    const PDF: &str = "skill://pdf/SKILL.md";
+
+    #[test]
+    fn a_skill_is_asked_about_in_every_mode_but_master() {
+        let mut rules = PermissionRules::default();
+        for kind in [skill_at("docs", PDF, Some("v1")), read_elsewhere()] {
+            for (mode, runs) in [
+                (PermissionMode::Manual, false),
+                (PermissionMode::Edit, false),
+                (PermissionMode::Auto, false),
+                (PermissionMode::Master, true),
+            ] {
+                rules.mode = mode;
+                assert_eq!(rules.allows(&kind), runs, "{:?} in {mode:?}", kind.kind);
+            }
+        }
+    }
+
+    /// A read of the server `wiki`'s, for a skill of another.
+    fn read_elsewhere() -> PermissionRequest {
+        request(PermissionKind::Resource, "wiki://runbook")
+    }
+
+    #[test]
+    fn a_skills_approval_is_for_the_files_it_was_given_for() {
+        let mut rules = PermissionRules::default();
+        let seen = skill_at("docs", PDF, Some("v1"));
+        assert!(
+            !rules.skill_changed(&seen),
+            "never allowed, so nothing changed"
+        );
+        rules.remember(&seen);
+        assert!(rules.allows(&seen));
+        assert!(!rules.skill_changed(&seen));
+
+        // Any other file in it, and the user is asked again, and told why.
+        let updated = skill_at("docs", PDF, Some("v2"));
+        assert!(!rules.allows(&updated));
+        assert!(rules.skill_changed(&updated));
+        // A skill is its server's as much as its URI's.
+        for other in [
+            skill_at("shop", PDF, Some("v1")),
+            skill_at("docs", "skill://billing/SKILL.md", Some("v1")),
+        ] {
+            assert!(!rules.allows(&other), "{other:?}");
+            assert!(!rules.skill_changed(&other), "{other:?}");
+        }
+        // The new version takes the old one's place.
+        rules.remember(&updated);
+        assert!(rules.allows(&updated) && !rules.allows(&seen));
+    }
+
+    /// There is nothing to keep an approval with: the next load may be of
+    /// anything.
+    #[test]
+    fn a_skill_whose_files_are_not_listed_is_asked_about_each_time() {
+        let dynamic = skill_at("docs", PDF, None);
+        assert_eq!(options(&dynamic, None), ["Yes", "No"]);
+        let mut rules = PermissionRules::default();
+        rules.remember(&dynamic);
+        assert!(!rules.allows(&dynamic));
+        assert_eq!(rules, PermissionRules::default());
+        // Nor may it ride on what was allowed when its files were listed.
+        rules.remember(&skill_at("docs", PDF, Some("v1")));
+        assert!(!rules.allows(&dynamic));
+        assert!(rules.skill_changed(&dynamic));
+    }
+
+    #[test]
+    fn a_prompt_offers_to_remember_only_what_it_can() {
+        use PermissionDecision::{Approve, ApproveAlways, Deny};
+        let skill = skill_at("docs", PDF, Some("v1"));
+        assert_eq!(
+            options(&skill, Some("~/repo")),
+            [
+                "Yes",
+                "Yes, and don't ask again until its files change",
+                "No"
+            ]
+        );
+        assert_eq!(decisions(&skill), [Approve, ApproveAlways, Deny(None)]);
+        // A read across servers is asked about call by call.
+        let mut rules = PermissionRules::default();
+        rules.remember(&read_elsewhere());
+        assert!(!rules.allows(&read_elsewhere()));
+        for once in [skill_at("docs", PDF, None), read_elsewhere()] {
+            assert_eq!(options(&once, None), ["Yes", "No"], "{once:?}");
+            assert_eq!(decisions(&once), [Approve, Deny(None)], "{once:?}");
+        }
+    }
+
+    #[test]
+    fn a_skills_prompt_and_its_refusal_name_it() {
+        let skill = skill_at("docs", PDF, Some("v1"));
+        assert_eq!(title(skill.kind), "Load skill");
+        assert_eq!(question(&skill), "Do you want to load docs:pdf?");
+        assert_eq!(denied_display(&skill, None), "User rejected skill docs:pdf");
+        assert_eq!(hints(&skill).len(), 2, "there is no command to explain");
+        let read = read_elsewhere();
+        assert_eq!(title(read.kind), "Read resource");
+        assert_eq!(question(&read), "Do you want to proceed?");
+        assert_eq!(
+            denied_display(&read, None),
+            "User rejected read of wiki://runbook"
+        );
+    }
+
+    #[test]
+    fn a_projects_approved_skills_are_saved_with_their_versions() {
+        let mut file = PermissionsFile::parse(
+            r#"{"projects":{"/w":{"allow_commands":["ls *"],"mode":"edit"}}}"#,
+        );
+        file.record_skill(
+            "/w",
+            skill_at("docs", PDF, Some("v1")).skill.as_ref().unwrap(),
+        );
+        file.record_skill(
+            "/w",
+            skill_at("docs", PDF, Some("v2")).skill.as_ref().unwrap(),
+        );
+        // One with no version is nothing to save.
+        file.record_skill(
+            "/other",
+            skill_at("docs", PDF, None).skill.as_ref().unwrap(),
+        );
+        let text = file.to_json();
+        let saved: serde_json::Value = serde_json::from_str(&text).expect("json");
+        assert_eq!(
+            saved["projects"],
+            serde_json::json!({"/w": {
+                "allow_commands": ["ls *"],
+                "allow_mcp_skills": {"docs": {(PDF): "v2"}},
+                "mode": "edit"
+            }})
+        );
+        let gate = PermissionGate::new();
+        let read = PermissionsFile::parse(&text);
+        gate.seed_skills(read.project("/w").expect("saved").allow_mcp_skills.clone());
+        assert!(gate.allows(&skill_at("docs", PDF, Some("v2"))));
+        assert!(!gate.allows(&skill_at("docs", PDF, Some("v1"))));
+        assert!(gate.skill_changed(&skill_at("docs", PDF, Some("v1"))));
     }
 
     // --- an unattended gate: the headless run (docs/cli/headless.md) ---

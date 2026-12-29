@@ -222,6 +222,7 @@ fn request(
         agent: None,
         agent_id: None,
         why_asked: None,
+        skill: None,
     }
 }
 

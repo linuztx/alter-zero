@@ -27,6 +27,11 @@ pub const WORKTREE_BUSY_NOTICE: &str = "/worktree is disabled while a task is in
 pub const WORKTREE_BACKGROUND_NOTICE: &str =
     "/worktree is disabled while background shells or agents are running";
 
+/// …and while an MCP server runs a task (`docs/extensions/mcp-tasks.md`): the
+/// switch builds the session anew, its servers with it, and the task's
+/// result would have nobody to come to.
+pub const WORKTREE_TASKS_NOTICE: &str = "/worktree is disabled while MCP tasks are running";
+
 /// How long the repository is read before the page says so, and before the
 /// next key is taken: git answers in milliseconds as a rule, outside a
 /// repository above all, so a page opened for the wait would only flash, and
@@ -310,26 +315,34 @@ const CONFIRM_ROWS: usize = 2;
 impl App {
     /// Why `/worktree` can't run now, as its toast — `None` when it can. The
     /// whole process changes directory, so nothing that resolves a path may
-    /// be running: no turn, no background shell, no subagent.
+    /// be running: no turn, no background shell, no subagent — nor a task an
+    /// MCP server runs for this conversation.
     #[must_use]
     pub fn worktree_refusal(&self) -> Option<&'static str> {
-        self.move_refusal(WORKTREE_BUSY_NOTICE, WORKTREE_BACKGROUND_NOTICE)
+        self.move_refusal(
+            WORKTREE_BUSY_NOTICE,
+            WORKTREE_BACKGROUND_NOTICE,
+            WORKTREE_TASKS_NOTICE,
+        )
     }
 
     /// What keeps the session in its directory, `/worktree`'s rule and
     /// `/cd`'s: `busy` under a turn, `background` under a background shell or
-    /// a subagent.
+    /// a subagent, `tasks` under an MCP server's task.
     pub(super) fn move_refusal(
         &self,
         busy: &'static str,
         background: &'static str,
+        tasks: &'static str,
     ) -> Option<&'static str> {
         if self.turn_active() {
             Some(busy)
-        } else if !self.background.is_empty()
+        } else if self.running_count(BgKind::Shell) > 0
             || self.agents.iter().any(|agent| !agent.status.is_final())
         {
             Some(background)
+        } else if self.running_count(BgKind::McpTask) > 0 {
+            Some(tasks)
         } else {
             None
         }

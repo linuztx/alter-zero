@@ -29,6 +29,7 @@ mod context_view;
 mod discord_view;
 mod donate_view;
 mod effort_view;
+mod elicit_view;
 mod export_view;
 mod file_cell;
 mod footer;
@@ -340,6 +341,7 @@ pub(super) fn assert_the_caret_walks_its_lines(
         at = n;
         let region = permission_height(app, width, height)
             .or_else(|| ask_height(app, width, height))
+            .or_else(|| elicit_height(app, width, height))
             .expect("a modal is open");
         let area = Rect::new(0, 0, width, region);
         let mut buf = buffer(area.width, area.height);
@@ -464,6 +466,7 @@ pub(super) fn file_picker(query: &str, matches: Vec<FileMatch>, selected: usize)
         matches,
         waiting: false,
         truncated: false,
+        ..FileSearch::default()
     });
     app
 }
@@ -845,11 +848,13 @@ pub(super) fn login_app_device() -> App {
 
 pub(super) fn bg_notice(code: Option<i32>, killed: bool) -> crate::app::BackgroundNotice {
     crate::app::BackgroundNotice {
+        kind: crate::app::BgKind::Shell,
         description: "Ping x.com 200 times".to_string(),
         id: "bash_1".to_string(),
         code,
         stopper: killed.then_some(crate::background::Stopper::User),
         output_tail: "tail".to_string(),
+        answers: None,
         note: None,
         origin: None,
         waiting: false,

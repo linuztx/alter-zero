@@ -8,6 +8,8 @@
 //! [`render_numbered_diff`]), so the
 //! prompt shows exactly what the resulting cell will.
 
+use std::borrow::Cow;
+
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::hooks::{HookPermissionVerdict, HookSink};
@@ -49,11 +51,13 @@ pub type ClassifyCommand<'a> =
 /// server's own one-line description of that tool
 /// ([`crate::llm::mcp::McpManager::tool_description`], `docs/extensions/mcp.md`), and a
 /// `bash_session` call's session id → the command that session runs
-/// (`docs/tools/interactive-shell.md` — which its allowlist rule then covers). The
-/// two key spaces never meet: a wire name starts `mcp__`, a session id is
-/// letters and digits. `None` for an MCP tool leaves the row out; for a
-/// session it means nothing answers to that id, so there is nothing to type
-/// into and nothing to approve.
+/// (`docs/tools/interactive-shell.md` — which its allowlist rule then covers). An
+/// agent's id and a server's task's are named as their cells name them, for
+/// a hook that asks about the call ([`PermissionKind::Tool`]). The key spaces
+/// never meet: a wire name starts `mcp__`, a session id `b`, an agent's `a`, a
+/// task's `m`. `None` for an MCP tool leaves the row out; for a session it
+/// means nothing answers to that id, so there is nothing to type into and
+/// nothing to approve.
 pub type DescribeTool<'a> = dyn Fn(&str) -> Option<String> + 'a;
 
 /// What the user is being asked to approve for `call`, or `None` when the tool
@@ -93,6 +97,7 @@ pub fn permission_request(
                 agent,
                 agent_id: None,
                 why_asked: None,
+                skill: None,
             })
         }
         "edit" => {
@@ -110,6 +115,7 @@ pub fn permission_request(
                 agent,
                 agent_id: None,
                 why_asked: None,
+                skill: None,
             })
         }
         "bash" | tools::POWERSHELL_TOOL => {
@@ -130,6 +136,7 @@ pub fn permission_request(
                 agent,
                 agent_id: None,
                 why_asked: None,
+                skill: None,
             })
         }
         // Typing into a running session asks like a command does
@@ -169,8 +176,31 @@ pub fn permission_request(
             agent,
             agent_id: None,
             why_asked: None,
+            skill: None,
         }),
         _ => None,
+    }
+}
+
+/// What a `PreToolUse` hook that wants a human to decide asks about a `call`
+/// nothing else asks about: a tool's that never needs an approval, or one
+/// that can't do anything as it is. The call reads as its cell does.
+fn hook_request(
+    call: &ToolCallRequest,
+    agent: Option<&str>,
+    describe: Option<&DescribeTool<'_>>,
+) -> PermissionRequest {
+    let named = |id: &str| describe.and_then(|describe| describe(id));
+    PermissionRequest {
+        id: String::new(),
+        kind: PermissionKind::Tool,
+        target: tools::display_name(&call.name),
+        body: tools::summarize_call_naming(&call.name, &call.arguments, &named),
+        detail: Some(ASKED_BY_HOOK.to_string()),
+        agent: agent.map(str::to_string),
+        agent_id: None,
+        why_asked: None,
+        skill: None,
     }
 }
 
@@ -189,6 +219,10 @@ fn session_request(
         return None;
     }
     let id = id.trim().to_string();
+    // An agent and a task have a name too, and nothing can be typed there.
+    if describe.is_some() && !id.starts_with('b') {
+        return None;
+    }
     let command = match describe {
         Some(describe) => Some(describe(&id)?),
         None => None,
@@ -202,8 +236,12 @@ fn session_request(
         agent,
         agent_id: None,
         why_asked: None,
+        skill: None,
     })
 }
+
+/// Who asks about a call of a tool that never needs an approval.
+const ASKED_BY_HOOK: &str = "Asked for by a PreToolUse hook";
 
 /// [`crate::llm::agent::run_agent`]'s `approve` seam: consult the session
 /// rules, and when they don't already cover the call, raise the prompt and
@@ -243,197 +281,257 @@ pub fn approve_call(
     // allowlist and the classifier then read is redacted back to the
     // placeholders — a file the call touches may already hold a value
     // (docs/slash-commands/secrets.md).
-    let expanded = match secrets.map(|secrets| super::secret_exec::expand_call(secrets, call)) {
-        // A placeholder naming nothing stored: nothing of the call may run,
-        // so there is nothing to ask — and a refusal decided here cannot be
-        // overtaken by a secret saved between the answer and the run.
-        Some(Err(refusal)) => {
-            return Approval::Reject {
-                display: refusal.clone(),
-                result: refusal,
-                // The call itself is malformed for this session.
-                kind: crate::stream::ToolErrorKind::ToolError,
-            };
-        }
-        Some(Ok(expanded)) => expanded,
-        None => None,
+    let made = match as_it_runs(secrets, call) {
+        Ok(made) => made,
+        Err(refused) => return refused,
     };
-    let Some(mut request) = permission_request(expanded.as_ref().unwrap_or(call), agent, describe)
-    else {
+    let asked = permission_request(&made, agent, describe);
+    let by_hook = || force_ask.then(|| hook_request(call, agent, describe));
+    let Some(mut request) = asked.or_else(by_hook) else {
         return Approval::Allow;
     };
     if let Some(secrets) = secrets {
         super::secret_exec::redact_request(secrets, &mut request);
     }
-    // A `PreToolUse` hook's `permissionDecision: "ask"` means *put this to the
-    // user* — so the standing allowlist is skipped for this call, which is the
-    // whole point of a hook saying it (`docs/extensions/hooks.md`).
-    if !force_ask && gate.allows(&request) {
-        return Approval::Allow;
+    let approver = Approver {
+        gate,
+        classify,
+        hooks,
+        force_ask,
+        tx,
+        cancel,
+    };
+    approver.decide(call, request)
+}
+
+/// `call` as it will run, its placeholders expanded
+/// ([`expand_call`](super::secret_exec::expand_call)): what the request about
+/// it is built from.
+///
+/// # Errors
+/// The refusal of one that names a secret nobody stored. Nothing of it may
+/// run, so there is nothing to ask — and a refusal decided here cannot be
+/// overtaken by a secret saved between the answer and the run.
+pub(super) fn as_it_runs<'c>(
+    secrets: Option<&crate::secrets::SecretRegistry>,
+    call: &'c ToolCallRequest,
+) -> Result<Cow<'c, ToolCallRequest>, Approval> {
+    let expanded = secrets.map(|secrets| super::secret_exec::expand_call(secrets, call));
+    match expanded.transpose() {
+        Ok(expanded) => Ok(expanded.flatten().map_or(Cow::Borrowed(call), Cow::Owned)),
+        Err(refusal) => Err(Approval::Reject {
+            display: refusal.clone(),
+            result: refusal,
+            // The call itself is malformed for this session.
+            kind: crate::stream::ToolErrorKind::ToolError,
+        }),
     }
-    // A command that provably only reads runs without auto mode's classifier
-    // — Claude Code's read-only fast path (docs/tools/permissions.md): no round
-    // trip, no tokens, and no note, the `read` tool's own posture. It sits
-    // with the standing rules, which answer the same "may this run unasked?"
-    // without a model; a forced ask still asks, and the asking modes keep
-    // asking — only auto's machine reviewer is skipped.
-    if !force_ask
-        && gate.mode() == PermissionMode::Auto
-        && request.kind == PermissionKind::Bash
-        && reads_only(&request.target, std::env::current_dir().ok().as_deref())
-    {
-        return Approval::Allow;
-    }
-    // The session scratchpad (docs/tools/scratchpad.md) sits with the standing rules
-    // rather than beside the classifier: a `write`/`edit` under the session's
-    // own temp directory changes nothing of the user's, and the system prompt
-    // sends every temporary file there — so it resolves here, before the
-    // prompt, wearing the note that says no human approved it. A forced ask
-    // still asks, exactly as it overrides the allowlist above.
-    if !force_ask && gate.scratchpad_covers(&request) {
-        return Approval::AllowNoted {
-            note: SCRATCHPAD_ALLOWED_NOTE.to_string(),
-        };
-    }
-    // `PermissionRequest` (docs/extensions/hooks.md) sits exactly where the auto-mode
-    // classifier does — after the standing rules, before the user — because it
-    // answers the same question: *may this run without asking?* A hook that
-    // abstains falls through to the classifier and then the prompt, unchanged.
-    match hooks.permission_request(call, cancel) {
-        Some(HookPermissionVerdict::Allow { note }) => return Approval::AllowNoted { note },
-        Some(HookPermissionVerdict::Deny { display, result }) => {
-            return Approval::Reject {
-                display,
-                result,
-                kind: crate::stream::ToolErrorKind::HookBlocked,
+}
+
+/// Who settles what a call may do, in the order they are asked: the standing
+/// rules, a hook, auto mode's classifier, the user. [`approve_call`] builds a
+/// call's request from its arguments; one that takes more than those to
+/// build, such as a load of an MCP server's skill
+/// (`docs/extensions/mcp-skills.md`), comes to [`decide`](Self::decide) ready
+/// made.
+pub struct Approver<'a> {
+    pub gate: &'a PermissionGate,
+    pub classify: Option<&'a ClassifyCommand<'a>>,
+    pub hooks: &'a dyn HookSink,
+    /// A `PreToolUse` hook wants the user to be asked.
+    pub force_ask: bool,
+    pub tx: &'a UnboundedSender<StreamEvent>,
+    pub cancel: &'a CancelToken,
+}
+
+impl Approver<'_> {
+    /// Settle `request`, what `call` would do, blocking this thread while the
+    /// user is asked ([`approve_call`]).
+    #[must_use]
+    pub fn decide(&self, call: &ToolCallRequest, mut request: PermissionRequest) -> Approval {
+        let Self {
+            gate,
+            classify,
+            hooks,
+            force_ask,
+            tx,
+            cancel,
+        } = *self;
+        // The prompt says why a skill the user allowed is asked about again.
+        let changed = gate.skill_changed(&request);
+        if let Some(skill) = &mut request.skill {
+            skill.changed = changed;
+        }
+        // A `PreToolUse` hook's `permissionDecision: "ask"` means *put this to the
+        // user* — so the standing allowlist is skipped for this call, which is the
+        // whole point of a hook saying it (`docs/extensions/hooks.md`).
+        if !force_ask && gate.allows(&request) {
+            return Approval::Allow;
+        }
+        // A command that provably only reads runs without auto mode's classifier
+        // — Claude Code's read-only fast path (docs/tools/permissions.md): no round
+        // trip, no tokens, and no note, the `read` tool's own posture. It sits
+        // with the standing rules, which answer the same "may this run unasked?"
+        // without a model; a forced ask still asks, and the asking modes keep
+        // asking — only auto's machine reviewer is skipped.
+        if !force_ask
+            && gate.mode() == PermissionMode::Auto
+            && request.kind == PermissionKind::Bash
+            && reads_only(&request.target, std::env::current_dir().ok().as_deref())
+        {
+            return Approval::Allow;
+        }
+        // The session scratchpad (docs/tools/scratchpad.md) sits with the standing rules
+        // rather than beside the classifier: a `write`/`edit` under the session's
+        // own temp directory changes nothing of the user's, and the system prompt
+        // sends every temporary file there — so it resolves here, before the
+        // prompt, wearing the note that says no human approved it. A forced ask
+        // still asks, exactly as it overrides the allowlist above.
+        if !force_ask && gate.scratchpad_covers(&request) {
+            return Approval::AllowNoted {
+                note: SCRATCHPAD_ALLOWED_NOTE.to_string(),
             };
         }
-        None => {}
-    }
-    // …and the classifier: `ask` means *a human decides* (Claude Code's ask
-    // overrides even bypassPermissions), so auto mode's machine reviewer is
-    // skipped along with the allowlist and the call goes to the prompt. The
-    // PermissionRequest hook above still answers first — a user-configured
-    // decider outranks the forced ask, exactly as it does in the reference's
-    // permission dialog.
-    let mut why_asked = None;
-    if !force_ask
-        && gate.mode() == PermissionMode::Auto
-        && matches!(
-            request.kind,
-            PermissionKind::Bash
-                | PermissionKind::PowerShell
-                | PermissionKind::Mcp
-                | PermissionKind::Session
-        )
-        && let Some(classify) = classify
-    {
-        match classify(&request) {
-            Ok(ClassifierVerdict { allow: true, .. }) => {
-                return Approval::AllowNoted {
-                    note: CLASSIFIER_ALLOWED_NOTE.to_string(),
-                };
-            }
-            Ok(ClassifierVerdict { reason, .. }) => return blocked(&reason),
-            // An Esc mid-classification resolves like a reaped gate wait —
-            // never a prompt raised into a turn that is being torn down.
-            Err(_) if cancel.is_cancelled() => {
+        // `PermissionRequest` (docs/extensions/hooks.md) sits exactly where the auto-mode
+        // classifier does — after the standing rules, before the user — because it
+        // answers the same question: *may this run without asking?* A hook that
+        // abstains falls through to the classifier and then the prompt, unchanged.
+        match hooks.permission_request(call, cancel) {
+            Some(HookPermissionVerdict::Allow { note }) => return Approval::AllowNoted { note },
+            Some(HookPermissionVerdict::Deny { display, result }) => {
                 return Approval::Reject {
-                    display: CANCELLED_DISPLAY.to_string(),
-                    result: denial_result(None),
-                    kind: crate::stream::ToolErrorKind::Interrupted,
+                    display,
+                    result,
+                    kind: crate::stream::ToolErrorKind::HookBlocked,
                 };
             }
-            // A block it would leave to the user is still a block where there
-            // is nobody to leave it to.
-            Err(WhyAsked::CheckBlocked(reason)) if gate.is_unattended() => {
-                return blocked(&reason);
-            }
-            // The classifier failed (a request its retries could not get
-            // through, a reply that was no verdict twice), or keeps blocking:
-            // fall back to asking the user — the safe posture, and the one
-            // that still works offline. Why is kept: the prompt shows it,
-            // and with nobody to ask, the refusal below says the check
-            // failed rather than ruled, and what it said.
-            Err(why) => why_asked = Some(why),
+            None => {}
         }
-    }
-    // What the check said rides the request from here on: the refusal
-    // below and the prompt after it both say it (docs/tools/permissions.md).
-    request.why_asked = why_asked;
-    // Nobody to ask — a headless run (docs/cli/headless.md): everything that
-    // could decide without a human has had its say above, so the call is
-    // refused here, before a prompt exists — no request, no wait, and no
-    // `Notification`, since nobody is shown anything. The gate keeps the
-    // refusal for the run's report.
-    if gate.refuses_unattended(|| crate::permission::UnattendedRefusal {
-        request: request.clone(),
-        tool_name: call.name.clone(),
-        tool_use_id: call.id.clone(),
-        tool_input: call.arguments.clone(),
-    }) {
-        let (display, result) = match &request.why_asked {
-            None | Some(WhyAsked::CheckBlocked(_)) => {
-                (UNATTENDED_DISPLAY.to_string(), UNATTENDED_RESULT)
+        // …and the classifier: `ask` means *a human decides* (Claude Code's ask
+        // overrides even bypassPermissions), so auto mode's machine reviewer is
+        // skipped along with the allowlist and the call goes to the prompt. The
+        // PermissionRequest hook above still answers first — a user-configured
+        // decider outranks the forced ask, exactly as it does in the reference's
+        // permission dialog.
+        let mut why_asked = None;
+        if !force_ask
+            && gate.mode() == PermissionMode::Auto
+            && matches!(
+                request.kind,
+                PermissionKind::Bash
+                    | PermissionKind::PowerShell
+                    | PermissionKind::Mcp
+                    | PermissionKind::Session
+            )
+            && let Some(classify) = classify
+        {
+            match classify(&request) {
+                Ok(ClassifierVerdict { allow: true, .. }) => {
+                    return Approval::AllowNoted {
+                        note: CLASSIFIER_ALLOWED_NOTE.to_string(),
+                    };
+                }
+                Ok(ClassifierVerdict { reason, .. }) => return blocked(&reason),
+                // An Esc mid-classification resolves like a reaped gate wait —
+                // never a prompt raised into a turn that is being torn down.
+                Err(_) if cancel.is_cancelled() => {
+                    return Approval::Reject {
+                        display: CANCELLED_DISPLAY.to_string(),
+                        result: denial_result(None),
+                        kind: crate::stream::ToolErrorKind::Interrupted,
+                    };
+                }
+                // A block it would leave to the user is still a block where there
+                // is nobody to leave it to.
+                Err(WhyAsked::CheckBlocked(reason)) if gate.is_unattended() => {
+                    return blocked(&reason);
+                }
+                // The classifier failed (a request its retries could not get
+                // through, a reply that was no verdict twice), or keeps blocking:
+                // fall back to asking the user — the safe posture, and the one
+                // that still works offline. Why is kept: the prompt shows it,
+                // and with nobody to ask, the refusal below says the check
+                // failed rather than ruled, and what it said.
+                Err(why) => why_asked = Some(why),
             }
-            // A failed check is no verdict: the call may be retried once…
-            Some(WhyAsked::CheckFailed(error)) if gate.first_check_failure(&request) => (
-                check_failed_display(CHECK_FAILED_DISPLAY, error),
-                CHECK_FAILED_RESULT,
-            ),
-            // …and after that the model is told to stop.
-            Some(WhyAsked::CheckFailed(error)) => (
-                check_failed_display(CHECK_FAILED_AGAIN_DISPLAY, error),
-                CHECK_FAILED_AGAIN_RESULT,
-            ),
-        };
-        return Approval::Reject {
-            display,
-            result: result.to_string(),
-            kind: crate::stream::ToolErrorKind::ApprovalRequired,
-        };
-    }
-    request.id = gate.next_id();
-    // `Notification(permission_prompt)` waits for the screen (`docs/extensions/hooks.md`):
-    // the moment a human is actually being asked — which `PermissionRequest`,
-    // consulted before the classifier, cannot say — is when the loop opens
-    // the prompt, not now: a request can queue behind another and be settled
-    // there unseen. Registered before the request is sent, so the loop cannot
-    // open it first.
-    if let Some(notify) = hooks.permission_prompt(call, cancel) {
-        gate.on_shown(&request.id, notify);
-    }
-    let _ = tx.send(StreamEvent::Permission(request.clone()));
-    let decision = gate.wait(&request.id, cancel);
-    // Whatever the prompt never showed for is dropped with it.
-    gate.forget_shown(&request.id);
-    match decision {
-        Some(PermissionDecision::Approve) => Approval::Allow,
-        Some(PermissionDecision::ApproveAlways) => {
-            gate.remember(&request);
-            Approval::Allow
         }
-        // Tab's amended rejection: the typed instructions ride BOTH texts —
-        // the cell's second line (the transcript's only record of them) and
-        // the model's tool result (docs/tools/permissions.md).
-        Some(PermissionDecision::Deny(feedback)) => Approval::Reject {
-            display: denied_display(&request, feedback.as_deref()),
-            result: denial_result(feedback.as_deref()),
-            kind: crate::stream::ToolErrorKind::Rejected,
-        },
-        Some(PermissionDecision::Explain) => Approval::Reject {
-            display: explain_display(),
-            result: explain_result(&request),
-            kind: crate::stream::ToolErrorKind::Rejected,
-        },
-        // The cancel that reaps a waiting thread (Esc, `/clear`, quit)
-        // resolves the same way: nothing runs. The turn is being torn down, so
-        // these texts only ever reach an abandoned channel.
-        None => Approval::Reject {
-            display: CANCELLED_DISPLAY.to_string(),
-            result: denial_result(None),
-            kind: crate::stream::ToolErrorKind::Interrupted,
-        },
+        // What the check said rides the request from here on: the refusal
+        // below and the prompt after it both say it (docs/tools/permissions.md).
+        request.why_asked = why_asked;
+        // Nobody to ask — a headless run (docs/cli/headless.md): everything that
+        // could decide without a human has had its say above, so the call is
+        // refused here, before a prompt exists — no request, no wait, and no
+        // `Notification`, since nobody is shown anything. The gate keeps the
+        // refusal for the run's report.
+        if gate.refuses_unattended(|| crate::permission::UnattendedRefusal {
+            request: request.clone(),
+            tool_name: call.name.clone(),
+            tool_use_id: call.id.clone(),
+            tool_input: call.arguments.clone(),
+        }) {
+            let (display, result) = match &request.why_asked {
+                None | Some(WhyAsked::CheckBlocked(_)) => {
+                    (UNATTENDED_DISPLAY.to_string(), UNATTENDED_RESULT)
+                }
+                // A failed check is no verdict: the call may be retried once…
+                Some(WhyAsked::CheckFailed(error)) if gate.first_check_failure(&request) => (
+                    check_failed_display(CHECK_FAILED_DISPLAY, error),
+                    CHECK_FAILED_RESULT,
+                ),
+                // …and after that the model is told to stop.
+                Some(WhyAsked::CheckFailed(error)) => (
+                    check_failed_display(CHECK_FAILED_AGAIN_DISPLAY, error),
+                    CHECK_FAILED_AGAIN_RESULT,
+                ),
+            };
+            return Approval::Reject {
+                display,
+                result: result.to_string(),
+                kind: crate::stream::ToolErrorKind::ApprovalRequired,
+            };
+        }
+        request.id = gate.next_id();
+        // `Notification(permission_prompt)` waits for the screen (`docs/extensions/hooks.md`):
+        // the moment a human is actually being asked — which `PermissionRequest`,
+        // consulted before the classifier, cannot say — is when the loop opens
+        // the prompt, not now: a request can queue behind another and be settled
+        // there unseen. Registered before the request is sent, so the loop cannot
+        // open it first.
+        if let Some(notify) = hooks.permission_prompt(call, cancel) {
+            gate.on_shown(&request.id, notify);
+        }
+        let _ = tx.send(StreamEvent::Permission(request.clone()));
+        let decision = gate.wait(&request.id, cancel);
+        // Whatever the prompt never showed for is dropped with it.
+        gate.forget_shown(&request.id);
+        match decision {
+            Some(PermissionDecision::Approve) => Approval::Allow,
+            Some(PermissionDecision::ApproveAlways) => {
+                gate.remember(&request);
+                Approval::Allow
+            }
+            // Tab's amended rejection: the typed instructions ride BOTH texts —
+            // the cell's second line (the transcript's only record of them) and
+            // the model's tool result (docs/tools/permissions.md).
+            Some(PermissionDecision::Deny(feedback)) => Approval::Reject {
+                display: denied_display(&request, feedback.as_deref()),
+                result: denial_result(feedback.as_deref()),
+                kind: crate::stream::ToolErrorKind::Rejected,
+            },
+            Some(PermissionDecision::Explain) => Approval::Reject {
+                display: explain_display(),
+                result: explain_result(&request),
+                kind: crate::stream::ToolErrorKind::Rejected,
+            },
+            // The cancel that reaps a waiting thread (Esc, `/clear`, quit)
+            // resolves the same way: nothing runs. The turn is being torn down, so
+            // these texts only ever reach an abandoned channel.
+            None => Approval::Reject {
+                display: CANCELLED_DISPLAY.to_string(),
+                result: denial_result(None),
+                kind: crate::stream::ToolErrorKind::Interrupted,
+            },
+        }
     }
 }
 
@@ -489,6 +587,14 @@ mod tests {
     fn a_read_never_asks() {
         assert!(permission_request(&call("read", r#"{"path":"a.txt"}"#), None, None).is_none());
         assert!(permission_request(&call("nonsense", "{}"), None, None).is_none());
+        // Nor does one from a server the user set up themselves
+        // (docs/extensions/mcp-resources.md).
+        for (name, arguments) in [
+            ("listmcpresources", "{}"),
+            ("readmcpresource", r#"{"server":"docs","uri":"a://b"}"#),
+        ] {
+            assert!(permission_request(&call(name, arguments), None, None).is_none());
+        }
     }
 
     #[test]
@@ -1310,6 +1416,116 @@ mod tests {
         assert_eq!(refusals[0].tool_name, "bash");
         assert_eq!(refusals[0].tool_use_id, "c");
         assert_eq!(refusals[0].tool_input, r#"{"command":"rm -rf build"}"#);
+    }
+
+    /// The prompt names the call as its cell does, with what the ids in it
+    /// stand for, says who asks, and leaves nothing to remember.
+    #[test]
+    fn what_a_hook_asks_about_is_named_as_its_cell_names_it() {
+        let named = |id: &str| (id == "m1").then(|| "docs - render".to_string());
+        for (name, arguments, target, body) in [
+            (
+                crate::llm::mcp::TASK_KILL_TOOL,
+                r#"{"task_id":"m1"}"#,
+                "McpTaskKill",
+                "docs - render",
+            ),
+            (
+                crate::llm::mcp::TASK_KILL_TOOL,
+                r#"{"task_id":"m2"}"#,
+                "McpTaskKill",
+                "m2",
+            ),
+            (
+                "read",
+                r#"{"file_path":"/tmp/<secret:PIN>"}"#,
+                "Read",
+                "/tmp/<secret:PIN>",
+            ),
+        ] {
+            let mut store = crate::secrets::SecretStore::new();
+            let draft = crate::secrets::SecretDraft {
+                original: None,
+                name: "PIN".to_string(),
+                value: Some(crate::secrets::SecretValue::new("hunter22")),
+                context: String::new(),
+            };
+            store.apply(&draft).expect("it can be kept");
+            let gate = unattended(crate::permission::PermissionMode::Manual);
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            let approval = approve_call(
+                Some(&gate),
+                None,
+                Some(&named),
+                &NoHooks,
+                true,
+                &tx,
+                &CancelToken::new(),
+                Some("explore"),
+                &call(name, arguments),
+                Some(&crate::secrets::SecretRegistry::new(store)),
+            );
+            assert_eq!(approval, refused());
+            let request = gate.take_unattended_refusals().remove(0).request;
+            assert_eq!(request.kind, PermissionKind::Tool);
+            assert_eq!(
+                (request.target.as_str(), request.body.as_str()),
+                (target, body)
+            );
+            assert_eq!(request.detail.as_deref(), Some(ASKED_BY_HOOK));
+            assert_eq!(request.agent.as_deref(), Some("explore"));
+            assert_eq!(crate::permission::options(&request, None), ["Yes", "No"]);
+        }
+    }
+
+    /// A task is described by its id as a session is, and nothing can be
+    /// typed into it.
+    #[test]
+    fn typing_into_what_is_no_session_asks_nothing() {
+        let named = |_: &str| Some("docs - render".to_string());
+        let typed = |id: &str| {
+            let arguments = serde_json::json!({"session_id": id, "input": "y\n"});
+            let call = call(tools::BASH_SEND_TOOL, &arguments.to_string());
+            permission_request(&call, None, Some(&named)).map(|request| request.kind)
+        };
+        assert_eq!(typed("m1"), None);
+        assert_eq!(typed("b1"), Some(PermissionKind::Session));
+    }
+
+    /// A `PreToolUse` hook that wants a human to decide is heard on every
+    /// call, those of the tools no mode asks about too
+    /// (docs/extensions/hooks.md).
+    #[test]
+    fn a_forced_ask_is_heard_for_a_tool_that_never_asks() {
+        use crate::permission::PermissionMode;
+        for (name, arguments) in [
+            (crate::llm::mcp::TASK_KILL_TOOL, r#"{"task_id":"m1"}"#),
+            (crate::llm::mcp::TASK_OUTPUT_TOOL, r#"{"task_id":"m1"}"#),
+            (crate::llm::mcp::LIST_RESOURCES_TOOL, "{}"),
+            (
+                crate::llm::mcp::READ_RESOURCE_TOOL,
+                r#"{"server":"docs","uri":"lib://a"}"#,
+            ),
+            ("read", r#"{"file_path":"/etc/hosts"}"#),
+            (tools::BASH_KILL_TOOL, r#"{"session_id":"b1"}"#),
+            // Nothing to show a diff of, and still the hook's to stop.
+            (
+                "edit",
+                r#"{"file_path":"/no/such/file","old_string":"a","new_string":"b"}"#,
+            ),
+        ] {
+            let call = call(name, arguments);
+            for mode in [PermissionMode::Manual, PermissionMode::Master] {
+                let gate = unattended(mode);
+                let unasked = decide(&gate, None, false, &call);
+                assert_eq!(unasked, (Approval::Allow, false), "{name}");
+                let asked = decide(&gate, None, true, &call);
+                assert_eq!(asked, (refused(), false), "{name}");
+                let refusals = gate.take_unattended_refusals();
+                assert_eq!(refusals.len(), 1, "{name}");
+                assert_eq!(refusals[0].tool_name, name);
+            }
+        }
     }
 
     #[test]
@@ -2372,6 +2588,126 @@ mod tests {
         assert_eq!(bare.detail, None);
         // A non-MCP unknown tool still never asks.
         assert!(permission_request(&call("mystery", "{}"), None, None).is_none());
+    }
+
+    // ===== a server's skill (docs/extensions/mcp-skills.md) =====
+
+    /// A load of the skill `docs:pdf`, whose files are `version`.
+    fn skill_load(version: &str) -> PermissionRequest {
+        PermissionRequest {
+            id: String::new(),
+            kind: PermissionKind::Skill,
+            target: "docs:pdf".to_string(),
+            body: "From the MCP server docs".to_string(),
+            detail: None,
+            agent: None,
+            agent_id: None,
+            why_asked: None,
+            skill: Some(crate::permission::SkillScope {
+                server: "docs".to_string(),
+                uri: "skill://pdf/SKILL.md".to_string(),
+                version: Some(version.to_string()),
+                changed: false,
+            }),
+        }
+    }
+
+    /// Put a request some other part of the app built to `gate`, answering
+    /// the prompt with `answer` if one is raised: how it was settled, and the
+    /// request that prompt showed.
+    fn decide_built(
+        gate: &PermissionGate,
+        classify: Option<&ClassifyCommand<'_>>,
+        request: PermissionRequest,
+        answer: PermissionDecision,
+    ) -> (Approval, Option<PermissionRequest>) {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let cancel = CancelToken::new();
+        let approver = Approver {
+            gate,
+            classify,
+            hooks: &NoHooks,
+            force_ask: false,
+            tx: &tx,
+            cancel: &cancel,
+        };
+        // Posted ahead: a decision waits on the board for its request.
+        let id = gate.next_id();
+        let next = format!("perm_{}", id["perm_".len()..].parse::<u64>().unwrap() + 1);
+        gate.resolve(&next, answer);
+        let load = call("skill", r#"{"name":"docs:pdf"}"#);
+        let approval = approver.decide(&load, request);
+        gate.clear();
+        let shown = match rx.try_recv() {
+            Ok(StreamEvent::Permission(request)) => Some(request),
+            _ => None,
+        };
+        (approval, shown)
+    }
+
+    /// The user is who says yes to somebody else's instructions: auto mode's
+    /// classifier, which rules on commands, is not asked for them.
+    #[test]
+    fn a_servers_skill_is_put_to_the_user_in_auto_mode_too() {
+        use crate::permission::PermissionMode;
+        let judge = |_: &PermissionRequest| -> Result<ClassifierVerdict, WhyAsked> {
+            panic!("the classifier has no say in this")
+        };
+        for mode in [
+            PermissionMode::Manual,
+            PermissionMode::Edit,
+            PermissionMode::Auto,
+        ] {
+            let gate = gate_in(mode);
+            let yes = PermissionDecision::Approve;
+            let (approval, shown) = decide_built(&gate, Some(&judge), skill_load("v1"), yes);
+            assert_eq!(approval, Approval::Allow, "{mode:?}");
+            let shown = shown.expect("a prompt");
+            assert_eq!(shown.target, "docs:pdf");
+            assert!(!shown.id.is_empty(), "answered by its id");
+        }
+        let gate = gate_in(PermissionMode::Master);
+        let no = PermissionDecision::Deny(None);
+        let (approval, shown) = decide_built(&gate, Some(&judge), skill_load("v1"), no);
+        assert_eq!((approval, shown), (Approval::Allow, None));
+    }
+
+    #[test]
+    fn a_kept_yes_holds_until_the_skills_files_change() {
+        let gate = gate_in(crate::permission::PermissionMode::Auto);
+        let always = PermissionDecision::ApproveAlways;
+        let (approval, shown) = decide_built(&gate, None, skill_load("v1"), always);
+        assert_eq!(approval, Approval::Allow);
+        assert!(!shown.expect("a prompt").skill.unwrap().changed);
+        let no = PermissionDecision::Deny(None);
+        let (approval, shown) = decide_built(&gate, None, skill_load("v1"), no.clone());
+        assert_eq!((approval, shown), (Approval::Allow, None), "asked once");
+
+        let (approval, shown) = decide_built(&gate, None, skill_load("v2"), no);
+        assert!(shown.expect("asked again").skill.unwrap().changed);
+        assert_eq!(
+            approval,
+            Approval::Reject {
+                display: "User rejected skill docs:pdf".to_string(),
+                result: denial_result(None),
+                kind: crate::stream::ToolErrorKind::Rejected,
+            }
+        );
+    }
+
+    #[test]
+    fn a_servers_skill_is_refused_where_nobody_can_say_yes() {
+        let gate = unattended(crate::permission::PermissionMode::Auto);
+        let yes = PermissionDecision::Approve;
+        let (approval, shown) = decide_built(&gate, None, skill_load("v1"), yes.clone());
+        assert_eq!((approval, shown), (refused(), None));
+        let refusals = gate.take_unattended_refusals();
+        assert_eq!(refusals[0].request.kind, PermissionKind::Skill);
+        assert_eq!(refusals[0].tool_name, "skill");
+        // One said yes to in a session with a screen is still good here.
+        gate.remember(&skill_load("v1"));
+        let (approval, _) = decide_built(&gate, None, skill_load("v1"), yes);
+        assert_eq!(approval, Approval::Allow);
     }
 
     // ===== secrets (docs/slash-commands/secrets.md) =====

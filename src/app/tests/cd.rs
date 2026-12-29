@@ -184,6 +184,19 @@ fn it_waits_for_background_shells() {
 }
 
 #[test]
+fn it_waits_for_a_servers_tasks() {
+    // A move starts the MCP servers anew, and a task's result would have
+    // nobody to come to (docs/extensions/mcp-tasks.md).
+    let mut app = App::new();
+    app.mcp_task_started("m1", "docs - render", None);
+    assert_eq!(
+        enter(&mut app, "/cd src"),
+        Action::Toast(CD_TASKS_NOTICE.into())
+    );
+    assert_eq!(app.input.text(), "/cd src", "kept for when it is over");
+}
+
+#[test]
 fn it_waits_for_background_agents() {
     let mut app = busy();
     app.start_agent_group(true, &agent_specs(true));

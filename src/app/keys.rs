@@ -19,11 +19,16 @@ impl App {
             return self.on_key_diff_review(key);
         }
         // A pending `AskUserQuestion` modal owns every key, ahead of even the
-        // permission prompt (the two queue behind each other, so at most one
-        // is ever open) — the main turn's thread is blocked on the answers.
-        // See `docs/tools/ask.md`.
+        // permission prompt (the modals queue behind each other, so at most
+        // one is ever open) — the main turn's thread is blocked on the
+        // answers. See `docs/tools/ask.md`.
         if self.view == View::Conversation && self.ask.is_some() {
             return self.on_key_ask(key);
+        }
+        // So does what an MCP server asks: the call that made it ask waits.
+        // See `docs/extensions/mcp-elicitation.md`.
+        if self.view == View::Conversation && self.elicit.is_some() {
+            return self.on_key_elicit(key);
         }
         // A pending tool-permission request is **modal**: it owns every key,
         // ahead of even the Ctrl+R search and the inline pickers, because a
@@ -384,9 +389,7 @@ impl App {
             // a match is selected (codex's accept) — replacing the `@token` with
             // the path. With no matches they fall through to the normal Tab/Enter
             // (queue / submit), so an unmatched `@query` is still sendable text.
-            KeyCode::Tab if file_open && self.highlighted_file().is_some() => {
-                self.accept_file_selection()
-            }
+            KeyCode::Tab if file_open && self.picks_a_file() => self.accept_file_selection(),
             // Tab/Enter likewise accept the highlighted skill (codex inserts
             // on both) — with no match they fall through, so an unmatched
             // `$query` is still sendable text.
@@ -435,9 +438,7 @@ impl App {
             {
                 self.run_selected_command(key.code)
             }
-            KeyCode::Enter if file_open && self.highlighted_file().is_some() => {
-                self.accept_file_selection()
-            }
+            KeyCode::Enter if file_open && self.picks_a_file() => self.accept_file_selection(),
             KeyCode::Enter if skill_open && self.highlighted_skill_match().is_some() => {
                 self.accept_skill_selection()
             }

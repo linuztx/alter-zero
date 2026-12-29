@@ -978,6 +978,7 @@ fn the_quit_hint_tells_the_truth_about_esc() {
         agent: Some("explorer".to_string()),
         agent_id: None,
         why_asked: None,
+        skill: None,
     });
     assert!(!asking.turn_active(), "a background agent's request: idle");
     assert!(!asking.overlay_esc_backtracks());

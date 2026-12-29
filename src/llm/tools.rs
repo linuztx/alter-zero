@@ -1681,7 +1681,7 @@ pub struct EditArgs {
 /// cost a live run all twenty of its calls on one error it could not fix.
 /// Anything that cannot mean a count or a flag is still refused, with a
 /// reason.
-mod lenient {
+pub(crate) mod lenient {
     use serde::Deserialize;
     use serde::de::{Deserializer, Error};
     use serde_json::Value;
@@ -1786,6 +1786,10 @@ pub fn display_name(name: &str) -> String {
         AGENT_OUTPUT_TOOL => AGENT_OUTPUT_DISPLAY.to_string(),
         AGENT_KILL_TOOL => AGENT_KILL_DISPLAY.to_string(),
         AGENT_LIST_TOOL => AGENT_LIST_DISPLAY.to_string(),
+        super::mcp::LIST_RESOURCES_TOOL => super::mcp::LIST_RESOURCES_DISPLAY.to_string(),
+        super::mcp::READ_RESOURCE_TOOL => super::mcp::READ_RESOURCE_DISPLAY.to_string(),
+        super::mcp::TASK_OUTPUT_TOOL => super::mcp::TASK_OUTPUT_DISPLAY.to_string(),
+        super::mcp::TASK_KILL_TOOL => super::mcp::TASK_KILL_DISPLAY.to_string(),
         other => other.to_string(),
     }
 }
@@ -1871,6 +1875,11 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
     if let Some((id, message)) = agent_call_parts(name, arguments) {
         return agent_summary(&id, message.as_deref());
     }
+    // `● McpTaskOutput(m1a2b3c4d)` — which task, named by the call that
+    // began it where that is known (docs/extensions/mcp-tasks.md).
+    if let Some(id) = super::mcp::called_task(name, arguments) {
+        return id;
+    }
     if matches!(
         name,
         BASH_LIST_TOOL | POWERSHELL_LIST_TOOL | AGENT_LIST_TOOL
@@ -1894,6 +1903,18 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
         // `● ImageGen(a red fox at dawn)` — the prompt, on one line
         // (`docs/tools/imagegen.md`).
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => field("prompt"),
+        // `● ReadMcpResource(docs: file:///readme.md)` and
+        // `● ListMcpResources(docs, "invoice")` — whose, and which
+        // (`docs/extensions/mcp-resources.md`).
+        super::mcp::READ_RESOURCE_TOOL => match (field("server"), field("uri")) {
+            (Some(server), Some(uri)) => Some(format!("{server}: {uri}")),
+            _ => None,
+        },
+        super::mcp::LIST_RESOURCES_TOOL => {
+            let query = field("query").map(|query| format!("\"{query}\""));
+            let of: Vec<String> = [field("server"), query].into_iter().flatten().collect();
+            Some(of.join(", "))
+        }
         // `● ToolSearch(github pull request)` — the query, the skill
         // header's shape (`docs/tools/tool-search.md`).
         crate::llm::tool_search::TOOL_SEARCH_TOOL_NAME => field("query"),
@@ -1940,9 +1961,10 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
 /// and on a cell the user refused, which never reaches the executor
 /// (`docs/tools/interactive-shell.md`). An agent companion's agent is named the
 /// same way, by its task — `lookup` answers an agent id with the agent's
-/// description (`docs/agents/agent-tools.md`; the two kinds of id never collide, a
-/// session's opening `b` and an agent's `a`). An id nothing answers to is
-/// kept.
+/// description (`docs/agents/agent-tools.md`) — and a server's task by the call
+/// that began it (`docs/extensions/mcp-tasks.md`). The kinds of id never
+/// collide: a session's opens on `b`, an agent's on `a`, a task's on `m`. An
+/// id nothing answers to is kept.
 #[must_use]
 pub fn summarize_call_naming(
     name: &str,
@@ -1959,6 +1981,9 @@ pub fn summarize_call_naming(
     {
         let task = cut_chars(&flatten_one_line(&task), AGENT_NAME_SUMMARY_CHARS);
         return agent_summary(&task, message.as_deref());
+    }
+    if let Some(call) = super::mcp::called_task(name, arguments).and_then(|id| lookup(&id)) {
+        return call;
     }
     summarize_call(name, arguments)
 }
@@ -3825,6 +3850,7 @@ mod tests {
         specs.push(ask_spec());
         specs.push(skill_spec());
         specs.extend(task_specs());
+        specs.extend(crate::llm::mcp::resource_specs());
         // No "task ID" entry: the task tools legitimately take ids back
         // (`taskget`/`taskupdate` require one), so that ban lives in the
         // bash-specific test alone.
@@ -4124,6 +4150,53 @@ mod tests {
             ),
             "a red fox at dawn"
         );
+    }
+
+    #[test]
+    fn the_resource_tools_headers_say_whose_and_which() {
+        use crate::llm::mcp::{LIST_RESOURCES_TOOL, READ_RESOURCE_TOOL};
+        assert_eq!(display_name(LIST_RESOURCES_TOOL), "ListMcpResources");
+        assert_eq!(display_name(READ_RESOURCE_TOOL), "ReadMcpResource");
+        for name in [LIST_RESOURCES_TOOL, READ_RESOURCE_TOOL] {
+            // What a call is replayed under (`context::wire_tool_name`).
+            assert_eq!(display_name(name).to_ascii_lowercase(), name);
+        }
+        for (arguments, shown) in [
+            ("{}", ""),
+            ("", ""),
+            (r#"{"server": "docs"}"#, "docs"),
+            (r#"{"query": "the\nbill"}"#, "\"the bill\""),
+            (r#"{"query": "bill", "server": "docs"}"#, "docs, \"bill\""),
+        ] {
+            assert_eq!(summarize_call(LIST_RESOURCES_TOOL, arguments), shown);
+        }
+        assert_eq!(
+            summarize_call(
+                READ_RESOURCE_TOOL,
+                r#"{"uri": "file:///a b.md", "server": "docs"}"#
+            ),
+            "docs: file:///a b.md"
+        );
+    }
+
+    #[test]
+    fn a_task_tools_header_names_the_call_that_began_the_task() {
+        use crate::llm::mcp::{TASK_KILL_TOOL, TASK_OUTPUT_TOOL};
+        assert_eq!(display_name(TASK_OUTPUT_TOOL), "McpTaskOutput");
+        assert_eq!(display_name(TASK_KILL_TOOL), "McpTaskKill");
+        let lookup = |id: &str| (id == "m1a2b3c4d").then(|| "docs - render".to_string());
+        for name in [TASK_OUTPUT_TOOL, TASK_KILL_TOOL] {
+            // What a call is replayed under (`context::wire_tool_name`).
+            assert_eq!(display_name(name).to_ascii_lowercase(), name);
+            for (arguments, bare, named) in [
+                (r#"{"task_id":"m1a2b3c4d"}"#, "m1a2b3c4d", "docs - render"),
+                (r#"{"taskId":" m1a2b3c4d "}"#, "m1a2b3c4d", "docs - render"),
+                (r#"{"task_id":"mnobody00"}"#, "mnobody00", "mnobody00"),
+            ] {
+                assert_eq!(summarize_call(name, arguments), bare);
+                assert_eq!(summarize_call_naming(name, arguments, &lookup), named);
+            }
+        }
     }
 
     #[test]

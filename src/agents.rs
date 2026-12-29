@@ -982,6 +982,7 @@ impl AgentRun {
                     finished_at: finish.as_ref().map(|(at, _)| *at),
                     timestamp: finish.map(|(_, label)| label).unwrap_or_default(),
                     shells: 0,
+                    mcp_tasks: 0,
                     tokens: usize::try_from(self.turn_usage_tokens).unwrap_or(usize::MAX),
                     estimated: 0,
                     cached: usize::try_from(self.turn_usage_cached).unwrap_or(usize::MAX),

@@ -7,8 +7,11 @@ use super::file_cell::{
     diff_line_color, file_cell_lines, gutter_row, gutter_row_spans, gutter_row_styled, is_diff_tool,
 };
 use super::mcp_view::count_noun;
+use super::plugins_view::flat;
 use super::theme::*;
-use super::wrap::{WrapMode, cols, truncate_cols, wrap_output, wrap_output_hanging, wrap_verbatim};
+use super::wrap::{
+    WrapMode, cols, ellipsize, truncate_cols, wrap_output, wrap_output_hanging, wrap_verbatim,
+};
 use super::*;
 
 /// The bullet colour for a tool's lifecycle: dim waiting, grey running, green
@@ -485,7 +488,8 @@ pub(super) fn is_command_tool(tool: &ToolCall) -> bool {
 /// The live hint that says what Ctrl+B does to this running call: a shell
 /// launch or a `!` command moves to the background, a call waiting on a
 /// session that already runs there — `bashwait`, `bashsend`, the legacy
-/// tool — or on an agent — `agentoutput` (`docs/agents/agent-tools.md`) — stops
+/// tool — or on an agent — `agentoutput` (`docs/agents/agent-tools.md`) — or on
+/// a server's task — `mcptaskoutput` (`docs/extensions/mcp-tasks.md`) — stops
 /// waiting, and `bashkill`, which never answers the key, hints nothing
 /// (`docs/tools/background.md`).
 pub(super) fn ctrl_b_hint(tool: &ToolCall) -> Option<&'static str> {
@@ -498,7 +502,8 @@ pub(super) fn ctrl_b_hint(tool: &ToolCall) -> Option<&'static str> {
         | crate::llm::tools::BASH_WAIT_DISPLAY
         | crate::llm::tools::BASH_SEND_DISPLAY
         | crate::llm::tools::BASH_SESSION_TOOL_DISPLAY
-        | crate::llm::tools::AGENT_OUTPUT_DISPLAY => Some(TOOL_STOP_WAITING_HINT),
+        | crate::llm::tools::AGENT_OUTPUT_DISPLAY
+        | crate::llm::mcp::TASK_OUTPUT_DISPLAY => Some(TOOL_STOP_WAITING_HINT),
         _ => None,
     }
 }
@@ -836,6 +841,8 @@ fn running_clock(tool: &ToolCall, elapsed: Duration) -> String {
         crate::llm::tools::AGENT_OUTPUT_DISPLAY => {
             crate::llm::tools::agent_output_wait_ms(arguments)
         }
+        // Nor one on a server's task (docs/extensions/mcp-tasks.md).
+        crate::llm::mcp::TASK_OUTPUT_DISPLAY => crate::llm::mcp::task_wait_ms(arguments),
         crate::llm::tools::BASH_SESSION_TOOL_DISPLAY => {
             crate::llm::tools::session_wait_ms(crate::llm::tools::BASH_SESSION_TOOL_NAME, arguments)
         }
@@ -1046,13 +1053,38 @@ fn running_window(
 /// **resolved** cell that carries the note — the reference transcript's last
 /// line. A waiting/running cell keeps its live look (the note is recorded
 /// the moment the call starts, but only a finished command shows it).
-fn approval_note_row(tool: &ToolCall) -> Option<Line<'static>> {
+fn approval_note_rows(tool: &ToolCall, width: u16) -> Vec<Line<'static>> {
+    note_rows(tool, tool.approval_note.as_deref(), width)
+}
+
+/// What the note says of the questions an MCP server put to the user on the
+/// way (`docs/extensions/mcp-elicitation.md`): all that a quiet cell and a
+/// group's line show of it, since the user's own answers belong where they
+/// gave them.
+pub(super) fn answer_rows(tool: &ToolCall, width: u16) -> Vec<Line<'static>> {
+    let said = tool
+        .approval_note
+        .as_deref()
+        .and_then(crate::mcp::answers_in);
+    note_rows(tool, said, width)
+}
+
+fn note_rows(tool: &ToolCall, note: Option<&str>, width: u16) -> Vec<Line<'static>> {
     if matches!(tool.status, ToolStatus::Waiting | ToolStatus::Running) {
-        return None;
+        return Vec::new();
     }
-    tool.approval_note
-        .as_ref()
-        .map(|note| result_row(0, note.clone()))
+    note.map_or_else(Vec::new, |note| corner_rows(note, width))
+}
+
+/// `note` on a dim `⎿` corner of its own, under what it is said of.
+pub(super) fn corner_rows(note: &str, width: u16) -> Vec<Line<'static>> {
+    let gutter = u16::try_from(cols(TOOL_RESULT_PREFIX)).unwrap_or(u16::MAX);
+    let room = width.saturating_sub(gutter).max(1);
+    wrap_text(note, room)
+        .into_iter()
+        .enumerate()
+        .map(|(i, row)| result_row(i, row))
+        .collect()
 }
 
 /// Build the styled lines for one tool call as shown **inline**.
@@ -1101,7 +1133,8 @@ pub(super) fn live_tool_lines(
 /// into pure noise). The record survives where the full story lives — the
 /// Ctrl+O transcript ([`tool_full_cell`]), the rollout, a `/resume` — and a
 /// *failed* MCP call keeps the note on its loud generic cell, where it still
-/// explains why the call ran at all.
+/// explains why the call ran at all. What the note says of a question the
+/// server asked the user is no such noise, and stays ([`answer_rows`]).
 fn tool_cell_lines(
     tool: &ToolCall,
     width: u16,
@@ -1112,9 +1145,11 @@ fn tool_cell_lines(
     lines.extend(session_state_row(tool));
     let quiet_mcp =
         tool.status == ToolStatus::Ok && crate::mcp::display_server(&tool.name).is_some();
-    if !quiet_mcp {
-        lines.extend(approval_note_row(tool));
-    }
+    lines.extend(if quiet_mcp {
+        answer_rows(tool, width)
+    } else {
+        approval_note_rows(tool, width)
+    });
     lines
 }
 
@@ -1481,6 +1516,9 @@ fn mcp_calling_header(
 /// count itself down. `None` when the queue is empty or holds anything that
 /// isn't an MCP call — a mixed batch keeps the ordinary per-cell rendering.
 ///
+/// What the running call's server says it is doing hangs under that on a
+/// `⎿` row ([`server_says`]).
+///
 /// This is the **Verbose output** view's cell, `None` in the default view:
 /// there the batch's calls are members of the open collapsed group, whose
 /// cell speaks for them (`docs/tools/tool-groups.md` *MCP calls*).
@@ -1512,12 +1550,27 @@ pub(super) fn mcp_batch_lines(
         done.reverse();
         servers.splice(0..0, done);
     }
-    Some(vec![mcp_calling_header(
+    let mut lines = vec![mcp_calling_header(
         &crate::mcp::batch_label(&servers),
         ToolStatus::Running,
         pulse,
         width,
-    )])
+    )];
+    if let Some(says) = queue.front().and_then(server_says) {
+        let room = usize::from(width).saturating_sub(cols(TOOL_RESULT_PREFIX));
+        lines.push(result_row(0, ellipsize(&says, room.max(1))));
+    }
+    Some(lines)
+}
+
+/// What the server of a running MCP call says it is doing, on one row's
+/// worth of text: a call it keeps as a task reports while the turn waits for
+/// it (`docs/extensions/mcp-tasks.md`), and its words stand where a
+/// command's live rows would until the result takes their place. `None` for
+/// a call that isn't running, or whose server says nothing.
+pub(super) fn server_says(tool: &ToolCall) -> Option<String> {
+    let says = (tool.status == ToolStatus::Running).then(|| flat(&tool.output))?;
+    (!says.is_empty()).then_some(says)
 }
 
 /// The servers of the queued calls, in call order — `None` when any of them
@@ -1862,7 +1915,7 @@ pub(super) fn tool_full_cell(
     lines.extend(session_state_row(tool));
     // The classifier's provenance row closes the expanded cell too
     // (docs/tools/permissions.md).
-    lines.extend(approval_note_row(tool));
+    lines.extend(approval_note_rows(tool, width));
     (lines, header)
 }
 

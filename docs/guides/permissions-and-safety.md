@@ -22,8 +22,14 @@ The mode is the last word in the footer, after `⏵⏵` (`⏵⏵ auto`).
 A command or tool you've allowed with a rule runs without asking in every
 mode, and so does keyboard input the agent types into an interactive program
 it started, once you've allowed that program. Reading a file never asks, and
-neither do the agent's tools for its task list, its questions to you, skills,
-and starting subagents, whose own calls are checked like any other.
+neither do the agent's tools for its task list, its questions to you, your own
+skills, and starting subagents, whose own calls are checked like any other.
+
+**An MCP server's skill always asks**, except in `master`: a skill is a set of
+instructions, and these are somebody else's. So the agent asks before it loads one,
+in `auto` as well, and before it reads something from one server because of
+another's skill ([MCP servers](using-mcp-servers.md#use-a-servers-skills)). A skill
+you start yourself, with `/server:skill`, is loaded without asking.
 
 Each switch confirms itself, for example
 `Mode: edit — file edits run without asking, commands still ask`. `/settings`
@@ -170,6 +176,11 @@ What option **2** remembers depends on the call:
 | Shell command | `Yes, and don't ask again for: npm test *` | Saves a rule for this directory |
 | MCP tool | `Yes, and don't ask again for <Server> - <tool> commands in <directory>` | Saves a rule for that one tool in this directory |
 | Input to an interactive program | `Yes, and don't ask again for this session` | Remembered until you quit |
+| An MCP server's skill | `Yes, and don't ask again until its files change` | Saved for this directory, for the skill as it is now |
+
+A prompt with nothing to remember has only `Yes` and `No`, numbered 1 and 2. That
+is the case when one of your [hooks](using-hooks.md) wants to be asked about a tool
+that never asks by itself.
 
 If several calls need approval at once, the prompts queue and come one after
 another. Whatever you had typed in the composer is kept and comes back when
@@ -205,6 +216,9 @@ Rules and the mode are saved per directory in `~/.alter-zero/permissions.json`:
   }
 }
 ```
+
+The skills of MCP servers you allowed for good are there too, under
+`allow_mcp_skills`.
 
 There's no list of rules inside the app. To remove one, quit Alter Zero and
 delete it from the file. Keep the file valid JSON: a file that doesn't parse is

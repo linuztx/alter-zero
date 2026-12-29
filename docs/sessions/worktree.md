@@ -354,7 +354,11 @@ refused.
 - a background shell or a subagent is still running
   (`/worktree is disabled while background shells or agents are running`).
   They run in this checkout, and a switch would have to kill them; the user
-  decides that, from the background manager or the agent roster.
+  decides that, from the background manager or the agent roster;
+- an MCP server goes on with a task
+  (`/worktree is disabled while MCP tasks are running`). The switch starts the
+  session's servers anew, and its result would have nobody to come to
+  (`docs/extensions/mcp-tasks.md`).
 
 The working directory is shared by the whole process, so these gates are what
 make the change safe: nothing that resolves a relative path is running when

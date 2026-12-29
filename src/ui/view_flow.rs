@@ -143,6 +143,14 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             term_height,
         ));
     }
+    if app.elicit().is_some() {
+        // What an MCP server asks (`docs/extensions/mcp-elicitation.md`): its message
+        // is as long as the server makes it, and is never cut.
+        return Some(FlowPage::framed(
+            super::elicit_view::elicit_lines(app, width, term_height),
+            term_height,
+        ));
+    }
     if app.permission().is_some() {
         return Some(FlowPage::framed(
             super::permission_view::permission_lines(app, width, term_height),

@@ -18,6 +18,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::agents::{AgentRun, AgentStatus};
 use crate::ask::AskRequest;
 use crate::file_search::{FileMatch, at_token};
+use crate::llm::mcp::McpQuestion;
 use crate::llm::{ModelEntry, ReasoningSupport, ServiceTier, SpeedState, ThinkingMode};
 use crate::permission::{PermissionDecision, PermissionKind, PermissionMode, PermissionRequest};
 use crate::session::SessionSummary;
@@ -41,6 +42,7 @@ mod discord;
 mod donate;
 mod drafts;
 mod effort;
+mod elicit;
 mod export;
 mod file_picker;
 mod goal;
@@ -89,11 +91,11 @@ pub use self::archive::{ARCHIVE_EMPTY_NOTICE, ARCHIVED_NOTICE, ArchiveChoice, Ar
 pub use self::ask::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
 pub(crate) use self::background::{BG_FINISHED_MAX, BG_OUTPUT_LINES};
 pub use self::background::{
-    BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, Held, ShellEnd,
+    BackgroundNotice, BackgroundShell, BackgroundView, BgCompletion, BgKind, Held, ShellEnd,
 };
 pub use self::backtrack::{Backtrack, CHECKPOINT_RESTORED_NOTICE, CHECKPOINT_REWOUND_NOTICE};
 pub(crate) use self::cd::CdRows;
-pub use self::cd::{CD_BACKGROUND_NOTICE, CD_BUSY_NOTICE, CD_HEAD_START};
+pub use self::cd::{CD_BACKGROUND_NOTICE, CD_BUSY_NOTICE, CD_HEAD_START, CD_TASKS_NOTICE};
 pub(crate) use self::commands::starts_by_name;
 pub use self::commands::{
     COMMANDS, COMPACT_BUSY_NOTICE, COMPACT_EMPTY_NOTICE, COPY_EMPTY_NOTICE, COPY_OK_NOTICE,
@@ -110,6 +112,7 @@ pub use self::discord::{DISCORD_COPIED_NOTICE, DISCORD_INVITE, DiscordPage};
 pub use self::donate::{DONATION_ADDRESSES, DonatePicker, DonationAddress};
 pub use self::drafts::{ArgField, ArgsScanner, ToolDraft, ToolDrafts, previewed_display};
 pub use self::effort::{EffortPicker, EffortStop};
+pub use self::elicit::{ElicitDraft, ElicitPrompt, ElicitRow};
 pub use self::export::{EXPORT_EMPTY_NOTICE, ExportPicker, ExportTarget, export_file_name};
 pub use self::file_picker::FileSearch;
 pub use self::goal::GoalPage;
@@ -126,7 +129,8 @@ pub use self::mascot_motion::{
     MASCOT_WATCH_LINGER, MascotPose, MascotShine, ShineBand,
 };
 pub use self::mcp_menu::{
-    McpAuthView, McpClientField, McpClientForm, McpMenu, McpPage, McpServerAction, server_actions,
+    McpAuthView, McpClientField, McpClientForm, McpMenu, McpOffer, McpPage, McpServerAction,
+    server_actions,
 };
 pub(crate) use self::mcp_prompts::PromptArguments;
 pub use self::mcp_prompts::{McpPromptRun, PROMPT_AGENT_VIEW_NOTICE};
@@ -159,6 +163,7 @@ pub use self::resume::{
 pub use self::secrets::{SecretField, SecretForm, SecretsPage};
 pub use self::settings::{SettingRow, SettingsPicker};
 pub use self::skill_picker::SkillPicker;
+pub(crate) use self::skills_menu::typed_skill;
 pub use self::skills_menu::{SkillMenuRow, SkillsMenu};
 pub use self::spinner::{Spinner, SpinnerPicker, SpinnerRow};
 pub use self::sponsor::{SPONSOR_LINKS, SponsorLink, SponsorPage};
@@ -195,9 +200,9 @@ pub use self::usage::{
 pub(crate) use self::worktree::is_moved_notice;
 pub use self::worktree::{
     SwitchConversation, WORKTREE_BACKGROUND_NOTICE, WORKTREE_BUSY_NOTICE, WORKTREE_HEAD_START,
-    WorktreeAction, WorktreeCheckout, WorktreeChoice, WorktreeConversation, WorktreeCreated,
-    WorktreePage, WorktreeRepo, WorktreeRow, WorktreeScreen, WorktreeSource, WorktreeSwitch,
-    moved_notice,
+    WORKTREE_TASKS_NOTICE, WorktreeAction, WorktreeCheckout, WorktreeChoice, WorktreeConversation,
+    WorktreeCreated, WorktreePage, WorktreeRepo, WorktreeRow, WorktreeScreen, WorktreeSource,
+    WorktreeSwitch, moved_notice,
 };
 
 /// All mutable conversation state: the editable input line, the reply currently
@@ -610,6 +615,10 @@ pub struct App {
     /// ([`set_mcp_prompts`](Self::set_mcp_prompts),
     /// `docs/extensions/mcp-prompts.md`).
     mcp_prompts: crate::mcp::McpPrompts,
+    /// The resources they have, which the `@` picker lists under the files
+    /// ([`set_resource_mentions`](Self::set_resource_mentions),
+    /// `docs/extensions/mcp-resources.md`).
+    resource_mentions: Vec<crate::mcp::ResourceMention>,
     /// Esc put away the band naming a prompt's arguments; the next edit
     /// brings it back.
     prompt_band_hidden: bool,
@@ -1152,6 +1161,11 @@ pub struct App {
     /// no tool thread parks forever — see
     /// [`take_abandoned_asks`](Self::take_abandoned_asks).
     abandoned_asks: Vec<String>,
+    /// What an MCP server asks the user (`docs/extensions/mcp-elicitation.md`), the
+    /// third of the modals. Read through [`elicit`](Self::elicit).
+    elicit: Option<ElicitPrompt>,
+    /// Server questions that came while a modal was open, oldest first.
+    pending_elicits: VecDeque<McpQuestion>,
     /// Requests that arrived while one was already open (two agents asking at
     /// once), oldest first — each opens as the one before it resolves.
     pending_permissions: VecDeque<PermissionRequest>,
@@ -1182,9 +1196,10 @@ impl App {
     }
 
     /// Is an **inline modal** open — a tool-permission prompt
-    /// ([`permission`](Self::permission)) or an `AskUserQuestion` call
-    /// ([`ask`](Self::ask))? The two queue behind each other, so at most one
-    /// ever is.
+    /// ([`permission`](Self::permission)), an `AskUserQuestion` call
+    /// ([`ask`](Self::ask)) or an MCP server's question
+    /// ([`elicit`](Self::elicit))? They queue behind each other, so at most
+    /// one ever is.
     ///
     /// One definition of "a thread is parked on the user", because three
     /// places have to agree on it: [`on_key`](Self::on_key) routes the modal
@@ -1197,7 +1212,7 @@ impl App {
     /// exists to prevent.
     #[must_use]
     pub const fn modal_open(&self) -> bool {
-        self.permission.is_some() || self.ask.is_some()
+        self.permission.is_some() || self.ask.is_some() || self.elicit.is_some()
     }
 
     /// The [`history`](Self::history) mutation generation: unchanged by
@@ -1649,6 +1664,7 @@ impl App {
         // queue go the same way (docs/tools/ask.md).
         self.discard_permissions();
         self.discard_asks();
+        self.discard_elicits();
     }
 }
 

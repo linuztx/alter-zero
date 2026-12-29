@@ -39,7 +39,7 @@ don't cover.
 
 ## The shape
 
-Six kinds, one layout, per `permission::PermissionKind`:
+Nine kinds, one layout, per `permission::PermissionKind`:
 
 | kind      | title           | body                              | question                              |
 | --------- | --------------- | --------------------------------- | ------------------------------------- |
@@ -49,11 +49,20 @@ Six kinds, one layout, per `permission::PermissionKind`:
 | `PowerShell` | `PowerShell command` | the indented script + description | `Do you want to proceed?` |
 | `Mcp`     | `Tool use`      | the indented `{server} - {tool}({args}) (MCP)` + the server's description | `Do you want to proceed?` |
 | `Session` | `Session input` | the input on one line (`print(2 + 2)⏎`) + a dim `into {command} · session {id}` | `Do you want to send this input?` |
+| `Skill`   | `Load skill`    | the skill's name, the MCP server it is from, its files and their size, its description | `Do you want to load {skill}?` |
+| `Resource` | `Read resource` | the URI, the MCP server that has it, and which skill is loaded | `Do you want to proceed?` |
+| `Tool`    | `Tool use`      | the call as its cell names it (`McpTaskKill(docs - render)`) + who asks | `Do you want to proceed?` |
 
 On Windows, PowerShell scripts go through the same approval flow, but do
 not inherit Bash allowlists or its read-only shortcut. Remembering a
 PowerShell approval saves the exact script in `allow_powershell_scripts`.
 The PowerShell wait, list and stop tools do not require approval.
+
+A read of a resource its MCP server never listed is an `Mcp` request too, for
+`{server} - resources/read` (`docs/extensions/mcp-resources.md` *Reading what
+isn't listed*). So is looking up a skill the server never listed, for
+`{server} - skills/get`, before the `Skill` request about loading it
+(`docs/extensions/mcp-skills.md` *Who is asked, and when*).
 
 The `Mcp` row is the `Bash` row with a different target: it names a call
 rather than a command, so it wears the same shape (`docs/extensions/mcp.md`). So is the
@@ -63,6 +72,17 @@ rather than a command, so it wears the same shape (`docs/extensions/mcp.md`). So
 never asks: `bashwait` and `bashlist` only read, `bashkill` ends a command the
 model started (the ↓ manager's stop asks nothing either), and a lone `<C-c>`
 only interrupts.
+
+`Skill` and `Resource` are about MCP servers' skills, whose text is instructions somebody
+else wrote (`docs/extensions/mcp-skills.md` *Who is asked, and when*): the model
+wants to load one, or to read one server's resource while another server's skill
+is loaded. A skill on this machine loads unasked, and so does one the user
+starts.
+
+`Tool` is a call no mode asks about, which a `PreToolUse` hook wants a human to
+decide (`docs/extensions/hooks.md`): a `read`, a `bashkill`, a stop of an MCP
+server's task. Its `ask` is heard for every call that comes to the gate, whatever
+the tool (`approval::hook_request`), one that could do nothing as it is included.
 
 A `write` whose target **already exists** is an `Edit` — it shows the diff, not
 the whole file, exactly as the resulting `Updated {path} (+A -D)` cell will.
@@ -275,7 +295,8 @@ one).
 
 ## The options
 
-Every prompt offers three, selected with ↑/↓ + Enter (the steps wrap — ↓ past
+Every prompt offers three — two where there is nothing to remember — selected
+with ↑/↓ + Enter (the steps wrap — ↓ past
 **No** comes back to **Yes**) or by typing `1`/`2`/`3`:
 
 1. **Yes** — approve this call only.
@@ -294,7 +315,10 @@ Every prompt offers three, selected with ↑/↓ + Enter (the steps wrap — ↓
    stays the exact `mcp__…` wire name (`docs/extensions/mcp.md`);
    **Yes, and don't ask again for this session** for session input — the
    session id, held on the gate for as long as the session runs and never
-   written to `permissions.json` (an id means nothing to the next process).
+   written to `permissions.json` (an id means nothing to the next process);
+   **Yes, and don't ask again until its files change** for a server's skill,
+   and no such row for one whose files the server doesn't list, for a read
+   across servers, or for a call a hook asks about.
 3. **No** — reject; the model is told to stop and wait.
 
 A long option **word-wraps** instead of truncating (`option_rows`, the
@@ -430,7 +454,9 @@ segment reads as the mode whichever it is:
   reviewed by the **auto mode classifier** — a silent LLM safety check in
   the user's stead (the next section), which allows what the user asked for.
   No prompt opens in auto mode unless the classifier itself fails or blocks
-  a third call in a row.
+  a third call in a row, or the model wants an MCP server's skill or a read
+  across servers: what those need is a person's word, not a judgement of what
+  the call does.
 - **master** — Claude Code's bypass-permissions posture: everything runs
   unasked. No prompt, no classifier; the user has taken the seatbelt off.
 
@@ -439,7 +465,8 @@ session starts in auto, so the first press lands on master and the second on
 manual.
 `PermissionRules::allows` encodes the standing coverage: file changes are
 covered by every mode above manual; a command or an MCP call only by master
-or the allowlist — auto mode's classifier is a **per-call consult in the
+or the allowlist, a server's skill only by master or an approval of its present
+version — auto mode's classifier is a **per-call consult in the
 approve seam**, never a standing rule, which is what lets a classifier
 failure fall back to the prompt.
 
@@ -659,7 +686,7 @@ the user (`classifier::ClassifierContext`):
 | a skill **of their own** the user started by its `/name` | <code>&#124; </code> under the skill's name | say what starting it asked for |
 | the end of the agent's message, beside a short reply to it | inside `answering "…"` | show what a "yes" says yes to |
 | what the main agent tells a subagent | one quoted line, `The main agent told this subagent: "…"` | nothing: a claim |
-| what the agent says a command is for, a project's skill, an MCP prompt's text, a hook's, a notice, `AGENTS.md`, any tool's output | left out | nothing |
+| what the agent says a command is for, a project's skill, an MCP server's skill or prompt, a hook's, a notice, `AGENTS.md`, any tool's output | left out | nothing |
 
 - **The marks can't be forged from inside.** Every line of a message or a
   skill carries its mark, wherever a model may see a line begin
@@ -682,9 +709,9 @@ the user (`classifier::ClassifierContext`):
   "yes" to what it said would be. That holds only for what they could read, so
   a label is shown whole and can hide nothing, and one the terminal has no room
   for can't be picked (`docs/tools/ask.md`).
-- **An MCP prompt's text is left out.** The user ran the prompt; the server
-  wrote it. It used to be logged as the user's request, being part of the
-  turn's opening text.
+- **An MCP prompt's text is left out**, and so is a server's skill, whoever
+  started it. The user ran the prompt; the server wrote it. It used to be
+  logged as the user's request, being part of the turn's opening text.
 - **A skill is shown when it is the user's own**: from one of their skills
   directories, `ALTER_ZERO_SKILLS_DIR`, or a plugin they installed
   (`SkillRegistry::is_users_own`). It is theirs the way a script they ask for
@@ -1511,6 +1538,9 @@ Claude Code's per-project settings:
   "projects": {
     "/home/user/Codes/rust/project/alter-zero": {
       "allow_commands": ["git status *", "python3 *"],
+      "allow_mcp_skills": {
+        "docs": { "skill://release-notes/SKILL.md": "dc8bdb29a2c4…" }
+      },
       "mode": "edit"
     }
   }
@@ -1524,7 +1554,10 @@ out, and an unknown label degrades to `manual` — a hand-edited file asks
 more, never less. The key was left out for `manual` while manual was the
 default, so an entry from before the default moved has none and reads as
 auto now, exactly like a project that never saved one; Shift+Tab back to
-manual and the entry says so.
+manual and the entry says so. `allow_mcp_skills` has the MCP servers' skills
+option 2 was picked for, by server and address (a stored secret in one masked),
+each with the version it was picked for; another version of one asks again, and
+replaces it when allowed.
 
 The pure format/parse is `permission::PermissionsFile`/`ProjectPermissions`
 (the `Settings` pattern); `tui::config` and `tui::permission` own the file
@@ -1533,7 +1566,8 @@ I/O: the startup load seeds the gate (`seed_commands`, then `set_mode` with
 the file, updates only what changed in this project's entry, and rewrites
 it** — a mode change (Shift+Tab, the `/settings` row, option 2 on a file
 prompt) only the `mode` (`record_mode`), a command or MCP rule (option 2 on
-their prompts) only `allow_commands` (`record_commands`). The split is what
+their prompts) only `allow_commands` (`record_commands`), a skill's only
+`allow_mcp_skills` (`record_skill`). The split is what
 keeps an `ALTER_ZERO_PERMISSION_MODE` seed out of the file — the gate's live
 mode carries the seed, and a rule saved under it would otherwise have
 written the seed over the mode the project chose (the `settings.json` rule,
@@ -1641,6 +1675,9 @@ prompt that failed to load) goes to the stashed draft and leaves the field
 alone (`App::edit_own_draft`). A second request
 arriving while one is open queues (`App::pending_permissions`) and opens as
 soon as the first resolves; its backend thread simply stays blocked meanwhile.
+The three modals share the one place. When it comes free the agent's own
+questions go first, then what MCP servers ask, then the requests here
+(`App::open_next_pending`).
 
 `/clear`, an interrupt, and a quit all drop the prompt and the queue; the
 blocked threads notice their cancel token and return.
@@ -1693,19 +1730,20 @@ already there for the "the request arrived while the overlay was up" case:
   `q/esc/ctrl+o to quit` accordingly, since hint and key share the one
   predicate.
 
-`App::modal_open` **is** that predicate — a permission prompt or an ask modal is
-open — and `ui::region_is_modal` is now its caller too, so the key routing, the
-region's re-pin and its close's purge, and the backtrack guard all read one
-definition. A second hand-rolled copy is exactly the drift the shared one exists
-to prevent.
+`App::modal_open` **is** that predicate — a permission prompt, an ask modal or an
+MCP server's question is open — and `ui::region_is_modal` is now its caller too,
+so the key routing, the region's re-pin and its close's purge, and the backtrack
+guard all read one definition. A second hand-rolled copy is exactly the drift the
+shared one exists to prevent.
 
-The `AskUserQuestion` modal follows the identical rule — same helper, same
-reason (`docs/tools/ask.md`). The inline **pickers** (`/model`, `/settings`,
+The `AskUserQuestion` modal and an MCP server's question follow the identical
+rule — same helper, same reason (`docs/tools/ask.md`,
+`docs/extensions/mcp-elicitation.md`). The inline **pickers** (`/model`, `/settings`,
 `/hooks`, the ↓ manager, …) deliberately do not: they own every key too, but
 Esc just closes them, so the two views are one keystroke away already. The
 modals are the only regions you cannot leave without answering — Esc on a
 prompt cancels the turn, Esc on a question declines the call — which is
-exactly why they are the two that must not lock the conversation away.
+exactly why they are the ones that must not lock the conversation away.
 
 ### The cursor goes away
 

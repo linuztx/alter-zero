@@ -30,6 +30,9 @@ pub struct SkillMenuRow {
     pub description: String,
     /// Whether the model is currently offered this skill.
     pub enabled: bool,
+    /// The MCP server that offers it and its URI there, when one does
+    /// (`docs/extensions/mcp-skills.md`).
+    pub served_by: Option<(String, String)>,
 }
 
 /// The open `/skills` menu's state (`None` on [`App`] when closed).
@@ -74,6 +77,20 @@ impl SkillsMenu {
             .iter()
             .filter(|skill| !self.disabled.contains(&skill.name))
             .count()
+    }
+}
+
+/// What a message says to use `skill`: `/name` where that runs it, `$name`
+/// for one it doesn't run but the model may load, and the name alone where
+/// neither works.
+#[must_use]
+pub(crate) fn typed_skill(skill: &SkillMetadata) -> String {
+    if starts_by_name(skill) {
+        format!("/{}", skill.name)
+    } else if skill.invocation.model {
+        format!("{SKILL_MENTION_PREFIX}{}", skill.name)
+    } else {
+        skill.name.clone()
     }
 }
 
@@ -129,15 +146,13 @@ impl App {
             })
             .map(|skill| SkillMenuRow {
                 name: skill.name.clone(),
-                typed: if starts_by_name(skill) {
-                    format!("/{}", skill.name)
-                } else if skill.invocation.model {
-                    format!("{SKILL_MENTION_PREFIX}{}", skill.name)
-                } else {
-                    skill.name.clone()
-                },
+                typed: typed_skill(skill),
                 description: skill.description.clone(),
                 enabled: !menu.disabled.contains(&skill.name),
+                served_by: skill
+                    .mcp
+                    .as_ref()
+                    .map(|served| (served.server.clone(), served.info.uri.clone())),
             })
             .collect()
     }

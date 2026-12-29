@@ -11,8 +11,8 @@
 //! tree carries its own copy of the text, and the reader thread's stays in
 //! that thread's own malloc arena when it is freed.
 //!
-//! This drives the real stdio transport against a scripted server, with a
-//! change sink set the way the manager sets one on every connected server:
+//! This drives the real stdio transport against a scripted server, with an
+//! ear lent the way the manager lends one to every connected server:
 //! the server's answer is read, checked for a notification, parsed, mapped
 //! and capped exactly as a call's is. A 5 MiB result raised the peak by
 //! 26.2 MB before (26.2 to 26.4 over three runs) — **five times its text** —
@@ -29,8 +29,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use alter_zero::llm::mcp::{StdioTransport, Transport};
+use alter_zero::llm::mcp::{ServerEar, ServerReply, StdioTransport, Transport};
 use alter_zero::llm::tools::{TOOL_OUTPUT_MAX_BYTES, truncate_output};
+use alter_zero::mcp::ServerRequest;
 use alter_zero::stream::CancelToken;
 
 /// A `/proc/self/status` field in KiB — `None` without `/proc`.
@@ -83,9 +84,20 @@ fn write_answer(path: &Path, id: u64, text_bytes: usize) -> usize {
     written
 }
 
+/// An ear that does nothing with what it hears.
+struct NoEar;
+
+impl ServerEar for NoEar {
+    fn told(&self, _method: &str, _params: &serde_json::Value) {}
+    fn asked(&self, _asked: ServerRequest, _during: Option<u64>, _reply: ServerReply) {}
+    fn request_over(&self, _id: u64) {}
+    fn session_over(&self) {}
+    fn missed(&self) {}
+}
+
 /// One `tools/call` as the manager makes it: the answer read, parsed, mapped
 /// and held to the tool-output cap.
-fn call(transport: &mut Transport) -> (String, bool) {
+fn call(transport: &Transport) -> (String, bool) {
     let cancel = CancelToken::new();
     let result = transport
         .request(
@@ -123,20 +135,20 @@ fn a_large_tool_result_costs_one_parse_of_itself() {
         big.display().to_string(),
     ];
     let server = StdioTransport::spawn("sh", &args, &BTreeMap::new(), None, None).expect("spawn");
-    let mut transport = Transport::Stdio(server);
-    // The sink the manager registers on every connected server: from here the
-    // reader thread checks each line it reads for a change notification.
-    transport.watch_changes(Arc::new(|_method: &str| {}), None);
+    let transport = Transport::Stdio(server);
+    // The ear the manager lends every connected server: from here the reader
+    // thread checks each line it reads for a notification or a question.
+    transport.listen(Arc::new(NoEar), None);
 
     // The first call warms the path — its threads, their arenas, the parse —
     // so the measured one sees the answer's cost and not first-touch costs.
-    let (warm, warm_truncated) = call(&mut transport);
+    let (warm, warm_truncated) = call(&transport);
     assert!(warm.starts_with("000000  let label"), "{warm:.80}");
     assert!(!warm_truncated, "the warm-up answer fits the cap");
 
     let before = status_kib("VmRSS").expect("rss");
     assert!(reset_peak(), "the peak resets");
-    let (text, truncated) = call(&mut transport);
+    let (text, truncated) = call(&transport);
     let peak = status_kib("VmHWM").expect("hwm");
     transport.shutdown(Duration::from_millis(500));
 

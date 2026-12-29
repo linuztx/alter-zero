@@ -28,6 +28,10 @@ add the server once; those tools don't need Python.
 A skill that makes something public, such as `flaredantic`, does exactly that,
 so check what you expose.
 
+An MCP server can bring skills of its own, named `server:skill`. They work like the
+rest of this page says, except that the agent asks you before it loads one:
+[Use a server's skills](using-mcp-servers.md#use-a-servers-skills).
+
 Ask the agent about Alter Zero itself, such as which key cycles the
 permission mode, how to update or how to report a bug, and `alter-zero`
 answers from the guides of the version you run. An issue it drafts comes to

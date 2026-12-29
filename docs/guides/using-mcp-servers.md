@@ -3,9 +3,12 @@
 MCP (Model Context Protocol) servers give the agent tools beyond its own, such
 as searching documentation, querying a database or working with an issue
 tracker. Some also offer [prompts](#run-a-servers-prompts), which become slash
-commands. Alter Zero connects to a server as a program it starts on your machine
-(stdio), or to a remote one over HTTP or SSE, including remote servers you sign
-in to with OAuth.
+commands, [things to read](#point-the-agent-at-a-servers-resources) and
+[skills](#use-a-servers-skills), and some can
+[ask you something](#answer-a-servers-question) or
+[run long jobs](#long-running-jobs). Alter Zero connects to a server as a program
+it starts on your machine (stdio), or to a remote one over HTTP or SSE,
+including remote servers you sign in to with OAuth.
 
 ## Add a server
 
@@ -143,11 +146,20 @@ with its status:
 | `◯ off` | MCP is turned off for this session |
 
 Choose a server to see its details (the command or URL, where it's
-configured, its tools and prompts) and the actions that fit its state:
-**View tools**, **View prompts**, **Authenticate**, **Re-authenticate**,
-**Clear authentication**, **Reconnect**, and **Disable** or **Enable**.
-Disabling a server is remembered for the current directory. **Esc** goes back
-a page; **Ctrl+C** closes the menu.
+configured) and the actions that fit its state: **View tools**, **View
+resources**, **View prompts**, **View skills**, **Authenticate**,
+**Re-authenticate**, **Clear authentication**, **Reconnect**, and **Disable** or
+**Enable**. Disabling a server is remembered for the current directory. **Esc**
+goes back a page; **Ctrl+C** closes the menu.
+
+A connected server's page counts what it offers on one row:
+
+```text
+  Capabilities:     327 tools · 1 resource · 13 prompts · 1 skill
+```
+
+`tasks` at the end of it means that the server can take on
+[long-running jobs](#long-running-jobs).
 
 If the list changes, `/mcp` keeps the same server highlighted. If the
 server you're viewing disappears or its configuration changes, you return
@@ -267,6 +279,144 @@ get the command back to edit.
 Prompts run in the main conversation. They aren't available in a subagent's
 view, or as the message of `az -p`, which is sent as you wrote it.
 
+## Point the agent at a server's resources
+
+A resource is something a server has to read, such as a page, a log or a table's
+layout. The agent looks for them and reads them itself when a task calls for it,
+which shows as `Read 1 resource`. To point it at one, type `@` and part of its
+name. The servers' resources are listed under your files:
+
+```text
+❯ Is @read
+────────────────────────────────────────────────────────────────
+→ README.md                                   File
+  Read me     docs:lib://readme               MCP
+  (2/2)
+```
+
+**Enter** writes it into your message, and the agent reads it if it needs to.
+Reading what a server lists, or links to in a result, asks for no approval.
+**View resources** in `/mcp` shows the list. For any other address the agent asks
+you first, since it may have made the address up, and whatever is in it goes to
+the server:
+
+```text
+ Tool use
+
+   Docs - resources/read(uri: "lib://logs/monday") (MCP)
+   The server hasn't listed this resource.
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for Docs - resources/read commands in ~/code/app
+   3. No
+```
+
+The [permission mode](#how-the-agent-uses-mcp-tools) answers this as it does a
+call to one of the server's tools.
+
+## Use a server's skills
+
+A skill is a set of instructions for a piece of work, with the files it needs. A
+connected server's skills work like [your own](using-skills.md): they are in the
+`/` list, tagged `[MCP skill]`, and `/docs:release-notes` runs one.
+
+The agent can load one too when it fits the task, and asks you first, unless you
+work in `master` mode:
+
+```text
+ Load skill
+
+   docs:release-notes
+   From the MCP server docs · 4 files, 895 bytes
+   Write release notes from the commits since the last tag
+
+ Its instructions are the server's, and may have commands run on this machine
+
+ Do you want to load docs:release-notes?
+ ❯ 1. Yes
+   2. Yes, and don't ask again until its files change
+   3. No
+```
+
+Say yes if you trust the server with this work: the agent follows a skill's text
+as it follows your own instructions. What it does on the way, such as running a
+command, is approved as usual. While a server's skill is loaded, you're also
+asked before the agent reads another server's resources.
+
+A server may have skills it doesn't list. The agent asks before it looks one up,
+as it does for [a resource](#point-the-agent-at-a-servers-resources), since the
+address it wants to look at goes to the server.
+
+Alter Zero checks each file against the list the server gave, so you get the
+skill you said yes to. **View skills** in `/mcp` shows that list, and why a skill
+can't be loaded when one can't. `/skills` turns one off. A skill can also come
+without a list, when its server writes the files as they're asked for. Then you're
+asked each time it's loaded, and before each of its files is read.
+
+## Answer a server's question
+
+Some tools need something from you while they run: a confirmation, a few details,
+or a visit to a web page. The question takes the composer's place, with the
+server's name in its title:
+
+```text
+ MCP server "docs" asks for your approval · approve_deploy
+
+ Deploy 2.4.1 to production?
+
+ ❯ 1. Accept
+   2. Decline
+
+ Enter to select · ↑/↓ to navigate · Esc to cancel
+```
+
+- **Enter** picks or confirms, and **Tab** goes from one field to the next. With
+  several fields you see all your answers once more before they are sent.
+- **Several values in one field** have commas between them. Put quotes around one
+  that has a comma in it: `"Smith, Jane", Bob`.
+- **Decline** tells the server no. **Esc** puts the question away without an
+  answer. The tool then does what it does without one.
+- **For a web page**, you get its address. Alter Zero never opens it: check whose
+  it is, click it or press **c** to copy it, do what the page asks there, then
+  choose **I've finished there**.
+- Don't type a password or an API key into one of these forms. Servers are
+  supposed to ask for those on a web page of their own.
+
+What you type goes to the server and nowhere else. The model and the
+conversation only get to know that you answered: `User accepted “Deploy 2.4.1 to
+production?”`. If a [job in the background](#long-running-jobs) asked, that line
+comes with the notice that the job is over.
+
+In an `az -p` run nobody can answer, so the agent is told that and goes on without
+it.
+
+## Long-running jobs
+
+Some servers can run a long job, such as a render or a report, while you go on
+working. The job goes to the background at once, and the conversation goes on:
+
+```text
+● Studio - render (MCP)(scene: "intro", quality: "4k")
+  ⎿  Running in the background (↓ to manage)
+```
+
+- The footer counts them (`· 1 MCP task`). **↓** lists them, **Enter** shows what
+  the server says about one, and **x** stops it.
+- When a job is over, the agent gets its result and goes on by itself. If it
+  can't go on without the result, it waits for the job. **Ctrl+B** ends the wait,
+  and the job goes on.
+- A remote server goes on with a job when you quit. Resume the conversation, and
+  Alter Zero asks after it again. A server that Alter Zero starts itself (one with
+  a `command`) stops when you quit, and its jobs usually stop with it. When you
+  resume, such a job `has an unknown outcome`, and the agent is told.
+- `/clear` and `/archive` stop the conversation's jobs.
+- One server can have 32 jobs running. After that, the agent has to wait for one
+  to finish, or stop one, before it uses that server's tools again.
+- An `az -p` run waits until its jobs are done, and so does a subagent.
+
+Whether a call becomes such a job is up to the server.
+
 ## How the agent uses MCP tools
 
 Each tool is offered to the model as `mcp__<server>__<tool>` and shown to you as
@@ -333,9 +483,11 @@ The command exits with `0` on success, `1` when something failed (such as
 
 ## Timeouts
 
-A server has 30 seconds to start and list its tools, and each tool call has 120
-seconds. Change them with `ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS` and
-`ALTER_ZERO_MCP_TOOL_TIMEOUT_MS`, in milliseconds.
+A server has 30 seconds to start and list its tools, and as long again for each of
+its other lists. Each tool call has 120 seconds, and the time you take to answer a
+server's question doesn't count. Change them with
+`ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS` and `ALTER_ZERO_MCP_TOOL_TIMEOUT_MS`, in
+milliseconds.
 
 ## When a server doesn't work
 
@@ -349,17 +501,22 @@ seconds. Change them with `ALTER_ZERO_MCP_STARTUP_TIMEOUT_MS` and
   that isn't set, or the server refusing the connection. A program's own error
   output is included. Fix the cause, then choose **Reconnect**.
 - **A tool is missing.** The server's page lists any tool it set aside under
-  `Not offered to the model:`, with the reason.
+  `Not offered to the model:`, with the reason. One that `only runs as an
+  experimental task of the 2025-11-25 protocol` needs a newer version of its
+  server. `npx` picks an old version by itself when your Node.js is too old for the
+  newest. Add `@latest` to the package's name, as in
+  `@modelcontextprotocol/server-everything@latest`, or update Node.js.
 - **In `alter-zero -p` runs**, servers that fail or need a sign-in are reported
   on stderr and the run goes on without them.
 
-- **A prompt is missing from `/`.** Only a connected server's prompts are
-  listed. Its page in `/mcp` counts them under `Prompts:`, or says why they
-  couldn't be loaded. If a plugin's skill has the same name, `/` lists the
-  skill instead.
+- **A prompt or a skill is missing from `/`.** Only a connected server's are
+  listed. Its page in `/mcp` counts them under `Capabilities:`, or says why they
+  couldn't be loaded. If one of your own skills or a plugin's has the same name,
+  `/` lists that one instead.
 
-Alter Zero uses MCP tools and prompts. It doesn't support MCP resources,
-sampling, elicitation or roots, or the WebSocket transport.
+Alter Zero speaks the 2026-07-28 revision of MCP and the earlier ones. It uses a
+server's tools, prompts, resources, skills and tasks, and answers its questions
+(elicitation). It doesn't support sampling or roots, or the WebSocket transport.
 
 ## Related
 

@@ -526,8 +526,7 @@ impl Session<'_> {
         // Input can beat the event announcing a connection from /mcp.
         // Avoid hashing every schema again on an ordinary, unchanged turn.
         if !self.headless && !self.mcp_rx.is_empty() {
-            self.models.refresh_mcp();
-            self.sync_listings();
+            self.sync_mcp();
         }
         self.spawn_reply(prompt, images, synthetic);
     }
@@ -560,8 +559,7 @@ impl Session<'_> {
         }) = self.inflight.take()
         {
             // The connection can settle before its event reaches the loop.
-            self.models.refresh_mcp();
-            self.sync_listings();
+            self.sync_mcp();
             self.spawn_reply(prompt, images, synthetic);
         }
     }

@@ -661,6 +661,16 @@ pub enum Action {
         id: String,
         decision: crate::ask::AskDecision,
     },
+    /// The user answered what an MCP server asked, or put it away. The modal
+    /// is closed already; the loop sends `answer` the way the question came.
+    /// The turn goes on, whatever was said. See
+    /// `docs/extensions/mcp-elicitation.md`.
+    AnswerMcpQuestion {
+        question: McpQuestion,
+        answer: crate::mcp::ElicitAnswer,
+    },
+    /// `c` on the page an MCP server sends the user to: copy its address.
+    CopyLink(String),
     /// The user asked to quit.
     Quit,
 }

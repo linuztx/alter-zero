@@ -309,6 +309,42 @@ fn commands_skills_and_prompts_share_the_band() {
 }
 
 #[test]
+fn a_servers_skill_is_told_from_the_users_and_from_a_prompt() {
+    // Enter fills in its name, as it does a skill's, and what it says is its
+    // server's, as a prompt's is. It shares the prompts' column.
+    let mut app = prompts_app();
+    app.set_skills(vec![
+        super::menu::smeta("everyday", "Plan the day"),
+        super::menu::served_smeta("everything", "tour", "Show what is here"),
+    ]);
+    app.on_paste("/every");
+    assert_eq!(
+        band(&app, 100)[..4],
+        [
+            "→ /everyday                [Skill] Plan the day",
+            "  /everything:tour           [MCP skill] Show what is here",
+            "  /everything:args-prompt    [MCP] A prompt with two arguments, one required and one optional",
+            "  /everything:simple-prompt  [MCP] A prompt without arguments",
+        ]
+    );
+    // It is one row however long it is, and moves the column by itself too.
+    let mut app = App::new();
+    app.set_skills(vec![super::menu::served_smeta(
+        "everything",
+        "a-longer-name",
+        &"Show what is here. ".repeat(20),
+    )]);
+    app.on_paste("/every");
+    let rows = band(&app, 80);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(
+        rows[0].starts_with("→ /everything:a-longer-name  [MCP skill] Show"),
+        "{rows:?}"
+    );
+    assert!(rows[0].ends_with('…'), "{rows:?}");
+}
+
+#[test]
 fn a_long_list_of_prompts_scrolls_like_any_other() {
     let mut app = App::new();
     let prompts = (1..=40)

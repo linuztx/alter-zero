@@ -28,9 +28,10 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::context::ContextMessage;
+use crate::llm::agent::{AppCall, PendingInput};
 use crate::llm::recap::NO_RECAP;
 use crate::llm::secret_exec::run_with_secrets;
-use crate::llm::skill::{LoadedSkills, SkillStarter, run_skill_tool};
+use crate::llm::skill::{SkillRun, SkillStarter, SkillStarts};
 use crate::recap::{NoRecap, RecapAnswer, RecapRequest};
 use crate::thread_title::{TitleAnswer, TitleRequest};
 
@@ -154,6 +155,9 @@ pub struct DummyAi {
     /// with one's `/name` loads it as it would live
     /// (`docs/input/slash-skills.md`).
     skills: Option<crate::skills::SkillRegistry>,
+    /// The session's MCP servers, when the app attached them: those skills
+    /// may be theirs (`docs/extensions/mcp-skills.md`).
+    mcp: Option<crate::llm::mcp::McpManager>,
 }
 
 impl Default for DummyAi {
@@ -169,6 +173,7 @@ impl Default for DummyAi {
             background: None,
             scratchpad: None,
             skills: None,
+            mcp: None,
         }
     }
 }
@@ -230,6 +235,14 @@ impl DummyAi {
     #[must_use]
     pub fn with_skills(mut self, registry: crate::skills::SkillRegistry) -> Self {
         self.skills = Some(registry);
+        self
+    }
+
+    /// Attach the session's MCP servers, so a skill of theirs is started by
+    /// its name too.
+    #[must_use]
+    pub fn with_mcp(mut self, servers: crate::llm::mcp::McpManager) -> Self {
+        self.mcp = Some(servers);
         self
     }
 
@@ -320,7 +333,7 @@ impl ReplySource for DummyAi {
             let pace = dummy.pace;
             let cue = Cue::new(&prompt, image_count)
                 .with_scratchpad(dummy.scratchpad.take())
-                .with_skills(dummy.start_skills(&messages));
+                .with_skills(dummy.start_skills(&messages, &cancel));
             let replay =
                 |events| dummy.replay(events, &tx, &cancel, |delay| pace.nap(delay, &cancel));
             let Self {
@@ -467,7 +480,7 @@ impl DummyAi {
     /// with the stored secrets hidden: the app's calls and what the loader
     /// answers them (`docs/testing/dummy-backend.md` *A skill started by its
     /// name*).
-    fn start_skills(&self, messages: &[String]) -> Vec<StartedSkill> {
+    fn start_skills(&self, messages: &[String], cancel: &CancelToken) -> Vec<StartedSkill> {
         let Some(registry) = &self.skills else {
             return Vec::new();
         };
@@ -476,15 +489,23 @@ impl DummyAi {
             .as_ref()
             .and_then(crate::background::BackgroundRegistry::secrets);
         let starter = SkillStarter::new(registry.clone(), true);
-        let mut loaded = LoadedSkills::default();
+        let run = SkillRun::new(
+            Some(registry.clone()),
+            self.mcp.clone(),
+            None,
+            SkillStarts::opening_on(Some(starter), messages),
+        );
         let mut started: Vec<StartedSkill> = Vec::new();
-        for call in messages.iter().filter_map(|text| starter.start(text)) {
+        for input in run.take_starts() {
+            let PendingInput::Start(AppCall { call, .. }) = input else {
+                continue;
+            };
             if !started
                 .iter()
                 .any(|(made, _)| made.arguments == call.arguments)
             {
                 let answer = run_with_secrets(secrets, &call, &mut |_| {}, |call, _| {
-                    run_skill_tool(registry, &mut loaded, call)
+                    run.run(call, None, cancel)
                 });
                 started.push((call, answer));
             }

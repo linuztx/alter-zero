@@ -1,6 +1,7 @@
 //! The `@` file picker (`docs/input/file-search.md`).
 
 use super::*;
+use crate::mcp::ResourceMention;
 
 // ===== `@` file picker (docs/input/file-search.md) =====
 
@@ -93,6 +94,103 @@ fn an_empty_result_refresh_leaves_a_harmless_selection() {
         Action::None,
         "Tab with no match falls through harmlessly"
     );
+}
+
+/// The servers' resources, as `(name, server and URI)`.
+fn offering(app: &mut App, resources: &[(&str, &str)]) {
+    app.set_resource_mentions(
+        resources
+            .iter()
+            .map(|(label, target)| ResourceMention {
+                label: (*label).to_string(),
+                target: (*target).to_string(),
+            })
+            .collect(),
+    );
+}
+
+#[test]
+fn a_servers_resources_follow_the_files() {
+    // docs/extensions/mcp-resources.md
+    let mut app = App::new();
+    offering(
+        &mut app,
+        &[
+            ("readme", "docs:lib://readme"),
+            ("The spring bill", "shop:bill://4711"),
+        ],
+    );
+    type_str(&mut app, "see @rea");
+    assert!(
+        app.file_search.as_ref().unwrap().resources.is_empty(),
+        "nothing to choose from before the files are in, or the rows would move"
+    );
+    app.set_file_matches("rea", vec![fm("README.md")], false);
+    let targets = |app: &App| -> Vec<String> {
+        app.file_search
+            .as_ref()
+            .unwrap()
+            .resources
+            .iter()
+            .map(|resource| resource.target.clone())
+            .collect()
+    };
+    assert_eq!(targets(&app), ["docs:lib://readme"]);
+    assert_eq!(app.highlighted_file().unwrap().path, "README.md");
+    assert!(app.highlighted_resource().is_none());
+    // One list to move through, wrapping at its ends.
+    app.on_key(key(KeyCode::Down));
+    assert!(app.highlighted_file().is_none());
+    assert_eq!(app.highlighted_resource().unwrap().label, "readme");
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.highlighted_file().unwrap().path, "README.md");
+    app.on_key(key(KeyCode::Up));
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.input.text(), "see @docs:lib://readme ");
+    assert!(app.file_search.is_none());
+}
+
+#[test]
+fn a_resource_is_found_by_what_it_is_called() {
+    let mut app = App::new();
+    offering(
+        &mut app,
+        &[
+            ("Waybill", "shop:doc://4711"),
+            ("readme", "docs:lib://readme"),
+            ("Bill", "shop:doc://4712"),
+        ],
+    );
+    type_str(&mut app, "@bill");
+    app.set_file_matches("bill", Vec::new(), false);
+    let fs = app.file_search.as_ref().unwrap();
+    let found: Vec<&str> = fs.resources.iter().map(|r| r.target.as_str()).collect();
+    assert_eq!(found, ["shop:doc://4712", "shop:doc://4711"]);
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    assert_eq!(app.input.text(), "@shop:doc://4712 ");
+    // One with a space in it holds together, as a path does.
+    offering(&mut app, &[("Notes", "docs:file:///my notes.md")]);
+    app.input.clear();
+    type_str(&mut app, "@notes");
+    app.set_file_matches("notes", Vec::new(), false);
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.input.text(), "\"@docs:file:///my notes.md\" ");
+}
+
+#[test]
+fn resources_that_arrive_while_the_picker_is_open_join_it() {
+    let mut app = App::new();
+    offering(&mut app, &[("b", "docs:x://b")]);
+    type_str(&mut app, "@x");
+    app.set_file_matches("x", vec![fm("x1")], false);
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.highlighted_resource().unwrap().label, "b");
+    // Another lands above the highlighted one, which keeps the highlight.
+    offering(&mut app, &[("a", "docs:x://a"), ("b", "docs:x://b")]);
+    assert_eq!(app.highlighted_resource().unwrap().label, "b");
+    // Its server gone, the highlight stays on a row there is.
+    offering(&mut app, &[]);
+    assert_eq!(app.highlighted_file().unwrap().path, "x1");
 }
 
 #[test]

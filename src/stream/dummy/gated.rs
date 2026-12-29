@@ -41,10 +41,20 @@ pub(in crate::stream) fn unattended_refusal(
             crate::llm::tools::POWERSHELL_TOOL,
             serde_json::json!({ "command": request.target }),
         ),
-        PermissionKind::Mcp => (request.target.as_str(), serde_json::json!({})),
+        PermissionKind::Mcp | PermissionKind::Tool => {
+            (request.target.as_str(), serde_json::json!({}))
+        }
         PermissionKind::Session => (
             "bashsend",
             serde_json::json!({ "session_id": request.target }),
+        ),
+        PermissionKind::Skill => (
+            crate::skills::SKILL_TOOL_NAME,
+            serde_json::json!({ "name": request.target }),
+        ),
+        PermissionKind::Resource => (
+            crate::llm::mcp::READ_RESOURCE_TOOL,
+            serde_json::json!({ "uri": request.target }),
         ),
     };
     crate::permission::UnattendedRefusal {
@@ -245,6 +255,7 @@ impl Stage<'_> {
             agent: None,
             agent_id: None,
             why_asked: None,
+            skill: None,
         }
     }
 }

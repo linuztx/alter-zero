@@ -114,8 +114,8 @@ would take the `/f` + Enter that toggles `/fast`.
 
 Everything else carries on into the fork untouched, because the fork *is* the
 live conversation: the task list, the permission grants, the background
-shells and agents. A shell or agent launched before the fork reports into the
-fork. The original's file is not written again.
+shells and agents, the tasks MCP servers go on with. One begun before the fork
+reports into the fork. The original's file is not written again.
 
 The goal carries on too: an active goal stays active. `f` is the
 exception. Its copy becomes writable in place of another process's

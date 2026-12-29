@@ -12,6 +12,9 @@ dismisses. The path is inserted as plain text — it just becomes part of the
 message you send (there is no special on-the-wire encoding; codex leaves raw
 file paths literal too).
 
+The band lists the resources of the connected MCP servers with the files, as
+`@server:uri` (`docs/extensions/mcp-resources.md` *Naming one in a message*).
+
 ## What codex does (from `/tmp/codex/codex-rs`)
 
 - **Engine** (`file-search/src/lib.rs`): a background, `.gitignore`-respecting

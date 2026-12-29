@@ -54,13 +54,14 @@ echo "==== Phase 80: the server detail ===="
 printf '%s\n' "$mcp_detail"
 for expect in "Fixture MCP Server" "Status:" "✔ connected" \
 	"Protocol:" "2026-07-28" \
-	"Command:" "server.sh" "Config location:" "Capabilities:" "tools" \
-	"Tools:" "1 tool" \
+	"Command:" "server.sh" "Config location:" \
 	"1. View tools" "2. Reconnect" "3. Disable"; do
 	expect_has "$mcp_detail" -F "$expect" "the server detail is missing '$expect'"
 done
-# The count belongs to the LIST row; the detail page has a `Tools:` row of
-# its own, so saying it on the Status row too is a duplicate (docs/extensions/mcp.md).
+expect_has "$mcp_detail" -E '^  Capabilities: +1 tool$' "the server detail does not count what the server offers"
+# One row counts everything the server offers, so no list has a count of its
+# own beside it, and the Status row repeats none (docs/extensions/mcp.md).
+expect_lacks "$mcp_detail" -F "Tools:" "the tools are counted on a row of their own"
 expect_lacks "$mcp_detail" -F "· 1 tool" "the detail's Status row repeats the tool count"
 # A stdio server has no auth story — and a modern one that never asked for
 # credentials must not wear a '✘ not authenticated' row (the deepwiki bug).

@@ -32,7 +32,7 @@ into what herdr is told — first match wins:
 
 | herdr state | while |
 |---|---|
-| `blocked` | A permission prompt or an `AskUserQuestion` modal is open (`App::modal_open`) — whoever raised it, a background subagent included — or the startup review of hooks and project MCP servers waits for an answer ([config-review.md](../config/config-review.md)): nothing it asks about runs until then. Or the conversation on screen is open in another alter-zero, shown read-only under the open-elsewhere notice ([session-lock.md](../sessions/session-lock.md)): nothing is sent until R takes it, f forks it or n leaves it for a new conversation. |
+| `blocked` | A permission prompt, an `AskUserQuestion` modal or an MCP server's question ([mcp-elicitation.md](../extensions/mcp-elicitation.md)) is open (`App::modal_open`) — whoever raised it, a background subagent included — or the startup review of hooks and project MCP servers waits for an answer ([config-review.md](../config/config-review.md)): nothing it asks about runs until then. Or the conversation on screen is open in another alter-zero, shown read-only under the open-elsewhere notice ([session-lock.md](../sessions/session-lock.md)): nothing is sent until R takes it, f forks it or n leaves it for a new conversation. |
 | `working` | A reply, a `/goal` continuation, a `!` command, `/compact` or `/init` is in flight. |
 | `blocked` | The last turn failed on a backend error — until a turn starts again, or the conversation is replaced or rewound (`/clear`, `/resume`, a backtrack). |
 | `working` | A subagent is at work — running, or settled with a message or a Tab follow-up queued for it. |
@@ -62,7 +62,9 @@ rule:
   because there a background *monitor* can run forever and hung `herdr agent
   wait` for an hour. A subagent always finishes; a background **shell** may
   not (a dev server runs until stopped), so shells never count, which is
-  herdr's own Claude rule.
+  herdr's own Claude rule. Nor does a **task** an MCP server goes on with
+  (`docs/extensions/mcp-tasks.md`): how long it takes is the server's to say,
+  and some say never.
 - **A failed turn stays blocked.** Idle would be a completion — herdr's
   "finished" — for a turn that died on a rate limit, a refused request or an
   expired key with its work half done. Blocked is herdr's "needs attention",

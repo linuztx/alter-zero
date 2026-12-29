@@ -9,6 +9,7 @@ use crate::ui::theme::{
     SKILLS_SESSION_OFF, SKILLS_TITLE, STATUS_GAP_ROWS, STATUS_ROWS, model_active_color,
     model_meta_color, model_selected_color, settings_value_color, settings_value_off_color,
 };
+use crate::ui::wrap::cols;
 
 /// The page row the first skill sits on: top rule (0), title (1), count
 /// (2), gap (3), search (4), gap (5) — the session-off note, when it
@@ -20,6 +21,81 @@ const SEARCH_ROW: u16 = 4;
 
 const EMPTY_SEARCH: &str = "  ❯ Search by name or description";
 const BROWSE_HINT: &str = "↑↓ move · Space/Enter toggle · Esc close";
+
+/// Over a skill of the user's and one of the MCP server `docs`.
+fn served_app() -> App {
+    let mut app = App::new();
+    app.open_skills_menu(
+        vec![
+            meta("commit-helper", "Write a commit message in house style"),
+            super::menu::served_smeta("docs", "pdf", "Fill in PDF forms"),
+        ],
+        Default::default(),
+        true,
+        vec!["~/.claude/skills".to_string()],
+    );
+    app
+}
+
+#[test]
+fn a_servers_skill_says_whose_it_is() {
+    let mut app = served_app();
+    let says = |app: &App, width| {
+        let page = page(app, width);
+        page.iter()
+            .any(|line| line.contains("From the MCP server docs"))
+    };
+    for width in [50, 100] {
+        assert!(!says(&app, width), "the user's own needs no saying");
+    }
+    app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    for width in [50, 100] {
+        let page = page(&app, width);
+        // The row and the column each of these ends its line at.
+        let said = [
+            "/docs:pdf",
+            "From the MCP server docs",
+            "skill://pdf/SKILL.md",
+            "Fill in PDF forms",
+        ]
+        .map(|words| {
+            let y = page
+                .iter()
+                .position(|line| line.trim_end().ends_with(words));
+            let y = y.unwrap_or_else(|| panic!("{words} at {width}: {page:#?}"));
+            (y, cols(page[y].trim_end()) - cols(words))
+        });
+        let (top, left) = said[0];
+        let expected = [0, 1, 2, 4].map(|down| (top + down, left));
+        assert_eq!(said, expected, "{width}: {page:#?}");
+        assert_frame_hugs_content(
+            &format!("a server's skill at {width}"),
+            &crate::ui::skills_view::skills_view_lines(&app, width, TALL),
+        );
+    }
+    // It is the page's secondary text, as the counter is.
+    let buf = render(&app, 100);
+    let y = (0..buf.area.height)
+        .find(|&y| row(&buf, y, 100).contains("From the MCP"))
+        .expect("the row");
+    assert_eq!(colour_at(&buf, y, 100, "From the MCP"), model_meta_color());
+}
+
+#[test]
+fn a_page_with_a_servers_skill_sheds_like_any_other() {
+    let mut app = served_app();
+    app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    for width in [30, 100] {
+        for height in 1..=30 {
+            let lines = page_at(&app, width, height);
+            assert!(lines.len() <= usize::from(height), "{width}x{height}");
+            assert!(
+                height < 3 || lines.iter().any(|line| line.contains("docs:pdf")),
+                "{width}x{height}: {lines:#?}"
+            );
+        }
+    }
+}
 
 /// A terminal tall enough for any whole page here.
 const TALL: u16 = 200;
@@ -37,6 +113,7 @@ fn meta(name: &str, description: &str) -> SkillMetadata {
             .join(name)
             .join("SKILL.md"),
         plugin: None,
+        mcp: None,
         invocation: crate::skills::SkillInvocation::default(),
     }
 }

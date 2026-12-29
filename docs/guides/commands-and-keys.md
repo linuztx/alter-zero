@@ -19,6 +19,7 @@ input. A path such as `/etc/hosts` is a message, not a command.
 Your [skills](using-skills.md#run-a-skill-by-name) are listed under the
 commands. **Enter** or **Tab** on one fills in its name, and the message you
 then send, such as `/web-search the newest Postgres release`, runs it. The
+[skills](using-mcp-servers.md#use-a-servers-skills) and
 [prompts](using-mcp-servers.md#run-a-servers-prompts) your MCP servers offer
 come last.
 
@@ -38,8 +39,8 @@ come last.
 | `/fast`, `/ultrafast`, … | Switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
 | `/effort` | Choose the thinking effort | [Connect a model](connecting-models.md#set-how-hard-it-thinks) |
 | `/fork` | Continue in a copy of the current chat; the original stays in `/resume` as it was. Not while a turn runs | [Sessions](saving-and-resuming.md#fork-a-conversation) |
-| `/worktree` | Work in a separate git worktree of this repository: continue this conversation or start a new one in a new checkout, or switch to or remove one. Not while a turn, a background shell or an agent runs | [Sessions](saving-and-resuming.md#work-in-a-separate-worktree) |
-| `/cd` | Move to another directory and bring the conversation along: `/cd ~/dev/api`, `/cd ../web`. `/cd` alone goes home, and `/cd -` goes back. Not while a turn, a background shell or an agent runs | [Sessions](saving-and-resuming.md#move-to-another-directory) |
+| `/worktree` | Work in a separate git worktree of this repository: continue this conversation or start a new one in a new checkout, or switch to or remove one. Not while a turn, a background shell, an MCP task or an agent runs | [Sessions](saving-and-resuming.md#work-in-a-separate-worktree) |
+| `/cd` | Move to another directory and bring the conversation along: `/cd ~/dev/api`, `/cd ../web`. `/cd` alone goes home, and `/cd -` goes back. Not while a turn, a background shell, an MCP task or an agent runs | [Sessions](saving-and-resuming.md#move-to-another-directory) |
 | `/diff` | Review Git changes | [Everyday use](everyday-use.md#review-and-share-the-work) |
 | `/goal` | Show the current goal. Add an objective to start work or use `clear`, `edit`, `pause` or `resume` | [Everyday use](everyday-use.md#set-a-goal) |
 | `/login` | Sign in, add an API key, or connect a local model | [Connect a model](connecting-models.md) |
@@ -58,6 +59,7 @@ come last.
 | `/secrets` | Store credentials the agent uses but never sees | [Permissions and safety](permissions-and-safety.md#give-the-agent-credentials-it-never-sees) |
 | `/quit` | Exit the app | |
 | `/server:prompt` | Run a prompt one of your MCP servers offers, tagged `[MCP]` in the list. Not while a turn runs | [MCP servers](using-mcp-servers.md#run-a-servers-prompts) |
+| `/server:skill` | Run a skill one of your MCP servers offers, tagged `[MCP skill]` in the list | [MCP servers](using-mcp-servers.md#use-a-servers-skills) |
 
 ## Keys in the composer
 
@@ -80,7 +82,7 @@ come last.
 | **Ctrl+C** | Clear the draft. With an empty composer, interrupt a running goal or otherwise quit |
 | `?` | On an empty composer, show the shortcuts |
 | `/` | At the start of an empty composer, open the command palette, which lists your skills too |
-| `@` | Pick a file path |
+| `@` | Pick a file path, or a resource of an MCP server |
 | `$` | Mention a skill |
 | `!` | As the first character, run the line as a shell command |
 
@@ -105,7 +107,7 @@ The directories the path can go on to are listed under the box
 | **Ctrl+T** | Cycle the model's thinking level |
 | **Shift+Tab** | Cycle the permission mode: `manual` → `edit` → `auto` → `master` |
 | **Ctrl+B** | Move the running command, or the running group of subagents, to the background |
-| **↓** | On an empty composer, highlight the background shells in the footer, then the agents; **Enter** opens them |
+| **↓** | On an empty composer, highlight the background shells and MCP tasks in the footer, then the agents; **Enter** opens them |
 | **Alt+↑** | On an empty composer, pull the last queued message back to edit |
 | **Esc** | Interrupt the running turn; see below for the rest |
 
@@ -155,8 +157,8 @@ screen.
 | --- | --- |
 | **↑** / **↓**, **Enter** | Choose an answer and confirm it |
 | **1** | Yes, this once |
-| **2** | Yes, and don't ask again for commands like it in this directory. On a file change, switch to `edit` mode |
-| **3** | No: the agent is told to stop and wait for you |
+| **2** | Yes, and don't ask again for commands like it in this directory. On a file change, switch to `edit` mode. On a skill an MCP server offers, until its files change |
+| **3** | No: the agent is told to stop and wait for you. In a prompt with only two answers, No is **2** |
 | **Tab** | Refuse with a note: type what to do instead, then **Enter** |
 | **Ctrl+E** | On a command, have the agent explain it first |
 | **Shift+Tab** | On a file change, the same as **2**; elsewhere, cycle the permission mode |
@@ -176,6 +178,19 @@ screen.
 
 The last two options of every question, **Type something.** and **Chat about
 this**, let you answer in your own words.
+
+## Questions from an MCP server
+
+| Key | What it does |
+| --- | --- |
+| **↑** / **↓** | Move between the rows |
+| **Enter** | Pick the row, or go on from what you typed |
+| **1**–**9** | Choose a numbered row |
+| **Space** | Turn a choice on or off, where you may pick several |
+| **Tab** / **Shift+Tab**, **←** / **→** | Next or previous field |
+| **c** | Copy the address of a page you are asked to visit |
+| **Esc**, **Ctrl+C** | Put the question away without an answer |
+| **Ctrl+O**, **Ctrl+D** | Look at the transcript or the context before you answer |
 
 ## Pickers and menus
 
@@ -241,6 +256,8 @@ Other keys and pastes do nothing while the notice is up.
 **↓** on an empty composer highlights the footer's shell count; **Enter** opens
 the list. With no shell running there is no count, and the list doesn't open.
 The highlight stays on the shell you chose when another one starts or finishes.
+The [long-running jobs](using-mcp-servers.md#long-running-jobs) of MCP servers are
+counted and listed with the shells, and take the same keys.
 
 | Where | Keys |
 | --- | --- |

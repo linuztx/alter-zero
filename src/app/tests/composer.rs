@@ -990,6 +990,7 @@ fn pages_without_a_field() -> Vec<(&'static str, OpenPage)> {
                 agent: None,
                 agent_id: None,
                 why_asked: None,
+                skill: None,
             });
         }),
         ("the question modal", |app| {
@@ -1006,6 +1007,11 @@ fn pages_without_a_field() -> Vec<(&'static str, OpenPage)> {
                     multi_select: false,
                 }],
             });
+        }),
+        ("a server's question", |app| {
+            let sure = serde_json::json!({"message": "Sure?"});
+            let asked = crate::mcp::parse_elicitation(&sure).expect("it can be asked");
+            app.open_elicit(crate::llm::mcp::McpQuestion::asked_by("docs", asked));
         }),
         ("the startup review", |app| {
             app.open_config_review(vec![ReviewPage::new(
@@ -1093,6 +1099,7 @@ fn a_paste_with_the_skills_menu_open_joins_its_search() {
         dir: PathBuf::from("/skills").join(name),
         path: PathBuf::from("/skills").join(name).join("SKILL.md"),
         plugin: None,
+        mcp: None,
         invocation: SkillInvocation::default(),
     };
     app.open_skills_menu(

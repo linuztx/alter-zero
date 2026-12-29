@@ -27,8 +27,8 @@ use crate::app::elapsed_change_in;
 ///
 /// - **None** under an overlay, or with nothing that animates
 ///   ([`App::wants_animation_frames`]).
-/// - **The question modal** books none: its countdown books its own frames
-///   (`docs/tools/ask.md`).
+/// - **The question modals** book none: the ask modal's countdown books its
+///   own frames (`docs/tools/ask.md`), and a server's question stands still.
 /// - **The permission prompt** is a still frame, its context drawn at rest:
 ///   it books only the live agent group's next blink above it, and the open
 ///   group's row stepping on through the calls it holds.
@@ -42,7 +42,7 @@ use crate::app::elapsed_change_in;
 ///   (`updated 2h ago`).
 #[must_use]
 pub fn animation_frame_in(app: &App) -> Option<Duration> {
-    if !app.wants_animation_frames() || app.ask().is_some() {
+    if !app.wants_animation_frames() || app.ask().is_some() || app.elicit().is_some() {
         return None;
     }
     if app.permission().is_some() {

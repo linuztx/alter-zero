@@ -856,11 +856,13 @@ mod tests {
     /// The end of a command that ran in the background.
     fn shell_notice() -> HistoryItem {
         HistoryItem::Background(BackgroundNotice {
+            kind: crate::app::BgKind::Shell,
             description: "npm run dev".into(),
             id: "b1".into(),
             code: Some(0),
             stopper: None,
             output_tail: String::new(),
+            answers: None,
             note: None,
             origin: None,
             waiting: false,
@@ -1577,6 +1579,7 @@ mod tests {
             secs: 1,
             timestamp: String::new(),
             shells: 0,
+            mcp_tasks: 0,
             tokens: 0,
             estimated: 0,
             cached: 0,

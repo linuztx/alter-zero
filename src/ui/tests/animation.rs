@@ -126,6 +126,7 @@ fn bash_request(agent: Option<&str>) -> PermissionRequest {
         agent: agent.map(|_| "general-purpose".to_string()),
         agent_id: agent.map(str::to_string),
         why_asked: None,
+        skill: None,
     }
 }
 
@@ -338,6 +339,13 @@ fn a_question_modal_books_no_frame() {
             multi_select: false,
         }],
     });
+    assert_eq!(booked(&mut app, &Clocks::pulse(ms(1234))), None);
+}
+
+#[test]
+fn a_servers_question_books_no_frame() {
+    let mut app = super::elicit_view::asking(&super::elicit_view::ticket());
+    app.begin_stream();
     assert_eq!(booked(&mut app, &Clocks::pulse(ms(1234))), None);
 }
 

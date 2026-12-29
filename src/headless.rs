@@ -403,10 +403,11 @@ pub struct Denial {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
     /// What the closing warning calls it: `write`, `edit`, `bash`,
-    /// `powershell`, `mcp` or `session`.
+    /// `powershell`, `mcp`, `session`, `skill`, `resource` or `tool`.
     #[serde(skip)]
     pub kind: &'static str,
-    /// The file, the command, the MCP tool, the session.
+    /// The file, the command, the MCP tool, the session, the skill, the URI,
+    /// the tool.
     #[serde(skip)]
     pub target: String,
 }
@@ -429,6 +430,9 @@ impl From<&crate::permission::UnattendedRefusal> for Denial {
                 PermissionKind::PowerShell => crate::llm::tools::POWERSHELL_TOOL,
                 PermissionKind::Mcp => "mcp",
                 PermissionKind::Session => "session",
+                PermissionKind::Skill => "skill",
+                PermissionKind::Resource => "resource",
+                PermissionKind::Tool => "tool",
             },
             target: request.target.clone(),
         }
@@ -1637,6 +1641,7 @@ mod tests {
             secs,
             timestamp: String::new(),
             shells: 0,
+            mcp_tasks: 0,
             tokens: 0,
             estimated: 0,
             cached: 0,
@@ -1665,11 +1670,13 @@ mod tests {
 
     fn shell_notice() -> HistoryItem {
         HistoryItem::Background(BackgroundNotice {
+            kind: crate::app::BgKind::Shell,
             description: "npm test".to_string(),
             id: "b1".to_string(),
             code: Some(0),
             stopper: None,
             output_tail: String::new(),
+            answers: None,
             note: None,
             origin: None,
             waiting: false,
@@ -2150,6 +2157,7 @@ mod tests {
                 agent: agent.map(Into::into),
                 agent_id: agent.map(|_| "a1".into()),
                 why_asked: None,
+                skill: None,
             },
             tool_name: "bash".into(),
             tool_use_id: "call_7".into(),
@@ -2724,6 +2732,9 @@ mod tests {
             (PermissionKind::Bash, "bash"),
             (PermissionKind::Mcp, "mcp"),
             (PermissionKind::Session, "session"),
+            (PermissionKind::Skill, "skill"),
+            (PermissionKind::Resource, "resource"),
+            (PermissionKind::Tool, "tool"),
         ];
         for (kind, label) in kinds {
             let denial = Denial::from(&refusal(kind, "rm -rf build", None));

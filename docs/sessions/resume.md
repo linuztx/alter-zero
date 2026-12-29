@@ -166,7 +166,9 @@ overlay machinery.
   snapshot wins. A `"goal_cleared"` removes it. Old files start with no
   goal, and a malformed record leaves the previous state intact. A
   `"background_shell"` is a background shell that ended, for the ↓ manager's
-  list (`docs/sessions/rollout-records.md`); a load keeps the newest 64.
+  list (`docs/sessions/rollout-records.md`); a load keeps the newest 64. An
+  `"mcp_task"` is a call an MCP server went on with, which a resume asks after
+  again unless the file has its end (`docs/extensions/mcp-tasks.md`).
 - The meta's `git` record is `{branch, repo}`, read from the checkout's own
   files when the recorder creates the file (`src/tui/git_info.rs`, never by
   running `git`): the nearest ancestor-or-self holding a `.git` entry, the

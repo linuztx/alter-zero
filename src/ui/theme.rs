@@ -314,6 +314,12 @@ pub(super) const TOOL_GROUP_ERRORED: &str = "errored";
 /// slow one does not look frozen (`docs/tools/tool-groups.md` *The hint row*).
 pub(super) const TOOL_GROUP_CLOCK_DELAY: Duration = Duration::from_secs(2);
 
+/// The most columns that row gives, beside the clock, to what an MCP server
+/// says it is doing — `(12s · Rendering page 3 of 12)`, about the longest a
+/// progress report runs to. The rest of the row names the call
+/// (`docs/extensions/mcp-tasks.md`).
+pub(super) const TOOL_GROUP_SAYS_COLS: usize = 40;
+
 /// The window the **running** command tail shows (`running_command_lines`):
 /// four wrapped display **rows** of what the command has printed, ending at
 /// the lowest row still moving (`LiveTail::anchor` — the last row for every
@@ -507,15 +513,27 @@ pub(super) const TOOL_TIMEOUT_LABEL: &str = "wait ";
 // the /worktree list's ladder on a short terminal. Only its own words and the
 // output box's sizes live here. ---
 
-/// The list page's title.
+/// The list page's title: of the shells…
 pub(super) const BG_TITLE: &str = "Background shells";
+
+/// …of the calls MCP servers keep as tasks (`docs/extensions/mcp-tasks.md`),
+/// and of a list with some of each.
+pub(super) const BG_TASKS_TITLE: &str = "MCP tasks";
+pub(super) const BG_MIXED_TITLE: &str = "Shells and MCP tasks";
+
+/// What the footer, a turn's receipt and the finished ones' page count, and
+/// what goes between two counts in a sentence: `2 shells and 1 MCP task`.
+pub(super) const BG_SHELL_NOUN: &str = "shell";
+pub(super) const BG_TASK_NOUN: &str = "MCP task";
+pub(super) const BG_COUNTS_AND: &str = " and ";
 
 /// The title of the finished shells' page, and the list's last row, which
 /// opens it and counts them: `Earlier in this session (3)`.
 pub(super) const BG_EARLIER_TITLE: &str = "Earlier in this session";
 
-/// The details page's title.
+/// The details page's title, for a shell and for a task.
 pub(super) const BG_DETAILS_TITLE: &str = "Shell details";
+pub(super) const BG_TASK_DETAILS_TITLE: &str = "MCP task details";
 
 /// The list with no shell on it: the renderer's fallback, since the footer
 /// indicator that opens the band has one to count.
@@ -540,6 +558,18 @@ pub(super) const BG_FAILED_MARK: &str = PLUGINS_BROKEN_MARK;
 pub(super) const BG_EXIT_LABEL: &str = TOOL_GROUP_EXIT_LABEL;
 pub(super) const BG_STOPPED: &str = "stopped";
 pub(super) const BG_TERMINATED: &str = "terminated";
+
+/// The most of what a task's call was given that stands under the list,
+/// where it tells the task from another of its tool: two rows of it at most
+/// on an 80-column terminal. Its page has the whole.
+pub(super) const BG_TASK_GIVEN_MAX_COLS: usize = 100;
+
+/// How a finished task did, which has no exit code: `✔ completed`,
+/// `✘ failed`, `✘ stopped` or, its server gone or no longer knowing it,
+/// `✘ outcome unknown`.
+pub(super) const BG_TASK_DONE: &str = "completed";
+pub(super) const BG_TASK_FAILED: &str = "failed";
+pub(super) const BG_TASK_UNKNOWN: &str = "outcome unknown";
 
 /// When it ended, under the list: `finished 3:58 PM`.
 pub(super) const BG_FINISHED_AT: &str = "finished ";
@@ -902,8 +932,10 @@ pub(super) const DIFF_TOOL_NAMES: [&str; 2] = ["Edit", "Write"];
 /// wait and kill share this rendering (`docs/architecture/windows.md`).
 /// `agentoutput` joins them for the
 /// same reason the companions do: a wait on it streams the agent's calls as
-/// they start, and the cell tails them (`docs/agents/agent-tools.md`).
-pub(super) const COMMAND_TOOL_NAMES: [&str; 9] = [
+/// they start, and the cell tails them (`docs/agents/agent-tools.md`) — and so
+/// does `mcptaskoutput`, whose cell shows what the server says its task is
+/// doing (`docs/extensions/mcp-tasks.md`).
+pub(super) const COMMAND_TOOL_NAMES: [&str; 10] = [
     "Bash",
     "BashSend",
     "BashWait",
@@ -913,6 +945,7 @@ pub(super) const COMMAND_TOOL_NAMES: [&str; 9] = [
     crate::llm::tools::POWERSHELL_WAIT_DISPLAY,
     crate::llm::tools::POWERSHELL_KILL_DISPLAY,
     "AgentOutput",
+    crate::llm::mcp::TASK_OUTPUT_DISPLAY,
 ];
 
 /// The dim closing row of a command cell whose session is still alive
@@ -1918,6 +1951,11 @@ pub(super) const SKILLS_NO_ROOTS: &str = "No skills found";
 /// menu's disabled-note rule.
 pub(super) const SKILLS_SESSION_OFF: &str =
     "Skills are off for this session — turn them on in /settings";
+
+/// What stands before the name of the MCP server a skill is from, under its
+/// title (`docs/extensions/mcp-skills.md`). The prompt that asks about
+/// loading one says it in the same words (`llm::skill::SkillRun`).
+pub(super) const MCP_ORIGIN_LABEL: &str = "From the MCP server ";
 
 // --- the inline /mascot picker (docs/screen/mascot.md). The /theme picker's
 // layout over the mascot catalog: the family's header, frame and `❯` search
@@ -3017,9 +3055,46 @@ pub(super) const MCP_TOOL_FIELD_GAP: &str = " ";
 /// A prompt page's two labels, padded to one width for the same reason.
 pub(super) const MCP_PROMPT_COMMAND_LABEL: &str = "Command:";
 pub(super) const MCP_PROMPT_TITLE_LABEL: &str = "Title:  ";
-/// The server page's `Prompts:` value when they could not be listed, its
+/// The server page's row for a kind of thing that could not be listed, its
 /// reason after it.
-pub(super) const MCP_PROMPTS_FAILED: &str = "Couldn't load: ";
+pub(super) const MCP_LISTING_FAILED: &str = "Couldn't load: ";
+/// The server page's `Capabilities:` row beside its counts: a server that
+/// takes on long jobs, and one that offers nothing at all.
+pub(super) const MCP_OFFERS_TASKS: &str = "tasks";
+pub(super) const MCP_OFFERS_NOTHING: &str = "none";
+
+/// What stands between an entry's name and what a listing says beside it,
+/// and the least room worth saying it in.
+pub(super) const MCP_LISTING_GAP: &str = "  ";
+pub(super) const MCP_LISTING_BESIDE_MIN: usize = 8;
+
+/// A resource page's labels, padded to one width like a tool page's.
+pub(super) const MCP_RESOURCE_URI_LABEL: &str = "URI:     ";
+pub(super) const MCP_RESOURCE_TEMPLATE_LABEL: &str = "Template:";
+pub(super) const MCP_RESOURCE_NAME_LABEL: &str = "Name:    ";
+pub(super) const MCP_RESOURCE_TYPE_LABEL: &str = "Type:    ";
+pub(super) const MCP_RESOURCE_SIZE_LABEL: &str = "Size:    ";
+
+/// A skill's address, padded to its `Command:` label's width.
+pub(super) const MCP_SKILL_URI_LABEL: &str = "URI:    ";
+/// What a listing says beside a skill that can't be loaded, and what its
+/// own page puts before the reason.
+pub(super) const MCP_SKILL_REFUSED: &str = "can't be loaded";
+pub(super) const MCP_SKILL_PROBLEM: &str = "Can't be loaded: ";
+/// What its page says in the command's place of one the session has by no
+/// name, before the reason: the **Skills** row is off, the user turned it
+/// off, another skill has its name, or nothing tells it from another of its
+/// server's.
+pub(super) const MCP_SKILL_NOT_OFFERED: &str = "Not offered: ";
+pub(super) const MCP_SKILLS_OFF: &str = "Skills are off in /settings";
+pub(super) const MCP_SKILL_TURNED_OFF: &str = "turned off in /skills";
+pub(super) const MCP_SKILL_NAME_TAKEN: &str = "another skill is called ";
+pub(super) const MCP_SKILL_UNNAMED: &str = "another of the server's skills has its name";
+/// A skill whose server keeps no list of its files.
+pub(super) const MCP_SKILL_UNLISTED: &str = "The server doesn't say which files belong to it, so what is \
+     loaded can't be checked. Every load asks first.";
+/// How many of a skill's files its page names.
+pub(super) const MCP_SKILL_FILES_SHOWN: usize = 10;
 
 /// The bullet of the `Parameters:` and `Arguments:` listings and their
 /// continuation-row indent (the same width, so a wrapped row hangs under its
@@ -3755,6 +3830,12 @@ pub(super) const MENU_SKILL_LABEL: &str = "[Skill] ";
 /// (`docs/extensions/mcp-prompts.md` *Names*).
 pub(super) const MENU_PROMPT_LABEL: &str = "[MCP] ";
 
+/// What the row of a skill an MCP server offers says there: Enter fills in
+/// its name, as it does a skill's, and what it says is its server's, as a
+/// prompt's is (`docs/extensions/mcp-skills.md`). The `$` picker, all of
+/// whose rows are skills, says [`MENU_PROMPT_LABEL`].
+pub(super) const MENU_MCP_SKILL_LABEL: &str = "[MCP skill] ";
+
 /// The palette's single placeholder row when the `/token` matches no command.
 pub(super) const MENU_NO_MATCH: &str = "No matching commands";
 
@@ -3799,6 +3880,9 @@ pub(super) const FILE_MENU_DIR_LABEL: &str = "Dir";
 
 /// The kind-column label for a file match.
 pub(super) const FILE_MENU_FILE_LABEL: &str = "File";
+
+/// The kind-column label for an MCP server's resource.
+pub(super) const FILE_MENU_RESOURCE_LABEL: &str = "MCP";
 
 // --- The `$` skill picker. A fourth band in the same slot, opened while the
 // cursor sits in a usable `$mention`: one row per matching skill — `$name`,
@@ -4499,6 +4583,17 @@ pub(super) fn permission_why_asked_color() -> Color {
     ask_warning_color()
 }
 
+/// The standing notice above a server's skill's question
+/// (`docs/extensions/mcp-skills.md`): what a yes lets it lead to. In the
+/// caution amber, since the words the model will follow are somebody
+/// else's.
+pub(super) const PERMISSION_SKILL_NOTICE: &str =
+    "Its instructions are the server's, and may have commands run on this machine";
+
+/// What leads that notice when the user's kept yes was to other files than
+/// these.
+pub(super) const PERMISSION_SKILL_CHANGED: &str = "Its files have changed since you allowed it";
+
 /// The most rows that notice wraps to. A provider's own message is cut to a
 /// few hundred characters where it is read; a transport's is not, and an
 /// unbounded one would push the question and its options off the page.
@@ -4727,6 +4822,73 @@ pub(super) fn ask_timeout_warn_bg() -> Color {
 pub(super) const ASK_REVIEW_BULLET: &str = "● ";
 
 pub(super) const ASK_ANSWER_ARROW: &str = "→ ";
+
+// --- what an MCP server asks (docs/extensions/mcp-elicitation.md) ---
+// The `AskUserQuestion` modal's rows, chips and review ([`ASK_INDENT`]) under
+// the permission prompt's title ([`permission_title_color`]): it asks like the
+// one, for someone other than the agent like the other.
+
+/// The title, around the server's quoted name: what it wants of the user.
+pub(super) const ELICIT_TITLE: &str = "MCP server ";
+pub(super) const ELICIT_ASKS_INPUT: &str = " asks for input";
+pub(super) const ELICIT_ASKS_APPROVAL: &str = " asks for your approval";
+pub(super) const ELICIT_ASKS_VISIT: &str = " asks you to open a page";
+
+/// Before what to look twice at about a page's address.
+pub(super) const ELICIT_CAUTION_MARK: &str = USAGE_NOTE_MARK;
+
+/// After a field's title, where the server can do without it.
+pub(super) const ELICIT_OPTIONAL: &str = "optional";
+
+/// The most of a field's title its chip shows; its page has it whole.
+pub(super) const ELICIT_CHIP_MAX: usize = 24;
+
+/// The most options of a pick that show at once — the ones a digit picks.
+pub(super) const ELICIT_LIST_MAX_ROWS: usize = 9;
+
+/// The rows of a page: a plain yes or no, what ends a form, and what a page
+/// to visit is answered with.
+pub(super) const ELICIT_ACCEPT_LABEL: &str = "Accept";
+pub(super) const ELICIT_DECLINE_LABEL: &str = "Decline";
+pub(super) const ELICIT_DECLINE_FORM_LABEL: &str = "Decline the request";
+pub(super) const ELICIT_EMPTY_LABEL: &str = "Leave empty";
+/// What the review says of an answer that is sent with nothing in it, unlike
+/// anything typed.
+pub(super) const ELICIT_NONE: &str = "(none)";
+pub(super) const ELICIT_VISITED_LABEL: &str = "I've finished there";
+
+/// The hints, each clause with the rank it gives way by on a narrow row
+/// (`0` never): over a page of answers, one of several such pages, a page to
+/// visit, a lone text and one of several fields.
+pub(super) const ELICIT_ANSWER_HINTS: &[(&str, &str, u8)] = &[
+    ("Enter", " to select", 1),
+    ("↑/↓", " to navigate", 2),
+    ("Esc", " to cancel", 0),
+];
+pub(super) const ELICIT_PAGES_HINTS: &[(&str, &str, u8)] = &[
+    ("Enter", " to select", 1),
+    ("Tab/Arrow keys", " to navigate", 2),
+    ("Esc", " to cancel", 0),
+];
+pub(super) const ELICIT_VISIT_HINTS: &[(&str, &str, u8)] = &[
+    ("Enter", " to select", 1),
+    ("↑/↓", " to navigate", 3),
+    ("c", " to copy the link", 2),
+    ("Esc", " to cancel", 0),
+];
+pub(super) const ELICIT_TEXT_HINTS: &[(&str, &str, u8)] = &[
+    ("Enter", " to submit", 1),
+    ("Shift+Enter", ELICIT_NEWLINE_HINT, 2),
+    ("Esc", " to cancel", 0),
+];
+pub(super) const ELICIT_FIELD_HINTS: &[(&str, &str, u8)] = &[
+    ("Enter", " to continue", 1),
+    ("Shift+Enter", ELICIT_NEWLINE_HINT, 3),
+    ("Tab", " to switch fields", 2),
+    ("Esc", " to cancel", 0),
+];
+/// Left out over a field that is one line.
+pub(super) const ELICIT_NEWLINE_HINT: &str = " for newline";
 
 // --- Full-screen Git review (/diff). Geometry is shared with paging. ---
 pub(super) const DIFF_MARGIN: u16 = 1;

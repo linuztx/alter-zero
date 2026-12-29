@@ -1,7 +1,7 @@
 //! The `/mcp` manager's rendering (`docs/extensions/mcp.md`).
 
 use super::*;
-use crate::app::{McpClientField, McpPage, server_actions};
+use crate::app::{McpClientField, McpOffer, McpPage, server_actions};
 use crate::mcp::{
     McpAuthState, McpClientRequest, McpScope, McpServerConfig, McpServerSnapshot, McpServerStatus,
     McpToolInfo, OAuthClientConfig,
@@ -46,14 +46,17 @@ fn snapshot(name: &str, scope: McpScope, status: McpServerStatus) -> McpServerSn
             name: name.to_string(),
             version: "1.0".to_string(),
             capabilities: vec!["tools".to_string()],
-            instructions: None,
-            tools_list_changed: false,
-            prompts_list_changed: false,
+            ..crate::mcp::ServerIdentity::default()
         }),
         excluded: Vec::new(),
         kept_client: None,
         prompts: Vec::new(),
         prompts_error: None,
+        resources: [].into(),
+        templates: [].into(),
+        resources_error: None,
+        skills: [].into(),
+        skills_error: None,
         tools: vec![McpToolInfo {
             name: "ask_question".to_string(),
             description: "Ask any question about a GitHub repository.".to_string(),
@@ -400,12 +403,7 @@ fn rows_from(app: &App, first: &str) -> Vec<String> {
 #[test]
 fn the_server_page_counts_its_prompts_and_shows_them() {
     let mut app = prompts_page_app();
-    let page = texts(&app);
-    let tools = page
-        .iter()
-        .position(|row| row.contains("Tools:"))
-        .expect("the tools row");
-    assert_eq!(page[tools + 1].trim_end(), "  Prompts:          2 prompts");
+    assert_eq!(capabilities_row(&app), "1 tool · 2 prompts");
     app.on_key(key(KeyCode::Down));
     app.on_key(key(KeyCode::Enter)); // View prompts
     assert_eq!(
@@ -464,22 +462,447 @@ fn a_prompts_page_says_how_to_run_it_and_what_it_takes() {
 }
 
 #[test]
-fn prompts_that_could_not_be_listed_say_why_on_the_server_page() {
+fn what_could_not_be_listed_says_why_on_the_server_page() {
     let mut server = snapshot("docs", McpScope::User, McpServerStatus::Connected);
+    server.resources_error = Some("the shelves are empty".to_string());
     server.prompts_error = Some("the prompts are on fire".to_string());
+    server.skills_error = Some("nobody knows".to_string());
+    let app = server_page(server);
+    let lines = mcp_view_lines(&app, 100);
+    let at = lines
+        .iter()
+        .position(|line| plain(line).contains("Capabilities:"))
+        .expect("the counts");
+    let failed = &lines[at + 1..at + 4];
+    let rows: Vec<String> = failed
+        .iter()
+        .map(|line| plain(line).trim_end().to_string())
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "  Resources:        Couldn't load: the shelves are empty",
+            "  Prompts:          Couldn't load: the prompts are on fire",
+            "  Skills:           Couldn't load: nobody knows",
+        ]
+    );
+    for line in failed {
+        assert_eq!(line.spans.last().unwrap().style.fg, Some(error_color()));
+    }
+    assert!(!texts(&app).join("\n").contains("View prompts"));
+}
+
+/// `server`'s own page.
+fn server_page(server: McpServerSnapshot) -> App {
     let mut app = App::new();
     app.open_mcp_menu(vec![server]);
     app.on_key(key(KeyCode::Enter));
+    app
+}
+
+/// What the open server page's `Capabilities:` row says.
+fn capabilities_row(app: &App) -> String {
+    let rows = texts(app);
+    let row = rows
+        .iter()
+        .find_map(|row| row.trim_start().strip_prefix("Capabilities:"))
+        .expect("the capabilities row");
+    row.trim().to_string()
+}
+
+fn resource(uri: &str) -> crate::mcp::McpResourceInfo {
+    crate::mcp::McpResourceInfo {
+        uri: uri.to_string(),
+        name: uri.rsplit('/').next().unwrap_or(uri).to_string(),
+        title: None,
+        description: String::new(),
+        mime_type: None,
+        size: None,
+    }
+}
+
+fn template(uri_template: &str) -> crate::mcp::McpResourceTemplate {
+    crate::mcp::McpResourceTemplate {
+        uri_template: uri_template.to_string(),
+        name: "page".to_string(),
+        title: Some("Any page".to_string()),
+        description: String::new(),
+        mime_type: None,
+    }
+}
+
+/// A skill of `files`, each a path under its root and a size.
+fn skill(name: &str, files: &[(&str, u64)]) -> crate::mcp::McpSkillInfo {
+    crate::mcp::McpSkillInfo {
+        uri: format!("skill://docs/{name}/SKILL.md"),
+        name: name.to_string(),
+        description: format!("How to do {name}."),
+        frontmatter: serde_json::Map::new(),
+        files: crate::mcp::McpSkillFiles::Listed(
+            files
+                .iter()
+                .map(|(path, size)| crate::mcp::McpSkillFile {
+                    uri: format!("skill://docs/{name}/{path}"),
+                    digest: "0".repeat(64),
+                    size: *size,
+                })
+                .collect(),
+        ),
+        problem: None,
+    }
+}
+
+/// A connected server with this many of each thing it can offer.
+fn offering(tools: usize, resources: usize, prompts: usize, skills: usize) -> McpServerSnapshot {
+    let mut server = snapshot("docs", McpScope::User, McpServerStatus::Connected);
+    let tool = server.tools[0].clone();
+    server.tools = vec![tool; tools];
+    server.resources = (0..resources)
+        .map(|i| resource(&format!("docs://pages/{i}")))
+        .collect();
+    server.prompts = (0..prompts)
+        .map(|i| crate::mcp::McpPromptInfo {
+            name: format!("prompt_{i}"),
+            title: None,
+            description: String::new(),
+            arguments: Vec::new(),
+        })
+        .collect();
+    server.skills = (0..skills)
+        .map(|i| skill(&format!("skill-{i}"), &[("SKILL.md", 900)]))
+        .collect();
+    server
+}
+
+#[test]
+fn the_server_page_counts_what_it_offers_on_one_row() {
+    let app = server_page(offering(327, 1, 13, 1));
+    assert_eq!(
+        capabilities_row(&app),
+        "327 tools · 1 resource · 13 prompts · 1 skill"
+    );
+    let page = texts(&app).join("\n");
+    for gone in ["Tools:", "Prompts:", "Resources:", "Skills:"] {
+        assert!(!page.contains(gone), "{gone} says it again:\n{page}");
+    }
+    // A kind it has none of is no part of the row.
+    assert_eq!(
+        capabilities_row(&server_page(offering(0, 0, 2, 0))),
+        "2 prompts"
+    );
+    assert_eq!(capabilities_row(&server_page(offering(0, 0, 0, 0))), "none");
+}
+
+#[test]
+fn a_server_that_takes_on_long_jobs_says_so() {
+    let mut server = offering(2, 0, 0, 0);
+    server.identity.as_mut().unwrap().tasks = true;
+    assert_eq!(capabilities_row(&server_page(server)), "2 tools · tasks");
+}
+
+#[test]
+fn templates_are_counted_where_they_are_all_there_is_to_read() {
+    let mut server = offering(1, 0, 0, 0);
+    server.templates = [template("docs://{+page}")].into();
+    assert_eq!(
+        capabilities_row(&server_page(server)),
+        "1 tool · 1 resource template"
+    );
+    let mut server = offering(1, 2, 0, 0);
+    server.templates = [template("docs://{+page}")].into();
+    assert_eq!(
+        capabilities_row(&server_page(server)),
+        "1 tool · 2 resources"
+    );
+}
+
+#[test]
+fn the_resources_page_names_each_by_its_address() {
+    let mut server = offering(0, 2, 0, 0);
+    server.templates = [template("docs://{+page}")].into();
+    let mut app = server_page(server);
+    app.on_key(key(KeyCode::Enter)); // View resources
+    assert_eq!(
+        rows_from(&app, "  Resources for docs"),
+        [
+            "  Resources for docs",
+            "  2 resources · 1 template",
+            "",
+            "  ❯ 1. 0  docs://pages/0",
+            "    2. 1  docs://pages/1",
+            "    3. Any page  docs://{+page}",
+            "",
+            "  ↑/↓ to navigate · Enter to select · Esc to go back",
+        ]
+    );
+    // The address is what the row is known by, not what it is called.
     let line = mcp_view_lines(&app, 100)
         .into_iter()
-        .find(|line| plain(line).contains("Prompts:"))
-        .expect("the prompts row");
+        .find(|line| plain(line).contains("Any page"))
+        .unwrap();
+    assert_eq!(
+        line.spans.last().unwrap().style.fg,
+        Some(model_meta_color())
+    );
+}
+
+#[test]
+fn a_long_address_keeps_both_its_ends() {
+    let mut server = offering(0, 0, 0, 0);
+    server.resources = [resource(&format!("docs://{}/tail", "deep/".repeat(40)))].into();
+    let mut app = server_page(server);
+    app.on_key(key(KeyCode::Enter));
+    for width in [20, 40, 60] {
+        for row in texts_at(&app, width) {
+            assert!(crate::ui::wrap::cols(&row) <= width as usize, "{row:?}");
+        }
+    }
+    let row = texts_at(&app, 40)
+        .into_iter()
+        .find(|row| row.contains("docs://"))
+        .expect("the address");
+    assert!(row.contains('…') && row.ends_with("/tail"), "{row:?}");
+}
+
+#[test]
+fn a_resources_page_says_what_it_is() {
+    let mut server = offering(0, 1, 0, 0);
+    server.resources = [crate::mcp::McpResourceInfo {
+        uri: "docs://guide.md".to_string(),
+        name: "guide.md".to_string(),
+        title: Some("The guide".to_string()),
+        description: "Where to start.".to_string(),
+        mime_type: Some("text/markdown".to_string()),
+        size: Some(2048),
+    }]
+    .into();
+    server.templates = [template("docs://{+page}")].into();
+    let mut app = server_page(server);
+    app.on_key(key(KeyCode::Enter)); // View resources
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(
+        rows_from(&app, "  The guide"),
+        [
+            "  The guide",
+            "  docs",
+            "",
+            "  Name:     guide.md",
+            "  URI:      docs://guide.md",
+            "  Type:     text/markdown",
+            "  Size:     2.0 KB",
+            "",
+            "  Description:",
+            "  Where to start.",
+            "",
+            "  Esc to go back",
+        ]
+    );
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Char('2')));
+    assert_eq!(
+        rows_from(&app, "  Any page"),
+        [
+            "  Any page",
+            "  docs",
+            "",
+            "  Name:     page",
+            "  Template: docs://{+page}",
+            "",
+            "  Esc to go back",
+        ]
+    );
+}
+
+#[test]
+fn a_skills_page_shows_the_files_that_come_with_it() {
+    let mut server = offering(0, 0, 0, 0);
+    server.skills = [skill(
+        "refunds",
+        &[("SKILL.md", 900), ("references/forms.md", 2048)],
+    )]
+    .into();
+    let mut app = server_page(server);
+    offer_skills(&mut app);
+    assert_eq!(capabilities_row(&app), "1 skill");
+    app.on_key(key(KeyCode::Enter)); // View skills
+    assert_eq!(
+        rows_from(&app, "  Skills for docs"),
+        [
+            "  Skills for docs",
+            "  1 skill",
+            "",
+            "  ❯ 1. refunds",
+            "",
+            "  ↑/↓ to navigate · Enter to select · Esc to go back",
+        ]
+    );
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(
+        rows_from(&app, "  refunds"),
+        [
+            "  refunds",
+            "  docs",
+            "",
+            "  Command: /docs:refunds",
+            "  URI:     skill://docs/refunds/SKILL.md",
+            "",
+            "  Description:",
+            "  How to do refunds.",
+            "",
+            "  Files:",
+            "    ● SKILL.md: 900 bytes",
+            "    ● references/forms.md: 2.0 KB",
+            "",
+            "  Esc to go back",
+        ]
+    );
+}
+
+/// Give the session the skills the open server lists, those called one of
+/// `off` turned off, as the boundary would.
+fn offer_skills_but(app: &mut App, off: &[&str]) {
+    let server = app.mcp_menu.as_ref().and_then(|menu| menu.current_server());
+    let server = server.expect("an open server").clone();
+    let registry = crate::skills::SkillRegistry::new(vec![super::menu::smeta("docs:taken", "Own")]);
+    let listed = (server.name.as_str(), &*server.skills);
+    registry.set_served(crate::skills::ServedSkills::new([listed], |text| {
+        app.masked(text)
+    }));
+    registry.set_disabled(off.iter().map(|name| (*name).to_string()).collect());
+    app.settings_mut().availability.skills = !registry.is_empty();
+    app.set_skills(registry.enabled());
+}
+
+fn offer_skills(app: &mut App) {
+    offer_skills_but(app, &[]);
+}
+
+#[test]
+fn a_skills_page_names_it_as_the_session_does() {
+    let mut server = offering(0, 0, 0, 0);
+    let mut models = skill("house-style", &[("SKILL.md", 900)]);
+    models
+        .frontmatter
+        .insert("user-invocable".into(), false.into());
+    let mut twin = skill("refunds", &[("SKILL.md", 900)]);
+    twin.uri = "skill://eu/refunds/SKILL.md".to_string();
+    server.skills = [
+        skill("refunds", &[("SKILL.md", 900)]),
+        twin,
+        models,
+        skill("taken", &[("SKILL.md", 900)]),
+        skill("off", &[("SKILL.md", 900)]),
+    ]
+    .into();
+    let mut app = server_page(server);
+    offer_skills_but(&mut app, &["docs:off"]);
+    app.on_key(key(KeyCode::Enter)); // View skills
+    let mut says = Vec::new();
+    for digit in ['1', '2', '3', '4', '5'] {
+        app.on_key(key(KeyCode::Char(digit)));
+        says.push(texts(&app)[4].trim().to_string());
+        app.on_key(key(KeyCode::Esc));
+    }
+    assert_eq!(
+        says,
+        [
+            // Two called the same are told apart by where they are.
+            "Command: /docs:docs.refunds",
+            "Command: /docs:eu.refunds",
+            // What only the model may load is mentioned.
+            "Command: $docs:house-style",
+            "Not offered: another skill is called docs:taken",
+            "Not offered: turned off in /skills",
+        ]
+    );
+    // All of them are off with the row that offers them.
+    app.set_skills(Vec::new());
+    app.settings_mut().skills = false;
+    app.on_key(key(KeyCode::Char('1')));
+    assert_eq!(
+        texts(&app)[4].trim(),
+        "Not offered: Skills are off in /settings"
+    );
+}
+
+/// A stored secret in a skill's name is masked wherever the name is used, so
+/// the page looks for it by the same one.
+#[test]
+fn a_skill_with_a_secret_in_its_name_is_found_by_the_masked_one() {
+    let mut server = offering(0, 0, 0, 0);
+    server.skills = [
+        skill("ask-4821", &[("SKILL.md", 900)]),
+        skill("off-4821", &[("SKILL.md", 900)]),
+    ]
+    .into();
+    let mut app = server_page(server);
+    let mut store = crate::secrets::SecretStore::new();
+    let draft = crate::secrets::SecretDraft {
+        original: None,
+        name: "PIN".to_string(),
+        value: Some(crate::secrets::SecretValue::new("4821")),
+        context: String::new(),
+    };
+    store.apply(&draft).expect("it can be kept");
+    app.set_secret_redactor(crate::secrets::SecretRegistry::new(store).redactor());
+    offer_skills_but(&mut app, &["docs:off-_secret_PIN_"]);
+    app.on_key(key(KeyCode::Enter)); // View skills
+    let mut says = Vec::new();
+    for digit in ['1', '2'] {
+        app.on_key(key(KeyCode::Char(digit)));
+        says.push(texts(&app)[4].trim().to_string());
+        app.on_key(key(KeyCode::Esc));
+    }
+    assert_eq!(
+        says,
+        [
+            "Command: /docs:ask-_secret_PIN_",
+            "Not offered: turned off in /skills",
+        ]
+    );
+}
+
+#[test]
+fn a_skill_that_cant_be_loaded_says_why() {
+    let mut server = offering(0, 0, 0, 0);
+    let mut refused = skill("refunds", &[("SKILL.md", 900)]);
+    refused.problem = Some("two skills have its URI".to_string());
+    let mut unlisted = skill("live", &[]);
+    unlisted.files = crate::mcp::McpSkillFiles::Dynamic;
+    server.skills = [refused, unlisted].into();
+    let mut app = server_page(server);
+    app.on_key(key(KeyCode::Enter)); // View skills
+    let rows = rows_from(&app, "  Skills for docs");
+    assert_eq!(rows[3], "  ❯ 1. refunds  can't be loaded");
+    assert_eq!(rows[4], "    2. live");
+    app.on_key(key(KeyCode::Enter));
+    let line = mcp_view_lines(&app, 100)
+        .into_iter()
+        .find(|line| plain(line).contains("two skills"))
+        .expect("the reason");
     assert_eq!(
         plain(&line).trim_end(),
-        "  Prompts:          Couldn't load: the prompts are on fire"
+        "  Can't be loaded: two skills have its URI"
     );
     assert_eq!(line.spans.last().unwrap().style.fg, Some(error_color()));
-    assert!(!texts(&app).join("\n").contains("View prompts"));
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Char('2')));
+    let page = crate::llm::tools::flatten_one_line(&texts(&app).join(" "));
+    assert!(page.contains("Every load asks first."), "{page}");
+}
+
+#[test]
+fn a_long_list_of_files_is_cut() {
+    let paths: Vec<String> = (0..13).map(|i| format!("part-{i}.md")).collect();
+    let files: Vec<(&str, u64)> = paths.iter().map(|path| (path.as_str(), 10)).collect();
+    let mut server = offering(0, 0, 0, 0);
+    server.skills = [skill("refunds", &files)].into();
+    let mut app = server_page(server);
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Enter));
+    let page = texts(&app).join("\n");
+    assert!(page.contains("part-9.md") && !page.contains("part-10.md"));
+    assert!(page.contains("… +3 files"), "{page}");
 }
 
 /// The `Full name:` row is the name the model actually calls, so a tool
@@ -581,8 +1004,8 @@ fn the_server_detail_lights_its_labels_and_only_the_state_values() {
             .unwrap_or_else(|| panic!("no row containing {text:?}"))
             .clone()
     };
-    // The tool count is the `Tools:` row's job — a page that says it twice
-    // is a page with a duplicate on it.
+    // The tool count is the `Capabilities:` row's job — a page that says it
+    // twice is a page with a duplicate on it.
     let status = find("Status:");
     assert_eq!(
         plain(&status),
@@ -607,7 +1030,7 @@ fn the_server_detail_lights_its_labels_and_only_the_state_values() {
     assert_eq!(auth.spans[3].style.fg, Some(mcp_detail_state_color()));
     // The addresses, the revision and the count are what the labels lead to,
     // not what the page is about: bright label, quiet value.
-    for row in ["Protocol:", "URL:", "Config location:", "Tools:"] {
+    for row in ["Protocol:", "URL:", "Config location:"] {
         let line = find(row);
         assert_eq!(
             line.spans[1].style.fg,
@@ -930,7 +1353,7 @@ fn a_tool_page_taller_than_its_area_is_bottom_anchored() {
     {
         let menu = app.mcp_menu.as_mut().unwrap();
         menu.servers[0].tools[0].description = "word ".repeat(400);
-        menu.page = McpPage::Tool { tool: 0 };
+        menu.page = McpPage::Detail(McpOffer::Tools, 0);
     }
     let (width, height) = (60u16, 12u16);
     let lines = mcp_view_lines(&app, width);

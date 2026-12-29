@@ -530,6 +530,7 @@ fn ask_at_gate(
         // (`tui::agent::Session::on_agent_event`).
         agent_id: None,
         why_asked: None,
+        skill: None,
     };
     if gate.allows(&request) {
         return Gated::Allowed;

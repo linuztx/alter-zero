@@ -659,6 +659,7 @@ fn the_permission_prompt_keeps_the_open_group_above_the_call_it_asks_about() {
         agent: None,
         agent_id: None,
         why_asked: None,
+        skill: None,
     });
     let page = texts(&permission_lines(&app, 80, 40));
     assert_eq!(page[0], "● Reading 1 file… (ctrl+o to expand)", "{page:#?}");
@@ -1533,6 +1534,76 @@ fn mcp_batch(names: &[&str]) -> Vec<crate::stream::ToolCallSummary> {
         .collect()
 }
 
+/// A server's question was the user's to answer, and their answer stays with
+/// the line that folds the call away.
+#[test]
+fn a_settled_group_keeps_what_the_user_answered() {
+    let asked = |note: &str| {
+        let mut call = mcp("shop", "delete", ToolStatus::Ok, "Gone.");
+        call.add_note("Allowed by auto mode classifier");
+        call.add_note(note);
+        HistoryItem::Tool(call)
+    };
+    let items = [
+        asked("User accepted “Delete one?”"),
+        mcp_ok("shop", "list"),
+        asked("User declined “Delete two?”"),
+    ];
+    assert_eq!(
+        texts(&tool_group_lines(
+            &items,
+            0..items.len(),
+            120,
+            &PathDisplay::VERBATIM
+        )),
+        [
+            "Called Shop 3 times (ctrl+o to expand)",
+            "  ⎿  User accepted “Delete one?”",
+            "  ⎿  User declined “Delete two?”",
+        ]
+    );
+}
+
+#[test]
+fn a_group_counts_the_resources_it_read() {
+    let read = |name: &str, args: &str| {
+        let mut call = mcp("shop", "x", ToolStatus::Ok, "text");
+        call.name = name.to_string();
+        call.args = args.to_string();
+        HistoryItem::Tool(call)
+    };
+    let line = |items: &[HistoryItem]| {
+        texts(&tool_group_lines(
+            items,
+            0..items.len(),
+            120,
+            &PathDisplay::VERBATIM,
+        ))
+    };
+    let one = read("ReadMcpResource", "shop: bill://1");
+    let two = read("ReadMcpResource", "shop: bill://2");
+    let list = read("ListMcpResources", "shop");
+    assert_eq!(
+        line(std::slice::from_ref(&one)),
+        ["Read 1 resource (ctrl+o to expand)"]
+    );
+    assert_eq!(
+        line(std::slice::from_ref(&list)),
+        ["Listed MCP resources (ctrl+o to expand)"]
+    );
+    assert_eq!(
+        line(&[
+            list,
+            one.clone(),
+            two,
+            one,
+            ok("Read", "a.py"),
+            mcp_ok("shop", "pay")
+        ]),
+        ["Called Shop, read 1 file, read 2 resources, listed MCP resources (ctrl+o to expand)"]
+    );
+}
+
 #[test]
 fn a_settled_run_of_mcp_calls_names_its_servers_and_counts_its_calls() {
     let line = |items: &[HistoryItem]| {
@@ -1677,6 +1748,43 @@ fn a_running_mcp_call_wears_its_clock_after_two_seconds() {
     assert_eq!(row(&app), ASK_ROW);
     app.set_command_elapsed(Some(Duration::from_secs(12)));
     assert_eq!(row(&app), format!("{ASK_ROW} (12s)"));
+}
+
+#[test]
+fn a_running_mcp_call_s_row_says_what_its_server_does() {
+    // A call the server keeps as a task (docs/extensions/mcp-tasks.md) tells
+    // how far it is while the turn waits for it. The words go in the row's
+    // tail behind the clock, and stand there alone until there is one.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("deepwiki - ask_question (MCP)", ASK, Some(ASK));
+    let rows = |app: &App, width: u16| texts(&live_group_lines(app, width, None, true));
+    app.push_tool_screen("", "Queued");
+    assert_eq!(rows(&app, 120)[1], format!("{ASK_ROW} (Queued)"));
+    app.set_command_elapsed(Some(Duration::from_secs(12)));
+    // Each word of it takes the last one's place.
+    app.push_tool_screen("", "Reading\n  page 3 of 12");
+    assert_eq!(
+        rows(&app, 120)[1],
+        format!("{ASK_ROW} (12s · Reading page 3 of 12)")
+    );
+    // A server may say a lot: the row takes the beginning of it.
+    app.push_tool_screen("", &"Reading page 3 of 12 ".repeat(9));
+    let row = rows(&app, 120).split_off(1).join("");
+    assert!(
+        row.ends_with(" (12s · Reading page 3 of 12 Reading page 3 of…)"),
+        "{row:?}"
+    );
+    // On a narrow terminal the call keeps its own row, and nothing overflows.
+    for width in 20..=80 {
+        for row in rows(&app, width) {
+            assert!(cols(&row) <= usize::from(width), "{width}: {row:?}");
+        }
+    }
+    // Over, the call is told of by what it came to.
+    app.end_tool("It tunnels.", true).expect("running");
+    assert_eq!(app.place_resolved_tool(), crate::app::ToolPlacement::Held);
+    assert_eq!(rows(&app, 120)[1], ASK_ROW);
 }
 
 #[test]
@@ -1964,6 +2072,7 @@ fn mcp_request() -> crate::permission::PermissionRequest {
         agent: None,
         agent_id: None,
         why_asked: None,
+        skill: None,
     }
 }
 

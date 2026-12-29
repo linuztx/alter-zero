@@ -933,10 +933,8 @@ fn an_options_label_is_shown_whole() {
             "{what}: {rows:#?}"
         );
         // …and picking it moves nothing.
-        if multi {
-            app.on_key(key(KeyCode::Char(' ')));
-        } else {
-            app.on_key(key(KeyCode::Enter));
+        app.on_key(key(KeyCode::Enter));
+        if !multi {
             app.on_key(key(KeyCode::Left));
         }
         let picked = page_at(&app, width, TALL);

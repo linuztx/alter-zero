@@ -23,7 +23,7 @@ or point `ALTER_ZERO_ENV_FILE` at an explicit credential file.
 | `providers.toml` | Providers you've added yourself |
 | `config.json` | The model chosen with `/model`, with its thinking level and speed tier, per directory |
 | `settings.json` | `/settings` choices, per directory |
-| `permissions.json` | The permission mode and "don't ask again" rules, per directory |
+| `permissions.json` | The permission mode and "don't ask again" rules, MCP servers' skills included, per directory |
 | `skills.json` | Skills turned off with `/skills`, per directory |
 | `theme.json`, `mascot.json`, `spinner.json` | Your appearance choices |
 | `resume.json` | Whether the `/resume` picker shows one line or two for each conversation, per directory |

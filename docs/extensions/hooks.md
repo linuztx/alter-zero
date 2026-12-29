@@ -152,7 +152,10 @@ prefix or case-folding rule. The bash companions (`docs/tools/bash-tools.md`) ha
 no reference spelling to borrow, so each one's second name is the one its cell
 shows — `bashsend` answers to `BashSend`, likewise `BashWait`, `BashKill`,
 `BashList`, and the legacy `bash_session` to `BashSession` — and `Bash` never
-selects them: it is an exact name. Agent types (`SubagentStart`/`SubagentStop`)
+selects them: it is an exact name. The two tools that read MCP servers' resources
+have the reference's own names, `ListMcpResourcesTool` and `ReadMcpResourceTool`,
+and the two for servers' tasks the ones their cells show, `McpTaskOutput` and
+`McpTaskKill`. Agent types (`SubagentStart`/`SubagentStop`)
 and the other non-tool queries are never aliased.
 
 ## Where each event attaches
@@ -200,6 +203,14 @@ and neither does any call when the permission gate is off entirely
 (`ALTER_ZERO_PERMISSIONS=0`), since there is no permission decision to make.
 `PreToolUse` still fires in both cases — it is about the call, not about
 asking.
+
+**`ask` is a prompt, whatever the tool.** A `PreToolUse` hook's `ask` skips the
+standing rules, auto mode's classifier and `master`, and the user is asked. That
+goes for the tools no mode asks about as well (`read`, `bashkill`, `mcptaskkill`):
+their prompt names the call and says that a hook asks
+(`permission::PermissionKind::Tool`). In a run with nobody to ask the call is
+refused. Only an `agent` launch has no gate to ask at, so there `ask` does nothing,
+where a block does.
 
 ### One execution context — the premise that dissolved
 
@@ -311,8 +322,8 @@ never existed:
   A slow hook can finish while the user is typing another draft. The
   refused prompt returns with its attachments. An open goal editor or
   replacement confirmation closes first, and so does a Ctrl+R search. An open
-  permission prompt or ask modal keeps its field, and the refused prompt
-  becomes the draft it gives back. The newer draft stays available
+  permission prompt, ask modal or MCP server's question keeps its field, and the
+  refused prompt becomes the draft it gives back. The newer draft stays available
   through ↑ and Ctrl+R for this session, with a goal draft recalled as
   `/goal <objective>`. As with Ctrl+C, recall keeps the text with large
   pastes expanded and stored secrets masked. See
@@ -1141,7 +1152,9 @@ Verified against both sources, and chosen — not accidental:
 - **The rest of Claude Code's events are unmodelled** (`PermissionDenied`,
   `TeammateIdle`, `FileChanged`, …), as are its `Notification` types other
   than `permission_prompt`; a config naming them loads fine and never
-  fires.
+  fires. `Elicitation` and `ElicitationResult` are among them: nothing is told
+  of a question an MCP server asks, or answers it in the user's place
+  (`docs/extensions/mcp-elicitation.md`).
 - **A PermissionRequest hook that abstains loses its warnings** — the
   fail-open posture has no channel to the user from that position; a
   deciding verdict carries them on its note.

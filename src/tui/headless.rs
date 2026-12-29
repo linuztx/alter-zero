@@ -49,9 +49,9 @@ const NO_MODEL: &str = "no model is configured: sign in and pick one with /login
      an interactive session, or set ALTER_ZERO_PROVIDER, ALTER_ZERO_MODEL and the provider's key \
      (ALTER_ZERO_DUMMY=1 runs the offline demo)";
 
-/// How long past each MCP server's own connect budget the run waits for the
-/// servers to settle before its first request — a bound on a server the
-/// manager somehow never resolves.
+/// How long past the MCP servers' own budgets the run waits for them to
+/// settle before its first request — a bound on a server the manager somehow
+/// never resolves.
 const MCP_SETTLE_GRACE: Duration = Duration::from_secs(5);
 
 /// The reporter's interrupt and termination codes. Windows maps both
@@ -520,14 +520,17 @@ impl Session<'_> {
         }
     }
 
-    /// Wait until no MCP server is still connecting — each is bounded by its
-    /// own startup budget — so the first request carries every server's
-    /// tools: a TUI turn simply runs without the ones still connecting, but
-    /// a headless run is over in seconds. A signal meanwhile ends the wait
-    /// and the run.
+    /// Wait until no MCP server is still connecting or listing its skills —
+    /// either is bounded by the startup budget — so the first request carries
+    /// every server's tools and names its skills: a TUI turn simply runs
+    /// without the ones still connecting, but a headless run is over in
+    /// seconds. A signal meanwhile ends the wait and the run.
     async fn settle_mcp(&mut self, signals: &mut Signals) -> Option<i32> {
-        let deadline = Instant::now() + config::mcp_startup_timeout() + MCP_SETTLE_GRACE;
-        while self.mcp_connecting() {
+        // The knobs alone: a server's skill may be the only one there is.
+        let settings = self.app.settings();
+        let skills = settings.tools && settings.skills;
+        let deadline = Instant::now() + self.mcp.settles_within(skills) + MCP_SETTLE_GRACE;
+        while self.mcp.is_active() && self.mcp.is_settling(skills) {
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 break;
@@ -540,15 +543,6 @@ impl Session<'_> {
             }
         }
         None
-    }
-
-    fn mcp_connecting(&self) -> bool {
-        self.mcp.is_active()
-            && self
-                .mcp
-                .snapshot()
-                .iter()
-                .any(|server| server.status == McpServerStatus::Pending)
     }
 
     /// Name the MCP servers that will not serve this run — a failed connect,

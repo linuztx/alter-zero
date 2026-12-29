@@ -10,8 +10,7 @@ use serde_json::{Map, Value, json};
 
 use super::names::MCP_DISPLAY_SUFFIX;
 use super::protocol::{
-    InputRequired, MAX_TOOL_DESCRIPTION_CHARS, content_text, input_required, next_cursor,
-    result_type_problem,
+    MAX_TOOL_DESCRIPTION_CHARS, content_text, next_cursor, result_type_problem, unanswered_input,
 };
 use super::status::McpServerStatus;
 
@@ -108,44 +107,23 @@ fn description_of(item: &Value) -> String {
         .collect()
 }
 
-/// The `prompts/get` params, `request_state` echoed when the server asked
-/// for the request to be repeated ([`InputRequired::Retry`]). `arguments` is
-/// always there, empty or not: a server that checks it against a schema
-/// refuses a missing object even where every argument is optional.
+/// The `prompts/get` params. `arguments` is always there, empty or not: a
+/// server that checks it against a schema refuses a missing object even
+/// where every argument is optional.
 #[must_use]
-pub fn prompt_params(
-    prompt: &str,
-    arguments: &[(String, String)],
-    request_state: Option<&str>,
-) -> Value {
+pub fn prompt_params(prompt: &str, arguments: &[(String, String)]) -> Value {
     let arguments: Map<String, Value> = arguments
         .iter()
         .map(|(name, value)| (name.clone(), Value::String(value.clone())))
         .collect();
-    let mut params = json!({"name": prompt, "arguments": arguments});
-    if let Some(state) = request_state {
-        params["requestState"] = Value::String(state.to_string());
-    }
-    params
+    json!({"name": prompt, "arguments": arguments})
 }
 
 /// A `prompts/get` result as the one text the model reads, or why there is
 /// none. The messages' texts are joined by a blank line; where the prompt
 /// scripts an assistant's side too, each is headed by who speaks.
 pub fn parse_prompt_result(result: &Value) -> Result<String, String> {
-    match input_required(result) {
-        Some(InputRequired::Unsupported { methods }) if !methods.is_empty() => {
-            return Err(format!(
-                "the server asked for input this app can't provide ({})",
-                methods.join(", ")
-            ));
-        }
-        Some(_) => {
-            return Err("the server kept asking for the request to be repeated".to_string());
-        }
-        None => {}
-    }
-    if let Some(problem) = result_type_problem(result) {
+    if let Some(problem) = unanswered_input(result).or_else(|| result_type_problem(result)) {
         return Err(problem);
     }
     let mut messages: Vec<(bool, String)> = Vec::new();
@@ -239,12 +217,22 @@ pub fn prompt_block(server: &str, prompt: &str, text: &str) -> String {
     )
 }
 
-fn attribute(value: &str) -> String {
+/// `value` as an attribute of the tag a server's words ride in.
+pub(super) fn attribute(value: &str) -> String {
     one_line(value)
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+}
+
+/// What an [`attribute`] was made from, but for the spaces it closed up.
+pub(super) fn plain(attribute: &str) -> String {
+    attribute
+        .replace("&quot;", "\"")
+        .replace("&gt;", ">")
+        .replace("&lt;", "<")
+        .replace("&amp;", "&")
 }
 
 /// How many lines of the server's own a [`prompt_block`] carries: all but
@@ -256,7 +244,7 @@ pub fn prompt_block_lines(block: &str) -> usize {
 
 /// `text` on one line: every run of white space and control characters is
 /// one space.
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     text.split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|word| !word.is_empty())
         .collect::<Vec<_>>()
@@ -841,20 +829,12 @@ mod tests {
         // An SDK that checks the arguments against a schema refuses a
         // missing object where every argument is optional.
         assert_eq!(
-            prompt_params("help", &[], None),
+            prompt_params("help", &[]),
             json!({"name": "help", "arguments": {}})
         );
         assert_eq!(
-            prompt_params(
-                "args-prompt",
-                &[("city".to_string(), "Paris".to_string())],
-                Some("state-1")
-            ),
-            json!({
-                "name": "args-prompt",
-                "arguments": {"city": "Paris"},
-                "requestState": "state-1"
-            })
+            prompt_params("args-prompt", &[("city".to_string(), "Paris".to_string())]),
+            json!({"name": "args-prompt", "arguments": {"city": "Paris"}})
         );
     }
 
@@ -974,10 +954,10 @@ mod tests {
     fn a_result_that_is_no_answer_says_why() {
         let asks = json!({
             "resultType": "input_required",
-            "inputRequests": {"who": {"method": "elicitation/create", "params": {}}}
+            "inputRequests": {"dirs": {"method": "roots/list", "params": {}}}
         });
         let error = parse_prompt_result(&asks).expect_err("nothing to send");
-        assert!(error.contains("elicitation/create"), "{error}");
+        assert!(error.contains("roots/list"), "{error}");
         let odd = json!({"resultType": "later", "messages": []});
         let error = parse_prompt_result(&odd).expect_err("not a complete result");
         assert!(error.contains("later"), "{error}");

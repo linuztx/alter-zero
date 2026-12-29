@@ -80,13 +80,16 @@ writing a known one as text was never possible, since it expands.
 
 `secrets::expands_placeholders` decides per tool. The tools that **act** —
 `bash`, `bashsend` (and the legacy `bash_session`), `read`, `write`, `edit`,
-and every `mcp__server__tool` — get their arguments expanded
+every `mcp__server__tool`, and `readmcpresource`, whose address the model may
+have been given with a value in it hidden — get their arguments expanded
 (`secrets::expand_arguments`: every JSON **string** walked, keys left alone,
 the document re-serialized, so a value holding `"` or `\` is escaped
 correctly). The tools whose arguments are shown to a person or handed to
 another model never do: `agent` (the subagent gets the placeholder and its
 own listing), `askuserquestion` (the modal would show the value), `skill`,
-and the task tools.
+and the task tools. Where a `skill` call gives the address of an MCP server's
+skill, `SkillRun::wanted` expands that alone, for the server that is asked
+(`docs/extensions/mcp-skills.md` *A secret in its address*).
 
 **Typed input is the one exception.** A `bashsend` input is read for key
 notation — `<Enter>`, a slipped `\\n` undone into a line break, `&lt;Esc&gt;`
@@ -104,14 +107,17 @@ which `SafetyClassifier::with_secrets` puts back), and after `ToolStart`/`RoundC
 own arguments to the transcript and the rollout. The hooks see the
 placeholder too: `PreToolUse` runs before the closure.
 
-The refusal of an unknown placeholder is checked in four places, each
-before anything runs: `approval::approve_call`, so a call that cannot run
-never raises a prompt (resolving as a rejection there also means a secret
+The refusal of an unknown placeholder is checked in five places, each
+before anything runs: `approval::as_it_runs`, which both builders of a
+permission request read the call through (`approve_call`, and
+`SkillRun::approve` for a read of a server's resource), so a call that cannot
+run never raises a prompt (resolving as a rejection there also means a secret
 saved between the answer and the run cannot slip an unasked call through);
 `run_with_secrets`, the authoritative check, for the paths that skip the
 prompt (no gate, a pre-approving hook); `run_session`, over the text a
 `bashsend` input's key notation leaves — so a placeholder escaped as
-`&lt;secret:X&gt;` is caught too; and `tui::shell`, for a `!` command.
+`&lt;secret:X&gt;` is caught too; `SkillRun::wanted`, for a skill's address;
+and `tui::shell`, for a `!` command.
 
 ## Redaction: every way output leaves a tool
 
@@ -133,7 +139,11 @@ The paths:
 | a running command's live cell (`ToolProgress::Screen`) | `run_with_secrets`: `settled` through a `StreamRedactor`, `live` with the held tail, and both sides of a cut in either |
 | a refined header (`ToolProgress::Title`) — built from the expanded input | `run_with_secrets` |
 | a background task's output, screen, command, description | `BackgroundRegistry` (`with_secrets`): `send_output`, `send_screen`, the stored `Launch` — the description too, which the executor expanded with the rest of the call and which the ↓ manager, the completion notice and the model's completion note all name |
-| the permission prompt's preview | `approval::approve_call` (see below) |
+| what an MCP server asks the user in the middle of a call: its words in the modal, and the note under the call's cell that repeats them | `McpManager` (`with_secrets`), on the question as it comes in. A value the server suggests for a field is dropped if it holds one, since a field sends what it holds, and a page with one in its address isn't shown (`docs/extensions/mcp-elicitation.md`) |
+| what an MCP server says of a call it goes on with as a task, and what the call comes to in the end | `McpManager`, as it hears it. The call's cell, the ↓ manager, the notice, the model and the conversation's file all have it from there (`docs/extensions/mcp-tasks.md`). A task id with one in it isn't written to the file |
+| what an MCP server says of itself in every request: its instructions, and the names and descriptions of its skills | `McpManager::instructions` and `McpManager::served_skills`, taken anew when a secret changes (`Session::sync_secrets`) |
+| the names and addresses of the resources that `@` lists | `McpManager::resource_mentions`, taken anew with them |
+| the permission prompt's preview, and the address the approval of an MCP server's skill is kept with | `redact_request`, for `approval::approve_call` (see below) and for `SkillRun` |
 | a `!` command's output | `tui::shell`, before its `ToolEnd` (the command itself expanded with `expand_checked`, so an unknown placeholder runs nothing) |
 | the `/diff` review | `tui::diff`, on the loaded snapshot |
 
@@ -474,6 +484,11 @@ permission prompt's feedback, and find only the placeholder in what each one
 hands on, each send announced for the toast and the paths that send nothing
 — the clear, an answer kept with Esc, a declined or timed-out question —
 announcing nothing.
+
+An MCP server that repeats a value in its question, over either protocol, is
+scripted in `src/llm/mcp/manager/requests.rs` and `catalogs.rs`, and what a form
+still shows of it is in `src/mcp/elicitation.rs`. One that repeats it as it works
+on a task is in `tasks.rs` beside them.
 
 `tests/secrets_wire.rs` runs real `LlmBackend` turns with the real executor
 against a provider stand-in on the loopback, and reads every request body

@@ -1000,6 +1000,12 @@ impl Session<'_> {
         // …and the shells that ended in it, which the ↓ manager lists again
         // (docs/tools/background.md).
         self.app.restore_finished_shells(rollout.shells.clone());
+        // …and the tasks MCP servers went on with for it, which are asked
+        // after again (docs/extensions/mcp-tasks.md). A headless run is over
+        // with its answer and has nobody to put a task's question to, so it
+        // leaves them alone.
+        let tasks = rollout.tasks.iter().filter(|_| !self.headless);
+        self.follow_tasks(tasks.cloned().collect());
         // The checklist came back with the conversation (the last task
         // record's snapshot) — the shared registry follows, so the model's
         // next `tasklist` sees the resumed tasks (docs/tools/task-tools.md).
@@ -1051,6 +1057,9 @@ impl Session<'_> {
         // not begun in this process, so none begins.
         self.end_shown_conversation("resume");
         self.app.load_session(rollout.items);
+        // The tasks MCP servers go on with for it are the other process's to
+        // ask after (docs/extensions/mcp-tasks.md).
+        self.follow_tasks(Vec::new());
         // Shown under its own name, which nothing here asks again
         // (docs/screen/thread-title.md).
         self.app.restore_thread_title(rollout.title);

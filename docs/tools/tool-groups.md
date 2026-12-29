@@ -221,7 +221,9 @@ A **member** is a call the group takes ([`app::is_group_member`]):
 - a `Write` or `Edit` of a file in a session's **scratchpad** — but only
   once it has **succeeded** (*Scratchpad edits*, below);
 - a call to an **MCP server's tool** — any tool of any server, the way any
-  `bash` command joins (*MCP calls*, below).
+  `bash` command joins (*MCP calls*, below);
+- a `readmcpresource` or `listmcpresources` — a **read of a server's resource**
+  or a listing of them (`docs/extensions/mcp-resources.md`).
 
 and a read, a command, a session step or an MCP call joins only once it has
 **run**, whether it succeeded or failed in the running — a search that
@@ -279,6 +281,8 @@ the tokenizer and nothing else.
   and whether the running sessions were listed.
 - **MCP calls** — every call, each one counts, with the servers they reached
   in the order the run first called each, and how many of them **failed**.
+- **MCP resources** — each one read, **once** however often it was, and whether
+  they were listed: `read 2 resources, listed MCP resources`.
 
 ## Scratchpad edits
 
@@ -567,9 +571,15 @@ Called Deepwiki 2 times, read 1 file (ctrl+o to expand)
   rows, the `…` on the last word kept. Ctrl+O shows all of it.
 - A call still running after [`TOOL_GROUP_CLOCK_DELAY`] wears its clock at
   the end of the row, `(12s)`: a server answering a question can take tens of
-  seconds, and a row with no clock reads as frozen. No line count follows it,
-  since an MCP call streams nothing, and no Ctrl+B hint hangs off the cell:
-  an MCP call cannot move to the background.
+  seconds, and a row with no clock reads as frozen. No line count follows it.
+  A subagent's call that its server keeps as a task says there **what it is
+  doing**, in the server's own words: `(2s · Step 1 of 8…)`, cut to fit
+  (`docs/extensions/mcp-tasks.md`). No Ctrl+B hint hangs off the cell: the main
+  agent's tasks go to the background by themselves, and no other call can.
+- What the server **asked the user** on the way stays in sight. The group's line
+  is followed by a `⎿` row for each answer, `User accepted “Which city?” ·
+  Oslo`, since what the user said is theirs to find again without Ctrl+O
+  (`docs/extensions/mcp-elicitation.md`).
 - A call that **ran and failed** — the server's own error (`isError`), a
   server that could not be reached, one that wants signing in to — joins like
   a failed command, the model having read the error. The clause counts it in

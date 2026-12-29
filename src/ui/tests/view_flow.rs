@@ -2,7 +2,7 @@
 //! scrollback, and the signature the boundary tracks (`docs/architecture/view-flow.md`).
 
 use super::*;
-use crate::app::McpPage;
+use crate::app::{McpOffer, McpPage};
 use crate::mcp::{McpServerConfig, McpServerSnapshot, McpServerStatus, McpToolInfo};
 use crate::permission::{PermissionKind, PermissionRequest};
 use crate::ui::{mcp_view_lines, view_flow, view_flow_signature};
@@ -31,13 +31,18 @@ fn tall_mcp_app() -> App {
         kept_client: None,
         prompts: Vec::new(),
         prompts_error: None,
+        resources: [].into(),
+        templates: [].into(),
+        resources_error: None,
+        skills: [].into(),
+        skills_error: None,
         tools: vec![McpToolInfo {
             name: "ask_question".to_string(),
             description: "describe ".repeat(300),
             input_schema: serde_json::json!({"type": "object"}),
         }],
     }]);
-    app.mcp_menu.as_mut().unwrap().page = McpPage::Tool { tool: 0 };
+    app.mcp_menu.as_mut().unwrap().page = McpPage::Detail(McpOffer::Tools, 0);
     app
 }
 
@@ -65,6 +70,11 @@ fn tall_mcp_server_app(first_arg: &str) -> App {
         kept_client: None,
         prompts: Vec::new(),
         prompts_error: None,
+        resources: [].into(),
+        templates: [].into(),
+        resources_error: None,
+        skills: [].into(),
+        skills_error: None,
         tools: Vec::new(),
     }]);
     app.mcp_menu.as_mut().unwrap().page = McpPage::Server;
@@ -126,6 +136,7 @@ fn a_covering_modal_suppresses_the_flow() {
         agent: None,
         agent_id: None,
         why_asked: None,
+        skill: None,
     });
     assert!(
         view_flow(&app, 60, 20, NO_CAP).is_none(),
@@ -228,6 +239,7 @@ fn a_screen_tall_permission_prompt_flows_its_top() {
         agent: None,
         agent_id: None,
         why_asked: None,
+        skill: None,
     });
     let (width, height) = (70u16, 24u16);
     let flow = view_flow(&app, width, height, NO_CAP).expect("the prompt overflows");
@@ -256,6 +268,7 @@ fn a_screen_tall_permission_prompt_flows_its_top() {
         agent: None,
         agent_id: None,
         why_asked: None,
+        skill: None,
     });
     assert!(view_flow(&small, width, height, NO_CAP).is_none());
 }
@@ -737,4 +750,26 @@ fn a_streaming_writes_flow_holds_while_lines_arrive_and_re_signs_when_it_finishe
         after, finished,
         "the flip from tail to head replaces every row, so it re-signs"
     );
+}
+
+#[test]
+fn a_long_message_from_a_server_flows_its_top() {
+    // What a server asks is never cut (`docs/extensions/mcp-elicitation.md`): the page
+    // is as long as its message, and what is above the terminal is in the
+    // scrollback, from the rule and who asks on.
+    let message: Vec<String> = (0..40).map(|n| format!("Line {n} of the terms.")).collect();
+    let app = super::elicit_view::asking(&serde_json::json!({"message": message.join("\n")}));
+    let (width, height) = (60u16, 20u16);
+    let lines: Vec<String> = crate::ui::elicit_lines(&app, width, height)
+        .iter()
+        .map(plain)
+        .collect();
+    let flow = view_flow(&app, width, height, NO_CAP).expect("the page overflows");
+    let flowed: Vec<String> = flow.lines.iter().map(plain).collect();
+    assert_eq!(flowed, lines[..lines.len() - usize::from(height)]);
+    assert!(flowed[1].contains("asks for your approval"), "{flowed:#?}");
+    let whole = lines.join("\n");
+    for line in &message {
+        assert!(whole.contains(line.as_str()), "{line}");
+    }
 }

@@ -9,7 +9,7 @@ use super::super::theme::{
 };
 use super::super::wrap::cols;
 use super::*;
-use crate::permission::{PermissionKind, PermissionRequest, WhyAsked};
+use crate::permission::{PermissionKind, PermissionRequest, SkillScope, WhyAsked};
 use crate::stream::{AgentSpec, ToolCallSummary};
 
 pub(super) fn request(kind: PermissionKind, target: &str, body: &str) -> PermissionRequest {
@@ -22,6 +22,7 @@ pub(super) fn request(kind: PermissionKind, target: &str, body: &str) -> Permiss
         agent: None,
         agent_id: None,
         why_asked: None,
+        skill: None,
     }
 }
 
@@ -133,6 +134,23 @@ fn every_prompt_hugs_its_frame() {
             )),
         ),
         ("a session's input", app_with(session)),
+        ("a server's skill", app_with(skill_request(true))),
+        (
+            "a read across servers",
+            app_with(request(
+                PermissionKind::Resource,
+                "wiki://runbook",
+                "From wiki",
+            )),
+        ),
+        (
+            "a call a hook asks about",
+            app_with(request(
+                PermissionKind::Tool,
+                "McpTaskKill",
+                "docs - render",
+            )),
+        ),
         ("the amend field", amending),
         (
             "a command a failed check sent here",
@@ -1793,6 +1811,7 @@ fn a_session_prompts_description_row_is_dim() {
                     agent: None,
                     agent_id: None,
                     why_asked: None,
+                    skill: None,
                 }
             })
             .permission()
@@ -1801,4 +1820,176 @@ fn a_session_prompts_description_row_is_dim() {
         ),
         "this session"
     );
+}
+
+// --- a skill of an MCP server, and a read across servers
+// (docs/extensions/mcp-skills.md) ---
+
+/// A skill of the server `docs`, as [`crate::llm::skill`] asks about it.
+fn skill_request(changed: bool) -> PermissionRequest {
+    PermissionRequest {
+        detail: Some("Extract text and tables from PDF files".to_string()),
+        skill: Some(SkillScope {
+            server: "docs".to_string(),
+            uri: "skill://pdf/SKILL.md".to_string(),
+            version: Some("v1".to_string()),
+            changed,
+        }),
+        ..request(
+            PermissionKind::Skill,
+            "docs:pdf",
+            "From the MCP server docs · 3 files, 12 KB",
+        )
+    }
+}
+
+/// A server's skill is somebody else's instructions: the prompt says whose,
+/// what it is for, and what saying yes lets it lead to.
+#[test]
+fn a_skills_prompt_says_whose_it_is_and_what_it_may_do() {
+    let text = rows(&app_with(skill_request(false)), 90, 30);
+    assert_eq!(
+        text[1..],
+        [
+            " Load skill",
+            "",
+            "   docs:pdf",
+            "   From the MCP server docs · 3 files, 12 KB",
+            "   Extract text and tables from PDF files",
+            "",
+            " Its instructions are the server's, and may have commands run on this machine",
+            "",
+            " Do you want to load docs:pdf?",
+            " ❯ 1. Yes",
+            "   2. Yes, and don't ask again until its files change",
+            "   3. No",
+            "",
+            " Esc to cancel · Tab to amend",
+            &"─".repeat(90),
+        ],
+        "{text:?}"
+    );
+    let lines = permission_lines(&app_with(skill_request(false)), 90, 30);
+    for (words, color) in [
+        ("From the MCP server", permission_detail_color()),
+        ("Extract text", permission_detail_color()),
+        ("Its instructions", permission_why_asked_color()),
+    ] {
+        let row = lines.iter().find(|line| plain(line).contains(words));
+        assert_eq!(row.expect(words).spans[1].style.fg, Some(color), "{words}");
+    }
+}
+
+/// Asked a second time, the user is told why the first answer no longer holds.
+#[test]
+fn a_skill_that_changed_since_it_was_allowed_says_so() {
+    let text = rows(&app_with(skill_request(true)), 90, 30);
+    let at = text
+        .iter()
+        .position(|row| row.starts_with(" Its files have changed since you allowed it"))
+        .expect("why it asks again");
+    assert_eq!(text[at - 1], "", "{text:?}");
+    assert!(
+        text[at + 1..]
+            .iter()
+            .any(|row| row.contains("Do you want to load")),
+        "{text:?}"
+    );
+    // Both halves of it wrap whole on a narrow terminal.
+    let narrow = rows(&app_with(skill_request(true)), 40, 40);
+    let from = narrow
+        .iter()
+        .position(|r| r.contains("Its files have"))
+        .unwrap();
+    let to = narrow
+        .iter()
+        .position(|r| r.contains("Do you want"))
+        .unwrap();
+    let said: Vec<&str> = narrow[from..to].iter().map(|row| row.trim()).collect();
+    let said = said.join(" ");
+    assert!(
+        said.contains("may have commands run on this machine"),
+        "{said}"
+    );
+}
+
+/// A read of another server than the loaded skill's names both, and can only
+/// be allowed the once.
+#[test]
+fn a_read_across_servers_names_both_and_is_asked_each_time() {
+    let read = PermissionRequest {
+        detail: Some("For the skill docs:pdf, which the MCP server docs serves".to_string()),
+        ..request(
+            PermissionKind::Resource,
+            "wiki://runbook",
+            "From the MCP server wiki",
+        )
+    };
+    let text = rows(&app_with(read), 90, 30);
+    assert_eq!(
+        text[1..],
+        [
+            " Read resource",
+            "",
+            "   wiki://runbook",
+            "   From the MCP server wiki",
+            "   For the skill docs:pdf, which the MCP server docs serves",
+            "",
+            " Do you want to proceed?",
+            " ❯ 1. Yes",
+            "   2. No",
+            "",
+            " Esc to cancel · Tab to amend",
+            &"─".repeat(90),
+        ],
+        "{text:?}"
+    );
+}
+
+/// What a hook asks about reads as its cell does, says who asks, and can only
+/// be allowed the once.
+#[test]
+fn a_call_a_hook_asks_about_is_named_as_its_cell_names_it() {
+    let call = |body: &str| PermissionRequest {
+        detail: Some("Asked for by a PreToolUse hook".to_string()),
+        ..request(PermissionKind::Tool, "McpTaskKill", body)
+    };
+    let text = rows(&app_with(call("docs - render")), 90, 30);
+    assert_eq!(
+        text[1..],
+        [
+            " Tool use",
+            "",
+            "   McpTaskKill(docs - render)",
+            "   Asked for by a PreToolUse hook",
+            "",
+            " Do you want to proceed?",
+            " ❯ 1. Yes",
+            "   2. No",
+            "",
+            " Esc to cancel · Tab to amend",
+            &"─".repeat(90),
+        ],
+        "{text:?}"
+    );
+    let bare = rows(&app_with(call("")), 90, 30);
+    assert_eq!(bare[3], "   McpTaskKill");
+}
+
+/// The caret's seat and the region's height follow a prompt of two rows as
+/// they do one of three.
+#[test]
+fn a_prompt_of_two_rows_keeps_its_seat_and_its_height() {
+    let mut app = app_with(request(
+        PermissionKind::Resource,
+        "wiki://runbook",
+        "From wiki",
+    ));
+    for _ in 0..2 {
+        let height = permission_height(&app, 60, 30).expect("a prompt is open");
+        assert_eq!(usize::from(height), permission_lines(&app, 60, 30).len());
+        let (marker, cursor) = marker_row_and_cursor(&app, 60, 30);
+        assert_eq!(cursor.1, marker);
+        app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    }
 }

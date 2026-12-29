@@ -235,6 +235,7 @@ fn a_modal_prompt_holds_the_tip_back_until_it_closes() {
         agent: None,
         agent_id: None,
         why_asked: None,
+        skill: None,
     });
     app.set_status_times(SECOND * 12, None);
     assert_eq!(app.tip(), None);

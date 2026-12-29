@@ -146,10 +146,10 @@ sends it back to the largest.
 | System tools | every built-in tool schema the next request offers, and the reminder's `builtin` line naming the companions it leaves out (`docs/tools/tool-search.md` *Built-in tools*) | one per tool, by wire name; `builtin · N tools deferred` for that line |
 | MCP tools | every `mcp__server__tool` schema (`docs/extensions/mcp.md`), and the reminder's listing of those the request leaves out for `toolsearch` (`docs/tools/tool-search.md`) | one per server, its tool count in the label, `deferred` after it where the listing only names them |
 | Project docs | the reminder's `AGENTS.md` section (`docs/context/project-doc.md`) | one per file, by path |
-| Skills | the reminder's skills section (`docs/extensions/skills.md`) | one per listed skill |
+| Skills | the reminder's skills section (`docs/extensions/skills.md`), and the one for the MCP servers' skills (`docs/extensions/mcp-skills.md`) | one per listed skill |
 | Agent types | the reminder's subagent-type section (`docs/agents/subagents.md`) | one per type |
 | Secrets | the reminder's secrets section (`docs/slash-commands/secrets.md`) — names and context only, never a value | one per secret |
-| MCP instructions | the connected MCP servers' own instructions, the reminder's last section but for the deferred tools' names (`docs/extensions/mcp.md`) | one per server, by its `## {server}` heading |
+| MCP instructions | the connected MCP servers' own instructions (`docs/extensions/mcp.md`) | one per server, by its `## {server}` heading |
 | Messages | the derived conversation (`context::context_messages`, `docs/context/context.md`) | your messages, shell commands, app notices, the compaction summary, replies, tool calls, tool results, images |
 
 The reminder's wrapper — the tags and its one-line preamble, a few tokens —
@@ -175,7 +175,8 @@ headers below, so no header inside it may cut it. The listings after it are
 the session's own rendering, in a fixed order, and each is found by the
 header its contributor writes (`skills::SKILL_LISTING_HEADER`,
 `subagents::AGENT_LISTING_HEADER`, `secrets::SECRET_LISTING_HEADER`,
-`mcp::INSTRUCTIONS_HEADER`, `tool_search::LISTING_HEADER`), from the end,
+`mcp::INSTRUCTIONS_HEADER`, `skills::SERVED_SKILLS_HEADER`,
+`tool_search::LISTING_HEADER`), from the end,
 where the session writes it. The deferred tools' listing closes the
 reminder, after the servers' instructions, whose text may quote its header,
 so it is cut only where it reads back whole to the end — its own header,

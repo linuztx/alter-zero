@@ -947,11 +947,15 @@ pub(super) fn input_box(
 ///
 /// The ask modal follows the same rule (`docs/tools/ask.md`): its option pages are
 /// menus (no cursor), and the caret comes back for the free-text Other entry
-/// and the notes field.
+/// and the notes field. So does an MCP server's question, whose typed fields
+/// take the caret (`docs/extensions/mcp-elicitation.md`).
 #[must_use]
 pub fn cursor_visible(app: &App) -> bool {
     if let Some(ask) = app.ask() {
         return ask.editing();
+    }
+    if let Some(prompt) = app.elicit() {
+        return prompt.typing();
     }
     if let Some(prompt) = app.permission() {
         return prompt.amend;
@@ -1158,8 +1162,13 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
     // the menu. The builder computed the seat with the rows, so the two can
     // never drift (`docs/tools/ask.md`); the far corner is only the fallback for
     // a seat the height clamp dropped off the page.
-    if app.ask().is_some() {
-        if let Some((x, y)) = super::ask_view::ask_cursor(app, area.width, area.height) {
+    if app.ask().is_some() || app.elicit().is_some() {
+        let seat = if app.ask().is_some() {
+            super::ask_view::ask_cursor(app, area.width, area.height)
+        } else {
+            super::elicit_view::elicit_cursor(app, area.width, area.height)
+        };
+        if let Some((x, y)) = seat {
             return (area.x + x, area.y + y);
         }
         let x = area.x + area.width.saturating_sub(1);

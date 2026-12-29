@@ -340,9 +340,19 @@ const TASK_ID_ALPHABET: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
 /// the registry feeds it fresh entropy per launch and re-rolls the rare
 /// collision. See `docs/tools/background.md`.
 fn task_id(seed: u64) -> String {
+    id_after('b', seed)
+}
+
+/// An id nobody has: `kind`'s letter and 8 characters drawn afresh, like a
+/// shell's. `counter` keeps two drawn at once apart.
+pub(crate) fn fresh_id(kind: char, counter: u64) -> String {
+    id_after(kind, entropy_seed(counter))
+}
+
+fn id_after(kind: char, seed: u64) -> String {
     let mut mixed = splitmix64(seed);
     let mut id = String::with_capacity(9);
-    id.push('b');
+    id.push(kind);
     for _ in 0..8 {
         id.push(TASK_ID_ALPHABET[(mixed % 36) as usize] as char);
         mixed /= 36;

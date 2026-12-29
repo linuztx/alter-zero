@@ -88,7 +88,7 @@ widened for the split.
 | `settings.rs` | The inline `/settings` menu: its search and selection, the rows derived from the live session, and the changes ←/→ and Enter/Space make (`docs/config/settings.md`). |
 | `hooks_menu.rs` | The `/hooks` browser's level stack and key map (`docs/extensions/hooks-menu.md`). |
 | `skills_menu.rs` | The `/skills` menu — `/settings`' twin over the discovered skills, each turned on or off (`docs/extensions/skills.md`). |
-| `mcp_menu.rs` | The `/mcp` manager's page walk (servers → server → tools → tool, and the same two pages for its prompts), its auth page and client form (`docs/extensions/mcp.md`). |
+| `mcp_menu.rs` | The `/mcp` manager's page walk (servers → server → tools → tool, and the same two pages for its resources, prompts and skills: `McpOffer`), its auth page and client form (`docs/extensions/mcp.md`). |
 | `mcp_prompts.rs` | MCP servers' prompts as `/server:prompt` commands: running one with its arguments, the band that names them, every refusal, the loading state and the note its text is recorded as (`docs/extensions/mcp-prompts.md`). |
 | `config_review.rs` | The startup review that asks about hooks and project MCP servers before they run (`docs/config/config-review.md`). |
 | `open_elsewhere.rs` | The open-elsewhere notice's state and key map. A conversation another alter-zero holds is shown read-only: `r` retries, `f` forks, `n` starts a new one, Esc picks another, `q` quits, and a held `[PROMPT]` waits in the composer (`docs/sessions/session-lock.md`). |
@@ -112,7 +112,8 @@ widened for the split.
 | `permission.rs` | The inline tool-permission prompt: the stashed draft, the option/amend key map (`docs/tools/permissions.md`). |
 | `ask.rs` | The inline `AskUserQuestion` modal: the tab/row state, answers under construction, the Other/notes entries, the queue against the permission prompt (`docs/tools/ask.md`). |
 | `tasks.rs` | The task tools' hidden `HistoryItem::TaskCall` record, the live checklist snapshot, and the restores that keep both in step with every rewind (`docs/tools/task-tools.md`). |
-| `background.rs` | Background shells and the ↓ manager band. |
+| `elicit.rs` | A question an MCP server asks: the form's or the page's draft, what its keys do, what each field takes, and its place in the queue of the modals (`docs/extensions/mcp-elicitation.md`). |
+| `background.rs` | Background shells and MCP servers' tasks (`BgKind`), and the ↓ manager band (`docs/tools/background.md`, `docs/extensions/mcp-tasks.md`). |
 | `agent.rs` | The `Agent` tool's roster, groups, and notices. |
 | `reasoning.rs` | The thinking stream: the live reasoning buffer, the `Reasoning` cell it settles into, and the provider's reasoning-token snap (`docs/rendering/thinking-stream.md`). |
 | `tool_group.rs` | Collapsed tool groups: which calls join one — reads, shell commands, session steps, scratchpad edits, MCP calls (`group_kind`, `is_group_member`) — how far one runs through the history (`group_run`), what it counts (`group_counts`, a failed command once, the MCP servers each once), the headline a described command lends it (`group_description`, `App::group_headline`), and the open group the commit path holds (`place_resolved_tool`, `close_tool_group`) (`docs/tools/tool-groups.md`). |
@@ -189,6 +190,7 @@ widened for the split.
 | `resume_view.rs`, `background_view.rs` | The session picker and the manager band. |
 | `permission_view.rs` | The tool-permission modal (`docs/tools/permissions.md`). |
 | `ask_view.rs` | The `AskUserQuestion` modal: the chip strip, option pages, preview panel, review page (`docs/tools/ask.md`). |
+| `elicit_view.rs` | An MCP server's question, built from the ask modal's parts (`docs/extensions/mcp-elicitation.md`). |
 | `reasoning.rs` | The thinking stream's cells: the live `● Thinking…` block, the collapsed `Thought for …` line, and its Ctrl+O expansion (`docs/rendering/thinking-stream.md`). |
 | `stream_render.rs` | `StreamRender`, the incremental commit-to-scrollback renderer. |
 | `frame_memo.rs` | `frame`: the scope a draw opens so that every reading of the strip's live cells inside it shares one build (`docs/performance/input-latency.md`). |
@@ -217,7 +219,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `compaction.rs` | Background compaction at the boundary: the summary's own worker, the hold until the turn's ceiling, the swap at a round top, and the same between turns (`docs/context/background-compaction.md`). |
 | `stream.rs` | `on_stream_event`: folding one reply event into `App` + scrollback. |
 | `agent.rs` | Subagent events, the roster's clocks, the linger sweep, the session view's arms (`docs/agents/agent-tool.md`). |
-| `background.rs` | Background-shell events and `settle_bg_completions` (`docs/tools/background.md`). |
+| `background.rs` | Background-shell events and MCP servers' word on their tasks (`docs/extensions/mcp-tasks.md`), and `settle_bg_completions` (`docs/tools/background.md`). |
 | `permission.rs` | `PermissionStore` — the gate, its file, this project's key — and the prompt's answers (`docs/tools/permissions.md`). |
 | `ask.rs` | The `AskUserQuestion` idle clock's boundary half: `Instant::now()` into the pure `ask::AskTimer` on every key, paste and draw, and the expiry that resolves the waiting questions unanswered (`docs/tools/ask.md`). |
 | `view.rs` | Drawing: the draw tick, the overlays, the repaints, `live_region_height`, the injected clocks. |
@@ -235,6 +237,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `trust.rs` | The startup review's boundary: reading the hooks, project servers and `trust.json` it decides on, building its pages, applying each answer live (`docs/config/config-review.md`). |
 | `bootstrap.rs` | `Session::bootstrap` / `shutdown` / `wind_down` / `after_iteration` — assembly, teardown (shared by a quit and a switch of directory), loop-bottom work. |
 | `startup.rs` | The `--continue`/`--resume`/`[PROMPT]` argument resolution (the conversation's lock taken before its file is read, a held one refused under `-p`), `-C`'s `chdir`, the styled `--help` / usage-error printing, and the `mcp` / `plugin` / `update` subcommand dispatch (`docs/cli/cli.md`). |
+| `mcp.rs` | The MCP servers at the boundary: reading the files, `refresh_mcp`, the `/mcp` page's actions, and every `McpEvent` — a list, a sign-in, a question, a task (`docs/extensions/mcp.md`). |
 | `mcp_cli.rs` | The `alter-zero mcp` subcommands' file I/O and printing (`docs/cli/mcp-cli.md`). |
 | `headless.rs` | `alter-zero -p`: the prompt read from the argument and stdin before the runtime, the loop that runs the same `Session` with no screen, the signals, the streams, the exit status (`docs/cli/headless.md`). |
 | `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`) with its sidecars — the model, the goal, the usage, the checkpoints, the finished background shells and the thread title, kept within reach of the file's end (`docs/screen/thread-title.md`) — holding the conversation's lock exactly while it may write it, never writing one shown read-only (`docs/sessions/session-lock.md`), moving a `/fork` on to a file of its own (`docs/sessions/fork.md`), and putting the conversation away at an `/archive` (`docs/sessions/archive.md`). |
@@ -435,6 +438,41 @@ repositories in temp directories.
 | `git.rs` | Running git detached, with no prompt and a cancel: a shallow fetch of one commit, a sparse subdirectory. |
 | `store.rs` | The operations: add, update and remove a marketplace; install, update, uninstall and toggle a plugin; the bounded copy and its fingerprint. |
 | `catalog.rs` | The snapshot `/plugins` shows (`build_catalog`) and what a session takes from the plugins it has on (`load_enabled`). |
+
+### `src/mcp/` and `src/llm/mcp/` — MCP servers
+
+A pure half and its boundary (`docs/extensions/mcp.md`). Each thing a server can
+do has a file on either side; the boundary is tested against scripted servers, on a
+socket or behind a pipe.
+
+| Module | Holds |
+|--------|-------|
+| `src/mcp/mod.rs` | The module list and the by-name re-exports. |
+| `src/mcp/config.rs` | The `mcpServers` file format, its scopes and `${VAR}` expansion. |
+| `src/mcp/names.rs` | `mcp__{server}__{tool}` and back, the names a cell and a prompt show. |
+| `src/mcp/protocol.rs` | The JSON-RPC shapes of both eras: what a request carries, what a result may be, what the app says it can do. |
+| `src/mcp/headers.rs` | The HTTP headers that repeat a request's name and marked arguments. |
+| `src/mcp/sse.rs` | The event-stream parser. |
+| `src/mcp/status.rs` | `McpServerSnapshot`, what `/mcp` and the cells read, and the state vocabulary. |
+| `src/mcp/instructions.rs` | The servers' own words in the `<system-reminder>`. |
+| `src/mcp/prompts.rs` | Prompts, the command each becomes, the arguments after it (`docs/extensions/mcp-prompts.md`). |
+| `src/mcp/resources.rs` | Resources: the lists, what a read comes to, the `@server:uri` mention (`docs/extensions/mcp-resources.md`). |
+| `src/mcp/skills.rs` | Skills: an entry and its rules, its names, its version, the check of a file (`docs/extensions/mcp-skills.md`). |
+| `src/mcp/yaml.rs` | A skill's frontmatter read whole and strictly, to be held against its entry. |
+| `src/mcp/tasks.rs` | A call kept as a task: its handle and each word on it (`docs/extensions/mcp-tasks.md`). |
+| `src/mcp/elicitation.rs` | A question to the user: its fields, their rules, the answer (`docs/extensions/mcp-elicitation.md`). |
+| `src/llm/mcp/client.rs` | One server's connect: the era detection, the handshake, the lists. |
+| `src/llm/mcp/transport.rs` | What the three transports have in common: `request`, `notify`, `listen`. |
+| `src/llm/mcp/transport/stdio.rs`, `http.rs`, `sse.rs` | One each. |
+| `src/llm/mcp/transport/net.rs` | The one thread every remote server's traffic runs on. |
+| `src/llm/mcp/waiting.rs` | What a request waits on: its answer, its budget, a clock that can stand still. |
+| `src/llm/mcp/oauth.rs`, `files.rs` | The sign-in, the token store, and how both files are written. |
+| `src/llm/mcp/question.rs` | A server's question on its way to the user, and the answer on its way back. |
+| `src/llm/mcp/manager.rs` | `McpManager`: every server's live state, connects and restarts, the tools the model is offered. |
+| `src/llm/mcp/manager/requests.rs` | One request to a server through all it may meet: a renewal, a restart, a sign-in, a question. |
+| `src/llm/mcp/manager/catalogs.rs` | The four lists a server may change while it is connected, and the ear that hears it. |
+| `src/llm/mcp/manager/prompts.rs`, `resources.rs`, `skills.rs` | What is asked for of each. |
+| `src/llm/mcp/manager/tasks.rs`, `task_tools.rs` | The follower of each task, and the model's two tools for them. |
 
 ### `src/read_only/` — recognising the commands that only read
 

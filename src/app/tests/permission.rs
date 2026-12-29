@@ -14,6 +14,7 @@ fn request(id: &str, kind: PermissionKind, target: &str) -> PermissionRequest {
         agent: None,
         agent_id: None,
         why_asked: None,
+        skill: None,
     }
 }
 
@@ -153,6 +154,45 @@ fn the_number_keys_pick_an_option_directly() {
             "key {ch}"
         );
     }
+}
+
+/// A read across servers, or a skill whose files nobody lists, has nothing
+/// to remember: two rows, and `2` is No.
+#[test]
+fn a_prompt_with_nothing_to_remember_has_two_rows() {
+    let once = || request("p1", PermissionKind::Resource, "wiki://runbook");
+    for (ch, expected) in [
+        ('1', PermissionDecision::Approve),
+        ('2', PermissionDecision::Deny(None)),
+    ] {
+        let mut app = App::new();
+        app.open_permission(once());
+        assert_eq!(
+            app.on_key(key(KeyCode::Char(ch))),
+            Action::ResolvePermission {
+                request: once(),
+                decision: expected,
+            },
+            "key {ch}"
+        );
+    }
+    let mut app = App::new();
+    app.open_permission(once());
+    assert_eq!(
+        app.on_key(key(KeyCode::Char('3'))),
+        Action::None,
+        "no third row"
+    );
+    assert!(app.permission().is_some());
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.permission().unwrap().selected, 1, "wraps to No");
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::ResolvePermission {
+            request: once(),
+            decision: PermissionDecision::Deny(None),
+        }
+    );
 }
 
 #[test]

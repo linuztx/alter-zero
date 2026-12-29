@@ -44,11 +44,12 @@ impl Session<'_> {
     }
 
     /// Push what the page may know — names and context, never a value —
-    /// into `App`, and re-render the reminder's listing sections, whose last
-    /// section names the secrets (`Session::sync_listings`).
+    /// into `App`, and re-render the reminder's listing sections: one names
+    /// the secrets, and what the MCP servers say in others has them masked
+    /// (`Session::sync_mcp`).
     pub(crate) fn sync_secrets(&mut self) {
         self.app.set_secret_metas(self.secrets.metas());
-        self.sync_listings();
+        self.sync_mcp();
     }
 
     /// `/secrets` opened (the pure open already happened): reload the file,

@@ -17,6 +17,10 @@ pub const CD_BUSY_NOTICE: &str = "/cd is disabled while a task is in progress";
 pub const CD_BACKGROUND_NOTICE: &str =
     "/cd is disabled while background shells or agents are running";
 
+/// …and while an MCP server runs a task: `/worktree`'s rule
+/// ([`WORKTREE_TASKS_NOTICE`]), since a move starts the servers anew too.
+pub const CD_TASKS_NOTICE: &str = "/cd is disabled while MCP tasks are running";
+
 /// How long a `/cd`'s directory is looked at before the strip says so, and
 /// before the next key is taken: a healthy disk answers in about a
 /// millisecond, so a row would only flash, and what is typed right behind the
@@ -205,7 +209,7 @@ impl App {
     /// once the directory has answered.
     #[must_use]
     pub fn cd_refusal(&self) -> Option<&'static str> {
-        self.move_refusal(CD_BUSY_NOTICE, CD_BACKGROUND_NOTICE)
+        self.move_refusal(CD_BUSY_NOTICE, CD_BACKGROUND_NOTICE, CD_TASKS_NOTICE)
     }
 
     /// Enter or Tab on the palette's row. Enter on the name typed in full

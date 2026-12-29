@@ -11,12 +11,16 @@
 //! window around the selection, then the chip strip — and only a page
 //! taller than even that paints bottom-anchored and flows its skipped top
 //! into real scrollback like every framed view (`docs/architecture/view-flow.md`).
+//!
+//! What an MCP server asks is drawn from the same pieces
+//! ([`super::elicit_view`]): the chip strip, the numbered rows and their
+//! window, the entry field and the review.
 
 use std::collections::BTreeSet;
 use std::ops::Range;
 
 use crate::app::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
-use crate::ask::{AskOption, AskQuestion};
+use crate::ask::AskQuestion;
 use crate::llm::classifier::CONTEXT_ANSWERED_MAX_CHARS;
 
 use super::layout::{FieldRows, field_rows, text_field_width};
@@ -27,7 +31,7 @@ use super::*;
 
 /// A full-width rule in the input box's border colour — the modal's frame
 /// (the permission prompt's).
-fn rule(width: u16) -> Line<'static> {
+pub(super) fn rule(width: u16) -> Line<'static> {
     Line::from(Span::styled(
         PERMISSION_RULE.repeat(width as usize),
         Style::new().fg(border_color()),
@@ -71,7 +75,7 @@ fn closing_rule(width: u16, remaining: Option<std::time::Duration>) -> Line<'sta
 }
 
 /// A one-space-inset row of plain `text`, wrapped to the width.
-fn text_rows(text: &str, color: Color, width: u16) -> Vec<Line<'static>> {
+pub(super) fn text_rows(text: &str, color: Color, width: u16) -> Vec<Line<'static>> {
     let room = (width as usize).saturating_sub(cols(ASK_INDENT)).max(1);
     wrap_output(text, room as u16)
         .into_iter()
@@ -86,7 +90,7 @@ fn text_rows(text: &str, color: Color, width: u16) -> Vec<Line<'static>> {
 
 /// The hint row under the body — `{key}{label}` pairs joined by ` · `, keys in
 /// the accent colour (the permission prompt's shape).
-fn hint_row(pairs: &[(&str, &str)]) -> Line<'static> {
+pub(super) fn hint_row(pairs: &[(&str, &str)]) -> Line<'static> {
     let mut spans = vec![Span::raw(ASK_INDENT)];
     for (i, (key, label)) in pairs.iter().enumerate() {
         if i > 0 {
@@ -107,108 +111,154 @@ fn hint_row(pairs: &[(&str, &str)]) -> Line<'static> {
     Line::from(spans)
 }
 
+/// The questions' tabs for [`chip_strip`]: each one's header and whether it is
+/// answered. An empty header falls back to `Question N`.
+fn question_tabs(prompt: &AskPrompt) -> Vec<(String, bool)> {
+    let questions = prompt.request.questions.iter().zip(&prompt.answers);
+    questions
+        .enumerate()
+        .map(|(i, (question, state))| {
+            let header = Some(question.header.trim())
+                .filter(|h| !h.is_empty())
+                .map_or_else(|| format!("Question {}", i + 1), str::to_string);
+            (header, state.answered())
+        })
+        .collect()
+}
+
 /// The chip strip: `←  ☒ Coffee style  ☒ Demo topics  ✔ Submit  →`, the
-/// current chip lit on the cyan selection background (the user-requested
-/// highlight), answered questions checked `☒`, unanswered `☐`, the Submit tab
-/// `✔`. A lone question shows just its own chip, no arrows.
-fn chip_strip(prompt: &AskPrompt, width: u16) -> Line<'static> {
+/// `current` chip lit on the cyan selection background (the user-requested
+/// highlight), answered tabs checked `☒`, unanswered `☐`, the Submit tab
+/// after the last of them `✔`. Without one (`submit`) a lone question shows
+/// just its own chip, no arrows. Where not all of it fits, a `…` takes the
+/// arrow's place at an end that has chips left out, those before the current
+/// one going first, so it is always there to see, and whole.
+pub(super) fn chip_strip(
+    tabs: &[(String, bool)],
+    submit: bool,
+    current: usize,
+    width: u16,
+) -> Line<'static> {
     let dim = Style::new().fg(ask_chip_color());
-    let mut spans = vec![Span::raw(ASK_INDENT)];
-    if prompt.has_submit_tab() {
-        spans.push(Span::styled(ASK_ARROW_LEFT, dim));
-        spans.push(Span::raw(ASK_CHIP_GAP));
+    let mut chips: Vec<Span<'static>> = tabs
+        .iter()
+        .enumerate()
+        .map(|(i, (header, answered))| {
+            let mark = if *answered {
+                ASK_CHIP_ANSWERED
+            } else {
+                ASK_CHIP_UNANSWERED
+            };
+            chip(&format!("{mark} {header}"), current == i)
+        })
+        .collect();
+    if submit {
+        let label = format!("{ASK_CHIP_SUBMIT} Submit");
+        chips.push(chip(&label, current == tabs.len()));
     }
-    for (i, question) in prompt.request.questions.iter().enumerate() {
-        if i > 0 {
-            spans.push(Span::raw(ASK_CHIP_GAP));
-        }
-        let mark = if prompt.answers[i].answered() {
-            ASK_CHIP_ANSWERED
-        } else {
-            ASK_CHIP_UNANSWERED
+    let end = chips.len().saturating_sub(1);
+    // The strip with the chips from `first` to `last` on it.
+    let strip = |first: usize, last: usize| {
+        let tip = |cut: bool, arrow: &'static str| {
+            let mark = if cut { TOOL_HEADER_ELLIPSIS } else { arrow };
+            (cut || submit).then(|| Span::styled(mark, dim))
         };
-        // The header names the tab; an empty one falls back to `Question N`.
-        let header = Some(question.header.trim())
-            .filter(|h| !h.is_empty())
-            .map_or_else(|| format!("Question {}", i + 1), str::to_string);
-        spans.push(chip(&format!("{mark} {header}"), prompt.tab == i));
-    }
-    if prompt.has_submit_tab() {
-        spans.push(Span::raw(ASK_CHIP_GAP));
-        let submit = format!("{ASK_CHIP_SUBMIT} Submit");
-        spans.push(chip(&submit, prompt.on_submit_tab()));
-        spans.push(Span::raw(ASK_CHIP_GAP));
-        spans.push(Span::styled(ASK_ARROW_RIGHT, dim));
-    }
+        let mut parts: Vec<Span<'static>> = Vec::new();
+        parts.extend(tip(first > 0, ASK_ARROW_LEFT));
+        parts.extend(chips.get(first..=last).unwrap_or_default().iter().cloned());
+        parts.extend(tip(last < end, ASK_ARROW_RIGHT));
+        let mut spans = vec![Span::raw(ASK_INDENT)];
+        for (i, part) in parts.into_iter().enumerate() {
+            if i > 0 {
+                spans.push(Span::raw(ASK_CHIP_GAP));
+            }
+            spans.push(part);
+        }
+        spans
+    };
+    let fits = |first: usize, last: usize| spans_cols(&strip(first, last)) <= usize::from(width);
+    let last = |first: usize| (current..=end).rev().find(|last| fits(first, *last));
+    let (first, last) = (0..=current)
+        .find_map(|first| Some((first, last(first)?)))
+        .unwrap_or((current, current));
     // One row, however narrow the terminal.
-    clamp_spans(spans, width as usize)
+    clamp_spans(strip(first, last), usize::from(width))
+}
+
+/// The ink of a row's marker, number and label.
+pub(super) fn row_style(selected: bool) -> Style {
+    if selected {
+        Style::new().fg(permission_selected_color())
+    } else {
+        Style::default()
+    }
 }
 
 /// The row prefix columns: the inset + the `❯ ` marker slot + the `N. `
 /// number slot (three columns wide so single digits line up).
-fn row_prefix(selected: bool, number: Option<usize>) -> Vec<Span<'static>> {
+pub(super) fn row_prefix(selected: bool, number: Option<usize>) -> Vec<Span<'static>> {
+    let number = match number {
+        Some(n) => format!("{n}. "),
+        None => "   ".to_string(),
+    };
+    let mut spans = marker_prefix(selected);
+    spans.push(Span::styled(number, row_style(selected)));
+    spans
+}
+
+/// [`row_prefix`] on a page none of whose rows has a number.
+pub(super) fn marker_prefix(selected: bool) -> Vec<Span<'static>> {
     let marker = if selected {
         PERMISSION_MARKER.to_string()
     } else {
         " ".repeat(cols(PERMISSION_MARKER))
     };
-    let number = match number {
-        Some(n) => format!("{n}. "),
-        None => "   ".to_string(),
-    };
-    let style = if selected {
-        Style::new().fg(permission_selected_color())
-    } else {
-        Style::default()
-    };
     vec![
         Span::raw(ASK_INDENT),
-        Span::styled(format!("{marker}{number}"), style),
+        Span::styled(marker, row_style(selected)),
     ]
+}
+
+/// A row that is all label, behind its `prefix`.
+pub(super) fn label_row(
+    mut prefix: Vec<Span<'static>>,
+    label: &str,
+    selected: bool,
+) -> Line<'static> {
+    prefix.push(Span::styled(label.to_string(), row_style(selected)));
+    Line::from(prefix)
 }
 
 /// The columns a row's content starts at — what the description rows and the
 /// cursor seat align under.
-fn content_col() -> usize {
+pub(super) fn content_col() -> usize {
     cols(ASK_INDENT) + cols(PERMISSION_MARKER) + cols("1. ")
 }
 
-/// The columns an option's label and description start at: past the
-/// multi-select checkbox, where there is one.
-fn label_col(question: &AskQuestion) -> usize {
-    let checkbox = if question.multi_select {
-        cols(ASK_CHECKED)
-    } else {
-        0
-    };
+/// The columns an option's label and description start at: past the checkbox
+/// where any number may be picked (`multi`).
+fn label_col(multi: bool) -> usize {
+    let checkbox = if multi { cols(ASK_CHECKED) } else { 0 };
     content_col() + checkbox
 }
 
-/// One option's rows in a column `width` wide: the `❯ N. ` lead, the
-/// multi-select checkbox, the label, and the single-select `✔` on the recorded
-/// answer. The label is wrapped, never cut, as picking it says all of it; the
-/// `✔` has its room kept, so that picking moves nothing.
-fn option_rows(
-    question: &AskQuestion,
-    option: &AskOption,
+/// One option's rows in a column `width` wide: the `❯ N. ` lead, the checkbox
+/// where any number may be picked (`multi`), the label, and otherwise the `✔`
+/// on the recorded answer. The label is wrapped, never cut, as picking it says
+/// all of it; the `✔` has its room kept, so that picking moves nothing.
+pub(super) fn option_rows(
+    multi: bool,
+    label: &str,
     number: Option<usize>,
     picked: bool,
     selected: bool,
     width: usize,
 ) -> Vec<Vec<Span<'static>>> {
-    let style = if selected {
-        Style::new().fg(permission_selected_color())
-    } else {
-        Style::default()
-    };
-    let mark_room = if question.multi_select {
-        0
-    } else {
-        cols(ASK_PICKED_MARK)
-    };
-    let room = width.saturating_sub(label_col(question) + mark_room).max(1);
+    let style = row_style(selected);
+    let mark_room = if multi { 0 } else { cols(ASK_PICKED_MARK) };
+    let room = width.saturating_sub(label_col(multi) + mark_room).max(1);
     let mut lead = row_prefix(selected, number);
-    if question.multi_select {
+    if multi {
         let (mark, mark_style) = if picked {
             (ASK_CHECKED, Style::new().fg(ask_picked_color()))
         } else {
@@ -216,18 +266,18 @@ fn option_rows(
         };
         lead.push(Span::styled(mark.to_string(), mark_style));
     }
-    let label = wrap_output(&option.label, u16::try_from(room).unwrap_or(u16::MAX));
+    let label = wrap_output(label, u16::try_from(room).unwrap_or(u16::MAX));
     let mut rows: Vec<Vec<Span<'static>>> = Vec::with_capacity(label.len());
     for text in label {
         let mut spans = if rows.is_empty() {
             std::mem::take(&mut lead)
         } else {
-            vec![Span::raw(" ".repeat(label_col(question)))]
+            vec![Span::raw(" ".repeat(label_col(multi)))]
         };
         spans.push(Span::styled(text, style));
         rows.push(spans);
     }
-    if !question.multi_select
+    if !multi
         && picked
         && let Some(last) = rows.last_mut()
     {
@@ -243,29 +293,49 @@ fn option_rows(
 /// there is one; and the highlighted `❯` row's index (`marker`), the hidden
 /// cursor's resting seat.
 #[derive(Default)]
-struct AskBuild {
-    lines: Vec<Line<'static>>,
-    entry: Option<Entry>,
-    marker: Option<usize>,
+pub(super) struct AskBuild {
+    pub(super) lines: Vec<Line<'static>>,
+    pub(super) entry: Option<Entry>,
+    pub(super) marker: Option<usize>,
     /// The row the question is read from: all of it, or as much of a long one
     /// as its answer is shown with ([`question_read_from`]).
-    question: usize,
+    pub(super) question: usize,
     /// The rows each option's label is on, but for those a window leaves out.
-    options: Vec<(usize, Range<usize>)>,
+    pub(super) options: Vec<(usize, Range<usize>)>,
+}
+
+impl AskBuild {
+    /// The hardware cursor's `(x, y)` in a region of `width` by `height`: the
+    /// live field's caret, else the highlighted row's label. `None` when
+    /// neither is on it.
+    pub(super) fn seat(&self, width: u16, height: u16) -> Option<(u16, u16)> {
+        let marker_col = cols(ASK_INDENT) + cols(PERMISSION_MARKER);
+        let caret = self.entry.map(|entry| entry.caret);
+        let (row, col) = caret.or(self.marker.map(|row| (row, marker_col)))?;
+        // The paint bottom-anchors the page (`docs/architecture/view-flow.md`), so the
+        // seat shifts by the same skipped top — and a seat inside the skip (a
+        // row that flowed into scrollback) has no on-screen row.
+        let dropped = super::view_flow::view_body_skip(self.lines.len(), height.max(1));
+        let row = row.checked_sub(dropped)?;
+        Some((
+            col.min(usize::from(width.saturating_sub(1))) as u16,
+            row.min(usize::from(height.saturating_sub(1))) as u16,
+        ))
+    }
 }
 
 /// The live entry field (the Other row, the notes line) inside the rows it
 /// was built among: its caret's `(row, col)` there, and how many of them it
 /// takes.
 #[derive(Clone, Copy)]
-struct Entry {
-    caret: (usize, usize),
-    rows: usize,
+pub(super) struct Entry {
+    pub(super) caret: (usize, usize),
+    pub(super) rows: usize,
 }
 
 impl Entry {
     /// The same field once `rows` rows stand above the ones it was built in.
-    fn below(self, rows: usize) -> Self {
+    pub(super) fn below(self, rows: usize) -> Self {
         let (row, col) = self.caret;
         Self {
             caret: (rows + row, col),
@@ -448,7 +518,12 @@ impl AskBuild {
 fn ask_page(app: &App, prompt: &AskPrompt, width: u16, fit: Fit) -> AskBuild {
     let mut lines = vec![rule(width)];
     if fit.chips {
-        lines.push(chip_strip(prompt, width));
+        lines.push(chip_strip(
+            &question_tabs(prompt),
+            prompt.has_submit_tab(),
+            prompt.tab,
+            width,
+        ));
         lines.push(Line::default());
     }
     let mut entry = None;
@@ -569,7 +644,7 @@ struct RowBlock {
 /// above` / `↓ N more below` in the dim description ink when `hidden` rows
 /// lie that way, else the blank row the page wants there anyway — so the
 /// page is one height at every selection.
-fn overflow_slot(arrow: &str, hidden: usize, direction: &str) -> Line<'static> {
+pub(super) fn overflow_slot(arrow: &str, hidden: usize, direction: &str) -> Line<'static> {
     if hidden == 0 {
         return Line::default();
     }
@@ -630,7 +705,7 @@ fn list_row_blocks(
     fit: Fit,
 ) -> Vec<RowBlock> {
     let state = &prompt.answers[prompt.tab];
-    let desc_indent = " ".repeat(label_col(question));
+    let desc_indent = " ".repeat(label_col(question.multi_select));
     let room = (width as usize).saturating_sub(content_col()).max(1);
     let mut blocks = Vec::new();
     for (at, row) in ask_rows(question).iter().enumerate() {
@@ -646,8 +721,8 @@ fn list_row_blocks(
             AskRow::Option(i) => {
                 let picked = state.selected.contains(&i);
                 let rows = option_rows(
-                    question,
-                    &question.options[i],
+                    question.multi_select,
+                    &question.options[i].label,
                     number,
                     picked,
                     selected,
@@ -679,28 +754,16 @@ fn list_row_blocks(
                     other_rows(app, prompt, question, state, selected, room, fit.entry);
             }
             AskRow::Confirm => {
-                let mut spans = row_prefix(selected, None);
-                spans.push(Span::styled(
-                    ASK_CONFIRM_LABEL.to_string(),
-                    if selected {
-                        Style::new().fg(permission_selected_color())
-                    } else {
-                        Style::default()
-                    },
-                ));
-                block.lines.push(Line::from(spans));
+                let prefix = row_prefix(selected, None);
+                block
+                    .lines
+                    .push(label_row(prefix, ASK_CONFIRM_LABEL, selected));
             }
             AskRow::Chat => {
-                let mut spans = row_prefix(selected, number);
-                spans.push(Span::styled(
-                    ASK_CHAT_LABEL.to_string(),
-                    if selected {
-                        Style::new().fg(permission_selected_color())
-                    } else {
-                        Style::default()
-                    },
-                ));
-                block.lines.push(Line::from(spans));
+                let prefix = row_prefix(selected, number);
+                block
+                    .lines
+                    .push(label_row(prefix, ASK_CHAT_LABEL, selected));
             }
         }
         blocks.push(block);
@@ -711,7 +774,7 @@ fn list_row_blocks(
 /// A multi-line text flattened for a one-row display (an accepted Other
 /// answer, the saved notes): the entry fields take Shift+Enter newlines, and
 /// a raw `\n` inside a span paints as nothing, gluing the lines together.
-fn flat(text: &str) -> String {
+pub(super) fn flat(text: &str) -> String {
     text.trim().replace('\n', " ")
 }
 
@@ -731,11 +794,7 @@ fn other_rows(
     max: usize,
 ) -> (Vec<Line<'static>>, Option<Entry>) {
     let number = ask_row_number(question, AskRow::Other);
-    let style = if selected {
-        Style::new().fg(permission_selected_color())
-    } else {
-        Style::default()
-    };
+    let style = row_style(selected);
     if prompt.input_mode == AskInput::Other {
         let (rows, entry) = entry_rows(app, content_col(), room, max);
         let continuation = " ".repeat(content_col());
@@ -781,7 +840,12 @@ fn other_rows(
 /// The live entry field's text, set `indent` columns in with `room` columns
 /// to itself: at most `max` rows of it, and where its caret stands among
 /// them.
-fn entry_rows(app: &App, indent: usize, room: usize, max: usize) -> (Vec<String>, Entry) {
+pub(super) fn entry_rows(
+    app: &App,
+    indent: usize,
+    room: usize,
+    max: usize,
+) -> (Vec<String>, Entry) {
     let width = text_field_width(u16::try_from(room).unwrap_or(u16::MAX));
     let FieldRows {
         rows,
@@ -828,7 +892,8 @@ fn build_preview_page(
             content_col()
                 + match *row {
                     AskRow::Option(i) => {
-                        label_col(question) - content_col() + cols(&question.options[i].label)
+                        label_col(question.multi_select) - content_col()
+                            + cols(&question.options[i].label)
                     }
                     AskRow::Other => cols(ASK_OTHER_LABEL).max(cols(state.other.trim())),
                     AskRow::Confirm => cols(ASK_CONFIRM_LABEL),
@@ -882,8 +947,8 @@ fn build_preview_page(
             AskRow::Option(idx) => {
                 let picked = state.selected.contains(&idx);
                 let label = option_rows(
-                    question,
-                    &question.options[idx],
+                    question.multi_select,
+                    &question.options[idx].label,
                     ask_row_number(question, *row),
                     picked,
                     selected,
@@ -901,16 +966,8 @@ fn build_preview_page(
                 left.extend(rows.into_iter().map(|line| line.spans));
             }
             AskRow::Confirm => {
-                let mut spans = row_prefix(selected, None);
-                spans.push(Span::styled(
-                    ASK_CONFIRM_LABEL.to_string(),
-                    if selected {
-                        Style::new().fg(permission_selected_color())
-                    } else {
-                        Style::default()
-                    },
-                ));
-                left.push(spans);
+                let prefix = row_prefix(selected, None);
+                left.push(label_row(prefix, ASK_CONFIRM_LABEL, selected).spans);
             }
             AskRow::Chat => {}
         }
@@ -965,16 +1022,8 @@ fn build_preview_page(
         if selected {
             *marker = Some(lines.len());
         }
-        let mut spans = row_prefix(selected, ask_row_number(question, AskRow::Chat));
-        spans.push(Span::styled(
-            ASK_CHAT_LABEL.to_string(),
-            if selected {
-                Style::new().fg(permission_selected_color())
-            } else {
-                Style::default()
-            },
-        ));
-        lines.push(Line::from(spans));
+        let prefix = row_prefix(selected, ask_row_number(question, AskRow::Chat));
+        lines.push(label_row(prefix, ASK_CHAT_LABEL, selected));
     }
 }
 
@@ -1078,29 +1127,62 @@ fn build_review_page(
     lines: &mut Vec<Line<'static>>,
     marker: &mut Option<usize>,
 ) {
-    lines.extend(text_rows(ASK_REVIEW_TITLE, Color::Reset, width));
-    lines.push(Line::default());
+    // Only the answered questions are reviewed — an open one shows nothing
+    // here (the warning above and its ☐ chip already say so).
+    let answered: Vec<(&str, String)> = prompt
+        .request
+        .questions
+        .iter()
+        .zip(&prompt.answers)
+        .filter(|(_, state)| state.answered())
+        .map(|(question, state)| {
+            let mut labels: Vec<String> = state
+                .selected
+                .iter()
+                .filter_map(|&i| question.options.get(i).map(|o| o.label.clone()))
+                .collect();
+            if state.other_chosen {
+                labels.push(flat(&state.other));
+            }
+            (question.question.as_str(), labels.join(", "))
+        })
+        .collect();
     // The warning leads the page whenever the submission would be partial —
     // Submit answers sends only what is answered (and with nothing answered
     // it walks back to the first open question instead).
-    if !prompt.answers.iter().all(AskAnswerState::answered) {
+    let partial = answered.len() < prompt.answers.len();
+    lines.extend(review_rows(&answered, partial, width));
+    for (i, label) in [ASK_SUBMIT_LABEL, ASK_CANCEL_LABEL].iter().enumerate() {
+        let selected = prompt.row == i;
+        if selected {
+            *marker = Some(lines.len());
+        }
+        lines.push(label_row(
+            row_prefix(selected, Some(i + 1)),
+            label,
+            selected,
+        ));
+    }
+}
+
+/// The review above its answers' rows: the title, the warning that some are
+/// missing (`partial`), what each was asked over what it was `answered`, and
+/// the question the rows are the answers to.
+pub(super) fn review_rows(
+    answered: &[(&str, String)],
+    partial: bool,
+    width: u16,
+) -> Vec<Line<'static>> {
+    let mut lines = text_rows(ASK_REVIEW_TITLE, Color::Reset, width);
+    lines.push(Line::default());
+    if partial {
         lines.extend(text_rows(ASK_WARNING, ask_warning_color(), width));
         lines.push(Line::default());
     }
     let bullet_indent = cols(ASK_INDENT) + cols(ASK_REVIEW_BULLET);
     let q_room = (width as usize).saturating_sub(bullet_indent).max(1);
-    let mut listed = false;
-    for (question, state) in prompt.request.questions.iter().zip(&prompt.answers) {
-        // Only the answered questions are reviewed — an open one shows
-        // nothing here (the warning above and its ☐ chip already say so).
-        if !state.answered() {
-            continue;
-        }
-        listed = true;
-        for (i, row) in wrap_output(&question.question, q_room as u16)
-            .into_iter()
-            .enumerate()
-        {
+    for (question, answer) in answered {
+        for (i, row) in wrap_output(question, q_room as u16).into_iter().enumerate() {
             let lead = if i == 0 {
                 Span::styled(
                     ASK_REVIEW_BULLET.to_string(),
@@ -1119,18 +1201,9 @@ fn build_review_page(
         let a_room = (width as usize)
             .saturating_sub(bullet_indent + cols(ASK_ANSWER_ARROW))
             .max(1);
-        let mut labels: Vec<String> = state
-            .selected
-            .iter()
-            .filter_map(|&i| question.options.get(i).map(|o| o.label.clone()))
-            .collect();
-        if state.other_chosen {
-            labels.push(flat(&state.other));
-        }
-        let answer = labels.join(", ");
         // A huge answer (an expanded paste) previews capped — the page must
         // stay a review, not a pager; the full text rides the submission.
-        let mut rows = wrap_output(&answer, a_room as u16);
+        let mut rows = wrap_output(answer, a_room as u16);
         let capped = rows.len() > ASK_REVIEW_ANSWER_MAX_ROWS;
         if capped {
             rows.truncate(ASK_REVIEW_ANSWER_MAX_ROWS);
@@ -1159,27 +1232,12 @@ fn build_review_page(
             ]));
         }
     }
-    if listed {
+    if !answered.is_empty() {
         lines.push(Line::default());
     }
     lines.extend(text_rows(ASK_REVIEW_QUESTION, Color::Reset, width));
     lines.push(Line::default());
-    for (i, label) in [ASK_SUBMIT_LABEL, ASK_CANCEL_LABEL].iter().enumerate() {
-        let selected = prompt.row == i;
-        if selected {
-            *marker = Some(lines.len());
-        }
-        let mut spans = row_prefix(selected, Some(i + 1));
-        spans.push(Span::styled(
-            (*label).to_string(),
-            if selected {
-                Style::new().fg(permission_selected_color())
-            } else {
-                Style::default()
-            },
-        ));
-        lines.push(Line::from(spans));
-    }
+    lines
 }
 
 /// Every row of the open ask modal at `width`, top rule to bottom rule — the
@@ -1228,19 +1286,7 @@ pub fn ask_unread_options(app: &App, width: u16, term_height: u16) -> BTreeSet<u
 /// page (the caller's far-corner fallback, the menus' rule).
 #[must_use]
 pub(super) fn ask_cursor(app: &App, width: u16, term_height: u16) -> Option<(u16, u16)> {
-    let build = ask_build(app, width, term_height);
-    let marker_col = cols(ASK_INDENT) + cols(PERMISSION_MARKER);
-    let caret = build.entry.map(|entry| entry.caret);
-    let (row, col) = caret.or(build.marker.map(|row| (row, marker_col)))?;
-    // The paint bottom-anchors the page (`docs/architecture/view-flow.md`), so the seat
-    // shifts by the same skipped top — and a seat inside the skip (a row
-    // that flowed into scrollback) has no on-screen row.
-    let dropped = super::view_flow::view_body_skip(build.lines.len(), term_height.max(1));
-    let row = row.checked_sub(dropped)?;
-    Some((
-        col.min(usize::from(width.saturating_sub(1))) as u16,
-        row.min(usize::from(term_height.saturating_sub(1))) as u16,
-    ))
+    ask_build(app, width, term_height).seat(width, term_height)
 }
 
 /// Paint the open ask modal over the whole live region — bottom-anchored, so

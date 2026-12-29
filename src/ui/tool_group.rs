@@ -38,10 +38,10 @@ use std::ops::Range;
 
 use super::theme::*;
 use super::tool::{
-    bullet_span, cut_row, cut_rows, display_command, header_cut, is_command_tool, result_row,
-    running_line_count,
+    answer_rows, bullet_span, cut_row, cut_rows, display_command, header_cut, is_command_tool,
+    result_row, running_line_count, server_says,
 };
-use super::wrap::{cols, wrap_output};
+use super::wrap::{cols, ellipsize, wrap_output};
 use super::*;
 use crate::app::{
     EditLines, GroupCounts, GroupHintItem, GroupKind, ToolDraft, group_counts, group_kind,
@@ -168,11 +168,24 @@ fn clauses(counts: &GroupCounts, active: bool) -> Vec<Clause> {
             plural(counts.reads, "file", "files"),
         ));
     }
+    if counts.resources > 0 {
+        out.push(counted(
+            pick("reading", "read"),
+            counts.resources,
+            plural(counts.resources, "resource", "resources"),
+        ));
+    }
     if counts.lists > 0 {
         out.push(counted(
             pick("listing", "listed"),
             counts.lists,
             plural(counts.lists, "directory", "directories"),
+        ));
+    }
+    if counts.resource_lists > 0 {
+        out.push(clause(
+            pick("listing", "listed"),
+            ClauseBody::Bare("MCP resources"),
         ));
     }
     out
@@ -267,8 +280,9 @@ fn fit(mut spans: Vec<Span<'static>>, hint: Style, room: usize) -> Vec<Span<'sta
 /// A closed group as **committed** lines — what the commit path writes when
 /// the group closes and what every rebuild paints in its place
 /// ([`conversation_lines`]): the one settled line over the members of the
-/// group over `group` of `history` (a [`crate::app::group_run`]), and nothing
-/// else. The thoughts the turn settled while the group was open are part of
+/// group over `group` of `history` (a [`crate::app::group_run`]), what the
+/// user was asked by a server on the way and answered (`answer_rows`), and
+/// nothing else. The thoughts the turn settled while the group was open are part of
 /// the run but show only in the Ctrl+O transcript, the line's `(ctrl+o to
 /// expand)` saying where (`docs/tools/tool-groups.md` *Thoughts*).
 #[must_use]
@@ -279,17 +293,26 @@ pub fn tool_group_lines(
     paths: &PathDisplay,
 ) -> Vec<Line<'static>> {
     let through = &history[..group.end];
-    let members = history[group].iter().filter_map(|item| match item {
-        HistoryItem::Tool(tool) => Some(tool),
-        _ => None,
-    });
-    let counts = group_counts(members, through, paths);
+    let members: Vec<&ToolCall> = history[group]
+        .iter()
+        .filter_map(|item| match item {
+            HistoryItem::Tool(tool) => Some(tool),
+            _ => None,
+        })
+        .collect();
+    let counts = group_counts(members.iter().copied(), through, paths);
     let style = Style::new().fg(reasoning_label_color());
-    vec![Line::from(fit(
+    let mut lines = vec![Line::from(fit(
         summary_spans(&counts, false, style, style),
         style,
         usize::from(width),
-    ))]
+    ))];
+    lines.extend(
+        members
+            .into_iter()
+            .flat_map(|tool| answer_rows(tool, width)),
+    );
+    lines
 }
 
 /// What the group's `⎿` row says a value is about.
@@ -316,6 +339,10 @@ fn hint_text(item: GroupHintItem<'_>, paths: &PathDisplay) -> HintText {
             Some(kind) if kind.is_session_step() => return session_hint(tool),
             Some(GroupKind::SessionList) => return listing_hint(tool),
             Some(GroupKind::Mcp) => return mcp_hint(tool),
+            // Whose, and which: neither is a path of this machine.
+            Some(GroupKind::Resource | GroupKind::ResourceList) => {
+                return HintText::Path(tool.args.clone());
+            }
             _ => return HintText::Path(paths.display(&tool.args)),
         },
         other => return HintText::Path(paths.display(other.target())),
@@ -542,7 +569,7 @@ pub(super) fn live_group_lines(
             // A listing that has found nothing yet has nothing to say.
             HintText::Command { text, .. } if text.is_empty() => {}
             HintText::Command { prompt, text } => {
-                let tail = hint_tail(app, item, with_queue);
+                let tail = hint_tail(app, item, with_queue, room.saturating_sub(cols(prompt)));
                 lines.extend(command_hint_rows(prompt, &text, tail.as_deref(), room));
             }
         }
@@ -558,7 +585,11 @@ pub(super) fn live_group_lines(
 /// how it ended when that is not plainly done ([`outcome_tail`]). Only the
 /// running call's own value wears the clock: a row still showing an earlier
 /// call never borrows the clock of the one behind it.
-fn hint_tail(app: &App, shown: GroupHintItem<'_>, with_queue: bool) -> Option<String> {
+///
+/// An MCP call prints no lines to count, but its server may say what it is
+/// doing ([`server_says`]): ` (12s · Rendering page 3 of 12)`, cut to
+/// [`TOOL_GROUP_SAYS_COLS`] and to the `room` a row has.
+fn hint_tail(app: &App, shown: GroupHintItem<'_>, with_queue: bool, room: usize) -> Option<String> {
     let GroupHintItem::Call(shown) = shown else {
         return None;
     };
@@ -575,14 +606,24 @@ fn hint_tail(app: &App, shown: GroupHintItem<'_>, with_queue: bool) -> Option<St
         .front()
         .filter(|front| with_queue && std::ptr::eq(*front, shown))
         .filter(|front| mcp || is_command_tool(front))?;
-    let elapsed = app
+    let time = app
         .command_elapsed()
-        .filter(|elapsed| *elapsed >= TOOL_GROUP_CLOCK_DELAY)?;
-    let time = crate::app::format_elapsed(elapsed.as_secs());
-    // An MCP call streams nothing, so its clock counts no lines.
+        .filter(|elapsed| *elapsed >= TOOL_GROUP_CLOCK_DELAY)
+        .map(|elapsed| crate::app::format_elapsed(elapsed.as_secs()));
     if mcp {
-        return Some(format!(" ({time})"));
+        let clock = time.map_or_else(String::new, |time| format!("{time}{TOOL_CLOCK_SEPARATOR}"));
+        let room = room.saturating_sub(cols(&clock) + "()".len());
+        let says = server_says(running)
+            .map(|says| ellipsize(&says, room.min(TOOL_GROUP_SAYS_COLS)))
+            .filter(|_| room > 0);
+        return match says {
+            Some(says) => Some(format!(" ({clock}{says})")),
+            None => clock
+                .strip_suffix(TOOL_CLOCK_SEPARATOR)
+                .map(|time| format!(" ({time})")),
+        };
     }
+    let time = time?;
     Some(match running_line_count(running, app.live_tail()) {
         0 => format!(" ({time})"),
         1 => format!(" ({time}{TOOL_CLOCK_SEPARATOR}1 line)"),

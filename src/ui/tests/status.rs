@@ -72,6 +72,7 @@ fn transcript_shows_no_stamp_on_assistant_tool_or_summary_items() {
             secs: 12,
             timestamp: STAMP.to_string(),
             shells: 0,
+            mcp_tasks: 0,
             tokens: 0,
             estimated: 0,
             cached: 0,
@@ -219,6 +220,7 @@ fn summary_humanizes_a_long_turn() {
         secs: 3_661,
         timestamp: String::new(),
         shells: 0,
+        mcp_tasks: 0,
         tokens: 0,
         estimated: 0,
         cached: 0,
@@ -234,6 +236,7 @@ fn finished(timestamp: &str, finished_at: Option<i64>) -> TurnSummary {
         secs: 3,
         timestamp: timestamp.to_string(),
         shells: 0,
+        mcp_tasks: 0,
         tokens: 0,
         estimated: 0,
         cached: 0,
@@ -255,6 +258,7 @@ fn the_summary_says_when_the_turn_finished() {
         tokens: 1_200,
         cached: 800,
         shells: 1,
+        mcp_tasks: 0,
         ..finished("Dec 18 at 11:14 PM", Some(1_797_635_645))
     };
     assert_eq!(
@@ -375,6 +379,7 @@ fn summary_lines_append_the_real_token_usage() {
         secs: 12,
         timestamp: String::new(),
         shells: 0,
+        mcp_tasks: 0,
         tokens: 8_203,
         estimated: 0,
         cached: 8_063,
@@ -431,6 +436,7 @@ fn summary_lines_mark_an_estimated_share_with_approx() {
         secs: 8,
         timestamp: String::new(),
         shells: 0,
+        mcp_tasks: 0,
         tokens: 20_000,
         estimated: 4_300,
         cached: 8_000,
@@ -760,6 +766,7 @@ fn a_short_summary_is_one_line_behind_its_mark() {
         secs: 20,
         timestamp: String::new(),
         shells: 0,
+        mcp_tasks: 0,
         tokens: 0,
         estimated: 0,
         cached: 0,
@@ -784,6 +791,7 @@ fn conversation_lines_renders_a_committed_turn_summary() {
             secs: 7,
             timestamp: String::new(),
             shells: 0,
+            mcp_tasks: 0,
             tokens: 0,
             estimated: 0,
             cached: 0,
@@ -822,6 +830,7 @@ fn settled_one_liners_start_at_the_edge_and_only_the_turns_end_is_marked() {
             secs: 4,
             timestamp: String::new(),
             shells: 0,
+            mcp_tasks: 0,
             tokens: 10_000,
             estimated: 1_000,
             cached: 9_000,
@@ -916,6 +925,7 @@ fn summary_lines_append_the_still_running_shell_count() {
         secs: 22,
         timestamp: String::new(),
         shells: 3,
+        mcp_tasks: 0,
         tokens: 0,
         estimated: 0,
         cached: 0,
@@ -934,6 +944,17 @@ fn summary_lines_append_the_still_running_shell_count() {
     );
     summary.shells = 0;
     assert_eq!(plain(&summary_lines(&summary, 80)[0]), "✻ Done for 22s");
+    // A server's tasks run on past the turn too.
+    summary.mcp_tasks = 1;
+    assert_eq!(
+        plain(&summary_lines(&summary, 80)[0]),
+        "✻ Done for 22s · 1 MCP task still running"
+    );
+    (summary.shells, summary.mcp_tasks) = (1, 2);
+    assert_eq!(
+        plain(&summary_lines(&summary, 80)[0]),
+        "✻ Done for 22s · 1 shell and 2 MCP tasks still running"
+    );
 }
 
 /// The colours a title in the pages' one dress wears, one per char of
@@ -1069,6 +1090,7 @@ fn the_turn_summary_wraps_to_the_width_under_its_words() {
         secs: 95,
         timestamp: String::new(),
         shells: 2,
+        mcp_tasks: 0,
         tokens: 1_500_000,
         estimated: 0,
         cached: 1_200_000,

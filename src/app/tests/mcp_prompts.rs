@@ -1122,6 +1122,7 @@ fn a_command_returns_to_the_draft_an_open_question_keeps() {
         agent: None,
         agent_id: None,
         why_asked: None,
+        skill: None,
     });
     app.on_key(key(KeyCode::Tab));
     type_str(&mut app, "not this one");

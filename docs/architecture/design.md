@@ -437,7 +437,9 @@ release before replacing the running copy and its short name in place
   text from its server, and the request goes out with both; one that needs an
   argument is written into the box, over a band naming its arguments. The text
   is a note beside the user's message, one `Loaded prompt · 12 lines` row
-  inline and whole in Ctrl+O. A skill keeps its name over a prompt's.
+  inline and whole in Ctrl+O. A skill keeps its name over a prompt's. Their
+  skills, `/server:skill` tagged `[MCP skill]`, are rows of the first kind
+  (`docs/extensions/mcp-skills.md`).
   **`/clear` mid-turn is a kill.** `App::clear_conversation` wipes the whole
   conversation state — `history`, the streaming buffer, a running tool, the
   live status, *and the queued backlog* — recording nothing (no partial, no
@@ -1034,6 +1036,23 @@ release before replacing the running copy and its short name in place
   reviewed at startup, and unchanged servers keep their connections.
   The open `/mcp` menu follows a server by name as rows move. A change
   to its declaration closes its detail page and discards any sign-in form.
+- **What MCP servers offer besides tools** (`docs/extensions/mcp.md`), of the
+  protocol's `2026-07-28` revision, with everything an older server has of it:
+  - **Resources** (`docs/extensions/mcp-resources.md`): two read-only tools
+    list and read what the servers hold, and the `@` picker names one in a
+    message.
+  - **Skills** (`docs/extensions/mcp-skills.md`): in the registry beside the
+    ones on disk, always under the server's name. The model loads one after a
+    person said yes to that version of it, each file is held against the
+    server's manifest, and while one is loaded a read from another server asks.
+  - **Tasks** (`docs/extensions/mcp-tasks.md`): a call its server goes on with
+    is a row of the ↓ manager's beside the shells at once, its end a notice and
+    a follow-up turn like theirs. Its record in the rollout lets a resumed
+    session ask after it again.
+  - **Questions** (`docs/extensions/mcp-elicitation.md`): a server asks for an
+    approval, a form's fields or a visit to a page through a modal, the ask
+    modal's sibling. The answer goes to the server; the model and the transcript
+    only learn how the question was settled.
 - **Subagent definitions** (`docs/agents/subagents.md`): which `subagent_type`s exist
   is authored, not compiled in — `agents/*.md` files of YAML frontmatter
   (`name`, `description`, `model`, `tools`) over a body that replaces the

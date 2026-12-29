@@ -20,17 +20,21 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::llm::body::serialized_len;
 use crate::mcp::{
-    ExcludedTool, LEGACY_PROTOCOL_VERSION, McpPromptInfo, McpServerConfig, McpToolInfo,
-    PROTOCOL_VERSION, ParamHeader, ServerIdentity, choose_version, discover_params,
-    initialize_params_for, input_schema_problem, is_modern_error, list_params, param_headers,
-    parse_discover, parse_initialize, parse_prompts_page, parse_tools_page, result_type_problem,
+    ExcludedTool, LEGACY_PROTOCOL_VERSION, MAX_SERVER_SKILLS, McpPromptInfo, McpResourceInfo,
+    McpResourceTemplate, McpServerConfig, McpSkillInfo, McpToolInfo, PROTOCOL_VERSION, ParamHeader,
+    ServerIdentity, TASK_ONLY_PROBLEM, choose_version, discover_params, initialize_params_for,
+    input_schema_problem, is_modern_error, list_params, param_headers, parse_discover,
+    parse_initialize, parse_prompts_page, parse_resources_page, parse_skills_page,
+    parse_templates_page, parse_tools_page, result_type_problem, task_only_tools,
     unsupported_versions,
 };
 use crate::stream::CancelToken;
 
 use super::transport::{
-    HttpTransport, RemoteHeaders, SseTransport, StdioTransport, Transport, TransportError,
+    HttpTransport, MAX_MESSAGE_BYTES, RemoteHeaders, SseTransport, StdioTransport, Transport,
+    TransportError,
 };
 
 /// The page/entry caps one of a server's lists is read under (codex's
@@ -38,9 +42,14 @@ use super::transport::{
 const MAX_LIST_PAGES: usize = 100;
 const MAX_LIST_ITEMS: usize = 2048;
 
+/// The most its pages may hold together: what one message may. All of a list
+/// is kept while its server is connected, and pages are for splitting it, not
+/// for making it larger.
+const MAX_LIST_BYTES: usize = MAX_MESSAGE_BYTES;
+
 /// The largest pagination cursor sent back — an opaque token has no reason
 /// to be bigger, and a server growing it page by page is not paging.
-const MAX_CURSOR_BYTES: usize = 64 * 1024;
+pub(super) const MAX_CURSOR_BYTES: usize = 64 * 1024;
 
 /// The modern probe's deadline slice. A modern server answers
 /// `server/discover` at once and a legacy one errors it at once, so the
@@ -108,7 +117,8 @@ pub struct Connection {
     pub identity: ServerIdentity,
     pub tools: Vec<McpToolInfo>,
     /// The tools the server listed that can't be offered to the model
-    /// ([`crate::mcp::input_schema_problem`]) — set aside here, by name and
+    /// ([`crate::mcp::input_schema_problem`],
+    /// [`crate::mcp::task_only_tools`]) — set aside here, by name and
     /// with the reason, so one broken definition never rides every request.
     pub excluded: Vec<ExcludedTool>,
 }
@@ -264,6 +274,24 @@ fn handshake(
             let problem = result_type_problem(&result).unwrap_or_default();
             return Err(ConnectError::Failed(format!("server/discover: {problem}")).into());
         }
+        // Every modern answer names the revisions the server speaks. One that
+        // doesn't may be an older server's, which meets any method it doesn't
+        // know with an empty result: the older handshake is asked for, and
+        // only a server that has none is taken at its word.
+        Ok(result) if !result["supportedVersions"].is_array() => {
+            transport.set_legacy();
+            match initialize(&transport, LEGACY_PROTOCOL_VERSION, until, cancel) {
+                Err(TransportError::Rpc(_) | TransportError::HttpRefused(_)) => {
+                    transport.set_modern(PROTOCOL_VERSION);
+                    let (identity, _) = parse_discover(&result, PROTOCOL_VERSION);
+                    return Ok(finish(transport, identity, until, cancel)?);
+                }
+                answered => {
+                    let version = LEGACY_PROTOCOL_VERSION;
+                    return greet(transport, answered, version, until, cancel);
+                }
+            }
+        }
         Ok(result) => {
             // A modern server. Its identity rides the discover result
             // (`serverInfo` in the `_meta`) — and so does the list of
@@ -297,15 +325,11 @@ fn handshake(
             match choose_version(&supported) {
                 Some(version) if version != PROTOCOL_VERSION => version,
                 _ => {
-                    return Err(ConnectError::Failed(format!(
-                        "the server rejected the modern handshake: {error} (it supports: {})",
-                        if supported.is_empty() {
-                            "unknown".to_string()
-                        } else {
-                            supported.join(", ")
-                        }
-                    ))
-                    .into());
+                    let mut why = format!("the server rejected the modern handshake: {error}");
+                    if !supported.is_empty() {
+                        why.push_str(&format!(" (it supports: {})", supported.join(", ")));
+                    }
+                    return Err(ConnectError::Failed(why).into());
                 }
             }
         }
@@ -331,12 +355,31 @@ fn legacy_handshake(
     cancel: &CancelToken,
 ) -> Result<Connection, Handshake> {
     transport.set_legacy();
-    let result = match transport.request_retrying(
-        "initialize",
-        initialize_params_for(version),
-        left(until),
-        cancel,
-    ) {
+    let answered = initialize(&transport, version, until, cancel);
+    greet(transport, answered, version, until, cancel)
+}
+
+/// Ask a server spoken to as an older one to begin, at `version`.
+fn initialize(
+    transport: &Transport,
+    version: &str,
+    until: Instant,
+    cancel: &CancelToken,
+) -> Result<Value, TransportError> {
+    let params = initialize_params_for(version);
+    transport.request_retrying("initialize", params, left(until), cancel)
+}
+
+/// The rest of the legacy handshake, from what `initialize` at `version`
+/// `answered`.
+fn greet(
+    transport: Transport,
+    answered: Result<Value, TransportError>,
+    version: &str,
+    until: Instant,
+    cancel: &CancelToken,
+) -> Result<Connection, Handshake> {
+    let result = match answered {
         Ok(result) => result,
         // The one answer the legacy-SSE fallback is for.
         Err(TransportError::HttpRefused(detail)) => {
@@ -347,7 +390,7 @@ fn legacy_handshake(
         Err(e) => return Err(ConnectError::from_transport(e).into()),
     };
     let mut identity = parse_initialize(&result);
-    if let Transport::Http(http) = &mut transport {
+    if let Transport::Http(http) = &transport {
         http.set_protocol_version(&identity.protocol_version);
     }
     transport
@@ -372,10 +415,10 @@ fn legacy_handshake(
 /// The `tools/list` drain over a settled transport — both eras end here. A
 /// server whose capabilities name no `tools` (one serving only resources or
 /// prompts) has nothing to list, so it isn't asked: it connects with none.
-/// Its prompts are not the connect's business: [`list_prompts`] asks for them
-/// once the tools are in use.
+/// What else it offers is not the connect's business: [`list_prompts`] and
+/// its siblings ask for it once the tools are in use.
 fn finish(
-    mut transport: Transport,
+    transport: Transport,
     identity: ServerIdentity,
     until: Instant,
     cancel: &CancelToken,
@@ -383,7 +426,7 @@ fn finish(
     let lists_tools =
         identity.capabilities.is_empty() || identity.capabilities.iter().any(|c| c == "tools");
     let (tools, excluded) = if lists_tools {
-        list_tools(&mut transport, until, cancel)?
+        list_tools(&transport, until, cancel)?
     } else {
         (Vec::new(), Vec::new())
     };
@@ -401,15 +444,30 @@ fn finish(
 /// refused with `-32020 HeaderMismatch` runs again before its one retry
 /// (the spec's "SHOULD call `tools/list` to check for changes").
 pub(super) fn list_tools(
-    transport: &mut Transport,
+    transport: &Transport,
     until: Instant,
     cancel: &CancelToken,
 ) -> Result<(Vec<McpToolInfo>, Vec<ExcludedTool>), ConnectError> {
+    // Tasks of the 2025-11-25 kind are a tool's own to ask for. Those of
+    // today are the server's, so nothing a modern tool says of them counts.
+    // What a tool says stays with it: a reading that starts over drops both.
     let tools = drain(
         transport,
         "tools/list",
-        parse_tools_page,
-        |tool| &tool.name,
+        |page| {
+            let task_only = if transport.is_modern() {
+                Vec::new()
+            } else {
+                task_only_tools(page)
+            };
+            let (tools, next) = parse_tools_page(page);
+            let tools = tools.into_iter().map(|tool| {
+                let is_task_only = task_only.contains(&tool.name);
+                (tool, is_task_only)
+            });
+            (tools.collect(), next)
+        },
+        |(tool, _)| &tool.name,
         until,
         cancel,
     )?;
@@ -423,7 +481,7 @@ pub(super) fn list_tools(
 /// connected, and only of one that declares them
 /// (`docs/extensions/mcp-prompts.md`).
 pub fn list_prompts(
-    transport: &mut Transport,
+    transport: &Transport,
     until: Instant,
     cancel: &CancelToken,
 ) -> Result<Vec<McpPromptInfo>, ConnectError> {
@@ -437,13 +495,64 @@ pub fn list_prompts(
     )
 }
 
+/// List a settled transport's resources and the templates of more — every
+/// page of both (`docs/extensions/mcp-resources.md`). Asked like
+/// [`list_prompts`]. Templates that can't be read cost nothing but
+/// themselves.
+pub fn list_resources(
+    transport: &Transport,
+    until: Instant,
+    cancel: &CancelToken,
+) -> Result<(Vec<McpResourceInfo>, Vec<McpResourceTemplate>), ConnectError> {
+    let resources = drain(
+        transport,
+        "resources/list",
+        parse_resources_page,
+        |resource| &resource.uri,
+        until,
+        cancel,
+    )?;
+    let templates = drain(
+        transport,
+        "resources/templates/list",
+        parse_templates_page,
+        |template| &template.uri_template,
+        until,
+        cancel,
+    )
+    .unwrap_or_default();
+    Ok((resources, templates))
+}
+
+/// List a settled transport's skills — every page, as many of them as a
+/// session takes from one server (`docs/extensions/mcp-skills.md`). Asked
+/// like [`list_prompts`], and only of a server that declares the extension.
+pub fn list_skills(
+    transport: &Transport,
+    until: Instant,
+    cancel: &CancelToken,
+) -> Result<Vec<McpSkillInfo>, ConnectError> {
+    let mut skills = drain(
+        transport,
+        "skills/list",
+        parse_skills_page,
+        |skill| &skill.uri,
+        until,
+        cancel,
+    )?;
+    skills.truncate(MAX_SERVER_SKILLS);
+    Ok(skills)
+}
+
 /// Read one of a server's lists to its end, page by page, each entry once by
 /// its name. A page that got no answer, or one that says try again, is asked
-/// for again ([`Transport::request_retrying`]).
+/// for again ([`Transport::request_retrying`]); a cursor the server no
+/// longer takes — the list changed under it — starts the reading over, once.
+/// What goes past a cap isn't taken: the list is what came before it.
 fn drain<T>(
-    transport: &mut Transport,
+    transport: &Transport,
     method: &str,
-    parse: fn(&Value) -> (Vec<T>, Option<String>),
+    mut parse: impl FnMut(&Value) -> (Vec<T>, Option<String>),
     name: fn(&T) -> &String,
     until: Instant,
     cancel: &CancelToken,
@@ -455,6 +564,8 @@ fn drain<T>(
     // gave — not only the one just used — has started a cycle, and would
     // otherwise be paged through until `MAX_LIST_PAGES`.
     let mut sent: HashSet<String> = HashSet::new();
+    let mut restarted = false;
+    let mut room = MAX_LIST_BYTES;
     for page_number in 0..MAX_LIST_PAGES {
         let page = match transport.request_retrying(
             method,
@@ -468,11 +579,28 @@ fn drain<T>(
             Err(TransportError::Rpc(error)) if error.code == -32601 && page_number == 0 => {
                 break;
             }
+            Err(TransportError::Rpc(error))
+                if error.code == -32602 && cursor.is_some() && !restarted =>
+            {
+                restarted = true;
+                entries.clear();
+                listed.clear();
+                sent.clear();
+                cursor = None;
+                room = MAX_LIST_BYTES;
+                continue;
+            }
             Err(e) => return Err(ConnectError::from_transport(e)),
         };
         if let Some(problem) = result_type_problem(&page) {
             return Err(ConnectError::Failed(format!("{method}: {problem}")));
         }
+        let size = serialized_len(&page).unwrap_or(usize::MAX);
+        // The first page was let in as a message, however it is written out.
+        if cursor.is_some() && size > room {
+            break;
+        }
+        room = room.saturating_sub(size);
         let (page_entries, next) = parse(&page);
         // An entry a later page lists again is the same entry.
         entries.extend(
@@ -496,13 +624,14 @@ fn drain<T>(
     Ok(entries)
 }
 
-/// Split a listing into the tools the model can be offered and the ones no
-/// repair makes usable ([`input_schema_problem`]) — and, when the transport
-/// mirrors `x-mcp-header` parameters (`mirror`), each usable tool's
-/// declarations, a tool whose annotations break the rules being one the
-/// client MUST refuse ([`param_headers`]).
+/// Split a listing into the tools the model can be offered and the ones that
+/// can't be: those no repair makes usable ([`input_schema_problem`]) and those
+/// marked as [`task_only_tools`]. When the transport mirrors
+/// `x-mcp-header` parameters (`mirror`), each usable tool's declarations come
+/// with it, a tool whose annotations break the rules being one the client MUST
+/// refuse ([`param_headers`]).
 fn set_aside_unusable(
-    tools: Vec<McpToolInfo>,
+    tools: Vec<(McpToolInfo, bool)>,
     mirror: bool,
 ) -> (
     Vec<McpToolInfo>,
@@ -512,8 +641,10 @@ fn set_aside_unusable(
     let mut usable = Vec::with_capacity(tools.len());
     let mut excluded = Vec::new();
     let mut declarations = HashMap::new();
-    for tool in tools {
-        let problem = input_schema_problem(&tool.input_schema)
+    for (tool, is_task_only) in tools {
+        let problem = is_task_only
+            .then(|| TASK_ONLY_PROBLEM.to_string())
+            .or_else(|| input_schema_problem(&tool.input_schema))
             .map(Err)
             .unwrap_or_else(|| {
                 if mirror {
@@ -696,9 +827,70 @@ pub(super) mod stdio_fixture {
 
 #[cfg(test)]
 mod tests {
+    use super::super::transport::fixture::{LONG, http_fixture, result_for, write_json};
     use super::*;
+    use serde_json::json;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Some older servers meet every method they don't know with an empty
+    /// result. To the probe that says nothing: whether a server is an older
+    /// one shows in whether it has the older handshake.
+    #[test]
+    fn a_probe_answered_without_versions_leaves_the_era_open() {
+        for older in [true, false] {
+            let (asked, asks) = std::sync::mpsc::channel();
+            let url = http_fixture(move |seen, stream| {
+                let _ = asked.send(seen.rpc_method().to_string());
+                let answer = match seen.rpc_method() {
+                    "initialize" if older => json!({
+                        "protocolVersion": "2025-11-25",
+                        "capabilities": {"tools": {}},
+                        "serverInfo": {"name": "loose", "version": "1"}
+                    }),
+                    "initialize" => {
+                        let refusal = json!({
+                            "jsonrpc": "2.0",
+                            "id": seen.body["id"],
+                            "error": {"code": -32601, "message": "Method not found"}
+                        });
+                        return write_json(stream, "404 Not Found", "", &refusal);
+                    }
+                    "tools/list" => json!({"tools": [
+                        {"name": "echo", "inputSchema": {"type": "object"}}
+                    ]}),
+                    _ => json!({}),
+                };
+                write_json(stream, "200 OK", "", &result_for(seen, answer));
+            });
+            let config = McpServerConfig::Http {
+                url,
+                headers: Default::default(),
+                sse_fallback: true,
+                oauth: None,
+            };
+            let connection =
+                connect(&config, None, None, LONG, &CancelToken::new()).expect("connected");
+            assert_eq!(connection.tools.len(), 1);
+            let settled = if older {
+                "2025-11-25"
+            } else {
+                PROTOCOL_VERSION
+            };
+            assert_eq!(connection.identity.protocol_version, settled);
+            assert_eq!(connection.transport.is_modern(), !older);
+            let asks: Vec<String> = asks.try_iter().collect();
+            let greeted: &[&str] = if older {
+                &["notifications/initialized"]
+            } else {
+                &[]
+            };
+            let expected = [&["server/discover", "initialize"], greeted, &["tools/list"]].concat();
+            assert_eq!(asks, expected);
+        }
+    }
 
     /// A canned streamable-HTTP MCP server on a real socket: answers each
     /// POST by matching the request's method. Returns its URL.
@@ -812,7 +1004,7 @@ mod tests {
             oauth: None,
         };
         let cancel = CancelToken::new();
-        let mut connection =
+        let connection =
             connect(&config, None, None, Duration::from_secs(10), &cancel).expect("connect");
         assert_eq!(connection.identity.name, "fixture");
         assert_eq!(connection.identity.capabilities, ["tools"]);
@@ -976,7 +1168,7 @@ mod tests {
             oauth: None,
         };
         let cancel = CancelToken::new();
-        let mut connection =
+        let connection =
             connect(&config, None, None, Duration::from_secs(10), &cancel).expect("connect");
         assert_eq!(connection.identity.name, "modern-http");
         assert_eq!(connection.identity.protocol_version, "2026-07-28");
@@ -1216,7 +1408,7 @@ mod tests {
             oauth: None,
         };
         let cancel = CancelToken::new();
-        let mut connection =
+        let connection =
             connect(&config, None, None, Duration::from_secs(10), &cancel).expect("connect");
         assert_eq!(connection.identity.name, "sessioned");
         // The call goes out under the now-dead `s1`; without the recovery it
@@ -1531,7 +1723,7 @@ mod tests {
             oauth: None,
         };
         let cancel = CancelToken::new();
-        let mut connection = connect(&config, None, None, Duration::from_secs(10), &cancel)
+        let connection = connect(&config, None, None, Duration::from_secs(10), &cancel)
             .unwrap_or_else(|e| panic!("the gateway turned the connect away: {e:?}"));
         assert_eq!(connection.identity.name, "scripted");
         assert_eq!(connection.tools.len(), 1);
@@ -1739,7 +1931,7 @@ mod tests {
             oauth: None,
         };
         let cancel = CancelToken::new();
-        let mut connection = connect(&config, None, None, Duration::from_secs(10), &cancel)
+        let connection = connect(&config, None, None, Duration::from_secs(10), &cancel)
             .unwrap_or_else(|e| panic!("connect: {e:?}"));
         let refused = connection
             .transport
@@ -2142,7 +2334,7 @@ done
             oauth: None,
         };
         let cancel = CancelToken::new();
-        let mut connection =
+        let connection =
             connect(&config, None, None, Duration::from_secs(10), &cancel).expect("connect");
         let names: Vec<&str> = connection.tools.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["execute_sql"]);
@@ -2204,6 +2396,88 @@ done
         assert_eq!(connection.excluded.len(), 1);
         assert_eq!(connection.excluded[0].name, "bad");
         assert!(connection.excluded[0].reason.contains("string"));
+    }
+
+    /// The 2025-11-25 protocol let a tool say that it only runs as one of that
+    /// revision's experimental tasks. A client without them must not call it,
+    /// so the model is not offered it. One that runs either way is called
+    /// plainly.
+    #[test]
+    fn a_tool_that_only_runs_as_an_old_task_is_set_aside_with_the_reason() {
+        let probe =
+            r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"method not found"}}"#;
+        let init = r#"{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{},"tasks":{"requests":{"tools":{"call":{}}}}},"serverInfo":{"name":"old-tasks","version":"1"}}}"#;
+        let tools = r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"plain","inputSchema":{"type":"object"}},{"name":"either","inputSchema":{"type":"object"},"execution":{"taskSupport":"optional"}},{"name":"only","inputSchema":{"type":"object"},"execution":{"taskSupport":"required"}}]}}"#;
+        let connection = connect_canned(&[probe, init, tools]);
+        let names: Vec<&str> = connection.tools.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["plain", "either"]);
+        assert_eq!(connection.excluded.len(), 1);
+        assert_eq!(connection.excluded[0].name, "only");
+        let reason = &connection.excluded[0].reason;
+        assert!(reason.contains("2025-11-25"), "{reason}");
+    }
+
+    /// What a tool said before its list changed counts no more than the list:
+    /// it may have learnt to run plainly since.
+    #[test]
+    fn a_tool_is_set_aside_by_what_the_list_says_of_it_last() {
+        let probe =
+            r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"method not found"}}"#;
+        let init = r#"{"jsonrpc":"2.0","id":2,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"old-tasks","version":"1"}}}"#;
+        let first = r#"{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"render","inputSchema":{"type":"object"},"execution":{"taskSupport":"required"}}],"nextCursor":"2"}}"#;
+        let stale = r#"{"jsonrpc":"2.0","id":4,"error":{"code":-32602,"message":"stale cursor"}}"#;
+        let again = r#"{"jsonrpc":"2.0","id":5,"result":{"tools":[{"name":"render","inputSchema":{"type":"object"}},{"name":"only","inputSchema":{"type":"object"},"execution":{"taskSupport":"required"}}]}}"#;
+        let connection = connect_canned(&[probe, init, first, stale, again]);
+        let names: Vec<&str> = connection.tools.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["render"]);
+        let excluded: Vec<&str> = connection
+            .excluded
+            .iter()
+            .map(|t| t.name.as_str())
+            .collect();
+        assert_eq!(excluded, ["only"]);
+    }
+
+    /// A server of today's protocol decides call by call what becomes a task,
+    /// so what a tool of its still says of the old ones changes nothing.
+    #[test]
+    fn a_modern_servers_tool_is_offered_whatever_it_says_of_the_old_tasks() {
+        let discover = r#"{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}},"ttlMs":0,"cacheScope":"public","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"m","version":"1"}}}}"#;
+        let tools = r#"{"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","tools":[{"name":"only","inputSchema":{"type":"object"},"execution":{"taskSupport":"required"}}],"ttlMs":0,"cacheScope":"public"}}"#;
+        let connection = connect_canned(&[discover, tools]);
+        assert_eq!(connection.tools.len(), 1);
+        assert!(connection.excluded.is_empty());
+    }
+
+    /// Connect to a stdio server whose answers are written out beforehand: our
+    /// request ids are deterministic, counting up from 1.
+    fn connect_canned(answers: &[&str]) -> Connection {
+        #[cfg(unix)]
+        let config = {
+            let printed: String = answers
+                .iter()
+                .map(|answer| format!("printf '%s\\n' '{answer}'; "))
+                .collect();
+            McpServerConfig::Stdio {
+                command: "sh".to_string(),
+                args: vec![
+                    "-c".to_string(),
+                    format!("cat > /dev/null & {printed}sleep 5"),
+                ],
+                env: Default::default(),
+                cwd: None,
+            }
+        };
+        #[cfg(windows)]
+        let config = super::stdio_fixture::canned(answers, None);
+        connect(
+            &config,
+            None,
+            None,
+            Duration::from_secs(10),
+            &CancelToken::new(),
+        )
+        .expect("connect")
     }
 
     /// `server/discover` exists to let a client **pick a version up front**
@@ -2298,6 +2572,168 @@ done
             }
             Err(other) => panic!("unexpected error: {other:?}"),
             Ok(_) => panic!("unexpectedly connected"),
+        }
+    }
+
+    /// A modern server that answers each request but the probe as `answer`
+    /// says: with a result, or the code it is refused with.
+    fn modern_server(
+        answer: impl Fn(&str, &Value) -> Result<Value, i64> + Send + Sync + 'static,
+    ) -> Connection {
+        let url = http_fixture(move |seen, stream| {
+            let answered = match seen.rpc_method() {
+                "server/discover" => Ok(json!({
+                    "supportedVersions": [PROTOCOL_VERSION],
+                    "capabilities": {"resources": {}},
+                })),
+                method => answer(method, &seen.body["params"]),
+            };
+            let body = match answered {
+                Ok(mut result) => {
+                    result["resultType"] = json!("complete");
+                    result_for(seen, result)
+                }
+                Err(code) => json!({
+                    "jsonrpc": "2.0",
+                    "id": seen.body["id"],
+                    "error": {"code": code, "message": "no"},
+                }),
+            };
+            write_json(stream, "200 OK", "", &body);
+        });
+        let config = McpServerConfig::Http {
+            url,
+            headers: Default::default(),
+            sse_fallback: false,
+            oauth: None,
+        };
+        connect(&config, None, None, LONG, &CancelToken::new()).expect("connect")
+    }
+
+    fn soon() -> Instant {
+        Instant::now() + LONG
+    }
+
+    /// Every page of what a server offers besides tools: its resources, the
+    /// templates of more, its skills.
+    #[test]
+    fn resources_templates_and_skills_are_listed() {
+        let resource = |name: &str| json!({"uri": format!("file:///{name}"), "name": name});
+        let skill = |name: &str| {
+            let uri = format!("skill://x/{name}/SKILL.md");
+            json!({
+                "uri": uri,
+                "frontmatter": {"name": name, "description": "Does it."},
+                "files": [{"uri": uri, "digest": format!("sha256:{}", "a".repeat(64)), "size": 3}],
+            })
+        };
+        let connection = modern_server(move |method, params| {
+            let last = params["cursor"] == "B";
+            Ok(match method {
+                "resources/list" if last => json!({"resources": [resource("b")]}),
+                "resources/list" => json!({"resources": [resource("a")], "nextCursor": "B"}),
+                "resources/templates/list" => json!({
+                    "resourceTemplates": [{"uriTemplate": "file:///{x}", "name": "any"}],
+                }),
+                "skills/list" if last => json!({"skills": [skill("two")]}),
+                "skills/list" => json!({"skills": [skill("one")], "nextCursor": "B"}),
+                _ => return Err(-32601),
+            })
+        });
+        let cancel = CancelToken::new();
+        let (resources, templates) =
+            list_resources(&connection.transport, soon(), &cancel).expect("resources");
+        let uris: Vec<&str> = resources.iter().map(|r| r.uri.as_str()).collect();
+        assert_eq!(uris, ["file:///a", "file:///b"]);
+        assert_eq!(templates.len(), 1);
+        assert_eq!(templates[0].uri_template, "file:///{x}");
+        let skills = list_skills(&connection.transport, soon(), &cancel).expect("skills");
+        let names: Vec<&str> = skills.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["one", "two"]);
+    }
+
+    /// Templates that can't be read cost nothing but themselves, and a
+    /// server that has never heard of a list has none of it.
+    #[test]
+    fn a_list_a_server_does_not_do_is_empty() {
+        let connection = modern_server(|method, _| match method {
+            "resources/list" => Ok(json!({"resources": [{"uri": "file:///a", "name": "a"}]})),
+            "resources/templates/list" => Err(-32603),
+            _ => Err(-32601),
+        });
+        let cancel = CancelToken::new();
+        let (resources, templates) =
+            list_resources(&connection.transport, soon(), &cancel).expect("resources");
+        assert_eq!((resources.len(), templates.len()), (1, 0));
+        assert_eq!(
+            list_skills(&connection.transport, soon(), &cancel),
+            Ok(Vec::new())
+        );
+    }
+
+    /// A list is as large as one message may be, however many pages it comes
+    /// in. One that is read from the start again has all of that again.
+    #[test]
+    fn the_pages_of_a_list_are_no_larger_than_a_message() {
+        const PAGE: usize = 6 * 1024 * 1024;
+        for refuses in [false, true] {
+            let refused = AtomicUsize::new(usize::from(!refuses));
+            let asked = Arc::new(AtomicUsize::new(0));
+            let count = Arc::clone(&asked);
+            let connection = modern_server(move |method, params| {
+                if method != "prompts/list" {
+                    return Err(-32601);
+                }
+                count.fetch_add(1, Ordering::Relaxed);
+                let page: usize = params["cursor"]
+                    .as_str()
+                    .map_or(0, |at| at.parse().unwrap());
+                if page == 1 && refused.fetch_add(1, Ordering::Relaxed) == 0 {
+                    return Err(-32602);
+                }
+                Ok(json!({
+                    "prompts": [{"name": format!("p{page}"), "description": "x".repeat(PAGE)}],
+                    "nextCursor": (page + 1).to_string(),
+                }))
+            });
+            let prompts = list_prompts(&connection.transport, soon(), &CancelToken::new());
+            let prompts = prompts.expect("a list");
+            let names: Vec<&str> = prompts.iter().map(|prompt| prompt.name.as_str()).collect();
+            assert_eq!(names, ["p0", "p1"], "refuses: {refuses}");
+            let expected = if refuses { 5 } else { 3 };
+            assert_eq!(
+                asked.load(Ordering::Relaxed),
+                expected,
+                "refuses: {refuses}"
+            );
+        }
+    }
+
+    /// A list that changes while it is read takes the cursors it gave with
+    /// it: it is read from the start again — once, a server that never
+    /// takes its own being reported.
+    #[test]
+    fn a_stale_cursor_starts_the_reading_over() {
+        for (changes, expected) in [(1, Some(vec!["one", "two"])), (usize::MAX, None)] {
+            let refused = AtomicUsize::new(0);
+            let connection = modern_server(move |method, params| match method {
+                "prompts/list" if params["cursor"].is_null() => Ok(json!({
+                    "prompts": [{"name": "one"}],
+                    "nextCursor": format!("after {}", refused.load(Ordering::Relaxed)),
+                })),
+                "prompts/list" if refused.load(Ordering::Relaxed) < changes => {
+                    refused.fetch_add(1, Ordering::Relaxed);
+                    Err(-32602)
+                }
+                "prompts/list" => Ok(json!({"prompts": [{"name": "two"}]})),
+                _ => Err(-32601),
+            });
+            let prompts = list_prompts(&connection.transport, soon(), &CancelToken::new());
+            let names = prompts.as_ref().ok().map(|prompts| {
+                let names = prompts.iter().map(|prompt| prompt.name.as_str());
+                names.collect::<Vec<_>>()
+            });
+            assert_eq!(names, expected, "{prompts:?}");
         }
     }
 }

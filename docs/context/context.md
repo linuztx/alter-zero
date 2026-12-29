@@ -33,12 +33,13 @@ session's `<system-reminder>` leads it — one block (`reminder::reminder_messag
 holds: the project's AGENTS.md instructions (`App::user_instructions`,
 `project_doc::instructions_section`), then the skills it can load, the
 subagent types it can launch, the secrets its tools can use by placeholder,
-the MCP servers' instructions and the tools the request leaves out for
-`toolsearch` to load (`App::listings`, `subagents::listing_sections` +
+the MCP servers' instructions, their skills and the tools the request leaves
+out for `toolsearch` to load (`App::listings`, `subagents::listing_sections` +
 `secrets::secret_section` + `mcp::instructions_section` +
-`tool_search::listing`, `docs/extensions/skills.md`,
-`docs/agents/subagents.md`, `docs/slash-commands/secrets.md`,
-`docs/tools/tool-search.md`, `docs/extensions/mcp.md`);
+`skills::served_skill_section` + `tool_search::listing`,
+`docs/extensions/skills.md`, `docs/agents/subagents.md`,
+`docs/slash-commands/secrets.md`, `docs/tools/tool-search.md`,
+`docs/extensions/mcp.md`, `docs/extensions/mcp-skills.md`);
 `context_messages_with(instructions,
 &app.history)` is the instructions-only case the tools-free `/compact` turn
 sends, and `context_messages_behind(fragment, &app.history)` takes an
@@ -55,7 +56,7 @@ matters:
 
 The reminder sits **in front of** history rather than in it, its sections in
 a fixed order (the instructions, then the skills, then the agent types, then
-the secrets): every
+the secrets, then what comes from the MCP servers): every
 section is re-rendered per turn, so one that moved position would invalidate
 the prompt cache behind it, and keeping the block out of `history` means a
 backtrack cannot rewind past it and the recorder cannot store it twice. It is

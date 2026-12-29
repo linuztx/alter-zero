@@ -82,6 +82,7 @@ corrected or sent later:
 | `Can't change directory: no previous directory yet` | `/cd -` before the first move |
 | `/cd is disabled while a task is in progress` | a turn is running |
 | `/cd is disabled while background shells or agents are running` | one is |
+| `/cd is disabled while MCP tasks are running` | an MCP server runs a task |
 
 `Already in ~/dev/app` answers a path that leads back to the directory the
 session is in. Nothing restarts, and the command leaves the box.
@@ -220,8 +221,9 @@ disk as any launch does.
 
 The working directory belongs to the whole process, so nothing that resolves
 a relative path may be running when it changes. `/cd` waits for what
-`/worktree` waits for: the turn, the background shells and the subagents.
-Stopping them is the user's to decide.
+`/worktree` waits for: the turn, the background shells, the subagents and the
+tasks MCP servers run (`docs/extensions/mcp-tasks.md`), whose results the
+servers started anew would not have. Stopping them is the user's to decide.
 
 A `/cd` typed while a turn runs is still a command. Enter says why it has to
 wait, and so does Tab where it has nothing to write in, and neither hands the

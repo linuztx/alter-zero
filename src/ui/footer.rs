@@ -326,7 +326,8 @@ pub fn backtrack_hint_line() -> Line<'static> {
 /// (codex's status line with theme colours on), a reasoning-capable model's
 /// thinking mode (Ctrl+T, `docs/llm/reasoning.md`) and a selected speed tier
 /// (`docs/llm/fast-mode.md`) beside it in the status line's thinking colour,
-/// then ` · {n} shell(s)` while background shells run — and the context
+/// then ` · {n} shell(s)` while background shells run, ` · {n} MCP task(s)`
+/// while a server's tasks do — and the context
 /// gauge pinned at the right edge, over the permission mode. Too narrow, the
 /// gauge sheds its counts, then its bar, and only then is the chain behind
 /// the mark cut with a trailing `…`; the mark never is
@@ -363,19 +364,24 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
         }
     };
     // Running background shells append a `· {n} shell(s)` count — the ↓
-    // manager's ambient reminder (docs/tools/background.md). ↓ *focuses* it:
-    // it lights up on cyan and waits for the Enter that opens the manager
-    // band, while everything else on the row keeps its own styling.
-    let shells = app.background().len();
-    if shells > 0 {
-        let plural = if shells == 1 { "" } else { "s" };
+    // manager's ambient reminder (docs/tools/background.md) — and the calls
+    // MCP servers keep as tasks an `· {n} MCP task(s)` one
+    // (docs/extensions/mcp-tasks.md). ↓ *focuses* them, one indicator for
+    // the one list: it lights up on cyan and waits for the Enter that opens
+    // the manager band, while everything else on the row keeps its own
+    // styling.
+    let running = super::background_view::counted_each(
+        app.running_count(BgKind::Shell),
+        app.running_count(BgKind::McpTask),
+    );
+    if !running.is_empty() {
         let style = if app.background_focused() {
             Style::new().fg(footer_focus_fg()).bg(footer_focus_bg())
         } else {
             dim
         };
         chain.push(Span::styled(FOOTER_SEPARATOR.to_string(), dim));
-        chain.push(Span::styled(format!("{shells} shell{plural}"), style));
+        chain.push(Span::styled(running.join(FOOTER_SEPARATOR), style));
     }
     // The context gauge of the conversation ON SCREEN — the main session's
     // pair, or a subagent's own context against its model's window inside

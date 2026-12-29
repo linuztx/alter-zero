@@ -39,6 +39,7 @@ use super::config::{ModelConfig, WireApi};
 use super::openai::OpenAiClient;
 use super::tools::flatten_one_line;
 use super::{ChatMessage, LlmError, retry};
+use crate::mcp::is_unlisted_request;
 use crate::permission::{ClassifierVerdict, PermissionKind, PermissionRequest, mcp_label};
 use crate::secrets::SecretRegistry;
 use crate::stream::CancelToken;
@@ -128,17 +129,20 @@ fn command_lines(command: &str, around: &Surroundings) -> String {
 #[must_use]
 pub fn classifier_request_prompt(request: &PermissionRequest, around: &Surroundings) -> String {
     let place = around.place();
-    let claim = request
+    let said = request
         .detail
         .as_deref()
         .map(flatten_one_line)
-        .filter(|claim| !claim.is_empty())
-        .map(|claim| quoted(&claim));
+        .filter(|said| !said.is_empty());
+    let claim = said.as_deref().map(quoted);
     match request.kind {
         PermissionKind::Mcp => {
-            let description = claim.map_or_else(String::new, |claim| {
-                format!("Server's description of the tool: {claim}\n")
-            });
+            let description = match (&said, claim) {
+                // The app's own words, not the server's.
+                (Some(said), _) if is_unlisted_request(&request.target) => format!("{said}\n"),
+                (_, Some(claim)) => format!("Server's description of the tool: {claim}\n"),
+                _ => String::new(),
+            };
             let arguments = match request.body.trim() {
                 "" => "(none)".to_string(),
                 arguments => quoted(arguments),
@@ -654,6 +658,7 @@ mod tests {
             agent: None,
             agent_id: None,
             why_asked: None,
+            skill: None,
         }
     }
 
@@ -879,6 +884,27 @@ mod tests {
             ),
             "{prompt}"
         );
+        // What the app says of something unlisted is not put in the server's
+        // mouth.
+        for (name, request, said) in [
+            (
+                crate::mcp::resource_read_name("s"),
+                "resources/read",
+                "The server hasn't listed this resource.",
+            ),
+            (
+                crate::mcp::skill_lookup_name("s"),
+                "skills/get",
+                "The server hasn't listed this skill.",
+            ),
+        ] {
+            let unlisted = mcp_request(&name, r#"uri: "log://today""#, Some(said));
+            let prompt = classifier_request_prompt(&unlisted, &"/p".into());
+            let shown = format!("\n{said}\nMCP tool call: s - {request}\n");
+            assert!(prompt.contains(&shown), "{prompt}");
+            assert!(!prompt.contains("Server's description"), "{prompt}");
+        }
+
         let session = session_request(Some("bash -i\nInput typed into it: \"ls\""), "y⏎");
         let prompt = classifier_request_prompt(&session, &"/p".into());
         assert!(
@@ -904,6 +930,7 @@ mod tests {
             agent: None,
             agent_id: None,
             why_asked: None,
+            skill: None,
         };
         for (shape, request) in [
             (
@@ -1043,6 +1070,7 @@ mod tests {
             agent: None,
             agent_id: None,
             why_asked: None,
+            skill: None,
         };
         let mut context = ClassifierContext::new();
         context.push_request("Improve the project");
