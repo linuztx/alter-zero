@@ -313,7 +313,7 @@ impl RecapWriter {
         messages: Vec<ChatMessage>,
         cancel: &CancelToken,
     ) -> super::Result<StreamOutcome> {
-        stream_within(&self.client, messages, cancel, |streamed, elapsed| {
+        stream_within(&self.client, messages, cancel, &|streamed, elapsed| {
             self.runs_on(streamed, elapsed)
         })
     }
@@ -324,12 +324,13 @@ impl RecapWriter {
 /// hung up on through `cancel`, and is one cut at a limit: what was whole by
 /// then is as good as any. The time is looked at as an answer arrives. A
 /// server that sends nothing is the client's to give up on, and one that only
-/// keeps the line open costs nothing to wait for.
+/// keeps the line open costs nothing to wait for. `runs_on` is a reference so
+/// that whoever asks shares one compiled copy of the client's streaming.
 pub(super) fn stream_within(
     client: &OpenAiClient,
     messages: Vec<ChatMessage>,
     cancel: &CancelToken,
-    runs_on: impl Fn(usize, Duration) -> bool,
+    runs_on: &dyn Fn(usize, Duration) -> bool,
 ) -> super::Result<StreamOutcome> {
     let started = Instant::now();
     let (mut said, mut streamed, mut cut) = (String::new(), 0, false);

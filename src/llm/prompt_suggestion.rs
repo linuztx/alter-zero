@@ -119,7 +119,7 @@ impl SuggestionWriter {
             |messages| {
                 // A request that failed reported nothing, so the one that
                 // ends the retries is the only one with something to count.
-                let outcome = stream_within(&self.client, messages, cancel, runs_on)?;
+                let outcome = stream_within(&self.client, messages, cancel, &runs_on)?;
                 usage = outcome.usage;
                 Ok(outcome)
             },
