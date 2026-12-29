@@ -191,12 +191,12 @@ fn the_checked_in_list_is_valid_sorted_and_names_no_instance_by_its_hash() {
 /// back to megabytes of scattered code, and nothing says so.
 #[test]
 fn each_list_has_the_groups_the_script_writes() {
+    // By line, since a checkout on Windows may end each in CRLF.
     let titles: Vec<&str> = include_str!("../scripts/text_layout/lists.py")
-        .split_once("SCENARIOS = [\n")
-        .and_then(|(_, rest)| rest.split_once("\n]"))
-        .expect("the script names its scenarios")
-        .0
         .lines()
+        .skip_while(|line| *line != "SCENARIOS = [")
+        .skip(1)
+        .take_while(|line| *line != "]")
         .map(|line| line.split('"').nth(3).expect("a scenario and its title"))
         .collect();
     for title in ["with mcp servers", "after two turns"] {
