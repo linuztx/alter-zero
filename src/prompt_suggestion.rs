@@ -16,7 +16,7 @@ use crate::app::HistoryItem;
 use crate::goal::Goal;
 use crate::recap::{Conversation, Exchange, FRAME_ROOM, says_something, spells_null};
 use crate::stream::TokenUsage;
-use crate::thread_title::{json_objects, plain_line, same_title};
+use crate::thread_title::{json_objects, peel, plain_line, same_title};
 
 /// The system prompt every suggestion is asked under — authored in
 /// [`prompts/prompt_suggestion.md`](../../prompts/prompt_suggestion.md), the
@@ -127,19 +127,29 @@ fn said_or_null<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D
 
 /// Read a suggestion out of a model's reply: the last object in the answer's
 /// form, past a code fence, a thought or a form the prompt shows, cleaned to
-/// one plain line. `None` when that one says there is none, when no object
-/// has the form — a refusal must never be put in the user's mouth — and for
-/// what is no message to send: a `/` or `!` command, which the input box
-/// would take as one, and an answer past [`SUGGESTION_MAX_CHARS`].
+/// one plain line out of any quotes around it. `None` when that one says there
+/// is none, when no object has the form — a refusal must never be put in the
+/// user's mouth — and for what is no message to send: a `/` or `!` command,
+/// which the input box would take as one, and an answer past
+/// [`SUGGESTION_MAX_CHARS`].
 #[must_use]
 pub fn parse_suggestion(reply: &str) -> Option<String> {
     let said = json_objects::<WireSuggestion>(reply).last()?.suggestion?;
-    let text = plain_line(&said);
+    let text = unquoted(plain_line(&said));
     let sendable = says_something(&text)
         && !spells_null(&text)
         && !text.starts_with(['/', '!'])
         && text.chars().count() <= SUGGESTION_MAX_CHARS;
     sendable.then_some(text)
+}
+
+/// `line` out of the quotes, backticks or bold marks a model put around the
+/// whole of it ([`peel`]). A line that has the mark inside as well opens and
+/// ends on words quoted in it (`` `a` or `b` ``), and is left as it is.
+fn unquoted(line: String) -> String {
+    let inner = peel(&line);
+    let own = line.chars().next().is_some_and(|mark| inner.contains(mark));
+    if own { line } else { inner }
 }
 
 #[cfg(test)]
@@ -279,6 +289,32 @@ mod tests {
         ] {
             assert_eq!(parse_suggestion(reply), None, "{reply}");
         }
+    }
+
+    #[test]
+    fn a_suggestion_comes_out_of_the_quotes_a_model_puts_around_it() {
+        let read =
+            |text: &str| parse_suggestion(&serde_json::json!({ "suggestion": text }).to_string());
+        for quoted in [
+            "\"run the tests\"",
+            "“run the tests”",
+            "'run the tests'",
+            "`run the tests`",
+            "**run the tests**",
+        ] {
+            assert_eq!(read(quoted).as_deref(), Some("run the tests"), "{quoted}");
+        }
+        // Marks the message itself has at its ends are not around it.
+        for own in [
+            "`getUser` or `fetchUser`",
+            "\"yes\" and not \"no\"",
+            "rename it to `fetchUser`",
+        ] {
+            assert_eq!(read(own).as_deref(), Some(own));
+        }
+        // What was quoted is held to the same as what was not.
+        assert_eq!(read("`/compact`"), None);
+        assert_eq!(read("\"null\""), None);
     }
 
     #[test]

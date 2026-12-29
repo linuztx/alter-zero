@@ -11,12 +11,9 @@ use super::side_job::SideJob;
 
 impl Session<'_> {
     /// The loop bottom's half: stop a request whose conversation moved on, and
-    /// ask for the suggestion that is due. A headless run has no input box to
-    /// show one in.
+    /// ask for the suggestion that is due. A headless run has a loop of its
+    /// own (`tui::headless`), which never comes here.
     pub(crate) fn sync_prompt_suggestion(&mut self) {
-        if self.headless {
-            return;
-        }
         if self.suggestion_job.is_some() && !self.app.prompt_suggestion_stands() {
             self.stop_suggestion_job();
         }

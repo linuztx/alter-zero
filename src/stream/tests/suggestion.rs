@@ -41,9 +41,12 @@ fn every_prompt_the_demo_suggests_plays_a_demo_of_its_own() {
     let default = SCENARIOS.last().expect("the catch-all").name;
     let mut played: Vec<&str> = DEMO_PROMPTS
         .iter()
-        .map(|prompt| select(&Cue::new(prompt, 0), false, false, false).name)
+        .map(|prompt| select(&Cue::new(prompt, 0), true, true, true).name)
         .collect();
     assert!(!played.contains(&default), "{played:?}");
+    // The two a newcomer would not think to ask for are among them.
+    assert!(played.contains(&"agents"), "{played:?}");
+    assert!(played.contains(&"ask-questions"), "{played:?}");
     played.sort_unstable();
     played.dedup();
     assert_eq!(played.len(), DEMO_PROMPTS.len(), "{played:?}");

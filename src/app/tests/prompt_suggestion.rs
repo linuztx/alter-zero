@@ -91,6 +91,52 @@ fn nothing_is_asked_while_something_still_runs() {
 }
 
 #[test]
+fn a_draft_already_typed_puts_the_request_off() {
+    // Whoever types while the agent works knows what comes next: nothing is
+    // paid for until the box is empty after all.
+    let working = |draft: &str| {
+        let mut app = App::new();
+        app.record_user_message("fix CI");
+        app.begin_stream();
+        app.push_chunk("Fixed. Shall I push it?");
+        type_str(&mut app, draft);
+        app.finish_stream();
+        app.end_turn(1);
+        app
+    };
+    let mut app = working("no");
+    assert_eq!(app.prompt_suggestion_request(), None, "the box is taken");
+    backspace(&mut app, 2);
+    assert!(app.prompt_suggestion_request().is_some(), "it is empty");
+    assert_eq!(app.prompt_suggestion_request(), None, "once is enough");
+
+    // A `!` is typed too, though the box holds no text for it.
+    let mut app = working("!");
+    assert_eq!(app.prompt_suggestion_request(), None);
+    backspace(&mut app, 1);
+    assert!(app.prompt_suggestion_request().is_some());
+
+    // Sent, it moves past the turn that was never asked about.
+    let mut app = working("no");
+    app.on_key(key(KeyCode::Enter));
+    app.record_user_message("no");
+    app.begin_stream();
+    app.push_chunk("All right.");
+    app.interrupt_turn(1);
+    assert_eq!(app.prompt_suggestion_request(), None);
+}
+
+#[test]
+fn a_notice_leaves_the_suggestion_where_it_is() {
+    // The app's own words are no part of the conversation.
+    let mut app = suggested();
+    let text = app.prompt_suggestion().map(str::to_string);
+    app.record_message(Role::System, "Model set to other");
+    app.record_message(Role::Error, "Failed to paste image: none");
+    assert_eq!(app.prompt_suggestion().map(str::to_string), text);
+}
+
+#[test]
 fn a_command_of_the_users_own_moves_past_the_suggestion() {
     // They may have just done what it says.
     let mut app = suggested();
@@ -281,6 +327,26 @@ fn enter_on_an_empty_box_sends_nothing() {
 }
 
 #[test]
+fn no_other_key_takes_the_suggestion() {
+    let mut app = suggested();
+    let text = app.prompt_suggestion().map(str::to_string);
+    for code in [
+        KeyCode::Right,
+        KeyCode::End,
+        KeyCode::Home,
+        KeyCode::BackTab,
+    ] {
+        app.on_key(key(code));
+        assert_eq!(app.input.text(), "", "{code:?}");
+        assert_eq!(
+            app.prompt_suggestion().map(str::to_string),
+            text,
+            "{code:?}"
+        );
+    }
+}
+
+#[test]
 fn tab_with_no_suggestion_does_what_it_did() {
     let mut app = asked_back();
     assert_eq!(app.on_key(key(KeyCode::Tab)), Action::None);
@@ -317,6 +383,11 @@ fn an_undo_asks_again_for_a_suggestion_its_message_overtook() {
     assert!(!app.prompt_suggestion_stands(), "its request was let go of");
     assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
     assert!(!app.apply_prompt_suggestion(answer(first, Some("late"))));
+    // The message is back in the box, to be edited and sent again as likely
+    // as not.
+    assert_eq!(app.input.text(), "no, wait");
+    assert_eq!(app.prompt_suggestion_request(), None);
+    app.input.clear();
     let again = app.prompt_suggestion_request().expect("it is due again");
     assert!(again.round() > first);
 }

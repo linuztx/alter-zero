@@ -66,8 +66,12 @@ runs (`App::prompt_suggestion_request`):
 - **nothing is left to happen**, by the recap's rule (`App::at_rest`): a subagent
   whose end would start a turn holds it off until then, and a conversation open
   in another terminal has none;
+- **the box is empty**. Whoever typed while the agent worked knows what comes
+  next, so a draft puts the request off: it is made if they delete that, and
+  never once they send it. So does whatever else the box is in use for, a `!`
+  or an agent's session;
 - the **Prompt suggestions** row in `/settings` is on, as it is by default;
-- the run has a screen: `-p` asks for none.
+- the run has a screen: `-p` has a loop of its own and asks for none.
 
 One turn is asked about once, whatever comes of it. The answer lands only in the
 round and the history epoch it was asked in, so one that comes late says nothing
@@ -76,7 +80,7 @@ in a conversation that has moved on.
 | what happens | the suggestion |
 | --- | --- |
 | a turn starts: a message, a goal's next turn, a finished background job | gone, and a request still out is stopped |
-| Esc takes that message back before anything streamed (`docs/input/interrupt.md`) | back with the conversation it followed; one that was still being written is asked for again |
+| Esc takes that message back before anything streamed (`docs/input/interrupt.md`) | back with the conversation it followed; one that was still being written is asked for again once the box, which has the message in it, is empty |
 | a `!` command | gone: it may have been what was suggested |
 | `/compact` | stays: the conversation stands where it did |
 | `/clear`, `/resume`, a rewind | gone with the conversation it followed |
@@ -90,9 +94,12 @@ One tools-free `[system, user]` request, streamed and drained silently
 (`llm::prompt_suggestion`).
 
 - **The prompt** is `prompts/prompt_suggestion.md`, and short, since it goes out
-  after every turn: write what this user would type, answer the question or the
-  offer the agent ended on or else take the next step, in their language, on one
-  line, under twelve words, and say `null` when nothing obvious comes next.
+  after every turn. It gives an order to look in: the answer to the question or
+  the offer the agent ended on, then all that is left of what was asked for, then
+  the obvious next step. Without the second, small models name the first of two
+  parts left and drop the other. It asks for the user's own language and style,
+  on one line, under twelve words, and for `null` when nothing obvious comes
+  next.
 - **The conversation** is the recap's excerpt (`recap::Conversation`, *What is
   asked* in `docs/slash-commands/recap.md`) in a smaller frame: the newest six
   exchanges and the goal, in **12 KiB at most** with the prompt
@@ -120,7 +127,8 @@ One tools-free `[system, user]` request, streamed and drained silently
 `{"suggestion": "…"}`, or `null` for none. The last such object in the reply
 counts, past a code fence, a preamble or a thought
 (`prompt_suggestion::parse_suggestion`), as one plain line with no control or
-bidi characters. A reply without one is no suggestion, however much it looks like
+bidi characters, out of the quotes, backticks or bold marks some models put
+around the whole of it. A reply without one is no suggestion, however much it looks like
 one: a refusal is as short, and must never be put in the user's mouth. Nor is
 
 - a `/` or `!` command, which the box would take as one;
@@ -132,9 +140,9 @@ one: a refusal is as short, and must never be put in the user's mouth. Nor is
 ## The offline demo
 
 `DummyAi` suggests the next demo to try, 400 ms after its reply
-(`stream::dummy::suggestion`): the first of four prompts the conversation hasn't
-asked for, so Tab and Enter walk through a table, a diff, a shell batch and some
-markdown, and then it has nothing more to say.
+(`stream::dummy::suggestion`): the first of six prompts the conversation hasn't
+asked for, so Tab and Enter walk through a table, a diff, a shell batch, agents,
+questions and some markdown, and then it has nothing more to say.
 
 ## Where it lives
 
@@ -152,6 +160,11 @@ markdown, and then it has nothing more to say.
 The unit tests sit beside each part; `app::tests::prompt_suggestion` has the
 rules above, and `ui::tests::prompt_suggestion` the rows, their colour and the
 caret. `scripts/smoke.sh 221` drives the whole of it in a terminal: the dim text,
-on one row and wrapped, typing over it, Tab, and what is sent. Every other phase
-runs with `ALTER_ZERO_PROMPT_SUGGESTION=0`, since a suggestion in the box is not
-the empty prompt they wait for (`docs/testing/smoke.md`).
+on one row and wrapped, typing over it, Tab, what is sent, `/clear`, and a quit
+while one is being written. Every other phase runs with
+`ALTER_ZERO_PROMPT_SUGGESTION=0`, since a suggestion in the box is not the empty
+prompt they wait for (`docs/testing/smoke.md`).
+
+`tests/live_prompt_suggestion.rs` (`--ignored`, spends real tokens) prints what a
+real model makes of short made-up conversations, for a person to judge after the
+prompt changes.

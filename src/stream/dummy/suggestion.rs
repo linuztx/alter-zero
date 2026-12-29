@@ -17,6 +17,8 @@ pub const DEMO_PROMPTS: &[&str] = &[
     "show me a table",
     "show me a diff",
     "run some shell commands",
+    "launch some agents",
+    "ask me some questions",
     "stream some markdown to me",
 ];
 

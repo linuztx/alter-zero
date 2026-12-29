@@ -333,8 +333,8 @@ what the request carries.
 ## The prompt suggestion
 
 This one goes to the model provider you are using too, never to this project.
-When a turn finishes, the app asks the model for the message you are likely to
-send next and shows it dim in the empty input box. It sends the conversation's
+When a turn has finished and you have typed nothing, the app asks the model for
+the message you are likely to send next and shows it dim in the empty input box. It sends the conversation's
 newest messages and replies, the goal if it has one, the error a turn failed
 with, and the title when older messages are left out: 12 KiB at most, and no
 tool output. What the automatic recap leaves out of your provider's settings is

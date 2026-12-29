@@ -88,4 +88,15 @@ wait_for 10 "$S221" -E '⎿ +done' || fail "the shell command never ran"
 sleep 0.6
 expect_eq "$(count_bare_prompts "$(pane "$S221")")" "1" "a suggestion stands in the box after a ! command"
 
-tmux kill-session -t "$S221"
+# 8. /clear takes it with the conversation it was about.
+submit "$S221" "hello again"
+wait_for 20 "$S221" -E '^❯ show me a diff$' || fail "the turn after a ! command brought no suggestion"
+submit "$S221" "/clear"
+wait_bare() { ! pane_has "$S221" -F "show me a diff" && [ "$(count_bare_prompts "$(pane "$S221")")" = 1 ]; }
+poll 5 wait_bare || fail "/clear left the suggestion in the box"
+
+# 9. A quit while one is being written waits for nothing.
+submit "$S221" "hello once more"
+wait_summaries 20 "$S221" 1 >/dev/null || fail "the turn after /clear never finished"
+submit "$S221" "/quit"
+wait_gone 3 "$S221" || fail "/quit waited for the suggestion being written"

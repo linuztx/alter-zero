@@ -262,7 +262,7 @@ const fn is_bidi_control(c: char) -> bool {
 /// (only with the space a heading has after them, so `#123` stays a ticket
 /// reference), or a pair of quotes, backticks or bold marks around the whole
 /// of it — or `title` unchanged when it has none.
-fn peel(title: &str) -> String {
+pub(crate) fn peel(title: &str) -> String {
     const PAIRS: &[(&str, &str)] = &[
         ("\"", "\""),
         ("“", "”"),

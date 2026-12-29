@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::prompt_suggestion::SuggestionAnswer;
+use crate::ui::layout::{live_height_for, live_rows, strip_paint_rows};
 use crate::ui::menu::shortcuts_for_app;
 use crate::ui::theme::{VIEW_RULE, prompt_color, prompt_suggestion_color};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -28,10 +29,11 @@ fn press(app: &mut App, code: KeyCode) {
     app.on_key(KeyEvent::new(code, KeyModifiers::NONE));
 }
 
-/// The region as painted `width` columns wide.
+/// The region as painted `width` columns wide, on a screen tall enough for all
+/// of it.
 fn painted(app: &App, width: u16) -> Buffer {
     let footer = footer_rows(app, width);
-    let height = live_height(app.composer(), width, 24, false, 0, 0, 0, 0, 0, footer, 0);
+    let height = live_height(app.composer(), width, 60, false, 0, 0, 0, 0, 0, footer, 0);
     let mut buf = buffer(width, height);
     render_live(buf.area, &mut buf, app);
     buf
@@ -97,7 +99,12 @@ fn a_long_suggestion_wraps_as_the_draft_tab_makes_of_it() {
     // Every word of it shows, on the rows it keeps once it is typed text:
     // Tab changes its colour and moves the caret, and nothing else.
     let text = "write a regression test for the wrap bug in src/ui/wrap.rs";
-    for width in [80, 40, 30, 20, 8] {
+    let wide = "はい、ステージング環境で結合テストを実行してください".repeat(2);
+    let path = format!("open {}", "src/ui/layout/".repeat(8));
+    for (text, width) in [text, &wide, &path]
+        .into_iter()
+        .flat_map(|text| [80, 40, 30, 20, 8].map(|width| (text, width)))
+    {
         let mut app = suggesting(text);
         let suggested = painted(&app, width);
         let rows = box_rows(&suggested);
@@ -148,6 +155,39 @@ fn a_suggestion_taller_than_the_screen_shows_from_its_start() {
     let first = box_rows(&buf);
     assert_eq!(first[0], "❯ write a", "{first:?}");
     assert_eq!(cursor_position(buf.area, &app), (2, 1));
+}
+
+#[test]
+fn a_long_suggestion_shares_a_short_screen_as_a_draft_does() {
+    // A recap being written keeps rows over the box, so both want them.
+    let recapping = |taken: bool| {
+        let mut app = suggesting("write a regression test for the wrap bug in src/ui/wrap.rs");
+        for c in "/recap".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        press(&mut app, KeyCode::Enter);
+        assert!(app.recapping() && app.prompt_suggestion().is_some());
+        if taken {
+            press(&mut app, KeyCode::Tab);
+        }
+        app
+    };
+    let (suggested, taken) = (recapping(false), recapping(true));
+    for height in 1..=20 {
+        let reserved = |app: &App| {
+            let rows = live_rows(app, 20, height);
+            (
+                live_height_for(app.composer(), 20, height, &rows),
+                fitted_preview_rows(app, 20, height),
+                strip_paint_rows(app, 20, height),
+            )
+        };
+        assert_eq!(reserved(&suggested), reserved(&taken), "{height} rows");
+        let mut buf = buffer(20, reserved(&suggested).0);
+        render_live(buf.area, &mut buf, &suggested);
+        let caret = cursor_position(buf.area, &suggested);
+        assert!(buf.area.contains(caret.into()), "{height} rows: {caret:?}");
+    }
 }
 
 #[test]

@@ -88,9 +88,14 @@ impl App {
 
     /// The request for the suggestion that is due, under a new round — the
     /// only one whose answer will land. `None` with none due, and while
-    /// something runs that would have the conversation move on by itself.
+    /// something runs that would have the conversation move on by itself. A
+    /// box in use puts it off: whoever typed while the agent worked knows what
+    /// comes next, and sending that is the end of the matter.
     pub fn prompt_suggestion_request(&mut self) -> Option<SuggestionRequest> {
-        if !matches!(self.current_suggestion(), Some(Stage::Due)) || !self.at_rest() {
+        if !matches!(self.current_suggestion(), Some(Stage::Due))
+            || !self.at_rest()
+            || !self.composer_is_free()
+        {
             return None;
         }
         let round = self.prompt_suggestion.rounds + 1;
@@ -149,16 +154,22 @@ impl App {
     }
 
     fn shown_suggestion(&self) -> Option<&TextArea> {
-        let free = self.input.is_empty()
-            && !self.shell_mode
-            && !self.turn_active()
-            && self.agent_view.is_none()
-            && self.history_search.is_none()
-            && self.goal_page.is_none();
         match self.current_suggestion() {
-            Some(Stage::Ready(text)) if free => Some(text),
+            Some(Stage::Ready(text)) if self.composer_is_free() && !self.turn_active() => {
+                Some(text)
+            }
             _ => None,
         }
+    }
+
+    /// Whether the input box stands empty for the user's next message to the
+    /// main conversation.
+    fn composer_is_free(&self) -> bool {
+        self.input.is_empty()
+            && !self.shell_mode
+            && self.agent_view.is_none()
+            && self.history_search.is_none()
+            && self.goal_page.is_none()
     }
 
     /// Tab on the suggestion shown: it is the draft now, the cursor at its
