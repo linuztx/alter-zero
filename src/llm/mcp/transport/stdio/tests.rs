@@ -100,6 +100,27 @@ fn stdio_requests_match_responses_by_id_even_out_of_order() {
     assert_eq!(second, json!({"second": true}));
 }
 
+/// An answer that can't be read is still the answer. Its request fails with
+/// it, where one taken for noise on the stream left the request waiting out
+/// its whole budget.
+#[cfg(unix)]
+#[test]
+fn an_answer_that_cant_be_read_fails_its_request_at_once() {
+    let t = scripted_stdio(&[r#"{"jsonrpc":"2.0","id":1,"result":{"text":"half \ud83d"}}"#]);
+    let error = t
+        .request(
+            "one",
+            Value::Null,
+            Duration::from_secs(3),
+            &CancelToken::new(),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(&error, TransportError::Failed(why) if why.contains("can't be read")),
+        "{error:?}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn stdio_rpc_errors_and_exits_surface() {

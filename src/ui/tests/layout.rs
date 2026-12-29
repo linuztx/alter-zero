@@ -1055,14 +1055,14 @@ fn tall_mcp_server_app() -> App {
         identity: None,
         excluded: Vec::new(),
         kept_client: None,
-        prompts: Vec::new(),
+        prompts: [].into(),
         prompts_error: None,
         resources: [].into(),
         templates: [].into(),
         resources_error: None,
         skills: [].into(),
         skills_error: None,
-        tools: Vec::new(),
+        tools: [].into(),
     }]);
     app.mcp_menu.as_mut().unwrap().page = crate::app::McpPage::Server;
     app

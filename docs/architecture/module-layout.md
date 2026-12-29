@@ -29,6 +29,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | `src/env_paths.rs` | The path-valued environment variables, read through `var`: a relative one against the directory the run started in, which `anchor` pins after `-C`, so a `/worktree` or `/cd` switch moves none of them (`docs/sessions/worktree.md`). |
 | `src/subprocess/output.rs` | Reading a command's output on threads that end with the command, whoever else has it open, and taking what is left at its exit (`docs/tools/bash-tools.md`). |
 | `src/subprocess/windows.rs` | Captured PowerShell and Job Object ownership on Windows (`docs/architecture/windows.md`). |
+| `src/json_text.rs` | `JsonText`: JSON kept as its text, which every copy shares, and built as a `Value` only while it is read (`docs/performance/memory.md` *An MCP server's tools*). |
 | `src/columns.rs` | `cols`, the terminal columns a string is painted into, and `expand_tabs`, a tab as it is drawn (`docs/rendering/table-streaming.md` *What is measured is what is painted*). |
 | `src/goal.rs` | The conversation goal, its status, usage and continuation prompt (`docs/slash-commands/goal.md`). |
 | `src/llm/device.rs` | Shared OAuth device-code grant, secure links, polling and cancellation for xAI and Meta Muse (`docs/providers/xai.md`, `docs/providers/meta.md`). |
@@ -180,7 +181,7 @@ widened for the split.
 | `open_elsewhere_view.rs` | The open-elsewhere notice's framed page (the `🔒` title with `r to retry` flush right, the message, the key hint) and its shed ladder, so it never flows (`docs/sessions/session-lock.md`). |
 | `view_flow.rs` | The bottom anchor and the scrollback flow for a framed page taller than its region (`docs/architecture/view-flow.md`). |
 | `live.rs` | `render_live` — the streaming strip, the box, the band; the box's top-rule label, an agent view's name or the conversation's title (`composer_rule_label`, `docs/screen/thread-title.md`). |
-| `strip_floor.rs` | `StripFloor` — how tall the strip stood on the last frame, and so the rows it keeps open while a turn runs for the next cell to land on, until nothing has for half a second, or 1.5 s while the model is writing it (`docs/architecture/slow-stream.md`). |
+| `strip_floor.rs` | `StripFloor` — how tall the strip stood on the last frame, and so the rows it keeps open while a turn runs for the next cell to land on, until nothing has for 250 ms, or 1 s while the model is writing it (`docs/architecture/slow-stream.md`). |
 | `blink.rs` | `BulletBlink` — which live cells were blinking on the last frame, and so when the blink starts over, lit, for one that has just opened (`docs/rendering/tool-pulse.md`). |
 | `animation.rs` | `animation_frame_in` — when the live region next changes with the clock alone, the frame the draw tick re-arms: the status cadence, a bullet's blink edge, a counter's next turn, a list's age reading older, or none for a still screen (`docs/performance/idle-cpu.md`). |
 | `transcript.rs` | The Ctrl+O overlay and `TranscriptCache`: the transcript's entries, the header pinned over a window inside a cell, and the chrome both overlays share (`overlay_header`, `view_title`; `docs/rendering/transcript-navigation.md`); `SessionTranscript`, a saved session's transcript for the `/resume` preview (`docs/sessions/resume.md`). |

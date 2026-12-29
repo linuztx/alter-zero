@@ -3,8 +3,13 @@
 //! page, the `tools/call` result mapping — all pure over `serde_json::Value`,
 //! so every transport speaks through the same tested vocabulary.
 
-use serde::de::{self, Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use std::collections::HashMap;
+
+use serde::de::{self, Deserialize, Deserializer, IgnoredAny, MapAccess, Visitor};
+use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
+
+use crate::json_text::JsonText;
 
 /// The modern protocol revision this client proposes — 2026-07-28, the
 /// current spec: **stateless**, no `initialize` handshake, the version and
@@ -74,10 +79,11 @@ pub fn notification(method: &str, params: Value) -> Value {
 /// dropped; the tools surface needs none).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Incoming {
-    /// A response carrying the `id` it answers and the outcome.
+    /// A response carrying the `id` it answers and the outcome, its result
+    /// as the text it came as: nobody has read it yet.
     Response {
         id: u64,
-        result: Result<Value, RpcError>,
+        result: Result<JsonText, RpcError>,
     },
     /// An error response with no usable `id` — the `id: null` a server sends
     /// when it could not read the request at all (a parse error, a missing
@@ -149,10 +155,19 @@ impl std::fmt::Display for RpcError {
 /// error with `id: null` is surfaced as [`Incoming::OrphanError`] rather than
 /// dropped — dropped, it left the request waiting out its whole deadline.
 ///
-/// A response's result is moved out of the message rather than copied: it
-/// is most of the message, and a copy of a 5 MB tool result was 5 MB more.
+/// A response's result is handed on unread. It is most of the message, a
+/// tools listing or a 5 MB tool result, and the thread that reads a server
+/// is no place to build it: whoever asked does, a listing an entry at a time
+/// (`docs/performance/memory.md`).
 #[must_use]
 pub fn parse_incoming(text: &str) -> Option<Incoming> {
+    let answer = TopLevel::of(text).and_then(|top| top.answer());
+    answer.or_else(|| parse_whole(text))
+}
+
+/// [`parse_incoming`] for all but a plain answer: a few hundred bytes, as an
+/// error, a request or a notification is.
+fn parse_whole(text: &str) -> Option<Incoming> {
     let mut value: Value = serde_json::from_str(text.trim()).ok()?;
     let error = value.get("error").filter(|error| !error.is_null());
     if let Some(method) = value.get("method").and_then(Value::as_str) {
@@ -187,7 +202,7 @@ pub fn parse_incoming(text: &str) -> Option<Incoming> {
         .unwrap_or(Value::Null);
     Some(Incoming::Response {
         id,
-        result: Ok(result),
+        result: Ok(result.into()),
     })
 }
 
@@ -285,7 +300,11 @@ pub fn server_response(id: &Value, answer: Result<Value, RpcError>) -> Value {
 /// ([`created_task`](super::created_task)).
 #[must_use]
 pub fn result_type_problem(result: &Value) -> Option<String> {
-    match result.get("resultType") {
+    unknown_result_type(result.get("resultType"))
+}
+
+fn unknown_result_type(kind: Option<&Value>) -> Option<String> {
+    match kind {
         None | Some(Value::Null) => None,
         Some(Value::String(kind)) if kind == "complete" => None,
         Some(other) => Some(format!(
@@ -704,7 +723,7 @@ pub const ELICITATION_COMPLETE: &str = "notifications/elicitation/complete";
 #[must_use]
 pub fn notification_method(message: &str) -> Option<String> {
     let top = TopLevel::of(message)?;
-    let could_be = top.reparsed || (top.method && top.id.is_none());
+    let could_be = top.reparsed || (top.has_method() && top.id.is_none());
     if !could_be {
         return None;
     }
@@ -722,7 +741,7 @@ pub fn notification_method(message: &str) -> Option<String> {
 #[must_use]
 pub fn server_request(message: &str) -> Option<ServerRequest> {
     let top = TopLevel::of(message)?;
-    let could_be = top.reparsed || (top.method && matches!(top.id, Some(Kind::Str | Kind::Other)));
+    let could_be = top.reparsed || (top.has_method() && top.id.is_some_and(|id| !is_null(id)));
     if !could_be {
         return None;
     }
@@ -738,58 +757,91 @@ pub fn server_request(message: &str) -> Option<ServerRequest> {
 const RAW_VALUE_TOKEN: &str = "$serde_json::private::RawValue";
 
 /// What a message's top level says about who sent it, read without building
-/// any of it: whether its `method` is a string and what its `id` is. Every
-/// other value is passed over as it is scanned ([`IgnoredAny`]), so a 5 MB
-/// result costs one pass over its bytes and no allocation.
+/// any of it: the fields that tell one kind of message from another, each
+/// still text. Every value is passed over as it is scanned, so a 5 MB result
+/// costs one pass over its bytes and no allocation.
 ///
 /// Passing over a value checks less than parsing it: an array nested deeper
 /// than a `Value` parse allows, a lone surrogate escape or a number too
-/// large for an `f64` all pass. So the top level only ever rules a message
-/// **out**; a message it leaves in is read whole, and the whole read
-/// decides.
+/// large for an `f64` all pass. So the top level only ever says that a
+/// message is an answer, whose result is read by whoever asked for it, or
+/// rules it **out** as anything else; a message it leaves in is read whole,
+/// and the whole read decides.
+///
+/// A repeated key reads the way a `Value` keeps it, the last one winning.
 #[derive(Debug, Default)]
-struct TopLevel {
-    /// The last `method` is a string — a repeated key read the way a
-    /// `Value` keeps it, the last one winning.
-    method: bool,
-    /// What the last `id` is — `None` when there is no `id` at all.
-    id: Option<Kind>,
+struct TopLevel<'a> {
+    method: Option<&'a RawValue>,
+    id: Option<&'a RawValue>,
+    error: Option<&'a RawValue>,
+    result: Option<&'a RawValue>,
     /// The first key is [`RAW_VALUE_TOKEN`]: the keys say nothing, and the
     /// whole read decides.
     reparsed: bool,
 }
 
-impl TopLevel {
+impl<'a> TopLevel<'a> {
     /// `message`'s top level — `None` when it is not a JSON object.
-    fn of(message: &str) -> Option<Self> {
+    fn of(message: &'a str) -> Option<Self> {
         serde_json::from_str(message.trim()).ok()
+    }
+
+    /// Is its `method` a string?
+    fn has_method(&self) -> bool {
+        self.method
+            .is_some_and(|method| method.get().starts_with('"'))
+    }
+
+    /// The [`Incoming::Response`] it is, when it answers a request of ours
+    /// with anything but an error.
+    fn answer(&self) -> Option<Incoming> {
+        let refused = self.error.is_some_and(|error| !is_null(error));
+        if self.reparsed || self.has_method() || refused {
+            return None;
+        }
+        let id = serde_json::from_str(self.id?.get()).ok()?;
+        let result = self
+            .result
+            .map_or_else(|| Value::Null.into(), JsonText::from);
+        Some(Incoming::Response {
+            id: request_id(&id)?,
+            result: Ok(result),
+        })
     }
 }
 
-impl<'de> Deserialize<'de> for TopLevel {
+fn is_null(raw: &RawValue) -> bool {
+    raw.get() == "null"
+}
+
+impl<'de> Deserialize<'de> for TopLevel<'de> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct Keys;
         impl<'de> Visitor<'de> for Keys {
-            type Value = TopLevel;
+            type Value = TopLevel<'de>;
 
             fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 f.write_str("a JSON-RPC message")
             }
 
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<TopLevel, A::Error> {
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<TopLevel<'de>, A::Error> {
                 let mut top = TopLevel::default();
                 let mut first = true;
                 while let Some(key) = map.next_key::<Key>()? {
                     if std::mem::take(&mut first) && key == Key::RawValueToken {
                         top.reparsed = true;
                     }
-                    match key {
-                        Key::Method => top.method = map.next_value::<Kind>()? == Kind::Str,
-                        Key::Id => top.id = Some(map.next_value::<Kind>()?),
+                    let field = match key {
+                        Key::Method => &mut top.method,
+                        Key::Id => &mut top.id,
+                        Key::Error => &mut top.error,
+                        Key::Result => &mut top.result,
                         Key::RawValueToken | Key::Other => {
                             map.next_value::<IgnoredAny>()?;
+                            continue;
                         }
-                    }
+                    };
+                    *field = Some(map.next_value()?);
                 }
                 Ok(top)
             }
@@ -803,6 +855,8 @@ impl<'de> Deserialize<'de> for TopLevel {
 enum Key {
     Method,
     Id,
+    Error,
+    Result,
     RawValueToken,
     Other,
 }
@@ -821,69 +875,14 @@ impl<'de> Deserialize<'de> for Key {
                 Ok(match key {
                     "method" => Key::Method,
                     "id" => Key::Id,
+                    "error" => Key::Error,
+                    "result" => Key::Result,
                     RAW_VALUE_TOKEN => Key::RawValueToken,
                     _ => Key::Other,
                 })
             }
         }
         deserializer.deserialize_str(Name)
-    }
-}
-
-/// What a top-level value is, as far as [`TopLevel`] cares: a string,
-/// `null`, or anything else — passed over.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Str,
-    Null,
-    Other,
-}
-
-impl<'de> Deserialize<'de> for Kind {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Look;
-        impl<'de> Visitor<'de> for Look {
-            type Value = Kind;
-
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a JSON value")
-            }
-
-            fn visit_str<E: de::Error>(self, _: &str) -> Result<Kind, E> {
-                Ok(Kind::Str)
-            }
-
-            fn visit_unit<E: de::Error>(self) -> Result<Kind, E> {
-                Ok(Kind::Null)
-            }
-
-            fn visit_bool<E: de::Error>(self, _: bool) -> Result<Kind, E> {
-                Ok(Kind::Other)
-            }
-
-            fn visit_i64<E: de::Error>(self, _: i64) -> Result<Kind, E> {
-                Ok(Kind::Other)
-            }
-
-            fn visit_u64<E: de::Error>(self, _: u64) -> Result<Kind, E> {
-                Ok(Kind::Other)
-            }
-
-            fn visit_f64<E: de::Error>(self, _: f64) -> Result<Kind, E> {
-                Ok(Kind::Other)
-            }
-
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Kind, A::Error> {
-                while seq.next_element::<IgnoredAny>()?.is_some() {}
-                Ok(Kind::Other)
-            }
-
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Kind, A::Error> {
-                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
-                Ok(Kind::Other)
-            }
-        }
-        deserializer.deserialize_any(Look)
     }
 }
 
@@ -932,8 +931,9 @@ pub struct McpToolInfo {
     /// The tool's JSON-Schema input **as the server sent it** (a missing or
     /// non-object one replaced by the empty object schema) — what the
     /// `/mcp` page and the `x-mcp-header` mirror read. The model is offered
-    /// the repaired copy [`model_input_schema`] makes, never this.
-    pub input_schema: Value,
+    /// the repaired copy [`model_input_schema`] makes, never this. Its text,
+    /// since a tool is kept for as long as its server is connected.
+    pub input_schema: JsonText,
 }
 
 /// A tool the server listed that the model is **not** offered, and why — set
@@ -945,39 +945,71 @@ pub struct ExcludedTool {
     pub reason: String,
 }
 
+/// The entries a page of a list holds under `key`, each as `read` makes it
+/// out, and the `nextCursor` when the listing continues. An empty string is
+/// a cursor like any other (2026-07-28: it "MUST NOT be treated as the end of
+/// results"); only an absent one ends the list.
+///
+/// Each entry is built, read and let go of before the next. Built whole, a
+/// page of tools is nine times its text, and the heap of the thread that did
+/// it keeps the room (`docs/performance/memory.md`). One that can't be read
+/// costs only itself.
+pub(super) fn page_entries<T>(
+    page: &JsonText,
+    key: &str,
+    mut read: impl FnMut(&Value) -> Option<T>,
+) -> (Vec<T>, Option<String>) {
+    let fields = page_fields(page);
+    let entries: Vec<&RawValue> = fields
+        .get(key)
+        .and_then(|list| serde_json::from_str(list.get()).ok())
+        .unwrap_or_default();
+    let entries = entries
+        .into_iter()
+        .filter_map(|entry| read(&serde_json::from_str(entry.get()).ok()?))
+        .collect();
+    let next = fields
+        .get("nextCursor")
+        .and_then(|cursor| serde_json::from_str(cursor.get()).ok());
+    (entries, next)
+}
+
+/// A page's own fields, each still text; none of what is no object.
+fn page_fields(page: &JsonText) -> HashMap<String, &RawValue> {
+    page.read().unwrap_or_default()
+}
+
+/// [`result_type_problem`] for a page of a list.
+#[must_use]
+pub fn page_problem(page: &JsonText) -> Option<String> {
+    let kind = page_fields(page).remove("resultType")?.get();
+    // One that can't be read is none that is known.
+    let kind = serde_json::from_str(kind).unwrap_or_else(|_| kind.into());
+    unknown_result_type(Some(&kind))
+}
+
 /// Parse one `tools/list` page: the tools plus the `nextCursor` when the
 /// listing continues.
 #[must_use]
-pub fn parse_tools_page(result: &Value) -> (Vec<McpToolInfo>, Option<String>) {
-    let tools = result
-        .get("tools")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| {
-                    let name = item.get("name").and_then(Value::as_str)?.to_string();
-                    let description: String = item
-                        .get("description")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .chars()
-                        .take(MAX_TOOL_DESCRIPTION_CHARS)
-                        .collect();
-                    let input_schema = match item.get("inputSchema") {
-                        Some(schema @ Value::Object(_)) => schema.clone(),
-                        _ => json!({"type": "object", "properties": {}}),
-                    };
-                    Some(McpToolInfo {
-                        name,
-                        description,
-                        input_schema,
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    (tools, next_cursor(result))
+pub fn parse_tools_page(page: &JsonText) -> (Vec<McpToolInfo>, Option<String>) {
+    page_entries(page, "tools", parse_tool)
+}
+
+fn parse_tool(item: &Value) -> Option<McpToolInfo> {
+    Some(McpToolInfo {
+        name: item.get("name").and_then(Value::as_str)?.to_string(),
+        description: item
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .chars()
+            .take(MAX_TOOL_DESCRIPTION_CHARS)
+            .collect(),
+        input_schema: match item.get("inputSchema") {
+            Some(schema @ Value::Object(_)) => schema.into(),
+            _ => json!({"type": "object", "properties": {}}).into(),
+        },
+    })
 }
 
 /// Why a tool of [`task_only_tools`] is not offered to the model.
@@ -989,28 +1021,13 @@ pub const TASK_ONLY_PROBLEM: &str = "it only runs as an experimental task of the
 /// client that doesn't have those must not call them
 /// (`docs/extensions/mcp-tasks.md` *What is left out*).
 #[must_use]
-pub fn task_only_tools(page: &Value) -> Vec<String> {
-    page.get("tools")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|tool| {
-            tool.pointer("/execution/taskSupport")
-                .and_then(Value::as_str)
-                == Some("required")
-        })
-        .filter_map(|tool| tool.get("name")?.as_str().map(str::to_string))
-        .collect()
-}
-
-/// A list page's `nextCursor`. An empty string is a cursor like any other
-/// (2026-07-28: it "MUST NOT be treated as the end of results"); only an
-/// absent one ends the list.
-pub(super) fn next_cursor(result: &Value) -> Option<String> {
-    result
-        .get("nextCursor")
-        .and_then(Value::as_str)
-        .map(str::to_string)
+pub fn task_only_tools(page: &JsonText) -> Vec<String> {
+    let (names, _) = page_entries(page, "tools", |tool| {
+        let support = tool.pointer("/execution/taskSupport")?.as_str()?;
+        let name = tool.get("name")?.as_str()?;
+        (support == "required").then(|| name.to_string())
+    });
+    names
 }
 
 /// What a folded root combinator adds to the front of the tool's description
@@ -1125,15 +1142,38 @@ fn extend_unique(list: &mut Vec<String>, more: Vec<String>) {
     }
 }
 
+/// The levels a tool's schema may nest. It is read again out of the
+/// definition a request carries, which holds it two levels in, and JSON is
+/// read to 127.
+const MAX_SCHEMA_LEVELS: usize = 125;
+
+/// Does `value` hold an array or an object more than `levels` deep, itself
+/// the first?
+fn nests_past(value: &Value, levels: usize) -> bool {
+    match value {
+        Value::Array(items) => levels == 0 || items.iter().any(|item| nests_past(item, levels - 1)),
+        Value::Object(fields) => {
+            levels == 0 || fields.values().any(|field| nests_past(field, levels - 1))
+        }
+        _ => false,
+    }
+}
+
 /// Why a tool can't be offered at all — `None` when its schema is usable
-/// once [`model_input_schema`] has repaired it. Two things no repair fixes:
-/// a root that declares a type other than `object` (the arguments the model
-/// would send could never be what the tool takes), and a parameter whose
-/// name Anthropic refuses (`^[a-zA-Z0-9_.-]{1,64}$`, the stricter of the two
-/// API families) — such a tool is left out by name rather than failing
-/// every request it rides in.
+/// once [`model_input_schema`] has repaired it. Three things no repair
+/// fixes: a schema nested deeper than it can be read again
+/// (`MAX_SCHEMA_LEVELS`), a root that declares a type other than `object`
+/// (the arguments the model would send could never be what the tool takes),
+/// and a parameter whose name Anthropic refuses (`^[a-zA-Z0-9_.-]{1,64}$`,
+/// the stricter of the two API families) — such a tool is left out by name
+/// rather than failing every request it rides in.
 #[must_use]
 pub fn input_schema_problem(schema: &Value) -> Option<String> {
+    if nests_past(schema, MAX_SCHEMA_LEVELS) {
+        return Some(format!(
+            "its input schema nests too deep (over {MAX_SCHEMA_LEVELS} levels)"
+        ));
+    }
     match schema.get("type") {
         None | Some(Value::Null) => {}
         Some(Value::String(kind)) if kind == "object" => {}
@@ -1677,8 +1717,19 @@ mod tests {
         }
         Some(Incoming::Response {
             id,
-            result: Ok(value.get("result").cloned().unwrap_or(Value::Null)),
+            result: Ok(value.get("result").unwrap_or(&Value::Null).into()),
         })
+    }
+
+    /// `incoming` once whoever asked has read its result. A result that
+    /// can't be read makes it none, as it did the message while that was
+    /// read whole.
+    fn once_read(incoming: Option<Incoming>) -> Option<Incoming> {
+        let mut incoming = incoming?;
+        if let Incoming::Response { result: Ok(it), .. } = &mut incoming {
+            *it = it.read::<Value>().ok()?.into();
+        }
+        Some(incoming)
     }
 
     /// The messages a reader meets — requests, answers, notifications — and
@@ -1795,8 +1846,8 @@ mod tests {
     /// A reader asks every message whether it is a notification or the
     /// server's own request, reading its top level and passing over the
     /// rest — and must answer exactly what reading it whole did, whatever
-    /// the message. The answer to a request moves its result out rather
-    /// than copying it, and is the same answer.
+    /// the message. The answer to a request has its result handed on
+    /// unread, and read it is the same answer.
     #[test]
     fn a_message_read_by_its_top_level_answers_what_a_whole_read_did() {
         for message in message_corpus() {
@@ -1811,7 +1862,7 @@ mod tests {
             };
             assert_eq!(server_request(&message), whole, "{message}");
             assert_eq!(
-                parse_incoming(&message),
+                once_read(parse_incoming(&message)),
                 parse_incoming_copying(&message),
                 "{message}"
             );
@@ -1827,6 +1878,26 @@ mod tests {
             .count();
         assert!(notifications >= 8, "{notifications}");
         assert!(requests >= 7, "{requests}");
+    }
+
+    /// A result goes to whoever asked for it as the text it came as, even
+    /// one that can't be read: it is still what the server answered, and the
+    /// request is over.
+    #[test]
+    fn an_answers_result_is_handed_on_unread() {
+        let result = |message: &str| match parse_incoming(message) {
+            Some(Incoming::Response { id: 1, result }) => result.expect("no error"),
+            other => panic!("{message}: {other:?}"),
+        };
+        let spaced = result(r#"{"id":1, "result" : { "a" : [ 1, 2 ] } }"#);
+        assert_eq!(spaced.as_str(), r#"{ "a" : [ 1, 2 ] }"#);
+        assert_eq!(result(r#"{"id":1}"#).as_str(), "null");
+        let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+        for unreadable in [r#""\ud800""#, "1e400", &deep] {
+            let result = result(&format!(r#"{{"id":1,"result":{unreadable}}}"#));
+            assert_eq!(result.as_str(), unreadable);
+            assert!(result.read::<Value>().is_err(), "{unreadable}");
+        }
     }
 
     /// `serde_json` still reads an object whose first key is its raw-value
@@ -1936,7 +2007,7 @@ mod tests {
             parse_incoming(r#"{"jsonrpc":"2.0","id":3,"result":{"ok":true}}"#),
             Some(Incoming::Response {
                 id: 3,
-                result: Ok(json!({"ok": true})),
+                result: Ok(json!({"ok": true}).into()),
             })
         );
         assert_eq!(
@@ -1990,7 +2061,7 @@ mod tests {
             parse_incoming(r#"{"jsonrpc":"2.0","id":2,"result":{"ok":1},"error":null}"#),
             Some(Incoming::Response {
                 id: 2,
-                result: Ok(json!({"ok": 1})),
+                result: Ok(json!({"ok": 1}).into()),
             })
         );
         for raw in [
@@ -2471,26 +2542,85 @@ mod tests {
 
     #[test]
     fn tools_pages_parse_and_chain() {
-        let (tools, cursor) = parse_tools_page(&json!({
-            "tools": [
-                {"name": "ask_question", "description": "Ask.",
-                 "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}},
-                                  "required": ["q"]}},
-                {"name": "bare"}
-            ],
-            "nextCursor": "page2"
-        }));
+        let (tools, cursor) = parse_tools_page(
+            &json!({
+                "tools": [
+                    {"name": "ask_question", "description": "Ask.",
+                     "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}},
+                                      "required": ["q"]}},
+                    {"name": "bare"}
+                ],
+                "nextCursor": "page2"
+            })
+            .into(),
+        );
         assert_eq!(tools.len(), 2);
         assert_eq!(tools[0].name, "ask_question");
-        assert_eq!(tools[0].input_schema["required"], json!(["q"]));
+        assert_eq!(tools[0].input_schema.value()["required"], json!(["q"]));
         // A missing schema normalizes to an empty object schema.
         assert_eq!(
             tools[1].input_schema,
-            json!({"type": "object", "properties": {}})
+            json!({"type": "object", "properties": {}}).into()
         );
         assert_eq!(cursor.as_deref(), Some("page2"));
         assert_eq!(list_params(cursor.as_deref()), json!({"cursor": "page2"}));
         assert_eq!(list_params(None), Value::Null);
+    }
+
+    /// A page is read an entry at a time, so one that can't be costs only
+    /// itself, and a page that is no page holds nothing.
+    #[test]
+    fn a_page_gives_up_only_the_entries_it_cant_read() {
+        let page = |text: &str| {
+            let raw: &RawValue = serde_json::from_str(text).expect("JSON");
+            JsonText::from(raw)
+        };
+        let deep = format!(
+            r#"{{"name":"deep","x":{}{}}}"#,
+            "[".repeat(200),
+            "]".repeat(200)
+        );
+        let (tools, next) = parse_tools_page(&page(&format!(
+            r#"{{"tools":[{{"name":"a"}},{{"name":"cut\ud83d"}},{deep},7,{{"name":"b"}}],"nextCursor":"2"}}"#
+        )));
+        let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
+        assert_eq!(names, ["a", "b"]);
+        assert_eq!(next.as_deref(), Some("2"));
+        for (text, next) in [
+            ("null", None),
+            (r#"[{"name":"a"}]"#, None),
+            (r#"{"tools":"none"}"#, None),
+            (r#"{"tools":{"name":"a"},"nextCursor":"2"}"#, Some("2")),
+            (r#"{"tools":null,"nextCursor":2}"#, None),
+        ] {
+            let (tools, cursor) = parse_tools_page(&page(text));
+            assert!(tools.is_empty(), "{text}");
+            assert_eq!(cursor.as_deref(), next, "{text}");
+        }
+    }
+
+    /// What a page says it is, is what any result says
+    /// ([`result_type_problem`]).
+    #[test]
+    fn a_pages_result_type_is_read_like_any_results() {
+        for result in [
+            json!({"tools": []}),
+            json!({"resultType": null}),
+            json!({"resultType": "complete"}),
+            json!({"resultType": "input_required"}),
+            json!({"resultType": "later"}),
+            json!({"resultType": 3}),
+            json!([]),
+        ] {
+            assert_eq!(
+                page_problem(&JsonText::from(&result)),
+                result_type_problem(&result),
+                "{result}"
+            );
+        }
+        let unreadable: &RawValue =
+            serde_json::from_str(r#"{"resultType":"\ud800"}"#).expect("JSON");
+        assert!(page_problem(&unreadable.into()).is_some());
     }
 
     /// The schema rides **every** request as the function's `parameters`,
@@ -2618,8 +2748,8 @@ mod tests {
             {"name": "odder", "execution": "required"},
             {"execution": {"taskSupport": "required"}}
         ]});
-        assert_eq!(task_only_tools(&page), ["only"]);
-        assert!(task_only_tools(&json!({})).is_empty());
+        assert_eq!(task_only_tools(&page.into()), ["only"]);
+        assert!(task_only_tools(&json!({}).into()).is_empty());
     }
 
     #[test]
@@ -2628,7 +2758,8 @@ mod tests {
         // carry real usage notes, short of a wiki page.
         assert_eq!(MAX_TOOL_DESCRIPTION_CHARS, 4096);
         let long = "x".repeat(MAX_TOOL_DESCRIPTION_CHARS + 100);
-        let (tools, _) = parse_tools_page(&json!({"tools": [{"name": "t", "description": long}]}));
+        let (tools, _) =
+            parse_tools_page(&json!({"tools": [{"name": "t", "description": long}]}).into());
         assert_eq!(
             tools[0].description.chars().count(),
             MAX_TOOL_DESCRIPTION_CHARS
@@ -2727,9 +2858,9 @@ mod tests {
     /// treated as the end of results".
     #[test]
     fn an_empty_cursor_continues_the_listing() {
-        let (_, cursor) = parse_tools_page(&json!({"tools": [], "nextCursor": ""}));
+        let (_, cursor) = parse_tools_page(&json!({"tools": [], "nextCursor": ""}).into());
         assert_eq!(cursor.as_deref(), Some(""));
-        let (_, cursor) = parse_tools_page(&json!({"tools": []}));
+        let (_, cursor) = parse_tools_page(&json!({"tools": []}).into());
         assert_eq!(cursor, None);
     }
 }

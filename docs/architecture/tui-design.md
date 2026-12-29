@@ -70,7 +70,7 @@ never repainted; only the live region at the bottom is redrawn.
   the preview gives way first (`docs/architecture/strip-flow.md`).
 - One blank row parts what is live from the status line. A cell that settles
   shorter leaves its rows blank for the next, so the box doesn't bob; unused,
-  they close in half a second, or 1.5 s while the model is writing
+  they close in 250 ms, or 1 s while the model is writing
   (`ui::strip_floor`, `docs/architecture/slow-stream.md`).
 
 ## Tokens
@@ -446,8 +446,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   (`docs/screen/spinner.md`), a verb from `STATUS_VERBS` in the title gradient
   under a shimmer, then metrics in parentheses joined by ` · `, ending
   `esc to interrupt` (`STATUS_INTERRUPT_HINT`); amber while offline. Rows hang
-  off it on `⎿` (the offline ripple, compaction row, task checklist, a tip
-  at once) in one slot sized by `ui::hang_rows`
+  off it on `⎿` (the offline ripple, compaction row, checklist, a tip after
+  `TIP_DELAY`) in one slot sized by `ui::hang_rows`
   (`docs/screen/status-indicator.md`).
 - **A toast** (`App::toast`) is one row straight above the box, dim, or
   softened red for a failure, cleared by time. It confirms or refuses, never

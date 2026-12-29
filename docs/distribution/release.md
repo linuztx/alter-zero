@@ -461,6 +461,8 @@ and `dist` and profiles them under valgrind. Commit both generated files.
 Do this after a toolchain bump or startup change too: a missing function
 still runs but can bring a window of unrelated code into memory
 ([`docs/performance/text-layout.md`](../performance/text-layout.md)).
+`scripts/text_layout.sh check target/release/alter-zero` says in a minute or two
+whether the lists are behind, and by which functions. CI runs it on `main`.
 
 **npm follows the GitHub release in the same run.** Once the repository
 sets `NPM_PUBLISH`, the tag push publishes the npm packages right after the
@@ -513,8 +515,10 @@ platform), **test** (Linux, macOS, Windows x64 and ARM64), **smoke** (the tmux
 suite over the real Unix binary, split across three machines), **clipboard
 (X11)**, **release tooling** (`shellcheck` over the scripts and
 `install.sh`, `selftest`, `check`, and the npm launcher's `node --test`),
-**telemetry** (the collector's `node --test`), and **built-in skill scripts**
-(the offline `unittest`s of the script the `web-search` skill seeds). The
+**telemetry** (the collector's `node --test`), **built-in skill scripts**
+(the offline `unittest`s of the script the `web-search` skill seeds) and, on
+`main` alone, **idle layout is current** (`scripts/text_layout.sh check` over
+a `release` build). The
 smoke job runs one worker per core rather than the suite's default of twice
 that: a `-j 8`
 run on a four-core box here failed phases 58 and 61 — the permission

@@ -14,6 +14,7 @@ use serde_json::Value;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::background::BackgroundRegistry;
+use crate::json_text::JsonText;
 use crate::mcp::{
     CallOutcome, ExcludedTool, HeldSkill, McpScope, McpServerConfig, McpServerEntry,
     McpServerSnapshot, McpServerStatus, McpSkill, McpToolInfo, ServerIdentity, parse_call_result,
@@ -193,7 +194,8 @@ struct ServerState {
     resolved: Result<McpServerConfig, String>,
     status: McpServerStatus,
     identity: Option<ServerIdentity>,
-    tools: Vec<McpToolInfo>,
+    /// Shared with every snapshot, like the lists of `offers`.
+    tools: Arc<[McpToolInfo]>,
     /// The live connection, shared by every request on it: a call that runs
     /// for minutes holds up neither a snapshot nor another call.
     transport: Option<Arc<Transport>>,
@@ -256,7 +258,7 @@ impl ServerState {
         }
         let mut by_name: std::collections::HashMap<&str, &McpToolInfo> =
             std::collections::HashMap::new();
-        for tool in &self.tools {
+        for tool in self.tools.iter() {
             by_name.entry(tool.name.as_str()).or_insert(tool);
         }
         let names: Vec<&str> = self.tools.iter().map(|tool| tool.name.as_str()).collect();
@@ -284,7 +286,7 @@ impl ServerState {
     fn drop_connection(&mut self) {
         drop(self.take_transport());
         self.identity = None;
-        self.tools.clear();
+        self.tools = Arc::default();
         self.excluded.clear();
         // With it what listing is under way: one superseded here never comes
         // back to say it is done, and the next connection's own would wait
@@ -459,7 +461,7 @@ fn server_state(
         },
         resolved,
         identity: None,
-        tools: Vec::new(),
+        tools: Arc::default(),
         excluded: Vec::new(),
         transport: None,
         last_restart: None,
@@ -972,7 +974,7 @@ impl McpManager {
                     // A server that promised to say what changes is asked to.
                     listening = Some(crate::mcp::listen_params(&connection.identity));
                     server.identity = Some(connection.identity);
-                    server.tools = connection.tools;
+                    server.tools = connection.tools.into();
                     server.excluded = connection.excluded;
                     server.transport = Some(Arc::new(connection.transport));
                     server.status = McpServerStatus::Connected;
@@ -1492,7 +1494,8 @@ impl McpManager {
     }
 
     /// The per-server snapshots the `/mcp` manager renders, in declaration
-    /// order (project scope first — the merge's order).
+    /// order (project scope first — the merge's order). One is taken at every
+    /// event, so the lists are shared with it, never copied.
     #[must_use]
     pub fn snapshot(&self) -> Vec<McpServerSnapshot> {
         let inner = self.lock();
@@ -1512,10 +1515,10 @@ impl McpManager {
                     &server.status,
                 ),
                 identity: server.identity.clone(),
-                tools: server.tools.clone(),
+                tools: Arc::clone(&server.tools),
                 excluded: server.excluded.clone(),
                 kept_client: server.kept_client.clone(),
-                prompts: server.offers.prompts.clone(),
+                prompts: Arc::clone(&server.offers.prompts),
                 prompts_error: server.offers.error(Catalog::Prompts).map(str::to_string),
                 resources: Arc::clone(&server.offers.resources),
                 templates: Arc::clone(&server.offers.templates),
@@ -1526,38 +1529,40 @@ impl McpManager {
             .collect()
     }
 
-    /// The Chat Completions tool defs for every connected server's tools —
-    /// what [`crate::llm::LlmBackend::with_mcp`] folds into the offered set.
+    /// The Chat Completions tool defs of the connected servers' tools that
+    /// `allowed` admits by their wire names — what
+    /// [`crate::llm::LlmBackend::with_mcp`] folds into the offered set: every
+    /// one for the lead, a subagent's own allowlist for its tools. As text,
+    /// made a tool at a time: most of them wait in the catalog `toolsearch`
+    /// loads from, for as long as the session is open.
     #[must_use]
-    pub fn tool_specs(&self) -> Vec<Value> {
+    pub fn tool_specs(&self, allowed: &dyn Fn(&str) -> bool) -> Vec<JsonText> {
         let inner = self.lock();
-        let mut out = Vec::new();
+        // A reconnect may enumerate the identical tools in another order.
+        // Tool definitions precede the conversation in provider prompts, so
+        // preserving a stable order keeps the whole cached prefix reusable.
+        // Each goes to its place as it is made: sorting them all at once
+        // would pull every instance of the large stable sort into the idle
+        // layout (docs/performance/text-layout.md).
+        let mut out: BTreeMap<String, JsonText> = BTreeMap::new();
         for server in &inner.servers {
             for (wire, tool) in server.offered() {
+                if !allowed(&wire) {
+                    continue;
+                }
                 // The repaired copy — the root shape providers insist on —
                 // never the server's own, which can fail every request.
-                let (parameters, note) = crate::mcp::model_input_schema(&tool.input_schema);
+                let (parameters, note) = crate::mcp::model_input_schema(&tool.input_schema.value());
                 let description = match note {
                     Some(note) if tool.description.trim().is_empty() => note.to_string(),
                     Some(note) => format!("{note} {}", tool.description),
                     None => tool.description.clone(),
                 };
-                out.push(crate::llm::tools::function_spec(
-                    &wire,
-                    &description,
-                    parameters,
-                ));
+                let spec = crate::llm::tools::function_spec(&wire, &description, parameters);
+                out.insert(wire, spec.into());
             }
         }
-        // A reconnect may enumerate the identical tools in another order.
-        // Tool definitions precede the conversation in provider prompts, so
-        // preserving a stable order keeps the whole cached prefix reusable.
-        out.sort_by(|left, right| {
-            left["function"]["name"]
-                .as_str()
-                .cmp(&right["function"]["name"].as_str())
-        });
-        out
+        out.into_values().collect()
     }
 
     /// Each server's own instructions the model is given
@@ -1646,22 +1651,24 @@ impl McpManager {
         let inner = self.lock();
         // Each offered tool's name **and** a digest of its description and
         // schema: a reconnect that changed only a schema — a stdio server's
-        // own dev loop — must rebuild the backend too.
-        let mut names: Vec<String> = inner
-            .servers
-            .iter()
-            .flat_map(|s| {
-                s.offered().into_iter().map(|(wire, tool)| {
-                    use sha2::{Digest, Sha256};
-                    let shape = serde_json::json!([tool.description, tool.input_schema]);
-                    let digest = Sha256::digest(shape.to_string().as_bytes());
-                    let hex: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
-                    format!("{wire} {hex}")
-                })
-            })
-            .collect();
-        names.sort();
+        // own dev loop — must rebuild the backend too. In name order, one at
+        // a time as in `tool_specs`.
+        let mut offered = std::collections::BTreeSet::new();
+        for server in &inner.servers {
+            for (wire, tool) in server.offered() {
+                use sha2::{Digest, Sha256};
+                let mut digest = Sha256::new_with_prefix(tool.description.as_bytes());
+                // JSON's text has no such byte, so the two can't run on
+                // into each other.
+                digest.update([0]);
+                digest.update(tool.input_schema.as_str().as_bytes());
+                let digest = digest.finalize();
+                let hex: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
+                offered.insert(format!("{wire} {hex}"));
+            }
+        }
         drop(inner);
+        let mut names: Vec<String> = offered.into_iter().collect();
         // This app's own tools for the rest of what the servers offer, which
         // come and go with them ([`McpManager::own_specs`]).
         if self.has_resources() {
@@ -1753,7 +1760,7 @@ impl McpManager {
         });
         if let Some((tools, excluded)) = relisted {
             if let Some(server) = self.lock().connection(&route.server, route.generation) {
-                server.tools = tools;
+                server.tools = tools.into();
                 server.excluded = excluded;
             }
             self.notify(McpEvent::Changed);
@@ -2090,7 +2097,7 @@ mod tests {
         assert_eq!(snapshot[0].status_line(), "✔ connected · 1 tool");
         assert_eq!(snapshot[0].identity.as_ref().unwrap().name, "fixture");
         // The offered specs carry the wire name and the server's schema.
-        let specs = manager.tool_specs();
+        let specs = offered_specs(&manager);
         assert_eq!(specs.len(), 1);
         assert_eq!(specs[0]["function"]["name"], "mcp__fix__echo");
         assert_eq!(
@@ -2215,12 +2222,11 @@ done"#
             manager.start_connections();
             wait_connected(&manager, "dyn");
             wait_for_tools(&manager, "dyn", 2);
-            let names: Vec<String> = manager
-                .tool_specs()
-                .iter()
-                .map(|spec| spec["function"]["name"].as_str().unwrap().to_string())
-                .collect();
-            assert_eq!(names, ["mcp__dyn__one", "mcp__dyn__two"], "modern {modern}");
+            assert_eq!(
+                offered_names(&manager),
+                ["mcp__dyn__one", "mcp__dyn__two"],
+                "modern {modern}"
+            );
             manager.shutdown();
         }
     }
@@ -2359,10 +2365,15 @@ done"#
         }
     }
 
+    /// The specs the lead is offered, in order.
+    fn offered_specs(manager: &McpManager) -> Vec<Value> {
+        let specs = manager.tool_specs(&|_| true);
+        specs.iter().map(JsonText::value).collect()
+    }
+
     /// The tool names the model is offered, in order.
     fn offered_names(manager: &McpManager) -> Vec<String> {
-        manager
-            .tool_specs()
+        offered_specs(manager)
             .iter()
             .map(|spec| spec["function"]["name"].as_str().unwrap().to_string())
             .collect()
@@ -2546,11 +2557,12 @@ done"#
                     server.status = McpServerStatus::Connected;
                 }
                 if name != "bare" {
-                    server.tools = vec![McpToolInfo {
+                    server.tools = [McpToolInfo {
                         name: "go".into(),
                         description: "Go.".into(),
-                        input_schema: serde_json::json!({"type": "object"}),
-                    }];
+                        input_schema: serde_json::json!({"type": "object"}).into(),
+                    }]
+                    .into();
                 }
             }
         }
@@ -2606,11 +2618,11 @@ done"#
             .map(|name| McpToolInfo {
                 name: name.into(),
                 description: format!("{name} tool"),
-                input_schema: serde_json::json!({"type": "object"}),
+                input_schema: serde_json::json!({"type": "object"}).into(),
             })
             .collect();
         }
-        let specs = manager.tool_specs();
+        let specs = offered_specs(&manager);
         let names: Vec<String> = specs
             .iter()
             .map(|spec| spec["function"]["name"].as_str().unwrap().to_string())
@@ -2948,6 +2960,38 @@ done"#,
         assert!(after[before..].iter().all(Option::is_none), "{after:?}");
     }
 
+    /// A snapshot is taken at every event, the `/mcp` page open or not, so it
+    /// shows a server's lists without copying them: a big server's were
+    /// copied up to four times as it connected, into room the heap then kept
+    /// (`docs/performance/memory.md`). So do the slash commands' prompts.
+    #[test]
+    fn a_snapshot_shares_the_lists_it_shows() {
+        let (manager, _rx) = manager_with(vec![stdio_entry("srv")]);
+        {
+            let mut inner = manager.lock();
+            let server = &mut inner.servers[0];
+            server.status = McpServerStatus::Connected;
+            server.tools = [McpToolInfo {
+                name: "t".into(),
+                description: "T.".into(),
+                input_schema: serde_json::json!({"type": "object"}).into(),
+            }]
+            .into();
+            let (prompts, _) = crate::mcp::parse_prompts_page(
+                &serde_json::json!({"prompts": [{"name": "p", "description": "P."}]}).into(),
+            );
+            server.offers.prompts = prompts.into();
+        }
+        let (one, two) = (&manager.snapshot()[0], &manager.snapshot()[0]);
+        assert!(std::ptr::eq(one.tools.as_ptr(), two.tools.as_ptr()));
+        assert!(std::ptr::eq(one.prompts.as_ptr(), two.prompts.as_ptr()));
+        let commands = &manager.prompt_servers()[0];
+        assert!(std::ptr::eq(
+            one.prompts.as_ptr(),
+            commands.prompts.as_ptr()
+        ));
+    }
+
     /// The fingerprint is what decides whether the backend is rebuilt, so a
     /// reconnect that changed a tool's schema or description — the stdio
     /// server's own dev loop — must change it, not only a new name.
@@ -2958,11 +3002,12 @@ done"#,
             let mut inner = manager.lock();
             let server = &mut inner.servers[0];
             server.status = McpServerStatus::Connected;
-            server.tools = vec![McpToolInfo {
+            server.tools = [McpToolInfo {
                 name: "t".into(),
                 description: "T.".into(),
-                input_schema: schema,
-            }];
+                input_schema: schema.into(),
+            }]
+            .into();
         };
         set_schema(serde_json::json!({"type": "object"}));
         let before = manager.fingerprint();
@@ -3145,7 +3190,7 @@ echo {name} >> '{marks}'"#,
         assert!(outcome.ok, "{}", outcome.output);
         assert_eq!(outcome.output, "routed");
         // The fresh listing replaced the stale one on the snapshot.
-        let schema = &manager.snapshot()[0].tools[0].input_schema;
+        let schema = manager.snapshot()[0].tools[0].input_schema.value();
         assert_eq!(schema["properties"]["region"]["x-mcp-header"], "Region");
         manager.shutdown();
     }
@@ -3211,22 +3256,24 @@ done
             let mut inner = manager.lock();
             let server = &mut inner.servers[0];
             server.status = McpServerStatus::Connected;
-            server.tools = vec![
+            server.tools = [
                 McpToolInfo {
                     name: "bare".into(),
                     description: "Bare.".into(),
-                    input_schema: serde_json::json!({}),
+                    input_schema: serde_json::json!({}).into(),
                 },
                 McpToolInfo {
                     name: "either".into(),
                     description: "Either.".into(),
                     input_schema: serde_json::json!({
                         "anyOf": [{"properties": {"a": {}}}, {"properties": {"b": {}}}]
-                    }),
+                    })
+                    .into(),
                 },
-            ];
+            ]
+            .into();
         }
-        let specs = manager.tool_specs();
+        let specs = offered_specs(&manager);
         let spec = |name: &str| {
             specs
                 .iter()
@@ -3248,8 +3295,53 @@ done
         assert!(description.ends_with("Either."), "{description}");
         assert_eq!(
             manager.snapshot()[0].tools[0].input_schema,
-            serde_json::json!({})
+            serde_json::json!({}).into()
         );
+    }
+
+    /// A schema is read again out of the definition a request carries, two
+    /// levels further in than the server wrote it, and JSON is only read so
+    /// deep. A tool whose schema would no longer be is left out by name:
+    /// sent as the `null` it reads as, it would fail every request.
+    #[test]
+    fn a_schema_too_deep_to_be_read_again_is_set_aside() {
+        use crate::llm::mcp::transport::fixture::{http_fixture, result_for, write_json};
+        let url = http_fixture(|seen, stream| {
+            let result = match seen.rpc_method() {
+                "server/discover" => serde_json::json!({
+                    "supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}},
+                }),
+                _ => {
+                    let mut schema = serde_json::json!({});
+                    let mut tools = Vec::new();
+                    for levels in 1..=130 {
+                        let name = format!("levels{levels}");
+                        tools.push(serde_json::json!({"name": name, "inputSchema": schema}));
+                        schema = serde_json::json!({"items": schema});
+                    }
+                    serde_json::json!({"tools": tools})
+                }
+            };
+            write_json(stream, "200 OK", "", &result_for(seen, result));
+        });
+        let (manager, _rx) = manager_with(vec![http_entry("deep", &url, None)]);
+        manager.start_connections();
+        wait_connected(&manager, "deep");
+        let specs = manager.tool_specs(&|_| true);
+        for spec in &specs {
+            assert!(spec.read::<Value>().is_ok(), "{}", spec.as_str());
+        }
+        // What the whole message had room for, when it was read at once.
+        assert!(specs.len() >= 123, "{}", specs.len());
+        let server = &manager.snapshot()[0];
+        assert_eq!(server.tools.len(), specs.len());
+        assert_eq!(
+            server.excluded[0].name,
+            format!("levels{}", specs.len() + 1)
+        );
+        let reason = &server.excluded[0].reason;
+        assert!(reason.contains("too deep"), "{reason}");
+        manager.shutdown();
     }
 
     /// Two servers whose names normalize alike would hand the model one set
@@ -3286,20 +3378,20 @@ done
                     .map(|name| McpToolInfo {
                         name: name.into(),
                         description: format!("{name} tool"),
-                        input_schema: serde_json::json!({"type": "object"}),
+                        input_schema: serde_json::json!({"type": "object"}).into(),
                     })
                     .collect();
             }
         }
-        let before = manager.tool_specs();
+        let before = offered_specs(&manager);
         {
             let mut inner = manager.lock();
             inner.servers.reverse();
             for server in &mut inner.servers {
-                server.tools.reverse();
+                server.tools = server.tools.iter().rev().cloned().collect();
             }
         }
-        assert_eq!(manager.tool_specs(), before);
+        assert_eq!(offered_specs(&manager), before);
         let names: Vec<_> = before
             .iter()
             .map(|spec| spec["function"]["name"].as_str().unwrap())
@@ -3744,7 +3836,7 @@ done
         assert_eq!(snapshot[0].status, McpServerStatus::Off);
         assert!(snapshot[0].identity.is_none(), "the live facts went too");
         assert!(snapshot[0].tools.is_empty());
-        assert!(manager.tool_specs().is_empty());
+        assert!(offered_specs(&manager).is_empty());
         assert!(manager.fingerprint().is_empty());
         assert!(manager.instructions(&|_| true).is_empty());
         assert!(!manager.has_tools());
@@ -3940,7 +4032,7 @@ done
         manager.start_connections();
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(manager.snapshot()[0].status, McpServerStatus::Disabled);
-        assert!(manager.tool_specs().is_empty());
+        assert!(offered_specs(&manager).is_empty());
     }
 
     /// How the refresh fixtures' token endpoint answers a refresh grant.

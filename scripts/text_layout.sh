@@ -3,47 +3,71 @@
 #
 #   scripts/text_layout.sh profile [--idle SECS] [--no-build] [--names DIR]
 #       Rewrite layout/idle-functions.txt (idle-functions-legacy.txt for
-#       legacy symbols) from what an idle session runs:
-#       build the release and the dist binary, run each idle under
+#       legacy symbols) from what sessions at rest have run:
+#       build the release and the dist binary, run each under
 #       valgrind's callgrind in every scenario below, and list what each
 #       executed, one group a scenario. Build again afterwards and the
 #       linker gathers the new list. --names keeps the raw lists of
 #       executed symbols in DIR.
-#   scripts/text_layout.sh measure [--runs N] [--settle SECS] [--first-run | --plugins |
+#   scripts/text_layout.sh check [--idle SECS] [--windows N] [--SCENARIO]... BINARY...
+#       Whether the lists have gone stale: name what a session of each
+#       binary runs that they don't have, in every scenario or the ones
+#       given. Each keeps the 64 kB of code around it in memory. More than
+#       N (8) of those windows in a scenario fail it: take the profile again.
+#   scripts/text_layout.sh measure [--runs N] [--settle SECS] [--SCENARIO |
 #                                  --config-home DIR [--env KEY=VALUE]...] BINARY...
-#       Each binary's resident memory at rest — launched, nothing typed —
-#       freshly written and read back from disk, beside its idle section.
+#       Each binary's resident memory at rest, freshly written and read
+#       back from disk, beside its idle section, and how much of its code
+#       is resident outside that section.
 #       A configured session unless another scenario is named; --config-home
 #       starts from a copy of DIR instead (--env adds to the environment).
 #   scripts/text_layout.sh section BINARY...
 #       The idle section's size beside the rest of the code.
 #
 # The scenarios, each a config home the binary under test makes for itself by
-# being driven through a short session, so no file here is in a format this
-# script knows:
+# being driven through a short session, so hardly a file here is in a format
+# this script has to know:
 #
-#   a configured session   the state nearly every session is in: a provider
-#                          signed in to and a model chosen, a turn taken, a
-#                          theme, a setting and a permission mode changed, in
-#                          a git checkout with an AGENTS.md
-#   a first run            an empty config home, the offline demo backend
-#   with plugins           the configured session with a plugin on that
-#                          brings a skill, a command, an agent and a hook
+#   --configured   the state nearly every session starts in: a provider
+#                  signed in to and a model that thinks chosen, a turn taken,
+#                  a theme, a setting and a permission mode changed, in a git
+#                  checkout with an AGENTS.md
+#   --first-run    an empty config home, the offline demo backend
+#   --plugins      the configured session with a plugin on that brings a
+#                  skill, a command, an agent and a hook
+#   --daily        the configured session as the first of a day, which sends
+#                  the telemetry ping, checks for an update and finds one
+#   --mcp          the configured session with four MCP servers connected:
+#                  one it starts, and three over HTTPS, signed in to, open to
+#                  anyone and with a key
+#   --turns        the configured session after two turns: the agent has
+#                  thought, read, written, edited and run something and
+#                  answered in markdown, `/` was opened and closed, and the
+#                  next message was answered
+#   --anthropic    the same two turns with a provider that is spoken to in
+#                  Anthropic's format instead of Chat Completions
+#   --responses    the same in OpenAI's Responses
 #
 # Nothing leaves the machine. Every launch is in a private tmux server, in an
-# environment holding nothing but PATH, TERM and what is set below; the
-# provider is a stub on the loopback, which also stands in for the telemetry
-# collector and the release page, so the first launch's daily ping and update
-# check land there and the launches that are measured find both done for the
-# day — as a session that is not the day's first does.
+# environment holding nothing but PATH, TERM and what is set below. A stub on
+# the loopback is the provider, the telemetry collector, the release page and
+# the MCP servers, and speaks HTTPS as they all do. The first launch's daily
+# ping and update check land there, so the launches that are looked at find
+# both done for the day, as a session that is not the day's first does.
 #
-# Needs tmux, python3 and binutils (nm, readelf); `profile` needs valgrind.
+# What a fixture leaves out is what a list then lacks, and no check says so:
+# keep it like what people have.
+#
+# Needs tmux, python3, git, openssl and binutils (nm, readelf); `profile` and
+# `check` need valgrind.
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LIST="$ROOT/layout/idle-functions.txt"
 SECTION=".text.idle"
+PARTS="$ROOT/scripts/text_layout"
+SCENARIOS=(configured first-run plugins daily mcp turns anthropic responses)
 
 die() {
 	printf 'text_layout: %s\n' "$*" >&2
@@ -57,12 +81,20 @@ need() {
 }
 
 WORK=""
+# Where the sessions are started, in WORK.
+PROJECT=""
 SOCK="az-layout-$$"
+# What stands in for the network: its process and its address.
 STUB_PID=""
-STUB_PORT=""
+STUB=""
 # Variables `measure --env` adds to every launch.
 EXTRA_ENV=()
+# The sessions being looked at side by side.
+BESIDE=()
 cleanup() {
+	# Stopped twice, it still finishes.
+	trap '' INT TERM
+	[ ${#BESIDE[@]} = 0 ] || kill "${BESIDE[@]}" 2>/dev/null || true
 	tmux -L "$SOCK" kill-server 2>/dev/null || true
 	# tmux leaves a dead server's socket behind.
 	rm -f "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$SOCK"
@@ -75,89 +107,47 @@ trap cleanup EXIT
 # The fixture: a home, a config home, a project, a stub on the loopback.
 # ---------------------------------------------------------------------------
 
-# One process for everything a session would reach over the network: an
-# OpenAI-compatible provider listing one model and streaming one reply, the
-# telemetry collector (any other POST: 204) and the release page (a HEAD of
-# /releases/latest redirects to the running version's tag: nothing newer).
-start_stub() {
-	local version="$1" i
-	STUB_PORT="$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
-	python3 -I - "$STUB_PORT" "$version" <<'PY' &
-import json
-import sys
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-port, version = int(sys.argv[1]), sys.argv[2]
-# A record the listing's readers learn everything from, so nothing is left
-# for a startup probe to ask: the window, that it sees images, no reasoning.
-MODELS = {
-    "data": [
-        {
-            "id": "layout-model",
-            "context_length": 200000,
-            "architecture": {"input_modalities": ["text", "image"]},
-            "supported_parameters": ["tools"],
-        }
-    ]
+# The stub's certificates: its own, the authority's that signed it and the
+# root's that signed that one, each with a key of another kind, as in the
+# chains real servers send. The sessions trust the root.
+certificates() {
+	local dir="$1"
+	mkdir -p "$dir"
+	openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=layout root" \
+		-keyout "$dir/root.key" -out "$dir/root.pem"
+	certificate "$dir" authority P-384 root "basicConstraints=critical,CA:TRUE"
+	certificate "$dir" server P-256 authority "subjectAltName=DNS:localhost,IP:127.0.0.1"
+	cat "$dir/server.pem" "$dir/authority.pem" >"$dir/chain.pem"
 }
-REPLY = [
-    {"choices": [{"index": 0, "delta": {"content": "Stub reply."}}]},
-    {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
-]
+# certificate DIR NAME CURVE SIGNER EXTENSION
+certificate() {
+	printf '%s\n' "$5" >"$1/$2.ext"
+	openssl req -newkey ec -pkeyopt "ec_paramgen_curve:$3" -nodes -subj "/CN=layout $2" \
+		-keyout "$1/$2.key" -out "$1/$2.csr"
+	openssl x509 -req -in "$1/$2.csr" -CA "$1/$4.pem" -CAkey "$1/$4.key" -CAcreateserial \
+		-days 2 -extfile "$1/$2.ext" -out "$1/$2.pem"
+}
 
-
-class Stub(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-
-    def answer(self, code, body=b"", headers=()):
-        self.send_response(code)
-        for name, value in headers:
-            self.send_header(name, value)
-        self.send_header("content-length", str(len(body)))
-        self.end_headers()
-        if body and self.command != "HEAD":
-            self.wfile.write(body)
-
-    def do_HEAD(self):
-        if self.path.rstrip("/").endswith("/releases/latest"):
-            self.answer(302, headers=[("location", f"/releases/tag/v{version}")])
-        else:
-            self.answer(200)
-
-    def do_GET(self):
-        if self.path.startswith("/v1/models"):
-            body = json.dumps(MODELS).encode()
-            self.answer(200, body, [("content-type", "application/json")])
-        else:
-            self.answer(404)
-
-    def do_POST(self):
-        self.rfile.read(int(self.headers.get("content-length") or 0))
-        if self.path.startswith("/v1/chat"):
-            frames = "".join(f"data: {json.dumps(frame)}\n\n" for frame in REPLY)
-            body = (frames + "data: [DONE]\n\n").encode()
-            self.answer(200, body, [("content-type", "text/event-stream")])
-        else:
-            self.answer(204)
-
-    def log_message(self, *_args):
-        pass
-
-
-ThreadingHTTPServer(("127.0.0.1", port), Stub).serve_forever()
-PY
+# One process for everything a session reaches over the network.
+start_stub() {
+	local i
+	certificates "$WORK/tls" 2>"$WORK/tls.log" || die "no certificates: $(tail -3 "$WORK/tls.log")"
+	printf '0.02\n' >"$WORK/pace"
+	python3 -I "$PARTS/stub.py" "$WORK" "$PROJECT" &
 	STUB_PID=$!
-	for i in $(seq 1 50); do
-		if python3 -I -c "import socket, sys; s = socket.socket(); s.settimeout(0.2); sys.exit(0 if s.connect_ex(('127.0.0.1', $STUB_PORT)) == 0 else 1)" 2>/dev/null; then
+	for i in $(seq 1 100); do
+		if [ -s "$WORK/port" ]; then
+			STUB="https://localhost:$(cat "$WORK/port")"
 			return 0
 		fi
 		sleep 0.1
 	done
-	die "the stub provider did not start"
+	die "the stub did not start"
 }
 
 # A fresh fixture for BINARY: an empty home and config home, a project that
-# is a git checkout with an AGENTS.md, and the stub.
+# is a git checkout with an AGENTS.md, and the stub, whose release page has
+# nothing newer.
 fixture() {
 	local bin="$1" version
 	tmux -L "$SOCK" kill-server 2>/dev/null || true
@@ -165,37 +155,47 @@ fixture() {
 	STUB_PID=""
 	[ -z "$WORK" ] || rm -rf "$WORK"
 	WORK="$(mktemp -d)"
-	mkdir -p "$WORK/home" "$WORK/cfg" "$WORK/bin" "$WORK/proj/.git"
-	printf '# Project\n\nA small project. Keep changes small and run the tests.\n' >"$WORK/proj/AGENTS.md"
+	PROJECT="$WORK/home/src/a-project-with-a-name-of-some-length"
+	mkdir -p "$WORK/cfg" "$WORK/bin" "$PROJECT"
+	printf '# Project\n\nA small project. Keep changes small and run the tests.\n' >"$PROJECT/AGENTS.md"
+	run_plain git init -q -b feat/a-branch-of-some-length
+	run_plain git add .
+	run_plain git -c user.name=layout -c user.email=layout@localhost -c commit.gpgsign=false \
+		commit -q -m "A project"
 	version="$("$bin" --version 2>/dev/null | awk '{ print $NF }')"
-	start_stub "${version:-0.0.0}"
+	printf '%s\n' "${version:-0.0.0}" >"$WORK/release"
+	start_stub
 }
 
-# The sanitized environment, as `env -i` words.
+# The sanitized environment, as `env -i` words. The collector goes by its
+# address: a host's name that is not of letters alone, as the real one's isn't,
+# takes other code to read.
 session_env() {
 	printf '%s\n' \
 		"PATH=$PATH" "TERM=xterm-256color" "LANG=C.UTF-8" "HOME=$WORK/home" \
 		"ALTER_ZERO_CONFIG_DIR=$WORK/cfg" "ALTER_ZERO_SESSIONS_DIR=$WORK/sessions" \
-		"ALTER_ZERO_TELEMETRY_URL=http://127.0.0.1:$STUB_PORT/ping" \
-		"ALTER_ZERO_UPDATE_URL=http://127.0.0.1:$STUB_PORT" \
-		"NO_PROXY=127.0.0.1" "no_proxy=127.0.0.1" \
+		"ALTER_ZERO_TELEMETRY_URL=${STUB/localhost/127.0.0.1}/ping" "ALTER_ZERO_UPDATE_URL=$STUB" \
+		"ALTER_ZERO_CA_FILE=$WORK/tls/root.pem" \
+		"NO_PROXY=localhost,127.0.0.1" "no_proxy=localhost,127.0.0.1" \
 		"${EXTRA_ENV[@]}"
 }
 
-# launch COMMAND... — the command in a new 120x40 pane of the private server,
-# in the project directory and the sanitized environment.
+# launch COMMAND... — the command in a new pane of the private server, of SIZE
+# columns and rows, in the project directory and the sanitized environment.
+SIZE="120 40"
 launch() {
-	local cmd="exec env -i" word
+	local cmd="exec env -i" word pane
+	pane=(-x "${SIZE% *}" -y "${SIZE#* }" -c "$PROJECT")
 	while IFS= read -r word; do
 		[ -z "$word" ] || cmd+=" $(printf '%q' "$word")"
 	done < <(session_env)
 	for word in "$@"; do
 		cmd+=" $(printf '%q' "$word")"
 	done
-	tmux -L "$SOCK" new-session -d -x 120 -y 40 -c "$WORK/proj" "$cmd" 2>/dev/null ||
+	tmux -f /dev/null -L "$SOCK" new-session -d "${pane[@]}" "$cmd" 2>/dev/null ||
 		{
 			sleep 1
-			tmux -L "$SOCK" new-session -d -x 120 -y 40 -c "$WORK/proj" "$cmd"
+			tmux -f /dev/null -L "$SOCK" new-session -d "${pane[@]}" "$cmd"
 		}
 }
 # Run COMMAND... to its end in the same environment, outside tmux.
@@ -204,7 +204,7 @@ run_plain() {
 	while IFS= read -r word; do
 		[ -z "$word" ] || words+=("$word")
 	done < <(session_env)
-	(cd "$WORK/proj" && env -i "${words[@]}" "$@")
+	(cd "$PROJECT" && env -i "${words[@]}" "$@")
 }
 # Take the server down and wait until it is gone: a launch that follows too
 # closely finds the old server still leaving ("server exited unexpectedly").
@@ -275,17 +275,27 @@ scenario_first_run() {
 	quit_session
 }
 
-# A configured session: a provider with a key, a model chosen from its
-# listing, a turn taken, a theme, a setting and a permission mode changed.
+# say_hello N — the shortest turn, a word and one back: the session's Nth.
+say_hello() {
+	type_text "hello"
+	press Enter
+	wait_screen "Stub reply $1" 60
+}
+# What closes a turn, behind its `✻`, or bare in a build from before the mark.
+TURN_OVER="^(✻ )?[A-Z][a-z]+ for ([0-9]+m )?[0-9]+s"
+# scenario_configured BINARY [FORMAT] — a configured session: a provider with
+# a key, spoken to in FORMAT, a model chosen from its listing, a turn taken, a
+# theme, a setting and a permission mode changed.
 scenario_configured() {
-	local bin="$1"
+	local bin="$1" format="${2:-chat}"
 	cat >"$WORK/cfg/providers.toml" <<TOML
 [providers.layout]
 name = "Layout"
 api_key_env = "LAYOUT_API_KEY"
+wire_api = "$format"
 
 [providers.layout.kwargs]
-api_base = "http://127.0.0.1:$STUB_PORT/v1"
+api_base = "$STUB/v1"
 TOML
 	printf 'LAYOUT_API_KEY=layout\n' >"$WORK/cfg/.env"
 	launch "$bin"
@@ -296,15 +306,12 @@ TOML
 	press Enter
 	# The footer names the model once the session runs on it, at the row's
 	# two-column inset, where no picker row starts: behind the row's `◆`, or
-	# bare in a build from before the mark, then the gap before the gauge, the
-	# row's end, or the ` · ` of the one-row footer before that. Any of those
-	# builds can then be measured as a baseline.
-	wait_screen "^  (◆ )?layout-model( {2,}| ·|$)" 30
-	type_text "hello"
-	press Enter
-	wait_screen "Stub reply" 60
-	# The turn is over, behind its `✻`, or bare in a build from before the mark.
-	wait_screen "^(✻ )?[A-Z][a-z]+ for [0-9]+s" 60
+	# bare in a build from before the mark, then how far it thinks and the gap
+	# before the gauge, the row's end, or the ` · ` of the one-row footer
+	# before that. Any of those builds can then be measured as a baseline.
+	wait_screen "^  (◆ )?layout-model( [a-z]+)?( {2,}| ·|$)" 30
+	say_hello 1
+	wait_screen "$TURN_OVER" 60
 	type_text "/theme"
 	press Enter
 	wait_screen "Select theme" 20
@@ -355,37 +362,178 @@ JSON
 	quit_session
 }
 
+# With MCP servers: the configured session, plus one server it starts and
+# three it reaches over HTTPS: one the user has signed in to, whose token has
+# run out since, one open to anyone, and one with a key in its config. Between
+# them they have more tools than a request takes along, so the session keeps
+# the catalog it searches, and one prompt and one resource each.
+scenario_mcp() {
+	local bin="$1"
+	scenario_configured "$bin"
+	run_plain "$bin" mcp add local -e LOG_LEVEL=info -- python3 -I "$PARTS/stub.py" stdio >/dev/null ||
+		die "this binary has no mcp commands (measure it without --mcp)"
+	run_plain "$bin" mcp add remote --url "$STUB/mcp" >/dev/null
+	cat >"$WORK/cfg/mcp-auth.json" <<JSON
+{"servers": {"$STUB/mcp": {"access_token": "old", "refresh_token": "layout",
+  "expires_at": 1, "client_id": "layout", "token_endpoint": "$STUB/token"}}}
+JSON
+	run_plain "$bin" mcp add older --url "$STUB/older" >/dev/null
+	run_plain "$bin" mcp add keyed --url "$STUB/keyed" -H "Authorization: Bearer layout" >/dev/null
+	launch "$bin"
+	wait_screen "Alter Zero" 60
+	servers_connected
+	press Escape
+	quit_session
+}
+servers_connected() {
+	local name
+	type_text "/mcp"
+	press Enter
+	for name in local remote older keyed; do
+		wait_screen "$name · ✔ connected · 30 tools" 60
+	done
+}
+
+# The launch that follows is its day's first: the last ping, the last update
+# check and the last word of an update are dated back. There is an update.
+LONG_AGO=2000-01-01
+another_day() {
+	printf '99.0.0\n' >"$WORK/release"
+	python3 -I - "$LONG_AGO" "$WORK/cfg/telemetry.json" "$WORK/cfg/update.json" <<'PY'
+import json
+import sys
+
+long_ago, *paths = sys.argv[1:]
+for path in paths:
+    with open(path) as file:
+        saved = json.load(file)
+    # By their names, so a file that spells them another way stops the script.
+    days = saved.keys() & {"last_ping_day", "last_check_day", "notice_day"}
+    if not days:
+        sys.exit(f"{path} says nothing of a day")
+    saved.update(dict.fromkeys(days, long_ago))
+    with open(path, "w") as file:
+        json.dump(saved, file)
+PY
+}
+
+# takes_turns SCENARIO — whether that is a session in use.
+takes_turns() {
+	case "$1" in
+	turns | anthropic | responses) ;;
+	*) return 1 ;;
+	esac
+}
+# Two turns, once the session is up: a request the stub's model works on
+# (`rounds`) and answers, then `/` opened and closed, as the next message
+# starts for many, and that message, which carries the first turn along.
+take_turns() {
+	rm -f "$PROJECT/hello.py"
+	type_text "some work"
+	wait_screen "❯ some work" 120
+	press Enter
+	wait_screen "Stub work done" 600
+	wait_screen "$TURN_OVER" 300
+	type_text "/"
+	wait_screen "/(clear|compact|archive|cd) " 120
+	press Escape
+	press BSpace
+	say_hello 1
+}
+
 # scenario NAME BINARY — a fresh fixture left as that scenario's sessions find it.
 scenario() {
 	local name="$1" bin="$2"
 	fixture "$bin"
 	case "$name" in
-	configured) scenario_configured "$bin" ;;
+	configured | daily | turns) scenario_configured "$bin" ;;
+	anthropic | responses) scenario_configured "$bin" "$name" ;;
 	first-run) scenario_first_run "$bin" ;;
 	plugins) scenario_plugins "$bin" ;;
+	mcp) scenario_mcp "$bin" ;;
 	*) die "no scenario named $name" ;;
 	esac
 }
 
+# session NAME COMMAND... — launch the command as that scenario's sessions
+# are, and take it to where it comes to rest.
+session() {
+	local name="$1"
+	shift
+	case "$name" in
+	# In another terminal than the others: one that says which it is, where
+	# theirs is asked, and too small for the names in the footer.
+	first-run)
+		local SIZE="80 24"
+		set -- env TERM_PROGRAM=vscode "$@"
+		;;
+	daily) another_day ;;
+	esac
+	# The mode a session is in until it is told otherwise, where a model
+	# reviews a command: the fixture was left in another.
+	! takes_turns "$name" || set -- env ALTER_ZERO_PERMISSION_MODE=auto "$@"
+	launch "$@"
+	wait_screen "Alter Zero" 300
+	! takes_turns "$name" || take_turns
+}
+
+# proven NAME — that the session was in the state its scenario is of: a list
+# taken from one that was not would look like any other. Asked once it has been
+# looked at, since the asking runs code of its own.
+proven() {
+	case "$1" in
+	daily)
+		# A day is noted for a ping that arrived, and for the card that says
+		# there is an update.
+		! grep -qs "$LONG_AGO" "$WORK/cfg/telemetry.json" "$WORK/cfg/update.json" ||
+			die "the session made no ping or found no update"
+		;;
+	mcp) servers_connected ;;
+	esac
+}
+
+# is_scenario NAME
+is_scenario() {
+	local name
+	for name in "${SCENARIOS[@]}"; do
+		[ "$name" != "$1" ] || return 0
+	done
+	return 1
+}
+
 # ---------------------------------------------------------------------------
-# profile
+# What a session has run, and the lists
 # ---------------------------------------------------------------------------
 
-# executed BINARY IDLE_SECS OUT — every function an idle session of BINARY
-# executes in the fixture as it stands, by its raw symbol name, one a line.
+# executed BINARY SCENARIO IDLE_SECS OUT — every function a session of BINARY
+# at rest in SCENARIO has executed, by its raw symbol name, one a line. The
+# fixture is the scenario's.
 executed() {
-	local bin="$1" idle="$2" out="$3" pid
-	launch valgrind --tool=callgrind --demangle=no --dump-instr=no --collect-jumps=no \
+	local bin="$1" name="$2" idle="$3" out="$4" pid
+	# Callgrind makes a session some fifty times slower. The model has to slow
+	# down with it, or all it says is there at once and nothing is drawn while
+	# it is being said.
+	printf '0.25\n' >"$WORK/pace"
+	session "$name" valgrind --tool=callgrind --demangle=no --dump-instr=no --collect-jumps=no \
 		"--callgrind-out-file=$WORK/callgrind.out" "$bin"
-	wait_screen "Alter Zero" 300
 	sleep "$idle"
-	pid="$(pgrep -f "callgrind.*$bin" | head -1 || true)"
-	[ -n "$pid" ] || die "the profiled session is gone"
-	callgrind_control -d "$pid" >/dev/null 2>&1 || true
-	sleep 2
+	# After a pause the next message has to open its connection again.
+	! takes_turns "$name" || {
+		say_hello 2
+		sleep 10
+	}
+	# The pane became valgrind, which is where the session runs. A search by
+	# command line finds the tmux server first: it was told the same words.
+	pid="$(tmux -L "$SOCK" list-panes -a -F '#{pane_pid}' | head -1)"
+	# Asked in the session's environment: valgrind listens on a pipe with the
+	# user in its name, which is who that environment says, and it says nobody.
+	run_plain callgrind_control -d "$pid" >/dev/null 2>&1 || true
+	# That dump is numbered, and closes with its totals. What the session runs
+	# from here on goes to another, which nobody reads.
+	grep -qs '^totals:' "$WORK/callgrind.out.1" || die "callgrind dumped nothing for $bin"
+	proven "$name"
 	stop
-	sleep 1
-	cat "$WORK"/callgrind.out* 2>/dev/null | python3 -I -c '
+	python3 -I -c '
 import re, sys
 names, ids = set(), {}
 for line in sys.stdin:
@@ -397,13 +545,47 @@ for line in sys.stdin:
         names.add(ids.get(number, ""))
 names.discard("")
 print("\n".join(sorted(names)))
-' >"$out"
-	rm -f "$WORK"/callgrind.out*
-	[ -s "$out" ] || die "callgrind recorded nothing for $bin"
+' <"$WORK/callgrind.out.1" >"$out"
+}
+# look BINARY SCENARIO IDLE_SECS OUT — `executed`, from a fresh fixture.
+look() {
+	scenario "$2" "$1"
+	executed "$@"
 }
 
+# beside TAG COMMAND... — the command in the background, with a fixture and a
+# tmux server of its own. `together` waits for them all.
+beside() {
+	local tag="$1"
+	shift
+	(
+		WORK="" STUB_PID="" SOCK="$SOCK-$tag" BESIDE=()
+		trap cleanup EXIT
+		"$@"
+	) &
+	BESIDE+=("$!")
+}
+together() {
+	local pid failed=0
+	for pid in "${BESIDE[@]}"; do
+		wait "$pid" || failed=1
+	done
+	BESIDE=()
+	[ "$failed" = 0 ] || die "a session did not come to rest where its scenario does"
+}
+
+# lists write RUN... | lists check WINDOWS RUN... — see lists.py. A RUN is
+# SCENARIO:NAMES:BINARY.
+lists() {
+	python3 -I "$PARTS/lists.py" "$LIST" "$SECTION" "$@"
+}
+
+# ---------------------------------------------------------------------------
+# profile
+# ---------------------------------------------------------------------------
+
 cmd_profile() {
-	local idle=150 build=1 keep=""
+	local idle=150 build=1 names=""
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--idle)
@@ -415,22 +597,19 @@ cmd_profile() {
 			shift
 			;;
 		--names)
-			keep="${2:?--names takes a directory}"
+			names="${2:?--names takes a directory}"
+			mkdir -p "$names"
+			names="$(cd "$names" && pwd)"
 			shift 2
 			;;
 		*) die "profile: unknown argument '$1'" ;;
 		esac
 	done
-	need tmux python3 nm valgrind callgrind_control
+	need tmux python3 git openssl nm valgrind callgrind_control
+	WORK="$(mktemp -d)"
+	names="${names:-$WORK}"
 	local target="${CARGO_TARGET_DIR:-$ROOT/target}"
-	local names
-	if [ -n "$keep" ]; then
-		mkdir -p "$keep"
-		names="$(cd "$keep" && pwd)"
-	else
-		names="$(mktemp -d)"
-	fi
-	local profile bin name secs runs=()
+	local profile bin name secs looks look out runs=()
 	for profile in release dist; do
 		bin="$target/$profile/alter-zero"
 		if [ "$build" = 1 ]; then
@@ -439,129 +618,73 @@ cmd_profile() {
 		fi
 		[ -x "$bin" ] || die "$bin is not built (drop --no-build)"
 		bin="$(readlink -f "$bin")"
-		# The configured session is watched the longest: long enough for the
-		# banner mascot's nap, which every scenario would run the same.
-		for name in configured first-run plugins; do
-			secs=30
-			[ "$name" != configured ] || secs="$idle"
-			printf 'profiling the %s binary, %s, idle for %ss\n' "$profile" "$name" "$secs" >&2
-			scenario "$name" "$bin"
-			executed "$bin" "$secs" "$names/$profile-$name.txt"
-			runs+=("$name:$names/$profile-$name.txt:$bin")
+		printf 'profiling the %s binary, idle for %ss\n' "$profile" "$idle" >&2
+		for name in "${SCENARIOS[@]}"; do
+			# Where threads work beside each other, some of what a session
+			# runs hangs on which gets there first: that is looked at again.
+			looks=1
+			case "$name" in mcp | turns) looks=3 ;; esac
+			for look in $(seq "$looks"); do
+				# The first look is the long one: past the banner mascot's
+				# nap. In the others the next message comes just past the
+				# half a minute a connection is kept unused, and is what
+				# finds it expired: in the first it has been closed by then.
+				secs=30
+				[ "$look" != 1 ] || secs="$idle"
+				out="$names/$profile-$name-$look.txt"
+				beside "$profile-$name-$look" look "$bin" "$name" "$secs" "$out"
+				runs+=("$name:$out:$bin")
+			done
 		done
+		# One build at a time: under valgrind a session takes a core.
+		together
 	done
-	python3 -I - "$LIST" "${runs[@]}" <<'PY'
-import re
-import subprocess
-import sys
-
-HEADER = """\
-# The functions an idle session runs (docs/performance/text-layout.md): build.rs has
-# the linker put them side by side, so the code a session keeps in memory is
-# what it runs and not whatever the default order left beside it.
-#
-# A [group] is one run of code, in this order: what a configured session
-# runs, then what only a first run adds, then what a session with plugins
-# adds. One symbol pattern a line, sorted within its group. A v0 name keeps
-# its type arguments; a legacy name keeps its path. `*` covers build details.
-#
-# Written by scripts/text_layout.sh profile from idle sessions of the
-# release and the dist build — take it again there, never edit it by hand.
-"""
-
-# The groups, in the order the linker lays them out, each named after the
-# scenario whose sessions run it.
-GROUPS = [
-    ("configured", "a configured session"),
-    ("first-run", "a first run"),
-    ("plugins", "with plugins"),
-]
-
-# A legacy-mangled Rust symbol: `_ZN{path}17h{16 hex}E`, and after it
-# whatever a local symbol gained on the way (`.llvm.123`, `.6455`).
-LEGACY = re.compile(r"^(_ZN.*17h)[0-9a-f]{16}E(?:\.[A-Za-z0-9_.]+)?$")
-# What build.rs takes a pattern to be made of.
-PATTERN = re.compile(r"^[A-Za-z0-9_$.*]+$")
-
-
-def pattern(name):
-    """The name with what moves between builds left to a `*`."""
-    legacy = LEGACY.match(name)
-    if legacy:
-        return legacy.group(1) + "*"
-    if name.startswith("_R"):
-        # Keep the type arguments. Crate hashes can change length, moving
-        # v0's base-62 backreferences to earlier parts of the same name.
-        # A local LLVM suffix (.llvm.123, .6455) can change or disappear.
-        stem = re.sub(r"Cs[0-9A-Za-z]+_", "Cs*_", name.split(".", 1)[0])
-        return re.sub(r"B[0-9A-Za-z]{1,2}_", "B*_", stem) + "*"
-    return name
-
-
-BODIES = {}
-
-
-def functions(binary):
-    """Group the binary's own names by (address, size), counting shared code once."""
-    if binary not in BODIES:
-        out = subprocess.run(
-            ["nm", "--defined-only", "-S", binary], capture_output=True, text=True, check=True
-        ).stdout
-        bodies = {}
-        for row in (line.split() for line in out.splitlines()):
-            if len(row) == 4 and row[2] in "tTwW":
-                bodies.setdefault((row[0], int(row[1], 16)), set()).add(row[3])
-        BODIES[binary] = bodies
-    return BODIES[binary]
-
-
-ran_by = {key: set() for key, _ in GROUPS}
-for run in sys.argv[2:]:
-    scenario, names, binary = run.split(":", 2)
-    defined = functions(binary)
-    ran = {line.strip() for line in open(names) if line.strip()}
-    # LLVM can fold identical functions together. Callgrind sees one name,
-    # but the input section may be named after any alias of the same body.
-    own = [body for body, aliases in defined.items() if not aliases.isdisjoint(ran)]
-    usable = {pattern(name) for body in own for name in defined[body]}
-    usable = {p for p in usable if PATTERN.fullmatch(p)}
-    # Estimate from normalized names: legacy patterns include a generic
-    # function's whole family, v0 normally only copies of the same instance.
-    taken = sum(size for (_, size), aliases in defined.items()
-                if any(pattern(name) in usable for name in aliases))
-    print(
-        f"{binary}, {scenario}: ran {len(ran)} functions, {len(own)} its own"
-        f" ({sum(size for _, size in own) // 1024} kB);"
-        f" {len(usable)} patterns, which take {taken // 1024} kB of it",
-        file=sys.stderr,
-    )
-    ran_by[scenario] |= usable
-
-listed, groups = set(), []
-for key, title in GROUPS:
-    fresh = sorted(ran_by[key] - listed)
-    listed |= set(fresh)
-    groups.append((title, fresh))
-if len(groups[0][1]) < 500:
-    sys.exit(f"only {len(groups[0][1])} functions found: the profile did not work")
-# Inspect the actual binaries, not this shell's flags (--no-build). Even
-# legacy builds have v0 allocator shims; look at this crate's own names.
-formats = {any(n.startswith("_R") and "10alter_zero" in n
-               for aliases in bodies.values() for n in aliases)
-           for bodies in BODIES.values()}
-if len(formats) != 1:
-    sys.exit("release and dist use different mangling; rebuild both before profiling")
-path = sys.argv[1] if formats.pop() else sys.argv[1].removesuffix(".txt") + "-legacy.txt"
-print(f"writing {path}", file=sys.stderr)
-with open(path, "w") as out:
-    out.write(HEADER)
-    for title, patterns in groups:
-        out.write(f"[{title}]\n" + "".join(f"{p}\n" for p in patterns))
-for title, patterns in groups:
-    print(f"[{title}]: {len(patterns)} functions", file=sys.stderr)
-PY
-	[ -n "$keep" ] || rm -rf "$names"
+	lists write "${runs[@]}"
 	printf 'build again (cargo build --release) and the binary is linked with the new list\n' >&2
+}
+
+# ---------------------------------------------------------------------------
+# check
+# ---------------------------------------------------------------------------
+
+cmd_check() {
+	local idle=30 windows=8 names=() bins=() bin name out runs=()
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		--idle)
+			idle="${2:?--idle takes seconds}"
+			shift 2
+			;;
+		--windows)
+			windows="${2:?--windows takes a count}"
+			shift 2
+			;;
+		-*)
+			is_scenario "${1#--}" || die "check: unknown argument '$1'"
+			names+=("${1#--}")
+			shift
+			;;
+		*)
+			bins+=("$1")
+			shift
+			;;
+		esac
+	done
+	need tmux python3 git openssl nm valgrind callgrind_control
+	[ ${#bins[@]} -gt 0 ] || die "check: name a binary"
+	[ ${#names[@]} -gt 0 ] || names=("${SCENARIOS[@]}")
+	WORK="$(mktemp -d)"
+	for bin in "${bins[@]}"; do
+		[ -x "$bin" ] || die "$bin: not an executable"
+		bin="$(readlink -f "$bin")"
+		for name in "${names[@]}"; do
+			out="$WORK/${#runs[@]}.txt"
+			beside "$name" look "$bin" "$name" "$idle" "$out"
+			runs+=("$name:$out:$bin")
+		done
+		together
+	done
+	lists check "$windows" "${runs[@]}"
 }
 
 # ---------------------------------------------------------------------------
@@ -611,32 +734,69 @@ text_rss() {
 		END { print total + 0 }' "/proc/$1/smaps"
 }
 
-# idle_once BINARY SETTLE — "VmRSS RssAnon RssFile TEXT" of one launch, kB.
-idle_once() {
-	local bin="$1" settle="$2" pid
-	launch "$bin"
-	wait_screen "Alter Zero" 60
-	sleep "$settle"
-	pid="$(app_pid "$bin")" || die "the session is gone"
-	printf '%s %s %s %s\n' "$(status_field "$pid" VmRSS)" "$(status_field "$pid" RssAnon)" \
-		"$(status_field "$pid" RssFile)" "$(text_rss "$pid" "$bin")"
-	stop
+# The part of that which is not in the idle section, in kB, or `?` where the
+# kernel won't say which pages are there: what it costs that something ran
+# which the list doesn't have.
+stray_rss() {
+	python3 -I - "$1" "$2" "$SECTION" <<'PY' 2>/dev/null || printf '?\n'
+import struct
+import subprocess
+import sys
+
+pid, binary, section = sys.argv[1:]
+PAGE = 4096
+table = subprocess.run(["readelf", "-SW", binary], capture_output=True, text=True, check=True)
+first = last = 0
+for line in table.stdout.splitlines():
+    cells = line.replace("[", " ").replace("]", " ").split()
+    if len(cells) > 5 and cells[1] == section:
+        first = int(cells[4], 16)
+        last = first + int(cells[5], 16)
+stray = 0
+with open(f"/proc/{pid}/pagemap", "rb") as pages:
+    for line in open(f"/proc/{pid}/maps"):
+        span, access, offset, _, _, *path = line.split(None, 5)
+        if "x" not in access or path != [binary + "\n"]:
+            continue
+        start, end = (int(at, 16) for at in span.split("-"))
+        pages.seek(start // PAGE * 8)
+        entries = struct.iter_unpack("<Q", pages.read((end - start) // PAGE * 8))
+        for index, (entry,) in enumerate(entries):
+            at = int(offset, 16) + index * PAGE
+            stray += entry >> 63 and not first <= at < last
+print(stray * PAGE // 1024)
+PY
 }
 
-# measure_state LABEL BINARY RUNS SETTLE — the median launch.
+# idle_once BINARY SCENARIO SETTLE — "VmRSS RssAnon RssFile TEXT STRAY" of one launch, kB.
+idle_once() {
+	local bin="$1" name="$2" settle="$3" pid row
+	session "$name" "$bin"
+	sleep "$settle"
+	pid="$(app_pid "$bin")" || die "the session is gone"
+	row="$(status_field "$pid" VmRSS) $(status_field "$pid" RssAnon) $(status_field "$pid" RssFile)"
+	row+=" $(text_rss "$pid" "$bin") $(stray_rss "$pid" "$bin")"
+	proven "$name"
+	stop
+	printf '%s\n' "$row"
+}
+
+# measure_state LABEL BINARY SCENARIO RUNS SETTLE — the median launch.
 measure_state() {
-	local label="$1" bin="$2" runs="$3" settle="$4"
-	local rss=() anon=() file=() text=() r a f t i
+	local label="$1" bin="$2" name="$3" runs="$4" settle="$5"
+	local rss=() anon=() file=() text=() stray=() r a f t s i
 	for i in $(seq 1 "$runs"); do
-		read -r r a f t < <(idle_once "$bin" "$settle")
+		read -r r a f t s < <(idle_once "$bin" "$name" "$settle")
 		rss+=("$r")
 		anon+=("$a")
 		file+=("$f")
 		text+=("$t")
+		stray+=("$s")
 	done
 	r="$(median "${rss[@]}")"
-	printf '  %-14s %6d kB (%5.2f MB)   anonymous %5d kB   file-backed %6d kB   its code %5d kB\n' \
-		"$label" "$r" "$(echo "$r / 1024" | bc -l)" "$(median "${anon[@]}")" "$(median "${file[@]}")" "$(median "${text[@]}")"
+	printf '  %-14s %6d kB (%5.2f MB)   anonymous %5d kB   file-backed %6d kB   its code %5d kB, %s kB of it outside %s\n' \
+		"$label" "$r" "$(echo "$r / 1024" | bc -l)" "$(median "${anon[@]}")" "$(median "${file[@]}")" \
+		"$(median "${text[@]}")" "$(median "${stray[@]}")" "$SECTION"
 }
 
 cmd_measure() {
@@ -652,14 +812,6 @@ cmd_measure() {
 			settle="${2:?--settle takes seconds}"
 			shift 2
 			;;
-		--first-run)
-			name=first-run
-			shift
-			;;
-		--plugins)
-			name=plugins
-			shift
-			;;
 		--config-home)
 			config="${2:?--config-home takes a directory}"
 			[ -d "$config" ] || die "$config: no such directory"
@@ -669,14 +821,18 @@ cmd_measure() {
 			EXTRA_ENV+=("${2:?--env takes KEY=VALUE}")
 			shift 2
 			;;
-		-*) die "measure: unknown argument '$1'" ;;
+		-*)
+			is_scenario "${1#--}" || die "measure: unknown argument '$1'"
+			name="${1#--}"
+			shift
+			;;
 		*)
 			bins+=("$1")
 			shift
 			;;
 		esac
 	done
-	need tmux python3 readelf bc
+	need tmux python3 git openssl readelf bc
 	[ ${#bins[@]} -gt 0 ] || die "measure: name a binary"
 	local given bin copy idle text label
 	for given in "${bins[@]}"; do
@@ -704,11 +860,11 @@ cmd_measure() {
 		# read from disk sits in larger blocks than one just written. Both
 		# are states a user's binary is in — just installed, or after a
 		# reboot — so both are measured.
-		measure_state "just written" "$bin" "$runs" "$settle"
+		measure_state "just written" "$bin" "$name" "$runs" "$settle"
 		sync "$bin"
 		dd if="$bin" iflag=nocache count=0 status=none
 		cat "$bin" >/dev/null
-		measure_state "read from disk" "$bin" "$runs" "$settle"
+		measure_state "read from disk" "$bin" "$name" "$runs" "$settle"
 	done
 }
 
@@ -716,6 +872,10 @@ case "${1:-}" in
 profile)
 	shift
 	cmd_profile "$@"
+	;;
+check)
+	shift
+	cmd_check "$@"
 	;;
 measure)
 	shift

@@ -29,18 +29,19 @@ fn tall_mcp_app() -> App {
         identity: None,
         excluded: Vec::new(),
         kept_client: None,
-        prompts: Vec::new(),
+        prompts: [].into(),
         prompts_error: None,
         resources: [].into(),
         templates: [].into(),
         resources_error: None,
         skills: [].into(),
         skills_error: None,
-        tools: vec![McpToolInfo {
+        tools: [McpToolInfo {
             name: "ask_question".to_string(),
             description: "describe ".repeat(300),
-            input_schema: serde_json::json!({"type": "object"}),
-        }],
+            input_schema: serde_json::json!({"type": "object"}).into(),
+        }]
+        .into(),
     }]);
     app.mcp_menu.as_mut().unwrap().page = McpPage::Detail(McpOffer::Tools, 0);
     app
@@ -68,14 +69,14 @@ fn tall_mcp_server_app(first_arg: &str) -> App {
         identity: None,
         excluded: Vec::new(),
         kept_client: None,
-        prompts: Vec::new(),
+        prompts: [].into(),
         prompts_error: None,
         resources: [].into(),
         templates: [].into(),
         resources_error: None,
         skills: [].into(),
         skills_error: None,
-        tools: Vec::new(),
+        tools: [].into(),
     }]);
     app.mcp_menu.as_mut().unwrap().page = McpPage::Server;
     app

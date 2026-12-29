@@ -60,6 +60,12 @@ release heading when a version is cut.
 
 ### Changed
 
+- **Tips change more often.** The `⎿  Tip: …` row under the status line still
+  shows up three seconds into a turn, and now moves on to the next tip every 15
+  seconds. It took three minutes, so most turns only ever showed one.
+  Turn tips off with **Show tips** in `/settings`.
+  [Follow its progress](docs/guides/everyday-use.md#follow-its-progress)
+
 - **`/mcp` says what a server has on one row**, as in
   `Capabilities: 327 tools · 1 resource · 13 prompts · 1 skill`. Tools and
   prompts each had a row for their number. The resources and the skills have
@@ -78,12 +84,6 @@ release heading when a version is cut.
   theme's colours and what rests is dim. Type `slow`, `steady` or `fast` in
   the picker to list one group.
   [Change how it looks](docs/guides/configuration.md#change-how-it-looks)
-
-- **Tips show right away.** The `⎿  Tip: …` row under the status line is
-  there as soon as a turn starts. It used to wait three seconds, so quick
-  turns never showed one and on longer ones it moved the composer down a line.
-  Turn tips off with **Show tips** in `/settings`.
-  [Follow its progress](docs/guides/everyday-use.md#follow-its-progress)
 
 - **A mark where each turn ends.** The line that sums up a finished turn now
   opens on a small star, as in `✻ Hatched for 12s · 11:14 PM · 8.2k tokens`.
@@ -247,6 +247,24 @@ release heading when a version is cut.
   2025-11-25 protocol can have tools that only run as an experimental kind of
   job, since withdrawn. The agent was offered them, and every call failed. The
   server's page in `/mcp` now names them, with the reason.
+
+- **A session takes less memory.** On Linux the code a turn runs was scattered
+  over the whole program, so your first message brought most of the program into
+  memory, and it stayed there. That code is now kept together, and so is more of
+  what a session runs before it. After two turns a session takes about 17 MB,
+  where 0.25.0 took 23.5 MB. At rest it takes 7.5 MB, where it took 8.7 MB, and
+  the first one you open in a day 9.6 MB, where it took 14.1 MB.
+
+- **MCP servers take less memory.** Everything a server lists was kept several
+  times over, at many times its size, and 0.25.0 could end up keeping it once
+  more. On Linux the code that talks to a server was also scattered over the
+  whole program, and is now kept together. A session at rest takes 10.2 MB with
+  one small server connected, where 0.25.0 took 13.6 MB, and 11.5 MB with one of
+  300 tools, where it took 21.0 MB.
+
+- **One broken tool doesn't cost you an MCP server's others.** A server that
+  cut a description in the middle of an emoji didn't connect at all, since its
+  whole list couldn't be read. Now only that tool is left out.
 
 - **A very long line of output is no longer cut without a word.** Of a one-line
   JSON file or a minified bundle the agent read the middle, or nothing at all

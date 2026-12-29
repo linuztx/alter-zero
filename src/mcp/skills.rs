@@ -14,9 +14,10 @@ use serde_json::{Map, Value, json};
 use url::Url;
 
 use super::prompts::{attribute, one_line, plain};
-use super::protocol::{byte_size, next_cursor};
+use super::protocol::{byte_size, page_entries};
 use super::yaml;
 use crate::frontmatter;
+use crate::json_text::JsonText;
 use crate::llm::imagegen::scan::base64_bytes;
 
 /// The most files a skill may have, and the most bytes in all of them: what
@@ -491,15 +492,8 @@ pub fn skill_params(uri: &str) -> Value {
 /// rule is kept with what is wrong ([`McpSkillInfo::problem`]), since a
 /// skill missing without a word looks like a server without it.
 #[must_use]
-pub fn parse_skills_page(result: &Value) -> (Vec<McpSkillInfo>, Option<String>) {
-    let skills = result
-        .get("skills")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(parse_entry)
-        .collect();
-    (skills, next_cursor(result))
+pub fn parse_skills_page(page: &JsonText) -> (Vec<McpSkillInfo>, Option<String>) {
+    page_entries(page, "skills", parse_entry)
 }
 
 /// Parse a `skills/get` result.
@@ -821,7 +815,7 @@ mod tests {
     #[test]
     fn a_skills_page_parses_and_chains() {
         let (skills, cursor) = parse_skills_page(
-            &json!({"skills": [entry(), {"frontmatter": {}}], "nextCursor": "2"}),
+            &json!({"skills": [entry(), {"frontmatter": {}}], "nextCursor": "2"}).into(),
         );
         assert_eq!(cursor.as_deref(), Some("2"));
         assert_eq!(skills.len(), 1, "an entry with no URI names nothing");
@@ -837,7 +831,7 @@ mod tests {
         };
         assert_eq!(files.len(), 2);
         assert_eq!(files[1].size, 5);
-        assert!(parse_skills_page(&json!({})).0.is_empty());
+        assert!(parse_skills_page(&json!({}).into()).0.is_empty());
     }
 
     #[test]

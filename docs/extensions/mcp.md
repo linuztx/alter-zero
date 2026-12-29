@@ -320,8 +320,12 @@ in **`src/llm/mcp/`**.
   `LEGACY_PROTOCOL_VERSION` `2025-11-25` by default) and result parse
   (`ServerIdentity`: the settled `protocol_version`, name, version,
   capabilities, instructions); plus the era-neutral `tools/list` page parse
-  (`McpToolInfo { name, description, input_schema }`, cursor-chained), the
-  **model's copy of a schema** — every request carries it as the
+  (`McpToolInfo { name, description, input_schema }`, cursor-chained). A page
+  of any list is **read an entry at a time** (`page_entries`), never built
+  whole, so one entry that can't be read costs only itself, and a tool's
+  schema is kept as its text (`JsonText`), being kept for as long as the
+  server is connected (`docs/performance/memory.md` *An MCP server's tools*).
+  Then the **model's copy of a schema** — every request carries it as the
   function's `parameters`, so one a provider refuses fails every turn:
   `model_input_schema` always roots it at `{"type": "object", "properties":
   {…}}` (both API families insist on the pair), drops `$schema` and a
@@ -331,10 +335,12 @@ in **`src/llm/mcp/`**.
   every alternative does, `FOLDED_SCHEMA_NOTE` at the front of the
   description for alternatives — while `input_schema_problem` names what
   no repair fixes (a root type other than `object`, a parameter name
-  outside `^[a-zA-Z0-9_.-]{1,64}$`), and the connect sets such a tool aside
-  as an `ExcludedTool` the `/mcp` server page lists under *Not offered to
-  the model*, with a legacy server's tools that only run as the experimental
-  tasks of 2025-11-25 (`task_only_tools`, `docs/extensions/mcp-tasks.md`); the
+  outside `^[a-zA-Z0-9_.-]{1,64}$`, a schema nested so deep that it couldn't
+  be read again from the definition a request carries), and the connect sets
+  such a tool aside as an `ExcludedTool` the `/mcp` server page lists under
+  *Not offered to the model*, with a legacy server's tools that only run as
+  the experimental tasks of 2025-11-25 (`task_only_tools`,
+  `docs/extensions/mcp-tasks.md`); the
   `tools/call` params builder, and the result mapping: `CallToolResult` →
   the cell/model text — text items are their text, in order (a lone one
   verbatim), and binary content is **described, never dumped**: the first
@@ -351,7 +357,11 @@ in **`src/llm/mcp/`**.
   and an error with `id: null` (`Incoming::OrphanError` — taken for the
   answer to the request that waits, when only one does; dropped, it left that
   request waiting out its deadline), with a server's own request kept as
-  `Incoming::Request` for the transport to answer. **2026-07-28's result
+  `Incoming::Request` for the transport to answer. An answer's result is
+  handed on **as the text it came as**: the thread that reads the server
+  passes over it, and whoever asked reads it. One that can't be read (half a
+  surrogate pair, a nesting past 127 levels) fails its request at once, where it was
+  taken for noise and the request waited out its deadline. **2026-07-28's result
   rules**: a result says what it is in its `resultType`.
   `result_type_problem` passes an absent one (an earlier server) and
   `complete`, and calls anything unknown invalid. `input_required` reads the
@@ -400,8 +410,8 @@ in **`src/llm/mcp/`**.
   without end.
 - `mcp::status` — what the UI consumes: `McpServerSnapshot { name, scope,
   config_path, config, status, auth, identity, … }` with the tools, prompts,
-  resources and skills it offers, each list's own error where one couldn't be
-  read, and
+  resources and skills it offers (shared with the manager, since one is taken
+  at every event), each list's own error where one couldn't be read, and
   `McpServerStatus` (`Connected`/`Pending`/`NeedsAuth`/`Failed(reason)`/
   `Disabled`/`AwaitingReview`/`Off`), the status glyph/label mapping — `glyph()` and `label()` kept
   **separate** on both `McpServerStatus` and `McpAuthState` so a renderer can
@@ -1288,10 +1298,11 @@ pipe can't be waited on any other way without a second event loop.
 - `manager` — the session-owned registry (`McpManager`, the
   `Arc<Mutex<…>>` sibling of `BackgroundRegistry`): holds each server's
   config + live state, connects them **concurrently on worker threads at
-  startup** (never blocking the first frame), exposes `tool_specs()` (the
-  Chat Completions defs for every connected, enabled server's tools — the
-  `parameters` being `mcp::model_input_schema`'s repaired copy of the
-  server's `inputSchema`, below), executes
+  startup** (never blocking the first frame), exposes `tool_specs` (the
+  Chat Completions defs, as text, for those of every connected, enabled
+  server's tools that the caller's allowlist admits — the `parameters` being
+  `mcp::model_input_schema`'s repaired copy of the server's `inputSchema`,
+  below), executes
   `call_tool` (wire name → server + tool via the connect-time map), and
   reports every state change on the loop's **MCP event channel** (a
   `tokio` unbounded sender — the file-search/clipboard worker pattern), so
@@ -1338,7 +1349,7 @@ pipe can't be waited on any other way without a second event loop.
 The backend follows the skills pattern:
 
 - `LlmBackend::with_mcp(manager)` (gated on `tools_enabled`) attaches the
-  manager, and the tool set ends with `manager.tool_specs()`. Past the
+  manager, and the tool set ends with what `manager.tool_specs` makes. Past the
   window's budget those schemas stay out of the request, and `toolsearch`
   loads the ones a turn needs (`docs/tools/tool-search.md`). The set is
   assembled the first time the backend's tools are read, not as the

@@ -90,6 +90,7 @@ For a whole area:
 | `src/agents.rs`, `src/subagents.rs`, `src/llm/subagent.rs`, `src/llm/agent_tools.rs` | [agents/](agents/) |
 | `src/hooks/`, `src/llm/hooks.rs` | [extensions/hooks](extensions/hooks.md), [extensions/hooks-menu](extensions/hooks-menu.md) |
 | `src/mcp/`, `src/llm/mcp/` | [extensions/mcp](extensions/mcp.md), [extensions/mcp-prompts](extensions/mcp-prompts.md), [extensions/mcp-resources](extensions/mcp-resources.md), [extensions/mcp-skills](extensions/mcp-skills.md), [extensions/mcp-tasks](extensions/mcp-tasks.md), [extensions/mcp-elicitation](extensions/mcp-elicitation.md), [cli/mcp-cli](cli/mcp-cli.md) |
+| `src/json_text.rs`, what an MCP server lists as it is kept | [performance/memory](performance/memory.md) |
 | `src/skills.rs`, `src/llm/skill.rs`, `src/llm/skill/`, `src/frontmatter.rs` | [extensions/skills](extensions/skills.md), [extensions/mcp-skills](extensions/mcp-skills.md) (`run`), [input/slash-skills](input/slash-skills.md) |
 | `src/plugins/` | [extensions/plugins](extensions/plugins.md), [config/agents-dir](config/agents-dir.md) |
 | `src/builtins.rs`, `prompts/skills/`, `prompts/agents/`, `prompts/shipped.sha256` | [extensions/builtin-updates](extensions/builtin-updates.md), [extensions/skills](extensions/skills.md), [agents/subagents](agents/subagents.md) |
@@ -108,7 +109,7 @@ For a whole area:
 | `src/terminal_title.rs`, `src/tui/terminal_title.rs` | [screen/terminal-title](screen/terminal-title.md) |
 | `src/herdr.rs`, `src/herdr/profile.rs`, `src/tui/herdr.rs` | [cli/herdr](cli/herdr.md) |
 | `src/update.rs`, `src/telemetry.rs` | [distribution/update](distribution/update.md), [distribution/telemetry](distribution/telemetry.md) |
-| `.cargo/config.toml`, `build.rs`, `layout/` | [performance/text-layout](performance/text-layout.md), [extensions/builtin-updates](extensions/builtin-updates.md), [testing/test-time](testing/test-time.md) (the test threads) |
+| `.cargo/config.toml`, `build.rs`, `layout/`, `scripts/text_layout.sh`, `scripts/text_layout/` | [performance/text-layout](performance/text-layout.md), [extensions/builtin-updates](extensions/builtin-updates.md), [testing/test-time](testing/test-time.md) (the test threads) |
 | `providers.toml` | [llm/llm](llm/llm.md), [providers/user-providers](providers/user-providers.md) |
 | `prompts/` (persona, environment, classifier, compaction, the thread title, the recap, the prompt suggestion, the subagent and fork notes) | [context/environment](context/environment.md), [context/system-prompt](context/system-prompt.md), [tools/permissions](tools/permissions.md), [context/compact](context/compact.md), [screen/thread-title](screen/thread-title.md), [slash-commands/recap](slash-commands/recap.md), [input/prompt-suggestion](input/prompt-suggestion.md), [agents/agent-tool](agents/agent-tool.md), [agents/fork-agent](agents/fork-agent.md) |
 | `scripts/smoke.sh`, `scripts/smoke/` | [testing/smoke](testing/smoke.md) |

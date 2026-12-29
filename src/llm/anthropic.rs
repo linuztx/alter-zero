@@ -540,7 +540,7 @@ fn native_tools(tools: &[Value], native: &NativeRender) -> Vec<Value> {
         .filter_map(anthropic_tool);
     let deferred = native
         .deferred()
-        .filter_map(|tool| anthropic_tool(&tool.spec))
+        .filter_map(|tool| anthropic_tool(&tool.spec.value()))
         .map(|mut tool| {
             tool["defer_loading"] = json!(true);
             tool

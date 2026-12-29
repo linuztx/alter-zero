@@ -819,7 +819,7 @@ fn tool_lines_page(
         );
     lines.extend(tool_field_lines("Full name:", &full, width));
     lines.extend(description_block(&tool.description, width));
-    let parameters = tool_parameters(&tool.input_schema);
+    let parameters = tool_parameters(&tool.input_schema.value());
     if !parameters.is_empty() {
         lines.push(Line::default());
         lines.push(mcp_line("Parameters:", label, width));

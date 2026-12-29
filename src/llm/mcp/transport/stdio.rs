@@ -16,7 +16,7 @@ use serde_json::Value;
 use crate::mcp::{notification, request, with_meta};
 use crate::subprocess::{self, ShellChild, ShellStdio};
 
-use super::super::waiting::{Budget, Clock};
+use super::super::waiting::{Answer, Budget, Clock};
 use super::{
     Inbox, MAX_MESSAGE_BYTES, Room, ServerEar, TransportError, cancellation, lossy_text, too_large,
 };
@@ -293,12 +293,7 @@ impl StdioTransport {
         }
     }
 
-    pub(super) fn request(
-        &self,
-        method: &str,
-        params: Value,
-        budget: &Budget<'_>,
-    ) -> Result<Value, TransportError> {
+    pub(super) fn request(&self, method: &str, params: Value, budget: &Budget<'_>) -> Answer {
         // A turn already cancelled sends nothing: a side-effecting call the
         // user pressed Esc on must not run anyway.
         budget.check()?;

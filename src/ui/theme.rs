@@ -4401,18 +4401,18 @@ pub(super) const GAP_ROWS: u16 = 1;
 /// ([`TOOL_TAIL_DELAY`] later), and for a quick model's next step; past it
 /// they are only blank lines over the status line
 /// (`docs/architecture/slow-stream.md` *One blank row is all that stays*).
-pub(super) const STRIP_HOLD: Duration = Duration::from_millis(500);
+pub(super) const STRIP_HOLD: Duration = Duration::from_millis(250);
 
-/// [`STRIP_HOLD`] under the collapsed group's cell, whose row names each call
-/// of a batch for [`GROUP_HINT_HOLD`](crate::app::GROUP_HINT_HOLD): past
+/// [`STRIP_HOLD`] while the collapsed group's row has a call left to step to.
+/// It names each for [`GROUP_HINT_HOLD`](crate::app::GROUP_HINT_HOLD): past
 /// that, so stepping through long commands and short ones never bobs the box.
 pub(super) const GROUP_STRIP_HOLD: Duration = Duration::from_millis(750);
 
 /// [`STRIP_HOLD`] while the model is writing what lands on the rows, a line of
 /// its reply or the calls whose cells come next: long enough to fill a row of
-/// a wide terminal, or to write a short call or two, at the pace most models
+/// 140 columns, or to write a short call or two, at the pace most models
 /// write. One slower than that isn't waited for.
-pub(super) const WRITING_STRIP_HOLD: Duration = Duration::from_millis(1500);
+pub(super) const WRITING_STRIP_HOLD: Duration = Duration::from_secs(1);
 
 /// The input box's non-text rows: a top rule and a bottom rule.
 pub(super) const INPUT_CHROME_ROWS: u16 = 2;

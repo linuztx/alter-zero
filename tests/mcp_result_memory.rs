@@ -16,8 +16,8 @@
 //! the server's answer is read, checked for a notification, parsed, mapped
 //! and capped exactly as a call's is. A 5 MiB result raised the peak by
 //! 26.2 MB before (26.2 to 26.4 over three runs) — **five times its text** —
-//! and by 15.9 MB after (15.8 to 16.1 over seven), three times: the message
-//! as read, `serde_json`'s working copy of its escaped text while it parses,
+//! and by 15.9 MB after (15.8 to 16.1 over seven), three times: the answer
+//! as text, `serde_json`'s working copy of its escaped text while it parses,
 //! and the parsed text. The gate is four copies of the text.
 //!
 //! Its own binary because the reading is process-wide

@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::mcp::{Incoming, notification, parse_incoming, request};
 use crate::stream::CancelToken;
 
-use super::super::waiting::{Budget, Clock, Reply, slot};
+use super::super::waiting::{Answer, Budget, Clock, Reply, slot};
 use super::net::{self, Events, RemoteHeaders, Work};
 use super::{Inbox, Room, ServerEar, TransportError, cancellation};
 
@@ -99,12 +99,7 @@ impl SseTransport {
         drop(lock(&self.stream).take());
     }
 
-    pub(super) fn request(
-        &self,
-        method: &str,
-        params: Value,
-        budget: &Budget<'_>,
-    ) -> Result<Value, TransportError> {
+    pub(super) fn request(&self, method: &str, params: Value, budget: &Budget<'_>) -> Answer {
         let answers = &self.session.inbox.answers;
         let (id, slot) = answers.expect();
         let answer = self

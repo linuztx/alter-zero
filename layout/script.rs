@@ -38,10 +38,10 @@ pub fn profile_path(flags: &str) -> &'static str {
 
 /// One group of the list: functions the linker lays out as one run of code.
 ///
-/// The groups are scenarios, most common first. What a configured session
-/// runs at rest is the first and the bulk of it; what only a first run adds,
-/// and what a session with plugins adds, follow as runs of their own — so a
-/// session keeps resident the groups it runs and not the ones it does not.
+/// The groups are scenarios. What a configured session runs at rest is the
+/// first; what a first run, a plugin, the day's first launch, an MCP server
+/// and a turn each add to those before them follow as runs of their own — so
+/// a session keeps resident the groups it runs and not the ones it does not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Group<'a> {
     /// The header's text, `[like this]` without the brackets.

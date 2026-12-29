@@ -73,6 +73,8 @@
 //!   handlers an event selects, the JSON payload each writes to a handler's
 //!   stdin and the verdict its stdout is parsed back into (pure; the spawn is
 //!   [`llm::hooks`] — see `docs/extensions/hooks.md`).
+//! - [`json_text`]   — JSON kept as its text and shared, for what a session
+//!   holds all day and seldom reads (see `docs/performance/memory.md`).
 //! - [`markdown`]    — the pure block parser for assistant replies: split prose
 //!   from fenced code blocks and detect ATX headings (see `docs/rendering/markdown.md`).
 //! - [`mcp`]         — MCP servers' pure model: the `mcp.json` config format,
@@ -205,6 +207,7 @@ pub mod highlight;
 pub mod history;
 pub mod hooks;
 pub mod images;
+pub mod json_text;
 pub mod links;
 pub mod llm;
 pub mod markdown;

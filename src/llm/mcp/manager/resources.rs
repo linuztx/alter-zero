@@ -563,7 +563,7 @@ impl McpManager {
             if let Some(problem) = result_type_problem(&page) {
                 return Err(Unanswered::Failed(TransportError::Failed(problem)));
             }
-            let (found, next) = parse_resources_page(&page);
+            let (found, next) = parse_resources_page(&page.into());
             let has_room = list.add(&found);
             let Some(next) = next.filter(|_| has_room) else {
                 return Ok(list);

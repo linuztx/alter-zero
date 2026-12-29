@@ -2,6 +2,8 @@
 //! servers' prompts for the slash commands made of them, and one prompt's
 //! text fetched when its command is run.
 
+use std::sync::Arc;
+
 use crate::mcp::{McpPromptServer, McpServerStatus, parse_prompt_result, prompt_params};
 use crate::stream::CancelToken;
 
@@ -33,7 +35,7 @@ impl McpManager {
                 } else {
                     server.status.clone()
                 },
-                prompts: server.offers.prompts.clone(),
+                prompts: Arc::clone(&server.offers.prompts),
             })
             .collect()
     }
@@ -62,7 +64,6 @@ impl McpManager {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use std::time::{Duration, Instant};
 
     use serde_json::{Value, json};
@@ -96,8 +97,8 @@ mod tests {
             .find(|entry| entry.name == server)
             .expect("declared")
             .prompts
-            .into_iter()
-            .map(|prompt| prompt.name)
+            .iter()
+            .map(|prompt| prompt.name.clone())
             .collect()
     }
 

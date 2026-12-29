@@ -85,10 +85,11 @@ pub use self::protocol::{
     ServerRequest, TASK_ONLY_PROBLEM, TASKS_EXTENSION, TOOLS_LIST_CHANGED, body_line, byte_size,
     call_params, choose_version, client_capabilities, discover_params, initialize_params,
     initialize_params_for, input_required, input_schema_problem, is_modern_error, list_params,
-    listen_params, model_input_schema, notification, notification_method, parse_call_result,
-    parse_discover, parse_incoming, parse_initialize, parse_tools_page, request, request_meta,
-    result_type_problem, retry_params, server_request, server_request_answer, server_response,
-    task_only_tools, unanswered_input, unsupported_versions, user_agent, with_meta,
+    listen_params, model_input_schema, notification, notification_method, page_problem,
+    parse_call_result, parse_discover, parse_incoming, parse_initialize, parse_tools_page, request,
+    request_meta, result_type_problem, retry_params, server_request, server_request_answer,
+    server_response, task_only_tools, unanswered_input, unsupported_versions, user_agent,
+    with_meta,
 };
 pub use self::resources::{
     DIRECTORY_MIME_TYPE, DirectoryList, McpResourceInfo, McpResourceTemplate, ResourceContent,

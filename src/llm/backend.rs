@@ -667,7 +667,7 @@ impl LlmBackend {
         let mcp = self
             .mcp
             .as_ref()
-            .map(super::mcp::McpManager::tool_specs)
+            .map(|manager| manager.tool_specs(&|_| true))
             .unwrap_or_default();
         let (specs, deferred) = split_for_search(
             specs,
@@ -2166,7 +2166,7 @@ fn subagent_tool_specs(
     }
     specs.extend(tools::allowed_specs(extras, allowed));
     let mcp = mcp
-        .map(|manager| tools::allowed_specs(manager.tool_specs(), allowed))
+        .map(|manager| manager.tool_specs(&|name| allowed.allows(name)))
         .unwrap_or_default();
     split_for_search(specs, mcp, window, mode, companions_defer)
 }
@@ -2180,7 +2180,7 @@ fn subagent_tool_specs(
 /// join the specs whenever it holds anything.
 fn split_for_search(
     specs: Vec<serde_json::Value>,
-    mcp: Vec<serde_json::Value>,
+    mcp: Vec<crate::json_text::JsonText>,
     window: Option<usize>,
     mode: super::tool_search::ToolSearchMode,
     companions_defer: bool,
