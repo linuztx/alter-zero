@@ -12,11 +12,13 @@ use std::sync::atomic::AtomicU8;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 
 use super::config::ModelConfig;
 use super::tools::{ToolCallRequest, ToolOutcome, function_spec};
 use super::{ChatMessage, WireApi, flatten_text};
+use crate::json_text::JsonText;
 use crate::mcp::{MCP_TOOL_PREFIX, parse_wire_name};
 
 /// The search tool's wire name: one lowercase word, the task tools'
@@ -87,17 +89,62 @@ const DESCRIPTION_WEIGHT: f64 = 1.0;
 
 /// One deferred tool: its wire name, the group it is listed under (its MCP
 /// server, or [`BUILTIN_GROUP`]), its name within that group, its
-/// description, and the Chat Completions spec it would have been offered as.
+/// description, and the Chat Completions spec it would have been offered as,
+/// whose text is enough for all the while nobody loads it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeferredTool {
     pub name: String,
     pub group: String,
     pub short: String,
     pub description: String,
-    pub spec: Value,
+    pub spec: JsonText,
 }
 
 impl DeferredTool {
+    /// The tool `spec` offers; `None` for one without a name.
+    fn of(spec: JsonText) -> Option<Self> {
+        #[derive(Deserialize)]
+        struct Spec<'a> {
+            #[serde(borrow)]
+            function: Function<'a>,
+        }
+        #[derive(Deserialize)]
+        struct Function<'a> {
+            #[serde(borrow)]
+            name: Cow<'a, str>,
+            #[serde(borrow, default)]
+            description: Cow<'a, str>,
+        }
+        let Spec { function } = serde_json::from_str(spec.as_str()).ok()?;
+        let name = function.name.into_owned();
+        if name.is_empty() {
+            return None;
+        }
+        let description = function.description.into_owned();
+        let (group, short) = match parse_wire_name(&name) {
+            Some((server, tool)) => (server.to_string(), tool.to_string()),
+            None => (BUILTIN_GROUP.to_string(), name.clone()),
+        };
+        Some(Self {
+            name,
+            group,
+            short,
+            description,
+            spec,
+        })
+    }
+
+    /// Its spec's `function` object as JSON.
+    fn function(&self) -> &str {
+        #[derive(Deserialize)]
+        struct Spec<'a> {
+            #[serde(borrow)]
+            function: &'a RawValue,
+        }
+        serde_json::from_str::<Spec<'_>>(self.spec.as_str())
+            .map_or("null", |spec| spec.function.get())
+    }
+
     /// The MCP server the tool comes from; `None` for a built-in tool.
     fn server(&self) -> Option<&str> {
         parse_wire_name(&self.name).map(|(server, _)| server)
@@ -114,46 +161,32 @@ impl Catalog {
     /// The catalog of `specs`, each a Chat Completions tool spec. A spec
     /// without a name is skipped, and a repeated name is kept once.
     #[must_use]
-    pub fn new(specs: impl IntoIterator<Item = Value>) -> Self {
-        let mut tools: Vec<DeferredTool> = specs
-            .into_iter()
-            .filter_map(|spec| {
-                let function = spec.get("function")?;
-                let name = function.get("name")?.as_str()?.to_string();
-                if name.is_empty() {
-                    return None;
-                }
-                let description = function
-                    .get("description")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let (group, short) = match parse_wire_name(&name) {
-                    Some((server, tool)) => (server.to_string(), tool.to_string()),
-                    None => (BUILTIN_GROUP.to_string(), name.clone()),
-                };
-                Some(DeferredTool {
-                    name,
-                    group,
-                    short,
-                    description,
-                    spec,
-                })
-            })
-            .collect();
-        tools.sort_by(|a, b| a.name.cmp(&b.name));
-        tools.dedup_by(|a, b| a.name == b.name);
-        Self { tools }
+    pub fn new(specs: impl IntoIterator<Item = impl Into<JsonText>>) -> Self {
+        Self::default().with(specs)
     }
 
     /// This catalog with `specs` added, the built-in companions beside the
     /// MCP tools: still in name order, a name already here kept once.
     #[must_use]
-    pub fn with(mut self, specs: impl IntoIterator<Item = Value>) -> Self {
-        self.tools.extend(Self::new(specs).tools);
-        self.tools.sort_by(|a, b| a.name.cmp(&b.name));
-        self.tools.dedup_by(|a, b| a.name == b.name);
+    pub fn with(mut self, specs: impl IntoIterator<Item = impl Into<JsonText>>) -> Self {
+        // Each goes to its place as it comes, mostly the end, since the
+        // manager hands its own over in order. Sorting them all at once
+        // would pull every instance of the large stable sort into the idle
+        // layout (docs/performance/text-layout.md).
+        for spec in specs {
+            if let Some(tool) = DeferredTool::of(spec.into())
+                && let Err(place) = self.position(&tool.name)
+            {
+                self.tools.insert(place, tool);
+            }
+        }
         self
+    }
+
+    /// Where the tool named `name` is, or the place it would take.
+    fn position(&self, name: &str) -> Result<usize, usize> {
+        self.tools
+            .binary_search_by(|tool| tool.name.as_str().cmp(name))
     }
 
     /// Whether nothing is deferred.
@@ -175,7 +208,8 @@ impl Catalog {
         let tool = self
             .get(&call.name)
             .filter(|tool| tool.server().is_some())?;
-        let required = tool.spec["function"]["parameters"]["required"].as_array()?;
+        let spec = tool.spec.value();
+        let required = spec["function"]["parameters"]["required"].as_array()?;
         let given = serde_json::from_str::<Value>(&call.arguments).unwrap_or(Value::Null);
         let missing: Vec<&str> = required
             .iter()
@@ -228,10 +262,7 @@ impl Catalog {
     /// The deferred tool named `name`, by its full wire name.
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&DeferredTool> {
-        self.tools
-            .binary_search_by(|tool| tool.name.as_str().cmp(name))
-            .ok()
-            .map(|at| &self.tools[at])
+        self.position(name).ok().map(|at| &self.tools[at])
     }
 
     /// Run a `toolsearch` query (`docs/tools/tool-search.md` *`toolsearch`*):
@@ -731,7 +762,7 @@ impl ToolSearchMode {
 /// [`ToolSearchMode::Off`] none.
 #[must_use]
 pub fn defer_mcp(
-    specs: Vec<Value>,
+    specs: Vec<JsonText>,
     window: Option<usize>,
     mode: ToolSearchMode,
 ) -> (Vec<Value>, Catalog) {
@@ -741,7 +772,7 @@ pub fn defer_mcp(
         ToolSearchMode::Auto => {
             let tokens: usize = specs
                 .iter()
-                .map(|spec| crate::tokens::estimate(&spec.to_string()))
+                .map(|spec| crate::tokens::estimate(spec.as_str()))
                 .sum();
             should_defer(tokens, window)
         }
@@ -749,7 +780,8 @@ pub fn defer_mcp(
     if defer {
         (Vec::new(), Catalog::new(specs))
     } else {
-        (specs, Catalog::default())
+        let loaded = specs.iter().map(JsonText::value).collect();
+        (loaded, Catalog::default())
     }
 }
 
@@ -1023,7 +1055,7 @@ fn functions_block<'a>(tools: impl IntoIterator<Item = &'a DeferredTool>) -> Str
 
 /// One tool's line of a [`functions_block`].
 fn function_line(tool: &DeferredTool) -> String {
-    format!("<function>{}</function>", tool.spec["function"])
+    format!("<function>{}</function>", tool.function())
 }
 
 /// What a search's answer says that its native load (`loaded`) doesn't, in
@@ -1724,7 +1756,7 @@ impl NativeRender {
     /// The deferred tool named `name`, whole; `None` for a tool this request
     /// sends whole.
     #[must_use]
-    pub fn spec(&self, name: &str) -> Option<&Value> {
+    pub fn spec(&self, name: &str) -> Option<&JsonText> {
         self.catalog
             .get(name)
             .filter(|tool| self.defers(&tool.name))
@@ -1830,6 +1862,26 @@ mod tests {
     fn a_catalog_skips_a_spec_without_a_name() {
         let catalog = Catalog::new([json!({"type": "function", "function": {}})]);
         assert!(catalog.is_empty());
+    }
+
+    /// Whatever order the specs come in, and however often one of them.
+    #[test]
+    fn a_catalog_is_in_name_order_and_keeps_the_first_of_a_name() {
+        let kept = |catalog: &Catalog| -> Vec<String> {
+            let tools = catalog.tools().iter();
+            tools
+                .map(|tool| format!("{} {}", tool.name, tool.description))
+                .collect()
+        };
+        let catalog = Catalog::new([spec("c", "1"), spec("a", "2"), spec("c", "3")]);
+        assert_eq!(kept(&catalog), ["a 2", "c 1"]);
+        let more = catalog.with([spec("b", "4"), spec("a", "5"), spec("d", "6")]);
+        assert_eq!(kept(&more), ["a 2", "b 4", "c 1", "d 6"]);
+        assert_eq!(
+            more.get("b").map(|tool| tool.description.as_str()),
+            Some("4")
+        );
+        assert!(more.get("e").is_none());
     }
 
     #[test]
@@ -2276,7 +2328,8 @@ mod tests {
         let catalog = catalog();
         let search = catalog.search("select:mcp__github__get_issue", 5);
         let (_, context) = result_text(&catalog, &search);
-        let spec = &catalog.get("mcp__github__get_issue").expect("listed").spec["function"];
+        let spec = catalog.get("mcp__github__get_issue").expect("listed");
+        let spec = &spec.spec.value()["function"];
         assert_eq!(
             context,
             format!(
@@ -2423,6 +2476,11 @@ mod tests {
             .collect()
     }
 
+    /// `specs` as the MCP manager hands them over.
+    fn texts(specs: Vec<Value>) -> Vec<JsonText> {
+        specs.into_iter().map(JsonText::from).collect()
+    }
+
     fn search_call(arguments: &str) -> ToolCallRequest {
         ToolCallRequest {
             id: "call_3".to_string(),
@@ -2433,7 +2491,7 @@ mod tests {
 
     #[test]
     fn mcp_schemas_within_the_budget_stay_loaded() {
-        let (loaded, deferred) = defer_mcp(mcp_specs(), None, ToolSearchMode::Auto);
+        let (loaded, deferred) = defer_mcp(texts(mcp_specs()), None, ToolSearchMode::Auto);
         assert_eq!(loaded, mcp_specs());
         assert!(deferred.is_empty());
     }
@@ -2442,11 +2500,14 @@ mod tests {
     fn mcp_schemas_past_the_budget_all_defer() {
         // A 1,000-token window holds 50 tokens of schemas: six tools
         // outgrow it.
-        let (loaded, deferred) = defer_mcp(mcp_specs(), Some(1_000), ToolSearchMode::Auto);
+        let (loaded, deferred) = defer_mcp(texts(mcp_specs()), Some(1_000), ToolSearchMode::Auto);
         assert!(loaded.is_empty(), "{loaded:?}");
         for spec in mcp_specs() {
             let name = spec["function"]["name"].as_str().unwrap_or_default();
-            assert_eq!(deferred.get(name).map(|tool| &tool.spec), Some(&spec));
+            assert_eq!(
+                deferred.get(name).map(|tool| tool.spec.value()),
+                Some(spec.clone())
+            );
         }
     }
 
@@ -2454,13 +2515,13 @@ mod tests {
     fn the_mode_decides_whether_mcp_schemas_defer() {
         // docs/tools/tool-search.md *When tools defer*: `on` defers every
         // MCP tool, even within the budget, and `off` none, even past it.
-        let (loaded, deferred) = defer_mcp(mcp_specs(), None, ToolSearchMode::On);
+        let (loaded, deferred) = defer_mcp(texts(mcp_specs()), None, ToolSearchMode::On);
         assert!(loaded.is_empty(), "{loaded:?}");
         for spec in mcp_specs() {
             let name = spec["function"]["name"].as_str().unwrap_or_default();
             assert!(deferred.get(name).is_some(), "{name} is not deferred");
         }
-        let (loaded, deferred) = defer_mcp(mcp_specs(), Some(1_000), ToolSearchMode::Off);
+        let (loaded, deferred) = defer_mcp(texts(mcp_specs()), Some(1_000), ToolSearchMode::Off);
         assert_eq!(loaded, mcp_specs());
         assert!(deferred.is_empty());
     }
@@ -2512,13 +2573,13 @@ mod tests {
             .sum();
         let window = tokens * 100 / WINDOW_SHARE_PERCENT;
         assert!(
-            defer_mcp(specs.clone(), Some(window), ToolSearchMode::Auto)
+            defer_mcp(texts(specs.clone()), Some(window), ToolSearchMode::Auto)
                 .1
                 .is_empty(),
             "at it"
         );
         assert!(
-            !defer_mcp(specs, Some(window - 100), ToolSearchMode::Auto)
+            !defer_mcp(texts(specs), Some(window - 100), ToolSearchMode::Auto)
                 .1
                 .is_empty(),
             "past it"
@@ -3519,7 +3580,8 @@ mod tests {
             .expect("a full level renders natively");
         assert!(full.loads_companions());
         assert!(!full.offers_tool_call);
-        assert_eq!(full.spec("bashwait").and_then(spec_name), Some("bashwait"));
+        let wait = full.spec("bashwait").map(JsonText::value);
+        assert_eq!(wait.as_ref().and_then(spec_name), Some("bashwait"));
         assert_eq!(full.spec("bash"), None);
         assert_eq!(
             full.load("b1"),

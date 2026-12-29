@@ -236,6 +236,15 @@ release heading when a version is cut.
   job, since withdrawn. The agent was offered them, and every call failed. The
   server's page in `/mcp` now names them, with the reason.
 
+- **MCP servers take less memory.** Everything a server lists was kept several
+  times over, at many times its size, and 0.25.0 could end up keeping it once
+  more. A session at rest with one of 300 tools connected takes 16.5 MB, where
+  0.25.0 took 21.1 MB.
+
+- **One broken tool doesn't cost you an MCP server's others.** A server that
+  cut a description in the middle of an emoji didn't connect at all, since its
+  whole list couldn't be read. Now only that tool is left out.
+
 - **A very long line of output is no longer cut without a word.** Of a one-line
   JSON file or a minified bundle the agent read the middle, or nothing at all
   when another line came after it, and the log it was sent to for the rest

@@ -90,6 +90,7 @@ For a whole area:
 | `src/agents.rs`, `src/subagents.rs`, `src/llm/subagent.rs`, `src/llm/agent_tools.rs` | [agents/](agents/) |
 | `src/hooks/`, `src/llm/hooks.rs` | [extensions/hooks](extensions/hooks.md), [extensions/hooks-menu](extensions/hooks-menu.md) |
 | `src/mcp/`, `src/llm/mcp/` | [extensions/mcp](extensions/mcp.md), [extensions/mcp-prompts](extensions/mcp-prompts.md), [extensions/mcp-resources](extensions/mcp-resources.md), [extensions/mcp-skills](extensions/mcp-skills.md), [extensions/mcp-tasks](extensions/mcp-tasks.md), [extensions/mcp-elicitation](extensions/mcp-elicitation.md), [cli/mcp-cli](cli/mcp-cli.md) |
+| `src/json_text.rs`, what an MCP server lists as it is kept | [performance/memory](performance/memory.md) |
 | `src/skills.rs`, `src/llm/skill.rs`, `src/llm/skill/`, `src/frontmatter.rs` | [extensions/skills](extensions/skills.md), [extensions/mcp-skills](extensions/mcp-skills.md) (`run`), [input/slash-skills](input/slash-skills.md) |
 | `src/plugins/` | [extensions/plugins](extensions/plugins.md), [config/agents-dir](config/agents-dir.md) |
 | `src/builtins.rs`, `prompts/skills/`, `prompts/agents/`, `prompts/shipped.sha256` | [extensions/builtin-updates](extensions/builtin-updates.md), [extensions/skills](extensions/skills.md), [agents/subagents](agents/subagents.md) |

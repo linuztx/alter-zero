@@ -8,7 +8,7 @@ before "optimising" the same thing again.
 
 | Page | What it covers | Code |
 | --- | --- | --- |
-| [memory.md](memory.md) | Resident memory across four coding agents, what the app holds, what each fix bought, and the rules that keep it small | `scripts/idle_mem.py`, `tests/*_memory.rs`, `examples/mem_probe.rs`, `src/images/fitted.rs`, `src/llm/body.rs` |
+| [memory.md](memory.md) | Resident memory across four coding agents, what the app holds, what each fix bought, and the rules that keep it small | `scripts/idle_mem.py`, `tests/*_memory.rs`, `examples/mem_probe.rs`, `src/images/fitted.rs`, `src/llm/body.rs`, `src/json_text.rs` |
 | [idle-cpu.md](idle-cpu.md) | Idle CPU across four coding agents and how Alter Zero avoids unnecessary frames and wakeups at rest | `scripts/idle_mem.py --cpu`, `src/ui/animation.rs`, `src/tui/view.rs`, `src/stream/cancel.rs`, `src/permission.rs`, `src/ask.rs`, `src/background.rs`, `scripts/smoke/phases/179-idlecpu.sh` |
 | [text-layout.md](text-layout.md) | The idle text layout: a linker script gathers the functions an idle session runs | `.cargo/config.toml`, `build.rs`, `layout/`, `scripts/text_layout.sh`, `tests/text_layout.rs` |
 | [input-latency.md](input-latency.md) | CPU while editing across four coding agents and how Alter Zero keeps keystrokes responsive during a turn | `scripts/active_cpu.py`, `src/frame.rs`, `src/tui/event_loop.rs`, `src/ui/frame_memo.rs`, `src/term/output.rs`, `examples/latency_probe.rs` |

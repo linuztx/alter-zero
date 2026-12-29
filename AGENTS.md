@@ -92,7 +92,7 @@ modules is `cargo test --lib -- --skip pty:: --skip background::tests:: --skip l
 | `src/cli.rs`, `--help`, argument parsing | `cargo test --lib cli::` + `cargo test --test cli_help` |
 | `src/headless.rs`, `src/tui/headless.rs`, anything `-p` reaches | `cargo test --lib headless::` + `cargo test --test headless` + `scripts/smoke.sh 153` |
 | `src/pty/`, `src/subprocess.rs` | `cargo test --lib pty::` or `subprocess::`; `cargo test --test detached_exec` if the detach or the helper re-exec changed |
-| `src/mcp/`, `src/llm/mcp/`, the `mcp` CLI | `cargo test --lib mcp::` (both modules) + `cargo test --test mcp_cli` |
+| `src/mcp/`, `src/llm/mcp/`, the `mcp` CLI | `cargo test --lib mcp::` (both modules) + `cargo test --test mcp_cli`; `--test mcp_tools_memory` when what is kept of a server's lists changed |
 | `src/plugins/`, the `plugin` CLI | `cargo test --lib plugins::` + `cargo test --test plugin_cli` |
 | `prompts/*.md` | the tests of the module that `include_str!`s it (`grep -rn 'prompts/<file>' src`) |
 | `prompts/skills/`, `prompts/agents/` | `scripts/shipped_history.sh --check` + `cargo test --lib -- llm::skill:: llm::subagent::` |
@@ -338,7 +338,8 @@ before changing anything a user sees. The rules that drift first:
   `ui::layout::text_field_width`.
 - **Resident memory is a feature**: the app idles in a terminal all day, and
   glibc keeps the pages a spike touched. Never build a `serde_json::Value` tree
-  of a body you read a few fields from (`Vec<&RawValue>`, one record at a time);
+  of a body you read a few fields from (`Vec<&RawValue>`, one record at a time),
+  nor keep one for the session (`JsonText`: a tree is nine times its text);
   never decode a picture whole to make a small one; never allocate anything
   picture-sized per turn (attachments are encoded once, request bodies stream by
   reference through `llm::body::streamed_request`); bound network reads. The

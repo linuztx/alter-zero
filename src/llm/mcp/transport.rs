@@ -16,6 +16,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, SemaphorePermit};
 
+use crate::json_text::JsonText;
 use crate::mcp::{
     CANCELLED, ELICITATION_COMPLETE, ElicitAnswer, Incoming, PROMPTS_LIST_CHANGED, ParamHeader,
     RESOURCES_LIST_CHANGED, RpcError, ServerRequest, TOOLS_LIST_CHANGED, notification,
@@ -23,7 +24,7 @@ use crate::mcp::{
 };
 use crate::stream::CancelToken;
 
-use super::waiting::{Answers, Budget, Clock, Hold};
+use super::waiting::{Answer, Answers, Budget, Clock, Hold};
 
 #[cfg(test)]
 pub(super) mod fixture;
@@ -92,6 +93,10 @@ impl Transport {
         deadline: Duration,
         cancel: &CancelToken,
     ) -> Result<Value, TransportError> {
+        self.ask(method, params, deadline, cancel).and_then(whole)
+    }
+
+    fn ask(&self, method: &str, params: Value, deadline: Duration, cancel: &CancelToken) -> Answer {
         let budget = Budget::new(deadline, self.clock(), cancel);
         match self {
             Self::Stdio(t) => t.request(method, params, &budget),
@@ -134,11 +139,25 @@ impl Transport {
         deadline: Duration,
         cancel: &CancelToken,
     ) -> Result<Value, TransportError> {
+        self.request_page(method, params, deadline, cancel)
+            .and_then(whole)
+    }
+
+    /// [`request_retrying`](Self::request_retrying) for a page of a list,
+    /// handed back as the text it came as: it is read an entry at a time
+    /// ([`crate::mcp::parse_tools_page`]), never built whole.
+    pub fn request_page(
+        &self,
+        method: &str,
+        params: Value,
+        deadline: Duration,
+        cancel: &CancelToken,
+    ) -> Answer {
         match self {
             Self::Http(t) => {
                 t.request_retrying(method, params, &Budget::new(deadline, t.clock(), cancel))
             }
-            Self::Stdio(_) | Self::Sse(_) => self.request(method, params, deadline, cancel),
+            Self::Stdio(_) | Self::Sse(_) => self.ask(method, params, deadline, cancel),
         }
     }
 
@@ -283,6 +302,15 @@ impl Transport {
             t.set_param_headers(declarations);
         }
     }
+}
+
+/// The value an answer spells, its text let go of. One that can't be read
+/// is an answer all the same: the request fails with it rather than wait for
+/// another.
+fn whole(answer: JsonText) -> Result<Value, TransportError> {
+    answer
+        .read()
+        .map_err(|e| TransportError::Failed(format!("the server's answer can't be read: {e}")))
 }
 
 // ---------------------------------------------------------------------------

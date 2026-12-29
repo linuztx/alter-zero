@@ -18,8 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::Waker;
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
-
+use crate::json_text::JsonText;
 use crate::stream::CancelToken;
 use crate::wake::{Armed, Bell, Wakes};
 
@@ -276,8 +275,9 @@ impl<T> Drop for Reply<T> {
     }
 }
 
-/// What answers one request.
-pub type Answer = Result<Value, TransportError>;
+/// What answers one request, its result still the text it came as: the
+/// thread that reads a server hands it on unread, and whoever asked reads it.
+pub type Answer = Result<JsonText, TransportError>;
 
 /// How many answers are kept for requests not made yet. A server that
 /// speaks before it is spoken to is a fixture, or broken.
@@ -417,10 +417,10 @@ mod tests {
         let (first, one) = answers.expect();
         let (second, two) = answers.expect();
         assert_eq!((first, second), (1, 2));
-        answers.bring(second, Ok(json!("two")));
-        answers.bring(first, Ok(json!("one")));
-        assert_eq!(wait_for(&one, LONG), Ok(json!("one")));
-        assert_eq!(wait_for(&two, LONG), Ok(json!("two")));
+        answers.bring(second, Ok(json!("two").into()));
+        answers.bring(first, Ok(json!("one").into()));
+        assert_eq!(wait_for(&one, LONG), Ok(json!("one").into()));
+        assert_eq!(wait_for(&two, LONG), Ok(json!("two").into()));
     }
 
     /// A late answer is nobody's, and never the next request's; one that
@@ -430,17 +430,17 @@ mod tests {
         let answers = Answers::default();
         let (id, slot) = answers.expect();
         answers.forget(id);
-        answers.bring(id, Ok(json!("late")));
+        answers.bring(id, Ok(json!("late").into()));
         assert!(matches!(
             wait_for(&slot, LONG),
             Err(TransportError::Failed(_))
         ));
-        answers.bring(2, Ok(json!("early")));
+        answers.bring(2, Ok(json!("early").into()));
         let (id, slot) = answers.expect();
         assert_eq!(id, 2);
-        assert_eq!(wait_for(&slot, LONG), Ok(json!("early")));
+        assert_eq!(wait_for(&slot, LONG), Ok(json!("early").into()));
         for id in 100..200 {
-            answers.bring(id, Ok(Value::Null));
+            answers.bring(id, Ok(json!(null).into()));
         }
         assert_eq!(lock(&answers.0).early.len(), MAX_EARLY);
     }
@@ -460,8 +460,8 @@ mod tests {
             wait_for(&two, Duration::from_millis(5)),
             Err(TransportError::Timeout)
         );
-        answers.bring(first, Ok(json!(1)));
-        assert_eq!(wait_for(&one, LONG), Ok(json!(1)));
+        answers.bring(first, Ok(json!(1).into()));
+        assert_eq!(wait_for(&one, LONG), Ok(json!(1).into()));
     }
 
     #[test]

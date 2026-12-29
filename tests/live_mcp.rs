@@ -146,7 +146,7 @@ fn live_google_servers_wait_for_sign_in_while_open_ones_connect() {
             Some(mcp::McpAuthState::NotAuthenticated),
             "{name}"
         );
-        assert!(manager.tool_specs().is_empty(), "{name}");
+        assert!(manager.tool_specs(&|_| true).is_empty(), "{name}");
         manager.shutdown();
     }
     for (name, url) in [
@@ -156,7 +156,7 @@ fn live_google_servers_wait_for_sign_in_while_open_ones_connect() {
         ("deepwiki", DEEPWIKI_URL),
     ] {
         let manager = connected_server(name, url);
-        assert!(!manager.tool_specs().is_empty(), "{name}");
+        assert!(!manager.tool_specs(&|_| true).is_empty(), "{name}");
         manager.shutdown();
     }
 }

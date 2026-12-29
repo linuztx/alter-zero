@@ -50,14 +50,14 @@ fn snapshot(name: &str, scope: McpScope, status: McpServerStatus) -> McpServerSn
         }),
         excluded: Vec::new(),
         kept_client: None,
-        prompts: Vec::new(),
+        prompts: [].into(),
         prompts_error: None,
         resources: [].into(),
         templates: [].into(),
         resources_error: None,
         skills: [].into(),
         skills_error: None,
-        tools: vec![McpToolInfo {
+        tools: [McpToolInfo {
             name: "ask_question".to_string(),
             description: "Ask any question about a GitHub repository.".to_string(),
             input_schema: serde_json::json!({
@@ -67,8 +67,10 @@ fn snapshot(name: &str, scope: McpScope, status: McpServerStatus) -> McpServerSn
                     "question": {"type": "string", "description": "The question."}
                 },
                 "required": ["repoName", "question"]
-            }),
-        }],
+            })
+            .into(),
+        }]
+        .into(),
     }
 }
 
@@ -351,7 +353,7 @@ fn the_tools_and_tool_detail_pages_render() {
 fn prompts_page_app() -> App {
     use crate::mcp::{McpPromptArgument, McpPromptInfo, McpPromptServer};
     let mut server = snapshot("everything", McpScope::User, McpServerStatus::Connected);
-    server.prompts = vec![
+    server.prompts = [
         McpPromptInfo {
             name: "args prompt".to_string(),
             title: Some("Arguments Prompt".to_string()),
@@ -375,7 +377,8 @@ fn prompts_page_app() -> App {
             description: String::new(),
             arguments: Vec::new(),
         },
-    ];
+    ]
+    .into();
     let mut app = App::new();
     app.set_mcp_prompts(vec![McpPromptServer {
         name: server.name.clone(),
@@ -556,7 +559,7 @@ fn skill(name: &str, files: &[(&str, u64)]) -> crate::mcp::McpSkillInfo {
 fn offering(tools: usize, resources: usize, prompts: usize, skills: usize) -> McpServerSnapshot {
     let mut server = snapshot("docs", McpScope::User, McpServerStatus::Connected);
     let tool = server.tools[0].clone();
-    server.tools = vec![tool; tools];
+    server.tools = vec![tool; tools].into();
     server.resources = (0..resources)
         .map(|i| resource(&format!("docs://pages/{i}")))
         .collect();
@@ -916,7 +919,7 @@ fn the_full_name_is_the_one_the_model_is_offered() {
         .map(|name| McpToolInfo {
             name: name.to_string(),
             description: String::new(),
-            input_schema: serde_json::json!({"type": "object"}),
+            input_schema: serde_json::json!({"type": "object"}).into(),
         })
         .collect();
     let offered = crate::mcp::wire_names("srv", &["files.read", "files_read"]);
@@ -1352,7 +1355,7 @@ fn a_tool_page_taller_than_its_area_is_bottom_anchored() {
     let mut app = mcp_app();
     {
         let menu = app.mcp_menu.as_mut().unwrap();
-        menu.servers[0].tools[0].description = "word ".repeat(400);
+        std::sync::Arc::make_mut(&mut menu.servers[0].tools)[0].description = "word ".repeat(400);
         menu.page = McpPage::Detail(McpOffer::Tools, 0);
     }
     let (width, height) = (60u16, 12u16);

@@ -372,7 +372,7 @@ fn declared(native: &NativeRender, names: &[String], deferred: bool) -> Vec<Valu
     let tools: Vec<Value> = names
         .iter()
         .filter_map(|name| native.spec(name))
-        .filter_map(responses_tool)
+        .filter_map(|spec| responses_tool(&spec.value()))
         .map(|mut tool| {
             if deferred {
                 tool["defer_loading"] = json!(true);

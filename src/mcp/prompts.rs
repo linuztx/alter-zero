@@ -8,9 +8,11 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
+use crate::json_text::JsonText;
+
 use super::names::MCP_DISPLAY_SUFFIX;
 use super::protocol::{
-    MAX_TOOL_DESCRIPTION_CHARS, content_text, next_cursor, result_type_problem, unanswered_input,
+    MAX_TOOL_DESCRIPTION_CHARS, content_text, page_entries, result_type_problem, unanswered_input,
 };
 use super::status::McpServerStatus;
 
@@ -47,13 +49,8 @@ pub struct McpPromptInfo {
 /// listing continues. A prompt or an argument with no name can't be asked
 /// for, and an argument named twice could only ever be filled once.
 #[must_use]
-pub fn parse_prompts_page(result: &Value) -> (Vec<McpPromptInfo>, Option<String>) {
-    let prompts = result
-        .get("prompts")
-        .and_then(Value::as_array)
-        .map(|items| items.iter().filter_map(parse_prompt).collect())
-        .unwrap_or_default();
-    (prompts, next_cursor(result))
+pub fn parse_prompts_page(page: &JsonText) -> (Vec<McpPromptInfo>, Option<String>) {
+    page_entries(page, "prompts", parse_prompt)
 }
 
 fn parse_prompt(item: &Value) -> Option<McpPromptInfo> {
@@ -516,7 +513,7 @@ pub fn is_prompt_label(label: &str) -> bool {
 pub struct McpPromptServer {
     pub name: String,
     pub status: McpServerStatus,
-    pub prompts: Vec<McpPromptInfo>,
+    pub prompts: Arc<[McpPromptInfo]>,
 }
 
 /// Every prompt the session's servers offer, under the commands that run
@@ -575,7 +572,7 @@ impl McpPrompts {
         let mut prompts = Self::default();
         for server in servers {
             let prefix = format!("{}:", command_word(&server.name));
-            for prompt in server.prompts {
+            for prompt in server.prompts.iter() {
                 let name = match kept(&server.name, &prompt.name) {
                     Some(name) => name.to_string(),
                     None => {
@@ -588,7 +585,7 @@ impl McpPrompts {
                     server: server.name.clone(),
                     own: prefix.len(),
                     summary: prompt.summary(),
-                    prompt,
+                    prompt: prompt.clone(),
                 }));
             }
             prompts.servers.push(PromptSource {
@@ -731,21 +728,24 @@ mod tests {
 
     #[test]
     fn a_page_lists_each_prompt_with_its_arguments() {
-        let (prompts, cursor) = parse_prompts_page(&json!({
-            "prompts": [
-                {
-                    "name": "code_review",
-                    "title": "Request Code Review",
-                    "description": "Asks for a review\nof the code",
-                    "arguments": [
-                        {"name": "code", "description": "The code to review", "required": true},
-                        {"name": "style"}
-                    ]
-                },
-                {"name": "help"}
-            ],
-            "nextCursor": "page-2"
-        }));
+        let (prompts, cursor) = parse_prompts_page(
+            &json!({
+                "prompts": [
+                    {
+                        "name": "code_review",
+                        "title": "Request Code Review",
+                        "description": "Asks for a review\nof the code",
+                        "arguments": [
+                            {"name": "code", "description": "The code to review", "required": true},
+                            {"name": "style"}
+                        ]
+                    },
+                    {"name": "help"}
+                ],
+                "nextCursor": "page-2"
+            })
+            .into(),
+        );
         assert_eq!(
             prompts,
             [
@@ -781,25 +781,28 @@ mod tests {
     fn what_a_page_gets_wrong_costs_only_itself() {
         // No name, no prompt; no name, no argument; and a name given twice
         // is one argument, since the second could never be filled.
-        let (prompts, cursor) = parse_prompts_page(&json!({
-            "prompts": [
-                {"description": "nameless"},
-                {"name": ""},
-                "not an object",
-                {
-                    "name": "ok",
-                    "title": "  ",
-                    "description": 7,
-                    "arguments": [
-                        {"description": "nameless"},
-                        {"name": "a", "required": "yes"},
-                        {"name": "a", "required": true},
-                        {"name": "b", "required": true}
-                    ]
-                },
-                {"name": "odd", "arguments": {"name": "x"}}
-            ]
-        }));
+        let (prompts, cursor) = parse_prompts_page(
+            &json!({
+                "prompts": [
+                    {"description": "nameless"},
+                    {"name": ""},
+                    "not an object",
+                    {
+                        "name": "ok",
+                        "title": "  ",
+                        "description": 7,
+                        "arguments": [
+                            {"description": "nameless"},
+                            {"name": "a", "required": "yes"},
+                            {"name": "a", "required": true},
+                            {"name": "b", "required": true}
+                        ]
+                    },
+                    {"name": "odd", "arguments": {"name": "x"}}
+                ]
+            })
+            .into(),
+        );
         assert_eq!(
             prompts,
             [
@@ -808,14 +811,14 @@ mod tests {
             ]
         );
         assert_eq!(cursor, None);
-        assert_eq!(parse_prompts_page(&json!({})), (Vec::new(), None));
+        assert_eq!(parse_prompts_page(&json!({}).into()), (Vec::new(), None));
     }
 
     #[test]
     fn a_description_is_kept_to_the_length_a_tools_is() {
         let long = "x".repeat(super::super::MAX_TOOL_DESCRIPTION_CHARS + 9);
         let (prompts, _) =
-            parse_prompts_page(&json!({"prompts": [{"name": "p", "description": long}]}));
+            parse_prompts_page(&json!({"prompts": [{"name": "p", "description": long}]}).into());
         assert_eq!(
             prompts[0].description.chars().count(),
             super::super::MAX_TOOL_DESCRIPTION_CHARS
@@ -1305,8 +1308,9 @@ mod tests {
     fn the_summary_is_one_short_line() {
         let summary = |title: Option<&str>, description: &str| {
             let mut server = server("s", &["p"]);
-            server.prompts[0].title = title.map(str::to_string);
-            server.prompts[0].description = description.to_string();
+            let prompt = &mut Arc::make_mut(&mut server.prompts)[0];
+            prompt.title = title.map(str::to_string);
+            prompt.description = description.to_string();
             McpPrompts::new(vec![server]).commands()[0]
                 .summary()
                 .to_string()

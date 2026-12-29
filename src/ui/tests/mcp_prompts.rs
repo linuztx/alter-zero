@@ -33,7 +33,7 @@ fn server(name: &str, prompts: Vec<McpPromptInfo>) -> McpPromptServer {
     McpPromptServer {
         name: name.to_string(),
         status: McpServerStatus::Connected,
-        prompts,
+        prompts: prompts.into(),
     }
 }
 

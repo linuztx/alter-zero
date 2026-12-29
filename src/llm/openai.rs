@@ -371,7 +371,7 @@ impl OpenAiClient {
                 .tools()
                 .iter()
                 .filter(|tool| tool_search::is_companion(&tool.name))
-                .map(|tool| tool.spec.clone()),
+                .map(|tool| tool.spec.value()),
         );
         tools
     }

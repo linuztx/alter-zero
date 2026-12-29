@@ -184,7 +184,7 @@ pub struct McpServerSnapshot {
     /// The server's identity once connected.
     pub identity: Option<ServerIdentity>,
     /// The tools the server listed, in the server's order.
-    pub tools: Vec<McpToolInfo>,
+    pub tools: Arc<[McpToolInfo]>,
     /// The tools it listed that the model is not offered, and why.
     pub excluded: Vec<ExcludedTool>,
     /// The id of the OAuth client entered for this server on the `/mcp`
@@ -194,7 +194,7 @@ pub struct McpServerSnapshot {
     pub kept_client: Option<String>,
     /// The prompts the server offers as slash commands, in its own order
     /// (`docs/extensions/mcp-prompts.md`).
-    pub prompts: Vec<McpPromptInfo>,
+    pub prompts: Arc<[McpPromptInfo]>,
     /// Why they couldn't be listed, when they couldn't.
     pub prompts_error: Option<String>,
     /// What the server has to read, in its own order
@@ -445,7 +445,7 @@ mod tests {
             identity: None,
             excluded: Vec::new(),
             kept_client: None,
-            prompts: Vec::new(),
+            prompts: [].into(),
             prompts_error: None,
             resources: [].into(),
             templates: [].into(),
@@ -456,7 +456,7 @@ mod tests {
                 .map(|i| McpToolInfo {
                     name: format!("t{i}"),
                     description: String::new(),
-                    input_schema: json!({"type": "object", "properties": {}}),
+                    input_schema: json!({"type": "object", "properties": {}}).into(),
                 })
                 .collect(),
         }

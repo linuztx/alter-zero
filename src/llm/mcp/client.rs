@@ -20,13 +20,13 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::llm::body::serialized_len;
+use crate::json_text::JsonText;
 use crate::mcp::{
     ExcludedTool, LEGACY_PROTOCOL_VERSION, MAX_SERVER_SKILLS, McpPromptInfo, McpResourceInfo,
     McpResourceTemplate, McpServerConfig, McpSkillInfo, McpToolInfo, PROTOCOL_VERSION, ParamHeader,
     ServerIdentity, TASK_ONLY_PROBLEM, choose_version, discover_params, initialize_params_for,
-    input_schema_problem, is_modern_error, list_params, param_headers, parse_discover,
-    parse_initialize, parse_prompts_page, parse_resources_page, parse_skills_page,
+    input_schema_problem, is_modern_error, list_params, page_problem, param_headers,
+    parse_discover, parse_initialize, parse_prompts_page, parse_resources_page, parse_skills_page,
     parse_templates_page, parse_tools_page, result_type_problem, task_only_tools,
     unsupported_versions,
 };
@@ -546,13 +546,13 @@ pub fn list_skills(
 
 /// Read one of a server's lists to its end, page by page, each entry once by
 /// its name. A page that got no answer, or one that says try again, is asked
-/// for again ([`Transport::request_retrying`]); a cursor the server no
+/// for again ([`Transport::request_page`]); a cursor the server no
 /// longer takes — the list changed under it — starts the reading over, once.
 /// What goes past a cap isn't taken: the list is what came before it.
 fn drain<T>(
     transport: &Transport,
     method: &str,
-    mut parse: impl FnMut(&Value) -> (Vec<T>, Option<String>),
+    mut parse: impl FnMut(&JsonText) -> (Vec<T>, Option<String>),
     name: fn(&T) -> &String,
     until: Instant,
     cancel: &CancelToken,
@@ -567,7 +567,7 @@ fn drain<T>(
     let mut restarted = false;
     let mut room = MAX_LIST_BYTES;
     for page_number in 0..MAX_LIST_PAGES {
-        let page = match transport.request_retrying(
+        let page = match transport.request_page(
             method,
             list_params(cursor.as_deref()),
             left(until),
@@ -592,11 +592,11 @@ fn drain<T>(
             }
             Err(e) => return Err(ConnectError::from_transport(e)),
         };
-        if let Some(problem) = result_type_problem(&page) {
+        if let Some(problem) = page_problem(&page) {
             return Err(ConnectError::Failed(format!("{method}: {problem}")));
         }
-        let size = serialized_len(&page).unwrap_or(usize::MAX);
-        // The first page was let in as a message, however it is written out.
+        let size = page.as_str().len();
+        // The first page was let in as a message.
         if cursor.is_some() && size > room {
             break;
         }
@@ -642,13 +642,14 @@ fn set_aside_unusable(
     let mut excluded = Vec::new();
     let mut declarations = HashMap::new();
     for (tool, is_task_only) in tools {
+        let schema = tool.input_schema.value();
         let problem = is_task_only
             .then(|| TASK_ONLY_PROBLEM.to_string())
-            .or_else(|| input_schema_problem(&tool.input_schema))
+            .or_else(|| input_schema_problem(&schema))
             .map(Err)
             .unwrap_or_else(|| {
                 if mirror {
-                    param_headers(&tool.input_schema)
+                    param_headers(&schema)
                 } else {
                     Ok(Vec::new())
                 }
@@ -2396,6 +2397,18 @@ done
         assert_eq!(connection.excluded.len(), 1);
         assert_eq!(connection.excluded[0].name, "bad");
         assert!(connection.excluded[0].reason.contains("string"));
+    }
+
+    /// A listing is read a tool at a time, so one that can't be read — half
+    /// an emoji, as a server that cuts its text by UTF-16 units sends it —
+    /// costs only itself, where the listing it is in was refused whole.
+    #[test]
+    fn a_tool_that_cant_be_read_costs_only_itself() {
+        let discover = r#"{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}},"ttlMs":0,"cacheScope":"public","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"m","version":"1"}}}}"#;
+        let tools = r#"{"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","tools":[{"name":"one","inputSchema":{"type":"object"}},{"name":"cut","description":"Cut short \ud83d","inputSchema":{"type":"object"}},{"name":"two","inputSchema":{"type":"object"}}],"ttlMs":0,"cacheScope":"public"}}"#;
+        let connection = connect_canned(&[discover, tools]);
+        let names: Vec<&str> = connection.tools.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["one", "two"]);
     }
 
     /// The 2025-11-25 protocol let a tool say that it only runs as one of that

@@ -79,12 +79,12 @@ pub(super) enum Listing {
 }
 
 /// What a live connection offers besides its tools — its facts, like them.
-/// The longer lists are shared, since every snapshot carries them.
+/// The lists are shared, since every snapshot carries them.
 #[derive(Default)]
 pub(super) struct Offers {
     /// The prompts it offers the user as slash commands
     /// (`docs/extensions/mcp-prompts.md`).
-    pub prompts: Vec<McpPromptInfo>,
+    pub prompts: Arc<[McpPromptInfo]>,
     /// What it has to read, and the templates of more
     /// (`docs/extensions/mcp-resources.md`).
     pub resources: Arc<[McpResourceInfo]>,
@@ -144,10 +144,10 @@ impl ServerState {
         list.error = None;
         match listing {
             Ok(Listing::Tools(tools, excluded)) => {
-                self.tools = tools;
+                self.tools = tools.into();
                 self.excluded = excluded;
             }
-            Ok(Listing::Prompts(prompts)) => self.offers.prompts = prompts,
+            Ok(Listing::Prompts(prompts)) => self.offers.prompts = prompts.into(),
             Ok(Listing::Resources(resources, templates)) => {
                 self.offers.resources = resources.into();
                 self.offers.templates = templates.into();

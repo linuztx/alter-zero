@@ -1097,12 +1097,13 @@ change is held to the old code's output by a test.
   `CachedLines::row_text` hands each row over as one borrowed slice.
 - **An MCP tool result was parsed into a tree and deep-copied out of it**,
   after the read had copied its line once more to decode it. The result is
-  now moved out of the parsed message, a line that is UTF-8 becomes its
-  `String` without a copy, and a lone text item is returned as it is. The
-  reader tells a notification or a server request apart by the message's
-  top level alone (`mcp::notification_method`, `mcp::server_request`),
-  passing over every other value unbuilt; a message that could be one is
-  then read whole, so what counts as one is exactly what did.
+  now handed on as text and read once, by whoever asked, a line that is
+  UTF-8 becomes its `String` without a copy, and a lone text item is
+  returned as it is. The reader tells a notification or a server request
+  apart by the message's top level alone (`mcp::notification_method`,
+  `mcp::server_request`), passing over every other value unbuilt; a message
+  that could be one is then read whole, so what counts as one is exactly
+  what did.
 - **An SSE event's data was gathered without a bound** until the blank line
   that ends it. It is held to the 16 MiB message cap (`EventTooLarge`), and
   gathered as one string, so what it holds is what the cap counts — a line
@@ -1196,6 +1197,69 @@ functions by type took the configured Linux `dist` median from 9.86 to
 allocations between builds, **keep the layout and page-cache state the
 same**; `scripts/text_layout.sh measure` reports both cache states.
 
+## An MCP server's tools
+
+v0.24.0 idled at 12.3 MiB in the benchmark above, and the builds after it
+were seen to take more. To find out why, v0.24.0, v0.25.0 and the tree after
+it were built in the shipped `dist` profile and left at rest in the same
+sessions: an empty one, one with a provider and a model, with 60 and with 300
+skills, and with MCP servers of 5 to 300 tools, over stdio and over HTTPS.
+Skills were the first suspect, and cost the same in all three. Two things had
+grown. One was code, in the tree after v0.25.0 alone: the idle layout's list
+had gone stale, which cost every session about 1.5 MB. The other, in both, was
+the heap of a session with a large MCP server.
+
+One server of 300 tools over HTTPS, at rest (KiB, medians of 25):
+
+| | RSS | Anonymous | The heap | The threads' arenas |
+| --- | ---: | ---: | ---: | ---: |
+| v0.24.0 | 19,924 | 7,372 | 2,836 | 3,616 |
+| v0.25.0 | 21,572 | 9,480 | 4,872 | 3,680 |
+| the tree after it | 23,132 | 9,316 | 4,912 | 3,496 |
+| with what follows | 16,852 | 3,032 | 1,076 | 1,048 |
+
+The tools' schemas are 220 KB of text, and as `serde_json::Value` trees they
+are 2 MB: every object is a hash table, and every key and string a block of
+its own. A session had them that way five times:
+
+- on the thread that reads the server, which built each message whole, in an
+  arena of its own that kept the room;
+- in the manager, for as long as the server was connected;
+- in the catalog `toolsearch` loads from, for as long again
+  (`docs/tools/tool-search.md`);
+- in each rebuild of the backend, all of them at once on their way to that
+  catalog;
+- in the snapshot for the `/mcp` page, taken at every event with the page
+  open or closed.
+
+v0.24.0 did all of that. What grew was the number of events: v0.25.0 also
+asks a server that has connected for its prompts, and the tree after it for
+its resources and skills, each list an event of its own when it comes. The
+first event's copy had fitted into the room the parse left. The next could
+find that room taken, and then the heap grew by as much again, 2 MB, and kept
+it. That happened in none of 50 sessions of v0.24.0, in 26 of 50 of v0.25.0,
+where it hung on when the prompts came, and in all 30 of the tree after it. With
+its tools alone the same server took 2.8 MB of heap in all three.
+
+Now none of it is kept as a tree:
+
+- **What is kept is text.** The schema the manager has and the definition the
+  catalog has are `json_text::JsonText`, the JSON as it is written, which a
+  copy shares. Each is a `Value` only while it is read, as the tool joins a
+  request or its page opens.
+- **The thread that reads a server builds nothing.** A result is handed on as
+  the text it came as (`mcp::parse_incoming`), and whoever asked reads it. A
+  list is read an entry at a time (`page_entries` in `src/mcp/protocol.rs`),
+  as a provider's models are, each built and dropped before the next.
+- **A snapshot shares the lists it shows**, so one is taken at every event
+  for the price of a few names.
+
+`tests/mcp_tools_memory.rs` connects the real manager to a server of 400
+tools and does on each of its events what the event loop does. A listing of
+384 KB left 9.8 to 13.0 MB behind, and leaves 1.5 MB. An entry that can't be
+read (half an emoji, from a server that cuts its text by UTF-16 units) costs
+only itself now, where it took the whole listing with it.
+
 ## The rule
 
 The pattern generalises past this one function: **do not build a tree of a
@@ -1203,10 +1267,13 @@ body you are going to read seven fields out of.** Where a response is large
 and mostly ignored, hold the records as `RawValue` and decode them one at a
 time. The cost of getting this wrong is not a spike — glibc will not give the
 pages back, so it is a permanent addition to a process the user leaves
-running all day. `src/llm/models.rs` was the only place in the tree parsing a
-large external list this way; the other `Vec<Value>`s (`llm::tools`'
-tool specs, the MCP manager's tool specs) are small, fixed schemas the app
-*sends*.
+running all day. `src/llm/models.rs` was taken for the only place in the tree
+that read a large external list, and the MCP manager's tool specs for small,
+fixed schemas. They are as many and as large as a server's author makes them.
+So the rule has a second half: **what is kept for the session is kept as its
+text** (`json_text::JsonText`), and is a tree only while it is read. The
+`Vec<Value>`s that are left are `llm::tools`' own specs, which are small and
+fixed, and the MCP tools few enough to ride every request.
 
 The same rule wears a second coat for pictures: **never decode a picture
 whole to make a small one, and never decode what you were handed encoded.** A
@@ -1258,3 +1325,7 @@ megabytes; an MCP server's notifications queued for a reader that ignored
 them. A bounded channel holds a producer back the way a terminal holds back
 a program it cannot draw fast enough, and a message nobody will read is
 dropped where it is read.
+
+And a tenth for what is handed out at every event: **share it, don't copy
+it.** The `/mcp` page's snapshot was a copy of all that every server offers.
+It was harmless at one event a server, and grew the heap for good at two.
