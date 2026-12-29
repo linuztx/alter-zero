@@ -142,10 +142,10 @@ real backend's own latency plays the same role.
   erase (`docs/input/interrupt.md` *The receipt an interrupted turn keeps*). A
   backend error ends on its red error alone.
 
-Under the line, from the turn's first frame, hangs Claude Code's
+Under the line, once the turn has run **three seconds**, hangs Claude Code's
 dim **spinner tip** — `  ⎿  Tip: Press ctrl+o to see the whole transcript and
 every tool's output` — a key or command worth knowing, the next one in the
-catalog each turn and a fresh one every three minutes of a long one; it goes
+catalog each turn and a fresh one every fifteen seconds of its clock; it goes
 with the turn, never commits, gives way to the task checklist, and turns off
 in `/settings` → **Show tips** (`docs/screen/tips.md`).
 

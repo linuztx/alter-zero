@@ -52,6 +52,12 @@ release heading when a version is cut.
 
 ### Changed
 
+- **Tips change more often.** The `⎿  Tip: …` row under the status line still
+  shows up three seconds into a turn, and now moves on to the next tip every 15
+  seconds. It took three minutes, so most turns only ever showed one.
+  Turn tips off with **Show tips** in `/settings`.
+  [Follow its progress](docs/guides/everyday-use.md#follow-its-progress)
+
 - **`/mcp` says what a server has on one row**, as in
   `Capabilities: 327 tools · 1 resource · 13 prompts · 1 skill`. Tools and
   prompts each had a row for their number. The resources and the skills have
@@ -70,12 +76,6 @@ release heading when a version is cut.
   theme's colours and what rests is dim. Type `slow`, `steady` or `fast` in
   the picker to list one group.
   [Change how it looks](docs/guides/configuration.md#change-how-it-looks)
-
-- **Tips show right away.** The `⎿  Tip: …` row under the status line is
-  there as soon as a turn starts. It used to wait three seconds, so quick
-  turns never showed one and on longer ones it moved the composer down a line.
-  Turn tips off with **Show tips** in `/settings`.
-  [Follow its progress](docs/guides/everyday-use.md#follow-its-progress)
 
 - **A mark where each turn ends.** The line that sums up a finished turn now
   opens on a small star, as in `✻ Hatched for 12s · 11:14 PM · 8.2k tokens`.

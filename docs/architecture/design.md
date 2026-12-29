@@ -1102,9 +1102,10 @@ release before replacing the running copy and its short name in place
   list survives `/resume`, the Esc-Esc backtrack, and `/clear` via
   per-record snapshots.
 - **Spinner tips** (`docs/screen/tips.md`): Claude Code's dim `⎿  Tip: …` row under
-  the status line, there from the turn's first frame; the next tip in a
-  fixed catalog each turn and a fresh one every three minutes of a long
-  turn; live only, never committed; giving way to the task checklist, which takes the same slot. The
+  the status line — not at once but once the turn has run three seconds, so a
+  quick answer never flashes one; the next tip in a fixed catalog each turn
+  and a fresh one every fifteen seconds of the turn's clock; live only, never
+  committed; giving way to the task checklist, which takes the same slot. The
   walk's cursor moves only when a tip is actually seen and persists per user
   in `tips.json` beside the `/settings` **Show tips** switch, so every tip
   comes round before any repeats, across sessions.

@@ -266,8 +266,9 @@ nobody answers times out after 10 minutes; change that with **Ask timeout** in
 While a turn runs, the status line above the composer shows how long it has
 been working, the tokens moving each way, and `esc to interrupt`. Multi-step
 work gets a checklist under it: `◼` marks the step in progress, `◻` the steps
-waiting, and `✔` the finished ones. Until there is one, a tip shows there; turn
-those off with **Show tips** in `/settings`.
+waiting, and `✔` the finished ones. After a few seconds a tip
+may appear there, with a new one every 15 seconds; turn those off with **Show
+tips** in `/settings`.
 
 When the turn ends, the status line leaves a dim summary in the conversation:
 how long the turn took, when it finished on your clock, and the tokens it

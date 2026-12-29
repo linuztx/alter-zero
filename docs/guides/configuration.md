@@ -98,7 +98,7 @@ once and is kept.
 | Temperature | `default` | `0.0`, `0.3`, `0.5`, `0.7`, `1.0` | Sampling temperature; `default` sends none |
 | Max tool calls | `no limit` | `5`, `10`, `20`, `50`, `100` | Stop a turn after this many tool calls |
 | Ask timeout | `10m` | `5m`, `20m`, `30m`, `1h`, `never` | How long a question from the agent waits for you |
-| Show tips | `on` | `off` | A tip under the status line while a turn runs |
+| Show tips | `on` | `off` | A tip under the status line during long turns |
 | Update check | `on` | `off` | The daily check for a new release ([Updating](updating.md#the-update-notice)) |
 | Telemetry | `on` | `off` | The anonymous daily ping ([below](#telemetry)) |
 

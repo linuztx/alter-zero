@@ -1,8 +1,8 @@
 //! Spinner tips (`docs/screen/tips.md`): the dim `⎿  Tip: …` row that hangs off the
-//! status line while a turn runs — Claude Code's spinner tip.
+//! status line once a turn has run a few seconds — Claude Code's spinner tip.
 //!
 //! This is the pure half: the catalog the tips are drawn from, when a turn's
-//! tip moves on ([`tip_slot`]), and the per-user `tips.json` that
+//! tip appears and moves on ([`tip_slot`]), and the per-user `tips.json` that
 //! remembers the **Show tips** switch and where the walk through the catalog
 //! left off ([`TipsFile`]). The walk itself runs on `App`
 //! (`App::set_status_times`); the row is `ui::tips`; the file I/O is the
@@ -13,12 +13,18 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-/// How long one tip stays before the next replaces it, counted from the start
-/// of the turn, whose first frame already shows one. Most turns end inside the first slot, so what the user
-/// mostly sees is the next tip at the next turn; a long agentic turn gets a
-/// fresh one every few minutes — slow enough never to pull the eye off the
-/// reply streaming above it (the verb already moves every 30 s).
-pub const TIP_ROTATION: Duration = Duration::from_secs(3 * 60);
+/// How long a turn runs before its tip appears. A quick answer never flashes
+/// one — the tip is for the user who is actually waiting — and three seconds
+/// is the "a few seconds" the Ctrl+B hint already waits
+/// (`TOOL_BACKGROUND_HINT_DELAY`, `docs/tools/background.md`), so the strip's two
+/// delayed hints keep one pace.
+pub const TIP_DELAY: Duration = Duration::from_secs(3);
+
+/// How often the next tip takes the row, on the **turn's own clock** — the one
+/// the status line shows — so the tip changes at 15 s, 30 s, 45 s and on, the
+/// way the verb does every 30 s (`app::VERB_ROTATION`). The first is up from
+/// [`TIP_DELAY`], twelve seconds: long enough to read its one row.
+pub const TIP_ROTATION: Duration = Duration::from_secs(15);
 
 /// The catalog, in the order it is walked (`docs/screen/tips.md` *The catalog*).
 ///
@@ -76,17 +82,21 @@ pub const TIPS_FILE_NAME: &str = "tips.json";
 
 /// Seeds the **Show tips** row for a run (`0`/`false`/`no`/`off` = off, the
 /// grammar every `ALTER_ZERO_*` flag uses) — never written back. The smoke
-/// suite turns tips off with it, so every other phase sees the strip it
-/// asserts on.
+/// suite turns tips off with it, so a phase that holds a turn past the delay
+/// sees the strip it asserts on.
 pub const TIPS_ENV: &str = "ALTER_ZERO_TIPS";
 
-/// Which tip slot a turn `elapsed` into is in: `0` from its first frame for
-/// one [`TIP_ROTATION`], `1` for the next, and so on. A turn shows one tip per slot (`App::set_status_times` draws it
+/// Which tip slot a turn `elapsed` into is in: `None` before [`TIP_DELAY`],
+/// then `0` until the turn's first [`TIP_ROTATION`], `1` until its second,
+/// and so on. A turn shows one tip per slot (`App::set_status_times` draws it
 /// the first frame its slot is on screen).
 #[must_use]
-pub fn tip_slot(elapsed: Duration) -> u64 {
+pub fn tip_slot(elapsed: Duration) -> Option<u64> {
+    if elapsed < TIP_DELAY {
+        return None;
+    }
     let slot = elapsed.as_millis() / TIP_ROTATION.as_millis();
-    u64::try_from(slot).unwrap_or(u64::MAX)
+    Some(u64::try_from(slot).unwrap_or(u64::MAX))
 }
 
 /// The catalog entry at `index`, **wrapping** — so a cursor written against
@@ -158,16 +168,30 @@ mod tests {
     const MS: Duration = Duration::from_millis(1);
 
     #[test]
-    fn a_tip_stays_three_minutes() {
-        assert_eq!(TIP_ROTATION, Duration::from_secs(3 * 60));
+    fn a_tip_shows_at_three_seconds_and_changes_every_fifteen() {
+        // The moments the design names (docs/screen/tips.md), read off the clock
+        // the status line shows.
+        let at = |secs| tip_slot(Duration::from_secs(secs));
+        assert_eq!(at(0), None, "the status line alone");
+        assert_eq!(at(3), Some(0), "the first tip");
+        assert_eq!(at(14), Some(0));
+        assert_eq!(at(15), Some(1), "the next one");
+        assert_eq!(at(30), Some(2), "and on, every fifteen seconds");
     }
 
     #[test]
-    fn the_first_slot_opens_with_the_turn_and_the_next_one_rotation_later() {
-        assert_eq!(tip_slot(Duration::ZERO), 0);
-        assert_eq!(tip_slot(TIP_ROTATION - MS), 0);
-        assert_eq!(tip_slot(TIP_ROTATION), 1);
-        assert_eq!(tip_slot(TIP_ROTATION * 2 + MS), 2);
+    fn no_slot_is_open_before_the_delay() {
+        assert_eq!(tip_slot(Duration::ZERO), None);
+        assert_eq!(tip_slot(TIP_DELAY - MS), None);
+    }
+
+    #[test]
+    fn the_first_slot_opens_at_the_delay_and_the_rest_on_the_turns_clock() {
+        assert_eq!(tip_slot(TIP_DELAY), Some(0));
+        assert_eq!(tip_slot(TIP_ROTATION - MS), Some(0));
+        assert_eq!(tip_slot(TIP_ROTATION), Some(1));
+        assert_eq!(tip_slot(TIP_ROTATION * 2 - MS), Some(1));
+        assert_eq!(tip_slot(TIP_ROTATION * 2), Some(2));
     }
 
     #[test]

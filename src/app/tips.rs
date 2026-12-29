@@ -27,8 +27,8 @@ impl App {
     /// Seed the tip walk at `next` — the catalog index the next tip shown
     /// opens on, as `tips.json` recorded it (called once at the I/O boundary,
     /// the [`set_session_info`](App::set_session_info) pattern). Until this
-    /// runs no turn shows a tip at all: the unit-test default, so every other
-    /// test that runs a turn keeps the strip it always had.
+    /// runs no turn shows a tip at all: the unit-test default, so every test
+    /// that holds a turn past the delay keeps the strip it always had.
     pub fn seed_tips(&mut self, next: usize) {
         self.tip_cursor = Some(next);
     }
@@ -60,7 +60,7 @@ impl App {
 
     /// The tip hanging off the status line right now, if any: the one the
     /// turn last drew, while nothing hides it. `None` idle, before the
-    /// turn's first frame, and under every rule `tip_slot_open` names — checked here as
+    /// delay, and under every rule `tip_slot_open` names — checked here as
     /// well as at the draw, so a row hidden between two frames (Show tips
     /// turned off, a task created) goes at once.
     #[must_use]
@@ -96,11 +96,13 @@ impl App {
     /// [`set_status_times`](App::set_status_times) on every frame's clock:
     /// the first frame a slot is on screen takes the cursor's tip and moves
     /// the cursor on; every later frame of that slot keeps it. So the cursor
-    /// moves only when a tip is actually seen — a turn that ends before
-    /// its first frame, or spent under the checklist, leaves the next turn the tip it
+    /// moves only when a tip is actually seen — a turn that ends inside the
+    /// delay, or spent under the checklist, leaves the next turn the tip it
     /// would have shown.
     pub(super) fn draw_tip(&mut self, elapsed: Duration) {
-        let slot = tip_slot(elapsed);
+        let Some(slot) = tip_slot(elapsed) else {
+            return;
+        };
         if !self.tip_slot_open() {
             return;
         }
