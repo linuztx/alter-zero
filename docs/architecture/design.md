@@ -2013,9 +2013,10 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   `App.session` and the branch default unset and their setters store the
   strings; `footer_rows` 0 without session info / `FOOTER_ROWS` with it / 0
   when a band is open, and `footer_lines` as many; `footer_model_line`
-  renders `  ◆ {model}` in the accent with its modes and the gauge's bar,
-  counts and whole percent pinned right, shedding the counts, then the bar,
-  at narrow widths; `footer_workspace_line` renders
+  renders `  ◆ {model} {modes} ({provider})`, the model in the accent and the
+  provider dim, with the gauge's bar, counts and whole percent pinned right,
+  shedding the provider, the counts, then the bar, at narrow widths;
+  `footer_workspace_line` renders
   `  ▸ {cwd} ⎇ {branch}` — the `▸` in the link blue and the cwd's name bold
   in it, its folders and the branch dim (`docs/screen/footer.md` *Colour*) —
   with the mode pinned right; `display_cwd` maps home → `~`, under-home →

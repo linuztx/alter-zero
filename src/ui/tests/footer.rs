@@ -534,6 +534,37 @@ fn the_footer_gauge_humanizes_the_used_tokens_beside_the_window() {
 }
 
 #[test]
+fn the_gauges_counts_keep_a_tenth_only_under_ten_thousand() {
+    // Bare under a thousand, a tenth under ten thousand, where it is a real
+    // share of the count, and whole from there: `23.7k/258.4k` reads
+    // `24k/258k`. A million keeps its tenth, where the whole number would
+    // misstate a window by up to half of it, and what rounds up to a thousand
+    // thousands is `1M`, never `1000k` (docs/screen/footer.md).
+    let counts = |used: u64, window: u64| {
+        let text = plain(&footer_model_line(&gauged("kimi-k3", used, window), 120));
+        let (_, counts) = text.rsplit_once("▱ ").expect("the bar's hollow end");
+        counts
+            .split_once(' ')
+            .expect("the counts, then the percent")
+            .0
+            .to_string()
+    };
+    assert_eq!(counts(850, 475_000), "850/475k");
+    assert_eq!(counts(999, 258_500), "999/259k");
+    assert_eq!(counts(1_000, 999_499), "1k/999k");
+    assert_eq!(counts(4_500, 475_000), "4.5k/475k");
+    assert_eq!(counts(9_949, 32_768), "9.9k/33k");
+    assert_eq!(counts(9_950, 32_768), "10k/33k");
+    assert_eq!(counts(8_000, 8_192), "8k/8.2k");
+    assert_eq!(counts(10_499, 32_768), "10k/33k");
+    assert_eq!(counts(10_500, 258_400), "11k/258k");
+    assert_eq!(counts(28_000, 258_400), "28k/258k");
+    assert_eq!(counts(64_900, 999_500), "65k/1M");
+    assert_eq!(counts(150_000, 1_048_576), "150k/1M");
+    assert_eq!(counts(150_000, 1_200_000), "150k/1.2M");
+}
+
+#[test]
 fn the_footer_gauge_shows_a_small_context_bare() {
     // Under a thousand the formatter stays bare (`842`), so a fresh
     // session reads `842/160k` rather than `0.8k/160k` — and a share under
@@ -698,16 +729,16 @@ fn an_agent_session_view_gauges_that_agents_own_context() {
         }),
     );
     let main = plain(&footer_model_line(&app, 120));
-    assert!(main.ends_with(" 23.7k/1M (2%)"), "{main}");
+    assert!(main.ends_with(" 24k/1M (2%)"), "{main}");
     app.set_agent_context_window(Some(1_000_000));
     app.open_agent_view("a1");
     let view = plain(&footer_model_line(&app, 120));
-    assert!(view.ends_with(" 64.9k/1M (6%)"), "the agent's own: {view}");
-    assert!(!view.contains("23.7k"), "never the lead's: {view}");
+    assert!(view.ends_with(" 65k/1M (6%)"), "the agent's own: {view}");
+    assert!(!view.contains("24k"), "never the lead's: {view}");
     // Back in the main view the lead's gauge is back.
     app.close_agent_view();
     let back = plain(&footer_model_line(&app, 120));
-    assert!(back.ends_with(" 23.7k/1M (2%)"), "{back}");
+    assert!(back.ends_with(" 24k/1M (2%)"), "{back}");
 }
 
 #[test]
@@ -1243,6 +1274,121 @@ fn the_model_row_shows_the_thinking_mode_beside_the_model() {
     assert_eq!(
         plain(&footer_model_line(&app, 60)),
         "  ◆ dummy_model_name off"
+    );
+}
+
+#[test]
+fn the_model_row_names_the_provider_dim_after_the_modes() {
+    // `◆ gpt-6.1-terra high fast (chatgpt-codex)`: the model, then what
+    // Ctrl+T and /fast turn, then whose model it is, in dim parentheses,
+    // hyphenated as `/model`'s tags are (docs/screen/footer.md).
+    use crate::llm::{ReasoningEffort, ReasoningSupport, ServiceTier, SpeedState, ThinkingMode};
+    let mut app = with_session();
+    app.set_session_info("gpt-6.1-terra", "~/alter-zero");
+    app.set_model_provider(Some("chatgpt_codex".into()));
+    assert_eq!(
+        plain(&footer_model_line(&app, 80)),
+        "  ◆ gpt-6.1-terra (chatgpt-codex)"
+    );
+    app.set_thinking(Some((
+        ReasoningSupport {
+            efforts: vec![ReasoningEffort::High],
+            can_disable: true,
+            default_effort: None,
+            descriptions: None,
+        },
+        ThinkingMode::Effort(ReasoningEffort::High),
+    )));
+    let fast = ServiceTier::new("priority", "Fast", "1.5x speed, increased usage");
+    app.set_speed(SpeedState::new(vec![fast], Some("priority".to_string())));
+    for theme in Theme::ALL {
+        with_theme(theme, || {
+            let line = footer_model_line(&app, 80);
+            assert_eq!(plain(&line), "  ◆ gpt-6.1-terra high fast (chatgpt-codex)");
+            let dress: Vec<_> = line.spans[3..]
+                .iter()
+                .map(|span| (span.content.as_ref(), span.style.fg))
+                .collect();
+            assert_eq!(
+                dress,
+                [
+                    ("gpt-6.1-terra", Some(footer_model_color())),
+                    (" high", Some(footer_qualifier_color())),
+                    (" fast", Some(footer_qualifier_color())),
+                    (" (chatgpt-codex)", Some(footer_color())),
+                ],
+                "{theme:?}"
+            );
+        });
+    }
+    // What runs comes after whose model it is.
+    app.bg_started("bash_1", "ping x.com", None, true, None);
+    assert_eq!(
+        plain(&footer_model_line(&app, 80)),
+        "  ◆ gpt-6.1-terra high fast (chatgpt-codex) · 1 shell"
+    );
+}
+
+#[test]
+fn a_narrow_model_row_gives_up_the_provider_before_anything_else() {
+    // The provider only changes with the model, so it takes the columns the
+    // row has left: where it doesn't fit whole beside the whole gauge it
+    // goes whole, and the row reads as it would without one — the counts,
+    // the bar, then the name give way as before.
+    let mut app = gauged("kimi-k3", 18_000, 300_000);
+    app.set_model_provider(Some("moonshot".into()));
+    let at = |width: u16| plain(&footer_model_line(&app, width));
+    assert_eq!(at(46), "  ◆ kimi-k3 (moonshot)  ▰▱▱▱▱▱▱▱ 18k/300k (6%)");
+    assert_eq!(
+        at(45),
+        format!("  ◆ kimi-k3{}▰▱▱▱▱▱▱▱ 18k/300k (6%)", " ".repeat(12))
+    );
+    let bare = gauged("kimi-k3", 18_000, 300_000);
+    for width in 1..=45 {
+        assert_eq!(at(width), plain(&footer_model_line(&bare, width)));
+    }
+    // With no gauge to keep whole it is the row's own width that decides.
+    let mut app = with_session();
+    app.set_model_provider(Some("local".into()));
+    let whole = "  ◆ dummy_model_name (local)";
+    assert_eq!(plain(&footer_model_line(&app, 28)), whole);
+    assert_eq!(cols(whole), 28);
+    assert_eq!(plain(&footer_model_line(&app, 27)), "  ◆ dummy_model_name");
+}
+
+#[test]
+fn the_running_counts_follow_the_provider_and_outlast_it() {
+    // The ↓ manager's count is what the row's user acts on: a row with no
+    // room for both keeps the count.
+    let mut app = App::new();
+    app.set_session_info("kimi-k3", "~/repo");
+    app.set_model_provider(Some("moonshot".into()));
+    app.bg_started("bash_1", "ping x.com", None, true, None);
+    let whole = "  ◆ kimi-k3 (moonshot) · 1 shell";
+    assert_eq!(plain(&footer_model_line(&app, 32)), whole);
+    assert_eq!(cols(whole), 32);
+    assert_eq!(plain(&footer_model_line(&app, 31)), "  ◆ kimi-k3 · 1 shell");
+}
+
+#[test]
+fn a_pinned_agent_model_keeps_the_sessions_provider() {
+    // A type pinned to another model runs it on the session's provider, and
+    // so is still named with it (docs/agents/agent-context-gauge.md).
+    let mut app = App::new();
+    app.set_session_info("kimi-k3", "~");
+    app.set_model_provider(Some("moonshot".into()));
+    app.begin_stream();
+    app.start_agent_group(false, &[spec("a1", "Review the diff", false)]);
+    app.set_agent_model(Some("deepseek-v3.2".to_string()));
+    app.open_agent_view("a1");
+    assert_eq!(
+        plain(&footer_model_line(&app, 80)),
+        "  ◆ deepseek-v3.2 (moonshot)"
+    );
+    app.set_agent_model(None);
+    assert_eq!(
+        plain(&footer_model_line(&app, 80)),
+        "  ◆ kimi-k3 (moonshot)"
     );
 }
 

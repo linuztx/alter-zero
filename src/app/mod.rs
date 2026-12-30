@@ -1311,6 +1311,9 @@ impl App {
         self.git_branch.as_deref()
     }
 
+    /// Name the backend's model and the working directory. Whose model it is
+    /// follows in [`set_model_provider`](Self::set_model_provider): the last
+    /// model's provider is dropped here.
     pub fn set_session_info(&mut self, model: impl Into<String>, cwd: impl Into<String>) {
         let model = model.into();
         // Another model counts in another tokenizer: what the reports taught
@@ -1324,8 +1327,25 @@ impl App {
         }
         self.session = Some(SessionInfo {
             model,
+            provider: None,
             cwd: cwd.into(),
         });
+    }
+
+    /// Say which provider serves the session's model, for the footer
+    /// (`docs/screen/footer.md`). It is a key of the user's file, so white
+    /// space folds to one space, control characters go, and what is left blank
+    /// is `None`. A no-op with no session info.
+    pub fn set_model_provider(&mut self, provider: Option<String>) {
+        if let Some(session) = &mut self.session {
+            session.provider = provider.and_then(|provider| {
+                let words: Vec<&str> = provider
+                    .split(|c: char| c.is_whitespace() || c.is_control())
+                    .filter(|word| !word.is_empty())
+                    .collect();
+                (!words.is_empty()).then(|| words.join(" "))
+            });
+        }
     }
 
     /// Inject the active model's reasoning capability + mode (a `/model`

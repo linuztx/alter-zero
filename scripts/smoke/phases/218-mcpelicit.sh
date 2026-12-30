@@ -146,7 +146,7 @@ launch -c "$work" "$session" 90 34 "$app"
 submit "$session" /mcp
 wait_for 15 "$session" -F "ops · ✔ connected" && wait_for 15 "$session" -F "bank · ✔ connected" || fail "the servers never connected"
 keys "$session" Escape
-wait_for 5 "$session" -E "$(footer_model_re stub-model)" || fail "the menu did not close"
+wait_for 5 "$session" -E "$(footer_model_re 'stub-model \(stub\)')" || fail "the menu did not close"
 
 # The question takes the composer's place and says who asks. The answer is the
 # server's: the model only learns that there was one.

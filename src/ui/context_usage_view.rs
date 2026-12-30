@@ -129,7 +129,8 @@ impl<'a> Gauge<'a> {
     }
 }
 
-/// A token count, humanized like the footer's gauge and the receipt.
+/// A token count, humanized like the receipt's: to the tenth of a thousand,
+/// where the footer's gauge rounds to the whole one from ten thousand up.
 fn token_text(tokens: u64) -> String {
     format_token_count(usize::try_from(tokens).unwrap_or(usize::MAX))
 }

@@ -225,7 +225,7 @@ Connect to a supported subscription service, API provider, or local model server
 | **Venice** | API key. | Venice.ai's private, uncensored models straight from [Venice's own API](https://venice.ai/settings/api) — the same catalog the Agent Zero API proxies, reached with your own account. |
 | **Agent Zero API** | API key. | Accesses Venice.ai models through the Agent Zero proxy, with a free daily quota for [A0T](https://www.agent-zero.ai/p/token/) token holders. |
 
-The footer shows your active model, thinking mode, speed tier and context usage. **Ctrl+T** cycles the model's supported reasoning levels and **`/effort`** lays them out on a slider (←/→ to adjust), a ChatGPT model that lists speed tiers gets a command per tier (**`/fast`**, `/ultrafast`) that switches it to that processing (faster replies at increased plan usage), vision support is checked before sending images, and requests support prompt caching where the provider allows it.
+The footer shows your active model, thinking mode, speed tier, provider and context usage. **Ctrl+T** cycles the model's supported reasoning levels and **`/effort`** lays them out on a slider (←/→ to adjust), a ChatGPT model that lists speed tiers gets a command per tier (**`/fast`**, `/ultrafast`) that switches it to that processing (faster replies at increased plan usage), vision support is checked before sending images, and requests support prompt caching where the provider allows it.
 
 <details>
 <summary><strong>Add a provider of your own</strong></summary>

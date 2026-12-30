@@ -77,7 +77,8 @@ Three small pieces, each the main session's own rule one level down:
   `App::set_agent_context_window` (`ModelSession::agent_context_window(inherits)`:
   the session's window for an inheriting type, only the
   `ALTER_ZERO_CONTEXT_WINDOW` override for a pinned one). The footer then names
-  the pinned model in place of the session's — without the session's thinking
+  the pinned model in place of the session's — with the session's provider,
+  which serves it too, and without the session's thinking
   mode, which the launch dropped with the model it replaced — while an
   inheriting type keeps the session's pair. A pinned type with no override
   shows no gauge, exactly as the main footer shows none for a model whose
@@ -94,8 +95,8 @@ Three small pieces, each the main session's own rule one level down:
 - `app`: `context_gauge` follows the viewed agent and comes back to the lead's
   pair on close; a viewed agent with no known window has no gauge;
   `viewed_agent_model` answers only inside a view.
-- `ui`: `footer_model_line` inside an agent session view shows `64.9k/1M (6%)`
-  and never the lead's `23.7k`; a pinned model is named without the session's
+- `ui`: `footer_model_line` inside an agent session view shows `65k/1M (6%)`
+  and never the lead's `24k`; a pinned model is named without the session's
   thinking mode, and an inheriting type keeps `kimi-k3 medium`.
 - `llm::backend`: `agent_model` is the definition's pinned model, `None` for
   the inheriting built-in and for an unknown type.

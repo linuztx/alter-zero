@@ -296,6 +296,10 @@ pub enum PagerMove {
 pub struct SessionInfo {
     /// The model id the active [`crate::stream::ReplySource`] answers as.
     pub model: String,
+    /// The id of the provider serving it (`chatgpt_codex`), as `config.json`
+    /// and `ALTER_ZERO_PROVIDER` spell it ([`App::set_model_provider`]).
+    /// `None` for the offline demo, which has none.
+    pub provider: Option<String>,
     /// The working directory, already formatted for display (`~`-relative).
     pub cwd: String,
 }

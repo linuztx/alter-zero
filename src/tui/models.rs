@@ -958,6 +958,13 @@ impl ModelSession {
         self.active_provider.as_deref()
     }
 
+    /// The provider the footer names behind the model (`docs/screen/footer.md`):
+    /// the active one while its model answers, none for the offline demo, even
+    /// where a provider is configured but no model of it is.
+    fn serving_provider(&self) -> Option<&str> {
+        self.active_provider().filter(|_| self.real_backend)
+    }
+
     /// The thinking state recovered from `config.json`, handed to `App` once.
     pub(crate) fn take_thinking_seed(&mut self) -> Option<Thinking> {
         self.thinking_seed.take()
@@ -2340,6 +2347,8 @@ impl Session<'_> {
     pub(crate) fn sync_backend_info(&mut self) {
         let name = self.models.model_name();
         self.app.set_session_info(name, self.cwd_display.clone());
+        let provider = self.models.serving_provider().map(str::to_string);
+        self.app.set_model_provider(provider);
         // The backend's system prompt rides into App so the Ctrl+D view shows the
         // whole context window (docs/context/context.md). None for the dummy. The
         // subagent variant (the main prompt + the subagent note) rides beside it

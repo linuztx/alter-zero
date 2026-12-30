@@ -725,10 +725,10 @@ expect_file_lacks() {
 # that names the model sits behind its own marker).
 FOOTER_RE='^  ◆ dummy_model_name( |$)'
 # footer_model_re CHAIN — the model row whose names behind its `◆` read
-# exactly CHAIN (an ERE: escape its dots, `gpt-5\.6-sol high`), then the gap
-# before what it pins right, or nothing. A page that names the model on its
-# own row (`stub-model · ≈12k of 200k tokens`) has no `◆`, so it never
-# matches.
+# exactly CHAIN (an ERE: escape its dots and the provider's parentheses,
+# `gpt-5\.6-sol high \(chatgpt-codex\)`), then the gap before what it pins
+# right, or nothing. A page that names the model on its own row
+# (`stub-model · ≈12k of 200k tokens`) has no `◆`, so it never matches.
 footer_model_re() { printf '^  ◆ %s( {2,}|$)' "$1"; }
 # footer_mode_re MODE — the workspace row, behind its `▸`, ending on MODE.
 # Every mode leads with `⏵⏵`, which `.*` takes in; pass `'⏵⏵ auto'` to

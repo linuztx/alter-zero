@@ -4152,6 +4152,12 @@ pub(super) const FOOTER_MODE_MARK: &str = "⏵⏵";
 /// what it is. Never shed or cut: a row too narrow cuts the names behind it.
 pub(super) const FOOTER_MODEL_MARK: &str = "◆";
 
+/// Around the provider behind the model and its modes on the footer's model
+/// row — `gpt-5.5 high (chatgpt-codex)` — dim with it, the leading space part
+/// of the clause so that a row with no room for it sheds the whole.
+pub(super) const FOOTER_PROVIDER_OPEN: &str = " (";
+pub(super) const FOOTER_PROVIDER_CLOSE: &str = ")";
+
 /// Before the working directory on the footer's workspace row —
 /// `▸ ~/repo ⎇ main` — in the cwd's green, one space between: the row's
 /// bullet, saying what follows is where the work happens, as

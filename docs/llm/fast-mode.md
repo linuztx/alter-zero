@@ -17,7 +17,7 @@ rides the request, and how it persists.
 ```
   ❯ ask something…
 ────────────────────────────────────────────────
-  ◆ gpt-5.5 medium fast                             (the footer's model row: {model} {mode} {tier})
+  ◆ gpt-5.5 medium fast (chatgpt-codex)    (the footer's model row: {model} {mode} {tier} ({provider}))
   ▸ ~/alter-zero ⎇ main
 ```
 

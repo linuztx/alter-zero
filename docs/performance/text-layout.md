@@ -208,9 +208,9 @@ the sections one input statement matches together, so each `[group]` of the
 list is a statement of its own, in the list's order. The scenarios come in
 the order above, each with what it adds to those before it, in two groups:
 first what a later scenario runs as well (`shared`), then the rest (`alone`).
-In the v0 profile that is 2,294 patterns for a configured session, 38 more for a
-first run, 287 with plugins, 1,371 for the day's first launch, 769 with MCP
-servers, 1,983 after two turns, and 58 and 38 for the two other formats. The aim
+In the v0 profile that is 2,302 patterns for a configured session, 38 more for a
+first run, 287 with plugins, 1,371 for the day's first launch, 767 with MCP
+servers, 1,983 after two turns, and 52 and 38 for the two other formats. The aim
 is for a configured session to touch the first group, and one with plugins the
 first and its own. That is also how a new always-on feature should join the
 list — as a scenario of its own in the script — rather than by widening the

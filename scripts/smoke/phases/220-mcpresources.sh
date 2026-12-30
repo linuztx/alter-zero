@@ -142,7 +142,7 @@ expect_has "$list" -F "lib://logs/{day}" "the template is not listed"
 keys "$session" Enter
 wait_for 5 "$session" -F "What the app is and how it starts" || fail "a resource's page does not describe it"
 keys "$session" C-c
-wait_for 5 "$session" -E "$(footer_model_re stub-model)" || fail "the menu did not close"
+wait_for 5 "$session" -E "$(footer_model_re 'stub-model \(stub\)')" || fail "the menu did not close"
 
 # A resource is named in a message like a file, under the files.
 type_text "$session" "Is @read"

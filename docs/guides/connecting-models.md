@@ -164,6 +164,10 @@ recent choice. "This directory" means the exact folder you started in, so
 `~/app` and `~/app/src` can each have their own model. Each saved conversation
 also remembers its model and resumes on it.
 
+The footer names the model in use, then its thinking level, then its provider,
+for example `◆ gpt-6.1-terra high (chatgpt-codex)`. In a narrow terminal the
+provider is left out.
+
 You can switch while the agent is working; the new model takes over from the
 next turn.
 

@@ -32,7 +32,8 @@ under it:
   ▸ ~/projects/my-app ⎇ main                           ⏵⏵ auto
 ```
 
-The footer has two rows. The top one, behind `◆`, names the model and, once
+The footer has two rows. The top one, behind `◆`, names the model, with the
+provider it comes from in parentheses once you connect one, and, once
 its context window's size is known, how full that window is; the bottom one,
 behind `▸`, names the directory, its git branch if it has one, and the
 permission mode (`auto` until you change it). On a narrow screen the footer

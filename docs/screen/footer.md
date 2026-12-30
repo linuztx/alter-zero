@@ -7,14 +7,14 @@ directly below the input box's bottom rule, giving ambient session context —
 ──────────────────────────────────────── Ping google.com 50 times in background ─
 ❯
 ─────────────────────────────────────────────────────────────────────────────────
-  ◆ gpt-6.1-terra low fast · 1 shell                     ▰▱▱▱▱▱▱▱ 4.75k/475k (1%)
+  ◆ gpt-6.1-terra low fast (chatgpt-codex) · 1 shell      ▰▱▱▱▱▱▱▱ 4.8k/475k (1%)
   ▸ ~/Codes/rust/alter-zero ⎇ feat/two-row-footer                       ⏵⏵ master
 ```
 
 — the **model row**, behind its `◆`, names what the session talks to: the
-model, its thinking mode and speed tier, the running background shells, and
-pinned flush at its **right edge** the **context gauge**, a bar of how full
-the window is beside the counts and the percent. The **workspace row** under
+model, its thinking mode and speed tier, the provider serving it, the running
+background shells, and pinned flush at its **right edge** the **context
+gauge**, a bar of how full the window is beside the counts and the percent. The **workspace row** under
 it, behind its `▸`, names where the work happens: the working directory, the
 git branch checked out there, the current goal's status and the session's
 **permission mode** pinned under the gauge (`auto` until a project saves another, the posture
@@ -77,12 +77,16 @@ things pinned right line up as one column.
 
 ### State (`app/`, `stream/`)
 
-- `SessionInfo { model: String, cwd: String }` and `App.session:
+- `SessionInfo { model, provider, cwd }` and `App.session:
   Option<SessionInfo>` — display-ready strings, injected **at the I/O
   boundary** via `App::set_session_info(model, cwd)` (the `set_clock` pattern:
   the boundary does the env reads, the pure core only sees strings). Unset —
   the unit-test default — means no footer, so geometry tests without session
   info are unaffected.
+- `App::set_model_provider(provider)` — the id of the provider serving the
+  model (*The provider*), injected beside it; `None` for the offline demo. A
+  new `set_session_info` drops it, so a model is never shown as the last
+  one's provider's.
 - `App::set_git_branch` / `App::git_branch` — the branch checked out in the
   working directory, injected the same way (*The branch* below); `None`
   outside a checkout, on a detached `HEAD`, and in unit tests.
@@ -145,8 +149,9 @@ tell them apart before a name is read, as ` ⎇ ` says a branch follows and
 
 ### The model row
 
-`◆ {model} {mode} {tier} · {n} shell(s) · {n} MCP task(s)` on the left — a full
-row reads `◆ deepseek-v3.2 medium · 1 shell` — and the gauge at the right edge:
+`◆ {model} {mode} {tier} ({provider}) · {n} shell(s) · {n} MCP task(s)` on the
+left — a full row reads `◆ gpt-6.1-terra high fast (chatgpt-codex) · 1 shell`
+— and the gauge at the right edge:
 
 - The **thinking mode** follows the model's name on a reasoning-capable
   model (Ctrl+T cycles it, `docs/llm/reasoning.md`), and a selected **speed
@@ -154,6 +159,8 @@ row reads `◆ deepseek-v3.2 medium · 1 shell` — and the gauge at the right e
   wearing whatever name the model's listing gave the tier its command
   selected (`/fast`, `/ultrafast`, `docs/llm/fast-mode.md`); standard shows
   nothing.
+- The **provider** serving the model closes what the row says of it, dim in
+  parentheses (*The provider*).
 - The running **background shell** count, ` · 1 shell` (`docs/tools/background.md`),
   is the row's one **focusable** segment: ↓ from an idle composer lights it
   on the palette cyan (`footer_focus_bg()`/`footer_focus_fg()`) and Enter
@@ -171,9 +178,37 @@ row reads `◆ deepseek-v3.2 medium · 1 shell` — and the gauge at the right e
   no frame (`docs/context/token-estimate.md`) — against the window of the
   model it runs on (`App::context_gauge`), and a type whose definition pins
   another model names it in place of the session's, mode-less
-  (`App::viewed_agent_model`); the lead's pair is back with the main view,
+  (`App::viewed_agent_model`), on the provider it shares with the session;
+  the lead's pair is back with the main view,
   and it alone drives auto-compact. The workspace row stays the session's:
   the agent works in the session's checkout.
+
+### The provider
+
+The row used to name the model alone, and never said whose it was: a GitHub
+Copilot sign-in and a ChatGPT one both serve `gpt-5.5`, on different plans. It
+reads `gpt-6.1-terra high fast (chatgpt-codex)` now.
+
+- **It is spelled as `/model`'s tags spell it**: the provider's id with a
+  hyphen for each underscore, `chatgpt-codex` for the `chatgpt_codex` of
+  `providers.toml`, `config.json` and `ALTER_ZERO_PROVIDER`
+  (`ModelPicker::provider_label`, one rule for both). The offline demo has no
+  provider and shows none.
+- **It sits behind the modes, dim, in parentheses.** The model and what the
+  user turns on it (`gpt-6.1-terra high fast`) stay one phrase, as they were,
+  and the provider closes it as an aside, ahead of what is running. Dim keeps
+  the accent on the model and the purple on the modes.
+- **It is the first thing a narrow row gives up**, whole: it shows only where
+  it fits beside the full gauge and every count. It changes only when the
+  user switches models, while the gauge and the counts move as they work, so
+  a row too narrow for it reads exactly as one with no provider would.
+- **It is cleaned** (`App::set_model_provider`): it is a key of the user's
+  file, so white space folds to one space and control characters go, for the
+  reason a branch's do (*The branch*).
+
+The model stays the id a request carries (`gpt-6.1-terra`), not the name its
+listing gives it (`GPT-6.1 Terra`): the id is what `/model`'s rows,
+`config.json` and the "Switched model to" toast say too.
 
 ### The context gauge
 
@@ -187,17 +222,25 @@ pins `▰▱▱▱▱▱▱▱ 18k/300k (6%)` at its right edge (`docs/context/c
   `ui::meter::filled_cells`, `/usage`'s bar rule: any use at all keeps one
   cell, so a fresh session's few hundred tokens still show, and a share short
   of the whole never fills the bar.
-- **The counts** — `{used}/{window}`, both humanized by the status line's
-  `format_token_count` (`842/160k`, `1.3k/160k`, `23.7k/1M`).
+- **The counts** — `{used}/{window}`, bare under a thousand (`850`), to a
+  tenth under ten thousand (`4.5k`) and in whole thousands from there (`28k`,
+  `258k`): the status line's `format_token_count`, over a count of ten
+  thousand or more rounded first (`gauge_count`). ChatGPT's windows are 95% of
+  a round number, so the row read `23.7k/258.4k`, and a tenth of a thousand
+  says nothing there that the bar and the percent don't; under ten thousand it
+  is how a young conversation is seen to grow. A million keeps its tenth
+  (`1.2M`), which is a hundred thousand tokens. `/context` and `/model` still
+  give the window to the tenth.
 - **The percent** — whole, through `ui::meter::percent_text`, the rule
   `/usage` and `/context`'s cache line read too: `<1%` for a sliver, `>99%`
   short of the whole, never `0%` for something or `100%` for less than all.
   The bar carries the grain a decimal used to; the old `(0.8%)` was noise
   beside it.
 
-A row too narrow gives up whole clauses in a fixed order: the counts first
-(`▰▱▱▱▱▱▱▱ 6%` — the bar and the percent say the same share), then the bar
-(`6%`), and only then are the names behind `◆` cut with a trailing `…`.
+A row too narrow gives up whole clauses in a fixed order: the provider first,
+then the counts (`▰▱▱▱▱▱▱▱ 6%` — the bar and the percent say the same share),
+then the bar (`6%`), and only then are the names behind `◆` cut with a
+trailing `…`.
 The row takes the widest form beside which the mark and the chain fit whole.
 
 ### The workspace row
@@ -288,6 +331,8 @@ the names stays dim:
 - **model** — `footer_model_color()`, the accent: what the session talks to
   is the first fact. A subagent's pinned model wears it too, and so does the
   `◆` before either.
+- **provider** — `footer_color()`, the row's dim, parentheses and all: the
+  dress of `/model`'s provider tags.
 - **thinking mode and speed tier** — `footer_qualifier_color()`, the status
   line's thinking purple (`status_thinking_color()`), one colour for what
   Ctrl+T and a tier's command turn; the `Thinking for Ns` clause above the
@@ -343,7 +388,8 @@ the names stays dim:
 
 `Session::sync_backend_info` (`src/tui/models.rs`) injects the session info —
 the backend's `model_name()` and `display_cwd(cwd, home)` — after any switch
-that changes which model answers, beside the window the gauge reads.
+that changes which model answers, with the provider serving it and beside the
+window the gauge reads.
 `Session::sync_git_branch` (`src/tui/git_info.rs`) injects the branch at the
 points above. `live_region_height` adds `ui::footer_rows`, so every
 viewport-height decision (draws, the `StreamDone` reseat, resizes) already
@@ -355,7 +401,7 @@ accounts for both rows.
   doesn't fit; ours splits what the session talks to from where it works, so
   neither half cuts the other (*What we build*).
 - **Not configurable.** Codex's `/statusline` lets users pick items and turn
-  its theme colours off; ours is a fixed set — model, modes, shells and gauge
+  its theme colours off; ours is a fixed set — model, modes, provider, shells and gauge
   over cwd, branch, goal and mode — always in theme colour, painted from the active
   `/theme` palette.
 - **A mark on each row.** Codex's items stand bare; each of our rows leads
@@ -402,7 +448,10 @@ accounts for both rows.
   the workspace row; each row leads with its mark, one column wide, in the
   colour of the name behind it, and a narrow row cuts those names, never the
   mark; the model row names the model in the accent with its thinking mode
-  and speed tier in the thinking colour; the gauge's bar, counts and whole
+  and speed tier in the thinking colour, and the provider dim behind them, in
+  every theme; a row too narrow for the provider reads at every width as one
+  without it; the gauge's counts bare, in tenths, then in whole thousands
+  from ten thousand, a million's in tenths; the gauge's bar, counts and whole
   percent, its colours resting and warming, its fill apart from its track
   and from every hue in every theme; a narrow model row sheds the counts,
   then the bar, then cuts the model, never wider than the width; the

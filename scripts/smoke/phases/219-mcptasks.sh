@@ -138,7 +138,7 @@ wait_for 15 "$session" -F "studio · ✔ connected" || fail "the server never co
 keys "$session" Enter
 wait_for 5 "$session" -E '^  Capabilities: +1 tool · tasks$' || fail "the server's page does not say that it takes on tasks"
 keys "$session" C-c
-wait_for 5 "$session" -E "$(footer_model_re stub-model)" || fail "the menu did not close"
+wait_for 5 "$session" -E "$(footer_model_re 'stub-model \(stub\)')" || fail "the menu did not close"
 
 # The turn waits for neither call.
 submit "$session" "Render both"
@@ -147,7 +147,7 @@ dump "the calls, left to the background" "$left"
 expect_has "$left" -F "Running in the background (↓ to manage)" "the calls do not say where they went"
 expect_has "$left" -E "^$SUMMARY_RE.* · 2 MCP tasks still running$" "the receipt does not count what still runs"
 expect_has "$left" -E " for [0-9]s · " "the turn was held up by its calls"
-expect_has "$left" -E "$(footer_model_re 'stub-model · 2 MCP tasks')" "the footer does not count the tasks"
+expect_has "$left" -E "$(footer_model_re 'stub-model \(stub\) · 2 MCP tasks')" "the footer does not count the tasks"
 expect_file_has "$SMOKE_TMP/request-2" -F "Queued" "the model was not told what the server says"
 
 # The list behind ↓ has both, told apart by what they were given, and stops one.
@@ -167,7 +167,7 @@ wait_file 5 "$SMOKE_TMP/stopped" -Fx job-intro || fail "the server was not told 
 keys "$session" Escape
 after="$(wait_settled 10 "$session" -F 'MCP task "studio - render" was stopped')" || fail "nothing says that the task was stopped"
 dump "one of them stopped" "$after"
-expect_has "$after" -E "$(footer_model_re 'stub-model · 1 MCP task')" "the stopped task still counts"
+expect_has "$after" -E "$(footer_model_re 'stub-model \(stub\) · 1 MCP task')" "the stopped task still counts"
 
 # The other is the server's own business: quitting leaves it alone, and the
 # conversation finds it again.
@@ -176,7 +176,7 @@ wait_gone 10 "$session" || fail "the app did not quit"
 expect_eq "$(wc -l <"$SMOKE_TMP/stopped" | tr -d ' ')" 1 "quitting stopped the other task"
 resumed="${S}_resumed"
 launch -c "$work" "$resumed" 90 34 "$app --continue"
-back="$(wait_pane 15 "$resumed" -E "$(footer_model_re 'stub-model · 1 MCP task')")" || fail "the resumed conversation lost its task"
+back="$(wait_pane 15 "$resumed" -E "$(footer_model_re 'stub-model \(stub\) · 1 MCP task')")" || fail "the resumed conversation lost its task"
 dump "resumed" "$back"
 touch "$gate"
 asked="$(wait_pane 10 "$resumed" -F "Keep the render?")" || fail "the task's question was not put"
