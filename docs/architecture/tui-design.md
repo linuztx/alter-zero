@@ -444,7 +444,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
 - **The status line**: the session's spinner at its own pace
   (`docs/screen/spinner.md`), a verb from `STATUS_VERBS` in the title gradient
-  under a shimmer, then metrics in parentheses joined by ` · `, ending
+  under a shimmer, then metrics in parentheses joined by dim ` · `, ending
   `esc to interrupt` (`STATUS_INTERRUPT_HINT`); amber while offline. Rows hang
   off it on `⎿` (the offline ripple, compaction row, checklist, a tip after
   `TIP_DELAY`) in one slot sized by `ui::hang_rows`

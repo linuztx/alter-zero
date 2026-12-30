@@ -121,7 +121,8 @@ announcement is the state.
   `warning`, the retry clause's amber), so the state is told apart by colour
   as well as by word, and the turn's underlying verb keeps rotating
   underneath — the committed summary still reads `Grepped for 3m 2s`.
-- **The clause.** `offline for 45s`, in the retry clause's slot and colour.
+- **The clause.** `offline for 45s`, in the retry clause's slot and colour
+  (its words; the ` · ` before it stays dim).
   It is one subtraction, not a second clock: `OfflineInfo::began` is the turn
   clock's reading (`TurnStatus::elapsed`, injected every frame by the draw
   tick) when the first `Offline` announcement landed, and

@@ -134,6 +134,10 @@ real backend's own latency plays the same role.
   (`docs/screen/footer.md`), so the effort and the thinking it buys read as one fact.
   Every theme keeps it apart from the dim metrics and the amber retry clause
   (`the_thinking_clause_wears_the_thinking_colour`).
+- **` · `** — the separators are dim everywhere on the line. A coloured clause
+  (retrying, offline, thinking) wears its colour on its words alone, never on
+  the dot before it: a lit dot says nothing and only adds noise
+  (`the_separators_stay_dim_beside_a_coloured_clause`).
 - **esc to interrupt** — the closing clause, always present while the line
   shows: codex's discoverability hint for the Esc interrupt
   (`docs/input/interrupt.md`). An interrupted turn commits the red `Conversation
@@ -706,7 +710,8 @@ ahead of the round's batch.
   style one space before the verb (each style's own frames are
   `ui/tests/spinner.rs`, `docs/screen/spinner.md` *Tests*); the verb
   per-char bold spans resting in the page titles' gradient in every theme, the
-  metrics dim and the thinking clause purple; the wave's crest lifts its char
+  metrics dim, the thinking clause purple and every separator dim beside a
+  coloured clause; the wave's crest lifts its char
   toward the highlight, off-band chars sit at rest, and the crest moves as
   `elapsed` advances; every verb swap happens with the band off the word — the
   outgoing verb's last frame, the swap and the next frame, at every swap down

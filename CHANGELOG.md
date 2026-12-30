@@ -180,6 +180,11 @@ release heading when a version is cut.
   `pip install -U flaredantic`.
   [The built-in skills](docs/guides/using-skills.md#the-built-in-skills)
 
+- **Quieter dots in the status line.** The `·` before `Thinking for 3s`,
+  `offline for 5s` or `retrying 1/3` lit up in the clause's purple or yellow.
+  Now every separator is dim, and only the words are coloured.
+  [Follow its progress](docs/guides/everyday-use.md#follow-its-progress)
+
 ### Removed
 
 - **The built-in `skill-creator` skill.** `alter-zero` helps you write a skill
