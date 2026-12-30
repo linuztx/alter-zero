@@ -1702,6 +1702,7 @@ mod tests {
             summary: "The parser is finished.".to_string(),
             next_action: None,
             timestamp: String::new(),
+            secs: 0,
         })
     }
 

@@ -133,9 +133,10 @@ overlay machinery.
     on load — a `STATUS_VERBS` past tense, or a verb older builds recorded
     (`Finished`, `Wrapped up`, `Generated`, …) — falling back to `"Done"`:
     `TurnSummary.verb` is `&'static str`),
-  - `"recap"` → `{summary, next_action, timestamp}` — where the work stood when
-    the user asked, or had been away a while (`docs/slash-commands/recap.md`).
-    `next_action` is left out when there was none. It names no conversation in
+  - `"recap"` → `{summary, next_action, timestamp, secs}` — where the work
+    stood when the user asked, or had been away a while, and how long it took
+    to write (`docs/slash-commands/recap.md`). `next_action` is left out when
+    there was none, and `secs` when it is not known. It names no conversation in
     the picker, and the model never reads it,
   - `"reasoning"` → `{text, timestamp, secs, tokens}` — one settled thinking
     phase, so a resumed session keeps its `Thought for …` cells *and* the

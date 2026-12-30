@@ -158,7 +158,7 @@ Every live `●` that means "running", through the one `bullet_span`:
   (`docs/agents/agent-tool.md`), in the main strip and in an agent session view's;
 - the `● Thinking…` header of an open reasoning phase
   (`docs/rendering/thinking-stream.md`);
-- the `● Recapping…` row while a `/recap` is written, between turns
+- the `● Recapping… (1s)` row while a `/recap` is written, between turns
   (`docs/slash-commands/recap.md`);
 - the `● Changing directory…` row while the directory a `/cd` names is slow to
   answer (`docs/sessions/cd.md`).

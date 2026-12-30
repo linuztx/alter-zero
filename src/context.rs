@@ -1731,6 +1731,7 @@ mod tests {
             summary: summary.to_string(),
             next_action: Some("Run the tests.".to_string()),
             timestamp: String::new(),
+            secs: 0,
         })
     }
 

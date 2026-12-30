@@ -35,11 +35,11 @@ use crate::app::elapsed_change_in;
 /// - **The status cadence**, [`STATUS_FRAME_INTERVAL`], while a turn's status
 ///   line is on screen, and for the `/spinner` picker's preview of it.
 /// - **Otherwise the soonest change on screen**: the next blink of a bullet,
-///   the next turn of a running command's `(Ns)`, of a running agent's roster
-///   counter or of a runtime the ↓ manager shows, the moment the Ctrl+B hint
-///   joins a running command, a slow `/cd` its row or a slow `/worktree` its
-///   page, and the second an open `/model` picker's lists read older
-///   (`updated 2h ago`).
+///   the next turn of a running command's `(Ns)` or a recap's, of a running
+///   agent's roster counter or of a runtime the ↓ manager shows, the moment
+///   the Ctrl+B hint joins a running command, a slow `/cd` its row or a slow
+///   `/worktree` its page, and the second an open `/model` picker's lists
+///   read older (`updated 2h ago`).
 #[must_use]
 pub fn animation_frame_in(app: &App) -> Option<Duration> {
     if !app.wants_animation_frames() || app.ask().is_some() || app.elicit().is_some() {
@@ -56,6 +56,7 @@ pub fn animation_frame_in(app: &App) -> Option<Duration> {
     [
         blink,
         command_tick_in(app),
+        recap_tick_in(app),
         hint_in(app),
         app.cd_row_in(),
         app.worktree_page_in(),
@@ -123,6 +124,15 @@ fn command_tick_in(app: &App) -> Option<Duration> {
         None => app.command_elapsed(),
     }?;
     Some(elapsed_change_in(elapsed))
+}
+
+/// The next turn of the clock on a `/recap`'s row
+/// (`docs/slash-commands/recap.md`), which an agent's view does not show.
+fn recap_tick_in(app: &App) -> Option<Duration> {
+    if app.viewed_agent().is_some() {
+        return None;
+    }
+    app.recap_elapsed().map(elapsed_change_in)
 }
 
 /// The moment the `(ctrl+b to run in background)` hint joins the main

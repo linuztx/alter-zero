@@ -2136,6 +2136,7 @@ mod tests {
                 summary: "The parser is done.".into(),
                 next_action: None,
                 timestamp: String::new(),
+                secs: 0,
             })
         };
         let mut recorder = recorder(dir.path());

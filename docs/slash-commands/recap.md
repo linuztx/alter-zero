@@ -7,7 +7,7 @@ back to it: what they were trying to do, what is finished, what still stands
 in the way, and the next step when the conversation names one.
 
 ```
-● Recap
+● Recap · 4s
   ⎿  You are moving the login flow to OAuth. The callback route and the token refresh are written and their
      unit tests pass, but nothing has run against the real provider yet.
      Next: Decide whether existing sessions are signed out when this ships.
@@ -27,10 +27,11 @@ the conversation's place in its context (`docs/context/compact.md`).
 ### On `/recap`
 
 `/recap` asks for one at once, however short the conversation is. The strip
-shows that it is being written, and the composer stays free meanwhile:
+shows that it is being written and for how long it has been, and the composer
+stays free meanwhile:
 
 ```
-● Recapping…
+● Recapping… (1s)
 
 ──────────────────────────────────────────────────
 ❯ a draft typed while it is written
@@ -47,11 +48,11 @@ What the user does next always wins over a recap being written. **Esc** lets
 go of it, in the place in Esc's order where it would interrupt a turn
 (`docs/input/interrupt.md`): after it has closed an open band or an empty
 shell mode, and before it primes the Esc-Esc rewind or quits, so the Esc that
-stops a recap does neither as well. The row is only its name, so it is the `?`
-list that says `esc to interrupt` meanwhile. `/clear`, `/archive`, `/resume`
-and a rewind let go of it too, whose conversation is another one, and so do
-`/worktree` and `/cd`, whose session is. Nothing is recorded, and nothing is
-said about one let go of like this.
+stops a recap does neither as well. The row is only its name and its clock, so
+it is the `?` list that says `esc to interrupt` meanwhile. `/clear`,
+`/archive`, `/resume` and a rewind let go of it too, whose conversation is
+another one, and so do `/worktree` and `/cd`, whose session is. Nothing is
+recorded, and nothing is said about one let go of like this.
 
 Whatever starts stops one as well, since it would tell a conversation that has
 moved on: a message, a `!` command, `/compact`, and a turn that starts by
@@ -368,13 +369,14 @@ for is still wanted. `App` holds the round and the history epoch that decide
 it, as it does for a title.
 
 - **The cell** is the goal cell's (`ui::recap_lines`): the accent `●` and a
-  bold heading over a body in the `⎿` gutter. Its words are dim and italic as
-  a thought's are, so it reads as an aside on the conversation and not as a
-  reply. The next step has rows of its own behind `Next:`, the one word that
-  stands out, bold and in the accent. A recap that lands under Ctrl+O, Ctrl+D
-  or an agent's session view waits with the other commits and is there on the
-  way back (AGENTS.md invariant 4).
-- **The session file** holds it as a `recap` record
+  bold heading over a body in the `⎿` gutter. How long it took follows the
+  heading, dim, as it does on the `/compact` marker (*How long it took*). Its
+  words are dim and italic as a thought's are, so it reads as an aside on the
+  conversation and not as a reply. The next step has rows of its own behind
+  `Next:`, the one word that stands out, bold and in the accent. A recap that
+  lands under Ctrl+O, Ctrl+D or an agent's session view waits with the other
+  commits and is there on the way back (AGENTS.md invariant 4).
+- **The session file** holds it, and how long it took, as a `recap` record
   (`docs/sessions/resume.md`), so `--continue`, `--resume`, `/resume` and
   `/fork` bring it back in its place, and a build from before it skips the
   line. A rewind past it drops it with the turns after it.
@@ -388,6 +390,38 @@ it, as it does for a title.
   recap does not read it either.
 - `/export` and Ctrl+O show it, `/copy` still copies the agent's last reply,
   and `-p` neither writes one nor reports a resumed conversation's.
+
+### How long it took
+
+```
+● Recapping… (3s)
+
+● Recap · 4s
+  ⎿  The parser is finished and its tests pass.
+```
+
+A slow model takes a while over one, and a row that never moves but for its
+bullet reads as stuck. So the row counts the seconds, and the cell in its place
+keeps the last of them, as `Thinking…` settles into `Thought for 5s`.
+
+- **One clock says both.** It runs from the request to its answer, retries and
+  all, on the boundary (`SideJob::elapsed`), which hands `App` its reading
+  before a draw and once more as the answer comes (`App::set_recap_elapsed`).
+  The cell takes that last one (`Recap::secs`), so it never says less than the
+  row did.
+- **They are written as every other duration is** (`format_elapsed`): whole
+  seconds rounded down, `1m 4s` past a minute.
+- **The row's clock is there from its first frame**, at `(0s)`, so the row
+  keeps its shape while it counts. Each second books the one frame that shows
+  it (`ui::animation_frame_in`), beside the two its bullet blinks on.
+- **The cell leaves out a time of nothing**: a recap over within a second, or
+  one from a session file older than the clock, is `● Recap` alone.
+- **One nobody asked for is timed too**, though its row never showed: the cell
+  reads the same whoever asked.
+- **A narrow terminal gives the time up whole**, from the row and the heading
+  alike, before it cuts a word of either. The row is built as a slow `/cd`'s
+  is (`ui::prompt_cell::under_way_line`), which has the key that stops it where
+  this one has its clock.
 
 ## What it costs an idle session
 
@@ -446,6 +480,7 @@ there while one nobody asked for is being written drops that one.
 | The record | `src/session.rs` (`RecapRecord`) |
 | Focus reports and keys, told to the timer | `src/term.rs`, `src/tui/actions.rs`, `src/tui/ask.rs` (`note_user_activity`), `src/tui/bootstrap.rs` (`shutdown`) |
 | Asking, stopping, committing, and the timer | `src/tui/recap.rs`, `src/tui/event_loop.rs`, `src/tui/bootstrap.rs` |
+| How long one has been written for | `src/tui/side_job.rs`, `src/tui/view.rs` |
 | The file's time | `src/tui/recorder.rs` (`sync_unasked`) |
 
 ## Tests
@@ -460,12 +495,15 @@ there while one nobody asked for is being written drops that one.
   default and standard speed, whose request each one is and what it was
   billed, the retries, a runaway answer hung up on.
 - `app::tests::recap` — each refusal, what lets go of a recap, whose answer
-  lands, and every condition of the one nobody asked for.
+  lands, how long it says it took, and every condition of the one nobody asked
+  for.
 - `context::tests`, `session::tests`, `headless::tests` — the model's context
-  unchanged by one, the record's round trip, and `-p` leaving it out.
+  unchanged by one, the record's round trip, one from before it was timed, and
+  `-p` leaving it out.
 - `tui::recorder::tests` — the file's time left alone by one nobody asked for.
 - `ui::tests::recap_cell`, `ui::tests::animation` — the cell at every width,
-  the strip's row and its hint, and no such row in an agent's session.
+  the strip's row, its clock and the frames that one books, its hint, and no
+  such row in an agent's session.
 - `stream::tests::recap` — the demo's.
 - `tests/recap_memory.rs` — the budget above.
 - `scripts/smoke.sh 205` — `/recap` in the running app: the row it shows, one
@@ -476,7 +514,7 @@ there while one nobody asked for is being written drops that one.
   one that never says; a user who comes back while it is written and one who
   types; a page left open over the box, and leaving during a `/worktree` that
   outlasts the wait. A stub provider can hold an answer back, so the steps
-  that stop a recap, an Esc and a message among them, race nothing. It keeps
-  each request to compare and says what each one cost, which `/context` has to
-  count. Phase 179 holds the wait to no frames and no wakeups, and phase 153
-  holds `-p` to no focus reports.
+  that watch the row count or stop a recap, an Esc and a message among them,
+  race nothing. It keeps each request to compare and says what each one cost,
+  which `/context` has to count. Phase 179 holds the wait to no frames and no
+  wakeups, and phase 153 holds `-p` to no focus reports.

@@ -66,6 +66,11 @@ release heading when a version is cut.
   `never`.
   [Catch up after a break](docs/guides/everyday-use.md#catch-up-after-a-break)
 
+- **A recap says how long it takes.** `/recap` counts the seconds while it is
+  written, as in `● Recapping… (3s)`, and the finished one keeps them beside
+  its name: `● Recap · 4s`.
+  [Catch up after a break](docs/guides/everyday-use.md#catch-up-after-a-break)
+
 - **The footer says whose model you're on.** The provider follows the model
   and its modes, as in `gpt-6.1-terra high (chatgpt-codex)`; in a narrow
   terminal it is the first thing left out. The context count is in

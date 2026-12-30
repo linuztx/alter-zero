@@ -19,15 +19,25 @@ pub(super) fn loading_prompt_line(server: &str, pulse: Duration, width: u16) -> 
         "{MCP_PROMPT_LOADING_PREFIX}{}{MCP_CALLING_SUFFIX}",
         crate::mcp::capitalize_server(server)
     );
-    under_way_line(&label, pulse, width)
+    under_way_line(&label, None, pulse, width)
 }
 
-/// The strip's row for something under way that shows nothing but its name —
-/// a prompt on its way, a recap being written — its bullet blinking like a
-/// running call's.
-pub(super) fn under_way_line(label: &str, pulse: Duration, width: u16) -> Line<'static> {
+/// The strip's row for something under way with no body to show — a prompt on
+/// its way, a recap being written, a `/cd` — its bullet blinking like a
+/// running call's. The `aside` is the one fact beside its name, dim and in
+/// parentheses as the status line's are: how long it has been, or the key
+/// that stops it. It is left out whole where it doesn't fit.
+pub(super) fn under_way_line(
+    label: &str,
+    aside: Option<&str>,
+    pulse: Duration,
+    width: u16,
+) -> Line<'static> {
     let room = usize::from(width).saturating_sub(cols(TOOL_BULLET)).max(1);
-    Line::from(vec![
+    let aside = aside
+        .map(|aside| format!(" ({aside})"))
+        .filter(|aside| cols(label) + cols(aside) <= room);
+    let mut line = Line::from(vec![
         bullet_span(tool_status_color(ToolStatus::Running), Some(pulse)),
         Span::styled(
             ellipsize(label, room),
@@ -35,7 +45,11 @@ pub(super) fn under_way_line(label: &str, pulse: Duration, width: u16) -> Line<'
                 .fg(tool_name_color())
                 .add_modifier(Modifier::BOLD),
         ),
-    ])
+    ]);
+    if let Some(aside) = aside {
+        line.push_span(Span::styled(aside, Style::new().fg(tool_dim_color())));
+    }
+    line
 }
 
 /// The row a loaded prompt leaves in scrollback: how much the model was

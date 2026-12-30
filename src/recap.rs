@@ -105,6 +105,10 @@ pub struct Recap {
     pub next_action: Option<String>,
     /// Wall-clock stamp (recorded like every item's; never displayed).
     pub timestamp: String,
+    /// How long it took to write, in whole seconds — the cell's ` · 4s`. `0`
+    /// is no time to tell: over within one, or read back from a session file
+    /// that does not say.
+    pub secs: u64,
 }
 
 /// Why a recap was asked for.
@@ -689,7 +693,7 @@ struct WireRecap {
 /// something, past a code fence, a thought or a form the prompt shows, each
 /// text cleaned to one plain line without a label and cut to its cap. `None`
 /// when the reply holds none — a refusal must never be shown as where the
-/// work stands. The caller stamps it.
+/// work stands. The caller stamps it, and says how long it took.
 #[must_use]
 pub fn parse_recap(reply: &str) -> Option<Recap> {
     let (summary, next) = json_objects::<WireRecap>(reply)
@@ -706,6 +710,7 @@ pub fn parse_recap(reply: &str) -> Option<Recap> {
         summary: cut_chars(&summary, RECAP_SUMMARY_MAX_CHARS),
         next_action: next.map(|next| cut_chars(&next, RECAP_NEXT_MAX_CHARS)),
         timestamp: String::new(),
+        secs: 0,
     })
 }
 
@@ -1733,6 +1738,7 @@ mod tests {
             summary: summary.to_string(),
             next_action: next.map(str::to_string),
             timestamp: String::new(),
+            secs: 0,
         })
     }
 

@@ -328,7 +328,7 @@ conversations by their first message.
 conversation:
 
 ```
-● Recap
+● Recap · 4s
   ⎿  You are moving the login flow to OAuth. The callback route and the token refresh are written and their
      unit tests pass, but nothing has run against the real provider yet.
      Next: Decide whether existing sessions are signed out when this ships.
@@ -336,7 +336,8 @@ conversation:
 
 It covers what you set out to do, what is finished, what is still open, and
 the next step when the conversation names one. You can keep typing while it is
-written. **Esc** stops it, and so does sending a message.
+written: `● Recapping… (3s)` counts how long it has been, and the finished one
+says how long it took. **Esc** stops it, and so does sending a message.
 
 You also get one without asking. When you have been away for five minutes and
 the agent has nothing left to do, a recap is written for you to find when you

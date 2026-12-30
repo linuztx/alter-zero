@@ -272,16 +272,18 @@ pub(super) const MCP_CALLED_PREFIX: &str = "Called ";
 pub(super) const MCP_PROMPT_LOADING_PREFIX: &str = "Loading prompt from ";
 pub(super) const MCP_PROMPT_LOADED: &str = "Loaded prompt";
 
-/// The recap's cell (`docs/slash-commands/recap.md`): `● Recap` over the
+/// The recap's cell (`docs/slash-commands/recap.md`): `● Recap · 4s` over the
 /// summary in the `⎿` gutter, and what leads the next action's own row — and
-/// the strip's row while one the user asked for is being written.
+/// the strip's row while one the user asked for is being written, `(1s)`
+/// behind it for how long that has been.
 pub(super) const RECAP_LIVE: &str = "Recapping…";
 pub(super) const RECAP_HEADING: &str = "Recap";
 pub(super) const RECAP_NEXT_LABEL: &str = "Next:";
 
 /// The strip's row while a `/cd`'s directory is slow to answer
-/// (`docs/sessions/cd.md`), the recap's with [`STATUS_INTERRUPT_HINT`] after
-/// it: the command is still in the box, so no `?` list can say what stops it.
+/// (`docs/sessions/cd.md`), the recap's with [`STATUS_INTERRUPT_HINT`] where
+/// that one has its clock: the command is still in the box, so no `?` list can
+/// say what stops it.
 pub(super) const CD_LIVE: &str = "Changing directory…";
 
 /// Italic, over the dim role: a recap is an aside, set as a thought is
