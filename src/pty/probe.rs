@@ -1612,7 +1612,10 @@ mod tests {
         // The kernel keeps fifteen bytes of a name, wherever that falls.
         let dir = tempfile::tempdir().unwrap();
         let odd = dir.path().join("abcdefghijklmn界");
-        std::fs::copy("/bin/sleep", &odd).unwrap();
+        // A link, never a copy: a program another test is starting can hold
+        // open a file this process has just written, and Linux won't run one
+        // that is open for writing (`Text file busy`).
+        std::os::unix::fs::symlink("/bin/sleep", &odd).unwrap();
         let mut program = std::process::Command::new(&odd).arg("30").spawn().unwrap();
         let comm = format!("/proc/{}/comm", program.id());
         while std::fs::read(&comm).is_ok_and(|name| !name.starts_with(b"abcdef")) {
