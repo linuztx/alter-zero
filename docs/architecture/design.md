@@ -1171,10 +1171,11 @@ release before replacing the running copy and its short name in place
   connection can be made for — the name won't resolve, the connect is refused
   or times out, the proxy is gone — is re-sent every few seconds for as long
   as it takes, never counted against the bounded `Error retry`, while the
-  status line wears an amber `Waiting for internet…` with `offline for Ns`
-  over a ripple row naming the host and counting the attempts; content ends
-  it, Esc interrupts it (and hands an unsent message back to the composer),
-  a refused local Ollama still says to start the server.
+  status line wears an amber spinner and `Waiting for internet…` with
+  `offline for Ns` over a ripple row naming the host and counting the
+  attempts; content ends it, Esc interrupts it (and hands an unsent message
+  back to the composer), a refused local Ollama still says to start the
+  server.
 - **A reply that isn't one** (`docs/llm/unfinished-replies.md`): a round that
   ends with no reply and no tool call, or that the provider cut off at its
   output cap (every wire's stop reason read into one `StopReason`), no

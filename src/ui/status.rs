@@ -3,7 +3,7 @@
 //! commits behind a mark of its own.
 //! See `docs/screen/status-indicator.md`.
 
-use super::spinner::spinner_spans;
+use super::spinner::{Wash, spinner_spans};
 use super::theme::*;
 use super::wrap::{blend_color, clamp_spans, cols};
 use super::*;
@@ -104,13 +104,14 @@ pub(super) fn tokens_text(tokens: usize) -> String {
 ///
 /// It opens with the spinner (`spinner_spans`) and the verb
 /// text **shimmers** — a bright band sweeping its chars, which rest in the
-/// page titles' gradient (`status_verb_shimmer_spans`) — both animations
+/// page titles' gradient (`status_verb_shimmer_spans`) — both in the warning
+/// amber instead while no connection can be made, and both animations
 /// phase-driven by the boundary-supplied `elapsed`; the parenthesised
-/// metrics are dim, but for the amber retry/offline clause and the
-/// thinking clause in the thinking colour. The token clause is omitted
-/// while the tally is 0 (the "just submitted" state), and the thinking clause
-/// only while `thinking` is `Some`. Clamped to `width` with a dim `…`
-/// (`clamp_spans`): the line is one animated strip row by design
+/// metrics are dim, separators included, but for the words of the amber
+/// retry/offline clause and of the purple thinking one. The token clause is
+/// omitted while the tally is 0 (the "just submitted" state), and the
+/// thinking clause shows only while `thinking` is `Some`. Clamped to `width`
+/// with a dim `…` (`clamp_spans`): the line is one animated strip row by design
 /// (`STATUS_ROWS` is fixed, and its per-frame shimmer colours must never
 /// reach scrollback), so a narrow terminal degrades it honestly instead of
 /// paint-clipping the retry warning, the thinking clause, and the esc hint
@@ -165,7 +166,13 @@ pub(super) fn render_status_line(
     show_thinking: bool,
 ) -> Line<'static> {
     let dim = Style::new().fg(status_detail_color());
-    let mut spans = spinner_spans(spinner, status.elapsed);
+    // The spinner opens the line in the colours its verb goes on in: the
+    // banner's wash at work, the warning amber while no connection can be made.
+    let wash = match status.offline {
+        Some(_) => Wash::Flat(status_offline_color()),
+        None => Wash::Banner,
+    };
+    let mut spans = spinner_spans(spinner, status.elapsed, wash);
     // While no connection can be made the line says so in the verb slot —
     // over the turn's own verb and over a task's activeForm alike, since
     // waiting is all the turn is doing — resting on the warning amber under
@@ -184,9 +191,16 @@ pub(super) fn render_status_line(
             status.elapsed,
         ),
     });
-    // The parenthesised metrics are dim, except the retry clause, which carries
-    // its own warning colour — so it is built as its own span between the
-    // (dim) token and hint clauses.
+    // The parenthesised metrics are dim, except the clause that says what the
+    // turn is going through (a retry, an outage, a thinking phase): it wears
+    // its own colour, on its words alone. Every clause gets its separator
+    // here, dim, so none can light the one in front of it.
+    let clause = |words: String, colour: Color| {
+        [
+            Span::styled(FOOTER_SEPARATOR, dim),
+            Span::styled(words, Style::new().fg(colour)),
+        ]
+    };
     spans.push(Span::styled(
         format!(" ({}", format_elapsed(status.elapsed.as_secs())),
         dim,
@@ -196,37 +210,40 @@ pub(super) fn render_status_line(
             TokenArrow::Down => STATUS_ARROW_DOWN,
             TokenArrow::Up => STATUS_ARROW_UP,
         };
-        spans.push(Span::styled(
-            format!(" · {arrow} {}", tokens_text(status.tokens)),
-            dim,
+        spans.extend(clause(
+            format!("{arrow} {}", tokens_text(status.tokens)),
+            status_detail_color(),
         ));
     }
     if let Some(retry) = status.retry {
-        spans.push(Span::styled(
-            format!(" · retrying {}/{}", retry.attempt, retry.max),
-            Style::new().fg(status_retry_color()),
+        spans.extend(clause(
+            format!("retrying {}/{}", retry.attempt, retry.max),
+            status_retry_color(),
         ));
     }
     // The retry clause's twin, in its slot (the two never show together):
     // how long the host has been gone, read off the turn's own clock.
     if let Some(outage) = &status.offline {
-        spans.push(Span::styled(
+        spans.extend(clause(
             format!(
-                " · {OFFLINE_CLAUSE}{}",
+                "{OFFLINE_CLAUSE}{}",
                 format_elapsed(outage.duration(status.elapsed).as_secs())
             ),
-            Style::new().fg(status_offline_color()),
+            status_offline_color(),
         ));
     }
     // The thinking clause wears the thinking colour — the footer's thinking
     // mode wears it too — so what is happening reads apart from the counts.
     if show_thinking && let Some(thinking) = status.thinking {
-        spans.push(Span::styled(
-            format!(" · Thinking for {}", format_elapsed(thinking.as_secs())),
-            Style::new().fg(status_thinking_color()),
+        spans.extend(clause(
+            format!("Thinking for {}", format_elapsed(thinking.as_secs())),
+            status_thinking_color(),
         ));
     }
-    spans.push(Span::styled(format!(" · {STATUS_INTERRUPT_HINT})"), dim));
+    spans.extend(clause(
+        format!("{STATUS_INTERRUPT_HINT})"),
+        status_detail_color(),
+    ));
     clamp_spans(spans, width as usize)
 }
 

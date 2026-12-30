@@ -50,7 +50,7 @@ chrome paints is one of these or derived from one:
 | --- | --- |
 | `text` | the reply text, the composer prompt, a tool's name/arguments/output, the shimmer's crest |
 | `text_muted` | an unselected model id, a settings value, the footer gauge's filled cells while there is room, the thinking header's shimmer floor |
-| `dim` | the `⎿` corners and placeholders, the footer's separators, the folders above its cwd, its branch, its gauge's hollow cells and the gauge's words while there is room, the hints, the counters, a waiting or running bullet (the one grey it blinks in), timestamps, a thought's and a recap's words, the message suggested in the empty input box, a reply's table borders and the bar down a quote's left edge |
+| `dim` | the `⎿` corners and placeholders, the status line's and the footer's separators, the folders above the footer's cwd, its branch, its gauge's hollow cells and the gauge's words while there is room, the hints, the counters, a waiting or running bullet (the one grey it blinks in), timestamps, a thought's and a recap's words, the message suggested in the empty input box, a reply's table borders and the bar down a quote's left edge |
 | `border` | the composer box's rules and every framed view's |
 | `user_fg` / `user_bg` | the `❯ …` user bubble (and a `!` command's header) — muted on purpose; `user_bg` is also the ground of the `/resume` toolbar's unfocused chosen value |
 | `selection_bg` | the `/resume` picker's selected row |
@@ -59,7 +59,7 @@ chrome paints is one of these or derived from one:
 | `link` | a link's URL, an ordered list's marker, the context view's user tag, the cwd's name (bold, in the footer and the banner), the footer's `▸` and `edit` mode — and the gradient's far end (the banner, every page title, the status verb) |
 | `success` | the finished tool bullet, a diff's `+`, the active model's ✓, a completed task, a background notice that went well |
 | `error` | the error bullet, a failed tool, a diff's `-`, the `!` shell mode, the footer's `master` mode and a context gauge past the auto-compact threshold — and, mixed a third of the way to `dim`, an error toast |
-| `warning` | the `retrying n/m` clause, the context view's system tag, the ask review's unanswered warning, a context gauge past 75% (the footer's and `/context`'s), the footer's `auto` mode |
+| `warning` | the `retrying n/m` clause, a turn waiting for its connection (the spinner, the verb and the `offline for` clause, the ripple's dot and the host under them: `docs/llm/offline.md`), the context view's system tag, the ask review's unanswered warning, a context gauge past 75% (the footer's and `/context`'s), the footer's `auto` mode |
 | `purple` | the context view's tool tag — and *reasoning*: the status line's `Thinking for` clause and the footer's thinking mode and speed tier |
 | `diff_add_bg` / `diff_del_bg` | an added / removed numbered row's ground |
 | `diff_add_mark_bg` / `diff_del_mark_bg` | the brighter marks under the characters that actually changed (`docs/rendering/inline-diff.md`); a changed run's ink is held to 3:1 against them, lifted toward `text` where the code theme's colour won't read |

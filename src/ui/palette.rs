@@ -69,9 +69,10 @@ pub(super) struct Palette {
     /// mode's red, the footer's `master` mode and a context gauge past the
     /// auto-compact threshold — and, mixed toward `dim`, an error toast.
     pub error: Color,
-    /// Caution: the `retrying n/m` clause, the context view's system tag,
-    /// the ask review's unanswered warning, a context gauge past 75%, the
-    /// footer's `auto` mode.
+    /// Caution: the `retrying n/m` clause, a turn waiting for its connection
+    /// (spinner, verb and clause), the context view's system tag, the ask
+    /// review's unanswered warning, a context gauge past 75%, the footer's
+    /// `auto` mode.
     pub warning: Color,
     /// The context view's tool tag, the `/resume` toolbar's focus — and
     /// *reasoning*: the status line's `Thinking for` clause and the footer's

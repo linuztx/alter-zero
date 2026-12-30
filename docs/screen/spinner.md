@@ -110,13 +110,16 @@ A new style takes its time from its subject the same way, and names its pace.
 
 ### Light
 
-One rule, `ui::spinner::glow`, colours all nine:
+One rule, `ui::spinner::Wash::glow`, colours all nine:
 
 - what **rests** is dim (`status_detail_color()`): the ball's floor and the
   water;
 - what **moves** wears the banner's wash, the theme's accent running into its
   link colour, by where it stands along the line (`header_gradient_at`,
-  `docs/screen/header.md`), so the theme's accent rides the status line;
+  `docs/screen/header.md`), so the theme's accent rides the status line.
+  While the turn waits for a lost connection the wash is the warning amber
+  from end to end, the colour the verb beside it rests in
+  (`docs/llm/offline.md`);
 - a light **going out** fades from the wash to the palette's `ember` role
   first (`spinner_ember_color()`, `docs/rendering/theme.md`): the comet's
   tail and the whirl's, the trace behind the heartbeat's pen, a bar at its
@@ -510,8 +513,9 @@ wears it.
   its burning tail, the whirl's unbroken arc and its fading tail, the bars'
   quick rise and slow fall.
 - `ui/tests/status.rs` — the default line byte-identical to the gravity track
-  at every phase, every style opening the line one space before the verb, and
-  `render_live` wearing the session's style.
+  at every phase, every style opening the line one space before the verb,
+  `render_live` wearing the session's style, and every style's picture kept
+  and turned amber while the turn waits for a connection.
 - `ui/tests/spinner_view.rs` — the framed page (rules, the title over its
   subtitle, search, five rows under the family's `→`, the counter, the
   captioned preview, hint) at a wide and a narrow width, the marker and

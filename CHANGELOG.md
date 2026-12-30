@@ -180,6 +180,16 @@ release heading when a version is cut.
   `pip install -U flaredantic`.
   [The built-in skills](docs/guides/using-skills.md#the-built-in-skills)
 
+- **Quieter dots in the status line.** The `·` before `Thinking for 3s`,
+  `offline for 5s` or `retrying 1/3` lit up purple or yellow with the words
+  after it. Now every dot stays dim, and only the words are coloured.
+  [Follow its progress](docs/guides/everyday-use.md#follow-its-progress)
+
+- **An amber spinner while you're offline.** It stayed blue beside the amber
+  `Waiting for internet…`. Now the two match in every spinner style, and the
+  spinner takes its usual colours back once the connection returns.
+  [`Waiting for internet…`](docs/guides/troubleshooting.md#waiting-for-internet)
+
 ### Removed
 
 - **The built-in `skill-creator` skill.** `alter-zero` helps you write a skill

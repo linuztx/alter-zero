@@ -48,7 +48,7 @@ below), so a short turn reads `3s` and a long one `1m 30s` / `1h 5m`:
 | generating a tool call | `⣀⣀⣀⣠⣄⣀⣀⣀ Hatching… (3s · ↓ 170 tokens · esc to interrupt)` (count ticks as the call streams) |
 | after a tool result  | `⣀⣀⣀⣀⣛⣀⣀⣀ Hatching… (4s · ↑ 200 tokens · esc to interrupt)`                    |
 | retrying a failure   | `⣀⣀⣀⣀⣀⣛⣀⣀ Hatching… (5s · ↑ 42 tokens · retrying 2/3 · esc to interrupt)`      |
-| waiting for the network | `⣀⣀⣀⣀⣀⣀⣀⣤ Waiting for internet… (2m 3s · ↑ 42 tokens · offline for 1m 10s · esc to interrupt)` — verb and clause amber, over a `⎿ ((·)) No connection to {host} — trying again · N attempts` row (`docs/llm/offline.md`) |
+| waiting for the network | `⣀⣀⣀⣀⣀⣀⣀⣤ Waiting for internet… (2m 3s · ↑ 42 tokens · offline for 1m 10s · esc to interrupt)` — spinner, verb and clause amber, over a `⎿ ((·)) No connection to {host} — trying again · N attempts` row (`docs/llm/offline.md`) |
 | finished (committed) | `✻ Hatched for 20s` — the past tense of the verb the line wore last             |
 | interrupted (Esc)    | the red `Conversation interrupted` notice, then the same summary over the tally the line last showed — `✻ Hatched for 8s · ≈24.3k tokens`, `≈` marking the share no usage frame reported (see `docs/input/interrupt.md`) |
 
@@ -134,6 +134,10 @@ real backend's own latency plays the same role.
   (`docs/screen/footer.md`), so the effort and the thinking it buys read as one fact.
   Every theme keeps it apart from the dim metrics and the amber retry clause
   (`the_thinking_clause_wears_the_thinking_colour`).
+- **` · `** — the separators are dim everywhere on the line. A coloured clause
+  (retrying, offline, thinking) wears its colour on its words alone, never on
+  the dot before it: a lit dot says nothing and only adds noise
+  (`the_separators_stay_dim_beside_a_coloured_clause`).
 - **esc to interrupt** — the closing clause, always present while the line
   shows: codex's discoverability hint for the Esc interrupt
   (`docs/input/interrupt.md`). An interrupted turn commits the red `Conversation
@@ -591,8 +595,9 @@ The verb (`Hatching…`) renders one **bold span per char**, colours from
   theme is active (`the_status_verb_rests_in_the_page_titles_dress_in_every_theme`).
   The crest still lifts each char toward the text colour, so the wave reads
   as a glint passing over coloured text. A task's activeForm is the verb too
-  and wears the same dress; the offline verb keeps its warning amber
-  (`docs/llm/offline.md`), told apart from an ordinary verb by colour;
+  and wears the same dress; the offline verb keeps its warning amber, and
+  the spinner before it takes the same one (`docs/llm/offline.md`), so a
+  waiting line is told apart from an ordinary one by colour;
 - codex reads a process-start clock inside the renderer; our port stays **pure**
   by deriving the phase from the boundary-supplied `TurnStatus::elapsed`
   (sub-second resolution), so tests pin the wave at exact phases;
@@ -697,6 +702,7 @@ ahead of the round's batch.
   humanize a long elapsed / thinking / done time through it; `status_line` for
   each phase (no tokens at 0; `↓`/`↑`; `Thinking for`);
   the offline verb outranks a task verb and rests on the warning amber, the
+  spinner before it waits in the same amber whatever its style, the
   `offline for` clause and the row under the line (`docs/llm/offline.md`);
   `preview_rows` is 0 on the pre-stream pause, so `live_height` reserves
   no preview row and `render_live` draws the status as the strip's top row (with
@@ -706,7 +712,8 @@ ahead of the round's batch.
   style one space before the verb (each style's own frames are
   `ui/tests/spinner.rs`, `docs/screen/spinner.md` *Tests*); the verb
   per-char bold spans resting in the page titles' gradient in every theme, the
-  metrics dim and the thinking clause purple; the wave's crest lifts its char
+  metrics dim, the thinking clause purple and every separator dim beside a
+  coloured clause; the wave's crest lifts its char
   toward the highlight, off-band chars sit at rest, and the crest moves as
   `elapsed` advances; every verb swap happens with the band off the word — the
   outgoing verb's last frame, the swap and the next frame, at every swap down
