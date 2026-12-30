@@ -3,7 +3,7 @@
 //! commits behind a mark of its own.
 //! See `docs/screen/status-indicator.md`.
 
-use super::spinner::spinner_spans;
+use super::spinner::{Wash, spinner_spans};
 use super::theme::*;
 use super::wrap::{blend_color, clamp_spans, cols};
 use super::*;
@@ -104,7 +104,8 @@ pub(super) fn tokens_text(tokens: usize) -> String {
 ///
 /// It opens with the spinner (`spinner_spans`) and the verb
 /// text **shimmers** — a bright band sweeping its chars, which rest in the
-/// page titles' gradient (`status_verb_shimmer_spans`) — both animations
+/// page titles' gradient (`status_verb_shimmer_spans`) — both in the warning
+/// amber instead while no connection can be made, and both animations
 /// phase-driven by the boundary-supplied `elapsed`; the parenthesised
 /// metrics are dim, separators included, but for the words of the amber
 /// retry/offline clause and of the purple thinking one. The token clause is
@@ -165,7 +166,13 @@ pub(super) fn render_status_line(
     show_thinking: bool,
 ) -> Line<'static> {
     let dim = Style::new().fg(status_detail_color());
-    let mut spans = spinner_spans(spinner, status.elapsed);
+    // The spinner opens the line in the colours its verb goes on in: the
+    // banner's wash at work, the warning amber while no connection can be made.
+    let wash = match status.offline {
+        Some(_) => Wash::Flat(status_offline_color()),
+        None => Wash::Banner,
+    };
+    let mut spans = spinner_spans(spinner, status.elapsed, wash);
     // While no connection can be made the line says so in the verb slot —
     // over the turn's own verb and over a task's activeForm alike, since
     // waiting is all the turn is doing — resting on the warning amber under

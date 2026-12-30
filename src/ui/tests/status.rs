@@ -6,7 +6,7 @@ use crate::app::{OfflineInfo, Spinner, Theme};
 use crate::app::{STATUS_VERBS, VERB_ROTATION};
 use crate::ui::message::compaction_full_lines;
 use crate::ui::palette::with_theme;
-use crate::ui::spinner::spinner_spans;
+use crate::ui::spinner::{Wash, spinner_spans};
 use crate::ui::theme::{
     FILE_MENU_SEARCHING, INDENT, MCP_CALLING_PREFIX, OFFLINE_VERB, REASONING_RUNNING,
     SESSION_WAITING_ROW, SHIMMER_SWEEP, SPINNER_TRACK_CELLS, STATUS_ELLIPSIS, SUMMARY_MARK,
@@ -1083,6 +1083,73 @@ fn the_offline_verb_outranks_a_task_verb_and_shimmers_in_amber() {
     assert_eq!(clause.style.fg, Some(status_offline_color()));
 }
 
+/// Hold the spinner a waiting turn opens its line with at `ms` against a
+/// working turn's: the same picture, with what was lit in the wash lit in the
+/// offline amber and what was at rest still dim. For the styles whose light
+/// never fades, and for all of them under the ANSI theme, which has no shades.
+fn assert_waits_in_amber(spinner: Spinner, ms: u64) {
+    let [working, waiting] = [
+        status(42, TokenArrow::Up, 0, None),
+        status_offline("api.venice.ai", 1, 0, 0),
+    ]
+    .map(|mut turn| {
+        turn.elapsed = Duration::from_millis(ms);
+        // The verb after it is bold, and no spinner is.
+        let cells = styled_status_line(&turn, None, spinner, 200).spans;
+        let bold = |cell: &Span| cell.style.add_modifier.contains(Modifier::BOLD);
+        cells
+            .into_iter()
+            .take_while(|cell| !bold(cell))
+            .collect::<Vec<_>>()
+    });
+    let inks: Vec<_> = working
+        .iter()
+        .map(|cell| match cell.style.fg {
+            Some(ink) if ink != status_detail_color() => Some(status_offline_color()),
+            resting => resting,
+        })
+        .collect();
+    let picture = |cells: &[Span]| -> String { cells.iter().map(|c| c.content.as_ref()).collect() };
+    assert_eq!(
+        picture(&waiting),
+        picture(&working),
+        "{spinner:?} at {ms} ms"
+    );
+    assert_eq!(
+        waiting.iter().map(|cell| cell.style.fg).collect::<Vec<_>>(),
+        inks,
+        "{spinner:?} at {ms} ms: {:?}",
+        picture(&waiting)
+    );
+}
+
+#[test]
+fn the_spinner_waits_in_the_offline_verbs_amber() {
+    // The two open the line as one, so they turn amber together: the ball
+    // goes from the banner's wash to the colour the verb rests on, and hops
+    // on over a floor as dim as ever (docs/llm/offline.md).
+    for theme in Theme::ALL {
+        with_theme(theme, || {
+            for ms in (0..2_400).step_by(80) {
+                assert_waits_in_amber(Spinner::default(), ms);
+            }
+        });
+    }
+}
+
+#[test]
+fn every_spinner_style_waits_in_amber() {
+    // A tail or a bar burning down goes out as it always does, from the
+    // amber now and not from the wash.
+    with_theme(Theme::Ansi, || {
+        for spinner in Spinner::ALL {
+            for ms in (0..6_000).step_by(40) {
+                assert_waits_in_amber(spinner, ms);
+            }
+        }
+    });
+}
+
 #[test]
 fn a_status_line_not_waiting_has_no_offline_clause() {
     let text = plain(&status_line(&status(5, TokenArrow::Down, 3, None), 200));
@@ -1205,7 +1272,7 @@ fn every_style_opens_the_line_one_space_before_the_verb() {
         for ms in [0u64, 80, 400, 715, 1_400, 2_900] {
             let mut s = status(0, TokenArrow::Down, 0, None);
             s.elapsed = Duration::from_millis(ms);
-            let frame: String = spinner_spans(spinner, s.elapsed)
+            let frame: String = spinner_spans(spinner, s.elapsed, Wash::Banner)
                 .iter()
                 .map(|span| span.content.as_ref())
                 .collect();
@@ -1238,7 +1305,9 @@ fn render_live_wears_the_session_spinner_on_the_status_row() {
     );
     assert_eq!(
         Some(buf[(0, 0)].fg),
-        spinner_spans(Spinner::Sparkle, elapsed)[0].style.fg,
+        spinner_spans(Spinner::Sparkle, elapsed, Wash::Banner)[0]
+            .style
+            .fg,
         "in the star's own colour"
     );
 }

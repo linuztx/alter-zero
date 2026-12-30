@@ -19,10 +19,11 @@ the turn carries on by itself the moment the network is back.
 ────────────────────────────────────────────────────────────────────────────
 ```
 
-The verb and the `offline for` clause are amber, the verb under the usual
-shimmer; the `((·))` ripples out from its dot and back once a second, fading
-with distance; the host is lit, the rest of the row dim. When the request
-gets through, all of it goes and the reply streams as if nothing happened.
+The spinner, the verb and the `offline for` clause are amber, the spinner at
+its usual pace and the verb under the usual shimmer; the `((·))` ripples out
+from its dot and back once a second, fading with distance; the host is lit,
+the rest of the row dim. When the request gets through, all of it goes and
+the reply streams as if nothing happened.
 
 ## Two kinds of failure, two policies
 
@@ -121,6 +122,12 @@ announcement is the state.
   `warning`, the retry clause's amber), so the state is told apart by colour
   as well as by word, and the turn's underlying verb keeps rotating
   underneath — the committed summary still reads `Grepped for 3m 2s`.
+- **The spinner.** The session's own style at its own pace, lit in that same
+  amber from end to end where a working turn wears the banner's wash
+  (`ui::spinner::Wash`, `docs/screen/spinner.md` *Light*). What rests stays
+  dim and a light going out still fades to its ember, so it is the same
+  picture in the colour of the words after it. In the banner's wash it was
+  the one part of a waiting line that still looked like work.
 - **The clause.** `offline for 45s`, in the retry clause's slot and colour
   (its words; the ` · ` before it stays dim).
   It is one subtraction, not a second clock: `OfflineInfo::began` is the turn
@@ -368,7 +375,9 @@ first byte arrives.
   together; idle is a no-op. `app::tests::tips`: the tip hides under the
   wait and returns unspent. `app::tests::agent` / `agents::tests`: a session
   view reports the viewed agent's wait, stamped off its runtime.
-- `ui::tests::status`: the verb, its amber base, the clause, the activeForm
+- `ui::tests::status`: the verb, its amber base, the spinner in the same
+  amber (the default in every theme, every style under the ANSI theme, whose
+  cells are lit or not with no shade between), the clause, the activeForm
   losing the slot. `ui::tests::offline`: the row's text and the singular
   count, the frames' equal widths, the ripple's sequence, loop and fade, the
   wrap under the text column, the host lit, the strip reserving exactly the
@@ -419,6 +428,6 @@ first byte arrives.
 | The event | `src/stream/event.rs` (`StreamEvent::Offline`) |
 | The state | `src/app/status.rs` (`OfflineInfo`, `TurnStatus::offline`, `set_offline`, `offline`, `recovered`), `src/agents.rs` (`AgentRun::offline`) |
 | The boundary arm | `src/tui/stream.rs` |
-| The status line | `src/ui/status.rs`; the consts and colours in `src/ui/theme.rs` |
+| The status line | `src/ui/status.rs`, over the spinner in `src/ui/spinner.rs` (`Wash`); the consts and colours in `src/ui/theme.rs` |
 | The row | `src/ui/offline.rs`; summed into the strip by `src/ui/layout.rs` (`hang_rows`) and painted by `src/ui/live.rs` |
 | The tip giving way | `src/app/tips.rs` |

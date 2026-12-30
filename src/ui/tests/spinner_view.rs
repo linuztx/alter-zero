@@ -3,7 +3,7 @@
 use super::*;
 use crate::app::{STATUS_VERBS, Spinner, Theme, VERB_ROTATION};
 use crate::ui::palette::palette_of;
-use crate::ui::spinner::spinner_spans;
+use crate::ui::spinner::{Wash, spinner_spans};
 use crate::ui::spinner_view::{spinner_menu_rows, spinner_view_lines};
 use crate::ui::theme::SPINNER_SEARCH_PLACEHOLDER;
 use crate::ui::wrap::cols;
@@ -87,7 +87,7 @@ fn is_beside(app: &App, width: u16) -> bool {
 /// The frame `spinner` shows `ms` after the picker opened, ending in the
 /// separator space the status line puts before its verb.
 fn frame(spinner: Spinner, ms: u64) -> String {
-    spinner_spans(spinner, Duration::from_millis(ms))
+    spinner_spans(spinner, Duration::from_millis(ms), Wash::Banner)
         .iter()
         .map(|span| span.content.as_ref())
         .collect()

@@ -24,7 +24,7 @@ use super::model_view::{
     marked_row_head, model_placeholder_row, picker_header, picker_page, placeholder_window,
     search_field,
 };
-use super::spinner::spinner_spans;
+use super::spinner::{Wash, spinner_spans};
 use super::status::styled_status_line;
 use super::theme::*;
 use super::wrap::{clamp_spans, cols, spans_cols};
@@ -83,7 +83,7 @@ fn spinner_row(row: &SpinnerRow, selected: bool, elapsed: Duration) -> Line<'sta
     spans.push(Span::raw(" ".repeat(name_col().saturating_sub(cols(name)))));
     // The spinner's own spans end in the separator space the status line
     // puts before its verb, so the ✓ sits one column after the glyphs.
-    spans.extend(spinner_spans(row.spinner, elapsed));
+    spans.extend(spinner_spans(row.spinner, elapsed, Wash::Banner));
     if row.active {
         spans.push(Span::styled(
             MODEL_ACTIVE_MARK.trim_start().to_string(),

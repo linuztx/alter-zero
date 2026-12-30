@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use super::*;
 use crate::app::{Spinner, Theme};
 use crate::ui::palette::with_theme;
-use crate::ui::spinner::spinner_spans;
+use crate::ui::spinner::{Wash, spinner_spans};
 use crate::ui::theme::{
     SPINNER_SPARKLE_STARS, STATUS_FRAME_INTERVAL, header_gradient_at, header_gradient_end,
     header_gradient_start, spinner_ember_color, status_detail_color, status_done_color,
@@ -17,7 +17,7 @@ use crate::ui::wrap::cols;
 
 /// The spans `spinner` opens the status line with at `ms`.
 fn spans(spinner: Spinner, ms: u64) -> Vec<Span<'static>> {
-    spinner_spans(spinner, Duration::from_millis(ms))
+    spinner_spans(spinner, Duration::from_millis(ms), Wash::Banner)
 }
 
 /// The frame those spans spell, one glyph a cell, without the separator

@@ -5,11 +5,12 @@
 //! Each style draws one thing that really moves, at the pace it really moves
 //! at: a swell rolls by for seconds, a comet crosses in under one. They
 //! share two canvases, a braille [`Track`] and a row of [`block_bars`], and
-//! one rule of light ([`glow`]): what rests wears the line's dim, what moves
-//! wears the banner's wash by where it is, and a light going out fades to an
-//! ember first. The glyphs, sizes and times are in `theme`.
+//! one rule of light ([`Wash::glow`]): what rests wears the line's dim, what
+//! moves wears the [`Wash`] the line gives it by where it is, and a light
+//! going out fades to an ember first. The glyphs, sizes and times are in
+//! `theme`.
 //!
-//! Pure: a frame is a function of the elapsed time alone, worked out in
+//! Pure: a picture is a function of the elapsed time alone, worked out in
 //! whole milliseconds ([`into_cycle`]), so an hour into a turn a style draws
 //! the very frames its first cycle did. The status line
 //! ([`super::status`]) and every row of the `/spinner` page
@@ -20,25 +21,25 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use super::theme::*;
-use super::wrap::{blend_color, lerp_color};
+use super::wrap::blend_color;
 use super::*;
 
 use crate::app::Spinner;
 
 /// The spinner opening the status line: the frame `spinner` shows at
-/// `elapsed`, a span a cell, the last ending in the separator space before
-/// the verb.
-pub(super) fn spinner_spans(spinner: Spinner, elapsed: Duration) -> Vec<Span<'static>> {
+/// `elapsed`, lit in `wash`, a span a cell, the last ending in the separator
+/// space before the verb.
+pub(super) fn spinner_spans(spinner: Spinner, elapsed: Duration, wash: Wash) -> Vec<Span<'static>> {
     match spinner {
-        Spinner::Tide => tide(elapsed),
-        Spinner::Ripple => ripple(elapsed),
-        Spinner::Helix => helix(elapsed),
-        Spinner::Sparkle => sparkle(elapsed),
-        Spinner::Gravity => gravity(elapsed),
-        Spinner::Heartbeat => heartbeat(elapsed),
-        Spinner::Comet => comet(elapsed),
-        Spinner::Whirl => whirl(elapsed),
-        Spinner::Bars => bars(elapsed),
+        Spinner::Tide => tide(elapsed, wash),
+        Spinner::Ripple => ripple(elapsed, wash),
+        Spinner::Helix => helix(elapsed, wash),
+        Spinner::Sparkle => sparkle(elapsed, wash),
+        Spinner::Gravity => gravity(elapsed, wash),
+        Spinner::Heartbeat => heartbeat(elapsed, wash),
+        Spinner::Comet => comet(elapsed, wash),
+        Spinner::Whirl => whirl(elapsed, wash),
+        Spinner::Bars => bars(elapsed, wash),
     }
 }
 
@@ -81,14 +82,31 @@ fn swell(turns: f32) -> f32 {
 
 // --- Light ---
 
-/// The banner's wash at `cell` of a picture `cells` wide, `light` of its
-/// full strength: the wash itself at 1, the ember it goes out in at 0.
-fn glow(cell: usize, cells: usize, light: f32) -> Color {
-    blend_color(
-        header_gradient_at(cell, cells),
-        spinner_ember_color(),
-        light,
-    )
+/// What a spinner's moving parts wear, by where they stand along its picture.
+#[derive(Clone, Copy)]
+pub(super) enum Wash {
+    /// The banner's, the theme's accent running into its link colour: a turn
+    /// at work, and every row of the `/spinner` page.
+    Banner,
+    /// One colour from end to end: the warning amber of a turn waiting for
+    /// its connection (`docs/llm/offline.md`).
+    Flat(Color),
+}
+
+impl Wash {
+    /// The wash at `cell` of a picture `cells` wide.
+    fn at(self, cell: usize, cells: usize) -> Color {
+        match self {
+            Self::Banner => header_gradient_at(cell, cells),
+            Self::Flat(color) => color,
+        }
+    }
+
+    /// The wash at `cell` of a picture `cells` wide, `light` of its full
+    /// strength: the wash itself at 1, the ember it goes out in at 0.
+    fn glow(self, cell: usize, cells: usize, light: f32) -> Color {
+        blend_color(self.at(cell, cells), spinner_ember_color(), light)
+    }
 }
 
 /// The light on a part that dims without ever going out, `level` of the way
@@ -123,6 +141,7 @@ const BRAILLE_DOTS: [[u8; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20,
 /// it carries one colour: the dim [`status_detail_color`] until something
 /// coloured lands on it.
 struct Track<const CELLS: usize> {
+    wash: Wash,
     cells: [u8; CELLS],
     colors: [Color; CELLS],
 }
@@ -133,8 +152,9 @@ impl<const CELLS: usize> Track<CELLS> {
     /// The bottom dot row, which things stand on.
     const FLOOR: usize = 3;
 
-    fn new() -> Self {
+    fn new(wash: Wash) -> Self {
         Self {
+            wash,
             cells: [0; CELLS],
             colors: [status_detail_color(); CELLS],
         }
@@ -150,9 +170,9 @@ impl<const CELLS: usize> Track<CELLS> {
         }
     }
 
-    /// The dot at (`col`, `row`), glowing at `light` ([`glow`]).
+    /// The dot at (`col`, `row`), glowing at `light` ([`Wash::glow`]).
     fn light(&mut self, col: usize, row: usize, light: f32) {
-        self.dot(col, row, Some(glow(col / 2, CELLS, light)));
+        self.dot(col, row, Some(self.wash.glow(col / 2, CELLS, light)));
     }
 
     /// A ball two dots square, its left column at `col` and `lift` dots off
@@ -188,11 +208,17 @@ impl<const CELLS: usize> Track<CELLS> {
 /// `count` **block bars** side by side, each `height(bar)` tall: from 0, the
 /// lowest bar, so the row never has a hole in it, to 1, [`SPINNER_BLOCK_BARS`]'
 /// `crest`th. The higher a bar stands, the brighter it glows.
-fn block_bars(count: usize, crest: usize, height: impl Fn(usize) -> f32) -> Vec<Span<'static>> {
+fn block_bars(
+    count: usize,
+    crest: usize,
+    wash: Wash,
+    height: impl Fn(usize) -> f32,
+) -> Vec<Span<'static>> {
     frame_spans((0..count).map(|bar| {
         let height = height(bar);
         let step = (height * (crest - 1) as f32).round() as usize;
-        (SPINNER_BLOCK_BARS[step], glow(bar, count, dimmed(height)))
+        let color = wash.glow(bar, count, dimmed(height));
+        (SPINNER_BLOCK_BARS[step], color)
     }))
 }
 
@@ -200,9 +226,9 @@ fn block_bars(count: usize, crest: usize, height: impl Fn(usize) -> f32) -> Vec<
 
 /// `tide`: one long swell rolling through, a crest and a trough always in
 /// view.
-fn tide(elapsed: Duration) -> Vec<Span<'static>> {
+fn tide(elapsed: Duration, wash: Wash) -> Vec<Span<'static>> {
     let rolled = phase(elapsed, SPINNER_TIDE_PERIOD);
-    block_bars(SPINNER_TRACK_CELLS, SPINNER_TIDE_CREST, |cell| {
+    block_bars(SPINNER_TRACK_CELLS, SPINNER_TIDE_CREST, wash, |cell| {
         swell(cell as f32 / SPINNER_TRACK_CELLS as f32 - rolled)
     })
 }
@@ -210,8 +236,8 @@ fn tide(elapsed: Duration) -> Vec<Span<'static>> {
 /// `helix`: two strands turning about the line, each one wave as long as the
 /// track and the other's mirror, brightest where they stand furthest apart
 /// and dimmest where they cross.
-fn helix(elapsed: Duration) -> Vec<Span<'static>> {
-    let mut track = Track::<SPINNER_TRACK_CELLS>::new();
+fn helix(elapsed: Duration, wash: Wash) -> Vec<Span<'static>> {
+    let mut track = Track::<SPINNER_TRACK_CELLS>::new(wash);
     let cols = Track::<SPINNER_TRACK_CELLS>::COLS;
     let floor = Track::<SPINNER_TRACK_CELLS>::FLOOR;
     let turned = phase(elapsed, SPINNER_HELIX_PERIOD);
@@ -230,8 +256,8 @@ fn helix(elapsed: Duration) -> Vec<Span<'static>> {
 /// running out to both walls and sinking back into the water as it goes. It
 /// is gone only a moment before the next drop appears, so the line is never
 /// dark for long.
-fn ripple(elapsed: Duration) -> Vec<Span<'static>> {
-    let mut track = Track::<SPINNER_TRACK_CELLS>::new();
+fn ripple(elapsed: Duration, wash: Wash) -> Vec<Span<'static>> {
+    let mut track = Track::<SPINNER_TRACK_CELLS>::new(wash);
     let cols = Track::<SPINNER_TRACK_CELLS>::COLS;
     let floor = Track::<SPINNER_TRACK_CELLS>::FLOOR;
     // The ring's run is timed from one landing to the next.
@@ -244,8 +270,8 @@ fn ripple(elapsed: Duration) -> Vec<Span<'static>> {
         let lift = ((1.0 - run) * SPINNER_RIPPLE_HEIGHT * crest).round() as usize;
         // It fades to the dim the water rests in and not to an ember, which
         // is darker: the ring would end as a hole in the water.
-        let wash = header_gradient_at(col / 2, SPINNER_TRACK_CELLS);
-        let sinking = blend_color(wash, status_detail_color(), 1.0 - run);
+        let lit = wash.at(col / 2, SPINNER_TRACK_CELLS);
+        let sinking = blend_color(lit, status_detail_color(), 1.0 - run);
         track.dot(col, floor - lift, (lift > 0).then_some(sinking));
     }
     let falling = into_cycle(elapsed, SPINNER_RIPPLE_PERIOD) as f32;
@@ -261,10 +287,10 @@ fn ripple(elapsed: Duration) -> Vec<Span<'static>> {
 
 /// `sparkle`: a star opening from a point to full bloom and closing the way
 /// it opened. What grows is the star: its light holds.
-fn sparkle(elapsed: Duration) -> Vec<Span<'static>> {
+fn sparkle(elapsed: Duration, wash: Wash) -> Vec<Span<'static>> {
     let last = SPINNER_SPARKLE_STARS.len() * 2 - 1;
     let at = step(elapsed, SPINNER_SPARKLE_PERIOD, last + 1);
-    frame_spans([(SPINNER_SPARKLE_STARS[at.min(last - at)], glow(0, 1, 1.0))])
+    frame_spans([(SPINNER_SPARKLE_STARS[at.min(last - at)], wash.at(0, 1))])
 }
 
 /// `gravity`: a ball ping-ponging along a dim floor at constant speed, one
@@ -272,32 +298,28 @@ fn sparkle(elapsed: Duration) -> Vec<Span<'static>> {
 /// while it hops on a parabola, one hop a [`SPINNER_GRAVITY_HOP`]: four a
 /// round trip, so it touches down exactly as it meets each wall. At rest its
 /// bottom row is the floor's, so it reads as landing rather than hovering.
-/// It wears the banner's wash by where it is along the track.
-fn gravity(elapsed: Duration) -> Vec<Span<'static>> {
-    let mut track = Track::<SPINNER_TRACK_CELLS>::new();
+/// It wears the wash by where it is along the track.
+fn gravity(elapsed: Duration, wash: Wash) -> Vec<Span<'static>> {
+    let mut track = Track::<SPINNER_TRACK_CELLS>::new(wash);
     let cols = Track::<SPINNER_TRACK_CELLS>::COLS;
     for col in 0..cols {
         track.dot(col, Track::<SPINNER_TRACK_CELLS>::FLOOR, None);
     }
     // The ball's left dot column, so its right one stays on the track, and
     // the nearest one, so it rests against either wall for as long.
-    let reach = (cols - 2) as f32;
-    let col = (ping_pong(elapsed, SPINNER_GRAVITY_SWEEP) * reach).round() as usize;
+    let reach = cols - 2;
+    let col = (ping_pong(elapsed, SPINNER_GRAVITY_SWEEP) * reach as f32).round() as usize;
     let lift = (hop(elapsed, SPINNER_GRAVITY_HOP) * 2.0).round() as usize;
-    let color = lerp_color(
-        header_gradient_start(),
-        header_gradient_end(),
-        col as f32 / reach,
-    );
-    track.ball(col, lift, color);
+    // Washed by dot column and not by cell, so its colour changes as it goes.
+    track.ball(col, lift, wash.at(col, reach + 1));
     track.spans()
 }
 
 /// `heartbeat`: a monitor's trace. The pen draws the beat across the line,
 /// the line burning down behind it, and a gap runs ahead of the pen so it
 /// never meets what it drew the last time over.
-fn heartbeat(elapsed: Duration) -> Vec<Span<'static>> {
-    let mut track = Track::<SPINNER_TRACK_CELLS>::new();
+fn heartbeat(elapsed: Duration, wash: Wash) -> Vec<Span<'static>> {
+    let mut track = Track::<SPINNER_TRACK_CELLS>::new(wash);
     let cols = SPINNER_HEARTBEAT_TRACE.len();
     let pen = step(elapsed, SPINNER_HEARTBEAT_SWEEP, cols);
     let trace = cols - SPINNER_HEARTBEAT_GAP;
@@ -316,8 +338,8 @@ fn heartbeat(elapsed: Duration) -> Vec<Span<'static>> {
 /// low on the right, every column it has crossed burning out behind it. The
 /// next comes in while the last one's tail still glows, so the line is never
 /// bare.
-fn comet(elapsed: Duration) -> Vec<Span<'static>> {
-    let mut track = Track::<SPINNER_TRACK_CELLS>::new();
+fn comet(elapsed: Duration, wash: Wash) -> Vec<Span<'static>> {
+    let mut track = Track::<SPINNER_TRACK_CELLS>::new(wash);
     let cols = Track::<SPINNER_TRACK_CELLS>::COLS;
     for col in 0..cols {
         // How long ago the head reached this column, counted a comet on: a
@@ -345,8 +367,8 @@ fn comet(elapsed: Duration) -> Vec<Span<'static>> {
 /// after its own tail over one lap and gathering itself over the next. It
 /// never catches it: a closed ring would stand still. The tail fades, which
 /// is what shows the way it turns.
-fn whirl(elapsed: Duration) -> Vec<Span<'static>> {
-    let mut track = Track::<SPINNER_WHIRL_CELLS>::new();
+fn whirl(elapsed: Duration, wash: Wash) -> Vec<Span<'static>> {
+    let mut track = Track::<SPINNER_WHIRL_CELLS>::new(wash);
     let dots = SPINNER_WHIRL_RING.len();
     let head = step(elapsed, SPINNER_WHIRL_LAP, dots);
     let (short, long) = SPINNER_WHIRL_ARC;
@@ -363,9 +385,9 @@ fn whirl(elapsed: Duration) -> Vec<Span<'static>> {
 /// `bars`: a level meter playing. Each bar jumps and falls back on a beat
 /// of its own, and a longer measure swells under them all, so no two bars
 /// move together and no bounce is quite the last one.
-fn bars(elapsed: Duration) -> Vec<Span<'static>> {
+fn bars(elapsed: Duration, wash: Wash) -> Vec<Span<'static>> {
     let measure = phase(elapsed, SPINNER_BARS_MEASURE);
-    block_bars(SPINNER_BARS_BEATS.len(), SPINNER_BARS_CREST, |bar| {
+    block_bars(SPINNER_BARS_BEATS.len(), SPINNER_BARS_CREST, wash, |bar| {
         let apart = bar as f32 * SPINNER_BARS_STAGGER;
         let beat = (phase(elapsed, SPINNER_BARS_BEATS[bar]) + apart).fract();
         let bounce = if beat < SPINNER_BARS_ATTACK {

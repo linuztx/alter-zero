@@ -3474,10 +3474,10 @@ pub(super) const OFFLINE_VERB: &str = "Waiting for internet";
 /// slot: `offline for 45s`.
 pub(super) const OFFLINE_CLAUSE: &str = "offline for ";
 
-/// Amber — the offline verb's resting colour under its shimmer, the `offline
-/// for` clause, the ripple's dot and the host in the row under the line. The
-/// retry clause's own caution tone: the request has not failed, it is
-/// waiting.
+/// Amber — the spinner's light, the offline verb's resting colour under its
+/// shimmer, the `offline for` clause, the ripple's dot and the host in the row
+/// under the line. The retry clause's own caution tone: the request has not
+/// failed, it is waiting.
 pub(super) fn status_offline_color() -> Color {
     palette().warning
 }
@@ -3590,8 +3590,9 @@ pub(super) const SHIMMER_MAX_BLEND: f32 = 0.9;
 //   never jitters;
 // - it is drawn in braille dots or in the lower block bars, the sparkle alone
 //   in stars, never in a glyph that means something elsewhere on screen;
-// - what rests is dim, what moves wears the banner's wash, and a light going
-//   out fades to an ember first;
+// - what rests is dim, what moves wears the banner's wash (the warning amber
+//   while the turn waits for its connection, docs/llm/offline.md), and a light
+//   going out fades to an ember first;
 // - it moves by shape and not by colour alone, so it still moves under a
 //   theme that can't blend. ---
 
