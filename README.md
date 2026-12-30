@@ -4,7 +4,7 @@
 
 # Alter Zero
 
-### Give your terminal a coding agent.
+### Give your terminal a lightweight coding agent.
 
 Read, build, debug, and review code with an agent that works alongside you.<br>
 Use the same tools for cybersecurity research, technical investigation, and everyday automation.
