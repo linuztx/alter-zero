@@ -185,50 +185,77 @@ fn the_checked_in_list_is_valid_sorted_and_names_no_instance_by_its_hash() {
     }
 }
 
-/// Both lists have the functions of every scenario the script profiles, in
-/// the order it lays them out: what one shares with a later one, then what it
-/// alone runs. A list without one still links: that scenario's sessions go
-/// back to megabytes of scattered code, and nothing says so.
-#[test]
-fn each_list_has_the_groups_the_script_writes() {
+/// The scenarios the script profiles, in its order.
+fn scenarios() -> Vec<&'static str> {
     // By line, since a checkout on Windows may end each in CRLF.
-    let titles: Vec<&str> = include_str!("../scripts/text_layout/lists.py")
+    include_str!("../scripts/text_layout/lists.py")
         .lines()
         .skip_while(|line| *line != "SCENARIOS = [")
         .skip(1)
         .take_while(|line| *line != "]")
-        .map(|line| line.split('"').nth(3).expect("a scenario and its title"))
-        .collect();
-    for title in ["with mcp servers", "after two turns"] {
-        assert!(titles.contains(&title), "{titles:?}");
+        .map(|line| line.trim_matches([' ', '"', ',']))
+        .collect()
+}
+
+/// A group is what the same scenarios run and nothing else, and is named by
+/// them: where two sets of functions share one, a session that runs the one
+/// keeps the other in memory with it. Every scenario adds some. A list without
+/// one still links: that scenario's sessions go back to megabytes of scattered
+/// code, and nothing says so.
+#[test]
+fn each_list_has_the_groups_the_script_writes() {
+    let scenarios = scenarios();
+    for scenario in ["mcp", "resumed", "turns", "tools", "mcp-tools", "everyday"] {
+        assert!(scenarios.contains(&scenario), "{scenarios:?}");
     }
     for list in [LIST, LEGACY] {
         let listed = groups(list).unwrap();
-        let names: Vec<&str> = listed.iter().map(|group| group.name).collect();
-        // One of the two is left out where there is nothing to put in it.
-        let written: Vec<String> = titles
+        let ran_by: Vec<Vec<bool>> = listed
             .iter()
-            .flat_map(|title| [format!("{title} - shared"), format!("{title} - alone")])
-            .filter(|name| names.contains(&name.as_str()))
+            .map(|group| {
+                let named: Vec<&str> = group.name.split(' ').collect();
+                let ran_by: Vec<bool> = scenarios.iter().map(|key| named.contains(key)).collect();
+                assert_eq!(
+                    ran_by.iter().filter(|ran| **ran).count(),
+                    named.len(),
+                    "[{}] is of a scenario the script doesn't have",
+                    group.name
+                );
+                assert!(!group.patterns.is_empty(), "[{}] is empty", group.name);
+                ran_by
+            })
             .collect();
-        assert_eq!(names, written);
-        for title in &titles {
+        // What the first of them runs first, and of that what the second does.
+        assert!(
+            ran_by.windows(2).all(|pair| pair[0] > pair[1]),
+            "the groups are not in the script's order"
+        );
+        for (at, scenario) in scenarios.iter().enumerate() {
             assert!(
-                written.iter().any(|name| name.starts_with(title)),
-                "nothing is listed for {title}"
+                ran_by
+                    .iter()
+                    .any(|ran_by| ran_by.iter().position(|ran| *ran) == Some(at)),
+                "{scenario} adds nothing to those before it"
             );
-        }
-        for group in &listed {
-            assert!(!group.patterns.is_empty(), "[{}] is empty", group.name);
         }
     }
 }
 
+/// What a session at rest in `scenario` runs, by every group it is in.
+fn listed_for<'a>(list: &'a str, scenario: &str) -> Vec<&'a str> {
+    groups(list)
+        .unwrap()
+        .into_iter()
+        .filter(|group| group.name.split(' ').any(|key| key == scenario))
+        .flat_map(|group| group.patterns)
+        .collect()
+}
+
 fn check_profile(list: &str) {
     let listed = groups(list).unwrap();
-    // What a configured session runs comes first and is the bulk of it.
+    // What every session runs comes first, and is the bulk of the startup.
     let first = listed.first().expect("the list has a group");
-    assert_eq!(first.name, "a configured session - shared");
+    assert_eq!(first.name, scenarios().join(" "));
     assert!(
         first.patterns.len() > 500,
         "only {} functions in the first group",
@@ -257,7 +284,7 @@ fn check_profile(list: &str) {
 #[test]
 fn the_linux_profile_selects_generic_instances_not_whole_families() {
     let listed = groups(LIST).unwrap();
-    let configured = &listed[0].patterns;
+    let configured = listed_for(LIST, "configured");
     for family in ["deserialize_struct", "spawn_unchecked", "from_iter"] {
         assert!(
             configured
@@ -339,6 +366,28 @@ fn the_profiled_sessions_are_like_peoples() {
         ("an update to tell of", "19update_notice_lines"),
         ("a model in Anthropic's format", "9anthropic7request"),
         ("a model in the Responses format", "9responses7request"),
+        (
+            "a title for its conversation",
+            "12thread_title11clean_title",
+        ),
+        ("a next message suggested", "5recap11spells_null"),
+        ("a saved conversation reopened", "7session13parse_rollout"),
+        ("a terminal that was resized", "20repaint_conversation"),
+        ("its transcript opened", "14draw_tool_view"),
+        ("its model picker opened", "10model_view16model_view_lines"),
+        ("a command of the user's own", "11begin_shell"),
+        ("a file named in a message", "11file_search11fuzzy_match"),
+        ("a recap for being left alone", "5recap11parse_recap"),
+        ("another permission mode", "11record_mode"),
+        ("a command to allow", "15permission_view16permission_lines"),
+        ("a turn that was stopped", "14interrupt_turn"),
+        ("a message sent during a turn", "11steer_draft"),
+        ("a checklist", "15task_rows_lines"),
+        ("a skill loaded", "5skill14run_skill_tool"),
+        ("an agent started", "7backend18spawn_subagent_run"),
+        ("a command in the background", "16post_exit_notice"),
+        ("a question to answer", "16activate_ask_row"),
+        ("an MCP tool called", "7manager11call_result"),
     ] {
         for list in [LIST, LEGACY] {
             assert_listed(list, what, function);
@@ -355,11 +404,11 @@ fn the_profiled_sessions_are_like_peoples() {
 fn the_profile_covers_both_names_of_a_shared_startup_body() {
     // In the pinned release build Callgrind reports Instant, but LLVM
     // names the single input section shared by the two after SystemTime.
-    let listed = groups(LIST).unwrap();
+    let listed = listed_for(LIST, "configured");
     for clock in ["7Instant", "10SystemTime"] {
         let pattern = format!("_ZN3std4time{clock}11checked_add17h*");
         assert!(
-            listed[0].patterns.contains(&pattern.as_str()),
+            listed.contains(&pattern.as_str()),
             "missing alias of the clock addition at startup: {pattern}"
         );
     }
@@ -370,19 +419,16 @@ fn the_idle_profile_does_not_pull_in_every_stable_sort() {
     // Collecting 22 built-in skill files into a BTreeMap crossed the
     // insertion-sort threshold. One driftsort then brought 86 copies of
     // its code along. Check the generated profile, not a noisy RSS limit.
-    // A turn's highlighting sorts a theme's scopes, more than twenty of them,
-    // in a library.
-    for group in [LIST, LEGACY]
-        .into_iter()
-        .flat_map(|list| groups(list).unwrap())
-        .filter(|group| !group.name.starts_with("after two turns"))
-    {
-        for pattern in group.patterns {
-            assert!(
-                !pattern.contains("4core5slice4sort6stable"),
-                "[{}] includes {pattern}: check the startup sort and reprofile (docs/performance/text-layout.md)",
-                group.name
-            );
+    // Highlighting the code in a conversation sorts a theme's scopes, more
+    // than twenty of them, in a library.
+    for list in [LIST, LEGACY] {
+        for scenario in ["configured", "first-run", "plugins", "daily", "mcp"] {
+            for pattern in listed_for(list, scenario) {
+                assert!(
+                    !pattern.contains("4core5slice4sort6stable"),
+                    "{scenario} includes {pattern}: check the startup sort and reprofile (docs/performance/text-layout.md)"
+                );
+            }
         }
     }
 }

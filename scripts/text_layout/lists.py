@@ -24,10 +24,10 @@ HEADER = """\
 # the linker put them side by side, so the code a session keeps in memory is
 # what it runs and not whatever the default order left beside it.
 #
-# A [group] is one run of code. What each scenario adds to those before it is
-# two: first what a later one runs as well (shared), then the rest (alone).
-# One symbol pattern a line, sorted within its group. A v0 name keeps its
-# type arguments; a legacy name keeps its path. `*` covers build details.
+# A [group] is one run of code: what the scenarios that name it run, and no
+# other does. One symbol pattern a line, sorted within its group. A v0 name
+# keeps its type arguments; a legacy name keeps its path. `*` covers build
+# details.
 #
 # Written by scripts/text_layout.sh profile from idle sessions of the
 # release and the dist build — take it again there, never edit it by hand.
@@ -35,14 +35,18 @@ HEADER = """\
 
 # The scenarios, in the order the linker lays out what each adds.
 SCENARIOS = [
-    ("configured", "a configured session"),
-    ("first-run", "a first run"),
-    ("plugins", "with plugins"),
-    ("daily", "the first launch of a day"),
-    ("mcp", "with mcp servers"),
-    ("turns", "after two turns"),
-    ("anthropic", "after two turns in the anthropic format"),
-    ("responses", "after two turns in the responses format"),
+    "configured",
+    "first-run",
+    "plugins",
+    "daily",
+    "mcp",
+    "resumed",
+    "turns",
+    "anthropic",
+    "responses",
+    "tools",
+    "mcp-tools",
+    "everyday",
 ]
 
 # The kernel maps the 64 kB around a page that is touched.
@@ -126,19 +130,17 @@ def list_for(binaries):
 def groups(ran_by):
     """The list's groups, each a title and its patterns, from what ran in each
     scenario. A session keeps in memory whole what it runs a part of here and
-    there, so what a scenario shares with a later one is not spread over what
-    it alone runs."""
-    listed = set()
-    for at, (key, title) in enumerate(SCENARIOS):
-        fresh = ran_by[key] - listed
-        listed |= fresh
-        later = set().union(*(ran_by[after] for after, _ in SCENARIOS[at + 1 :]))
-        yield f"{title} - shared", sorted(fresh & later)
-        yield f"{title} - alone", sorted(fresh - later)
+    there, so a group is what the same scenarios run. They come in the order of
+    the first of those, and the ones with the most in common beside each other."""
+    found = {}
+    for name in set().union(*ran_by.values()):
+        found.setdefault(tuple(name in ran_by[key] for key in SCENARIOS), []).append(name)
+    for ran in sorted(found, reverse=True):
+        yield " ".join(key for key, did in zip(SCENARIOS, ran) if did), sorted(found[ran])
 
 
 def write(runs):
-    ran_by = {key: set() for key, _ in SCENARIOS}
+    ran_by = {key: set() for key in SCENARIOS}
     for scenario, binary, ran, own in runs:
         defined = functions(binary)
         usable = {pattern(name) for body in own for name in defined[body]}
@@ -155,10 +157,10 @@ def write(runs):
         )
         ran_by[scenario] |= usable
 
-    found = len(ran_by[SCENARIOS[0][0]])
+    found = len(ran_by[SCENARIOS[0]])
     if found < 500:
         sys.exit(f"only {found} functions found: the profile did not work")
-    listed = [(title, patterns) for title, patterns in groups(ran_by) if patterns]
+    listed = list(groups(ran_by))
     path = list_for({binary for _, binary, _, _ in runs})
     print(f"writing {path}", file=sys.stderr)
     with open(path, "w") as out:

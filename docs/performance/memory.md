@@ -1198,8 +1198,9 @@ configured session of the shipped binary went from 13.96 to
 comparison against a binary that already had this layout, selecting generic
 functions by type took the configured Linux `dist` median from 9.86 to
 **8.30 MiB**. The layout has since taken in what a session runs once it is
-used, and after two turns one holds 16.5 MB where it held 24.5. The saving
-was in file-backed code each time, not the heap. See
+used or resumed: after two turns one holds 16.8 MiB where v0.25.0 held 23.2,
+and a resumed conversation 13.5 MiB where it held 18.4. The saving was in
+file-backed code each time, not the heap. See
 `docs/performance/text-layout.md` for the measurements. When comparing
 allocations between builds, **keep the layout and page-cache state the
 same**; `scripts/text_layout.sh measure` reports both cache states.
