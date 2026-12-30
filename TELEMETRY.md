@@ -311,7 +311,7 @@ against a local stand-in server, so you can watch the one request it makes.
 ## The automatic recap
 
 This one goes to the model provider you are using, never to this project.
-When you have been away for half an hour (the terminal out of focus, or
+When you have been away for five minutes (the terminal out of focus, or
 nothing typed where it doesn't report that) and the agent has nothing left to
 do, the app asks the model you have selected where the work stands, so the
 answer is there when you come back. A shell still running in
@@ -324,7 +324,7 @@ are left out of it, where the app knows the setting by its name, and so are
 it. A request that failed is tried again where that can help, and then not
 until you have been back or another turn has run.
 
-**Auto recap** in `/settings` changes the half hour, and `never` turns it off,
+**Auto recap** in `/settings` changes the five minutes, and `never` turns it off,
 for that directory; `ALTER_ZERO_AUTO_RECAP_SECS=0` does for one run. The
 offline demo sends nothing.
 [`docs/slash-commands/recap.md`](docs/slash-commands/recap.md) says exactly

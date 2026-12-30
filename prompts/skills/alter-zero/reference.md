@@ -16,7 +16,7 @@ with. For more than a line about one, read the guide `SKILL.md` names.
 | `/usage` | Show the subscriptions' usage limits and when they reset |
 | `/archive` | Archive the conversation and start a new one |
 | `/resume` | Resume a saved conversation |
-| `/recap` | Tell where the work stands and what to do next, in a few sentences. With the user away for half an hour, the app does it by itself (**Auto recap** in `/settings`) |
+| `/recap` | Tell where the work stands and what to do next, in a few sentences. With the user away for five minutes, the app does it by itself (**Auto recap** in `/settings`) |
 | `/model` | Search the connected providers' models and switch |
 | `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
 | `/effort` | Choose how much the model thinks |

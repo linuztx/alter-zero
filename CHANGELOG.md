@@ -60,6 +60,12 @@ release heading when a version is cut.
 
 ### Changed
 
+- **Recaps are ready sooner.** A conversation you leave is recapped after five
+  minutes, where it took half an hour. A directory where you chose another
+  wait keeps it, and **Auto recap** in `/settings` has the half hour still, or
+  `never`.
+  [Catch up after a break](docs/guides/everyday-use.md#catch-up-after-a-break)
+
 - **The footer says whose model you're on.** The provider follows the model
   and its modes, as in `gpt-6.1-terra high (chatgpt-codex)`; in a narrow
   terminal it is the first thing left out. The context count is in

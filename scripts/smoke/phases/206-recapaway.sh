@@ -5,7 +5,7 @@
 smoke_begin
 
 # the recap nobody asked for (docs/slash-commands/recap.md *On its own*): its
-# user has been away for the Auto recap row's wait, which is half an hour for
+# user has been away for the Auto recap row's wait, which is five minutes for
 # them, never for the rest of the suite (lib.sh) and a second or two here.
 # Nobody is attached to the suite's tmux, so it reports no focus, and this
 # types a terminal's own reports in. Three sessions side by side, since half

@@ -212,7 +212,7 @@ smoke_sanitize_env() {
 	# exported and spelled out in every launch string; the suggestion phase
 	# (221) turns it back on.
 	export ALTER_ZERO_PROMPT_SUGGESTION=0
-	# A conversation left alone for half an hour is recapped for its user's
+	# A conversation left alone for five minutes is recapped for its user's
 	# return (docs/slash-commands/recap.md) — longer than any phase waits, and
 	# no phase should meet it on a machine that made it wait that long. Never
 	# for the suite, exported and spelled out in every launch string; phases

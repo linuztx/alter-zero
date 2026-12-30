@@ -88,7 +88,7 @@ once and is kept.
 | Permission mode | `auto` | `manual`, `edit`, `master` | The same switch as **Shift+Tab** |
 | Checkpoints | `off` | `on` | Snapshot files each turn so a rewind restores them |
 | Auto compact | `on` | `off` | Summarize the conversation as the context window fills |
-| Auto recap | `30m` | `5m`, `10m`, `1h`, `never` | How long you are away before you are told where the work stands ([Everyday use](everyday-use.md#catch-up-after-a-break)) |
+| Auto recap | `5m` | `10m`, `30m`, `1h`, `never` | How long you are away before you are told where the work stands ([Everyday use](everyday-use.md#catch-up-after-a-break)) |
 | Prompt suggestions | `on` | `off` | Suggest your next message in the empty input box after each reply, asking the model for it ([Everyday use](everyday-use.md#take-the-suggested-message)) |
 | Project docs | `on` | `off` | Send the project's `AGENTS.md` with every request |
 | Hooks | `on` | `off` | Run your trusted hooks |

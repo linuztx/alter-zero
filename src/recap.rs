@@ -49,7 +49,7 @@ pub const RECAP_NEXT_MAX_CHARS: usize = 200;
 /// How long the user is away, with nothing left to happen, before the
 /// conversation is recapped on its own. The `/settings` **Auto recap** row and
 /// `ALTER_ZERO_AUTO_RECAP_SECS` change it, `0` meaning never.
-pub const DEFAULT_AUTO_RECAP: Duration = Duration::from_secs(30 * 60);
+pub const DEFAULT_AUTO_RECAP: Duration = Duration::from_secs(5 * 60);
 
 /// How long after a recap nobody asked for failed it is asked once more.
 pub const RECAP_RETRY_DELAY: Duration = Duration::from_secs(30);
@@ -1939,7 +1939,7 @@ mod tests {
         timer.sync(|| WAIT, start);
         assert_eq!(timer.due(), due(start, 0));
         // Whatever wakes the loop meanwhile does not start it over.
-        timer.sync(|| WAIT, after(start, 600));
+        timer.sync(|| WAIT, after(start, 120));
         assert_eq!(timer.due(), due(start, 0));
     }
 
@@ -2052,19 +2052,19 @@ mod tests {
         let mut timer = AwayTimer::default();
         timer.sync(|| WAIT, start);
         timer.fire();
-        timer.failed(after(start, 1_800), &may_work());
-        let again = Some(after(start, 1_800) + RECAP_RETRY_DELAY);
+        timer.failed(after(start, 300), &may_work());
+        let again = Some(after(start, 300) + RECAP_RETRY_DELAY);
         assert_eq!(timer.due(), again);
-        timer.sync(|| WAIT, after(start, 1_801));
+        timer.sync(|| WAIT, after(start, 301));
         assert_eq!(timer.due(), again);
         timer.fire();
-        timer.failed(after(start, 1_830), &may_work());
+        timer.failed(after(start, 330), &may_work());
         assert_eq!(timer.due(), None, "twice is enough");
         // The next absence starts over.
         timer.touch();
-        timer.sync(|| WAIT, after(start, 2_000));
+        timer.sync(|| WAIT, after(start, 500));
         timer.fire();
-        timer.failed(after(start, 3_800), &may_work());
+        timer.failed(after(start, 800), &may_work());
         assert!(timer.due().is_some());
     }
 
@@ -2078,9 +2078,9 @@ mod tests {
             reason: "HTTP 402: out of credit".to_string(),
             try_again: false,
         };
-        timer.failed(after(start, 1_800), &refusal);
+        timer.failed(after(start, 300), &refusal);
         assert_eq!(timer.due(), None);
-        timer.sync(|| WAIT, after(start, 1_801));
+        timer.sync(|| WAIT, after(start, 301));
         assert_eq!(timer.due(), None);
     }
 
@@ -2095,12 +2095,12 @@ mod tests {
         // A recap being written does not, since whoever asked is gone.
         timer.fire();
         let mut next = timer.handed_on();
-        next.sync(|| WAIT, after(start, 1_900));
-        assert_eq!(next.due(), due(start, 1_900));
+        next.sync(|| WAIT, after(start, 400));
+        assert_eq!(next.due(), due(start, 400));
         // So does what the terminal said of its focus, which it won't repeat.
         timer.focus(true);
         let mut next = timer.handed_on();
-        next.sync(|| panic!("asked"), after(start, 1_900));
+        next.sync(|| panic!("asked"), after(start, 400));
         assert_eq!(next.due(), None);
     }
 
