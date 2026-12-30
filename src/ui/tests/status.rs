@@ -762,37 +762,31 @@ fn the_thinking_clause_wears_the_thinking_colour() {
 #[test]
 fn the_separators_stay_dim_beside_a_coloured_clause() {
     // Colour marks what the clause says; the dot before it is punctuation,
-    // and reads the same between any two facts.
+    // and reads the same between any two facts. So the clause's own words are
+    // all that is lit inside the parentheses, and nothing is without one.
+    let working = status(150, TokenArrow::Down, 1, None);
     let thinking = status(150, TokenArrow::Down, 1, Some(4));
     let retrying = status_retrying(2, 3, 42);
     let offline = status_offline("openrouter.ai", 1, 0, 5);
     for theme in Theme::ALL {
         with_theme(theme, || {
             for (status, clause, colour) in [
+                (&working, "", status_detail_color()),
                 (&thinking, "Thinking for 4s", status_thinking_color()),
                 (&retrying, "retrying 2/3", status_retry_color()),
                 (&offline, "offline for 5s", status_offline_color()),
             ] {
                 let line = status_line(status, 200);
-                let dots: Vec<_> = line
-                    .spans
-                    .iter()
-                    .filter(|s| s.content.contains('·'))
-                    .collect();
-                assert_eq!(dots.len(), 3, "{theme:?}: {clause}");
-                for dot in dots {
-                    assert_eq!(
-                        dot.style.fg,
-                        Some(status_detail_color()),
-                        "{theme:?}: {clause}: {dot:?}"
-                    );
-                }
-                let said = line
-                    .spans
-                    .iter()
-                    .find(|s| s.content == clause)
-                    .unwrap_or_else(|| panic!("{theme:?}: {clause} in a span of its own"));
-                assert_eq!(said.style.fg, Some(colour), "{theme:?}: {clause}");
+                let (lit, colours): (String, Vec<_>) = inks(&line)
+                    .into_iter()
+                    .skip_while(|(glyph, _)| *glyph != '(')
+                    .filter(|(_, ink)| *ink != Some(status_detail_color()))
+                    .unzip();
+                assert_eq!(lit, clause, "{theme:?}: {:?}", plain(&line));
+                assert!(
+                    colours.iter().all(|ink| *ink == Some(colour)),
+                    "{theme:?}: {clause:?} in its own colour: {colours:?}"
+                );
             }
         });
     }

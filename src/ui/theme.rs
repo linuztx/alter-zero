@@ -3425,7 +3425,8 @@ pub(super) fn timestamp_color() -> Color {
 // [`SUMMARY_MARK`] (a `HistoryItem::Summary`). See
 // docs/screen/status-indicator.md. ---
 
-/// Dim grey — the parenthesised metrics (`elapsed · tokens · thinking`).
+/// Dim grey — the parenthesised metrics (`elapsed · tokens · esc to interrupt`)
+/// and every ` · ` between them, the one before a coloured clause included.
 pub(super) fn status_detail_color() -> Color {
     tool_dim_color()
 }

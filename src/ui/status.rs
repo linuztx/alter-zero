@@ -107,11 +107,10 @@ pub(super) fn tokens_text(tokens: usize) -> String {
 /// page titles' gradient (`status_verb_shimmer_spans`) — both animations
 /// phase-driven by the boundary-supplied `elapsed`; the parenthesised
 /// metrics are dim, separators included, but for the words of the amber
-/// retry/offline clause and of the thinking clause in the thinking colour.
-/// The token clause is omitted
-/// while the tally is 0 (the "just submitted" state), and the thinking clause
-/// only while `thinking` is `Some`. Clamped to `width` with a dim `…`
-/// (`clamp_spans`): the line is one animated strip row by design
+/// retry/offline clause and of the purple thinking one. The token clause is
+/// omitted while the tally is 0 (the "just submitted" state), and the
+/// thinking clause shows only while `thinking` is `Some`. Clamped to `width`
+/// with a dim `…` (`clamp_spans`): the line is one animated strip row by design
 /// (`STATUS_ROWS` is fixed, and its per-frame shimmer colours must never
 /// reach scrollback), so a narrow terminal degrades it honestly instead of
 /// paint-clipping the retry warning, the thinking clause, and the esc hint
@@ -185,13 +184,14 @@ pub(super) fn render_status_line(
             status.elapsed,
         ),
     });
-    // The parenthesised metrics are dim, except the clauses that say what the
-    // turn is doing: each wears its own colour, on its words alone — the
-    // separator before it stays as dim as every other one.
-    let coloured_clause = |text: String, colour| {
+    // The parenthesised metrics are dim, except the clause that says what the
+    // turn is going through (a retry, an outage, a thinking phase): it wears
+    // its own colour, on its words alone. Every clause gets its separator
+    // here, dim, so none can light the one in front of it.
+    let clause = |words: String, colour: Color| {
         [
             Span::styled(FOOTER_SEPARATOR, dim),
-            Span::styled(text, Style::new().fg(colour)),
+            Span::styled(words, Style::new().fg(colour)),
         ]
     };
     spans.push(Span::styled(
@@ -203,13 +203,13 @@ pub(super) fn render_status_line(
             TokenArrow::Down => STATUS_ARROW_DOWN,
             TokenArrow::Up => STATUS_ARROW_UP,
         };
-        spans.push(Span::styled(
-            format!(" · {arrow} {}", tokens_text(status.tokens)),
-            dim,
+        spans.extend(clause(
+            format!("{arrow} {}", tokens_text(status.tokens)),
+            status_detail_color(),
         ));
     }
     if let Some(retry) = status.retry {
-        spans.extend(coloured_clause(
+        spans.extend(clause(
             format!("retrying {}/{}", retry.attempt, retry.max),
             status_retry_color(),
         ));
@@ -217,7 +217,7 @@ pub(super) fn render_status_line(
     // The retry clause's twin, in its slot (the two never show together):
     // how long the host has been gone, read off the turn's own clock.
     if let Some(outage) = &status.offline {
-        spans.extend(coloured_clause(
+        spans.extend(clause(
             format!(
                 "{OFFLINE_CLAUSE}{}",
                 format_elapsed(outage.duration(status.elapsed).as_secs())
@@ -228,12 +228,15 @@ pub(super) fn render_status_line(
     // The thinking clause wears the thinking colour — the footer's thinking
     // mode wears it too — so what is happening reads apart from the counts.
     if show_thinking && let Some(thinking) = status.thinking {
-        spans.extend(coloured_clause(
+        spans.extend(clause(
             format!("Thinking for {}", format_elapsed(thinking.as_secs())),
             status_thinking_color(),
         ));
     }
-    spans.push(Span::styled(format!(" · {STATUS_INTERRUPT_HINT})"), dim));
+    spans.extend(clause(
+        format!("{STATUS_INTERRUPT_HINT})"),
+        status_detail_color(),
+    ));
     clamp_spans(spans, width as usize)
 }
 
