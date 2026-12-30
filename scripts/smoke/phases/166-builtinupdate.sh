@@ -250,8 +250,8 @@ if ! cmp -s "$SMOKE_ROOT/prompts/skills/flaredantic/SKILL.md" "$BU_CFG/skills/fl
 	fail "this release's SKILL.md was not written beside the edited one"
 fi
 # Every other built-in was missing, so it was seeded as before.
-if ! cmp -s "$SMOKE_ROOT/prompts/skills/flaredantic/reference.md" "$BU_CFG/skills/flaredantic/reference.md"; then
-	fail "a missing built-in file was not seeded beside the edited one"
+if ! cmp -s "$SMOKE_ROOT/prompts/skills/alter-zero/reference.md" "$BU_CFG/skills/alter-zero/reference.md"; then
+	fail "a missing built-in file was not seeded while another skill's was edited"
 fi
 for record in "$BU_CFG/skills/.alter-zero-builtins.json" "$BU_CFG/agents/.alter-zero-builtins.json"; do
 	expect_file_has "$record" -F '"base"' "the launch wrote no record at $record"

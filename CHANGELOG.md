@@ -173,6 +173,13 @@ release heading when a version is cut.
   in `Space to disable`.
   [Install a plugin](docs/guides/using-plugins.md#install-a-plugin)
 
+- **The official `flaredantic` skill.** The built-in skill for sharing a local
+  service is now [Flaredantic](https://github.com/linuztx/flaredantic)'s own.
+  Tunnels run in the background with a time limit, and Tailscale Funnel, Pinggy,
+  localhost.run and bore join the providers. It needs `flare` 0.2.0 or newer:
+  `pip install -U flaredantic`.
+  [The built-in skills](docs/guides/using-skills.md#the-built-in-skills)
+
 ### Removed
 
 - **The built-in `skill-creator` skill.** `alter-zero` helps you write a skill
