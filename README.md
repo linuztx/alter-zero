@@ -71,6 +71,10 @@ Alter Zero is an open-source AI coding agent written in Rust, inspired by Claude
 
 One fully occupied logical CPU is 100%. See the measurements and reproduction steps for [startup](docs/performance/startup.md#startup-across-configured-coding-harnesses), [30 seconds at idle](docs/performance/idle-cpu.md#idle-cpu-across-configured-coding-harnesses), [prompt editing](docs/performance/input-latency.md#active-cpu-across-configured-coding-harnesses) and [memory](docs/performance/memory.md#idle-ram-across-configured-coding-harnesses).
 
+![Alter Zero v0.25.0 in Windows Terminal, with Task Manager showing az.exe at 0% CPU and 3.2 MB of memory](assets/alter-zero-windows-task-manager.png)
+
+Windows Task Manager showed `az.exe` at 0% CPU and 3.2 MB of memory after a reply. This is a single reading, separate from the Linux benchmarks above.
+
 ## Quick start
 
 Alter Zero runs on **Linux** (x86_64, arm64), **macOS** (Intel, Apple silicon), and **Windows** (x64, ARM64) in a modern terminal. The native Windows build uses PowerShell; inside WSL, use the Linux build.
