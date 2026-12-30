@@ -57,41 +57,90 @@ Stub work done.
 """
 
 
-def rounds(project):
-    """The calls of a turn's work, a list for each time the model is asked."""
+def jobs(project):
+    """What the model does about each message that asks for work: its calls, a
+    list for each time it is asked what comes next."""
     path = f"{project}/hello.py"
     before, after = '    print("Hi")\n', '    print("Hello")\n'
     # Not a command that only reads, which runs unreviewed.
     run = "python3 -I hello.py; for i in 1 2 3 4 5 6 7 8; do sleep 0.1; echo step $i; done"
-    return [
-        [
-            ("read", {"file_path": f"{project}/AGENTS.md"}),
-            ("bash", {"command": "ls -la", "description": "List the files"}),
+    # Ends when the script says so.
+    wait = "until [ -e go ]; do sleep 0.1; done"
+    question = {
+        "question": "Which greeting should it print?",
+        "header": "Greeting",
+        "options": [
+            {"label": "Hello", "description": "The plain one"},
+            {"label": "Hi", "description": "The short one"},
         ],
-        [("write", {"file_path": path, "content": f"def hello():\n{before}\n\nhello()\n"})],
-        [("read", {"file_path": path})],
-        [("edit", {"file_path": path, "old_string": before, "new_string": after})],
-        [("bash", {"command": run, "description": "Run it"})],
-    ]
+        "multiSelect": False,
+    }
+    return {
+        "some work": [
+            [
+                ("read", {"file_path": f"{project}/AGENTS.md"}),
+                ("bash", {"command": "ls -la", "description": "List the files"}),
+            ],
+            [("write", {"file_path": path, "content": f"def hello():\n{before}\n\nhello()\n"})],
+            [("read", {"file_path": path})],
+            [("edit", {"file_path": path, "old_string": before, "new_string": after})],
+            [("bash", {"command": run, "description": "Run it"})],
+        ],
+        "a long job": [[("bash", {"command": wait, "description": "Wait for it"})]],
+        "all your tools": [
+            [
+                ("taskcreate", {"subject": "Look around", "description": "Find where it greets"}),
+                ("taskcreate", {"subject": "Ask", "description": "Which greeting it should be"}),
+            ],
+            [("taskupdate", {"taskId": "1", "status": "in_progress"}), ("skill", {"name": "alter-zero"})],
+            [("agent", {"description": "Look around", "prompt": "Say hello.", "subagent_type": "general-purpose"})],
+            [
+                ("bash", {"command": "grep -rn hello .", "description": "Search"}),
+                ("bash", {"command": "git status", "description": "See what changed"}),
+                ("read", {"file_path": path}),
+            ],
+            [("taskupdate", {"taskId": "1", "status": "completed"}), ("askuserquestion", {"questions": [question]})],
+            [("taskupdate", {"taskId": "2", "status": "completed"})],
+            [("bash", {"command": wait, "wait": 1, "description": "A server"})],
+        ],
+        "ask a server": [
+            [("toolsearch", {"query": "select:mcp__remote__tool_01,mcp__local__tool_02"})],
+            [("mcp__remote__tool_01", {"owner": "layout", "repo": "hello"})],
+            [("mcp__local__tool_02", {"repo": "hello"})],
+        ],
+    }
+
+
+# What a session asks for beside its conversation, without tools, each told by
+# the answer its prompt wants: auto mode's review of a command, the title, the
+# message its user is likely to send next, and a recap for one who was away.
+ASIDES = [
+    {"verdict": "allow"},
+    {"title": "Greet from hello.py"},
+    {"suggestion": "run the tests"},
+    {"summary": "You asked for a greeting. hello.py prints one.", "next_action": "Run the tests."},
+]
 
 
 def reply(asked, project):
     """What the model says next in the conversation `asked` carries, in blocks:
     a kind and its words, and for a call its id and its tool as well."""
     said = json.dumps(asked)
-    # Auto mode's review of a command, told by the answer its prompt asks for.
-    if '\\"verdict\\"' in said:
-        return [("text", '{"verdict": "allow"}')]
-    if not asked.get("tools") or "some work" not in said or "Stub work done" in said:
-        return [("text", f"Stub reply {said.count('Stub reply') + 1}.")]
+    greeting = [("text", f"Stub reply {said.count('Stub reply') + 1}.")]
+    if not asked.get("tools"):
+        fits = (answer for answer in ASIDES if all(f'\\"{key}\\"' in said for key in answer))
+        return next(([("text", json.dumps(answer))] for answer in fits), greeting)
+    able = jobs(project)
+    wanted = [calls for job in re.findall("|".join(able), said) for calls in able[job]]
     # The calls made so far come along, each with its round in its id.
-    done = len(set(re.findall(r"call_(\d)_", said)))
-    left = rounds(project)[done:]
-    if not left:
+    done = len(set(re.findall(r"call_(\d+)_", said)))
+    if done < len(wanted):
+        thought = [] if done else [("thinking", THOUGHT)]
+        calls = [("call", json.dumps(takes), f"call_{done}_{at}", tool) for at, (tool, takes) in enumerate(wanted[done])]
+        return [*thought, ("text", "On it."), *calls]
+    if wanted and "Stub work done" not in said:
         return [("text", ANSWER)]
-    thought = [] if done else [("thinking", THOUGHT)]
-    calls = [("call", json.dumps(takes), f"call_{done}_{tool}", tool) for tool, takes in left[0]]
-    return [*thought, ("text", "On it."), *calls]
+    return greeting
 
 
 def pieces(text):
@@ -281,6 +330,8 @@ def answer(asked, modern):
     method = asked["method"]
     if method in LISTS:
         result = LISTS[method]
+    elif method == "tools/call":
+        result = {"content": [{"type": "text", "text": f"Did what {asked['params']['name']} does."}]}
     elif modern and method == "server/discover":
         result = {
             "supportedVersions": ["2026-07-28"],

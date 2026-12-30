@@ -17,7 +17,8 @@ side in a section of their own, `.text.idle`, ahead of the rest of the code.
 The original comparison below measured that change against no layout at
 all. [Selecting generic functions by type](#selecting-generic-functions-by-type)
 measures the next change against a binary that already had the layout, and
-[With MCP servers](#with-mcp-servers) and [In use](#in-use) what the list has
+[With MCP servers](#with-mcp-servers), [In use](#in-use) and
+[Resumed, and in everyday use](#resumed-and-in-everyday-use) what the list has
 taken in since: the code of a session that is not empty any more.
 
 ## The measurement
@@ -48,11 +49,22 @@ again:
   - **with MCP servers** — the configured session with four servers
     connected: one it starts, and three over HTTPS, signed in to, open to
     anyone and with a key ([With MCP servers](#with-mcp-servers));
+  - **a resumed conversation** — the configured session started with
+    `--continue`, going on with the two turns below
+    ([Resumed, and in everyday use](#resumed-and-in-everyday-use));
   - **after two turns** — the configured session once the agent has thought,
     read, written, edited and run something and answered in markdown, `/` was
     opened and closed, and the next message was answered ([In use](#in-use)):
     one with a provider spoken to in Chat Completions, one in Anthropic's
-    format and one in OpenAI's Responses.
+    format and one in OpenAI's Responses;
+  - **with the agent's other tools** — the first of those, once the agent has
+    kept a checklist, loaded a skill, started another agent, run three calls
+    side by side, asked a question and left a command running;
+  - **with an MCP tool** — the session with the four servers after two turns,
+    once the agent has looked up two of their tools and used them;
+  - **in everyday use** — the session after two turns, once its user has done
+    what users do beside sending messages
+    ([Resumed, and in everyday use](#resumed-and-in-everyday-use)).
 
   Nothing leaves the machine: a stub on the loopback is the provider, the
   telemetry collector, the release page and the MCP servers, over HTTPS as
@@ -142,16 +154,14 @@ SECTIONS
 {
   .text.idle :
   {
-    /* a configured session - shared */
+    /* configured first-run plugins daily mcp resumed … everyday */
     *(
       ".text._ZN4core3fmt5write17h*" ".text.unlikely._ZN4core3fmt5write17h*"
       …
     )
-    /* a first run - shared */
+    /* configured plugins daily mcp resumed … everyday */
     *( … )
-    /* a first run - alone */
-    *( … )
-    /* with plugins - shared */
+    /* first-run */
     *( … )
     …
   }
@@ -205,22 +215,26 @@ anything runs.
 
 **The list is in groups, and a group is one run of code.** A linker places
 the sections one input statement matches together, so each `[group]` of the
-list is a statement of its own, in the list's order. The scenarios come in
-the order above, each with what it adds to those before it, in two groups:
-first what a later scenario runs as well (`shared`), then the rest (`alone`).
-In the v0 profile that is 2,302 patterns for a configured session, 38 more for a
-first run, 287 with plugins, 1,371 for the day's first launch, 767 with MCP
-servers, 1,983 after two turns, and 52 and 38 for the two other formats. The aim
-is for a configured session to touch the first group, and one with plugins the
-first and its own. That is also how a new always-on feature should join the
-list — as a scenario of its own in the script — rather than by widening the
-first.
+list is a statement of its own, in the list's order. A group is what the same
+scenarios run, and is named by them: `[mcp mcp-tools]` is what only a session
+with servers does, `[everyday]` what no other session here does. They come in
+the order of the scenarios above, what all of them run first and those with the
+most in common side by side. So a session touches the groups that name it, and
+one that runs a part of what another adds keeps that part and not the whole. A
+feature that is not always on joins as a scenario of its own in the script.
 
-The two groups are for a session that runs a part of what another adds. Two
-turns run a sixth of the code a session with servers adds to the day's first
-launch, and with that sixth spread over the rest they would keep the rest in
-memory too. In a `release` build the split spares them 0.5 MB, and a session
-with servers 0.1 MB.
+In the v0 profile a configured session runs 2,303 patterns. A first run adds 38,
+plugins 287, the day's first launch 1,372, MCP servers 766, a resumed
+conversation 915, two turns 1,297, the two other formats 60 and 38, the agent's
+other tools 586, an MCP tool 101 and everyday use 524. That makes 65 groups. The
+nine largest hold 85% of it. Half of them are of four functions or fewer, most
+of which run on one timing and not on another, and cost nothing.
+
+Each scenario had two groups before: what a later one runs as well, and what it
+alone does. That is too coarse for twelve. What two turns run would be spread
+over all that the agent's other tools and everyday use add, and every session in
+use would keep 0.4 to 0.5 MB more, by the sizes in the profile and windows of
+64 kB.
 
 **The build script** asks for the script on the `alter-zero` binary's link
 (`cargo::rustc-link-arg-bins`: `-T {script}`, never on a test or an
@@ -229,7 +243,7 @@ example), and stands aside where it does not apply:
 | Build | Laid out? |
 |---|---|
 | `cargo build --release`, `--profile dist`, a Linux target | yes |
-| a `dev` build (`cargo build`, `cargo test`) | no — the script costs a second or two per link, for a binary nobody leaves idling |
+| a `dev` build (`cargo build`, `cargo test`) | no — the script adds some thirteen seconds to a link on four cores, for a binary nobody leaves idling |
 | macOS | no — another object format; its linker orders by exact symbol names, which change with every build |
 | `-fuse-ld=gold` / `mold` in the flags | no, with a warning — gold has no `INSERT`, mold reads no `SECTIONS` |
 | `ALTER_ZERO_TEXT_LAYOUT=0` | no; `=1` lays a `dev` build out too |
@@ -396,7 +410,7 @@ take more: *A list is as good as its fixture*.)
 Nothing said so: the list is valid and the section is in the binary either
 way, and the memory is only seen by someone who measures. So the script now
 says which functions a list lacks. `check` runs a session of each scenario
-under callgrind, side by side, which takes a minute and a half on four cores. It
+under callgrind, side by side, which takes under two minutes on four cores. It
 names what ran outside the section that the list doesn't have, and `measure`
 reports how much of the code is resident out there. One missing function is no
 failure, since each costs a window and some run on one timing in ten. More than
@@ -505,6 +519,8 @@ What a turn runs depends on how it goes, so the scenario's are as a user's:
   results. That is 25 functions the first turn doesn't run, in 15 windows.
 - **After a pause** that message finds its connection closed, and resumes the
   TLS session on a new one. `profile` sends one more when it has waited.
+- **Beside the conversation** the model is asked for its title and for the
+  message its user is likely to send next, and gives both.
 - **In three formats**, a session each: Chat Completions, Anthropic's, which a
   Claude sign-in or key is spoken to in, and OpenAI's Responses, which a ChatGPT
   one is. What writes and reads each is some forty functions of its own, 46 KB
@@ -546,6 +562,60 @@ disk):
 | After two turns, Responses, just written | 24,220 | 25,628 | 17,384 |
 | After two turns, Responses, read from disk | 25,880 | 27,708 | 17,928 |
 
+## Resumed, and in everyday use
+
+Two turns are a start, and what comes after them was in no scenario. Whatever
+the agent or its user did for the first time brought in code from all over the
+program, and the code stayed: 1.0 MB more of a `dist` build for a turn stopped
+with Esc, 0.8 MB for a file named with `@`, 2.3 MB of a `release` build for a
+command left running. Nor was a conversation that is gone on with. `--continue`
+reads the rollout, takes its records over and draws the conversation from its
+first line, its code highlighted, and such a session took nearly what it had
+taken in v0.24.0.
+
+Four sessions stand for that now. What each ran that the list lacked, in a
+`release` build:
+
+| | Functions | Their size | Windows |
+|---|---:|---:|---:|
+| A resumed conversation | 174 | 178 KB | 56 |
+| The agent's other tools: a checklist, a skill, another agent, three calls side by side, a question, a command left running | 556 | 517 KB | 108 |
+| Two MCP tools, looked up and called | 126 | 135 KB | 56 |
+| Everyday use | 579 | 427 KB | 98 |
+
+**Everyday use** is what people do beside sending messages. The terminal is
+resized, the transcript opened with Ctrl+O and the picker with `/model`, a `!`
+command run, a message taken back before anything came. The permission mode is
+changed, a command allowed in it and stopped with Esc. A message that names a
+file is sent while a turn runs, and the window is left until the recap comes. A
+paste, Ctrl+R, `?`, `/settings`, `/context`, `/diff`, `/resume`, `/compact`,
+`/clear` and the prompt history came to 0.4 MB each at most and are left out.
+
+**Every step waits for what the last one leads to**, since callgrind makes a
+session fifty times slower. Where a step has to come while the model is at work,
+the work waits for the script: a command runs until there is a file, and a
+message is taken back from a model that says nothing for ten minutes.
+
+RSS (`dist` builds, KiB, `measure`'s medians of three), and in brackets how much
+of the binary's code is resident outside the section:
+
+| | v0.25.0 | Before | After |
+|---|---:|---:|---:|
+| A resumed conversation, just written | 18,820 | 18,072 (3,500) | 13,804 (144) |
+| A resumed conversation, read from disk | 22,348 | 21,256 (5,760) | 14,488 (200) |
+| After two turns, just written | 23,716 | 17,860 (972) | 17,188 (336) |
+| After two turns, read from disk | 25,576 | 19,140 (1,804) | 18,048 (592) |
+| With the agent's other tools, just written | 24,684 | 23,140 (5,604) | 18,348 (336) |
+| With the agent's other tools, read from disk | 26,340 | 24,756 (6,828) | 19,300 (592) |
+| With MCP tools used, just written | 27,912 | 22,176 (3,224) | 19,760 (464) |
+| With MCP tools used, read from disk | 29,872 | 24,040 (4,684) | 20,560 (848) |
+| In everyday use, just written | 25,264 | 23,160 (5,732) | 18,492 (464) |
+| In everyday use, read from disk | 26,792 | 25,900 (7,928) | 20,012 (1,240) |
+
+A `release` build saves more: in everyday use 26,032 fell to 19,344 KiB just
+written, and 28,324 to 20,704 read from disk. The sessions at rest take what they
+took. Most of what is left outside is the TLS library's assembly.
+
 ## A list is as good as its fixture
 
 `check` compares a list with sessions like those the list was taken from. What
@@ -565,6 +635,13 @@ what people have, down to what looks like detail:
   noted like any other.
 - **Tools whose arguments are written as the TypeScript SDK writes them, as the
   Python one does and by hand**, each with its keys in another order.
+- **A model that answers what it is asked beside the conversation.** The stub
+  said `Stub reply 1.` to that too, which is no title and no suggestion, so
+  nothing that reads, shows and saves them ran: 27 functions, in 13 windows of
+  a `release` build.
+- **A provider with an address of each kind**, as most have. A connection to it
+  is made another way, which is two functions more. `localhost` has both where
+  `/etc/hosts` gives it both, and `profile` stops where it doesn't.
 
 The first two and the terminal that says which it is were missing from the first
 list on. They hid 19 functions that a configured session runs at rest, 10 KB of
@@ -587,11 +664,11 @@ function of each thing above that has one.
 
 ## What it leaves
 
-**It is one profile of eight states.** A session with hooks of its own, or
+**It is one profile of twelve states.** A session with hooks of its own, or
 signed in to a provider whose sign-in has a startup step of its own, runs
 functions no scenario here ran; they sit in the ordinary code, as everything
-did before. So does the code of a page once it has been opened, and what speaks
-Ollama's format or Google's. The scenarios are the script's
+did before. So does the code of most pages once one has been opened, and what
+speaks Ollama's format or Google's. The scenarios are the script's
 (`scenario_configured` and its kin); one more is one more function there and
 one more row in `scripts/text_layout/lists.py`.
 
@@ -647,7 +724,7 @@ file were looked at:
 ```bash
 scripts/text_layout.sh profile [--idle SECS] [--no-build] [--names DIR]
 scripts/text_layout.sh check [--windows N] [--SCENARIO]… BINARY…   # what ran that the list lacks
-scripts/text_layout.sh measure [--runs N] [--SCENARIO] BINARY…     # --configured, --first-run, --plugins, --daily, --mcp, --turns, --anthropic, --responses
+scripts/text_layout.sh measure [--runs N] [--SCENARIO] BINARY…     # --configured, --first-run, --plugins, --daily, --mcp, --resumed, --turns, --anthropic, --responses, --tools, --mcp-tools, --everyday
 scripts/text_layout.sh measure --config-home DIR [--env KEY=VALUE]… BINARY…   # your own config home, copied
 scripts/text_layout.sh section BINARY…    # .text.idle beside the rest of the code
 ALTER_ZERO_TEXT_LAYOUT=0 cargo build --release   # the same build without it, to compare
@@ -656,5 +733,5 @@ ALTER_ZERO_TEXT_LAYOUT=1 cargo test --test text_layout   # the binary check, on 
 
 `profile` and `check` need valgrind, and everything tmux, python3, git, openssl
 and binutils. Sessions are run side by side, each with a stub and a tmux server
-of its own: a `profile` is twelve of each build, seven minutes once the two are
+of its own: a `profile` is sixteen of each build, eight minutes once the two are
 built.

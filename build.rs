@@ -17,11 +17,11 @@
 //!
 //! It applies to the builds people run — `release` and `dist`, on a Linux
 //! target, where GNU ld or lld reads the script — and stands aside
-//! otherwise. A `dev` build is linked as it always was (the script costs a
-//! second or two per link there, for a binary nobody leaves idling);
-//! another OS has another object format; a `-fuse-ld=` naming a linker that
-//! takes no such script (gold, mold) is noticed in the flags and skipped
-//! with a warning rather than left to fail the link.
+//! otherwise. A `dev` build is linked as it always was (the script adds
+//! some thirteen seconds to a link, for a binary nobody leaves idling);
+//! another OS has another object format; a `-fuse-ld=` naming a linker
+//! that takes no such script (gold, mold) is noticed in the flags and
+//! skipped with a warning rather than left to fail the link.
 //! `ALTER_ZERO_TEXT_LAYOUT=0` turns it off for any build and `=1` on for a
 //! `dev` one. The binary runs the same either way; only where its functions
 //! sit differs.

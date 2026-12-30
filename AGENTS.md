@@ -376,7 +376,7 @@ before changing anything a user sees. The rules that drift first:
 | a slash command | a `COMMANDS` entry, an effect arm in `App::run_selected_command`, a row in `docs/README.md`, its row in `docs/guides/commands-and-keys.md`, and its row in the README's *Slash commands* table |
 | a slash command, a long option or subcommand, a `docs/guides/` page, a file `docs/guides/configuration.md` lists, a link or `/donate` address the app shows | the `alter-zero` skill (`prompts/skills/alter-zero/`), which names each, and its new hash; `cargo test --lib llm::skill::` says what it lacks |
 | anything a user types or sees: a key, flag, setting, file location, `ALTER_ZERO_*` variable, sign-in, install or update step | the user guide in `docs/guides/` that describes it (`docs/guides/README.md` lists them) |
-| code that newly runs at startup, as an MCP server connects or in every turn | regenerate `layout/idle-functions.txt` with `scripts/text_layout.sh profile`, never by hand; also at each release and toolchain bump |
+| code that newly runs at startup, as an MCP server connects, in every turn or in everyday use | regenerate `layout/idle-functions.txt` with `scripts/text_layout.sh profile`, never by hand; also at each release and toolchain bump |
 | a C library newly linked from `Cargo.toml` | a `depends` entry in `aur/alter-zero/PKGBUILD` (`docs/distribution/aur.md`) |
 | a new wall-clock (frame-budget) test | add it to that `PKGBUILD`'s `check()` skip list |
 | any `PKGBUILD` | regenerate its `.SRCINFO`: `makepkg --printsrcinfo > .SRCINFO` |

@@ -40,13 +40,27 @@
 #   --mcp          the configured session with four MCP servers connected:
 #                  one it starts, and three over HTTPS, signed in to, open to
 #                  anyone and with a key
+#   --resumed      the configured session going on with a saved conversation,
+#                  the one of the two turns below
 #   --turns        the configured session after two turns: the agent has
 #                  thought, read, written, edited and run something and
 #                  answered in markdown, `/` was opened and closed, and the
-#                  next message was answered
+#                  next message was answered. The conversation has a title,
+#                  and the message after that is suggested
 #   --anthropic    the same two turns with a provider that is spoken to in
 #                  Anthropic's format instead of Chat Completions
 #   --responses    the same in OpenAI's Responses
+#   --tools        the session after two turns, once the agent has used what
+#                  else it has: a checklist, a skill, another agent, calls
+#                  side by side, a question, a command left running
+#   --mcp-tools    the session with the four servers after two turns, once
+#                  the agent has looked two of their tools up and used them
+#   --everyday     the session after two turns, once its user has done what
+#                  users do: resized the terminal, opened the transcript and
+#                  the model picker, run a command, changed the permission
+#                  mode, allowed a command and stopped it, taken a message
+#                  back, sent one during a turn that names a file, and left
+#                  until the recap came
 #
 # Nothing leaves the machine. Every launch is in a private tmux server, in an
 # environment holding nothing but PATH, TERM and what is set below. A stub on
@@ -67,7 +81,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LIST="$ROOT/layout/idle-functions.txt"
 SECTION=".text.idle"
 PARTS="$ROOT/scripts/text_layout"
-SCENARIOS=(configured first-run plugins daily mcp turns anthropic responses)
+SCENARIOS=(configured first-run plugins daily mcp resumed turns anthropic responses tools mcp-tools everyday)
 
 die() {
 	printf 'text_layout: %s\n' "$*" >&2
@@ -418,18 +432,28 @@ for path in paths:
 PY
 }
 
+# With a conversation to go on with: the configured session, and one after it
+# that took two turns.
+scenario_resumed() {
+	local bin="$1"
+	scenario_configured "$bin"
+	session turns "$bin"
+	sleep 1
+	quit_session
+}
+
 # takes_turns SCENARIO — whether that is a session in use.
 takes_turns() {
 	case "$1" in
-	turns | anthropic | responses) ;;
+	turns | anthropic | responses | tools | mcp-tools | everyday) ;;
 	*) return 1 ;;
 	esac
 }
 # Two turns, once the session is up: a request the stub's model works on
-# (`rounds`) and answers, then `/` opened and closed, as the next message
+# (`jobs`) and answers, then `/` opened and closed, as the next message
 # starts for many, and that message, which carries the first turn along.
 take_turns() {
-	rm -f "$PROJECT/hello.py"
+	rm -f "$PROJECT/hello.py" "$PROJECT/go"
 	type_text "some work"
 	wait_screen "❯ some work" 120
 	press Enter
@@ -441,17 +465,96 @@ take_turns() {
 	press BSpace
 	say_hello 1
 }
+# Another, in which the agent uses its other tools. It asks something, and it
+# leaves a command running: that ends once the turn is over, and is told of.
+use_tools() {
+	type_text "all your tools"
+	press Enter
+	wait_screen "Which greeting" 600
+	press Enter
+	wait_screen "1 shell still running" 600
+	touch "$PROJECT/go"
+	wait_screen 'Background command "A server" completed' 300
+}
+# Another, in which it uses two of the servers' tools.
+ask_servers() {
+	type_text "ask a server"
+	press Enter
+	wait_screen "Called Local" 600
+}
+# What the user does beside sending messages, and then nobody there for as long
+# as it takes to be recapped. A page and the transcript take the place of the
+# footer, where the project is named: with that back, they are closed.
+RECAP_AFTER=15
+use_app() {
+	local pace
+	tmux -L "$SOCK" resize-window -x 100 -y 30
+	press C-o
+	wait_screen "T R A N S C R I P T" 120
+	press C-o
+	wait_screen "a-project-with-a-name" 120
+	type_text "/model"
+	press Enter
+	wait_screen "Select model" 120
+	press Escape
+	wait_screen "a-project-with-a-name" 120
+	type_text '!echo $((40 + 2))'
+	press Enter
+	wait_screen "⎿  42" 120
+	# A message the model has said nothing to yet is given back.
+	pace="$(cat "$WORK/pace")"
+	printf '600\n' >"$WORK/pace"
+	type_text "never"
+	press Enter
+	wait_screen "esc to interrupt" 120
+	press Escape
+	type_text " mind"
+	wait_screen "^❯ never mind" 120
+	press C-u
+	printf '%s\n' "$pace" >"$WORK/pace"
+	# A command that is asked about, allowed and stopped.
+	press BTab
+	press BTab
+	wait_screen "⏵⏵ manual" 120
+	type_text "a long job"
+	press Enter
+	wait_screen "1\. Yes" 300
+	press Enter
+	wait_screen "Running…" 300
+	press Escape
+	wait_screen "Conversation interrupted" 120
+	press BTab
+	press BTab
+	wait_screen "⏵⏵ auto" 120
+	# A message sent while the next one runs.
+	type_text "a long job"
+	press Enter
+	wait_screen "Running…" 300
+	type_text "what does @hel"
+	wait_screen "→ hello.py" 120
+	press Tab
+	type_text "do?"
+	press Enter
+	wait_screen "^❯$" 120
+	touch "$PROJECT/go"
+	wait_screen "Stub reply 2" 300
+	# What a terminal says once its window is left, and entered again.
+	press -H 1b 5b 4f
+	wait_screen "● Recap" 120
+	press -H 1b 5b 49
+}
 
 # scenario NAME BINARY — a fresh fixture left as that scenario's sessions find it.
 scenario() {
 	local name="$1" bin="$2"
 	fixture "$bin"
 	case "$name" in
-	configured | daily | turns) scenario_configured "$bin" ;;
+	configured | daily | turns | tools | everyday) scenario_configured "$bin" ;;
 	anthropic | responses) scenario_configured "$bin" "$name" ;;
 	first-run) scenario_first_run "$bin" ;;
 	plugins) scenario_plugins "$bin" ;;
-	mcp) scenario_mcp "$bin" ;;
+	mcp | mcp-tools) scenario_mcp "$bin" ;;
+	resumed) scenario_resumed "$bin" ;;
 	*) die "no scenario named $name" ;;
 	esac
 }
@@ -459,7 +562,7 @@ scenario() {
 # session NAME COMMAND... — launch the command as that scenario's sessions
 # are, and take it to where it comes to rest.
 session() {
-	local name="$1"
+	local name="$1" up="Alter Zero"
 	shift
 	case "$name" in
 	# In another terminal than the others: one that says which it is, where
@@ -469,13 +572,24 @@ session() {
 		set -- env TERM_PROGRAM=vscode "$@"
 		;;
 	daily) another_day ;;
+	# What was said fills the screen, and the banner is above it.
+	resumed)
+		up="$TURN_OVER"
+		set -- "$@" --continue
+		;;
+	everyday) set -- env ALTER_ZERO_AUTO_RECAP_SECS="$RECAP_AFTER" "$@" ;;
 	esac
 	# The mode a session is in until it is told otherwise, where a model
 	# reviews a command: the fixture was left in another.
 	! takes_turns "$name" || set -- env ALTER_ZERO_PERMISSION_MODE=auto "$@"
 	launch "$@"
-	wait_screen "Alter Zero" 300
+	wait_screen "$up" 300
 	! takes_turns "$name" || take_turns
+	case "$name" in
+	tools) use_tools ;;
+	mcp-tools) ask_servers ;;
+	everyday) use_app ;;
+	esac
 }
 
 # proven NAME — that the session was in the state its scenario is of: a list
@@ -489,7 +603,7 @@ proven() {
 		! grep -qs "$LONG_AGO" "$WORK/cfg/telemetry.json" "$WORK/cfg/update.json" ||
 			die "the session made no ping or found no update"
 		;;
-	mcp) servers_connected ;;
+	mcp | mcp-tools) servers_connected ;;
 	esac
 }
 
@@ -518,9 +632,12 @@ executed() {
 	session "$name" valgrind --tool=callgrind --demangle=no --dump-instr=no --collect-jumps=no \
 		"--callgrind-out-file=$WORK/callgrind.out" "$bin"
 	sleep "$idle"
-	# After a pause the next message has to open its connection again.
 	! takes_turns "$name" || {
-		say_hello 2
+		# After a pause the next message has to open its connection again.
+		case "$name" in turns | anthropic | responses) say_hello 2 ;; esac
+		# A build from before these can be measured, but not profiled.
+		wait_screen "❯ run the tests" 120
+		wait_screen " Greet from hello.py ─" 120
 		sleep 10
 	}
 	# The pane became valgrind, which is where the session runs. A search by
@@ -607,6 +724,10 @@ cmd_profile() {
 		esac
 	done
 	need tmux python3 git openssl nm valgrind callgrind_control
+	# Most providers have an address of each kind, and a connection to a host
+	# that does is made another way.
+	python3 -I -c 'import socket; socket.getaddrinfo("localhost", 0, socket.AF_INET6)' 2>/dev/null ||
+		die "localhost has no IPv6 address here, as most hosts do: add '::1 localhost' to /etc/hosts"
 	WORK="$(mktemp -d)"
 	names="${names:-$WORK}"
 	local target="${CARGO_TARGET_DIR:-$ROOT/target}"
