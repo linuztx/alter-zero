@@ -13,9 +13,10 @@ smoke_begin
 # What only a real terminal can say: that frame holds the screen and no more,
 # and the scrollback ends up whole — every row once and in order, nothing of
 # the rewound exchange among them — also when a message is sent before the
-# rows are in, and when the app is quit before they are. SSH_CONNECTION
-# paces the refill to a line's speed, so it is still going on when the keys
-# below land.
+# rows are in, when another rewind comes before they are, and when the app is
+# quit. SSH_CONNECTION names a line that isn't there to be looked at, which
+# paces the refill for a slow one, so it is still going on when the keys below
+# land.
 EXCHANGES=150
 WORK223="$(work_dir refill)"
 RECORDED="$SMOKE_TMP/recorded.jsonl"
@@ -47,16 +48,18 @@ open_recorded() {
 	launch -c "$WORK223" "$sess" 80 24 "env SSH_CONNECTION='198.51.100.7 52144 203.0.113.10 22' $CFG_ENV_NOHIST ALTER_ZERO_SESSIONS_DIR=$SMOKE_TMP/$sess $BIN_ABS --continue${2:-}"
 	wait_for 20 "$sess" -F "answer $EXCHANGES.6" || fail "the recorded conversation never opened in $sess"
 }
-# rewind SESSION KEY… — Esc Esc to the last message, then the keys given, all
-# at once.
-rewind() {
+# preview SESSION — Esc Esc to the last message.
+preview() {
 	local sess="$1"
-	shift
 	keys "$sess" Escape
 	wait_for 10 "$sess" -F "esc again to edit previous message" || fail "Esc never armed the rewind in $sess"
 	keys "$sess" Escape
 	wait_for 10 "$sess" -F "enter to edit message" || fail "Esc Esc never opened the preview in $sess"
-	keys "$sess" "$@"
+}
+# rewind SESSION KEY… — a preview, then the keys given, all at once.
+rewind() {
+	preview "$1"
+	keys "$@"
 }
 # marks — the exchanges' rows in the text on stdin, one a line, in order.
 marks() { grep -oE '(question [0-9]{3}|answer [0-9]{3}\.[0-9])'; }
@@ -115,13 +118,31 @@ dump "a message sent straight after the rewind" "$(pane "$S223B")"
 expect_has "$(pane "$S223B" -S -)" -E "^❯ question $EXCHANGES" "the message sent again was never committed"
 tmux kill-session -t "$S223B" 2>/dev/null
 
-# 3. Ctrl+C clears the recalled message, the second quits: the shell gets the
+# 3. Rewound again before the first one's rows are in: the preview has the
+# conversation as it stands now, and the scrollback ends up as the second one
+# leaves it, nothing of the first among it. The message the preview is on is
+# at the foot of the page, so what comes after it takes an End to see.
+S223C="${S}_again"
+open_recorded "$S223C"
+rewind "$S223C" Enter C-u
+preview "$S223C"
+expect_has "$(pane "$S223C")" -F "question $((EXCHANGES - 1))" "the second preview is not on what is the last message now"
+keys "$S223C" End
+wait_for 10 "$S223C" -F "answer $((EXCHANGES - 1)).6" || fail "the second preview never came to its end"
+again="$(pane "$S223C")"
+dump "the end of the preview straight after the rewind" "$again"
+expect_lacks "$again" -F "question $EXCHANGES" "the second preview still has the message the first rewind took back"
+keys "$S223C" Enter
+expect_whole "$S223C" "$(said $((EXCHANGES - 2)))"$'\n'"question $((EXCHANGES - 1))" "a second rewind over an unfinished refill broke the scrollback"
+tmux kill-session -t "$S223C" 2>/dev/null
+
+# 4. Ctrl+C clears the recalled message, the second quits: the shell gets the
 # whole conversation, though next to none of it had been written. (The box is
 # left as the rewind's frame painted it: no other was drawn.)
-S223C="${S}_quit"
-open_recorded "$S223C" "; echo gone; sleep 60"
-rewind "$S223C" Enter C-c C-c
-wait_for 20 "$S223C" -E "^gone" || fail "the app never quit"
-dump "after quitting straight after the rewind" "$(pane "$S223C")"
-expect_whole "$S223C" "$rewound" "quitting before the refill was done lost rows of the conversation"
-tmux kill-session -t "$S223C" 2>/dev/null
+S223D="${S}_quit"
+open_recorded "$S223D" "; echo gone; sleep 60"
+rewind "$S223D" Enter C-c C-c
+wait_for 20 "$S223D" -E "^gone" || fail "the app never quit"
+dump "after quitting straight after the rewind" "$(pane "$S223D")"
+expect_whole "$S223D" "$rewound" "quitting before the refill was done lost rows of the conversation"
+tmux kill-session -t "$S223D" 2>/dev/null

@@ -297,7 +297,7 @@ frame, as before.
   shell behind `sudo` comes from. `tui::refill::tests` — the pace.
 - `scripts/smoke.sh` Phase 223 — in a real tmux: the rewind's frame holds the
   screen alone, and the scrollback comes out whole and in order, also with a
-  message sent or the app quit before the rows are in. Phase 224: git holds up
-  neither the screen nor a key.
+  message sent, another rewind made or the app quit before the rows are in. Phase
+  224: git holds up neither the screen nor a key.
 - `examples/latency_probe.rs --scenario rewind` — the numbers above. It is not a
   gate: a latency in milliseconds measures the machine it runs on.
