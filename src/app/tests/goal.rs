@@ -678,6 +678,31 @@ fn empty_or_identical_tool_free_replies_eventually_stall() {
 }
 
 #[test]
+fn a_goal_that_only_waits_stalls_until_a_check_follows_the_wait() {
+    // A sleep moves nothing by itself (docs/llm/persistent-mode.md): what
+    // counts is what the model does once it is awake.
+    use crate::goal::GoalStatus;
+    for (checks, status) in [(false, GoalStatus::Blocked), (true, GoalStatus::Active)] {
+        let mut app = App::new();
+        enter(&mut app, "/goal see the deploy through");
+        for _ in 0..3 {
+            app.begin_stream();
+            app.start_tool(crate::llm::sleep::SLEEP_TOOL_DISPLAY, "10m", None);
+            app.end_tool("Slept 10m", true);
+            if checks {
+                app.start_tool("Bash", "./status.sh", None);
+                app.end_tool("rolling out", true);
+            }
+            app.push_chunk("Still rolling out.");
+            app.finish_stream();
+            app.end_turn(1);
+            app.take_goal_continuation(true);
+        }
+        assert_eq!(app.goal().unwrap().status, status, "checks: {checks}");
+    }
+}
+
+#[test]
 fn a_queue_goes_first_and_real_work_resets_the_stall_count() {
     let mut app = App::new();
     enter(&mut app, "/goal review all files");

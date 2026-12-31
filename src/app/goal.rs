@@ -740,14 +740,17 @@ impl App {
     }
 
     /// Three failed attempts, empty replies or repetitions without
-    /// progress stall the goal. A successful work tool resets the count.
+    /// progress stall the goal. A successful work tool resets the count;
+    /// reading the goal and waiting are no work.
     fn stalled_goal(&mut self, first: usize) -> bool {
+        use crate::llm::{sleep::SLEEP_TOOL_DISPLAY, tools::GET_GOAL_DISPLAY};
         let mut answer = None;
         let mut failed = false;
         for (i, item) in self.history.iter().enumerate().skip(first) {
             match item {
                 HistoryItem::Message(m) if m.role == Role::Assistant => answer = Some(i),
-                HistoryItem::Tool(tool) if tool.name == crate::llm::tools::GET_GOAL_DISPLAY => {}
+                HistoryItem::Tool(tool)
+                    if matches!(tool.name.as_str(), GET_GOAL_DISPLAY | SLEEP_TOOL_DISPLAY) => {}
                 HistoryItem::Tool(tool) if tool.status == ToolStatus::Failed => failed = true,
                 HistoryItem::TaskCall(call) if !call.ok => failed = true,
                 HistoryItem::AgentGroup(group)
