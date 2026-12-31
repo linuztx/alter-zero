@@ -1639,6 +1639,9 @@ mod tests {
         // that takes keys — the call returns its screen after SCREEN_BUSY.
         let io = Arc::new(SessionIo::new(true));
         io.absorb(b"\x1b[?1049h\x1b[H00.0");
+        // Before `since`, which the wait counts from: read after the drawer is
+        // spawned, it missed what that took and came out short of SCREEN_BUSY.
+        let started = Instant::now();
         let since = io.begin_wait();
         let drawer = {
             let io = Arc::clone(&io);
@@ -1649,7 +1652,6 @@ mod tests {
                 }
             })
         };
-        let started = Instant::now();
         let end = io.wait(WaitKind::Input, since, LONG, &never, &never, &mut |_, _| {});
         let took = started.elapsed();
         assert_eq!(end, WaitEnd::Settled(Settle::Prompt));
