@@ -18,6 +18,9 @@ pub(crate) enum DiffUpdate {
 
 impl Session<'_> {
     pub(crate) fn open_diff_review(&mut self) {
+        // A rewind's reset is part of what there is to review
+        // (docs/sessions/checkpoint.md).
+        self.settle_tree();
         // Stay inline during validation. An unavailable repository should
         // produce a quiet toast without ever flashing the alternate screen.
         self.diff_generation = self.diff_generation.wrapping_add(1);

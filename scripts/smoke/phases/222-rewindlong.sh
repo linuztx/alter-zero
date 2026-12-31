@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# Phase 222 — A rewind shows the end of the conversation at once
+# Phase 222 — A rewind shows the end of the conversation at once, and resets the files behind it
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
 # What a rewind costs (docs/input/backtrack.md). Rewinding purges the
 # terminal's scrollback and writes the conversation again, a megabyte or more
-# of a long one, which over SSH the user watched arrive.
-#   A conversation of 40 exchanges, resumed and rewound to the last one:
+# of a long one, which over SSH the user watched arrive. Two parts:
+#   (a) a conversation of 40 exchanges, resumed and rewound to the last one:
 #       the first frame written holds the end of the conversation and little
 #       else, the second all of it; what the terminal is left with is every
 #       kept exchange once, in order, and nothing of the dropped one; and the
-#       next Esc-Esc opens the preview on the message that is now the last.
+#       next Esc-Esc opens the preview on the message that is now the last;
+#   (b) with checkpoints on (docs/sessions/checkpoint.md), a git that takes
+#       its time over the reset keeps nobody waiting for the screen, and a
+#       command sent before it is done runs on the files it leaves.
 S222="${S}_rewindlong"
 RW_DIR="$(work_dir rewindlong)"
 RW_SESSIONS="$(mktemp -d "$SMOKE_TMP/rewindlong-sessions.XXXXXX")"
@@ -109,3 +112,65 @@ wait_for 10 "$S222" -E '^❯ question 39' ||
 	fail "the second rewind did not bring question 39 back"
 expect_has "$(pane "$S222")" -F "Answer 38 ends." "the second rewind does not end on answer 38"
 tmux kill-session -t "$S222" 2>/dev/null
+
+# ---- Part B: the files are reset behind the screen ----
+S222B="${S}_rewindtree"
+TREE_DIR="$(work_dir rewindtree)"
+CK_DIR="$(mktemp -d "$SMOKE_TMP/rewindtree-ck.XXXXXX")"
+SHIM_DIR="$(mktemp -d "$SMOKE_TMP/rewindtree-bin.XXXXXX")"
+GO="$SHIM_DIR/go"
+BEGUN="$SHIM_DIR/begun"
+printf 'pristine\n' >"$TREE_DIR/file.txt"
+# A git whose `reset` waits for the phase to let it go on.
+cat >"$SHIM_DIR/git" <<SH_GIT
+#!/bin/sh
+case " \$* " in
+*" reset "*)
+	: >"$BEGUN"
+	tries=0
+	while [ ! -e "$GO" ] && [ "\$tries" -lt 200 ]; do
+		sleep 0.05
+		tries=\$((tries + 1))
+	done
+	;;
+esac
+exec "$(command -v git)" "\$@"
+SH_GIT
+chmod +x "$SHIM_DIR/git"
+launch -c "$TREE_DIR" "$S222B" 80 24 "env $CFG_ENV PATH=$SHIM_DIR:$PATH ALTER_ZERO_CHECKPOINTS=1 ALTER_ZERO_CHECKPOINTS_DIR=$CK_DIR ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $BIN_ABS"
+submit "$S222B" "$USER_MSG"
+wait_for 20.1 "$S222B" -S -40 -- -E "$SUMMARY_RE" ||
+	fail "the first turn never settled"
+submit "$S222B" "!echo mutated > file.txt; echo written"
+wait_file 10 "$TREE_DIR/file.txt" -F mutated ||
+	fail "the ! command did not change the file"
+wait_settled 10 "$S222B" -F "written" >/dev/null ||
+	fail "the ! command never settled"
+keys "$S222B" Escape
+wait_for 5 "$S222B" -F "esc again to edit previous message" ||
+	fail "the first Esc did not arm the rewind"
+keys "$S222B" Escape
+wait_for 5 "$S222B" -F "enter to edit message" ||
+	fail "the second Esc did not open the preview"
+keys "$S222B" Enter
+ahead="$(wait_pane 5 "$S222B" -F "dummy_model_name")"
+poll 5 test -e "$BEGUN" || fail "the rewind never began to reset the files"
+held="$(cat "$TREE_DIR/file.txt")"
+note "Enter — the conversation is back while git still holds the files ('$held')"
+printf '%s\n' "$ahead"
+expect_eq "$held" "mutated" "the reset was over before the phase let it go on"
+expect_has "$ahead" -F "dummy_model_name" "the conversation waited for git to reset the files"
+expect_lacks "$ahead" -F "written" "the rewound screen still shows the dropped command"
+# The box takes keys meanwhile, and a command sent now waits for the files.
+keys "$S222B" C-u
+type_text "$S222B" "!cat file.txt"
+wait_for 5 "$S222B" -F "cat file.txt" ||
+	fail "the box did not take keys while the files were being reset"
+keys "$S222B" Enter
+: >"$GO"
+read_back="$(wait_pane 10 "$S222B" -E '⎿ +(pristine|mutated)')"
+note "!cat file.txt, sent before the reset was over"
+printf '%s\n' "$read_back"
+expect_has "$read_back" -E '⎿ +pristine' "a command sent behind a rewind ran on files not yet reset"
+expect_has "$read_back" -F "Reset files to the checkpoint for that message" "the reset was not said to be done"
+tmux kill-session -t "$S222B" 2>/dev/null

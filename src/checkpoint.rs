@@ -608,6 +608,10 @@ pub fn git_on_path(path: Option<&std::ffi::OsStr>) -> bool {
 /// area, branches, or global git config. A disabled store (no root, git
 /// missing, or `ALTER_ZERO_CHECKPOINTS=0`) makes every operation an inert
 /// no-op. See `docs/sessions/checkpoint.md`.
+///
+/// A clone is the same store, for a thread to run git from; two runs in one
+/// store at a time is the caller's to rule out.
+#[derive(Debug, Clone)]
 pub struct CheckpointStore {
     /// The private object store dir (`GIT_DIR`). Empty when disabled.
     git_dir: PathBuf,
@@ -939,6 +943,15 @@ impl CheckpointStore {
         }
         let sha = String::from_utf8(output.stdout).ok()?.trim().to_string();
         (!sha.is_empty()).then_some(sha)
+    }
+
+    /// Back the work tree up under `label`, then [`restore`](Self::restore)
+    /// it to `commit`: what both rewinds do to the files. Whether the files
+    /// are `commit`'s now.
+    #[must_use]
+    pub fn reset_to(&self, commit: &str, label: &str) -> bool {
+        let _ = self.snapshot(label);
+        self.restore(commit).unwrap_or(false)
     }
 
     /// Restore the work tree to `commit`: tracked files reset to it and files

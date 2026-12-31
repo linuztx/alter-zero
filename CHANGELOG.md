@@ -22,6 +22,11 @@ release heading when a version is cut.
   message back before the reply has started.
   [Go back to an earlier message](docs/guides/everyday-use.md#rewind-to-an-earlier-message)
 
+- **With checkpoints on, a rewind doesn't wait for Git.** Your files are put
+  back while the conversation is already on screen, and the message saying so
+  appears when they are. Anything you send in between waits for them.
+  [Undo file changes with checkpoints](docs/guides/permissions-and-safety.md#undo-file-changes-with-checkpoints)
+
 - **Less to send over SSH.** The spaces between two words of highlighted code
   were each sent with a colour nobody can see. Without them a session full of
   code redraws with about a quarter fewer bytes, when you resume it, resize the

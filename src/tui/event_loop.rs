@@ -200,6 +200,7 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
                     .as_mut()
                     .filter(|_| cd_can_land)
                     .map(|check| &mut check.answer),
+                tree: session.tree_reset.as_mut().map(|reset| &mut reset.answer),
                 telemetry: &mut session.telemetry_rx,
                 update: &mut session.update_rx,
                 transcript: &mut session.transcript_rx,
@@ -280,6 +281,9 @@ enum Wake {
     Folder(Directories),
     /// Where the `/cd` that was sent leads, or why it can't.
     Directory(Reached),
+    /// The files are a rewind's checkpoint's now, or could not be made so
+    /// (`docs/sessions/checkpoint.md`).
+    Tree(bool),
     /// The day's telemetry ping was delivered (`docs/distribution/telemetry.md`).
     Telemetry(Delivery),
     /// The update check answered (`docs/distribution/update.md`).
@@ -325,6 +329,8 @@ struct Sources<'a> {
     folder: Option<&'a mut UnboundedReceiver<Directories>>,
     /// The channel of the directory being looked at, which goes with it.
     directory: Option<&'a mut UnboundedReceiver<Reached>>,
+    /// The channel of the reset under way, which goes with it.
+    tree: Option<&'a mut UnboundedReceiver<bool>>,
     telemetry: &'a mut UnboundedReceiver<Delivery>,
     update: &'a mut UnboundedReceiver<String>,
     transcript: &'a mut UnboundedReceiver<ui::RenderedTranscriptItem>,
@@ -361,6 +367,7 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
         Some(answer) = next_answer(sources.suggestion) => Wake::Suggestion(answer),
         Some(found) = next_answer(sources.folder) => Wake::Folder(found),
         Some(reached) = next_answer(sources.directory) => Wake::Directory(reached),
+        Some(reset) = next_answer(sources.tree) => Wake::Tree(reset),
         Some(delivered) = sources.telemetry.recv() => Wake::Telemetry(delivered),
         Some(latest) = sources.update.recv() => Wake::Update(latest),
         // No `Some(…)` pattern: this channel closing is itself the event.
@@ -401,6 +408,7 @@ impl Session<'_> {
             Wake::Suggestion(answer) => self.on_prompt_suggestion(answer),
             Wake::Folder(found) => self.on_cd_directories(found),
             Wake::Directory(reached) => return Ok(self.on_cd_reached(reached)),
+            Wake::Tree(reset) => self.on_tree_reset(reset),
             Wake::Telemetry(delivered) => self.on_telemetry_result(&delivered),
             Wake::Update(latest) => self.on_update_result(&latest),
             Wake::Transcript(Some(done)) => self.on_transcript_item(done),

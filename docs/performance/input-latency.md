@@ -511,6 +511,6 @@ without further input, in either order.
 - `term::output::tests` — a frame is one write.
 - `scripts/smoke.sh` Phase 161 — the typed burst.
 - `scripts/smoke.sh` Phase 198 — a resize and a key ready together.
-- `scripts/smoke.sh` Phase 222 — a rewind's end first.
+- `scripts/smoke.sh` Phase 222 — a rewind's end first, its files behind it.
 - `examples/latency_probe.rs` — the numbers above. It is not a gate: a
   latency in milliseconds measures the machine it runs on.

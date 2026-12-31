@@ -42,6 +42,7 @@
 //! | [`config`] | Reading the environment: providers, keys, settings, permission rules. |
 //! | [`bootstrap`] | Assembling a [`Session`] before the first frame. |
 //! | [`cd`] | `/cd`'s path: the directories listed under it, resolving and checking it, and the move it asks for (`docs/sessions/cd.md`). |
+//! | [`tree`] | The working directory at the checkpoints: the snapshots, and the reset a rewind runs behind the screen (`docs/sessions/checkpoint.md`). |
 //! | [`startup`] | The `--continue`/`--resume` argument resolution (`docs/cli/cli.md`). |
 //! | [`headless`] | `alter-zero -p`: the same session with no screen — its loop, its streams, its exit status (`docs/cli/headless.md`). |
 //! | [`recorder`] | Mirroring history to a rollout file (`docs/sessions/resume.md`). |
@@ -133,6 +134,7 @@ pub(crate) mod telemetry;
 pub(crate) mod terminal_title;
 pub(crate) mod theme;
 pub(crate) mod thread_title;
+pub(crate) mod tree;
 pub(crate) mod trust;
 pub(crate) mod turn;
 pub(crate) mod update;
@@ -551,6 +553,9 @@ pub(crate) struct Session<'t> {
     /// The directory a `/cd` names being looked at, if one is
     /// (`docs/sessions/cd.md`).
     cd_check: Option<cd::DirectoryCheck>,
+    /// The files being reset to a rewind's checkpoint, if they are
+    /// (`docs/sessions/checkpoint.md`).
+    tree_reset: Option<tree::TreeReset>,
     /// The wait for a recap nobody asked for, which the event loop sleeps on
     /// while it runs.
     recap_timer: alter_zero::recap::AwayTimer,

@@ -282,6 +282,8 @@ store-local file), no prompts, all stdio detached.
   nothing to do in a store with `gc.auto=0`, which every snapshot paid for
   (`docs/performance/startup.md`); `a_snapshot_starts_no_git_maintenance`
   reads git's own trace to keep it so.
+- **`reset_to(commit, label) -> bool`** — a `snapshot(label)` of the tree as it
+  is, then `restore(commit)`: what both rewinds do.
 - **`restore(commit) -> io::Result<bool>`** — verify the commit exists in this
   store (`cat-file -e`; a session recorded in a *different* cwd is unknown → the
   restore is a graceful `Ok(false)`), then `git reset --hard <commit>` (tracked
@@ -341,6 +343,26 @@ store-local file), no prompts, all stdio detached.
   `docs/input/backtrack.md`); the loop-bottom `recorder.sync` then rewrites the file,
   dropping the rewound-away checkpoint lines.
 
+### The reset runs behind the screen
+
+A backtrack's reset is a backup snapshot and a restore, half a dozen git
+commands: 245 ms for this repository on 30% of a core. They used to run on the
+loop before the conversation was repainted, though the screen has nothing to
+learn from them. The rewound conversation is painted first now, and a thread
+runs `CheckpointStore::reset_to` on a clone of the store
+(`Session::begin_tree_rewind`, `src/tui/tree.rs`). The `Reset files to the
+checkpoint for that message` toast goes up when it is over, so it means what it
+says.
+
+Until then everything that reads or changes the files waits for it
+(`Session::settle_tree`, a join): a turn of any kind before it reads its first
+file, a `!` command, `/diff`, every other snapshot or restore, and the end of
+the session, a quit's or a `/cd`'s. So git never runs twice at once in the
+store, no turn starts on files about to change, and no reset is left half done.
+The wait is at most what the rewind used to take, and only for a message sent
+within it. `/resume` still restores before it paints. `scripts/smoke.sh 222`
+drives it with a git that holds the reset until told.
+
 ## The rollout line (`session`)
 
 Checkpoints ride the *same* JSONL file as the transcript, as a
@@ -381,7 +403,7 @@ with `ALTER_ZERO_CHECKPOINTS=1` or a store path override.
 > this repo's working directory*, and a restore's `git clean` would delete files
 > not captured in a snapshot. So the suite runs every repo-cwd phase with
 > `ALTER_ZERO_CHECKPOINTS=0` and enables checkpoints only in the phases that run
-> in a throwaway temp directory (Phases 46–47, 49, 71). Keep that gating if you
+> in a throwaway temp directory (Phases 46–47, 49, 71, 222). Keep that gating if you
 > add phases that resume/backtrack.
 
 ## Known limitations (v1)
@@ -410,7 +432,8 @@ with `ALTER_ZERO_CHECKPOINTS=1` or a store path override.
   *remove* the pause rather than bound it is moving the cold snapshot to a
   worker thread (the Ctrl+V image pipeline's shape) — still future work, and
   it needs care: a background `git add -A` must never overlap a restore's
-  `git reset --hard`. The *pathological* cases are refused outright by
+  `git reset --hard` (a rewind's reset has a thread already, and
+  `settle_tree` is what keeps the two apart). The *pathological* cases are refused outright by
   `cwd_scope` and the probe rather than paused for, and those refusals do not
   depend on the cap.
 - **No pruning.** `gc.auto=0` keeps every snapshot restorable across the fork a
@@ -454,7 +477,9 @@ with `ALTER_ZERO_CHECKPOINTS=1` or a store path override.
 - `scripts/smoke.sh` Phases 46–47 (the real binary, in a temp cwd): an Esc-Esc
   backtrack reverts a `!`-mutated working file to its pristine checkpoint; a
   `/resume` restores a working file to the saved session's final checkpoint even
-  after it was diverged on disk between launches. Phase 49: launched with
+  after it was diverged on disk between launches. Phase 222: with a git that
+  holds the reset, a backtrack is on screen and taking keys before the files
+  are back, and a `!` command sent meanwhile reads them reset. Phase 49: launched with
   cwd == `$HOME` (even under an explicit `ALTER_ZERO_CHECKPOINTS=1`) the store
   is never created, while a project dir under that same home still snapshots.
   Phase 71: launching in `/tmp` or in the state dir never creates the store and
