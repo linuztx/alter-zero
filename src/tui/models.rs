@@ -2869,13 +2869,7 @@ impl Session<'_> {
     /// level where the model's record gave one (`App::thinking_notice`).
     pub(crate) fn set_thinking(&mut self, mode: ThinkingMode) {
         self.models.rebind_thinking(mode);
-        let thinking = self
-            .app
-            .thinking
-            .as_ref()
-            .map(|t| (t.support.clone(), t.mode));
-        self.models.persist(thinking.as_ref());
-        self.record_session_model(false);
+        self.keep_model_state();
         self.toast(self.app.thinking_notice(mode), ToastKind::Info);
     }
 
@@ -2890,12 +2884,7 @@ impl Session<'_> {
     pub(crate) fn set_speed(&mut self, tier: Option<ServiceTier>) {
         self.models
             .rebind_speed(tier.as_ref().map(|t| t.id.clone()));
-        let thinking = self
-            .app
-            .thinking
-            .as_ref()
-            .map(|t| (t.support.clone(), t.mode));
-        self.models.persist(thinking.as_ref());
+        self.keep_model_state();
         let text = match &tier {
             Some(tier) if !tier.description.is_empty() => {
                 format!("Speed: {} — {}", tier.label(), tier.description)
@@ -2926,6 +2915,13 @@ impl Session<'_> {
 
     fn bind_persistent(&mut self, on: bool) {
         self.models.rebind_persistent(on);
+        self.keep_model_state();
+    }
+
+    /// Keep what the session just changed about its model: beside the
+    /// selection in `config.json`, and in the conversation's own record, which
+    /// a resume comes back on (`docs/sessions/session-model.md`).
+    fn keep_model_state(&mut self) {
         let thinking = self
             .app
             .thinking

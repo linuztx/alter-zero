@@ -27,6 +27,9 @@ release heading when a version is cut.
 - **`ultra` thinking works on ChatGPT models.** Choosing it failed every
   request with `Invalid value: 'ultra'`. It now runs at the highest effort the
   API takes.
+- **A resumed conversation keeps its speed.** Switching with `/fast` in the
+  middle of a conversation wasn't saved with it, so resuming could bring it
+  back at the speed it had before.
 
 ## [0.26.0] - 2026-12-31
 

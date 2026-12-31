@@ -194,6 +194,15 @@ dump "the palette on /ultra" "$ultra_palette"
 expect_has "$ultra_palette" -E "${PALETTE_ROW}ultrafast +The fastest available responses\." "/ultrafast is not a row wearing the record's description"
 expect_lacks "$ultra_palette" -E "${PALETTE_ROW}fast" "/ultra matched /fast"
 
+# A conversation to keep the choice for: a shell command writes its file and
+# asks the model nothing.
+keys "$S117B" C-u
+submit "$S117B" "!echo kept"
+kept="$(wait_pane 10 "$S117B" -E "⎿ +kept")"
+expect_has "$kept" -E "⎿ +kept" "the shell command never ran"
+type_text "$S117B" "/ultra"
+sleep 0.4
+
 # Running /ultrafast selects it: the toast repeats the record's own cost
 # statement and the footer wears the tier's name after the model's.
 keys "$S117B" Enter
@@ -226,6 +235,12 @@ switched="$(wait_pane 8 "$S117B" -E "$(footer_model_re 'gpt-5\.6-sol ultrafast \
 dump "/ultrafast over fast" "$switched"
 expect_has "$switched" -F "Speed: ultrafast" "the switch from fast to ultrafast did not toast"
 expect_lacks "$switched" -F "Speed: standard" "the switch between two tiers went through standard"
+
+# The conversation's own record follows every switch, so a resume comes back
+# at the speed it was left at (docs/sessions/session-model.md).
+T_ROLLOUT="$(find "$SMOKE_SESSIONS" -type f -name 'rollout-*.jsonl' | head -1)"
+wait_file 5 "$T_ROLLOUT" -E '"type":"model".*"tier":"ultrafast"' ||
+	fail "the conversation's record does not name the speed it was switched to"
 
 # What went over the wire, off the stub's log: ONE listing fetch (the startup
 # probe, carrying the client version the backend gates on) after the mint —
