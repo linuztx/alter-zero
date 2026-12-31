@@ -50,8 +50,8 @@ release heading when a version is cut.
   [Undo file changes with checkpoints](docs/guides/permissions-and-safety.md#undo-file-changes-with-checkpoints)
 
 - **Less to send over ssh.** A colour goes to your terminal when it changes, no
-  longer with every word, which takes a third off what a conversation costs to
-  draw.
+  longer with every word, which takes over a quarter off what a conversation
+  costs to draw.
 
 ## [0.26.0] - 2026-12-31
 

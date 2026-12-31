@@ -17,13 +17,15 @@ the user was waiting for:
 
 | | written | on this machine | over ssh to a small VPS |
 | --- | ---: | ---: | ---: |
-| 10 turns | 142 KB | 39 ms | 0.24 s |
-| 50 turns | 767 KB | 0.19 s | 1.2 s |
-| 200 turns | 2.6 MB | 0.71 s | 4.2 s |
+| 10 turns | 282 KB | 72 ms | 0.43 s |
+| 50 turns | 1.5 MB | 0.37 s | 2.0 s |
+| 200 turns | 2.6 MB | 0.63 s | 3.3 s |
 
 (From Enter to the message back in the composer, at 120×40, by
-`examples/rewind_probe.rs`. The VPS is emulated: 40% of a core, and a line that
-carries a megabyte a second behind the couple that ssh takes in at once.)
+`examples/latency_probe.rs --scenario rewind`. The VPS is emulated: 40% of a
+core behind an OpenSSH server in a network namespace of its own, and between
+that and the client a line of a megabyte a second. Its round trip of 50 ms is in
+every time here.)
 
 A third of it went on rendering, the grammar over every file and diff in the
 conversation; the rest on the escapes and the line. A key pressed right behind it
@@ -50,13 +52,13 @@ The user sees a few dozen of those rows, so those go first:
 | | the screen is back | | the scrollback is whole | |
 | --- | ---: | ---: | ---: | ---: |
 | | here | VPS | here | VPS |
-| 10 turns | 4 ms | 10 ms | 31 ms | 0.7 s |
-| 50 turns | 4 ms | 12 ms | 0.18 s | 1.7 s |
-| 200 turns | 6 ms | 16 ms | 0.48 s | 4.8 s |
+| 10 turns | 2 ms | 63 ms | 41 ms | 0.8 s |
+| 50 turns | 3 ms | 74 ms | 0.20 s | 1.8 s |
+| 200 turns | 4 ms | 80 ms | 0.34 s | 2.6 s |
 
-A key pressed while it fills shows within a millisecond, there as here. On a line
-a quarter as fast (250 KB a second), 200 turns took 12 s: the screen is back in
-41 ms now, and the slowest key took 240.
+A key pressed while it fills shows within 6 ms here, and within 0.14 s there. On
+a line a quarter as fast (250 KB a second) 200 turns took 12 s: the screen is
+back in 0.11 s now, and the slowest key took 0.43.
 
 ### Newest first, then oldest first
 
@@ -97,7 +99,7 @@ that (`term::backlog`).
 The margins are set once a slice, not once every two rows. tmux passes on to its
 own terminal what stands inside them at each change, and nothing of a row of
 text that has come and gone since the last one. A rewind of 200 turns sends
-190 KB down the ssh line to a tmux now, and used to send 1.4 MB.
+200 KB down the ssh line to a tmux now, and used to send 1.2 MB.
 
 A terminal that ignores synchronized updates shows those two rows flicker until
 the last slice is in. It used to show the whole conversation run past.
@@ -202,10 +204,10 @@ it.
 
 Scrolled up to while it is being filled, a scrollback has its oldest rows and
 not yet the ones just above the screen. That lasts as long as the refill does, a
-few seconds over ssh for the longest conversation and half of one on this
+few seconds over ssh for the longest conversation and a third of one on this
 machine.
 
-A third fewer bytes leave for each row than used to
+Some 30% fewer bytes leave for each row than used to
 (`docs/performance/input-latency.md` *12. Three quarters of a rebuild was
 colours*), so a refill over ssh is over that much sooner.
 
@@ -297,5 +299,5 @@ frame, as before.
   screen alone, and the scrollback comes out whole and in order, also with a
   message sent or the app quit before the rows are in. Phase 224: git holds up
   neither the screen nor a key.
-- `examples/rewind_probe.rs` — the numbers above. It is not a gate: a latency in
-  milliseconds measures the machine it runs on.
+- `examples/latency_probe.rs --scenario rewind` — the numbers above. It is not a
+  gate: a latency in milliseconds measures the machine it runs on.

@@ -118,7 +118,7 @@ For a whole area:
 | `scripts/active_cpu.py`, `scripts/test_active_cpu.py` | [performance/startup](performance/startup.md), [performance/input-latency](performance/input-latency.md) |
 | `scripts/release.sh`, `scripts/release/`, `install.sh`, `install.ps1`, `.github/workflows/` | [distribution/release](distribution/release.md), [distribution/installer-hatching](distribution/installer-hatching.md) for what `install.sh` draws, [distribution/command-name](distribution/command-name.md), [architecture/windows](architecture/windows.md) for native Windows |
 | `npm/`, `aur/`, `docker/`, `telemetry/` | [distribution/npm](distribution/npm.md), [distribution/aur](distribution/aur.md), [distribution/docker](distribution/docker.md), [distribution/telemetry](distribution/telemetry.md) |
-| `tests/*_memory.rs`, `examples/*_probe.rs` | [performance/memory](performance/memory.md), [performance/input-latency](performance/input-latency.md), [performance/startup](performance/startup.md), [architecture/scrollback-refill](architecture/scrollback-refill.md) (`rewind_probe`) |
+| `tests/*_memory.rs`, `examples/*_probe.rs` | [performance/memory](performance/memory.md), [performance/input-latency](performance/input-latency.md), [performance/startup](performance/startup.md), [architecture/scrollback-refill](architecture/scrollback-refill.md) (`latency_probe --scenario rewind`) |
 | `vendor/` | [`vendor/README.md`](../vendor/README.md), [performance/input-latency](performance/input-latency.md) |
 
 ## Find the page for a slash command

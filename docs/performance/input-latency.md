@@ -63,6 +63,7 @@ cargo build --release && cargo run --release --example latency_probe
 cargo run --release --example latency_probe -- --scenario code --rate 0
 cargo run --release --example latency_probe -- --scenario code --overlay
 cargo run --release --example latency_probe -- --scenario burst --draft 4000
+cargo run --release --example latency_probe -- --scenario rewind --exchanges 200
 ```
 
 A scenario is the shape of what streams: `prose`, `code`, `table`, `mixed`,
@@ -77,6 +78,15 @@ the measured turn a history of N turns. Per scenario it prints the latency's
 distribution, the CPU the loop thread spent, the frames and bytes written and
 the resident memory; `--json` adds the five slowest keys and where in the run
 they fell.
+
+`rewind` streams nothing and runs by itself. It resumes a recorded session of
+`--exchanges N` turns (60), rewinds it with Esc Esc and Enter, and times the
+preview, the message back in the composer, the keys typed behind it, the
+scrollback whole again, and the preview right behind another rewind
+(*13. A rebuild was the whole conversation*). `--link KB` puts a line of that
+many kilobytes a second behind the app, which takes a megabyte in first, as ssh
+does; `--under CMD` starts the app under a command: one that caps its CPU, or an
+`ssh`. Both go with every scenario.
 
 Everything below is the release binary on a 120×40 terminal. "A model's
 pace" is 400 stream events a second of four characters each, a 60 KB reply,
@@ -483,7 +493,7 @@ The same rebuild writes 0.75 MB.
 
 A rewind, a resize, `/resume` and `/theme` purge the terminal and write the
 conversation again, and every row of it was rendered and written before the
-loop read another key: 0.7 s for 200 turns on this machine, 4 s over ssh to a
+loop read another key: 0.6 s for 200 turns on this machine, 3.3 s over ssh to a
 small VPS. The screen is painted first now, and the rows above it are rendered
 by the worker and written between the frames that follow, at a pace that leaves
 a key's echo nothing to wait behind. `docs/architecture/scrollback-refill.md`
