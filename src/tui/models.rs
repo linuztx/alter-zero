@@ -325,9 +325,9 @@ pub(crate) struct ModelSession {
     /// (`docs/llm/model-cache.md`): a fetch outlives the picker that started it,
     /// a reopen waits on it, and a `/login` save retires it.
     fetch_ledger: FetchLedger,
-    /// Whether the startup capability probe is still outstanding — the gate on
-    /// its `select!` branch. Cleared by the first result, or by a `/model`
-    /// switch that learned the same facts first-hand.
+    /// Whether a capability probe is still outstanding — the gate on its
+    /// `select!` branch. Cleared by the active provider's answer, or by a
+    /// `/model` switch that learned the same facts first-hand.
     probe_pending: bool,
     /// The thinking state [`Self::resolve`] recovered from `config.json`, handed
     /// to `App` once at bootstrap.
@@ -1712,8 +1712,8 @@ impl ModelSession {
     /// instead of probing. `known` is the thinking state the session holds
     /// (`App::thinking`): the mode chosen in it outlives a fresh ladder that
     /// still offers it (`llm::reasoning::after_probe`). Returns the thinking
-    /// state for `App`. A record for a provider that is no longer active is
-    /// ignored.
+    /// state for `App`. The answer is the one [`settle_probe`](Self::settle_probe)
+    /// took.
     ///
     /// A listing that **does not name the model** — an alias the provider
     /// resolves, a model since delisted — says nothing about it, so what the
@@ -1727,10 +1727,7 @@ impl ModelSession {
         provider: &str,
         models: &[ModelEntry],
         known: Option<Thinking>,
-    ) -> Option<Option<Thinking>> {
-        if self.active_provider.as_deref() != Some(provider) {
-            return None;
-        }
+    ) -> Option<Thinking> {
         let entry = models.iter().find(|m| m.id == self.active_model);
         let thinking =
             llm::reasoning::after_probe(known, entry.map(|entry| entry.reasoning.clone()));
@@ -1788,7 +1785,7 @@ impl ModelSession {
         self.active_speed = speed;
         self.speed_known = true;
         self.persist(thinking.as_ref());
-        Some(thinking)
+        thinking
     }
 
     /// The one-off **tools-free** backend a `/compact` turn runs on (codex
@@ -1969,9 +1966,16 @@ impl ModelSession {
         self.fetch_ledger.cancel_all();
     }
 
-    /// Clear the capability-probe gate: its answer arrived (or is now moot).
-    pub(crate) fn settle_probe(&mut self) {
-        self.probe_pending = false;
+    /// Whether an answer from `provider` is the one the session waits for,
+    /// which closes the capability-probe gate. One asked for a model since
+    /// left on another provider is dropped, and the gate stands: the model
+    /// taken up since may have a probe of its own out.
+    pub(crate) fn settle_probe(&mut self, provider: &str) -> bool {
+        let awaited = self.active_provider.as_deref() == Some(provider);
+        if awaited {
+            self.probe_pending = false;
+        }
+        awaited
     }
 
     /// Persist an API key to the `.env` store and refresh the in-memory copy,
@@ -2874,7 +2878,7 @@ impl Session<'_> {
         }
     }
 
-    /// The startup capability probe answered (`docs/llm/reasoning.md`,
+    /// A capability probe answered (`docs/llm/reasoning.md`,
     /// `docs/tools/tools.md`): adopt the active model's reasoning / image / context
     /// facts, rebind the next turn's backend if that changes a request, and
     /// persist — so later startups seed from the file instead of probing. A
@@ -2886,7 +2890,9 @@ impl Session<'_> {
         provider: &str,
         result: Result<Vec<ModelEntry>, String>,
     ) {
-        self.models.settle_probe();
+        if !self.models.settle_probe(provider) {
+            return;
+        }
         // What the session holds of the model's thinking: the mode chosen in
         // it survives the fresh ladder (docs/slash-commands/effort.md).
         let known = self
@@ -2894,9 +2900,8 @@ impl Session<'_> {
             .thinking
             .as_ref()
             .map(|t| (t.support.clone(), t.mode));
-        if let Ok(entries) = result
-            && let Some(thinking) = self.models.apply_probe(provider, &entries, known)
-        {
+        if let Ok(entries) = result {
+            let thinking = self.models.apply_probe(provider, &entries, known);
             self.app.set_thinking(thinking);
             // The listed speed tiers, for /fast (docs/llm/fast-mode.md).
             let speed = self.models.speed_state();

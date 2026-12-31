@@ -24,6 +24,12 @@ release heading when a version is cut.
   session starts without it.
   [Keep it on a long-running task](docs/guides/connecting-models.md#keep-it-on-a-long-running-task)
 
+### Fixed
+
+- A model you resume or switch to while the session is still starting is asked
+  about in full. A late answer about the model it started on could end that
+  early, and leave the context gauge or `/fast` missing until the next launch.
+
 ## [0.26.0] - 2026-12-31
 
 ### Added

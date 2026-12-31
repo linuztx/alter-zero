@@ -26,7 +26,7 @@ smoke_begin
 # model to go back to.
 P_DIR="$(work_dir)"
 S222="${S}_none"
-launch -c "$P_DIR" "$S222" 80 24
+launch -c "$P_DIR" "$S222" 80 24 "$APP_ABS"
 submit "$S222" "!echo aside"
 wait_for 10 "$S222" -E "⎿ +aside" || fail "the demo's shell turn never ran"
 type_text "$S222" "/persistent"
@@ -39,11 +39,12 @@ tmux kill-session -t "$S222" 2>/dev/null
 S222B="${S}_persistent"
 P_LOG="$SMOKE_TMP/persistent.log"
 P_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
-python3 - "$P_PORT" "$P_LOG" <<'PY' &
-import base64, json, sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
+P_LATE="$SMOKE_TMP/answer-now"
+python3 - "$P_PORT" "$P_LOG" "$P_LATE" <<'PY' &
+import base64, json, os, sys, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-port, log = int(sys.argv[1]), sys.argv[2]
+port, log, late = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 
 def b64url(raw):
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
@@ -121,6 +122,12 @@ class Stub(BaseHTTPRequestHandler):
         self.record("")
         if self.path.startswith("/models"):
             self.reply(200, catalog)
+        elif self.path.startswith("/other/models"):
+            # The other provider's listing answers once the phase says so.
+            while not os.path.exists(late):
+                time.sleep(0.02)
+            self.reply(200, {"data": [{"id": "other-1"}]})
+            self.record("answered")
         else:
             self.reply(404, {})
 
@@ -135,7 +142,7 @@ class Stub(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
 
-HTTPServer(("127.0.0.1", port), Stub).serve_forever()
+ThreadingHTTPServer(("127.0.0.1", port), Stub).serve_forever()
 PY
 P_SERVER=$!
 smoke_on_exit kill "$P_SERVER"
@@ -157,6 +164,12 @@ api_key_env = "CHATGPT_CODEX_REFRESH_TOKEN"
 
 [providers.chatgpt_codex.kwargs]
 api_base = "$P_BASE"
+
+[providers.other]
+name = "Other"
+
+[providers.other.kwargs]
+api_base = "$P_BASE/other"
 TOML
 # What an older build left behind: everything about the model known but
 # whether it lists the mode, which nothing asked then.
@@ -299,29 +312,42 @@ submit "$S222D" "anything else?"
 wait_for 15 "$S222D" -F "● Nothing left to watch." || fail "the second model never answered"
 type_text "$S222D" "/persistent"
 wait_for 5 "$S222D" -F "No matching commands" || fail "/persistent is still offered on a model that does not list the mode"
-keys "$S222D" C-u
+tmux kill-session -t "$S222D" 2>/dev/null
 
-# A list a build before the mode kept says nothing of it. A model picked from one
-# is asked about then, so its command is there without a refresh or a restart.
+# ---- a model picked from a list an older build kept ----
+# Such a list says nothing of the mode, so the pick asks, and the command is there
+# without a refresh or a restart. This session was launched on another provider's
+# model and asked about that one first. The answer comes late, when the session
+# has moved on, and must not pass for the one the pick waits for.
 python3 - "$SMOKE_CFG/model-cache/chatgpt_codex.json" <<'PY' || fail "the kept list is not what a pick reads"
 import json, sys
 kept = json.load(open(sys.argv[1]))
-for row in kept["models"]:
-    del row["reasoning"]["can_persist"]
+row = next(row for row in kept["models"] if row["id"] == "gpt-stub-long")
+del row["reasoning"]["can_persist"]
 json.dump(kept, open(sys.argv[1], "w"))
 PY
-submit "$S222D" "/model"
-wait_for 10 "$S222D" -F "gpt-stub-long" || fail "/model does not list the first model"
-type_text "$S222D" "long"
-wait_for 5 "$S222D" -E "^  → gpt-stub-long" || fail "the search did not land on the first model"
-keys "$S222D" Enter
-wait_for 10 "$S222D" -F "Switched model to gpt-stub-long" || fail "the switch back did not happen"
-if ! poll 10 grep -q '"can_persist": true' "$P_SETTINGS"; then
-	fail "a model picked from an older list was never asked whether it has the mode"
-fi
-type_text "$S222D" "/persistent"
-wait_for 5 "$S222D" -E "${PALETTE_ROW}persistent +Keep working" || fail "a model picked from an older list has no /persistent"
-tmux kill-session -t "$S222D" 2>/dev/null
+S222E="${S}_older"
+launch -c "$P_DIR" "$S222E" 100 34 \
+	"env ALTER_ZERO_PROVIDER=other ALTER_ZERO_MODEL=other-1 OTHER_API_KEY=k-222 $P_APP"
+wait_for 8 "$S222E" -E "$(footer_model_re 'other-1 \(other\)')" || fail "the session did not start on the other provider's model"
+pick() { # pick SEARCH ID — in /model
+	submit "$S222E" "/model"
+	wait_for 10 "$S222E" -F "gpt-stub-$1" || fail "/model does not list $2"
+	type_text "$S222E" "$1"
+	wait_for 5 "$S222E" -E "^  → $2" || fail "the search did not land on $2"
+	keys "$S222E" Enter
+	wait_for 10 "$S222E" -F "Switched model to $2" || fail "the switch to $2 did not happen"
+}
+pick plain gpt-stub-plain
+touch "$P_LATE"
+poll 10 grep -q '"body": "answered"' "$P_LOG" || fail "the launch never asked about the model it started on"
+pick long gpt-stub-long
+older="$(wait_pane 8 "$S222E" -E "$(footer_model_re 'gpt-stub-long medium \(chatgpt-codex\)')")"
+dump "a model picked from an older list" "$older"
+type_text "$S222E" "/persistent"
+wait_for 8 "$S222E" -E "${PALETTE_ROW}persistent +Keep working" || fail "a model picked from an older list has no /persistent"
+expect_file_has "$P_SETTINGS" -F '"can_persist": true' "what the pick learned was not saved"
+tmux kill-session -t "$S222E" 2>/dev/null
 
 # ---- the wire ----
 python3 - "$P_LOG" "$SMOKE_ROOT/prompts/persistent.md" <<'PY' || fail "the requests were not what persistent mode sends"

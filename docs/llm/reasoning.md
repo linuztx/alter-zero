@@ -200,6 +200,10 @@ so a mode confirmed there goes through the same arm.
   `docs/slash-commands/effort.md` *An older file learns them once*). A ChatGPT
   selection saved before persistent mode is owed it too, to learn whether its
   model has the mode, and so is a `/model` pick from a list kept before it.
+- **An answer is the active provider's or nobody's.** A launch's probe can still
+  be out when the session moves to a model of another provider. What it then
+  brings is dropped, and does not end the wait for the probe the new model may
+  have out (`ModelSession::settle_probe`).
 
 `/clear` and `/resume` never touch the state (the model didn't change); a
 switch to a non-reasoning model clears it (`App::set_thinking(None)`), which
