@@ -235,6 +235,10 @@ mod tests {
             prompt.contains("their goal"),
             "a request carries it: {prompt}"
         );
+        assert!(
+            prompt.contains("`<questions>`"),
+            "and what the agent asked: {prompt}"
+        );
     }
 
     // ===== the answer =====

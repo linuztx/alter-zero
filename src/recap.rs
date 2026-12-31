@@ -18,8 +18,10 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::app::{HistoryItem, INTERRUPT_NOTICE, Role};
+use crate::ask::told_questions;
 use crate::clipboard::PASTE_FAILED;
 use crate::goal::{GOAL_CONTINUATION_LABEL, Goal, GoalStatus, objective_in};
+use crate::llm::tools::ASK_TOOL_DISPLAY;
 use crate::stream::TokenUsage;
 use crate::thread_title::{TITLE_MAX_CHARS, cut_chars, escape, json_objects, plain_line};
 
@@ -74,7 +76,7 @@ const GOAL_ROOM: usize = 2 * 1024;
 /// and of the goal, a note on each exchange, the title and the closing line.
 /// Held back from the texts, so the whole stays inside the request's budget
 /// ([`RECAP_PROMPT_MAX_BYTES`] here).
-pub(crate) const FRAME_ROOM: usize = 1280;
+pub(crate) const FRAME_ROOM: usize = 1536;
 
 /// What is left for the texts themselves, counted as they are sent — escaped.
 const TEXT_ROOM: usize = RECAP_PROMPT_MAX_BYTES - FRAME_ROOM - RECAP_SYSTEM_PROMPT.len();
@@ -82,7 +84,7 @@ const TEXT_ROOM: usize = RECAP_PROMPT_MAX_BYTES - FRAME_ROOM - RECAP_SYSTEM_PROM
 /// What stands in a message where its middle was cut out.
 const CUT_MARK: &str = "\n[… cut …]\n";
 
-/// Between two texts of one side of an exchange.
+/// Between two texts of one part of an exchange.
 const TEXT_GAP: &str = "\n\n";
 
 /// The least room worth cutting a text into: under it only a few words of
@@ -121,12 +123,14 @@ pub enum RecapTrigger {
     Away,
 }
 
-/// One exchange as a request carries it: what the user said, what the agent
-/// answered — empty where it said nothing — and how its work ended, `None`
-/// where nothing says it did.
+/// One exchange as a request carries it: what the user said, the questions
+/// the agent put to them as it worked with what they said to each, what the
+/// agent answered — those two empty where it asked or said nothing — and how
+/// its work ended, `None` where nothing says it did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Exchange {
     pub asked: String,
+    pub questions: String,
     pub answered: String,
     pub ended: Option<Ending>,
 }
@@ -291,7 +295,10 @@ impl Conversation {
             .flat_map(|text| text.chars().map(escaped_width))
             .sum();
         let cap = fair_cap(
-            spans.iter().flat_map(|s| [s.asked, s.answered]).collect(),
+            spans
+                .iter()
+                .flat_map(|s| [s.asked, s.questions, s.answered])
+                .collect(),
             room.saturating_sub(told),
         );
         let mut exchanges: Vec<Exchange> = spans
@@ -300,8 +307,9 @@ impl Conversation {
             .map(|(span, ended)| {
                 let items = &history[span.items];
                 Exchange {
-                    asked: side_text(items, Side::Asked, cap),
-                    answered: side_text(items, Side::Answered, cap),
+                    asked: part_text(items, Part::Asked, cap),
+                    questions: part_text(items, Part::Questions, cap),
+                    answered: part_text(items, Part::Answered, cap),
                     ended,
                 }
             })
@@ -331,7 +339,7 @@ impl Conversation {
     }
 
     /// The request's user message: the goal, then the exchanges in order, each
-    /// side in its own tag with `&`, `<` and `>` escaped — so what was said
+    /// part in its own tag with `&`, `<` and `>` escaped — so what was said
     /// cannot close its tag and write the prompt's structure after it — the
     /// app's own notes in square brackets between them, and the answer's shape
     /// restated last.
@@ -351,6 +359,10 @@ impl Conversation {
         }
         for exchange in &self.exchanges {
             push_tagged(&mut prompt, "user", "", &exchange.asked);
+            let asked_back = !exchange.questions.is_empty();
+            if asked_back {
+                push_tagged(&mut prompt, "questions", "", &exchange.questions);
+            }
             let silent = exchange.answered.is_empty();
             if !silent {
                 push_tagged(&mut prompt, "agent", "", &exchange.answered);
@@ -364,7 +376,8 @@ impl Conversation {
                     &format!("[Failed before it was done: {}]\n", escape(reason))
                 }
                 Some(Ending::Finished) if silent => "[Finished without a reply]\n",
-                None if silent => "[Not answered yet]\n",
+                // A turn that asked something had taken the message up.
+                None if silent && !asked_back => "[Not answered yet]\n",
                 Some(Ending::Finished) | None => "",
             };
             prompt.push_str(note);
@@ -388,52 +401,62 @@ fn push_tagged(prompt: &mut String, tag: &str, attributes: &str, text: &str) {
     prompt.push_str(">\n");
 }
 
-/// Whose words a message is.
+/// Which part of an exchange a text is: the user's words, the agent's, or
+/// what the two said over a question of the agent's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Side {
+enum Part {
     Asked,
+    Questions,
     Answered,
 }
 
-/// What `item` says and whose words they are, or `None` for everything that
-/// is not the conversation itself: a tool call and its output, a thought, a
-/// notice, a failure, a `!` command. Those are long, and mean little without
-/// the reply that says what came of them.
-fn said(item: &HistoryItem) -> Option<(Side, &str)> {
-    let HistoryItem::Message(message) = item else {
-        return None;
+/// What `item` says and which part of its exchange that is, or `None` for
+/// everything that is not the conversation itself: a tool call and its output,
+/// a thought, a notice, a failure, a `!` command. Those are long, and mean
+/// little without the reply that says what came of them. The one call that is
+/// read is the agent asking the user something: both sides of it were said.
+fn said(item: &HistoryItem) -> Option<(Part, Cow<'_, str>)> {
+    let message = match item {
+        HistoryItem::Message(message) => message,
+        HistoryItem::Tool(tool) if tool.name == ASK_TOOL_DISPLAY => {
+            let told = told_questions(&tool.output, tool.context_text())?;
+            return Some((Part::Questions, told));
+        }
+        _ => return None,
     };
-    let (side, text) = match message.role {
-        Role::User | Role::UserGoal => (Side::Asked, &*message.text),
-        Role::Assistant => (Side::Answered, &*message.text),
-        Role::Local => (Side::Asked, objective_in(&message.text)?),
+    let (part, text) = match message.role {
+        Role::User | Role::UserGoal => (Part::Asked, &*message.text),
+        Role::Assistant => (Part::Answered, &*message.text),
+        Role::Local => (Part::Asked, objective_in(&message.text)?),
         Role::Error | Role::Shell | Role::System => return None,
     };
     let text = text.trim();
-    (!text.is_empty()).then_some((side, text))
+    (!text.is_empty()).then_some((part, Cow::Borrowed(text)))
 }
 
 /// One exchange as it lies in the history: the items it spans, and how long
-/// each side is once escaped — one more than the request's room standing for
+/// each part is once escaped — one more than the request's room standing for
 /// anything longer than it could carry.
 #[derive(Default)]
 struct Span {
     items: Range<usize>,
     asked: usize,
+    questions: usize,
     answered: usize,
 }
 
 impl Span {
-    /// Take in the message at `at`, which stands before all the span holds,
-    /// for a request with `room` for its texts.
-    fn take_in(&mut self, at: usize, side: Side, text: &str, room: usize) {
-        if self.asked + self.answered == 0 {
+    /// Take in the item at `at`, which stands before all the span holds, for
+    /// a request with `room` for its texts.
+    fn take_in(&mut self, at: usize, part: Part, text: &str, room: usize) {
+        if self.asked + self.questions + self.answered == 0 {
             self.items.end = at + 1;
         }
         self.items.start = at;
-        let length = match side {
-            Side::Asked => &mut self.asked,
-            Side::Answered => &mut self.answered,
+        let length = match part {
+            Part::Asked => &mut self.asked,
+            Part::Questions => &mut self.questions,
+            Part::Answered => &mut self.answered,
         };
         if *length <= room {
             let gap = if *length == 0 { 0 } else { TEXT_GAP.len() };
@@ -453,25 +476,25 @@ impl Span {
 /// tool calls is one answer, and messages sent in a row are one request — in
 /// a row meaning that no turn ended between them: one that said nothing has a
 /// request of its own, or the next one's answer would read as the answer to
-/// both. A message sent once the agent had spoken opens an exchange too,
-/// which keeps what was said in its order.
+/// both. A message sent once the agent had spoken, or asked something, opens
+/// an exchange too, which keeps what was said in its order.
 fn newest_exchanges(history: &[HistoryItem], window: usize, room: usize) -> (Vec<Span>, bool) {
     let mut spans: Vec<Span> = Vec::with_capacity(window + 1);
     let mut open = Span::default();
     // Whether a turn ended between the item at hand and what `open` holds.
     let mut ended = false;
     for (at, item) in history.iter().enumerate().rev() {
-        let Some((side, text)) = said(item) else {
+        let Some((part, text)) = said(item) else {
             ended |= ends_a_turn(item);
             continue;
         };
-        if open.asked > 0 && (side == Side::Answered || ended) {
+        if open.asked > 0 && (part != Part::Asked || ended) {
             spans.push(std::mem::take(&mut open));
             if spans.len() == window + usize::from(spans[0].answered == 0) {
                 return (spans, true);
             }
         }
-        open.take_in(at, side, text, room);
+        open.take_in(at, part, &text, room);
         ended = false;
     }
     // Words with no request behind them are no exchange.
@@ -498,21 +521,21 @@ fn fair_cap(mut lengths: Vec<usize>, mut room: usize) -> usize {
     usize::MAX
 }
 
-/// One side of an exchange in at most `room` bytes, escaped: its texts whole
+/// One part of an exchange in at most `room` bytes, escaped: its texts whole
 /// from the newest back — what a turn says last is its result — then the one
 /// that no longer fits, cut in its middle, and nothing older than that.
-fn side_text(items: &[HistoryItem], side: Side, mut room: usize) -> String {
+fn part_text(items: &[HistoryItem], part: Part, mut room: usize) -> String {
     let texts = items.iter().rev().filter_map(said);
     let mut kept: Vec<Cow<'_, str>> = Vec::new();
-    for (_, text) in texts.filter(|(whose, _)| *whose == side) {
+    for (_, text) in texts.filter(|(which, _)| *which == part) {
         let gap = if kept.is_empty() { 0 } else { TEXT_GAP.len() };
         room = room.saturating_sub(gap);
-        if let Some(length) = escaped_len(text, room) {
-            kept.push(Cow::Borrowed(text));
+        if let Some(length) = escaped_len(&text, room) {
+            kept.push(text);
             room -= length;
         } else {
             if room >= MIN_EXCERPT {
-                kept.push(Cow::Owned(excerpt(text, room)));
+                kept.push(Cow::Owned(excerpt(&text, room)));
             }
             break;
         }
@@ -863,6 +886,7 @@ mod tests {
         AgentNotice, BackgroundNotice, HookNote, INTERRUPT_NOTICE, Message, Reasoning, ToolCall,
         ToolStatus, TurnSummary,
     };
+    use crate::ask::{AskAnswer, answered_display, answered_result, declined_result};
 
     fn message(role: Role, text: impl Into<String>) -> HistoryItem {
         HistoryItem::Message(Message {
@@ -900,6 +924,31 @@ mod tests {
             run: crate::stream::ToolRun::default(),
             via_toolcall: false,
         })
+    }
+
+    /// A call that asked the user something, as the record keeps it: what its
+    /// cell shows and what the agent read.
+    fn ask_call(display: &str, result: &str) -> HistoryItem {
+        let mut call = read_call(display);
+        if let HistoryItem::Tool(tool) = &mut call {
+            tool.name = crate::llm::tools::ASK_TOOL_DISPLAY.into();
+            tool.context_output = Some(result.into());
+        }
+        call
+    }
+
+    /// Questions the user answered, as `(question, picked)`.
+    fn picked(answers: &[(&str, &str)]) -> HistoryItem {
+        let answers: Vec<AskAnswer> = answers
+            .iter()
+            .map(|(question, label)| AskAnswer {
+                question: (*question).to_string(),
+                labels: vec![(*label).to_string()],
+                notes: None,
+                preview: None,
+            })
+            .collect();
+        ask_call(&answered_display(&answers), &answered_result(&answers))
     }
 
     /// The end of a command that ran in the background.
@@ -1018,6 +1067,152 @@ mod tests {
         assert_eq!(
             carried(&history),
             [pair("read the config", "The port is set.")]
+        );
+    }
+
+    // ===== the questions the agent asked =====
+
+    fn request(history: &[HistoryItem]) -> RecapRequest {
+        RecapRequest::new(1, RecapTrigger::Command, history, None).expect("a request")
+    }
+
+    #[test]
+    fn a_question_the_user_answered_is_told_with_its_answer() {
+        // A tool raised it, and still both sides were said. Without them the
+        // agent reads as having asked nothing, and the choices the work goes
+        // by are missing.
+        let history = [
+            user("ask me anything"),
+            agent("Sure."),
+            picked(&[
+                ("How do you take your coffee?", "Black"),
+                ("Tabs or <spaces>?", "Spaces"),
+            ]),
+            agent("Black coffee and spaces."),
+            receipt(),
+        ];
+        let request = request(&history);
+        assert_eq!(
+            request.exchanges()[0].questions,
+            "User answered Alter Zero's questions:\n\
+             · How do you take your coffee? → Black\n\
+             · Tabs or <spaces>? → Spaces"
+        );
+        let prompt = request.prompt();
+        assert!(
+            prompt.starts_with(
+                "<conversation>\n<user>\nask me anything\n</user>\n\
+                 <questions>\nUser answered Alter Zero's questions:\n\
+                 · How do you take your coffee? → Black\n\
+                 · Tabs or &lt;spaces&gt;? → Spaces\n</questions>\n\
+                 <agent>\nSure.\n\nBlack coffee and spaces.\n</agent>\n</conversation>"
+            ),
+            "{prompt}"
+        );
+    }
+
+    #[test]
+    fn a_question_left_unanswered_is_told_too() {
+        // They would rather talk about it, or not answer at all, and what
+        // comes next is about that question.
+        let declined = "User declined to answer questions\n· Which cache? (LRU / Redis)";
+        let history = [
+            user("add a cache"),
+            ask_call(declined, &declined_result()),
+            agent("How would you like to proceed?"),
+            receipt(),
+        ];
+        assert_eq!(request(&history).exchanges()[0].questions, declined);
+    }
+
+    #[test]
+    fn a_call_that_asked_nobody_is_not_told() {
+        // The agent got its arguments wrong, a hook blocked the call, or it
+        // was stopped before anyone had answered.
+        let questions = |call: HistoryItem| {
+            let history = [user("ask me anything"), call, agent("Let me try again.")];
+            request(&history).exchanges()[0].questions.clone()
+        };
+        for output in [
+            "questions[0].question must not be empty",
+            "Blocked by PreToolUse hook: no questions",
+            "Interrupted",
+            "",
+        ] {
+            assert_eq!(questions(ask_call(output, output)), "", "{output}");
+        }
+        // Another tool's output may open on the same words.
+        let quoting = read_call("User answered Alter Zero's questions:\n· Ship it? → Yes");
+        assert_eq!(questions(quoting), "");
+    }
+
+    #[test]
+    fn an_answer_is_never_cut_for_a_long_reply() {
+        // The reply after it goes on for pages, turn after turn, and what the
+        // user picked is a line.
+        let history: Vec<HistoryItem> = (0..9)
+            .flat_map(|_| {
+                [
+                    user("ask me, then build it"),
+                    picked(&[("Which cache?", "Redis")]),
+                    agent(long("word ", 200_000)),
+                ]
+            })
+            .collect();
+        let request = request(&history);
+        assert_eq!(request.exchanges().len(), RECAP_WINDOW);
+        for exchange in request.exchanges() {
+            assert!(
+                exchange.questions.ends_with("· Which cache? → Redis"),
+                "{exchange:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn questions_take_no_place_in_the_window() {
+        // An agent told to interview its user asks a dozen times in one turn,
+        // and the message that says what for still has to be there.
+        let mut history = vec![user("interview me, then write the spec")];
+        history.extend((1..=20).map(|n| picked(&[(&format!("Question {n}?"), "Yes")])));
+        history.extend([agent("The spec is written."), receipt()]);
+        let request = request(&history);
+        assert_eq!(request.exchanges().len(), 1);
+        let exchange = &request.exchanges()[0];
+        assert_eq!(exchange.asked, "interview me, then write the spec");
+        assert_eq!(exchange.answered, "The spec is written.");
+        let at = |n: usize| exchange.questions.find(&format!("Question {n}?"));
+        assert!(at(1).is_some() && at(1) < at(20), "in the order asked");
+    }
+
+    #[test]
+    fn a_question_belongs_to_the_message_it_was_asked_under() {
+        // A message sent as the turn went on comes after it.
+        let history = [
+            user("add a cache"),
+            picked(&[("Which cache?", "Redis")]),
+            user("and a flag to turn it off"),
+            agent("Both are in."),
+            receipt(),
+        ];
+        let request = request(&history);
+        let told: Vec<(&str, bool)> = request
+            .exchanges()
+            .iter()
+            .map(|exchange| (&*exchange.asked, exchange.questions.is_empty()))
+            .collect();
+        assert_eq!(
+            told,
+            [("add a cache", false), ("and a flag to turn it off", true)]
+        );
+        // The turn answered both, so neither is still waiting.
+        assert_eq!(notes(&history), [""; 0]);
+        // How a turn that only asked has ended is still told.
+        let ended = |end: &[HistoryItem]| notes(&[&history[..2], end].concat());
+        assert_eq!(ended(&[receipt()]), [SILENT]);
+        assert_eq!(
+            ended(&[message(Role::Error, INTERRUPT_NOTICE), receipt()]),
+            [STOPPED]
         );
     }
 
@@ -1503,15 +1698,16 @@ mod tests {
     fn a_request_never_outgrows_its_budget() {
         // Whatever fills the conversation: plain words, characters of three
         // bytes, and markup, which grows when it is escaped. Around it stand
-        // the goal and the title at their longest and a note on each turn:
-        // that it was stopped, the longest of the app's own, or that it
-        // failed, with the reason.
+        // the goal and the title at their longest, a question in every turn
+        // and a note on each: that it was stopped, the longest of the app's
+        // own, or that it failed, with the reason.
         for filler in ["word ", "日本語", "&", "<>", "a\n"] {
             for end in [INTERRUPT_NOTICE.to_string(), long(filler, 5_000)] {
                 let mut history: Vec<HistoryItem> = (0..12)
                     .flat_map(|_| {
                         [
                             user(long(filler, 200_000)),
+                            picked(&[("Which one?", &long(filler, 100_000))]),
                             agent(long(filler, 50_000)),
                             agent(long(filler, 200_000)),
                             message(Role::Error, end.as_str()),
@@ -1520,6 +1716,7 @@ mod tests {
                     .collect();
                 history.extend([
                     user(long(filler, 200_000)),
+                    picked(&[("Which one?", &long(filler, 100_000))]),
                     message(Role::Error, end.as_str()),
                 ]);
                 let goal = Goal::new(long(filler, 50_000));
@@ -1567,10 +1764,17 @@ mod tests {
             user("the goal"),
             agent("The first step is done."),
             user("go on"),
+            picked(&[("Which way?", "Left")]),
             agent(long("word ", 500_000)),
             user("thanks"),
             agent("Anything else?"),
         ];
+        assert!(
+            request(&history).exchanges()[1]
+                .questions
+                .ends_with("· Which way? → Left"),
+            "nor is an answer"
+        );
         let carried = carried(&history);
         assert_eq!(carried[0], pair("the goal", "The first step is done."));
         assert_eq!(carried[1].0, "go on");

@@ -12,6 +12,7 @@
 //! [`crate::permission::PermissionGate`], asleep until it is answered or
 //! cancelled (`docs/performance/idle-cpu.md`).
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -288,46 +289,95 @@ pub fn answered_result(answers: &[AskAnswer]) -> String {
     serde_json::Value::Object(out).to_string()
 }
 
-/// The questions and what the user said to each, read back out of an
-/// [`answered_result`] or a [`timed_out_result`]: the labels they picked, and
-/// under them the notes they typed. Empty for a result that carries no answer.
-/// The previews are left out, being the agent's words, and so is whatever a
-/// hook added under the result (`docs/extensions/hooks.md`), which may look
-/// like anything.
-#[must_use]
-pub fn answers_in(result: &str) -> Vec<(String, String)> {
-    #[derive(serde::Deserialize)]
-    struct Submitted {
-        answers: serde_json::Map<String, serde_json::Value>,
-        #[serde(default)]
-        annotations: serde_json::Map<String, serde_json::Value>,
+/// What the user submitted, as an [`answered_result`] or a
+/// [`timed_out_result`] carries it.
+#[derive(Deserialize)]
+struct Submitted {
+    answers: serde_json::Map<String, serde_json::Value>,
+    #[serde(default)]
+    annotations: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Submitted {
+    /// The questions they answered: each with the labels they picked and the
+    /// notes they typed. The previews are left out, being the agent's words.
+    fn answers(&self) -> impl Iterator<Item = (&str, &str, Option<&str>)> {
+        self.answers.iter().filter_map(|(question, labels)| {
+            let notes = self
+                .annotations
+                .get(question)
+                .and_then(|annotation| annotation.get("notes")?.as_str());
+            Some((question.as_str(), labels.as_str()?, notes))
+        })
     }
+}
+
+/// Read what the user submitted back out of `result`, or `None` for one that
+/// carries no answer. Whatever a hook added under it is left out
+/// (`docs/extensions/hooks.md`), which may look like anything.
+fn submitted(result: &str) -> Option<Submitted> {
     // The JSON is one line: the first, or the first under what a timeout says.
     let json = if result.starts_with(PARTLY_ANSWERED) {
         result.split_once("\n\n").map_or("", |(_, json)| json)
     } else {
         result
     };
-    let json = json.lines().next().unwrap_or_default();
-    let Ok(submitted) = serde_json::from_str::<Submitted>(json) else {
+    serde_json::from_str(json.lines().next()?).ok()
+}
+
+/// The questions and what the user said to each, read back out of an
+/// [`answered_result`] or a [`timed_out_result`]: the labels they picked, and
+/// under them the notes they typed. Empty for a result that carries no answer.
+#[must_use]
+pub fn answers_in(result: &str) -> Vec<(String, String)> {
+    let Some(submitted) = submitted(result) else {
         return Vec::new();
     };
     submitted
-        .answers
-        .iter()
-        .filter_map(|(question, labels)| {
-            let mut answer = labels.as_str()?.to_string();
-            if let Some(notes) = submitted
-                .annotations
-                .get(question)
-                .and_then(|annotation| annotation.get("notes")?.as_str())
-            {
+        .answers()
+        .map(|(question, labels, notes)| {
+            let mut answer = labels.to_string();
+            if let Some(notes) = notes {
                 answer.push('\n');
                 answer.push_str(notes);
             }
-            Some((question.clone(), answer))
+            (question.to_string(), answer)
         })
         .collect()
+}
+
+/// What a resolved call asked and what became of it, whether the user
+/// answered or not: its cell's `display`, and under that the notes they typed,
+/// which the cell leaves out. `result` is what the agent read. `None` for a
+/// call that reached nobody, such as one whose arguments were wrong or one a
+/// hook blocked.
+///
+/// A recap and a prompt suggestion are told the conversation with it
+/// (`docs/slash-commands/recap.md` *What is asked*).
+#[must_use]
+pub(crate) fn told_questions<'a>(display: &'a str, result: &str) -> Option<Cow<'a, str>> {
+    let reached_them = [
+        ANSWERED_HEADLINE,
+        DECLINED_HEADLINE,
+        CHAT_HEADLINE,
+        TIMED_OUT_HEADLINE,
+        TIMED_OUT_PARTIAL_HEADLINE,
+    ]
+    .iter()
+    .any(|headline| display.starts_with(headline));
+    if !reached_them {
+        return None;
+    }
+    let mut told = Cow::Borrowed(display);
+    if let Some(submitted) = submitted(result) {
+        for (question, _, notes) in submitted.answers() {
+            if let Some(notes) = notes {
+                let note = format!("\nThe user's note on \"{question}\": {notes}");
+                told.to_mut().push_str(&note);
+            }
+        }
+    }
+    Some(told)
 }
 
 /// The cell display for a decline: the headline over one
@@ -818,6 +868,64 @@ mod tests {
             String::new(),
         ] {
             assert!(answers_in(&unanswered).is_empty(), "{unanswered}");
+        }
+    }
+
+    #[test]
+    fn a_resolved_call_is_told_as_its_cell_shows_it_with_the_notes() {
+        // What a recap and a prompt suggestion read of it
+        // (docs/input/prompt-suggestion.md). The cell leaves out the notes
+        // the user typed; the preview is the agent's, and long.
+        let mut noted = answer("Which layout?", &["Compact"]);
+        noted.notes = Some("but keep the icons\non mobile".to_string());
+        noted.preview = Some("[ ] [ ]".to_string());
+        let answers = [noted, answer("Dark mode?", &["Yes", "By default"])];
+        // A note names its question and whose words it is: written under the
+        // answer as "Notes: …", a small model passed it over.
+        let rows = "· Which layout? → Compact\n· Dark mode? → Yes, By default\n\
+                    The user's note on \"Which layout?\": but keep the icons\non mobile";
+        let display = answered_display(&answers);
+        assert_eq!(
+            told_questions(&display, &answered_result(&answers)).as_deref(),
+            Some(format!("{ANSWERED_HEADLINE}\n{rows}").as_str())
+        );
+        // A hook's words under the result are not the user's.
+        let hooked = format!("{}\n\nUse the style guide.", answered_result(&answers));
+        assert_eq!(
+            told_questions(&display, &hooked).as_deref(),
+            Some(format!("{ANSWERED_HEADLINE}\n{rows}").as_str())
+        );
+
+        let questions = parse_questions(
+            r#"{"questions":[{"question":"Which layout?","header":"Layout","options":[
+                {"label":"Compact","description":"a"},{"label":"Wide","description":"b"}]}]}"#,
+        )
+        .expect("valid");
+        let wait = Duration::from_secs(600);
+        for (display, result) in [
+            (declined_display(&questions), declined_result()),
+            (chat_display(&questions), chat_result()),
+            (
+                timed_out_display(&questions, &[], wait),
+                timed_out_result(&[], wait),
+            ),
+            (
+                timed_out_display(&questions, &answers[1..], wait),
+                timed_out_result(&answers[1..], wait),
+            ),
+        ] {
+            assert_eq!(
+                told_questions(&display, &result).as_deref(),
+                Some(&*display),
+                "with nothing to add it is the cell's own text"
+            );
+        }
+    }
+
+    #[test]
+    fn a_call_the_user_never_saw_is_not_told() {
+        for output in ["invalid tool arguments: EOF", "Interrupted", ""] {
+            assert_eq!(told_questions(output, output), None, "{output}");
         }
     }
 

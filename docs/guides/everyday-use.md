@@ -40,8 +40,8 @@ Nothing is ever sent for you, and when nothing obvious comes next the box stays
 empty.
 
 Each finished turn asks the model you are using for one, with your newest
-messages and its replies, about 12 KiB at most. It isn't asked while you have
-something typed. GitHub Copilot doesn't count it
+messages, its replies and what you answered to its questions, about 12 KiB at
+most. It isn't asked while you have something typed. GitHub Copilot doesn't count it
 as a message of yours. Turn it off with **Prompt suggestions** in `/settings`, or
 name a cheaper model from the same provider with
 `ALTER_ZERO_PROMPT_SUGGESTION_MODEL`.

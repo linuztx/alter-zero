@@ -62,6 +62,39 @@ fn a_finished_turn_is_followed_by_one_request() {
 }
 
 #[test]
+fn a_request_knows_what_the_agent_asked_and_what_was_picked() {
+    // Without it, "ask me a question" was followed by "you didn't ask me a
+    // question", dim in the box of the user who had just answered one.
+    let mut app = App::new();
+    app.record_user_message("ask me a question");
+    app.begin_stream();
+    app.start_tool(crate::llm::tools::ASK_TOOL_DISPLAY, "Coffee?", None);
+    let picked = [crate::ask::AskAnswer {
+        question: "How do you take your coffee?".into(),
+        labels: vec!["Black".into()],
+        notes: None,
+        preview: None,
+    }];
+    app.answer_tool(
+        &crate::ask::answered_display(&picked),
+        &crate::ask::answered_result(&picked),
+    );
+    app.push_chunk("Black it is.");
+    app.finish_stream();
+    app.end_turn(1);
+    let request = app.prompt_suggestion_request().expect("one is due");
+    let exchange = &request.exchanges()[0];
+    assert_eq!(exchange.asked, "ask me a question");
+    assert!(
+        exchange
+            .questions
+            .ends_with("· How do you take your coffee? → Black"),
+        "{exchange:?}"
+    );
+    assert_eq!(exchange.answered, "Black it is.");
+}
+
+#[test]
 fn a_turn_that_broke_off_is_followed_by_none() {
     // What comes next is the user's to say: they stopped it, or something
     // failed they have yet to look at.

@@ -83,7 +83,9 @@ park until the user decides.
   is told it as their words, each beside its question: `answers_in` reads the
   labels and the notes back out of that result, and leaves the previews,
   which the agent wrote (`docs/tools/permissions.md` *The user's words
-  decide*).
+  decide*). A recap and a suggested message are told the questions too,
+  whatever became of them: `told_questions` is the cell's text with the notes
+  it leaves out (`docs/slash-commands/recap.md` *What is asked*).
 
 - **`app::AskPrompt`** — the modal state, `PermissionPrompt`'s shape: it owns
   every key while open **except Ctrl+O and Ctrl+D**, stashes the composer

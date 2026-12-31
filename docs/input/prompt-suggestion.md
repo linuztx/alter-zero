@@ -106,8 +106,17 @@ One tools-free `[system, user]` request, streamed and drained silently
   exchanges and the goal, in **12 KiB at most** with the prompt
   (`SUGGESTION_PROMPT_MAX_BYTES`), about three thousand tokens. Long messages
   lose their middle, and tool calls, their output and `!` commands are never in
-  it. It is read off the history on borrowed text, so an old conversation costs
-  what a new one does.
+  it, but for the agent's questions. It is read off the history on borrowed
+  text, so an old conversation costs what a new one does.
+- **What the agent asked** through `AskUserQuestion` (`docs/tools/ask.md`), and
+  what the user said to it, stands between their message and the reply, in
+  `<questions>`. It is a tool call in the record, and left out as one it had the
+  model believe that nothing was asked: "ask me a question", answered in the
+  modal, was followed by "you didn't ask me a question". It also lost the
+  choices the work goes by. Of three jobs picked there, one done, the two left
+  were never suggested. The prompt says that those questions are over: without
+  that line a small model answered one that had timed out every time it was
+  tried, mostly with a bare "Yes".
 - **The config** is the recap's too (`llm::recap::conversation_config`): the
   session's provider and model at the model's own thinking level, off if the
   session has it off, at the standard speed tier, with no search and nothing kept
@@ -170,5 +179,5 @@ while one is being written. Every other phase runs with
 prompt they wait for (`docs/testing/smoke.md`).
 
 `tests/live_prompt_suggestion.rs` (`--ignored`, spends real tokens) prints what a
-real model makes of short made-up conversations, for a person to judge after the
-prompt changes.
+real model makes of short made-up conversations, some with questions the agent
+asked, for a person to judge after the prompt changes.

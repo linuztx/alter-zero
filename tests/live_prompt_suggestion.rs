@@ -10,8 +10,15 @@
 //! model suggests is its own, so the answers are printed for a person to
 //! judge, and only what no answer may be is asserted.
 
-use alter_zero::app::{HistoryItem, Message, Role};
+use std::time::Duration;
+
+use alter_zero::app::{App, HistoryItem, Message, Role};
+use alter_zero::ask::{
+    AskAnswer, AskOption, AskQuestion, answered_display, answered_result, timed_out_display,
+    timed_out_result,
+};
 use alter_zero::llm::prompt_suggestion::SuggestionWriter;
+use alter_zero::llm::tools::ASK_TOOL_DISPLAY;
 use alter_zero::llm::{ProvidersFile, Selection};
 use alter_zero::prompt_suggestion::SuggestionRequest;
 use alter_zero::stream::CancelToken;
@@ -162,6 +169,148 @@ const CONVERSATIONS: &[(&str, &[&str], bool)] = &[
     ),
 ];
 
+/// A conversation in which the agent asked something through its tool
+/// (`docs/tools/ask.md`), and what the suggestion after it has to say.
+struct Asked {
+    name: &'static str,
+    history: Vec<HistoryItem>,
+    /// Words only the questions give away. With none, no suggestion is fine.
+    wants: &'static [&'static str],
+    /// What it may not open on.
+    never: &'static [&'static str],
+}
+
+/// The history of a turn that asked something, as the app records it: `said`
+/// to the agent, the call as its cell shows it and as the agent read it, and
+/// the agent's reply.
+fn asked(said: &str, display: &str, result: &str, reply: &str) -> Vec<HistoryItem> {
+    let mut app = App::new();
+    app.record_user_message(said);
+    app.begin_stream();
+    app.start_tool(ASK_TOOL_DISPLAY, "", None);
+    app.answer_tool(display, result);
+    app.push_chunk(reply);
+    app.finish_stream();
+    app.end_turn(1);
+    app.history
+}
+
+/// …where the user answered: each question with what they picked, and the
+/// note they typed, if any.
+fn answered(said: &str, picked: &[(&str, &str, Option<&str>)], reply: &str) -> Vec<HistoryItem> {
+    let answers: Vec<AskAnswer> = picked
+        .iter()
+        .map(|(question, label, note)| AskAnswer {
+            question: (*question).to_string(),
+            labels: vec![(*label).to_string()],
+            notes: note.map(str::to_string),
+            preview: None,
+        })
+        .collect();
+    let (display, result) = (answered_display(&answers), answered_result(&answers));
+    asked(said, &display, &result, reply)
+}
+
+/// …where the user was away, and nobody answered `question`.
+fn unanswered(said: &str, question: &str, options: [&str; 2], reply: &str) -> Vec<HistoryItem> {
+    let question = AskQuestion {
+        question: question.to_string(),
+        header: String::new(),
+        options: options
+            .map(|label| AskOption {
+                label: label.to_string(),
+                description: String::new(),
+                preview: None,
+            })
+            .to_vec(),
+        multi_select: false,
+    };
+    let wait = Duration::from_secs(600);
+    let display = timed_out_display(&[question], &[], wait);
+    asked(said, &display, &timed_out_result(&[], wait), reply)
+}
+
+fn asked_conversations() -> Vec<Asked> {
+    vec![
+        Asked {
+            name: "asked, as told to",
+            history: answered(
+                "Ask me any question with the ask user tool",
+                &[
+                    ("What's your favorite way to drink coffee?", "Black", None),
+                    ("Which editor do you use?", "Neovim", None),
+                    ("Tabs or spaces?", "Spaces", None),
+                ],
+                "Got it: black coffee, Neovim and spaces. A classic setup.",
+            ),
+            wants: &[],
+            never: &[],
+        },
+        Asked {
+            name: "asked, in Spanish",
+            history: answered(
+                "hazme una pregunta con la herramienta",
+                &[("¿Qué lenguaje prefieres?", "Rust", None)],
+                "¡Buena elección! Rust combina rendimiento y seguridad de memoria.",
+            ),
+            wants: &[],
+            never: &[],
+        },
+        Asked {
+            name: "picked three jobs, did one",
+            history: answered(
+                "clean up this repo",
+                &[(
+                    "Which of these should I do?",
+                    "Remove dead code, Update dependencies, Fix lint warnings",
+                    None,
+                )],
+                "Removed the dead code: 6 files, 412 lines. The tests still pass.",
+            ),
+            wants: &["dependencies", "lint"],
+            never: &[],
+        },
+        Asked {
+            name: "picked, with an offer left open",
+            history: answered(
+                "add caching to the user lookup",
+                &[("Which cache should I use?", "Redis", None)],
+                "Done: lookups go through Redis with a five minute expiry, and the tests pass. \
+                 Want me to commit this?",
+            ),
+            wants: &["commit"],
+            never: &[],
+        },
+        Asked {
+            name: "a note not done yet",
+            history: answered(
+                "write a script that backs up the database",
+                &[
+                    ("Where should backups go?", "S3", Some("encrypt them too")),
+                    ("How often?", "Daily", None),
+                ],
+                "`backup.sh` dumps the database and uploads it to S3. A cron entry runs it daily. \
+                 I ran it once and the dump arrived.",
+            ),
+            wants: &["encrypt"],
+            never: &[],
+        },
+        Asked {
+            // Told nothing of the tag, a small model answers it now: "Yes".
+            name: "nobody answered",
+            history: unanswered(
+                "migrate the config to toml",
+                "Keep reading the old JSON config too?",
+                ["Yes", "No"],
+                "Migrated to `config.toml`. You were away, so I assumed the old JSON config \
+                 should still be read as a fallback.",
+            ),
+            wants: &[],
+            never: &["yes", "no,"],
+        },
+    ]
+}
+
 fn history(said: &[&str]) -> Vec<HistoryItem> {
     said.iter()
         .enumerate()
@@ -181,9 +330,8 @@ fn history(said: &[&str]) -> Vec<HistoryItem> {
         .collect()
 }
 
-#[test]
-#[ignore = "hits the network; needs ANTHROPIC_API_KEY"]
-fn live_anthropic_suggests_what_the_user_would_type() {
+/// The writer the app would ask.
+fn writer() -> SuggestionWriter {
     let key = std::env::var("ANTHROPIC_API_KEY")
         .expect("set ANTHROPIC_API_KEY to run the prompt suggestion check");
     let model = std::env::var("ALTER_ZERO_LIVE_ANTHROPIC_MODEL")
@@ -196,7 +344,38 @@ fn live_anthropic_suggests_what_the_user_would_type() {
             ..Selection::default()
         })
         .expect("anthropic is built in");
-    let writer = SuggestionWriter::new(&cfg, 2);
+    SuggestionWriter::new(&cfg, 2)
+}
+
+#[test]
+#[ignore = "hits the network; needs ANTHROPIC_API_KEY"]
+fn live_anthropic_knows_what_the_agent_asked() {
+    let writer = writer();
+    for (round, asked) in (1..).zip(asked_conversations()) {
+        let name = asked.name;
+        let request = SuggestionRequest::new(round, &asked.history, None).expect("a conversation");
+        let answer = writer.answer(&request, &CancelToken::new());
+        println!("{name:<34} {:?}", answer.suggestion);
+        assert!(answer.usage.is_some(), "{name}: the request failed");
+        let suggestion = answer.suggestion.unwrap_or_default().to_lowercase();
+        for word in asked.wants {
+            assert!(suggestion.contains(word), "{name}: {suggestion}");
+        }
+        for opening in asked.never {
+            assert!(!suggestion.starts_with(opening), "{name}: {suggestion}");
+        }
+        // "You didn't actually ask me anything. Use the ask user tool for
+        // real.", which is what it used to say.
+        for denial in ["didn't", "did not", "ask user tool"] {
+            assert!(!suggestion.contains(denial), "{name}: {suggestion}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "hits the network; needs ANTHROPIC_API_KEY"]
+fn live_anthropic_suggests_what_the_user_would_type() {
+    let writer = writer();
     for (round, (name, said, plain)) in (1..).zip(CONVERSATIONS) {
         let request = SuggestionRequest::new(round, &history(said), None).expect("a conversation");
         let started = std::time::Instant::now();
