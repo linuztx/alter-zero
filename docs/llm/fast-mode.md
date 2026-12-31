@@ -156,7 +156,8 @@ Opus 5 with `, needs access` after it, since most accounts will be refused.
 Both read like the palette's own rows and fit an 80-column terminal. An id is
 matched whole, so `claude-opus-5` never answers for `claude-opus-5-6`; the API
 knows none of these models by a dated id. When Anthropic adds a model, or
-drops one, that table is the line to change.
+drops one, that table is the line to change, and the live test says so
+(*Verified live*).
 
 Any other provider's record lists nothing and reads as an **empty** list: a
 list is what it lists, so unlike vision there is no "unknown" to carry — a
@@ -435,10 +436,11 @@ through a logging relay):
 - `/fast` was offered on a selection saved by a version that knew of no tier
   for the model, on the palette and in its toast with what it costs, and the
   next request carried `speed: "fast"`; off again, it carried nothing.
-- Every model the account lists was asked for `speed: "fast"`, with the
-  preview's beta and without: `claude-opus-5-5` and `claude-fable-5-2` ran at
-  it, `claude-opus-4-6` took it beside the beta and ran at standard speed, and
-  the rest refused it. `claude-mythos-5-2` is in the documentation and not on
+- The live test asks **every** model the account lists, offered or not, and
+  goes by `usage.speed`: `claude-opus-5-5` and `claude-fable-5-2` ran at fast
+  speed, `claude-opus-4-6` took the field beside the beta and ran at standard,
+  and the other thirteen refused it. So it fails on a model that gains fast
+  mode or loses it. `claude-mythos-5-2` is in the documentation and not on
   this account's list.
 - `claude-opus-5` on an account outside its preview answers a fast request
   with a `429` whose `anthropic-fast-input-tokens-limit` is `0`, no
@@ -449,11 +451,13 @@ through a logging relay):
   use the `speed` parameter with 'claude-opus-5', send the … header ``; and
   for a bad value, `speed: Input should be 'fast' or 'standard'`.
 
-The Console sign-in was not run live, its refresh token being no longer
-valid. Its request differs only in what it authenticates with, a bearer and
-its own `anthropic-beta` line, which the header test holds beside the
-preview's; `live_anthropic_console_answers_at_fast_speed` is the test to run
-with one that is.
+The Console sign-in was not run live on this code, its refresh token being no
+longer valid. Its request differs only in what it authenticates with, a bearer
+and its own `anthropic-beta` line, which the header test holds beside the
+preview's. A parallel implementation that sends the same request did run on
+one that day, and reports what the key showed here: `claude-opus-5-5` and
+`claude-fable-5-2` at fast speed. `live_anthropic_console_answers_at_fast_speed`
+is the test to run with a valid token.
 
 ### ChatGPT
 
@@ -542,6 +546,6 @@ kept, and a headless run.
   asked for.
 - The Messages models are a table in the code, since no listing says which
   have fast mode: one that gains it is offered `/fast` from the version that
-  adds its row.
+  adds its row. The live test fails until then.
 - Opus 5.6 is not in the table. The API answers its `speed` with a 400; only
   Google Cloud serves it fast, which no provider here reaches.

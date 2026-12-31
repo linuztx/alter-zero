@@ -57,9 +57,9 @@
 //! `ALTER_ZERO_LIVE_VENICE_MODEL` (the proxy and the direct provider alike),
 //! `ALTER_ZERO_LIVE_VENICE_CLAUDE_MODEL`,
 //! `ALTER_ZERO_LIVE_OPENROUTER_MODEL`, `ALTER_ZERO_LIVE_ANTHROPIC_MODEL`,
-//! `ALTER_ZERO_LIVE_ANTHROPIC_FAST_MODEL`, `ALTER_ZERO_LIVE_CHATGPT_MODEL`,
-//! `ALTER_ZERO_LIVE_OLLAMA_CLOUD_MODEL` and `ALTER_ZERO_LIVE_COPILOT_MODEL`
-//! override each provider's default model (their catalogs churn).
+//! `ALTER_ZERO_LIVE_CHATGPT_MODEL`, `ALTER_ZERO_LIVE_OLLAMA_CLOUD_MODEL` and
+//! `ALTER_ZERO_LIVE_COPILOT_MODEL` override each provider's default model
+//! (their catalogs churn).
 
 use alter_zero::context::{ContextMessage, ContextRole, ContextToolCall};
 use alter_zero::llm::models::fetch_models;
@@ -669,71 +669,65 @@ fn usage_frames(req: reqwest::blocking::RequestBuilder) -> Vec<(String, serde_js
 }
 
 /// Fast mode on the Messages API (`docs/llm/fast-mode.md`), on a real
-/// account. The listed model has the tier the app knows it to have; the body
-/// the app writes at each speed is **run** at it, which only the API can say
-/// (`usage.speed`); and a turn through the whole pipeline is answered with
-/// nothing refused. A turn on the model whose fast mode is a preview is
-/// answered as well, whether or not the account was ever let in: a refusal is
-/// the lane's news, never the turn's.
+/// account: the app's table of the models that have it is held to what the
+/// API does with **every** model it lists, which `usage.speed` alone says. One
+/// the app offers `/fast` on is run at it, by the very body the app writes,
+/// and a turn through the whole pipeline is answered with nothing refused. If
+/// the account was never let in, as into the preview, that turn is answered
+/// all the same and the lane has the news. One the app doesn't offer it on is
+/// asked anyway, so a model that gains fast mode is found here first.
 fn anthropic_answers_at_fast_speed(provider_id: &str, key: &str) {
-    use alter_zero::llm::ServiceTier;
-    use alter_zero::llm::fast_mode::Lane;
+    use alter_zero::llm::fast_mode::{self, Lane, News, Refusal};
     let salt = salt();
-    let at = |model: &str, tier: Option<&ServiceTier>| {
-        let mut cfg = config(provider_id, model, Some(key.to_string()), salt);
-        cfg.service_tier = tier.map(|tier| tier.id.clone());
-        cfg
-    };
-    let model = model_or("ALTER_ZERO_LIVE_ANTHROPIC_FAST_MODEL", "claude-opus-5-5");
-    let listed = fetch_models(&at("probe", None), &CancelToken::new()).expect("the model listing");
-    let tier_of = |model: &str| {
-        listed
-            .iter()
-            .find(|m| m.id == model)
-            .and_then(|m| m.service_tiers.iter().find(|t| t.is_fast()))
-            .unwrap_or_else(|| panic!("{model} is listed, with a fast tier"))
-    };
-    let tier = tier_of(&model);
-    println!(
-        "model under test: {model}, tier {} ({})",
-        tier.id, tier.description
-    );
-    for (speed, tier) in [("standard", None), ("fast", Some(tier))] {
-        assert_eq!(speed_run_at(&at(&model, tier)), speed, "{model}");
-    }
-    let preview = "claude-opus-5";
-    for (model, tier) in [(model.as_str(), tier), (preview, tier_of(preview))] {
+    let at = |model: &str| config(provider_id, model, Some(key.to_string()), salt);
+    let listed = fetch_models(&at("probe"), &CancelToken::new()).expect("the model listing");
+    let mut ran = Vec::new();
+    for model in &listed {
+        let id = model.id.as_str();
+        let mut cfg = at(id);
+        let Some(tier) = model.service_tiers.iter().find(|tier| tier.is_fast()) else {
+            cfg.extra_body.insert("speed".into(), "fast".into());
+            let speed = speed_run_at(&cfg, Some("fast-mode-2026-02-01"));
+            println!("{id}: not offered, ran at {speed:?}");
+            assert_ne!(speed.as_deref(), Some("fast"), "{id} has a fast mode");
+            continue;
+        };
+        cfg.service_tier = Some(tier.id.clone());
+        let speed = speed_run_at(&cfg, fast_mode::beta(&cfg));
         let lane = Lane::default();
         let system = Some("Answer in one word.".to_string());
-        let backend =
-            LlmBackend::configure(at(model, Some(tier)), system, false).with_speed_lane(&lane);
+        let backend = LlmBackend::configure(cfg, system, false).with_speed_lane(&lane);
         let (text, usage) = complete_with_usage(&backend, "Say the word ready.");
         let news = lane.take_news();
-        println!(
-            "{model}: {:?}, usage {usage:?}, refused: {news:?}",
-            text.trim()
-        );
-        assert!(!text.trim().is_empty(), "{model}: an answer came back");
-        assert!(news.is_none() || model == preview, "{model}: {news:?}");
+        println!("{id}: ran at {speed:?}, answered {text:?} for {usage:?}, news {news:?}");
+        assert!(!text.trim().is_empty(), "{id}: an answer came back");
+        if speed.is_some() {
+            assert_eq!((speed.as_deref(), news), (Some("fast"), None), "{id}");
+            ran.push(id);
+        } else {
+            assert_eq!(news, Some(News::Off(Refusal::NoAccess)), "{id}");
+        }
     }
+    let standard = at(ran.first().expect("a model that ran fast"));
+    assert_eq!(speed_run_at(&standard, None).as_deref(), Some("standard"));
 }
 
-/// The speed the API says it ran the app's own request for `cfg` at: the very
-/// body the backend sends, posted by hand to read the one field of its usage
-/// the backend has no use for.
-fn speed_run_at(cfg: &ModelConfig) -> String {
+/// The speed the API says it ran the app's own request for `cfg` at, or
+/// `None` where it refused it: the very body the backend sends, posted by
+/// hand to read the one field of its usage the backend has no use for.
+fn speed_run_at(cfg: &ModelConfig, beta: Option<&str>) -> Option<String> {
     let (body, len) = alter_zero::llm::openai::OpenAiClient::new(cfg.clone())
         .request_stream(vec![alter_zero::llm::ChatMessage::user(
             "Say the word ready.",
         )])
         .expect("a request body");
-    let request = raw_messages_request(cfg)
-        .header("content-type", "application/json")
-        .body(reqwest::blocking::Body::sized(body, len));
-    let frames = usage_frames(request);
-    let (_, usage) = frames.first().expect("a usage frame");
-    println!("asked at {:?}, usage: {usage}", cfg.service_tier);
-    usage["speed"].as_str().unwrap_or_default().to_string()
+    let mut request = raw_messages_request(cfg).header("content-type", "application/json");
+    if let Some(beta) = beta {
+        request = request.header("anthropic-beta", beta);
+    }
+    let frames = usage_frames(request.body(reqwest::blocking::Body::sized(body, len)));
+    let (_, usage) = frames.first()?;
+    Some(usage["speed"].as_str().unwrap_or_default().to_string())
 }
 
 #[test]
