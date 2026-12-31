@@ -98,7 +98,8 @@ messages is named from its newest eight *and* the name it already has.
 
 The answer is `{"title": "…"}`, its form read leniently (`parse_title`): a
 code fence, a preamble or a printed thought before the object is skipped, and
-a line break written raw inside the title is a space. Its content is not: a
+a line break written raw inside the title is a space, and a double quote left
+bare inside it is a part of it. Its content is not: a
 reply with no such object is no title, even a bare line that looks like one,
 since a refusal is just as short — *I cannot help with that.* must never
 become the conversation's name. The title is then cleaned to one line —

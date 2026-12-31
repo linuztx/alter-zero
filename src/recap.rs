@@ -2109,6 +2109,20 @@ mod tests {
     }
 
     #[test]
+    fn a_recap_that_quotes_code_is_read() {
+        // Half the recaps of a turn that wrote a "Hello, world!" came like
+        // this, and `/recap` failed on every one.
+        let reply = r#"Here it is: {"summary": "…", "next_action": null}
+            {"summary": "I wrote hello.py, which defines greet(name="world") and printed "Hello, world!", and it ran. The README is left.", "next_action": "Say "go on"."}"#;
+        let recap = parse_recap(reply).expect("a recap");
+        assert_eq!(
+            recap.summary,
+            r#"I wrote hello.py, which defines greet(name="world") and printed "Hello, world!", and it ran. The README is left."#
+        );
+        assert_eq!(recap.next_action.as_deref(), Some(r#"Say "go on"."#));
+    }
+
+    #[test]
     fn the_prompt_shows_the_form_that_is_read_and_leaves_it_empty() {
         // Small models take an example for the answer. One about somebody's
         // sign-in put its next step under recaps of a search box and a test.

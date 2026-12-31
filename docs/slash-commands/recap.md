@@ -338,6 +338,11 @@ content:
 - an object inside that one is a part of it, and no answer of its own;
 - a line break or a tab written raw inside a text is a space. It makes the
   object no JSON, and small models write them all the same;
+- a double quote left bare inside a text belongs to it. It makes the object no
+  JSON either, and half the recaps of a turn that wrote `greet(name="world")`
+  had one, whatever the prompt said against it. Such a quote ends a text only
+  before what may follow one in an object, so a text that lists `"a", "b"`
+  still can't be read (`thread_title::json_objects`);
 - a next action that is no text, or that only spells out there is none
   (`"null"`, `"None."`, `"N/A"`), is none;
 - a label of the model's own before either text, `Recap:` or `Next step:`, is

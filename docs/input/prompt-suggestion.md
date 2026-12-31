@@ -135,8 +135,8 @@ One tools-free `[system, user]` request, streamed and drained silently
 ## Reading the answer
 
 `{"suggestion": "…"}`, or `null` for none. The last such object in the reply
-counts, past a code fence, a preamble or a thought
-(`prompt_suggestion::parse_suggestion`), as one plain line with no control or
+counts, past a code fence, a preamble or a thought and with any quote left bare
+inside it (`prompt_suggestion::parse_suggestion`), as one plain line with no control or
 bidi characters, out of the quotes, backticks or bold marks some models put
 around the whole of it, as a title is (`thread_title::peel`). A reply without one
 is no suggestion, however much it looks like one: a refusal is as short, and must
