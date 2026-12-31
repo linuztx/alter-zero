@@ -186,7 +186,8 @@ them beside the level (`ReasoningSupport::persistent_instructions`), and
 `persistent::note` gives them as far as they hold here:
 
 - **Two paragraphs are left out**: the one on codex's *Up Next* line, set with a
-  tool nothing here offers, and the one on its deadline.
+  tool nothing here offers, and the one on its deadline, a date or one that
+  renews itself.
 - **So is the whole time budget.** It repeats the instructions' own "ask
   yourself what you would do next", asks for 24 hours to be used fully whatever
   the task, and gives a deadline that renews itself before it arrives.
@@ -197,7 +198,11 @@ them beside the level (`ReasoningSupport::persistent_instructions`), and
   beside the next tool call.
 
 `prompts/persistent.md`, this app's own text, stands in where the record gives
-none, an empty or an endless one (over 32 KiB), or can't be read.
+none, an empty or an endless one (over 32 KiB), or can't be read. It does too
+where the record's text works through codex's own tools. Five models that do not
+list the mode yet have one that has every answer sent with
+`functions.send_user_message_async` and every wait spent in `clock.sleep`, and
+the paragraphs that say so can't be left out without the point of them.
 
 **No file keeps them.** They run to five kilobytes, `config.json` has an entry
 per directory and every conversation a `model` record, and a copy goes stale.

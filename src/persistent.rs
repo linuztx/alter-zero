@@ -19,8 +19,18 @@ const INSTRUCTIONS_MAX_BYTES: usize = 32 * 1024;
 
 /// What a record's text names that only codex has, so that the paragraph about
 /// it is left out: its Up Next line, set with a tool nothing here offers, and
-/// its deadline, which renews itself every twelve hours and so never arrives.
-const ONLY_IN_CODEX: [&str; 2] = ["`update_up_next`", "system-provided deadline"];
+/// its deadline, which either renews itself every twelve hours and so never
+/// arrives, or is a day a year ahead.
+const ONLY_IN_CODEX: [&str; 3] = [
+    "`update_up_next`",
+    "system-provided deadline",
+    "task deadline is",
+];
+
+/// How a record's text names codex's own tools. A paragraph that uses one only
+/// [`WHEN_AVAILABLE`] holds here as well.
+const CODEX_TOOLS: [&str; 2] = ["`functions.", "`clock."];
+const WHEN_AVAILABLE: &str = "when available";
 
 /// What takes them back: said rather than left out, since the conversation
 /// still carries them.
@@ -29,7 +39,8 @@ const TAKEN_BACK: &str = "Persistent mode is off for this conversation and its i
      `sleep` tool is gone.";
 
 /// The model's own instructions for the mode, from the text of its `record`,
-/// as far as they hold in this app.
+/// as far as they hold in this app. `None` for a text that works through
+/// codex's tools: how it waits and what it says meanwhile is what the mode is.
 fn own_instructions(record: &str) -> Option<String> {
     if record.len() > INSTRUCTIONS_MAX_BYTES {
         return None;
@@ -41,6 +52,13 @@ fn own_instructions(record: &str) -> Option<String> {
         .map(str::trim_end)
         .filter(holds)
         .collect();
+    let needs_codex = |paragraph: &&str| {
+        CODEX_TOOLS.iter().any(|tool| paragraph.contains(tool))
+            && !paragraph.contains(WHEN_AVAILABLE)
+    };
+    if kept.iter().any(needs_codex) {
+        return None;
+    }
     let text = kept.join("\n\n");
     (!text.is_empty()).then_some(text)
 }
@@ -124,6 +142,30 @@ mod tests {
         let text = note(true, Some(RECORD));
         for codex in ["update_up_next", "Up Next", "deadline"] {
             assert!(!text.contains(codex), "{codex:?} is still in {text}");
+        }
+    }
+
+    #[test]
+    fn a_date_the_work_is_due_by_is_left_out_as_well() {
+        // The shape of it in the records of the models that have no word of
+        // the mode among their levels yet: a day a year ahead.
+        let dated = format!("{RECORD}\n\nThe task deadline is 2027-12-31 23:59:59 UTC.");
+        assert_eq!(note(true, Some(&dated)), note(true, Some(RECORD)));
+    }
+
+    #[test]
+    fn a_text_that_works_through_codexs_tools_leaves_the_apps_own() {
+        // Those same records: what is said while work remains goes through a
+        // tool no model is offered here, and the wait has another name. Taking
+        // those paragraphs out would take the point with them.
+        let ours = note(true, None);
+        for counts_on in [
+            "Because a `final` answer ends the turn, use `functions.send_user_message_async` \
+             to deliver answers while useful work remains.",
+            "You can use `clock.sleep` to wait for external events and conditions to change.",
+        ] {
+            let record = format!("## Overview\n\nYou are now in persistent mode.\n\n{counts_on}");
+            assert_eq!(note(true, Some(&record)), ours, "{counts_on:?}");
         }
     }
 
