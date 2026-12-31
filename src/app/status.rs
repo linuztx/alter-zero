@@ -211,10 +211,36 @@ pub struct ThinkingState {
     pub support: ReasoningSupport,
     /// The currently selected mode (defaults to medium where offered).
     pub mode: ThinkingMode,
+    /// The level the next conversation starts at, and the one `config.json`
+    /// keeps: `mode`, but for a ChatGPT model's `ultra`, which is its
+    /// conversation's own (`docs/llm/ultra.md`).
+    pub lasting: ThinkingMode,
     /// Whether **persistent mode** is on, in the level's place on the wire
     /// (`docs/llm/persistent-mode.md`). `mode` stays the level it was, which
     /// is what turning it off goes back to.
     pub persistent: bool,
+}
+
+impl ThinkingState {
+    /// What the next request asks for: the level, or for a ChatGPT model's
+    /// `ultra` the one its record names ([`ReasoningSupport::requested`]).
+    #[must_use]
+    pub fn requested(&self) -> ThinkingMode {
+        self.support.requested(self.mode)
+    }
+
+    /// Leave what was the conversation's own, as another one takes its place:
+    /// persistent mode, and a ChatGPT model's `ultra` for the level under it.
+    pub(super) fn start_over(&mut self) {
+        self.mode = self.lasting;
+        self.persistent = false;
+    }
+
+    /// Take up `mode`, a level the user chose or a conversation came back at.
+    pub(super) fn choose(&mut self, mode: ThinkingMode) {
+        self.lasting = self.support.lasting(mode, Some(self.lasting));
+        self.mode = mode;
+    }
 }
 
 impl App {

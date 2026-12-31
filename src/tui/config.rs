@@ -962,10 +962,10 @@ pub(crate) fn save_capabilities(path: Option<&Path>, project: &str, selection: &
 /// said so (so startup doesn't re-probe it). Use only when the support is
 /// known; an unknown (probe pending/failed) should persist `None` instead.
 pub(crate) fn thinking_settings_of(
-    thinking: Option<&(ReasoningSupport, ThinkingMode)>,
+    thinking: Option<(&ReasoningSupport, ThinkingMode)>,
 ) -> ThinkingSettings {
     match thinking {
-        Some((support, mode)) => ThinkingSettings::from_state(support, *mode),
+        Some((support, mode)) => ThinkingSettings::from_state(support, mode),
         None => ThinkingSettings::unsupported(),
     }
 }

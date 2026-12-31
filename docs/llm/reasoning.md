@@ -89,19 +89,21 @@ for the `/effort` page and the confirmation toast; every other provider's
 record describes nothing, and a built-in line stands in (`docs/slash-commands/effort.md`
 *What the providers say about a level*).
 
-A ChatGPT record's levels can also name `persistent`, which is not a level but
-a mode the model works in for hours. It is kept beside the ladder
-(`ReasoningSupport::can_persist`), never on it, so Ctrl+T does not walk into
-it; `/persistent` switches it, and choosing a level leaves it
-(`docs/llm/persistent-mode.md`).
+Two of the levels a ChatGPT record can list are ways of working rather than
+depths. `persistent` keeps the model on a task for hours. It is kept beside the
+ladder (`ReasoningSupport::can_persist`), never on it, so Ctrl+T does not walk
+into it; `/persistent` switches it, and choosing a level leaves it
+(`docs/llm/persistent-mode.md`). `ultra` has the model hand work to subagents
+unasked. It stays on the ladder for `/effort` to choose, Ctrl+T passes it by, and
+it lasts as long as its conversation (`docs/llm/ultra.md`).
 
 ## The mode, the cycle, and the wire
 
 [`llm::reasoning::ThinkingMode`] is `Off`, `On`, or `Effort(level)` with the
 canonical ladder `minimal → low → medium → high → xhigh → max → ultra`
 (`ReasoningEffort`; `ultra` is named only by the ChatGPT backend's newest
-models — `docs/providers/chatgpt.md`, whose API is sent `max` for it — and, like
-every rung, is offered only where a model's own record listed it).
+models, whose request asks for another level in its place — `docs/llm/ultra.md`
+— and, like every rung, is offered only where a model's own record listed it).
 `ReasoningSupport::modes()` builds the cycle — `Off`
 (when disableable) then the model's efforts, or `[Off, On]` for an
 effort-less reasoner — and `next_mode` steps it, wrapping; a stale persisted
@@ -156,7 +158,8 @@ inert; the `/resume` picker keeps its own Tab/BackTab toolbar binding. The
 `?` shortcuts band lists `ctrl+t to cycle thinking` (`docs/input/shortcuts.md`).
 
 The pure `App::cycle_thinking` advances `App::thinking`
-(`ThinkingState { support, mode }`) and returns `Action::SetThinking(mode)`;
+(`ThinkingState`: the support and the mode, among others) and returns
+`Action::SetThinking(mode)`;
 the loop rebuilds the backend with the mode in its `ModelConfig`, persists,
 and presents the `Thinking: {mode}` toast (presented by the loop so the
 boundary's expiry timer arms — `docs/screen/toast.md`). Where the model's record
@@ -200,7 +203,8 @@ so a mode confirmed there goes through the same arm.
   session knew of it standing (`llm::reasoning::after_probe`,
   `docs/slash-commands/effort.md` *An older file learns them once*). A ChatGPT
   selection saved before persistent mode is owed it too, to learn whether its
-  model has the mode, and so is a `/model` pick from a list kept before it.
+  model has the mode and what it asks for at `ultra`, and so is a `/model` pick
+  from a list kept before them (`ReasoningSupport::owes_codex_modes`).
 - **Persistent mode going on** — what the model is told in it is in the record
   and in no file, so `/persistent`, or resuming a conversation in the mode, asks
   for it on the same probe unless this session has read it
@@ -210,8 +214,10 @@ so a mode confirmed there goes through the same arm.
   brings is dropped, and does not end the wait for the probe the new model may
   have out (`ModelSession::settle_probe`).
 
-`/clear` never touches the level (the model didn't change), and a resume brings
-back what its conversation was left on (`docs/sessions/session-model.md`). A
+`/clear` never touches the level (the model didn't change), unless it is a
+ChatGPT model's `ultra`, which goes with its conversation (`docs/llm/ultra.md`).
+A resume brings back what its conversation was left on
+(`docs/sessions/session-model.md`). A
 switch to a non-reasoning model clears the state (`App::set_thinking(None)`),
 which blanks the footer mode.
 

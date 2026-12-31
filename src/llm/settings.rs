@@ -156,6 +156,29 @@ impl ModelSelection {
         self
     }
 
+    /// The same selection at another of the model's thinking levels.
+    #[must_use]
+    pub fn with_level(mut self, mode: ThinkingMode) -> Self {
+        if let Some(thinking) = &mut self.thinking
+            && thinking.supported != Some(false)
+        {
+            thinking.mode = Some(mode.label().to_string());
+        }
+        self
+    }
+
+    /// The selection as what a new session starts on, where it names a ChatGPT
+    /// model: `ultra` is a conversation's own there (`docs/llm/ultra.md`), and
+    /// a build from before that kept it like any level.
+    #[must_use]
+    pub fn without_ultra(mut self) -> Self {
+        if let Some(thinking) = &mut self.thinking {
+            let ultra = ReasoningEffort::Ultra.as_str();
+            thinking.mode = thinking.mode.take().filter(|mode| mode != ultra);
+        }
+        self
+    }
+
     /// The same selection with the model's image-input support attached.
     #[must_use]
     pub fn with_vision(mut self, vision: Option<bool>) -> Self {
@@ -231,6 +254,10 @@ pub struct ThinkingSettings {
     /// is *on* is [`ModelSelection::persistent_mode`]'s.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub can_persist: Option<bool>,
+    /// The level a request asks for at `ultra`
+    /// ([`ReasoningSupport::ultra_effort`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ultra_effort: Option<String>,
 }
 
 impl ThinkingSettings {
@@ -257,6 +284,7 @@ impl ThinkingSettings {
                     .collect()
             }),
             can_persist: support.can_persist,
+            ultra_effort: support.ultra_effort.map(|e| e.as_str().to_string()),
         }
     }
 
@@ -304,6 +332,10 @@ impl ThinkingSettings {
             }),
             can_persist: self.can_persist,
             persistent_instructions: None,
+            ultra_effort: self
+                .ultra_effort
+                .as_deref()
+                .and_then(ReasoningEffort::parse),
         };
         let mode = self
             .mode
@@ -623,6 +655,7 @@ mod tests {
             descriptions: None,
             can_persist: None,
             persistent_instructions: None,
+            ultra_effort: None,
         }
     }
 
@@ -679,6 +712,7 @@ mod tests {
             descriptions: None,
             can_persist: None,
             persistent_instructions: None,
+            ultra_effort: None,
         };
         let blob = ThinkingSettings::from_state(&support, ThinkingMode::On);
         let (restored, mode) = blob.to_state();
@@ -763,6 +797,70 @@ mod tests {
             assert_eq!(json.get("can_persist").is_some(), can_persist.is_some());
             assert_eq!(blob.to_state(), (support, high));
         }
+    }
+
+    #[test]
+    fn the_level_ultra_is_asked_for_at_survives_the_file() {
+        // A conversation resumed at `ultra` runs at it from its first request,
+        // before any listing has been read (docs/llm/ultra.md).
+        let ultra = ThinkingMode::Effort(ReasoningEffort::Ultra);
+        let support = ReasoningSupport {
+            efforts: vec![ReasoningEffort::XHigh, ReasoningEffort::Ultra],
+            ultra_effort: Some(ReasoningEffort::XHigh),
+            ..trio_support()
+        };
+        let blob = ThinkingSettings::from_state(&support, ultra);
+        let text = serde_json::to_string(&blob).unwrap();
+        assert!(text.contains(r#""ultra_effort":"xhigh""#), "{text}");
+        let read: ThinkingSettings = serde_json::from_str(&text).unwrap();
+        assert_eq!(read.to_state(), (support, ultra));
+        let blob = ThinkingSettings::from_state(&trio_support(), ThinkingMode::On);
+        let text = serde_json::to_string(&blob).unwrap();
+        assert!(!text.contains("ultra_effort"), "left out: {text}");
+    }
+
+    #[test]
+    fn a_default_saved_at_ultra_reads_as_the_models_own() {
+        // By a build that kept the level like any other, from a time when it
+        // failed every request: no new session is put to delegating by it.
+        let ultra = ThinkingMode::Effort(ReasoningEffort::Ultra);
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        let support = ReasoningSupport {
+            efforts: vec![
+                ReasoningEffort::Medium,
+                ReasoningEffort::High,
+                ReasoningEffort::Ultra,
+            ],
+            ..trio_support()
+        };
+        let starts = |mode| {
+            let saved = ModelSelection::new("chatgpt_codex", "m")
+                .with_thinking(Some(ThinkingSettings::from_state(&support, mode)));
+            saved.without_ultra().thinking.unwrap().to_state().1
+        };
+        assert_eq!(starts(ultra), support.default_mode());
+        assert_eq!(starts(high), high);
+        let unknown = ModelSelection::new("chatgpt_codex", "m");
+        assert_eq!(unknown.clone().without_ultra(), unknown);
+    }
+
+    #[test]
+    fn a_selection_moves_to_another_level_and_nothing_else_of_it_does() {
+        // What a conversation's record keeps and what `config.json` does can
+        // differ in the level alone (docs/llm/ultra.md).
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        let blob = |mode| Some(ThinkingSettings::from_state(&trio_support(), mode));
+        let at = |mode| {
+            ModelSelection::new("p", "m")
+                .with_context(Some(9))
+                .with_thinking(blob(mode))
+        };
+        assert_eq!(at(ThinkingMode::Off).with_level(high), at(high));
+        // Nothing to move where nothing is known, or there is no thinking.
+        let unknown = ModelSelection::new("p", "m");
+        assert_eq!(unknown.clone().with_level(high), unknown);
+        let none = unknown.with_thinking(Some(ThinkingSettings::unsupported()));
+        assert_eq!(none.clone().with_level(high), none);
     }
 
     #[test]

@@ -485,7 +485,8 @@ existing could express them:
   goal change note uses the display label `Goal instructions` so it stays
   distinct from the edit confirmation (`docs/slash-commands/goal.md`), and
   persistent mode's read `Persistent mode on` and `Persistent mode off`
-  (`docs/llm/persistent-mode.md`). The text is replayed **verbatim**
+  (`docs/llm/persistent-mode.md`), a ChatGPT model's `ultra` having the like
+  (`docs/llm/ultra.md`). The text is replayed **verbatim**
   by `context_messages` as the user-role message the model actually read,
   and round-tripped through the rollout so a `/resume` keeps it. Context
   wire text uses Claude Code's exact shape — the

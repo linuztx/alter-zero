@@ -56,6 +56,7 @@ mod mascot;
 mod mascot_motion;
 mod mcp_menu;
 mod mcp_prompts;
+mod mode_notes;
 mod model_picker;
 mod open_elsewhere;
 mod permission;
@@ -1359,13 +1360,26 @@ impl App {
     /// a mode, not a position (`docs/slash-commands/effort.md`). See `docs/llm/reasoning.md`.
     pub fn set_thinking(&mut self, thinking: Option<(ReasoningSupport, ThinkingMode)>) {
         let persistent = stays_persistent(self.is_persistent(), thinking.as_ref());
+        let before = self.thinking.as_ref().map(|state| state.lasting);
         self.thinking = thinking.map(|(support, mode)| ThinkingState {
+            lasting: support.lasting(mode, before),
             support,
             mode,
             persistent,
         });
         if self.thinking.is_none() {
             self.effort_picker = None;
+        }
+    }
+
+    /// Put the level where the boundary restored it: a conversation taken up
+    /// again on the model the session already runs. A level the model does not
+    /// have changes nothing.
+    pub fn set_level(&mut self, mode: ThinkingMode) {
+        if let Some(state) = self.thinking.as_mut()
+            && state.support.modes().contains(&mode)
+        {
+            state.choose(mode);
         }
     }
 
@@ -1388,10 +1402,10 @@ impl App {
             // the mode for it changes nothing else.
             Some(state) if state.persistent => {
                 state.persistent = false;
-                Action::SetPersistent(false)
+                Action::SetPersistent
             }
             Some(state) => {
-                state.mode = state.support.next_mode(state.mode);
+                state.choose(state.support.next_mode(state.mode));
                 Action::SetThinking(state.mode)
             }
             None => Action::Toast(self.no_thinking_notice()),
@@ -1630,9 +1644,12 @@ impl App {
     fn clear_conversation(&mut self) {
         self.goals = goal::GoalState::default();
         self.goal_page = None;
-        // Persistent mode was the conversation's own; the boundary's `Clear`
-        // arm rebinds the backend to match (docs/llm/persistent-mode.md).
-        self.set_persistent(false);
+        // Persistent mode was the conversation's own, and so was a ChatGPT
+        // model's `ultra`; the boundary's `Clear` arm rebinds the backend to
+        // match (docs/llm/persistent-mode.md, docs/llm/ultra.md).
+        if let Some(state) = self.thinking.as_mut() {
+            state.start_over();
+        }
         self.history.clear();
         self.history_generation += 1;
         self.history_epoch += 1;

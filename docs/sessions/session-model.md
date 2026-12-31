@@ -45,6 +45,11 @@ conversation is in persistent mode (`docs/llm/persistent-mode.md`). The mode
 belongs to the conversation, so `config.json` is always written without it and a
 resume, a `--continue` or a `/fork` comes back in it.
 
+The level can differ between the two files as well. A ChatGPT model's `ultra` is
+the conversation's own too, so the record says `"mode":"ultra"` where the
+directory's entry has the level under it, which is what a new session starts on
+(`docs/llm/ultra.md`).
+
 It is **append-only, and the newest wins** (`session::parse_model` — the
 `parse_checkpoints` sidecar's twin, invisible to `parse_session`, so the
 loaded transcript is byte-identical with or without it). A line is written:
@@ -58,8 +63,8 @@ loaded transcript is byte-identical with or without it). A line is written:
   startup capability probe's answer — the same writers `config.json` has, so
   the facts are as fresh as the directory entry's would be;
 - with the first item of the fresh file `/clear` starts: the new
-  conversation runs on the same session's model, though not in persistent mode,
-  which the one before it keeps.
+  conversation runs on the same session's model, though not in persistent mode
+  or at `ultra`, which the one before it keeps.
 
 The offline demo has no selection, so it never writes a line. A `/logout`
 that leaves the session on it (`docs/providers/logout.md`) still tells the
@@ -93,7 +98,9 @@ A record naming exactly what the session already runs — the common
 `--continue` in a directory whose entry the conversation ran on — restores
 nothing: no rebuild, and no second probe for facts a queued one will learn.
 The whole selection is compared, not the pair, so a record carrying another
-Ctrl+T mode still restores. Three cases stop it:
+Ctrl+T mode still restores. The one thing left to put back is a level of the
+conversation's own, which the one before it took along as it went
+(`App::set_level`). Three cases stop a restore:
 
 - **An environment pin.** `ALTER_ZERO_MODEL` pins the model for the run
   whatever the record says, and `ALTER_ZERO_PROVIDER` pins the provider — a
@@ -119,7 +126,7 @@ Ctrl+T mode still restores. Three cases stop it:
 | what a **new** session starts on | the directory's entry | the directory's entry — unchanged |
 | what a **resumed** session runs on | the directory's entry | **the rollout's newest `model` record** |
 | a `/model` pick | the directory's entry *and* the last selection | the same — **and** the session's record |
-| Ctrl+T / the probe | the directory's entry, when it names this same model | the same — **and** the session's record, always |
+| Ctrl+T / `/effort` / the probe | the directory's entry, when it names this same model | the same — **and** the session's record, always |
 | a resume | — | writes nothing |
 
 The one asymmetry worth stating: a `/model` pick made in a *resumed*

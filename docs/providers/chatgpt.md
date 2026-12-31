@@ -548,6 +548,7 @@ already share, so no other provider's list is touched:
 | context | `context_window` × `effective_context_window_percent` (the field is absent live, so the 95% default is what applies) | the footer gauge, auto-compact |
 | vision | `input_modalities` contains `image` | `docs/tools/tools.md`'s image degradation |
 | reasoning | `supported_reasoning_levels` (`[{effort, description}]`) + `default_reasoning_level` | the Ctrl+T cycle and the `/effort` slider, which shows each level's `description` and starts a fresh pick at the default (`docs/slash-commands/effort.md`) |
+| `ultra` | that level among them, and `multi_agent_reasoning_effort` | what a request asks for in its place, beside the instruction to hand work to subagents (`docs/llm/ultra.md`) |
 | speed tiers | `service_tiers` (`[{id, name, description}]`, the `priority` one being codex's fast mode) | a command per tier — `/fast`, `/ultrafast` (`docs/llm/fast-mode.md`) |
 | persistent mode | a `persistent` entry in `supported_reasoning_levels`, and `model_messages.persistent_instructions` | `/persistent`, and never a rung of the cycle or the slider, and what the model is told in it (`docs/llm/persistent-mode.md`) |
 
@@ -567,13 +568,8 @@ It is also the one listing that says what a level is **for**: each entry's
 and repeated by the toast that confirms a level (`docs/slash-commands/effort.md`).
 
 **`ultra` is the one rung the API refuses**, with a 400 that names `none` to
-`max` as what it takes. The request asks for `max` in its place
-(`responses::accepted`), which all seven models that listed `ultra` on
-2026-12-31 list as well. Codex resolves the level too: to the record's
-`multi_agent_reasoning_effort`, `xhigh` on six of the seven, or else to `max`,
-beside an instruction to hand work to subagents unasked. This app adds no such
-instruction, so the depth is all the level gives here, and `xhigh` would make it
-less than the rung below it.
+`max` as what it takes. It is an instruction to hand work to subagents, beside
+a request that asks for another level (`docs/llm/ultra.md`).
 
 A record marked `visibility: "none"` is withheld; `"hide"` only means "not a
 headline model" and stays selectable.
@@ -644,6 +640,7 @@ Codex's own read, with the same minted bearer and account header
 | `src/llm/responses.rs` | the Responses wire format, both directions (pure) |
 | `src/llm/service_tier.rs` | the speed tiers a record lists, each tier's command name, and the toggle its command runs (pure) — `docs/llm/fast-mode.md` |
 | `src/app/persistent.rs`, `src/persistent.rs`, `src/llm/sleep.rs` | persistent mode: its command, what the model is told, and the tool it waits with — `docs/llm/persistent-mode.md` |
+| `src/ultra.rs`, `src/mode_notes.rs`, `src/app/mode_notes.rs` | what the model is told at `ultra`, and when a conversation hears of either mode — `docs/llm/ultra.md` |
 | `src/llm/openai.rs` | `request_url`/`request_payload` (the wire branch), `drain_responses`, `pump_lines` |
 | `src/llm/models.rs` | the `{"models": …}` envelope and the three record sniffs |
 | `src/app/login.rs` | `SigninKind` and its method rows, `SubscriptionChoice::kinds`, the `KeyStep::SigninMethod` choice and its keys, `DeviceLogin::copy_target` |

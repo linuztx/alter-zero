@@ -8,6 +8,7 @@
 //! (`docs/llm/reasoning.md`, `docs/slash-commands/effort.md`). Pure and unit-tested; no HTTP
 //! here.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -160,6 +161,15 @@ impl ThinkingMode {
     }
 }
 
+/// What a ChatGPT model's `ultra` is for, where its record doesn't say. The
+/// level's own line would call it deeper than `max`, and there it isn't
+/// ([`ReasoningSupport::delegates`]).
+const ULTRA_DESCRIPTION: &str = "Hands work to subagents by itself, for big jobs that divide";
+
+/// And what that costs, in codex's words: many agents spend a plan faster than
+/// one does at any depth.
+const ULTRA_COST: &str = "highest usage";
+
 /// The entry a ChatGPT record's levels carry for a model that has persistent
 /// mode ([`ReasoningSupport::can_persist`], `docs/llm/persistent-mode.md`).
 pub(crate) const PERSISTENT_LEVEL: &str = "persistent";
@@ -305,9 +315,46 @@ pub struct ReasoningSupport {
     /// the model is told is never an old copy
     /// (`docs/llm/persistent-mode.md` *What the model is told*).
     pub persistent_instructions: Option<Arc<str>>,
+    /// The level a request asks for where **`ultra`** is chosen, on a ChatGPT
+    /// model that lists it (`docs/llm/ultra.md`): there it is a way of working
+    /// rather than a depth. `None` for every other provider's record, whose
+    /// `ultra` is a level like the rest, and in a file from before this was
+    /// read.
+    pub ultra_effort: Option<ReasoningEffort>,
 }
 
 impl ReasoningSupport {
+    /// Whether `mode` is a ChatGPT model's `ultra`: the model is told to hand
+    /// work to subagents unasked, and the level is its conversation's own.
+    #[must_use]
+    pub fn delegates(&self, mode: ThinkingMode) -> bool {
+        self.ultra_effort.is_some() && mode == ThinkingMode::Effort(ReasoningEffort::Ultra)
+    }
+
+    /// What a request asks for where `mode` is chosen: the mode, or for
+    /// [`ultra`](Self::delegates) the level the model's record names.
+    #[must_use]
+    pub fn requested(&self, mode: ThinkingMode) -> ThinkingMode {
+        match self.ultra_effort {
+            Some(effort) if self.delegates(mode) => ThinkingMode::Effort(effort),
+            _ => mode,
+        }
+    }
+
+    /// The level the next conversation starts at after one at `mode`, and the
+    /// one `config.json` keeps: `mode` itself, or where that is its
+    /// conversation's own ([`delegates`](Self::delegates)) the one from
+    /// `before` it, else the default.
+    #[must_use]
+    pub fn lasting(&self, mode: ThinkingMode, before: Option<ThinkingMode>) -> ThinkingMode {
+        if !self.delegates(mode) {
+            return mode;
+        }
+        before
+            .filter(|before| !self.delegates(*before) && self.modes().contains(before))
+            .unwrap_or_else(|| self.default_mode())
+    }
+
     /// Every mode Ctrl+T cycles through, in order: `Off` (when the model
     /// allows disabling) then the effort ladder — or plain `On` when the model
     /// takes no effort parameter.
@@ -337,6 +384,7 @@ impl ReasoningSupport {
     pub fn default_mode(&self) -> ThinkingMode {
         if let Some(default) = self.default_effort
             && self.modes().contains(&default)
+            && !self.delegates(default)
         {
             return default;
         }
@@ -349,13 +397,16 @@ impl ReasoningSupport {
         }
     }
 
-    /// Whether these levels were read before persistent mode was, from a
-    /// listing that can name it (`lists`): what a file or a kept `/model`
-    /// list from then leaves open, to be asked once
-    /// (`docs/llm/persistent-mode.md`).
+    /// Whether these levels were read before codex's two modes were, from the
+    /// listing that names them (`lists`): persistent mode
+    /// (`docs/llm/persistent-mode.md`), and what `ultra` is asked for at
+    /// (`docs/llm/ultra.md`). A file or a kept `/model` list from then leaves
+    /// them open, to be asked once.
     #[must_use]
-    pub const fn owes_persistent(&self, lists: bool) -> bool {
-        lists && self.can_persist.is_none()
+    pub fn owes_codex_modes(&self, lists: bool) -> bool {
+        let ultra_unread =
+            self.ultra_effort.is_none() && self.efforts.contains(&ReasoningEffort::Ultra);
+        lists && (self.can_persist.is_none() || ultra_unread)
     }
 
     /// Whether the model has persistent mode and this session has yet to read
@@ -381,22 +432,30 @@ impl ReasoningSupport {
     /// What `mode` is for, in one line: the provider's own words when its
     /// record gave them ([`descriptions`](Self::descriptions)), else the
     /// built-in line ([`ThinkingMode::description`]). What the `/effort`
-    /// page shows under its slider.
+    /// page shows under its slider. A level that
+    /// [delegates](Self::delegates) says what that costs, where it is chosen.
     #[must_use]
-    pub fn describe(&self, mode: ThinkingMode) -> &str {
-        self.descriptions
-            .as_ref()
-            .and_then(|notes| notes.get(mode))
-            .unwrap_or_else(|| mode.description())
+    pub fn describe(&self, mode: ThinkingMode) -> Cow<'_, str> {
+        let own = self.descriptions.as_ref().and_then(|notes| notes.get(mode));
+        if self.delegates(mode) {
+            return format!("{} · {ULTRA_COST}", own.unwrap_or(ULTRA_DESCRIPTION)).into();
+        }
+        own.unwrap_or_else(|| mode.description()).into()
     }
 
     /// The mode after `current` in the cycle, wrapping at the end. A `current`
     /// the model doesn't offer (a stale persisted value) steps to the default.
+    /// One that [delegates](Self::delegates) is passed by: it spends a plan
+    /// fast, so it is chosen on the `/effort` page and never by one key press
+    /// too many.
     #[must_use]
     pub fn next_mode(&self, current: ThinkingMode) -> ThinkingMode {
         let modes = self.modes();
         match modes.iter().position(|&m| m == current) {
-            Some(i) => modes[(i + 1) % modes.len()],
+            Some(i) => (1..=modes.len())
+                .map(|step| modes[(i + step) % modes.len()])
+                .find(|mode| !self.delegates(*mode))
+                .unwrap_or(current),
             None => self.default_mode(),
         }
     }
@@ -408,20 +467,20 @@ impl ReasoningSupport {
 /// ladder. Nothing known is the probe's oldest reason
 /// (`docs/llm/reasoning.md`); a ladder whose level descriptions were never read
 /// — a file from before they were kept — is another (`docs/slash-commands/effort.md` *An
-/// older file learns them once*), and one saved before persistent mode was
-/// read is the last, where `lists_persistent` says the provider's listing is
-/// one that names it (`docs/llm/persistent-mode.md`). A ladder whose record
-/// was read owes nothing, whatever it said.
+/// older file learns them once*), and one saved before codex's modes were
+/// read is the last, where `lists_codex_modes` says the provider's listing
+/// is the one that names them ([`ReasoningSupport::owes_codex_modes`]). A
+/// ladder whose record was read owes nothing, whatever it said.
 #[must_use]
 pub fn probe_due(
     restored: Option<&Option<(ReasoningSupport, ThinkingMode)>>,
-    lists_persistent: bool,
+    lists_codex_modes: bool,
 ) -> bool {
     match restored {
         None => true,
         Some(None) => false,
         Some(Some((support, _))) => {
-            support.descriptions.is_none() || support.owes_persistent(lists_persistent)
+            support.descriptions.is_none() || support.owes_codex_modes(lists_codex_modes)
         }
     }
 }
@@ -585,6 +644,7 @@ mod tests {
             descriptions: None,
             can_persist: None,
             persistent_instructions: None,
+            ultra_effort: None,
         }
     }
 
@@ -612,6 +672,7 @@ mod tests {
             descriptions: None,
             can_persist: None,
             persistent_instructions: None,
+            ultra_effort: None,
         };
         assert_eq!(
             support.modes(),
@@ -631,6 +692,7 @@ mod tests {
             descriptions: None,
             can_persist: None,
             persistent_instructions: None,
+            ultra_effort: None,
         };
         assert_eq!(support.modes(), vec![ThinkingMode::Off, ThinkingMode::On]);
     }
@@ -673,6 +735,7 @@ mod tests {
             descriptions: None,
             can_persist: None,
             persistent_instructions: None,
+            ultra_effort: None,
         };
         assert_eq!(
             support.default_mode(),
@@ -694,6 +757,7 @@ mod tests {
             descriptions: None,
             can_persist: None,
             persistent_instructions: None,
+            ultra_effort: None,
         };
         // Four levels, middle = index 4/2 = xhigh — never Off, never a panic.
         assert_eq!(
@@ -711,6 +775,7 @@ mod tests {
             descriptions: None,
             can_persist: None,
             persistent_instructions: None,
+            ultra_effort: None,
         };
         assert_eq!(support.default_mode(), ThinkingMode::On);
     }
@@ -726,6 +791,7 @@ mod tests {
             descriptions: None,
             can_persist: None,
             persistent_instructions: None,
+            ultra_effort: None,
         };
         assert_eq!(
             support.default_mode(),
@@ -807,6 +873,7 @@ mod tests {
             descriptions: None,
             can_persist: None,
             persistent_instructions: None,
+            ultra_effort: None,
         };
         let max = ThinkingMode::Effort(ReasoningEffort::Max);
         assert_eq!(support.next_mode(max), max);
@@ -1050,9 +1117,21 @@ mod tests {
             can_persist,
             ..trio()
         };
-        assert!(picked(None).owes_persistent(true));
-        assert!(!picked(None).owes_persistent(false));
-        assert!(!picked(Some(false)).owes_persistent(true));
+        assert!(picked(None).owes_codex_modes(true));
+        assert!(!picked(None).owes_codex_modes(false));
+        assert!(!picked(Some(false)).owes_codex_modes(true));
+    }
+
+    #[test]
+    fn a_ladder_saved_without_what_ultra_is_asked_for_at_owes_a_look_too() {
+        // docs/llm/ultra.md: until then the level is one like the rest.
+        let saved = |ultra_effort| ReasoningSupport {
+            can_persist: Some(false),
+            ..up_to_ultra(ultra_effort)
+        };
+        assert!(saved(None).owes_codex_modes(true));
+        assert!(!saved(None).owes_codex_modes(false), "a gateway's own");
+        assert!(!saved(Some(ReasoningEffort::Max)).owes_codex_modes(true));
     }
 
     #[test]
@@ -1073,6 +1152,86 @@ mod tests {
         assert!(!owes(Some(true), Some("")));
         assert!(!owes(Some(false), None));
         assert!(!owes(None, None));
+    }
+
+    const ULTRA: ThinkingMode = ThinkingMode::Effort(ReasoningEffort::Ultra);
+    const MAX: ThinkingMode = ThinkingMode::Effort(ReasoningEffort::Max);
+    const XHIGH: ThinkingMode = ThinkingMode::Effort(ReasoningEffort::XHigh);
+    const MEDIUM: ThinkingMode = ThinkingMode::Effort(ReasoningEffort::Medium);
+
+    /// A ladder with `ultra` on top, asked for as `ultra_effort` says.
+    fn up_to_ultra(ultra_effort: Option<ReasoningEffort>) -> ReasoningSupport {
+        ReasoningSupport {
+            efforts: vec![
+                ReasoningEffort::Medium,
+                ReasoningEffort::XHigh,
+                ReasoningEffort::Max,
+                ReasoningEffort::Ultra,
+            ],
+            ultra_effort,
+            ..trio()
+        }
+    }
+
+    #[test]
+    fn a_chatgpt_models_ultra_is_asked_for_at_the_level_its_record_names() {
+        // docs/llm/ultra.md: a way of working, not a depth. Where no record
+        // gives it one, `ultra` is a level like any other.
+        let chatgpt = up_to_ultra(Some(ReasoningEffort::XHigh));
+        assert!(chatgpt.delegates(ULTRA));
+        assert_eq!(chatgpt.requested(ULTRA), XHIGH);
+        for other in [ThinkingMode::Off, XHIGH, MAX] {
+            assert!(!chatgpt.delegates(other), "{other:?}");
+            assert_eq!(chatgpt.requested(other), other);
+        }
+        let gateway = up_to_ultra(None);
+        assert!(!gateway.delegates(ULTRA));
+        assert_eq!(gateway.requested(ULTRA), ULTRA);
+    }
+
+    #[test]
+    fn no_new_conversation_starts_at_a_chatgpt_models_ultra() {
+        let chatgpt = up_to_ultra(Some(ReasoningEffort::XHigh));
+        assert_eq!(chatgpt.lasting(XHIGH, Some(MAX)), XHIGH, "any other lasts");
+        assert_eq!(chatgpt.lasting(ULTRA, Some(MAX)), MAX, "the one before it");
+        assert_eq!(chatgpt.lasting(ULTRA, None), MEDIUM, "else the default");
+        let low = ThinkingMode::Effort(ReasoningEffort::Low);
+        assert_eq!(chatgpt.lasting(ULTRA, Some(low)), MEDIUM, "not its level");
+        assert_eq!(chatgpt.lasting(ULTRA, Some(ULTRA)), MEDIUM);
+        assert_eq!(up_to_ultra(None).lasting(ULTRA, Some(MAX)), ULTRA);
+        // Nor where the record itself names it as the default.
+        let named = ReasoningSupport {
+            default_effort: Some(ULTRA),
+            ..chatgpt
+        };
+        assert_eq!(named.default_mode(), MEDIUM);
+    }
+
+    #[test]
+    fn ctrl_t_passes_a_chatgpt_models_ultra_by() {
+        // Many agents spend a plan fast, so it is chosen on the `/effort` page
+        // and never one key press past `max`, codex's rule for its key too.
+        let chatgpt = up_to_ultra(Some(ReasoningEffort::XHigh));
+        assert_eq!(chatgpt.next_mode(MAX), ThinkingMode::Off);
+        assert_eq!(chatgpt.next_mode(ULTRA), ThinkingMode::Off, "and out of it");
+        assert!(chatgpt.modes().contains(&ULTRA), "the page offers it");
+        assert_eq!(up_to_ultra(None).next_mode(MAX), ULTRA);
+    }
+
+    #[test]
+    fn what_a_chatgpt_models_ultra_is_for_names_its_cost() {
+        let line = "Maximum reasoning with automatic task delegation";
+        let mut chatgpt = up_to_ultra(Some(ReasoningEffort::XHigh));
+        assert_eq!(
+            chatgpt.describe(ULTRA),
+            "Hands work to subagents by itself, for big jobs that divide · highest usage",
+            "a record that says nothing of it"
+        );
+        chatgpt.descriptions = Some(LevelDescriptions::new([(ULTRA, line.to_string())]));
+        assert_eq!(chatgpt.describe(ULTRA), format!("{line} · highest usage"));
+        assert_eq!(chatgpt.describe(MAX), MAX.description());
+        chatgpt.ultra_effort = None;
+        assert_eq!(chatgpt.describe(ULTRA), line);
     }
 
     #[test]

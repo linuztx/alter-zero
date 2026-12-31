@@ -399,6 +399,8 @@ struct ReasoningOut<'a> {
     descriptions: Option<BTreeMap<&'static str, &'a str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     can_persist: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ultra_effort: Option<&'static str>,
 }
 
 impl<'a> ReasoningOut<'a> {
@@ -412,6 +414,7 @@ impl<'a> ReasoningOut<'a> {
                 .as_ref()
                 .map(LevelDescriptions::labelled),
             can_persist: support.can_persist,
+            ultra_effort: support.ultra_effort.map(ReasoningEffort::as_str),
         }
     }
 }
@@ -473,6 +476,9 @@ struct ReasoningIn {
     /// (`docs/llm/persistent-mode.md`).
     #[serde(default)]
     can_persist: Option<bool>,
+    /// The same (`docs/llm/ultra.md`).
+    #[serde(default)]
+    ultra_effort: Option<String>,
 }
 
 /// What a ladder that does not say reads as — the thinking blob's default.
@@ -499,6 +505,10 @@ impl ReasoningIn {
             }),
             can_persist: self.can_persist,
             persistent_instructions: None,
+            ultra_effort: self
+                .ultra_effort
+                .as_deref()
+                .and_then(ReasoningEffort::parse),
         }
     }
 }
@@ -537,6 +547,7 @@ mod tests {
                 descriptions: None,
                 can_persist: None,
                 persistent_instructions: None,
+                ultra_effort: None,
             }),
             vision: Some(true),
             context: Some(400_000),
@@ -580,6 +591,7 @@ mod tests {
                     descriptions: None,
                     can_persist: None,
                     persistent_instructions: None,
+                    ultra_effort: None,
                 }),
                 vision: Some(false),
                 ..entry("venice/uncensored", "Venice Uncensored")
@@ -617,6 +629,22 @@ mod tests {
     }
 
     #[test]
+    fn a_row_keeps_the_level_ultra_is_asked_for_at() {
+        let kept = listing(vec![ModelEntry {
+            reasoning: Some(ReasoningSupport {
+                efforts: vec![ReasoningEffort::XHigh, ReasoningEffort::Ultra],
+                can_disable: true,
+                ultra_effort: Some(ReasoningEffort::XHigh),
+                ..ReasoningSupport::default()
+            }),
+            ..entry("gpt-6-astra", "GPT-6 Astra")
+        }]);
+        let text = written(&kept);
+        let read = CachedListing::read_from(text.as_bytes(), "openrouter");
+        assert_eq!(read, Some(kept), "{text}");
+    }
+
+    #[test]
     fn a_row_leaves_out_what_its_model_is_told_in_persistent_mode() {
         // Asked for when the mode goes on, so a list kept for weeks can't
         // hand an old copy to a pick (docs/llm/persistent-mode.md).
@@ -649,6 +677,7 @@ mod tests {
                 descriptions: None,
                 can_persist: None,
                 persistent_instructions: None,
+                ultra_effort: None,
             }),
             ..entry("anthropic/claude-opus-4.8", "Claude Opus 4.8")
         }]);
@@ -674,6 +703,7 @@ mod tests {
                 descriptions,
                 can_persist: None,
                 persistent_instructions: None,
+                ultra_effort: None,
             })
         };
         let described = LevelDescriptions::new([

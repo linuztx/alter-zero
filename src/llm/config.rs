@@ -548,11 +548,12 @@ impl ProvidersFile {
         None
     }
 
-    /// Whether `id`'s model listing is one that can name persistent mode
-    /// (`docs/llm/persistent-mode.md`): the ChatGPT backend's alone, so no
-    /// other provider is ever asked about it.
+    /// Whether `id`'s model listing is the one that names codex's modes,
+    /// persistent mode (`docs/llm/persistent-mode.md`) and what `ultra` is
+    /// asked for at (`docs/llm/ultra.md`): the ChatGPT backend's alone, so no
+    /// other provider is ever asked about them.
     #[must_use]
-    pub fn lists_persistent(&self, id: &str) -> bool {
+    pub fn lists_codex_modes(&self, id: &str) -> bool {
         self.get(id)
             .is_some_and(|provider| provider.auth == AuthScheme::ChatGptCodex)
     }
@@ -1632,17 +1633,17 @@ api_base = "https://cloudcode-pa.googleapis.com"
         let listing: Vec<String> = file
             .ids()
             .into_iter()
-            .filter(|id| file.lists_persistent(id))
+            .filter(|id| file.lists_codex_modes(id))
             .collect();
         assert_eq!(listing, ["chatgpt_codex"]);
-        assert!(!file.lists_persistent("nowhere"));
+        assert!(!file.lists_codex_modes("nowhere"));
         // The sign-in decides, not the name a provider file gives it.
         let own = ProvidersFile::parse(
             "[providers.work]\nname = \"Work\"\nauth = \"chatgpt_codex\"\n\
              kwargs = { api_base = \"https://example.test\" }\n",
         )
         .expect("a provider of the user's own");
-        assert!(own.lists_persistent("work"));
+        assert!(own.lists_codex_modes("work"));
     }
 
     #[test]

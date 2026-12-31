@@ -292,7 +292,7 @@ fn caption_row(stop: &EffortStop, support: &ReasoningSupport, width: u16) -> Lin
         vec![
             Span::styled(title, Style::new().add_modifier(Modifier::BOLD)),
             Span::styled(FOOTER_SEPARATOR, dim),
-            Span::styled(ellipsize(support.describe(stop.mode), room), dim),
+            Span::styled(ellipsize(&support.describe(stop.mode), room), dim),
         ],
         width,
     )
@@ -409,7 +409,7 @@ pub fn effort_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<'static
     let described = |rows: usize| {
         let mut block = vec![caption_line(selected, width)];
         block.extend(description_block(
-            support.describe(selected.mode),
+            &support.describe(selected.mode),
             rows,
             width,
         ));
@@ -425,7 +425,7 @@ pub fn effort_view_lines(app: &App, width: u16, height: u16) -> Vec<Line<'static
         // page holds still as the knob moves.
         let rows = stops
             .iter()
-            .map(|stop| description_rows(support.describe(stop.mode), width))
+            .map(|stop| description_rows(&support.describe(stop.mode), width))
             .max()
             .unwrap_or(1)
             .clamp(1, EFFORT_DESCRIPTION_MAX_ROWS);

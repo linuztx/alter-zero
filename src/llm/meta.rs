@@ -83,6 +83,7 @@ pub(super) fn chat_entry(mut entry: ModelEntry) -> Option<ModelEntry> {
             descriptions: Some(LevelDescriptions::NONE),
             can_persist: None,
             persistent_instructions: None,
+            ultra_effort: None,
         }
     });
     Some(entry)

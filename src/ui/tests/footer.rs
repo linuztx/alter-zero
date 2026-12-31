@@ -759,6 +759,7 @@ fn an_agent_pinned_to_another_model_names_it_in_its_views_footer() {
             descriptions: None,
             can_persist: None,
             persistent_instructions: None,
+            ultra_effort: None,
         },
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));
@@ -1253,6 +1254,7 @@ fn the_model_row_shows_the_thinking_mode_beside_the_model() {
             descriptions: None,
             can_persist: None,
             persistent_instructions: None,
+            ultra_effort: None,
         },
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));
@@ -1302,6 +1304,7 @@ fn the_model_row_names_the_provider_dim_after_the_modes() {
             descriptions: None,
             can_persist: None,
             persistent_instructions: None,
+            ultra_effort: None,
         },
         ThinkingMode::Effort(ReasoningEffort::High),
     )));
@@ -1939,32 +1942,36 @@ fn the_model_row_shows_persistent_mode_in_the_levels_place() {
 }
 
 #[test]
-fn an_agents_view_shows_the_level_it_runs_at_not_the_leads_persistent_mode() {
-    // The mode is the main conversation's alone, so a type that inherits the
-    // session's model runs at the level behind it.
+fn an_agents_view_shows_the_level_it_runs_at_not_the_leads_mode() {
+    // Persistent mode and a ChatGPT model's `ultra` are the main
+    // conversation's alone, so a type that inherits the session's model runs
+    // at the level behind the one, and at what a request asks for at the
+    // other (docs/llm/persistent-mode.md, docs/llm/ultra.md).
     use crate::llm::{ReasoningEffort, ReasoningSupport, ThinkingMode};
-    let mut app = App::new();
-    app.set_session_info("gpt-6.3-astra", "~");
-    app.set_thinking(Some((
-        ReasoningSupport {
-            efforts: vec![ReasoningEffort::Medium],
-            can_persist: Some(true),
-            ..ReasoningSupport::default()
-        },
-        ThinkingMode::Effort(ReasoningEffort::Medium),
-    )));
-    app.set_persistent(true);
-    app.begin_stream();
-    app.start_agent_group(false, &[spec("a1", "Review the diff", false)]);
-    assert_eq!(
-        plain(&footer_model_line(&app, 120)),
-        "  ◆ gpt-6.3-astra persistent"
-    );
-    app.open_agent_view("a1");
-    assert_eq!(
-        plain(&footer_model_line(&app, 120)),
-        "  ◆ gpt-6.3-astra medium"
-    );
+    for (level, persistent, lead, agent) in [
+        (ReasoningEffort::Medium, true, "persistent", "medium"),
+        (ReasoningEffort::Ultra, false, "ultra", "xhigh"),
+        (ReasoningEffort::Medium, false, "medium", "medium"),
+    ] {
+        let mut app = App::new();
+        app.set_session_info("gpt-6.3-astra", "~");
+        app.set_thinking(Some((
+            ReasoningSupport {
+                efforts: vec![ReasoningEffort::Medium, ReasoningEffort::Ultra],
+                can_persist: Some(true),
+                ultra_effort: Some(ReasoningEffort::XHigh),
+                ..ReasoningSupport::default()
+            },
+            ThinkingMode::Effort(level),
+        )));
+        app.set_persistent(persistent);
+        app.begin_stream();
+        app.start_agent_group(false, &[spec("a1", "Review the diff", false)]);
+        let row = |app: &App| plain(&footer_model_line(app, 120));
+        assert_eq!(row(&app), format!("  ◆ gpt-6.3-astra {lead}"));
+        app.open_agent_view("a1");
+        assert_eq!(row(&app), format!("  ◆ gpt-6.3-astra {agent}"));
+    }
 }
 
 #[test]
@@ -1982,6 +1989,7 @@ fn the_model_row_shows_the_speed_tier_beside_the_thinking_mode() {
             descriptions: None,
             can_persist: None,
             persistent_instructions: None,
+            ultra_effort: None,
         },
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));

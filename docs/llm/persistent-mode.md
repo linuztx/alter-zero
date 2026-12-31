@@ -109,16 +109,16 @@ levels are called.
 a ChatGPT selection saved, or a `/model` list kept, before this feature. A
 session on the ChatGPT provider that finds `None` in `config.json`, in a rollout
 or in the row it just picked asks the listing once
-(`ReasoningSupport::owes_persistent`), on the capability probe that
+(`ReasoningSupport::owes_codex_modes`), on the capability probe that
 descriptions, vision and speed tiers already use (`docs/llm/reasoning.md`), and
 saves the answer. A listing without the model answers `false`, so a hidden model
 is not asked about at every launch. No other provider is asked
-(`ProvidersFile::lists_persistent`).
+(`ProvidersFile::lists_codex_modes`).
 
 ### On, off, and what keeps it
 
 `App::toggle_persistent` moves the pure state and hands the loop
-`Action::SetPersistent(on)`. `Session::set_persistent` rebuilds the *next*
+`Action::SetPersistent`. `Session::set_persistent` rebuilds the *next*
 turn's backend, records the choice, asks the listing what the model is told in
 the mode (*What the model is told*), and raises a toast: `Persistent mode: on
 — Keep working on long-running tasks` or `Persistent mode: off`. It works
@@ -138,7 +138,8 @@ The mode belongs to the conversation, as in codex:
   exception for it either.
 - **`/clear` and `/archive` end it.** The conversation they start is a new one,
   as from a new session. The one they put away keeps the mode for its resume.
-  The level, the tier and the model are the session's and stay.
+  The level, the tier and the model are the session's and stay, but for a
+  level that is itself the conversation's (`docs/llm/ultra.md`).
 - **Another conversation** taken up with `/resume` is in the mode only if it was
   left in it. That holds too where it goes on with the session's model, because
   its file names none or the one it names can't be had
@@ -148,8 +149,8 @@ The mode belongs to the conversation, as in codex:
   record go by the same rule (`llm::reasoning::stays_persistent`).
 
 `App::clear_conversation`, which every one of these but the `/model` switch
-passes through, turns it off, and `Session::follow_persistent` rebinds the
-backend to whatever the conversation that took the screen was left in.
+passes through, turns it off, and `Session::follow_modes` rebinds the backend
+to whatever the conversation that took the screen was left in.
 
 ### The wire
 
@@ -214,7 +215,10 @@ the goal's are:
 </alter_zero_internal_context>
 ```
 
-- **When.** `App::sync_persistent_note` runs as a turn opens, before the
+The rules are the notes' own (`src/mode_notes.rs`, `src/app/mode_notes.rs`), and
+`ultra`'s instruction goes by them too (`docs/llm/ultra.md`):
+
+- **When.** `App::sync_mode_notes` runs as a turn opens, before the
   user's message is recorded, and compares the mode with what the
   conversation was last told. On and not told: the instructions. Off and
   still told: a few lines that take them back. A toggle on and off between two
@@ -222,14 +226,14 @@ the goal's are:
   opens on no message (a background notice, a goal's next round), one that
   waited for the listing and one the mode was switched under while it waited to
   start. The note of the last two stands behind their message.
-- **What it was told is derived**, never stored: `persistent::told` reads the
+- **What it was told is derived**, never stored: `mode_notes::told` reads the
   newest of the two notes still in the context, so a rewind or a resume needs
   nothing of its own.
 - **Where.** At the frontier, never in the system prompt or the leading
   reminder, so the cached prefix stays whole (`docs/llm/prompt-caching.md`).
 - **It leaves with its message.** An undone, refused or rewound message takes
   the note that came with it along, ahead of it or behind
-  (`App::withdraw_persistent_note`), and the next turn says it again if it still
+  (`App::withdraw_mode_notes`), and the next turn says it again if it still
   holds.
 - **After a compaction.** The summarizer never reads the notes. A turn that a
   background compaction lands in goes on working by the instructions, so they

@@ -948,14 +948,14 @@ impl App {
         //
         // An MCP prompt's text is part of what was submitted, not output: it
         // goes with the command it was loaded for (docs/extensions/mcp-prompts.md).
-        // So does the note of persistent mode switched while the turn waited
-        // to start (docs/llm/persistent-mode.md).
+        // So does the note of a mode switched while the turn waited to start
+        // (docs/llm/persistent-mode.md).
         let floor = self.undo_floor.min(self.history.len());
         let came_with = self.history[floor..]
             .iter()
             .rev()
             .take_while(|item| {
-                crate::persistent::is_note(item)
+                crate::mode_notes::is_note(item)
                     || matches!(item, HistoryItem::HookNote(note) if note.is_prompt())
             })
             .count();
@@ -1098,11 +1098,9 @@ impl App {
         }
         if !messages.is_empty() {
             self.history_generation += 1;
-            // The note persistent mode put ahead of them goes with them
-            // (docs/llm/persistent-mode.md).
-            if self.history.len() > self.undo_floor {
-                self.withdraw_persistent_note();
-            }
+            // The notes put ahead of them about the modes they were sent in
+            // go with them (docs/llm/persistent-mode.md).
+            self.withdraw_mode_notes(self.undo_floor);
             // What the conversation was named after them goes with them
             // (docs/screen/thread-title.md *When it goes*).
             self.withdraw_thread_title();
@@ -1174,7 +1172,7 @@ impl App {
         after.retain(|item| match item {
             HistoryItem::HookNote(note) => {
                 !(note.is_prompt()
-                    || crate::persistent::is_note(item)
+                    || crate::mode_notes::is_note(item)
                     || goal_submission && note.label == "Goal")
             }
             HistoryItem::Message(m) => !(goal_submission && m.role == Role::Local),

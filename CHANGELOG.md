@@ -23,12 +23,16 @@ release heading when a version is cut.
   now. The mode stays with the conversation you turned it on in, so a new one
   starts without it.
   [Keep it on a long-running task](docs/guides/connecting-models.md#keep-it-on-a-long-running-task)
+- **`ultra`, for big jobs that divide.** The newest ChatGPT models list it above
+  `max`, and choosing it made every message fail with `Invalid value: 'ultra'`.
+  It now does what it does in Codex: the agent hands parts of the job to
+  subagents without being asked. It uses the most of your plan, so you choose it
+  in `/effort`, **Ctrl+T** skips it, and a new conversation goes back to the
+  level you had before.
+  [Set how hard it thinks](docs/guides/connecting-models.md#set-how-hard-it-thinks)
 
 ### Fixed
 
-- **`ultra` thinking works on ChatGPT models.** Choosing it made every message
-  fail with `Invalid value: 'ultra'`. It now asks for the most thinking the
-  API takes.
 - **A resumed conversation keeps its speed.** `/fast` in the middle of a
   conversation wasn't saved with it, so resuming could bring it back at the
   speed it had before.

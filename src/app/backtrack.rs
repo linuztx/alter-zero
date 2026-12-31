@@ -184,7 +184,7 @@ impl App {
             .iter()
             .any(super::goal::is_goal_record);
         self.history.truncate(position);
-        self.withdraw_persistent_note();
+        self.withdraw_mode_notes(0);
         self.history_generation += 1;
         self.history_epoch += 1;
         // A rewind lands between turns, where no group is open — but the

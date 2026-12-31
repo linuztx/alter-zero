@@ -33,6 +33,7 @@ fn ladder(efforts: &[ReasoningEffort], can_disable: bool) -> ReasoningSupport {
         descriptions: Some(LevelDescriptions::NONE),
         can_persist: None,
         persistent_instructions: None,
+        ultra_effort: None,
     }
 }
 

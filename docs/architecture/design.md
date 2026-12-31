@@ -334,6 +334,12 @@ release before replacing the running copy and its short name in place
   a sleep early. The mode belongs to the conversation: a resume comes back in
   it, and a new one starts without it. See `docs/llm/persistent-mode.md`;
   `smoke.sh` Phase 222 drives it against a stub of the account's endpoints.
+- **`ultra` delegates.** The level the newest ChatGPT models list above `max`,
+  chosen on the `/effort` page, has the model hand parts of a job to subagents
+  unasked: a note in the conversation says so, and the request asks for the
+  level the model's record names in its place. It too belongs to the
+  conversation, and a new one starts at the level under it. See
+  `docs/llm/ultra.md`; `smoke.sh` Phase 223.
 - **Slash-command palette (Claude-Code style).** When the input is a **bare
   command token** — `/`, `/cl`, `/clear`, but *not* `ask /clear`, anything past
   a space/newline, or a path such as `/etc/hosts` — a scrollable command

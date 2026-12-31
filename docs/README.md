@@ -43,7 +43,7 @@ use and extending the agent. Every other folder here is design notes.
 | [input/](input/) | The composer and the keys around it: textarea, pastes, history and Ctrl+R, the `@`/`$`/`?` bands, skills run by `/name`, `!` shell mode, the mid-turn queue, Esc and Esc-Esc |
 | [screen/](screen/) | The startup banner and mascot, the status line and spinner, tips, toasts, the thread title, the footer |
 | [slash-commands/](slash-commands/) | Individual commands including `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/recap`, `/usage`, `/effort`, `/secrets`, `/donate`, `/sponsor` and `/discord` |
-| [llm/](llm/) | The model backend: `/model`, the model-list cache, thinking modes, fast mode, persistent mode, prompt caching, the lost-connection wait, replies that answer nothing |
+| [llm/](llm/) | The model backend: `/model`, the model-list cache, thinking modes, fast mode, persistent mode, `ultra`, prompt caching, the lost-connection wait, replies that answer nothing |
 | [providers/](providers/) | Each provider and its sign-in: `/logout`, the `/login` fork and Copilot, ChatGPT, Anthropic, Cline, Antigravity, xAI, Meta, Venice, Ollama, local servers, your own `providers.toml` |
 | [context/](context/) | What the model sees: the derived context and Ctrl+D, compaction, `/context`, `AGENTS.md`, the system prompt's blocks, token estimates |
 | [tools/](tools/) | The agent's tools and their loop: file tools, the bash tools and terminal engine, streaming, groups, background shells, tasks, questions, imagegen, the scratchpad, permissions, tool search |
@@ -103,6 +103,7 @@ For a whole area:
 | `src/cli.rs`, `src/headless.rs` | [cli/](cli/) |
 | `src/secrets.rs`, `src/git_diff.rs`, `src/goal.rs` | [slash-commands/secrets](slash-commands/secrets.md), [slash-commands/diff](slash-commands/diff.md), [slash-commands/goal](slash-commands/goal.md) |
 | `src/persistent.rs`, `src/app/persistent.rs`, `src/llm/sleep.rs` | [llm/persistent-mode](llm/persistent-mode.md) |
+| `src/mode_notes.rs`, `src/app/mode_notes.rs`, `src/ultra.rs` | [llm/persistent-mode](llm/persistent-mode.md), [llm/ultra](llm/ultra.md) |
 | `src/recap.rs`, `src/llm/recap.rs`, `src/app/recap.rs`, `src/ui/recap_cell.rs`, `src/tui/recap.rs`, `src/stream/dummy/recap.rs` | [slash-commands/recap](slash-commands/recap.md) |
 | `src/prompt_suggestion.rs`, `src/llm/prompt_suggestion.rs`, `src/app/prompt_suggestion.rs`, `src/tui/prompt_suggestion.rs`, `src/stream/dummy/suggestion.rs` | [input/prompt-suggestion](input/prompt-suggestion.md) |
 | `src/tips.rs` | [screen/tips](screen/tips.md) |
@@ -351,6 +352,7 @@ message — is the page of that name below.
 | [troubleshooting](guides/troubleshooting.md) | guides |
 | [tty-detach](tools/tty-detach.md) | tools |
 | [tui-design](architecture/tui-design.md) | architecture |
+| [ultra](llm/ultra.md) | llm |
 | [unfinished-replies](llm/unfinished-replies.md) | llm |
 | [update](distribution/update.md) | distribution |
 | [updating](guides/updating.md) | guides |

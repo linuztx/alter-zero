@@ -1,11 +1,9 @@
 //! What a conversation is told about persistent mode: the instructions it
-//! works by while the mode is on, the line that takes them back, and which of
-//! the two it heard last. The switch and the turns that carry them are
-//! `app/persistent.rs`. See `docs/llm/persistent-mode.md` *What the model is
-//! told*.
+//! works by while the mode is on, and the line that takes them back. When
+//! they are said is `app/mode_notes.rs`'s. See `docs/llm/persistent-mode.md`
+//! *What the model is told*.
 
-use crate::app::HistoryItem;
-use crate::context::{internal_context, replayed_items};
+use crate::context::internal_context;
 
 /// What the model works by while the mode is on, where its own record says
 /// nothing: every section of this app's own but the last, [`LIMITS`].
@@ -30,41 +28,6 @@ const TAKEN_BACK: &str = "Persistent mode is off for this conversation and its i
      longer apply. Work as you did before it: do what the user asks, then end your turn. The \
      `sleep` tool is gone.";
 
-/// The heading of the instructions in the Ctrl+O transcript, and what says
-/// which of the two notes an item is.
-pub(crate) const PERSISTENT_ON_LABEL: &str = "Persistent mode on";
-
-/// The heading of the note that takes them back.
-pub(crate) const PERSISTENT_OFF_LABEL: &str = "Persistent mode off";
-
-/// What `item` says of the mode, when it is one of its two notes: that it
-/// went on, or off.
-fn says(item: &HistoryItem) -> Option<bool> {
-    let HistoryItem::HookNote(note) = item else {
-        return None;
-    };
-    match note.label.as_str() {
-        PERSISTENT_ON_LABEL => Some(true),
-        PERSISTENT_OFF_LABEL => Some(false),
-        _ => None,
-    }
-}
-
-/// Whether `item` is one of the mode's two notes.
-pub(crate) fn is_note(item: &HistoryItem) -> bool {
-    says(item).is_some()
-}
-
-/// Whether the conversation as the next request carries it says the mode is
-/// on: the newest note still in it, none being off. One a compaction
-/// summarized is gone — the summarizer never reads them.
-pub(crate) fn told(history: &[HistoryItem]) -> bool {
-    replayed_items(history)
-        .rev()
-        .find_map(says)
-        .unwrap_or(false)
-}
-
 /// The model's own instructions for the mode, from the text of its `record`,
 /// as far as they hold in this app.
 fn own_instructions(record: &str) -> Option<String> {
@@ -82,19 +45,19 @@ fn own_instructions(record: &str) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-/// The label and the text of the note that says the mode went `on`, or off.
-/// `record` is what the model's own record has it told in the mode, once this
-/// session has read that; without it, the app's own instructions do.
-pub(crate) fn note(on: bool, record: Option<&str>) -> (&'static str, String) {
-    let (label, text) = if on {
+/// The note that says the mode is `on`, or off. `record` is what the model's
+/// own record has it told in the mode, once this session has read that;
+/// without it, the app's own instructions do.
+pub(crate) fn note(on: bool, record: Option<&str>) -> String {
+    let text = if on {
         let instructions = record
             .and_then(own_instructions)
             .unwrap_or_else(|| INSTRUCTIONS.trim_end().into());
-        (PERSISTENT_ON_LABEL, format!("{instructions}\n\n{LIMITS}"))
+        format!("{instructions}\n\n{LIMITS}")
     } else {
-        (PERSISTENT_OFF_LABEL, TAKEN_BACK.into())
+        TAKEN_BACK.into()
     };
-    (label, internal_context("persistent_mode", &text))
+    internal_context("persistent_mode", &text)
 }
 
 #[cfg(test)]
@@ -106,7 +69,7 @@ mod tests {
         // The goal's wrapper, naming this source: a user message the user did
         // not write has to say so.
         for on in [true, false] {
-            let (_, text) = note(on, None);
+            let text = note(on, None);
             assert!(
                 text.starts_with("<alter_zero_internal_context source=\"persistent_mode\">\n"),
                 "{text}"
@@ -117,8 +80,7 @@ mod tests {
 
     #[test]
     fn the_instructions_name_the_tool_the_mode_waits_with() {
-        let (label, text) = note(true, None);
-        assert_eq!(label, PERSISTENT_ON_LABEL);
+        let text = note(true, None);
         assert!(text.contains("Persistent mode is on"), "{text}");
         assert!(
             text.contains(&format!("`{}`", crate::llm::sleep::SLEEP_TOOL_NAME)),
@@ -126,8 +88,7 @@ mod tests {
         );
         // Every request of the conversation carries them.
         assert!(crate::tokens::estimate(&text) < 700, "{}", text.len());
-        let (label, text) = note(false, None);
-        assert_eq!(label, PERSISTENT_OFF_LABEL);
+        let text = note(false, None);
         assert!(text.contains("Persistent mode is off"), "{text}");
         assert!(text.contains("no longer apply"), "{text}");
     }
@@ -144,8 +105,7 @@ mod tests {
 
     #[test]
     fn a_models_own_instructions_go_ahead_of_the_apps() {
-        let (label, text) = note(true, Some(RECORD));
-        assert_eq!(label, PERSISTENT_ON_LABEL);
+        let text = note(true, Some(RECORD));
         for said in [
             "## Overview\n\nYou are now in persistent mode.\n\nRespect any time limit",
             "use sleep between checks.\n\n## Communication",
@@ -161,7 +121,7 @@ mod tests {
     fn a_paragraph_about_what_only_codex_has_is_left_out() {
         // Its Up Next line, set with a tool no model is offered here, and its
         // deadline, which nothing here gives and which never arrives anyway.
-        let (_, text) = note(true, Some(RECORD));
+        let text = note(true, Some(RECORD));
         for codex in ["update_up_next", "Up Next", "deadline"] {
             assert!(!text.contains(codex), "{codex:?} is still in {text}");
         }
@@ -170,7 +130,7 @@ mod tests {
     #[test]
     fn a_record_with_nothing_usable_leaves_the_apps_own() {
         let ours = note(true, None);
-        assert!(ours.1.contains(LIMITS), "{}", ours.1);
+        assert!(ours.contains(LIMITS), "{ours}");
         let endless = "Keep at it. ".repeat(INSTRUCTIONS_MAX_BYTES / 12 + 1);
         for nothing in [
             "",

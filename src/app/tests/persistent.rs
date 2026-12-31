@@ -3,7 +3,10 @@
 
 use super::*;
 use crate::context::{context_messages, conversation_messages};
-use crate::persistent::{PERSISTENT_OFF_LABEL, PERSISTENT_ON_LABEL};
+use crate::mode_notes::Mode;
+
+const PERSISTENT_ON_LABEL: &str = Mode::Persistent.label(true);
+const PERSISTENT_OFF_LABEL: &str = Mode::Persistent.label(false);
 
 const MEDIUM: ThinkingMode = ThinkingMode::Effort(ReasoningEffort::Medium);
 const HIGH: ThinkingMode = ThinkingMode::Effort(ReasoningEffort::High);
@@ -51,13 +54,13 @@ fn mode(app: &App) -> Option<ThinkingMode> {
 
 /// One finished exchange, opened as the boundary opens a turn: the note, then
 /// the user's message.
-fn turn(app: &mut App, text: &str) {
-    app.sync_persistent_note();
+pub(super) fn turn(app: &mut App, text: &str) {
+    app.sync_mode_notes();
     exchange(app, text, "done");
 }
 
-/// The labels of the mode's notes in the history, oldest first.
-fn notes(app: &App) -> Vec<&str> {
+/// The labels of the modes' notes in the history, oldest first.
+pub(super) fn notes(app: &App) -> Vec<&str> {
     app.history
         .iter()
         .filter_map(|item| match item {
@@ -139,12 +142,12 @@ fn a_skill_never_takes_the_modes_name() {
 #[test]
 fn slash_persistent_turns_the_mode_on_and_off_again() {
     let mut app = able_app();
-    assert_eq!(run(&mut app), Action::SetPersistent(true));
+    assert_eq!(run(&mut app), Action::SetPersistent);
     assert!(app.is_persistent());
     assert_eq!(mode(&app), Some(MEDIUM), "the level behind it stays");
     assert_eq!(app.input.text(), "", "the command is consumed");
     assert!(app.command_menu.is_none(), "and the palette closed");
-    assert_eq!(run(&mut app), Action::SetPersistent(false));
+    assert_eq!(run(&mut app), Action::SetPersistent);
     assert!(!app.is_persistent());
     assert_eq!(mode(&app), Some(MEDIUM), "which is what it goes back to");
 }
@@ -172,7 +175,7 @@ fn the_toast_says_what_the_mode_is_for_and_when_a_switch_waits() {
     assert_eq!(app.persistent_notice(), "Persistent mode: off");
     // The running turn ends as it would have, so the toast says when.
     app.begin_stream();
-    assert_eq!(run(&mut app), Action::SetPersistent(true));
+    assert_eq!(run(&mut app), Action::SetPersistent);
     assert!(app.turn_active(), "the turn keeps running underneath");
     assert_eq!(
         app.persistent_notice(),
@@ -190,7 +193,7 @@ fn the_toast_says_what_the_mode_is_for_and_when_a_switch_waits() {
 #[test]
 fn ctrl_t_leaves_the_mode_at_the_level_behind_it() {
     let mut app = persistent_app();
-    assert_eq!(app.on_key(ctrl('t')), Action::SetPersistent(false));
+    assert_eq!(app.on_key(ctrl('t')), Action::SetPersistent);
     assert!(!app.is_persistent());
     assert_eq!(mode(&app), Some(MEDIUM));
     // From there it cycles as ever.
@@ -213,7 +216,7 @@ fn a_level_chosen_on_the_effort_page_leaves_the_mode() {
     assert!(app.open_effort_picker());
     assert_eq!(
         app.on_key(key(KeyCode::Enter)),
-        Action::SetPersistent(false),
+        Action::SetPersistent,
         "the one behind the mode: only the mode goes"
     );
     assert!(!app.is_persistent());
@@ -403,7 +406,7 @@ fn an_undone_message_takes_the_note_it_came_with() {
     // Nothing was read, so the conversation is as it was: empty, here, with
     // its banner back and nothing to compact or export.
     let mut app = persistent_app();
-    app.sync_persistent_note();
+    app.sync_mode_notes();
     app.record_user_message("watch the deploy");
     app.begin_stream();
     assert_eq!(app.interrupt_turn(1), Some(InterruptedTurn::Undone));
@@ -423,11 +426,11 @@ fn an_undone_message_takes_a_switch_made_while_its_turn_waited() {
             vec![PERSISTENT_ON_LABEL, PERSISTENT_OFF_LABEL],
         ),
     ] {
-        app.sync_persistent_note();
+        app.sync_mode_notes();
         app.record_user_message("watch the deploy");
         app.begin_stream();
         run(&mut app);
-        app.sync_persistent_note();
+        app.sync_mode_notes();
         assert_eq!(notes(&app), said);
         assert_eq!(app.interrupt_turn(1), Some(InterruptedTurn::Undone));
         assert!(app.history.is_empty(), "{:?}", app.history);
@@ -438,18 +441,18 @@ fn an_undone_message_takes_a_switch_made_while_its_turn_waited() {
 #[test]
 fn a_prompt_a_hook_refused_takes_its_note_too() {
     let mut app = persistent_app();
-    app.sync_persistent_note();
+    app.sync_mode_notes();
     app.record_user_message("watch the deploy");
     app.begin_stream();
     assert!(app.block_prompt("not on a Friday"));
     assert!(notes(&app).is_empty(), "{:?}", app.history);
     // …and the one that said it was switched off while the turn waited.
     let mut app = persistent_app();
-    app.sync_persistent_note();
+    app.sync_mode_notes();
     app.record_user_message("watch the deploy");
     app.begin_stream();
     run(&mut app);
-    app.sync_persistent_note();
+    app.sync_mode_notes();
     assert_eq!(notes(&app), [PERSISTENT_ON_LABEL, PERSISTENT_OFF_LABEL]);
     assert!(app.block_prompt("not on a Friday"));
     assert!(notes(&app).is_empty(), "{:?}", app.history);
@@ -476,7 +479,7 @@ fn a_rewind_takes_the_note_its_message_came_with() {
 // ===== compaction =====
 
 /// Land a background summary of everything said so far.
-fn compact_in_background(app: &mut App) {
+pub(super) fn compact_in_background(app: &mut App) {
     app.begin_background_compaction(1);
     land(app);
 }
@@ -492,7 +495,7 @@ fn instructions_a_background_summary_dropped_are_restated_behind_it() {
     // The turn runs on past the swap, still in the mode, so the note cannot
     // wait for the next one to open.
     let mut app = persistent_app();
-    app.sync_persistent_note();
+    app.sync_mode_notes();
     app.record_user_message("watch the deploy");
     app.begin_stream();
     compact_in_background(&mut app);
@@ -570,7 +573,7 @@ fn a_turn_still_in_the_mode_keeps_its_instructions_past_a_summary() {
     // Turned off while the turn runs: that turn goes on in the mode, and the
     // next one is what takes the instructions back.
     let mut app = persistent_app();
-    app.sync_persistent_note();
+    app.sync_mode_notes();
     app.record_user_message("watch the deploy");
     app.begin_stream();
     run(&mut app);

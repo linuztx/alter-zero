@@ -66,6 +66,7 @@ mod tool_group;
 mod tools;
 mod turn;
 mod types;
+mod ultra;
 mod usage;
 mod views;
 mod worktree;
@@ -352,6 +353,7 @@ pub(super) fn trio_support() -> ReasoningSupport {
         descriptions: None,
         can_persist: None,
         persistent_instructions: None,
+        ultra_effort: None,
     }
 }
 

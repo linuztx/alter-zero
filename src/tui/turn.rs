@@ -39,7 +39,7 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use alter_zero::app::{McpPromptRun, QueuedTurn, Role};
+use alter_zero::app::{McpPromptRun, QueuedTurn, Role, ThinkingState};
 use alter_zero::background::PendingNotice;
 use alter_zero::checkpoint;
 use alter_zero::context;
@@ -246,7 +246,7 @@ impl Session<'_> {
         // the toast and the footer said so. A turn that waits to learn what
         // to say has it said as its request is derived.
         if !self.awaits_instructions() {
-            self.app.sync_persistent_note();
+            self.app.sync_mode_notes();
         }
         for (text, attached) in texts.iter().zip(&mut per_text) {
             let attached = std::mem::take(attached);
@@ -482,9 +482,10 @@ impl Session<'_> {
     /// backend.
     pub(crate) fn start_compact_turn(&mut self) {
         self.let_go_of_compaction();
-        let compact_backend = self
-            .models
-            .compact_backend(self.app.thinking.as_ref().map(|t| t.mode), false);
+        let compact_backend = self.models.compact_backend(
+            self.app.thinking.as_ref().map(ThinkingState::requested),
+            false,
+        );
         self.app.begin_compact(false);
         self.app.count_user_input(context::SUMMARIZATION_PROMPT);
         self.render.reset();
@@ -604,7 +605,7 @@ impl Session<'_> {
         // round) still says what persistent mode is now, and so does one that
         // waited to learn it or the mode was switched under meanwhile
         // (docs/llm/persistent-mode.md).
-        self.app.sync_persistent_note();
+        self.app.sync_mode_notes();
         if !synthetic {
             // A goal set while the turn waited belongs in its request, not
             // the next turn's.

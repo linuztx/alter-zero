@@ -256,7 +256,7 @@ impl Session<'_> {
             } => self.select_model(&provider, &id, reasoning, vision, context, service_tiers),
             Action::SetThinking(mode) => self.set_thinking(mode),
             Action::SetSpeed(tier) => self.set_speed(tier),
-            Action::SetPersistent(on) => self.set_persistent(on),
+            Action::SetPersistent => self.set_persistent(),
             Action::OpenEffortPicker | Action::CloseEffortPicker => {
                 // The pure open or close already happened — the slider's
                 // stops are derived from the thinking state App holds,
@@ -729,10 +729,11 @@ impl Session<'_> {
         // with a pristine snapshot of the current tree so a backtrack in the new
         // session can restore its starting point (docs/sessions/checkpoint.md).
         self.recorder.start_new();
-        // Persistent mode went with the conversation it was turned on in,
-        // whose file keeps it; the new one's says what the session now runs
-        // (docs/llm/persistent-mode.md).
-        self.follow_persistent();
+        // Persistent mode and a ChatGPT model's `ultra` went with the
+        // conversation they were chosen in, whose file keeps them; the new
+        // one's says what the session now runs (docs/llm/persistent-mode.md,
+        // docs/llm/ultra.md).
+        self.follow_modes();
         self.record_session_model(false);
         self.models.begin_conversation("clear");
         if let Some(commit) = self.checkpoints.snapshot("session start") {

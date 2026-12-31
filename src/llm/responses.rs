@@ -154,10 +154,10 @@ fn request<'a>(
     Request { fields, input }
 }
 
-/// The mode the server takes for the one chosen. The ChatGPT backend's records
-/// list `ultra`, which its API refuses, so there the request asks for `max`,
-/// the highest effort it takes (`docs/providers/chatgpt.md` *Reasoning, vision and
-/// the context window*).
+/// The mode the server takes for the one chosen. The ChatGPT backend's API
+/// refuses `ultra`, whose request asks for the level the model's record names
+/// (`docs/llm/ultra.md`). Where a file from before that was read says nothing
+/// of it, `max` is what every model that lists `ultra` takes.
 fn accepted(cfg: &ModelConfig, mode: ThinkingMode) -> ThinkingMode {
     match mode {
         ThinkingMode::Effort(ReasoningEffort::Ultra) if cfg.auth == AuthScheme::ChatGptCodex => {
@@ -1039,10 +1039,10 @@ mod tests {
 
     #[test]
     fn ultra_goes_to_the_chatgpt_backend_as_max() {
-        // Its records list `ultra`, and its API answers the word with a 400
-        // (docs/providers/chatgpt.md *Reasoning, vision and the context
-        // window*). Every model that lists it lists `max` too. Any other
-        // server that lists the level is one that takes it.
+        // Its API answers the word with a 400, so a request still carrying it
+        // asks for `max`, which every model that lists it lists too
+        // (docs/llm/ultra.md). Any other server that lists the level is one
+        // that takes it.
         use crate::llm::{AuthScheme, ReasoningEffort, ThinkingMode};
         let sent = |auth, effort| {
             let cfg = ModelConfig {

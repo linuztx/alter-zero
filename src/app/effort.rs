@@ -64,14 +64,16 @@ impl App {
     /// speed tier's toast repeats the backend's cost statement
     /// (`docs/llm/fast-mode.md`). The built-in lines are the page's to show: a
     /// key pressed five times in a row should not read out five sentences
-    /// of this app's own.
+    /// of this app's own. A ChatGPT model's `ultra`, which no key lands on,
+    /// always says what it does and costs (`docs/llm/ultra.md`).
     #[must_use]
     pub fn thinking_notice(&self, mode: ThinkingMode) -> String {
-        let described = self
-            .thinking
-            .as_ref()
-            .and_then(|state| state.support.descriptions.as_ref())
-            .and_then(|notes| notes.get(mode));
+        let described = self.thinking.as_ref().and_then(|state| {
+            let support = &state.support;
+            let notes = support.descriptions.as_ref();
+            let own = notes.and_then(|notes| notes.get(mode));
+            (own.is_some() || support.delegates(mode)).then(|| support.describe(mode))
+        });
         match described {
             Some(line) => format!("Thinking: {} — {line}", mode.label()),
             None => format!("Thinking: {}", mode.label()),
@@ -154,13 +156,13 @@ impl App {
         self.close_effort_picker();
         match (chosen, self.thinking.as_mut()) {
             (Some(mode), Some(state)) if state.mode != mode => {
-                state.mode = mode;
+                state.choose(mode);
                 state.persistent = false;
                 Action::SetThinking(mode)
             }
             (Some(_), Some(state)) if state.persistent => {
                 state.persistent = false;
-                Action::SetPersistent(false)
+                Action::SetPersistent
             }
             _ => Action::CloseEffortPicker,
         }

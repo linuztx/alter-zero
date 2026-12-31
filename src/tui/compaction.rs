@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use ratatui::text::Line;
 
-use alter_zero::app::ToastKind;
+use alter_zero::app::{ThinkingState, ToastKind};
 use alter_zero::compaction;
 use alter_zero::context::{self, ContextMessage, ContextRole};
 use alter_zero::session::RequestUsage;
@@ -51,9 +51,10 @@ impl Session<'_> {
             self.app.drop_background_compaction();
             self.compaction_hooks.clear();
         }
-        let one_off = self
-            .models
-            .compact_backend(self.app.thinking.as_ref().map(|t| t.mode), true);
+        let one_off = self.models.compact_backend(
+            self.app.thinking.as_ref().map(ThinkingState::requested),
+            true,
+        );
         // A real session never writes the summary on its own backend: that
         // one checks the slot at its round tops, and would wait on itself.
         // The offline demo and the stall backend have no one-off; the demo

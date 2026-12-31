@@ -1,0 +1,60 @@
+//! The notes that tell a conversation which modes it runs in, persistent mode
+//! (`docs/llm/persistent-mode.md`) and a ChatGPT model's `ultra`
+//! (`docs/llm/ultra.md`), and which of them it heard last. What they say is
+//! `crate::persistent`'s and `crate::ultra`'s; the turns that carry them are
+//! `app/mode_notes.rs`.
+
+use crate::app::HistoryItem;
+use crate::context::replayed_items;
+
+/// A mode the model works by only once it is told, by a note as the mode goes
+/// on and by another as it ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    /// `/persistent`.
+    Persistent,
+    /// A ChatGPT model's `ultra`, which has it hand work to subagents.
+    Delegation,
+}
+
+impl Mode {
+    pub(crate) const ALL: [Self; 2] = [Self::Delegation, Self::Persistent];
+
+    /// What heads the note that says the mode is on, or off, in the Ctrl+O
+    /// transcript, and says which note an item is.
+    pub(crate) const fn label(self, on: bool) -> &'static str {
+        match (self, on) {
+            (Self::Persistent, true) => "Persistent mode on",
+            (Self::Persistent, false) => "Persistent mode off",
+            (Self::Delegation, true) => "Automatic delegation on",
+            (Self::Delegation, false) => "Automatic delegation off",
+        }
+    }
+}
+
+/// The mode `item` is a note of, and whether it says on or off.
+fn says(item: &HistoryItem) -> Option<(Mode, bool)> {
+    let HistoryItem::HookNote(note) = item else {
+        return None;
+    };
+    Mode::ALL
+        .into_iter()
+        .flat_map(|mode| [(mode, true), (mode, false)])
+        .find(|(mode, on)| note.label == mode.label(*on))
+}
+
+/// Whether `item` is a mode's note.
+pub(crate) fn is_note(item: &HistoryItem) -> bool {
+    says(item).is_some()
+}
+
+/// Whether the conversation as the next request carries it says `mode` is on:
+/// its newest note still in it, none being off. One a compaction summarized
+/// is gone, since the summarizer never reads them.
+pub(crate) fn told(history: &[HistoryItem], mode: Mode) -> bool {
+    replayed_items(history)
+        .rev()
+        .filter_map(says)
+        .find(|(of, _)| *of == mode)
+        .is_some_and(|(_, on)| on)
+}
