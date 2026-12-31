@@ -58,7 +58,8 @@ loaded transcript is byte-identical with or without it). A line is written:
   startup capability probe's answer — the same writers `config.json` has, so
   the facts are as fresh as the directory entry's would be;
 - with the first item of the fresh file `/clear` starts: the new
-  conversation runs on the same session's model.
+  conversation runs on the same session's model, though not in persistent mode,
+  which the one before it keeps.
 
 The offline demo has no selection, so it never writes a line. A `/logout`
 that leaves the session on it (`docs/providers/logout.md`) still tells the

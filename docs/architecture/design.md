@@ -332,7 +332,7 @@ release before replacing the running copy and its short name in place
   until the task is done, and a `sleep` tool lets it wait between checks
   without ending its turn. A message, news from the background or Ctrl+B ends
   a sleep early. The mode belongs to the conversation: a resume comes back in
-  it, and a new session starts without it. See `docs/llm/persistent-mode.md`;
+  it, and a new one starts without it. See `docs/llm/persistent-mode.md`;
   `smoke.sh` Phase 222 drives it against a stub of the account's endpoints.
 - **Slash-command palette (Claude-Code style).** When the input is a **bare
   command token** — `/`, `/cl`, `/clear`, but *not* `ask /clear`, anything past

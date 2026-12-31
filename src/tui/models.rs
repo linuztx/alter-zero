@@ -2746,18 +2746,23 @@ impl Session<'_> {
             },
             |recorded| self.restore_recorded_model(recorded),
         );
-        if !restore.honoured {
-            // It goes on with the model the session has, but not in the mode
-            // the conversation before it was in: only in its own
-            // (docs/llm/persistent-mode.md).
-            self.app
-                .set_persistent(recorded.is_some_and(|recorded| recorded.persistent_mode));
-            let on = self.app.is_persistent();
-            if on != self.models.is_persistent() {
-                self.models.rebind_persistent(on);
-            }
-        }
+        // The mode is the conversation's own: the one it was left in, on its
+        // model or on the session's, never that of the one before it
+        // (docs/llm/persistent-mode.md).
+        self.app
+            .set_persistent(recorded.is_some_and(|recorded| recorded.persistent_mode));
+        self.follow_persistent();
         restore
+    }
+
+    /// Rebind the *next* turn's backend where a conversation just started or
+    /// taken up has persistent mode otherwise than the one before it
+    /// (`docs/llm/persistent-mode.md`).
+    pub(crate) fn follow_persistent(&mut self) {
+        let on = self.app.is_persistent();
+        if on != self.models.is_persistent() {
+            self.models.rebind_persistent(on);
+        }
     }
 
     /// [`restore_session_model`](Self::restore_session_model) for a file that
@@ -2771,8 +2776,6 @@ impl Session<'_> {
                 // agree with the request (docs/llm/fast-mode.md).
                 let speed = self.models.speed_state();
                 self.app.set_speed(speed);
-                // …and the mode it was left in (docs/llm/persistent-mode.md).
-                self.app.set_persistent(self.models.is_persistent());
                 self.spawn_pending_probe();
                 ModelRestore {
                     honoured: true,

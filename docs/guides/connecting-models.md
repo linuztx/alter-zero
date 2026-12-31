@@ -227,8 +227,8 @@ the agent is working, either change applies from the next turn.
 
 A turn like this can run for hours, and each check uses some of your plan
 (`/usage` shows what's left). So the mode is never on by itself: it belongs to
-the conversation you turned it on in, including when you resume it, and new
-sessions start without it.
+the conversation you turned it on in, including when you resume it. A new
+conversation starts without it, after `/clear` as in a new session.
 
 ## See how much of your plan is left
 

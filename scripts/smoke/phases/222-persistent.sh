@@ -89,6 +89,7 @@ SCRIPT = [
     text("The build passed."),
     text("You are welcome."),
     sleep(3, 7200),
+    text("Here it is."),
     text("Nothing left to watch."),
 ]
 USAGE = {"input_tokens": 12000, "output_tokens": 5, "total_tokens": 12005}
@@ -283,21 +284,37 @@ expect_lacks "$stopped" -F "● Sleeping…" "the sleep is still on screen after
 
 # The mode is the conversation's, not the session's. One that was never in it is
 # taken up on the model the session has, at its level; the first comes back in it.
-submit "$S222D" "/resume"
-wait_for 10 "$S222D" -F "Resume a previous session" || fail "/resume did not open the picker"
-type_text "$S222D" "aside"
-wait_for 5 "$S222D" -F "echo aside" || fail "the picker does not find the demo's conversation"
-keys "$S222D" Enter
-other="$(wait_pane 10 "$S222D" -E "^  ◆ gpt-stub-long")"
+take_up() { # take_up SEARCH FIRST_MESSAGE — in /resume
+	submit "$S222D" "/resume"
+	wait_for 10 "$S222D" -F "Resume a previous session" || fail "/resume did not open the picker for $2"
+	type_text "$S222D" "$1"
+	wait_for 5 "$S222D" -F "$2" || fail "the picker does not find $2"
+	keys "$S222D" Enter
+	wait_for 10 "$S222D" -E "^  ◆ gpt-stub-long" || fail "the picker did not close on $2"
+}
+take_up "aside" "echo aside"
+other="$(wait_pane 10 "$S222D" -E "$P_HIGH")"
 dump "another conversation, resumed from one in the mode" "$other"
 expect_has "$other" -F "! echo aside" "the picker did not load the other conversation"
 expect_has "$other" -E "$P_HIGH" "a conversation that was never in the mode was resumed into it"
-submit "$S222D" "/resume"
-wait_for 10 "$S222D" -F "Resume a previous session" || fail "/resume did not open the picker again"
-type_text "$S222D" "watch the build"
-wait_for 5 "$S222D" -F "watch the build until it passes" || fail "the picker does not find the first conversation"
-keys "$S222D" Enter
+take_up "watch the build" "watch the build until it passes"
 wait_for 10 "$S222D" -E "$P_ON" || fail "the conversation left in the mode did not come back in it"
+
+# So /clear starts one out of it, and the one it put away keeps it, also when it
+# is taken up from another in the mode.
+submit "$S222D" "/clear"
+cleared="$(wait_pane 10 "$S222D" -E "$P_HIGH")"
+dump "after /clear" "$cleared"
+expect_has "$cleared" -E "$P_HIGH" "/clear kept the mode for the new conversation"
+submit "$S222D" "something small"
+wait_for 15 "$S222D" -F "● Here it is." || fail "the new conversation was never answered"
+wait_summaries 10 "$S222D" 1 || fail "the new conversation's turn did not end"
+type_text "$S222D" "/persistent"
+wait_for 5 "$S222D" -E "${PALETTE_ROW}persistent +Keep working" || fail "/persistent is gone after /clear"
+keys "$S222D" Enter
+wait_for 8 "$S222D" -E "$P_ON" || fail "the mode did not come on in the new conversation"
+take_up "watch the build" "watch the build until it passes"
+wait_for 10 "$S222D" -E "$P_ON" || fail "/clear took the mode from the conversation it put away"
 
 # A model that does not list the mode leaves it, and has no such command.
 submit "$S222D" "/model"
@@ -355,8 +372,8 @@ import json, sys
 entries = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
 opening = open(sys.argv[2]).read().split("\n\n")[1].split("\n")[0]
 turns = [json.loads(e["body"]) for e in entries if e["path"].startswith("/responses")]
-assert len(turns) == 6, f"{len(turns)} turn requests"
-waiting, again, woken, after, resumed, switched = turns
+assert len(turns) == 7, f"{len(turns)} turn requests"
+waiting, again, woken, after, resumed, cleared, switched = turns
 
 def said(body):
     """All the user's side of the request says, in order: this wire folds a
@@ -409,6 +426,11 @@ words = said(resumed)
 assert words.count(ON) == 2 and words.count(OFF) == 1, words
 assert words.index(OFF) < words.rindex(ON), words
 assert words.endswith(f"{CLOSES}\n\nkeep watching"), words
+
+# After /clear: a conversation like any other, that never hears of the mode.
+assert cleared["reasoning"]["effort"] == "high", cleared["reasoning"]
+assert "sleep" not in tools(cleared), tools(cleared)
+assert OPENS not in said(cleared), said(cleared)
 
 # On the model that does not list it, out of it, and told so.
 assert switched["model"] == "gpt-stub-plain", switched["model"]

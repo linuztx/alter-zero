@@ -729,6 +729,11 @@ impl Session<'_> {
         // with a pristine snapshot of the current tree so a backtrack in the new
         // session can restore its starting point (docs/sessions/checkpoint.md).
         self.recorder.start_new();
+        // Persistent mode went with the conversation it was turned on in,
+        // whose file keeps it; the new one's says what the session now runs
+        // (docs/llm/persistent-mode.md).
+        self.follow_persistent();
+        self.record_session_model(false);
         self.models.begin_conversation("clear");
         if let Some(commit) = self.checkpoints.snapshot("session start") {
             self.recorder

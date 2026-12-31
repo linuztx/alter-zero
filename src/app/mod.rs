@@ -1630,6 +1630,9 @@ impl App {
     fn clear_conversation(&mut self) {
         self.goals = goal::GoalState::default();
         self.goal_page = None;
+        // Persistent mode was the conversation's own; the boundary's `Clear`
+        // arm rebinds the backend to match (docs/llm/persistent-mode.md).
+        self.set_persistent(false);
         self.history.clear();
         self.history_generation += 1;
         self.history_epoch += 1;

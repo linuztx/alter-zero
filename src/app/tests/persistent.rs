@@ -314,16 +314,18 @@ fn a_mode_turned_off_is_taken_back_once() {
 }
 
 #[test]
-fn a_cleared_conversation_is_told_again() {
+fn a_new_conversation_starts_out_of_the_mode() {
+    // It was turned on for the conversation that just went, as codex has it:
+    // what comes next starts at the level behind it and is told nothing.
     let mut app = persistent_app();
+    let level = mode(&app);
     turn(&mut app, "watch the deploy");
     app.clear_conversation();
-    assert!(
-        app.is_persistent(),
-        "/clear keeps it, as it keeps the level"
-    );
+    assert!(!app.is_persistent());
+    assert_eq!(mode(&app), level, "the level is the session's");
+    assert!(row(&app).is_some(), "and the command is still there");
     turn(&mut app, "a new conversation");
-    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL]);
+    assert!(notes(&app).is_empty());
 }
 
 #[test]

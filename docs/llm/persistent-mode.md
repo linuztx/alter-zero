@@ -131,14 +131,20 @@ The mode belongs to the conversation, as in codex:
   `--continue` and `/fork` come back in the mode. So does `-p --continue`, and
   that run then lasts as long as its work does; codex's `exec resume` makes no
   exception for it either.
-- **`/clear` keeps it**, as it keeps the model, the level and the tier.
-- **A `/model` switch** keeps it when the new model lists the mode, and
-  drops it otherwise. A resume and a fresh reading of the model's record go by
-  the same rule (`llm::reasoning::stays_persistent`).
+- **`/clear` and `/archive` end it.** The conversation they start is a new one,
+  as from a new session. The one they put away keeps the mode for its resume.
+  The level, the tier and the model are the session's and stay.
 - **Another conversation** taken up with `/resume` is in the mode only if it was
   left in it. That holds too where it goes on with the session's model, because
   its file names none or the one it names can't be had
   (`Session::restore_session_model`).
+- **A `/model` switch** within a conversation keeps it when the new model lists
+  the mode, and drops it otherwise. A resume and a fresh reading of the model's
+  record go by the same rule (`llm::reasoning::stays_persistent`).
+
+`App::clear_conversation`, which every one of these but the `/model` switch
+passes through, turns it off, and `Session::follow_persistent` rebinds the
+backend to whatever the conversation that took the screen was left in.
 
 ### The wire
 
@@ -179,7 +185,7 @@ the goal's are:
   opens on no message (a background notice, a goal's next round) and for one
   the mode was switched under while it waited to start.
 - **What it was told is derived**, never stored: `persistent::told` reads the
-  newest of the two notes still in the context, so a `/clear` or a resume needs
+  newest of the two notes still in the context, so a rewind or a resume needs
   nothing of its own.
 - **Where.** At the frontier, never in the system prompt or the leading
   reminder, so the cached prefix stays whole (`docs/llm/prompt-caching.md`).
@@ -289,10 +295,10 @@ unit-tested in their modules. Phase 222 drives the real binary against a stub
 of the account's endpoints: a saved model learning the mode from the listing,
 the row, the toast, the footer; each request's effort, tools and notes, with
 nothing already sent ever changing; sleeps ended by Ctrl+B, a message and Esc;
-the mode back after `--continue`, not in a new session or another conversation
-resumed from there, and gone with a switch to a model that does not list it,
-while `config.json` never had it; and a model picked from a list an older build
-kept, asked about at the pick.
+the mode back after `--continue`, not in a new session, another conversation
+resumed from there or one `/clear` starts, and gone with a switch to a model that
+does not list it, while `config.json` never had it; and a model picked from a
+list an older build kept, asked about at the pick.
 
 ## Known limitations (v1)
 
