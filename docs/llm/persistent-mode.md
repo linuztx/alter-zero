@@ -147,6 +147,12 @@ The mode belongs to the conversation, as in codex:
 - **A `/model` switch** within a conversation keeps it when the new model lists
   the mode, and drops it otherwise. A resume and a fresh reading of the model's
   record go by the same rule (`llm::reasoning::stays_persistent`).
+- **A model nobody has asked about yet ends nothing.** One that `ALTER_ZERO_MODEL`
+  names may be in no file, and a row from a `/model` list an older build kept
+  does not say whether it has the mode. The probe that is out for such a model
+  does, so until it answers the mode is held (`App::hold_persistent`): not on,
+  and not over. A level chosen meanwhile, another conversation or a listing that
+  fails ends the hold.
 
 `App::clear_conversation`, which every one of these but the `/model` switch
 passes through, turns it off, and `Session::follow_modes` rebinds the backend
@@ -201,10 +207,13 @@ for as the mode goes on or a conversation is resumed in it
 **The first turn waits for that answer**, for five seconds at most
 (`Session::request_waits`), because a turn in the mode can run for hours on
 what it opened with. The live listing takes about half a second, so only a
-message sent right behind `/persistent` is held at all: it is on screen with
-its turn under way, and Esc takes it back. A listing that fails holds nothing
-up. A conversation that was told already waits for nothing and keeps what it was
-told.
+message sent right behind `/persistent` or a resume is held at all: it is on
+screen with its turn under way, and Esc takes it back. A `-p` run waits the same
+way before it submits its prompt (`Session::settle_persistent`). A listing that
+fails holds nothing up. A conversation that was told already waits for nothing
+and keeps what it was told, unless the mode itself is still held. Then an answer
+that comes too late leaves that one turn at the model's level, told so, and the
+next one is back in the mode.
 
 They travel as a cell-less hook note (`docs/extensions/hooks.md`), wrapped as
 the goal's are:
@@ -349,8 +358,10 @@ listing has them, waited for while it is slow, and this app's where it fails;
 sleeps ended by Ctrl+B, a message and Esc; the mode back after `--continue`, not
 in a new session, another conversation resumed from there or one `/clear`
 starts, and gone with a switch to a model that does not list it, while
-`config.json` never had it; and a model picked from a list an older build kept,
-asked about at the pick.
+`config.json` never had it; the mode kept on a model only the environment names,
+which the first turn waits to hear of, on screen and with `-p`; and a model
+picked from a list an older build kept, asked about at the pick, in the mode
+and out of it.
 
 ## Known limitations (v1)
 

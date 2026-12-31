@@ -64,8 +64,8 @@ claims = {
 jwt = ".".join([b64url(b'{"alg":"none"}'), b64url(json.dumps(claims).encode()), b64url(b"sig")])
 
 # The catalog, in the record's own shape: the mode is a level among the
-# levels, only the first model names it, and what the model is told in it is
-# beside them. The window grows by a thousand tokens with every look at the
+# levels, one model of the three does not name it, and what the model is told in
+# it is beside them. The window grows by a thousand tokens with every look at the
 # listing, so config.json says which look the app has taken in.
 def model(slug, levels, window, **messages):
     return {"slug": slug, "display_name": slug, "context_window": window,
@@ -85,6 +85,8 @@ def catalog():
         model("gpt-stub-long", LADDER + [("persistent", "Keep working on long-running tasks")],
               window, persistent_instructions=TOLD),
         model("gpt-stub-plain", LADDER, window),
+        model("gpt-stub-twin", LADDER + [("persistent", "Keep working on long-running tasks")],
+              window, persistent_instructions=TOLD),
     ]}
 
 def sse(frames):
@@ -110,6 +112,8 @@ SCRIPT = [
     sleep(3, 7200),
     text("Here it is."),
     text("Nothing left to watch."),
+    text("Once more it is."),
+    text("It went well."),
 ]
 USAGE = {"input_tokens": 12000, "output_tokens": 5, "total_tokens": 12005}
 asked = 0
@@ -408,6 +412,42 @@ type_text "$S223D" "/persistent"
 wait_for 5 "$S223D" -F "No matching commands" || fail "/persistent is still offered on a model that does not list the mode"
 tmux kill-session -t "$S223D" 2>/dev/null
 
+# ---- a model out of the environment, of which no file says anything ----
+# It stands over the model of a conversation taken up again, and not over the
+# mode that was left in. Whether this one has it is the listing's to say, so the
+# first turn waits to hear.
+small="$(grep -rl "something small" "$SMOKE_SESSIONS" | sed -nE 's/.*T[0-9]{2}(-[0-9]{2}){2}-(.*)\.jsonl$/\2/p' | head -1)"
+P_PIN="ALTER_ZERO_PROVIDER=chatgpt_codex ALTER_ZERO_MODEL=gpt-stub-twin"
+S223F="${S}_pinned"
+touch "$P_FLAGS/hold"
+launch -c "$P_DIR" "$S223F" 100 34 "env $P_PIN $P_APP --resume $small"
+wait_for 8 "$S223F" -E "$(footer_model_re 'gpt-stub-twin \(chatgpt-codex\)')" || fail "the session did not start on the model the environment names"
+submit "$S223F" "once more"
+unsaid="$(wait_pane 4 "$S223F" -F "esc to interrupt")"
+dump "a turn that waits to hear of its model" "$unsaid"
+expect_has "$unsaid" -F "❯ once more" "the message is not on screen while its turn waits"
+expect_eq "$(asked POST /responses)" 9 "the request did not wait to hear whether its model has the mode"
+rm "$P_FLAGS/hold"
+pinned="$(wait_pane 10 "$S223F" -E "$(footer_model_re 'gpt-stub-twin persistent \(chatgpt-codex\)')")"
+dump "the conversation in its mode on that model" "$pinned"
+expect_has "$pinned" -E "$(footer_model_re 'gpt-stub-twin persistent \(chatgpt-codex\)')" "the conversation lost its mode to a model that has it"
+wait_for 15 "$S223F" -F "● Once more it is." || fail "the turn that waited was never answered"
+wait_summaries 10 "$S223F" 2 || fail "the turn that waited did not end"
+tmux kill-session -t "$S223F" 2>/dev/null
+
+# A headless run hears it too before it asks.
+touch "$P_FLAGS/hold"
+looks="$(asked GET /models)"
+looked_again() { [ "$(asked GET /models)" -gt "$looks" ]; }
+(cd "$P_DIR" && env $CFG_ENV_NOHIST $P_PIN $P_ENV "$BIN_ABS" -p "how did it go?" --resume "$small" \
+	>"$SMOKE_TMP/printed" 2>"$SMOKE_TMP/printed.err") &
+printed=$!
+smoke_on_exit kill "$printed"
+poll 10 looked_again || fail "the headless run never asked about its model"
+rm "$P_FLAGS/hold"
+wait "$printed" || fail "the headless run failed: $(cat "$SMOKE_TMP/printed.err")"
+expect_eq "$(cat "$SMOKE_TMP/printed")" "It went well." "the headless run did not print its answer"
+
 # ---- a model picked from a list an older build kept ----
 # Such a list says nothing of the mode, so the pick asks, and the command is there
 # without a refresh or a restart. This session was launched on another provider's
@@ -416,8 +456,9 @@ tmux kill-session -t "$S223D" 2>/dev/null
 python3 - "$SMOKE_CFG/model-cache/chatgpt_codex.json" <<'PY' || fail "the kept list is not what a pick reads"
 import json, sys
 kept = json.load(open(sys.argv[1]))
-row = next(row for row in kept["models"] if row["id"] == "gpt-stub-long")
-del row["reasoning"]["can_persist"]
+for row in kept["models"]:
+    if row["id"] != "gpt-stub-plain":
+        del row["reasoning"]["can_persist"]
 json.dump(kept, open(sys.argv[1], "w"))
 PY
 S223E="${S}_older"
@@ -441,6 +482,13 @@ dump "a model picked from an older list" "$older"
 type_text "$S223E" "/persistent"
 wait_for 8 "$S223E" -E "${PALETTE_ROW}persistent +Keep working" || fail "a model picked from an older list has no /persistent"
 expect_file_has "$P_SETTINGS" -F '"can_persist": true' "what the pick learned was not saved"
+# In the mode by now, it stays there on another model from that list.
+keys "$S223E" Enter
+wait_for 8 "$S223E" -E "$P_ON" || fail "the mode did not come on on a model picked from an older list"
+pick twin gpt-stub-twin
+kept="$(wait_pane 8 "$S223E" -E "$(footer_model_re 'gpt-stub-twin persistent \(chatgpt-codex\)')")"
+dump "a second pick from that list, in the mode" "$kept"
+expect_has "$kept" -E "$(footer_model_re 'gpt-stub-twin persistent \(chatgpt-codex\)')" "a pick from an older list took the mode from the conversation"
 tmux kill-session -t "$S223E" 2>/dev/null
 
 # ---- the wire ----
@@ -449,8 +497,8 @@ import json, sys
 entries = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
 ours = open(sys.argv[2]).read().split("\n\n")[1].split("\n")[0]
 turns = [json.loads(e["body"]) for e in entries if e["path"].startswith("/responses")]
-assert len(turns) == 9, f"{len(turns)} turn requests"
-waiting, again, woken, after, broken, held, resumed, cleared, switched = turns
+assert len(turns) == 11, f"{len(turns)} turn requests"
+waiting, again, woken, after, broken, held, resumed, cleared, switched, pinned, printed = turns
 
 def said(body):
     """All the user's side of the request says, in order: this wire folds a
@@ -528,11 +576,24 @@ assert switched["reasoning"]["effort"] == "medium", switched["reasoning"]
 assert "sleep" not in tools(switched), tools(switched)
 words = said(switched)
 assert words.count(OFF) == 2 and words.endswith(f"{CLOSES}\n\nanything else?"), words
+
+# On a model only the environment names: in the mode the conversation was left
+# in, though the first request went out before anything said the model has it,
+# and told so once, in the model's own words.
+for body in (pinned, printed):
+    assert body["model"] == "gpt-stub-twin", body["model"]
+    assert body["reasoning"]["effort"] == "disabled", body["reasoning"]
+    assert "sleep" in tools(body), tools(body)
+    words = said(body)
+    assert words.count(ON) == 1 and OFF not in words and ours not in words, words
+assert f"once more\n\n{OPENS}" in said(pinned), said(pinned)
+assert said(printed).endswith("how did it go?"), said(printed)
 print("ok: the effort, the tool and the notes of persistent mode")
 PY
 
 # One look at the listing for each thing that needed one: the launch that had
 # never asked about the mode, the mode turned on in a new session, twice, since
 # the first look failed, the conversation resumed in it at launch and from
-# another, the /model page, and the pick from the older list.
-expect_eq "$(asked GET /models)" 7 "the listing was not fetched once for each thing that needed it"
+# another, the /model page, the model out of the environment, on screen and
+# headless, and the two picks from the older list.
+expect_eq "$(asked GET /models)" 10 "the listing was not fetched once for each thing that needed it"

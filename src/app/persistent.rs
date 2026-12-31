@@ -18,8 +18,10 @@ impl App {
     }
 
     /// Put the mode where the boundary restored it (a resumed or forked
-    /// conversation's own). Never on for a model that does not list it.
+    /// conversation's own). Never on for a model that does not list it, or
+    /// is not known to ([`hold_persistent`](Self::hold_persistent)).
     pub fn set_persistent(&mut self, on: bool) {
+        self.persistent_held = false;
         let on = on && self.can_persist();
         if let Some(state) = self.thinking.as_mut() {
             state.persistent = on;
@@ -43,11 +45,37 @@ impl App {
             .is_some_and(|state| state.persistent && state.support.owes_instructions())
     }
 
-    /// Whether that is something the next turn opens on: one the conversation
-    /// was told already opens on no more, whatever this session has read.
+    /// Whether the listing has something to say that the next turn opens on:
+    /// whether its model has the mode at all, while that is
+    /// [held](Self::hold_persistent), or what the model is told in it. A
+    /// conversation told that already opens on no more of it, whatever this
+    /// session has read.
     #[must_use]
-    pub fn awaits_persistent_instructions(&self) -> bool {
-        self.owes_persistent_instructions() && !mode_notes::told(&self.history, Mode::Persistent)
+    pub fn awaits_persistent(&self) -> bool {
+        self.persistent_held
+            || self.owes_persistent_instructions()
+                && !mode_notes::told(&self.history, Mode::Persistent)
+    }
+
+    /// Whether the conversation is in the mode, or was left in it and
+    /// [waits](Self::hold_persistent) to hear that its model has it.
+    #[must_use]
+    pub fn wants_persistent(&self) -> bool {
+        self.is_persistent() || self.persistent_held
+    }
+
+    /// Hold the mode for a conversation left in it, while a listing is on its
+    /// way that will say whether the model has it: one out of the environment,
+    /// of which no file says anything, or one picked from a list an older build
+    /// kept. The answer settles it ([`App::set_thinking`]), and so does
+    /// anything the user chooses first; one that never comes is the boundary's
+    /// to end it over. Nothing is held of a model that is known.
+    pub fn hold_persistent(&mut self, held: bool) {
+        let unsaid = self
+            .thinking
+            .as_ref()
+            .is_none_or(|state| state.support.can_persist.is_none());
+        self.persistent_held = held && unsaid;
     }
 
     /// `/persistent`: switch the mode and hand the loop

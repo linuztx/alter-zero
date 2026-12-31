@@ -968,6 +968,10 @@ pub struct App {
     ///
     /// [`set_session_info`]: App::set_session_info
     pub thinking: Option<ThinkingState>,
+    /// Whether the conversation was left in persistent mode on a model whose
+    /// listing has yet to say whether it has it
+    /// ([`App::hold_persistent`], `docs/llm/persistent-mode.md`).
+    persistent_held: bool,
     /// The active model's **speed tiers** and the one selected — `None`
     /// when the model offers no tier (any but the ChatGPT backend's and
     /// Anthropic's fast ones today, and the dummy). Injected at the boundary
@@ -1360,7 +1364,8 @@ impl App {
     /// needs nothing here: its stops are derived per draw and its knob holds
     /// a mode, not a position (`docs/slash-commands/effort.md`). See `docs/llm/reasoning.md`.
     pub fn set_thinking(&mut self, thinking: Option<(ReasoningSupport, ThinkingMode)>) {
-        let persistent = stays_persistent(self.is_persistent(), thinking.as_ref());
+        let persistent = stays_persistent(self.wants_persistent(), thinking.as_ref());
+        self.persistent_held = false;
         let before = self.thinking.as_ref().map(|state| state.lasting);
         self.thinking = thinking.map(|(support, mode)| ThinkingState {
             lasting: support.lasting(mode, before),
@@ -1451,6 +1456,7 @@ impl App {
                 Action::SetPersistent
             }
             Some(state) => {
+                self.persistent_held = false;
                 state.choose(state.support.next_mode(state.mode));
                 Action::SetThinking(state.mode)
             }
@@ -1693,6 +1699,7 @@ impl App {
         // Persistent mode was the conversation's own, and so was a ChatGPT
         // model's `ultra`; the boundary's `Clear` arm rebinds the backend to
         // match (docs/llm/persistent-mode.md, docs/llm/ultra.md).
+        self.persistent_held = false;
         if let Some(state) = self.thinking.as_mut() {
             state.start_over();
         }

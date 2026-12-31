@@ -268,6 +268,125 @@ fn the_mode_is_never_set_on_a_model_without_it() {
     assert!(!app.is_persistent());
 }
 
+// ===== held until the listing says whether the model has the mode =====
+
+/// What a session can know of a model before its listing answers: nothing, for
+/// one out of the environment, or all but the mode, for one picked from a list
+/// that an older build kept.
+fn unsaid() -> [Option<(ReasoningSupport, ThinkingMode)>; 2] {
+    [None, Some((support(None), MEDIUM))]
+}
+
+/// A conversation left in the mode and taken up on such a model, whose listing
+/// is on its way.
+fn held_app(known: Option<(ReasoningSupport, ThinkingMode)>) -> App {
+    let mut app = App::new();
+    app.set_session_info("gpt-6.3-astra", "~/repo");
+    app.set_thinking(known);
+    app.set_persistent(true);
+    app.hold_persistent(true);
+    app
+}
+
+#[test]
+fn a_mode_left_on_waits_for_the_listing_of_an_unknown_model() {
+    for known in unsaid() {
+        let mut app = held_app(known.clone());
+        assert!(!app.is_persistent(), "nobody has said so yet: {known:?}");
+        assert!(app.wants_persistent(), "{known:?}");
+        assert!(app.awaits_persistent(), "so its turn waits: {known:?}");
+        app.set_thinking(Some((support(Some(true)), HIGH)));
+        assert!(app.is_persistent(), "the model has it: {known:?}");
+        assert_eq!(mode(&app), Some(HIGH));
+    }
+}
+
+#[test]
+fn a_held_mode_ends_with_a_model_that_does_not_have_it() {
+    for known in unsaid() {
+        for said in [None, Some((support(Some(false)), MEDIUM))] {
+            let mut app = held_app(known.clone());
+            app.set_thinking(said.clone());
+            assert!(!app.wants_persistent(), "{known:?}, then {said:?}");
+            app.set_thinking(Some((support(Some(true)), HIGH)));
+            assert!(!app.is_persistent(), "and it does not come back by itself");
+        }
+        // An answer that never came says as little of the next model.
+        let mut app = held_app(known.clone());
+        app.hold_persistent(false);
+        assert!(!app.awaits_persistent(), "{known:?}");
+        app.set_thinking(Some((support(Some(true)), HIGH)));
+        assert!(!app.is_persistent(), "{known:?}");
+    }
+}
+
+#[test]
+fn a_model_that_is_known_leaves_nothing_to_wait_for() {
+    for lists in [Some(true), Some(false)] {
+        let mut app = App::new();
+        app.set_thinking(Some((support(lists), MEDIUM)));
+        app.hold_persistent(true);
+        assert!(!app.wants_persistent(), "{lists:?}");
+        assert!(!app.awaits_persistent(), "{lists:?}");
+    }
+}
+
+#[test]
+fn a_held_mode_follows_a_pick_and_not_a_choice_or_a_new_conversation() {
+    // Another model picked meanwhile takes the question along, answered or not.
+    let mut app = held_app(None);
+    app.set_thinking(Some((support(Some(true)), MEDIUM)));
+    assert!(app.is_persistent(), "a pick that knows");
+    // A level is a choice of it over the mode, as it is once the mode is on.
+    let mut app = held_app(Some((support(None), MEDIUM)));
+    assert_eq!(app.on_key(ctrl('t')), Action::SetThinking(HIGH));
+    assert!(!app.wants_persistent(), "Ctrl+T");
+    let mut app = held_app(Some((support(None), MEDIUM)));
+    app.open_effort_picker();
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::SetThinking(HIGH),
+        "/effort"
+    );
+    assert!(!app.wants_persistent(), "/effort");
+    let mut app = held_app(Some((support(None), MEDIUM)));
+    app.open_effort_picker();
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::CloseEffortPicker);
+    assert!(!app.wants_persistent(), "the level it already has, chosen");
+    // The mode is its conversation's.
+    let mut app = held_app(None);
+    app.clear_conversation();
+    app.set_thinking(Some((support(Some(true)), MEDIUM)));
+    assert!(!app.is_persistent(), "/clear");
+    // So is one put back after it.
+    let mut app = held_app(None);
+    app.set_persistent(false);
+    assert!(!app.wants_persistent(), "another conversation taken up");
+}
+
+#[test]
+fn a_turn_that_outran_the_listing_is_told_what_it_runs_in() {
+    // Past the cap it goes out at the model's level and with no `sleep`, so a
+    // conversation told to use that is told otherwise, until the answer comes.
+    let mut app = persistent_app();
+    turn(&mut app, "watch the deploy");
+    app.set_thinking(None);
+    app.hold_persistent(true);
+    turn(&mut app, "still there?");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL, PERSISTENT_OFF_LABEL]);
+    app.set_thinking(Some((support(Some(true)), MEDIUM)));
+    turn(&mut app, "go on");
+    assert_eq!(
+        notes(&app),
+        [
+            PERSISTENT_ON_LABEL,
+            PERSISTENT_OFF_LABEL,
+            PERSISTENT_ON_LABEL
+        ]
+    );
+}
+
 // ===== the note a turn opens with =====
 
 #[test]
@@ -344,16 +463,16 @@ fn only_a_turn_that_opens_on_the_instructions_waits_for_them() {
     // in a conversation that was told, now or before a resume, opens on
     // nothing more and has no reason to wait.
     let mut app = able_app();
-    assert!(!app.awaits_persistent_instructions(), "the mode is off");
+    assert!(!app.awaits_persistent(), "the mode is off");
     run(&mut app);
-    assert!(app.awaits_persistent_instructions());
+    assert!(app.awaits_persistent());
     turn(&mut app, "watch the deploy");
     assert!(app.owes_persistent_instructions(), "still never read");
-    assert!(!app.awaits_persistent_instructions(), "but told");
+    assert!(!app.awaits_persistent(), "but told");
     app.clear_conversation();
     run(&mut app);
     read_instructions(&mut app, "Keep at it.");
-    assert!(!app.awaits_persistent_instructions(), "read in time");
+    assert!(!app.awaits_persistent(), "read in time");
 }
 
 #[test]

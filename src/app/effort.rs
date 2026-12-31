@@ -154,6 +154,8 @@ impl App {
     fn confirm_effort(&mut self) -> Action {
         let chosen = self.highlighted_effort();
         self.close_effort_picker();
+        // Nor does one still held come on over a level just chosen.
+        self.persistent_held = false;
         match (chosen, self.thinking.as_mut()) {
             (Some(mode), Some(state)) if state.mode != mode => {
                 state.choose(mode);

@@ -68,10 +68,11 @@ pub(crate) struct TurnInput {
     pub(crate) queued: bool,
 }
 
-/// How long a turn waits at most for the listing to say what its model is told
-/// in persistent mode: many times what an answer takes, and past it the app's
-/// own instructions do (`docs/llm/persistent-mode.md`).
-const INSTRUCTIONS_WAIT: Duration = Duration::from_secs(5);
+/// How long a turn waits at most for the listing to say what it opens on in
+/// persistent mode: many times what an answer takes, and past it the app's own
+/// instructions do, on a model known to have the mode
+/// (`docs/llm/persistent-mode.md` *The first turn waits*).
+pub(super) const PERSISTENT_WAIT: Duration = Duration::from_secs(5);
 
 /// Keep a prompt whose request has to wait in the ordinary in-flight slot.
 /// Esc, /clear and shutdown can discard it exactly as they stop a running turn.
@@ -245,7 +246,7 @@ impl Session<'_> {
         // turn in it (docs/llm/persistent-mode.md). It shows nothing here:
         // the toast and the footer said so. A turn that waits to learn what
         // to say has it said as its request is derived.
-        if !self.awaits_instructions() {
+        if !self.awaits_persistent() {
             self.app.sync_mode_notes();
         }
         for (text, attached) in texts.iter().zip(&mut per_text) {
@@ -517,10 +518,10 @@ impl Session<'_> {
     }
 
     /// Whether the turn opening now goes into persistent mode before the
-    /// listing has answered what its model is told there
-    /// (`docs/llm/persistent-mode.md` *What the model is told*).
-    fn awaits_instructions(&self) -> bool {
-        !self.headless && self.app.awaits_persistent_instructions() && self.models.probe_pending()
+    /// listing has answered what its model is told there, or whether it has the
+    /// mode (`docs/llm/persistent-mode.md` *The first turn waits*).
+    pub(super) fn awaits_persistent(&self) -> bool {
+        self.app.awaits_persistent() && self.models.probe_pending()
     }
 
     /// How long at most the turn's request waits, if there is something on
@@ -530,8 +531,8 @@ impl Session<'_> {
         if self.app.settings().tools && self.models.is_real() && self.mcp.connecting_after_review()
         {
             Some(super::config::mcp_startup_timeout())
-        } else if self.awaits_instructions() {
-            Some(INSTRUCTIONS_WAIT)
+        } else if self.awaits_persistent() {
+            Some(PERSISTENT_WAIT)
         } else {
             None
         }

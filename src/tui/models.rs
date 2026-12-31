@@ -2775,6 +2775,7 @@ impl Session<'_> {
             let mode = support.default_mode();
             (support, mode)
         });
+        let persistent = self.app.wants_persistent();
         if self.models.switch_to(
             provider,
             id,
@@ -2788,10 +2789,16 @@ impl Session<'_> {
             // …and its listed speed tiers seed /fast (docs/llm/fast-mode.md).
             let speed = self.models.speed_state();
             self.app.set_speed(speed);
+            // The mode comes along where the new model has it, which a row from
+            // a list an older build kept leaves to the probe
+            // (docs/llm/persistent-mode.md).
+            self.follow_modes();
             // The pick is this conversation's model from here on — its
             // rollout records it (docs/sessions/session-model.md).
             self.record_session_model(true);
             self.spawn_pending_probe();
+            self.app
+                .hold_persistent(persistent && self.models.probe_pending());
             self.toast(format!("Switched model to {id}"), ToastKind::Info);
         } else {
             let fix = self.login_fix(provider);
@@ -2849,12 +2856,15 @@ impl Session<'_> {
             |recorded| self.restore_recorded_model(recorded),
         );
         // The mode is the conversation's own: the one it was left in, on its
-        // model or on the session's, never that of the one before it
-        // (docs/llm/persistent-mode.md).
-        self.app
-            .set_persistent(recorded.is_some_and(|recorded| recorded.persistent_mode));
+        // model or on the session's, never that of the one before it. A model
+        // out of the environment may be one nobody has asked about yet, so the
+        // answer decides (docs/llm/persistent-mode.md).
+        let persistent = recorded.is_some_and(|recorded| recorded.persistent_mode);
+        self.app.set_persistent(persistent);
         self.follow_modes();
         self.spawn_pending_probe();
+        self.app
+            .hold_persistent(persistent && self.models.probe_pending());
         restore
     }
 
@@ -3036,26 +3046,32 @@ impl Session<'_> {
             .thinking
             .as_ref()
             .map(|t| (t.support.clone(), t.mode));
-        if let Ok(entries) = result {
-            let thinking = self.models.apply_probe(provider, &entries, known);
-            self.app.set_thinking(thinking);
-            // The listed speed tiers, for /fast (docs/llm/fast-mode.md).
-            let speed = self.models.speed_state();
-            self.app.set_speed(speed);
-            let window = self.models.context_window();
-            self.app.set_context_window(window);
-            // …and the listings: their budget follows the window, and a
-            // window learned late may have split the tools again
-            // (docs/tools/tool-search.md *When tools defer*).
-            self.sync_listings();
-            // An inheriting subagent's gauge shares that window
-            // (`docs/agents/agent-context-gauge.md`).
-            self.sync_agent_view_context();
-            // …and the files learn the same facts, the session's own record
-            // included (docs/sessions/session-model.md).
-            self.keep_model_state(None);
-            self.frame.schedule_frame();
-        }
+        let Ok(entries) = result else {
+            // Nothing will say now whether the model has persistent mode.
+            self.app.hold_persistent(false);
+            return;
+        };
+        let thinking = self.models.apply_probe(provider, &entries, known);
+        self.app.set_thinking(thinking);
+        // …persistent mode among them, where a conversation left in it had to
+        // hear that its model has it (docs/llm/persistent-mode.md).
+        self.follow_modes();
+        // The listed speed tiers, for /fast (docs/llm/fast-mode.md).
+        let speed = self.models.speed_state();
+        self.app.set_speed(speed);
+        let window = self.models.context_window();
+        self.app.set_context_window(window);
+        // …and the listings: their budget follows the window, and a
+        // window learned late may have split the tools again
+        // (docs/tools/tool-search.md *When tools defer*).
+        self.sync_listings();
+        // An inheriting subagent's gauge shares that window
+        // (`docs/agents/agent-context-gauge.md`).
+        self.sync_agent_view_context();
+        // …and the files learn the same facts, the session's own record
+        // included (docs/sessions/session-model.md).
+        self.keep_model_state(None);
+        self.frame.schedule_frame();
     }
 }
 
