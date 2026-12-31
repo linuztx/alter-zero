@@ -12,6 +12,13 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Less to send over SSH.** The spaces between two words of highlighted code
+  were each sent with a colour nobody can see. Without them a session full of
+  code redraws with about a quarter fewer bytes, when you resume it, resize the
+  window or rewind.
+
 ## [0.26.0] - 2026-12-31
 
 ### Added

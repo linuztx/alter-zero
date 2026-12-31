@@ -91,7 +91,7 @@ use ratatui::crossterm::terminal::{
 };
 use ratatui::crossterm::{execute, queue};
 use ratatui::layout::{Position, Rect};
-use ratatui::style::Color;
+use ratatui::style::{Color, Modifier};
 use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Widget};
 #[cfg(unix)]
@@ -2012,6 +2012,7 @@ impl InlineViewport {
             scratch.reset();
             Paragraph::new(slice).render(area, scratch);
             self.stamp_pictures(scratch);
+            ink_blanks(&mut scratch.content, usize::from(width));
             self.draw_lines(y.saturating_add(done), take, &scratch.content, fresh)?;
             done += take;
         }
@@ -2230,6 +2231,45 @@ fn visible_cells(
 fn written_part(row: &[Cell]) -> &[Cell] {
     let blank = row.iter().rev().take_while(|cell| **cell == Cell::EMPTY);
     &row[..row.len() - blank.count()]
+}
+
+/// The modifiers a blank cell shows nothing of.
+const UNSEEN_ON_BLANKS: Modifier = Modifier::BOLD.union(Modifier::DIM).union(Modifier::ITALIC);
+
+/// Give each blank between two words of a committed row, `width` cells wide,
+/// the ink of the word before it. A blank shows no ink, but one of another
+/// colour than its neighbours costs an escape to change to it and another to
+/// change back, some twenty bytes each: a third of all a rebuilt conversation
+/// writes, which over SSH is what the user waits for (`docs/input/backtrack.md`
+/// *What a rewind costs*). The blanks a row ends on keep theirs, since they
+/// are not written at all ([`written_part`]), and so does one with a ground of
+/// its own, a line through or under it, or a link's or a picture's mark.
+fn ink_blanks(cells: &mut [Cell], width: usize) {
+    let unmarked = |cell: &Cell| {
+        cell.diff_option == CellDiffOption::None && cell.underline_color == Color::Reset
+    };
+    let mut ink: Option<(Color, Color, Modifier)> = None;
+    for row in cells.chunks_mut(width.max(1)) {
+        let mut blanks = 0;
+        for at in 0..row.len() {
+            let cell = &row[at];
+            if cell.symbol() == " " && unmarked(cell) && UNSEEN_ON_BLANKS.contains(cell.modifier) {
+                blanks += 1;
+                continue;
+            }
+            if let Some((fg, bg, modifier)) = ink {
+                for blank in row[at - blanks..at].iter_mut().filter(|b| b.bg == bg) {
+                    blank.fg = fg;
+                    if UNSEEN_ON_BLANKS.contains(modifier) {
+                        blank.modifier = modifier;
+                    }
+                }
+            }
+            blanks = 0;
+            let cell = &row[at];
+            ink = Some((cell.fg, cell.bg, cell.modifier));
+        }
+    }
 }
 
 /// Whether the terminal is currently switched to the alternate screen (the
@@ -2575,6 +2615,71 @@ mod tests {
     }
 
     #[test]
+    fn a_blank_between_two_words_costs_a_committed_row_no_colour() {
+        // docs/input/backtrack.md *What a rewind costs*: a rebuild over SSH
+        // is as slow as it is long, and three quarters of it were colour
+        // escapes — many of them for the spaces between two words, which
+        // show no ink. The row reads and looks the same without them.
+        use ratatui::style::Modifier;
+        use ratatui::text::{Line, Span};
+        let ink = |r| Style::default().fg(ratatui::style::Color::Rgb(r, 10, 20));
+        let bubble = Style::default().bg(ratatui::style::Color::Rgb(1, 2, 3));
+        let underlined = ink(1).add_modifier(Modifier::UNDERLINED);
+        let rows: Vec<Line<'static>> = vec![
+            vec![
+                Span::styled("pub", ink(1)),
+                Span::styled("  ", ink(2)),
+                Span::styled("fn", ink(1)),
+                Span::raw(" "),
+                Span::styled("main", ink(1).add_modifier(Modifier::BOLD)),
+            ]
+            .into(),
+            vec![Span::raw("    "), Span::styled("let 你 = 1", ink(1))].into(),
+            vec![
+                Span::styled("a link", underlined),
+                Span::styled(" ", ink(3)),
+                Span::styled("on", ink(1)),
+                Span::styled(" ", bubble),
+                Span::styled("ground", bubble),
+            ]
+            .into(),
+        ];
+        let app = crate::app::App::new();
+        let (mut term, capture) = captured(30, 12);
+        term.reflow(rows.clone(), 4, |_, _| {}, &app).unwrap();
+        let bytes = written(&capture);
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        for unseen in ["38;2;2;10;20", "38;2;3;10;20"] {
+            assert!(!text.contains(unseen), "a space was coloured: {text:?}");
+        }
+        assert_eq!(text.matches("38;2;1;10;20").count(), 1, "{text:?}");
+
+        // What a terminal shows for it: every glyph in its own dress, and a
+        // blank with no line drawn under it and its own ground.
+        let mut screen = vt100::Parser::new(12, 30, 100);
+        screen.process(&bytes);
+        let mut expected = Buffer::empty(Rect::new(0, 0, 30, 3));
+        ratatui::widgets::Widget::render(
+            ratatui::widgets::Paragraph::new(rows),
+            expected.area,
+            &mut expected,
+        );
+        for y in 0..3 {
+            for x in 0..30 {
+                let cell = screen.screen().cell(y, x).unwrap();
+                if cell.is_wide_continuation() {
+                    continue;
+                }
+                assert_eq!(
+                    seen(held_in(cell)),
+                    seen(shown_as(&expected[(x, y)])),
+                    "row {y}, column {x}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_resize_without_a_geometry_change_keeps_the_banner_repaintable() {
         let (mut term, _) = captured(80, 24);
         let banner = vec!["banner".into()];
@@ -2622,9 +2727,41 @@ mod tests {
         assert!(start < leave && leave < history && history < end);
     }
 
-    /// The cell a terminal shows for `cell`, in the emulator's terms: what
-    /// it reads, its two colours and the attributes a row here can carry.
-    fn shown_as(cell: &Cell) -> (String, vt100::Color, vt100::Color, bool, bool, bool) {
+    /// What a cell looks like, in the emulator's terms: what it reads, its
+    /// two colours, and whether it is bold, italic and underlined.
+    type Look = (String, vt100::Color, vt100::Color, bool, bool, bool);
+
+    /// `look` as an eye takes it: a blank shows its ground and a line under
+    /// it, but no ink, so its colour and weight are nobody's to see
+    /// ([`super::ink_blanks`]).
+    fn seen((text, fg, bg, bold, italic, underlined): Look) -> Look {
+        if underlined || !text.trim().is_empty() {
+            return (text, fg, bg, bold, italic, underlined);
+        }
+        (
+            String::new(),
+            vt100::Color::Default,
+            bg,
+            false,
+            false,
+            false,
+        )
+    }
+
+    /// What the emulator holds in `cell`.
+    fn held_in(cell: &vt100::Cell) -> Look {
+        (
+            cell.contents().to_string(),
+            cell.fgcolor(),
+            cell.bgcolor(),
+            cell.bold(),
+            cell.italic(),
+            cell.underline(),
+        )
+    }
+
+    /// The cell a terminal shows for `cell`.
+    fn shown_as(cell: &Cell) -> Look {
         let colour = |c: ratatui::style::Color| match c {
             ratatui::style::Color::Rgb(r, g, b) => vt100::Color::Rgb(r, g, b),
             ratatui::style::Color::Indexed(i) => vt100::Color::Idx(i),
@@ -2646,8 +2783,8 @@ mod tests {
         // docs/performance/memory.md: a commit is rendered a slice at a time through one
         // scratch buffer instead of as one buffer of every row. The terminal
         // must end up holding, in its scrollback and on screen, exactly what
-        // the whole batch rendered at once would show — every symbol, colour
-        // and attribute, wide glyphs and all.
+        // the whole batch rendered at once would show — every symbol, ground
+        // and underline, every colour and weight of ink, wide glyphs and all.
         use ratatui::style::{Color, Modifier};
         use ratatui::text::{Line, Span};
         use ratatui::widgets::{Paragraph, Widget};
@@ -2705,17 +2842,9 @@ mod tests {
                 if cell.is_wide_continuation() {
                     continue;
                 }
-                let got = (
-                    cell.contents().to_string(),
-                    cell.fgcolor(),
-                    cell.bgcolor(),
-                    cell.bold(),
-                    cell.italic(),
-                    cell.underline(),
-                );
                 assert_eq!(
-                    got,
-                    shown_as(&whole[(x, i as u16)]),
+                    seen(held_in(cell)),
+                    seen(shown_as(&whole[(x, i as u16)])),
                     "committed row {i}, column {x}"
                 );
             }

@@ -136,6 +136,11 @@ reply. What keeps it short:
   message. `App::history_kept_since` says how much of the history an older
   generation still shares with this one: all of it up to the cut when one cut
   is all that lies between them, and nothing it can vouch for otherwise.
+- **A blank carries no colour of its own.** Three quarters of the bytes were
+  colour escapes, many of them there to colour the space between two words.
+  A blank shows no ink, so a committed row gives it its neighbour's
+  (`term::ink_blanks`), which every commit and every rebuild gains from: 23%
+  fewer bytes here.
 
 There is no backend session to fork: a `ReplySource` gets one prompt per turn
 (`docs/architecture/design.md`), so truncating `App::history` *is* the whole rollback —

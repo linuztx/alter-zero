@@ -232,6 +232,11 @@ written to the edge brings the spaces that filled it along. A row written
 over one the strip gave up is still written whole, having something to cover,
 and a message's bubble reaches the edge as before, its ground being no blank.
 
+**A blank between two words wears its neighbour's ink** (`term::ink_blanks`).
+It shows none of its own, and changing colour for it cost two escapes: a
+quarter of what a rebuilt conversation writes (`docs/input/backtrack.md` *What a
+rewind costs*).
+
 ## A rebuild writes the reply too (2026-12-26)
 
 A purge takes a streaming reply's committed rows with the rest of the
