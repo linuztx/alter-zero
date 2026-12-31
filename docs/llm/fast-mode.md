@@ -165,10 +165,11 @@ the loop is handed `Action::SetSpeed(Option<ServiceTier>)`. It works
 *next* turn's backend is rebound (the running turn streams on its own
 thread, untouched).
 
-The loop's `Session::set_speed` does the three things Ctrl+T's `set_thinking`
+The loop's `Session::set_speed` does the four things Ctrl+T's `set_thinking`
 does: `ModelSession::rebind_speed` rebuilds the backend with the tier in its
-`ModelConfig`, `persist` writes the choice beside the model selection, and
-the toast is presented from the loop (so the boundary's expiry timer arms —
+`ModelConfig`, `persist` writes the choice beside the model selection, the
+rollout records it (`docs/sessions/session-model.md`), and the toast is
+presented from the loop (so the boundary's expiry timer arms —
 `docs/screen/toast.md`). The toast repeats the backend's own description of the
 tier — `Speed: fast — 1.5x speed, increased usage` — because the price of
 the speed is worth saying where it is bought; a tier the record described
@@ -250,9 +251,13 @@ These requests deliberately run at **standard** whatever the session's tier:
   review of a parallel implementation demonstrated exactly that sequence
   against this code, which is why the rule has a pure test of its own.
 
-`/clear` and `/resume` never touch the state (the model did not change); a
-switch to a model listing no tier clears it (`App::set_speed(None)`), which
-blanks the footer's tier word and takes the tier rows out of the palette.
+A **resume** comes back on the model *and* the tier the conversation was left
+on, whatever the directory's entry says by then: every switch is a `model`
+line of its rollout (`docs/sessions/session-model.md`).
+
+`/clear` never touches the state (the model did not change); a switch to a
+model listing no tier clears it (`App::set_speed(None)`), which blanks the
+footer's tier word and takes the tier rows out of the palette.
 
 ## Verified live
 
@@ -306,7 +311,8 @@ footer word, no `Speed:` toast), then a ChatGPT Codex model whose listing
 — served by a local stub standing in for the token mint and the `/models`
 catalog — names two tiers, `/fast` and `/ultrafast` rows after `/model`
 wearing the record's descriptions, each toggled with its toast and its
-footer word, one listing fetch on the stub's log. Phase 1 asserts the
+footer word, one listing fetch on the stub's log, then a turn on a tier, a
+switch after it, and `--continue` coming back on the newest. Phase 1 asserts the
 palette's row cap by counting rows rather than naming whichever command
 sits eighth, so the tier rows landing before `/login` break nothing.
 

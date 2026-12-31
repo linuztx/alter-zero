@@ -12,6 +12,14 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A resumed conversation keeps its speed.** A `/fast` switch was left out of
+  what a conversation remembers, so `--continue` and `/resume` went back to the
+  speed the session had started at, even to fast after you had turned it off.
+  They now come back at the speed you left it at.
+  [Resume a conversation](docs/guides/saving-and-resuming.md#resume-a-conversation)
+
 ## [0.26.0] - 2026-12-31
 
 ### Added

@@ -2642,10 +2642,10 @@ impl Session<'_> {
     /// Mirror the session's model selection into the recorder
     /// (`docs/sessions/session-model.md`), after every site that moves it or learns
     /// about it: a `/model` pick (`chosen`, which also overrides a kept
-    /// record), a Ctrl+T cycle, the probe's answer, a resume, a sign-out
-    /// that leaves the session on the offline demo. The recorder
-    /// flushes a changed selection as the rollout's next `model` line at the
-    /// loop bottom.
+    /// record), a Ctrl+T cycle, a `/fast` switch, the probe's answer, a
+    /// resume, a sign-out that leaves the session on the offline demo. The
+    /// recorder flushes a changed selection as the rollout's next `model`
+    /// line at the loop bottom.
     pub(crate) fn record_session_model(&mut self, chosen: bool) {
         let name = self.models.model_name();
         let selection = self.models.session_selection().cloned();
@@ -2738,10 +2738,10 @@ impl Session<'_> {
     /// already moved — `docs/llm/fast-mode.md`). Rebind the *next* turn's backend so the tier
     /// rides its request (the running turn streams on its own thread,
     /// untouched — the Ctrl+T pattern), persist the choice beside the model
-    /// selection, and confirm with a transient toast that repeats the
-    /// backend's own cost statement for the tier — `Speed: fast — 1.5x speed,
-    /// increased usage` — since the price of the speed is worth saying where
-    /// it is bought.
+    /// selection, have the rollout record it, and confirm with a transient
+    /// toast that repeats the backend's own cost statement for the tier —
+    /// `Speed: fast — 1.5x speed, increased usage` — since the price of the
+    /// speed is worth saying where it is bought.
     pub(crate) fn set_speed(&mut self, tier: Option<ServiceTier>) {
         self.models
             .rebind_speed(tier.as_ref().map(|t| t.id.clone()));
@@ -2751,6 +2751,7 @@ impl Session<'_> {
             .as_ref()
             .map(|t| (t.support.clone(), t.mode));
         self.models.persist(thinking.as_ref());
+        self.record_session_model(false);
         let text = match &tier {
             Some(tier) if !tier.description.is_empty() => {
                 format!("Speed: {} — {}", tier.label(), tier.description)

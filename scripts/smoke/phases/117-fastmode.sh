@@ -22,7 +22,10 @@ smoke_begin
 # refresh token rides in under the variable's OLD name, which is the rename's
 # compatibility shim under test at the same time (docs/providers/chatgpt.md): the
 # provider still activates, and the rotation the stub answers with is
-# written back under the NEW name.
+# written back under the NEW name. Last, a turn on a tier and a switch after
+# it: the request carries the tier's id, the conversation's rollout records
+# both selections, and `--continue` comes back on the newest, standard speed
+# as much as a tier (docs/sessions/session-model.md).
 
 # ---- half one: a model listing no tier lists no tier command ----
 S117="${S}_fast"
@@ -94,6 +97,13 @@ class Stub(BaseHTTPRequestHandler):
         if self.path == "/oauth/token":
             # The mint rotates the refresh token, as OpenAI may.
             self.reply(200, {"access_token": jwt, "refresh_token": "rt-117-rotated"})
+        elif self.path == "/responses":
+            events = [
+                {"type": "response.output_text.delta", "output_index": 0, "delta": "Hello from the tier."},
+                {"type": "response.completed", "response": {"status": "completed"}},
+            ]
+            data = "".join(f"data: {json.dumps(event)}\n\n" for event in events).encode()
+            self.reply_as("text/event-stream", 200, data)
         else:
             self.reply(404, {})
 
@@ -106,9 +116,11 @@ class Stub(BaseHTTPRequestHandler):
             self.reply(404, {})
 
     def reply(self, status, obj):
-        data = json.dumps(obj).encode()
+        self.reply_as("application/json", status, json.dumps(obj).encode())
+
+    def reply_as(self, kind, status, data):
         self.send_response(status)
-        self.send_header("content-type", "application/json")
+        self.send_header("content-type", kind)
         self.send_header("content-length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -227,12 +239,28 @@ dump "/ultrafast over fast" "$switched"
 expect_has "$switched" -F "Speed: ultrafast" "the switch from fast to ultrafast did not toast"
 expect_lacks "$switched" -F "Speed: standard" "the switch between two tiers went through standard"
 
+# A turn on the tier, then a switch. The rollout's newest `model` line is what
+# a resume comes back on, and it kept the speed the session had started at,
+# whatever was chosen since.
+submit "$S117B" "hello"
+wait_for 10 "$S117B" -F "Hello from the tier." || fail "the turn on a tier was never answered"
+type_text "$S117B" "/fast"
+sleep 0.3
+keys "$S117B" Enter
+wait_for 8 "$S117B" -F "Speed: fast" || fail "/fast after a turn did not switch"
+t_rollout="$(find "$SMOKE_SESSIONS" -name '*.jsonl' | head -1)"
+wait_file 3 "$t_rollout" -F '"tier":"priority"' || fail "the switch to fast is not in the conversation's rollout"
+t_tiers="$(grep -F '"type":"model"' "$t_rollout" | grep -oE '"tier":"[a-z]+"' | paste -sd, -)"
+note "the model lines' tiers: $t_tiers"
+expect_eq "$t_tiers" '"tier":"ultrafast","tier":"priority"' "the rollout does not record each tier the conversation ran on"
+
 # What went over the wire, off the stub's log: ONE listing fetch (the startup
 # probe, carrying the client version the backend gates on) after the mint —
 # a tier command rebinds the next turn's backend and never refetches.
 t_log="$(cat "$T_LOG" 2>/dev/null)"
-dump "the stub's log" "$t_log"
+dump "the stub's log" "$(cut -c1-300 <<<"$t_log")"
 expect_has "$t_log" -E '^POST /oauth/token .*"grant_type":"refresh_token".*"refresh_token":"rt-117-legacy"' "the token stored under the old variable name was not presented to the mint"
+expect_has "$t_log" -E '^POST /responses .*"service_tier":"ultrafast"' "the turn did not ask for the tier the footer wears"
 t_lists="$(printf '%s\n' "$t_log" | grep -c '^GET /models?client_version=' || true)"
 expect_eq "${t_lists:-0}" 1 "the listing was fetched other than once, by the startup probe"
 # …and the rotation the mint answered with landed in the key store under the
@@ -242,6 +270,27 @@ t_env="$(cat "$SMOKE_CFG/.env" 2>/dev/null)"
 dump "the key store" "$t_env"
 expect_has "$t_env" -F "CHATGPT_CODEX_REFRESH_TOKEN=rt-117-rotated" "the rotated refresh token was not stored under the current variable name"
 expect_lacks "$t_env" -F "OPENAI_CHATGPT_REFRESH_TOKEN" "the rotation was written under the old variable name"
+
+# The conversation comes back at the speed it was left at. No provider or
+# model is pinned this time: a pin outranks what the rollout says.
+t_continue() {
+	submit "$S117B" "/quit"
+	wait_gone 5 "$S117B" || fail "the app did not quit"
+	launch -c "$T_DIR" "$S117B" 100 30 "env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_OPENAI_ISSUER=$T_BASE ALTER_ZERO_PROVIDERS_FILE=$T_PROVIDERS $APP_ABS --continue"
+	resumed="$(wait_pane 10 "$S117B" -E "$(footer_model_re 'gpt-5\.6-sol.* \(chatgpt-codex\)')")" || fail "--continue did not come back on the conversation's model"
+}
+t_continue
+dump "--continue" "$resumed"
+expect_has "$resumed" -E "$(footer_model_re 'gpt-5\.6-sol fast \(chatgpt-codex\)')" "--continue lost the speed the conversation was left at"
+# A tier turned off stays off: this session started on it, and going back to
+# that would bill the user for a speed they had given up.
+type_text "$S117B" "/fast"
+sleep 0.3
+keys "$S117B" Enter
+wait_for 8 "$S117B" -F "Speed: standard" || fail "/fast did not go back to standard after --continue"
+t_continue
+dump "--continue after fast was turned off" "$resumed"
+expect_has "$resumed" -E "$(footer_model_re 'gpt-5\.6-sol \(chatgpt-codex\)')" "--continue brought back a speed that was turned off"
 
 kill "$T_SERVER" 2>/dev/null
 tmux kill-session -t "$S117B" 2>/dev/null

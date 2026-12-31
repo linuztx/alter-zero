@@ -38,7 +38,7 @@ blob a ChatGPT model's `/fast` tier rides in — `docs/llm/fast-mode.md`; a fact
 still unknown stays off the line, so a resume probes for it exactly as a
 launch on a fact-less entry does). One format for "a saved model selection"
 everywhere, so a future field reaches both files at once: `speed` arrived
-that way, and a resumed conversation came back on its tier for free.
+that way.
 
 It is **append-only, and the newest wins** (`session::parse_model` — the
 `parse_checkpoints` sidecar's twin, invisible to `parse_session`, so the
