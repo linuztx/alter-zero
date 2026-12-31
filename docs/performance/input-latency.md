@@ -63,6 +63,7 @@ cargo build --release && cargo run --release --example latency_probe
 cargo run --release --example latency_probe -- --scenario code --rate 0
 cargo run --release --example latency_probe -- --scenario code --overlay
 cargo run --release --example latency_probe -- --scenario burst --draft 4000
+cargo run --release --example latency_probe -- --scenario rewind --link 1000
 ```
 
 A scenario is the shape of what streams: `prose`, `code`, `table`, `mixed`,
@@ -77,6 +78,12 @@ the measured turn a history of N turns. Per scenario it prints the latency's
 distribution, the CPU the loop thread spent, the frames and bytes written and
 the resident memory; `--json` adds the five slowest keys and where in the run
 they fell.
+
+`rewind` runs on its own and streams nothing: it resumes a session of
+`--exchanges N` (60), rewinds it with Esc Esc and Enter, and times each step to
+the frame that shows it, then a key right behind the rewind and the next
+preview. `--link KB/s` has the terminal read no faster than that, which is what
+a slow SSH connection is to the app.
 
 Everything below is the release binary on a 120×40 terminal. "A model's
 pace" is 400 stream events a second of four characters each, a 60 KB reply,

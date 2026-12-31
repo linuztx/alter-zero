@@ -32,6 +32,17 @@
 //! scenario runs a command that prints `--bytes` of output at `--rate` lines
 //! a second, `write` streams a file of that size into a `write` call, and
 //! `thought` thinks in one paragraph of that size, with no line break in it.
+//!
+//! `rewind` times no stream: it resumes a recorded session of `--exchanges`
+//! turns and times an Esc-Esc rewind to its last message — the preview
+//! opening, a step, the rewound conversation on screen, a key typed right
+//! behind the Enter, the page rebuilt whole, and the preview opened again.
+//! `--link KB` reads the terminal at that many kilobytes a second, as a
+//! terminal at the far end of an SSH connection does.
+//!
+//! ```bash
+//! cargo run --release --example latency_probe -- --scenario rewind --link 1000
+//! ```
 
 #[cfg(unix)]
 use std::collections::BTreeMap;
@@ -97,6 +108,10 @@ struct Options {
     warmup: usize,
     /// Time the Ctrl+O pager's scroll keys instead of the composer's.
     overlay: bool,
+    /// Turns in the session the `rewind` scenario resumes.
+    exchanges: usize,
+    /// Kilobytes a second the terminal is read at; 0 reads as fast as it can.
+    link: u64,
     json: Option<PathBuf>,
     keep: bool,
     env: Vec<(String, String)>,
@@ -107,8 +122,9 @@ fn usage() -> ! {
     eprintln!(
         "usage: latency_probe [--bin PATH] [--scenario NAME[,NAME…]|all] [--rate N] \
          [--chars N] [--bytes N] [--key-every MS] [--rows N] [--cols N] [--draft N] \
-         [--warmup TURNS] [--overlay] [--env K=V] [--json PATH] [--keep]\n\
-         scenarios: idle burst prose code table oneline mixed reasoning thought write bash"
+         [--warmup TURNS] [--overlay] [--exchanges N] [--link KB/S] [--env K=V] [--json PATH] \
+         [--keep]\n\
+         scenarios: idle burst prose code table oneline mixed reasoning thought write bash rewind"
     );
     std::process::exit(2);
 }
@@ -127,6 +143,8 @@ fn parse_options() -> Options {
         draft: 0,
         warmup: 0,
         overlay: false,
+        exchanges: 60,
+        link: 0,
         json: None,
         keep: false,
         env: Vec::new(),
@@ -170,6 +188,8 @@ fn parse_options() -> Options {
             "--draft" => options.draft = value().parse().unwrap_or_else(|_| usage()),
             "--warmup" => options.warmup = value().parse().unwrap_or_else(|_| usage()),
             "--overlay" => options.overlay = true,
+            "--exchanges" => options.exchanges = value().parse().unwrap_or_else(|_| usage()),
+            "--link" => options.link = value().parse().unwrap_or_else(|_| usage()),
             "--json" => options.json = Some(PathBuf::from(value())),
             "--keep" => options.keep = true,
             "--env" => {
@@ -600,7 +620,7 @@ const FRAME_OPEN: &[u8] = b"\x1b[?2026h";
 
 #[cfg(unix)]
 impl Terminal {
-    fn start(command: &str, rows: u16, cols: u16) -> Self {
+    fn start(command: &str, rows: u16, cols: u16, link: u64) -> Self {
         let process = spawn(None, command).expect("start the app in a terminal");
         let input = process.master.try_clone().expect("clone the terminal");
         let mut reader = process.master.try_clone().expect("clone the terminal");
@@ -611,6 +631,12 @@ impl Terminal {
                 match reader.read(&mut buf) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
+                        // A slow link: what was read has arrived once it
+                        // has had the time to travel, and nothing behind
+                        // it is read before that.
+                        if let Some(micros) = (n as u64 * 1000).checked_div(link) {
+                            std::thread::sleep(Duration::from_micros(micros));
+                        }
                         if tx.send((Instant::now(), buf[..n].to_vec())).is_err() {
                             break;
                         }
@@ -766,7 +792,7 @@ fn shell_quote(text: &str) -> String {
 }
 
 #[cfg(unix)]
-fn launch(options: &Options, root: &Path, port: u16) -> Terminal {
+fn launch(options: &Options, root: &Path, port: u16, args: &str) -> Terminal {
     let providers = root.join("providers.toml");
     std::fs::write(
         &providers,
@@ -819,14 +845,14 @@ fn launch(options: &Options, root: &Path, port: u16) -> Terminal {
         .map(|(key, value)| format!("{key}={}", shell_quote(value)))
         .collect();
     let command = format!(
-        "stty rows {} cols {}; cd {} && exec env -i {} {}",
+        "stty rows {} cols {}; cd {} && exec env -i {} {} {args}",
         options.rows,
         options.cols,
         shell_quote(&dir("work")),
         assignments.join(" "),
         shell_quote(&bin.display().to_string()),
     );
-    let mut terminal = Terminal::start(&command, options.rows, options.cols);
+    let mut terminal = Terminal::start(&command, options.rows, options.cols, options.link);
     // The composer is up once the footer names the model.
     if terminal
         .until(STEP_TIMEOUT, |screen| {
@@ -1026,7 +1052,7 @@ fn run(options: &Options, scenario: &str, state: &Arc<StubState>, port: u16) -> 
     state.frames_sent.store(0, Ordering::Relaxed);
     state.streaming.store(false, Ordering::Relaxed);
 
-    let mut terminal = launch(options, &root, port);
+    let mut terminal = launch(options, &root, port, "");
     let pid = terminal.process.child.id();
     let mut outcome = Outcome {
         scenario: scenario.to_string(),
@@ -1137,11 +1163,217 @@ fn run(options: &Options, scenario: &str, state: &Arc<StubState>, port: u16) -> 
     outcome
 }
 
+// ---------------------------------------------------------------------------
+// The rewind.
+// ---------------------------------------------------------------------------
+
+/// What the session's `n`th user message opens with.
+#[cfg(unix)]
+fn ask(n: usize) -> String {
+    format!("please take step {n} now")
+}
+
+/// A recorded session of `exchanges` turns in `cwd`: each one a message, two
+/// commands, a file written, and a reply of prose with a code block in it.
+#[cfg(unix)]
+fn rollout(exchanges: usize, cwd: &Path) -> String {
+    use serde_json::json;
+    const STAMP: &str = "2026-07-23T10:00:00.000Z";
+    let mut text = String::new();
+    let mut line = |kind: &str, payload: serde_json::Value| {
+        let record = json!({"timestamp": STAMP, "type": kind, "payload": payload});
+        text.push_str(&format!("{record}\n"));
+    };
+    line(
+        "session_meta",
+        json!({"id": "probe", "timestamp": STAMP, "cwd": cwd.display().to_string(),
+               "model": "stub-model", "originator": "alter-zero", "version": "0.1.0"}),
+    );
+    let tool = |name: &str, args: String, output: String| {
+        json!({"name": name, "args": args, "ok": true, "output": output,
+               "timestamp": "10:00 AM", "shell": false, "truncated": false})
+    };
+    for n in 1..=exchanges {
+        line(
+            "message",
+            json!({"role": "user", "text": ask(n), "timestamp": "10:00 AM"}),
+        );
+        for run in 0..2 {
+            let mut output = String::from("Exit code: 0");
+            for row in 0..60 {
+                output.push_str(&format!("\ntest module_{n}::case_{run}_{row} ... ok"));
+            }
+            line(
+                "tool",
+                tool("Bash", format!("cargo test step_{n}_{run}"), output),
+            );
+        }
+        let mut written = format!("Created src/step_{n}.rs (90 lines)");
+        for (at, row) in code(6000).lines().skip(3).take(90).enumerate() {
+            written.push_str(&format!("\n{:4} {row}", at + 1));
+        }
+        line("tool", tool("Write", format!("src/step_{n}.rs"), written));
+        let reply = format!("{}{}Step {n} is done.", prose(1200), code(2400));
+        line(
+            "message",
+            json!({"role": "assistant", "text": reply, "timestamp": "10:00 AM"}),
+        );
+        line(
+            "summary",
+            json!({"verb": "Hatched", "secs": 3, "timestamp": "10:00 AM"}),
+        );
+    }
+    text
+}
+
+/// Wait for `done`, or end the run saying what never came.
+#[cfg(unix)]
+fn expect_screen(
+    terminal: &mut Terminal,
+    what: &str,
+    done: impl FnMut(&Screen) -> bool,
+) -> Instant {
+    terminal.until(STEP_TIMEOUT, done).unwrap_or_else(|| {
+        eprintln!("{what} never showed:\n{}", terminal.dump());
+        std::process::exit(1);
+    })
+}
+
+/// Whether a row of `screen` holds `needle`.
+#[cfg(unix)]
+fn holds(screen: &Screen, needle: &str) -> bool {
+    let rows = screen.snapshot().rows;
+    rows.iter().any(|row| row.contains(needle))
+}
+
+/// Esc Esc out of the composer to the preview, timed from the second Esc.
+#[cfg(unix)]
+fn open_preview(terminal: &mut Terminal) -> Duration {
+    terminal.send(b"\x1b");
+    expect_screen(terminal, "the Esc hint", |screen| {
+        holds(screen, "esc again to edit")
+    });
+    terminal.settle(Duration::from_millis(100));
+    let sent = terminal.send(b"\x1b");
+    expect_screen(terminal, "the preview", |screen| {
+        screen.alternate() && holds(screen, "enter to edit message")
+    })
+    .saturating_duration_since(sent)
+}
+
+/// Resume a session of `--exchanges` turns and rewind its last message,
+/// timing what the user waits for at each step.
+#[cfg(unix)]
+fn rewind(options: &Options, port: u16) {
+    let root = std::env::temp_dir().join(format!("latency-probe-{}-rewind", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let day = root.join("sessions/2026/07/23");
+    std::fs::create_dir_all(&day).expect("create the run's sessions");
+    std::fs::create_dir_all(root.join("work")).expect("create the run's work directory");
+    let cwd = std::fs::canonicalize(root.join("work")).expect("the work directory");
+    let text = rollout(options.exchanges, &cwd);
+    std::fs::write(day.join("rollout-2026-07-23T10-00-00-probe.jsonl"), &text)
+        .expect("write the session");
+
+    let mut terminal = launch(options, &root, port, "--resume probe");
+    let pid = terminal.process.child.id();
+    // The pager's rows are rendered off the loop once the session is up;
+    // the first preview is timed with that behind it, the second is not.
+    let mut cpu = process_cpu(pid);
+    loop {
+        terminal.settle(Duration::from_millis(500));
+        let now = process_cpu(pid);
+        if now - cpu < 10_000_000 {
+            break;
+        }
+        cpu = now;
+    }
+
+    let ms = |span: Duration| span.as_secs_f64() * 1e3;
+    let mut report: Vec<(&str, f64)> = Vec::new();
+    report.push(("open the preview", ms(open_preview(&mut terminal))));
+    terminal.settle(Duration::from_millis(200));
+    let sent = terminal.send(b"\x1b[D");
+    let older = ask(options.exchanges - 1);
+    let at = expect_screen(&mut terminal, "the older message", |screen| {
+        holds(screen, &older)
+    });
+    report.push((
+        "step to an older message",
+        ms(at.saturating_duration_since(sent)),
+    ));
+    terminal.send(b"\x1b[C");
+    terminal.settle(Duration::from_millis(300));
+
+    // Enter, and a character typed right behind it: the user is already
+    // editing the message the rewind put back.
+    let newest = ask(options.exchanges);
+    let (cpu0, bytes0) = (thread_cpu(pid, pid), terminal.bytes);
+    let sent = terminal.send(b"\r");
+    let at = expect_screen(&mut terminal, "the rewound conversation", |screen| {
+        !screen.alternate() && !screen.cursor_hidden() && screen.holds_at_cursor(&newest)
+    });
+    report.push(("rewind", ms(at.saturating_duration_since(sent))));
+    let sent = terminal.send(b"Q");
+    let at = expect_screen(&mut terminal, "the key behind the rewind", |screen| {
+        !screen.cursor_hidden() && screen.holds_at_cursor("nowQ")
+    });
+    report.push((
+        "a key right behind it",
+        ms(at.saturating_duration_since(sent)),
+    ));
+    // A second rewind begun at once, over whatever the first left cold.
+    terminal.send(&[0x03]);
+    expect_screen(&mut terminal, "the empty composer", |screen| {
+        !holds(screen, "nowQ")
+    });
+    report.push(("open the preview again", ms(open_preview(&mut terminal))));
+    terminal.send(b"q");
+    terminal.settle(Duration::from_millis(1500));
+    report.push((
+        "loop CPU, Enter to idle",
+        (thread_cpu(pid, pid) - cpu0) as f64 / 1e6,
+    ));
+
+    println!(
+        "rewind: {} exchanges, a {} KB session{}",
+        options.exchanges,
+        text.len() / 1000,
+        if options.link > 0 {
+            format!(", read at {} KB/s", options.link)
+        } else {
+            String::new()
+        },
+    );
+    for (what, ms) in &report {
+        println!("  {what:<26} {ms:>9.1} ms");
+    }
+    println!(
+        "  {:<26} {:>9} KB",
+        "written, Enter to idle",
+        (terminal.bytes - bytes0) / 1000
+    );
+    println!(
+        "  {:<26} {:>9.1} MB",
+        "resident at the end",
+        resident_kb(pid) as f64 / 1024.0
+    );
+    let _ = terminal.process.child.kill();
+    let _ = terminal.process.child.wait();
+    if !options.keep {
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 #[cfg(unix)]
 fn main() {
     let options = parse_options();
     let state = Arc::new(StubState::default());
     let port = start_stub(state.clone());
+    if options.scenarios == ["rewind"] {
+        rewind(&options, port);
+        return;
+    }
     println!(
         "latency_probe: {} · {}x{} · {} frames/s × {} chars · {} KB replies · a key every {} ms{}{}{}",
         options.bin.display(),
