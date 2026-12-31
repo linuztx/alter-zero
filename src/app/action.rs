@@ -221,9 +221,9 @@ pub enum Action {
         /// seeding the footer gauge + auto-compact without a refetch — `None`
         /// when the record didn't report one. See `docs/context/compact.md`.
         context: Option<u64>,
-        /// The picked entry's listed **speed tiers** (the ChatGPT backend's
-        /// `service_tiers`), seeding `/fast` without a refetch — empty for a
-        /// model that lists none. See `docs/llm/fast-mode.md`.
+        /// The picked entry's **speed tiers**, seeding `/fast` without a
+        /// refetch — empty for a model that has none. See
+        /// `docs/llm/fast-mode.md`.
         service_tiers: Vec<ServiceTier>,
     },
     /// Ctrl+T cycled the thinking mode ([`App::thinking`] already advanced

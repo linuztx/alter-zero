@@ -586,6 +586,16 @@ impl LlmBackend {
         self
     }
 
+    /// Bind the session's speed lane (`docs/llm/fast-mode.md` *When a fast
+    /// request is refused*): the turn, the agents it launches and every later
+    /// build bind the same one, so a refusal one of them met, or `/fast`
+    /// turned off, holds for the next request of them all.
+    #[must_use]
+    pub fn with_speed_lane(mut self, lane: &super::fast_mode::Lane) -> Self {
+        self.client = self.client.with_speed_lane(lane);
+        self
+    }
+
     /// Set whether the MCP tools defer past the window's budget, always or
     /// never, `off` keeping the companions loaded too — the `/settings`
     /// **Tool search** row (`docs/tools/tool-search.md` *When tools defer*).
@@ -7800,6 +7810,55 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             "its own catalog answered: {loaded}"
         );
         assert!(answered(&requests[2], "c1").contains("echoed"));
+    }
+
+    /// The session's speed lane is every request's (docs/llm/fast-mode.md
+    /// *When a fast request is refused*): closed, it takes the tier off the
+    /// turn a backend already runs, off the agents it launches, and off the
+    /// next build's.
+    #[test]
+    fn a_closed_speed_lane_reaches_the_turn_its_agents_and_the_next_build() {
+        let (port, bodies) = sse_server_recording((0..5).map(|_| saying("Done.")).collect());
+        let lane = crate::llm::fast_mode::Lane::default();
+        let build = || {
+            let mut cfg = ModelConfig::fallback();
+            cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+            cfg.api_key = Some("not-a-real-key".into());
+            cfg.service_tier = Some("priority".into());
+            let (agent_events, _agent_rx) = tokio::sync::mpsc::unbounded_channel();
+            LlmBackend::configure(cfg, None, true)
+                .with_speed_lane(&lane)
+                .with_agents(AgentRegistry::new(agent_events))
+        };
+        let launch = |backend: &LlmBackend| {
+            let registry = backend.agents.clone().expect("agents attached");
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            run_agent_calls(
+                &backend.subagent_config(),
+                &registry,
+                None,
+                &tx,
+                &CancelToken::new(),
+                &[],
+                &[launch_call("a1", "explore", "Look around.")],
+            );
+        };
+        let backend = build();
+        turn_opening_on(&backend, &["hi"]);
+        launch(&backend);
+        lane.close();
+        turn_opening_on(&backend, &["again"]);
+        launch(&backend);
+        turn_opening_on(&build(), &["once more"]);
+        let tiers: Vec<Option<String>> = bodies
+            .try_iter()
+            .map(|body| {
+                let request: serde_json::Value = serde_json::from_str(&body).expect("json");
+                request["service_tier"].as_str().map(str::to_string)
+            })
+            .collect();
+        let fast = Some("priority".to_string());
+        assert_eq!(tiers, [fast.clone(), fast, None, None, None]);
     }
 
     /// An agent's loads are its own context's (docs/tools/tool-search.md

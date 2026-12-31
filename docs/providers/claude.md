@@ -84,7 +84,9 @@ api_base = "https://api.anthropic.com/v1"
 `anthropic-version` is the API's own version pin and rides the *file*. The
 `anthropic-beta: oauth-2025-04-20` an OAuth bearer additionally needs does
 not: it belongs to the **credential** (a pasted key is refused *with* it, and
-an OAuth bearer refused *without* it), so the auth seam attaches it.
+an OAuth bearer refused *without* it), so the auth seam attaches it. A fast
+request to a model whose fast mode is still a preview names a beta of its own
+on a second line of that header (`docs/llm/fast-mode.md` *The wire*).
 
 ## Where the credential goes
 
@@ -273,7 +275,8 @@ Three things it gets right that are easy to get wrong:
 ## Model metadata
 
 The listing answers all three capability questions natively — no hardcoded
-table:
+table. Fast mode is the one thing it says nothing of, so the models that have
+it are named in the app (`docs/llm/fast-mode.md` *Detection*):
 
 | `ModelEntry` field | `/v1/models` record |
 | --- | --- |
@@ -329,7 +332,9 @@ the four:
 
 The pasted-key provider gets the same mapping, minus the sign-in-shaped
 advice, since the module tells the cases apart by status and code rather than
-by which provider asked.
+by which provider asked. A request refused for its **speed** gets none of
+these: it goes again at standard speed
+(`docs/llm/fast-mode.md` *When a fast request is refused*).
 
 ## Environment
 

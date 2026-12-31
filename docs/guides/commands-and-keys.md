@@ -36,7 +36,7 @@ come last.
 | `/resume` | Resume a saved chat. Not while a turn runs | [Sessions](saving-and-resuming.md#resume-a-conversation) |
 | `/recap` | Say where the work stands and what comes next. Not while a turn runs | [Everyday use](everyday-use.md#catch-up-after-a-break) |
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
-| `/fast`, `/ultrafast`, … | Switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
+| `/fast`, `/ultrafast`, … | Answer faster for more: switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
 | `/effort` | Choose the thinking effort | [Connect a model](connecting-models.md#set-how-hard-it-thinks) |
 | `/fork` | Continue in a copy of the current chat; the original stays in `/resume` as it was. Not while a turn runs | [Sessions](saving-and-resuming.md#fork-a-conversation) |
 | `/worktree` | Work in a separate git worktree of this repository: continue this conversation or start a new one in a new checkout, or switch to or remove one. Not while a turn, a background shell, an MCP task or an agent runs | [Sessions](saving-and-resuming.md#work-in-a-separate-worktree) |

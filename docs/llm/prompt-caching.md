@@ -451,6 +451,13 @@ and a miss on one does not indict the request.
   number that only settles at round boundaries anyway.
 - OpenRouter's per-request `cost` field is parsed past, not surfaced — the
   tally stays in tokens (Venice bills in a different unit entirely).
+- **Fast mode has a cache of its own** on the Messages API: requests at
+  different speeds share no prefix, so `/fast` switched on or off, or paused
+  over a limit, has the next request write the whole conversation again at the
+  new speed's price. That is why a refusal that is over in seconds is waited
+  out, and why a pause the API puts no length on is a minute, well inside the
+  five a prefix is kept (`docs/llm/fast-mode.md` *When a fast request is
+  refused*).
 - The **durable prefix** replays what the records can say, and two round
   shapes still differ from the wire once the retained request is gone (a
   rebuild, a `/resume`, a restart — the running backend's retained request
