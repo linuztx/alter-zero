@@ -22,6 +22,12 @@ release heading when a version is cut.
   resume brings it back.
   [Keep it working on long tasks](docs/guides/connecting-models.md#keep-it-working-on-long-tasks)
 
+### Fixed
+
+- **`ultra` thinking works on ChatGPT models.** Choosing it failed every
+  request with `Invalid value: 'ultra'`. It now runs at the highest effort the
+  API takes.
+
 ## [0.26.0] - 2026-12-31
 
 ### Added

@@ -28,12 +28,26 @@ use std::borrow::Cow;
 
 use serde_json::{Value, json};
 
-use super::config::ModelConfig;
+use super::config::{AuthScheme, ModelConfig};
 use super::flatten_text;
+use super::reasoning::{ReasoningEffort, ThinkingMode};
 use super::tool_search::{self, Load, NativeRender};
 use super::tools::ToolCallRequest;
 use super::{ChatMessage, ContentPart, MessageContent};
 use crate::stream::{TokenUsage, ToolCallFragment};
+
+/// The mode a server takes for the one chosen. The ChatGPT backend's records
+/// list `ultra` and its API refuses it: codex resolves it before sending, and
+/// `max` is the highest effort every model listing it accepts
+/// (`docs/providers/chatgpt.md`).
+fn accepted(cfg: &ModelConfig, mode: ThinkingMode) -> ThinkingMode {
+    if cfg.auth == AuthScheme::ChatGptCodex && mode == ThinkingMode::Effort(ReasoningEffort::Ultra)
+    {
+        ThinkingMode::Effort(ReasoningEffort::Max)
+    } else {
+        mode
+    }
+}
 
 /// Build the streamed request body for `messages` — as a JSON tree, the
 /// tests' view of the request. The wire streams a [`RequestSource`], which
@@ -126,11 +140,11 @@ fn request<'a>(
                 json!({"effort": super::persistent::WIRE_EFFORT, "summary": "auto"}),
             );
         }
-        Some(super::reasoning::ThinkingMode::Off) if super::xai::serves(cfg) => {
+        Some(ThinkingMode::Off) if super::xai::serves(cfg) => {
             fields.insert("reasoning".to_string(), json!({"effort": "none"}));
         }
         Some(mode) => {
-            if let Some(effort) = super::reasoning::effort_label(mode) {
+            if let Some(effort) = super::reasoning::effort_label(accepted(cfg, mode)) {
                 fields.insert(
                     "reasoning".to_string(),
                     json!({"effort": effort, "summary": "auto"}),
@@ -1020,6 +1034,24 @@ mod tests {
                 .get("reasoning")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn ultra_is_sent_to_chatgpt_as_the_highest_effort_it_takes() {
+        // Its records list `ultra` and its API refuses the word with a 400
+        // (docs/providers/chatgpt.md). Another server that lists the level
+        // is one that takes it.
+        use crate::llm::{AuthScheme, ReasoningEffort, ThinkingMode};
+        let mut cfg = ModelConfig::fallback();
+        let mut sent = |auth, effort| {
+            cfg.auth = auth;
+            cfg.thinking = Some(ThinkingMode::Effort(effort));
+            build_payload(&cfg, &[], &[user("hi")])["reasoning"]["effort"].clone()
+        };
+        let chatgpt = AuthScheme::ChatGptCodex;
+        assert_eq!(sent(chatgpt, ReasoningEffort::Ultra), "max");
+        assert_eq!(sent(chatgpt, ReasoningEffort::XHigh), "xhigh");
+        assert_eq!(sent(AuthScheme::ApiKey, ReasoningEffort::Ultra), "ultra");
     }
 
     #[test]
