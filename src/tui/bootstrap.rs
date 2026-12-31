@@ -867,6 +867,7 @@ impl<'t> Session<'t> {
             suggestion_job: None,
             folder_read: None,
             cd_check: None,
+            tree_reset: None,
             recap_timer: alter_zero::recap::AwayTimer::default(),
             clipboard_lease: None,
             overlay_resized: false,
@@ -1122,10 +1123,7 @@ impl<'t> Session<'t> {
                 .insert_before(ui::startup_notice_lines(&notice, width));
             self.draw_conversation()?;
         }
-        if let Some(commit) = self.checkpoints.snapshot("session start") {
-            self.recorder
-                .record_checkpoint(checkpoint::Checkpoint { after: 0, commit });
-        }
+        self.checkpoint("session start", 0);
         Ok(())
     }
 
@@ -1389,6 +1387,9 @@ impl<'t> Session<'t> {
     /// `SessionEnd` with `reason`. The terminal, the stdin reader and the
     /// herdr pane are left to the caller.
     pub(crate) fn wind_down(&mut self, reason: &str) {
+        // A rewind's reset of the files finishes, never left half done
+        // (docs/sessions/checkpoint.md).
+        self.settle_tree();
         // A history still being read finishes, so a compaction the read
         // started is never cut off part way.
         self.settle_input_history();

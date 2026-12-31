@@ -332,7 +332,8 @@ its index and branches are never touched.
 
 - **Esc Esc**, then **Enter** on a message, puts the files back the way they
   were when you sent that message: `Reset files to the checkpoint for that
-  message`.
+  message`. The conversation comes back at once and the message says when the
+  files are done. Anything you send before that waits for them.
 - `/resume`, `--continue` and `--resume` put back the files as the resumed
   session left them: `Restored files to this session's checkpoint`.
 

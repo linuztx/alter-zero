@@ -41,7 +41,6 @@ use std::time::Instant;
 
 use alter_zero::app::{McpPromptRun, QueuedTurn, Role};
 use alter_zero::background::PendingNotice;
-use alter_zero::checkpoint;
 use alter_zero::context;
 use alter_zero::goal::GOAL_CONTINUATION_LABEL;
 use alter_zero::mcp::McpPromptCommand;
@@ -325,6 +324,7 @@ impl Session<'_> {
     /// for a shell turn — the cell is the record, codex parity), and Esc routes
     /// through the normal interrupt path.
     pub(crate) fn run_shell(&mut self, command: String) {
+        self.settle_tree();
         let width = self.term.screen().width;
         // begin_shell records the cell's `! command` header (Role::Shell) in
         // history; commit it with NO trailing blank — the `⎿ Running…` preview
@@ -355,6 +355,9 @@ impl Session<'_> {
     /// An automatic goal turn can follow a change of branch or an edit to
     /// the project's instructions just as a typed follow-up can.
     fn refresh_project(&mut self) {
+        // The files are a rewind's before the turn reads one of them
+        // (docs/sessions/checkpoint.md).
+        self.settle_tree();
         // Refresh the project's AGENTS.md instructions right before the context
         // derives (docs/context/project-doc.md): the turn that just ended may have
         // written the guide (`/init`'s whole point), and this turn must already
@@ -433,6 +436,7 @@ impl Session<'_> {
     /// The cause is already in history. A loop-initiated turn must never
     /// fabricate a user message or fire UserPromptSubmit (docs/extensions/hooks.md).
     fn start_synthetic_turn(&mut self, prompt: String) {
+        self.settle_tree();
         self.app.begin_stream();
         self.app.count_user_input(&prompt);
         self.render.reset();
@@ -466,6 +470,8 @@ impl Session<'_> {
     /// **tools-free** one-off backend when one resolved, else the session
     /// backend.
     pub(crate) fn start_compact_turn(&mut self) {
+        // Its hooks run on the files, as any turn's do.
+        self.settle_tree();
         self.let_go_of_compaction();
         let compact_backend = self
             .models
@@ -739,17 +745,8 @@ impl Session<'_> {
     /// (the TUI never dies for a checkpoint). The recorded line flushes with the
     /// loop's next `recorder.sync`.
     fn checkpoint_turn_end(&mut self) {
-        if !self.checkpoints.is_enabled() {
-            return;
-        }
         let after = self.app.history.len();
-        if let Some(commit) = self
-            .checkpoints
-            .snapshot(&format!("checkpoint after {after} items"))
-        {
-            self.recorder
-                .record_checkpoint(checkpoint::Checkpoint { after, commit });
-        }
+        self.checkpoint(&format!("checkpoint after {after} items"), after);
     }
 
     /// Stop tracking the in-flight turn **without blocking the event loop**,

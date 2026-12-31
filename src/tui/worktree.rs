@@ -123,6 +123,9 @@ pub(crate) enum WorktreeResult {
 impl Session<'_> {
     /// [`Action::ReadWorktrees`]: read the repository on a worker.
     pub(crate) fn read_worktrees(&mut self, round: u64) {
+        // It counts the files changed here, which a rewind may still be
+        // putting back (docs/sessions/checkpoint.md).
+        self.settle_tree();
         self.worktree_read_at = Some(Instant::now());
         let tx = self.worktree_tx.clone();
         let cwd = self.cwd.clone();

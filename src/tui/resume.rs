@@ -36,7 +36,6 @@ use alter_zero::app::{
     CHECKPOINT_RESTORED_NOTICE, FORKED_NOTICE, FinishClock, HistoryItem, ResumeDensity,
     ResumeExcerpt, ResumePreviewState, ResumeRepo, STILL_OPEN_ELSEWHERE_NOTICE, ToastKind,
 };
-use alter_zero::checkpoint;
 use alter_zero::session::{self, Rollout, SessionSummary};
 use alter_zero::stream::CancelToken;
 use alter_zero::ui::{self, SessionTranscript, SessionTranscriptJob};
@@ -1148,12 +1147,7 @@ impl Session<'_> {
         // (docs/sessions/fork.md).
         self.recorder.start_fork(Some(meta.id));
         self.record_session_model(false);
-        if let Some(commit) = self.checkpoints.snapshot("fork") {
-            self.recorder.record_checkpoint(checkpoint::Checkpoint {
-                after: self.app.history.len(),
-                commit,
-            });
-        }
+        self.checkpoint("fork", self.app.history.len());
         // The read-only conversation never began here, so nothing ends; the
         // fork begins as a resumed conversation does (docs/extensions/hooks.md).
         self.models.begin_conversation("resume");
@@ -1183,41 +1177,6 @@ impl Session<'_> {
         );
         self.models.begin_conversation("resume");
         self.toast(FORKED_NOTICE, ToastKind::Info);
-    }
-
-    /// Restore the working directory to the latest checkpoint at or before
-    /// `history_len` — the Esc-Esc backtrack's code reset, against the chain this
-    /// session recorded (`docs/sessions/checkpoint.md`). The current tree is snapshotted
-    /// first, so the rewind is recoverable through the store's reflog. `false`
-    /// when there is nothing to restore to.
-    pub(crate) fn restore_checkpoint_at(&self, history_len: usize) -> bool {
-        self.restore_to(
-            checkpoint::restore_target(self.recorder.checkpoints(), history_len),
-            "before backtrack restore",
-        )
-    }
-
-    /// Restore the working directory to a loaded session's **final** checkpoint —
-    /// the `/resume` code reset, against the chain parsed out of that file.
-    pub(crate) fn restore_final_checkpoint(&self, checkpoints: &[checkpoint::Checkpoint]) -> bool {
-        self.restore_to(
-            checkpoint::restore_target(checkpoints, usize::MAX),
-            "before resume restore",
-        )
-    }
-
-    /// Back up the current tree under `label`, then restore `target`. A missing
-    /// target, an unknown commit, or a disabled store all leave the working
-    /// directory untouched.
-    fn restore_to(&self, target: Option<&str>, label: &str) -> bool {
-        match target {
-            Some(commit) => {
-                let commit = commit.to_string();
-                let _ = self.checkpoints.snapshot(label);
-                self.checkpoints.restore(&commit).unwrap_or(false)
-            }
-            None => false,
-        }
     }
 }
 

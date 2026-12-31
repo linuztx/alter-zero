@@ -96,7 +96,7 @@ For a whole area:
 | `src/plugins/` | [extensions/plugins](extensions/plugins.md), [config/agents-dir](config/agents-dir.md) |
 | `src/builtins.rs`, `prompts/skills/`, `prompts/agents/`, `prompts/shipped.sha256` | [extensions/builtin-updates](extensions/builtin-updates.md), [extensions/skills](extensions/skills.md), [agents/subagents](agents/subagents.md) |
 | `src/context.rs`, `src/reminder.rs`, `src/project_doc.rs`, `src/compaction.rs`, `src/context_usage.rs`, `src/tokens.rs` | [context/](context/) |
-| `src/session.rs`, `src/checkpoint.rs` | [sessions/](sessions/) |
+| `src/session.rs`, `src/checkpoint.rs`, `src/tui/tree.rs` | [sessions/](sessions/) |
 | `src/cd.rs`, `src/app/cd.rs`, `src/tui/cd.rs`, `src/tui/switch.rs` | [sessions/cd](sessions/cd.md), [sessions/worktree](sessions/worktree.md) |
 | `src/env_paths.rs`, a path an `ALTER_ZERO_*` variable names | [sessions/worktree](sessions/worktree.md), [guides/configuration](guides/configuration.md) |
 | `src/tui/session_lock.rs`, `src/app/open_elsewhere.rs`, `src/ui/open_elsewhere_view.rs` | [sessions/session-lock](sessions/session-lock.md) |

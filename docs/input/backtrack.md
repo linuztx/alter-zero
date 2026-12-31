@@ -97,11 +97,12 @@ true (`esc to quit` ↔ `esc esc to edit previous`).
    history recall (cursor at the end, palette/shell-mode re-derived).
 
 The key arm returns `Action::ConfirmBacktrack` (a dedicated action, not
-`ToggleToolView` — the loop also resets the code to that point's checkpoint,
-`docs/sessions/checkpoint.md`), then runs `exit_overlay` + a **`ReflowClear::Purge`**
+`ToggleToolView`). The loop runs `exit_overlay` + a purging
 `repaint_conversation`, which rebuilds the inline view **from the truncated
 history** (invariant 3's repaint — truncation is just a shorter tail; an empty
-result repaints like `/clear`). No scrollback commits happen while the overlay
+result repaints like `/clear`), and a thread resets the code to that point's
+checkpoint behind that screen (`docs/sessions/checkpoint.md` *The reset runs
+behind the screen*). No scrollback commits happen while the overlay
 is up (invariant 4), so there is nothing stale to retract — the repaint *is*
 the rewind. The submitted-input ↑ history is untouched (codex's cross-session
 input history likewise survives a fork).

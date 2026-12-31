@@ -177,13 +177,18 @@ the same), once a picture drawn over the cells has been on the screen, and on a
 screen of two rows. Its rows are all rendered on the loop and go out in one
 frame, as before.
 
-## One more wait in the same gesture
+## Two more waits in the same gesture
 
 - **The Ctrl+O transcript was rendered again from nothing.** Each rewind threw
   its cache away, so stepping back a second time opened the preview on a
   transcript that had to be highlighted from its first item. The cache now keeps
   the rows of the items that still stand
   (`docs/rendering/tool-view-performance.md`).
+- **The code was reset before the screen was.** With checkpoints on, the snapshot
+  and the restore are half a dozen git runs, up to a fifth of a second in a large
+  tree on a small VPS. They run on a thread now, behind the screen, and what reads
+  the files next waits for them (`docs/sessions/checkpoint.md` *The reset runs
+  behind the screen*).
 
 ## What was considered and left
 
@@ -227,6 +232,7 @@ frame, as before.
 - `tui::refill::tests` — the pace.
 - `scripts/smoke.sh` Phase 223 — in a real tmux: the rewind's frame holds the
   screen alone, and the scrollback comes out whole and in order, also with a
-  message sent or the app quit before the rows are in.
+  message sent or the app quit before the rows are in. Phase 224: git holds up
+  neither the screen nor a key.
 - `examples/rewind_probe.rs` — the numbers above. It is not a gate: a latency in
   milliseconds measures the machine it runs on.
