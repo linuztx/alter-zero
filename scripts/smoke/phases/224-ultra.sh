@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 223 — ultra: chosen on the /effort page alone, the level and the instruction its requests carry, a subagent it launches, and that it goes with its conversation
+# Phase 224 — ultra: chosen on the /effort page alone, the level and the instruction its requests carry, a subagent it launches, and that it goes with its conversation
 
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
@@ -19,7 +19,7 @@ smoke_begin
 # left at `ultra` comes back at it, `--continue` included. Leaving it tells the
 # model so, once.
 
-S223="${S}_ultra"
+S224="${S}_ultra"
 U_DIR="$(work_dir)"
 U_LOG="$SMOKE_TMP/ultra.log"
 U_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
@@ -35,7 +35,7 @@ def b64url(raw):
 # An access token whose claims name the seat; the app never verifies the
 # signature (docs/providers/chatgpt.md), only reads the payload.
 claims = {
-    "https://api.openai.com/auth": {"chatgpt_account_id": "acct-223", "chatgpt_plan_type": "pro"},
+    "https://api.openai.com/auth": {"chatgpt_account_id": "acct-224", "chatgpt_plan_type": "pro"},
     "exp": 4102444800,
 }
 jwt = ".".join([b64url(b'{"alg":"none"}'), b64url(json.dumps(claims).encode()), b64url(b"sig")])
@@ -82,7 +82,7 @@ class Stub(BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("content-length") or 0)).decode()
         if self.path == "/oauth/token":
-            self.reply("application/json", json.dumps({"access_token": jwt, "refresh_token": "rt-223"}))
+            self.reply("application/json", json.dumps({"access_token": jwt, "refresh_token": "rt-224"}))
         elif self.path.startswith("/responses"):
             with open(log, "a") as f:
                 f.write(json.dumps(json.loads(body)) + "\n")
@@ -143,113 +143,113 @@ cat >"$U_SETTINGS" <<'JSON'
   "speed": {}
 }
 JSON
-U_APP="env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_OPENAI_ISSUER=$U_BASE ALTER_ZERO_PROVIDERS_FILE=$U_PROVIDERS CHATGPT_CODEX_REFRESH_TOKEN=rt-223 $APP_ABS"
+U_APP="env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_OPENAI_ISSUER=$U_BASE ALTER_ZERO_PROVIDERS_FILE=$U_PROVIDERS CHATGPT_CODEX_REFRESH_TOKEN=rt-224 $APP_ABS"
 at() { footer_model_re "gpt-stub $1 \\(chatgpt-codex\\)"; } # at LEVEL — the footer at it
 kept() { poll 5 grep -q "\"mode\": \"$1\"" "$U_SETTINGS"; }  # kept LEVEL — as the directory's
 # answered MESSAGE N — send it and wait for the answer that ends the Nth turn
 # of this screen.
 answered() {
-	submit "$S223" "$1"
-	wait_for 15 "$S223" -F "Answer to: $1" || fail "\"$1\" was never answered"
-	wait_summaries 10 "$S223" "$2" || fail "the turn on \"$1\" did not end"
+	submit "$S224" "$1"
+	wait_for 15 "$S224" -F "Answer to: $1" || fail "\"$1\" was never answered"
+	wait_summaries 10 "$S224" "$2" || fail "the turn on \"$1\" did not end"
 }
 choose_ultra() {
-	submit "$S223" "/effort"
-	wait_for 8 "$S223" -F "to confirm" || fail "/effort did not open"
-	keys "$S223" End
-	page="$(wait_pane 5 "$S223" -F "Automatic task delegation")"
-	keys "$S223" Enter
-	wait_for 8 "$S223" -E "$(at ultra)" || fail "the /effort page did not choose ultra"
+	submit "$S224" "/effort"
+	wait_for 8 "$S224" -F "to confirm" || fail "/effort did not open"
+	keys "$S224" End
+	page="$(wait_pane 5 "$S224" -F "Automatic task delegation")"
+	keys "$S224" Enter
+	wait_for 8 "$S224" -E "$(at ultra)" || fail "the /effort page did not choose ultra"
 }
 
 # No new conversation starts at it, and the listing says the rest.
-launch -c "$U_DIR" "$S223" 100 40 "$U_APP"
-opened="$(wait_pane 8 "$S223" -E "$(at medium)")"
+launch -c "$U_DIR" "$S224" 100 40 "$U_APP"
+opened="$(wait_pane 8 "$S224" -E "$(at medium)")"
 dump "a file an older build left at ultra" "$opened"
 expect_has "$opened" -E "$(at medium)" "a new conversation did not start at the model's default"
 poll 10 grep -q '"ultra_effort": "xhigh"' "$U_SETTINGS" ||
 	fail "the launch never learned from the listing what ultra is asked for at"
 
 # Ctrl+T goes from the last level under it to the first, and the choice is kept.
-keys "$S223" C-t
-wait_for 5 "$S223" -E "$(at xhigh)" || fail "Ctrl+T did not reach xhigh"
-keys "$S223" C-t
-wait_for 5 "$S223" -E "$(at max)" || fail "Ctrl+T did not reach max"
-keys "$S223" C-t
-wait_for 5 "$S223" -E "$(at off)" || fail "Ctrl+T went on to ultra"
-for _ in 1 2 3; do keys "$S223" C-t; done
-wait_for 5 "$S223" -E "$(at max)" || fail "Ctrl+T did not come round to max"
+keys "$S224" C-t
+wait_for 5 "$S224" -E "$(at xhigh)" || fail "Ctrl+T did not reach xhigh"
+keys "$S224" C-t
+wait_for 5 "$S224" -E "$(at max)" || fail "Ctrl+T did not reach max"
+keys "$S224" C-t
+wait_for 5 "$S224" -E "$(at off)" || fail "Ctrl+T went on to ultra"
+for _ in 1 2 3; do keys "$S224" C-t; done
+wait_for 5 "$S224" -E "$(at max)" || fail "Ctrl+T did not come round to max"
 answered "a question at max" 1
 
 # The page offers it with what it costs, and so does the toast.
 choose_ultra
 dump "the /effort page on ultra" "$page"
 expect_has "$page" -F "Automatic task delegation · highest usage" "the page does not say what the level does and costs"
-chosen="$(wait_pane 5 "$S223" -F "Thinking: ultra")"
+chosen="$(wait_pane 5 "$S224" -F "Thinking: ultra")"
 dump "ultra chosen" "$chosen"
 expect_has "$chosen" -F "Thinking: ultra — Automatic task delegation · highest usage" "the toast does not say what the level does and costs"
 
 # Its turn launches a subagent, and the model alone reads why.
-submit "$S223" "audit the modules"
-audited="$(wait_pane 20 "$S223" -F "The parser is sound.")"
+submit "$S224" "audit the modules"
+audited="$(wait_pane 20 "$S224" -F "The parser is sound.")"
 dump "a turn at ultra" "$audited"
 expect_has "$audited" -F "Audit the parser" "the subagent has no cell"
 expect_lacks "$audited" -F "multi-agent delegation" "the instruction is on screen"
-wait_summaries 10 "$S223" 2 || fail "the turn at ultra did not end"
-keys "$S223" C-o
-wait_for 8 "$S223" -F "T R A N S C R I P T" || fail "Ctrl+O did not open the transcript"
-note="$(wait_pane 5 "$S223" -F "● Automatic delegation on")"
+wait_summaries 10 "$S224" 2 || fail "the turn at ultra did not end"
+keys "$S224" C-o
+wait_for 8 "$S224" -F "T R A N S C R I P T" || fail "Ctrl+O did not open the transcript"
+note="$(wait_pane 5 "$S224" -F "● Automatic delegation on")"
 dump "what the model was told, in the transcript" "$note"
 expect_has "$note" -F "Proactive multi-agent delegation is active." "the transcript does not have what the model was told"
-keys "$S223" q
-wait_for 8 "$S223" -E "$(at ultra)" || fail "the transcript did not close"
+keys "$S224" q
+wait_for 8 "$S224" -E "$(at ultra)" || fail "the transcript did not close"
 answered "anything else?" 3
 expect_file_has "$U_SETTINGS" -F '"mode": "max"' "config.json does not keep the level under ultra"
 expect_file_lacks "$U_SETTINGS" -F '"mode": "ultra"' "config.json keeps ultra, so every new session would start at it"
 
 # A new conversation starts under it, and can be put at it as well; the one put
 # away comes back at it, also from another that is at it already.
-submit "$S223" "/clear"
-cleared="$(wait_pane 8 "$S223" -E "$(at max)")"
+submit "$S224" "/clear"
+cleared="$(wait_pane 8 "$S224" -E "$(at max)")"
 dump "after /clear" "$cleared"
 expect_has "$cleared" -E "$(at max)" "/clear kept ultra for the new conversation"
 answered "a new subject" 1
 choose_ultra
 answered "at ultra as well" 2
-submit "$S223" "/resume"
-wait_for 10 "$S223" -F "Resume a previous session" || fail "/resume did not open the picker"
-type_text "$S223" "a question at max"
-wait_for 5 "$S223" -F "a question at max" || fail "the picker does not find the first conversation"
-keys "$S223" Enter
-back="$(wait_pane 10 "$S223" -F "The parser is sound.")"
+submit "$S224" "/resume"
+wait_for 10 "$S224" -F "Resume a previous session" || fail "/resume did not open the picker"
+type_text "$S224" "a question at max"
+wait_for 5 "$S224" -F "a question at max" || fail "the picker does not find the first conversation"
+keys "$S224" Enter
+back="$(wait_pane 10 "$S224" -F "The parser is sound.")"
 dump "the first conversation, taken up from another at ultra" "$back"
-wait_for 5 "$S223" -E "$(at ultra)" || fail "a conversation left at ultra did not come back at it"
+wait_for 5 "$S224" -E "$(at ultra)" || fail "a conversation left at ultra did not come back at it"
 answered "where were we?" 4
 
 # Out of it: the model is told once.
-keys "$S223" C-t
-wait_for 5 "$S223" -E "$(at off)" || fail "Ctrl+T did not leave ultra"
-for _ in 1 2; do keys "$S223" C-t; done
-wait_for 5 "$S223" -E "$(at xhigh)" || fail "Ctrl+T did not reach the level ultra asks for"
+keys "$S224" C-t
+wait_for 5 "$S224" -E "$(at off)" || fail "Ctrl+T did not leave ultra"
+for _ in 1 2; do keys "$S224" C-t; done
+wait_for 5 "$S224" -E "$(at xhigh)" || fail "Ctrl+T did not reach the level ultra asks for"
 answered "thanks" 5
 kept xhigh || fail "config.json does not keep the level chosen after ultra"
-tmux kill-session -t "$S223" 2>/dev/null
+tmux kill-session -t "$S224" 2>/dev/null
 
 # The newest conversation here is the first one, now at xhigh; the second is
 # taken up at ultra by its own launch, and a plain one starts under it.
-launch -c "$U_DIR" "$S223" 100 40 "$U_APP"
-fresh="$(wait_pane 8 "$S223" -E "$(at xhigh)")"
+launch -c "$U_DIR" "$S224" 100 40 "$U_APP"
+fresh="$(wait_pane 8 "$S224" -E "$(at xhigh)")"
 expect_has "$fresh" -E "$(at xhigh)" "a new session did not start at the level the directory keeps"
 choose_ultra
 answered "one more job" 1
-tmux kill-session -t "$S223" 2>/dev/null
-launch -c "$U_DIR" "$S223" 100 40 "$U_APP --continue"
-resumed="$(wait_pane 10 "$S223" -E "$(at ultra)")"
+tmux kill-session -t "$S224" 2>/dev/null
+launch -c "$U_DIR" "$S224" 100 40 "$U_APP --continue"
+resumed="$(wait_pane 10 "$S224" -E "$(at ultra)")"
 dump "a conversation continued at ultra" "$resumed"
 expect_has "$resumed" -E "$(at ultra)" "--continue did not bring the level back"
 answered "go on" 2
 kept xhigh || fail "continuing at ultra changed what a new session starts at"
-tmux kill-session -t "$S223" 2>/dev/null
+tmux kill-session -t "$S224" 2>/dev/null
 
 # ---- the wire ----
 python3 - "$U_LOG" <<'PY' || fail "the requests were not what ultra sends"

@@ -1,17 +1,18 @@
 //! Speed tiers — the pure core behind the per-tier commands, `/fast` and
-//! whatever else a model lists (`docs/llm/fast-mode.md`).
+//! whatever else a model offers (`docs/llm/fast-mode.md`).
 //!
 //! Codex's *fast mode* is a **service tier** on the request: a model whose
 //! `/models` record lists a tier with the wire id `priority` can be asked
 //! for priority processing, and the ChatGPT backend answers ~1.5–2× faster
-//! at increased plan usage. This module holds what the record said
-//! ([`ServiceTier`] — and the palette name each tier's command takes,
-//! [`ServiceTier::command_name`]) and the session's choice over it
-//! ([`SpeedState`], with the toggle a tier's command runs,
-//! [`SpeedState::toggle`]); the parse is in [`super::models`], the wire
-//! field in [`super::responses`] / [`super::openai`], the rows in
-//! `app::commands`, and the boundary wiring in `tui::models`. Pure and
-//! unit-tested; no HTTP here.
+//! at increased plan usage. The Messages API's is one of these too, its tier
+//! named by [`super::fast_mode`] since no record says anything of it. This
+//! module holds what a model offers ([`ServiceTier`] — and the palette name
+//! each tier's command takes, [`ServiceTier::command_name`]) and the
+//! session's choice over it ([`SpeedState`], with the toggle a tier's command
+//! runs, [`SpeedState::toggle`]); the parse is in [`super::models`], the wire
+//! field in [`super::responses`] / [`super::openai`] / [`super::anthropic`],
+//! the rows in `app::commands`, and the boundary wiring in `tui::models`.
+//! Pure and unit-tested; no HTTP here.
 
 use serde::{Deserialize, Serialize};
 
@@ -133,6 +134,10 @@ pub struct SpeedState {
     pub tiers: Vec<ServiceTier>,
     /// The selected tier's id, when one is; `None` is standard.
     pub tier: Option<String>,
+    /// The selected tier is being refused for now, and requests go at
+    /// standard speed until that is over
+    /// ([`fast_mode::Lane`](super::fast_mode::Lane)).
+    pub paused: bool,
 }
 
 impl SpeedState {
@@ -148,7 +153,11 @@ impl SpeedState {
             return None;
         }
         let tier = tier.filter(|id| tiers.iter().any(|t| t.id == *id));
-        Some(Self { tiers, tier })
+        Some(Self {
+            tiers,
+            tier,
+            paused: false,
+        })
     }
 
     /// The selected tier, when one is.
@@ -179,12 +188,15 @@ impl SpeedState {
     /// on a fast session is the way back and `/ultrafast` on one switches
     /// straight over with no standard step between. An `id` the model does
     /// not list changes nothing and answers the selection as it stands (the
-    /// palette only offers listed tiers, so that caller is stale). Returns
-    /// the new selection for the loop to rebind, persist and toast.
+    /// palette only offers listed tiers, so that caller is stale). A pause
+    /// ends with it: off, there is nothing to pause, and on again the tier is
+    /// tried afresh. Returns the new selection for the loop to rebind,
+    /// persist and toast.
     pub fn toggle(&mut self, id: &str) -> Option<ServiceTier> {
         let Some(tier) = self.tiers.iter().find(|t| t.id == id).cloned() else {
             return self.selected().cloned();
         };
+        self.paused = false;
         if self.tier.as_deref() == Some(id) {
             self.tier = None;
             None
@@ -316,6 +328,19 @@ mod tests {
         assert_eq!(state.label(), "ultrafast");
         assert_eq!(state.toggle("ultrafast"), None);
         assert_eq!(state.tier, None);
+    }
+
+    #[test]
+    fn a_toggle_ends_the_pause_of_the_tier_it_left() {
+        // Off, there is nothing to pause; on again, it is tried afresh.
+        let mut state = SpeedState::new(vec![fast()], Some("priority".to_string())).unwrap();
+        assert!(!state.paused, "never at the start");
+        state.paused = true;
+        assert_eq!(state.toggle("priority"), None);
+        assert!(!state.paused);
+        state.paused = true;
+        assert_eq!(state.toggle("priority"), Some(fast()));
+        assert!(!state.paused);
     }
 
     #[test]

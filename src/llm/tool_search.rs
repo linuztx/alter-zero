@@ -1443,7 +1443,7 @@ pub fn is_native_refusal(wire: NativeWire, status: u16, body: &str) -> bool {
 /// What an error body says of itself: the message and the parameter it
 /// blames, where it is a provider's JSON error, so a request a gateway
 /// echoes beside it is never read; else the whole body, a plain-text error.
-fn error_words(body: &str) -> Vec<String> {
+pub(super) fn error_words(body: &str) -> Vec<String> {
     #[derive(Deserialize)]
     struct Body {
         error: Option<Error>,

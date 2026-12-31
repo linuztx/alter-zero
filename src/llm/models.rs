@@ -7,6 +7,7 @@ use std::io::Read;
 use serde::Deserialize;
 
 use super::config::ModelConfig;
+use super::fast_mode;
 use super::reasoning::{
     LevelDescriptions, PERSISTENT_LEVEL, ReasoningEffort, ReasoningSupport, ThinkingMode,
 };
@@ -41,12 +42,11 @@ pub struct ModelEntry {
     /// trigger. `None` = unknown (a bare OpenAI-style list; the gauge hides
     /// and auto-compact stays off). See `docs/context/compact.md`.
     pub context: Option<u64>,
-    /// The **speed tiers** the record lists — codex's fast mode
-    /// (`docs/llm/fast-mode.md`): a `priority` tier means the model can be asked
-    /// for priority processing, and `/fast` cycles through whatever is here.
-    /// Empty for every list that says nothing about tiers (all but the
-    /// ChatGPT backend's today) — no fast mode there, and no unknown to
-    /// probe for: a list is what it lists.
+    /// The **speed tiers** the model offers (`docs/llm/fast-mode.md`), a
+    /// palette command each: those its record lists, as the ChatGPT backend's
+    /// do, or, on the Messages wire, the one the app knows it to have. Empty
+    /// for every other list — no fast mode there, and no unknown to probe
+    /// for: a list is what it lists.
     pub service_tiers: Vec<ServiceTier>,
 }
 
@@ -188,7 +188,8 @@ fn entry_of(record: &serde_json::Value, provider: &str) -> Option<ModelEntry> {
 /// named by its id). With no such list, the older `additional_speed_tiers:
 /// ["fast"]` marker still means the fast tier, as codex's own parse reads it
 /// (`ModelPreset::supports_fast_mode`). Every other provider's record says
-/// nothing about tiers and reads as none.
+/// nothing about tiers and reads as none; which of a Messages listing's models
+/// have fast mode is [`fast_mode::offered`]'s to say, in [`fetch_models`].
 fn service_tiers_of(record: &serde_json::Value) -> Vec<ServiceTier> {
     let listed: Vec<ServiceTier> = record
         .get("service_tiers")
@@ -1192,10 +1193,14 @@ pub fn fetch_models(cfg: &ModelConfig, cancel: &CancelToken) -> Result<Vec<Model
             .unwrap_or_else(|| cfg.api_model_base.clone());
         return ollama_catalog(&client, cfg, &auth, &base, &body, cancel);
     }
-    catalog_or_error(
-        parse_listing(&body, &cfg.provider_id, super::meta::serves(cfg))?,
-        cfg.auth,
-    )
+    let mut models = parse_listing(&body, &cfg.provider_id, super::meta::serves(cfg))?;
+    // Whether a listing's word on speed is the one to go by is its wire's to
+    // say (`docs/llm/fast-mode.md` *Detection*).
+    for model in &mut models {
+        let listed = std::mem::take(&mut model.service_tiers);
+        model.service_tiers = fast_mode::offered(cfg.wire_api, &model.id, listed);
+    }
+    catalog_or_error(models, cfg.auth)
 }
 
 /// An xAI catalog out of its two listings' answers (`docs/providers/xai.md` *What
@@ -3493,6 +3498,39 @@ mod tests {
             }
         });
         (port, seen)
+    }
+
+    #[test]
+    fn the_wire_says_which_listed_models_have_fast_mode() {
+        // A Messages listing says nothing of speed, Anthropic's own record no
+        // more than a proxy's bare id, so the app's table speaks for both
+        // (docs/llm/fast-mode.md *Detection*). The same record passed on by a
+        // gateway of another wire offers none: nothing there takes a `speed`.
+        let (port, _) = serve(|_| {
+            (
+                "200 OK",
+                r#"{"data":[
+                    {"id":"claude-opus-5-5","max_input_tokens":1000000,
+                     "capabilities":{"image_input":{"supported":true}}},
+                    {"id":"claude-fable-5-2"},
+                    {"id":"claude-opus-5-6"}]}"#,
+            )
+        });
+        let fast_over = |wire| {
+            let mut cfg = ModelConfig::fallback();
+            cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+            cfg.api_model_base = cfg.api_base.clone();
+            cfg.wire_api = wire;
+            let models = fetch_models(&cfg, &CancelToken::new()).expect("listed");
+            assert_eq!(models.len(), 3);
+            let fast = models.into_iter().filter(|m| !m.service_tiers.is_empty());
+            fast.map(|m| m.id).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            fast_over(crate::llm::WireApi::Anthropic),
+            ["claude-fable-5-2", "claude-opus-5-5"]
+        );
+        assert_eq!(fast_over(crate::llm::WireApi::Chat), Vec::<String>::new());
     }
 
     #[test]

@@ -36,7 +36,7 @@ come last.
 | `/resume` | Resume a saved chat. Not while a turn runs | [Sessions](saving-and-resuming.md#resume-a-conversation) |
 | `/recap` | Say where the work stands and what comes next. Not while a turn runs | [Everyday use](everyday-use.md#catch-up-after-a-break) |
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
-| `/fast`, `/ultrafast`, … | Switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
+| `/fast`, `/ultrafast`, … | Answer faster for more: switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
 | `/effort` | Choose the thinking effort | [Connect a model](connecting-models.md#set-how-hard-it-thinks) |
 | `/persistent` | Keep the model on a long-running task until it's done, or stop doing so. Listed only when the active model has the mode | [Connect a model](connecting-models.md#keep-it-on-a-long-running-task) |
 | `/fork` | Continue in a copy of the current chat; the original stays in `/resume` as it was. Not while a turn runs | [Sessions](saving-and-resuming.md#fork-a-conversation) |

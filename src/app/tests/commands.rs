@@ -728,6 +728,75 @@ fn a_tier_command_works_mid_turn_for_the_next_turn() {
     assert!(app.turn_active(), "the turn keeps running underneath");
 }
 
+/// A session on `model` with its fast tier selected.
+fn on_fast(model: &str) -> App {
+    let mut app = App::new();
+    app.set_session_info(model, "~/repo");
+    let tiers = crate::llm::fast_mode::tiers(model);
+    app.set_speed(SpeedState::new(tiers, Some("fast".to_string())));
+    assert!(app.speed.as_ref().is_some_and(SpeedState::is_fast));
+    app
+}
+
+#[test]
+fn a_paused_tier_stays_selected_and_the_toast_says_for_how_long_and_why() {
+    // docs/llm/fast-mode.md *When a fast request is refused*: the turn went
+    // on at standard speed and fast mode comes back by itself, so nothing
+    // here is a failure or the user's to fix.
+    use crate::llm::fast_mode::{News, Refusal};
+    let mut app = on_fast("claude-opus-5-5");
+    for (refusal, secs, text) in [
+        (
+            Refusal::Limited(None),
+            60,
+            "Fast mode paused for 1m: rate limit reached",
+        ),
+        (
+            Refusal::Overloaded(None),
+            150,
+            "Fast mode paused for 2m 30s: the API is overloaded",
+        ),
+    ] {
+        let toast = app.speed_refused(News::Paused(refusal, Duration::from_secs(secs)));
+        assert_eq!(toast.text, text);
+        assert_eq!(toast.kind, ToastKind::Info);
+        assert!(app.speed.as_ref().is_some_and(SpeedState::is_fast));
+    }
+    // The pause itself is the clock's to end, so it is told rather than kept.
+    app.set_speed_paused(true);
+    assert!(app.speed.as_ref().is_some_and(|speed| speed.paused));
+    app.set_speed_paused(false);
+    assert!(app.speed.as_ref().is_some_and(|speed| !speed.paused));
+}
+
+#[test]
+fn a_tier_refused_for_good_is_deselected_and_the_toast_says_why() {
+    // The footer must not go on claiming a speed nothing is sent at.
+    use crate::llm::fast_mode::{News, Refusal};
+    for (model, refusal, text) in [
+        (
+            "claude-opus-5",
+            Refusal::NoAccess,
+            "Fast mode off: no access to it for claude-opus-5 on this account",
+        ),
+        (
+            "claude-opus-5-5",
+            Refusal::Unserved,
+            "Fast mode off: claude-opus-5-5 doesn't take it here",
+        ),
+    ] {
+        let mut app = on_fast(model);
+        app.set_speed_paused(true);
+        let toast = app.speed_refused(News::Off(refusal));
+        assert_eq!(toast.text, text);
+        assert_eq!(toast.kind, ToastKind::Error);
+        let speed = app.speed.as_ref().expect("still offered");
+        assert_eq!(speed.tier, None);
+        assert!(!speed.paused);
+        assert_eq!(tier_rows(&app), ["fast"], "/fast tries once more");
+    }
+}
+
 #[test]
 fn slash_f_still_reaches_the_first_tier_ahead_of_fork() {
     // `/fork` lists behind the tiers (after `/effort`), so the `/f` + Enter a

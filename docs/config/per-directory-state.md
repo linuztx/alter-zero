@@ -82,10 +82,11 @@ directory's own anywhere else (`docs/sessions/cd.md`).
 plus the model's `thinking` blob, `vision`, `context` and the `speed` blob
 (`docs/llm/reasoning.md`, `docs/tools/tools.md`, `docs/context/compact.md`,
 `docs/llm/fast-mode.md` — the listed speed tiers and the `/fast` choice, `{}`
-being the marker for a model known to list none) — are the last selection
-made anywhere; each `projects` entry is a `ModelSelection`, the same six
-fields with the pair required. Persistent mode is in neither: the `thinking`
-blob says only whether the model lists it, `can_persist`
+being the marker for a model known to list none; on the Messages API only the
+choice is read back, the tiers being the app's own to say) — are the last
+selection made anywhere; each `projects` entry is a `ModelSelection`, the same
+six fields with the pair required. Persistent mode is in neither: the
+`thinking` blob says only whether the model lists it, `can_persist`
 (`docs/llm/persistent-mode.md`). Five pure operations, each unit-tested:
 
 - `selection_for(dir)` — the directory's entry, else the last selection.

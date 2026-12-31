@@ -156,12 +156,13 @@ left — a full row reads `◆ gpt-6.1-terra high fast (chatgpt-codex) · 1 shel
 - The **thinking mode** follows the model's name on a reasoning-capable
   model (Ctrl+T cycles it, `docs/llm/reasoning.md`), and a selected **speed
   tier** follows the mode — `gpt-5.5 medium fast`, `gpt-5.6-sol ultrafast` —
-  wearing whatever name the model's listing gave the tier its command
-  selected (`/fast`, `/ultrafast`, `docs/llm/fast-mode.md`); standard shows
-  nothing. In persistent mode `persistent` stands in the thinking mode's place,
-  since the request then carries no level (`docs/llm/persistent-mode.md`). An
-  agent's session view has the level that agent runs at, which is neither that
-  mode nor a ChatGPT model's `ultra` (`docs/llm/ultra.md`).
+  wearing whatever name the tier has that its command selected (`/fast`,
+  `/ultrafast`, `docs/llm/fast-mode.md`); standard shows nothing. A tier being
+  refused for now reads `fast paused`, dim, until requests go at it again. In
+  persistent mode `persistent` stands in the thinking mode's place, since the
+  request then carries no level (`docs/llm/persistent-mode.md`). An agent's
+  session view has the level that agent runs at, which is neither that mode nor
+  a ChatGPT model's `ultra` (`docs/llm/ultra.md`).
 - The **provider** serving the model closes what the row says of it, dim in
   parentheses (*The provider*).
 - The running **background shell** count, ` · 1 shell` (`docs/tools/background.md`),
@@ -340,7 +341,8 @@ the names stays dim:
   line's thinking purple (`status_thinking_color()`), one colour for what
   Ctrl+T and a tier's command turn; the `Thinking for Ns` clause above the
   box wears the same hue, so the effort and the thinking it buys read as one
-  fact (`docs/screen/status-indicator.md`).
+  fact (`docs/screen/status-indicator.md`). A paused tier drops to the row's
+  dim, word and all: nothing goes out at it.
 - **cwd** — two parts, split by `footer::cwd_spans` after the last
   separator: the platform's own, so a `\` on Windows as well as a `/`, and
   after any mark that combines with it, since a mark left to open a span

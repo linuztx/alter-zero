@@ -169,12 +169,12 @@ pub enum CommandEffect {
     Model,
     /// Toggle one of the active model's **speed tiers** — codex's per-tier
     /// commands, `/fast`, `/ultrafast`, … (`docs/llm/fast-mode.md`). The row
-    /// exists only while the model's record lists the tier, and running it
-    /// selects the tier — or, when it is the selection already, standard —
-    /// riding the *next* request as `service_tier`, so it works mid-turn
-    /// exactly as Ctrl+T does. The tier rides the effect so the row is
-    /// self-describing: it is the one effect no static registry entry
-    /// carries, since the rows are built from the listing.
+    /// exists only while the model offers the tier, and running it selects
+    /// the tier — or, when it is the selection already, standard — for the
+    /// *next* turn's requests, so it works mid-turn as Ctrl+T does. The tier
+    /// rides the effect so the row is self-describing: it is the one effect
+    /// no static registry entry carries, since the rows are built from what
+    /// the model offers.
     ServiceTier(ServiceTier),
     /// Switch **persistent mode** (`docs/llm/persistent-mode.md`): the model
     /// keeps its turn open until the work is done. The row exists only while

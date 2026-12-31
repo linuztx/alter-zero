@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use super::config::WireApi;
+use super::fast_mode;
 use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport, ThinkingMode};
 use super::service_tier::{ServiceTier, SpeedState};
 
@@ -395,6 +397,25 @@ impl SpeedSettings {
     #[must_use]
     pub fn recorded(known: bool, state: Option<&SpeedState>) -> Option<Self> {
         known.then(|| Self::from_state(state))
+    }
+
+    /// The blob `saved` for `model`, read as what the model offers **now** on
+    /// the wire it is reached over ([`fast_mode::offered`]).
+    ///
+    /// On the Messages wire the tiers are always known, so the answer is
+    /// always a blob: the tiers from the app's own table, and from the file
+    /// only the choice among them. That is what lets the `{}` every such
+    /// model was saved with before fast mode came to them hide nothing, and
+    /// what leaves startup no question to ask. On any other wire the blob is
+    /// the answer as it stands, and an absent one still means unknown.
+    #[must_use]
+    pub fn resolved(saved: Option<Self>, wire: WireApi, model: &str) -> Option<Self> {
+        if wire != WireApi::Anthropic {
+            return saved;
+        }
+        let chosen = saved.and_then(|saved| saved.tier);
+        let state = SpeedState::new(fast_mode::offered(wire, model, Vec::new()), chosen);
+        Some(Self::from_state(state.as_ref()))
     }
 }
 
@@ -1218,6 +1239,83 @@ mod tests {
             None,
             "a state that somehow exists before it is known still waits for the probe"
         );
+    }
+
+    #[test]
+    fn a_messages_models_tiers_are_the_apps_to_say_and_the_choice_the_files() {
+        // Every selection of such a model saved before fast mode came to them
+        // holds the "known to list none" marker, and so does every rollout of
+        // one. Read as it stands it would hide /fast from exactly the people
+        // already on these models, until they picked theirs again.
+        let resolved =
+            |saved, model| SpeedSettings::resolved(saved, WireApi::Anthropic, model).unwrap();
+        let tiers = fast_mode::tiers("claude-opus-5-5");
+        assert_eq!(tiers.len(), 1, "the premise: a model with fast mode");
+        let standard = SpeedSettings {
+            tiers: tiers.clone(),
+            tier: None,
+        };
+        assert_eq!(
+            resolved(Some(SpeedSettings::default()), "claude-opus-5-5"),
+            standard,
+            "the marker"
+        );
+        // A file from before the blob, or a model saved with nothing known of
+        // it, needs no probe either.
+        assert_eq!(resolved(None, "claude-opus-5-5"), standard);
+        // The choice is the file's own.
+        let fast = SpeedSettings {
+            tiers,
+            tier: Some("fast".to_string()),
+        };
+        assert_eq!(resolved(Some(fast.clone()), "claude-opus-5-5"), fast);
+    }
+
+    #[test]
+    fn a_choice_the_model_has_no_tier_for_any_more_is_dropped_with_the_tiers() {
+        // Fast mode is taken away as well as given: what the file says of a
+        // model that lost it must not put a refused field on every request.
+        // The whole blob compares equal to a fresh one, which is what lets a
+        // resume see it is on the same selection already.
+        let saved = SpeedSettings {
+            tiers: vec![ServiceTier::new("fast", "Fast", "faster")],
+            tier: Some("fast".to_string()),
+        };
+        assert_eq!(
+            SpeedSettings::resolved(Some(saved), WireApi::Anthropic, "claude-opus-4-8"),
+            Some(SpeedSettings::default())
+        );
+        let other = SpeedSettings {
+            tiers: vec![fast_tier()],
+            tier: Some("priority".to_string()),
+        };
+        assert_eq!(
+            SpeedSettings::resolved(Some(other), WireApi::Anthropic, "claude-opus-5-5"),
+            Some(SpeedSettings {
+                tiers: fast_mode::tiers("claude-opus-5-5"),
+                tier: None,
+            })
+        );
+    }
+
+    #[test]
+    fn on_any_other_wire_the_saved_blob_is_the_answer_as_it_stands() {
+        // What a listing said is all there is to go on there, and an absent
+        // blob is still the unknown the startup probe is for.
+        let listed = SpeedSettings {
+            tiers: vec![fast_tier()],
+            tier: Some("priority".to_string()),
+        };
+        for saved in [Some(listed), Some(SpeedSettings::default()), None] {
+            assert_eq!(
+                SpeedSettings::resolved(saved.clone(), WireApi::Responses, "gpt-5.5"),
+                saved
+            );
+            assert_eq!(
+                SpeedSettings::resolved(saved.clone(), WireApi::Chat, "claude-opus-5-5"),
+                saved
+            );
+        }
     }
 
     // ===== the environment pin over a conversation's own model (docs/sessions/session-model.md) =====

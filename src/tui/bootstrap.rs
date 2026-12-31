@@ -1499,6 +1499,9 @@ impl<'t> Session<'t> {
         // …and the next message's suggestion, for the empty input box of a
         // turn that is over (docs/input/prompt-suggestion.md).
         self.sync_prompt_suggestion();
+        // A fast request refused since the last iteration is said, before
+        // the rollout below records what that changed (docs/llm/fast-mode.md).
+        self.sync_speed_lane();
         // A newer release the check found mid-turn is announced here, at the
         // first idle loop bottom, never inside a streaming reply (docs/distribution/update.md).
         self.flush_pending_update_notice();

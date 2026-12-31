@@ -12,7 +12,7 @@ wire format is in [providers/](../providers/); the tool loop is in
 | [llm.md](llm.md) | The real backend and the `/model` picker: `providers.toml`, the Chat Completions wire, the key store, retries | `src/llm/backend.rs`, `src/llm/openai.rs`, `src/llm/config.rs`, `src/llm/models.rs`, `src/llm/keystore.rs`, `src/llm/retry.rs`, `src/app/model_picker.rs` |
 | [model-cache.md](model-cache.md) | `/model` opens on cached lists; one fetch per provider per session, refreshed behind the rows | `src/llm/model_cache.rs` |
 | [reasoning.md](reasoning.md) | Ctrl+T thinking modes: detected per model, sent on the request, persisted with the selection | `src/llm/reasoning.rs` |
-| [fast-mode.md](fast-mode.md) | `/fast` and friends: a ChatGPT model's speed tiers as commands | `src/llm/service_tier.rs`, `src/app/commands.rs` |
+| [fast-mode.md](fast-mode.md) | `/fast` and friends: a model's speed tiers as commands, on ChatGPT and the Messages API, and what a refused fast request does | `src/llm/service_tier.rs`, `src/llm/fast_mode.rs`, `src/app/commands.rs` |
 | [persistent-mode.md](persistent-mode.md) | `/persistent`: a ChatGPT model that works until a long-running task is done, the note that tells it so and the `sleep` it waits with | `src/app/persistent.rs`, `src/persistent.rs`, `src/llm/sleep.rs`, `prompts/persistent.md` |
 | [ultra.md](ultra.md) | `ultra`: the level a ChatGPT model hands work to subagents at, what its request asks for instead, and that it lasts as long as its conversation | `src/ultra.rs`, `src/mode_notes.rs`, `src/app/mode_notes.rs`, `src/llm/reasoning.rs` |
 | [prompt-caching.md](prompt-caching.md) | Cache breakpoints, cache keys, and the provider's own usage numbers | `src/llm/cache.rs`, `src/llm/wire_history.rs` |

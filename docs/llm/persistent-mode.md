@@ -79,8 +79,8 @@ The same mode over this crate's own seams, most of them `/fast`'s:
 | rides the request as | `service_tier: "priority"` | `reasoning: {"effort": "disabled"}` |
 | told to the model | never | a note in the conversation, and the `sleep` tool |
 | shown | after the thinking mode | in the thinking mode's place |
-| kept in | `config.json` | the conversation's own rollout, never `config.json` |
-| applies from | the *next* turn | the *next* turn |
+| kept in | `config.json` and the conversation's own rollout | that rollout alone |
+| applies from | the *next* turn; off, the running turn's next request too | the *next* turn |
 
 ### A switch beside the ladder, not a rung on it
 
@@ -341,7 +341,7 @@ instructions is told and that no file has them, the state's rules (what turns it
 off, what carries it), the request body, the configs that drop it, the two notes
 and `told` over rewinds and compactions, the palette row, the footer in both
 views, the group's clause and every way a sleep ends are unit-tested in their
-modules. Phase 222 drives the real binary against a stub of the account's
+modules. Phase 223 drives the real binary against a stub of the account's
 endpoints: a saved model learning the mode from the listing,
 the row, the toast, the footer; each request's effort, tools and notes, with
 nothing already sent ever changing; the model's own instructions where the

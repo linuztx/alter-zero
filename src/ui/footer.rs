@@ -366,9 +366,17 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
                 model.push(Span::styled(format!(" {mode}"), qualifier));
             }
             // The selected speed tier follows the thinking mode — `fast` —
-            // and standard shows nothing (docs/llm/fast-mode.md).
-            if let Some(tier) = app.speed.as_ref().and_then(|speed| speed.selected()) {
-                model.push(Span::styled(format!(" {}", tier.label()), qualifier));
+            // and standard shows nothing. One being refused for now says so
+            // in dim, since nothing goes out at it (docs/llm/fast-mode.md).
+            if let Some(speed) = &app.speed
+                && let Some(tier) = speed.selected()
+            {
+                let label = tier.label();
+                model.push(if speed.paused {
+                    Span::styled(format!(" {label} {FOOTER_TIER_PAUSED}"), dim)
+                } else {
+                    Span::styled(format!(" {label}"), qualifier)
+                });
             }
             model
         }

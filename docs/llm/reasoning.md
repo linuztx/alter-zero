@@ -242,9 +242,10 @@ runs (`docs/llm/llm.md`'s testing notes).
   effort-capable model in Venice's catalog, November 2026 — gets exactly
   those. OpenRouter models use their exact advertised list.
 - The probe covers the model a session starts or resumes on. After a pick it
-  runs only for persistent mode: any other row says what its model can do. A
-  model switched to via `ALTER_ZERO_MODEL` mid-flight (impossible — env is read
-  once) needs no more than that.
+  runs only for persistent mode and `ultra`, where the row is from a list kept
+  before those were read: any other says what its model can do. A model switched
+  to via `ALTER_ZERO_MODEL` mid-flight (impossible — env is read once) needs no
+  more than that.
 - `ThinkingMode::On` sends nothing, so an effort-less reasoner's actual
   thinking depends on the model's own default (Venice's Claude models think
   by default; `off` is the reliable lever there via `disable_thinking`).

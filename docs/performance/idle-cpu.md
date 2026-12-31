@@ -352,6 +352,9 @@ running and checks that the command also exits (`vendor/README.md`).
   timer wheel moves it down a level at a time, as it does a countdown's, so
   the whole wait costs a handful of wakeups, and phase 179 sees none of
   them in its window.
+- **The end of a pause in fast mode**: one deadline as well, a minute away as
+  a rule, for the footer to stop saying `fast paused`
+  (`docs/llm/fast-mode.md` *When a fast request is refused*).
 - **The pages that keep a clock of their own**, each only while it is open:
   the `/login` device page's frame a second for its `mm:ss` countdown
   (`docs/providers/copilot.md`), the `/plugins` page's second-by-second

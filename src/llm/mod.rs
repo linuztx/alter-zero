@@ -34,6 +34,7 @@ pub mod config;
 pub mod copilot;
 mod device;
 pub mod exec;
+pub mod fast_mode;
 mod goal;
 pub mod hooks;
 pub mod imagegen;

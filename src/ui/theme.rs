@@ -4102,6 +4102,11 @@ pub(super) fn footer_qualifier_color() -> Color {
     status_thinking_color()
 }
 
+/// After the speed tier's name while it is being refused, in the footer's dim
+/// (`fast paused`): requests go at standard speed until the pause is over
+/// (`docs/llm/fast-mode.md`), so nothing there claims the tier's colour.
+pub(super) const FOOTER_TIER_PAUSED: &str = "paused";
+
 /// The working directory's own name, bold, and the `▸` before it — the
 /// link blue, as GNU `ls` paints a directory bold blue. Not codex's green:
 /// green says how something ended (a finished tool, a diff's `+`), and a

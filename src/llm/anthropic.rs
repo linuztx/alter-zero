@@ -39,6 +39,7 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use super::config::ModelConfig;
+use super::fast_mode;
 use super::flatten_text;
 use super::openai::{Delta, REFUSAL_NOTICE};
 use super::reasoning::ThinkingMode;
@@ -132,6 +133,11 @@ fn request<'a>(
         if let Some(effort) = super::reasoning::effort_label(mode) {
             fields.insert("output_config".to_string(), json!({"effort": effort}));
         }
+    }
+    // The `/fast` selection (`docs/llm/fast-mode.md`); standard speed is the
+    // absence of the field.
+    if let Some(speed) = fast_mode::speed(cfg) {
+        fields.insert("speed".to_string(), json!(speed));
     }
     apply_cache_breakpoints(&mut system, &mut input);
     for (k, v) in &cfg.extra_body {
@@ -977,6 +983,44 @@ mod tests {
         let payload = build_payload(&cfg, &tools, &[text("user", "hi")]);
         assert!(payload.get("metadata").is_none(), "{payload}");
         assert!(payload.get("tools").is_some(), "only the named field goes");
+    }
+
+    #[test]
+    fn a_fast_selection_asks_for_its_speed_and_a_standard_one_says_nothing() {
+        // `docs/llm/fast-mode.md` *The wire*: a top-level field, on the
+        // models that take it alone — another one's is a 400.
+        let mut cfg = cfg();
+        cfg.model = "claude-opus-5-5".to_string();
+        let speed = |cfg: &ModelConfig| {
+            build_payload(cfg, &[], &[text("user", "hi")])
+                .get("speed")
+                .cloned()
+        };
+        assert_eq!(speed(&cfg), None, "never a \"standard\" to be refused over");
+        cfg.service_tier = Some("fast".to_string());
+        assert_eq!(speed(&cfg), Some(json!("fast")));
+        // This API has a `service_tier` too: its Priority Tier, capacity
+        // bought ahead, which fast mode can't be combined with.
+        let payload = build_payload(&cfg, &[], &[text("user", "hi")]);
+        assert!(payload.get("service_tier").is_none(), "{payload}");
+        cfg.model = "claude-opus-5-6".to_string();
+        assert_eq!(speed(&cfg), None);
+    }
+
+    #[test]
+    fn the_speed_field_is_the_providers_to_set_or_drop_like_any_other() {
+        // A proxy in front of the API that refuses the field, or a user who
+        // wants every request at one speed.
+        let mut cfg = cfg();
+        cfg.model = "claude-opus-5-5".to_string();
+        cfg.service_tier = Some("fast".to_string());
+        cfg.extra_body
+            .insert("speed".to_string(), json!("standard"));
+        let payload = build_payload(&cfg, &[], &[text("user", "hi")]);
+        assert_eq!(payload["speed"], "standard");
+        cfg.drop_params = vec!["speed".to_string()];
+        let payload = build_payload(&cfg, &[], &[text("user", "hi")]);
+        assert!(payload.get("speed").is_none(), "{payload}");
     }
 
     #[test]
