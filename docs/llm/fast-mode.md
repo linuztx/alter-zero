@@ -168,7 +168,8 @@ thread, untouched).
 
 The loop's `Session::set_speed` does the three things Ctrl+T's `set_thinking`
 does: `ModelSession::rebind_speed` rebuilds the backend with the tier in its
-`ModelConfig`, `persist` writes the choice beside the model selection, and
+`ModelConfig`, `keep_model_state` writes the choice beside the model selection
+and in the conversation's own file (`docs/sessions/session-model.md`), and
 the toast is presented from the loop (so the boundary's expiry timer arms —
 `docs/screen/toast.md`). The toast repeats the backend's own description of the
 tier — `Speed: fast — 1.5x speed, increased usage` — because the price of
@@ -251,9 +252,10 @@ These requests deliberately run at **standard** whatever the session's tier:
   review of a parallel implementation demonstrated exactly that sequence
   against this code, which is why the rule has a pure test of its own.
 
-`/clear` and `/resume` never touch the state (the model did not change); a
-switch to a model listing no tier clears it (`App::set_speed(None)`), which
-blanks the footer's tier word and takes the tier rows out of the palette.
+`/clear` never touches the state (the model did not change). A resume brings
+back the tier its conversation was left on, whatever the directory's entry says
+by now. A switch to a model listing no tier clears it (`App::set_speed(None)`),
+which blanks the footer's tier word and takes the tier rows out of the palette.
 
 ## Verified live
 
@@ -307,7 +309,8 @@ footer word, no `Speed:` toast), then a ChatGPT Codex model whose listing
 — served by a local stub standing in for the token mint and the `/models`
 catalog — names two tiers, `/fast` and `/ultrafast` rows after `/model`
 wearing the record's descriptions, each toggled with its toast and its
-footer word, one listing fetch on the stub's log. Phase 1 asserts the
+footer word, one listing fetch on the stub's log, and the conversation
+resumed on the tier it was left on. Phase 1 asserts the
 palette's row cap by counting rows rather than naming whichever command
 sits eighth, so the tier rows landing before `/login` break nothing.
 

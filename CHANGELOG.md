@@ -29,6 +29,9 @@ release heading when a version is cut.
 - **`ultra` thinking works on ChatGPT models.** Choosing it made every message
   fail with `Invalid value: 'ultra'`. It now asks for the most thinking the
   API takes.
+- **A resumed conversation keeps its speed.** `/fast` in the middle of a
+  conversation wasn't saved with it, so resuming could bring it back at the
+  speed it had before.
 - A model you resume or switch to while the session is still starting is asked
   about in full. A late answer about the model it started on could end that
   early, and leave the context gauge or `/fast` missing until the next launch.

@@ -147,6 +147,11 @@ TOML
 T_DIR="$(work_dir)"
 launch -c "$T_DIR" "$S117B" 100 30 "env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_OPENAI_ISSUER=$T_BASE ALTER_ZERO_PROVIDERS_FILE=$T_PROVIDERS ALTER_ZERO_PROVIDER=chatgpt_codex ALTER_ZERO_MODEL=gpt-5.6-sol OPENAI_CHATGPT_REFRESH_TOKEN=rt-117-legacy $APP_ABS"
 
+# A conversation to come back to at the end: a shell command starts its file,
+# at standard speed, and asks the model nothing.
+submit "$S117B" "!echo aside"
+wait_for 10 "$S117B" -E "⎿ +aside" || fail "the shell command never ran"
+
 # The palette: the listed tiers each a row, right after /model, wearing the
 # record's own description. The probe answers in the background, and the
 # open palette re-derives its rows as it lands.
@@ -243,5 +248,17 @@ dump "the key store" "$t_env"
 expect_has "$t_env" -F "CHATGPT_CODEX_REFRESH_TOKEN=rt-117-rotated" "the rotated refresh token was not stored under the current variable name"
 expect_lacks "$t_env" -F "OPENAI_CHATGPT_REFRESH_TOKEN" "the rotation was written under the old variable name"
 
+# The conversation's own file follows every switch, so a resume comes back at
+# the speed it was left at (docs/sessions/session-model.md). Nothing is pinned
+# and nothing saved for the directory here: the file alone names the tier.
+submit "$S117B" "/quit"
+wait_gone 5 "$S117B" || fail "/quit did not end the session"
+S117C="${S}_resumed"
+launch -c "$T_DIR" "$S117C" 100 30 "env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_OPENAI_ISSUER=$T_BASE ALTER_ZERO_PROVIDERS_FILE=$T_PROVIDERS $APP_ABS --continue"
+back="$(wait_pane 8 "$S117C" -E "$(footer_model_re 'gpt-5\.6-sol ultrafast \(chatgpt-codex\)')")"
+dump "the conversation resumed" "$back"
+expect_has "$back" -F "! echo aside" "--continue did not bring the conversation back"
+expect_has "$back" -E "$(footer_model_re 'gpt-5\.6-sol ultrafast \(chatgpt-codex\)')" "the conversation did not come back at the speed it was left at"
+
 kill "$T_SERVER" 2>/dev/null
-tmux kill-session -t "$S117B" 2>/dev/null
+tmux kill-session -t "$S117C" 2>/dev/null

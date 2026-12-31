@@ -2715,8 +2715,9 @@ impl Session<'_> {
     /// Mirror the session's model selection into the recorder
     /// (`docs/sessions/session-model.md`), after every site that moves it or learns
     /// about it: a `/model` pick (`chosen`, which also overrides a kept
-    /// record), a Ctrl+T cycle, the probe's answer, a resume, a sign-out
-    /// that leaves the session on the offline demo. The recorder
+    /// record), a level, speed tier or persistent mode switched, the probe's
+    /// answer, a resume, a new conversation, a sign-out that leaves the
+    /// session on the offline demo. The recorder
     /// flushes a changed selection as the rollout's next `model` line at the
     /// loop bottom.
     pub(crate) fn record_session_model(&mut self, chosen: bool) {
@@ -2821,6 +2822,14 @@ impl Session<'_> {
     /// level where the model's record gave one (`App::thinking_notice`).
     pub(crate) fn set_thinking(&mut self, mode: ThinkingMode) {
         self.models.rebind_thinking(mode);
+        self.keep_model_state();
+        self.toast(self.app.thinking_notice(mode), ToastKind::Info);
+    }
+
+    /// Keep what the user just switched about the model: beside the selection
+    /// in `config.json`, and in the conversation's own file, whose record a
+    /// resume comes back on (`docs/sessions/session-model.md`).
+    fn keep_model_state(&mut self) {
         let thinking = self
             .app
             .thinking
@@ -2828,7 +2837,6 @@ impl Session<'_> {
             .map(|t| (t.support.clone(), t.mode));
         self.models.persist(thinking.as_ref());
         self.record_session_model(false);
-        self.toast(self.app.thinking_notice(mode), ToastKind::Info);
     }
 
     /// A tier's palette command toggled the speed tier (the pure state
@@ -2842,12 +2850,7 @@ impl Session<'_> {
     pub(crate) fn set_speed(&mut self, tier: Option<ServiceTier>) {
         self.models
             .rebind_speed(tier.as_ref().map(|t| t.id.clone()));
-        let thinking = self
-            .app
-            .thinking
-            .as_ref()
-            .map(|t| (t.support.clone(), t.mode));
-        self.models.persist(thinking.as_ref());
+        self.keep_model_state();
         let text = match &tier {
             Some(tier) if !tier.description.is_empty() => {
                 format!("Speed: {} — {}", tier.label(), tier.description)
