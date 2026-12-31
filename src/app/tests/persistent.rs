@@ -268,6 +268,80 @@ fn the_mode_is_never_set_on_a_model_without_it() {
     assert!(!app.is_persistent());
 }
 
+// ===== the tools it works with =====
+
+#[test]
+fn slash_persistent_needs_the_tools_it_works_with() {
+    // With none there is nothing to keep at, and no `sleep` to wait with: what
+    // `/goal` says of itself.
+    let mut app = able_app();
+    app.settings_mut().tools = false;
+    assert_eq!(
+        run(&mut app),
+        Action::Toast("Persistent mode needs tools. Turn on Tools in /settings".into())
+    );
+    assert!(!app.wants_persistent());
+    app.settings_mut().tools = true;
+    assert_eq!(run(&mut app), Action::SetPersistent);
+    assert!(app.is_persistent());
+}
+
+#[test]
+fn turning_the_tools_off_puts_the_mode_aside_until_they_are_back() {
+    let mut app = persistent_app();
+    turn(&mut app, "watch the deploy");
+    app.settings_mut().tools = false;
+    assert!(!app.is_persistent());
+    assert!(app.wants_persistent(), "still the conversation's own");
+    assert!(!app.owes_persistent_instructions(), "nothing to be told");
+    turn(&mut app, "how is it going?");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL, PERSISTENT_OFF_LABEL]);
+    app.set_thinking(Some((support(Some(true)), HIGH)));
+    assert!(!app.is_persistent(), "another model brings no tools");
+    app.settings_mut().tools = true;
+    assert!(app.is_persistent());
+    turn(&mut app, "go on");
+    assert_eq!(
+        notes(&app),
+        [
+            PERSISTENT_ON_LABEL,
+            PERSISTENT_OFF_LABEL,
+            PERSISTENT_ON_LABEL
+        ]
+    );
+    // Nor does a turn wait to hear of a mode it could not run in.
+    let mut app = held_app(None);
+    app.settings_mut().tools = false;
+    assert!(app.wants_persistent() && !app.awaits_persistent());
+}
+
+#[test]
+fn a_level_chosen_while_the_mode_is_put_aside_ends_it() {
+    let put_aside = || {
+        let mut app = persistent_app();
+        app.settings_mut().tools = false;
+        app
+    };
+    // The level is what the request asks for by now, so Ctrl+T goes on from it.
+    let mut app = put_aside();
+    assert_eq!(app.on_key(ctrl('t')), Action::SetThinking(HIGH));
+    app.settings_mut().tools = true;
+    assert!(!app.is_persistent(), "Ctrl+T");
+    // The page marks it current, and Enter there keeps it over the mode.
+    let mut app = put_aside();
+    app.open_effort_picker();
+    let active: Vec<_> = app
+        .effort_stops()
+        .into_iter()
+        .filter(|stop| stop.active)
+        .map(|stop| stop.mode)
+        .collect();
+    assert_eq!(active, [MEDIUM]);
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::SetPersistent);
+    app.settings_mut().tools = true;
+    assert!(!app.is_persistent(), "/effort");
+}
+
 // ===== held until the listing says whether the model has the mode =====
 
 /// What a session can know of a model before its listing answers: nothing, for

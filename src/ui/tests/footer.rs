@@ -1985,11 +1985,13 @@ fn the_model_row_shows_persistent_mode_in_the_levels_place() {
         .find(|s| s.content == " persistent")
         .expect("the mode's span");
     assert_eq!(word.style.fg, Some(footer_qualifier_color()));
+    // Put aside for want of tools, or off, it leaves the level to the request.
+    let at_the_level = "  ◆ dummy_model_name high fast";
+    app.settings_mut().tools = false;
+    assert_eq!(plain(&footer_model_line(&app, 60)), at_the_level);
+    app.settings_mut().tools = true;
     app.set_persistent(false);
-    assert_eq!(
-        plain(&footer_model_line(&app, 60)),
-        "  ◆ dummy_model_name high fast"
-    );
+    assert_eq!(plain(&footer_model_line(&app, 60)), at_the_level);
 }
 
 #[test]

@@ -9,11 +9,22 @@ use crate::mode_notes::{self, Mode};
 /// and the reason the toast gives.
 const PURPOSE: &str = "Keep working on long-running tasks";
 
+/// Why the mode does not come on with the **Tools** setting off, as `/goal`
+/// has it of a goal.
+const TOOLS_OFF: &str = "Persistent mode needs tools. Turn on Tools in /settings";
+
 impl App {
     /// Whether the conversation runs in persistent mode, from its next turn
-    /// on while one is running.
+    /// on while one is running. With the **Tools** setting off none does: the
+    /// model is offered nothing to work or to wait with, so the mode is put
+    /// aside until they are back.
     #[must_use]
     pub fn is_persistent(&self) -> bool {
+        self.settings.tools && self.left_persistent()
+    }
+
+    /// Whether the mode was left on, whether or not a turn can run in it now.
+    fn left_persistent(&self) -> bool {
         self.thinking.as_ref().is_some_and(|state| state.persistent)
     }
 
@@ -40,9 +51,8 @@ impl App {
     /// listing for ([`ReasoningSupport::owes_instructions`]).
     #[must_use]
     pub fn owes_persistent_instructions(&self) -> bool {
-        self.thinking
-            .as_ref()
-            .is_some_and(|state| state.persistent && state.support.owes_instructions())
+        let owes = |state: &ThinkingState| state.support.owes_instructions();
+        self.is_persistent() && self.thinking.as_ref().is_some_and(owes)
     }
 
     /// Whether the listing has something to say that the next turn opens on:
@@ -52,16 +62,17 @@ impl App {
     /// session has read.
     #[must_use]
     pub fn awaits_persistent(&self) -> bool {
-        self.persistent_held
+        self.persistent_held && self.settings.tools
             || self.owes_persistent_instructions()
                 && !mode_notes::told(&self.history, Mode::Persistent)
     }
 
-    /// Whether the conversation is in the mode, or was left in it and
-    /// [waits](Self::hold_persistent) to hear that its model has it.
+    /// Whether the conversation is in the mode, or was left in it and waits
+    /// for its tools ([`is_persistent`](Self::is_persistent)) or to hear that
+    /// its model has it ([`hold_persistent`](Self::hold_persistent)).
     #[must_use]
     pub fn wants_persistent(&self) -> bool {
-        self.is_persistent() || self.persistent_held
+        self.left_persistent() || self.persistent_held
     }
 
     /// Hold the mode for a conversation left in it, while a listing is on its
@@ -84,6 +95,9 @@ impl App {
     pub(super) fn toggle_persistent(&mut self) -> Action {
         if !self.can_persist() {
             return Action::None;
+        }
+        if !self.settings.tools {
+            return Action::Toast(TOOLS_OFF.into());
         }
         self.set_persistent(!self.is_persistent());
         Action::SetPersistent

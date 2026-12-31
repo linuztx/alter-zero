@@ -121,6 +121,7 @@ impl App {
         };
         let modes = state.support.modes();
         let default = state.support.default_mode();
+        let persistent = self.is_persistent();
         let at = |mode: ThinkingMode| modes.iter().position(|m| *m == mode);
         let knob = at(picker.mode).or_else(|| at(state.mode)).unwrap_or(0);
         modes
@@ -129,7 +130,7 @@ impl App {
             .map(|(i, &mode)| EffortStop {
                 mode,
                 selected: i == knob,
-                active: !state.persistent && mode == state.mode,
+                active: !persistent && mode == state.mode,
                 default: mode == default,
             })
             .collect()
@@ -154,7 +155,7 @@ impl App {
     fn confirm_effort(&mut self) -> Action {
         let chosen = self.highlighted_effort();
         self.close_effort_picker();
-        // Nor does one still held come on over a level just chosen.
+        // Nor does the mode, still held, come on over a level just chosen.
         self.persistent_held = false;
         match (chosen, self.thinking.as_mut()) {
             (Some(mode), Some(state)) if state.mode != mode => {

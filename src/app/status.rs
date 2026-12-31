@@ -215,9 +215,10 @@ pub struct ThinkingState {
     /// keeps: `mode`, but for a ChatGPT model's `ultra`, which is its
     /// conversation's own (`docs/llm/ultra.md`).
     pub lasting: ThinkingMode,
-    /// Whether **persistent mode** is on, in the level's place on the wire
-    /// (`docs/llm/persistent-mode.md`). `mode` stays the level it was, which
-    /// is what turning it off goes back to.
+    /// Whether **persistent mode** was turned on, to stand in the level's
+    /// place on the wire (`docs/llm/persistent-mode.md`): [`App::is_persistent`]
+    /// says whether it does, which takes tools as well. `mode` stays the level
+    /// it was, which is what turning it off goes back to.
     pub persistent: bool,
 }
 

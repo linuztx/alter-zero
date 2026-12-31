@@ -1090,7 +1090,9 @@ impl ModelSession {
     /// Ctrl+T thinking change, the capability probe) alike — and leaves it in
     /// the mode the session is in ([`Self::persistent`]).
     fn rebuild(&mut self, mut cfg: ModelConfig) {
-        cfg.persistent = self.persistent;
+        // …put aside while the model is offered no tools, as
+        // `App::is_persistent` has it (docs/llm/persistent-mode.md).
+        cfg.persistent = self.persistent && self.tools;
         // Recorded here because this is the one place a backend is actually
         // built — `set_tools`, a `/model` switch and a skill toggle all land
         // on it, and any of them can change the verdict.

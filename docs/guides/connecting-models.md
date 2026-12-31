@@ -250,7 +250,9 @@ as `● Sleeping…` with how long it is for. You don't have to sit it out:
 
 Run `/persistent` again to turn the mode off and go back to the thinking level
 you had. Picking a level with **Ctrl+T** or `/effort` turns it off too. While
-the agent is working, either change applies from the next turn.
+the agent is working, either change applies from the next turn. The mode needs
+**Tools** on in `/settings`; while they're off, your conversation runs at its
+thinking level.
 
 A turn like this can run for hours, and each check uses some of your plan
 (`/usage` shows what's left). So the mode is never on by itself: it belongs to

@@ -297,6 +297,10 @@ impl Session<'_> {
                 // the built-in `imagegen` skill is read, since its tool rides
                 // the tool set (docs/tools/imagegen.md).
                 self.rescan_skills();
+                // Persistent mode is put aside without them and comes back
+                // with them, and what the model is told in it may not have
+                // been read yet (docs/llm/persistent-mode.md).
+                self.spawn_pending_probe();
             }
             // The retry budget rides every round of every turn — the main
             // one's and a subagent's.

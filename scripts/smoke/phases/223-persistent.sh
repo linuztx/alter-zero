@@ -112,6 +112,7 @@ SCRIPT = [
     sleep(3, 7200),
     text("Here it is."),
     text("Nothing left to watch."),
+    text("None yet."),
     text("It went well."),
     text("Once more it is."),
 ]
@@ -412,19 +413,26 @@ type_text "$S223D" "/persistent"
 wait_for 5 "$S223D" -F "No matching commands" || fail "/persistent is still offered on a model that does not list the mode"
 tmux kill-session -t "$S223D" 2>/dev/null
 
-# ---- a model out of the environment, of which no file says anything ----
-# It stands over the model of a conversation taken up again, and not over the
-# mode that was left in. Whether this one has it is the listing's to say, so the
-# first turn waits to hear.
+# ---- in the mode with no tools ----
+# No turn runs in it then, and the conversation keeps it for when they are back.
+# This is the one `/clear` started above, left in the mode and told nothing of it.
 small="$(grep -rl "something small" "$SMOKE_SESSIONS" | sed -nE 's/.*T[0-9]{2}(-[0-9]{2}){2}-(.*)\.jsonl$/\2/p' | head -1)"
+ask_once() { # ask_once ENV PROMPT — headless, in that conversation
+	(cd "$P_DIR" && env $CFG_ENV_NOHIST $P_ENV $1 "$BIN_ABS" -p "$2" --resume "$small" 2>"$SMOKE_TMP/printed.err")
+}
+expect_eq "$(ask_once ALTER_ZERO_TOOLS=0 "any news?")" "None yet." "a run without tools did not print its answer"
+
+# ---- in the mode on a model out of the environment ----
+# It stands over the model of a conversation taken up again, and not over the
+# mode that was left in. No file says anything of this one, so whether it has the
+# mode is the listing's to say, and the first turn waits to hear.
 P_PIN="ALTER_ZERO_PROVIDER=chatgpt_codex ALTER_ZERO_MODEL=gpt-stub-twin"
 
 # A headless run waits for it before it asks.
 touch "$P_FLAGS/hold"
 looks="$(asked GET /models)"
 looked_again() { [ "$(asked GET /models)" -gt "$looks" ]; }
-(cd "$P_DIR" && env $CFG_ENV_NOHIST $P_PIN $P_ENV "$BIN_ABS" -p "how did it go?" --resume "$small" \
-	>"$SMOKE_TMP/printed" 2>"$SMOKE_TMP/printed.err") &
+ask_once "$P_PIN" "how did it go?" >"$SMOKE_TMP/printed" &
 printed=$!
 smoke_on_exit kill "$printed"
 poll 10 looked_again || fail "the headless run never asked about its model"
@@ -442,13 +450,13 @@ submit "$S223F" "once more"
 unsaid="$(wait_pane 4 "$S223F" -F "esc to interrupt")"
 dump "a turn that waits to hear of its model" "$unsaid"
 expect_has "$unsaid" -F "❯ once more" "the message is not on screen while its turn waits"
-expect_eq "$(asked POST /responses)" 10 "the request did not wait to hear whether its model has the mode"
+expect_eq "$(asked POST /responses)" 11 "the request did not wait to hear whether its model has the mode"
 rm "$P_FLAGS/hold"
 pinned="$(wait_pane 10 "$S223F" -E "$P_TWIN_ON")"
 dump "the conversation in its mode on that model" "$pinned"
 expect_has "$pinned" -E "$P_TWIN_ON" "the conversation lost its mode to a model that has it"
 wait_for 15 "$S223F" -F "● Once more it is." || fail "the turn that waited was never answered"
-wait_summaries 10 "$S223F" 3 || fail "the turn that waited did not end"
+wait_summaries 10 "$S223F" 4 || fail "the turn that waited did not end"
 
 # The conversation goes on naming its own model, and is out of the mode once it
 # was turned off, on whatever model that was.
@@ -513,8 +521,9 @@ import json, sys
 entries = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
 ours = open(sys.argv[2]).read().split("\n\n")[1].split("\n")[0]
 turns = [json.loads(e["body"]) for e in entries if e["path"].startswith("/responses")]
-assert len(turns) == 11, f"{len(turns)} turn requests"
-waiting, again, woken, after, broken, held, resumed, cleared, switched, printed, pinned = turns
+assert len(turns) == 12, f"{len(turns)} turn requests"
+(waiting, again, woken, after, broken, held, resumed, cleared, switched, bare, printed,
+ pinned) = turns
 
 def said(body):
     """All the user's side of the request says, in order: this wire folds a
@@ -585,6 +594,11 @@ assert words.endswith(f"{CLOSES}\n\nkeep watching"), words
 assert cleared["reasoning"]["effort"] == "high", cleared["reasoning"]
 assert "sleep" not in tools(cleared), tools(cleared)
 assert OPENS not in said(cleared), said(cleared)
+
+# With no tools to work with: at the level, and nothing said of the mode.
+assert bare["reasoning"]["effort"] == "high", bare["reasoning"]
+assert not tools(bare), tools(bare)
+assert said(bare).endswith("any news?") and OPENS not in said(bare), said(bare)
 
 # On the model that does not list it, out of it, and told so.
 assert switched["model"] == "gpt-stub-plain", switched["model"]

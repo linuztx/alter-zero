@@ -1448,20 +1448,21 @@ impl App {
     /// `docs/llm/persistent-mode.md`), or, on a model with no reasoning, an
     /// explanatory transient toast.
     fn cycle_thinking(&mut self) -> Action {
-        match self.thinking.as_mut() {
-            // The level behind persistent mode is the first stop: leaving
-            // the mode for it changes nothing else.
-            Some(state) if state.persistent => {
-                state.persistent = false;
-                Action::SetPersistent
-            }
-            Some(state) => {
-                self.persistent_held = false;
-                state.choose(state.support.next_mode(state.mode));
-                Action::SetThinking(state.mode)
-            }
-            None => Action::Toast(self.no_thinking_notice()),
+        let persistent = self.is_persistent();
+        let Some(state) = self.thinking.as_mut() else {
+            return Action::Toast(self.no_thinking_notice());
+        };
+        // Either way the mode is over, one still waiting to come on too: the
+        // user went for a level.
+        state.persistent = false;
+        self.persistent_held = false;
+        if persistent {
+            // The level behind it is the first stop: leaving the mode for
+            // that changes nothing else.
+            return Action::SetPersistent;
         }
+        state.choose(state.support.next_mode(state.mode));
+        Action::SetThinking(state.mode)
     }
 
     /// A tier's palette command (`/fast`, `/ultrafast`, …): toggle it

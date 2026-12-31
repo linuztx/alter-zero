@@ -155,6 +155,12 @@ The mode belongs to the conversation, as in codex:
   does, so until it answers the mode is held (`App::hold_persistent`): not on,
   and not over. A level chosen meanwhile, another conversation or a listing that
   fails ends the hold.
+- **It needs tools.** With **Tools** off in `/settings` the model has nothing to
+  work or to wait with, so `/persistent` answers `Persistent mode needs tools.
+  Turn on Tools in /settings`, as `/goal` does. Turned off later, the setting
+  puts the mode aside (`App::is_persistent`): the footer and the request are at
+  the level, and the next turn takes the instructions back. It is on again with
+  the tools, and the conversation's record keeps it throughout.
 
 `App::clear_conversation`, which every one of these but the `/model` switch
 passes through, turns it off, and `Session::follow_modes` rebinds the backend
@@ -362,6 +368,7 @@ endpoints: a saved model learning the mode from the listing,
 the row, the toast, the footer; each request's effort, tools and notes, with
 nothing already sent ever changing; the model's own instructions where the
 listing has them, waited for while it is slow, and this app's where it fails;
+a run with no tools to work with;
 sleeps ended by Ctrl+B, a message and Esc; the mode back after `--continue`, not
 in a new session, another conversation resumed from there or one `/clear`
 starts, and gone with a switch to a model that does not list it, while

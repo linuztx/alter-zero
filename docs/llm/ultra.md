@@ -59,6 +59,8 @@ by a summarizer (`docs/llm/persistent-mode.md` *What the model is told*).
   its session view names the level it runs at, not `ultra`. A fork has the
   lead's conversation, this note in it, and a note of its own that rules agents
   out (`docs/agents/fork-agent.md`).
+- **With Tools off** in `/settings` nobody is told: `agent` is withheld with the
+  rest, and the level is only a level.
 
 ### Choosing it, and how long it lasts
 

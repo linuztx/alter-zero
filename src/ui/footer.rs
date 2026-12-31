@@ -358,7 +358,7 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
                 // docs/llm/ultra.md).
                 let mode = if app.agent_view.is_some() {
                     thinking.requested().label()
-                } else if thinking.persistent {
+                } else if app.is_persistent() {
                     FOOTER_PERSISTENT
                 } else {
                     thinking.mode.label()

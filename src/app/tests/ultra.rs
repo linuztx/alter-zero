@@ -78,6 +78,22 @@ fn ctrl_t_never_lands_on_ultra() {
     assert_eq!(next, Action::SetThinking(ThinkingMode::Off));
 }
 
+#[test]
+fn without_tools_there_is_nobody_to_hand_work_to() {
+    // `agent` is one of the tools that the setting withholds, so a model told
+    // to delegate would call what it is not offered. The level stays.
+    let mut app = ultra_app();
+    turn(&mut app, "audit the modules");
+    app.settings_mut().tools = false;
+    assert!(!app.delegates());
+    assert_eq!(mode(&app), ULTRA);
+    turn(&mut app, "sum up what you found");
+    assert_eq!(notes(&app), [ON, OFF]);
+    app.settings_mut().tools = true;
+    turn(&mut app, "and the tests");
+    assert_eq!(notes(&app), [ON, OFF, ON]);
+}
+
 // ===== how long it lasts =====
 
 #[test]

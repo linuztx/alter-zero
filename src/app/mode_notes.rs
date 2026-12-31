@@ -9,12 +9,12 @@ use crate::{persistent, ultra};
 
 impl App {
     /// Whether the model is to hand work to subagents unasked: at a ChatGPT
-    /// model's `ultra`, unless persistent mode stands in the level's place.
+    /// model's `ultra`, unless persistent mode stands in the level's place or
+    /// the **Tools** setting withholds `agent` with the rest.
     #[must_use]
     pub fn delegates(&self) -> bool {
-        self.thinking
-            .as_ref()
-            .is_some_and(|state| !state.persistent && state.support.delegates(state.mode))
+        let ultra = |state: &ThinkingState| state.support.delegates(state.mode);
+        self.settings.tools && !self.is_persistent() && self.thinking.as_ref().is_some_and(ultra)
     }
 
     fn in_mode(&self, mode: Mode) -> bool {
