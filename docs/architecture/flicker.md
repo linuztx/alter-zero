@@ -270,7 +270,7 @@ that and then the rest, which is how it streamed.
   one plan here (*The box is never rewritten*).
 - Codex *does* rebuild scrollback on resize — it purges the screen + scrollback
   and replays the transcript (`clear_terminal_for_resize_replay` +
-  `reflow_transcript_now`), which our `ReflowClear::Purge` mode now mirrors (see
+  `reflow_transcript_now`), which our purge rebuild mirrors (see
   `docs/architecture/design.md`). What has no codex counterpart is the **atomic-frame**
   treatment: our `reflow` is homegrown and wraps the purge + rebuild in one
   synchronized update, where codex reflows without that framing.
