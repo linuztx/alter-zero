@@ -213,10 +213,11 @@ classifier's (`classifier::verdict_config` through
 
 **The conversation's newest exchanges, and no more than 32 KiB** with the
 system prompt (`RECAP_PROMPT_MAX_BYTES`), whatever the conversation has grown
-to. An exchange is what the user said and what the agent answered. The request
-carries the newest eight, and a newer message with no answer to it rides along
-(`RecapRequest::new`). The excerpt is `recap::Conversation`, which the message
-suggested after a turn is asked with as well, in a smaller frame
+to. An exchange is what the user said and what the agent answered, with what it
+asked them on the way. The request carries the newest eight, and a newer message
+with no answer to it rides along (`RecapRequest::new`). The excerpt is
+`recap::Conversation`, which the message suggested after a turn is asked with as
+well, in a smaller frame
 (`docs/input/prompt-suggestion.md`):
 
 ```
@@ -247,10 +248,36 @@ keep the old wording
 Answer with the JSON object alone, in the language the user writes in.
 ```
 
-- Only what was **said** is read: messages and replies, and a goal's
-  objective each time one is set or edited. Tool calls and their output,
-  thoughts, notices and `!` commands stay out. They are long, and the reply
-  already says what came of them; the prompt tells the model they exist.
+- Only what was **said** is read: messages and replies, a goal's objective
+  each time one is set or edited, and the questions below. Tool calls and
+  their output, thoughts, notices and `!` commands stay out. They are long, and
+  the reply already says what came of them; the prompt tells the model they
+  exist.
+- **What the agent asked the user** as it worked, with what they said to each,
+  is the one tool call told (`docs/tools/ask.md`), since both sides of it were
+  said. Left out, a user who had picked three jobs to do was told after the
+  first that nothing was left open. It stands in the exchange it was asked in,
+  between the message and the reply, as its cell shows it, and under that the
+  notes the user typed, which the cell leaves out (`ask::told_questions`):
+
+  ```
+  <questions>
+  User answered Alter Zero's questions:
+  · Which format? → CSV
+  · Where? → Toolbar
+  The user's note on "Which format?": JSON as well later
+  </questions>
+  ```
+
+  A note says whose it is and names its question. Written under the answer as
+  `Notes: …`, a small model passed that one over nearly every time.
+
+  One they declined, wanted to talk about or let time out is told with its
+  options, and a call that reached nobody is not. A question takes no place
+  among the eight exchanges, so an agent that interviews its user keeps the
+  message that says what for; past its share of the room the oldest go first.
+  An MCP server's question stays out, since its answer is the server's alone
+  (`docs/extensions/mcp-elicitation.md`).
 - **How a turn ended** is said where its last words don't say it (`Ending`).
   One the user stopped, or an error ended, reads as though the work went on,
   or were done, and a recap would tell it that way. One that finished without
@@ -311,6 +338,11 @@ content:
 - an object inside that one is a part of it, and no answer of its own;
 - a line break or a tab written raw inside a text is a space. It makes the
   object no JSON, and small models write them all the same;
+- a double quote left bare inside a text belongs to it. It makes the object no
+  JSON either, and half the recaps of a turn that wrote `greet(name="world")`
+  had one, whatever the prompt said against it. Such a quote ends a text only
+  before what may follow one in an object, so a text that lists `"a", "b"`
+  still can't be read (`thread_title::json_objects`);
 - a next action that is no text, or that only spells out there is none
   (`"null"`, `"None."`, `"N/A"`), is none;
 - a label of the model's own before either text, `Recap:` or `Next step:`, is
@@ -486,7 +518,8 @@ there while one nobody asked for is being written drops that one.
 ## Tests
 
 - `recap::tests` — the window, the budget and its fair share, a long message
-  keeping its head and tail, the escaping; which turns are told as stopped or
+  keeping its head and tail, the escaping; which of the agent's questions are
+  told, and where; which turns are told as stopped or
   failed and why, the goal and the title; the lenient parse and the caps; when
   a conversation is worth a recap; the wait with a terminal that reports its
   focus and with one that never does, its one retry, and that it never fires

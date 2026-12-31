@@ -235,6 +235,10 @@ mod tests {
             prompt.contains("their goal"),
             "a request carries it: {prompt}"
         );
+        assert!(
+            prompt.contains("`<questions>`"),
+            "and what the agent asked: {prompt}"
+        );
     }
 
     // ===== the answer =====
@@ -254,6 +258,36 @@ mod tests {
                 Some("run the tests"),
                 "{reply}"
             );
+        }
+    }
+
+    #[test]
+    fn a_suggestion_with_quotes_left_bare_in_it_is_read() {
+        // No JSON, and models write it all the same as soon as they name a
+        // string.
+        for (reply, said) in [
+            (
+                r#"{"suggestion": "rename "getUser" to "fetchUser""}"#,
+                r#"rename "getUser" to "fetchUser""#,
+            ),
+            (
+                r#"{"suggestion": ""dry run" first, then "for real", please"}"#,
+                r#""dry run" first, then "for real", please"#,
+            ),
+            // One that is escaped as it should be stays as it is.
+            (
+                r#"{"suggestion": "add \"dry run\" to "prune""}"#,
+                r#"add "dry run" to "prune""#,
+            ),
+        ] {
+            assert_eq!(parse_suggestion(reply).as_deref(), Some(said), "{reply}");
+        }
+        // Where the text ends can't be told, or it was cut: none is guessed.
+        for reply in [
+            r#"{"suggestion": "say "yes", "no" or nothing"}"#,
+            r#"{"suggestion": "rename "getUser" to"#,
+        ] {
+            assert_eq!(parse_suggestion(reply), None, "{reply}");
         }
     }
 

@@ -215,6 +215,14 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **`/recap` knows what you answered.** It never saw the questions the agent
+  asked you or what you picked, so after the first of three jobs you had chosen
+  it said that nothing was left open. The suggested message reads them too, and
+  no longer says that nothing was asked.
+
+- **`/recap` can quote your code.** It failed with `the model gave no recap`
+  about half the time when it had something like `greet(name="world")` to tell.
+
 - **A conversation's title keeps the quotes in it.** A title that began and
   ended on a quoted word, such as `` `getUser` or `fetchUser` ``, lost its first
   and last mark and read ``getUser` or `fetchUser``.

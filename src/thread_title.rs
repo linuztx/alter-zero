@@ -180,6 +180,10 @@ pub fn parse_title(reply: &str) -> Option<String> {
 /// JSON, and small models break their lines inside a string all the same;
 /// between tokens a space says as much, and each text read here ends as one
 /// plain line anyway.
+///
+/// So is a double quote left bare inside a string no JSON, and models leave
+/// one as soon as they quote code: an object that can't be read for its syntax
+/// is read once more [`with_quotes_escaped`].
 pub(crate) fn json_objects<T: DeserializeOwned>(reply: &str) -> impl Iterator<Item = T> {
     let reply = reply.replace(|c: char| c.is_ascii_control(), " ");
     let mut from = 0;
@@ -187,13 +191,67 @@ pub(crate) fn json_objects<T: DeserializeOwned>(reply: &str) -> impl Iterator<It
         loop {
             let at = from + reply[from..].find('{')?;
             let mut objects = serde_json::Deserializer::from_str(&reply[at..]).into_iter::<T>();
-            if let Some(Ok(object)) = objects.next() {
-                from = at + objects.byte_offset();
-                return Some(object);
+            match objects.next() {
+                Some(Ok(object)) => {
+                    from = at + objects.byte_offset();
+                    return Some(object);
+                }
+                Some(Err(error)) if error.is_syntax() => {
+                    if let Some((object, length)) = with_quotes_escaped(&reply[at..])
+                        && let Ok(object) = serde_json::from_str(&object)
+                    {
+                        from = at + length;
+                        return Some(object);
+                    }
+                }
+                _ => {}
             }
             from = at + 1;
         }
     })
+}
+
+/// How far an object is looked through for bare quotes: past what any answer
+/// read here takes, and little enough for a reply that is all opening braces.
+const BARE_QUOTES_MAX_BYTES: usize = 4 * 1024;
+
+/// The object `text` opens on, with the quotes left bare inside its strings
+/// escaped, and how many bytes of `text` it takes. `None` when it has no end
+/// within [`BARE_QUOTES_MAX_BYTES`]. What comes back is JSON only where every
+/// quote could be told apart ([`ends_a_string`]), so it has yet to be parsed.
+fn with_quotes_escaped(text: &str) -> Option<(String, usize)> {
+    let mut object = String::new();
+    let (mut depth, mut quoted, mut escaped) = (0_usize, false, false);
+    for (at, c) in text.char_indices() {
+        if at > BARE_QUOTES_MAX_BYTES {
+            return None;
+        }
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '"' if !quoted => quoted = true,
+            '"' if ends_a_string(&text[at + 1..]) => quoted = false,
+            '"' => object.push('\\'),
+            '{' if !quoted => depth += 1,
+            '}' if !quoted => depth -= 1,
+            _ => {}
+        }
+        object.push(c);
+        if depth == 0 {
+            return Some((object, at + 1));
+        }
+    }
+    None
+}
+
+/// Whether a quote inside a string ends it, by the `rest` that follows: only
+/// what may come next in an object of texts does.
+fn ends_a_string(rest: &str) -> bool {
+    let rest = rest.trim_start();
+    match rest.strip_prefix(',') {
+        Some(next) => next.trim_start().starts_with('"'),
+        None => rest.starts_with([':', '}', ']']),
+    }
 }
 
 /// Whether `a` and `b` are the same title: equal but for case and spacing.

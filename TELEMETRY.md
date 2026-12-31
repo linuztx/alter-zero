@@ -316,12 +316,12 @@ nothing typed where it doesn't report that) and the agent has nothing left to
 do, the app asks the model you have selected where the work stands, so the
 answer is there when you come back. A shell still running in
 the background does not hold it off. It sends the conversation's newest
-messages and replies, the goal if it has one, the error a turn failed with,
-and the title when older messages are left out: 32 KiB at most, and no tool
-output. Tools and a web search that you switched on in your provider's settings
-are left out of it, where the app knows the setting by its name, and so are
-`store`, `background` and `conversation`, which would have the provider keep
-it. A request that failed is tried again where that can help, and then not
+messages and replies, the agent's questions and your answers to them, the goal
+if it has one, the error a turn failed with, and the title when older messages
+are left out: 32 KiB at most, and no tool output. Tools and a web search that
+you switched on in your provider's settings are left out of it, where the app
+knows the setting by its name, and so are `store`, `background` and
+`conversation`, which would have the provider keep it. A request that failed is tried again where that can help, and then not
 until you have been back or another turn has run.
 
 **Auto recap** in `/settings` changes the five minutes, and `never` turns it off,
@@ -335,9 +335,9 @@ what the request carries.
 This one goes to the model provider you are using too, never to this project.
 When a turn has finished and you have typed nothing, the app asks the model for
 the message you are likely to send next and shows it dim in the empty input box. It sends the conversation's
-newest messages and replies, the goal if it has one, the error a turn failed
-with, and the title when older messages are left out: 12 KiB at most, and no
-tool output. What the automatic recap leaves out of your provider's settings is
+newest messages and replies, the agent's questions and your answers to them, the
+goal if it has one, the error a turn failed with, and the title when older
+messages are left out: 12 KiB at most, and no tool output. What the automatic recap leaves out of your provider's settings is
 left out here as well.
 
 **Prompt suggestions** in `/settings` turns it off for that directory, and
