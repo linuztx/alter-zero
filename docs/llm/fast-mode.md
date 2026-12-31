@@ -151,11 +151,12 @@ still reads as the fast tier (`ServiceTier::fast()`, no description).
 
 A Messages listing names none, so `llm::fast_mode` names the models that have
 fast mode, each with whether its request needs the preview's beta: one tier,
-id `fast`, name `Fast`, described `up to 2.5x speed, 2x the price` — on Opus
-5 `research preview: up to 2.5x speed, 2x the price`, since most accounts will
-be refused. An id is matched whole, so `claude-opus-5` never answers for
-`claude-opus-5-6`; none of these models is listed under a dated id. When
-Anthropic adds a model, or drops one, that table is the line to change.
+id `fast`, name `Fast`, described `Up to 2.5x speed, 2x the token price` — on
+Opus 5 with `, needs access` after it, since most accounts will be refused.
+Both read like the palette's own rows and fit an 80-column terminal. An id is
+matched whole, so `claude-opus-5` never answers for `claude-opus-5-6`; the API
+knows none of these models by a dated id. When Anthropic adds a model, or
+drops one, that table is the line to change.
 
 Any other provider's record lists nothing and reads as an **empty** list: a
 list is what it lists, so unlike vision there is no "unknown" to carry — a

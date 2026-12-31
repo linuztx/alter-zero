@@ -24,10 +24,10 @@ const FAST: &str = "fast";
 const PREVIEW_BETA: &str = "fast-mode-2026-02-01";
 
 /// What the tier costs, said on its palette row and in its toast.
-const TERMS: &str = "up to 2.5x speed, 2x the price";
+const TERMS: &str = "Up to 2.5x speed, 2x the token price";
 /// The same for a model in the preview, which refuses every account that was
 /// not let in.
-const PREVIEW_TERMS: &str = "research preview: up to 2.5x speed, 2x the price";
+const PREVIEW_TERMS: &str = "Up to 2.5x speed, 2x the token price, needs access";
 
 /// How far along fast mode is on a model that has it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -342,7 +342,7 @@ mod tests {
             assert!(tiers[0].is_fast(), "{model}");
             // The palette row and the toast say what it costs.
             assert_eq!(
-                tiers[0].description, "up to 2.5x speed, 2x the price",
+                tiers[0].description, "Up to 2.5x speed, 2x the token price",
                 "{model}"
             );
         }
@@ -355,8 +355,10 @@ mod tests {
         assert_eq!(tiers[0].id, "fast");
         assert_eq!(
             tiers[0].description,
-            "research preview: up to 2.5x speed, 2x the price"
+            "Up to 2.5x speed, 2x the token price, needs access"
         );
+        // Whole on an 80-column terminal, as every row of the palette's own is.
+        assert!(tiers[0].description.len() <= 53);
     }
 
     #[test]

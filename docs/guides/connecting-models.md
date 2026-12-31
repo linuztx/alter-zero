@@ -64,7 +64,7 @@ the reason replaces the waiting line in red.
 | --- | --- | --- |
 | GitHub Copilot | Device code | Copilot Free must be enabled at [github.com/settings/copilot](https://github.com/settings/copilot). A Business or Enterprise seat may need your admin to allow third-party editors. Model details, such as the context window and vision, come from Copilot. |
 | ChatGPT Codex | Browser login, or Device code login on a machine without a browser | You choose between the two first. It also brings speed tiers (`/fast`) and image generation. |
-| Anthropic Console | Browser | Billed to your API organisation exactly like an API key. It is not a sign-in for a Claude Pro or Max subscription. |
+| Anthropic Console | Browser | Billed to your API organisation exactly like an API key, with the same [`/fast`](#use-a-faster-speed-tier). It is not a sign-in for a Claude Pro or Max subscription. |
 | ClinePass | Device code | $9.99 a month for 2–5× usage on Cline's curated open coding models (`cline-pass/…` in `/model`). Personal accounts only. |
 | Google Antigravity | Browser | Gemini, Claude and GPT-OSS on your Antigravity quota. Unofficial: Google may restrict accounts used outside Antigravity ([details](../providers/antigravity.md)). |
 | Meta Muse | Device code | Approve in your browser. The [unofficial Muse sign-in](../providers/meta.md#muse-subscription) checks Model API access and renews temporary keys automatically. If Meta rejects the account token, sign in again. |
@@ -200,7 +200,7 @@ until you turn it on.
 | Service | Models | What it costs |
 | --- | --- | --- |
 | ChatGPT Codex | Those whose listing names a speed tier | More of your plan, such as `1.5x speed, increased usage` |
-| Anthropic, by API key or Console sign-in | Claude Opus 5.5, Claude Fable 5.2 and Claude Mythos 5.2 | `up to 2.5x speed, 2x the price`, for every token |
+| Anthropic, by API key or Console sign-in | Claude Opus 5.5, Claude Fable 5.2 and Claude Mythos 5.2 | `Up to 2.5x speed, 2x the token price` |
 | | Claude Opus 5 | The same, as a research preview for accounts Anthropic has let in |
 
 On Anthropic, `/fast` speeds up the writing of an answer, not the wait for its

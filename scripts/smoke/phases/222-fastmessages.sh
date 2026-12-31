@@ -173,7 +173,7 @@ JSON
 FM_DIR="$(work_dir)"
 printf 'a note\n' >"$FM_DIR/note.txt"
 FM_ENV="env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_PROVIDERS_FILE=$FM_PROVIDERS"
-TERMS="up to 2.5x speed, 2x the price"
+TERMS="Up to 2.5x speed, 2x the token price"
 FAST_RE="$(footer_model_re 'claude-opus-5-5 low fast \(anthropic\)')"
 STANDARD_RE="$(footer_model_re 'claude-opus-5-5 low \(anthropic\)')"
 PAUSED_RE="$(footer_model_re 'claude-opus-5-5 low fast paused \(anthropic\)')"
