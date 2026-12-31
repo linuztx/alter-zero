@@ -171,7 +171,8 @@ pub enum CommandEffect {
     /// commands, `/fast`, `/ultrafast`, … (`docs/llm/fast-mode.md`). The row
     /// exists only while the model's record lists the tier, and running it
     /// selects the tier — or, when it is the selection already, standard —
-    /// riding the *next* request as `service_tier`, so it works mid-turn
+    /// riding the *next* request (`service_tier`, or `speed` on the
+    /// Messages API), so it works mid-turn
     /// exactly as Ctrl+T does. The tier rides the effect so the row is
     /// self-describing: it is the one effect no static registry entry
     /// carries, since the rows are built from the listing.

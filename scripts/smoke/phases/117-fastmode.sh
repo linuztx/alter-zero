@@ -22,7 +22,9 @@ smoke_begin
 # refresh token rides in under the variable's OLD name, which is the rename's
 # compatibility shim under test at the same time (docs/providers/chatgpt.md): the
 # provider still activates, and the rotation the stub answers with is
-# written back under the NEW name.
+# written back under the NEW name. Last, a Claude model on the Messages API,
+# whose listing says nothing about speed: the app knows which of its models
+# have a fast mode, and what goes over the wire is that API's own `speed`.
 
 # ---- half one: a model listing no tier lists no tier command ----
 S117="${S}_fast"
@@ -245,3 +247,90 @@ expect_lacks "$t_env" -F "OPENAI_CHATGPT_REFRESH_TOKEN" "the rotation was writte
 
 kill "$T_SERVER" 2>/dev/null
 tmux kill-session -t "$S117B" 2>/dev/null
+
+# ---- a Messages API model: the tier is the app's knowledge, the field `speed` ----
+# The directory's saved selection carries the marker an earlier version left,
+# `"speed": {}` — "this model lists no tier" — with every other fact known, so
+# nothing probes for it: /fast must be there all the same.
+S117C="${S}_messages"
+M_LOG="$SMOKE_TMP/messages.log"
+M_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+python3 - "$M_PORT" "$M_LOG" <<'PY' &
+import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+port, log = int(sys.argv[1]), sys.argv[2]
+FRAMES = [
+    {"type": "message_start", "message": {"usage": {"input_tokens": 9, "output_tokens": 1}}},
+    {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+    {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Stubbed answer."}},
+    {"type": "content_block_stop", "index": 0},
+    {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 4}},
+    {"type": "message_stop"},
+]
+
+class Stub(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        said = json.dumps(body["messages"][-1]["content"])
+        beta = self.headers.get("anthropic-beta")
+        with open(log, "a") as f:
+            f.write(f"POST {self.path} speed={body.get('speed')} tier={body.get('service_tier')} beta={beta} {said}\n")
+        data = "".join(f"event: {f['type']}\ndata: {json.dumps(f)}\n\n" for f in FRAMES).encode()
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *_args):
+        pass
+
+HTTPServer(("127.0.0.1", port), Stub).serve_forever()
+PY
+M_SERVER=$!
+for _ in $(seq 1 30); do # wait for the stub to listen
+	if python3 -c "import socket, sys; s = socket.socket(); s.settimeout(0.2); sys.exit(0 if s.connect_ex(('127.0.0.1', $M_PORT)) == 0 else 1)" 2>/dev/null; then
+		break
+	fi
+	sleep 0.1
+done
+M_PROVIDERS="$SMOKE_TMP/messages-providers.toml"
+cat >"$M_PROVIDERS" <<TOML
+[providers.anthropic]
+name = "Anthropic"
+wire_api = "anthropic"
+api_key_env = "ANTHROPIC_API_KEY"
+
+[providers.anthropic.kwargs]
+api_base = "http://127.0.0.1:$M_PORT"
+TOML
+cat >"$SMOKE_CFG/config.json" <<'CONFIG'
+{ "provider": "anthropic", "model": "claude-opus-5-5", "thinking": { "supported": false },
+  "vision": true, "context": 1000000, "speed": {} }
+CONFIG
+launch -c "$T_DIR" "$S117C" 100 30 "env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_PROVIDERS_FILE=$M_PROVIDERS ANTHROPIC_API_KEY=smoke-117 $APP_ABS"
+type_text "$S117C" "/fast"
+m_palette="$(wait_pane 5 "$S117C" -E "${PALETTE_ROW}fast +Up to 2\.5x speed, 2x the token price")" ||
+	fail "a saved \"lists no tier\" marker hid /fast on a model that has a fast mode"
+dump "the palette on a Messages API model" "$m_palette"
+keys "$S117C" Enter
+m_on="$(wait_pane 8 "$S117C" -F "Speed: fast — Up to 2.5x speed, 2x the token price")" ||
+	fail "/fast did not say what it costs"
+dump "/fast on a Messages API model" "$m_on"
+expect_has "$m_on" -E "$(footer_model_re 'claude-opus-5-5 fast \(anthropic\)')" "the footer does not wear fast"
+submit "$S117C" "quickly please"
+wait_summaries 15 "$S117C" 1 >/dev/null || fail "the fast turn never settled"
+type_text "$S117C" "/fast"
+sleep 0.3
+keys "$S117C" Enter
+wait_for 8 "$S117C" -F "Speed: standard" || fail "/fast again did not go back to standard"
+submit "$S117C" "slowly please"
+wait_summaries 15 "$S117C" 2 >/dev/null || fail "the standard turn never settled"
+m_log="$(cat "$M_LOG" 2>/dev/null)"
+dump "the Messages stub's log" "$m_log"
+expect_has "$m_log" -E '^POST /messages speed=fast tier=None beta=None .*quickly please' "the fast turn did not ask for speed: fast alone"
+expect_has "$m_log" -E '^POST /messages speed=None tier=None beta=None .*slowly please' "the standard turn still carried a speed"
+
+kill "$M_SERVER" 2>/dev/null
+tmux kill-session -t "$S117C" 2>/dev/null

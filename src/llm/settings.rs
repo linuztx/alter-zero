@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use super::config::WireApi;
 use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport, ThinkingMode};
 use super::service_tier::{ServiceTier, SpeedState};
 
@@ -341,6 +342,26 @@ impl SpeedSettings {
     #[must_use]
     pub fn recorded(known: bool, state: Option<&SpeedState>) -> Option<Self> {
         known.then(|| Self::from_state(state))
+    }
+
+    /// The blob as this version reads it, for `model` on `wire`. On the
+    /// Messages wire the tiers are the app's own knowledge
+    /// ([`super::anthropic::speed_tiers`]) rather than a listing's, so what
+    /// the file kept of them is a copy that goes out of date: the empty
+    /// "lists no tier" marker of a version that knew of none would hide
+    /// `/fast` for good, and a tier since withdrawn would ride a request the
+    /// API refuses. The choice made is kept, and dropped by
+    /// [`to_state`](Self::to_state) when it is no longer offered. Every other
+    /// wire's blob is what its listing said, and stands.
+    #[must_use]
+    pub fn refreshed(self, wire: WireApi, model: &str) -> Self {
+        if wire != WireApi::Anthropic {
+            return self;
+        }
+        Self {
+            tiers: super::anthropic::speed_tiers(model),
+            tier: self.tier,
+        }
     }
 }
 
@@ -1022,6 +1043,47 @@ mod tests {
             SpeedSettings::recorded(false, Some(&state)),
             None,
             "a state that somehow exists before it is known still waits for the probe"
+        );
+    }
+
+    #[test]
+    fn a_blob_on_the_messages_wire_takes_its_tiers_from_the_model() {
+        // Before fast mode reached these models, each was saved as "known to
+        // list no tier", which stops the probe: read as it stands, that
+        // marker would hide /fast for good in every directory already in use.
+        let offered = crate::llm::anthropic::speed_tiers("claude-opus-5-5");
+        let marker = SpeedSettings::default().refreshed(WireApi::Anthropic, "claude-opus-5-5");
+        assert_eq!(marker.tiers, offered);
+        assert_eq!(marker.tier, None, "standard until asked for");
+
+        // The choice made stays, and one the model no longer offers goes.
+        let chosen = SpeedSettings {
+            tiers: Vec::new(),
+            tier: Some("fast".to_string()),
+        };
+        let kept = chosen
+            .clone()
+            .refreshed(WireApi::Anthropic, "claude-opus-5-5");
+        assert_eq!(kept.to_state().unwrap().tier.as_deref(), Some("fast"));
+        let retired = SpeedSettings {
+            tiers: offered,
+            ..chosen
+        }
+        .refreshed(WireApi::Anthropic, "claude-opus-4-8");
+        assert_eq!(retired.to_state(), None);
+
+        // Every other wire's tiers are what its listing said.
+        let listed = SpeedSettings {
+            tiers: vec![fast_tier()],
+            tier: Some("priority".to_string()),
+        };
+        assert_eq!(
+            listed.clone().refreshed(WireApi::Responses, "gpt-5.5"),
+            listed
+        );
+        assert_eq!(
+            SpeedSettings::default().refreshed(WireApi::Chat, "claude-opus-5-5"),
+            SpeedSettings::default()
         );
     }
 

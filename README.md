@@ -229,7 +229,7 @@ Connect to a supported subscription service, API provider, or local model server
 | **Venice** | API key. | Venice.ai's private, uncensored models straight from [Venice's own API](https://venice.ai/settings/api) — the same catalog the Agent Zero API proxies, reached with your own account. |
 | **Agent Zero API** | API key. | Accesses Venice.ai models through the Agent Zero proxy, with a free daily quota for [A0T](https://www.agent-zero.ai/p/token/) token holders. |
 
-The footer shows your active model, thinking mode, speed tier, provider and context usage. **Ctrl+T** cycles the model's supported reasoning levels and **`/effort`** lays them out on a slider (←/→ to adjust), a ChatGPT model that lists speed tiers gets a command per tier (**`/fast`**, `/ultrafast`) that switches it to that processing (faster replies at increased plan usage), vision support is checked before sending images, and requests support prompt caching where the provider allows it.
+The footer shows your active model, thinking mode, speed tier, provider and context usage. **Ctrl+T** cycles the model's supported reasoning levels and **`/effort`** lays them out on a slider (←/→ to adjust), a ChatGPT or Claude model that can run faster gets a command per speed tier (**`/fast`**, `/ultrafast`) that switches it over (faster replies at a higher price), vision support is checked before sending images, and requests support prompt caching where the provider allows it.
 
 <details>
 <summary><strong>Add a provider of your own</strong></summary>
@@ -323,7 +323,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/resume` | Resume a saved chat |
 | `/recap` | [See where the work stands](docs/guides/everyday-use.md#catch-up-after-a-break) and what comes next, in a few sentences |
 | `/model` | Switch the active model |
-| `/fast`, `/ultrafast`, … | Switch the model's speed tier — one command per tier its listing names, shown only on a model that lists it |
+| `/fast`, `/ultrafast`, … | Switch the model's speed tier — one command per tier, shown only on a model that has it |
 | `/effort` | Choose how much the model thinks: its levels on a slider, each one described, the model's default marked |
 | `/fork` | Continue in a copy of the current chat, the original kept to resume |
 | `/worktree` | Work in a separate git worktree: continue this chat or start a new one in a new checkout, or switch to or remove one |

@@ -64,7 +64,7 @@ the reason replaces the waiting line in red.
 | --- | --- | --- |
 | GitHub Copilot | Device code | Copilot Free must be enabled at [github.com/settings/copilot](https://github.com/settings/copilot). A Business or Enterprise seat may need your admin to allow third-party editors. Model details, such as the context window and vision, come from Copilot. |
 | ChatGPT Codex | Browser login, or Device code login on a machine without a browser | You choose between the two first. It also brings speed tiers (`/fast`) and image generation. |
-| Anthropic Console | Browser | Billed to your API organisation exactly like an API key. It is not a sign-in for a Claude Pro or Max subscription. |
+| Anthropic Console | Browser | Billed to your API organisation exactly like an API key, with the same [`/fast`](#use-a-faster-speed-tier). It is not a sign-in for a Claude Pro or Max subscription. |
 | ClinePass | Device code | $9.99 a month for 2–5× usage on Cline's curated open coding models (`cline-pass/…` in `/model`). Personal accounts only. |
 | Google Antigravity | Browser | Gemini, Claude and GPT-OSS on your Antigravity quota. Unofficial: Google may restrict accounts used outside Antigravity ([details](../providers/antigravity.md)). |
 | Meta Muse | Device code | Approve in your browser. The [unofficial Muse sign-in](../providers/meta.md#muse-subscription) checks Model API access and renews temporary keys automatically. If Meta rejects the account token, sign in again. |
@@ -191,11 +191,22 @@ press **Ctrl+T**.
 
 ## Use a faster speed tier
 
-Some ChatGPT Codex models offer priority processing. When the active model
-lists a tier, a command for it appears in the `/` palette right after
-`/model`, such as `/fast`, described like `1.5x speed, increased usage`. Run it
-to switch and run it again to return to standard speed; the footer shows `fast`
-while it's on. It uses more of your plan, so it stays off until you turn it on.
+Some models can answer faster for more money. When the active one can, a
+command for it appears in the `/` palette right after `/model`, such as
+`/fast`, with what it costs. Run it to switch and run it again to return to
+standard speed; the footer shows `fast` while it's on. It stays off until you
+turn it on.
+
+| Service | Models | What it costs |
+| --- | --- | --- |
+| ChatGPT Codex | Those whose tiers ChatGPT lists | More of your plan, as in `1.5x speed, increased usage` |
+| Anthropic, by API key or Console sign-in | Claude Opus 5.5 and Claude Fable 5.2. Claude Opus 5 too, if Anthropic has given your organisation access | Twice the token price, for up to 2.5x the speed |
+
+On Anthropic, turn it on early in a conversation if you can: the two speeds
+don't share a prompt cache, so each switch sends the conversation so far at full
+price again. If Anthropic refuses a fast request, because fast mode has its own
+rate limit or your organisation has no access, the message says so. Run `/fast`
+to go on at standard speed.
 
 ## See how much of your plan is left
 

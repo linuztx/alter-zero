@@ -868,9 +868,10 @@ pub struct Selection {
     /// cache. The boundary mints one per process. See `docs/llm/prompt-caching.md`.
     pub cache_key: Option<String>,
     /// The selected **speed tier**'s wire id (`priority` for codex's fast
-    /// mode) — the `/fast` choice, riding the request as `service_tier`.
-    /// `None` is standard: no field at all. Only ever set to a tier the
-    /// model's own record listed (`docs/llm/fast-mode.md`).
+    /// mode, `fast` for Anthropic's) — the `/fast` choice, riding the request
+    /// as `service_tier`, or as `speed` on the Messages wire. `None` is
+    /// standard: no field at all. Only ever set to a tier the model offers
+    /// (`docs/llm/fast-mode.md`).
     pub service_tier: Option<String>,
 }
 

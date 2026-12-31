@@ -523,8 +523,8 @@ impl ModelSession {
         // list no tier, else the tiers and the /fast choice to seed from.
         let saved_speed: Option<SpeedSettings> = saved
             .as_ref()
-            .and_then(|s| s.speed.clone())
-            .filter(|_| selection_is_saved);
+            .filter(|_| selection_is_saved)
+            .and_then(|s| refreshed_speed(&providers, s));
         let startup_speed: Option<SpeedState> =
             saved_speed.as_ref().and_then(SpeedSettings::to_state);
 
@@ -1504,7 +1504,8 @@ impl ModelSession {
         // blob's tiers and the tier chosen among them, `None` while the
         // record never learned any — so a conversation switched to fast
         // comes back on it rather than silently at standard speed.
-        let speed = recorded.speed.as_ref().and_then(SpeedSettings::to_state);
+        let recorded_speed = refreshed_speed(&self.providers, recorded);
+        let speed = recorded_speed.as_ref().and_then(SpeedSettings::to_state);
         let tier = speed.as_ref().and_then(|s| s.tier.clone());
         let Some(cfg) = self
             .config_for(
@@ -2191,6 +2192,20 @@ impl HookSetup {
                 .with_home(self.home.clone())
         })
     }
+}
+
+/// The speed blob `selection` kept, as this version reads it for the provider
+/// it names (`SpeedSettings::refreshed`, docs/llm/fast-mode.md): `None` while
+/// its tiers were never learned, which the probe finds out.
+fn refreshed_speed(
+    providers: &llm::ProvidersFile,
+    selection: &ModelSelection,
+) -> Option<SpeedSettings> {
+    let blob = selection.speed.clone()?;
+    Some(match providers.get(&selection.provider) {
+        Some(provider) => blob.refreshed(provider.wire_api, &selection.model),
+        None => blob,
+    })
 }
 
 /// The ChatGPT Codex sign-in as a config the `imagegen` tool can mint with

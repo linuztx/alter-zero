@@ -42,9 +42,10 @@ pub struct ModelEntry {
     /// The **speed tiers** the record lists — codex's fast mode
     /// (`docs/llm/fast-mode.md`): a `priority` tier means the model can be asked
     /// for priority processing, and `/fast` cycles through whatever is here.
-    /// Empty for every list that says nothing about tiers (all but the
-    /// ChatGPT backend's today) — no fast mode there, and no unknown to
-    /// probe for: a list is what it lists.
+    /// Empty for every list that says nothing about tiers — no fast mode
+    /// there, and no unknown to probe for: a list is what it lists. Only the
+    /// ChatGPT backend's records name any; the Messages API's models get
+    /// theirs from the wire (`with_wire_tiers`).
     pub service_tiers: Vec<ServiceTier>,
 }
 
@@ -186,7 +187,8 @@ fn entry_of(record: &serde_json::Value, provider: &str) -> Option<ModelEntry> {
 /// named by its id). With no such list, the older `additional_speed_tiers:
 /// ["fast"]` marker still means the fast tier, as codex's own parse reads it
 /// (`ModelPreset::supports_fast_mode`). Every other provider's record says
-/// nothing about tiers and reads as none.
+/// nothing about tiers and reads as none, the Messages API's included
+/// ([`with_wire_tiers`]).
 fn service_tiers_of(record: &serde_json::Value) -> Vec<ServiceTier> {
     let listed: Vec<ServiceTier> = record
         .get("service_tiers")
@@ -1125,9 +1127,26 @@ pub fn fetch_models(cfg: &ModelConfig, cancel: &CancelToken) -> Result<Vec<Model
         return ollama_catalog(&client, cfg, &auth, &base, &body, cancel);
     }
     catalog_or_error(
-        parse_listing(&body, &cfg.provider_id, super::meta::serves(cfg))?,
+        with_wire_tiers(
+            parse_listing(&body, &cfg.provider_id, super::meta::serves(cfg))?,
+            cfg.wire_api,
+        ),
         cfg.auth,
     )
+}
+
+/// `models` with the speed tiers their **wire** gives them. A Messages
+/// listing says nothing about fast mode, so which of its models have one is
+/// [`super::anthropic::speed_tiers`]' to say — for that wire alone, whose
+/// `speed` field is what the tier rides (`docs/llm/fast-mode.md`). Every
+/// other listing's records speak for themselves (`service_tiers_of`).
+fn with_wire_tiers(mut models: Vec<ModelEntry>, wire: super::WireApi) -> Vec<ModelEntry> {
+    if wire == super::WireApi::Anthropic {
+        for model in &mut models {
+            model.service_tiers = super::anthropic::speed_tiers(&model.id);
+        }
+    }
+    models
 }
 
 /// An xAI catalog out of its two listings' answers (`docs/providers/xai.md` *What
@@ -1514,6 +1533,34 @@ mod tests {
         let models = parse_models(&body, "anthropic").unwrap();
         assert_eq!(models[0].context, Some(1_000_000));
         assert_eq!(models[0].display_name, "Claude Opus 5");
+    }
+
+    #[test]
+    fn the_messages_wire_says_which_of_its_models_have_a_fast_mode() {
+        // Its records carry nothing about speed (docs/llm/fast-mode.md).
+        let listed = || {
+            parse_models(
+                r#"{"data":[{"id":"claude-opus-5-5"},{"id":"claude-opus-5-6"}]}"#,
+                "anthropic",
+            )
+            .unwrap()
+        };
+        let tiers = |models: Vec<ModelEntry>| -> Vec<Vec<String>> {
+            models
+                .iter()
+                .map(|m| m.service_tiers.iter().map(|t| t.id.clone()).collect())
+                .collect()
+        };
+        assert_eq!(
+            tiers(with_wire_tiers(listed(), crate::llm::WireApi::Anthropic)),
+            [vec!["fast".to_string()], vec![]]
+        );
+        // The same ids behind a chat-completions gateway: that wire has no
+        // `speed` to send, so nothing is offered.
+        assert_eq!(
+            tiers(with_wire_tiers(listed(), crate::llm::WireApi::Chat)),
+            [Vec::<String>::new(), vec![]]
+        );
     }
 
     #[test]

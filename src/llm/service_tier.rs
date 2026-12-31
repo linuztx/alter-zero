@@ -4,14 +4,16 @@
 //! Codex's *fast mode* is a **service tier** on the request: a model whose
 //! `/models` record lists a tier with the wire id `priority` can be asked
 //! for priority processing, and the ChatGPT backend answers ~1.5–2× faster
-//! at increased plan usage. This module holds what the record said
-//! ([`ServiceTier`] — and the palette name each tier's command takes,
+//! at increased plan usage. Anthropic's fast mode is one more tier, its wire
+//! id the value of the Messages API's `speed` field
+//! ([`super::anthropic::speed_tiers`]). This module holds what the record
+//! said ([`ServiceTier`] — and the palette name each tier's command takes,
 //! [`ServiceTier::command_name`]) and the session's choice over it
 //! ([`SpeedState`], with the toggle a tier's command runs,
 //! [`SpeedState::toggle`]); the parse is in [`super::models`], the wire
-//! field in [`super::responses`] / [`super::openai`], the rows in
-//! `app::commands`, and the boundary wiring in `tui::models`. Pure and
-//! unit-tested; no HTTP here.
+//! field in [`super::responses`] / [`super::openai`] / [`super::anthropic`],
+//! the rows in `app::commands`, and the boundary wiring in `tui::models`.
+//! Pure and unit-tested; no HTTP here.
 
 use serde::{Deserialize, Serialize};
 

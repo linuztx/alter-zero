@@ -871,6 +871,11 @@ impl OpenAiClient {
         for (k, v) in &auth.headers {
             req = req.header(k, v);
         }
+        // A line of its own beside the sign-in's `anthropic-beta`: a repeated
+        // header is one list, and the API reads it so.
+        if let Some(beta) = super::anthropic::speed_beta(&self.cfg) {
+            req = req.header("anthropic-beta", beta);
+        }
         req = self.copilot_request_headers(req, messages);
         self.chatgpt_request_headers(req)
     }
@@ -942,7 +947,13 @@ impl OpenAiClient {
         let LlmError::Api { status, body } = &error else {
             return error;
         };
-        let advice = match self.cfg.auth {
+        // A request at fast speed can be refused for its speed alone, which
+        // no advice about the account would fix (`docs/llm/fast-mode.md`).
+        let speed_advice = (self.cfg.wire_api == super::WireApi::Anthropic
+            && self.cfg.service_tier.is_some())
+        .then(|| super::claude::fast_mode_advice(*status, body, &self.cfg.model))
+        .flatten();
+        let advice = speed_advice.or_else(|| match self.cfg.auth {
             super::AuthScheme::GithubCopilot => {
                 super::copilot::chat_advice(*status, body, &self.cfg.model)
             }
@@ -1001,7 +1012,7 @@ impl OpenAiClient {
                 body,
             ),
             super::AuthScheme::ApiKey => None,
-        };
+        });
         match advice {
             Some(advice) => LlmError::Api {
                 status: *status,
@@ -4252,6 +4263,77 @@ data: {"type":"response.completed","response":{"status":"completed"}}
         let mut plain = ModelConfig::fallback();
         plain.service_tier = Some("priority".to_string());
         assert_eq!(built_header(plain, "x-codex-routing-hint"), None);
+    }
+
+    /// The `anthropic-beta` values a Messages request for `model` carries,
+    /// with the credential's own beside them.
+    fn betas(wire: crate::llm::WireApi, model: &str, tier: Option<&str>) -> Vec<String> {
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = wire;
+        cfg.model = model.to_string();
+        cfg.service_tier = tier.map(str::to_string);
+        let auth = crate::llm::auth::RequestAuth {
+            headers: vec![(
+                "anthropic-beta".to_string(),
+                crate::llm::claude::OAUTH_BETA.to_string(),
+            )],
+            ..Default::default()
+        };
+        let http = reqwest::blocking::Client::new();
+        let request = OpenAiClient::new(cfg)
+            .request_builder(&http, "https://example.test/", &auth, &[])
+            .build()
+            .expect("a request builds");
+        request
+            .headers()
+            .get_all("anthropic-beta")
+            .iter()
+            .map(|v| v.to_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn a_fast_request_sends_the_beta_its_model_needs_beside_the_sign_ins() {
+        // One model's fast mode is still a preview and is refused without its
+        // header (docs/llm/fast-mode.md); the rest take the field alone.
+        use crate::llm::WireApi::{Anthropic, Chat};
+        let oauth = crate::llm::claude::OAUTH_BETA;
+        assert_eq!(
+            betas(Anthropic, "claude-opus-5", Some("fast")),
+            [oauth, "fast-mode-2026-02-01"]
+        );
+        assert_eq!(betas(Anthropic, "claude-opus-5", None), [oauth]);
+        assert_eq!(betas(Anthropic, "claude-opus-5-5", Some("fast")), [oauth]);
+        assert_eq!(betas(Chat, "claude-opus-5", Some("fast")), [oauth]);
+    }
+
+    #[test]
+    fn a_refused_fast_request_is_explained_as_one_and_a_standard_one_is_not() {
+        let limited = || LlmError::Api {
+            status: 429,
+            body: r#"{"error":{"type":"rate_limit_error"}}"#.to_string(),
+        };
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = crate::llm::WireApi::Anthropic;
+        cfg.model = "claude-opus-5-5".to_string();
+        for auth in [
+            crate::llm::AuthScheme::ApiKey,
+            crate::llm::AuthScheme::AnthropicConsole,
+        ] {
+            cfg.auth = auth;
+            cfg.service_tier = Some("fast".to_string());
+            let fast = OpenAiClient::new(cfg.clone()).explain(limited());
+            assert!(fast.to_string().contains("/fast"), "{fast}");
+            assert!(
+                matches!(fast, LlmError::Api { status: 429, .. }),
+                "still the status the retry reads"
+            );
+            cfg.service_tier = None;
+            let standard = OpenAiClient::new(cfg.clone())
+                .explain(limited())
+                .to_string();
+            assert!(!standard.contains("/fast"), "{standard}");
+        }
     }
 
     #[test]

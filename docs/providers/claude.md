@@ -230,6 +230,14 @@ default it to `omitted`, which streams thinking blocks whose text is empty —
 a live `● Thinking…` cell that shows a long silent pause and then nothing
 (`docs/rendering/thinking-stream.md`).
 
+### Fast mode
+
+`/fast` sends `speed: "fast"` on the models that have it: Opus 5.5,
+Fable 5.2, Mythos 5.2, and Opus 5 for an organisation with access to its
+preview. The listing doesn't say which, so `llm::anthropic` does. The table,
+the beta header one of them needs and the refusals are
+`docs/llm/fast-mode.md` *Anthropic's fast mode*.
+
 ### Prompt caching
 
 Caching on this API is always explicit, so — unlike the OpenRouter path — it
@@ -326,6 +334,7 @@ the four:
 | 403 / `permission_error` | check the account's API access — a scope, not an expiry |
 | `enforced_spend_limit_reached` | raise the limit in the Console, or switch provider |
 | 429 | rate-limited; wait or switch provider |
+| 429, 529 or an unsupported-model 400 on a `/fast` request | run `/fast` to go back to standard speed (`docs/llm/fast-mode.md`) |
 
 The pasted-key provider gets the same mapping, minus the sign-in-shaped
 advice, since the module tells the cases apart by status and code rather than

@@ -1,7 +1,8 @@
 //! Anthropic's **Messages** API as a wire format — the one both the pasted
 //! `ANTHROPIC_API_KEY` and the Claude Pro/Max sign-in speak. See
 //! `docs/providers/claude.md`, and `docs/tools/tool-search.md` *Native
-//! loading* for the deferred tools a request sends for the API to load.
+//! loading* for the deferred tools a request sends for the API to load, and
+//! `docs/llm/fast-mode.md` for the `speed` field and the models that take it.
 //!
 //! Everything here is a **translation**, in both directions, between that
 //! format and the Chat Completions currency the rest of the crate already
@@ -42,6 +43,7 @@ use super::config::ModelConfig;
 use super::flatten_text;
 use super::openai::{Delta, REFUSAL_NOTICE};
 use super::reasoning::ThinkingMode;
+use super::service_tier::ServiceTier;
 use super::tool_search::{self, Load, NativeRender};
 use super::tools::ToolCallRequest;
 use super::{CacheControl, ChatMessage, ContentPart, MessageContent};
@@ -62,6 +64,74 @@ pub const MAX_TOKENS: u64 = 32_000;
 /// refuses a budget that meets or exceeds the output cap — and above the
 /// 1024-token floor it also enforces.
 pub const THINKING_BUDGET: u64 = 10_000;
+
+// ---------------------------------------------------------------------------
+// Fast mode (`docs/llm/fast-mode.md`)
+// ---------------------------------------------------------------------------
+
+/// The value of the request's `speed` field that asks for fast mode, and so
+/// the wire id of the tier [`speed_tiers`] offers.
+pub const FAST_SPEED: &str = "fast";
+
+/// The `anthropic-beta` value a model whose fast mode is still a research
+/// preview refuses `speed` without.
+pub const FAST_MODE_BETA: &str = "fast-mode-2026-02-01";
+
+/// The models that take `speed: "fast"` on this API, each with whether its
+/// fast mode is still a research preview: behind [`FAST_MODE_BETA`], and open
+/// only to organisations given access.
+///
+/// A table because the listing has no field for it. Only a model the API
+/// itself **runs** fast belongs here: Claude Opus 4.6 accepts the field and
+/// answers at standard speed, and Opus 5.6 has a fast mode on other
+/// platforms and refuses the field on this one.
+const FAST_MODELS: &[(&str, bool)] = &[
+    ("claude-fable-5-2", false),
+    ("claude-mythos-5-2", false),
+    ("claude-opus-5-5", false),
+    ("claude-opus-5", true),
+];
+
+/// Is `model`'s fast mode a research preview? `None` for a model that has
+/// none. A dated snapshot (`claude-opus-5-5-20260922`) is its model; any
+/// other suffix is another one, `claude-opus-5` being a prefix of its
+/// successors' ids.
+fn fast_mode_preview(model: &str) -> Option<bool> {
+    let is_date = |s: &str| s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit());
+    FAST_MODELS.iter().find_map(|&(id, preview)| {
+        let rest = model.strip_prefix(id)?;
+        (rest.is_empty() || rest.strip_prefix('-').is_some_and(is_date)).then_some(preview)
+    })
+}
+
+/// The speed tiers `model` offers on this wire: its fast mode, or nothing —
+/// what a ChatGPT record's `service_tiers` says for itself
+/// ([`super::models`]). The description is the price as well as the speed,
+/// since the palette row and the toast repeat it.
+#[must_use]
+pub fn speed_tiers(model: &str) -> Vec<ServiceTier> {
+    let description = match fast_mode_preview(model) {
+        None => return Vec::new(),
+        Some(false) => "Up to 2.5x speed, 2x the token price",
+        Some(true) => "Up to 2.5x speed, 2x the token price, needs access from Anthropic",
+    };
+    vec![ServiceTier::new(
+        FAST_SPEED,
+        ServiceTier::FAST_NAME,
+        description,
+    )]
+}
+
+/// The `anthropic-beta` value a request at `cfg`'s speed needs: none at
+/// standard, on another wire, or for a model whose fast mode is out of
+/// preview.
+#[must_use]
+pub fn speed_beta(cfg: &ModelConfig) -> Option<&'static str> {
+    (cfg.wire_api == super::WireApi::Anthropic
+        && cfg.service_tier.is_some()
+        && fast_mode_preview(&cfg.model) == Some(true))
+    .then_some(FAST_MODE_BETA)
+}
 
 // ---------------------------------------------------------------------------
 // The request body
@@ -132,6 +202,12 @@ fn request<'a>(
         if let Some(effort) = super::reasoning::effort_label(mode) {
             fields.insert("output_config".to_string(), json!({"effort": effort}));
         }
+    }
+    // The selected speed tier (`docs/llm/fast-mode.md`). Never this API's own
+    // `service_tier`, which is its Priority Tier: a capacity commitment, and
+    // one fast mode can't be combined with.
+    if let Some(speed) = cfg.service_tier.as_deref() {
+        fields.insert("speed".to_string(), json!(speed));
     }
     apply_cache_breakpoints(&mut system, &mut input);
     for (k, v) in &cfg.extra_body {
@@ -977,6 +1053,85 @@ mod tests {
         let payload = build_payload(&cfg, &tools, &[text("user", "hi")]);
         assert!(payload.get("metadata").is_none(), "{payload}");
         assert!(payload.get("tools").is_some(), "only the named field goes");
+    }
+
+    // --- fast mode (docs/llm/fast-mode.md) ---
+
+    #[test]
+    fn the_models_with_a_fast_mode_offer_it_as_one_tier() {
+        // The listing has no field for it, so the models are named here. Each
+        // was asked for `speed: "fast"` on the live API.
+        for model in ["claude-opus-5-5", "claude-fable-5-2", "claude-mythos-5-2"] {
+            let tiers = speed_tiers(model);
+            assert_eq!(tiers.len(), 1, "{model}");
+            assert_eq!(tiers[0].id, "fast", "the wire value of `speed`");
+            assert_eq!(tiers[0].command_name(), "fast", "the command is /fast");
+            assert!(tiers[0].is_fast());
+            assert!(
+                tiers[0].description.contains("2x the token price"),
+                "the price is said where the speed is bought: {}",
+                tiers[0].description
+            );
+        }
+        let gated = speed_tiers("claude-opus-5");
+        assert_eq!(gated.len(), 1);
+        assert!(
+            gated[0].description.contains("needs access"),
+            "a research preview says it is one: {}",
+            gated[0].description
+        );
+    }
+
+    #[test]
+    fn a_dated_snapshot_is_the_model_it_is_a_snapshot_of() {
+        assert_eq!(
+            speed_tiers("claude-opus-5-5-20260922"),
+            speed_tiers("claude-opus-5-5")
+        );
+        assert_eq!(
+            speed_tiers("claude-opus-5-20260724"),
+            speed_tiers("claude-opus-5")
+        );
+    }
+
+    #[test]
+    fn a_model_without_a_fast_mode_offers_no_tier() {
+        // `claude-opus-5` is a prefix of its successors' ids, and the API
+        // refuses `speed` on 5.6. On 4.6 it answers at standard speed, so an
+        // offer there would be one the user never got.
+        for model in [
+            "claude-opus-5-6",
+            "claude-opus-4-8",
+            "claude-opus-4-6",
+            "claude-fable-5-1",
+            "claude-fable-5",
+            "claude-sonnet-5-5",
+            "claude-haiku-5-5",
+            "claude-opus-5-5-fast",
+            "claude-opus-5-5-2026",
+            "",
+        ] {
+            assert_eq!(speed_tiers(model), Vec::new(), "{model}");
+        }
+    }
+
+    #[test]
+    fn the_selected_tier_rides_as_the_top_level_speed() {
+        let mut cfg = cfg();
+        cfg.model = "claude-opus-5-5".to_string();
+        let standard = build_payload(&cfg, &[], &[text("user", "hi")]);
+        assert!(standard.get("speed").is_none(), "standard sends no field");
+        cfg.service_tier = Some("fast".to_string());
+        let fast = build_payload(&cfg, &[], &[text("user", "hi")]);
+        assert_eq!(fast["speed"], "fast");
+        assert!(
+            fast.get("service_tier").is_none(),
+            "that field is this API's Priority Tier, another feature: {fast}"
+        );
+        // A proxy that refuses the field can have it dropped like any other.
+        cfg.drop_params = vec!["speed".to_string()];
+        let dropped = build_payload(&cfg, &[], &[text("user", "hi")]);
+        assert!(dropped.get("speed").is_none(), "{dropped}");
     }
 
     #[test]

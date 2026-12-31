@@ -1,9 +1,14 @@
-# `/fast`, `/ultrafast`, … — codex's speed tiers as commands
+# `/fast`, `/ultrafast`, … — speed tiers as commands
 
-> This is about **how fast** a ChatGPT model answers. What it *thinks*
-> before answering — the Ctrl+T reasoning effort — is `docs/llm/reasoning.md`,
-> and the sign-in and wire format the whole thing rides on is
-> `docs/providers/chatgpt.md`.
+> This is about **how fast** a model answers. What it *thinks* before
+> answering — the Ctrl+T reasoning effort — is `docs/llm/reasoning.md`. The
+> sign-ins and wire formats it rides on are `docs/providers/chatgpt.md` and
+> `docs/providers/claude.md`.
+
+Two providers have one: the ChatGPT backend, whose listing names each model's
+tiers and whose design (codex's) this page ports, and Anthropic's Messages
+API, whose **fast mode** is one tier on the same commands
+(*Anthropic's fast mode* below).
 
 Codex's **fast mode** is a *service tier* on the request: a model whose
 ChatGPT listing names a `priority` tier can be asked for priority
@@ -31,8 +36,8 @@ increased usage` toast (`docs/screen/toast.md`) repeating the record's own cost
 statement, and the next request carries the tier; running the same command
 again answers `Speed: standard` and the footer word goes away; another
 tier's command switches straight over, with no standard step between. A
-model that lists no tier at all — every provider but the ChatGPT backend
-today, and the offline dummy — lists no tier command: `/fast` typed there
+model with no tier at all — every model of the other providers, most of
+Anthropic's, and the offline dummy — lists no tier command: `/fast` typed there
 matches nothing (`No matching commands`), and Enter is swallowed like any
 other miss rather than sent to the model as a message. The default is
 **standard** for every model; nothing is billed at a tier's rate until
@@ -99,7 +104,9 @@ fields use, and a branch only the ChatGPT backend's records take. With no
 still reads as the fast tier (`ServiceTier::fast()`, no description). Every
 other provider's record lists nothing and reads as an **empty** list: a list
 is what it lists, so unlike vision there is no "unknown" to carry — a model
-with an empty list has no fast mode, full stop.
+with an empty list has no fast mode, full stop. Anthropic's records say
+nothing either, and the Messages wire answers for them
+(*Anthropic's fast mode*).
 
 ### The state and the toggle
 
@@ -189,7 +196,8 @@ selected tier's id; both OpenAI wires send it as the top-level
 The Chat Completions wire takes the field because OpenAI's own API does;
 since a tier is only ever set to one the model's *record* listed, and only
 the ChatGPT backend's records list any, no other provider ever sees it. The
-Anthropic and Ollama wires ignore the config field entirely.
+Messages wire sends its tier as `speed` (*Anthropic's fast mode*), and the
+Ollama and Cloud Code wires ignore the config field entirely.
 
 On the ChatGPT backend the request also carries codex's routing hint:
 `chatgpt::routing_hint(model, tier)` renders `model={model}` on every
@@ -216,6 +224,69 @@ These requests deliberately run at **standard** whatever the session's tier:
   nobody is timing any of these answers.
 - nothing else: the `/compact` summary rides the tier like any other turn
   of the same model.
+
+### Anthropic's fast mode
+
+The Messages API runs some Claude models at up to 2.5 times the output tokens
+per second, at twice the token price
+([Fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode)).
+It speeds up the writing, not the wait for the first token. It is one tier,
+`Fast`, so everything above holds: `/fast` after `/model`, the word in the
+footer, the choice kept per directory and per conversation. Both providers
+that speak this wire have it, the pasted key and the Console sign-in alike.
+
+**Which models.** The listing has no field for it, so `llm::anthropic` keeps
+the table (`FAST_MODELS`), and `speed_tiers(model)` is the one place that
+answers. Every listed model was asked for `speed: "fast"` on the live API on
+2026-12-31, by both credentials:
+
+| model | asked for `speed: "fast"` |
+| --- | --- |
+| `claude-opus-5-5`, `claude-fable-5-2` | runs, `usage.speed: "fast"` |
+| `claude-mythos-5-2` | in Anthropic's documentation; not listed for the test account |
+| `claude-opus-5` | research preview: needs the `fast-mode-2026-02-01` beta and access from Anthropic; a `429` naming a limit of 0 without it |
+| `claude-opus-4-6` | accepted with that beta, and answered at **standard** speed — not offered |
+| every other one, `claude-opus-5-6` and `claude-opus-4-8` included | `400`, `does not support the speed parameter` — not offered |
+
+Opus 5.6 has a fast mode on Google Cloud and not on this API. A model joins
+the table when the API runs it fast, which the live test below shows. Ids
+match whole or with a snapshot date after them, `claude-opus-5` being a prefix
+of its successors'.
+
+**Whose models.** The *wire* decides, never the id alone: the same Claude
+model behind OpenRouter or another chat-completions gateway has no `speed`
+field to send and lists no `/fast`. `models::fetch_models` puts the tiers on
+the rows of a provider whose `wire_api` is `anthropic`, a user's own included.
+
+**The request.** `speed: "fast"` at the top level, nothing at standard. Never
+`service_tier`, which on this API is the Priority Tier, a capacity commitment
+fast mode can't be combined with. `anthropic::speed_beta` names the beta
+header the preview model needs, sent as a line of its own beside the Console
+sign-in's `anthropic-beta`: a repeated header is one list, and the API reads
+both (verified live). A proxy that refuses the field drops it with
+`drop_params = ["speed"]`.
+
+**A saved blob is refreshed.** The tiers are the app's own knowledge here, so
+what `config.json` or a rollout kept of them is a copy that goes out of date.
+Each version before this one saved these models as *known to list no tier*,
+which stops the probe, and would have hidden `/fast` for good in every
+directory already in use. `SpeedSettings::refreshed` takes the tiers from the
+table wherever a blob is read (startup, a resume) and keeps the choice, which
+falls back to standard once the model no longer offers it, as Opus 4.8 stopped
+to on 2026-11-30.
+
+**The cache.** The two speeds keep separate prompt caches, so the first
+request after a switch reads nothing back and writes the conversation again at
+the new speed's price. That is the API's rule. Switching early in a
+conversation costs least.
+
+**Refusals.** Fast mode has a rate limit and a capacity of its own, so the way
+out is `/fast`, not another provider. `claude::fast_mode_advice` answers a
+fast request's `429`, `529` and unsupported-model `400` before the account's
+ordinary advice does, and tells a limit of zero (no access, which no wait
+ends) from one that resets. The spend cap keeps its own answer, since it holds
+at any speed. The app does not fall back to standard by itself: it would drop
+the warm cache and answer at a speed the footer does not name.
 
 ### Where the state comes from
 
@@ -256,7 +327,15 @@ blanks the footer's tier word and takes the tier rows out of the palette.
 
 ## Verified live
 
-Run against a signed-in ChatGPT account (`tests/live_caching.rs`,
+**Anthropic**, 2026-12-31, with a pasted key and with a Console sign-in
+(`tests/live_caching.rs`, `live_anthropic_api_key_fast_mode` and
+`live_anthropic_console_fast_mode`): each sends the app's own request body at
+fast speed to every model the app offers `/fast` on and reads `usage.speed`
+back, then runs the same turn through the whole backend. Opus 5.5 and
+Fable 5.2 answered `fast`, and Opus 5, on an account without the preview,
+was refused in the words above.
+
+**ChatGPT.** Run against a signed-in ChatGPT account (`tests/live_caching.rs`,
 `live_chatgpt_fast_mode_is_listed_and_a_priority_request_is_served`, the
 ignored live test): every one of the account's seven models —
 `codex-auto-review`, `gpt-5.5`, `gpt-5.6-luna`, `gpt-5.6-sol`,
@@ -300,13 +379,18 @@ switching straight over, mid-turn, an unmatched `/fast` swallowed rather
 than sent), the band's rendering of a tier row, and the footer wearing any
 tier's name are unit-tested in their modules. The boundary wiring — probe,
 persistence, backend rebinds — is exercised by the live test and by running
-the app; `smoke.sh` Phase 117 drives both sides in the real binary: the
+the app; `smoke.sh` Phase 117 drives it all in the real binary: the
 dummy showing no tier row (`No matching commands`, Enter swallowed, no
 footer word, no `Speed:` toast), then a ChatGPT Codex model whose listing
 — served by a local stub standing in for the token mint and the `/models`
 catalog — names two tiers, `/fast` and `/ultrafast` rows after `/model`
 wearing the record's descriptions, each toggled with its toast and its
-footer word, one listing fetch on the stub's log. Phase 1 asserts the
+footer word, one listing fetch on the stub's log; then a Claude model on a
+stub Messages API, saved with an earlier version's empty marker, whose fast
+turn sends `speed: "fast"` and whose next one, at standard, sends none. The
+table, the wire field, the beta header, the refreshed blob and the refusals
+are unit-tested in `llm::anthropic`, `llm::openai`, `llm::settings`,
+`llm::models` and `llm::claude`. Phase 1 asserts the
 palette's row cap by counting rows rather than naming whichever command
 sits eighth, so the tier rows landing before `/login` break nothing.
 
@@ -318,6 +402,9 @@ sits eighth, so the tier rows landing before `/login` break nothing.
 - The tier is per selection, not global: switching to a model that lists it
   carries the choice over, but a fresh directory starts from the last
   selection made anywhere, exactly as the thinking mode does.
+- A fast request that hits fast mode's own rate limit takes the ordinary
+  bounded retry and then ends the turn with the advice; it does not go on at
+  standard speed.
 - Nothing measures the speed. The toast repeats the backend's own claim and
   the plan usage it costs; whether a given request was faster is the
   backend's business.

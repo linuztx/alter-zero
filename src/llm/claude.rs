@@ -349,6 +349,41 @@ pub fn auth_advice(status: u16, body: &str) -> Option<String> {
     }
 }
 
+/// Explain a refusal of a request sent at **fast** speed
+/// (`docs/llm/fast-mode.md`), where the way out is `/fast` rather than the
+/// provider: fast mode has a rate limit and a capacity of its own, so the
+/// same request goes through at standard speed. `None` for a refusal that is
+/// not about the speed, which [`auth_advice`] answers as it does any other.
+#[must_use]
+pub fn fast_mode_advice(status: u16, body: &str, model: &str) -> Option<String> {
+    let lower = body.to_ascii_lowercase();
+    match status {
+        // The models that have it change, and a saved choice outlives that.
+        400 if lower.contains("`speed` parameter") => Some(format!(
+            "{model} has no fast mode here — run /fast to go back to standard speed."
+        )),
+        // The account's cap, which holds at any speed.
+        429 if lower.contains("enforced_spend_limit_reached") => None,
+        // How an organisation outside the research preview is refused. No
+        // wait ends a limit of zero.
+        429 if lower.contains("limit of 0 fast mode") => Some(format!(
+            "this account has no access to fast mode on {model} — ask Anthropic for it, or run \
+             /fast to go back to standard speed."
+        )),
+        429 => Some(
+            "Anthropic's rate limit for fast mode is reached — wait for it to reset, or run \
+             /fast to go back to standard speed."
+                .to_string(),
+        ),
+        529 => Some(
+            "Anthropic has no fast mode capacity to spare — try again shortly, or run /fast to \
+             go back to standard speed."
+                .to_string(),
+        ),
+        _ => None,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The access-token cache (boundary state)
 // ---------------------------------------------------------------------------
@@ -1295,6 +1330,68 @@ mod tests {
         assert_eq!(cache_lifetime(Some(0)), Duration::ZERO);
         // A token that doesn't say gets a conservative single minute.
         assert_eq!(cache_lifetime(None), MIN_CACHE);
+    }
+
+    #[test]
+    fn a_refused_fast_request_says_how_to_go_back_to_standard() {
+        // Wire bodies as the live API sent them (docs/llm/fast-mode.md).
+        let unsupported = fast_mode_advice(
+            400,
+            r#"{"type":"error","error":{"type":"invalid_request_error","message":"'claude-opus-5-6' does not support the `speed` parameter. This feature is only available on supported models."}}"#,
+            "claude-opus-5-6",
+        )
+        .expect("advice");
+        assert!(unsupported.contains("claude-opus-5-6"), "{unsupported}");
+        assert!(unsupported.contains("/fast"), "{unsupported}");
+
+        // An organisation without the research preview has a limit of zero:
+        // waiting for it to reset would wait for ever.
+        let no_access = fast_mode_advice(
+            429,
+            r#"{"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your organization's rate limit of 0 fast mode input tokens per minute (org: x, model: claude-opus-5)."}}"#,
+            "claude-opus-5",
+        )
+        .expect("advice");
+        assert!(no_access.contains("access"), "{no_access}");
+        assert!(no_access.contains("/fast"), "{no_access}");
+        assert!(!no_access.contains("wait"), "{no_access}");
+
+        // The limit is fast mode's own, so switching provider is not the way
+        // out: standard speed is. A 529 is its capacity running out.
+        for (status, body) in [
+            (
+                429,
+                r#"{"error":{"type":"rate_limit_error","message":"This request would exceed your organization's rate limit of 4,000,000 fast mode input tokens per minute"}}"#,
+            ),
+            (529, r#"{"error":{"type":"overloaded_error"}}"#),
+        ] {
+            let busy = fast_mode_advice(status, body, "claude-opus-5-5").expect("advice");
+            assert!(busy.contains("fast mode"), "{busy}");
+            assert!(busy.contains("/fast"), "{busy}");
+            assert!(!busy.contains("access"), "{busy}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_that_is_not_about_the_speed_is_left_to_the_ordinary_advice() {
+        for (status, body) in [
+            (401, r#"{"error":{"type":"authentication_error"}}"#),
+            (
+                429,
+                r#"{"error":{"type":"rate_limit_error","details":{"error_code":"enforced_spend_limit_reached"}}}"#,
+            ),
+            (
+                400,
+                r#"{"error":{"type":"invalid_request_error","message":"prompt is too long"}}"#,
+            ),
+            (500, "{}"),
+        ] {
+            assert_eq!(
+                fast_mode_advice(status, body, "claude-opus-5-5"),
+                None,
+                "{status} {body}"
+            );
+        }
     }
 
     #[test]

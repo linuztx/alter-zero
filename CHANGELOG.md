@@ -12,6 +12,15 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **`/fast` for Claude models.** With an Anthropic API key or a Console
+  sign-in, `/fast` runs Claude Opus 5.5 and Claude Fable 5.2 at up to 2.5 times
+  the speed, for twice the token price, and `/fast` again goes back. Claude
+  Opus 5 has it too if Anthropic has given your organisation access. It stays
+  off until you turn it on, and the footer shows `fast` while it is.
+  [Use a faster speed tier](docs/guides/connecting-models.md#use-a-faster-speed-tier)
+
 ## [0.26.0] - 2026-12-31
 
 ### Added

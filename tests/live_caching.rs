@@ -36,6 +36,11 @@
 //! misses on all of them — set `ALTER_ZERO_LIVE_ROUND_PAUSE_MS` to wait
 //! between rounds and measure with the cache given time to settle.
 //!
+//! `live_anthropic_api_key_fast_mode` and `live_anthropic_console_fast_mode`
+//! send a one-word request at fast speed to every model the app offers
+//! `/fast` on, and read the speed it ran at back off the wire
+//! (`docs/llm/fast-mode.md`).
+//!
 //! `live_chatgpt_cache_diagnostics` is the A/B run that found the ChatGPT
 //! backend keys its cache on Codex's `session_id`/`conversation_id` headers
 //! rather than the body's `prompt_cache_key` (`docs/providers/chatgpt.md`); it prints
@@ -600,16 +605,93 @@ fn live_anthropic_console_writes_then_reads_the_prefix() {
     );
 }
 
-/// One raw streamed Messages request, printing every frame's `usage` object.
-/// Boundary-shaped test code: the credential rides exactly as the backend
-/// sends it — a pasted key on `x-api-key`, an OAuth bearer (minted through
-/// the same cached mint the backend used, so no second exchange) with the
-/// beta header it needs — and the request is the smallest cache-warm one that
-/// shows the input side.
+#[test]
+#[ignore = "hits the network; needs ANTHROPIC_API_KEY; costs about a cent"]
+fn live_anthropic_api_key_fast_mode() {
+    every_fast_model_runs_fast("anthropic", &credential("ANTHROPIC_API_KEY"));
+}
+
+#[test]
+#[ignore = "hits the network; needs ANTHROPIC_CONSOLE_REFRESH_TOKEN + ALTER_ZERO_LIVE_TOKEN_STORE; costs about a cent"]
+fn live_anthropic_console_fast_mode() {
+    alter_zero::llm::claude::set_store_path(token_store());
+    every_fast_model_runs_fast(
+        "anthropic_console",
+        &credential("ANTHROPIC_CONSOLE_REFRESH_TOKEN"),
+    );
+}
+
+/// Every model the listing comes back offering `/fast` on, asked at fast
+/// speed (`docs/llm/fast-mode.md`): the app's own request body answered with
+/// `usage.speed: "fast"`, and the same turn through the whole backend. A
+/// model this account has no preview access to is refused in words that say
+/// so, which is the other half of the contract.
+fn every_fast_model_runs_fast(provider: &str, key: &str) {
+    let salt = salt();
+    let at = |model: &str| config(provider, model, Some(key.to_string()), salt);
+    let listed = fetch_models(&at("probe"), &CancelToken::new()).expect("the model listing");
+    let fast: Vec<_> = listed
+        .iter()
+        .filter_map(|m| Some((&m.id, m.service_tiers.first()?)))
+        .collect();
+    println!("{provider}: {fast:?}");
+    assert!(!fast.is_empty(), "no listed model offers fast mode");
+    let mut ran = 0;
+    for (model, tier) in fast {
+        let mut cfg = at(model);
+        cfg.service_tier = Some(tier.id.clone());
+        let body = alter_zero::llm::anthropic::build_payload(
+            &cfg,
+            &[],
+            &[alter_zero::llm::ChatMessage::user("Say the word ready.")],
+        );
+        let frames = raw_anthropic_usage(&cfg, &body);
+        let speed = frames
+            .iter()
+            .find_map(|(_, usage)| usage.get("speed")?.as_str());
+        let backend = LlmBackend::configure(cfg, Some("Answer in one word.".to_string()), false);
+        let answer = try_complete(&backend, "Say the word ready.");
+        println!("{provider} {model}: speed {speed:?}, answered {answer:?}");
+        match answer {
+            Ok(text) => {
+                assert_eq!(speed, Some("fast"), "{model}");
+                assert!(!text.trim().is_empty(), "{model}: an answer came back");
+                ran += 1;
+            }
+            Err(error) => assert!(error.contains("no access to fast mode"), "{model}: {error}"),
+        }
+    }
+    assert!(ran > 0, "no model ran at fast speed");
+}
+
+/// One plain turn's text, or the error the user would have read.
+fn try_complete(backend: &LlmBackend, prompt: &str) -> Result<String, String> {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let context = vec![ContextMessage::new(ContextRole::User, prompt)];
+    let handle = backend.spawn(prompt.to_string(), vec![], context, tx, CancelToken::new());
+    let mut reply = Ok(String::new());
+    while let Some(event) = rx.blocking_recv() {
+        match event {
+            StreamEvent::Chunk(chunk) => {
+                if let Ok(text) = &mut reply {
+                    text.push_str(&chunk);
+                }
+            }
+            StreamEvent::Error(error) => {
+                reply = Err(error);
+                break;
+            }
+            StreamEvent::StreamDone => break,
+            _ => {}
+        }
+    }
+    handle.join().expect("backend thread joins");
+    reply
+}
+
+/// One raw streamed Messages request, printing every frame's `usage` object:
+/// the smallest cache-warm one that shows the input side.
 fn print_raw_anthropic_usage_frames(cfg: &ModelConfig, system: &str) {
-    use std::io::BufRead;
-    let credential = cfg.api_key.as_deref().expect("a stored credential");
-    let client = raw_client();
     let body = serde_json::json!({
         "model": cfg.model,
         "max_tokens": 16,
@@ -617,6 +699,24 @@ fn print_raw_anthropic_usage_frames(cfg: &ModelConfig, system: &str) {
         "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
         "messages": [{"role": "user", "content": "Just say ONE."}],
     });
+    for (kind, usage) in raw_anthropic_usage(cfg, &body) {
+        println!("raw {kind} usage: {usage}");
+    }
+}
+
+/// Send `body` to the Messages API and collect every frame's `usage` object
+/// with the frame's type; a refusal is printed and collects none.
+/// Boundary-shaped test code: the credential rides exactly as the backend
+/// sends it — a pasted key on `x-api-key`, an OAuth bearer (minted through
+/// the same cached mint the backend used, so no second exchange) with the
+/// beta header it needs, and the speed's own beta beside it.
+fn raw_anthropic_usage(
+    cfg: &ModelConfig,
+    body: &serde_json::Value,
+) -> Vec<(String, serde_json::Value)> {
+    use std::io::BufRead;
+    let credential = cfg.api_key.as_deref().expect("a stored credential");
+    let client = raw_client();
     let mut req = client
         .post(format!("{}/messages", cfg.api_base))
         .header("anthropic-version", "2023-06-01")
@@ -630,8 +730,16 @@ fn print_raw_anthropic_usage_frames(cfg: &ModelConfig, system: &str) {
         }
         _ => req.header("x-api-key", credential),
     };
-    let resp = req.json(&body).send().expect("the raw request went out");
+    if let Some(beta) = alter_zero::llm::anthropic::speed_beta(cfg) {
+        req = req.header("anthropic-beta", beta);
+    }
+    let resp = req.json(body).send().expect("the raw request went out");
     println!("raw request status: {}", resp.status());
+    if !resp.status().is_success() {
+        println!("raw refusal: {}", resp.text().unwrap_or_default());
+        return Vec::new();
+    }
+    let mut frames = Vec::new();
     for line in std::io::BufReader::new(resp).lines().map_while(Result::ok) {
         let Some(data) = line.strip_prefix("data: ") else {
             continue;
@@ -646,9 +754,10 @@ fn print_raw_anthropic_usage_frames(cfg: &ModelConfig, system: &str) {
             _ => None,
         };
         if let (Some(kind), Some(usage)) = (kind, usage) {
-            println!("raw {kind} usage: {usage}");
+            frames.push((kind.to_string(), usage.clone()));
         }
     }
+    frames
 }
 
 // ---------------------------------------------------------------------------
