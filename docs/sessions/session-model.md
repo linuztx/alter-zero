@@ -33,8 +33,10 @@ Every rollout file (`docs/sessions/resume.md`) gains a `model` record beside the
 
 The payload is `llm::settings::ModelSelection` — the exact shape of a
 `config.json` entry: the `(provider, model)` pair plus what the session knows
-about the model (the `thinking` blob, `vision`, `context`, and the `speed`
-blob a ChatGPT model's `/fast` tier rides in — `docs/llm/fast-mode.md`; a fact
+about the model (the `thinking` blob, `vision`, `context`, the `speed`
+blob a ChatGPT model's `/fast` tier rides in — `docs/llm/fast-mode.md` — and
+the `persistent` blob, whose `on` is kept here alone —
+`docs/llm/persistent-mode.md`; a fact
 still unknown stays off the line, so a resume probes for it exactly as a
 launch on a fact-less entry does). One format for "a saved model selection"
 everywhere, so a future field reaches both files at once: `speed` arrived
@@ -49,7 +51,7 @@ loaded transcript is byte-identical with or without it). A line is written:
   leaves no file, and a selection alone never creates one), and the model
   line lands right after the meta line;
 - on every `/model` pick;
-- on every Ctrl+T cycle, every `/fast` switch and on the startup capability
+- on every Ctrl+T cycle, every `/fast` or `/persistent` switch and on the startup capability
   probe's answer — the same writers `config.json` has, so the facts are as
   fresh as the directory entry's would be;
 - with the first item of the fresh file `/clear` starts: the new
@@ -79,7 +81,8 @@ probe is spawned *after* the directive is applied, so a resumed session
 probes for its own model's facts rather than the directory entry's). The
 restore is a `/model` switch minus the write: the backend rebuilds for the
 recorded pair with the recorded thinking mode, vision, window and speed
-tier, the Ctrl+T cycle and `/fast` seed where they left off, the footer and
+tier, and in persistent mode if it was left there, the Ctrl+T cycle and `/fast`
+seed where they left off, the footer and
 the context gauge follow — and `config.json` is **not** touched. A resume chooses nothing; the
 directory's entry stays what the last `/model` pick there made it.
 

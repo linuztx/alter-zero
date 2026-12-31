@@ -161,6 +161,8 @@ Further automatic turns stop.
 A provider error stalls work or records a usage limit. Three consecutive
 failed attempts without successful tool work, three empty replies or
 repeating the same answer three times without progress also stall work.
+Waiting, telling the user so and reading the clock (persistent mode's tools,
+`docs/llm/persistent-mode.md`) are not progress.
 Failed task calls and groups of unsuccessful foreground agents count
 as failures. A successful agent in a group or a background launch
 counts as progress.

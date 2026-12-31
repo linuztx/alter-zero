@@ -48,6 +48,8 @@ pub mod model_cache;
 pub mod models;
 pub mod ollama;
 pub mod openai;
+pub mod persistent;
+mod persistent_tools;
 pub mod prompt_suggestion;
 pub mod reasoning;
 pub mod recap;
@@ -80,9 +82,12 @@ pub use goal::{GoalOp, GoalRequest};
 pub use keystore::EnvFile;
 pub use message_text::MessageText;
 pub use models::ModelEntry;
+pub use persistent::{PersistentState, PersistentSupport};
 pub use reasoning::{ReasoningEffort, ReasoningSupport, ThinkingMode};
 pub use service_tier::{STANDARD_LABEL, ServiceTier, SpeedState};
-pub use settings::{ModelSelection, Settings, SpeedSettings, ThinkingSettings, env_outranks};
+pub use settings::{
+    ModelSelection, PersistentSettings, Settings, SpeedSettings, ThinkingSettings, env_outranks,
+};
 pub use thread_title::PromptClearance;
 pub use tool_arguments::ToolArguments;
 

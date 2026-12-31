@@ -85,6 +85,13 @@ app's for what else they have: `listmcpresources` and `readmcpresource`
 (`docs/extensions/mcp-resources.md`), `mcptaskoutput` and `mcptaskkill`
 (`docs/extensions/mcp-tasks.md`).
 
+### Persistent mode
+
+While `/persistent` is on, the main agent has `send_message_to_user_async`,
+`sleep` and `current_time` (`docs/llm/persistent-mode.md`). None asks for
+permission. A sent message is drawn as a reply, not as a cell; the others are
+`● Sleep(5m)` over `Slept for 5m` or `Woken after 12s`, and `● CurrentTime`.
+
 ### Conversation goals
 
 The interactive main agent can inspect the current goal with `get_goal`.

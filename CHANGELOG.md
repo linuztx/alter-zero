@@ -12,6 +12,16 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **Persistent mode for long-running work.** On a ChatGPT Codex model that
+  offers it, `/persistent` has the agent keep going until the goal is met and
+  checked, for hours if it takes them. It can message you and carry on, and it
+  can wait for a build or a deploy; typing wakes it. Run the command again, or
+  choose a thinking level, to turn it off. It lasts for the conversation, and a
+  resume brings it back.
+  [Keep it working on long tasks](docs/guides/connecting-models.md#keep-it-working-on-long-tasks)
+
 ## [0.26.0] - 2026-12-31
 
 ### Added

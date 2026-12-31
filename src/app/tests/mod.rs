@@ -45,6 +45,7 @@ mod mcp_prompts;
 mod model_picker;
 mod open_elsewhere;
 mod permission;
+mod persistent;
 mod plugins_menu;
 mod prompt_suggestion;
 mod queue;
@@ -305,6 +306,7 @@ pub(super) fn model(id: &str, provider: &str, name: &str) -> ModelEntry {
         vision: None,
         context: None,
         service_tiers: Vec::new(),
+        persistent: None,
     }
 }
 

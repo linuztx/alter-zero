@@ -47,8 +47,13 @@ the composer, the running turn keeps streaming above it, and a confirmed
 level rides the *next* request (Ctrl+T's rule, `docs/llm/reasoning.md`); the
 subtitle says so while a turn runs. On a model with no thinking at all the
 command answers with Ctrl+T's toast, `{model} does not support thinking`,
-and opens nothing. The command lists right behind `/model` and its speed
-tiers (`docs/llm/fast-mode.md`): the model, then its two qualifiers.
+and opens nothing. The command lists right behind `/model`, its speed
+tiers (`docs/llm/fast-mode.md`) and `/persistent`: the model, then its
+qualifiers.
+
+Persistent mode is no stop on the slider: it stands in for the level, which
+stays under it (`docs/llm/persistent-mode.md`). While it is on the knob opens
+on that level, and Enter on any stop, that one included, leaves the mode.
 
 ## What the providers say about a level (findings)
 

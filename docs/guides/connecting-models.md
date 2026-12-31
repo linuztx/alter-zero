@@ -63,7 +63,7 @@ the reason replaces the waiting line in red.
 | Service | How the sign-in works | Good to know |
 | --- | --- | --- |
 | GitHub Copilot | Device code | Copilot Free must be enabled at [github.com/settings/copilot](https://github.com/settings/copilot). A Business or Enterprise seat may need your admin to allow third-party editors. Model details, such as the context window and vision, come from Copilot. |
-| ChatGPT Codex | Browser login, or Device code login on a machine without a browser | You choose between the two first. It also brings speed tiers (`/fast`) and image generation. |
+| ChatGPT Codex | Browser login, or Device code login on a machine without a browser | You choose between the two first. It also brings speed tiers (`/fast`), persistent mode (`/persistent`) and image generation. |
 | Anthropic Console | Browser | Billed to your API organisation exactly like an API key. It is not a sign-in for a Claude Pro or Max subscription. |
 | ClinePass | Device code | $9.99 a month for 2–5× usage on Cline's curated open coding models (`cline-pass/…` in `/model`). Personal accounts only. |
 | Google Antigravity | Browser | Gemini, Claude and GPT-OSS on your Antigravity quota. Unofficial: Google may restrict accounts used outside Antigravity ([details](../providers/antigravity.md)). |
@@ -196,6 +196,29 @@ lists a tier, a command for it appears in the `/` palette right after
 `/model`, such as `/fast`, described like `1.5x speed, increased usage`. Run it
 to switch and run it again to return to standard speed; the footer shows `fast`
 while it's on. It uses more of your plan, so it stays off until you turn it on.
+
+## Keep it working on long tasks
+
+Some ChatGPT Codex models have a persistent mode, for work that takes hours:
+the agent keeps going until the goal is met and checked instead of stopping at
+the first good result. When the active model offers it, `/persistent` appears
+in the `/` palette. Run it, then describe the work.
+
+While it's on:
+
+- The footer shows `persistent` where the thinking level was.
+- The agent can send you a message and carry on, so an answer on screen doesn't
+  mean it has finished. The status line shows whether it's still working.
+- It can wait, for a build or a deploy, and picks up when the time is up or
+  something it started finishes. Typing a message wakes it too.
+- **Esc** interrupts it, as ever.
+
+Run `/persistent` again to turn it off, or choose a level with **Ctrl+T** or
+`/effort`. It lasts for the conversation: resuming brings it back, while a new
+session, `/clear` and switching models start without it. Hours of work use a lot
+of your plan, so keep an eye on `/usage`. To have the agent start turn after
+turn towards an objective you can edit and pause, see
+[Set a goal](everyday-use.md#set-a-goal).
 
 ## See how much of your plan is left
 

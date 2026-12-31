@@ -82,8 +82,10 @@ directory's own anywhere else (`docs/sessions/cd.md`).
 plus the model's `thinking` blob, `vision`, `context` and the `speed` blob
 (`docs/llm/reasoning.md`, `docs/tools/tools.md`, `docs/context/compact.md`,
 `docs/llm/fast-mode.md` — the listed speed tiers and the `/fast` choice, `{}`
-being the marker for a model known to list none) — are the last selection
-made anywhere; each `projects` entry is a `ModelSelection`, the same six
+being the marker for a model known to list none) and, for a ChatGPT model, the
+`persistent` blob (`docs/llm/persistent-mode.md` — what its record says of the
+mode, never that it was on, which is the session's) — are the last selection
+made anywhere; each `projects` entry is a `ModelSelection`, the same
 fields with the pair required. Five pure operations, each
 unit-tested:
 

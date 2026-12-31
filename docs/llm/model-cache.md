@@ -24,7 +24,7 @@ One file per provider, `{config_home}/model-cache/{provider}.json`
 input, context window, speed tiers) and four facts about them:
 
 ```json
-{"version":1,"app_version":"0.19.0","source":"sha256:…","fetched_at":1763100000,
+{"version":2,"app_version":"0.19.0","source":"sha256:…","fetched_at":1763100000,
  "models":[{"id":"openai/gpt-5.5","name":"OpenAI: GPT-5.5","reasoning":{"efforts":["low","medium","high"],"can_disable":true},"vision":true,"context":400000}]}
 ```
 
@@ -60,7 +60,8 @@ input, context window, speed tiers) and four facts about them:
 
 A file that does not parse, or is of another format version, is no cache
 at all, never an error: its provider is fetched as though nothing had been
-kept.
+kept. Version 2 added what a record says of persistent mode, which a version 1
+file would read as not offered (`docs/llm/persistent-mode.md`).
 
 ## What a kept list is worth when the picker opens
 

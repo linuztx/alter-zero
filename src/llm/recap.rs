@@ -641,7 +641,9 @@ mod tests {
         session.model = "kimi-k3".to_string();
         session.thinking = Some(ThinkingMode::Effort(ReasoningEffort::High));
         session.service_tier = Some("priority".to_string());
+        session.persistent = Some(crate::llm::persistent::PersistentRun::default());
         let cfg = recap_config(&session);
+        assert_eq!(cfg.persistent, None);
         assert_eq!(cfg.model, "kimi-k3");
         assert_eq!(cfg.thinking, None);
         assert_eq!(cfg.service_tier, None);

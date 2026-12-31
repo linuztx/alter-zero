@@ -167,6 +167,13 @@ pub struct LlmBackend {
     /// The interactive lead can send goal requests back to the session
     /// (`docs/slash-commands/goal.md`). No goal state is cached here.
     goals: bool,
+    /// Persistent mode, while the session has it on
+    /// ([`ModelConfig::persistent`], `docs/llm/persistent-mode.md`):
+    /// **enables its three tools** for the main agent, and renews a long
+    /// turn's deadline.
+    persistent: Option<super::persistent::PersistentRun>,
+    /// Unix seconds, for a persistent turn's deadline and its tools.
+    clock: fn() -> i64,
     /// The discovered skills, when the boundary attached them — **enables the
     /// `skill` tool** (`docs/extensions/skills.md`): the model can pull an authored
     /// `SKILL.md` body into the conversation on demand. Attached only when
@@ -310,6 +317,7 @@ impl LlmBackend {
         let model = cfg.model.clone();
         let vision = cfg.vision;
         let context_window = cfg.context.and_then(|window| usize::try_from(window).ok());
+        let persistent = cfg.persistent.clone();
         let classifier = SafetyClassifier::new(&cfg);
         let titler = ThreadTitler::new(&cfg);
         let client = OpenAiClient::new(cfg);
@@ -344,6 +352,8 @@ impl LlmBackend {
             ask: None,
             tasks: None,
             goals: false,
+            persistent,
+            clock: unix_now,
             skills: None,
             mcp: None,
             imagegen: None,
@@ -653,6 +663,9 @@ impl LlmBackend {
         }
         if self.goals {
             specs.extend(super::goal::specs());
+        }
+        if self.persistent.is_some() {
+            specs.extend(super::persistent_tools::specs());
         }
         if self.skills.is_some() {
             specs.push(tools::skill_spec());
@@ -1137,6 +1150,13 @@ impl ReplySource for LlmBackend {
         let ask = self.ask.clone();
         let task_list = self.tasks.clone();
         let goal_slot = self.goals.then(|| self.steer.goal_turn(&cancel));
+        // Persistent mode (docs/llm/persistent-mode.md): its tools, and the
+        // deadline the turn was given as it opened.
+        let persistent = self.persistent.clone().filter(|_| self.tools_enabled);
+        let now = self.clock;
+        let mut deadline = persistent
+            .as_ref()
+            .and_then(|run| super::persistent::DeadlineClock::start(run, now()));
         let skills = self.skills.clone();
         let mcp = self.mcp.clone();
         let imagegen = self.imagegen.clone();
@@ -1375,6 +1395,15 @@ impl ReplySource for LlmBackend {
                             if goal_slot.is_some() && tools::is_goal_tool(&call.name) {
                                 return super::goal::run_goal_tool(&tx, &cancel, call);
                             }
+                            if persistent.is_some() && tools::is_persistent_tool(&call.name) {
+                                let ctx = super::persistent_tools::Context {
+                                    cancel: &cancel,
+                                    steer: &steer,
+                                    background: background.as_ref(),
+                                    now,
+                                };
+                                return super::persistent_tools::run(&ctx, call);
+                            }
                             if let Some(registry) = task_list
                                 .as_ref()
                                 .filter(|_| crate::tasks::is_task_tool(&call.name))
@@ -1483,6 +1512,9 @@ impl ReplySource for LlmBackend {
                             text: note.context,
                         })
                         .collect();
+                    if let Some(note) = deadline.as_mut().and_then(|clock| clock.renew(now())) {
+                        pending.push(PendingInput::Deadline(note));
+                    }
                     if let Some(note) = goal_slot.as_ref().and_then(|slot| slot.take()) {
                         pending.push(PendingInput::Goal(note));
                     }
@@ -1952,6 +1984,15 @@ struct SubagentConfig {
     compaction: Option<CompactionSlot>,
 }
 
+/// Unix seconds on the host's clock.
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+        })
+}
+
 impl LlmBackend {
     /// The bundled config a subagent run needs (see [`SubagentConfig`]), the
     /// lead's tool set included, which a fork is offered. Reading that set
@@ -2326,6 +2367,11 @@ fn fork_refusal(name: &str) -> Option<&'static str> {
         )
     } else if tools::is_goal_tool(name) {
         Some("A fork cannot access the session goal. Report progress to the agent that forked you.")
+    } else if tools::is_persistent_tool(name) {
+        Some(
+            "A fork cannot message the user or wait: persistent mode is the \
+             agent's that forked you. Finish your directive and report.",
+        )
     } else if crate::tasks::is_task_tool(name) {
         Some(
             "A fork cannot change the task list: it belongs to the agent that \
@@ -2670,7 +2716,11 @@ fn spawn_subagent_run(
     // — both describe the model being replaced, not this one.
     let client = match definition.as_ref().and_then(|def| def.model.named()) {
         Some(model) => config.client.clone().with_model(model),
-        None => config.client.clone(),
+        // A fork's requests share the lead's cached prefix, so they are the
+        // lead's in every field; a fresh agent has a bounded task and leaves
+        // persistent mode to the lead (docs/llm/persistent-mode.md).
+        None if fork => config.client.clone(),
+        None => config.client.clone().without_persistent(),
     };
     let vision = definition
         .as_ref()
@@ -2680,7 +2730,7 @@ fn spawn_subagent_run(
     // *Subagents*): written by the model the agent runs on, offered no
     // tools, against the window of that model — the session's for a type
     // that inherits it, the override's for a pinned one.
-    let summary_client = client.clone().with_tools(Vec::new());
+    let summary_client = client.clone().without_persistent().with_tools(Vec::new());
     let inherits = definition
         .as_ref()
         .and_then(|def| def.model.named())
@@ -4629,6 +4679,151 @@ mod tests {
             // must be refused at execution time.
             assert!(fork_refusal(name).is_some_and(|reason| reason.contains("goal")));
         }
+    }
+
+    /// [`forking_backend`] with persistent mode on, its deadline moving on
+    /// every twelve hours.
+    fn persistent_backend(port: u16) -> LlmBackend {
+        let mut cfg = ModelConfig::fallback();
+        cfg.api_base = format!("http://127.0.0.1:{port}/v1");
+        cfg.api_key = Some("not-a-real-key".into());
+        cfg.persistent = Some(crate::llm::persistent::PersistentRun {
+            budget: Some(crate::llm::persistent::TurnBudget {
+                instructions: String::new(),
+                deadline_template: String::new(),
+                budget_seconds: 86_400,
+                refresh_interval_seconds: Some(43_200),
+            }),
+        });
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        LlmBackend::configure(cfg, Some("lead prompt".into()), true)
+            .with_agents(AgentRegistry::new(events))
+    }
+
+    const PERSISTENT_TOOLS: [&str; 3] = ["send_message_to_user_async", "sleep", "current_time"];
+
+    #[test]
+    fn only_a_persistent_lead_is_offered_the_modes_tools() {
+        let lead = persistent_backend(1);
+        let offered = tool_names(&lead);
+        let ordinary = tool_names(&forking_backend(1));
+        let child = ReplySource::agent_tool_definitions(&lead, "explore");
+        for name in PERSISTENT_TOOLS {
+            assert!(offered.iter().any(|tool| tool == name), "{name}");
+            assert!(!ordinary.iter().any(|tool| tool == name), "{name}");
+            assert!(!child.iter().any(|tool| tool.name == name), "{name}");
+            assert!(fork_refusal(name).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_persistent_turn_messages_the_user_and_goes_on() {
+        let (port, bodies) = sse_server_recording(vec![
+            calling(
+                "said",
+                "send_message_to_user_async",
+                r#"{"message":"**Half** done"}"#,
+            ),
+            calling("time", "current_time", "{}"),
+            SseAnswer {
+                frames: vec![delta_frame("content", "Finished.")],
+                cut: false,
+            },
+        ]);
+        let mut backend = persistent_backend(port).with_permissions(refusing_gate());
+        backend.clock = || 1_798_675_200;
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn("go".into(), Vec::new(), Vec::new(), tx, CancelToken::new());
+        let mut said = Vec::new();
+        while let Some(event) = events.blocking_recv() {
+            match event {
+                StreamEvent::ToolAnswered {
+                    display, result, ..
+                } => said.push((display, result)),
+                StreamEvent::Permission(_) | StreamEvent::HookNote { .. } => panic!("{event:?}"),
+                _ => {}
+            }
+        }
+        turn.join().expect("the turn");
+        assert_eq!(
+            said,
+            [("**Half** done".into(), r#"{"accepted":true}"#.into())]
+        );
+        let requests: Vec<serde_json::Value> = bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect();
+        assert_eq!(requests.len(), 3, "the message did not end the turn");
+        assert_eq!(answered(&requests[1], "said"), r#"{"accepted":true}"#);
+        assert_eq!(
+            answered(&requests[2], "time"),
+            "It is 2026-12-31 00:00:00 UTC."
+        );
+    }
+
+    #[test]
+    fn a_turn_that_outlives_its_interval_is_given_a_new_deadline_once() {
+        use std::sync::atomic::{AtomicI64, Ordering};
+        // Read once as the turn opens, then at each round top: the second
+        // one comes thirteen hours in.
+        static CLOCK: AtomicI64 = AtomicI64::new(0);
+        fn later() -> i64 {
+            match CLOCK.fetch_add(1, Ordering::SeqCst) {
+                0 | 1 => 0,
+                _ => 13 * 3_600,
+            }
+        }
+        let (port, bodies) = sse_server_recording(vec![
+            calling("one", "send_message_to_user_async", r#"{"message":"a"}"#),
+            calling("two", "send_message_to_user_async", r#"{"message":"b"}"#),
+            SseAnswer {
+                frames: vec![delta_frame("content", "Finished.")],
+                cut: false,
+            },
+        ]);
+        let mut backend = persistent_backend(port);
+        backend.clock = later;
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn("go".into(), Vec::new(), Vec::new(), tx, CancelToken::new());
+        let mut notes = Vec::new();
+        while let Some(event) = events.blocking_recv() {
+            if let StreamEvent::HookNote { label, text, .. } = event {
+                notes.push((label, text));
+            }
+        }
+        turn.join().expect("the turn");
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert_eq!(notes[0].0, "Persistent deadline");
+        assert!(notes[0].1.contains("1970-01-02 13:00:00 UTC"), "{notes:?}");
+        let requests: Vec<serde_json::Value> = bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("json"))
+            .collect();
+        let last = requests[1]["messages"].as_array().unwrap().last().unwrap();
+        assert_eq!(body_text(last), notes[0].1, "the model read what was kept");
+    }
+
+    #[test]
+    fn a_fork_keeps_the_leads_request_and_a_fresh_agent_leaves_the_mode() {
+        let config = persistent_backend(1).subagent_config();
+        assert!(config.client.config().persistent.is_some());
+        assert!(
+            config
+                .client
+                .clone()
+                .without_persistent()
+                .config()
+                .persistent
+                .is_none()
+        );
+        assert!(
+            config
+                .client
+                .with_model("other")
+                .config()
+                .persistent
+                .is_none()
+        );
     }
 
     #[test]

@@ -16,6 +16,9 @@
 //! are built from what the record said, so a tier the backend adds tomorrow
 //! is a command the day it is listed.
 //!
+//! A model that lists **persistent mode** gets `/persistent` behind them, by
+//! the same rule (`docs/llm/persistent-mode.md`).
+//!
 //! The **skills** a user may start follow. A row of theirs runs nothing: it
 //! fills in `/name `, and the message that opens is what starts the skill
 //! (`docs/input/slash-skills.md`). Last come the prompts the session's MCP
@@ -25,6 +28,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::*;
+use crate::llm::persistent::PERSISTENT_LABEL;
 use crate::mcp::McpPromptCommand;
 use crate::skills::{SkillError, SkillMetadata, opening_skill_name, unloaded_skill_error};
 
@@ -176,6 +180,11 @@ pub enum CommandEffect {
     /// self-describing: it is the one effect no static registry entry
     /// carries, since the rows are built from the listing.
     ServiceTier(ServiceTier),
+    /// Turn persistent mode on or off (`/persistent`), on a model whose
+    /// record lists it. A tier's row in every way: spliced in behind
+    /// `/model`, works mid-turn, applies from the next turn. See
+    /// `docs/llm/persistent-mode.md`.
+    Persistent,
     /// Open the `/effort` page: the active model's thinking levels as a
     /// slider — Ctrl+T's cycle laid out, with what each level is for and
     /// the model's default marked. Works **mid-turn** like `/model`; on a
@@ -316,6 +325,25 @@ impl SlashCommand {
             description: Cow::Owned(description),
             effect: CommandEffect::ServiceTier(tier.clone()),
         })
+    }
+
+    /// The row for persistent mode on a model that lists it: the record's own
+    /// line for the level, or `Toggle persistent mode` when it gave none, and
+    /// what Enter does once the mode is on.
+    #[must_use]
+    pub fn persistent(state: &PersistentState) -> Self {
+        let description = if state.on {
+            Cow::Borrowed("Turn persistent mode off")
+        } else if state.support.description.is_empty() {
+            Cow::Borrowed("Toggle persistent mode")
+        } else {
+            Cow::Owned(state.support.description.clone())
+        };
+        Self {
+            name: Cow::Borrowed(PERSISTENT_LABEL),
+            description,
+            effect: CommandEffect::Persistent,
+        }
     }
 
     /// The row that names one skill. Its description was written for the
@@ -681,7 +709,12 @@ impl App {
             if command.effect != CommandEffect::Model {
                 continue;
             }
-            for row in tiers.iter().filter_map(SlashCommand::tier) {
+            let persistent = self.persistent.as_ref().map(SlashCommand::persistent);
+            for row in tiers
+                .iter()
+                .filter_map(SlashCommand::tier)
+                .chain(persistent)
+            {
                 let taken = |c: &SlashCommand| c.name == row.name;
                 if !COMMANDS.iter().any(taken) && !commands.iter().any(taken) {
                     commands.push(row);
@@ -1074,6 +1107,9 @@ impl App {
                 // "unsupported" case to explain.
                 self.toggle_speed_tier(&tier)
             }
+            // The mode's row exists only while the model lists it, and works
+            // mid-turn, as a tier's does (docs/llm/persistent-mode.md).
+            CommandEffect::Persistent => self.toggle_persistent(),
             CommandEffect::Login => {
                 // /login works mid-turn like /model — saving a key never touches
                 // the running turn. The *loop* builds the provider choices and

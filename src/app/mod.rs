@@ -19,7 +19,10 @@ use crate::agents::{AgentRun, AgentStatus};
 use crate::ask::AskRequest;
 use crate::file_search::{FileMatch, at_token};
 use crate::llm::mcp::McpQuestion;
-use crate::llm::{ModelEntry, ReasoningSupport, ServiceTier, SpeedState, ThinkingMode};
+use crate::llm::{
+    ModelEntry, PersistentState, PersistentSupport, ReasoningSupport, ServiceTier, SpeedState,
+    ThinkingMode,
+};
 use crate::permission::{PermissionDecision, PermissionKind, PermissionMode, PermissionRequest};
 use crate::session::SessionSummary;
 use crate::stream::{AgentCallDone, AgentSpec, StreamEvent, ToolCallSummary};
@@ -58,6 +61,7 @@ mod mcp_prompts;
 mod model_picker;
 mod open_elsewhere;
 mod permission;
+mod persistent;
 mod plugins_menu;
 mod prompt_suggestion;
 mod queue;
@@ -974,6 +978,12 @@ pub struct App {
     ///
     /// [`set_thinking`]: App::set_thinking
     pub speed: Option<SpeedState>,
+    /// The active model's **persistent mode** and whether it is on — `None`
+    /// for a model whose record does not list it. Injected at the boundary
+    /// ([`App::set_persistent`]), toggled by `/persistent`, and shown in the
+    /// thinking mode's place in the footer while on. See
+    /// `docs/llm/persistent-mode.md`.
+    pub persistent: Option<PersistentState>,
     /// Real text behind each large-paste placeholder currently in the composer,
     /// as `(placeholder, real_text)` pairs in insertion order (codex's
     /// `pending_pastes`). A paste over [`crate::paste::LARGE_PASTE_CHAR_THRESHOLD`]
@@ -1373,10 +1383,16 @@ impl App {
     /// Ctrl+T: advance the thinking mode through the model's cycle and
     /// hand the loop the new mode ([`Action::SetThinking`]) — or, on a model
     /// with no reasoning, an explanatory transient toast.
+    ///
+    /// With persistent mode on the first press leaves it for the level under
+    /// it, the word the footer then shows (`docs/llm/persistent-mode.md`).
     fn cycle_thinking(&mut self) -> Action {
+        let leaving = self.thinking.is_some() && self.leave_persistent();
         match self.thinking.as_mut() {
             Some(state) => {
-                state.mode = state.support.next_mode(state.mode);
+                if !leaving {
+                    state.mode = state.support.next_mode(state.mode);
+                }
                 Action::SetThinking(state.mode)
             }
             None => Action::Toast(self.no_thinking_notice()),
@@ -1615,6 +1631,9 @@ impl App {
     fn clear_conversation(&mut self) {
         self.goals = goal::GoalState::default();
         self.goal_page = None;
+        // Persistent mode was turned on for the conversation that just went
+        // (docs/llm/persistent-mode.md).
+        self.leave_persistent();
         self.history.clear();
         self.history_generation += 1;
         self.history_epoch += 1;

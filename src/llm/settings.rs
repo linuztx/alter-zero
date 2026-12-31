@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use super::persistent::{PersistentState, PersistentSupport};
 use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport, ThinkingMode};
 use super::service_tier::{ServiceTier, SpeedState};
 
@@ -71,6 +72,11 @@ pub struct Settings {
     /// model known to list none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed: Option<SpeedSettings>,
+    /// The model's persistent mode (`docs/llm/persistent-mode.md`): whether
+    /// it offers one, and in a rollout whether the session had it on. Absent =
+    /// unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persistent: Option<PersistentSettings>,
     /// One entry per working directory (its absolute path): the selection
     /// made *in* that directory, or the last one pinned there at its first
     /// launch. Omitted when empty, so a file with no entries is byte-for-byte
@@ -106,6 +112,11 @@ pub struct ModelSelection {
     /// The model's speed tiers and the `/fast` choice (`docs/llm/fast-mode.md`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed: Option<SpeedSettings>,
+    /// The model's persistent mode (`docs/llm/persistent-mode.md`): whether
+    /// it offers one, and in a rollout whether the session had it on. Absent =
+    /// unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persistent: Option<PersistentSettings>,
 }
 
 /// Deserialize a provider id as this build spells it — the ChatGPT Codex
@@ -138,6 +149,7 @@ impl ModelSelection {
             vision: None,
             context: None,
             speed: None,
+            persistent: None,
         }
     }
 
@@ -170,6 +182,25 @@ impl ModelSelection {
     pub fn with_speed(mut self, speed: Option<SpeedSettings>) -> Self {
         self.speed = speed;
         self
+    }
+
+    /// The same selection with the model's persistent blob attached (`None` =
+    /// unknown).
+    #[must_use]
+    pub fn with_persistent(mut self, persistent: Option<PersistentSettings>) -> Self {
+        self.persistent = persistent;
+        self
+    }
+
+    /// The selection as a directory keeps it: persistent mode is the
+    /// session's, so a new one never opens on it
+    /// (`docs/llm/persistent-mode.md` *How long it lasts*).
+    fn for_directory(&self) -> Self {
+        let mut kept = self.clone();
+        if let Some(persistent) = kept.persistent.as_mut() {
+            persistent.on = false;
+        }
+        kept
     }
 
     /// The `(provider, model)` pair — what makes two selections the *same*
@@ -344,6 +375,47 @@ impl SpeedSettings {
     }
 }
 
+/// The persisted persistent mode (`docs/llm/persistent-mode.md`), kept beside
+/// the speed blob and to its rules: the **empty** blob records a model known
+/// not to offer it, and an absent one is unknown, which the startup probe
+/// asks about.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersistentSettings {
+    /// What the model's record said, when it offers the mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub support: Option<PersistentSupport>,
+    /// Whether the session had it on. A rollout keeps it for the resume;
+    /// `config.json` never does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on: bool,
+}
+
+impl PersistentSettings {
+    /// The blob recording a live state, or the marker for a model without
+    /// the mode.
+    #[must_use]
+    pub fn from_state(state: Option<&PersistentState>) -> Self {
+        state.map_or_else(Self::default, |state| Self {
+            support: Some(state.support.clone()),
+            on: state.on,
+        })
+    }
+
+    /// What to seed `App::set_persistent` with.
+    #[must_use]
+    pub fn to_state(&self) -> Option<PersistentState> {
+        let support = self.support.clone()?;
+        Some(PersistentState::new(support, self.on))
+    }
+
+    /// The blob a persist should write: none at all until the record was
+    /// read ([`SpeedSettings::recorded`]).
+    #[must_use]
+    pub fn recorded(known: bool, state: Option<&PersistentState>) -> Option<Self> {
+        known.then(|| Self::from_state(state))
+    }
+}
+
 impl Settings {
     /// Parse a `config.json` body, best-effort: malformed or empty JSON yields
     /// the default (all-unset) settings rather than an error, so a corrupt file
@@ -418,6 +490,7 @@ impl Settings {
             vision: self.vision,
             context: self.context,
             speed: self.speed.clone(),
+            persistent: self.persistent.clone(),
         })
     }
 
@@ -429,6 +502,7 @@ impl Settings {
         self.vision = selection.vision;
         self.context = selection.context;
         self.speed = selection.speed.clone();
+        self.persistent = selection.persistent.clone();
     }
 
     /// The entry a working directory holds, if it has one of its own.
@@ -468,8 +542,9 @@ impl Settings {
     /// re-reads the file first, so two sessions in two directories never
     /// clobber each other.
     pub fn record(&mut self, dir: &str, selection: &ModelSelection) {
-        self.projects.insert(dir.to_string(), selection.clone());
-        self.set_last(selection);
+        let selection = selection.for_directory();
+        self.set_last(&selection);
+        self.projects.insert(dir.to_string(), selection);
     }
 
     /// Attach what Ctrl+T or the startup probe learned about the model `dir`
@@ -487,6 +562,7 @@ impl Settings {
         if entry.pair() != selection.pair() {
             return false;
         }
+        let selection = &selection.for_directory();
         *entry = selection.clone();
         if self
             .last()
@@ -997,6 +1073,59 @@ mod tests {
         assert_eq!(s.project("/a").unwrap().speed, Some(blob.clone()));
         assert_eq!(s.last().unwrap().speed, Some(blob));
         assert_eq!(Settings::parse(&s.to_json()), s);
+    }
+
+    // ===== persistent mode (docs/llm/persistent-mode.md) =====
+
+    fn persistent_on() -> PersistentSettings {
+        PersistentSettings {
+            support: Some(PersistentSupport {
+                instructions: Some("Keep going.".to_string()),
+                ..PersistentSupport::default()
+            }),
+            on: true,
+        }
+    }
+
+    #[test]
+    fn a_directory_never_keeps_persistent_mode_on() {
+        // It runs for hours on the plan's usage: the next session here must
+        // not open on it because this one ended on it.
+        let on = own("p", "m").with_persistent(Some(persistent_on()));
+        let mut picked = Settings::default();
+        picked.record("/a", &on);
+        let mut learned = Settings::default();
+        learned.record("/a", &own("p", "m"));
+        assert!(learned.record_capabilities("/a", &on));
+        for settings in [picked, learned] {
+            for kept in [settings.project("/a").cloned(), settings.last()] {
+                let kept = kept.unwrap().persistent.unwrap().to_state().unwrap();
+                assert!(!kept.on);
+                assert_eq!(kept.support.instructions.as_deref(), Some("Keep going."));
+            }
+        }
+    }
+
+    #[test]
+    fn a_rollouts_selection_keeps_persistent_mode_on() {
+        let on = own("p", "m").with_persistent(Some(persistent_on()));
+        let json = serde_json::to_string(&on).unwrap();
+        let read: ModelSelection = serde_json::from_str(&json).unwrap();
+        assert!(read.persistent.unwrap().to_state().unwrap().on);
+    }
+
+    #[test]
+    fn a_model_without_persistent_mode_is_told_from_one_not_asked_about() {
+        assert_eq!(PersistentSettings::recorded(false, None), None);
+        let none = PersistentSettings::recorded(true, None);
+        assert_eq!(none.as_ref().unwrap().to_state(), None);
+        let s = Settings::for_selection("p", "m");
+        assert_eq!(Settings::parse(&s.to_json()).persistent, None);
+        let s = Settings {
+            persistent: none.clone(),
+            ..s
+        };
+        assert_eq!(Settings::parse(&s.to_json()).persistent, none);
     }
 
     #[test]

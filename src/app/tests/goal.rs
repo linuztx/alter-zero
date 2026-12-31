@@ -678,6 +678,27 @@ fn empty_or_identical_tool_free_replies_eventually_stall() {
 }
 
 #[test]
+fn waiting_and_saying_so_are_not_progress_on_a_goal() {
+    // Persistent mode's tools let a turn talk, wait and look at the clock
+    // without doing anything (docs/llm/persistent-mode.md).
+    use crate::goal::GoalStatus;
+    for name in ["SendMessage", "Sleep", "CurrentTime"] {
+        let mut app = App::new();
+        enter(&mut app, "/goal investigate");
+        for _ in 0..3 {
+            app.begin_stream();
+            app.start_tool(name, "", None);
+            app.end_tool("Still checking.", true);
+            app.push_chunk("Still checking.");
+            app.finish_stream();
+            app.end_turn(1);
+            app.take_goal_continuation(true);
+        }
+        assert_eq!(app.goal().unwrap().status, GoalStatus::Blocked, "{name}");
+    }
+}
+
+#[test]
 fn a_queue_goes_first_and_real_work_resets_the_stall_count() {
     let mut app = App::new();
     enter(&mut app, "/goal review all files");

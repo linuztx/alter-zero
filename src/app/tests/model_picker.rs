@@ -64,6 +64,7 @@ fn selecting_a_model_carries_its_reasoning_support() {
             vision: None,
             context: None,
             service_tiers: Vec::new(),
+            persistent: None,
         }
     );
 }
@@ -879,6 +880,7 @@ fn enter_selects_the_highlighted_model_and_closes() {
             vision: None,
             context: None,
             service_tiers: Vec::new(),
+            persistent: None,
         }
     );
     assert!(app.model_picker.is_none(), "selecting closes the picker");

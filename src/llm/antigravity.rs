@@ -691,6 +691,7 @@ pub fn model_entries(rows: &[CatalogRow], provider: &str) -> Vec<ModelEntry> {
                 vision: row.vision,
                 context: row.context,
                 service_tiers: Vec::new(),
+                persistent: None,
             }
         })
         .collect()

@@ -398,8 +398,8 @@ sits flush on its output), each opening on its bullet's two columns and
 wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
 - **Messages** (`ui::message_lines`): the user's words as typed on the muted
-  bubble behind `❯`; the reply's markdown, once it says something, behind
-  `●`, a quote in it behind a dim `▎` bar (`docs/rendering/markdown.md`); a
+  bubble behind `❯`; the reply's markdown, once it says something, and a
+  message sent mid-turn, behind `●`, a quote in it behind a dim `▎` bar (`docs/rendering/markdown.md`); a
   system notice behind the accent `●`; a failure behind the red `●`; a `!`
   command behind the red `!`.
 - **Goal cells** (`ui::message_lines`, `docs/slash-commands/goal.md`) use
@@ -474,8 +474,8 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   its hint in the model row. Enter saves, Ctrl+J starts a line, Esc or Ctrl+C
   cancels.
 - **The footer** is two rows, each led by its mark in the colour of the name
-  it leads. The model row: `◆` and the model in the accent, its thinking and
-  speed modes in purple, its provider dim in parentheses, `· N shells`, and
+  it leads. The model row: `◆` and the model in the accent, its thinking (or
+  `persistent`) and speed modes in purple, its provider dim in parentheses, `· N shells`, and
   pinned right the context gauge: a bar of `▰` over `▱`, counts (`4.5k`, whole
   from `10k`), the percent; dim, amber, then red. The workspace row: `▸` in
   the link blue and the cwd's name bold in it, its folders, ` ⎇ ` and the
@@ -621,7 +621,7 @@ checks each `*_view` row in *Every page*, each `Palette` role in *Colour*,
 cited names and the 40 KiB limit. Keep rules here and reasons on the
 feature's page.
 
-Testing what a user sees: build on plain lines and a `Buffer`, read back
+Testing: build on plain lines and a `Buffer`, read back
 with `plain()` and `row()` (`src/ui/tests/mod.rs`); a page's states live in
 `src/ui/tests/`, its keys in `src/app/tests/`. Every state of a framed page
 passes `assert_frame_hugs_content()`, its title `wears_the_title_dress()`
@@ -629,5 +629,5 @@ passes `assert_frame_hugs_content()`, its title `wears_the_title_dress()`
 height from 1 up at a narrow and a wide width
 (`assert_sheds_to_its_search_line()` and `assert_caret_on_search_line()` for
 a picker). Colour is asserted by role under `ui::with_theme`, never by RGB.
-A visible change runs its smoke phase (`scripts/smoke.sh <id>`;
-`139-shortpages` for short terminals), and a new page gets one.
+A visible change runs its smoke phase (`139-shortpages` for short
+terminals); a new page gets one.

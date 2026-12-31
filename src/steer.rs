@@ -21,8 +21,10 @@
 //! message runs a skill (`docs/input/slash-skills.md`).
 
 use std::sync::{Arc, Mutex, Weak};
+use std::task::Waker;
 
 use crate::stream::CancelToken;
+use crate::wake::{Armed, Wakes};
 
 #[derive(Debug, Default)]
 struct Pending {
@@ -65,6 +67,9 @@ impl GoalSlot {
 #[derive(Clone, Default, Debug)]
 pub struct SteerQueue {
     inner: Arc<Mutex<Pending>>,
+    /// The wakers of a sleep that new input ends
+    /// ([`on_input`](SteerQueue::on_input)).
+    input: Wakes,
 }
 
 impl SteerQueue {
@@ -98,6 +103,29 @@ impl SteerQueue {
         {
             *pending = note.filter(|_| !slot.cancel.is_cancelled());
         }
+        self.input.ring();
+    }
+
+    /// Wake `waker` whenever something for the running turn arrives, until
+    /// the guard drops: what lets a persistent turn's sleep hear the user
+    /// (`docs/llm/persistent-mode.md`).
+    #[must_use = "the waker is disarmed as soon as the guard drops"]
+    pub(crate) fn on_input(&self, waker: &Waker) -> Armed {
+        self.input.arm(waker)
+    }
+
+    /// Whether the next round boundary has anything to read: a message, or a
+    /// goal change.
+    #[must_use]
+    pub(crate) fn has_input(&self) -> bool {
+        let Ok(pending) = self.inner.lock() else {
+            return false;
+        };
+        !pending.messages.is_empty()
+            || pending
+                .goal
+                .upgrade()
+                .is_some_and(|slot| slot.note.lock().is_ok_and(|note| note.is_some()))
     }
 
     /// Say which messages the turn about to start opens on, a message each.
@@ -132,6 +160,7 @@ impl SteerQueue {
         if let Ok(mut pending) = self.inner.lock() {
             pending.messages.push(text.to_string());
         }
+        self.input.ring();
     }
 
     /// Drain every pending message, oldest first — what the agent loop calls

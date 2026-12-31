@@ -2704,6 +2704,7 @@ mod tests {
         // The check above can't see a command the skill still names after
         // the app dropped or renamed it. A speed tier's row is built from
         // the model's record, and `/fast` is the one tier the code names.
+        // `/persistent` comes from the record too.
         let fast = crate::llm::ServiceTier::fast().command_name();
         let mut named = 0;
         for file in ALTER_ZERO_FILES {
@@ -2721,6 +2722,7 @@ mod tests {
                 named += 1;
                 assert!(
                     name == fast
+                        || name == crate::llm::persistent::PERSISTENT_LABEL
                         || crate::app::COMMANDS
                             .iter()
                             .any(|command| command.name == name),

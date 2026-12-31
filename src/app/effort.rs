@@ -150,8 +150,11 @@ impl App {
     fn confirm_effort(&mut self) -> Action {
         let chosen = self.highlighted_effort();
         self.close_effort_picker();
+        // Persistent mode stands in for the level, so choosing any level,
+        // the one under it included, is a change (docs/llm/persistent-mode.md).
+        let leaving = chosen.is_some() && self.leave_persistent();
         match (chosen, self.thinking.as_mut()) {
-            (Some(mode), Some(state)) if state.mode != mode => {
+            (Some(mode), Some(state)) if leaving || state.mode != mode => {
                 state.mode = mode;
                 Action::SetThinking(mode)
             }

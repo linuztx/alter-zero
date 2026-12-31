@@ -1900,6 +1900,43 @@ fn the_queued_memo_rebuilds_when_the_theme_changes() {
 }
 
 #[test]
+fn persistent_mode_takes_the_thinking_modes_place_on_the_model_row() {
+    // The level it stands in for is not the one the model runs at, so naming
+    // both would name one too many (docs/llm/persistent-mode.md).
+    use crate::llm::{
+        PersistentState, PersistentSupport, ReasoningEffort, ReasoningSupport, ServiceTier,
+        SpeedState, ThinkingMode,
+    };
+    let mut app = with_session();
+    app.set_thinking(Some((
+        ReasoningSupport {
+            efforts: vec![ReasoningEffort::Medium],
+            can_disable: true,
+            default_effort: None,
+            descriptions: None,
+        },
+        ThinkingMode::Effort(ReasoningEffort::Medium),
+    )));
+    let fast = ServiceTier::new("priority", "Fast", "1.5x speed, increased usage");
+    app.set_speed(SpeedState::new(vec![fast], Some("priority".into())));
+    let state = |on| Some(PersistentState::new(PersistentSupport::default(), on));
+    app.set_persistent(state(false));
+    assert_eq!(
+        plain(&footer_model_line(&app, 60)),
+        "  ◆ dummy_model_name medium fast"
+    );
+    app.set_persistent(state(true));
+    let line = footer_model_line(&app, 60);
+    assert_eq!(plain(&line), "  ◆ dummy_model_name persistent fast");
+    let word = line
+        .spans
+        .iter()
+        .find(|span| span.content == " persistent")
+        .expect("the mode's span");
+    assert_eq!(word.style.fg, Some(footer_qualifier_color()));
+}
+
+#[test]
 fn the_model_row_shows_the_speed_tier_beside_the_thinking_mode() {
     // A selected speed tier wears its name right after the thinking mode —
     // `{model} {mode} {tier}` — so fast mode is always visible

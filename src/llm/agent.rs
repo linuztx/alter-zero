@@ -451,6 +451,10 @@ pub enum PendingInput {
     /// The latest goal change during this turn. Recorded at delivery as
     /// a cell-less note (`docs/slash-commands/goal.md`).
     Goal(String),
+    /// A persistent turn's deadline, moved on while the turn runs
+    /// (`docs/llm/persistent-mode.md`). Recorded at delivery like a goal
+    /// change.
+    Deadline(String),
     /// A message the **user** queued while the turn was running
     /// (`docs/input/queue.md`). Announced with [`StreamEvent::Steered`] as it is
     /// taken, so the loop can turn its queued row into a real user bubble.
@@ -460,6 +464,22 @@ pub enum PendingInput {
     /// message of its own but a round the model is never asked for, answered
     /// like one it wrote, so the request after it already holds the result.
     Start(AppCall),
+}
+
+/// Tell the model `text` at this round boundary, and record it as a note
+/// where the model read it.
+fn deliver_note(
+    messages: &mut Vec<ChatMessage>,
+    tx: &UnboundedSender<StreamEvent>,
+    label: &str,
+    text: String,
+) {
+    messages.push(ChatMessage::user(&text));
+    let _ = tx.send(StreamEvent::HookNote {
+        label: label.to_string(),
+        text,
+        report: None,
+    });
 }
 
 /// A call the app makes for the user ([`PendingInput::Start`]).
@@ -602,12 +622,10 @@ pub fn run_agent(
                     messages.push(ChatMessage::user(&text));
                 }
                 PendingInput::Goal(text) => {
-                    messages.push(ChatMessage::user(&text));
-                    let _ = tx.send(StreamEvent::HookNote {
-                        label: crate::goal::GOAL_UPDATE_LABEL.into(),
-                        text,
-                        report: None,
-                    });
+                    deliver_note(messages, tx, crate::goal::GOAL_UPDATE_LABEL, text);
+                }
+                PendingInput::Deadline(text) => {
+                    deliver_note(messages, tx, super::persistent::DEADLINE_NOTE_LABEL, text);
                 }
                 // The queued row above the user's box becomes a real bubble
                 // the moment the model actually has the text (docs/input/queue.md).

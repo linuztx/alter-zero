@@ -473,9 +473,12 @@ fn cell(name: &str, arguments: &str) -> (String, String) {
 }
 
 /// Whether `name` is a tool of the app's own bookkeeping, which changes
-/// nothing outside it: the task list, and `toolsearch`.
+/// nothing outside it: the task list, `toolsearch`, and persistent mode's
+/// clock and sleep.
 fn is_bookkeeping(name: &str) -> bool {
+    use crate::llm::tools::{CURRENT_TIME_DISPLAY, SLEEP_DISPLAY};
     name == crate::llm::tool_search::TOOL_SEARCH_TOOL_DISPLAY
+        || matches!(name, SLEEP_DISPLAY | CURRENT_TIME_DISPLAY)
         || crate::tasks::TASK_TOOL_NAMES
             .iter()
             .any(|tool| crate::tasks::task_display_name(tool) == Some(name))
@@ -1538,6 +1541,8 @@ mod tests {
         let mut context = ctx("task");
         context.record_call("taskcreate", r#"{"subject":"Write the parser"}"#);
         context.record_call("toolsearch", r#"{"query":"github"}"#);
+        context.record_call("sleep", r#"{"duration_ms":60000}"#);
+        context.record_call("current_time", "{}");
         assert_eq!(context.render(), ctx("task").render());
     }
 

@@ -7,6 +7,7 @@ use std::io::Read;
 use serde::Deserialize;
 
 use super::config::ModelConfig;
+use super::persistent::PersistentSupport;
 use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport, ThinkingMode};
 use super::service_tier::ServiceTier;
 use super::{LlmError, Result};
@@ -46,6 +47,10 @@ pub struct ModelEntry {
     /// ChatGPT backend's today) — no fast mode there, and no unknown to
     /// probe for: a list is what it lists.
     pub service_tiers: Vec<ServiceTier>,
+    /// The **persistent mode** the record offers
+    /// (`docs/llm/persistent-mode.md`) — `None` for a record that does not
+    /// list it, which is every list but the ChatGPT backend's.
+    pub persistent: Option<PersistentSupport>,
 }
 
 /// The OpenAI `/models` envelope: `{ "data": [ { "id", "name"? } ] }`. Each
@@ -177,6 +182,7 @@ fn entry_of(record: &serde_json::Value, provider: &str) -> Option<ModelEntry> {
         vision: vision_support_of(record),
         context: context_window_of(record),
         service_tiers: service_tiers_of(record),
+        persistent: PersistentSupport::of_record(record),
     })
 }
 
@@ -1274,6 +1280,7 @@ fn clinepass_entry(
             vision: known.vision,
             context: known.context,
             service_tiers: Vec::new(),
+            persistent: None,
         },
         None => ModelEntry {
             id,
@@ -1288,6 +1295,7 @@ fn clinepass_entry(
             vision: Some(false),
             context: Some(CLINEPASS_DEFAULT_CONTEXT),
             service_tiers: Vec::new(),
+            persistent: None,
         },
     }
 }
@@ -2311,6 +2319,7 @@ mod tests {
             vision: None,
             context: None,
             service_tiers: Vec::new(),
+            persistent: None,
         }];
         assert_eq!(catalog_or_error(one.clone(), chatgpt).unwrap(), one);
         // And an ordinary provider's empty list is not an error at all.

@@ -499,6 +499,7 @@ mod tests {
             vision: None,
             context: None,
             service_tiers: Vec::new(),
+            persistent: None,
         }
     }
 

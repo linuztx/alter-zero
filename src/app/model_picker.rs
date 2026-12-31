@@ -527,6 +527,7 @@ impl App {
                         vision: model.vision,
                         context: model.context,
                         service_tiers: model.service_tiers.clone(),
+                        persistent: model.persistent.clone(),
                     };
                     self.close_model_picker();
                     return action;

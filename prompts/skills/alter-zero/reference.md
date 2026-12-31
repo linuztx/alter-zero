@@ -19,6 +19,7 @@ with. For more than a line about one, read the guide `SKILL.md` names.
 | `/recap` | Tell where the work stands and what to do next, in a few sentences. With the user away for five minutes, the app does it by itself (**Auto recap** in `/settings`) |
 | `/model` | Search the connected providers' models and switch |
 | `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
+| `/persistent` | Turn persistent mode on or off: longer work without stopping, listed only for a model that offers it. It lasts for the conversation |
 | `/effort` | Choose how much the model thinks |
 | `/fork` | Continue in a copy of the conversation, the original kept |
 | `/worktree` | Work in a separate git worktree of the repository |

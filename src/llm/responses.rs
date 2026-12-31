@@ -117,7 +117,15 @@ fn request<'a>(
     // server would reject. Except on xAI's API, whose off switch is the
     // effort `none` — offered only where a model's ladder lists it, so only
     // ever sent where it is accepted (`docs/providers/xai.md` *The wire*).
+    // Persistent mode takes the thinking mode's place, whatever it is
+    // (docs/llm/persistent-mode.md).
     match cfg.thinking {
+        _ if cfg.persistent.is_some() => {
+            fields.insert(
+                "reasoning".to_string(),
+                json!({"effort": super::persistent::WIRE_EFFORT, "summary": "auto"}),
+            );
+        }
         Some(super::reasoning::ThinkingMode::Off) if super::xai::serves(cfg) => {
             fields.insert("reasoning".to_string(), json!({"effort": "none"}));
         }
@@ -1012,6 +1020,26 @@ mod tests {
                 .get("reasoning")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn persistent_mode_sends_its_own_effort_over_the_thinking_mode() {
+        // The catalog's word, `persistent`, is a 400 here
+        // (docs/llm/persistent-mode.md *The wire*).
+        use crate::llm::{ReasoningEffort, ThinkingMode};
+        let mut cfg = ModelConfig::fallback();
+        cfg.persistent = Some(crate::llm::persistent::PersistentRun::default());
+        for thinking in [
+            None,
+            Some(ThinkingMode::Off),
+            Some(ThinkingMode::Effort(ReasoningEffort::High)),
+        ] {
+            cfg.thinking = thinking;
+            assert_eq!(
+                build_payload(&cfg, &[], &[user("hi")])["reasoning"],
+                json!({"effort": "disabled", "summary": "auto"})
+            );
+        }
     }
 
     #[test]

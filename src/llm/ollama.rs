@@ -827,6 +827,7 @@ pub fn entry_of(
         context: context_window(record, server_default, uncapped),
         // Ollama's `/api/show` names no speed tier (`docs/llm/fast-mode.md`).
         service_tiers: Vec::new(),
+        persistent: None,
     })
 }
 

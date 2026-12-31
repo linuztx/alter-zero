@@ -233,6 +233,9 @@ impl Session<'_> {
         // overlay the inserts merely queue and the return's draw flushes them
         // (invariant 4).
         let committing = self.commits_allowed();
+        // Ahead of the message, which stays the last thing the model reads and
+        // the only thing an undone turn takes back (docs/llm/persistent-mode.md).
+        self.app.note_persistent_turn();
         for (text, attached) in texts.iter().zip(&mut per_text) {
             let attached = std::mem::take(attached);
             if queued {
@@ -433,6 +436,7 @@ impl Session<'_> {
     /// The cause is already in history. A loop-initiated turn must never
     /// fabricate a user message or fire UserPromptSubmit (docs/extensions/hooks.md).
     fn start_synthetic_turn(&mut self, prompt: String) {
+        self.app.note_persistent_turn();
         self.app.begin_stream();
         self.app.count_user_input(&prompt);
         self.render.reset();

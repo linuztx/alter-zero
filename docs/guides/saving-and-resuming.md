@@ -105,7 +105,7 @@ What a resumed conversation brings back:
   and your prompt runs without that question. You can run `/goal resume`
   later. A fork gets an independent copy.
 - The model, thinking level and speed tier it was using, even if this
-  directory now uses another. `ALTER_ZERO_PROVIDER` or `ALTER_ZERO_MODEL` in
+  directory now uses another, and persistent mode if it was on. `ALTER_ZERO_PROVIDER` or `ALTER_ZERO_MODEL` in
   the environment win over it. If its provider is no longer signed in, you're
   told to run `/login`, and the session continues on the current model.
 - The [background shells](everyday-use.md#run-things-in-the-background) that

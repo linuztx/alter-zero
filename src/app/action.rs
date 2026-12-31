@@ -225,6 +225,10 @@ pub enum Action {
         /// `service_tiers`), seeding `/fast` without a refetch — empty for a
         /// model that lists none. See `docs/llm/fast-mode.md`.
         service_tiers: Vec<ServiceTier>,
+        /// What the picked entry's record says about persistent mode, seeding
+        /// `/persistent` without a refetch: `None` for a model that does not
+        /// list it. See `docs/llm/persistent-mode.md`.
+        persistent: Option<PersistentSupport>,
     },
     /// Ctrl+T cycled the thinking mode ([`App::thinking`] already advanced
     /// to the carried mode). The loop rebinds the *next* turn's backend to it,
@@ -251,6 +255,11 @@ pub enum Action {
     /// `Speed: {tier}` toast (arming its expiry — why this isn't a direct
     /// `show_toast`). See `docs/llm/fast-mode.md`.
     SetSpeed(Option<ServiceTier>),
+    /// `/persistent` turned the mode on or off ([`App::persistent`] already
+    /// moved to the carried state). The loop rebinds the *next* turn's backend
+    /// to it, records it with the session, and presents the toast. See
+    /// `docs/llm/persistent-mode.md`.
+    SetPersistent(bool),
     /// `/settings`: open the inline settings menu. Like `/model` it works
     /// mid-turn — it only replaces the composer. The loop has nothing to fetch;
     /// it just repaints (the rows derive from state it already has). See

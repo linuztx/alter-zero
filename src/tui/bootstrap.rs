@@ -1024,6 +1024,8 @@ impl<'t> Session<'t> {
         // so the tier rides the first request too (docs/llm/fast-mode.md).
         let speed = self.models.speed_state();
         self.app.set_speed(speed);
+        // …and whether it offers /persistent (docs/llm/persistent-mode.md).
+        self.sync_persistent_state();
         // The footer's right-edge permission segment (docs/tools/permissions.md):
         // seeded from the gate (which just took the session's starting mode —
         // the run's seed, else this project's saved mode, else auto), or

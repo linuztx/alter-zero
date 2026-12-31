@@ -921,3 +921,28 @@ fn live_chatgpt_fast_mode_is_listed_and_a_priority_request_is_served() {
         assert!(!text.trim().is_empty(), "{label}: an answer came back");
     }
 }
+
+#[test]
+#[ignore = "hits the network; needs CHATGPT_CODEX_REFRESH_TOKEN + ALTER_ZERO_LIVE_TOKEN_STORE"]
+fn live_chatgpt_persistent_mode_is_listed_and_its_effort_is_served() {
+    // Persistent mode on the wire (`docs/llm/persistent-mode.md`): some model
+    // lists the level with its instructions, and the effort it is sent as,
+    // which the backend's own error messages never name, is accepted.
+    alter_zero::llm::chatgpt::set_store_path(token_store());
+    let salt = salt();
+    let refresh = credential("CHATGPT_CODEX_REFRESH_TOKEN");
+    let probe = config("chatgpt_codex", "probe", Some(refresh.clone()), salt);
+    let listed = fetch_models(&probe, &CancelToken::new()).expect("the ChatGPT model listing");
+    let (model, support) = listed
+        .iter()
+        .find_map(|m| Some((m.id.clone(), m.persistent.clone()?)))
+        .expect("no listed model offers persistent mode");
+    println!("{model}: {} / {:?}", support.description, support.budget);
+    assert!(support.instructions.is_some(), "with words of its own");
+    let mut cfg = config("chatgpt_codex", &model, Some(refresh), salt);
+    cfg.persistent = alter_zero::llm::PersistentState::new(support, true).run();
+    let backend = LlmBackend::configure(cfg, Some("Answer in one word.".to_string()), false);
+    let (text, usage) = complete_with_usage(&backend, "Say the word ready.");
+    println!("{:?}, usage {usage:?}", text.trim());
+    assert!(!text.trim().is_empty(), "an answer came back");
+}

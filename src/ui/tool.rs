@@ -1153,6 +1153,15 @@ fn tool_cell_lines(
     lines
 }
 
+/// A message persistent mode sent mid-turn (`docs/llm/persistent-mode.md`): it
+/// is something the agent said, so it is drawn as a reply, whole, rather than
+/// as the call that carried it. `None` while the call runs, for one that was
+/// refused, and for any other tool.
+fn sent_message_lines(tool: &ToolCall, width: u16) -> Option<Vec<Line<'static>>> {
+    (tool.name == crate::llm::tools::SEND_MESSAGE_DISPLAY && tool.status == ToolStatus::Ok)
+        .then(|| super::message_lines(Role::Assistant, &tool.output, width))
+}
+
 /// A resolved `AskUserQuestion` cell (`docs/tools/ask.md`): the output's first line
 /// **is** the headline (`User answered Alter Zero's questions:` /
 /// `User declined…` / `User wants to chat…` / `User did not answer within
@@ -1615,6 +1624,9 @@ fn tool_cell_body(
     if let Some(lines) = ask_cell_lines(tool, width, pulse, /*cap=*/ true) {
         return lines;
     }
+    if let Some(lines) = sent_message_lines(tool, width) {
+        return lines;
+    }
     // The collapsed MCP cell (`docs/extensions/mcp.md`) — its failed state falls
     // through to the loud generic path below.
     if let Some(lines) = mcp_cell_lines(tool, width, pulse) {
@@ -1942,6 +1954,9 @@ fn tool_full_body(tool: &ToolCall, width: u16, paths: &PathDisplay) -> (Vec<Line
     // The resolved ask cell keeps its headline header in the transcript too,
     // with the answer rows uncapped (`docs/tools/ask.md`).
     if let Some(lines) = ask_cell_lines(tool, width, pulse, /*cap=*/ false) {
+        return (lines, 1);
+    }
+    if let Some(lines) = sent_message_lines(tool, width) {
         return (lines, 1);
     }
     // A backgrounded call shows its fixed row in the transcript too — the

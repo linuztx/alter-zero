@@ -559,6 +559,28 @@ pub(crate) const GET_GOAL_DISPLAY: &str = "GetGoal";
 pub(crate) const CREATE_GOAL_DISPLAY: &str = "CreateGoal";
 pub(crate) const UPDATE_GOAL_DISPLAY: &str = "UpdateGoal";
 
+// Persistent mode's tools (docs/llm/persistent-mode.md). The message tool
+// keeps codex's wire name, which a model's own instructions call it by.
+pub(crate) const SEND_MESSAGE_TOOL: &str = "send_message_to_user_async";
+pub(crate) const SLEEP_TOOL: &str = "sleep";
+pub(crate) const CURRENT_TIME_TOOL: &str = "current_time";
+pub(crate) const SEND_MESSAGE_DISPLAY: &str = "SendMessage";
+pub(crate) const SLEEP_DISPLAY: &str = "Sleep";
+pub(crate) const CURRENT_TIME_DISPLAY: &str = "CurrentTime";
+
+pub(crate) fn is_persistent_tool(name: &str) -> bool {
+    matches!(name, SEND_MESSAGE_TOOL | SLEEP_TOOL | CURRENT_TIME_TOOL)
+}
+
+/// Whether a call's cell is no sign that a goal moved on (`app::goal`):
+/// reading the goal, reading the clock, waiting, and talking to the user.
+pub(crate) fn is_no_progress(display: &str) -> bool {
+    matches!(
+        display,
+        GET_GOAL_DISPLAY | SEND_MESSAGE_DISPLAY | SLEEP_DISPLAY | CURRENT_TIME_DISPLAY
+    )
+}
+
 pub(crate) fn is_goal_tool(name: &str) -> bool {
     matches!(name, GET_GOAL_TOOL | CREATE_GOAL_TOOL | UPDATE_GOAL_TOOL)
 }
@@ -1764,6 +1786,9 @@ pub fn display_name(name: &str) -> String {
         GET_GOAL_TOOL => GET_GOAL_DISPLAY.to_string(),
         CREATE_GOAL_TOOL => CREATE_GOAL_DISPLAY.to_string(),
         UPDATE_GOAL_TOOL => UPDATE_GOAL_DISPLAY.to_string(),
+        SEND_MESSAGE_TOOL => SEND_MESSAGE_DISPLAY.to_string(),
+        SLEEP_TOOL => SLEEP_DISPLAY.to_string(),
+        CURRENT_TIME_TOOL => CURRENT_TIME_DISPLAY.to_string(),
         crate::skills::SKILL_TOOL_NAME => crate::skills::SKILL_TOOL_DISPLAY.to_string(),
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => {
             crate::llm::imagegen::IMAGEGEN_TOOL_DISPLAY.to_string()
@@ -1896,6 +1921,9 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
         GET_GOAL_TOOL => Some(String::new()),
         CREATE_GOAL_TOOL => field("objective"),
         UPDATE_GOAL_TOOL => field("status"),
+        SEND_MESSAGE_TOOL => field("message"),
+        SLEEP_TOOL => super::persistent_tools::sleep_summary(arguments),
+        CURRENT_TIME_TOOL => Some(String::new()),
         // `● Skill(dataviz)` — the name alone, the reference's header, under
         // `name` or the old `skill` (`llm::skill::SkillArgs`). An old call's
         // `args` stay out of it: they are prose, and the cell has one line

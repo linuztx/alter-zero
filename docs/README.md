@@ -43,7 +43,7 @@ use and extending the agent. Every other folder here is design notes.
 | [input/](input/) | The composer and the keys around it: textarea, pastes, history and Ctrl+R, the `@`/`$`/`?` bands, skills run by `/name`, `!` shell mode, the mid-turn queue, Esc and Esc-Esc |
 | [screen/](screen/) | The startup banner and mascot, the status line and spinner, tips, toasts, the thread title, the footer |
 | [slash-commands/](slash-commands/) | Individual commands including `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/recap`, `/usage`, `/effort`, `/secrets`, `/donate`, `/sponsor` and `/discord` |
-| [llm/](llm/) | The model backend: `/model`, the model-list cache, thinking modes, fast mode, prompt caching, the lost-connection wait, replies that answer nothing |
+| [llm/](llm/) | The model backend: `/model`, the model-list cache, thinking modes, fast mode, persistent mode, prompt caching, the lost-connection wait, replies that answer nothing |
 | [providers/](providers/) | Each provider and its sign-in: `/logout`, the `/login` fork and Copilot, ChatGPT, Anthropic, Cline, Antigravity, xAI, Meta, Venice, Ollama, local servers, your own `providers.toml` |
 | [context/](context/) | What the model sees: the derived context and Ctrl+D, compaction, `/context`, `AGENTS.md`, the system prompt's blocks, token estimates |
 | [tools/](tools/) | The agent's tools and their loop: file tools, the bash tools and terminal engine, streaming, groups, background shells, tasks, questions, imagegen, the scratchpad, permissions, tool search |
@@ -111,7 +111,7 @@ For a whole area:
 | `src/update.rs`, `src/telemetry.rs` | [distribution/update](distribution/update.md), [distribution/telemetry](distribution/telemetry.md) |
 | `.cargo/config.toml`, `build.rs`, `layout/`, `scripts/text_layout.sh`, `scripts/text_layout/` | [performance/text-layout](performance/text-layout.md), [extensions/builtin-updates](extensions/builtin-updates.md), [testing/test-time](testing/test-time.md) (the test threads) |
 | `providers.toml` | [llm/llm](llm/llm.md), [providers/user-providers](providers/user-providers.md) |
-| `prompts/` (persona, environment, classifier, compaction, the thread title, the recap, the prompt suggestion, the subagent and fork notes) | [context/environment](context/environment.md), [context/system-prompt](context/system-prompt.md), [tools/permissions](tools/permissions.md), [context/compact](context/compact.md), [screen/thread-title](screen/thread-title.md), [slash-commands/recap](slash-commands/recap.md), [input/prompt-suggestion](input/prompt-suggestion.md), [agents/agent-tool](agents/agent-tool.md), [agents/fork-agent](agents/fork-agent.md) |
+| `prompts/` (persona, environment, classifier, compaction, the thread title, the recap, the prompt suggestion, the subagent and fork notes, persistent mode) | [context/environment](context/environment.md), [context/system-prompt](context/system-prompt.md), [tools/permissions](tools/permissions.md), [context/compact](context/compact.md), [screen/thread-title](screen/thread-title.md), [slash-commands/recap](slash-commands/recap.md), [input/prompt-suggestion](input/prompt-suggestion.md), [agents/agent-tool](agents/agent-tool.md), [agents/agent-tool](agents/agent-tool.md), [agents/fork-agent](agents/fork-agent.md), [llm/persistent-mode](llm/persistent-mode.md) |
 | `scripts/smoke.sh`, `scripts/smoke/` | [testing/smoke](testing/smoke.md) |
 | `scripts/idle_mem.py`, `scripts/test_idle_mem.py` | [performance/idle-cpu](performance/idle-cpu.md), [performance/memory](performance/memory.md) |
 | `scripts/active_cpu.py`, `scripts/test_active_cpu.py` | [performance/startup](performance/startup.md), [performance/input-latency](performance/input-latency.md) |
@@ -137,6 +137,7 @@ For a whole area:
 | `/model` | [llm/llm](llm/llm.md), [llm/model-cache](llm/model-cache.md) |
 | `/effort` | [slash-commands/effort](slash-commands/effort.md), [llm/reasoning](llm/reasoning.md) |
 | `/fast` and other speed tiers | [llm/fast-mode](llm/fast-mode.md) |
+| `/persistent` | [llm/persistent-mode](llm/persistent-mode.md) |
 | `/fork` | [sessions/fork](sessions/fork.md) |
 | `/worktree` | [sessions/worktree](sessions/worktree.md) |
 | `/cd` | [sessions/cd](sessions/cd.md) |
@@ -290,6 +291,7 @@ message — is the page of that name below.
 | [per-directory-state](config/per-directory-state.md) | config |
 | [permissions](tools/permissions.md) | tools |
 | [permissions-and-safety](guides/permissions-and-safety.md) | guides |
+| [persistent-mode](llm/persistent-mode.md) | llm |
 | [plugins](extensions/plugins.md) | extensions |
 | [project-config](config/project-config.md) | config |
 | [project-doc](context/project-doc.md) | context |

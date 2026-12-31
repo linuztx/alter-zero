@@ -1833,6 +1833,7 @@ mod tests {
                 vision: None,
                 context: Some(128_000),
                 service_tiers: Vec::new(),
+                persistent: None,
             }],
         }
     }

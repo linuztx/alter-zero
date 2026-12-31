@@ -11,6 +11,7 @@ use super::theme::*;
 use super::wrap::{clamp_spans, cols, ellipsize_middle, ellipsize_path, truncate_cols};
 use super::*;
 use crate::goal::{Goal, GoalStatus};
+use crate::llm::persistent::PERSISTENT_LABEL;
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -350,7 +351,12 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
         Some(pinned) => vec![Span::styled(pinned.to_string(), model_style)],
         None => {
             let mut model = vec![Span::styled(session.model.clone(), model_style)];
-            if let Some(thinking) = &app.thinking {
+            // Persistent mode stands in for the thinking mode while it is on
+            // (docs/llm/persistent-mode.md). It is the lead's, so an agent's
+            // session shows the level the agent runs at.
+            if app.persistent_on() && app.agent_view.is_none() {
+                model.push(Span::styled(format!(" {PERSISTENT_LABEL}"), qualifier));
+            } else if let Some(thinking) = &app.thinking {
                 model.push(Span::styled(
                     format!(" {}", thinking.mode.label()),
                     qualifier,

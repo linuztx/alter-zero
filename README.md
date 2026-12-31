@@ -324,6 +324,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/recap` | [See where the work stands](docs/guides/everyday-use.md#catch-up-after-a-break) and what comes next, in a few sentences |
 | `/model` | Switch the active model |
 | `/fast`, `/ultrafast`, … | Switch the model's speed tier — one command per tier its listing names, shown only on a model that lists it |
+| `/persistent` | [Keep the agent working on long tasks](docs/guides/connecting-models.md#keep-it-working-on-long-tasks), shown only on a model that offers it |
 | `/effort` | Choose how much the model thinks: its levels on a slider, each one described, the model's default marked |
 | `/fork` | Continue in a copy of the current chat, the original kept to resume |
 | `/worktree` | Work in a separate git worktree: continue this chat or start a new one in a new checkout, or switch to or remove one |

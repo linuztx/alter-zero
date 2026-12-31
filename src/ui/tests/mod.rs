@@ -498,6 +498,7 @@ pub(super) fn model_entry(id: &str, provider: &str, name: &str) -> ModelEntry {
         vision: None,
         context: None,
         service_tiers: Vec::new(),
+        persistent: None,
     }
 }
 

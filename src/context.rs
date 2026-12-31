@@ -437,6 +437,9 @@ pub(crate) fn wire_tool_name(display: &str) -> String {
         crate::llm::tools::BASH_SESSION_TOOL_DISPLAY => {
             crate::llm::tools::BASH_SESSION_TOOL_NAME.to_string()
         }
+        // Persistent mode's (docs/llm/persistent-mode.md).
+        crate::llm::tools::SEND_MESSAGE_DISPLAY => crate::llm::tools::SEND_MESSAGE_TOOL.to_string(),
+        crate::llm::tools::CURRENT_TIME_DISPLAY => crate::llm::tools::CURRENT_TIME_TOOL.to_string(),
         other => other.to_ascii_lowercase(),
     }
 }
@@ -741,6 +744,31 @@ pub fn context_messages_with(
     history: &[HistoryItem],
 ) -> Vec<ContextMessage> {
     context_messages_full(user_instructions, None, history)
+}
+
+/// Whether a note is one persistent mode put there
+/// (`docs/llm/persistent-mode.md`).
+fn is_persistent_note(label: &str) -> bool {
+    use crate::llm::persistent::{DEADLINE_NOTE_LABEL, MODE_NOTE_LABEL};
+    matches!(label, MODE_NOTE_LABEL | DEADLINE_NOTE_LABEL)
+}
+
+/// The items of `history` a request replays as they are: all of them, or
+/// after a compaction those it kept and those that followed it, the split
+/// [`derive_history_into`] makes.
+pub(crate) fn in_context(history: &[HistoryItem]) -> impl Iterator<Item = &HistoryItem> {
+    let marker = history
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(i, item)| match item {
+            HistoryItem::Compaction(compaction) => Some((i, compaction.kept)),
+            _ => None,
+        });
+    let from = marker.map_or(0, |(i, kept)| i - kept.min(i));
+    history[from..]
+        .iter()
+        .filter(|item| !matches!(item, HistoryItem::Compaction(_)))
 }
 
 /// Derive `history` into `out` behind whatever leading fragments it already
@@ -1074,10 +1102,12 @@ fn derive_item(out: &mut Derived, history: &[HistoryItem], position: usize) {
         // it gave the model nothing, so nothing is replayed (an empty entry
         // would merge into the next user message as a stray blank line).
         HistoryItem::HookNote(note) => {
-            // A summary can outlive its goal. Only the main request sees
-            // the fresh state placed after the resulting marker.
+            // A summary can outlive its goal, and persistent mode. Only the
+            // main request sees the fresh state placed after the resulting
+            // marker.
             let replayed = out.reminders
                 || (note.label != crate::goal::GOAL_STATE_LABEL
+                    && !is_persistent_note(&note.label)
                     && !crate::reminder::is_reminder(&note.text));
             if !note.text.is_empty() && replayed {
                 let origin = if note.is_prompt() {

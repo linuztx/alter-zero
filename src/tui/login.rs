@@ -58,6 +58,7 @@ impl Session<'_> {
         if offline {
             self.app.set_thinking(None);
             self.app.set_speed(None);
+            self.app.set_persistent(None);
             self.sync_backend_info();
             // The demo is a fallback, not a pick: a kept record stays, and
             // a conversation started from here is saved as the demo's

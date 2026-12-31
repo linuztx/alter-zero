@@ -392,9 +392,19 @@ impl OpenAiClient {
         self.cfg.thinking = None;
         self.cfg.vision = None;
         self.cfg.service_tier = None;
+        self.cfg.persistent = None;
         // Native loading is the model's too, and so is a refusal of it.
         self.native_wire = tool_search::native_wire(&self.cfg);
         self.native_level = self.native_levels.level_for(&self.cfg);
+        self
+    }
+
+    /// Leave persistent mode (`docs/llm/persistent-mode.md`): a fresh
+    /// subagent has its own task, and neither the mode's instructions nor its
+    /// tools, so its requests run at the session's own thinking mode.
+    #[must_use]
+    pub fn without_persistent(mut self) -> Self {
+        self.cfg.persistent = None;
         self
     }
 

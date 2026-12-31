@@ -470,6 +470,7 @@ pub fn verdict_config(session: &ModelConfig, model_override: Option<&str>) -> Mo
     }
     cfg.thinking = None;
     cfg.service_tier = None;
+    cfg.persistent = None;
     cfg
 }
 
@@ -1481,10 +1482,12 @@ mod tests {
         session.model = "openai/gpt-5-mini".to_string();
         session.thinking = Some(ThinkingMode::Effort(ReasoningEffort::High));
         session.service_tier = Some("priority".to_string());
+        session.persistent = Some(crate::llm::persistent::PersistentRun::default());
         let cfg = verdict_config(&session, None);
         assert_eq!(cfg.model, "openai/gpt-5-mini");
         assert_eq!(cfg.thinking, None);
         assert_eq!(cfg.service_tier, None);
+        assert_eq!(cfg.persistent, None);
     }
 
     #[test]

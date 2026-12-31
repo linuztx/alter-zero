@@ -602,6 +602,7 @@ impl ProvidersFile {
             context: sel.context,
             cache_key: sel.cache_key.clone(),
             service_tier: sel.service_tier.clone(),
+            persistent: None,
             extra_headers: provider
                 .extra_headers
                 .iter()
@@ -908,6 +909,12 @@ pub struct ModelConfig {
     pub cache_key: Option<String>,
     /// The selected speed tier's wire id (see [`Selection::service_tier`]).
     pub service_tier: Option<String>,
+    /// Persistent mode, while the session has it on
+    /// (`docs/llm/persistent-mode.md`): the effort the Responses wire sends in
+    /// [`thinking`](Self::thinking)'s place, and what a backend built from
+    /// this offers its turns. The main agent's alone: every other request
+    /// clears it.
+    pub persistent: Option<super::persistent::PersistentRun>,
     pub extra_headers: Vec<(String, String)>,
     /// Provider kwargs merged into the request body (e.g. `venice_parameters`).
     pub extra_body: serde_json::Map<String, serde_json::Value>,
@@ -956,6 +963,7 @@ impl ModelConfig {
             context: None,
             cache_key: None,
             service_tier: None,
+            persistent: None,
             extra_headers: Vec::new(),
             extra_body: serde_json::Map::new(),
             drop_params: Vec::new(),

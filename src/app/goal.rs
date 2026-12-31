@@ -747,7 +747,7 @@ impl App {
         for (i, item) in self.history.iter().enumerate().skip(first) {
             match item {
                 HistoryItem::Message(m) if m.role == Role::Assistant => answer = Some(i),
-                HistoryItem::Tool(tool) if tool.name == crate::llm::tools::GET_GOAL_DISPLAY => {}
+                HistoryItem::Tool(tool) if crate::llm::tools::is_no_progress(&tool.name) => {}
                 HistoryItem::Tool(tool) if tool.status == ToolStatus::Failed => failed = true,
                 HistoryItem::TaskCall(call) if !call.ok => failed = true,
                 HistoryItem::AgentGroup(group)

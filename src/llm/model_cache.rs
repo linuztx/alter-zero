@@ -14,13 +14,17 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use super::config::ModelConfig;
 use super::models::ModelEntry;
+use super::persistent::PersistentSupport;
 use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport, ThinkingMode};
 use super::service_tier::ServiceTier;
 use crate::stream::CancelToken;
 
 /// The cache file's format version. A file of any other version is no cache
-/// at all: its provider is fetched as though nothing had been kept.
-pub const CACHE_VERSION: u32 = 1;
+/// at all: its provider is fetched as though nothing had been kept. Raised
+/// when a row learns a fact a row without it would deny, as it was for
+/// persistent mode: a model picked from an older list would have been
+/// recorded as one that does not offer it.
+pub const CACHE_VERSION: u32 = 2;
 
 /// How long a listing is used as it is, in seconds. Within it the picker
 /// asks no provider anything; past it the kept rows still show at once and
@@ -369,6 +373,8 @@ struct RowOut<'a> {
     context: Option<u64>,
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     service_tiers: &'a [ServiceTier],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    persistent: Option<&'a PersistentSupport>,
 }
 
 impl<'a> RowOut<'a> {
@@ -380,6 +386,7 @@ impl<'a> RowOut<'a> {
             vision: entry.vision,
             context: entry.context,
             service_tiers: &entry.service_tiers,
+            persistent: entry.persistent.as_ref(),
         }
     }
 }
@@ -438,6 +445,8 @@ struct RowIn {
     context: Option<u64>,
     #[serde(default)]
     service_tiers: Vec<ServiceTier>,
+    #[serde(default)]
+    persistent: Option<PersistentSupport>,
 }
 
 impl RowIn {
@@ -450,6 +459,7 @@ impl RowIn {
             vision: self.vision,
             context: self.context,
             service_tiers: self.service_tiers,
+            persistent: self.persistent,
         }
     }
 }
@@ -511,6 +521,7 @@ mod tests {
             vision: None,
             context: None,
             service_tiers: Vec::new(),
+            persistent: None,
         }
     }
 
@@ -534,6 +545,11 @@ mod tests {
                 "Fast",
                 "1.5x speed, increased usage",
             )],
+            persistent: Some(PersistentSupport {
+                description: "Keep working on long-running tasks".to_string(),
+                instructions: Some("Keep going.".to_string()),
+                budget: None,
+            }),
             ..entry("openai/gpt-5.5", "OpenAI: GPT-5.5")
         }
     }
@@ -678,8 +694,8 @@ mod tests {
     #[test]
     fn a_file_of_another_version_is_no_cache() {
         let text =
-            written(&listing(vec![entry("a", "A")])).replacen("\"version\":1", "\"version\":2", 1);
-        assert!(text.contains("\"version\":2"), "{text}");
+            written(&listing(vec![entry("a", "A")])).replacen("\"version\":2", "\"version\":1", 1);
+        assert!(text.contains("\"version\":1"), "{text}");
         assert_eq!(
             CachedListing::read_from(text.as_bytes(), "openrouter"),
             None

@@ -5513,3 +5513,19 @@ fn the_running_window_stays_inside_the_frame_budget_on_a_long_flood() {
          the whole output again"
     );
 }
+
+// --- a message sent mid-turn (docs/llm/persistent-mode.md) ---
+
+#[test]
+fn a_sent_message_is_drawn_as_the_reply_it_is() {
+    let paths = &PathDisplay::VERBATIM;
+    let text = "Found **two** leaks.\n\n- one\n- two";
+    let sent = tool("SendMessage", "Found two leaks.", ToolStatus::Ok, text);
+    let reply = crate::ui::message_lines(Role::Assistant, text, 40);
+    assert_eq!(tool_lines(&sent, 40, paths), reply, "inline, uncut");
+    assert_eq!(tool_full_lines(&sent, 40, paths), reply, "and in Ctrl+O");
+    // One that was refused is a call that failed, and says so.
+    let refused = tool("SendMessage", "Hi", ToolStatus::Failed, "Error: no text");
+    let lines = tool_lines(&refused, 40, paths);
+    assert_eq!(plain(&lines[0]), "● SendMessage(Hi)");
+}

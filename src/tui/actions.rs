@@ -27,6 +27,7 @@ use alter_zero::app::{
 use alter_zero::checkpoint;
 use alter_zero::clipboard;
 
+use super::models::PickedOffers;
 use super::turn::TurnInput;
 use super::{Session, workers};
 
@@ -253,9 +254,21 @@ impl Session<'_> {
                 vision,
                 context,
                 service_tiers,
-            } => self.select_model(&provider, &id, reasoning, vision, context, service_tiers),
+                persistent,
+            } => self.select_model(
+                &provider,
+                &id,
+                reasoning,
+                vision,
+                context,
+                PickedOffers {
+                    service_tiers,
+                    persistent,
+                },
+            ),
             Action::SetThinking(mode) => self.set_thinking(mode),
             Action::SetSpeed(tier) => self.set_speed(tier),
+            Action::SetPersistent(on) => self.set_persistent(on),
             Action::OpenEffortPicker | Action::CloseEffortPicker => {
                 // The pure open or close already happened — the slider's
                 // stops are derived from the thinking state App holds,
@@ -728,6 +741,9 @@ impl Session<'_> {
         // with a pristine snapshot of the current tree so a backtrack in the new
         // session can restore its starting point (docs/sessions/checkpoint.md).
         self.recorder.start_new();
+        // Persistent mode ends with the conversation it was turned on for, whose
+        // file keeps it on for a resume (docs/llm/persistent-mode.md).
+        self.leave_persistent();
         self.models.begin_conversation("clear");
         if let Some(commit) = self.checkpoints.snapshot("session start") {
             self.recorder
