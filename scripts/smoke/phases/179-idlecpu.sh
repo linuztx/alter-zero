@@ -15,7 +15,7 @@
 # This phase leaves eleven sessions in those states, set up side by side, and
 # watches all of them over one window:
 #   1. a still screen writes nothing to the terminal — after a turn, out of
-#      focus with the half-hour wait for a recap running
+#      focus with the five-minute wait for a recap running
 #      (docs/slash-commands/recap.md), with finished agents on the roster,
 #      with a permission prompt waiting, with the /model picker open, with an
 #      empty spinner search or with a silent or noisy shell in the background
@@ -63,7 +63,7 @@ launch "$S179G" 100 40
 launch -c "$(work_dir)" "$S179D" 100 30 "$APP_ABS"
 launch -c "$(work_dir)" "$S179N" 100 30 "$APP_ABS"
 launch "$S179F" 100 30
-launch "$S179R" 100 30 "env $CFG_ENV_NOHIST ALTER_ZERO_STARTUP_DELAY_MS=50 ALTER_ZERO_CHUNK_DELAY_MS=1 ALTER_ZERO_AUTO_RECAP_SECS=1800 $BIN"
+launch "$S179R" 100 30 "env $CFG_ENV_NOHIST ALTER_ZERO_STARTUP_DELAY_MS=50 ALTER_ZERO_CHUNK_DELAY_MS=1 ALTER_ZERO_AUTO_RECAP_SECS=300 $BIN"
 submit "$S179T" "$USER_MSG"
 submit "$S179A" "run some agents"
 submit "$S179P" "permission demo please"
