@@ -560,11 +560,21 @@ gets: the gauge exists to keep a turn inside the limit the API enforces, not
 the nominal one.
 
 `supported_reasoning_levels` names the **exact** rungs a model takes, so
-Ctrl+T offers what the API will accept — including `ultra`, a rung above
+Ctrl+T offers what the record lists — including `ultra`, a rung above
 `max` that no other provider names and that `ReasoningEffort` gained for this.
 It is also the one listing that says what a level is **for**: each entry's
 `description` is kept beside the ladder, shown under the `/effort` slider
 and repeated by the toast that confirms a level (`docs/slash-commands/effort.md`).
+
+**`ultra` is the one rung the API refuses**, with a 400 that names `none` to
+`max` as what it takes. The request asks for `max` in its place
+(`responses::accepted`), which all seven models that listed `ultra` on
+2026-12-31 list as well. Codex resolves the level too: to the record's
+`multi_agent_reasoning_effort`, `xhigh` on six of the seven, or else to `max`,
+beside an instruction to hand work to subagents unasked. This app adds no such
+instruction, so the depth is all the level gives here, and `xhigh` would make it
+less than the rung below it.
+
 A record marked `visibility: "none"` is withheld; `"hide"` only means "not a
 headline model" and stays selectable.
 

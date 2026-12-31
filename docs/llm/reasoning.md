@@ -100,8 +100,9 @@ it; `/persistent` switches it, and choosing a level leaves it
 [`llm::reasoning::ThinkingMode`] is `Off`, `On`, or `Effort(level)` with the
 canonical ladder `minimal → low → medium → high → xhigh → max → ultra`
 (`ReasoningEffort`; `ultra` is named only by the ChatGPT backend's newest
-models — `docs/providers/chatgpt.md` — and, like every rung, is offered only where a
-model's own record listed it). `ReasoningSupport::modes()` builds the cycle — `Off`
+models — `docs/providers/chatgpt.md`, whose API is sent `max` for it — and, like
+every rung, is offered only where a model's own record listed it).
+`ReasoningSupport::modes()` builds the cycle — `Off`
 (when disableable) then the model's efforts, or `[Off, On]` for an
 effort-less reasoner — and `next_mode` steps it, wrapping; a stale persisted
 mode the model no longer offers steps to `default_mode()`: the

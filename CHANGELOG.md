@@ -26,6 +26,9 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **`ultra` thinking works on ChatGPT models.** Choosing it made every message
+  fail with `Invalid value: 'ultra'`. It now asks for the most thinking the
+  API takes.
 - A model you resume or switch to while the session is still starting is asked
   about in full. A late answer about the model it started on could end that
   early, and leave the context gauge or `/fast` missing until the next launch.

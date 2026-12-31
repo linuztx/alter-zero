@@ -28,8 +28,9 @@ use std::borrow::Cow;
 
 use serde_json::{Value, json};
 
-use super::config::ModelConfig;
+use super::config::{AuthScheme, ModelConfig};
 use super::flatten_text;
+use super::reasoning::{ReasoningEffort, ThinkingMode, effort_label};
 use super::tool_search::{self, Load, NativeRender};
 use super::tools::ToolCallRequest;
 use super::{ChatMessage, ContentPart, MessageContent};
@@ -127,11 +128,11 @@ fn request<'a>(
                 json!({"effort": effort, "summary": "auto"}),
             );
         }
-        Some(super::reasoning::ThinkingMode::Off) if super::xai::serves(cfg) => {
+        Some(ThinkingMode::Off) if super::xai::serves(cfg) => {
             fields.insert("reasoning".to_string(), json!({"effort": "none"}));
         }
         Some(mode) => {
-            if let Some(effort) = super::reasoning::effort_label(mode) {
+            if let Some(effort) = effort_label(accepted(cfg, mode)) {
                 fields.insert(
                     "reasoning".to_string(),
                     json!({"effort": effort, "summary": "auto"}),
@@ -151,6 +152,19 @@ fn request<'a>(
     }
     cfg.drop_refused(&mut fields);
     Request { fields, input }
+}
+
+/// The mode the server takes for the one chosen. The ChatGPT backend's records
+/// list `ultra`, which its API refuses, so there the request asks for `max`,
+/// the highest effort it takes (`docs/providers/chatgpt.md` *Reasoning, vision and
+/// the context window*).
+fn accepted(cfg: &ModelConfig, mode: ThinkingMode) -> ThinkingMode {
+    match mode {
+        ThinkingMode::Effort(ReasoningEffort::Ultra) if cfg.auth == AuthScheme::ChatGptCodex => {
+            ThinkingMode::Effort(ReasoningEffort::Max)
+        }
+        mode => mode,
+    }
 }
 
 /// The request as owned data the serializer thread writes from
@@ -1021,6 +1035,28 @@ mod tests {
                 .get("reasoning")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn ultra_goes_to_the_chatgpt_backend_as_max() {
+        // Its records list `ultra`, and its API answers the word with a 400
+        // (docs/providers/chatgpt.md *Reasoning, vision and the context
+        // window*). Every model that lists it lists `max` too. Any other
+        // server that lists the level is one that takes it.
+        use crate::llm::{AuthScheme, ReasoningEffort, ThinkingMode};
+        let sent = |auth, effort| {
+            let cfg = ModelConfig {
+                auth,
+                thinking: Some(ThinkingMode::Effort(effort)),
+                ..ModelConfig::fallback()
+            };
+            build_payload(&cfg, &[], &[user("hi")])["reasoning"]["effort"].clone()
+        };
+        let chatgpt = AuthScheme::ChatGptCodex;
+        assert_eq!(sent(chatgpt, ReasoningEffort::Ultra), "max");
+        assert_eq!(sent(chatgpt, ReasoningEffort::Max), "max");
+        assert_eq!(sent(chatgpt, ReasoningEffort::XHigh), "xhigh");
+        assert_eq!(sent(AuthScheme::ApiKey, ReasoningEffort::Ultra), "ultra");
     }
 
     #[test]
