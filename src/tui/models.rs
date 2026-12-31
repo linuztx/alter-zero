@@ -59,6 +59,7 @@ use alter_zero::settings::SessionSettings;
 use alter_zero::stream::{self, DummyAi, ReplySource};
 use alter_zero::ui;
 
+use super::turn::InFlight;
 use super::workers::{ModelFetch, ModelFetchJob, spawn_model_fetch, spawn_probe_fetch};
 use super::{Session, config};
 
@@ -2985,7 +2986,9 @@ impl Session<'_> {
         self.follow_modes();
         self.record_session_model(false);
         self.spawn_pending_probe();
-        self.toast(self.app.persistent_notice(), ToastKind::Info);
+        // A turn that still waits to send its request takes the switch along.
+        let under_way = matches!(self.inflight, Some(InFlight::Running(..)));
+        self.toast(self.app.persistent_notice(under_way), ToastKind::Info);
     }
 
     /// Make the speed tier `App` now holds the session's: rebind the *next*

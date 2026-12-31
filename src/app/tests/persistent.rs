@@ -165,27 +165,30 @@ fn slash_persistent_on_a_model_without_the_mode_matches_nothing() {
 
 #[test]
 fn the_toast_says_what_the_mode_is_for_and_when_a_switch_waits() {
+    let on = "Persistent mode: on — Keep working on long-running tasks";
     let mut app = able_app();
     run(&mut app);
-    assert_eq!(
-        app.persistent_notice(),
-        "Persistent mode: on — Keep working on long-running tasks"
-    );
+    assert_eq!(app.persistent_notice(false), on);
     run(&mut app);
-    assert_eq!(app.persistent_notice(), "Persistent mode: off");
+    assert_eq!(app.persistent_notice(false), "Persistent mode: off");
     // The running turn ends as it would have, so the toast says when.
     app.begin_stream();
     assert_eq!(run(&mut app), Action::SetPersistent);
     assert!(app.turn_active(), "the turn keeps running underneath");
     assert_eq!(
-        app.persistent_notice(),
+        app.persistent_notice(true),
         "Persistent mode: on, from the next turn"
     );
     run(&mut app);
     assert_eq!(
-        app.persistent_notice(),
+        app.persistent_notice(true),
         "Persistent mode: off, from the next turn"
     );
+    // One whose request has yet to go out, for the listing it waits on, goes
+    // out with the switch.
+    assert_eq!(app.persistent_notice(false), "Persistent mode: off");
+    run(&mut app);
+    assert_eq!(app.persistent_notice(false), on);
 }
 
 // ===== what leaves it =====

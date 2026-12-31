@@ -104,11 +104,12 @@ impl App {
     }
 
     /// The toast a switch ends in: `Persistent mode: on — …`, what the mode
-    /// is for — or, while a turn runs in what it opened in, that the switch
-    /// waits for the next one.
+    /// is for — or, with a turn's request `under_way` in what it opened in,
+    /// that the switch waits for the next one. A turn whose request has yet to
+    /// go out takes it along.
     #[must_use]
-    pub fn persistent_notice(&self) -> String {
-        match (self.is_persistent(), self.turn_active()) {
+    pub fn persistent_notice(&self, under_way: bool) -> String {
+        match (self.is_persistent(), under_way) {
             (true, false) => format!("Persistent mode: on — {PURPOSE}"),
             (false, false) => "Persistent mode: off".to_string(),
             (true, true) => "Persistent mode: on, from the next turn".to_string(),

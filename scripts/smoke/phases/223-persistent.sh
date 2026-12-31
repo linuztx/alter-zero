@@ -108,6 +108,7 @@ SCRIPT = [
     text("The build passed."),
     text("You are welcome."),
     text("On it."),
+    text("Never mind then."),
     text("Right away."),
     sleep(3, 7200),
     text("Here it is."),
@@ -322,9 +323,27 @@ waits="$(wait_pane 4 "$S223C" -F "esc to interrupt")"
 dump "a turn that waits for the listing" "$waits"
 expect_has "$waits" -F "❯ and the summary" "the message is not on screen while its turn waits"
 expect_eq "$(asked POST /responses)" 5 "the request did not wait for what the model is told in the mode"
+# Turned off meanwhile, the mode is off for this turn already, and nothing holds
+# it up any more.
+type_text "$S223C" "/persistent"
+wait_for 5 "$S223C" -E "${PALETTE_ROW}persistent +Turn persistent mode off" || fail "/persistent is not there while a turn waits"
+keys "$S223C" Enter
+left="$(wait_pane 5 "$S223C" -F "Persistent mode: off")"
+dump "the mode turned off while its turn waits" "$left"
+expect_has "$left" -F "Persistent mode: off" "the switch was not confirmed while a turn waits"
+expect_lacks "$left" -F "from the next turn" "the toast leaves the switch to the next turn, though this one goes out with it"
+wait_for 15 "$S223C" -F "● Never mind then." || fail "the turn went on waiting for a mode it is not in"
+wait_summaries 10 "$S223C" 1 || fail "the turn the mode was turned off for did not end"
+type_text "$S223C" "/persistent"
+wait_for 5 "$S223C" -E "${PALETTE_ROW}persistent +Keep working" || fail "/persistent does not turn the mode on again"
+keys "$S223C" Enter
+wait_for 8 "$S223C" -E "$P_ON" || fail "the mode did not come back on after that turn"
+submit "$S223C" "then the appendix"
+wait_for 4 "$S223C" -F "esc to interrupt" || fail "the next turn is not under way while it waits"
+expect_eq "$(asked POST /responses)" 6 "the next request did not wait for what the model is told in the mode"
 rm "$P_FLAGS/hold"
 wait_for 15 "$S223C" -F "● Right away." || fail "the turn that waited was never answered"
-wait_summaries 10 "$S223C" 1 || fail "the turn that waited did not end"
+wait_summaries 10 "$S223C" 2 || fail "the turn that waited did not end"
 looked 2 || fail "turning the mode on did not ask what the model is told in it"
 tmux kill-session -t "$S223C" 2>/dev/null
 
@@ -450,7 +469,7 @@ submit "$S223F" "once more"
 unsaid="$(wait_pane 4 "$S223F" -F "esc to interrupt")"
 dump "a turn that waits to hear of its model" "$unsaid"
 expect_has "$unsaid" -F "❯ once more" "the message is not on screen while its turn waits"
-expect_eq "$(asked POST /responses)" 11 "the request did not wait to hear whether its model has the mode"
+expect_eq "$(asked POST /responses)" 12 "the request did not wait to hear whether its model has the mode"
 rm "$P_FLAGS/hold"
 pinned="$(wait_pane 10 "$S223F" -E "$P_TWIN_ON")"
 dump "the conversation in its mode on that model" "$pinned"
@@ -521,8 +540,8 @@ import json, sys
 entries = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
 ours = open(sys.argv[2]).read().split("\n\n")[1].split("\n")[0]
 turns = [json.loads(e["body"]) for e in entries if e["path"].startswith("/responses")]
-assert len(turns) == 12, f"{len(turns)} turn requests"
-(waiting, again, woken, after, broken, held, resumed, cleared, switched, bare, printed,
+assert len(turns) == 13, f"{len(turns)} turn requests"
+(waiting, again, woken, after, broken, left, held, resumed, cleared, switched, bare, printed,
  pinned) = turns
 
 def said(body):
@@ -563,7 +582,11 @@ assert ours in words and ON not in words, words
 assert words.endswith(f"{CLOSES}\n\nstart on the report"), words
 words = said(held)
 assert words.count(ON) == 1 and ours not in words, words
-assert f"and the summary\n\n{OPENS}" in words and words.endswith(CLOSES), words
+assert f"then the appendix\n\n{OPENS}" in words and words.endswith(CLOSES), words
+# Turned off before the request was out: at the level, with nothing to take back.
+assert left["reasoning"]["effort"] == "high", left["reasoning"]
+assert "sleep" not in tools(left), tools(left)
+assert said(left).endswith("and the summary") and OPENS not in said(left), said(left)
 assert again["input"][:len(waiting["input"])] == waiting["input"], "the prefix moved"
 
 # What the model reads of each wait: who ended it, and the time.

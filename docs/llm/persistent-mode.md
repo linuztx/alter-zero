@@ -124,7 +124,8 @@ the mode (*What the model is told*), and raises a toast: `Persistent mode: on
 — Keep working on long-running tasks` or `Persistent mode: off`. It works
 mid-turn as Ctrl+T does. The running turn stays in the mode it opened in,
 whatever the switch says by now, so the toast then reads `Persistent mode: on,
-from the next turn`, or `off`.
+from the next turn`, or `off`. A turn whose request has yet to go out takes the
+switch along, and the toast says nothing of the next one.
 
 The mode belongs to the conversation, as in codex:
 
@@ -364,18 +365,18 @@ off, what carries it), the request body, the configs that drop it, the two notes
 and `told` over rewinds and compactions, the palette row, the footer in both
 views, the group's clause and every way a sleep ends are unit-tested in their
 modules. Phase 223 drives the real binary against a stub of the account's
-endpoints: a saved model learning the mode from the listing,
-the row, the toast, the footer; each request's effort, tools and notes, with
-nothing already sent ever changing; the model's own instructions where the
-listing has them, waited for while it is slow, and this app's where it fails;
-a run with no tools to work with;
-sleeps ended by Ctrl+B, a message and Esc; the mode back after `--continue`, not
-in a new session, another conversation resumed from there or one `/clear`
-starts, and gone with a switch to a model that does not list it, while
-`config.json` never had it; the mode kept on a model only the environment names,
-which the first turn waits to hear of, on screen and with `-p`, and turned off
-there for good; and a model picked from a list an older build kept, asked about
-at the pick, in the mode and out of it.
+endpoints: a saved model learning the mode from the listing, the row, the toast,
+the footer; each request's effort, tools and notes, with nothing already sent
+ever changing; the model's own instructions where the listing has them, waited
+for while it is slow, and this app's where it fails; the mode turned off while
+its turn waits, and a run with no tools to work with; sleeps ended by Ctrl+B, a
+message and Esc; the mode back after `--continue`, not in a new session, another
+conversation resumed from there or one `/clear` starts, and gone with a switch
+to a model that does not list it, while `config.json` never had it; the mode
+kept on a model only the environment names, which the first turn waits to hear
+of, on screen and with `-p`, and turned off there for good; and a model picked
+from a list an older build kept, asked about at the pick, in the mode and out of
+it.
 
 ## Known limitations (v1)
 
