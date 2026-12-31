@@ -187,9 +187,9 @@ so a mode confirmed there goes through the same arm.
   worker thread (a dedicated channel — the `/model` picker's parallel fetches
   can't confuse it), the active model's record read out of the result. The
   probe seeds the state, rebinds the backend so the default mode rides the
-  next request, and persists — but **only onto the recorded selection**: an
-  env-overridden model never writes `config.json` (env always wins, never
-  sticks), so that combination just re-probes next run. A failed probe leaves
+  next request, and persists what it learned — but **only onto the recorded
+  selection**: an env-overridden model never writes `config.json` (env always
+  wins, never sticks), so that combination just re-probes next run. A failed probe leaves
   support unknown silently (background bookkeeping, not a user action). The
   same probe (and the same persisted blob's sibling `vision` field) now also
   reads the model's **image-input** support out of the record — the graceful

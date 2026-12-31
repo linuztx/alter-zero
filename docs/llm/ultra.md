@@ -73,7 +73,8 @@ under it, the last one chosen that was not `ultra`, or else the model's default:
 
 | | level |
 | --- | --- |
-| a new session, `/clear`, `/archive` | the one under it, which is what `config.json` keeps |
+| `/clear`, `/archive` | the one under it |
+| a new session | the one `config.json` keeps, which choosing `ultra` leaves alone |
 | `/resume`, `--continue`, `/fork` | `ultra`, from the conversation's `model` record |
 | a conversation whose file names no model, taken up from one at `ultra` | the one under it |
 | a `/model` pick | the model's default, as after any level |

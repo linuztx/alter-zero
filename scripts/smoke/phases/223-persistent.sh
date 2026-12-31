@@ -324,6 +324,22 @@ looked 2 || fail "turning the mode on did not ask what the model is told in it"
 tmux kill-session -t "$S223C" 2>/dev/null
 
 # ---- `--continue` comes back in it, collapsed view, and Esc ends a sleep ----
+# Another session here went on at `low`, which is what the next new one starts
+# at, whatever the conversation coming back was left on.
+saved_level() { # saved_level [LEVEL] — what new sessions here start at, or make it LEVEL
+	python3 - "$P_SETTINGS" "$P_DIR" "$@" <<'PY'
+import json, os, sys
+path, directory, *level = sys.argv[1:]
+saved = json.load(open(path))
+entry = saved["projects"][os.path.realpath(directory)]
+if level:
+    entry["thinking"]["mode"] = level[0]
+    json.dump(saved, open(path, "w"), indent=2)
+print(entry["thinking"]["mode"])
+PY
+}
+expect_eq "$(saved_level)" high "the level new sessions start at moved on its own"
+saved_level low >/dev/null
 S223D="${S}_resumed"
 P_QUIET="env $CFG_ENV_NOHIST ALTER_ZERO_VERBOSE=0 ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $P_ENV $BIN_ABS --continue"
 launch -c "$P_DIR" "$S223D" 100 34 "$P_QUIET"
@@ -331,6 +347,7 @@ resumed="$(wait_pane 8 "$S223D" -E "$P_ON")"
 dump "the conversation resumed" "$resumed"
 expect_has "$resumed" -E "$P_ON" "the conversation did not come back in the mode it was left in"
 looked 3 || fail "a session resumed in the mode did not ask what the model is told in it"
+expect_eq "$(saved_level)" low "resuming a conversation moved the level that new sessions start at"
 submit "$S223D" "keep watching"
 quiet="$(wait_pane 15 "$S223D" -F "● Sleeping…")"
 dump "a sleep in the collapsed view" "$quiet"

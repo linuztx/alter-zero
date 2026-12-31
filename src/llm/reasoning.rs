@@ -347,11 +347,20 @@ impl ReasoningSupport {
     /// `before` it, else the default.
     #[must_use]
     pub fn lasting(&self, mode: ThinkingMode, before: Option<ThinkingMode>) -> ThinkingMode {
-        if !self.delegates(mode) {
-            return mode;
+        if self.delegates(mode) {
+            self.starting(before)
+        } else {
+            mode
         }
-        before
-            .filter(|before| !self.delegates(*before) && self.modes().contains(before))
+    }
+
+    /// The level a conversation starts at where `saved` was kept for it: the
+    /// default, if that is a level this model does not have, or one that was
+    /// its conversation's own.
+    #[must_use]
+    pub fn starting(&self, saved: Option<ThinkingMode>) -> ThinkingMode {
+        saved
+            .filter(|mode| !self.delegates(*mode) && self.modes().contains(mode))
             .unwrap_or_else(|| self.default_mode())
     }
 

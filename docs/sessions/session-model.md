@@ -59,8 +59,8 @@ loaded transcript is byte-identical with or without it). A line is written:
   line lands right after the meta line;
 - on every `/model` pick;
 - on every Ctrl+T cycle, every `/fast` and `/persistent` switch and on the
-  startup capability probe's answer — the same writers `config.json` has, so
-  the facts are as fresh as the directory entry's would be;
+  startup capability probe's answer, whole each time — the same writers
+  `config.json` has, so the facts are as fresh as the directory entry's would be;
 - with the first item of the fresh file `/clear` starts: the new
   conversation runs on the same session's model, though not in persistent mode
   or at `ultra`, which the one before it keeps.
@@ -90,8 +90,9 @@ probes for its own model's facts rather than the directory entry's). The
 restore is a `/model` switch minus the write: the backend rebuilds for the
 recorded pair with the recorded thinking mode, vision, window and speed
 tier, the Ctrl+T cycle and `/fast` seed where they left off, the footer and
-the context gauge follow — and `config.json` is **not** touched. A resume chooses nothing; the
-directory's entry stays what the last `/model` pick there made it.
+the context gauge follow — and `config.json` is **not** touched. A resume
+chooses nothing; the directory's entry stays what the last choice there made it.
+A probe that the resume sends for a fact its record lacks saves that fact alone.
 
 A record naming exactly what the session already runs — the common
 `--continue` in a directory whose entry the conversation ran on — restores
@@ -125,7 +126,8 @@ conversation's own, which the one before it took along as it went
 | what a **new** session starts on | the directory's entry | the directory's entry — unchanged |
 | what a **resumed** session runs on | the directory's entry | **the rollout's newest `model` record** |
 | a `/model` pick | the directory's entry *and* the last selection | the same — **and** the session's record |
-| Ctrl+T / `/effort` / the probe | the directory's entry, when it names this same model | the same — **and** the session's record, always |
+| Ctrl+T / `/effort` / `/fast` | the directory's entry, when it names this same model | the level or the tier switched, the same — **and** the session's record, always |
+| the probe | the directory's entry, when it names this same model | the model's facts, the same, never the level or the tier — **and** the session's record, always |
 | a resume | — | writes nothing |
 
 The one asymmetry worth stating: a `/model` pick made in a *resumed*

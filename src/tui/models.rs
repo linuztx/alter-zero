@@ -50,8 +50,9 @@ use alter_zero::llm::fast_mode::{self, Lane, News};
 use alter_zero::llm::model_cache::{CachedListing, FetchLedger, FetchPlan, Freshness};
 use alter_zero::llm::tool_search::ToolSearchMode;
 use alter_zero::llm::{
-    self, AuthScheme, EnvFile, LlmBackend, ModelConfig, ModelEntry, ModelSelection, ProvidersFile,
-    ReasoningSupport, STANDARD_LABEL, ServiceTier, SpeedSettings, SpeedState, ThinkingMode,
+    self, AuthScheme, EnvFile, LlmBackend, ModelChoice, ModelConfig, ModelEntry, ModelSelection,
+    ProvidersFile, ReasoningSupport, STANDARD_LABEL, ServiceTier, SpeedSettings, SpeedState,
+    ThinkingMode,
 };
 use alter_zero::permission::PermissionGate;
 use alter_zero::settings::SessionSettings;
@@ -1733,16 +1734,22 @@ impl ModelSession {
         }
     }
 
-    /// Persist the active selection's reasoning state beside it. Only writes
-    /// onto the pair `config.json` already records for this directory: an
-    /// env-overridden selection never writes back (env always wins, never
-    /// sticks), so persisting its thinking would hijack the saved default.
-    /// The session's own record follows either way (`docs/sessions/session-model.md`):
-    /// a resumed conversation on a model other than the entry's still keeps
-    /// its facts fresh in its rollout. The record alone keeps a level that is
-    /// its conversation's own; the entry keeps the one a new session starts at
-    /// ([`ThinkingState::lasting`]).
-    pub(crate) fn persist(&mut self, thinking: Option<&ThinkingState>) {
+    /// Persist what the user just `chosen` of the model in use beside it, or,
+    /// for `None`, what a listing just said of it. Only writes onto the pair
+    /// `config.json` already records for this directory: an env-overridden
+    /// selection never writes back (env always wins, never sticks), so
+    /// persisting its thinking would hijack the saved default. And only that
+    /// much, since the entry is what a new session starts on: the level and the
+    /// speed a conversation came back at are its own
+    /// (`Settings::record_capabilities`). The session's own record follows
+    /// whole either way (`docs/sessions/session-model.md`): a resumed
+    /// conversation on a model other than the entry's still keeps its facts
+    /// fresh in its rollout.
+    pub(crate) fn persist(
+        &mut self,
+        thinking: Option<&ThinkingState>,
+        chosen: Option<ModelChoice>,
+    ) {
         if !self.real_backend {
             return; // the dummy has no selection to describe
         }
@@ -1767,11 +1774,12 @@ impl ModelSession {
             .as_ref()
             .is_some_and(|(p, m)| *p == provider && *m == self.active_model)
         {
-            let kept = match thinking {
-                Some(state) => selection.clone().with_level(state.lasting),
-                None => selection.clone(),
-            };
-            config::save_capabilities(self.settings_path.as_deref(), &self.project, &kept);
+            config::save_capabilities(
+                self.settings_path.as_deref(),
+                &self.project,
+                &selection,
+                chosen,
+            );
         }
         self.session_selection = Some(selection.with_persistent(self.persistent));
     }
@@ -2924,15 +2932,17 @@ impl Session<'_> {
     /// level where the model's record gave one (`App::thinking_notice`).
     pub(crate) fn set_thinking(&mut self, mode: ThinkingMode) {
         self.follow_modes();
-        self.keep_model_state();
+        self.keep_model_state(Some(ModelChoice::Level));
         self.toast(self.app.thinking_notice(mode), ToastKind::Info);
     }
 
-    /// Keep what the user just switched about the model: beside the selection
-    /// in `config.json`, and in the conversation's own file, whose record a
-    /// resume comes back on (`docs/sessions/session-model.md`).
-    fn keep_model_state(&mut self) {
-        self.models.persist(self.app.thinking.as_ref());
+    /// Keep what the user just `chosen` of the model, or what a listing said
+    /// of it ([`ModelSession::persist`]): beside the selection in
+    /// `config.json`, and with the rest of its state in the conversation's own
+    /// file, whose record a resume comes back on
+    /// (`docs/sessions/session-model.md`).
+    fn keep_model_state(&mut self, chosen: Option<ModelChoice>) {
+        self.models.persist(self.app.thinking.as_ref(), chosen);
         self.record_session_model(false);
     }
 
@@ -2971,7 +2981,7 @@ impl Session<'_> {
     /// it as any switch is kept.
     fn adopt_speed(&mut self, tier: Option<String>) {
         self.models.rebind_speed(tier);
-        self.keep_model_state();
+        self.keep_model_state(Some(ModelChoice::Speed));
     }
 
     /// Say what became of a fast request the API refused, whose turn went on
@@ -3043,7 +3053,7 @@ impl Session<'_> {
             self.sync_agent_view_context();
             // …and the files learn the same facts, the session's own record
             // included (docs/sessions/session-model.md).
-            self.keep_model_state();
+            self.keep_model_state(None);
             self.frame.schedule_frame();
         }
     }

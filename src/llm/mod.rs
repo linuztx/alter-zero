@@ -84,7 +84,9 @@ pub use message_text::MessageText;
 pub use models::ModelEntry;
 pub use reasoning::{ReasoningEffort, ReasoningSupport, ThinkingMode};
 pub use service_tier::{STANDARD_LABEL, ServiceTier, SpeedState};
-pub use settings::{ModelSelection, Settings, SpeedSettings, ThinkingSettings, env_outranks};
+pub use settings::{
+    ModelChoice, ModelSelection, Settings, SpeedSettings, ThinkingSettings, env_outranks,
+};
 pub use thread_title::PromptClearance;
 pub use tool_arguments::ToolArguments;
 
