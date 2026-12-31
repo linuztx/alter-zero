@@ -99,6 +99,9 @@ own terminal what stands inside them at each change, and nothing of a row of
 text that has come and gone since the last one. A rewind of 200 turns sends
 190 KB down the ssh line to a tmux now, and used to send 1.4 MB.
 
+A terminal that ignores synchronized updates shows those two rows flicker until
+the last slice is in. It used to show the whole conversation run past.
+
 ### Nothing leaves the screen meanwhile
 
 The conversation goes on while rows are owed: the recalled message is sent
@@ -133,17 +136,69 @@ other screen.
 
 - **A terminal on this machine** takes 64 KB every 4 ms. It holds the writer up
   for as long as it is behind, so a slice that takes longer than 8 ms to write
-  halves the next one. That also covers a terminal that is not on this machine
-  and doesn't say so, as a browser's or `docker exec`'s.
-- **Over ssh** (`SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY`, `term::over_ssh`)
-  the writer is not held up: megabytes fit between here and the terminal, and a
-  key's echo waits behind all of them. So a slice is 16 KB every 32 ms, half a
+  halves the next one.
+- **Over ssh** the writer is not held up: about a megabyte fits between here and
+  the terminal, and a key's echo waits behind all of it. How much there is the
+  server's kernel knows, so each slice waits until there is little
+  (`term::ssh::SshLine`, below). It is 16 KB every 8 ms at most.
+- **Over ssh, and the kernel doesn't say**, a slice is 16 KB every 32 ms, half a
   megabyte a second, which a line of four megabits carries as fast as it comes.
-  And none goes out within half a second of a key, so while somebody types there
-  are none, and a slower line gets to drain what it was sent. A session in a tmux
-  over ssh keeps to it too. The other pace would have 200 turns through in 1 s
-  there and not 4.5, but a key on a line of 250 KB a second would wait 0.2 s,
-  where it waits a millisecond.
+
+Over ssh none goes out within half a second of a key, so while somebody types
+there are none, and a slow line gets to drain what it was sent.
+
+#### What the kernel says of an ssh line
+
+On Linux every TCP connection has a row in `/proc/net/tcp` (`tcp6`), which
+anybody may read. `SSH_CONNECTION` names both ends of the one the session runs
+over. Its row has the bytes that were written and not acknowledged yet, how many
+segments TCP lets on their way at once, and how long it waits for an
+acknowledgement before it sends again, which is what one takes as a rule and a
+fixed bit more. The line is full, and a slice waits, when
+
+- more is waiting than TCP lets on its way: the line is slower than what it was
+  given; or
+- an acknowledgement takes a tenth of a second longer than it did at its
+  quickest, and more than 16 KB are waiting. That is a line with a long queue on
+  the way, as DSL and mobile networks have. Nothing gets lost there, so TCP lets
+  ever more on, and all of it waits in the queue: with two seconds' worth of room
+  in it, keys took up to 2.1 s before this was looked at, and take 0.27.
+
+It is looked at again 8 ms later, then 16, and so on up to 128. A line that is
+full for a whole second is carrying something else as well, a copy over the same
+connection, say, and gets a slice all the same.
+
+The longest conversation, over such lines:
+
+| the line carries | the scrollback is whole | the slowest key took |
+| --- | ---: | ---: |
+| 0.5 MB a second | 5.1 s | 0.20 s |
+| …with two seconds' worth of queue | 5.2 s | 0.27 s |
+| 1 MB a second | 2.5 s | 0.12 s |
+| …with a round trip of 0.2 s | 3.8 s | 0.46 s |
+| 4 MB a second | 1.9 s | 0.07 s |
+
+Two megabytes a second is the most there is, though many lines carry more. A
+connection can end at a host in between (`ssh -J`), which takes a megabyte in as
+a server does, and of the line behind it the kernel here knows nothing.
+
+A tmux on the server passes next to nothing of a slice on, so its line is never
+full, and the longest conversation is through in 1.8 s.
+
+The row can't be had everywhere: on macOS there is no such table; a tmux attached
+over another connection since still has the variables of the first; the near end
+of a tunnel, and Tailscale's own ssh, are not the line itself; and on a server
+with more than some four hundred connections the row may be past what is read of
+the table. `SSH_CLIENT` or `SSH_TTY` say that it is ssh all the same
+(`term::ssh::over_ssh`). A shell that `sudo -i` or `su -` opened has none of the
+three. There an ssh server among the processes this one comes from says it, on
+Linux (`term::ssh::under_sshd`). All of this is asked with the first rows there
+are to write, so a session that never owes any runs none of it.
+
+What says nothing at all is a container entered over ssh (`docker exec`) and a
+terminal in a browser. They get the pace of this machine's, take their megabyte
+in as well, and a key pressed in the second or two after a long rewind waits for
+it.
 
 Scrolled up to while it is being filled, a scrollback has its oldest rows and
 not yet the ones just above the screen. That lasts as long as the refill does, a
@@ -202,9 +257,14 @@ frame, as before.
 - **Asking the terminal how far it has read**, with a cursor query behind each
   slice, to pace by its answers. They come in through the one reader of stdin
   (AGENTS.md invariant 1), and crossterm's stream keeps them to itself: it hands
-  on keys, pastes, resizes and focus changes, and an answer is none of those. A
-  line slower than the pace is what that would have caught. There a key pressed
-  once the refill is well under way waits for what is queued ahead of it.
+  on keys, pastes, resizes and focus changes, and an answer is none of those. It
+  is what would tell of the lines that say nothing, above.
+- **One pace for every ssh line.** At half a megabyte a second the longest
+  conversation took 4.5 s however quick the line was, and at two a slow one had a
+  key waiting for seconds.
+- **Asking the kernel over netlink**, as `ss` does. It gives the round trip
+  itself and finds the connection without a table to read through, but it is one
+  more kind of socket to bring in, and the first question loads a kernel module.
 - **Keeping the inline rows of the whole conversation**, so a rebuild renders
   nothing. It is the transcript cache's memory a second time
   (`docs/performance/memory.md`), to save work the worker does unnoticed. The
@@ -229,7 +289,10 @@ frame, as before.
   has is not rendered again, and one made for another look is not taken.
 - `ui::tests::transcript` — a rewind keeps the rows of the items that stand, and
   hands them to its own rebuild.
-- `tui::refill::tests` — the pace.
+- `term::ssh::tests` — what makes a line full, on rows captured from an ssh
+  session and on a connection of its own that nobody reads from; the address as
+  the kernel writes it; a row that isn't there or is cut short; the processes a
+  shell behind `sudo` comes from. `tui::refill::tests` — the pace.
 - `scripts/smoke.sh` Phase 223 — in a real tmux: the rewind's frame holds the
   screen alone, and the scrollback comes out whole and in order, also with a
   message sent or the app quit before the rows are in. Phase 224: git holds up

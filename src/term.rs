@@ -66,7 +66,6 @@
 //! [`reflow`]: InlineViewport::reflow
 
 use std::collections::VecDeque;
-use std::ffi::OsString;
 use std::io::{self, Write};
 #[cfg(unix)]
 use std::os::fd::{AsFd, BorrowedFd};
@@ -110,6 +109,7 @@ mod output;
 pub mod query;
 #[cfg(test)]
 mod rig;
+pub mod ssh;
 
 use self::backlog::Backlog;
 use self::cells::{quiet_blanks, write_cells};
@@ -2568,16 +2568,6 @@ fn margins_keep_scrollback(var: impl Fn(&str) -> Option<String>) -> bool {
         Some("1" | "true" | "yes" | "on") => true,
         _ => var("ZELLIJ").is_none(),
     }
-}
-
-/// Whether the terminal is at the other end of an ssh connection, by what
-/// `var` says the login set: `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY`. One
-/// that is set but empty names none.
-#[must_use]
-pub fn over_ssh(var: impl Fn(&str) -> Option<OsString>) -> bool {
-    ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]
-        .into_iter()
-        .any(|name| var(name).is_some_and(|value| !value.is_empty()))
 }
 
 /// How long the startup read waits for the cursor report before giving up —

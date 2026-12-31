@@ -211,7 +211,8 @@ shows the whole conversation.
 
 Right after a rewind, a resize or a `/resume`, a long conversation is still being
 written back into the scrollback behind the screen. Over ssh that takes a few
-seconds, the oldest lines first. Scroll up again once it is done.
+seconds, the oldest lines first. Scroll up again once it is done. Some terminals
+show the top two rows of the screen flicker meanwhile.
 
 ### Pictures show as coloured blocks
 

@@ -1309,7 +1309,7 @@ pub(crate) fn stat_session(stat: &str) -> Option<u32> {
 /// The process that a `/proc/PID/stat` line says started it — its fourth
 /// field, counted the same way.
 #[cfg(target_os = "linux")]
-fn stat_parent(stat: &str) -> Option<u32> {
+pub(crate) fn stat_parent(stat: &str) -> Option<u32> {
     let (_, fields) = stat.rsplit_once(')')?;
     fields.split_whitespace().nth(1)?.parse().ok()
 }

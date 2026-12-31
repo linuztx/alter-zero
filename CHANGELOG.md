@@ -35,9 +35,10 @@ release heading when a version is cut.
 - **A rewind is immediate, however long the conversation.** **Esc Esc**
   **Enter** wrote the whole conversation to the terminal again before the
   screen came back: over ssh to a small VPS, seconds in which no key was read.
-  The screen is painted first now, and your scrollback fills in behind it.
-  Resizing the window, `/resume`, `/theme` and closing a prompt went the same
-  way and are as quick.
+  The screen is painted first now, and your scrollback fills in behind it, as
+  fast as your connection takes it. Resizing the window, `/resume`, `/theme`,
+  closing a prompt and the **Esc** that takes a message back before the reply
+  starts went the same way and are as quick.
 
 - **Stepping back a second time doesn't wait.** The transcript **Esc Esc** and
   **Ctrl+O** open was rendered from its first message again after every rewind.

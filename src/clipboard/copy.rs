@@ -100,7 +100,7 @@ impl CopyEnvironment {
         Self {
             tmux: named("TMUX") || named("TMUX_PANE"),
             screen: named("STY"),
-            ssh: crate::term::over_ssh(&var),
+            ssh: crate::term::ssh::over_ssh(&var),
         }
     }
 

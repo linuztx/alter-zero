@@ -13,7 +13,7 @@ use std::io;
 use std::time::{Duration, Instant};
 
 use alter_zero::app::{App, HistoryItem, View};
-use alter_zero::term;
+use alter_zero::term::ssh::{self, SshLine};
 use alter_zero::ui;
 
 use super::Session;
@@ -39,16 +39,26 @@ impl Pace {
         after_key: Duration::ZERO,
     };
 
-    /// To one at the other end of an ssh connection. That takes megabytes in
-    /// before it holds anybody up, and whatever is written after them waits
-    /// until they are through — a key's echo, for seconds. Half a megabyte a
-    /// second is less than the line carries, as a rule, so a slice is gone by
-    /// the time the next is written; and while somebody types there are none,
-    /// so a slower line catches up.
+    /// To one at the other end of an ssh connection. That takes about a
+    /// megabyte in before it holds anybody up, and whatever is written after
+    /// it waits until it is through — a key's echo, for a second and more.
+    /// Half a megabyte a second is less than the line carries, as a rule, so
+    /// a slice is gone by the time the next is written; and while somebody
+    /// types there are none, so a slower line catches up.
     const FAR: Self = Self {
         slice: 16 * 1024,
         every: Duration::from_millis(32),
         after_key: Duration::from_millis(500),
+    };
+
+    /// The same where the kernel says how the connection is doing
+    /// ([`SshLine`]). A slice then waits for the line to have room, however
+    /// slow it is, and they need not come slower than a quick one takes them.
+    /// Two megabytes a second is short of the quickest: the connection may
+    /// end at a host in between, and the slow part of the way lie behind it.
+    const WATCHED: Self = Self {
+        every: Duration::from_millis(8),
+        ..Self::FAR
     };
 }
 
@@ -59,6 +69,14 @@ const HELD_UP: Duration = Duration::from_millis(8);
 /// The least a slice is cut down to, about a dozen rows.
 const LEAST_SLICE: usize = 4 * 1024;
 
+/// How soon a line that is full is looked at again: each time twice as long
+/// after the last, up to the longest.
+const FIRST_LOOK: Duration = Duration::from_millis(8);
+const LAST_LOOK: Duration = Duration::from_millis(128);
+
+/// How long a line can be full before it is given a slice all the same.
+const FULL_FOR_GOOD: Duration = Duration::from_secs(1);
+
 /// What the last rebuild left to be done for the scrollback.
 pub(crate) struct Refill {
     /// Which rebuild that was. The worker's answer to an earlier one is
@@ -67,54 +85,116 @@ pub(crate) struct Refill {
     /// The rows being rendered, and the generation `App::history` had when
     /// they were asked for — `None` once the terminal has them all.
     rendering: Option<(u64, ui::ScrollbackRefill)>,
-    pace: Pace,
+    /// How they are written, looked into once there are any
+    /// ([`pace`](Self::pace)): in most sessions there never are.
+    pace: Option<Pace>,
+    /// The connection the slices go down, over ssh, for as long as the kernel
+    /// says how it is doing.
+    line: Option<SshLine>,
+    /// How soon to look at it again while it is full, and since when it is.
+    look: Duration,
+    full_since: Option<Instant>,
     /// About how many bytes the next slice is.
     slice: usize,
-    /// When it may go out.
+    /// When it may go out, as far as the last one goes, and when the user
+    /// last typed.
     from: Instant,
+    typed: Instant,
 }
 
 impl Refill {
-    /// Nothing owed yet, to the terminal this process was started in.
+    /// Nothing owed yet.
     pub(crate) fn new() -> Self {
-        let far = term::over_ssh(|name| std::env::var_os(name));
-        let pace = if far { Pace::FAR } else { Pace::NEAR };
-        Self::at(pace, Instant::now())
-    }
-
-    const fn at(pace: Pace, now: Instant) -> Self {
+        let now = Instant::now();
         Self {
             round: 0,
             rendering: None,
-            pace,
-            slice: pace.slice,
+            pace: None,
+            line: None,
+            look: FIRST_LOOK,
+            full_since: None,
+            slice: 0,
             from: now,
+            typed: now,
         }
+    }
+
+    /// The pace for the terminal this process was started in. How far off
+    /// that is, the first to ask finds out.
+    fn pace(&mut self) -> Pace {
+        if let Some(pace) = self.pace {
+            return pace;
+        }
+        let var = |name: &str| std::env::var_os(name);
+        self.line = var("SSH_CONNECTION").and_then(|names| SshLine::named(names.to_str()?));
+        self.take_pace(if self.line.is_some() {
+            Pace::WATCHED
+        } else if ssh::over_ssh(var) || ssh::under_sshd() {
+            Pace::FAR
+        } else {
+            Pace::NEAR
+        })
+    }
+
+    fn take_pace(&mut self, pace: Pace) -> Pace {
+        self.slice = pace.slice;
+        *self.pace.insert(pace)
     }
 
     /// The user typed: the slices wait for what that does.
     pub(crate) fn hold(&mut self, now: Instant) {
-        self.from = self.from.max(now + self.pace.after_key);
+        self.typed = now;
+    }
+
+    /// When the next slice is due.
+    fn due(&mut self) -> Instant {
+        self.from.max(self.typed + self.pace().after_key)
+    }
+
+    /// Whether the line has room for a slice at `now`, by what the kernel
+    /// says of it: that it is `full`, or isn't, or nothing. If it is, it is
+    /// looked at again a little later.
+    ///
+    /// One that is full for good is carrying something else as well, and is
+    /// given a slice every so often. One the kernel says nothing about is
+    /// given the pace of a slow one from then on.
+    fn has_room(&mut self, full: Option<bool>, now: Instant) -> bool {
+        let since = *self.full_since.get_or_insert(now);
+        if full == Some(true) && now - since < FULL_FOR_GOOD {
+            self.from = now + self.look;
+            self.look = (self.look * 2).min(LAST_LOOK);
+            return false;
+        }
+        if full.is_none() {
+            self.line = None;
+            self.take_pace(Pace::FAR);
+        }
+        self.look = FIRST_LOOK;
+        self.full_since = None;
+        true
     }
 
     /// A slice is out as of `now`, and writing it took `took`.
     fn written(&mut self, now: Instant, took: Duration) {
-        self.from = self.from.max(now + self.pace.every);
+        let pace = self.pace();
+        self.from = now + pace.every;
         if took > HELD_UP {
             self.slice = (self.slice / 2).max(LEAST_SLICE);
         } else if took < HELD_UP / 4 {
-            self.slice = (self.slice * 2).min(self.pace.slice);
+            self.slice = (self.slice * 2).min(pace.slice);
         }
     }
 }
 
 impl Session<'_> {
     /// The screen has been rebuilt, and `above` renders what goes over it:
-    /// `None` where the terminal was given every row there is.
+    /// `None` where nothing is left to render. The scrollback can be owed
+    /// rows all the same, which the terminal was given.
     pub(super) fn begin_refill(&mut self, above: Option<ui::ScrollbackRefill>) {
         let generation = self.app.history_generation();
         self.refill.round += 1;
         self.refill.rendering = above.map(|rows| (generation, rows));
+        self.refill.full_since = None;
     }
 
     /// Whether the rows a rebuild left above the screen are still being
@@ -183,13 +263,19 @@ impl Session<'_> {
     }
 
     /// When the next slice is due, while there is one the terminal can take.
-    pub(crate) fn refill_due(&self) -> Option<Instant> {
+    pub(crate) fn refill_due(&mut self) -> Option<Instant> {
         (self.app.view == View::Conversation && self.term.takes_scrollback())
-            .then_some(self.refill.from)
+            .then(|| self.refill.due())
     }
 
     /// Write the next slice.
     pub(crate) fn refill_scrollback(&mut self) -> io::Result<()> {
+        if let Some(line) = &mut self.refill.line {
+            let full = line.is_full();
+            if !self.refill.has_room(full, Instant::now()) {
+                return Ok(());
+            }
+        }
         let started = Instant::now();
         self.term.refill_scrollback(self.refill.slice)?;
         let now = Instant::now();
@@ -239,21 +325,55 @@ fn shown_replies<'a>(
 mod tests {
     use super::*;
 
+    /// A refill at `pace` that has written nothing yet as of `now`.
+    fn refill_at(pace: Pace, now: Instant) -> Refill {
+        let mut refill = Refill::new();
+        refill.take_pace(pace);
+        (refill.from, refill.typed) = (now, now);
+        refill
+    }
+
     #[test]
     fn a_key_holds_the_slices_up_only_where_its_echo_would_wait_for_them() {
         let now = Instant::now();
-        let mut far = Refill::at(Pace::FAR, now);
+        let mut far = refill_at(Pace::FAR, now);
         far.hold(now);
-        assert_eq!(far.from, now + Pace::FAR.after_key);
+        assert_eq!(far.due(), now + Pace::FAR.after_key);
         // A slice that was out before the key puts the next off by less.
         far.written(now, Duration::ZERO);
-        assert_eq!(far.from, now + Pace::FAR.after_key);
+        assert_eq!(far.due(), now + Pace::FAR.after_key);
         // A terminal that pushes back holds the writer up itself.
-        let mut near = Refill::at(Pace::NEAR, now);
+        let mut near = refill_at(Pace::NEAR, now);
         near.hold(now);
-        assert_eq!(near.from, now);
+        assert_eq!(near.due(), now);
         near.written(now, Duration::ZERO);
-        assert_eq!(near.from, now + Pace::NEAR.every);
+        assert_eq!(near.due(), now + Pace::NEAR.every);
+    }
+
+    #[test]
+    fn the_first_slice_there_is_finds_the_pace() {
+        // Rows can be owed with none of them left to render: those the newest
+        // two screens have over the one that shows. A pace looked into where
+        // the rendering starts is missing then, and the slices were of no
+        // bytes, one right after the other.
+        let now = Instant::now();
+        let mut refill = Refill::new();
+        refill.due();
+        assert!(refill.slice >= LEAST_SLICE, "{} bytes", refill.slice);
+        refill.written(now, Duration::ZERO);
+        assert!(refill.due() > now);
+    }
+
+    #[test]
+    fn the_key_a_rebuild_comes_of_holds_its_slices_up_as_well() {
+        // The first one looks into how far off the terminal is, and the Enter
+        // that asked for it was pressed before that was known.
+        let enter = Instant::now();
+        let mut refill = Refill::new();
+        refill.hold(enter);
+        assert_eq!(refill.pace, None, "nobody has asked yet");
+        refill.pace = Some(Pace::FAR);
+        assert_eq!(refill.due(), enter + Pace::FAR.after_key);
     }
 
     #[test]
@@ -263,13 +383,61 @@ mod tests {
         let a_second = |pace: Pace| pace.slice * 1000 / pace.every.as_millis() as usize;
         assert_eq!(a_second(Pace::FAR), 512 * 1000);
         assert!(a_second(Pace::NEAR) >= 10 * a_second(Pace::FAR));
+        // Down a line that is watched they can come faster: they stop where
+        // it does.
+        assert_eq!(a_second(Pace::WATCHED), 4 * a_second(Pace::FAR));
+    }
+
+    #[test]
+    fn a_line_that_is_full_is_given_nothing_more_for_now() {
+        // Whatever is written while it is full waits in the server's socket,
+        // and the next key's echo behind it.
+        let now = Instant::now();
+        let mut refill = refill_at(Pace::WATCHED, now);
+        assert!(refill.has_room(Some(false), now));
+        assert_eq!(refill.from, now, "a slice goes out");
+        assert!(!refill.has_room(Some(true), now));
+        let first = refill.from - now;
+        assert!(first <= Pace::WATCHED.every, "looked at again soon");
+        // Each look is later than the last, up to a point, so that a
+        // connection standing still costs next to nothing to watch…
+        let (mut at, mut last, mut looks) = (refill.from, first, 1);
+        while !refill.has_room(Some(true), at) {
+            let after = refill.from - at;
+            assert!(after > last || after == LAST_LOOK);
+            (at, last, looks) = (refill.from, after, looks + 1);
+        }
+        assert!(looks < 20, "looked at {looks} times");
+        // …and one that stays full is carrying something else as well, a copy
+        // over the same connection, say: a slice goes out all the same, now
+        // and then. A line that is merely slow gets through what it has long
+        // before, at sixteen kilobytes a second and up.
+        let waited = (at - now).as_millis();
+        assert!((1000..1300).contains(&waited), "after {waited} ms");
+        assert!(!refill.has_room(Some(true), at));
+        assert_eq!(refill.from - at, first, "and the next is waited for afresh");
+        // One that has room again is given the next slice at once.
+        assert!(refill.has_room(Some(false), refill.from));
+        assert_eq!(refill.pace, Some(Pace::WATCHED));
+    }
+
+    #[test]
+    fn a_line_nobody_can_see_is_taken_for_a_slow_one() {
+        // A session in a tmux that is attached over another connection now.
+        let now = Instant::now();
+        let mut refill = refill_at(Pace::WATCHED, now);
+        assert!(refill.has_room(None, now), "a slice goes out");
+        assert_eq!(refill.pace, Some(Pace::FAR), "and the next by the clock");
+        assert!(refill.line.is_none(), "without looking again");
     }
 
     #[test]
     fn over_ssh_nothing_goes_out_while_somebody_types() {
         // Two hundred characters a minute is a key every 300 ms. On a line
         // slower than the slices each key would find more of them ahead of it.
-        assert!(Pace::FAR.after_key > Duration::from_millis(300));
+        for pace in [Pace::FAR, Pace::WATCHED] {
+            assert!(pace.after_key > Duration::from_millis(300));
+        }
     }
 
     #[test]
@@ -278,7 +446,7 @@ mod tests {
         // blocks the writer past that: a slice comes down to what it takes
         // in within HELD_UP, and a key never waits longer.
         let now = Instant::now();
-        let mut refill = Refill::at(Pace::NEAR, now);
+        let mut refill = refill_at(Pace::NEAR, now);
         let takes = |slice: usize| Duration::from_micros(slice as u64);
         for _ in 0..8 {
             refill.written(now, takes(refill.slice));
