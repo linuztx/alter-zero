@@ -1,6 +1,8 @@
 //! The Ctrl+O transcript overlay and its cache
 //! (`docs/rendering/tool-view-performance.md`, `docs/input/backtrack.md`).
 
+use ratatui::crossterm::event::KeyCode;
+
 use super::*;
 use crate::app::Theme;
 use crate::ui::theme::{
@@ -318,6 +320,119 @@ fn transcript_cache_rebuilds_when_history_is_replaced_at_the_same_length() {
     let all: String = lines.iter().map(plain).collect::<Vec<_>>().join("\n");
     assert!(all.contains("second try"), "{all:?}");
     assert!(!all.contains("first try"), "{all:?}");
+}
+
+fn press(app: &mut App, code: KeyCode) {
+    use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
+    app.on_key(KeyEvent::new(code, KeyModifiers::NONE));
+}
+
+/// Open the Esc-Esc preview on the `ordinal`th user message (oldest = 0).
+fn preview_message(app: &mut App, ordinal: usize) {
+    press(app, KeyCode::Esc); // arm
+    press(app, KeyCode::Esc); // preview at the newest
+    assert!(app.backtrack.selected.is_some(), "the preview opened");
+    app.backtrack.selected = Some(ordinal);
+}
+
+/// [`job_fixture`] between turns, where a rewind starts, and how many
+/// messages it can go back to.
+fn rewindable_fixture() -> (App, usize) {
+    let mut app = job_fixture();
+    app.end_turn(3);
+    let users = app
+        .history
+        .iter()
+        .filter(|item| matches!(item, HistoryItem::Message(m) if m.role.is_user()))
+        .count();
+    (app, users)
+}
+
+#[test]
+fn a_rewind_keeps_the_rows_of_the_items_above_the_cut() {
+    // A rewind threw away every rendered item, so the next preview (Esc Esc
+    // again, to go one message further back) rendered the conversation from
+    // its first item on the loop thread, 0.8 s for 200 turns. The items above
+    // the cut are the ones that were rendered.
+    let (_, users) = rewindable_fixture();
+    for ordinal in 0..users {
+        let (mut app, _) = rewindable_fixture();
+        let mut cache = TranscriptCache::new();
+        preview_message(&mut app, ordinal);
+        let _ = cache.lines(&app, 80);
+        let rendered = cache.item_renders;
+
+        press(&mut app, KeyCode::Enter);
+        assert!(
+            cache.warm_jobs(&app, 80).is_empty(),
+            "cut at message {ordinal}: every item left is rendered"
+        );
+        assert_eq!(
+            cache.lines(&app, 80),
+            transcript_lines(&app, 80).as_slice(),
+            "cut at message {ordinal}: the page of the conversation as it is"
+        );
+        assert_eq!(
+            cache.entries(&app, 80),
+            transcript_page(&app, 80).entries.as_slice(),
+            "cut at message {ordinal}: its entries"
+        );
+        assert_eq!(cache.selection(&app, 80), None);
+
+        // The conversation goes on another way, and the preview with it.
+        app.record_user_message("asked another way");
+        if ordinal > 0 {
+            app.input = TextArea::default();
+            preview_message(&mut app, ordinal - 1);
+        }
+        assert_eq!(cache.lines(&app, 80), transcript_lines(&app, 80).as_slice());
+        assert_eq!(cache.selection(&app, 80), transcript_selection(&app, 80));
+        assert_eq!(
+            cache.item_renders,
+            rendered + 1,
+            "cut at message {ordinal}: only what was said since is rendered"
+        );
+    }
+}
+
+#[test]
+fn the_page_can_be_cut_back_to_any_item() {
+    // Wherever the cut falls — between a `!` command and its output too,
+    // where the walk holds the header back for the output that follows — the
+    // page left is the one a build of those items alone gives.
+    let whole = job_fixture();
+    let split = whole
+        .history
+        .iter()
+        .position(|item| matches!(item, HistoryItem::Tool(tool) if tool.shell))
+        .expect("the fixture runs a ! command");
+    for kept in 0..=whole.history.len() {
+        let mut cache = TranscriptCache::new();
+        let _ = cache.lines(&whole, 80);
+        let rendered = cache.item_renders;
+        let mut cut = job_fixture();
+        cut.history.truncate(kept);
+        cache.keep_items(&cut.history, kept);
+        assert_eq!(
+            cache.lines(&cut, 80),
+            transcript_lines(&cut, 80).as_slice(),
+            "cut back to {kept} items"
+        );
+        assert_eq!(
+            cache.entries(&cut, 80),
+            transcript_page(&cut, 80).entries.as_slice(),
+            "cut back to {kept} items"
+        );
+        assert_eq!(cache.item_renders, rendered, "nothing rendered again");
+        if kept == split {
+            // The output comes back under the header it was cut from.
+            assert_eq!(cache.lines(&whole, 80), transcript_lines(&whole, 80));
+            assert_eq!(
+                cache.entries(&whole, 80),
+                transcript_page(&whole, 80).entries.as_slice()
+            );
+        }
+    }
 }
 
 #[test]
@@ -1300,6 +1415,44 @@ fn a_result_from_before_a_reset_is_refused() {
     }
     warm_through_jobs(&mut cache, &app, 40);
     assert_eq!(cache.lines(&app, 40), transcript_lines(&app, 40).as_slice());
+}
+
+#[test]
+fn a_rewind_refuses_the_jobs_it_overtook_and_keeps_what_was_spliced() {
+    // Rewound while the cache was still warming: the items already spliced
+    // stay, and the jobs out with the worker are of the conversation as it
+    // was. One of them may be of an item that still stands, but the one after
+    // it need not be, so they are all refused and asked for again.
+    let (mut app, users) = rewindable_fixture();
+    let mut cache = TranscriptCache::new();
+    let mut jobs = cache.warm_jobs(&app, 80);
+    let stale = jobs.split_off(3);
+    for job in jobs {
+        assert!(cache.accept(job.run()));
+    }
+    let epoch = cache.epoch();
+    preview_message(&mut app, users - 1);
+    press(&mut app, KeyCode::Enter);
+
+    let again = cache.warm_jobs(&app, 80);
+    assert!(
+        cache.epoch() > epoch,
+        "the worker skips what is still queued"
+    );
+    assert_eq!(again.len(), TRANSCRIPT_WARM_WINDOW, "a window from item 3");
+    for job in stale {
+        assert!(!cache.accept(job.run()), "from before the rewind");
+    }
+    for job in again {
+        assert!(cache.accept(job.run()));
+    }
+    assert_eq!(
+        3 + TRANSCRIPT_WARM_WINDOW + warm_through_jobs(&mut cache, &app, 80),
+        app.history.len(),
+        "the three spliced before the rewind were not rendered again"
+    );
+    assert_eq!(cache.lines(&app, 80), transcript_lines(&app, 80).as_slice());
+    assert_eq!(cache.item_renders, 0);
 }
 
 #[test]

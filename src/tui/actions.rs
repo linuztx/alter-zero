@@ -807,9 +807,9 @@ impl Session<'_> {
         // leak to the next return); we purge unconditionally below anyway.
         self.overlay_resized = false;
         self.term.exit_overlay()?;
-        // (The transcript cache needs no explicit clear: the truncation bumped
-        // the history generation, so the loop-bottom warm rebuilds the kept
-        // prefix.)
+        // (The transcript cache needs no explicit clear: it cuts itself back
+        // to the items that still stand, and keeps their rows
+        // (docs/rendering/tool-view-performance.md).)
         // Backtrack TRUNCATES history, so lines already on screen or queued
         // for scrollback may belong to the dropped exchange. Purge-rebuild
         // like /resume and resize (the reflow drops the queue): the truncated

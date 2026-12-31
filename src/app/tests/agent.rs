@@ -237,13 +237,16 @@ fn a_background_agent_completion_returns_its_notice() {
     app.record_agent_notice(&notice);
     app.settle_agent_completion(&notice);
     assert!(app.history_generation() > generation);
-    let Some(HistoryItem::AgentGroup(group)) = app
+    let Some((index, HistoryItem::AgentGroup(group))) = app
         .history
         .iter()
-        .find(|item| matches!(item, HistoryItem::AgentGroup(_)))
+        .enumerate()
+        .find(|(_, item)| matches!(item, HistoryItem::AgentGroup(_)))
     else {
         panic!("group recorded");
     };
+    // …in place, so what came before the group still stands.
+    assert_eq!(app.history_standing_since(generation), index);
     assert_eq!(group.agents[0].status, crate::agents::AgentStatus::Done);
     assert_eq!(group.agents[0].result, "28°C");
     assert_eq!(

@@ -32,6 +32,10 @@ release heading when a version is cut.
   They now come back at the speed you left it at.
   [Resume a conversation](docs/guides/saving-and-resuming.md#resume-a-conversation)
 
+- **Stepping back a second time doesn't wait.** The transcript **Esc Esc** and
+  **Ctrl+O** open was rendered from its first message again after every rewind.
+  What still stands in it is kept.
+
 ## [0.26.0] - 2026-12-31
 
 ### Added

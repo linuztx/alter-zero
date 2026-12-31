@@ -184,7 +184,7 @@ impl App {
             .iter()
             .any(super::goal::is_goal_record);
         self.history.truncate(position);
-        self.history_generation += 1;
+        self.history_rewritten(position);
         self.history_epoch += 1;
         // A rewind lands between turns, where no group is open — but the
         // rebuild that follows renders whatever one held (docs/tools/tool-groups.md).

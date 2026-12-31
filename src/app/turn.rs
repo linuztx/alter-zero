@@ -855,7 +855,7 @@ impl App {
             // A non-append mutation: the Ctrl+O cache's frozen prefix and the
             // rollout's watermark both read the generation
             // (docs/rendering/tool-view-performance.md).
-            self.history_generation += 1;
+            self.history_rewritten(start);
             // A withdrawn thought is no snap target for the round's usage
             // frame — that count belongs to the attempt that gets through.
             // A kept local notice may now occupy the old thought's index.
@@ -1090,7 +1090,7 @@ impl App {
             }
         }
         if !messages.is_empty() {
-            self.history_generation += 1;
+            self.history_rewritten(self.history.len());
             // What the conversation was named after them goes with them
             // (docs/screen/thread-title.md *When it goes*).
             self.withdraw_thread_title();
@@ -1169,6 +1169,7 @@ impl App {
         let rolled =
             matches!(self.history.last(), Some(HistoryItem::Message(m)) if m.role.is_user());
         let restored = rolled.then(|| self.take_trailing_user_messages());
+        let kept = self.history.len();
         self.history.append(&mut after);
         if let Some((text, pairs)) = restored {
             // The answer can come at any time, so the box may be a search's
@@ -1183,7 +1184,7 @@ impl App {
         // The pop was a non-append mutation even when the take bumped
         // already — cheap insurance for the transcript cache's frozen
         // prefix (docs/rendering/tool-view-performance.md).
-        self.history_generation += 1;
+        self.history_rewritten(kept);
         rolled
     }
 

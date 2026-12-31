@@ -848,7 +848,9 @@ pub fn tool_view_max_scroll(app: &App, width: u16, screen_height: u16) -> usize 
 ///
 /// Committed history items are immutable and history only ever grows — every
 /// other mutation (a `/clear`, a `/resume` load, a backtrack truncation, an
-/// interrupt-undo pop) bumps [`App::history_generation`]. That makes
+/// interrupt-undo pop) bumps [`App::history_generation`], and says how many
+/// leading items it left standing, which the cache keeps
+/// (`follow_rewrite`). That makes
 /// `(generation, width)` pin the **frozen prefix** exactly: the first `frozen_rows`
 /// holds the banner chrome plus every committed item, rendered once
 /// (`transcript_item_into`); each refresh truncates the volatile live tail
@@ -1205,6 +1207,7 @@ impl TranscriptCache {
     /// once: re-keying is a few rows of banner, and the old width's jobs are
     /// refused when they come back.
     pub fn warm_jobs(&mut self, app: &App, width: u16) -> Vec<TranscriptJob> {
+        self.follow_rewrite(app);
         if !self.key_matches(app, width) {
             self.reset_frozen(app, width);
             self.expanded = None;
@@ -1332,6 +1335,67 @@ impl TranscriptCache {
         self.live_kept = 0;
     }
 
+    /// Follow a history that was rewritten since the prefix was rendered — a
+    /// rewind, an undone submission, a failed attempt withdrawn — keeping the
+    /// rows of the items that still stand ([`App::history_standing_since`]).
+    /// Returns whether there was one to follow.
+    ///
+    /// Every rewrite used to start the prefix over. A rewind over a long
+    /// session then rendered the whole conversation again, on the loop where
+    /// the next Esc-Esc asked for it before the worker was done: 0.8 s for
+    /// 200 turns, and four times that on a small VPS, for rows that were on
+    /// the page a moment before (`docs/rendering/tool-view-performance.md`).
+    fn follow_rewrite(&mut self, app: &App) -> bool {
+        let now = app.history_generation();
+        let Some(key) = self.key.as_mut().filter(|key| key.generation != now) else {
+            return false;
+        };
+        let kept = app.history_standing_since(key.generation);
+        key.generation = now;
+        self.keep_items(&app.history, kept);
+        true
+    }
+
+    /// Cut the frozen prefix back to its first `kept` items, the ones
+    /// `history` still opens with, as though nothing had been appended after
+    /// them. A new epoch all the same: what is out with the worker was handed
+    /// out for the history as it was.
+    pub(super) fn keep_items(&mut self, history: &[HistoryItem], kept: usize) {
+        // The preview's highlight is a style on the rows of the message being
+        // rewound to: off first, so no row is left wearing it.
+        if let Some(highlight) = self.reversed.take() {
+            self.rows.set_reversed(highlight, false);
+        }
+        self.items.truncate(kept);
+        let rows: usize = self.items.iter().map(|item| item.rows).sum();
+        self.frozen_rows = self.chrome_rows + rows;
+        let end = self.frozen_rows;
+        let whole = |entry: &TranscriptEntry| entry.start < end && entry.end <= end;
+        self.entries.truncate(self.entries.partition_point(whole));
+        // A `!` command's header at the cut waits for its output again: the
+        // walk had recorded the two as one cell, or the header alone once
+        // something else followed it.
+        self.walk = EntryWalk::default();
+        if history[..self.items.len()]
+            .last()
+            .is_some_and(is_shell_header)
+        {
+            let header = end - self.items.last().map_or(0, |item| item.rows)..end;
+            self.entries.truncate(
+                self.entries
+                    .partition_point(|entry| entry.end <= header.start),
+            );
+            self.walk.held = Some(header);
+        }
+        self.frozen_entries = self.entries.len();
+        self.cut_to_frozen();
+        self.rows.release_spare();
+        self.requested = self.items.len();
+        self.epoch += 1;
+        self.expanded = None;
+        self.sig = None;
+    }
+
     /// Cut the page back to the frozen prefix: the live tail goes, the
     /// streaming reply's kept rows with it.
     fn cut_to_frozen(&mut self) {
@@ -1340,16 +1404,19 @@ impl TranscriptCache {
         self.live_kept = 0;
     }
 
-    /// Bring the frozen prefix up to date with `app.history` at `width`:
-    /// reset it when the [`FrozenKey`] mismatches, then render and append any
-    /// items not yet cached. Returns whether anything changed; when it did,
+    /// Bring the frozen prefix up to date with `app.history` at `width`: cut
+    /// it back to what a rewrite left standing
+    /// ([`follow_rewrite`](Self::follow_rewrite)), reset it when the
+    /// [`FrozenKey`] mismatches still, then render and append any items not
+    /// yet cached. Returns whether anything changed; when it did,
     /// `rows` holds **only** chrome + frozen items (the live tail was
     /// truncated off) and the caller must rebuild the tail.
     fn ensure_frozen(&mut self, app: &App, width: u16) -> bool {
+        let cut = self.follow_rewrite(app);
         if !self.key_matches(app, width) {
             self.reset_frozen(app, width);
         } else if self.items.len() == app.history.len() {
-            return false;
+            return cut;
         } else if !self.freeze_landed_reply(app, width) {
             self.cut_to_frozen();
         }

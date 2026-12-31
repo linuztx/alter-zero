@@ -69,7 +69,8 @@ incremental build (the `StreamRender` pattern, applied to the overlay):
   committed item, each rendered exactly once. Soundness comes from
   `App::history_generation`: committed items are immutable and history only
   ever grows, and every non-append mutation — `/clear`, a `/resume` load, a
-  backtrack truncation, an interrupt-undo pop — bumps the generation. The
+  backtrack truncation, an interrupt-undo pop — bumps the generation and says
+  how many items it left standing (*A rewind keeps what still stands*). The
   cache pins its prefix on `(generation, width, session cwd)`; the volatile
   `TranscriptSig` also carries the generation, because a pop + re-push can
   land history back on the *same length* with different content (the
@@ -94,7 +95,34 @@ incremental build (the `StreamRender` pattern, applied to the overlay):
 - **Retained across closes.** The overlay exit no longer frees the cache: the
   frozen prefix is exactly what makes the next open instant. Memory is the
   compact rendered transcript of the current conversation (the same order as
-  `history` itself); a generation bump drops it wholesale.
+  `history` itself), and what a rewrite of the history cuts off goes with it.
+
+### A rewind keeps what still stands
+
+A generation bump used to drop the prefix wholesale, and a rewind is one. So
+rewinding a long conversation threw away every row of it, and the next Esc Esc,
+which opens the preview on the transcript, rendered them all again on the loop
+unless the worker had been given the time: 0.8 s at 200 turns, and 3.3 s with
+the 40% of a core a small VPS has, the user looking at the screen they had just
+come back to. Stepping back twice is the ordinary way to look for a message.
+
+Every rewrite cuts the history at one place and leaves the items before it as
+they were, so it now says where. `App::history_rewritten(kept)` is the one
+place the generation moves, and `App::history_standing_since(generation)`
+answers how many leading items are still the ones that stood there then: all of
+them while nothing was rewritten, none after a `/clear` or a `/resume` load.
+Rewrites are remembered as a list of `(generation, kept)` in which a later cut
+that kept no more replaces the ones before it, so a session of rewinds holds a
+handful. The items an interrupt withdraws, a failed attempt's and a late change
+to an agent's cell say it the same way.
+
+The cache follows at the next draw or the next loop bottom
+(`TranscriptCache::follow_rewrite`): it takes the preview's highlight off,
+truncates the prefix to the items that stand, with their entries, and starts a
+new epoch, so that a job handed out for the old history is refused. A `!`
+command's header left as the last item waits for its output again, as it did
+when it was first appended. Cut back to less than half, the store gives the room
+of the rest back (`CachedLines::release_spare`).
 
 ### Compact rows preserve the warm cache
 
@@ -146,8 +174,9 @@ The loop bottom now only **hands the work out**
 - nothing committed → a few integer compares;
 - a turn committed items → a `TranscriptJob` per new item, for the worker
   thread `tui::workers::spawn_transcript_worker` runs for the session's life;
-- a `/resume` load swapped history (a generation bump) → the whole loaded
-  session, a window of eight items at a time.
+- a rewind cut the history → nothing, the rows that stand being there already;
+- a `/resume` load swapped history → the whole loaded session, a window of
+  eight items at a time.
 
 Each job renders its item into compact rows on the worker, and the loop
 splices them onto the frozen prefix when they come back
@@ -201,6 +230,12 @@ since the last refresh is rendered.
   `…_warm_prebuilds_so_the_open_renders_nothing` — the incremental behaviour,
   each asserting byte-equality with a from-scratch build (`item_renders` /
   `builds` are the test-only counters proving reuse).
+- `app::tests::keys::a_rewind_leaves_the_items_above_the_cut_standing` and its
+  siblings — what each rewrite says it kept.
+- `ui::tests::transcript::a_rewind_keeps_the_rows_of_the_items_above_the_cut` —
+  nothing above the cut is rendered again, whichever message is rewound to, and
+  the rows equal a from-scratch build's;
+  `…_a_rewind_refuses_the_jobs_it_overtook_and_keeps_what_was_spliced`.
 - `ui::tests::transcript::a_job_renders_an_item_exactly_as_the_cache_would`
   and its siblings — the job protocol: the same rows, handed out once and a
   window at a time, refused after a reset, out of turn, or once a draw has

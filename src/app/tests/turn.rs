@@ -1951,6 +1951,22 @@ fn a_retry_withdraws_the_reply_the_failed_attempt_streamed() {
 }
 
 #[test]
+fn a_retry_leaves_what_was_recorded_before_the_attempt_standing() {
+    // Only the failed attempt's own records go, and they are the newest:
+    // whatever was rendered of the conversation above them is still good
+    // (docs/rendering/tool-view-performance.md).
+    let mut app = streaming_turn();
+    let (generation, items) = (app.history_generation(), app.history.len());
+    stream_event(&mut app, StreamEvent::ThinkingStart);
+    stream_event(&mut app, StreamEvent::ThinkingChunk("weighing it".into()));
+    stream_event(&mut app, StreamEvent::ThinkingEnd);
+    assert!(app.history.len() > items, "the thought settled");
+    assert_eq!(app.withdraw_attempt().records, 1);
+    assert_ne!(app.history_generation(), generation);
+    assert_eq!(app.history_standing_since(generation), items);
+}
+
+#[test]
 fn a_retry_over_a_blank_reply_takes_nothing_off_the_screen() {
     // The strip shows a reply from its first letter, so a connection that
     // drops after a blank line alone lost nothing the user saw, and no toast
