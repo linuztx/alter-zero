@@ -328,7 +328,7 @@ conversations by their first message.
 conversation:
 
 ```
-● Recap
+● Recap · 4s
   ⎿  You are moving the login flow to OAuth. The callback route and the token refresh are written and their
      unit tests pass, but nothing has run against the real provider yet.
      Next: Decide whether existing sessions are signed out when this ships.
@@ -336,9 +336,10 @@ conversation:
 
 It covers what you set out to do, what is finished, what is still open, and
 the next step when the conversation names one. You can keep typing while it is
-written. **Esc** stops it, and so does sending a message.
+written: `● Recapping… (3s)` counts how long it has been, and the finished one
+says how long it took. **Esc** stops it, and so does sending a message.
 
-You also get one without asking. When you have been away for half an hour and
+You also get one without asking. When you have been away for five minutes and
 the agent has nothing left to do, a recap is written for you to find when you
 come back. A shell in the background, such as a dev server, does not hold it
 off; an agent still working there does. It needs at least three finished
@@ -346,7 +347,7 @@ turns, and two more before the next one. Come back sooner and none is
 written.
 
 - You are away once the terminal has lost the focus. Some terminals don't say
-  that they did, and there it is half an hour without a key, so you may get
+  that they did, and there it is five minutes without a key, so you may get
   one while you read. tmux is one of them until you add
   `set -g focus-events on` to `~/.tmux.conf`, reload it with
   `tmux source-file ~/.tmux.conf`, then detach and attach again.
@@ -359,7 +360,7 @@ written.
   it where the app knows the setting by its name. GitHub Copilot counts a
   `/recap` like a message you send, and doesn't count the ones you didn't ask
   for.
-- **Auto recap** in `/settings` changes the half hour, from 5 minutes to an
+- **Auto recap** in `/settings` makes the five minutes longer, up to an
   hour. `never` stops the ones you didn't ask for; `/recap` still works.
 
 ## Review and share the work

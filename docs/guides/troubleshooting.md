@@ -358,7 +358,7 @@ turn to finish, or press **Esc** to stop it.
 
 One is written only when all of these hold:
 
-1. You were away for half an hour after the agent had finished, background
+1. You were away for five minutes after the agent had finished, background
    agents included, or for as long as **Auto recap** in `/settings` says. The
    wait runs from when the terminal lost the focus, or from your last key if
    it doesn't report that. On Linux and macOS the time the computer sleeps

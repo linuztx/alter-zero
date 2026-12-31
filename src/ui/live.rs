@@ -222,18 +222,17 @@ pub(super) fn live_cell_lines(app: &App, width: u16) -> super::frame_memo::Cells
     })
 }
 
-/// The row of a `/cd` whose directory is slow to answer, the key that stops
-/// it left out where it doesn't fit.
+/// The row of a `/cd` whose directory is slow to answer, with the key that
+/// stops it.
 fn changing_directory_lines(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
-    if !app.cd_is_slow() {
-        return None;
-    }
-    let mut line = under_way_line(CD_LIVE, app.blink(), width);
-    let key = format!(" ({STATUS_INTERRUPT_HINT})");
-    if spans_cols(&line.spans) + cols(&key) <= usize::from(width) {
-        line.push_span(Span::styled(key, Style::new().fg(tool_dim_color())));
-    }
-    Some(vec![line])
+    app.cd_is_slow().then(|| {
+        vec![under_way_line(
+            CD_LIVE,
+            Some(STATUS_INTERRUPT_HINT),
+            app.blink(),
+            width,
+        )]
+    })
 }
 
 /// [`live_cell_lines`]' build — the precedence the strip renders by.
@@ -254,8 +253,14 @@ fn build_live_cells(app: &App, width: u16) -> Option<Vec<Line<'static>>> {
     if let Some(server) = app.loading_prompt() {
         return Some(vec![loading_prompt_line(server, app.blink(), width)]);
     }
-    if app.recapping() {
-        return Some(vec![under_way_line(RECAP_LIVE, app.blink(), width)]);
+    if let Some(elapsed) = app.recap_elapsed() {
+        let clock = format_elapsed(elapsed.as_secs());
+        return Some(vec![under_way_line(
+            RECAP_LIVE,
+            Some(&clock),
+            app.blink(),
+            width,
+        )]);
     }
     strip_thought(app).map(|thought| live_reasoning_lines(thought, app.blink(), width))
 }

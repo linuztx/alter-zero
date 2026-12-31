@@ -888,8 +888,8 @@ first only when another snapshot still shares it.
 ## A recap is a request and no more
 
 A recap (`docs/slash-commands/recap.md`) is written beside a conversation of
-any size, and usually in the state this page is about: an app left alone for
-half an hour. Three things keep it out of the resident figure.
+any size, and usually in the state this page is about: an app left alone.
+Three things keep it out of the resident figure.
 
 - **The conversation is read, never copied.** `RecapRequest::new` walks the
   history from its end on borrowed text, stops at the newest exchanges it may

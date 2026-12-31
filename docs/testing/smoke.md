@@ -160,7 +160,7 @@ and `SMOKE_BIN` are the environment spellings of the knobs.
   phases assert on the per-call cells — Phases 146, 147, 177 and 178 unset it
   to cover the default,
   `docs/tools/tool-groups.md`; and **Auto recap** exported at never, since
-  half an hour without a key would have a conversation recapped mid-phase on
+  five minutes without a key would have a conversation recapped mid-phase on
   a machine slow enough to get there — Phases 179 and 206 set a wait of their
   own, and type the terminal's focus reports in, which a tmux nobody is
   attached to never sends, `docs/slash-commands/recap.md`; and **Prompt

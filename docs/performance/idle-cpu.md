@@ -166,11 +166,12 @@ how long until the live region next changes with the clock alone.
   A search with no matching spinners has no preview to animate.
 - **Otherwise the soonest change on screen**: a bullet's next blink edge
   (`tool_pulse_edge_in`, every half period), the next turn of a running
-  command's `(Ns)`, of a running agent's roster counter or of a running
-  shell's in the ↓ manager (`app::elapsed_change_in` — the next whole second,
-  the next minute past an hour), the moment the Ctrl+B hint joins a running
-  command or a slow `/cd` its row (`docs/sessions/cd.md`), the open group's
-  `⎿` row stepping on through the calls it holds
+  command's `(Ns)`, of the one on a recap's row
+  (`docs/slash-commands/recap.md`), of a running agent's roster counter or of
+  a running shell's in the ↓ manager (`app::elapsed_change_in` — the next
+  whole second, the next minute past an hour), the moment the Ctrl+B hint
+  joins a running command or a slow `/cd` its row (`docs/sessions/cd.md`), the
+  open group's `⎿` row stepping on through the calls it holds
   (`App::group_hint_step_in`), and the second an open `/model` picker's
   `updated 2h ago` reads older (`model_view::model_age_change_in`: the minute
   a list is old enough to date, then by the minute under an hour, by the
@@ -337,10 +338,10 @@ running and checks that the command also exits (`vendor/README.md`).
   the deadline. Every deadline past 64 ms takes those two steps, which is
   why a toast's one frame costs three wakeups.
 - **The wait for a recap**: with a conversation worth one and a terminal
-  that lost the focus, or never says, a single deadline half an hour away
+  that lost the focus, or never says, a single deadline minutes away
   (`docs/slash-commands/recap.md`). It draws nothing and polls nothing. The
   timer wheel moves it down a level at a time, as it does a countdown's, so
-  the whole half hour costs a handful of wakeups, and phase 179 sees none of
+  the whole wait costs a handful of wakeups, and phase 179 sees none of
   them in its window.
 - **The pages that keep a clock of their own**, each only while it is open:
   the `/login` device page's frame a second for its `mm:ss` countdown

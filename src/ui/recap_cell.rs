@@ -1,19 +1,21 @@
 //! The recap's cell in the conversation (`docs/slash-commands/recap.md`),
-//! which `● Recapping…` in the strip leaves. That row is a loading prompt's
-//! ([`prompt_cell`](super::prompt_cell)); the cell is the goal cell's
-//! ([`message`](super::message)) — a bold heading over a body in the `⎿`
-//! gutter — with its words set as a thought's are, dim and italic, and the
-//! next action on a row of its own behind an accent `Next:`.
+//! which `● Recapping… (1s)` in the strip leaves. That row is a loading
+//! prompt's ([`prompt_cell`](super::prompt_cell)) with a clock beside its
+//! name; the cell is the goal cell's ([`message`](super::message)) — a bold
+//! heading over a body in the `⎿` gutter — with how long it took behind the
+//! heading, as the `/compact` marker has it, its words set as a thought's
+//! are, dim and italic, and the next action on a row of its own behind an
+//! accent `Next:`.
 
 use super::file_cell::gutter_row_spans;
 use super::theme::*;
-use super::wrap::cols;
+use super::wrap::{cols, spans_cols};
 use super::*;
 use crate::recap::Recap;
 
-/// A finished recap's cell: `● Recap`, the summary hanging under it, and
-/// `Next: …` when the conversation says what to do. All of it is dim and
-/// italic, an aside on the conversation, but for that label.
+/// A finished recap's cell: `● Recap · 4s`, the summary hanging under it, and
+/// `Next: …` when the conversation says what to do. All of the body is dim
+/// and italic, an aside on the conversation, but for that label.
 #[must_use]
 pub fn recap_lines(recap: &Recap, width: u16) -> Vec<Line<'static>> {
     recap_cell(recap, width).0
@@ -30,6 +32,15 @@ pub(super) fn recap_cell(recap: &Recap, width: u16) -> (Vec<Line<'static>>, usiz
     let label = words.fg(system_color()).add_modifier(Modifier::BOLD);
     let mut lines = message_lines(Role::Local, RECAP_HEADING, width);
     let header = lines.len();
+    // The one row the heading takes, where the time fits on it whole.
+    if recap.secs > 0
+        && let [heading] = lines.as_mut_slice()
+    {
+        let took = format!("{FOOTER_SEPARATOR}{}", format_elapsed(recap.secs));
+        if spans_cols(&heading.spans) + cols(&took) <= usize::from(width) {
+            heading.push_span(Span::styled(took, Style::new().fg(tool_dim_color())));
+        }
+    }
     let mut body: Vec<Vec<Span<'static>>> = wrap_text(&recap.summary, room)
         .into_iter()
         .map(|row| vec![Span::styled(row, words)])

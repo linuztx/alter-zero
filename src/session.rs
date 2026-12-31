@@ -936,13 +936,15 @@ struct SummaryRecord {
 }
 
 /// A [`Recap`](crate::recap::Recap) on disk. The next action is left out
-/// when the recap named none.
+/// when the recap named none, and how long it took where that is not known.
 #[derive(Serialize, Deserialize)]
 struct RecapRecord {
     summary: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     next_action: Option<String>,
     timestamp: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    secs: u64,
 }
 
 /// One serialized JSONL line for `item`, stamped `stamp`. Serializing these
@@ -1229,6 +1231,7 @@ fn item_record(item: &HistoryItem) -> ItemRecord {
             summary: recap.summary.clone(),
             next_action: recap.next_action.clone(),
             timestamp: recap.timestamp.clone(),
+            secs: recap.secs,
         }),
         HistoryItem::Reasoning(reasoning) => ItemRecord::Reasoning(ReasoningRecord {
             text: reasoning.text.clone(),
@@ -2029,6 +2032,7 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
                 summary: recap.summary,
                 next_action: recap.next_action,
                 timestamp: recap.timestamp,
+                secs: recap.secs,
             }));
         }
         ItemRecord::TaskCall(record) => {
@@ -2565,6 +2569,7 @@ mod tests {
             summary: "The parser is finished and its tests pass.".into(),
             next_action: next_action.map(str::to_string),
             timestamp: "03:20 PM".into(),
+            secs: 4,
         })
     }
 
@@ -2576,7 +2581,7 @@ mod tests {
         let item = recap(Some("Run the whole suite."));
         assert_eq!(
             item_line(&item, "t"),
-            r#"{"timestamp":"t","type":"recap","payload":{"summary":"The parser is finished and its tests pass.","next_action":"Run the whole suite.","timestamp":"03:20 PM"}}"#
+            r#"{"timestamp":"t","type":"recap","payload":{"summary":"The parser is finished and its tests pass.","next_action":"Run the whole suite.","timestamp":"03:20 PM","secs":4}}"#
         );
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&item))).expect("parses");
         assert_eq!(parsed, vec![item]);
@@ -2590,6 +2595,22 @@ mod tests {
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&item))).expect("parses");
         assert_eq!(parsed, vec![item.clone()]);
         assert_eq!(preview_of(&[item]), None, "it names no conversation");
+    }
+
+    #[test]
+    fn a_recap_from_before_it_was_timed_still_parses() {
+        // One nobody timed, as every recap a 0.25 session holds, writes the
+        // line it always was and comes back with no time to tell.
+        let mut item = recap(None);
+        if let HistoryItem::Recap(recap) = &mut item {
+            recap.secs = 0;
+        }
+        assert_eq!(
+            item_line(&item, "t"),
+            r#"{"timestamp":"t","type":"recap","payload":{"summary":"The parser is finished and its tests pass.","timestamp":"03:20 PM"}}"#
+        );
+        let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&item))).expect("parses");
+        assert_eq!(parsed, vec![item]);
     }
 
     #[test]

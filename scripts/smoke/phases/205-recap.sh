@@ -21,6 +21,7 @@ RCQ="${S}_recapquit"
 RCV="${S}_recapview"
 RC_GO="$SMOKE_TMP/recap.go"
 RC_LIVE="● Recapping…"
+RC_CELL='^● Recap · [1-9][0-9]*s$' # 1.2 s, and more on a busy machine
 RC_CWD="$(work_dir app)"
 
 # rc_start SESSION [ENV…] — the app under ENV, its bytes recorded from the
@@ -43,7 +44,7 @@ rc_launch() {
 rc_count() { cat "$SMOKE_TMP/$1.sessions"/*/*/*/rollout-*.jsonl 2>/dev/null | grep -cF '"type":"recap"'; }
 rc_counts() { [ "$(rc_count "$1")" = "$2" ]; }
 # How many recap cells SESSION shows, its scrollback included.
-rc_cells() { pane "$1" -S -500 | grep -cE '^● Recap$'; }
+rc_cells() { pane "$1" -S -500 | grep -cE "$RC_CELL"; }
 
 rc_launch "$RC" "$BIN_ABS"
 # The hook keeps what the terminal had been sent half a second into the quit.
@@ -74,13 +75,14 @@ poll 10 eval '! pane_has "$RC" -F "Nothing to recap"' || fail "the toast never w
 submit "$RC" "/recap"
 rc_row="$(wait_pane 5 "$RC" -F "$RC_LIVE")" || fail "/recap showed no row while the recap was being written"
 dump "being written" "$rc_row"
+expect_has "$rc_row" -E '^● Recapping… \([0-9]+s\)$' "the row does not say how long the recap has been written for"
 type_text "$RC" "a draft"
 wait_for 5 "$RC" -E '^❯ a draft$' || fail "the composer took no text while a recap was written"
-rc_cell="$(wait_pane 10 "$RC" -E '^● Recap$')" || fail "/recap wrote no recap"
+rc_cell="$(wait_pane 10 "$RC" -E "$RC_CELL")" || fail "/recap wrote no recap"
 dump "written" "$rc_cell"
 expect_lacks "$rc_cell" -F "Recapping" "the strip kept its row beside the finished recap"
 expect_has "$rc_cell" -E '^❯ a draft$' "the draft typed meanwhile was lost"
-expect_eq "$(grep -A7 -E '^● Recap$' <<<"$rc_cell")" "● Recap
+expect_eq "$(grep -A7 -E "$RC_CELL" <<<"$rc_cell" | sed -E '1s/[0-9]+s$/Ns/')" "● Recap · Ns
   ⎿  Alter Zero is offline, with no model to say where the work stands. Your last message, “show me table 3”,
      has its reply.
      Next: Run /login, then /model, to work with a real model.
@@ -123,8 +125,8 @@ wait_gone 5 "$RCQ" || fail "the app did not exit on /quit past its SessionEnd ho
 expect_file_has "$SMOKE_TMP/rc.quitting" -aF $'\e[?1004h' "the SessionEnd hook kept nothing of what the terminal was sent"
 expect_file_has "$SMOKE_TMP/rc.quitting" -aF $'\e[?1004l' "a quit held up by a hook left the terminal reporting its focus meanwhile"
 rc_launch "$RC" "$BIN_ABS --continue"
-rc_back="$(wait_pane 10 "$RC" -S -500 -- -E '^● Recap$')" || fail "--continue brought no recap back"
-expect_eq "$(grep -cE '^● Recap$' <<<"$rc_back")" 2 "--continue did not bring both recaps back"
+rc_back="$(wait_pane 10 "$RC" -S -500 -- -E "$RC_CELL")" || fail "--continue brought no recap back"
+expect_eq "$(grep -cE "$RC_CELL" <<<"$rc_back")" 2 "--continue did not bring both recaps back, with how long each took"
 
 # 6. A quit while one is being written waits for nothing.
 submit "$RC" "/recap"

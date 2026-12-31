@@ -1,11 +1,14 @@
 //! The recap's cell and its live row (`docs/slash-commands/recap.md`).
 
 use super::*;
+use crate::app::RecapOutcome;
 use crate::recap::Recap;
 use crate::ui::live::preview_lines;
 use crate::ui::recap_cell::recap_cell;
 use crate::ui::theme::{TOOL_PULSE_PERIOD, system_color, tool_dim_color, tool_name_color};
 use crate::ui::wrap::cols;
+use std::time::Duration;
+
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 fn recap(summary: &str, next_action: Option<&str>) -> Recap {
@@ -13,6 +16,7 @@ fn recap(summary: &str, next_action: Option<&str>) -> Recap {
         summary: summary.to_string(),
         next_action: next_action.map(str::to_string),
         timestamp: "11:14 PM".to_string(),
+        secs: 4,
     }
 }
 
@@ -29,7 +33,7 @@ fn a_recap_hangs_where_the_work_stands_under_its_heading() {
     assert_eq!(
         rows(&whole, 60),
         [
-            "● Recap",
+            "● Recap · 4s",
             "  ⎿  The parser is finished and its tests pass.",
             "     Next: Run the whole suite.",
         ]
@@ -37,7 +41,7 @@ fn a_recap_hangs_where_the_work_stands_under_its_heading() {
     let settled = recap("The parser is finished.", None);
     assert_eq!(
         rows(&settled, 60),
-        ["● Recap", "  ⎿  The parser is finished."],
+        ["● Recap · 4s", "  ⎿  The parser is finished."],
         "nothing to do next, nothing said about it"
     );
 }
@@ -51,7 +55,7 @@ fn a_long_recap_wraps_under_its_own_text() {
     assert_eq!(
         rows(&long, 32),
         [
-            "● Recap",
+            "● Recap · 4s",
             "  ⎿  The parser is finished and",
             "     its tests pass, but nothing",
             "     calls it yet.",
@@ -59,6 +63,22 @@ fn a_long_recap_wraps_under_its_own_text() {
             "     loader.",
         ]
     );
+}
+
+#[test]
+fn a_recap_says_how_long_it_took_as_every_other_duration_is_written() {
+    let heading = |secs: u64, width: u16| {
+        let mut timed = recap("The parser is finished.", None);
+        timed.secs = secs;
+        rows(&timed, width)[0].clone()
+    };
+    assert_eq!(heading(90, 60), "● Recap · 1m 30s");
+    // A second not yet over, or a session file from before it was kept, has
+    // no time to tell.
+    assert_eq!(heading(0, 60), "● Recap");
+    // Whole, or not at all.
+    assert_eq!(heading(4, 12), "● Recap · 4s");
+    assert_eq!(heading(4, 11), "● Recap");
 }
 
 #[test]
@@ -101,6 +121,10 @@ fn a_recap_is_dim_and_italic_and_only_its_next_label_stands_out() {
     assert_eq!(lines[0].spans[1].content, "Recap");
     let heading = lines[0].spans[1].style;
     assert!(heading.add_modifier.contains(Modifier::BOLD));
+    // How long it took is a fact beside the name, as it is on a thought.
+    let took = &lines[0].spans[2];
+    assert_eq!(took.content, " · 4s");
+    assert_eq!(took.style, Style::new().fg(tool_dim_color()));
     assert_eq!(lines[1].spans[0].style.fg, Some(tool_dim_color()));
     let (words, label) = dress();
     assert_eq!(
@@ -185,11 +209,13 @@ fn a_recap_being_written_has_a_row_in_the_strip() {
     let lines = strip(&app, 60);
     assert_eq!(
         lines.iter().map(plain).collect::<Vec<_>>(),
-        ["● Recapping…"]
+        ["● Recapping… (0s)"]
     );
     let label = &lines[0].spans[1];
     assert_eq!(label.style.fg, Some(tool_name_color()));
     assert!(label.style.add_modifier.contains(Modifier::BOLD));
+    let clock = &lines[0].spans[2];
+    assert_eq!(clock.style, Style::new().fg(tool_dim_color()));
     // It is at work, so its bullet blinks like a running call's.
     let bullet = |app: &App| strip(app, 60)[0].spans[0].clone();
     let lit = bullet(&app);
@@ -202,7 +228,26 @@ fn a_recap_being_written_has_a_row_in_the_strip() {
 }
 
 #[test]
-fn a_narrow_row_is_cut_rather_than_wrapped() {
+fn the_row_counts_up_to_what_the_cell_then_says() {
+    let mut app = recapping();
+    let row = |app: &App| plain(&strip(app, 60)[0]);
+    app.set_recap_elapsed(Duration::from_millis(1_200));
+    assert_eq!(row(&app), "● Recapping… (1s)");
+    app.set_recap_elapsed(Duration::from_millis(64_900));
+    assert_eq!(row(&app), "● Recapping… (1m 4s)");
+    let answer = crate::recap::RecapAnswer {
+        round: 1,
+        recap: Ok(recap("CI is fixed.", None)),
+        usage: None,
+    };
+    let RecapOutcome::Landed(_, landed) = app.apply_recap(answer) else {
+        panic!("it landed");
+    };
+    assert_eq!(rows(&landed, 60)[0], "● Recap · 1m 4s");
+}
+
+#[test]
+fn a_narrow_row_gives_up_its_clock_before_it_is_cut() {
     let app = recapping();
     for width in 1..=60 {
         let lines = strip(&app, width);
@@ -210,6 +255,8 @@ fn a_narrow_row_is_cut_rather_than_wrapped() {
         let row = plain(&lines[0]);
         assert!(cols(&row) <= usize::from(width.max(3)), "{width}: {row}");
     }
+    assert_eq!(plain(&strip(&app, 17)[0]), "● Recapping… (0s)");
+    assert_eq!(plain(&strip(&app, 16)[0]), "● Recapping…");
     assert_eq!(plain(&strip(&app, 12)[0]), "● Recapping…");
     assert_eq!(plain(&strip(&app, 8)[0]), "● Recap…");
 }
@@ -241,8 +288,8 @@ fn an_agents_session_view_keeps_its_own_strip() {
 
 #[test]
 fn the_shortcuts_say_esc_interrupts_a_recap() {
-    // The strip's row is only its name, so the band is where the key that
-    // stops it is told.
+    // The strip's row is only its name and its clock, so the band is where
+    // the key that stops it is told.
     let mut app = recapping();
     app.shortcuts_open = true;
     let shown = |app: &App| {

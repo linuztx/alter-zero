@@ -62,6 +62,9 @@ struct Asked {
     /// The history epoch it was asked in: a `/clear`, a `/resume` or a
     /// rewind moves it on, and the answer tells a conversation that is gone.
     epoch: u64,
+    /// How long it has been written for, as the boundary last read it
+    /// ([`App::set_recap_elapsed`]).
+    elapsed: Duration,
 }
 
 impl App {
@@ -126,6 +129,7 @@ impl App {
             round,
             trigger,
             epoch: self.history_epoch,
+            elapsed: Duration::ZERO,
         });
         Some(request)
     }
@@ -154,6 +158,25 @@ impl App {
             .asked
             .is_some_and(|asked| asked.trigger == RecapTrigger::Command)
             && self.recap_stands()
+    }
+
+    /// Inject how long the recap has been written for: before a draw (the
+    /// [`set_status_times`](Self::set_status_times) pattern), and once more
+    /// as its answer comes, which is how long it took.
+    pub fn set_recap_elapsed(&mut self, elapsed: Duration) {
+        if let Some(asked) = &mut self.recap.asked {
+            asked.elapsed = elapsed;
+        }
+    }
+
+    /// How long the recap the user asked for has been written for — the
+    /// clock on the strip's row for it — or `None` where that row does not
+    /// show ([`recapping`](Self::recapping)).
+    pub(crate) fn recap_elapsed(&self) -> Option<Duration> {
+        self.recap
+            .asked
+            .filter(|_| self.recapping())
+            .map(|asked| asked.elapsed)
     }
 
     /// Let go of the recap being written: Esc.
@@ -191,8 +214,9 @@ impl App {
     }
 
     /// Take a recap's answer. One that lands is recorded where the
-    /// conversation stands, stamped like every item, for the boundary to
-    /// commit; the history only grows by it, and nothing the model is sent
+    /// conversation stands, stamped like every item and with how long it
+    /// took ([`set_recap_elapsed`](Self::set_recap_elapsed)), for the boundary
+    /// to commit; the history only grows by it, and nothing the model is sent
     /// changes.
     pub fn apply_recap(&mut self, answer: RecapAnswer) -> RecapOutcome {
         let stands = self.recap_stands();
@@ -207,6 +231,7 @@ impl App {
         match answer.recap {
             Ok(mut recap) => {
                 recap.timestamp = self.now_stamp();
+                recap.secs = asked.elapsed.as_secs();
                 self.history.push(HistoryItem::Recap(recap.clone()));
                 RecapOutcome::Landed(asked.trigger, recap)
             }

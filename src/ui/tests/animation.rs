@@ -17,15 +17,17 @@ fn ms(n: u64) -> Duration {
 
 /// Every clock the boundary injects before a draw that these states can
 /// show — the pulse phase (which the open group's hint row steps on too),
-/// the running command's own elapsed, how long a `/cd`'s directory has been
-/// looked at, each running agent's runtime, each background shell's, and the
-/// wall clock an open `/model` picker dates its lists by — read together,
-/// `later` after the base readings, the way one draw tick reads them
+/// the running command's own elapsed, how long a recap has been written for,
+/// how long a `/cd`'s directory has been looked at, each running agent's
+/// runtime, each background shell's, and the wall clock an open `/model`
+/// picker dates its lists by — read together, `later` after the base
+/// readings, the way one draw tick reads them
 /// (`Session::update_status_times`).
 #[derive(Clone, Default)]
 struct Clocks {
     pulse: Duration,
     command: Option<Duration>,
+    recap: Option<Duration>,
     cd: Option<Duration>,
     worktree: Option<Duration>,
     agents: Vec<(&'static str, Duration)>,
@@ -54,6 +56,9 @@ impl Clocks {
         app.set_pulse(self.pulse + later);
         app.advance_group_hint(self.pulse + later);
         app.set_command_elapsed(self.command.map(|elapsed| elapsed + later));
+        if let Some(elapsed) = self.recap {
+            app.set_recap_elapsed(elapsed + later);
+        }
         if let Some(elapsed) = self.cd {
             app.set_cd_elapsed(elapsed + later);
         }
@@ -565,16 +570,36 @@ fn a_list_dated_in_the_future_books_at_most_a_day_out() {
 
 #[test]
 fn a_recap_being_written_books_its_bullets_next_blink() {
-    // No status line runs beside it, so the row costs two frames a second.
+    // No status line runs beside it, so the row costs two frames a second,
+    // and one more for each turn of its clock.
     let mut app = super::recap_cell::recapping();
     let period = crate::ui::theme::TOOL_PULSE_PERIOD;
+    let written_for = |recap| Clocks {
+        recap: Some(recap),
+        ..Clocks::pulse(ms(100))
+    };
     assert_eq!(
-        booked(&mut app, &Clocks::pulse(ms(100))),
+        booked(&mut app, &written_for(ms(100))),
         Some(period / 2 - ms(100))
     );
+    assert_eq!(booked(&mut app, &written_for(ms(3_750))), Some(ms(250)));
     // Over in an instant, and the screen is still again.
     app.drop_recap();
-    assert_eq!(booked(&mut app, &Clocks::pulse(ms(100))), None);
+    assert_eq!(booked(&mut app, &written_for(ms(3_750))), None);
+}
+
+#[test]
+fn a_recap_books_nothing_in_an_agents_session() {
+    // That view's strip is the agent's, which has nothing at work here.
+    let mut app = super::recap_cell::recapping();
+    app.start_agent_group(true, &[spec("a1", "Audit", true)]);
+    app.apply_agent_event("a1", &StreamEvent::StreamDone);
+    app.open_agent_view("a1");
+    let clocks = Clocks {
+        recap: Some(ms(3_750)),
+        ..Clocks::pulse(ms(100))
+    };
+    assert_eq!(booked(&mut app, &clocks), None);
 }
 
 #[test]

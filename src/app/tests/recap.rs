@@ -27,6 +27,7 @@ fn written(round: u64) -> RecapAnswer {
             summary: "The steps are done.".to_string(),
             next_action: Some("Run the tests.".to_string()),
             timestamp: String::new(),
+            secs: 0,
         }),
         usage: None,
     }
@@ -233,6 +234,55 @@ fn a_recap_is_recorded_where_the_conversation_stands() {
     );
     assert!(!app.recapping() && !app.recap_stands());
     assert_eq!(app.apply_recap(written(round)), RecapOutcome::Stale);
+}
+
+#[test]
+fn a_recap_says_how_long_it_took_to_write() {
+    // The boundary's clock, as the strip's row read it to the end: whole
+    // seconds, so the cell never says less than the row it stands in for did.
+    let ms = Duration::from_millis;
+    let mut app = worked();
+    app.set_recap_elapsed(ms(9_000));
+    assert_eq!(app.recap_elapsed(), None, "nothing is being written");
+    let round = asked(&mut app);
+    assert_eq!(
+        app.recap_elapsed(),
+        Some(Duration::ZERO),
+        "it starts at zero"
+    );
+    app.set_recap_elapsed(ms(4_900));
+    assert_eq!(app.recap_elapsed(), Some(ms(4_900)));
+    let RecapOutcome::Landed(_, recap) = app.apply_recap(written(round)) else {
+        panic!("it landed");
+    };
+    assert_eq!(recap.secs, 4);
+    assert_eq!(app.history.last(), Some(&HistoryItem::Recap(recap)));
+    assert_eq!(app.recap_elapsed(), None);
+}
+
+#[test]
+fn each_recap_is_timed_from_its_own_start() {
+    let mut app = worked();
+    asked(&mut app);
+    app.set_recap_elapsed(Duration::from_secs(40));
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(app.recap_elapsed(), None, "let go of");
+    asked(&mut app);
+    assert_eq!(app.recap_elapsed(), Some(Duration::ZERO));
+}
+
+#[test]
+fn one_nobody_asked_for_is_timed_out_of_sight() {
+    // The strip shows nothing of it while it is written, and the cell it
+    // leaves reads like any other's.
+    let mut app = worked();
+    let round = app.away_recap_request().expect("one is wanted").round();
+    app.set_recap_elapsed(Duration::from_secs(7));
+    assert_eq!(app.recap_elapsed(), None);
+    let RecapOutcome::Landed(RecapTrigger::Away, recap) = app.apply_recap(written(round)) else {
+        panic!("it landed");
+    };
+    assert_eq!(recap.secs, 7);
 }
 
 #[test]

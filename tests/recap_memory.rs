@@ -2,7 +2,7 @@
 //! (`docs/performance/memory.md`, *A recap is a request and no more*).
 //!
 //! It is asked for beside a conversation of any size — often of an app that
-//! has sat idle for half an hour, whose resident memory is the whole point —
+//! has sat idle for minutes, whose resident memory is the whole point —
 //! and it reads that conversation, builds a client, starts a thread and waits
 //! for a model. So the request is cut to its budget on borrowed text before
 //! anything is copied, and the client and the thread go with the answer: a

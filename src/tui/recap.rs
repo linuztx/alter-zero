@@ -50,10 +50,19 @@ impl Session<'_> {
         }
     }
 
+    /// Tell `App` how long the recap being written has been: before a draw,
+    /// for the strip's row, and as its answer comes, for the cell.
+    pub(crate) fn update_recap_clock(&mut self) {
+        if let Some(job) = &self.recap_job {
+            self.app.set_recap_elapsed(job.elapsed());
+        }
+    }
+
     /// A recap's request answered: commit what `App` takes, and tell a
     /// failure to whoever asked. One nobody asked for fails in silence, and
     /// is tried once more after a while.
     pub(crate) fn on_recap(&mut self, answer: RecapAnswer) {
+        self.update_recap_clock();
         self.stop_recap_job();
         // Billed whatever becomes of it: the launch's ledger has it.
         if let Some(usage) = &answer.usage {

@@ -5,7 +5,7 @@
 smoke_begin
 
 # the recap nobody asked for (docs/slash-commands/recap.md *On its own*): its
-# user has been away for the Auto recap row's wait, which is half an hour for
+# user has been away for the Auto recap row's wait, which is five minutes for
 # them, never for the rest of the suite (lib.sh) and a second or two here.
 # Nobody is attached to the suite's tmux, so it reports no focus, and this
 # types a terminal's own reports in. Three sessions side by side, since half
@@ -23,6 +23,8 @@ RP="${S}_awaystub"
 RA_GO="$SMOKE_TMP/away.go"
 RA_LOST=(1b 5b 4f)   # what a terminal sends as it loses the focus: ESC [ O
 RA_GAINED=(1b 5b 49) # …and as it gets it back: ESC [ I
+# A recap's heading, with how long it took once that is a second.
+RA_CELL='^● Recap( · [0-9]+s)?$'
 RA_REPO="$(work_dir app)"
 git -C "$RA_REPO" init -q
 git -C "$RA_REPO" -c user.name="Smoke Test" -c user.email="smoke@example.invalid" \
@@ -141,7 +143,7 @@ wait_file 10 "$AS/recap-1.json" -F "question 3" || fail "no recap was asked for 
 away_focus "$RP" "${RA_GAINED[@]}"
 sleep 0.3 # for the report to be read before the answer is
 rm "$AS/hold"
-away_back="$(wait_pane 5 "$RP" -E '^● Recap$')" || fail "a recap was let go of because its user came back for it"
+away_back="$(wait_pane 5 "$RP" -E "$RA_CELL")" || fail "a recap was let go of because its user came back for it"
 dump "back while it was written" "$away_back"
 expect_has "$away_back" -F "  ⎿  This is recap 1." "the recap is not the model's"
 expect_has "$away_back" -E "^     Next: Ask the stub again$" "the recap lacks its next step"
@@ -169,9 +171,9 @@ away_under="$(pane "$RK")"
 dump "under an open page" "$away_under"
 expect_eq "$(head -1 <<<"$away_under")" "  Hooks" "the page fits the terminal; this step needs one that flows"
 expect_has "$away_under" -F "Esc to cancel" "the recap tore the open page"
-expect_lacks "$(pane "$RK" -S -500)" -E '^● Recap$' "the recap was written into the scrollback under an open page"
+expect_lacks "$(pane "$RK" -S -500)" -E "$RA_CELL" "the recap was written into the scrollback under an open page"
 keys "$RK" Escape
-away_closed="$(wait_pane 5 "$RK" -S -500 -- -E '^● Recap$')" || fail "closing the page did not show the recap"
+away_closed="$(wait_pane 5 "$RK" -S -500 -- -E "$RA_CELL")" || fail "closing the page did not show the recap"
 dump "the page closed" "$(pane "$RK")"
 expect_has "$away_closed" -F "Your last message, “show me table 3”," "the recap does not tell the conversation"
 expect_lacks "$away_closed" -F "Esc to cancel" "rows of the page were left behind"
@@ -186,7 +188,7 @@ expect_eq "$(away_count "$RA")" 0 "a terminal with the focus was recapped"
 poll 5 away_turns "$RA" 3 || fail "the three turns are not in the session file"
 touch "$SMOKE_TMP/away.left"
 away_focus "$RA" "${RA_LOST[@]}"
-away_alone="$(wait_pane 10 "$RA" -E '^● Recap$')" || fail "the terminal left alone never got its recap"
+away_alone="$(wait_pane 10 "$RA" -E "$RA_CELL")" || fail "the terminal left alone never got its recap"
 dump "left alone" "$away_alone"
 expect_has "$away_alone" -F "Your last message, “show me table 3”," "the recap does not tell the conversation"
 expect_file_lacks "$SMOKE_TMP/$RA.raw" -aF "Recapping" "a recap nobody asked for showed that it was being written"
@@ -221,13 +223,16 @@ expect_has "$away_spent" -E "Since launch +2 requests · 1k in · 80 out" "/cont
 keys "$RP" Escape
 poll 5 eval '! pane_has "$RP" -F "Since launch"' || fail "/context never closed"
 
-# 6. One the user asked for shows its row. Esc stops it, and nothing else: the
-#    next Esc is the composer's again. A message sent meanwhile stops one too,
-#    and says so. Neither is ever told. One that fails says why, in the
-#    provider's own words.
+# 6. One the user asked for shows its row, which counts while the provider
+#    takes its time. Esc stops it, and nothing else: the next Esc is the
+#    composer's again. A message sent meanwhile stops one too, and says so.
+#    Neither is ever told. One that fails says why, in the provider's own
+#    words.
 touch "$AS/hold"
 submit "$RP" "/recap"
 away_row "$RP" || fail "/recap showed no row"
+wait_for 10 "$RP" -E '^● Recapping… \([1-9][0-9]*s\)$' || fail "the row does not say how long the recap has been written for"
+wait_for 10 "$RP" -E '^● Recapping… \(([2-9]|[1-9][0-9]+)s\)$' || fail "the row's clock stood still"
 keys "$RP" Escape
 poll 5 away_no_row "$RP" || fail "Esc left the recap being written"
 expect_lacks "$(pane "$RP")" -F "Esc again to edit" "the Esc that stopped the recap primed the backtrack too"

@@ -88,6 +88,9 @@ impl Session<'_> {
         // How long the background summary has been written for — the row
         // under the status line (docs/context/background-compaction.md).
         self.app.set_compaction_elapsed(self.compaction_elapsed());
+        // …and a recap, whose row wears a clock of its own
+        // (docs/slash-commands/recap.md).
+        self.update_recap_clock();
         // How long a `/cd`'s directory has been looked at, for the row that
         // says so (docs/sessions/cd.md).
         if let Some(elapsed) = self.cd_elapsed() {

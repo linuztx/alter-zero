@@ -1192,20 +1192,21 @@ fn a_cycled_thread_title_row_is_what_the_directory_records() {
 // ===== the Auto recap row (docs/slash-commands/recap.md) =====
 
 #[test]
-fn a_conversation_is_recapped_half_an_hour_into_an_absence_by_default() {
+fn a_conversation_is_recapped_five_minutes_into_an_absence_by_default() {
     // One request once its user has been gone a while, so how long that is
     // is theirs to say, with never at the far end as Ask timeout has it. The
     // row needs nothing from the host and is off the wire until it changes.
     // It sits by the other thing done to a conversation unasked.
     let s = SessionSettings::default();
     assert_eq!(s.auto_recap(), Some(crate::recap::DEFAULT_AUTO_RECAP));
+    assert_eq!(s.value_text(SettingKey::AutoRecap, MANUAL), "5m");
     let at = |key| SettingKey::ALL.iter().position(|k| *k == key).unwrap();
     assert_eq!(at(SettingKey::AutoRecap), at(SettingKey::AutoCompact) + 1);
     assert_eq!(SettingKey::AutoRecap.label(), "Auto recap");
     assert!(s.is_available(SettingKey::AutoRecap, None));
     assert_eq!(s.to_json().trim(), "{}");
     let seen = cycle_values(s, SettingKey::AutoRecap, AUTO_RECAP_CHOICES.len());
-    assert_eq!(seen, ["30m", "1h", "never", "5m", "10m", "30m"]);
+    assert_eq!(seen, ["5m", "10m", "30m", "1h", "never", "5m"]);
 }
 
 #[test]
@@ -1557,7 +1558,7 @@ fn a_row_offers_its_values_in_order_with_the_one_in_force_and_the_default() {
         (SettingKey::AskTimeout, "5m [10m]* 20m 30m 1h never"),
         (SettingKey::ErrorRetry, "0 1 2 [3]* 5 10"),
         (SettingKey::Temperature, "[default]* 0.0 0.3 0.5 0.7 1.0"),
-        (SettingKey::AutoRecap, "5m 10m [30m]* 1h never"),
+        (SettingKey::AutoRecap, "[5m]* 10m 30m 1h never"),
         (SettingKey::ToolSearch, "[auto]* on off"),
     ] {
         assert_eq!(strip(&s, key), values, "{key:?}");

@@ -421,10 +421,10 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   peek `FILE_PEEK_LINES`. Never fold `!` or grow a cell on settlement.
 - **Live cells settle into facts**. A running command's tail waits 150 ms, as
   do, with **Verbose output** off, the timer and **Hide thinking**'s block.
-  `● Thinking…` becomes dim, bullet-less `Thought for 5s · 1.5k tokens`,
-  `● Reading 2 files…` becomes `Read 2 files`, an MCP prompt's `● Loading
-  prompt from Notes…` becomes `Loaded prompt · 12 lines`, and `● Recapping…`
-  the recap. A slow `/cd` has one: `CD_LIVE`. A turn ends on `✻ Hatched for
+  `● Thinking…` → dim, bullet-less `Thought for 5s · 1.5k tokens`,
+  `● Reading 2 files…` → `Read 2 files`, `● Loading prompt from Notes…` →
+  `Loaded prompt · 12 lines`, `● Recapping… (1s)` → `● Recap · 4s`, the
+  times dim. A slow `/cd` has one: `CD_LIVE`. A turn ends on `✻ Hatched for
   12s · 11:14 PM` (`docs/rendering/thinking-stream.md`,
   `docs/tools/tool-groups.md`).
 - **A resolution is said where it happened**: a red `⎿ User rejected write to
