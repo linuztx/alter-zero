@@ -12,7 +12,9 @@ smoke_begin
 # config.json written BEFORE the mode was read, so the launch must ask the
 # listing once and learn it. `/persistent` must then turn the mode on (toast,
 # footer), and the next turn must ask for it as codex does: effort `disabled`,
-# the instructions ahead of the message, a `sleep` tool. The stub's model
+# the model's own instructions, out of its record, ahead of the message, and a
+# `sleep` tool. A session that knows of the mode from the file alone has to ask
+# the listing for those as the mode goes on. The stub's model
 # sleeps for minutes at a time, so what ends each wait is the app: Ctrl+B, a
 # message sent mid-turn, and in a resumed session Esc. Turning it off must
 # bring back the level behind it and tell the model so without touching what
@@ -39,12 +41,16 @@ tmux kill-session -t "$S222" 2>/dev/null
 S222B="${S}_persistent"
 P_LOG="$SMOKE_TMP/persistent.log"
 P_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
-P_LATE="$SMOKE_TMP/answer-now"
-python3 - "$P_PORT" "$P_LOG" "$P_LATE" <<'PY' &
+# What the phase tells the stub, a file for each.
+P_FLAGS="$(mktemp -d "$SMOKE_TMP/flags.XXXXXX")"
+python3 - "$P_PORT" "$P_LOG" "$P_FLAGS" <<'PY' &
 import base64, json, os, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-port, log, late = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+port, log, flags = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+
+def told(flag):
+    return os.path.exists(os.path.join(flags, flag))
 
 def b64url(raw):
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
@@ -58,17 +64,28 @@ claims = {
 jwt = ".".join([b64url(b'{"alg":"none"}'), b64url(json.dumps(claims).encode()), b64url(b"sig")])
 
 # The catalog, in the record's own shape: the mode is a level among the
-# levels, and only the first model names it.
-def model(slug, levels):
-    return {"slug": slug, "display_name": slug, "context_window": 272000,
+# levels, only the first model names it, and what the model is told in it is
+# beside them. The window grows by a thousand tokens with every look at the
+# listing, so config.json says which look the app has taken in.
+def model(slug, levels, window, **messages):
+    return {"slug": slug, "display_name": slug, "context_window": window,
             "input_modalities": ["text", "image"], "default_reasoning_level": "medium",
-            "supported_reasoning_levels": [{"effort": e, "description": d} for e, d in levels]}
+            "supported_reasoning_levels": [{"effort": e, "description": d} for e, d in levels],
+            "model_messages": messages}
 
 LADDER = [("low", "Quick replies"), ("medium", "Everyday tasks"), ("high", "Complex problems")]
-catalog = {"models": [
-    model("gpt-stub-long", LADDER + [("persistent", "Keep working on long-running tasks")]),
-    model("gpt-stub-plain", LADDER),
-]}
+TOLD = "Keep at it until it is done.\n\nCall `update_up_next` before sleep.\n\nUse sleep between checks."
+looks = 0
+
+def catalog():
+    global looks
+    looks += 1
+    window = 271000 + 1000 * looks
+    return {"models": [
+        model("gpt-stub-long", LADDER + [("persistent", "Keep working on long-running tasks")],
+              window, persistent_instructions=TOLD),
+        model("gpt-stub-plain", LADDER, window),
+    ]}
 
 def sse(frames):
     return "".join(f"data: {json.dumps(frame)}\n\n" for frame in frames).encode()
@@ -88,6 +105,8 @@ SCRIPT = [
     sleep(2, 3600),
     text("The build passed."),
     text("You are welcome."),
+    text("On it."),
+    text("Right away."),
     sleep(3, 7200),
     text("Here it is."),
     text("Nothing left to watch."),
@@ -121,11 +140,15 @@ class Stub(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.record("")
-        if self.path.startswith("/models"):
-            self.reply(200, catalog)
+        if self.path.startswith("/models") and told("broken"):
+            self.reply(500, {})
+        elif self.path.startswith("/models"):
+            while told("hold"):
+                time.sleep(0.02)
+            self.reply(200, catalog())
         elif self.path.startswith("/other/models"):
             # The other provider's listing answers once the phase says so.
-            while not os.path.exists(late):
+            while not told("answer-now"):
                 time.sleep(0.02)
             self.reply(200, {"data": [{"id": "other-1"}]})
             self.record("answered")
@@ -187,6 +210,9 @@ cat >"$P_SETTINGS" <<'JSON'
 JSON
 P_ENV="NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_OPENAI_ISSUER=$P_BASE ALTER_ZERO_PROVIDERS_FILE=$P_PROVIDERS CHATGPT_CODEX_REFRESH_TOKEN=rt-222"
 P_APP="env $P_ENV $APP_ABS"
+# looked N — wait until the app has taken in the Nth look at the listing (95% of
+# the window it gave is what a prompt may fill).
+looked() { poll 8 grep -q "\"context\": $(((271000 + 1000 * $1) * 95 / 100))" "$P_SETTINGS"; }
 P_HIGH="$(footer_model_re 'gpt-stub-long high \(chatgpt-codex\)')"
 P_ON="$(footer_model_re 'gpt-stub-long persistent \(chatgpt-codex\)')"
 launch -c "$P_DIR" "$S222B" 100 34 "$P_APP"
@@ -257,11 +283,44 @@ submit "$S222B" "/quit"
 wait_gone 5 "$S222B" || fail "/quit did not end the session"
 
 # ---- a new session starts out of the mode ----
+# It knows from the file that the model lists the mode, and asks nothing before
+# the mode is on: then what the model is told in it. In a directory of its own,
+# so the first conversation stays the newest where it was.
 S222C="${S}_new"
-launch -c "$P_DIR" "$S222C" 100 30 "$P_APP"
+launch -c "$(work_dir aside)" "$S222C" 100 30 "$P_APP"
 fresh="$(wait_pane 8 "$S222C" -E "$P_HIGH")"
 dump "a new session" "$fresh"
 expect_has "$fresh" -E "$P_HIGH" "a new session did not start on the saved level"
+type_text "$S222C" "/persistent"
+wait_for 8 "$S222C" -E "${PALETTE_ROW}persistent +Keep working" || fail "a model known from the file to have the mode has no /persistent"
+asked() { grep -c "\"$1\", \"path\": \"$2" "$P_LOG"; } # asked METHOD PATH — requests so far
+expect_eq "$(asked GET /models)" 1 "the listing was asked again before the mode was on"
+# A listing that fails holds nothing up: the app's own instructions do as well.
+touch "$P_FLAGS/broken"
+keys "$S222C" Enter
+wait_for 8 "$S222C" -E "$P_ON" || fail "the mode did not come on in a new session"
+submit "$S222C" "start on the report"
+wait_for 15 "$S222C" -F "● On it." || fail "the turn after a listing that failed was never answered"
+wait_summaries 10 "$S222C" 1 || fail "the turn after a listing that failed did not end"
+# One that is slow is waited for: the message is on screen and its turn under
+# way, and the request goes out with the answer.
+rm "$P_FLAGS/broken"
+touch "$P_FLAGS/hold"
+submit "$S222C" "/clear"
+wait_for 8 "$S222C" -E "$P_HIGH" || fail "/clear kept the mode in the new session"
+type_text "$S222C" "/persistent"
+wait_for 5 "$S222C" -E "${PALETTE_ROW}persistent +Keep working" || fail "/persistent is gone after /clear"
+keys "$S222C" Enter
+wait_for 8 "$S222C" -E "$P_ON" || fail "the mode did not come back on after /clear"
+submit "$S222C" "and the summary"
+waits="$(wait_pane 4 "$S222C" -F "esc to interrupt")"
+dump "a turn that waits for the listing" "$waits"
+expect_has "$waits" -F "❯ and the summary" "the message is not on screen while its turn waits"
+expect_eq "$(asked POST /responses)" 5 "the request did not wait for what the model is told in the mode"
+rm "$P_FLAGS/hold"
+wait_for 15 "$S222C" -F "● Right away." || fail "the turn that waited was never answered"
+wait_summaries 10 "$S222C" 1 || fail "the turn that waited did not end"
+looked 2 || fail "turning the mode on did not ask what the model is told in it"
 tmux kill-session -t "$S222C" 2>/dev/null
 
 # ---- `--continue` comes back in it, collapsed view, and Esc ends a sleep ----
@@ -271,6 +330,7 @@ launch -c "$P_DIR" "$S222D" 100 34 "$P_QUIET"
 resumed="$(wait_pane 8 "$S222D" -E "$P_ON")"
 dump "the conversation resumed" "$resumed"
 expect_has "$resumed" -E "$P_ON" "the conversation did not come back in the mode it was left in"
+looked 3 || fail "a session resumed in the mode did not ask what the model is told in it"
 submit "$S222D" "keep watching"
 quiet="$(wait_pane 15 "$S222D" -F "● Sleeping…")"
 dump "a sleep in the collapsed view" "$quiet"
@@ -356,7 +416,7 @@ pick() { # pick SEARCH ID — in /model
 	wait_for 10 "$S222E" -F "Switched model to $2" || fail "the switch to $2 did not happen"
 }
 pick plain gpt-stub-plain
-touch "$P_LATE"
+touch "$P_FLAGS/answer-now"
 poll 10 grep -q '"body": "answered"' "$P_LOG" || fail "the launch never asked about the model it started on"
 pick long gpt-stub-long
 older="$(wait_pane 8 "$S222E" -E "$(footer_model_re 'gpt-stub-long medium \(chatgpt-codex\)')")"
@@ -370,10 +430,10 @@ tmux kill-session -t "$S222E" 2>/dev/null
 python3 - "$P_LOG" "$SMOKE_ROOT/prompts/persistent.md" <<'PY' || fail "the requests were not what persistent mode sends"
 import json, sys
 entries = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
-opening = open(sys.argv[2]).read().split("\n\n")[1].split("\n")[0]
+ours = open(sys.argv[2]).read().split("\n\n")[1].split("\n")[0]
 turns = [json.loads(e["body"]) for e in entries if e["path"].startswith("/responses")]
-assert len(turns) == 7, f"{len(turns)} turn requests"
-waiting, again, woken, after, resumed, cleared, switched = turns
+assert len(turns) == 9, f"{len(turns)} turn requests"
+waiting, again, woken, after, broken, held, resumed, cleared, switched = turns
 
 def said(body):
     """All the user's side of the request says, in order: this wire folds a
@@ -388,19 +448,32 @@ def output(body, call):
     return next(item["output"] for item in body["input"]
                 if item.get("type") == "function_call_output" and item["call_id"] == call)
 
-ON, OFF = opening, "Persistent mode is off for this conversation"
+# What the record has the model told, but for the paragraph about a tool this app
+# does not have, and with the one it adds.
+ON = "Keep at it until it is done.\n\nUse sleep between checks.\n\nThis mode changes how long you work"
+OFF = "Persistent mode is off for this conversation"
 OPENS, CLOSES = '<alter_zero_internal_context source="persistent_mode">', "</alter_zero_internal_context>"
-assert ON.startswith("Persistent mode is on"), ON
+assert ours.startswith("Persistent mode is on"), ours
 
-# In the mode: codex's effort, the tool, and the instructions said once, as the
-# app's own words, right ahead of the message that opened the turn.
-for body in (waiting, again, woken):
+# In the mode: codex's effort, the tool, and the model's own instructions said
+# once, right ahead of the message that opened the turn, in place of the app's.
+for body in (waiting, again, woken, broken, held):
     assert body["reasoning"]["effort"] == "disabled", body["reasoning"]
     assert "sleep" in tools(body), tools(body)
+    assert said(body).count(OPENS) == 1, said(body)
+for body in (waiting, again, woken):
     words = said(body)
-    assert words.count(ON) == words.count(OPENS) == 1, words
+    assert words.count(ON) == 1 and ours not in words, words
     assert words.index(OPENS) < words.index(ON), words
     assert f"{CLOSES}\n\nwatch the build until it passes" in words, words
+# Where the listing failed, the app's own; where it was slow, the model's, right
+# behind the message whose turn waited for them.
+words = said(broken)
+assert ours in words and ON not in words, words
+assert words.endswith(f"{CLOSES}\n\nstart on the report"), words
+words = said(held)
+assert words.count(ON) == 1 and ours not in words, words
+assert f"and the summary\n\n{OPENS}" in words and words.endswith(CLOSES), words
 assert again["input"][:len(waiting["input"])] == waiting["input"], "the prefix moved"
 
 # What the model reads of each wait: who ended it, and the time.
@@ -442,6 +515,7 @@ print("ok: the effort, the tool and the notes of persistent mode")
 PY
 
 # One look at the listing for each thing that needed one: the launch that had
-# never asked about the mode, the /model page, and the pick from the older list.
-p_lists="$(grep -c '"GET", "path": "/models' "$P_LOG" 2>/dev/null || true)"
-expect_eq "${p_lists:-0}" 3 "the listing was not fetched once for the launch, once for /model and once for the pick"
+# never asked about the mode, the mode turned on in a new session, twice, since
+# the first look failed, the conversation resumed in it at launch and from
+# another, the /model page, and the pick from the older list.
+expect_eq "$(asked GET /models)" 7 "the listing was not fetched once for each thing that needed it"

@@ -303,6 +303,7 @@ impl ThinkingSettings {
                 )
             }),
             can_persist: self.can_persist,
+            persistent_instructions: None,
         };
         let mode = self
             .mode
@@ -621,6 +622,7 @@ mod tests {
             default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Medium)),
             descriptions: None,
             can_persist: None,
+            persistent_instructions: None,
         }
     }
 
@@ -676,6 +678,7 @@ mod tests {
             default_effort: None,
             descriptions: None,
             can_persist: None,
+            persistent_instructions: None,
         };
         let blob = ThinkingSettings::from_state(&support, ThinkingMode::On);
         let (restored, mode) = blob.to_state();
@@ -760,6 +763,23 @@ mod tests {
             assert_eq!(json.get("can_persist").is_some(), can_persist.is_some());
             assert_eq!(blob.to_state(), (support, high));
         }
+    }
+
+    #[test]
+    fn what_a_model_is_told_in_persistent_mode_stays_out_of_the_file() {
+        // Pages of the provider's text, which a copy per directory and per
+        // conversation would only let go stale (docs/llm/persistent-mode.md).
+        let support = ReasoningSupport {
+            can_persist: Some(true),
+            persistent_instructions: Some("Keep at it.".into()),
+            ..trio_support()
+        };
+        let blob = ThinkingSettings::from_state(&support, ThinkingMode::On);
+        let text = serde_json::to_string(&blob).unwrap();
+        assert!(!text.contains("Keep at it."), "{text}");
+        let (read, _) = blob.to_state();
+        assert_eq!(read.can_persist, Some(true));
+        assert_eq!(read.persistent_instructions, None, "to be read again");
     }
 
     #[test]

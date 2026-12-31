@@ -549,7 +549,7 @@ already share, so no other provider's list is touched:
 | vision | `input_modalities` contains `image` | `docs/tools/tools.md`'s image degradation |
 | reasoning | `supported_reasoning_levels` (`[{effort, description}]`) + `default_reasoning_level` | the Ctrl+T cycle and the `/effort` slider, which shows each level's `description` and starts a fresh pick at the default (`docs/slash-commands/effort.md`) |
 | speed tiers | `service_tiers` (`[{id, name, description}]`, the `priority` one being codex's fast mode) | a command per tier — `/fast`, `/ultrafast` (`docs/llm/fast-mode.md`) |
-| persistent mode | a `persistent` entry in `supported_reasoning_levels` | `/persistent`, and never a rung of the cycle or the slider (`docs/llm/persistent-mode.md`) |
+| persistent mode | a `persistent` entry in `supported_reasoning_levels`, and `model_messages.persistent_instructions` | `/persistent`, and never a rung of the cycle or the slider, and what the model is told in it (`docs/llm/persistent-mode.md`) |
 
 The envelope is `{"models": […]}`, not `{"data": […]}` — one extra field on
 the response struct, so a second parse function never has to exist.

@@ -351,6 +351,7 @@ pub(super) fn trio_support() -> ReasoningSupport {
         default_effort: None,
         descriptions: None,
         can_persist: None,
+        persistent_instructions: None,
     }
 }
 

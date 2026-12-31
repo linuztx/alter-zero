@@ -201,14 +201,19 @@ so a mode confirmed there goes through the same arm.
   `docs/slash-commands/effort.md` *An older file learns them once*). A ChatGPT
   selection saved before persistent mode is owed it too, to learn whether its
   model has the mode, and so is a `/model` pick from a list kept before it.
+- **Persistent mode going on** — what the model is told in it is in the record
+  and in no file, so `/persistent`, or resuming a conversation in the mode, asks
+  for it on the same probe unless this session has read it
+  (`docs/llm/persistent-mode.md` *What the model is told*).
 - **An answer is the active provider's or nobody's.** A launch's probe can still
   be out when the session moves to a model of another provider. What it then
   brings is dropped, and does not end the wait for the probe the new model may
   have out (`ModelSession::settle_probe`).
 
-`/clear` and `/resume` never touch the state (the model didn't change); a
-switch to a non-reasoning model clears it (`App::set_thinking(None)`), which
-blanks the footer mode.
+`/clear` never touches the level (the model didn't change), and a resume brings
+back what its conversation was left on (`docs/sessions/session-model.md`). A
+switch to a non-reasoning model clears the state (`App::set_thinking(None)`),
+which blanks the footer mode.
 
 ## Testing
 
@@ -230,10 +235,10 @@ runs (`docs/llm/llm.md`'s testing notes).
   the safe `low/medium/high` ladder; one that lists its options — every
   effort-capable model in Venice's catalog, November 2026 — gets exactly
   those. OpenRouter models use their exact advertised list.
-- The probe covers the model a session starts or resumes on, and a pick only
-  for persistent mode: any other row says what its model can do. A model
-  switched to via `ALTER_ZERO_MODEL` mid-flight (impossible — env is read once)
-  needs no more than that.
+- The probe covers the model a session starts or resumes on. After a pick it
+  runs only for persistent mode: any other row says what its model can do. A
+  model switched to via `ALTER_ZERO_MODEL` mid-flight (impossible — env is read
+  once) needs no more than that.
 - `ThinkingMode::On` sends nothing, so an effort-less reasoner's actual
   thinking depends on the model's own default (Venice's Claude models think
   by default; `off` is the reliable lever there via `disable_thinking`).

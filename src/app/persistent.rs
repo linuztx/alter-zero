@@ -33,6 +33,23 @@ impl App {
             .is_some_and(|state| state.support.can_persist == Some(true))
     }
 
+    /// Whether the conversation is in the mode without this session having
+    /// read what its model is told in it, which the boundary then asks the
+    /// listing for ([`ReasoningSupport::owes_instructions`]).
+    #[must_use]
+    pub fn owes_persistent_instructions(&self) -> bool {
+        self.thinking
+            .as_ref()
+            .is_some_and(|state| state.persistent && state.support.owes_instructions())
+    }
+
+    /// Whether that is something the next turn opens on: one the conversation
+    /// was told already opens on no more, whatever this session has read.
+    #[must_use]
+    pub fn awaits_persistent_instructions(&self) -> bool {
+        self.owes_persistent_instructions() && !persistent::told(&self.history)
+    }
+
     /// `/persistent`: switch the mode and hand the loop
     /// [`Action::SetPersistent`]. Its row exists only while the model lists
     /// the mode, so anywhere else this is a no-op, as a speed tier's is.
@@ -92,7 +109,11 @@ impl App {
     /// nothing inline: the toast and the footer say so to the user, and the
     /// Ctrl+O transcript shows what the model was told.
     fn record_persistent_note(&mut self, on: bool) {
-        let (label, text) = persistent::note(on);
+        let record = self
+            .thinking
+            .as_ref()
+            .and_then(|state| state.support.persistent_instructions.as_deref());
+        let (label, text) = persistent::note(on, record);
         self.record_hook_note(label, &text, None);
     }
 

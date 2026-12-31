@@ -498,6 +498,7 @@ impl ReasoningIn {
                 )
             }),
             can_persist: self.can_persist,
+            persistent_instructions: None,
         }
     }
 }
@@ -535,6 +536,7 @@ mod tests {
                 default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Medium)),
                 descriptions: None,
                 can_persist: None,
+                persistent_instructions: None,
             }),
             vision: Some(true),
             context: Some(400_000),
@@ -577,6 +579,7 @@ mod tests {
                     default_effort: None,
                     descriptions: None,
                     can_persist: None,
+                    persistent_instructions: None,
                 }),
                 vision: Some(false),
                 ..entry("venice/uncensored", "Venice Uncensored")
@@ -614,6 +617,26 @@ mod tests {
     }
 
     #[test]
+    fn a_row_leaves_out_what_its_model_is_told_in_persistent_mode() {
+        // Asked for when the mode goes on, so a list kept for weeks can't
+        // hand an old copy to a pick (docs/llm/persistent-mode.md).
+        let row = |persistent_instructions| ModelEntry {
+            reasoning: Some(ReasoningSupport {
+                efforts: vec![ReasoningEffort::Low, ReasoningEffort::High],
+                can_disable: true,
+                can_persist: Some(true),
+                persistent_instructions,
+                ..ReasoningSupport::default()
+            }),
+            ..entry("gpt-6.3-astra", "GPT-6.3 Astra")
+        };
+        let text = written(&listing(vec![row(Some("Keep at it.".into()))]));
+        assert!(!text.contains("Keep at it."), "{text}");
+        let read = CachedListing::read_from(text.as_bytes(), "openrouter");
+        assert_eq!(read, Some(listing(vec![row(None)])), "{text}");
+    }
+
+    #[test]
     fn a_rows_default_of_off_reads_back_as_off() {
         // A record whose model does not think unless asked
         // (docs/slash-commands/effort.md *The default*): kept as the mode's own label.
@@ -625,6 +648,7 @@ mod tests {
                 default_effort: Some(ThinkingMode::Off),
                 descriptions: None,
                 can_persist: None,
+                persistent_instructions: None,
             }),
             ..entry("anthropic/claude-opus-4.8", "Claude Opus 4.8")
         }]);
@@ -649,6 +673,7 @@ mod tests {
                 default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Low)),
                 descriptions,
                 can_persist: None,
+                persistent_instructions: None,
             })
         };
         let described = LevelDescriptions::new([

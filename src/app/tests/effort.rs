@@ -156,6 +156,7 @@ fn an_on_off_reasoner_is_a_two_stop_slider() {
             default_effort: None,
             descriptions: None,
             can_persist: None,
+            persistent_instructions: None,
         },
         ThinkingMode::On,
     )));
@@ -347,6 +348,7 @@ fn a_new_ladder_keeps_the_knob_on_its_level_where_it_still_exists() {
         default_effort: None,
         descriptions: Some(LevelDescriptions::NONE),
         can_persist: None,
+        persistent_instructions: None,
     };
     app.set_thinking(Some((wider, MEDIUM)));
     assert_eq!(knob(&app), HIGH, "the same level, at a new position");

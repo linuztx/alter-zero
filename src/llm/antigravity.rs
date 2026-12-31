@@ -677,6 +677,7 @@ pub fn model_entries(rows: &[CatalogRow], provider: &str) -> Vec<ModelEntry> {
                     default_effort: row.default_level.map(ThinkingMode::Effort),
                     descriptions: Some(LevelDescriptions::NONE),
                     can_persist: None,
+                    persistent_instructions: None,
                 })
             } else {
                 row.thinks.then(|| ReasoningSupport {
@@ -1809,6 +1810,7 @@ mod tests {
                 default_effort: None,
                 descriptions: Some(LevelDescriptions::NONE),
                 can_persist: None,
+                persistent_instructions: None,
             }),
             "a thinking route thinks, on or not at all"
         );

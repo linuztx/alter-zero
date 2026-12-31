@@ -47,10 +47,12 @@ Read out of `openai/codex` (`codex-rs`), the reference this ports:
   (`protocol/src/openai_models/reasoning_effort.rs`). Nothing else on the
   request changes, and there is no header for it.
 - **The instructions.** Turning it on puts developer instructions into the
-  conversation, the model record's own or a built-in fallback, and turning it
-  off a notice that they no longer apply
-  (`core/src/context/world_state/persistent_mode.rs`). Beside them goes a
-  deadline that renews itself every twelve hours.
+  conversation, the model record's own
+  (`model_messages.persistent_instructions`) or a built-in fallback, and turning
+  it off a notice that they no longer apply
+  (`core/src/context/world_state/persistent_mode.rs`). Each turn adds the
+  record's time budget: a paragraph asking for 24 hours to be used fully, and a
+  deadline that renews itself every twelve.
 - **The tools.** A `clock` namespace: `curr_time`, and `sleep`, 1 ms to 12
   hours, which ends early when input arrives
   (`core/src/tools/handlers/sleep.rs`). Before every request the model is
@@ -59,9 +61,11 @@ Read out of `openai/codex` (`codex-rs`), the reference this ports:
   that calls no tool ends the turn, as always. What keeps it going is the
   model, told to and given a way to wait.
 - **The UI.** `/persistent` toggles it, and off goes back to the effort that
-  was set before. The mode is never written to `config.toml`: a new session
-  starts without it, a resumed or forked one keeps it. The footer reads `∞
-  Persistent`, then `∞ Sleeping` during a sleep.
+  was set before. It is offered while any listed model has the mode, and with
+  another model in use it opens a picker of those that do. A bare `/goal` turns
+  it on too. The mode is never written to `config.toml`: a new session starts
+  without it, one from `/clear` or `/new` included, and a resumed or forked one
+  keeps it. The footer reads `∞ Persistent`, then `∞ Sleeping` during a sleep.
 
 ## What we build
 
@@ -115,7 +119,8 @@ is not asked about at every launch. No other provider is asked
 
 `App::toggle_persistent` moves the pure state and hands the loop
 `Action::SetPersistent(on)`. `Session::set_persistent` rebuilds the *next*
-turn's backend, records the choice, and raises a toast: `Persistent mode: on
+turn's backend, records the choice, asks the listing what the model is told in
+the mode (*What the model is told*), and raises a toast: `Persistent mode: on
 — Keep working on long-running tasks` or `Persistent mode: off`. It works
 mid-turn as Ctrl+T does. The running turn stays in the mode it opened in,
 whatever the switch says by now, so the toast then reads `Persistent mode: on,
@@ -164,11 +169,43 @@ the switch cleared, at the level or with no effort as it always did:
 
 The effort alone changes little. Asked to wait for a build, the live model at
 `disabled` with no instructions does what it does at any level; with them, it
-says it is watching and sleeps. `prompts/persistent.md` is this app's own
-text: codex's names tools this app does not have, and its deadline renews
-forever, which is no deadline. Ours says there is none.
+says it is watching and sleeps.
 
-It travels as a cell-less hook note (`docs/extensions/hooks.md`), wrapped as
+**The model's own instructions come first**, as in codex: OpenAI writes them for
+the model and changes them without a release of this app. `llm::models` reads
+them beside the level (`ReasoningSupport::persistent_instructions`), and
+`persistent::note` gives them as far as they hold here:
+
+- **Two paragraphs are left out**: the one on codex's *Up Next* line, set with a
+  tool nothing here offers, and the one on its deadline.
+- **So is the whole time budget.** It repeats the instructions' own "ask
+  yourself what you would do next", asks for 24 hours to be used fully whatever
+  the task, and gives a deadline that renews itself before it arrives.
+- **One line is added**: the mode changes how long the model works, never what
+  it may do without asking.
+- They send answers in the middle of a turn through a message tool "when
+  available, or commentary otherwise". Commentary is what this app has: text
+  beside the next tool call.
+
+`prompts/persistent.md`, this app's own text, stands in where the record gives
+none, an empty or an endless one (over 32 KiB), or can't be read.
+
+**No file keeps them.** They run to five kilobytes, `config.json` has an entry
+per directory and every conversation a `model` record, and a copy goes stale.
+So a session has them from its own look at the listing: the probe that learned
+the model has the mode, the `/model` page it was picked on, or else one asked
+for as the mode goes on or a conversation is resumed in it
+(`App::owes_persistent_instructions`).
+
+**The first turn waits for that answer**, for five seconds at most
+(`Session::request_waits`), because a turn in the mode can run for hours on
+what it opened with. The live listing takes about half a second, so only a
+message sent right behind `/persistent` is held at all: it is on screen with
+its turn under way, and Esc takes it back. A listing that fails holds nothing
+up. A conversation that was told already waits for nothing and keeps what it was
+told.
+
+They travel as a cell-less hook note (`docs/extensions/hooks.md`), wrapped as
 the goal's are:
 
 ```
@@ -182,17 +219,18 @@ the goal's are:
   conversation was last told. On and not told: the instructions. Off and
   still told: a few lines that take them back. A toggle on and off between two
   turns says nothing. It runs again as the request is derived, for a turn that
-  opens on no message (a background notice, a goal's next round) and for one
-  the mode was switched under while it waited to start.
+  opens on no message (a background notice, a goal's next round), one that
+  waited for the listing and one the mode was switched under while it waited to
+  start. The note of the last two stands behind their message.
 - **What it was told is derived**, never stored: `persistent::told` reads the
   newest of the two notes still in the context, so a rewind or a resume needs
   nothing of its own.
 - **Where.** At the frontier, never in the system prompt or the leading
   reminder, so the cached prefix stays whole (`docs/llm/prompt-caching.md`).
 - **It leaves with its message.** An undone, refused or rewound message takes
-  the note that came ahead of it along (`App::withdraw_persistent_note`), and
-  the next turn says it again if it still holds. So does the note behind it, of
-  a switch made while its turn waited to start.
+  the note that came with it along, ahead of it or behind
+  (`App::withdraw_persistent_note`), and the next turn says it again if it still
+  holds.
 - **After a compaction.** The summarizer never reads the notes. A turn that a
   background compaction lands in goes on working by the instructions, so they
   are restated behind the summary, unless the tail it kept still has them
@@ -265,7 +303,7 @@ prompt cache survives the switch: on a 6,800-token prefix, a note added at the
 end, one more tool and a change of effort each kept about 6,780 tokens cached,
 where a change to the first message kept none.
 
-The note as shipped, sent as a user message with the `sleep` spec:
+This app's own text, sent as a user message with the `sleep` spec:
 
 | the conversation | the reply |
 | --- | --- |
@@ -274,13 +312,19 @@ The note as shipped, sent as a user message with the `sleep` spec:
 | woken by an unrelated question | works on the question, the watch still pending |
 | `hi` | greets, and ends the turn |
 
-Then the app itself, on the same account. Asked to run a script every 15
-seconds until it said ready, it slept between checks, answered a question sent
-in the middle of one without ending its turn, and ended it when the script did:
-57 seconds, 24.4k of 29.5k tokens read from cache. Resumed with `--continue` it
-was still in the mode, and a background command that finished woke it 22
-seconds into a sleep of a minute. The turn after the mode went off ran at
-`medium`, 4.4k of its 4.7k tokens from cache.
+Then the app itself, on the same account and that text. Asked to run a script
+every 15 seconds until it said ready, it slept between checks, answered a
+question sent in the middle of one without ending its turn, and ended it when
+the script did: 57 seconds, 24.4k of 29.5k tokens read from cache. Resumed with
+`--continue` it was still in the mode, and a background command that finished
+woke it 22 seconds into a sleep of a minute. The turn after the mode went off
+ran at `medium`, 4.4k of its 4.7k tokens from cache.
+
+On the model's own instructions it did the same tasks as well: a watch like
+that one with its question, a small module to write and check, and `hi`,
+greeted and no more. One run each, they took 1m 37s and 50k tokens for the
+watch, where this app's text took 1m 22s and 38k, and 23s and 17k for the
+module, against 22s and 16k. Most of it was read from cache.
 
 `tests/live_caching.rs` repeats the listing and a turn that sleeps
 (`live_chatgpt_persistent_mode_is_listed_and_a_turn_in_it_sleeps`, ignored by
@@ -288,18 +332,21 @@ default).
 
 ## Testing
 
-The parse, the three-state `can_persist` and its probe, the state's rules
-(what turns it off, what carries it), the request body, the configs that drop
-it, the two notes and `told` over rewinds and compactions, the palette row, the
-footer in both views, the group's clause and every way a sleep ends are
-unit-tested in their modules. Phase 222 drives the real binary against a stub
-of the account's endpoints: a saved model learning the mode from the listing,
+The parse, the three-state `can_persist` and its probe, what of a record's
+instructions is told and that no file has them, the state's rules (what turns it
+off, what carries it), the request body, the configs that drop it, the two notes
+and `told` over rewinds and compactions, the palette row, the footer in both
+views, the group's clause and every way a sleep ends are unit-tested in their
+modules. Phase 222 drives the real binary against a stub of the account's
+endpoints: a saved model learning the mode from the listing,
 the row, the toast, the footer; each request's effort, tools and notes, with
-nothing already sent ever changing; sleeps ended by Ctrl+B, a message and Esc;
-the mode back after `--continue`, not in a new session, another conversation
-resumed from there or one `/clear` starts, and gone with a switch to a model that
-does not list it, while `config.json` never had it; and a model picked from a
-list an older build kept, asked about at the pick.
+nothing already sent ever changing; the model's own instructions where the
+listing has them, waited for while it is slow, and this app's where it fails;
+sleeps ended by Ctrl+B, a message and Esc; the mode back after `--continue`, not
+in a new session, another conversation resumed from there or one `/clear`
+starts, and gone with a switch to a model that does not list it, while
+`config.json` never had it; and a model picked from a list an older build kept,
+asked about at the pick.
 
 ## Known limitations (v1)
 
@@ -312,5 +359,8 @@ list an older build kept, asked about at the pick.
   (`docs/input/queue.md`). Esc ends the turn and starts the next of them.
 - The machine has to stay awake. A sleep counts the time it runs, so on a
   laptop that suspends it picks up where it was.
-- codex's own instructions can differ per model, in the record's
-  `persistent_instructions`. Ours are one text for all.
+- A conversation keeps the instructions it was told, also when the model
+  changes under it to another that lists the mode. codex sends that model's own
+  in their place. One model lists the mode so far.
+- With a model that lacks the mode nothing says that another has it, but for the
+  facts `/model` shows of the one highlighted.

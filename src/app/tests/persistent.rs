@@ -283,6 +283,76 @@ fn a_turn_opens_on_the_instructions_once() {
     assert!(opening.ends_with("watch the deploy"), "{opening}");
 }
 
+/// `app`, once the listing has said what its model is told in the mode.
+fn read_instructions(app: &mut App, told: &str) {
+    let mut read = support(Some(true));
+    read.persistent_instructions = Some(told.into());
+    app.set_thinking(Some((read, MEDIUM)));
+}
+
+/// What the conversation was told at each of its notes, oldest first.
+fn told(app: &App) -> Vec<&str> {
+    app.history
+        .iter()
+        .filter_map(|item| match item {
+            HistoryItem::HookNote(note) => Some(note.text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_turn_opens_on_the_models_own_instructions_once_they_are_read() {
+    let mut app = persistent_app();
+    read_instructions(&mut app, "Keep at it.");
+    assert!(app.is_persistent(), "the answer leaves the mode as it is");
+    turn(&mut app, "watch the deploy");
+    turn(&mut app, "and the tests");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL]);
+    assert!(told(&app)[0].contains("Keep at it."), "{:?}", told(&app));
+}
+
+#[test]
+fn a_conversation_keeps_the_instructions_it_was_told() {
+    // Sent before the listing answered: the app's own do as well, and what
+    // was sent never changes (docs/llm/prompt-caching.md).
+    let mut app = persistent_app();
+    turn(&mut app, "watch the deploy");
+    read_instructions(&mut app, "Keep at it.");
+    turn(&mut app, "and the tests");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL]);
+    assert!(!told(&app)[0].contains("Keep at it."), "{:?}", told(&app));
+}
+
+#[test]
+fn what_the_model_is_told_is_asked_for_only_in_the_mode() {
+    let mut app = able_app();
+    assert!(!app.owes_persistent_instructions(), "the mode is off");
+    run(&mut app);
+    assert!(app.owes_persistent_instructions());
+    read_instructions(&mut app, "");
+    assert!(!app.owes_persistent_instructions(), "read, if empty");
+    assert!(!App::new().owes_persistent_instructions());
+}
+
+#[test]
+fn only_a_turn_that_opens_on_the_instructions_waits_for_them() {
+    // Sent right behind `/persistent`, a message can outrun the listing. One
+    // in a conversation that was told, now or before a resume, opens on
+    // nothing more and has no reason to wait.
+    let mut app = able_app();
+    assert!(!app.awaits_persistent_instructions(), "the mode is off");
+    run(&mut app);
+    assert!(app.awaits_persistent_instructions());
+    turn(&mut app, "watch the deploy");
+    assert!(app.owes_persistent_instructions(), "still never read");
+    assert!(!app.awaits_persistent_instructions(), "but told");
+    app.clear_conversation();
+    run(&mut app);
+    read_instructions(&mut app, "Keep at it.");
+    assert!(!app.awaits_persistent_instructions(), "read in time");
+}
+
 #[test]
 fn a_mode_never_turned_on_is_never_mentioned() {
     let mut app = able_app();

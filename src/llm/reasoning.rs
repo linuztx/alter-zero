@@ -9,6 +9,7 @@
 //! here.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde_json::json;
 
@@ -298,6 +299,12 @@ pub struct ReasoningSupport {
     /// selection saved before the mode was read, which the startup probe
     /// asks about once.
     pub can_persist: Option<bool>,
+    /// What the record of a model with that mode has a conversation told
+    /// while it is on, empty where it says nothing. `None` until this session
+    /// has read the record: a file keeps only that the mode is listed, so what
+    /// the model is told is never an old copy
+    /// (`docs/llm/persistent-mode.md` *What the model is told*).
+    pub persistent_instructions: Option<Arc<str>>,
 }
 
 impl ReasoningSupport {
@@ -349,6 +356,14 @@ impl ReasoningSupport {
     #[must_use]
     pub const fn owes_persistent(&self, lists: bool) -> bool {
         lists && self.can_persist.is_none()
+    }
+
+    /// Whether the model has persistent mode and this session has yet to read
+    /// what its record says in it: what a file and a kept `/model` list leave
+    /// out, asked for once the mode is on (`docs/llm/persistent-mode.md`).
+    #[must_use]
+    pub const fn owes_instructions(&self) -> bool {
+        matches!(self.can_persist, Some(true)) && self.persistent_instructions.is_none()
     }
 
     /// `current` when the ladder offers it, else the
@@ -569,6 +584,7 @@ mod tests {
             default_effort: None,
             descriptions: None,
             can_persist: None,
+            persistent_instructions: None,
         }
     }
 
@@ -595,6 +611,7 @@ mod tests {
             default_effort: None,
             descriptions: None,
             can_persist: None,
+            persistent_instructions: None,
         };
         assert_eq!(
             support.modes(),
@@ -613,6 +630,7 @@ mod tests {
             default_effort: None,
             descriptions: None,
             can_persist: None,
+            persistent_instructions: None,
         };
         assert_eq!(support.modes(), vec![ThinkingMode::Off, ThinkingMode::On]);
     }
@@ -654,6 +672,7 @@ mod tests {
             default_effort: Some(ThinkingMode::Effort(ReasoningEffort::High)),
             descriptions: None,
             can_persist: None,
+            persistent_instructions: None,
         };
         assert_eq!(
             support.default_mode(),
@@ -674,6 +693,7 @@ mod tests {
             default_effort: None,
             descriptions: None,
             can_persist: None,
+            persistent_instructions: None,
         };
         // Four levels, middle = index 4/2 = xhigh — never Off, never a panic.
         assert_eq!(
@@ -690,6 +710,7 @@ mod tests {
             default_effort: None,
             descriptions: None,
             can_persist: None,
+            persistent_instructions: None,
         };
         assert_eq!(support.default_mode(), ThinkingMode::On);
     }
@@ -704,6 +725,7 @@ mod tests {
             default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Max)),
             descriptions: None,
             can_persist: None,
+            persistent_instructions: None,
         };
         assert_eq!(
             support.default_mode(),
@@ -784,6 +806,7 @@ mod tests {
             default_effort: None,
             descriptions: None,
             can_persist: None,
+            persistent_instructions: None,
         };
         let max = ThinkingMode::Effort(ReasoningEffort::Max);
         assert_eq!(support.next_mode(max), max);
@@ -1030,6 +1053,26 @@ mod tests {
         assert!(picked(None).owes_persistent(true));
         assert!(!picked(None).owes_persistent(false));
         assert!(!picked(Some(false)).owes_persistent(true));
+    }
+
+    #[test]
+    fn a_model_with_persistent_mode_owes_what_it_is_told_until_its_record_is_read() {
+        // A file and a kept list say that the mode is there and no more
+        // (docs/llm/persistent-mode.md). A record that gives nothing was read
+        // all the same, and a model without the mode has nothing to say.
+        let owes = |can_persist, told: Option<&str>| {
+            ReasoningSupport {
+                can_persist,
+                persistent_instructions: told.map(Into::into),
+                ..trio()
+            }
+            .owes_instructions()
+        };
+        assert!(owes(Some(true), None));
+        assert!(!owes(Some(true), Some("Keep at it.")));
+        assert!(!owes(Some(true), Some("")));
+        assert!(!owes(Some(false), None));
+        assert!(!owes(None, None));
     }
 
     #[test]

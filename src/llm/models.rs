@@ -346,6 +346,7 @@ fn anthropic_reasoning(caps: &serde_json::Value) -> Option<ReasoningSupport> {
         default_effort: None,
         descriptions: Some(LevelDescriptions::NONE),
         can_persist: None,
+        persistent_instructions: None,
     })
 }
 
@@ -383,6 +384,7 @@ fn flat_reasoning(record: &serde_json::Value) -> Option<ReasoningSupport> {
         default_effort: None,
         descriptions: Some(LevelDescriptions::NONE),
         can_persist: None,
+        persistent_instructions: None,
     })
 }
 
@@ -544,6 +546,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
             default_effort,
             descriptions: Some(LevelDescriptions::NONE),
             can_persist: None,
+            persistent_instructions: None,
         });
     }
     // OpenRouter's supported_parameters, when no reasoning object was sent.
@@ -559,6 +562,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
                 default_effort: None,
                 descriptions: Some(LevelDescriptions::NONE),
                 can_persist: None,
+                persistent_instructions: None,
             });
         }
     }
@@ -589,6 +593,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
                 default_effort: None,
                 descriptions: Some(LevelDescriptions::NONE),
                 can_persist: None,
+                persistent_instructions: None,
             });
         };
         let mut efforts: Vec<ReasoningEffort> = levels
@@ -609,6 +614,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
             default_effort: None,
             descriptions: Some(LevelDescriptions::NONE),
             can_persist: None,
+            persistent_instructions: None,
         });
     }
     // The ChatGPT backend's `supported_reasoning_levels` — like Copilot it
@@ -663,6 +669,16 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
             default_effort: default_level(record.get("default_reasoning_level")),
             descriptions: Some(LevelDescriptions::new(described)),
             can_persist: Some(persists),
+            // What codex has it told in that mode, beside the rest of what a
+            // record has the model told.
+            persistent_instructions: persists.then(|| {
+                record
+                    .get("model_messages")
+                    .and_then(|messages| messages.get("persistent_instructions"))
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .into()
+            }),
         });
     }
     // xAI's `capabilities.reasoning_effort` (`docs/providers/xai.md`) — the third
@@ -694,6 +710,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
             ),
             descriptions: Some(LevelDescriptions::NONE),
             can_persist: None,
+            persistent_instructions: None,
         });
     }
     // A gateway's flat `capabilities` (OmniRoute's). Its `effort_tiers` is the
@@ -752,6 +769,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
         default_effort: default_level(capabilities.get("defaultReasoningEffort")),
         descriptions: Some(LevelDescriptions::NONE),
         can_persist: None,
+        persistent_instructions: None,
     })
 }
 
@@ -1302,6 +1320,7 @@ fn clinepass_entry(
                 default_effort: None,
                 descriptions: Some(LevelDescriptions::NONE),
                 can_persist: None,
+                persistent_instructions: None,
             }),
             vision: Some(false),
             context: Some(CLINEPASS_DEFAULT_CONTEXT),
@@ -2164,6 +2183,30 @@ mod tests {
             .map(|(mode, _)| mode)
             .collect();
         assert_eq!(described, [low, medium]);
+    }
+
+    #[test]
+    fn what_a_chatgpt_record_says_in_persistent_mode_is_read_beside_the_mode() {
+        // codex takes it from the record too, and has its own text for one that
+        // gives none (docs/llm/persistent-mode.md *What the model is told*).
+        // Read and empty is an answer; a model without the mode is owed none.
+        let read = |levels: &str, messages: &str| {
+            let record =
+                format!(r#"{{"slug":"m","supported_reasoning_levels":[{levels}]{messages}}}"#);
+            let support = chatgpt_catalog(&record)[0].reasoning.clone().unwrap();
+            support.persistent_instructions
+        };
+        let own = r#","model_messages":{"persistent_instructions":"Keep at it."}"#;
+        let listed = r#""low","persistent""#;
+        assert_eq!(read(listed, own).as_deref(), Some("Keep at it."));
+        for nothing in [
+            "",
+            r#","model_messages":null"#,
+            r#","model_messages":{"persistent_instructions":null}"#,
+        ] {
+            assert_eq!(read(listed, nothing).as_deref(), Some(""), "{nothing}");
+        }
+        assert_eq!(read(r#""low""#, own), None);
     }
 
     #[test]

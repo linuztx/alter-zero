@@ -1593,6 +1593,18 @@ impl ModelSession {
         self.probe_pending = self.probe.is_some();
     }
 
+    /// Queue the capability probe for the model in use, for a fact this
+    /// session is missing — unless one is under way, whose answer has it too.
+    fn probe_active(&mut self) {
+        if self.probe_pending {
+            return;
+        }
+        let model = self.active_model.clone();
+        if let Some(provider) = self.active_provider.clone() {
+            self.queue_probe(&provider, &model, true);
+        }
+    }
+
     /// The session's own selection, for the rollout's `model` record
     /// (`docs/sessions/session-model.md`); `None` on the dummy.
     pub(crate) fn session_selection(&self) -> Option<&ModelSelection> {
@@ -2753,6 +2765,7 @@ impl Session<'_> {
         self.app
             .set_persistent(recorded.is_some_and(|recorded| recorded.persistent_mode));
         self.follow_persistent();
+        self.spawn_pending_probe();
         restore
     }
 
@@ -2777,7 +2790,6 @@ impl Session<'_> {
                 // agree with the request (docs/llm/fast-mode.md).
                 let speed = self.models.speed_state();
                 self.app.set_speed(speed);
-                self.spawn_pending_probe();
                 ModelRestore {
                     honoured: true,
                     failure: None,
@@ -2805,9 +2817,13 @@ impl Session<'_> {
     /// Spawn the capability probe [`ModelSession`] has queued, if any — at
     /// bootstrap, after a resume onto a model whose facts the record never
     /// learned (`docs/sessions/session-model.md`), and after a pick from a list
-    /// that left one open (`docs/llm/persistent-mode.md`). Its answer lands on
-    /// `probe_rx`, gated by `probe_pending`.
+    /// that left one open — or the one a conversation in persistent mode owes
+    /// (`docs/llm/persistent-mode.md`). Its answer lands on `probe_rx`, gated
+    /// by `probe_pending`.
     pub(crate) fn spawn_pending_probe(&mut self) {
+        if self.app.owes_persistent_instructions() {
+            self.models.probe_active();
+        }
         if let Some((provider, cfg)) = self.models.take_probe() {
             spawn_probe_fetch(provider, cfg, self.probe_tx.clone());
         }
@@ -2864,10 +2880,12 @@ impl Session<'_> {
     /// `/persistent` switched the mode, or a Ctrl+T press left it for the
     /// level behind it (the pure state already moved —
     /// `docs/llm/persistent-mode.md`). Rebind the *next* turn's backend, let
-    /// the conversation's file record it, and confirm with a transient toast.
+    /// the conversation's file record it, ask the listing what the model is
+    /// told in the mode, and confirm with a transient toast.
     pub(crate) fn set_persistent(&mut self, on: bool) {
         self.models.rebind_persistent(on);
         self.record_session_model(false);
+        self.spawn_pending_probe();
         self.toast(self.app.persistent_notice(), ToastKind::Info);
     }
 

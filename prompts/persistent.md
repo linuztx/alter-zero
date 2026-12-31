@@ -45,6 +45,3 @@ cost and scope always hold.
 - Keep it short, and don't report a check that found nothing new.
 - End your turn only when every active request is done and verified, or nothing
   can move without the user. Waiting is no reason to end it.
-
-This mode changes how long you work, never what you may do: whatever needed the
-user's approval before still does.

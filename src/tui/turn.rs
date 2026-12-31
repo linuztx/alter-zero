@@ -37,7 +37,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use alter_zero::app::{McpPromptRun, QueuedTurn, Role};
 use alter_zero::background::PendingNotice;
@@ -68,8 +68,13 @@ pub(crate) struct TurnInput {
     pub(crate) queued: bool,
 }
 
-/// Keep a prompt waiting for MCP in the ordinary in-flight slot. Esc,
-/// /clear and shutdown can discard it exactly as they stop a running turn.
+/// How long a turn waits at most for the listing to say what its model is told
+/// in persistent mode: many times what an answer takes, and past it the app's
+/// own instructions do (`docs/llm/persistent-mode.md`).
+const INSTRUCTIONS_WAIT: Duration = Duration::from_secs(5);
+
+/// Keep a prompt whose request has to wait in the ordinary in-flight slot.
+/// Esc, /clear and shutdown can discard it exactly as they stop a running turn.
 pub(super) enum InFlight {
     Running(CancelToken, JoinHandle<()>),
     /// An MCP prompt's command is recorded and its text is on the way
@@ -83,11 +88,14 @@ pub(super) enum InFlight {
         prompt: String,
         images: Vec<PathBuf>,
     },
-    WaitingForMcp {
+    /// The turn is under way and its request waits for something it is made
+    /// of ([`Session::request_waits`]). `since` is when that began to count,
+    /// which a review open in front of it does not.
+    Waiting {
         prompt: String,
         images: Vec<PathBuf>,
         synthetic: bool,
-        deadline: Option<Instant>,
+        since: Option<Instant>,
     },
 }
 
@@ -99,7 +107,7 @@ impl InFlight {
                 cancel.cancel();
                 Some(handle)
             }
-            Self::WaitingForMcp { .. } => None,
+            Self::Waiting { .. } => None,
         }
     }
 }
@@ -235,8 +243,11 @@ impl Session<'_> {
         let committing = self.commits_allowed();
         // What persistent mode is now, ahead of the message that starts a
         // turn in it (docs/llm/persistent-mode.md). It shows nothing here:
-        // the toast and the footer said so.
-        self.app.sync_persistent_note();
+        // the toast and the footer said so. A turn that waits to learn what
+        // to say has it said as its request is derived.
+        if !self.awaits_instructions() {
+            self.app.sync_persistent_note();
+        }
         for (text, attached) in texts.iter().zip(&mut per_text) {
             let attached = std::mem::take(attached);
             if queued {
@@ -504,26 +515,43 @@ impl Session<'_> {
         self.inflight = Some(InFlight::Running(cancel, handle));
     }
 
-    /// A live server review holds the prompt until the user decides. A
-    /// connection started from /mcp can still be pending when Enter lands.
-    /// Leave startup servers and the headless startup wait alone.
-    fn begin_reply(&mut self, prompt: String, images: Vec<PathBuf>, synthetic: bool) {
-        if !self.headless
-            && (self.app.config_review.is_some()
-                || (self.app.settings().tools
-                    && self.models.is_real()
-                    && self.mcp.connecting_after_review()))
+    /// Whether the turn opening now goes into persistent mode before the
+    /// listing has answered what its model is told there
+    /// (`docs/llm/persistent-mode.md` *What the model is told*).
+    fn awaits_instructions(&self) -> bool {
+        !self.headless && self.app.awaits_persistent_instructions() && self.models.probe_pending()
+    }
+
+    /// How long at most the turn's request waits, if there is something on
+    /// the way that it is made of: the tools of a server connecting since
+    /// /mcp, or what its model is told in persistent mode.
+    fn request_waits(&self) -> Option<Duration> {
+        if self.app.settings().tools && self.models.is_real() && self.mcp.connecting_after_review()
         {
+            Some(super::config::mcp_startup_timeout())
+        } else if self.awaits_instructions() {
+            Some(INSTRUCTIONS_WAIT)
+        } else {
+            None
+        }
+    }
+
+    /// A live server review holds the prompt until the user decides. A
+    /// connection started from /mcp can still be pending when Enter lands,
+    /// and so can a listing asked by `/persistent`. Leave startup servers and
+    /// the headless startup wait alone.
+    fn begin_reply(&mut self, prompt: String, images: Vec<PathBuf>, synthetic: bool) {
+        if !self.headless && (self.app.config_review.is_some() || self.request_waits().is_some()) {
             if self.app.submitting_goal() && self.models.is_real() {
                 // Keep the objective off disk and reversible until its
                 // opening hooks have actually run (docs/slash-commands/goal.md).
                 self.goal_clearance = Some(alter_zero::llm::PromptClearance::default());
             }
-            self.inflight = Some(InFlight::WaitingForMcp {
+            self.inflight = Some(InFlight::Waiting {
                 prompt,
                 images,
                 synthetic,
-                deadline: None,
+                since: None,
             });
             return;
         }
@@ -536,26 +564,26 @@ impl Session<'_> {
     }
 
     /// The review can close on a key (including Ctrl+C without an answer),
-    /// and connections settle on the MCP channel. The status clock keeps
-    /// ticking while they do. Only connection time counts against the cap.
-    pub(super) fn resume_after_mcp(&mut self) {
-        let Some(InFlight::WaitingForMcp { deadline, .. }) = &mut self.inflight else {
-            return;
-        };
-        if self.app.config_review.is_some() {
+    /// connections settle on the MCP channel and a listing on the probe's. The
+    /// status clock keeps ticking while they do. Only what follows the review
+    /// counts against the cap.
+    pub(super) fn resume_waiting_turn(&mut self) {
+        if !matches!(self.inflight, Some(InFlight::Waiting { .. }))
+            || self.app.config_review.is_some()
+        {
             return;
         }
-        if self.app.settings().tools && self.models.is_real() && self.mcp.connecting_after_review()
+        if let Some(cap) = self.request_waits()
+            && let Some(InFlight::Waiting { since, .. }) = &mut self.inflight
         {
-            let until = deadline
-                .get_or_insert_with(|| Instant::now() + super::config::mcp_startup_timeout());
-            let remaining = until.saturating_duration_since(Instant::now());
+            let waited = since.get_or_insert_with(Instant::now).elapsed();
+            let remaining = cap.saturating_sub(waited);
             if !remaining.is_zero() {
                 self.frame.schedule_frame_in(remaining);
                 return;
             }
         }
-        if let Some(InFlight::WaitingForMcp {
+        if let Some(InFlight::Waiting {
             prompt,
             images,
             synthetic,
@@ -573,8 +601,9 @@ impl Session<'_> {
     /// prompt's text has arrived.
     fn spawn_reply(&mut self, prompt: String, images: Vec<PathBuf>, synthetic: bool) {
         // A turn that opens on no message (a background notice, a goal's next
-        // round) still says what persistent mode is now, and so does one the
-        // mode was switched under while it waited (docs/llm/persistent-mode.md).
+        // round) still says what persistent mode is now, and so does one that
+        // waited to learn it or the mode was switched under meanwhile
+        // (docs/llm/persistent-mode.md).
         self.app.sync_persistent_note();
         if !synthetic {
             // A goal set while the turn waited belongs in its request, not

@@ -758,6 +758,7 @@ fn an_agent_pinned_to_another_model_names_it_in_its_views_footer() {
             default_effort: None,
             descriptions: None,
             can_persist: None,
+            persistent_instructions: None,
         },
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));
@@ -1251,6 +1252,7 @@ fn the_model_row_shows_the_thinking_mode_beside_the_model() {
             default_effort: None,
             descriptions: None,
             can_persist: None,
+            persistent_instructions: None,
         },
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));
@@ -1299,6 +1301,7 @@ fn the_model_row_names_the_provider_dim_after_the_modes() {
             default_effort: None,
             descriptions: None,
             can_persist: None,
+            persistent_instructions: None,
         },
         ThinkingMode::Effort(ReasoningEffort::High),
     )));
@@ -1978,6 +1981,7 @@ fn the_model_row_shows_the_speed_tier_beside_the_thinking_mode() {
             default_effort: None,
             descriptions: None,
             can_persist: None,
+            persistent_instructions: None,
         },
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));
