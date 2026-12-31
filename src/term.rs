@@ -91,7 +91,6 @@ use ratatui::crossterm::terminal::{
 };
 use ratatui::crossterm::{execute, queue};
 use ratatui::layout::{Position, Rect};
-use ratatui::style::Color;
 use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Widget};
 #[cfg(unix)]
@@ -103,10 +102,14 @@ use crate::links;
 use crate::ui;
 
 mod anchor;
+mod cells;
 mod moves;
 mod output;
 pub mod query;
+#[cfg(test)]
+mod rig;
 
+use self::cells::{quiet_blanks, write_cells};
 use self::moves::{Floor, Moves};
 use self::output::Output;
 
@@ -1835,10 +1838,10 @@ impl InlineViewport {
             // A cell carrying a graphics protocol's whole escape sequence
             // (`ForcedWidth` — one column on screen, hundreds of bytes on the
             // wire; `docs/rendering/images.md`) can leave the cursor anywhere: a sixel
-            // placement clears its area row by row first, and the backend only
+            // placement clears its area row by row first, and the writer only
             // re-addresses a cell that isn't adjacent to the one before it. So
             // the run ends *behind* the blob, and the next cell starts a fresh
-            // `draw` — which always opens with a cursor move.
+            // one — which always opens with a cursor move.
             let blob = matches!(item.2.diff_option, CellDiffOption::ForcedWidth(_));
             run.push(item);
             if blob {
@@ -1849,41 +1852,27 @@ impl InlineViewport {
         self.flush_cell_run(&run, run_id)
     }
 
-    /// One grouped run of [`draw_cells`]: a plain run goes straight to the
-    /// backend (no copies); a marked run's cells are re-emitted with the
-    /// carrier cleared between an [`links::osc8_open`]/[`links::OSC8_CLOSE`]
-    /// pair. Hyperlinks attach per printed cell in every terminal, so
-    /// re-painting any subset of a link (the diff path) re-links exactly
-    /// those cells and the rest keep theirs. With hyperlinks off — the env
-    /// gate, or an id this process never interned — the strip still happens;
-    /// only the escapes are skipped.
+    /// One grouped run of [`draw_cells`]: a marked run goes out between an
+    /// [`links::osc8_open`]/[`links::OSC8_CLOSE`] pair. Hyperlinks attach per
+    /// printed cell in every terminal, so re-painting any subset of a link
+    /// (the diff path) re-links exactly those cells and the rest keep theirs.
+    /// With hyperlinks off — the env gate, or an id this process never
+    /// interned — only those escapes are skipped: the carrier is stripped
+    /// either way, [`write_cells`] never writing an underline colour.
     ///
     /// [`draw_cells`]: InlineViewport::draw_cells
     fn flush_cell_run(&mut self, run: &[(u16, u16, &Cell)], id: Option<u32>) -> io::Result<()> {
         if run.is_empty() {
             return Ok(());
         }
-        let Some(id) = id else {
-            return self.backend.draw(run.iter().copied());
-        };
-        let url = links::link_url(id).filter(|_| self.hyperlinks);
-        if let Some(url) = &url {
-            write!(self.backend, "{}", links::osc8_open(id, url))?;
+        let open = id
+            .filter(|_| self.hyperlinks)
+            .and_then(|id| links::link_url(id).map(|url| links::osc8_open(id, &url)));
+        if let Some(open) = &open {
+            write!(self.backend, "{open}")?;
         }
-        let cleaned: Vec<Cell> = run
-            .iter()
-            .map(|(_, _, cell)| {
-                let mut cell = (*cell).clone();
-                cell.underline_color = Color::Reset;
-                cell
-            })
-            .collect();
-        self.backend.draw(
-            run.iter()
-                .zip(&cleaned)
-                .map(|(&(x, y, _), cell)| (x, y, cell)),
-        )?;
-        if url.is_some() {
+        write_cells(&mut self.backend, run)?;
+        if open.is_some() {
             write!(self.backend, "{}", links::OSC8_CLOSE)?;
         }
         Ok(())
@@ -2011,6 +2000,7 @@ impl InlineViewport {
             scratch.resize(area);
             scratch.reset();
             Paragraph::new(slice).render(area, scratch);
+            quiet_blanks(&mut scratch.content, usize::from(width));
             self.stamp_pictures(scratch);
             self.draw_lines(y.saturating_add(done), take, &scratch.content, fresh)?;
             done += take;
@@ -2647,7 +2637,8 @@ mod tests {
         // scratch buffer instead of as one buffer of every row. The terminal
         // must end up holding, in its scrollback and on screen, exactly what
         // the whole batch rendered at once would show — every symbol, colour
-        // and attribute, wide glyphs and all.
+        // and attribute, wide glyphs and all — but for the text colour of a
+        // blank, which shows nowhere (`cells::quiet_blanks`).
         use ratatui::style::{Color, Modifier};
         use ratatui::text::{Line, Span};
         use ratatui::widgets::{Paragraph, Widget};
@@ -2713,11 +2704,11 @@ mod tests {
                     cell.italic(),
                     cell.underline(),
                 );
-                assert_eq!(
-                    got,
-                    shown_as(&whole[(x, i as u16)]),
-                    "committed row {i}, column {x}"
-                );
+                let mut wanted = shown_as(&whole[(x, i as u16)]);
+                if cell.contents() == " " && !cell.underline() {
+                    wanted.1 = cell.fgcolor();
+                }
+                assert_eq!(got, wanted, "committed row {i}, column {x}");
             }
         }
     }

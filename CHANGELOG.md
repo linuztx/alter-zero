@@ -36,6 +36,10 @@ release heading when a version is cut.
   **Ctrl+O** open was rendered from its first message again after every rewind.
   What still stands in it is kept.
 
+- **Less to send over ssh.** A colour goes to your terminal when it changes, no
+  longer with every word, which takes a third off what a conversation costs to
+  draw.
+
 ## [0.26.0] - 2026-12-31
 
 ### Added

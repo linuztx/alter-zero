@@ -371,10 +371,10 @@ direct-emit path, had to learn them:
   the `ForcedWidth` that says so.
 
 `term::draw_cells` additionally ends its cell run **behind** such a blob. The
-backend only re-addresses a cell that isn't adjacent to the one before it, and
-an escape blob can leave the cursor anywhere — a sixel placement clears its
-area row by row first — so the cell after it starts a fresh `draw`, which
-always opens with a cursor move.
+writer (`term::cells::write_cells`) only re-addresses a cell that isn't adjacent
+to the one before it, and an escape blob can leave the cursor anywhere — a sixel
+placement clears its area row by row first — so the cell after it starts a fresh
+run, which always opens with a cursor move, in a style reset behind the blob.
 
 ### Decoding at the fitted size
 

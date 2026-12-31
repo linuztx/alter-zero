@@ -435,10 +435,10 @@ survives the trip.
 4. **`src/term.rs` — the emission.** All four cell-writing paths — scrollback
    commits + reflow (`draw_lines`), the live-region blit, the live-region
    diff, and the alt-screen overlay (`draw_overlay`) — already funnel into
-   `Backend::draw`; they now go through one `draw_cells` choke point that
-   groups consecutive cells by carrier id, passes unmarked runs through
-   untouched (zero copies), and brackets each marked run with
-   `osc8_open` … cells-with-the-carrier-stripped … `OSC8_CLOSE`. Covering
+   one writer; they now go through one `draw_cells` choke point that
+   groups consecutive cells by carrier id and brackets each marked run with
+   `osc8_open` … `OSC8_CLOSE`. The carrier is stripped by the writer itself
+   (`term::cells::write_cells`), which never writes an underline colour. Covering
    *all* paths is what keeps the link alive everywhere a cell can be painted
    (a committed message, a resize rebuild, the streaming strip, the Ctrl+O
    transcript) and what keeps the carrier from ever reaching the terminal as

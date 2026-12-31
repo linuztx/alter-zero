@@ -114,7 +114,7 @@ happen once:
 | 4,000 characters typed in one write | never shown whole | 3.9 ms |
 | 20,000 | never shown whole | 10 to 16 ms |
 
-Ten causes, none of them the textarea.
+Twelve causes, none of them the textarea.
 
 ## 1. A frame that was due waited on a timer
 
@@ -458,6 +458,27 @@ paint in the terminal's output queue, resizes and sends `q`, then drains
 the paint. Both the screen switch and the resize rebuild must arrive
 without further input, in either order.
 
+## 12. Three quarters of a rebuild was colours
+
+Over ssh a frame takes as long as it is, and little of one was text. A purge
+rebuild of a 50-turn conversation wrote 1.1 MB: 0.2 MB of text and 0.85 MB of
+colours. The library's cell writer (`CrosstermBackend::draw`) names a cell's text
+colour and its background whenever either differs from the last cell's. So
+highlighted code named its background after every token, and the space between
+two tokens cost a colour change on each side of it, to print nothing.
+
+`term::cells` writes the cells now:
+
+- `write_cells` says only what changed: the text colour, the background, or an
+  attribute.
+- `quiet_blanks` gives a blank the text colour of the ink before it in its row,
+  or of the first after it where the row opens on one. A blank shows its
+  background alone. That is for committed rows only: the live region and the
+  overlays keep every cell's own colour, since many terminals draw the cursor in
+  the text colour of the cell under it.
+
+The same rebuild writes 0.75 MB.
+
 ## What was measured and left alone
 
 - **One huge line.** A reply that is a single 60 KB line costs the loop 25%
@@ -501,6 +522,9 @@ without further input, in either order.
   counts the bytes the wrapper walks, and the two `the_kept_tail_agrees_…`
   tests hold every frame of a hostile thought to the whole-paragraph wrap.
 - `term::output::tests` — a frame is one write.
+- `term::cells::tests` — random cells look the same in an emulator as the
+  library's writer has them, in fewer bytes, and so do rows with their blanks
+  quieted; a colour that doesn't change is not named again.
 - `scripts/smoke.sh` Phase 161 — the typed burst.
 - `scripts/smoke.sh` Phase 198 — a resize and a key ready together.
 - `examples/latency_probe.rs` — the numbers above. It is not a gate: a
