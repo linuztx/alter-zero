@@ -170,23 +170,24 @@ impl Refusal {
 /// (`docs/llm/fast-mode.md` *When a fast request is refused*).
 #[must_use]
 pub fn refusal(status: u16, body: &str, limits: Limits) -> Option<Refusal> {
+    let words = tool_search::error_words(body);
+    let any = |says: fn(&str) -> bool| words.iter().any(|words| says(words));
     match status {
         // A budget the account's owner set, spent: money, not speed.
         429 if body.contains("enforced_spend_limit_reached") => None,
-        429 if limits.none => Some(Refusal::NoAccess),
+        429 if limits.none || any(says_no_limit) => Some(Refusal::NoAccess),
         429 => Some(Refusal::Limited(limits.retry_after)),
         529 => Some(Refusal::Overloaded(limits.retry_after)),
-        400 | 403 | 422 => {
-            let words = tool_search::error_words(body);
-            let any = |says: fn(&str) -> bool| words.iter().any(|words| says(words));
-            if status != 403 && any(blames_speed) {
-                Some(Refusal::Unserved)
-            } else {
-                any(names_fast_mode).then_some(Refusal::NoAccess)
-            }
-        }
+        400 | 422 if any(blames_speed) => Some(Refusal::Unserved),
+        400 | 403 | 422 => any(names_fast_mode).then_some(Refusal::NoAccess),
         _ => None,
     }
+}
+
+/// Whether an error's words say that the account's fast limit is zero, as
+/// [`Limits::none`] does where nothing dropped the headers on the way.
+fn says_no_limit(words: &str) -> bool {
+    words.contains("limit of 0 fast mode")
 }
 
 /// Whether an error's words blame the request's own `speed`: named in
@@ -533,6 +534,23 @@ mod tests {
         );
         let zero = limits(&[("anthropic-fast-input-tokens-limit", "0")]);
         assert_eq!(refusal(429, &body, zero), Some(Refusal::NoAccess));
+    }
+
+    #[test]
+    fn a_limit_of_zero_is_read_from_the_words_where_a_proxy_drops_the_headers() {
+        // Taken for a limit that refills, it would pause fast mode and ask
+        // again every minute, for an account that has none.
+        let limited_to = |limit: &str| {
+            let words = format!(
+                "This request would exceed your organization's rate limit of {limit} fast mode \
+                 output tokens per minute (model: claude-opus-5)."
+            );
+            refusal(429, &error("rate_limit_error", &words), Limits::default())
+        };
+        assert_eq!(limited_to("0"), Some(Refusal::NoAccess));
+        for limit in ["10", "800,000"] {
+            assert_eq!(limited_to(limit), Some(Refusal::Limited(None)), "{limit}");
+        }
     }
 
     #[test]

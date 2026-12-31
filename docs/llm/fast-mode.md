@@ -323,7 +323,7 @@ on its own account and neither undoes the other:
 | --- | --- |
 | `429` with a `retry-after` of ten seconds or less | the request waits it out and goes again at fast speed, twice at most, as the official SDKs do |
 | any other `429`, or a `529` | the request goes again at once at standard speed, and fast mode is **paused**: for as long as `retry-after` says, a minute at least and a day at most |
-| a `429` whose fast limit is 0, or a `400` or `403` about fast mode itself | the request goes again at standard speed, and fast mode is **off**: the account has no access to it on this model |
+| a `429` whose fast limit is 0, in its headers or, where a proxy dropped them, in its words; or a `400` or `403` about fast mode itself | the request goes again at standard speed, and fast mode is **off**: the account has no access to it on this model |
 | a `400` or `422` that blames `speed` | the same: whoever answers doesn't serve it on this model |
 | a `429` for a spent budget (`enforced_spend_limit_reached`) | passed on as it is, since no speed would get past it |
 
