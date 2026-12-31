@@ -172,8 +172,7 @@ impl App {
     /// How long the recap the user asked for has been written for — the
     /// clock on the strip's row for it — or `None` where that row does not
     /// show ([`recapping`](Self::recapping)).
-    #[must_use]
-    pub fn recap_elapsed(&self) -> Option<Duration> {
+    pub(crate) fn recap_elapsed(&self) -> Option<Duration> {
         self.recap
             .asked
             .filter(|_| self.recapping())

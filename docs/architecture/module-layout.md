@@ -140,7 +140,7 @@ widened for the split.
 | `conversation.rs` | The whole-history walk and the tail a purge rebuild (resize, `/clear`, a rewind) repaints. |
 | `tool.rs` | Tool cells: the `● name(args)` header, the `⎿` output block, a running command's live tail. |
 | `hook_cell.rs` | The hook-run cell: `● Ran 1 Stop hook` collapsed inline, each hook that ran expanded in Ctrl+O (`docs/extensions/hooks.md`). |
-| `prompt_cell.rs` | An MCP prompt's rows: `● Loading prompt from …` in the strip, `Loaded prompt · N lines` inline, the whole text in Ctrl+O (`docs/extensions/mcp-prompts.md`). |
+| `prompt_cell.rs` | An MCP prompt's rows: `● Loading prompt from …` in the strip, `Loaded prompt · N lines` inline, the whole text in Ctrl+O (`docs/extensions/mcp-prompts.md`). Its strip row is built by `under_way_line`, which a recap's and a slow `/cd`'s are too, each with one fact in parentheses behind its name. |
 | `recap_cell.rs` | A recap's cell: `● Recap · 4s` over the summary, dim and italic, and the next step behind an accent `Next:` (`docs/slash-commands/recap.md`). |
 | `file_cell.rs` | The `read`/`write`/`edit` numbered-diff cell. |
 | `tool_group.rs` | The collapsed group's two looks — the live `● Reading 2 files…` cell (or a described command's own description) with its `⎿` hint (a path, a command, a session step, an MCP call as its prompt names it) and its tail, and the settled dim `Ran 1 shell command, called Deepwiki, read 2 files` line a closed group commits (`docs/tools/tool-groups.md`). |
@@ -221,7 +221,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `thread_title.rs` | The thread title at the boundary: asking the backend beside each user message, cancelling the request a newer one replaces, applying the answer off its own channel, and handing the title to the rollout with every sync (`sync_rollout`, `docs/screen/thread-title.md`). |
 | `recap.rs` | The recap at the boundary: its request on a thread and a channel of its own, stopped once it may not land, the cell committed, a failure told to whoever asked, and the wait kept in step at the loop bottom (`docs/slash-commands/recap.md`). |
 | `prompt_suggestion.rs` | The prompt suggestion at the boundary: its request sent at the loop bottom once one is due, stopped once it may not land, and the answer handed over (`docs/input/prompt-suggestion.md`). |
-| `side_job.rs` | `SideJob`: what stops a request beside the conversation, its thread, and the channel its one answer comes back on — a recap's and a prompt suggestion's. |
+| `side_job.rs` | `SideJob`: what stops a request beside the conversation, its thread, when it was asked, and the channel its one answer comes back on — a recap's and a prompt suggestion's. |
 | `compaction.rs` | Background compaction at the boundary: the summary's own worker, the hold until the turn's ceiling, the swap at a round top, and the same between turns (`docs/context/background-compaction.md`). |
 | `stream.rs` | `on_stream_event`: folding one reply event into `App` + scrollback. |
 | `agent.rs` | Subagent events, the roster's clocks, the linger sweep, the session view's arms (`docs/agents/agent-tool.md`). |

@@ -9,9 +9,10 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use alter_zero::stream::CancelToken;
 
-/// What stops the request, its thread, and the channel its one answer comes
-/// back on. The channel is the job's own: a request let go of has nowhere left
-/// to answer, and a session with none out holds nothing for one.
+/// What stops the request, its thread, when it was asked, and the channel its
+/// one answer comes back on. The channel is the job's own: a request let go of
+/// has nowhere left to answer, and a session with none out holds nothing for
+/// one.
 pub(crate) struct SideJob<Answer> {
     cancel: CancelToken,
     handle: JoinHandle<()>,

@@ -18,9 +18,10 @@ fn ms(n: u64) -> Duration {
 /// Every clock the boundary injects before a draw that these states can
 /// show — the pulse phase (which the open group's hint row steps on too),
 /// the running command's own elapsed, how long a recap has been written for,
-/// how long a `/cd`'s directory has been looked at, each running agent's runtime, each background shell's, and the
-/// wall clock an open `/model` picker dates its lists by — read together,
-/// `later` after the base readings, the way one draw tick reads them
+/// how long a `/cd`'s directory has been looked at, each running agent's
+/// runtime, each background shell's, and the wall clock an open `/model`
+/// picker dates its lists by — read together, `later` after the base
+/// readings, the way one draw tick reads them
 /// (`Session::update_status_times`).
 #[derive(Clone, Default)]
 struct Clocks {
