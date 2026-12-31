@@ -7,8 +7,9 @@
 //! is refused when it calls one (`docs/agents/fork-agent.md`).
 //!
 //! Only the tool's own thread waits, asleep on a [`Bell`] that everything
-//! able to end the wait rings (`docs/performance/idle-cpu.md`), so a night's
-//! sleep wakes nothing until there is news.
+//! able to end the wait rings (`docs/performance/idle-cpu.md`), so the wait
+//! itself costs nothing. The turn's status line goes on moving above it, as
+//! under any tool that runs.
 
 use std::time::{Duration, Instant};
 

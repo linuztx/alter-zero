@@ -359,6 +359,8 @@ asked about at the pick.
   (`docs/input/queue.md`). Esc ends the turn and starts the next of them.
 - The machine has to stay awake. A sleep counts the time it runs, so on a
   laptop that suspends it picks up where it was.
+- A turn that sleeps is a turn that runs: its status line goes on animating, for
+  about 1.5% of one core, as under a long command.
 - A conversation keeps the instructions it was told, also when the model
   changes under it to another that lists the mode. codex sends that model's own
   in their place. One model lists the mode so far.
