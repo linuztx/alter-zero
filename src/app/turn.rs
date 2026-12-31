@@ -1090,7 +1090,7 @@ impl App {
             }
         }
         if !messages.is_empty() {
-            self.history_generation += 1;
+            self.cut_history(self.history.len());
             // What the conversation was named after them goes with them
             // (docs/screen/thread-title.md *When it goes*).
             self.withdraw_thread_title();

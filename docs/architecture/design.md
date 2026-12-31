@@ -1506,8 +1506,10 @@ of each.
    builds **incrementally** (`docs/rendering/tool-view-performance.md`): committed items
    are immutable and history otherwise only grows — every non-append mutation
    (a `/clear`, a `/resume` load, a backtrack truncation, an interrupt-undo
-   pop) bumps `App::history_generation` — so the cache keeps a **frozen
-   prefix** of per-item rendered rows pinned on `(generation, width, cwd)` and
+   pop) bumps `App::history_generation`, the last two saying how much they
+   kept (`App::history_kept_since`), so the cache keeps a **frozen
+   prefix** of per-item rendered rows pinned on `(generation, width, cwd)`,
+   cut back by a rewind rather than dropped, and
    each refresh re-renders only the newly committed items + the volatile live
    tail (the Esc-Esc highlight is an in-place style diff on the frozen rows,
    never a re-render). A cheap signature (generation, history length, live-tail

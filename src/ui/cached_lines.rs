@@ -232,6 +232,17 @@ impl CachedLines {
         self.release_unused_styles();
     }
 
+    /// Give back the room of rows long gone, once most of the store is that:
+    /// a rewind can drop hundreds of kilobytes that nothing will fill again.
+    /// A store cut back a little keeps its room for what comes next.
+    pub(super) fn release_spare(&mut self) {
+        if self.text.capacity() > self.text.len().saturating_mul(2) {
+            self.text.shrink_to_fit();
+            self.spans.shrink_to_fit();
+            self.rows.shrink_to_fit();
+        }
+    }
+
     /// Expand just this window, borrowing every span's text from the slab.
     /// Styles include invisible hyperlink/image carriers verbatim.
     pub(super) fn range(&self, range: Range<usize>) -> Vec<Line<'_>> {
@@ -803,5 +814,22 @@ mod tests {
             assert_eq!(read_index(&bytes, &mut cursor), expected);
         }
         assert_eq!(cursor, bytes.len());
+    }
+
+    #[test]
+    fn a_store_cut_back_to_little_gives_its_room_back() {
+        // A rewind to an early message leaves a store the size of the whole
+        // conversation behind a few rows.
+        let row = || Line::from("a row of a conversation long gone".to_string());
+        let mut store = CachedLines::default();
+        store.extend((0..1000).map(|_| row()));
+        let full = store.retained_bytes();
+        store.truncate(900);
+        store.release_spare();
+        assert_eq!(store.retained_bytes(), full, "kept for what comes next");
+        store.truncate(10);
+        store.release_spare();
+        assert!(store.retained_bytes() * 20 < full);
+        assert_eq!(store.owned_range(9..10), [row()]);
     }
 }

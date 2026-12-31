@@ -1,10 +1,15 @@
 //! Whole-conversation rendering: the inline scrollback walk over `history` and
 //! the tail a resize or an overlay return repaints from it.
 //!
+//! The replies' rows of a rebuild come from the Ctrl+O cache where it has them
+//! ([`TranscriptCache::repaint_tail`], `docs/input/backtrack.md` *What a rewind
+//! costs*).
+//!
 //! The repaint is content-anchored and reflows both directions (AGENTS.md
 //! invariant 3); the tail restores the startup banner over a short conversation
 //! (`docs/screen/header.md`).
 
+use super::transcript::ReplyRows;
 use super::*;
 
 /// Whether `item` is a `!` shell command's header message (`Role::Shell`).
@@ -168,12 +173,18 @@ fn push_step(
 /// `RESIZE_REFLOW_MAX_ROWS` rows, so a long conversation's rebuild costs
 /// what that tail does instead of rendering — and highlighting — the whole
 /// history to throw most of it away (`docs/performance/memory.md`).
+///
+/// `replies` are the rows the Ctrl+O cache holds already: a reply is the one
+/// item whose rows are the grammar's work and the same in both views, so one
+/// it has is copied, not rendered again
+/// ([`TranscriptCache::repaint_tail`]).
 fn conversation_tail(
     history: &[HistoryItem],
     width: u16,
     max_rows: usize,
     paths: &PathDisplay,
     verbose: bool,
+    replies: Option<&ReplyRows<'_>>,
 ) -> Vec<Line<'static>> {
     let mut starts = Vec::new();
     let mut index = 0;
@@ -187,9 +198,16 @@ fn conversation_tail(
         if rows >= max_rows {
             break;
         }
-        let mut part = Vec::new();
         let (step, _) = step_at(history, start, paths, verbose);
-        push_step(history, start, step, width, paths, &mut part);
+        let held = match step {
+            Step::Item => replies.and_then(|replies| replies.of(history, start)),
+            _ => None,
+        };
+        let part = held.unwrap_or_else(|| {
+            let mut part = Vec::new();
+            push_step(history, start, step, width, paths, &mut part);
+            part
+        });
         rows += part.len();
         parts.push(part);
     }
@@ -211,7 +229,7 @@ pub fn repaint_lines(
     paths: &PathDisplay,
     verbose: bool,
 ) -> Vec<Line<'static>> {
-    conversation_tail(history, width, max_rows, paths, verbose)
+    conversation_tail(history, width, max_rows, paths, verbose, None)
 }
 
 /// Everything a purge rebuild writes above the live region: the finished
@@ -234,20 +252,64 @@ pub fn repaint_tail(
     paths: &PathDisplay,
     verbose: bool,
 ) -> Vec<Line<'static>> {
-    let partial = match streaming.filter(|text| !text.trim_start().is_empty()) {
+    let partial = streamed_rows(streaming, render, width);
+    let rest = max_rows.saturating_sub(partial.len());
+    let lines = conversation_tail(history, width, rest, paths, verbose, None);
+    over_partial(lines, partial, max_rows)
+}
+
+impl TranscriptCache {
+    /// [`repaint_tail`] for the conversation `app` holds — `history`, the part
+    /// of it that is in scrollback ([`committed_history`]) — with each reply's
+    /// rows taken from this cache where it has them.
+    ///
+    /// A rebuild used to put every reply through the grammar again on the
+    /// loop: half a second of a long conversation, two on a small server,
+    /// between the Enter that rewinds and anything on screen, for rows that
+    /// had not changed (`docs/input/backtrack.md` *What a rewind costs*). The
+    /// worker has rendered them already, for Ctrl+O. At another width or in
+    /// another theme the cache has nothing to give, and they are rendered.
+    #[must_use]
+    pub fn repaint_tail(
+        &mut self,
+        app: &App,
+        history: &[HistoryItem],
+        render: &mut StreamRender,
+        width: u16,
+        max_rows: usize,
+    ) -> Vec<Line<'static>> {
+        let partial = streamed_rows(app.streaming_text(), render, width);
+        let rest = max_rows.saturating_sub(partial.len());
+        let replies = self.reply_rows(app, width);
+        let (paths, verbose) = (app.path_display(), app.settings().verbose);
+        let lines = conversation_tail(history, width, rest, paths, verbose, replies.as_ref());
+        over_partial(lines, partial, max_rows)
+    }
+}
+
+/// The rows of the reply in flight that won't change any more, written again
+/// by `render` — none while nothing streams.
+fn streamed_rows(
+    streaming: Option<&str>,
+    render: &mut StreamRender,
+    width: u16,
+) -> Vec<Line<'static>> {
+    match streaming.filter(|text| !text.trim_start().is_empty()) {
         Some(text) => render.recommit(text, width),
         None => {
             render.reset();
             Vec::new()
         }
-    };
-    let mut lines = conversation_tail(
-        history,
-        width,
-        max_rows.saturating_sub(partial.len()),
-        paths,
-        verbose,
-    );
+    }
+}
+
+/// The history's `lines` with the reply's rows under them, the newest
+/// `max_rows` of both.
+fn over_partial(
+    mut lines: Vec<Line<'static>>,
+    partial: Vec<Line<'static>>,
+    max_rows: usize,
+) -> Vec<Line<'static>> {
     lines.extend(partial);
     keep_last_rows(lines, max_rows)
 }

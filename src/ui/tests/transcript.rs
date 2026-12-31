@@ -1302,6 +1302,164 @@ fn a_result_from_before_a_reset_is_refused() {
     assert_eq!(cache.lines(&app, 40), transcript_lines(&app, 40).as_slice());
 }
 
+/// Rewind to the newest message through the keys that do it: arm, preview,
+/// confirm — and clear the box it recalled the message into.
+fn rewind_once(app: &mut App) {
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let press = |code| KeyEvent::new(code, KeyModifiers::NONE);
+    if app.turn_active() {
+        app.end_turn(1);
+    }
+    app.on_key(press(KeyCode::Esc));
+    app.on_key(press(KeyCode::Esc));
+    assert_eq!(
+        app.on_key(press(KeyCode::Enter)),
+        crate::app::Action::ConfirmBacktrack
+    );
+    app.input = crate::textarea::TextArea::default();
+}
+
+#[test]
+fn a_rewind_keeps_the_rows_of_the_items_it_kept() {
+    // The rewind lag: cutting the history's tail started the whole cache
+    // over, so the Esc-Esc after a rewind rendered the conversation again,
+    // on the loop, before it could show anything. What a rewind keeps is
+    // the history's own prefix, and its rows stay.
+    let mut app = job_fixture();
+    // A `!` command with no output of its own under it yet — its header is
+    // one entry with whatever output follows, so a cut may land behind it.
+    app.history.push(msg(Role::Shell, "sleep 1"));
+    app.record_user_message("the last one");
+    let mut cache = TranscriptCache::new();
+    warm_through_jobs(&mut cache, &app, 80);
+    let _ = cache.lines(&app, 80);
+
+    while app.has_backtrack_target() {
+        let before = app.history.len();
+        rewind_once(&mut app);
+        assert!(app.history.len() < before);
+        assert_eq!(cache.lines(&app, 80), transcript_lines(&app, 80).as_slice());
+        assert_eq!(
+            cache.entries(&app, 80),
+            transcript_page(&app, 80).entries.as_slice(),
+            "{} items kept",
+            app.history.len()
+        );
+    }
+    assert_eq!(
+        cache.item_renders, 1,
+        "only the `!` header the first cut landed behind is rendered again"
+    );
+}
+
+#[test]
+fn a_rewind_under_the_preview_drops_its_highlight() {
+    // The preview's reversed rows are in the prefix: a rewind that keeps
+    // them — it was cancelled, or the history was cut by something else —
+    // must not leave one reversed.
+    let mut app = App::new();
+    for text in ["one", "two"] {
+        app.record_user_message(text);
+        app.begin_stream();
+        app.push_chunk("an answer");
+        app.finish_stream();
+    }
+    let mut cache = TranscriptCache::new();
+    app.backtrack.selected = Some(0);
+    let _ = cache.lines(&app, 80);
+    rewind_once(&mut app);
+    assert_eq!(app.history.len(), 2);
+    assert_eq!(cache.lines(&app, 80), transcript_lines(&app, 80).as_slice());
+}
+
+#[test]
+fn a_rewind_while_jobs_are_out_hands_out_only_what_is_missing() {
+    let mut app = job_fixture();
+    let mut cache = TranscriptCache::new();
+    let mut jobs = cache.warm_jobs(&app, 80);
+    let late = jobs.split_off(3);
+    for job in jobs {
+        assert!(cache.accept(job.run()));
+    }
+    let epoch = cache.epoch();
+    rewind_once(&mut app);
+    let handed = cache.warm_jobs(&app, 80);
+    assert!(
+        cache.epoch() > epoch,
+        "the jobs out are for another history"
+    );
+    for job in late {
+        assert!(!cache.accept(job.run()), "an item is spliced in once");
+    }
+    for job in handed {
+        assert!(cache.accept(job.run()));
+    }
+    assert_eq!(
+        warm_through_jobs(&mut cache, &app, 80),
+        app.history.len() - 3 - TRANSCRIPT_WARM_WINDOW,
+        "the three already in the prefix stayed"
+    );
+    assert_eq!(cache.lines(&app, 80), transcript_lines(&app, 80).as_slice());
+}
+
+#[test]
+fn a_rebuild_takes_the_replies_rows_from_the_transcript() {
+    // The other half of the rewind lag: the purge rebuild put every reply it
+    // kept through the grammar again, on the loop, between the Enter and
+    // anything on screen — rows the worker had rendered for Ctrl+O already,
+    // and the same in both views.
+    let mut app = job_fixture();
+    let mut cache = TranscriptCache::new();
+    warm_through_jobs(&mut cache, &app, 80);
+    let plainly = |app: &App, width, max_rows| {
+        let verbose = app.settings().verbose;
+        repaint_lines(&app.history, width, max_rows, app.path_display(), verbose)
+    };
+    let mut render = StreamRender::new();
+    let fed = || crate::ui::assistant::fed_lines();
+    for _ in 0..3 {
+        for max_rows in [10_000, 30, 7] {
+            let whole = plainly(&app, 80, max_rows);
+            let before = fed();
+            let tail = cache.repaint_tail(&app, &app.history, &mut render, 80, max_rows);
+            assert_eq!(fed(), before, "a reply was rendered again");
+            assert_eq!(tail, whole);
+        }
+        // …and after a rewind, before anything else has looked at the cache.
+        rewind_once(&mut app);
+    }
+
+    // At another width the rows are nobody's to give: rendered, as before,
+    // and the cache left for the worker to warm at the new one.
+    let tail = cache.repaint_tail(&app, &app.history, &mut render, 50, 10_000);
+    assert_eq!(tail, plainly(&app, 50, 10_000));
+    assert_eq!(cache.lines(&app, 80), transcript_lines(&app, 80).as_slice());
+}
+
+#[test]
+fn a_rebuild_renders_the_replies_the_transcript_has_not_got_to() {
+    // Right behind a `/resume` the worker is still at the first items.
+    let mut app = job_fixture();
+    let mut cache = TranscriptCache::new();
+    for job in cache.warm_jobs(&app, 80) {
+        assert!(cache.accept(job.run()));
+    }
+    app.begin_stream();
+    app.push_chunk("a finished line\nand one still");
+    let verbose = app.settings().verbose;
+    let expected = repaint_tail(
+        &app.history,
+        app.streaming_text(),
+        &mut StreamRender::new(),
+        80,
+        10_000,
+        app.path_display(),
+        verbose,
+    );
+    let tail = cache.repaint_tail(&app, &app.history, &mut StreamRender::new(), 80, 10_000);
+    assert_eq!(tail, expected);
+}
+
 #[test]
 fn a_result_for_an_item_a_draw_already_rendered_is_refused() {
     // Ctrl+O pressed while jobs are out: the draw renders what is missing

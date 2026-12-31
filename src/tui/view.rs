@@ -673,8 +673,18 @@ impl Session<'_> {
     /// turns would be lost from the purged scrollback — and the finished rows
     /// of a reply in flight with it, from `App`'s streaming buffer
     /// (`ui::repaint_tail`).
+    ///
+    /// The replies' rows are the Ctrl+O cache's where it has them
+    /// (`TranscriptCache::repaint_tail`), so what a rebuild renders is the
+    /// cells between them.
     pub(crate) fn repaint_conversation(&mut self) -> io::Result<()> {
-        let screen = self.term.screen();
+        let tail = self.conversation_tail(RESIZE_REFLOW_MAX_ROWS);
+        self.reflow_transcript(tail)
+    }
+
+    /// The last `max_rows` rows of the conversation as a purge rebuild writes
+    /// them above the live region.
+    fn conversation_tail(&mut self, max_rows: usize) -> Vec<Line<'static>> {
         let verbose = self.app.settings().verbose;
         // Only what has actually reached scrollback: the open collapsed
         // group, or a parallel MCP run still in flight, has cells recorded
@@ -684,16 +694,9 @@ impl Session<'_> {
         let history =
             ui::committed_history(&self.app.history, self.app.tool_queue(), held, verbose);
         recheck_pictures(history);
-        let tail = ui::repaint_tail(
-            history,
-            self.app.streaming_text(),
-            &mut self.render,
-            screen.width,
-            RESIZE_REFLOW_MAX_ROWS,
-            self.app.path_display(),
-            verbose,
-        );
-        self.reflow_transcript(tail)
+        let width = self.term.screen().width;
+        self.transcript
+            .repaint_tail(&self.app, history, &mut self.render, width, max_rows)
     }
 
     /// Rebuild the screen as an **agent session view** (`docs/agents/agent-tool.md`):

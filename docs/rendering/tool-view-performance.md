@@ -75,6 +75,15 @@ incremental build (the `StreamRender` pattern, applied to the overlay):
   land history back on the *same length* with different content (the
   `transcript_cache_rebuilds_when_history_is_replaced_at_the_same_length`
   test).
+- **A cut keeps the rows before it.** A rewind and an interrupt-undo only drop
+  the end of the history, so the prefix is cut back to what they kept
+  (`TranscriptCache::follow_cut`) and goes on under the new generation.
+  `App::history_kept_since` vouches for the items: it knows the last cut and
+  the generation it was made from, and answers for a cache of that generation
+  or a later one. Any other mutation, or a second one behind it, has no such
+  record and starts the prefix over. The cut is a new epoch, so a worker's
+  rows for what was dropped are refused (`docs/input/backtrack.md` *What a
+  rewind costs*).
 - **Refresh = truncate + append.** A refresh drops the volatile tail
   (in-progress reply, the open thinking phase — `docs/rendering/thinking-stream.md` —
   live tool queue, queued backlog) off the end, appends
@@ -94,7 +103,12 @@ incremental build (the `StreamRender` pattern, applied to the overlay):
 - **Retained across closes.** The overlay exit no longer frees the cache: the
   frozen prefix is exactly what makes the next open instant. Memory is the
   compact rendered transcript of the current conversation (the same order as
-  `history` itself); a generation bump drops it wholesale.
+  `history` itself); a `/clear` or a `/resume` drops it wholesale, and a cut
+  back to little gives its room back (`CachedLines::release_spare`).
+- **A rebuild reads the replies from it.** An assistant reply's rows are the
+  same on this page and in the scrollback, so a purge rebuild takes them from
+  here (`TranscriptCache::repaint_tail`) and renders only what the page has
+  not got to and what folds differently inline.
 
 ### Compact rows preserve the warm cache
 
@@ -147,7 +161,8 @@ The loop bottom now only **hands the work out**
 - a turn committed items → a `TranscriptJob` per new item, for the worker
   thread `tui::workers::spawn_transcript_worker` runs for the session's life;
 - a `/resume` load swapped history (a generation bump) → the whole loaded
-  session, a window of eight items at a time.
+  session, a window of eight items at a time;
+- a rewind cut it → nothing, but for what the worker had not got to.
 
 Each job renders its item into compact rows on the worker, and the loop
 splices them onto the frozen prefix when they come back
@@ -201,6 +216,10 @@ since the last refresh is rendered.
   `…_warm_prebuilds_so_the_open_renders_nothing` — the incremental behaviour,
   each asserting byte-equality with a from-scratch build (`item_renders` /
   `builds` are the test-only counters proving reuse).
+- `ui::tests::transcript::a_rewind_keeps_the_rows_of_the_items_it_kept` and
+  its siblings — what a cut leaves of the prefix, under the preview's highlight
+  and with jobs out; `a_rebuild_takes_the_replies_rows_from_the_transcript` —
+  a rebuild that renders no reply twice.
 - `ui::tests::transcript::a_job_renders_an_item_exactly_as_the_cache_would`
   and its siblings — the job protocol: the same rows, handed out once and a
   window at a time, refused after a reset, out of turn, or once a draw has

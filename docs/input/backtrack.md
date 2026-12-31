@@ -117,6 +117,26 @@ rewound conversation the whole record, screen and scrollback alike. (This is the
 one deliberate divergence from codex, whose post-fork scrollback keeps the
 dropped cells; the duplication it caused here wasn't worth the parity.)
 
+### What a rewind costs
+
+A purge rebuild writes the whole conversation again.
+`examples/latency_probe.rs --scenario rewind` times it, from the key to the
+frame that shows it, on a resumed session of 60 exchanges with code in every
+reply. What keeps it short:
+
+- **The rows of the replies are kept.** The Ctrl+O page holds every item
+  rendered (`docs/rendering/tool-view-performance.md`), and a reply's rows are
+  the same there and inline. A rebuild copies them
+  (`TranscriptCache::repaint_tail`) where it used to run the markdown and
+  syntax highlighter over every reply again, on the loop. Items the page has
+  not got to, and cells that fold differently inline, are rendered as before.
+- **The page follows the cut.** A rewind only drops the end of the history, so
+  the page drops the rows of what was dropped and keeps the rest. It used to
+  start over, and the next Esc Esc rendered the conversation from its first
+  message. `App::history_kept_since` says how much of the history an older
+  generation still shares with this one: all of it up to the cut when one cut
+  is all that lies between them, and nothing it can vouch for otherwise.
+
 There is no backend session to fork: a `ReplySource` gets one prompt per turn
 (`docs/architecture/design.md`), so truncating `App::history` *is* the whole rollback —
 codex's `Op::ThreadRollback` round-trip has no equivalent here. A real

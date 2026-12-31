@@ -105,3 +105,41 @@ fn overlay_esc_backtracks_exactly_when_esc_would_not_quit() {
         "an agent session view has no backtrack"
     );
 }
+
+#[test]
+fn a_rewind_says_how_much_of_the_history_it_kept() {
+    // What a cache of rendered rows needs to keep the rows of the items a
+    // rewind left alone, rather than start over (docs/input/backtrack.md).
+    let mut app = App::new();
+    exchange(&mut app, "one", "a");
+    exchange(&mut app, "two", "b");
+    let before = app.history_generation();
+    assert_eq!(app.history_kept_since(before), None, "nothing was cut");
+    let second = app
+        .history
+        .iter()
+        .rposition(|item| matches!(item, HistoryItem::Message(m) if m.role.is_user()))
+        .unwrap();
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.history_kept_since(before), Some(second));
+    // What joins it afterwards changes nothing about the part it kept.
+    app.record_user_message("two, again");
+    assert_eq!(app.history_kept_since(before), Some(second));
+
+    // The interrupt-undo cuts the tail too.
+    let before = app.history_generation();
+    app.begin_stream();
+    assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
+    assert_eq!(app.history_kept_since(before), Some(second));
+
+    // Any other mutation vouches for nothing, and neither does a cut older
+    // than the last one.
+    app.invalidate_rendered_history();
+    assert_eq!(app.history_kept_since(before), None);
+    assert_eq!(app.history_kept_since(app.history_generation() - 1), None);
+    let before = app.history_generation();
+    app.load_session(vec![]);
+    assert_eq!(app.history_kept_since(before), None);
+}

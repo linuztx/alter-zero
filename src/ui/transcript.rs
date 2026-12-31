@@ -1003,6 +1003,41 @@ pub(super) struct FrozenKey {
     theme: crate::app::Theme,
 }
 
+/// The rows of the replies a [`TranscriptCache`] has rendered, by their place
+/// in the history ([`TranscriptCache::reply_rows`]).
+pub(super) struct ReplyRows<'a> {
+    cache: &'a TranscriptCache,
+    /// The row each item of the prefix starts on.
+    starts: Vec<usize>,
+}
+
+impl ReplyRows<'_> {
+    /// The rows of the reply at `history[index]` as the inline view shows it
+    /// — pictures and spacer included, both views closing an item alike
+    /// ([`close_item`]) — if it is one and the prefix has got that far.
+    pub(super) fn of(&self, history: &[HistoryItem], index: usize) -> Option<Vec<Line<'static>>> {
+        let HistoryItem::Message(message) = &history[index] else {
+            return None;
+        };
+        if message.role != Role::Assistant {
+            return None;
+        }
+        let start = *self.starts.get(index)?;
+        let rows = self.cache.items[index].rows;
+        Some(self.cache.rows.owned_range(start..start + rows))
+    }
+}
+
+impl FrozenKey {
+    /// Whether rows made under this key look as `app` at `width` would make
+    /// them now — everything but which history they are of.
+    fn looks_like(&self, app: &App, width: u16) -> bool {
+        self.width == width
+            && self.cwd.as_deref() == app.session.as_ref().map(|s| s.cwd.as_str())
+            && self.theme == super::palette::active_theme()
+    }
+}
+
 /// One rendered history item's shape inside the frozen prefix.
 struct RenderedItem {
     /// Rows this item occupies (message + stamp + spacer / expanded tool cell).
@@ -1206,7 +1241,9 @@ impl TranscriptCache {
     /// refused when they come back.
     pub fn warm_jobs(&mut self, app: &App, width: u16) -> Vec<TranscriptJob> {
         if !self.key_matches(app, width) {
-            self.reset_frozen(app, width);
+            if !self.follow_cut(app, width) {
+                self.reset_frozen(app, width);
+            }
             self.expanded = None;
             self.sig = None;
         }
@@ -1294,11 +1331,76 @@ impl TranscriptCache {
     /// Whether the frozen prefix was rendered for `app`'s history as it is,
     /// at `width`, in the active theme.
     fn key_matches(&self, app: &App, width: u16) -> bool {
-        self.key.as_ref().is_some_and(|k| {
-            k.generation == app.history_generation()
-                && k.width == width
-                && k.cwd.as_deref() == app.session.as_ref().map(|s| s.cwd.as_str())
-                && k.theme == super::palette::active_theme()
+        self.key
+            .as_ref()
+            .is_some_and(|k| k.generation == app.history_generation() && k.looks_like(app, width))
+    }
+
+    /// Follow a rewind: with the history's tail cut and nothing else changed
+    /// ([`App::history_kept_since`]), the items it kept have their rows here
+    /// already, so the prefix is cut back to them — `true` — where starting
+    /// over would put the whole conversation through the grammar again for
+    /// the next Esc-Esc to wait on (`docs/input/backtrack.md` *What a rewind
+    /// costs*). A new epoch, as a reset is: the jobs out may be for an item
+    /// that went, and what is still missing is handed out again.
+    fn follow_cut(&mut self, app: &App, width: u16) -> bool {
+        let Some(key) = &mut self.key else {
+            return false;
+        };
+        if !key.looks_like(app, width) {
+            return false;
+        }
+        let Some(kept) = app.history_kept_since(key.generation) else {
+            return false;
+        };
+        key.generation = app.history_generation();
+        let mut kept = kept.min(self.items.len());
+        // A `!` command's header shares its entry with the output under it.
+        // One the cut left last may have lost its output, so it goes too and
+        // is rendered again with whatever follows it now — a row or two.
+        while kept > 0 && is_shell_header(&app.history[kept - 1]) {
+            kept -= 1;
+        }
+        let rows = self.chrome_rows + self.items[..kept].iter().map(|i| i.rows).sum::<usize>();
+        if let Some(old) = self.reversed.take() {
+            self.rows
+                .set_reversed(old.start.min(rows)..old.end.min(rows), false);
+        }
+        self.items.truncate(kept);
+        self.frozen_rows = rows;
+        self.frozen_entries = self.entries.partition_point(|entry| entry.start < rows);
+        if self.walk.held.as_ref().is_some_and(|held| held.end > rows) {
+            self.walk = EntryWalk::default();
+        }
+        self.cut_to_frozen();
+        self.rows.release_spare();
+        self.live = None;
+        self.epoch += 1;
+        self.requested = kept;
+        true
+    }
+
+    /// The replies' rows the prefix holds for `app`'s history at `width`, for
+    /// a rebuild of the inline view ([`Self::repaint_tail`]) — `None` when
+    /// what it holds is another history's, or was drawn another way.
+    pub(super) fn reply_rows(&mut self, app: &App, width: u16) -> Option<ReplyRows<'_>> {
+        if !self.key_matches(app, width) {
+            if !self.follow_cut(app, width) {
+                return None;
+            }
+            // The page is the prefix alone now: whoever reads it next
+            // rebuilds the rest.
+            self.expanded = None;
+            self.sig = None;
+        }
+        let mut row = self.chrome_rows;
+        let starts = self.items.iter().map(|item| {
+            row += item.rows;
+            row - item.rows
+        });
+        Some(ReplyRows {
+            starts: starts.collect(),
+            cache: self,
         })
     }
 
@@ -1347,7 +1449,9 @@ impl TranscriptCache {
     /// truncated off) and the caller must rebuild the tail.
     fn ensure_frozen(&mut self, app: &App, width: u16) -> bool {
         if !self.key_matches(app, width) {
-            self.reset_frozen(app, width);
+            if !self.follow_cut(app, width) {
+                self.reset_frozen(app, width);
+            }
         } else if self.items.len() == app.history.len() {
             return false;
         } else if !self.freeze_landed_reply(app, width) {

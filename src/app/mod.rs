@@ -206,6 +206,14 @@ pub use self::worktree::{
     WorktreeSwitch, moved_notice,
 };
 
+/// A cut of the history's tail ([`App::history_kept_since`]): the generation
+/// it was made from, and how many items it kept.
+#[derive(Debug, Clone, Copy)]
+struct HistoryCut {
+    from: u64,
+    kept: usize,
+}
+
 /// All mutable conversation state: the editable input line, the reply currently
 /// being streamed, the tool (if any) currently executing, and the finished
 /// history of messages and tool calls.
@@ -459,6 +467,9 @@ pub struct App {
     /// re-highlighting all of history every open. Read via
     /// [`history_generation`](Self::history_generation).
     history_generation: u64,
+    /// The last cut of the history's tail, for the generation it made
+    /// ([`history_kept_since`](Self::history_kept_since)).
+    history_cut: Option<HistoryCut>,
     /// Bumped when the conversation is **replaced or rewound** — a `/clear`,
     /// a `/resume` load, a backtrack — and by nothing else. Unlike
     /// [`history_generation`](Self::history_generation), which also moves for
@@ -1226,6 +1237,32 @@ impl App {
     #[must_use]
     pub const fn history_generation(&self) -> u64 {
         self.history_generation
+    }
+
+    /// How many of the items the history held at `generation` still open it,
+    /// when one cut of its tail — an Esc-Esc rewind, an interrupt-undo — is
+    /// all that has happened to it since besides growing. `None` for anything
+    /// else: a generation as it stands, an older one, or a mutation that
+    /// vouches for nothing. What lets a cache of rendered rows follow a
+    /// rewind by dropping the rows that went, not all of them
+    /// (`docs/input/backtrack.md` *What a rewind costs*).
+    #[must_use]
+    pub fn history_kept_since(&self, generation: u64) -> Option<usize> {
+        self.history_cut
+            .filter(|cut| cut.from == generation && generation + 1 == self.history_generation)
+            .map(|cut| cut.kept)
+    }
+
+    /// Cut the history back to its first `kept` items: a new
+    /// [generation](Self::history_generation), and the record of what it kept
+    /// ([`history_kept_since`](Self::history_kept_since)).
+    fn cut_history(&mut self, kept: usize) {
+        self.history.truncate(kept);
+        self.history_cut = Some(HistoryCut {
+            from: self.history_generation,
+            kept: self.history.len(),
+        });
+        self.history_generation += 1;
     }
 
     /// Bump [`history_generation`](Self::history_generation) without touching
