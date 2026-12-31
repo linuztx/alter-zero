@@ -22,7 +22,7 @@ backtrack. The key handling is pure (`src/app/keys.rs` dispatches by `View`).
 | [shell-command.md](shell-command.md) | `!` shell mode: run a local command from the composer as an exec cell | `src/tui/shell.rs`, `src/app/composer.rs` |
 | [queue.md](queue.md) | Messages typed while a turn runs: steered into the running turn at its next round (Enter) or queued as follow-up turns (Tab) | `src/steer.rs`, `src/app/queue.rs`, `src/tui/turn.rs` |
 | [interrupt.md](interrupt.md) | Esc interrupts the running turn: keep the partial and resolve its calls as failed, or undo a submission nothing answered | `src/app/turn.rs`, `src/tui/turn.rs`, `src/stream/stall.rs` |
-| [backtrack.md](backtrack.md) | Esc Esc: preview earlier messages in the transcript and rewind the conversation to one | `src/app/backtrack.rs` |
+| [backtrack.md](backtrack.md) | Esc Esc: preview earlier messages in the transcript and rewind the conversation to one; what a rewind costs | `src/app/backtrack.rs` |
 
 Related: the slash-command palette is in `src/app/commands.rs`; each command's
 page is under [slash-commands/](../slash-commands/) or with the subsystem it belongs to

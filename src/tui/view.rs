@@ -59,6 +59,11 @@ const DEVICE_TICK_INTERVAL: std::time::Duration = std::time::Duration::from_secs
 /// 1k–10k rows); 10k is effectively "everything" for any real conversation.
 pub(crate) const RESIZE_REFLOW_MAX_ROWS: usize = 10_000;
 
+/// How many screens of conversation a rewind writes in one go; a longer one
+/// shows its last screen first ([`Session::repaint_rewound`]). A few screens
+/// are ten kilobytes or so, which no link takes long over.
+const REWIND_SCREENS_AT_ONCE: usize = 4;
+
 impl Session<'_> {
     /// The live region's height for the current state and screen size — exactly
     /// what the next [`Session::draw_conversation`] will use. Shared so a
@@ -680,6 +685,26 @@ impl Session<'_> {
     pub(crate) fn repaint_conversation(&mut self) -> io::Result<()> {
         let tail = self.conversation_tail(RESIZE_REFLOW_MAX_ROWS);
         self.reflow_transcript(tail)
+    }
+
+    /// [`repaint_conversation`](Self::repaint_conversation) after a rewind,
+    /// the last screenful first (`docs/input/backtrack.md` *What a rewind
+    /// costs*): the user pressed a key to see the conversation end somewhere
+    /// else, and the terminal shows a frame once all of it has arrived. The
+    /// whole conversation is a megabyte or more, a second and up over a slow
+    /// SSH link; its end is a few kilobytes. So the end goes out as a frame
+    /// of its own, and the rebuild that brings the scrollback back follows
+    /// it, changing nothing on the screen. A conversation of a few screens is
+    /// written once, there being nothing to wait for.
+    pub(crate) fn repaint_rewound(&mut self) -> io::Result<()> {
+        let height = usize::from(self.term.screen().height);
+        let near = height * REWIND_SCREENS_AT_ONCE;
+        let mut end = self.conversation_tail(near);
+        if end.len() < near {
+            return self.reflow_transcript(end);
+        }
+        self.reflow_transcript(end.split_off(near - height))?;
+        self.repaint_conversation()
     }
 
     /// The last `max_rows` rows of the conversation as a purge rebuild writes

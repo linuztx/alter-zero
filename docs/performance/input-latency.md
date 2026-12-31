@@ -83,7 +83,8 @@ they fell.
 `--exchanges N` (60), rewinds it with Esc Esc and Enter, and times each step to
 the frame that shows it, then a key right behind the rewind and the next
 preview. `--link KB/s` has the terminal read no faster than that, which is what
-a slow SSH connection is to the app.
+a slow SSH connection is to the app. The numbers are in `docs/input/backtrack.md`
+*What a rewind costs*.
 
 Everything below is the release binary on a 120×40 terminal. "A model's
 pace" is 400 stream events a second of four characters each, a 60 KB reply,
@@ -510,5 +511,6 @@ without further input, in either order.
 - `term::output::tests` — a frame is one write.
 - `scripts/smoke.sh` Phase 161 — the typed burst.
 - `scripts/smoke.sh` Phase 198 — a resize and a key ready together.
+- `scripts/smoke.sh` Phase 222 — a rewind's end first.
 - `examples/latency_probe.rs` — the numbers above. It is not a gate: a
   latency in milliseconds measures the machine it runs on.

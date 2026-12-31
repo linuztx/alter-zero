@@ -196,8 +196,9 @@ boundary records) matches stream order regardless.
    says how long the turn ran. Then `app.interrupt_turn(elapsed)` and branch
    on the outcome:
    - **`Undone`** — the submission was rolled back (message back in the composer,
-     dropped from history). `repaint_conversation(ReflowClear::Purge)` rebuilds
-     scrollback from the now-truncated history, so the user bubble vanishes and
+     dropped from history). `repaint_rewound` rebuilds scrollback from the
+     now-truncated history, its end first (`docs/input/backtrack.md` *What a
+     rewind costs*), so the user bubble vanishes and
      the composer shows the restored draft. No commit, and no queue flush (the
      empty queue is the undo's precondition).
    - **`Kept { partial, tools, notice, agents, summary }`** — commit like

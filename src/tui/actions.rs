@@ -575,7 +575,7 @@ impl Session<'_> {
                 // prompt that was still loading goes out now
                 // (docs/extensions/mcp-prompts.md): nothing else is undone
                 // with a message waiting.
-                self.repaint_conversation()?;
+                self.repaint_rewound()?;
                 self.dispatch_after_turn();
             }
             Some(alter_zero::app::InterruptedTurn::Kept {
@@ -807,15 +807,14 @@ impl Session<'_> {
         // leak to the next return); we purge unconditionally below anyway.
         self.overlay_resized = false;
         self.term.exit_overlay()?;
-        // (The transcript cache needs no explicit clear: the truncation bumped
-        // the history generation, so the loop-bottom warm rebuilds the kept
-        // prefix.)
+        // (The transcript cache needs no explicit clear: it follows the
+        // truncation, keeping the rows of what was kept.)
         // Backtrack TRUNCATES history, so lines already on screen or queued
         // for scrollback may belong to the dropped exchange. Purge-rebuild
         // like /resume and resize (the reflow drops the queue): the truncated
         // conversation replaces the screen AND scrollback cleanly
         // (invariant 3).
-        self.repaint_conversation()?;
+        self.repaint_rewound()?;
         if restored {
             self.toast(CHECKPOINT_REWOUND_NOTICE, ToastKind::Info);
         }

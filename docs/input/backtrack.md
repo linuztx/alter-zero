@@ -98,8 +98,8 @@ true (`esc to quit` ↔ `esc esc to edit previous`).
 
 The key arm returns `Action::ConfirmBacktrack` (a dedicated action, not
 `ToggleToolView` — the loop also resets the code to that point's checkpoint,
-`docs/sessions/checkpoint.md`), then runs `exit_overlay` + a **`ReflowClear::Purge`**
-`repaint_conversation`, which rebuilds the inline view **from the truncated
+`docs/sessions/checkpoint.md`), then runs `exit_overlay` + a **purge rebuild**
+(`Session::repaint_rewound`), which rebuilds the inline view **from the truncated
 history** (invariant 3's repaint — truncation is just a shorter tail; an empty
 result repaints like `/clear`). No scrollback commits happen while the overlay
 is up (invariant 4), so there is nothing stale to retract — the repaint *is*
@@ -119,10 +119,26 @@ dropped cells; the duplication it caused here wasn't worth the parity.)
 
 ### What a rewind costs
 
-A purge rebuild writes the whole conversation again.
-`examples/latency_probe.rs --scenario rewind` times it, from the key to the
-frame that shows it, on a resumed session of 60 exchanges with code in every
-reply. What keeps it short:
+A purge rebuild writes the whole conversation again, and it used to be felt:
+the preview answered in a millisecond, and Enter then took a few hundred on a
+fast machine and over two seconds on a small VPS. `examples/latency_probe.rs
+--scenario rewind` times it on a resumed session of 60 exchanges (813 KB, code
+in every reply, 120×40), from the key to the frame that shows it: on a fast
+core, on 30% of one (a cgroup quota), and on a fast core whose terminal reads
+1000 KB a second, as a slow SSH link does (`--link 1000`).
+
+| | fast core | | 30% of a core | | 1000 KB/s | |
+|---|---|---|---|---|---|---|
+| | before | after | before | after | before | after |
+| Enter to the rewound screen | 493 ms | 3.3 ms | 2251 ms | 3.7 ms | 2455 ms | 15 ms |
+| a key typed right behind it | 1 ms | 133 ms | 1 ms | 403 ms | 1 ms | 1531 ms |
+| the next Esc Esc | 747 ms | 1.1 ms | 3624 ms | 1.3 ms | 1375 ms | 16 ms |
+| the loop's CPU, Enter to idle | 1226 ms | 129 ms | 1746 ms | 134 ms | 1964 ms | 138 ms |
+| written | 1858 KB | 1436 KB | | | | |
+
+The second row is where the rest of the work went: a key typed the moment the
+screen is back waits for the scrollback to be rebuilt, where it used to follow
+a screen that had itself waited longer. Four things changed:
 
 - **The rows of the replies are kept.** The Ctrl+O page holds every item
   rendered (`docs/rendering/tool-view-performance.md`), and a reply's rows are
@@ -136,11 +152,20 @@ reply. What keeps it short:
   message. `App::history_kept_since` says how much of the history an older
   generation still shares with this one: all of it up to the cut when one cut
   is all that lies between them, and nothing it can vouch for otherwise.
+- **The end goes out first.** A terminal shows a frame once all of it has
+  arrived, and the conversation's end is a few kilobytes of the megabyte. So
+  the last screenful is a frame of its own, and the rebuild that brings the
+  scrollback back follows it and changes nothing on the screen. A conversation
+  under four screens (`REWIND_SCREENS_AT_ONCE`) is written once.
 - **A blank carries no colour of its own.** Three quarters of the bytes were
   colour escapes, many of them there to colour the space between two words.
   A blank shows no ink, so a committed row gives it its neighbour's
   (`term::ink_blanks`), which every commit and every rebuild gains from: 23%
   fewer bytes here.
+
+An interrupt that undoes its message (`docs/input/interrupt.md`) is the same
+cut from the other side, and takes the same path. `scripts/smoke.sh 222`
+holds the two frames and the scrollback they leave.
 
 There is no backend session to fork: a `ReplySource` gets one prompt per turn
 (`docs/architecture/design.md`), so truncating `App::history` *is* the whole rollback —

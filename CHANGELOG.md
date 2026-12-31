@@ -14,6 +14,14 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **Rewinding no longer lags.** **Esc Esc** then **Enter** in a long
+  conversation could take seconds to answer on a small server or a slow SSH
+  connection. The conversation is back at once now, ending where you rewound it
+  to, and the scrollback above fills in right behind it. Going back a second
+  time is as quick as the first. The same goes for the **Esc** that takes a
+  message back before the reply has started.
+  [Go back to an earlier message](docs/guides/everyday-use.md#rewind-to-an-earlier-message)
+
 - **Less to send over SSH.** The spaces between two words of highlighted code
   were each sent with a colour nobody can see. Without them a session full of
   code redraws with about a quarter fewer bytes, when you resume it, resize the

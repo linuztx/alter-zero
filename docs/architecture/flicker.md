@@ -235,7 +235,8 @@ and a message's bubble reaches the edge as before, its ground being no blank.
 **A blank between two words wears its neighbour's ink** (`term::ink_blanks`).
 It shows none of its own, and changing colour for it cost two escapes: a
 quarter of what a rebuilt conversation writes (`docs/input/backtrack.md` *What a
-rewind costs*).
+rewind costs*). A rewind also writes its last screenful as a frame ahead of the
+rebuild, which then leaves the screen as it found it.
 
 ## A rebuild writes the reply too (2026-12-26)
 
