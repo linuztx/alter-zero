@@ -473,9 +473,11 @@ fn cell(name: &str, arguments: &str) -> (String, String) {
 }
 
 /// Whether `name` is a tool of the app's own bookkeeping, which changes
-/// nothing outside it: the task list, and `toolsearch`.
+/// nothing outside it: the task list, `toolsearch`, and the `sleep` of a
+/// persistent turn, whose naps would push every action out of the log.
 fn is_bookkeeping(name: &str) -> bool {
     name == crate::llm::tool_search::TOOL_SEARCH_TOOL_DISPLAY
+        || name == crate::llm::sleep::SLEEP_TOOL_DISPLAY
         || crate::tasks::TASK_TOOL_NAMES
             .iter()
             .any(|tool| crate::tasks::task_display_name(tool) == Some(name))
@@ -1538,6 +1540,9 @@ mod tests {
         let mut context = ctx("task");
         context.record_call("taskcreate", r#"{"subject":"Write the parser"}"#);
         context.record_call("toolsearch", r#"{"query":"github"}"#);
+        // A night of naps would push every real action out of the block
+        // (docs/llm/persistent-mode.md).
+        context.record_call("sleep", r#"{"seconds":120}"#);
         assert_eq!(context.render(), ctx("task").render());
     }
 

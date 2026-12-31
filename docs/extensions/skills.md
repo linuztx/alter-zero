@@ -484,15 +484,15 @@ as information, not instructions.
 tree, and `llm::skill`'s tests compare the two: the repository, licence and
 author in `Cargo.toml`, `APP_NAME`, `app::DISCORD_INVITE`, the links of
 `app::SPONSOR_LINKS`, every address of `app::DONATION_ADDRESSES` with its
-coin and networks, every slash command in `app::COMMANDS`, every option and
-command `alter-zero --help` lists, every page in `docs/guides/`, every file
+coin and networks, every slash command the palette can list (`app::COMMANDS`,
+and the two a model's record brings, `/fast` and `/persistent`), every option
+and command `alter-zero --help` lists, every page in `docs/guides/`, every file
 the two tables of `docs/guides/configuration.md` list, every repository file
 the skill cites, and every `ALTER_ZERO_*` variable it names. They also hold
-what it must not say: a slash command the app lacks (a speed tier's, such as
-`/fast`, comes from `ServiceTier`), a version, an address `/donate` doesn't
-show, and the rules that protect the user, such as never posting a draft
-unread. A new command, option or guide fails the suite until the skill names
-it, and then until the changed file's hash is recorded in
+what it must not say: a slash command the app lacks, a version, an address
+`/donate` doesn't show, and the rules that protect the user, such as never
+posting a draft unread. A new command, option or guide fails the suite until
+the skill names it, and then until the changed file's hash is recorded in
 `prompts/shipped.sha256`.
 
 **It is also how a skill gets written.** The format is *ours*, so a model asked

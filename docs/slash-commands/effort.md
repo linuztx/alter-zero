@@ -206,7 +206,10 @@ count. The slider's rows all read their columns off one `Track` (the stops,
 and the columns from one to the next), so they line up by construction:
 
 - **The header** — the family's (`picker_header`): `Thinking effort` in the
-  page title dress over a dim line naming the model.
+  page title dress over a dim line naming the model. In persistent mode, which
+  is not a stop on the track, that line reads `Persistent mode is on — any
+  level turns it off`, no stop is marked current, and Enter confirms even the
+  level the knob opened on (`docs/llm/persistent-mode.md`).
 - **The axis** — `faster` over the track's left end, `deeper` over its
   right, dim: left is a quicker reply, right a more thorough one. Left out
   on a track too short to seat both.

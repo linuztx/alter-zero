@@ -424,6 +424,7 @@ Three fields are **mandatory** rather than conventional, and omitting any is a
   "stream": true,
   "tools": [ … ], "tool_choice": "auto", "parallel_tool_calls": true,
   "reasoning": {"effort": "medium", "summary": "auto"},
+  // effort "disabled" is /persistent, docs/llm/persistent-mode.md
   "service_tier": "priority",   // /fast — codex's fast mode, docs/llm/fast-mode.md
   "prompt_cache_key": "…"
 }
@@ -476,7 +477,10 @@ Tool specs are flattened out of their `function` object: `{"type":"function",
 demands each property be required.
 
 `Off` sends **no** `reasoning` field. This API has no `enabled: false`, and
-inventing one is a 400.
+inventing one is a 400. `"effort": "disabled"` is not a way to say it either:
+it is what codex's **persistent mode** is called on the wire
+(`docs/llm/persistent-mode.md`), for a model that works on until a long task
+is done.
 
 `service_tier` is codex's **fast mode** (`docs/llm/fast-mode.md`): the selected
 speed tier's id, present only when a tier's command (`/fast`, `/ultrafast`) selected one the model's record
@@ -545,6 +549,7 @@ already share, so no other provider's list is touched:
 | vision | `input_modalities` contains `image` | `docs/tools/tools.md`'s image degradation |
 | reasoning | `supported_reasoning_levels` (`[{effort, description}]`) + `default_reasoning_level` | the Ctrl+T cycle and the `/effort` slider, which shows each level's `description` and starts a fresh pick at the default (`docs/slash-commands/effort.md`) |
 | speed tiers | `service_tiers` (`[{id, name, description}]`, the `priority` one being codex's fast mode) | a command per tier — `/fast`, `/ultrafast` (`docs/llm/fast-mode.md`) |
+| persistent mode | a `persistent` entry in `supported_reasoning_levels` | `/persistent`, and never a rung of the cycle or the slider (`docs/llm/persistent-mode.md`) |
 
 The envelope is `{"models": […]}`, not `{"data": […]}` — one extra field on
 the response struct, so a second parse function never has to exist.
@@ -628,6 +633,7 @@ Codex's own read, with the same minted bearer and account header
 | `src/llm/auth.rs` | `request_auth` — the one seam every outbound call resolves through |
 | `src/llm/responses.rs` | the Responses wire format, both directions (pure) |
 | `src/llm/service_tier.rs` | the speed tiers a record lists, each tier's command name, and the toggle its command runs (pure) — `docs/llm/fast-mode.md` |
+| `src/app/persistent.rs`, `src/persistent.rs`, `src/llm/sleep.rs` | persistent mode: its command, what the model is told, and the tool it waits with — `docs/llm/persistent-mode.md` |
 | `src/llm/openai.rs` | `request_url`/`request_payload` (the wire branch), `drain_responses`, `pump_lines` |
 | `src/llm/models.rs` | the `{"models": …}` envelope and the three record sniffs |
 | `src/app/login.rs` | `SigninKind` and its method rows, `SubscriptionChoice::kinds`, the `KeyStep::SigninMethod` choice and its keys, `DeviceLogin::copy_target` |

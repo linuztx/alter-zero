@@ -20,6 +20,7 @@ with. For more than a line about one, read the guide `SKILL.md` names.
 | `/model` | Search the connected providers' models and switch |
 | `/fast`, and any other tier by its name | Switch the model's speed tier, listed only for a model that has tiers |
 | `/effort` | Choose how much the model thinks |
+| `/persistent` | Keep the model working on a long-running task until it is done, waiting between checks. Listed only for a ChatGPT model that has the mode |
 | `/fork` | Continue in a copy of the conversation, the original kept |
 | `/worktree` | Work in a separate git worktree of the repository |
 | `/cd` | Move to another directory and bring the conversation: `/cd <path>`. Alone it goes home, and `/cd -` goes back |

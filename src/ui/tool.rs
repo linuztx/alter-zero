@@ -490,7 +490,8 @@ pub(super) fn is_command_tool(tool: &ToolCall) -> bool {
 /// session that already runs there — `bashwait`, `bashsend`, the legacy
 /// tool — or on an agent — `agentoutput` (`docs/agents/agent-tools.md`) — or on
 /// a server's task — `mcptaskoutput` (`docs/extensions/mcp-tasks.md`) — stops
-/// waiting, and `bashkill`, which never answers the key, hints nothing
+/// waiting, as a persistent turn's `sleep` does (`docs/llm/persistent-mode.md`),
+/// and `bashkill`, which never answers the key, hints nothing
 /// (`docs/tools/background.md`).
 pub(super) fn ctrl_b_hint(tool: &ToolCall) -> Option<&'static str> {
     if tool.shell {
@@ -503,7 +504,8 @@ pub(super) fn ctrl_b_hint(tool: &ToolCall) -> Option<&'static str> {
         | crate::llm::tools::BASH_SEND_DISPLAY
         | crate::llm::tools::BASH_SESSION_TOOL_DISPLAY
         | crate::llm::tools::AGENT_OUTPUT_DISPLAY
-        | crate::llm::mcp::TASK_OUTPUT_DISPLAY => Some(TOOL_STOP_WAITING_HINT),
+        | crate::llm::mcp::TASK_OUTPUT_DISPLAY
+        | crate::llm::sleep::SLEEP_TOOL_DISPLAY => Some(TOOL_STOP_WAITING_HINT),
         _ => None,
     }
 }
@@ -590,10 +592,25 @@ fn generated_image_body(
     Some(rows)
 }
 
-/// A running `imagegen` call: its header over `⎿ Generating image… (42s)`,
-/// the call's own clock (`docs/tools/imagegen.md`).
-pub(super) fn imagegen_running_lines(
+/// What a running call says it is doing, for a tool that can take minutes
+/// and prints nothing meanwhile: a bare `Running…` that long reads as stuck.
+pub(super) fn running_label(tool: &ToolCall) -> Option<&'static str> {
+    let is = |name: &str| tool.name.eq_ignore_ascii_case(name);
+    if is(crate::llm::imagegen::IMAGEGEN_TOOL_NAME) {
+        Some(IMAGEGEN_RUNNING)
+    } else if is(crate::llm::sleep::SLEEP_TOOL_NAME) {
+        Some(SLEEP_RUNNING)
+    } else {
+        None
+    }
+}
+
+/// A running call with a [`running_label`] of its own: its header over
+/// `⎿ Generating image… (42s)`, the call's own clock
+/// (`docs/tools/imagegen.md`).
+pub(super) fn labelled_running_lines(
     tool: &ToolCall,
+    label: &str,
     elapsed: Duration,
     pulse: Duration,
     width: u16,
@@ -602,7 +619,7 @@ pub(super) fn imagegen_running_lines(
     let mut lines = tool_header_lines(tool, width, /*collapsed=*/ true, Some(pulse), paths);
     lines.push(result_row(
         0,
-        format!("{IMAGEGEN_RUNNING} ({})", format_elapsed(elapsed.as_secs())),
+        format!("{label} ({})", format_elapsed(elapsed.as_secs())),
     ));
     lines
 }

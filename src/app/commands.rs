@@ -176,6 +176,11 @@ pub enum CommandEffect {
     /// self-describing: it is the one effect no static registry entry
     /// carries, since the rows are built from the listing.
     ServiceTier(ServiceTier),
+    /// Switch **persistent mode** (`docs/llm/persistent-mode.md`): the model
+    /// keeps its turn open until the work is done. The row exists only while
+    /// the model's record lists the mode, and never in an agent's view, whose
+    /// conversation cannot run in it.
+    Persistent,
     /// Open the `/effort` page: the active model's thinking levels as a
     /// slider — Ctrl+T's cycle laid out, with what each level is for and
     /// the model's default marked. Works **mid-turn** like `/model`; on a
@@ -657,6 +662,10 @@ impl App {
     /// name is a listed command's already — a built-in must never be
     /// shadowed, `/model` being the door to everything else — gets no row.
     ///
+    /// Persistent mode's row, there while the model lists the mode, comes
+    /// right after `/plugins`: the one other command `/p` finds, so the `/p`
+    /// and Enter that open that page still do (`docs/llm/persistent-mode.md`).
+    ///
     /// The skills a user may start come after all of them, in the order they
     /// were found, so a prefix that reached a command before any skill was
     /// installed still does: `/com` and Enter run `/compact`, not `/commit`.
@@ -678,6 +687,9 @@ impl App {
                 continue;
             }
             commands.push(command.clone());
+            if command.effect == CommandEffect::Plugins {
+                commands.extend(self.persistent_command());
+            }
             if command.effect != CommandEffect::Model {
                 continue;
             }
@@ -1073,6 +1085,12 @@ impl App {
                 // exists only while the model lists the tier, so there is no
                 // "unsupported" case to explain.
                 self.toggle_speed_tier(&tier)
+            }
+            CommandEffect::Persistent => {
+                // Works mid-turn like a speed tier: the pure state switches
+                // at once and the *loop* rebinds only the next turn's backend
+                // (docs/llm/persistent-mode.md).
+                self.toggle_persistent()
             }
             CommandEffect::Login => {
                 // /login works mid-turn like /model — saving a key never touches

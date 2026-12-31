@@ -1461,6 +1461,51 @@ fn a_long_command_running_in_the_group_shows_its_ctrl_b_hint_on_the_command_row(
 }
 
 #[test]
+fn a_settled_group_counts_the_times_it_slept_after_what_it_ran() {
+    // docs/llm/persistent-mode.md
+    let line = |items: &[HistoryItem]| {
+        let lines = tool_group_lines(items, 0..items.len(), 100, &PathDisplay::VERBATIM);
+        texts(&lines)
+    };
+    assert_eq!(
+        line(&[ok("Sleep", "2m")]),
+        ["Slept 1 time (ctrl+o to expand)"]
+    );
+    assert_eq!(
+        line(&[
+            ok("Bash", "curl -s status"),
+            ok("Sleep", "2m"),
+            ok("Bash", "curl -s status"),
+            ok("Sleep", "5m"),
+            ok("Read", "deploy.log"),
+        ]),
+        ["Ran 2 shell commands, slept 2 times, read 1 file (ctrl+o to expand)"]
+    );
+}
+
+#[test]
+fn a_running_sleep_says_for_how_long_it_has_slept_and_what_ends_it() {
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("Sleep", "2m", Some(r#"{"seconds":120}"#));
+    app.set_command_elapsed(Some(Duration::from_secs(1)));
+    let lines = |app: &App| texts(&crate::ui::live::preview_tool_lines(app, 80));
+    assert_eq!(
+        lines(&app),
+        ["● Sleeping… (ctrl+o to expand)", "  ⎿  for 2m"]
+    );
+    app.set_command_elapsed(Some(Duration::from_secs(41)));
+    assert_eq!(lines(&app)[1], "  ⎿  for 2m (41s) (ctrl+b to stop waiting)");
+    // Awake, and working on what woke it.
+    app.end_tool("Woken after 41s by new input", true).unwrap();
+    assert_eq!(app.place_resolved_tool(), crate::app::ToolPlacement::Held);
+    assert_eq!(
+        lines(&app),
+        ["● Sleeping 1 time… (ctrl+o to expand)", "  ⎿  for 2m"]
+    );
+}
+
+#[test]
 fn the_conversation_collapses_a_run_of_commands_unless_verbose() {
     let history = vec![
         msg(Role::User, "build it"),

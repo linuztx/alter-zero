@@ -117,7 +117,16 @@ fn request<'a>(
     // server would reject. Except on xAI's API, whose off switch is the
     // effort `none` — offered only where a model's ladder lists it, so only
     // ever sent where it is accepted (`docs/providers/xai.md` *The wire*).
+    // Persistent mode is asked for in the level's place, with a word of its
+    // own (`docs/llm/persistent-mode.md` *The wire*).
     match cfg.thinking {
+        _ if cfg.persistent => {
+            let effort = super::reasoning::PERSISTENT_EFFORT;
+            fields.insert(
+                "reasoning".to_string(),
+                json!({"effort": effort, "summary": "auto"}),
+            );
+        }
         Some(super::reasoning::ThinkingMode::Off) if super::xai::serves(cfg) => {
             fields.insert("reasoning".to_string(), json!({"effort": "none"}));
         }
@@ -1856,6 +1865,39 @@ mod tests {
         assert!(
             std::ptr::eq(image_url.as_ptr(), url.as_ptr()) && image_url.len() == url.len(),
             "the part points at the shared encoding"
+        );
+    }
+
+    #[test]
+    fn persistent_mode_rides_as_the_effort_this_api_calls_disabled() {
+        // codex's persistent mode on the wire (docs/llm/persistent-mode.md):
+        // the listing names it `persistent`, a request that says so is a 400,
+        // and the word it takes is `disabled`. It goes out in the level's
+        // place whatever level is set behind it, `Off` included.
+        use crate::llm::reasoning::{ReasoningEffort, ThinkingMode};
+        let mut cfg = ModelConfig::fallback();
+        let reasoning = |cfg: &ModelConfig| {
+            build_payload(cfg, &[], &[user("hi")])
+                .get("reasoning")
+                .cloned()
+        };
+        for level in [
+            None,
+            Some(ThinkingMode::Off),
+            Some(ThinkingMode::Effort(ReasoningEffort::High)),
+        ] {
+            cfg.thinking = level;
+            cfg.persistent = true;
+            assert_eq!(
+                reasoning(&cfg),
+                Some(json!({"effort": "disabled", "summary": "auto"})),
+                "{level:?}"
+            );
+        }
+        cfg.persistent = false;
+        assert_eq!(
+            reasoning(&cfg),
+            Some(json!({"effort": "high", "summary": "auto"}))
         );
     }
 

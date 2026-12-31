@@ -12,6 +12,18 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **Persistent mode for long-running tasks.** Some ChatGPT models can stay with
+  work that is mostly waiting, such as a deployment or a long build: they
+  check, wait, check again, and hand back when it is done. `/persistent` turns
+  the mode on and off, and is listed when your model has it. A wait shows as
+  `● Sleeping…` with how long it is for. A message from you ends it early, as
+  does a background command that finishes, and **Ctrl+B** has the model check
+  now. The mode stays with the conversation you turned it on in, so a new
+  session starts without it.
+  [Keep it on a long-running task](docs/guides/connecting-models.md#keep-it-on-a-long-running-task)
+
 ## [0.26.0] - 2026-12-31
 
 ### Added

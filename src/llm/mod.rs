@@ -57,6 +57,7 @@ pub mod secret_exec;
 pub mod service_tier;
 pub mod settings;
 pub mod skill;
+pub mod sleep;
 pub mod subagent;
 pub mod task;
 pub mod thinking;

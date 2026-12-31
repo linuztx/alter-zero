@@ -1453,6 +1453,11 @@ fn model_detail(entry: &ModelEntry, width: u16) -> Line<'static> {
     {
         append_fact(&mut line, MODEL_FAST, width);
     }
+    if let Some(reasoning) = &entry.reasoning
+        && reasoning.can_persist == Some(true)
+    {
+        append_fact(&mut line, MODEL_PERSISTENT, width);
+    }
     line
 }
 

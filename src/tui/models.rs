@@ -202,6 +202,12 @@ pub(crate) struct ModelSession {
     /// user didn't ask for (a `/settings` knob) carries it forward instead of
     /// silently dropping the Ctrl+T choice (`docs/llm/reasoning.md`).
     active_thinking: Option<ThinkingMode>,
+    /// Whether the conversation's requests run in persistent mode
+    /// (`docs/llm/persistent-mode.md`). [`Self::rebuild`] puts it on every
+    /// backend the session builds, so no rebuild can drop it; the one-off
+    /// backends are built past it, at the level behind the mode. It is never
+    /// saved to `config.json`, only to the conversation's own record.
+    persistent: bool,
     /// The speed tiers the active model lists and the `/fast` selection
     /// riding its requests (`docs/llm/fast-mode.md`) — `None` when it lists
     /// none (or the support is not yet known: the probe finds out). Tracked
@@ -640,8 +646,12 @@ impl ModelSession {
         // ladder saved before its levels' descriptions were kept is asked
         // about the same way, once (docs/slash-commands/effort.md).
         let probe = (real_backend
-            && (llm::reasoning::probe_due(saved_thinking.as_ref())
-                || saved_vision.is_none()
+            && (llm::reasoning::probe_due(
+                saved_thinking.as_ref(),
+                active_provider
+                    .as_deref()
+                    .is_some_and(|provider| providers.lists_persistent(provider)),
+            ) || saved_vision.is_none()
                 || saved_speed.is_none()))
         .then(|| active_provider.as_deref().zip(env_model.as_deref()))
         .flatten()
@@ -689,6 +699,8 @@ impl ModelSession {
             active_vision: real_backend.then_some(saved_vision).flatten(),
             active_context: real_backend.then_some(saved_context).flatten(),
             active_thinking: startup_thinking.as_ref().map(|(_, mode)| *mode),
+            // A launch starts out of the mode, whatever the last one was in.
+            persistent: false,
             active_speed: real_backend.then_some(startup_speed).flatten(),
             speed_known: real_backend && saved_speed.is_some(),
             session_selection,
@@ -977,6 +989,13 @@ impl ModelSession {
         self.active_speed.clone()
     }
 
+    /// Whether the session runs in persistent mode — what
+    /// `App::set_persistent` is fed after a restore
+    /// (`docs/llm/persistent-mode.md`).
+    pub(crate) fn is_persistent(&self) -> bool {
+        self.persistent
+    }
+
     /// The selected speed tier's wire id — what every rebuild threads into
     /// the request (`None` = standard).
     fn active_tier(&self) -> Option<String> {
@@ -1029,8 +1048,10 @@ impl ModelSession {
     /// the background registry, the subagent registry (enabling the `agent`
     /// tool) and the permission gate. Every (re)build in the session goes
     /// through here: the initial pick and each rebind (a `/model` switch, a
-    /// Ctrl+T thinking change, the capability probe) alike.
-    fn rebuild(&mut self, cfg: ModelConfig) {
+    /// Ctrl+T thinking change, the capability probe) alike — and leaves it in
+    /// the mode the session is in ([`Self::persistent`]).
+    fn rebuild(&mut self, mut cfg: ModelConfig) {
+        cfg.persistent = self.persistent;
         // Recorded here because this is the one place a backend is actually
         // built — `set_tools`, a `/model` switch and a skill toggle all land
         // on it, and any of them can change the verdict.
@@ -1407,7 +1428,9 @@ impl ModelSession {
     /// Switch to a `/model` picker row: rebuild the backend for the chosen
     /// provider/model and adopt its capabilities, persisting the choice so it
     /// is the default next run. `false` when the config isn't usable (no key) —
-    /// the current backend then stands, and the caller says so.
+    /// the current backend then stands, and the caller says so. What the row
+    /// leaves open is probed for: the caller spawns
+    /// [`take_probe`](Self::take_probe).
     pub(crate) fn switch_to(
         &mut self,
         provider: &str,
@@ -1430,6 +1453,8 @@ impl ModelSession {
         else {
             return false;
         };
+        // Persistent mode comes along only to a model that lists it.
+        self.persistent = llm::reasoning::stays_persistent(self.persistent, thinking);
         self.rebuild(cfg);
         // The picked row names a model the provider serves, so from here on the
         // one-off backends may derive from it.
@@ -1442,8 +1467,12 @@ impl ModelSession {
         self.active_speed = speed;
         self.speed_known = true;
         // The switch knows its support first-hand — a still-in-flight startup
-        // probe is stale.
-        self.probe_pending = false;
+        // probe is stale — but for persistent mode, when the row is from a
+        // list kept before that was read (docs/llm/persistent-mode.md).
+        let unsaid = thinking.is_some_and(|(support, _)| {
+            support.owes_persistent(self.providers.lists_persistent(provider))
+        });
+        self.queue_probe(provider, id, unsaid);
         self.persisted_selection = Some((provider.to_string(), id.to_string()));
         let selection = ModelSelection::new(provider, id)
             .with_thinking(Some(config::thinking_settings_of(thinking)))
@@ -1455,7 +1484,7 @@ impl ModelSession {
         config::save_selection(self.settings_path.as_deref(), &self.project, &selection);
         // …and this session's own, which its rollout records
         // (docs/sessions/session-model.md).
-        self.session_selection = Some(selection);
+        self.session_selection = Some(selection.with_persistent(self.persistent));
         // A session that ran the offline demo until now — a `/login`, then a
         // pick — has its `startup` still queued: it fires now, on the backend
         // that makes it real (docs/extensions/hooks.md). A no-op for one already real.
@@ -1519,6 +1548,9 @@ impl ModelSession {
         else {
             return Restore::Unusable;
         };
+        // The mode the conversation was left in, which its record alone keeps
+        // (docs/llm/persistent-mode.md).
+        self.persistent = llm::reasoning::stays_persistent(recorded.persistent_mode, seed.as_ref());
         self.rebuild(cfg);
         self.real_backend = true;
         self.active_provider = Some(recorded.provider.clone());
@@ -1528,29 +1560,37 @@ impl ModelSession {
         self.active_thinking = mode;
         self.active_speed = speed;
         self.speed_known = recorded.speed.is_some();
-        self.session_selection = Some(recorded.clone());
+        self.session_selection = Some(recorded.clone().with_persistent(self.persistent));
         // What the record never learned, the probe finds out — the startup
-        // rule (docs/llm/reasoning.md, docs/tools/tools.md, docs/llm/fast-mode.md). It
-        // replaces any probe still queued for the model this one supersedes.
-        self.probe = (llm::reasoning::probe_due(thinking.as_ref())
-            || recorded.vision.is_none()
-            || recorded.speed.is_none())
-        .then(|| {
+        // rule (docs/llm/reasoning.md, docs/tools/tools.md, docs/llm/fast-mode.md).
+        let due = llm::reasoning::probe_due(
+            thinking.as_ref(),
+            self.providers.lists_persistent(&recorded.provider),
+        ) || recorded.vision.is_none()
+            || recorded.speed.is_none();
+        self.queue_probe(&recorded.provider, &recorded.model, due);
+        Restore::Restored(seed)
+    }
+
+    /// Queue the capability probe for the model just taken up, when one is
+    /// `due`, for the caller to spawn ([`take_probe`](Self::take_probe)). Due
+    /// or not, it replaces one queued or in flight for the model before.
+    fn queue_probe(&mut self, provider: &str, model: &str, due: bool) {
+        self.probe = due.then(|| {
             let cfg = config::model_config_for(
                 &self.providers,
                 &self.env_file,
-                &recorded.provider,
-                &recorded.model,
+                provider,
+                model,
                 self.temperature,
                 None,
                 None,
                 None,
                 None,
             );
-            (recorded.provider.clone(), cfg)
+            (provider.to_string(), cfg)
         });
         self.probe_pending = self.probe.is_some();
-        Restore::Restored(seed)
     }
 
     /// The session's own selection, for the rollout's `model` record
@@ -1567,6 +1607,8 @@ impl ModelSession {
             return; // nothing to rebind: the dummy has no request to carry a mode
         }
         self.active_thinking = Some(mode);
+        // Choosing a level leaves persistent mode for it.
+        self.persistent = false;
         if let Some(provider) = self.active_provider.clone()
             && let Some(cfg) = self
                 .config_for(
@@ -1612,6 +1654,22 @@ impl ModelSession {
         }
     }
 
+    /// Rebind the *next* turn's backend in persistent mode or out of it
+    /// (`docs/llm/persistent-mode.md`) — [`rebind_thinking`](Self::rebind_thinking)'s
+    /// other twin. The session's own record follows, so a resume comes back
+    /// in the mode; `config.json` is not written, so no new session does.
+    pub(crate) fn rebind_persistent(&mut self, on: bool) {
+        if !self.real_backend {
+            return; // nothing to rebind: the dummy has no model that lists it
+        }
+        self.persistent = on;
+        self.rebuild_current();
+        self.session_selection = self
+            .session_selection
+            .take()
+            .map(|selection| selection.with_persistent(on));
+    }
+
     /// Persist the active selection's reasoning state beside it. Only writes
     /// onto the pair `config.json` already records for this directory: an
     /// env-overridden selection never writes back (env always wins, never
@@ -1644,7 +1702,7 @@ impl ModelSession {
         {
             config::save_capabilities(self.settings_path.as_deref(), &self.project, &selection);
         }
-        self.session_selection = Some(selection);
+        self.session_selection = Some(selection.with_persistent(self.persistent));
     }
 
     /// Apply the capability probe's answer for `provider` (`docs/llm/reasoning.md`,
@@ -1701,7 +1759,16 @@ impl ModelSession {
         let window_matters =
             (context.is_some() && self.wire_sends_context(provider)) || splits_again;
         let tier_dropped = tier != self.active_tier();
-        if (thinking.is_some() || vision == Some(false) || window_matters || tier_dropped)
+        // Persistent mode goes with a record that no longer lists it, as the
+        // tier does.
+        let persistent = llm::reasoning::stays_persistent(self.persistent, thinking.as_ref());
+        let mode_dropped = persistent != self.persistent;
+        self.persistent = persistent;
+        if (thinking.is_some()
+            || vision == Some(false)
+            || window_matters
+            || tier_dropped
+            || mode_dropped)
             && let Some(cfg) = self
                 .config_for(
                     provider,
@@ -2060,6 +2127,7 @@ impl ModelSession {
         self.active_vision = None;
         self.active_context = None;
         self.active_thinking = None;
+        self.persistent = false;
         self.active_speed = None;
         self.speed_known = false;
         self.session_selection = None;
@@ -2618,6 +2686,7 @@ impl Session<'_> {
             // The pick is this conversation's model from here on — its
             // rollout records it (docs/sessions/session-model.md).
             self.record_session_model(true);
+            self.spawn_pending_probe();
             self.toast(format!("Switched model to {id}"), ToastKind::Info);
         } else {
             let fix = self.login_fix(provider);
@@ -2666,12 +2735,30 @@ impl Session<'_> {
         &mut self,
         recorded: Option<&ModelSelection>,
     ) -> ModelRestore {
-        let Some(recorded) = recorded else {
-            return ModelRestore {
+        let restore = recorded.map_or(
+            ModelRestore {
                 honoured: false,
                 failure: None,
-            };
-        };
+            },
+            |recorded| self.restore_recorded_model(recorded),
+        );
+        if !restore.honoured {
+            // It goes on with the model the session has, but not in the mode
+            // the conversation before it was in: only in its own
+            // (docs/llm/persistent-mode.md).
+            self.app
+                .set_persistent(recorded.is_some_and(|recorded| recorded.persistent_mode));
+            let on = self.app.is_persistent();
+            if on != self.models.is_persistent() {
+                self.models.rebind_persistent(on);
+            }
+        }
+        restore
+    }
+
+    /// [`restore_session_model`](Self::restore_session_model) for a file that
+    /// names a model.
+    fn restore_recorded_model(&mut self, recorded: &ModelSelection) -> ModelRestore {
         match self.models.restore(recorded) {
             Restore::Restored(thinking) => {
                 self.sync_backend_info();
@@ -2680,6 +2767,8 @@ impl Session<'_> {
                 // agree with the request (docs/llm/fast-mode.md).
                 let speed = self.models.speed_state();
                 self.app.set_speed(speed);
+                // …and the mode it was left in (docs/llm/persistent-mode.md).
+                self.app.set_persistent(self.models.is_persistent());
                 self.spawn_pending_probe();
                 ModelRestore {
                     honoured: true,
@@ -2706,8 +2795,9 @@ impl Session<'_> {
     }
 
     /// Spawn the capability probe [`ModelSession`] has queued, if any — at
-    /// bootstrap, and after a resume onto a model whose facts the record
-    /// never learned (`docs/sessions/session-model.md`). Its answer lands on
+    /// bootstrap, after a resume onto a model whose facts the record never
+    /// learned (`docs/sessions/session-model.md`), and after a pick from a list
+    /// that left one open (`docs/llm/persistent-mode.md`). Its answer lands on
     /// `probe_rx`, gated by `probe_pending`.
     pub(crate) fn spawn_pending_probe(&mut self) {
         if let Some((provider, cfg)) = self.models.take_probe() {
@@ -2759,6 +2849,16 @@ impl Session<'_> {
             None => format!("Speed: {STANDARD_LABEL}"),
         };
         self.toast(text, ToastKind::Info);
+    }
+
+    /// `/persistent` switched the mode, or a Ctrl+T press left it for the
+    /// level behind it (the pure state already moved —
+    /// `docs/llm/persistent-mode.md`). Rebind the *next* turn's backend, let
+    /// the conversation's file record it, and confirm with a transient toast.
+    pub(crate) fn set_persistent(&mut self, on: bool) {
+        self.models.rebind_persistent(on);
+        self.record_session_model(false);
+        self.toast(self.app.persistent_notice(), ToastKind::Info);
     }
 
     /// Persist a key to the `.env` store and confirm — or report why it couldn't

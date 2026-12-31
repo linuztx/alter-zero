@@ -1768,6 +1768,7 @@ pub fn display_name(name: &str) -> String {
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => {
             crate::llm::imagegen::IMAGEGEN_TOOL_DISPLAY.to_string()
         }
+        super::sleep::SLEEP_TOOL_NAME => super::sleep::SLEEP_TOOL_DISPLAY.to_string(),
         crate::llm::tool_search::TOOL_SEARCH_TOOL_NAME => {
             crate::llm::tool_search::TOOL_SEARCH_TOOL_DISPLAY.to_string()
         }
@@ -1904,6 +1905,8 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
         // `● ImageGen(a red fox at dawn)` — the prompt, on one line
         // (`docs/tools/imagegen.md`).
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => field("prompt"),
+        // `● Sleep(2m)` — for how long (`docs/llm/persistent-mode.md`).
+        super::sleep::SLEEP_TOOL_NAME => super::sleep::summary(arguments),
         // `● ReadMcpResource(docs: file:///readme.md)` and
         // `● ListMcpResources(docs, "invoice")` — whose, and which
         // (`docs/extensions/mcp-resources.md`).

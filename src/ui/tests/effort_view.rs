@@ -31,6 +31,7 @@ fn ladder(efforts: &[ReasoningEffort], can_disable: bool) -> ReasoningSupport {
         can_disable,
         default_effort: None,
         descriptions: Some(LevelDescriptions::NONE),
+        can_persist: None,
     }
 }
 
@@ -245,6 +246,32 @@ fn the_subtitle_says_when_a_change_takes_effect_while_a_turn_runs() {
     assert_eq!(
         texts(&bare, WIDE)[2],
         "  How much the model thinks before it answers"
+    );
+}
+
+#[test]
+fn the_subtitle_says_that_a_level_turns_persistent_mode_off() {
+    // No level is in force there, so none wears the `✓`, and what a choice
+    // changes is the mode (docs/llm/persistent-mode.md).
+    let mut app = with_session();
+    let support = ReasoningSupport {
+        can_persist: Some(true),
+        ..trio()
+    };
+    app.set_thinking(Some((support, MEDIUM)));
+    app.set_persistent(true);
+    assert!(app.open_effort_picker());
+    let page = texts(&app, WIDE);
+    assert_eq!(
+        page[2], "  Persistent mode is on — any level turns it off",
+        "{page:#?}"
+    );
+    assert!(page.iter().all(|row| !row.contains('✓')), "{page:#?}");
+    assert!(page.iter().all(|row| !row.contains("current")), "{page:#?}");
+    app.begin_stream();
+    assert_eq!(
+        texts(&app, WIDE)[2],
+        "  Persistent mode is on — any level turns it off, from the next message on"
     );
 }
 

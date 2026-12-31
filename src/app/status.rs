@@ -211,6 +211,10 @@ pub struct ThinkingState {
     pub support: ReasoningSupport,
     /// The currently selected mode (defaults to medium where offered).
     pub mode: ThinkingMode,
+    /// Whether **persistent mode** is on, in the level's place on the wire
+    /// (`docs/llm/persistent-mode.md`). `mode` stays the level it was, which
+    /// is what turning it off goes back to.
+    pub persistent: bool,
 }
 
 impl App {

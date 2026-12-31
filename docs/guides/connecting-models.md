@@ -63,7 +63,7 @@ the reason replaces the waiting line in red.
 | Service | How the sign-in works | Good to know |
 | --- | --- | --- |
 | GitHub Copilot | Device code | Copilot Free must be enabled at [github.com/settings/copilot](https://github.com/settings/copilot). A Business or Enterprise seat may need your admin to allow third-party editors. Model details, such as the context window and vision, come from Copilot. |
-| ChatGPT Codex | Browser login, or Device code login on a machine without a browser | You choose between the two first. It also brings speed tiers (`/fast`) and image generation. |
+| ChatGPT Codex | Browser login, or Device code login on a machine without a browser | You choose between the two first. It also brings speed tiers (`/fast`), persistent mode (`/persistent`) and image generation. |
 | Anthropic Console | Browser | Billed to your API organisation exactly like an API key. It is not a sign-in for a Claude Pro or Max subscription. |
 | ClinePass | Device code | $9.99 a month for 2–5× usage on Cline's curated open coding models (`cline-pass/…` in `/model`). Personal accounts only. |
 | Google Antigravity | Browser | Gemini, Claude and GPT-OSS on your Antigravity quota. Unofficial: Google may restrict accounts used outside Antigravity ([details](../providers/antigravity.md)). |
@@ -146,8 +146,8 @@ displayed `chatgpt-codex` or its configured id, `chatgpt_codex`.
 
 The **✓** marks the model in use. Move the **→** to preview a different
 model before switching. Below the list you can see its name and any
-reported context window, reasoning, image input and fast mode that fit
-on the line.
+reported context window, reasoning, image input, fast mode and persistent
+mode that fit on the line.
 
 If a provider says `not refreshed`, you can still pick from its saved list.
 An `unavailable` provider has no saved list. Check the reason below the list
@@ -196,6 +196,39 @@ lists a tier, a command for it appears in the `/` palette right after
 `/model`, such as `/fast`, described like `1.5x speed, increased usage`. Run it
 to switch and run it again to return to standard speed; the footer shows `fast`
 while it's on. It uses more of your plan, so it stays off until you turn it on.
+
+## Keep it on a long-running task
+
+Some work is mostly waiting: a deployment, a long build, a test run on another
+machine. In persistent mode the model stays with it. It checks, waits and
+checks again within one turn, and hands back when the work is done or it needs
+you. Some ChatGPT Codex models have the mode. When the active one does,
+`/persistent` appears in the `/` palette.
+
+```text
+/persistent
+Watch the deployment and tell me when it's live
+```
+
+The footer reads `persistent` in place of the thinking level, and a wait shows
+as `● Sleeping…` with how long it is for. You don't have to sit it out:
+
+- **Send a message.** The wait ends, and the model answers you and goes on with
+  the task. It ends early in the same way when a command or a subagent in the
+  [background](everyday-use.md#run-things-in-the-background) finishes. A message
+  with a pasted image can't join a running turn: it goes out when the turn
+  ends, or at once if you press **Esc**.
+- **Ctrl+B** ends the wait, so the model checks now.
+- **Esc** ends the turn.
+
+Run `/persistent` again to turn the mode off and go back to the thinking level
+you had. Picking a level with **Ctrl+T** or `/effort` turns it off too. While
+the agent is working, either change applies from the next turn.
+
+A turn like this can run for hours, and each check uses some of your plan
+(`/usage` shows what's left). So the mode is never on by itself: it belongs to
+the conversation you turned it on in, including when you resume it, and new
+sessions start without it.
 
 ## See how much of your plan is left
 

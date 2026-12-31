@@ -236,6 +236,15 @@ its wakers with its own list unlocked, so a waker that takes a lock of its
 own — a gate's — can never deadlock with a waiter arming or disarming on the
 same source. The cancel token is a `Wakes` too, woken once, when it trips.
 
+The `sleep` of a turn in persistent mode (`docs/llm/persistent-mode.md`) is the
+same wait with the clock for a deadline: up to twelve hours on one bell, armed
+on the cancel, the latch, the steer queue (`SteerQueue::on_input`) and the
+notice board (`BackgroundRegistry::on_notice`). The thread wakes when one of
+them has something, or once, when the time is up. What such a turn does cost is
+its status line, which moves for as long as any turn's does: 1.0% of one core
+over 30 seconds asleep, and 2.9 kB a second to the terminal (a `release` build
+on x86_64 Linux).
+
 ### A quiet background shell's monitor backs off
 
 A background shell's monitor thread (`background::MonitorHandle::run`)

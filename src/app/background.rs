@@ -856,8 +856,9 @@ impl App {
     /// request — **or while a foreground agent group runs** (its wait reads
     /// the same latch, which wakes it, and hands the rest of the group over,
     /// `docs/agents/agent-tool.md`) **or while an `agentoutput` waits** on an agent
-    /// (the wait ends, the agent runs on — `docs/agents/agent-tools.md`), and an
-    /// `mcptaskoutput` on a server's task (`docs/extensions/mcp-tasks.md`). See
+    /// (the wait ends, the agent runs on — `docs/agents/agent-tools.md`), an
+    /// `mcptaskoutput` on a server's task (`docs/extensions/mcp-tasks.md`),
+    /// and a persistent turn's `sleep` (`docs/llm/persistent-mode.md`). See
     /// `docs/tools/background.md`.
     #[must_use]
     pub fn can_move_to_background(&self) -> bool {
@@ -881,6 +882,7 @@ impl App {
                             | crate::llm::tools::BASH_SESSION_TOOL_DISPLAY
                             | crate::llm::tools::AGENT_OUTPUT_DISPLAY
                             | crate::llm::mcp::TASK_OUTPUT_DISPLAY
+                            | crate::llm::sleep::SLEEP_TOOL_DISPLAY
                     ))
         })
     }

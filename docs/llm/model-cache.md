@@ -20,8 +20,9 @@ ledger is held by `tui::models`' `ModelSession`, and the fetch workers are
 
 One file per provider, `{config_home}/model-cache/{provider}.json`
 (`~/.alter-zero/model-cache/openrouter.json`), holding exactly the rows
-`fetch_models` returned (`ModelEntry`: id, name, reasoning ladder, image
-input, context window, speed tiers) and four facts about them:
+`fetch_models` returned (`ModelEntry`: id, name, reasoning ladder and whether
+it lists persistent mode, image input, context window, speed tiers) and four
+facts about them:
 
 ```json
 {"version":1,"app_version":"0.19.0","source":"sha256:…","fetched_at":1763100000,

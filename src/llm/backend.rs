@@ -625,11 +625,12 @@ impl LlmBackend {
     /// Build the tool set from what is attached — the `agent` spec when a
     /// subagent registry is, the ask spec when an ask gate is, the task specs
     /// when a task registry is, goal specs for the interactive session,
-    /// the MCP specs when a manager is — in one
-    /// fixed order, so [`with_agents`](Self::with_agents)/[`with_ask`](Self::with_ask)/
-    /// [`with_tasks`](Self::with_tasks)/[`with_mcp`](Self::with_mcp) compose
-    /// in any order. The schemas carry the whole capability story — no prose
-    /// note rides the system prompt, so enabling tools costs no prompt tokens.
+    /// `sleep` for a conversation in persistent mode, the MCP specs when a
+    /// manager is — in one fixed order, so [`with_agents`](Self::with_agents)/
+    /// [`with_ask`](Self::with_ask)/[`with_tasks`](Self::with_tasks)/
+    /// [`with_mcp`](Self::with_mcp) compose in any order. The schemas carry
+    /// the whole capability story — no prose note rides the system prompt, so
+    /// enabling tools costs no prompt tokens.
     ///
     /// The MCP specs are the manager's as it stands at that first read. One
     /// that moved after the boundary took its fingerprint, right before the
@@ -659,6 +660,9 @@ impl LlmBackend {
         }
         if self.imagegen.is_some() {
             specs.push(super::imagegen::imagegen_spec());
+        }
+        if self.client.config().persistent {
+            specs.push(super::sleep::sleep_spec());
         }
         if let Some(manager) = &self.mcp {
             specs.extend(manager.own_specs());
@@ -1145,6 +1149,7 @@ impl ReplySource for LlmBackend {
         let log_is_derived = self.log_is_derived;
         let max_retries = self.max_retries;
         let max_tool_calls = self.max_tool_calls;
+        let persistent = self.client.config().persistent;
         // The run's reply budget, when it has one (docs/cli/headless.md).
         let round_budget = self.round_budget.clone();
         let hooks = self.hook_sink();
@@ -1456,6 +1461,20 @@ impl ReplySource for LlmBackend {
                             match (&ask, call.name.as_str()) {
                                 (Some(gate), tools::ASK_TOOL_NAME) => {
                                     super::ask::ask_user(gate, &tx, &cancel, call)
+                                }
+                                // A persistent turn waiting
+                                // (docs/llm/persistent-mode.md): this thread
+                                // sleeps until the time is up or something
+                                // comes in for the turn.
+                                (_, super::sleep::SLEEP_TOOL_NAME) if persistent => {
+                                    super::sleep::run_sleep(
+                                        &super::sleep::SleepContext {
+                                            cancel: &cancel,
+                                            steer: &steer,
+                                            background: background.as_ref(),
+                                        },
+                                        call,
+                                    )
                                 }
                                 _ => executor.execute(call, &cancel, on_output),
                             }
@@ -1977,7 +1996,7 @@ impl LlmBackend {
         lead_deferred: Arc<super::tool_search::Catalog>,
     ) -> SubagentConfig {
         SubagentConfig {
-            client: self.client.clone(),
+            client: self.client.clone().without_persistent_mode(),
             lead_specs,
             lead_deferred,
             context_window: self.context_window,
@@ -2317,7 +2336,8 @@ fn searches(outcome: &agent::RoundOutcome) -> bool {
 /// What a fork is told when it calls a tool that stays the lead's
 /// (`docs/agents/fork-agent.md`): it is offered the lead's whole set so its
 /// requests share the lead's cached prefix, but the user's attention, task
-/// list and goal are the lead's. `None` for every other tool.
+/// list and goal are the lead's, and so is a persistent turn's waiting
+/// (`docs/llm/persistent-mode.md`). `None` for every other tool.
 fn fork_refusal(name: &str) -> Option<&'static str> {
     if name == tools::ASK_TOOL_NAME {
         Some(
@@ -2330,6 +2350,11 @@ fn fork_refusal(name: &str) -> Option<&'static str> {
         Some(
             "A fork cannot change the task list: it belongs to the agent that \
              forked you. Say in your report what is left to do.",
+        )
+    } else if name == super::sleep::SLEEP_TOOL_NAME {
+        Some(
+            "A fork does not wait: finish what you can now, and say in your \
+             report what is still to be waited for.",
         )
     } else {
         None
@@ -4489,6 +4514,23 @@ mod tests {
     }
 
     #[test]
+    fn subagents_and_forks_run_at_the_level_behind_persistent_mode() {
+        // The mode is the main conversation's alone
+        // (docs/llm/persistent-mode.md): an agent has a task to finish and a
+        // report to give, not a turn to keep open.
+        use crate::llm::reasoning::{ReasoningEffort, ThinkingMode};
+        let high = Some(ThinkingMode::Effort(ReasoningEffort::High));
+        let mut cfg = ModelConfig::fallback();
+        cfg.thinking = high;
+        cfg.persistent = true;
+        let backend = LlmBackend::configure(cfg, None, true);
+        let agent = backend.subagent_config();
+        assert!(!agent.client.config().persistent);
+        assert_eq!(agent.client.config().thinking, high);
+        assert!(backend.client.config().persistent, "the lead keeps it");
+    }
+
+    #[test]
     fn a_promptless_backend_still_hands_subagents_the_note() {
         // An empty ALTER_ZERO_SYSTEM_PROMPT drops the main prompt entirely,
         // but a subagent still needs its framing — the note alone is its
@@ -4629,6 +4671,85 @@ mod tests {
             // must be refused at execution time.
             assert!(fork_refusal(name).is_some_and(|reason| reason.contains("goal")));
         }
+    }
+
+    /// [`windowed_backend`] on a conversation in persistent mode.
+    fn persistent_backend(port: u16) -> LlmBackend {
+        let mut cfg = windowed_backend(port, None).client.config().clone();
+        cfg.persistent = true;
+        LlmBackend::configure(cfg, Some("lead prompt".into()), true)
+    }
+
+    #[test]
+    fn only_the_main_conversation_in_persistent_mode_is_offered_sleep() {
+        // docs/llm/persistent-mode.md *Waiting*
+        let sleep = |names: Vec<String>| names.iter().any(|name| name == "sleep");
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let lead = persistent_backend(1).with_agents(AgentRegistry::new(events));
+        assert!(sleep(tool_names(&lead)));
+        assert!(!sleep(tool_names(&forking_backend(1))), "the mode is off");
+        let child = ReplySource::agent_tool_definitions(&lead, "explore")
+            .iter()
+            .map(|tool| tool.name.clone())
+            .collect();
+        assert!(!sleep(child), "a subagent reports back instead");
+        // A fork is offered the lead's set for its cached prefix, and told no.
+        assert!(fork_refusal("sleep").is_some_and(|reason| reason.contains("report")));
+
+        let config = persistent_backend(1).client.config().clone();
+        let without_tools = LlmBackend::configure(config, None, false);
+        assert!(tool_names(&without_tools).is_empty());
+    }
+
+    #[test]
+    fn a_message_sent_while_the_turn_sleeps_wakes_it_and_reaches_the_model() {
+        // The whole way round (docs/llm/persistent-mode.md *Waiting*): the
+        // model asks to sleep the night, the user types, and the next request
+        // carries the short sleep and what they said.
+        let (port, bodies) = sse_server_recording(vec![
+            calling("nap", "sleep", r#"{"seconds":43200}"#),
+            saying("On it."),
+        ]);
+        let queue = SteerQueue::new();
+        let backend = persistent_backend(port)
+            .with_steer(queue.clone())
+            .with_permissions(refusing_gate());
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn(
+            "watch the deployment".into(),
+            Vec::new(),
+            Vec::new(),
+            tx,
+            CancelToken::new(),
+        );
+        let mut answers = Vec::new();
+        let mut steered = Vec::new();
+        while let Some(event) = events.blocking_recv() {
+            match event {
+                StreamEvent::ToolStart { .. } => queue.push("also check Manila"),
+                StreamEvent::ToolAnswered {
+                    display, result, ..
+                } => answers.push((display, result)),
+                StreamEvent::Steered { text, .. } => steered.push(text),
+                StreamEvent::Permission(_) => panic!("a sleep changes nothing to ask about"),
+                _ => {}
+            }
+        }
+        turn.join().expect("the turn");
+        assert_eq!(steered, ["also check Manila"]);
+        let [(display, result)] = answers.as_slice() else {
+            panic!("one answer: {answers:?}")
+        };
+        assert!(display.ends_with(" by new input"), "{display}");
+        assert!(result.starts_with(&format!("{display}. It is now ")));
+
+        let _first = bodies.recv().expect("the first round");
+        let second: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the second round")).expect("json");
+        assert_eq!(&answered(&second, "nap"), result);
+        let last = second["messages"].as_array().unwrap().last().unwrap();
+        assert_eq!(last["role"], "user");
+        assert_eq!(body_text(last), "also check Manila");
     }
 
     #[test]

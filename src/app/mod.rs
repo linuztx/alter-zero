@@ -19,6 +19,7 @@ use crate::agents::{AgentRun, AgentStatus};
 use crate::ask::AskRequest;
 use crate::file_search::{FileMatch, at_token};
 use crate::llm::mcp::McpQuestion;
+use crate::llm::reasoning::stays_persistent;
 use crate::llm::{ModelEntry, ReasoningSupport, ServiceTier, SpeedState, ThinkingMode};
 use crate::permission::{PermissionDecision, PermissionKind, PermissionMode, PermissionRequest};
 use crate::session::SessionSummary;
@@ -58,6 +59,7 @@ mod mcp_prompts;
 mod model_picker;
 mod open_elsewhere;
 mod permission;
+mod persistent;
 mod plugins_menu;
 mod prompt_suggestion;
 mod queue;
@@ -1356,7 +1358,12 @@ impl App {
     /// needs nothing here: its stops are derived per draw and its knob holds
     /// a mode, not a position (`docs/slash-commands/effort.md`). See `docs/llm/reasoning.md`.
     pub fn set_thinking(&mut self, thinking: Option<(ReasoningSupport, ThinkingMode)>) {
-        self.thinking = thinking.map(|(support, mode)| ThinkingState { support, mode });
+        let persistent = stays_persistent(self.is_persistent(), thinking.as_ref());
+        self.thinking = thinking.map(|(support, mode)| ThinkingState {
+            support,
+            mode,
+            persistent,
+        });
         if self.thinking.is_none() {
             self.effort_picker = None;
         }
@@ -1371,10 +1378,18 @@ impl App {
     }
 
     /// Ctrl+T: advance the thinking mode through the model's cycle and
-    /// hand the loop the new mode ([`Action::SetThinking`]) — or, on a model
-    /// with no reasoning, an explanatory transient toast.
+    /// hand the loop the new mode ([`Action::SetThinking`]) — or leave
+    /// persistent mode for the level behind it ([`Action::SetPersistent`],
+    /// `docs/llm/persistent-mode.md`), or, on a model with no reasoning, an
+    /// explanatory transient toast.
     fn cycle_thinking(&mut self) -> Action {
         match self.thinking.as_mut() {
+            // The level behind persistent mode is the first stop: leaving
+            // the mode for it changes nothing else.
+            Some(state) if state.persistent => {
+                state.persistent = false;
+                Action::SetPersistent(false)
+            }
             Some(state) => {
                 state.mode = state.support.next_mode(state.mode);
                 Action::SetThinking(state.mode)

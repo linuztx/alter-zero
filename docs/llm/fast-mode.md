@@ -2,7 +2,8 @@
 
 > This is about **how fast** a ChatGPT model answers. What it *thinks*
 > before answering — the Ctrl+T reasoning effort — is `docs/llm/reasoning.md`,
-> and the sign-in and wire format the whole thing rides on is
+> how long it goes on working is `docs/llm/persistent-mode.md`, and the
+> sign-in and wire format the whole thing rides on is
 > `docs/providers/chatgpt.md`.
 
 Codex's **fast mode** is a *service tier* on the request: a model whose

@@ -233,6 +233,10 @@ impl Session<'_> {
         // overlay the inserts merely queue and the return's draw flushes them
         // (invariant 4).
         let committing = self.commits_allowed();
+        // What persistent mode is now, ahead of the message that starts a
+        // turn in it (docs/llm/persistent-mode.md). It shows nothing here:
+        // the toast and the footer said so.
+        self.app.sync_persistent_note();
         for (text, attached) in texts.iter().zip(&mut per_text) {
             let attached = std::mem::take(attached);
             if queued {
@@ -568,6 +572,10 @@ impl Session<'_> {
     /// only once the review and any first connection have settled, and an MCP
     /// prompt's text has arrived.
     fn spawn_reply(&mut self, prompt: String, images: Vec<PathBuf>, synthetic: bool) {
+        // A turn that opens on no message (a background notice, a goal's next
+        // round) still says what persistent mode is now, and so does one the
+        // mode was switched under while it waited (docs/llm/persistent-mode.md).
+        self.app.sync_persistent_note();
         if !synthetic {
             // A goal set while the turn waited belongs in its request, not
             // the next turn's.

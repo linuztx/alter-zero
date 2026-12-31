@@ -72,8 +72,9 @@ opens with `/` further down a message starts nothing either.
 **Built-in commands win.** A skill named `init` never takes `/init`. It has no
 row, `/init with words after it` goes out as the plain message it has always
 been, and `$init` still mentions it. A speed tier's row (`/fast`,
-`docs/llm/fast-mode.md`) only hides a skill of its name from the list: which
-tiers there are changes with the model, and what a message does must not. An
+`docs/llm/fast-mode.md`) or `/persistent` (`docs/llm/persistent-mode.md`) only
+hides a skill of its name from the list: which of them there are changes with
+the model, and what a message does must not. An
 MCP server's prompts change with the server, so one called `/vercel:deploy`
 gives way to a plugin's skill of that name, row and all
 (`docs/extensions/mcp-prompts.md`). Its skills give way too

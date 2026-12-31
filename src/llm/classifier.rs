@@ -439,7 +439,9 @@ fn repair_messages(mut ask: Vec<ChatMessage>, reply: &str) -> Vec<ChatMessage> {
 /// The config a verdict is asked with, from the session's: no thinking
 /// mode (a verdict needs no visible reasoning), standard speed (a verdict is
 /// a few tokens, priority processing bills plan usage, and an overriding
-/// model may list no tier at all — `docs/llm/fast-mode.md`), and
+/// model may list no tier at all — `docs/llm/fast-mode.md`), never in
+/// persistent mode, which is the main conversation's alone
+/// (`docs/llm/persistent-mode.md`), and
 /// `model_override` (`ALTER_ZERO_CLASSIFIER_MODEL`) in the session model's
 /// place when one is named. Pure — unit-tested.
 ///
@@ -470,6 +472,7 @@ pub fn verdict_config(session: &ModelConfig, model_override: Option<&str>) -> Mo
     }
     cfg.thinking = None;
     cfg.service_tier = None;
+    cfg.persistent = false;
     cfg
 }
 
@@ -1417,6 +1420,18 @@ mod tests {
             thinking,
             ..ModelConfig::fallback()
         }
+    }
+
+    #[test]
+    fn a_verdict_is_never_asked_in_persistent_mode() {
+        // A few tokens in answer to one question: nothing to persist at, and
+        // the mode is the main conversation's (docs/llm/persistent-mode.md).
+        // The thread title, a recap and a suggestion start from this config.
+        let mut session = ModelConfig::fallback();
+        session.persistent = true;
+        assert!(!verdict_config(&session, None).persistent);
+        assert!(!verdict_config(&session, Some("another")).persistent);
+        assert!(!crate::llm::recap::recap_config(&session).persistent);
     }
 
     #[test]

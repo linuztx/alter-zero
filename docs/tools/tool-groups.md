@@ -88,9 +88,10 @@ go and the rebuild paints its calls as cells.
 - The clauses are in the reference's order — what the group did, then what
   it read: scratchpad edits, shell commands and the steps that worked a
   running program (typed into, waited on, stopped, listed the running
-  sessions), the MCP servers it called, then searches, reads and listings —
-  each verb in the tense the group is in (`Making`, `running`, `typing
-  into`, `calling`, `searching for`, `reading`, `listing`), the first
+  sessions), the times it slept, the MCP servers it called, then searches,
+  reads and listings — each verb in the tense the group is in (`Making`,
+  `running`, `typing into`, `sleeping`, `calling`, `searching for`,
+  `reading`, `listing`), the first
   capitalised, the counts **bold**, the nouns pluralised past one
   (`1 pattern`, `2 patterns`; `1 directory`, `2 directories`), the line
   closed by a `…`.
@@ -218,6 +219,8 @@ A **member** is a call the group takes ([`app::is_group_member`]):
 - a `bashsend`, `bashwait`, `bashkill` or `bashlist` — a **session step**,
   working a program `bash` left running (*Session steps*, below), and the
   legacy `bash_session` as the step its call does now;
+- a **`sleep`** of a turn in persistent mode, once it has slept (*Sleeps*,
+  below);
 - a `Write` or `Edit` of a file in a session's **scratchpad** — but only
   once it has **succeeded** (*Scratchpad edits*, below);
 - a call to an **MCP server's tool** — any tool of any server, the way any
@@ -279,6 +282,7 @@ the tokenizer and nothing else.
   session **once** however many steps worked it (three answers to one
   installer are one session typed into, the way a re-read file is one file),
   and whether the running sessions were listed.
+- **Sleeps** — every one, each a "time".
 - **MCP calls** — every call, each one counts, with the servers they reached
   in the order the run first called each, and how many of them **failed**.
 - **MCP resources** — each one read, **once** however often it was, and whether
@@ -525,6 +529,25 @@ launch's words describe, and `● Start the dev server…` over `$ npm run dev
 (stopped)` would say the opposite of what happened — `● Ran 1 shell command,
 stopping 1 session… ⎿ $ npm run dev (stopped)` says what did.
 
+## Sleeps
+
+A turn in persistent mode waits between its checks with the `sleep` tool
+(`docs/llm/persistent-mode.md` *Waiting*). A sleep joins the group whatever
+ended it, as a clause after the session steps, so a turn that checks and waits
+for an hour settles as one line: `Ran 12 shell commands, slept 11 times`. One
+that never slept keeps a cell of its own, for "slept" would not be true of it:
+a call with no length, a refused one, one an Esc cut short.
+
+```
+● Sleeping… (ctrl+o to expand)
+  ⎿  for 2m (41s) (ctrl+b to stop waiting)
+```
+
+While one runs, the headline says that alone, since the turn does nothing else
+meanwhile. The row is how long it is for, then the clock and the key that ends
+it (`docs/tools/background.md` *Ctrl+B*). Awake, the headline is the clauses
+again, `● Running 2 shell commands, sleeping 2 times…`.
+
 ## MCP calls
 
 A call to an MCP server's tool (`docs/extensions/mcp.md`) is the agent asking something
@@ -745,10 +768,10 @@ open group leaving the strip to its cell and the conversation to the group's
 line, the rebuild, and for the shell — the settled `Ran 2 shell commands · 1
 errored, typed into 1 session, …` line and its dim count in both looks, the
 description headline and its cut, a long command cut on the row the cell
-header's way, a session named by its command or by its id, every
-tail the row can wear (`(exit 101)`, `(waiting for a password)`, `(still
-running)`, `(stopped)`, none for a clean exit or a read's exit 1, its own
-or a later step's), a
+header's way, a session named by its command or by its id, a sleep's clause,
+its headline only while it runs and its clock, every tail the row can wear
+(`(exit 101)`, `(waiting for a password)`, `(still running)`, `(stopped)`, none
+for a clean exit or a read's exit 1, its own or a later step's), a
 `bashlist`'s row saying what it found, a stop keeping the clauses, the Ctrl+B
 hint off a grouped command, and for MCP calls — the settled `Called Deepwiki
 2 times, read 1 file` line, the servers each once in call order, the clause

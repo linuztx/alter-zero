@@ -158,7 +158,8 @@ left — a full row reads `◆ gpt-6.1-terra high fast (chatgpt-codex) · 1 shel
   tier** follows the mode — `gpt-5.5 medium fast`, `gpt-5.6-sol ultrafast` —
   wearing whatever name the model's listing gave the tier its command
   selected (`/fast`, `/ultrafast`, `docs/llm/fast-mode.md`); standard shows
-  nothing.
+  nothing. In persistent mode `persistent` stands in the thinking mode's place,
+  since the request then carries no level (`docs/llm/persistent-mode.md`).
 - The **provider** serving the model closes what the row says of it, dim in
   parentheses (*The provider*).
 - The running **background shell** count, ` · 1 shell` (`docs/tools/background.md`),

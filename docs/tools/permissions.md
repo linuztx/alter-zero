@@ -774,8 +774,8 @@ An action is one line in the transcript cell's own `Name(args)` vocabulary
 the same `display_name`/`summarize_call` pair the cells use, so the
 classifier and the user read the session in the same words). A refused one
 says who refused it: this check, the user, or a hook. The app's own
-bookkeeping — the task list, `toolsearch` — is left out, and a `!` command
-says the user ran it. Tool *outputs* never ride along: they are the cheapest
+bookkeeping — the task list, `toolsearch`, a persistent turn's `sleep` — is
+left out, and a `!` command says the user ran it. Tool *outputs* never ride along: they are the cheapest
 channel for a poisoned repository to lobby through.
 
 A session that `/cd` or `/worktree` has moved says so at the point where it

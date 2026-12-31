@@ -301,6 +301,10 @@ pub(super) const TOOL_GROUP_COMMAND_PROMPT: &str = "$ ";
 /// would read as a program (`docs/tools/tool-groups.md` *Session steps*).
 pub(super) const TOOL_GROUP_SESSION_PROMPT: &str = "session ";
 
+/// What a sleep's `⎿` row puts in front of how long it lasts — `for 2m (41s)`
+/// (`docs/llm/persistent-mode.md`).
+pub(super) const TOOL_GROUP_SLEEP_PROMPT: &str = "for ";
+
 /// What a failed command's `⎿` row says before its exit code —
 /// `$ cargo test (exit 101)` (`docs/tools/tool-groups.md` *What the row says*).
 pub(super) const TOOL_GROUP_EXIT_LABEL: &str = "exit ";
@@ -672,6 +676,10 @@ pub(super) const TOOL_RUNNING: &str = "Running…";
 /// generation takes minutes, and a bare `Running…` that long reads as stuck
 /// (`docs/tools/imagegen.md`).
 pub(super) const IMAGEGEN_RUNNING: &str = "Generating image…";
+/// What a sleeping call says it is doing (`docs/llm/persistent-mode.md`): on
+/// its own cell's corner row, before the clock, and over the collapsed
+/// group's.
+pub(super) const SLEEP_RUNNING: &str = "Sleeping…";
 /// What a finished `imagegen` cell's second row opens with, before the file
 /// it names (`docs/tools/imagegen.md`).
 pub(super) const IMAGEGEN_SAVED_TO: &str = "Saved to";
@@ -1469,6 +1477,7 @@ pub(super) const MODEL_REASONING: &str = "Reasoning";
 pub(super) const MODEL_IMAGES: &str = "Image input";
 pub(super) const MODEL_NO_IMAGES: &str = "No image input";
 pub(super) const MODEL_FAST: &str = "Fast mode";
+pub(super) const MODEL_PERSISTENT: &str = "Persistent mode";
 
 /// The most model rows shown at once; longer lists scroll to keep the selection
 /// **centered** (`centered_window`) so the user sees the models above and below
@@ -2060,6 +2069,11 @@ pub(super) const EFFORT_SUBTITLE_TAIL: &str = " thinks before it answers";
 /// *next* request, and the turn already streaming keeps the one it started
 /// with (`docs/llm/reasoning.md`).
 pub(super) const EFFORT_SUBTITLE_MID_TURN: &str = ", from the next message on";
+
+/// The subtitle in persistent mode, where no level is in force
+/// (`docs/llm/persistent-mode.md`): what a choice changes there.
+pub(super) const EFFORT_SUBTITLE_PERSISTENT: &str =
+    "Persistent mode is on — any level turns it off";
 
 /// The subtitle's subject before the boundary has named the model.
 pub(super) const EFFORT_MODEL_FALLBACK: &str = "the model";
@@ -4155,6 +4169,11 @@ pub(super) const FOOTER_MODE_MARK: &str = "⏵⏵";
 /// is the model the session talks to, as a cell's `●` wears the colour of
 /// what it is. Never shed or cut: a row too narrow cuts the names behind it.
 pub(super) const FOOTER_MODEL_MARK: &str = "◆";
+
+/// In the thinking mode's place on the footer's model row while the
+/// conversation is in persistent mode — `gpt-6.3-astra persistent` — which
+/// asks for no level (`docs/llm/persistent-mode.md`).
+pub(super) const FOOTER_PERSISTENT: &str = "persistent";
 
 /// Around the provider behind the model and its modes on the footer's model
 /// row — `gpt-5.5 high (chatgpt-codex)` — dim with it, the leading space part

@@ -127,7 +127,7 @@ impl App {
             .map(|(i, &mode)| EffortStop {
                 mode,
                 selected: i == knob,
-                active: mode == state.mode,
+                active: !state.persistent && mode == state.mode,
                 default: mode == default,
             })
             .collect()
@@ -146,14 +146,21 @@ impl App {
     /// session's moves the pure state here and hands the loop
     /// [`Action::SetThinking`], which rebinds the next request, persists
     /// and toasts; the session's own mode is nothing to change, so the page
-    /// just closes.
+    /// just closes. In persistent mode, where the request carries no level,
+    /// either leaves the mode (`docs/llm/persistent-mode.md`), and the
+    /// session's own leaves only that ([`Action::SetPersistent`]).
     fn confirm_effort(&mut self) -> Action {
         let chosen = self.highlighted_effort();
         self.close_effort_picker();
         match (chosen, self.thinking.as_mut()) {
             (Some(mode), Some(state)) if state.mode != mode => {
                 state.mode = mode;
+                state.persistent = false;
                 Action::SetThinking(mode)
+            }
+            (Some(_), Some(state)) if state.persistent => {
+                state.persistent = false;
+                Action::SetPersistent(false)
             }
             _ => Action::CloseEffortPicker,
         }

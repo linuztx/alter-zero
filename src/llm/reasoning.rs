@@ -159,6 +159,14 @@ impl ThinkingMode {
     }
 }
 
+/// The entry a ChatGPT record's levels carry for a model that has persistent
+/// mode ([`ReasoningSupport::can_persist`], `docs/llm/persistent-mode.md`).
+pub(crate) const PERSISTENT_LEVEL: &str = "persistent";
+
+/// The effort a request asks for that mode with: the Responses API's own word
+/// for it, which refuses the listing's.
+pub(crate) const PERSISTENT_EFFORT: &str = "disabled";
+
 /// The longest description kept for one level
 /// ([`LevelDescriptions`]). A provider's line runs to a few dozen
 /// characters; the bound is for the record that sends a paragraph, since the
@@ -282,6 +290,14 @@ pub struct ReasoningSupport {
     /// file written before descriptions were kept, which the startup probe
     /// asks about once (`docs/slash-commands/effort.md` *An older file learns them once*).
     pub descriptions: Option<LevelDescriptions>,
+    /// Whether the model has codex's **persistent mode**
+    /// (`docs/llm/persistent-mode.md`): the ChatGPT backend lists
+    /// `persistent` among a model's levels. A switch beside the ladder
+    /// rather than a rung of it, so it is no [`ThinkingMode`]. `None` where
+    /// nothing has said: every other provider's record, and a ChatGPT
+    /// selection saved before the mode was read, which the startup probe
+    /// asks about once.
+    pub can_persist: Option<bool>,
 }
 
 impl ReasoningSupport {
@@ -326,6 +342,15 @@ impl ReasoningSupport {
         }
     }
 
+    /// Whether these levels were read before persistent mode was, from a
+    /// listing that can name it (`lists`): what a file or a kept `/model`
+    /// list from then leaves open, to be asked once
+    /// (`docs/llm/persistent-mode.md`).
+    #[must_use]
+    pub const fn owes_persistent(&self, lists: bool) -> bool {
+        lists && self.can_persist.is_none()
+    }
+
     /// `current` when the ladder offers it, else the
     /// [default](Self::default_mode) — the mode a fresh reading of the
     /// record leaves the session in: what the user chose stands while it
@@ -367,15 +392,22 @@ impl ReasoningSupport {
 /// said nothing, `Some(None)` for a known non-reasoner, `Some(Some(_))` for a
 /// ladder. Nothing known is the probe's oldest reason
 /// (`docs/llm/reasoning.md`); a ladder whose level descriptions were never read
-/// — a file from before they were kept — is the other (`docs/slash-commands/effort.md` *An
-/// older file learns them once*). A ladder whose record was read owes
-/// nothing, whether it described its levels or not.
+/// — a file from before they were kept — is another (`docs/slash-commands/effort.md` *An
+/// older file learns them once*), and one saved before persistent mode was
+/// read is the last, where `lists_persistent` says the provider's listing is
+/// one that names it (`docs/llm/persistent-mode.md`). A ladder whose record
+/// was read owes nothing, whatever it said.
 #[must_use]
-pub fn probe_due(restored: Option<&Option<(ReasoningSupport, ThinkingMode)>>) -> bool {
+pub fn probe_due(
+    restored: Option<&Option<(ReasoningSupport, ThinkingMode)>>,
+    lists_persistent: bool,
+) -> bool {
     match restored {
         None => true,
         Some(None) => false,
-        Some(Some((support, _))) => support.descriptions.is_none(),
+        Some(Some((support, _))) => {
+            support.descriptions.is_none() || support.owes_persistent(lists_persistent)
+        }
     }
 }
 
@@ -394,8 +426,9 @@ pub fn probe_due(restored: Option<&Option<(ReasoningSupport, ThinkingMode)>>) ->
 /// - A record with no reasoning is the provider's answer: the state clears.
 /// - A listing without the model says nothing about it — an alias the
 ///   provider resolves, a model since delisted — so what the session knows
-///   stands. Its descriptions are marked asked-about, so an older file's
-///   state is not asked about again at every launch.
+///   stands. Its descriptions and its persistent mode are marked
+///   asked-about, so an older file's state is not asked about again at every
+///   launch.
 #[must_use]
 pub fn after_probe(
     known: Option<(ReasoningSupport, ThinkingMode)>,
@@ -409,9 +442,18 @@ pub fn after_probe(
         Some(None) => None,
         None => known.map(|(mut support, mode)| {
             support.descriptions.get_or_insert_default();
+            support.can_persist.get_or_insert(false);
             (support, mode)
         }),
     }
+}
+
+/// Whether persistent mode stays on under `thinking`, the state a model
+/// switch, a resume or a fresh record leaves the session in: only for a model
+/// that lists it (`docs/llm/persistent-mode.md`).
+#[must_use]
+pub fn stays_persistent(on: bool, thinking: Option<&(ReasoningSupport, ThinkingMode)>) -> bool {
+    on && thinking.is_some_and(|(support, _)| support.can_persist == Some(true))
 }
 
 /// A thinking mode's bare effort label, for the two wires that want the level
@@ -526,6 +568,7 @@ mod tests {
             can_disable: true,
             default_effort: None,
             descriptions: None,
+            can_persist: None,
         }
     }
 
@@ -551,6 +594,7 @@ mod tests {
             can_disable: false,
             default_effort: None,
             descriptions: None,
+            can_persist: None,
         };
         assert_eq!(
             support.modes(),
@@ -568,6 +612,7 @@ mod tests {
             can_disable: true,
             default_effort: None,
             descriptions: None,
+            can_persist: None,
         };
         assert_eq!(support.modes(), vec![ThinkingMode::Off, ThinkingMode::On]);
     }
@@ -608,6 +653,7 @@ mod tests {
             can_disable: true,
             default_effort: Some(ThinkingMode::Effort(ReasoningEffort::High)),
             descriptions: None,
+            can_persist: None,
         };
         assert_eq!(
             support.default_mode(),
@@ -627,6 +673,7 @@ mod tests {
             can_disable: true,
             default_effort: None,
             descriptions: None,
+            can_persist: None,
         };
         // Four levels, middle = index 4/2 = xhigh — never Off, never a panic.
         assert_eq!(
@@ -642,6 +689,7 @@ mod tests {
             can_disable: true,
             default_effort: None,
             descriptions: None,
+            can_persist: None,
         };
         assert_eq!(support.default_mode(), ThinkingMode::On);
     }
@@ -655,6 +703,7 @@ mod tests {
             can_disable: true,
             default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Max)),
             descriptions: None,
+            can_persist: None,
         };
         assert_eq!(
             support.default_mode(),
@@ -734,6 +783,7 @@ mod tests {
             can_disable: false,
             default_effort: None,
             descriptions: None,
+            can_persist: None,
         };
         let max = ThinkingMode::Effort(ReasoningEffort::Max);
         assert_eq!(support.next_mode(max), max);
@@ -935,14 +985,77 @@ mod tests {
         // non-reasoner, and a ladder whose record was read — whatever it
         // said — owe it nothing.
         let high = ThinkingMode::Effort(ReasoningEffort::High);
-        assert!(probe_due(None), "nothing known");
-        assert!(!probe_due(Some(&None)), "a known non-reasoner");
-        assert!(probe_due(Some(&Some((trio(), high)))), "never described");
+        assert!(probe_due(None, false), "nothing known");
+        assert!(!probe_due(Some(&None), false), "a known non-reasoner");
+        assert!(
+            probe_due(Some(&Some((trio(), high))), false),
+            "never described"
+        );
         let read = ReasoningSupport {
             descriptions: Some(LevelDescriptions::NONE),
             ..trio()
         };
-        assert!(!probe_due(Some(&Some((read, high)))), "read, said nothing");
+        assert!(
+            !probe_due(Some(&Some((read, high))), false),
+            "read, said nothing"
+        );
+    }
+
+    #[test]
+    fn a_probe_asks_the_one_listing_that_can_name_persistent_mode_once() {
+        // A ladder saved before the mode was read (docs/llm/persistent-mode.md)
+        // owes the ChatGPT listing one look. No other provider's could say
+        // anything, so none is asked, and an answer of either kind settles it.
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        let saved = |can_persist| {
+            let support = ReasoningSupport {
+                descriptions: Some(LevelDescriptions::NONE),
+                can_persist,
+                ..trio()
+            };
+            Some((support, high))
+        };
+        assert!(probe_due(Some(&saved(None)), true));
+        assert!(!probe_due(Some(&saved(None)), false));
+        for known in [Some(true), Some(false)] {
+            assert!(!probe_due(Some(&saved(known)), true), "{known:?}");
+        }
+        assert!(!probe_due(Some(&None), true), "a known non-reasoner");
+        // A `/model` pick owes no more than the mode, so a row whose levels
+        // were never described is still one that knows its model.
+        let picked = |can_persist| ReasoningSupport {
+            can_persist,
+            ..trio()
+        };
+        assert!(picked(None).owes_persistent(true));
+        assert!(!picked(None).owes_persistent(false));
+        assert!(!picked(Some(false)).owes_persistent(true));
+    }
+
+    #[test]
+    fn persistent_mode_outlives_only_a_move_to_a_model_that_lists_it() {
+        // One rule for a `/model` switch, a resume and a fresh record
+        // (docs/llm/persistent-mode.md).
+        let thinking = |can_persist| {
+            let support = ReasoningSupport {
+                can_persist,
+                ..trio()
+            };
+            (support, ThinkingMode::Effort(ReasoningEffort::High))
+        };
+        assert!(stays_persistent(true, Some(&thinking(Some(true)))));
+        for unlisted in [Some(false), None] {
+            let thinking = thinking(unlisted);
+            assert!(!stays_persistent(true, Some(&thinking)), "{unlisted:?}");
+        }
+        assert!(
+            !stays_persistent(true, None),
+            "a model that does not reason"
+        );
+        assert!(
+            !stays_persistent(false, Some(&thinking(Some(true)))),
+            "nothing turns it on by itself"
+        );
     }
 
     #[test]
@@ -993,9 +1106,11 @@ mod tests {
             Some(LevelDescriptions::default()),
             "asked, and nothing was said"
         );
+        assert_eq!(kept.0.can_persist, Some(false), "nor asked about again");
         // What a record did say is never thrown away for it.
         let described = ReasoningSupport {
             descriptions: Some(LevelDescriptions::new([(high, "Deep".to_string())])),
+            can_persist: Some(true),
             ..trio()
         };
         assert_eq!(

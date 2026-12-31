@@ -162,6 +162,25 @@ fn a_running_image_generation_shows_how_long_it_has_run() {
 }
 
 #[test]
+fn a_running_sleep_shows_how_long_it_has_slept_under_verbose_output() {
+    // Its cell of its own, as an image generation's says what it is doing
+    // rather than `Running…` (docs/llm/persistent-mode.md).
+    let mut app = verbose_app();
+    app.begin_stream();
+    app.start_tool("Sleep", "2m", Some(r#"{"seconds":120}"#));
+    app.set_command_elapsed(Some(Duration::from_secs(41)));
+    let preview: Vec<String> = preview_tool_lines(&app, 80).iter().map(plain).collect();
+    assert_eq!(
+        preview,
+        [
+            "● Sleep(2m)".to_string(),
+            "  ⎿  Sleeping… (41s) (ctrl+b to stop waiting)".to_string(),
+        ]
+    );
+    assert_eq!(usize::from(preview_rows(&app, 80)), preview.len());
+}
+
+#[test]
 fn a_running_command_whose_output_fits_shows_the_clock_row_under_it() {
     // Second shape: output, but nothing hidden above the window — the clock
     // row stands alone under the output, counting against the model's own

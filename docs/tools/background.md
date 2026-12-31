@@ -142,8 +142,9 @@ executor (`llm::exec`), and the `!` shell runner:
   poll loop consumes it (and clears any stale request when a new command
   starts). At most one command ever runs at a time, so one flag suffices. A
   wait that sleeps instead of polling (a foreground agent group's, a waiting
-  `agentoutput`'s) arms its waker with `on_background_request`, which the
-  raise wakes (`docs/performance/idle-cpu.md`).
+  `agentoutput`'s, a persistent turn's `sleep`) arms its waker with
+  `on_background_request`, which the raise wakes
+  (`docs/performance/idle-cpu.md`).
 - `kill(id)` / `kill_all()` send `SIGKILL` to all that runs in the task's
   **session** directly (synchronously — quit must not depend on monitor-thread
   scheduling) after marking the task killed, so the monitor reports `killed:
@@ -166,7 +167,9 @@ executor (`llm::exec`), and the `!` shell runner:
     right after the tool result of the very `kill` it ran, within the same
     turn — and **announces each take** with `StreamEvent::NoticeDelivered {
     seq }`, the `Steered` echo's twin, which is where the loop records the
-    note's held cell (see *Where a notice lands* below);
+    note's held cell (see *Where a notice lands* below). A note going up also
+    ends a persistent turn's `sleep` (`on_notice`,
+    `docs/llm/persistent-mode.md` *Waiting*), so that round comes at once;
   - the **turn-boundary dispatch** (`tui::turn::Session::dispatch_after_turn`) — notes
     still on the board at a turn end were never heard by a model: a
     model-launched one (with nothing queued) starts the automatic follow-up
@@ -641,7 +644,8 @@ never committed). A running `bashwait` or `bashsend` cell gets
 background, so there the key ends the wait and the command keeps going.
 `bashkill` shows no hint because the key does nothing to a kill
 (`ui::tool::ctrl_b_hint` picks which), and `mcptaskoutput`, which waits for a
-server's task, has the second one too. The hint is **delayed**,
+server's task, has the second one too, as does the `sleep` of a turn in
+persistent mode (`docs/llm/persistent-mode.md`). The hint is **delayed**,
 Claude-Code-style: it appears only once the command has been running for
 `ui::TOOL_BACKGROUND_HINT_DELAY` (3s). A foreground agent launched as a group
 keeps its hint under the agent cell or tree.

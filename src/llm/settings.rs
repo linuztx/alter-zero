@@ -106,6 +106,12 @@ pub struct ModelSelection {
     /// The model's speed tiers and the `/fast` choice (`docs/llm/fast-mode.md`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed: Option<SpeedSettings>,
+    /// Whether the conversation runs in persistent mode
+    /// (`docs/llm/persistent-mode.md`), left out while it does not. A
+    /// rollout's record alone carries it: [`Settings`] drops it, so a new
+    /// session never starts in the mode.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub persistent_mode: bool,
 }
 
 /// Deserialize a provider id as this build spells it — the ChatGPT Codex
@@ -138,6 +144,7 @@ impl ModelSelection {
             vision: None,
             context: None,
             speed: None,
+            persistent_mode: false,
         }
     }
 
@@ -169,6 +176,13 @@ impl ModelSelection {
     #[must_use]
     pub fn with_speed(mut self, speed: Option<SpeedSettings>) -> Self {
         self.speed = speed;
+        self
+    }
+
+    /// The same selection with persistent mode on or off.
+    #[must_use]
+    pub fn with_persistent(mut self, persistent: bool) -> Self {
+        self.persistent_mode = persistent;
         self
     }
 
@@ -212,6 +226,11 @@ pub struct ThinkingSettings {
     /// was read and described nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub descriptions: Option<BTreeMap<String, String>>,
+    /// Whether the model lists persistent mode, absent until its record has
+    /// been read for it ([`ReasoningSupport::can_persist`]). Whether the mode
+    /// is *on* is [`ModelSelection::persistent_mode`]'s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can_persist: Option<bool>,
 }
 
 impl ThinkingSettings {
@@ -237,6 +256,7 @@ impl ThinkingSettings {
                     .map(|(label, text)| (label.to_string(), text.to_string()))
                     .collect()
             }),
+            can_persist: support.can_persist,
         }
     }
 
@@ -282,6 +302,7 @@ impl ThinkingSettings {
                         .map(|(label, text)| (label.as_str(), text.as_str())),
                 )
             }),
+            can_persist: self.can_persist,
         };
         let mode = self
             .mode
@@ -418,6 +439,7 @@ impl Settings {
             vision: self.vision,
             context: self.context,
             speed: self.speed.clone(),
+            persistent_mode: false,
         })
     }
 
@@ -467,8 +489,14 @@ impl Settings {
     /// new directory). Every other directory's entry is untouched — the caller
     /// re-reads the file first, so two sessions in two directories never
     /// clobber each other.
+    ///
+    /// Persistent mode is left behind here and in
+    /// [`record_capabilities`](Self::record_capabilities): the conversation
+    /// it was turned on in keeps it, and what is saved seeds other ones
+    /// (`docs/llm/persistent-mode.md`).
     pub fn record(&mut self, dir: &str, selection: &ModelSelection) {
-        self.projects.insert(dir.to_string(), selection.clone());
+        let saved = selection.clone().with_persistent(false);
+        self.projects.insert(dir.to_string(), saved);
         self.set_last(selection);
     }
 
@@ -487,7 +515,7 @@ impl Settings {
         if entry.pair() != selection.pair() {
             return false;
         }
-        *entry = selection.clone();
+        *entry = selection.clone().with_persistent(false);
         if self
             .last()
             .is_some_and(|last| last.pair() == selection.pair())
@@ -592,6 +620,7 @@ mod tests {
             can_disable: true,
             default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Medium)),
             descriptions: None,
+            can_persist: None,
         }
     }
 
@@ -646,6 +675,7 @@ mod tests {
             can_disable: true,
             default_effort: None,
             descriptions: None,
+            can_persist: None,
         };
         let blob = ThinkingSettings::from_state(&support, ThinkingMode::On);
         let (restored, mode) = blob.to_state();
@@ -707,6 +737,53 @@ mod tests {
             r#"{"thinking":{"mode":"high","efforts":["low","medium","high"],"can_disable":true}}"#,
         );
         assert_eq!(older.thinking.unwrap().to_state().0.descriptions, None);
+    }
+
+    #[test]
+    fn whether_a_model_lists_persistent_mode_survives_the_file_in_three_states() {
+        // Listed, not listed, and never asked (docs/llm/persistent-mode.md):
+        // a blob from before the mode was read has no key, and reads as the
+        // one the startup probe then asks about.
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        for (can_persist, key) in [
+            (Some(true), serde_json::json!(true)),
+            (Some(false), serde_json::json!(false)),
+            (None, serde_json::Value::Null),
+        ] {
+            let support = ReasoningSupport {
+                can_persist,
+                ..trio_support()
+            };
+            let blob = ThinkingSettings::from_state(&support, high);
+            let json = serde_json::to_value(&blob).unwrap();
+            assert_eq!(json["can_persist"], key, "{json}");
+            assert_eq!(json.get("can_persist").is_some(), can_persist.is_some());
+            assert_eq!(blob.to_state(), (support, high));
+        }
+    }
+
+    #[test]
+    fn a_conversations_record_keeps_persistent_mode_and_a_saved_choice_never_does() {
+        // The mode is a conversation's own: its rollout brings it back, and
+        // `config.json`, which seeds every new session, never holds it.
+        let on = ModelSelection::new("chatgpt_codex", "gpt-6.3-astra").with_persistent(true);
+        let json = serde_json::to_string(&on).unwrap();
+        assert!(json.contains(r#""persistent_mode":true"#), "{json}");
+        assert_eq!(serde_json::from_str::<ModelSelection>(&json).unwrap(), on);
+        let off = on.clone().with_persistent(false);
+        let json = serde_json::to_string(&off).unwrap();
+        assert!(!json.contains("persistent"), "off is not written: {json}");
+
+        let mut settings = Settings::default();
+        settings.record("/work", &on);
+        assert_eq!(settings.selection_for("/work"), Some(off.clone()));
+        assert!(settings.record_capabilities("/work", &on));
+        assert_eq!(settings.selection_for("/work"), Some(off));
+        assert!(
+            !settings.to_json().contains("persistent"),
+            "{}",
+            settings.to_json()
+        );
     }
 
     #[test]

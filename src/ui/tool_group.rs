@@ -1,6 +1,7 @@
 //! The collapsed tool group's two looks (`docs/tools/tool-groups.md`) — Claude
 //! Code's non-verbose tool view, over reads, searches, listings, shell
-//! commands, the steps that work a running program and MCP calls.
+//! commands, the steps that work a running program, a persistent turn's
+//! sleeps and MCP calls.
 //!
 //! **Live**, in the strip while the group is open — its bullet blinking for
 //! as long as the group stays open, between calls too, because the next call
@@ -78,9 +79,10 @@ enum ClauseBody {
 
 /// A group's clauses in the reference's order — what it did, then what it
 /// read: scratchpad edits, shell commands and the steps that worked a running
-/// program, the MCP servers it called, then searches, reads and listings —
-/// each verb in the tense the group is in (`Searching for` while it runs,
-/// `Searched for` once it is over), nouns in the plural past one.
+/// program, the times a persistent turn slept between them, the MCP servers
+/// it called, then searches, reads and listings — each verb in the tense the
+/// group is in (`Searching for` while it runs, `Searched for` once it is
+/// over), nouns in the plural past one.
 fn clauses(counts: &GroupCounts, active: bool) -> Vec<Clause> {
     let pick = |live: &'static str, done: &'static str| if active { live } else { done };
     let plural = |count: usize, one: &'static str, many: &'static str| {
@@ -141,6 +143,13 @@ fn clauses(counts: &GroupCounts, active: bool) -> Vec<Clause> {
                 ClauseBody::Bare("the running sessions"),
             )
         });
+    }
+    if counts.sleeps > 0 {
+        out.push(counted(
+            pick("sleeping", "slept"),
+            counts.sleeps,
+            plural(counts.sleeps, "time", "times"),
+        ));
     }
     if counts.mcp_calls > 0 {
         out.push(Clause {
@@ -323,8 +332,9 @@ enum HintText {
     /// A command as it was typed — every line that has any text, its spacing
     /// kept — the session a step worked and what it typed, or an MCP call as
     /// its permission prompt names it, behind its `prompt`: `$ ` for a
-    /// command, `session ` for a session its call could not name, nothing
-    /// for what a listing of the sessions found or for an MCP call.
+    /// command, `session ` for a session its call could not name, `for ` for
+    /// how long a sleep lasts, nothing for what a listing of the sessions
+    /// found or for an MCP call.
     Command { prompt: &'static str, text: String },
 }
 
@@ -339,6 +349,12 @@ fn hint_text(item: GroupHintItem<'_>, paths: &PathDisplay) -> HintText {
             Some(kind) if kind.is_session_step() => return session_hint(tool),
             Some(GroupKind::SessionList) => return listing_hint(tool),
             Some(GroupKind::Mcp) => return mcp_hint(tool),
+            Some(GroupKind::Sleep) => {
+                return HintText::Command {
+                    prompt: TOOL_GROUP_SLEEP_PROMPT,
+                    text: tool.args.clone(),
+                };
+            }
             // Whose, and which: neither is a path of this machine.
             Some(GroupKind::Resource | GroupKind::ResourceList) => {
                 return HintText::Path(tool.args.clone());
@@ -550,19 +566,25 @@ pub(super) fn live_group_lines(
     let dim = Style::new().fg(tool_dim_color());
     let room = usize::from(width).saturating_sub(cols(TOOL_BULLET));
     let mut spans = vec![bullet_span(tool_running_color(), pulse)];
+    let hint = app.group_hint(with_queue);
     // A described shell command on the row says what it is for in its own
     // words, in place of a clause that could only say a command ran
-    // (docs/tools/tool-groups.md *Shell commands*).
+    // (docs/tools/tool-groups.md *Shell commands*). A turn that sleeps does
+    // nothing else meanwhile, so it says only that — until it wakes, when it
+    // is at work on whatever woke it (docs/llm/persistent-mode.md).
     let headline = match app.group_headline(with_queue) {
         Some(description) => vec![Span::styled(
             format!("{description}{TOOL_GROUP_ACTIVE_SUFFIX}"),
             label,
         )],
+        None if hint.is_some_and(|item| is_asleep(item, paths)) => {
+            vec![Span::styled(SLEEP_RUNNING, label)]
+        }
         None => summary_spans(&counts, true, label, dim),
     };
     spans.extend(fit(headline, dim, room));
     let mut lines = vec![Line::from(spans)];
-    if let Some(item) = app.group_hint(with_queue) {
+    if let Some(item) = hint {
         let room = usize::from(width).saturating_sub(cols(TOOL_RESULT_PREFIX));
         match hint_text(item, paths) {
             HintText::Path(path) => lines.extend(path_hint_rows(&path, room)),
@@ -577,20 +599,27 @@ pub(super) fn live_group_lines(
     lines
 }
 
-/// What the hint row adds after a command, a session step or an MCP call:
-/// while it runs, once it has run [`TOOL_GROUP_CLOCK_DELAY`], its clock —
-/// ` (12s)`, then for a command ` (12s · 34 lines)` once it has printed: the
-/// reference's collapsed group, so a long command — or a server taking its
-/// time over a question — does not look frozen — and once it has resolved,
-/// how it ended when that is not plainly done ([`outcome_tail`]). Only the
-/// running call's own value wears the clock: a row still showing an earlier
-/// call never borrows the clock of the one behind it.
+/// Whether the value on the row is a `sleep` still under way.
+fn is_asleep(shown: GroupHintItem<'_>, paths: &PathDisplay) -> bool {
+    matches!(shown, GroupHintItem::Call(tool)
+        if tool.status == ToolStatus::Running
+            && group_kind(tool, paths) == Some(GroupKind::Sleep))
+}
+
+/// What the hint row adds after a command, a session step, a sleep or an MCP
+/// call: while it runs, once it has run [`TOOL_GROUP_CLOCK_DELAY`], its
+/// clock — ` (12s)`, then for a command ` (12s · 34 lines)` once it has
+/// printed: the reference's collapsed group, so a long command — or a server
+/// taking its time over a question — does not look frozen — and once it has
+/// resolved, how it ended when that is not plainly done ([`outcome_tail`]).
+/// Only the running call's own value wears the clock: a row still showing an
+/// earlier call never borrows the clock of the one behind it.
 ///
 /// An MCP call prints no lines to count, but its server may say what it is
 /// doing ([`server_says`]): ` (12s · Rendering page 3 of 12)`, cut to
 /// [`TOOL_GROUP_SAYS_COLS`] and to the `room` a row has.
-fn hint_tail(app: &App, shown: GroupHintItem<'_>, with_queue: bool, room: usize) -> Option<String> {
-    let GroupHintItem::Call(shown) = shown else {
+fn hint_tail(app: &App, item: GroupHintItem<'_>, with_queue: bool, room: usize) -> Option<String> {
+    let GroupHintItem::Call(shown) = item else {
         return None;
     };
     match shown.status {
@@ -605,7 +634,7 @@ fn hint_tail(app: &App, shown: GroupHintItem<'_>, with_queue: bool, room: usize)
         .tool_queue()
         .front()
         .filter(|front| with_queue && std::ptr::eq(*front, shown))
-        .filter(|front| mcp || is_command_tool(front))?;
+        .filter(|front| mcp || is_command_tool(front) || is_asleep(item, app.path_display()))?;
     let time = app
         .command_elapsed()
         .filter(|elapsed| *elapsed >= TOOL_GROUP_CLOCK_DELAY)

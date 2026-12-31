@@ -18,7 +18,7 @@
 
 use std::path::PathBuf;
 
-use crate::app::{HistoryItem, Role, ToolCall};
+use crate::app::{Compaction, HistoryItem, Role, ToolCall};
 
 /// Codex's `/compact` summarization prompt (`prompts/compact_prompt.md`,
 /// shortened): the user message the compact turn sends over the whole current
@@ -36,6 +36,17 @@ pub const COMPACT_SYSTEM_PROMPT: &str = include_str!("../prompts/compact_system.
 /// trailing newline): the compacted context's bridge message opens with it,
 /// followed by a newline and the marker's summary. See `docs/context/compact.md`.
 pub const SUMMARY_PREFIX: &str = include_str!("../prompts/compact_summary_prefix.md");
+
+/// A message the app wrote where the user's go: `body`, marked as the app's
+/// own words and with the `source` they are about — the goal
+/// (`docs/slash-commands/goal.md`), persistent mode
+/// (`docs/llm/persistent-mode.md`). codex's envelope for the same.
+pub(crate) fn internal_context(source: &str, body: &str) -> String {
+    format!(
+        "<alter_zero_internal_context source=\"{source}\">\n{body}\n\
+         </alter_zero_internal_context>"
+    )
+}
 
 /// Codex's `COMPACT_USER_MESSAGE_MAX_TOKENS`: the approx-token budget for the
 /// recent user messages replayed before the bridge after a `/compact`.
@@ -393,8 +404,9 @@ pub(crate) const MERGE_SEPARATOR: &str = "\n\n";
 struct Derived {
     messages: Vec<ContextMessage>,
     origins: Option<Vec<TextSegment>>,
-    /// Whether a hook note wrapped in a `<system-reminder>` is replayed —
-    /// always, but for the summarizer's input ([`conversation_messages`]).
+    /// Whether a hook note wrapped in a `<system-reminder>`, the goal's state
+    /// and persistent mode's notes are replayed — always, but for the
+    /// summarizer's input ([`conversation_messages`]).
     reminders: bool,
 }
 
@@ -743,30 +755,61 @@ pub fn context_messages_with(
     context_messages_full(user_instructions, None, history)
 }
 
+/// `history` as its newest compaction splits it.
+struct Compacted<'a> {
+    marker: &'a Compaction,
+    /// What the summary stands in for.
+    summarized: &'a [HistoryItem],
+    /// The items just before the marker that a background compaction leaves
+    /// out, since they ran while it was written
+    /// (`docs/context/background-compaction.md` *The marker*). None for one
+    /// asked for, which takes everything.
+    kept: &'a [HistoryItem],
+    /// What came after the marker.
+    since: &'a [HistoryItem],
+}
+
+/// The split at the *last* `/compact` marker (`docs/context/compact.md`),
+/// which wins over any before it; `None` with none.
+fn newest_compaction(history: &[HistoryItem]) -> Option<Compacted<'_>> {
+    history.iter().enumerate().rev().find_map(|(cut, item)| {
+        let HistoryItem::Compaction(marker) = item else {
+            return None;
+        };
+        let (summarized, kept) = history[..cut].split_at(cut - marker.kept.min(cut));
+        Some(Compacted {
+            marker,
+            summarized,
+            kept,
+            since: &history[cut + 1..],
+        })
+    })
+}
+
+/// The items of `history` the next request replays as they are, oldest
+/// first: all of them, or past a compaction the ones its summary left out.
+pub(crate) fn replayed_items(
+    history: &[HistoryItem],
+) -> impl DoubleEndedIterator<Item = &HistoryItem> {
+    let (kept, since) = newest_compaction(history).map_or((&[][..], history), |compacted| {
+        (compacted.kept, compacted.since)
+    });
+    kept.iter().chain(since)
+}
+
 /// Derive `history` into `out` behind whatever leading fragments it already
 /// holds — the compaction split, then the per-item mapping.
 fn derive_history_into(out: &mut Derived, history: &[HistoryItem]) {
-    // A `/compact` marker (docs/context/compact.md): the *last* one wins, and
-    // everything before it derives as codex's compacted shape — the budgeted
-    // recent user texts, then the summary bridge — with the items after it
-    // deriving normally. Earlier markers sit before the last one, so a prior
-    // compaction's summary is structurally excluded (only real user texts
-    // collect); codex needs an `is_summary_message` prefix check for the same
-    // exclusion because its summaries are plain user messages.
-    if let Some(cut) = history
-        .iter()
-        .rposition(|item| matches!(item, HistoryItem::Compaction(_)))
-    {
-        let HistoryItem::Compaction(compaction) = &history[cut] else {
-            unreachable!("rposition matched a Compaction");
-        };
-        // A background compaction leaves out the `kept` items just before
-        // its marker, which ran while it was written and stay verbatim
-        // (docs/context/background-compaction.md *The marker*); 0 is the old rule,
-        // everything before the marker.
-        let keep_from = cut - compaction.kept.min(cut);
+    // Everything a compaction summarized derives as codex's compacted shape —
+    // the budgeted recent user texts, then the summary bridge — with the
+    // items after it deriving normally. Earlier markers sit before the last
+    // one, so a prior compaction's summary is structurally excluded (only
+    // real user texts collect); codex needs an `is_summary_message` prefix
+    // check for the same exclusion because its summaries are plain user
+    // messages.
+    if let Some(compacted) = newest_compaction(history) {
         let kept = kept_texts(
-            &history[..keep_from],
+            compacted.summarized,
             COMPACT_USER_MESSAGE_MAX_TOKENS,
             out.reminders,
         );
@@ -775,7 +818,7 @@ fn derive_history_into(out: &mut Derived, history: &[HistoryItem]) {
         }
         push_user_text(
             out,
-            summary_bridge(&compaction.summary),
+            summary_bridge(&compacted.marker.summary),
             vec![],
             TextOrigin::Summary,
         );
@@ -783,8 +826,8 @@ fn derive_history_into(out: &mut Derived, history: &[HistoryItem]) {
         // follows the marker: a fresh set for each would hand Ollama's
         // `call_0` (or a synthesized one) out twice.
         let mut ids = CallIds::default();
-        derive_into(out, &history[keep_from..cut], &mut ids);
-        derive_into(out, &history[cut + 1..], &mut ids);
+        derive_into(out, compacted.kept, &mut ids);
+        derive_into(out, compacted.since, &mut ids);
     } else {
         derive_into(out, history, &mut CallIds::default());
     }
@@ -1074,10 +1117,12 @@ fn derive_item(out: &mut Derived, history: &[HistoryItem], position: usize) {
         // it gave the model nothing, so nothing is replayed (an empty entry
         // would merge into the next user message as a stray blank line).
         HistoryItem::HookNote(note) => {
-            // A summary can outlive its goal. Only the main request sees
-            // the fresh state placed after the resulting marker.
+            // A summary can outlive its goal, or the mode the conversation
+            // was in. Only the main request sees the fresh state placed after
+            // the resulting marker.
             let replayed = out.reminders
                 || (note.label != crate::goal::GOAL_STATE_LABEL
+                    && !crate::persistent::is_note(&history[position])
                     && !crate::reminder::is_reminder(&note.text));
             if !note.text.is_empty() && replayed {
                 let origin = if note.is_prompt() {

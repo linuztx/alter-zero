@@ -760,6 +760,8 @@ mod tests {
             ("AgentList", "agentlist"),
             // The image tool the same way: its header's name (docs/tools/imagegen.md).
             ("ImageGen", "imagegen"),
+            // And persistent mode's (docs/llm/persistent-mode.md).
+            ("Sleep", "sleep"),
             // The reference's names again (docs/extensions/mcp-resources.md).
             ("ListMcpResourcesTool", "listmcpresources"),
             ("ReadMcpResourceTool", "readmcpresource"),

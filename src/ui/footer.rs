@@ -351,10 +351,16 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
         None => {
             let mut model = vec![Span::styled(session.model.clone(), model_style)];
             if let Some(thinking) = &app.thinking {
-                model.push(Span::styled(
-                    format!(" {}", thinking.mode.label()),
-                    qualifier,
-                ));
+                // Persistent mode takes the level's place, as it does in the
+                // request — the main conversation's, so an agent's row keeps
+                // the level that agent runs at (docs/llm/persistent-mode.md).
+                let persistent = thinking.persistent && app.agent_view.is_none();
+                let mode = if persistent {
+                    FOOTER_PERSISTENT
+                } else {
+                    thinking.mode.label()
+                };
+                model.push(Span::styled(format!(" {mode}"), qualifier));
             }
             // The selected speed tier follows the thinking mode — `fast` —
             // and standard shows nothing (docs/llm/fast-mode.md).

@@ -1,0 +1,553 @@
+//! Persistent mode's switch and the note a turn opens with
+//! (`docs/llm/persistent-mode.md`).
+
+use super::*;
+use crate::context::{context_messages, conversation_messages};
+use crate::persistent::{PERSISTENT_OFF_LABEL, PERSISTENT_ON_LABEL};
+
+const MEDIUM: ThinkingMode = ThinkingMode::Effort(ReasoningEffort::Medium);
+const HIGH: ThinkingMode = ThinkingMode::Effort(ReasoningEffort::High);
+
+/// The common ladder on a model whose listing says `lists` about the mode.
+fn support(lists: Option<bool>) -> ReasoningSupport {
+    ReasoningSupport {
+        can_persist: lists,
+        ..trio_support()
+    }
+}
+
+/// A session on a model that lists the mode, at `medium`.
+fn able_app() -> App {
+    let mut app = App::new();
+    app.set_session_info("gpt-6.3-astra", "~/repo");
+    app.set_thinking(Some((support(Some(true)), MEDIUM)));
+    app
+}
+
+/// [`able_app`] with the mode on.
+fn persistent_app() -> App {
+    let mut app = able_app();
+    app.set_persistent(true);
+    assert!(app.is_persistent());
+    app
+}
+
+/// Type `/persistent` and press Enter.
+fn run(app: &mut App) -> Action {
+    type_chars(app, "/persistent");
+    app.on_key(key(KeyCode::Enter))
+}
+
+/// The palette's row for the mode, if it lists one.
+fn row(app: &App) -> Option<SlashCommand> {
+    app.commands()
+        .into_iter()
+        .find(|command| command.name == "persistent")
+}
+
+fn mode(app: &App) -> Option<ThinkingMode> {
+    app.thinking.as_ref().map(|state| state.mode)
+}
+
+/// One finished exchange, opened as the boundary opens a turn: the note, then
+/// the user's message.
+fn turn(app: &mut App, text: &str) {
+    app.sync_persistent_note();
+    exchange(app, text, "done");
+}
+
+/// The labels of the mode's notes in the history, oldest first.
+fn notes(app: &App) -> Vec<&str> {
+    app.history
+        .iter()
+        .filter_map(|item| match item {
+            HistoryItem::HookNote(note) => Some(note.label.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+// ===== the command =====
+
+#[test]
+fn the_palette_lists_persistent_only_while_the_model_does() {
+    // Like a speed tier's row (docs/llm/fast-mode.md): what the model's
+    // listing says it has, so the palette never offers a mode the next
+    // request would be refused for.
+    assert!(COMMANDS.iter().all(|c| c.name != "persistent"));
+    for lists in [None, Some(false)] {
+        let mut app = able_app();
+        app.set_thinking(Some((support(lists), MEDIUM)));
+        assert_eq!(row(&app), None, "{lists:?}");
+        assert_eq!(app.commands().len(), COMMANDS.len());
+    }
+    assert_eq!(row(&App::new()), None, "a model that does not think");
+    let app = able_app();
+    let row = row(&app).expect("listed");
+    assert_eq!(row.effect, CommandEffect::Persistent);
+    assert_eq!(row.description, "Keep working on long-running tasks");
+    assert_eq!(app.commands().len(), COMMANDS.len() + 1);
+}
+
+#[test]
+fn the_row_says_what_it_does_now() {
+    let row = row(&persistent_app()).expect("listed");
+    assert_eq!(row.description, "Turn persistent mode off");
+}
+
+#[test]
+fn slash_p_still_reaches_plugins_first() {
+    // The mode lists right behind `/plugins`, the only other `/p`, so the
+    // `/p` + Enter someone already types keeps opening that page.
+    let mut app = able_app();
+    let commands = app.commands();
+    let names: Vec<&str> = commands.iter().map(|c| c.name.as_ref()).collect();
+    let plugins = names.iter().position(|n| *n == "plugins").unwrap();
+    assert_eq!(names.get(plugins + 1), Some(&"persistent"), "{names:?}");
+    type_chars(&mut app, "/p");
+    assert_eq!(
+        app.highlighted_command().map(|c| c.effect),
+        Some(CommandEffect::Plugins)
+    );
+}
+
+#[test]
+fn an_agents_view_does_not_offer_the_mode() {
+    // It is the main conversation's, as `/goal` is.
+    let mut app = able_app();
+    app.agent_view = Some("a1".to_string());
+    assert_eq!(row(&app), None);
+}
+
+#[test]
+fn a_skill_never_takes_the_modes_name() {
+    // …while the row is there, as with a speed tier's.
+    let mut app = able_app();
+    app.set_skills(vec![skill("persistent", "Mine")]);
+    let effects = |app: &App| {
+        app.commands()
+            .into_iter()
+            .filter(|c| c.name == "persistent")
+            .map(|c| c.effect)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(effects(&app), [CommandEffect::Persistent]);
+    app.set_thinking(None);
+    assert_eq!(effects(&app), [CommandEffect::Skill]);
+}
+
+#[test]
+fn slash_persistent_turns_the_mode_on_and_off_again() {
+    let mut app = able_app();
+    assert_eq!(run(&mut app), Action::SetPersistent(true));
+    assert!(app.is_persistent());
+    assert_eq!(mode(&app), Some(MEDIUM), "the level behind it stays");
+    assert_eq!(app.input.text(), "", "the command is consumed");
+    assert!(app.command_menu.is_none(), "and the palette closed");
+    assert_eq!(run(&mut app), Action::SetPersistent(false));
+    assert!(!app.is_persistent());
+    assert_eq!(mode(&app), Some(MEDIUM), "which is what it goes back to");
+}
+
+#[test]
+fn slash_persistent_on_a_model_without_the_mode_matches_nothing() {
+    let mut app = able_app();
+    app.set_thinking(Some((support(Some(false)), MEDIUM)));
+    type_chars(&mut app, "/persistent");
+    assert!(app.command_menu.is_some(), "the palette is open");
+    assert!(app.highlighted_command().is_none());
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    assert_eq!(app.input.text(), "/persistent", "the draft stays");
+}
+
+#[test]
+fn the_toast_says_what_the_mode_is_for_and_when_a_switch_waits() {
+    let mut app = able_app();
+    run(&mut app);
+    assert_eq!(
+        app.persistent_notice(),
+        "Persistent mode: on — Keep working on long-running tasks"
+    );
+    run(&mut app);
+    assert_eq!(app.persistent_notice(), "Persistent mode: off");
+    // The running turn ends as it would have, so the toast says when.
+    app.begin_stream();
+    assert_eq!(run(&mut app), Action::SetPersistent(true));
+    assert!(app.turn_active(), "the turn keeps running underneath");
+    assert_eq!(
+        app.persistent_notice(),
+        "Persistent mode: on, from the next turn"
+    );
+    run(&mut app);
+    assert_eq!(
+        app.persistent_notice(),
+        "Persistent mode: off, from the next turn"
+    );
+}
+
+// ===== what leaves it =====
+
+#[test]
+fn ctrl_t_leaves_the_mode_at_the_level_behind_it() {
+    let mut app = persistent_app();
+    assert_eq!(app.on_key(ctrl('t')), Action::SetPersistent(false));
+    assert!(!app.is_persistent());
+    assert_eq!(mode(&app), Some(MEDIUM));
+    // From there it cycles as ever.
+    assert_eq!(app.on_key(ctrl('t')), Action::SetThinking(HIGH));
+}
+
+#[test]
+fn a_level_chosen_on_the_effort_page_leaves_the_mode() {
+    let mut app = persistent_app();
+    assert!(app.open_effort_picker());
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::SetThinking(HIGH),
+        "another level"
+    );
+    assert!(!app.is_persistent());
+
+    let mut app = persistent_app();
+    assert!(app.open_effort_picker());
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::SetPersistent(false),
+        "the one behind the mode: only the mode goes"
+    );
+    assert!(!app.is_persistent());
+    assert_eq!(mode(&app), Some(MEDIUM));
+    assert!(app.effort_picker.is_none(), "the page closed");
+}
+
+#[test]
+fn the_effort_page_marks_no_level_current_while_the_mode_is_on() {
+    // The next request carries none, and Enter on the one behind the mode is
+    // a change.
+    let mut app = persistent_app();
+    assert!(app.open_effort_picker());
+    assert!(app.effort_stops().iter().all(|stop| !stop.active));
+    assert_eq!(app.highlighted_effort(), Some(MEDIUM), "the knob's seat");
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.is_persistent(), "looking changes nothing");
+}
+
+// ===== what carries it =====
+
+#[test]
+fn a_model_switch_keeps_the_mode_only_where_the_new_model_lists_it() {
+    let mut app = persistent_app();
+    app.set_thinking(Some((support(Some(true)), HIGH)));
+    assert!(
+        app.is_persistent(),
+        "the capability probe's answer, or a twin"
+    );
+    for lists in [Some(false), None] {
+        let mut app = persistent_app();
+        app.set_thinking(Some((support(lists), HIGH)));
+        assert!(!app.is_persistent(), "{lists:?}");
+        app.set_thinking(Some((support(Some(true)), HIGH)));
+        assert!(!app.is_persistent(), "and it does not come back by itself");
+    }
+    app.set_thinking(None);
+    assert!(!app.is_persistent());
+}
+
+#[test]
+fn the_mode_is_never_set_on_a_model_without_it() {
+    let mut app = able_app();
+    app.set_thinking(Some((support(None), MEDIUM)));
+    app.set_persistent(true);
+    assert!(!app.is_persistent());
+    let mut app = App::new();
+    app.set_persistent(true);
+    assert!(!app.is_persistent());
+}
+
+// ===== the note a turn opens with =====
+
+#[test]
+fn a_turn_opens_on_the_instructions_once() {
+    let mut app = persistent_app();
+    turn(&mut app, "watch the deploy");
+    turn(&mut app, "and the tests");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL]);
+    let Some(HistoryItem::HookNote(note)) = app.history.first() else {
+        panic!("the note comes before the message: {:?}", app.history);
+    };
+    assert!(!note.has_cell(), "nothing inline");
+    let context = context_messages(&app.history);
+    let opening = &context[0].text;
+    assert!(opening.contains(&note.text), "{opening}");
+    assert!(opening.ends_with("watch the deploy"), "{opening}");
+}
+
+#[test]
+fn a_mode_never_turned_on_is_never_mentioned() {
+    let mut app = able_app();
+    turn(&mut app, "hi");
+    run(&mut app);
+    run(&mut app);
+    turn(&mut app, "on and off again between two turns");
+    assert!(notes(&app).is_empty());
+}
+
+#[test]
+fn a_mode_turned_off_is_taken_back_once() {
+    let mut app = persistent_app();
+    turn(&mut app, "watch the deploy");
+    run(&mut app);
+    turn(&mut app, "stop there");
+    turn(&mut app, "thanks");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL, PERSISTENT_OFF_LABEL]);
+    run(&mut app);
+    turn(&mut app, "watch it again");
+    assert_eq!(
+        notes(&app),
+        [
+            PERSISTENT_ON_LABEL,
+            PERSISTENT_OFF_LABEL,
+            PERSISTENT_ON_LABEL
+        ]
+    );
+}
+
+#[test]
+fn a_cleared_conversation_is_told_again() {
+    let mut app = persistent_app();
+    turn(&mut app, "watch the deploy");
+    app.clear_conversation();
+    assert!(
+        app.is_persistent(),
+        "/clear keeps it, as it keeps the level"
+    );
+    turn(&mut app, "a new conversation");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL]);
+}
+
+#[test]
+fn an_undone_message_takes_the_note_it_came_with() {
+    // Nothing was read, so the conversation is as it was: empty, here, with
+    // its banner back and nothing to compact or export.
+    let mut app = persistent_app();
+    app.sync_persistent_note();
+    app.record_user_message("watch the deploy");
+    app.begin_stream();
+    assert_eq!(app.interrupt_turn(1), Some(InterruptedTurn::Undone));
+    assert!(app.history.is_empty(), "{:?}", app.history);
+    turn(&mut app, "watch the deploy");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL], "and it is told again");
+}
+
+#[test]
+fn an_undone_message_takes_a_switch_made_while_its_turn_waited() {
+    // For an MCP server to connect, say: the request then tells the model what
+    // the mode is by now, behind the message that is already there.
+    for (mut app, said) in [
+        (able_app(), vec![PERSISTENT_ON_LABEL]),
+        (
+            persistent_app(),
+            vec![PERSISTENT_ON_LABEL, PERSISTENT_OFF_LABEL],
+        ),
+    ] {
+        app.sync_persistent_note();
+        app.record_user_message("watch the deploy");
+        app.begin_stream();
+        run(&mut app);
+        app.sync_persistent_note();
+        assert_eq!(notes(&app), said);
+        assert_eq!(app.interrupt_turn(1), Some(InterruptedTurn::Undone));
+        assert!(app.history.is_empty(), "{:?}", app.history);
+        assert_eq!(app.input.text(), "watch the deploy");
+    }
+}
+
+#[test]
+fn a_prompt_a_hook_refused_takes_its_note_too() {
+    let mut app = persistent_app();
+    app.sync_persistent_note();
+    app.record_user_message("watch the deploy");
+    app.begin_stream();
+    assert!(app.block_prompt("not on a Friday"));
+    assert!(notes(&app).is_empty(), "{:?}", app.history);
+    // …and the one that said it was switched off while the turn waited.
+    let mut app = persistent_app();
+    app.sync_persistent_note();
+    app.record_user_message("watch the deploy");
+    app.begin_stream();
+    run(&mut app);
+    app.sync_persistent_note();
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL, PERSISTENT_OFF_LABEL]);
+    assert!(app.block_prompt("not on a Friday"));
+    assert!(notes(&app).is_empty(), "{:?}", app.history);
+}
+
+#[test]
+fn a_rewind_takes_the_note_its_message_came_with() {
+    let mut app = persistent_app();
+    exchange(&mut app, "hello", "hi");
+    turn(&mut app, "watch the deploy");
+    let rewind = |app: &mut App| {
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(key(KeyCode::Esc));
+        app.on_key(key(KeyCode::Enter));
+    };
+    rewind(&mut app);
+    assert_eq!(app.input.text(), "watch the deploy");
+    assert!(notes(&app).is_empty(), "{:?}", app.history);
+    // The mode is still on, so the next turn says so.
+    turn(&mut app, "watch the tests instead");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL]);
+}
+
+// ===== compaction =====
+
+/// Land a background summary of everything said so far.
+fn compact_in_background(app: &mut App) {
+    app.begin_background_compaction(1);
+    land(app);
+}
+
+/// Write and land the background summary that was begun.
+fn land(app: &mut App) {
+    assert!(app.background_compaction_written(1, "where it stands".into(), 4));
+    assert!(app.land_background_compaction(1).is_some());
+}
+
+#[test]
+fn instructions_a_background_summary_dropped_are_restated_behind_it() {
+    // The turn runs on past the swap, still in the mode, so the note cannot
+    // wait for the next one to open.
+    let mut app = persistent_app();
+    app.sync_persistent_note();
+    app.record_user_message("watch the deploy");
+    app.begin_stream();
+    compact_in_background(&mut app);
+    assert!(
+        matches!(app.history.last(), Some(HistoryItem::HookNote(note)) if note.label == PERSISTENT_ON_LABEL),
+        "{:?}",
+        app.history.last()
+    );
+    assert_eq!(notes(&app).len(), 2);
+    app.push_chunk("done");
+    app.finish_stream();
+    app.end_turn(1);
+    turn(&mut app, "how is it going?");
+    assert_eq!(notes(&app).len(), 2, "and the next turn adds none");
+}
+
+#[test]
+fn a_summary_that_lands_between_turns_leaves_the_instructions_to_the_next() {
+    // No turn is working by them any more. The next one is told as it opens,
+    // and a headless run that ends here ends on its answer (docs/cli/headless.md).
+    let mut app = persistent_app();
+    turn(&mut app, "is the deploy live?");
+    compact_in_background(&mut app);
+    assert!(
+        matches!(app.history.last(), Some(HistoryItem::Compaction(_))),
+        "{:?}",
+        app.history.last()
+    );
+    assert_eq!(
+        crate::headless::final_answer(&app.history).as_deref(),
+        Some("done")
+    );
+    turn(&mut app, "and now?");
+    let context = context_messages(&app.history);
+    let told = context
+        .iter()
+        .filter(|message| message.text.contains("Persistent mode is on"))
+        .count();
+    assert_eq!(told, 1, "{context:#?}");
+}
+
+#[test]
+fn instructions_a_landing_took_are_not_taken_back_when_the_mode_goes_off() {
+    // Nothing in the conversation says it is on, so there is nothing to undo.
+    let mut app = persistent_app();
+    turn(&mut app, "is the deploy live?");
+    compact_in_background(&mut app);
+    run(&mut app);
+    turn(&mut app, "thanks");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL], "the first turn's own");
+}
+
+#[test]
+fn instructions_the_summary_kept_verbatim_are_not_said_twice() {
+    // The summary was begun before the turn that was told, whose items stay
+    // whole behind it (docs/context/background-compaction.md *The marker*).
+    let mut app = persistent_app();
+    exchange(&mut app, "hello", "hi");
+    app.begin_background_compaction(1);
+    turn(&mut app, "watch the deploy");
+    land(&mut app);
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL]);
+    turn(&mut app, "how is it going?");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL]);
+    let context = context_messages(&app.history);
+    let told = context
+        .iter()
+        .filter(|message| message.text.contains("Persistent mode is on"))
+        .count();
+    assert_eq!(told, 1, "{context:#?}");
+}
+
+#[test]
+fn a_turn_still_in_the_mode_keeps_its_instructions_past_a_summary() {
+    // Turned off while the turn runs: that turn goes on in the mode, and the
+    // next one is what takes the instructions back.
+    let mut app = persistent_app();
+    app.sync_persistent_note();
+    app.record_user_message("watch the deploy");
+    app.begin_stream();
+    run(&mut app);
+    compact_in_background(&mut app);
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL, PERSISTENT_ON_LABEL]);
+    app.push_chunk("done");
+    app.finish_stream();
+    app.end_turn(1);
+    turn(&mut app, "thanks");
+    assert_eq!(notes(&app).last(), Some(&PERSISTENT_OFF_LABEL));
+}
+
+#[test]
+fn a_conversation_compacted_outside_the_mode_is_told_nothing() {
+    let mut app = able_app();
+    turn(&mut app, "hi");
+    compact_in_background(&mut app);
+    assert!(notes(&app).is_empty());
+}
+
+#[test]
+fn a_compact_by_hand_is_followed_by_the_note_the_next_turn_opens_with() {
+    let mut app = persistent_app();
+    turn(&mut app, "watch the deploy");
+    app.begin_compact(false);
+    app.push_chunk("where the work stands");
+    assert!(app.finish_compact(1).is_some());
+    turn(&mut app, "how is it going?");
+    let context = context_messages(&app.history);
+    let told = context
+        .iter()
+        .filter(|message| message.text.contains("Persistent mode is on"))
+        .count();
+    assert_eq!(told, 1, "{context:#?}");
+}
+
+#[test]
+fn the_summarizer_never_reads_either_note() {
+    // They are orders to the agent at work, and every request after the
+    // summary has the one that holds.
+    let mut app = persistent_app();
+    turn(&mut app, "watch the deploy");
+    run(&mut app);
+    turn(&mut app, "stop there");
+    assert_eq!(notes(&app).len(), 2);
+    let read = conversation_messages(&app.history);
+    assert!(
+        read.iter()
+            .all(|message| !message.text.contains("ersistent")),
+        "{read:#?}"
+    );
+}

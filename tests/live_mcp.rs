@@ -286,6 +286,7 @@ fn backend_with_deepwiki(manager: McpManager) -> LlmBackend {
         context: None,
         cache_key: None,
         service_tier: None,
+        persistent: false,
         extra_headers: Vec::new(),
         extra_body: serde_json::Map::new(),
         drop_params: Vec::new(),

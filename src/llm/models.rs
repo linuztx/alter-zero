@@ -7,7 +7,9 @@ use std::io::Read;
 use serde::Deserialize;
 
 use super::config::ModelConfig;
-use super::reasoning::{LevelDescriptions, ReasoningEffort, ReasoningSupport, ThinkingMode};
+use super::reasoning::{
+    LevelDescriptions, PERSISTENT_LEVEL, ReasoningEffort, ReasoningSupport, ThinkingMode,
+};
 use super::service_tier::ServiceTier;
 use super::{LlmError, Result};
 use crate::stream::CancelToken;
@@ -343,6 +345,7 @@ fn anthropic_reasoning(caps: &serde_json::Value) -> Option<ReasoningSupport> {
             .is_none_or(|leaf| supported(Some(leaf))),
         default_effort: None,
         descriptions: Some(LevelDescriptions::NONE),
+        can_persist: None,
     })
 }
 
@@ -379,6 +382,7 @@ fn flat_reasoning(record: &serde_json::Value) -> Option<ReasoningSupport> {
         efforts,
         default_effort: None,
         descriptions: Some(LevelDescriptions::NONE),
+        can_persist: None,
     })
 }
 
@@ -539,6 +543,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
             can_disable,
             default_effort,
             descriptions: Some(LevelDescriptions::NONE),
+            can_persist: None,
         });
     }
     // OpenRouter's supported_parameters, when no reasoning object was sent.
@@ -553,6 +558,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
                 can_disable: true,
                 default_effort: None,
                 descriptions: Some(LevelDescriptions::NONE),
+                can_persist: None,
             });
         }
     }
@@ -582,6 +588,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
                 can_disable: true,
                 default_effort: None,
                 descriptions: Some(LevelDescriptions::NONE),
+                can_persist: None,
             });
         };
         let mut efforts: Vec<ReasoningEffort> = levels
@@ -601,6 +608,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
             efforts,
             default_effort: None,
             descriptions: Some(LevelDescriptions::NONE),
+            can_persist: None,
         });
     }
     // The ChatGPT backend's `supported_reasoning_levels` — like Copilot it
@@ -618,6 +626,12 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
                 .map(str::to_string)
         };
         let named: Vec<String> = levels.iter().filter_map(labels).collect();
+        // Persistent mode is listed as one more level and is not one here
+        // (`docs/llm/persistent-mode.md`): the ladder below skips it, like
+        // any label it does not know.
+        let persists = named
+            .iter()
+            .any(|label| label.trim().eq_ignore_ascii_case(PERSISTENT_LEVEL));
         let mut efforts: Vec<ReasoningEffort> = named
             .iter()
             .filter_map(|l| ReasoningEffort::parse(l))
@@ -648,6 +662,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
             efforts,
             default_effort: default_level(record.get("default_reasoning_level")),
             descriptions: Some(LevelDescriptions::new(described)),
+            can_persist: Some(persists),
         });
     }
     // xAI's `capabilities.reasoning_effort` (`docs/providers/xai.md`) — the third
@@ -678,6 +693,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
                     .and_then(|caps| caps.get("default_reasoning_effort")),
             ),
             descriptions: Some(LevelDescriptions::NONE),
+            can_persist: None,
         });
     }
     // A gateway's flat `capabilities` (OmniRoute's). Its `effort_tiers` is the
@@ -735,6 +751,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
         can_disable: true,
         default_effort: default_level(capabilities.get("defaultReasoningEffort")),
         descriptions: Some(LevelDescriptions::NONE),
+        can_persist: None,
     })
 }
 
@@ -1284,6 +1301,7 @@ fn clinepass_entry(
                 can_disable: true,
                 default_effort: None,
                 descriptions: Some(LevelDescriptions::NONE),
+                can_persist: None,
             }),
             vision: Some(false),
             context: Some(CLINEPASS_DEFAULT_CONTEXT),
@@ -2119,6 +2137,68 @@ mod tests {
         assert_eq!(support.describe(max), max.description());
         // The record's own default is where a fresh pick starts.
         assert_eq!(support.default_mode(), medium);
+    }
+
+    #[test]
+    fn a_chatgpt_record_listing_persistent_has_the_mode_and_no_extra_level() {
+        // codex's persistent mode is one more entry among the levels a model
+        // takes (docs/llm/persistent-mode.md). Here it is a switch beside
+        // the ladder: never a rung Ctrl+T could land on, nor a description
+        // of one.
+        let low = ThinkingMode::Effort(ReasoningEffort::Low);
+        let medium = ThinkingMode::Effort(ReasoningEffort::Medium);
+        let models = chatgpt_catalog(
+            r#"{"slug":"gpt-6.3-astra","default_reasoning_level":"medium",
+                "supported_reasoning_levels":[
+                    {"effort":"low","description":"Fast"},{"effort":"medium","description":"Balanced"},
+                    {"effort":"persistent","description":"Keep working on long-running tasks"}]}"#,
+        );
+        let support = models[0].reasoning.clone().expect("reasoning-capable");
+        assert_eq!(support.can_persist, Some(true));
+        assert_eq!(support.modes(), [ThinkingMode::Off, low, medium]);
+        assert_eq!(support.default_mode(), medium);
+        let described: Vec<ThinkingMode> = support
+            .descriptions
+            .iter()
+            .flat_map(LevelDescriptions::iter)
+            .map(|(mode, _)| mode)
+            .collect();
+        assert_eq!(described, [low, medium]);
+    }
+
+    #[test]
+    fn a_chatgpt_record_without_persistent_says_so() {
+        // An answer, unlike the `None` of a selection saved before the mode
+        // was read: there is nothing left for the probe to ask.
+        for record in [
+            r#"{"slug":"gpt-5.5","supported_reasoning_levels":[{"effort":"low"},{"effort":"high"}]}"#,
+            r#"{"slug":"gpt-5.5","supported_reasoning_levels":["low","high"]}"#,
+        ] {
+            let support = chatgpt_catalog(record)[0].reasoning.clone().unwrap();
+            assert_eq!(support.can_persist, Some(false), "{record}");
+        }
+        let bare =
+            chatgpt_catalog(r#"{"slug":"m","supported_reasoning_levels":["low"," Persistent "]}"#);
+        assert_eq!(bare[0].reasoning.clone().unwrap().can_persist, Some(true));
+    }
+
+    #[test]
+    fn no_other_providers_levels_are_persistent_mode() {
+        // Only the ChatGPT backend has the mode, and its request a word for
+        // it. A level another provider happens to call that is one this app
+        // does not know, as it was.
+        for body in [
+            r#"{"data":[{"id":"m","reasoning":{"supported_efforts":["high","persistent"]}}]}"#,
+            r#"{"data":[{"id":"m","capabilities":{"type":"chat",
+                "supports":{"reasoning_effort":["high","persistent"]}}}]}"#,
+            r#"{"data":[{"id":"m","capabilities":{"reasoning_effort":["high","persistent"]}}]}"#,
+            r#"{"data":[{"id":"m","capabilities":{"thinking":true,"effort_tiers":["high","persistent"]}}]}"#,
+        ] {
+            let support = parse_models(body, "p").unwrap()[0].reasoning.clone();
+            let support = support.unwrap_or_else(|| panic!("a reasoner: {body}"));
+            assert_eq!(support.can_persist, None, "{body}");
+            assert_eq!(support.efforts, [ReasoningEffort::High], "{body}");
+        }
     }
 
     #[test]

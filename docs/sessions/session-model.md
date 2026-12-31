@@ -40,6 +40,11 @@ launch on a fact-less entry does). One format for "a saved model selection"
 everywhere, so a future field reaches both files at once: `speed` arrived
 that way, and a resumed conversation came back on its tier for free.
 
+One field is this record's alone: `"persistent_mode": true`, while the
+conversation is in persistent mode (`docs/llm/persistent-mode.md`). The mode
+belongs to the conversation, so `config.json` is always written without it and a
+resume, a `--continue` or a `/fork` comes back in it.
+
 It is **append-only, and the newest wins** (`session::parse_model` — the
 `parse_checkpoints` sidecar's twin, invisible to `parse_session`, so the
 loaded transcript is byte-identical with or without it). A line is written:
@@ -49,9 +54,9 @@ loaded transcript is byte-identical with or without it). A line is written:
   leaves no file, and a selection alone never creates one), and the model
   line lands right after the meta line;
 - on every `/model` pick;
-- on every Ctrl+T cycle, every `/fast` switch and on the startup capability
-  probe's answer — the same writers `config.json` has, so the facts are as
-  fresh as the directory entry's would be;
+- on every Ctrl+T cycle, every `/fast` and `/persistent` switch and on the
+  startup capability probe's answer — the same writers `config.json` has, so
+  the facts are as fresh as the directory entry's would be;
 - with the first item of the fresh file `/clear` starts: the new
   conversation runs on the same session's model.
 

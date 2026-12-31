@@ -45,6 +45,7 @@ mod mcp_prompts;
 mod model_picker;
 mod open_elsewhere;
 mod permission;
+mod persistent;
 mod plugins_menu;
 mod prompt_suggestion;
 mod queue;
@@ -349,6 +350,7 @@ pub(super) fn trio_support() -> ReasoningSupport {
         can_disable: true,
         default_effort: None,
         descriptions: None,
+        can_persist: None,
     }
 }
 

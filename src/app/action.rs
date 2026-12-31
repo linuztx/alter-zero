@@ -251,6 +251,12 @@ pub enum Action {
     /// `Speed: {tier}` toast (arming its expiry — why this isn't a direct
     /// `show_toast`). See `docs/llm/fast-mode.md`.
     SetSpeed(Option<ServiceTier>),
+    /// `/persistent` switched persistent mode, or Ctrl+T or `/effort` left it
+    /// for the level behind it ([`App::is_persistent`] already says so). The
+    /// loop rebinds the *next* turn's backend, records the choice with the
+    /// conversation, and presents the toast ([`App::persistent_notice`]). See
+    /// `docs/llm/persistent-mode.md`.
+    SetPersistent(bool),
     /// `/settings`: open the inline settings menu. Like `/model` it works
     /// mid-turn — it only replaces the composer. The loop has nothing to fetch;
     /// it just repaints (the rows derive from state it already has). See

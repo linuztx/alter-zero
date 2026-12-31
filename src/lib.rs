@@ -214,6 +214,7 @@ pub mod markdown;
 pub mod mcp;
 pub mod paste;
 pub mod permission;
+mod persistent;
 pub mod plugins;
 pub mod project_doc;
 pub mod prompt_suggestion;

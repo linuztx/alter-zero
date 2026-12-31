@@ -341,7 +341,9 @@ fn framed(blocks: Vec<Vec<Line<'static>>>, width: u16) -> Vec<Line<'static>> {
 }
 
 /// The page's dim line under its title: `How much {model} thinks before it
-/// answers` — and, while a turn runs, that a change rides the next message.
+/// answers`, or in persistent mode that a level turns it off
+/// (`docs/llm/persistent-mode.md`) — and, while a turn runs, that a change
+/// rides the next message.
 fn subtitle(app: &App) -> String {
     let model = app
         .session
@@ -352,6 +354,9 @@ fn subtitle(app: &App) -> String {
     } else {
         ""
     };
+    if app.is_persistent() {
+        return format!("{EFFORT_SUBTITLE_PERSISTENT}{when}");
+    }
     format!("{EFFORT_SUBTITLE_LEAD}{model}{EFFORT_SUBTITLE_TAIL}{when}")
 }
 

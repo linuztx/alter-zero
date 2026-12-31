@@ -1,0 +1,309 @@
+# `/persistent` — codex's persistent mode
+
+> This is about **how long** a ChatGPT model works before it hands the turn
+> back. How hard it thinks is `docs/llm/reasoning.md`, how fast it is served
+> is `docs/llm/fast-mode.md`, and the sign-in and wire format under all three
+> is `docs/providers/chatgpt.md`.
+
+Some ChatGPT models have a mode for long-running work: the model keeps its
+turn open, watches what it started, waits between checks, and ends only when
+the work is done and verified or needs the user. This page covers how the TUI
+learns which models have it, the command that switches it, what the request
+and the conversation carry, and the `sleep` tool the mode waits with.
+
+```
+❯ watch the deploy and tell me when it's live
+
+Ran 1 shell command (ctrl+o to expand)
+
+● Still rolling out. I'll check every couple of minutes.
+
+● Sleeping… (ctrl+o to expand)
+  ⎿  for 2m (41s) (ctrl+b to stop waiting)
+
+⣀⣀⣛⣀⣀⣀⣀⣀ Hatching… (52s · ↓ 7k tokens · esc to interrupt)
+
+────────────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────────────
+  ◆ gpt-6.3-astra persistent (chatgpt-codex)
+  ▸ ~/alter-zero ⎇ main                                  ⏵⏵ auto
+```
+
+`/persistent` turns the mode on for the session and off again. The row is in
+the palette, behind `/plugins`, only while the active model lists the mode, as
+a speed tier's row is. With any other model `/persistent` finds no command, and
+Enter does what it does for any other miss.
+
+## What codex does (findings)
+
+Read out of `openai/codex` (`codex-rs`), the reference this ports:
+
+- **The gate.** A model has the mode when its `/models` record's
+  `supported_reasoning_levels` lists `persistent`, beside `low` … `max`. In
+  codex it *is* a reasoning effort (`ReasoningEffort::Persistent`).
+- **The wire.** The Responses API calls it `disabled`:
+  `reasoning: {"effort": "disabled"}`
+  (`protocol/src/openai_models/reasoning_effort.rs`). Nothing else on the
+  request changes, and there is no header for it.
+- **The instructions.** Turning it on puts developer instructions into the
+  conversation, the model record's own or a built-in fallback, and turning it
+  off a notice that they no longer apply
+  (`core/src/context/world_state/persistent_mode.rs`). Beside them goes a
+  deadline that renews itself every twelve hours.
+- **The tools.** A `clock` namespace: `curr_time`, and `sleep`, 1 ms to 12
+  hours, which ends early when input arrives
+  (`core/src/tools/handlers/sleep.rs`). Before every request the model is
+  told the time.
+- **No loop.** codex never continues a persistent turn on its own. A reply
+  that calls no tool ends the turn, as always. What keeps it going is the
+  model, told to and given a way to wait.
+- **The UI.** `/persistent` toggles it, and off goes back to the effort that
+  was set before. The mode is never written to `config.toml`: a new session
+  starts without it, a resumed or forked one keeps it. The footer reads `∞
+  Persistent`, then `∞ Sleeping` during a sleep.
+
+## What we build
+
+The same mode over this crate's own seams, most of them `/fast`'s:
+
+| | speed tier (`docs/llm/fast-mode.md`) | persistent mode |
+| --- | --- | --- |
+| detected from | the record's `service_tiers` | `persistent` in the record's `supported_reasoning_levels` |
+| pure state | `SpeedState` on `App::speed` | `ThinkingState::persistent` on `App::thinking` |
+| switched by | each tier's own command (`Action::SetSpeed`) | `/persistent` (`Action::SetPersistent`) |
+| rides the request as | `service_tier: "priority"` | `reasoning: {"effort": "disabled"}` |
+| told to the model | never | a note in the conversation, and the `sleep` tool |
+| shown | after the thinking mode | in the thinking mode's place |
+| kept in | `config.json` | the conversation's own rollout, never `config.json` |
+| applies from | the *next* turn | the *next* turn |
+
+### A switch beside the ladder, not a rung on it
+
+codex lists persistent as one more effort. Here the ladder is shared by every
+provider and walked by Ctrl+T, so a rung would put a mode that runs for hours
+one key press past `max`, and would leave "what level was I on" to be
+remembered separately. So the mode is a switch beside the level:
+
+- `ReasoningSupport::can_persist` says the model lists it.
+- `ThinkingState::mode` stays the level it was.
+- `ThinkingState::persistent` says the mode is on.
+
+Turning it off returns to the level by construction. Ctrl+T and `/effort` do
+not offer it, and choosing a level leaves it. In the mode, Ctrl+T's first press
+goes to the level behind it and the next ones cycle as always. `/effort` opens
+with its knob on that level and no level marked current, says under its title
+that any level turns the mode off, and Enter does so on every one of them.
+
+### Detection
+
+`llm::models` reads the entry out of the ladder it already parses, on the
+ChatGPT branch alone. No other provider's record has the mode, whatever its
+levels are called.
+
+`can_persist` is `Option<bool>`: `None` in every other provider's record, and in
+a ChatGPT selection saved, or a `/model` list kept, before this feature. A
+session on the ChatGPT provider that finds `None` in `config.json`, in a rollout
+or in the row it just picked asks the listing once
+(`ReasoningSupport::owes_persistent`), on the capability probe that
+descriptions, vision and speed tiers already use (`docs/llm/reasoning.md`), and
+saves the answer. A listing without the model answers `false`, so a hidden model
+is not asked about at every launch. No other provider is asked
+(`ProvidersFile::lists_persistent`).
+
+### On, off, and what keeps it
+
+`App::toggle_persistent` moves the pure state and hands the loop
+`Action::SetPersistent(on)`. `Session::set_persistent` rebuilds the *next*
+turn's backend, records the choice, and raises a toast: `Persistent mode: on
+— Keep working on long-running tasks` or `Persistent mode: off`. It works
+mid-turn as Ctrl+T does. The running turn stays in the mode it opened in,
+whatever the switch says by now, so the toast then reads `Persistent mode: on,
+from the next turn`, or `off`.
+
+The mode belongs to the conversation, as in codex:
+
+- **`config.json` never has it.** The entry keeps the level and that the
+  model lists the mode. A new session starts without it, whatever the last
+  one did: hours of work on a plan's allowance are asked for each time.
+- **The rollout has it.** The `model` record carries `"persistent_mode": true`
+  while it is on (`docs/sessions/session-model.md`), so `/resume`,
+  `--continue` and `/fork` come back in the mode. So does `-p --continue`, and
+  that run then lasts as long as its work does; codex's `exec resume` makes no
+  exception for it either.
+- **`/clear` keeps it**, as it keeps the model, the level and the tier.
+- **A `/model` switch** keeps it when the new model lists the mode, and
+  drops it otherwise. A resume and a fresh reading of the model's record go by
+  the same rule (`llm::reasoning::stays_persistent`).
+- **Another conversation** taken up with `/resume` is in the mode only if it was
+  left in it. That holds too where it goes on with the session's model, because
+  its file names none or the one it names can't be had
+  (`Session::restore_session_model`).
+
+### The wire
+
+`ModelConfig::persistent` makes the Responses builder send
+`{"effort": "disabled", "summary": "auto"}` in place of the level. The
+backend refuses the listing's own word: `"persistent"` is a 400.
+
+Only the main conversation is persistent. Everything asked beside it runs with
+the switch cleared, at the level or with no effort as it always did:
+
+- **subagents and forks**, which have a task to finish and a report to give;
+- the **`/compact`** summary and background compaction;
+- the **auto mode classifier**, the **thread title**, a **recap** and a
+  **prompt suggestion**, whose configs already drop the thinking mode.
+
+### What the model is told
+
+The effort alone changes little. Asked to wait for a build, the live model at
+`disabled` with no instructions does what it does at any level; with them, it
+says it is watching and sleeps. `prompts/persistent.md` is this app's own
+text: codex's names tools this app does not have, and its deadline renews
+forever, which is no deadline. Ours says there is none.
+
+It travels as a cell-less hook note (`docs/extensions/hooks.md`), wrapped as
+the goal's are:
+
+```
+<alter_zero_internal_context source="persistent_mode">
+…
+</alter_zero_internal_context>
+```
+
+- **When.** `App::sync_persistent_note` runs as a turn opens, before the
+  user's message is recorded, and compares the mode with what the
+  conversation was last told. On and not told: the instructions. Off and
+  still told: a few lines that take them back. A toggle on and off between two
+  turns says nothing. It runs again as the request is derived, for a turn that
+  opens on no message (a background notice, a goal's next round) and for one
+  the mode was switched under while it waited to start.
+- **What it was told is derived**, never stored: `persistent::told` reads the
+  newest of the two notes still in the context, so a `/clear` or a resume needs
+  nothing of its own.
+- **Where.** At the frontier, never in the system prompt or the leading
+  reminder, so the cached prefix stays whole (`docs/llm/prompt-caching.md`).
+- **It leaves with its message.** An undone, refused or rewound message takes
+  the note that came ahead of it along (`App::withdraw_persistent_note`), and
+  the next turn says it again if it still holds. So does the note behind it, of
+  a switch made while its turn waited to start.
+- **After a compaction.** The summarizer never reads the notes. A turn that a
+  background compaction lands in goes on working by the instructions, so they
+  are restated behind the summary, unless the tail it kept still has them
+  (`docs/context/background-compaction.md`). After a `/compact`, or a background
+  summary that lands between turns, the next turn finds them gone and opens on
+  them again. Said at once, they would stand behind the answer a headless run
+  ends on, which would then print none.
+
+### Waiting: the `sleep` tool
+
+Offered to the main conversation while the mode is on, and only then.
+`{"seconds": 120}`, up to codex's ceiling of twelve hours; a longer one is cut
+to it, and `0` returns at once with the time. It blocks the turn's own thread
+on one bell (`docs/performance/idle-cpu.md`) and ends at the first of:
+
+| what ended it | what its cell says | what comes next |
+| --- | --- | --- |
+| the time passed | `Slept 2m` | |
+| a message, an edit of the goal, or news of a background command, an agent or a server's task | `Woken after 34s by new input` | that input, right behind the result |
+| Ctrl+B | `Woken after 34s: the user ended this wait` | |
+| Esc | `Interrupted by user` | nothing: the turn is over |
+
+The model reads the first three with the time behind them: `Slept 2m. It is now
+Thursday 2026-12-31 14:05:12 +08:00.` It is told the time nowhere else in a
+turn, and needs it nowhere else, so there is no `curr_time` and no reminder
+before every request.
+
+`sleep` does not say which input woke it: that is read where it always is, at
+the next round's top. It only sees that something is waiting there, on the
+steer queue (`docs/input/queue.md`) or the notice board
+(`docs/tools/background.md`), and returns at once if something already was.
+
+It asks no permission, and auto mode's log leaves it out with the other
+bookkeeping. A subagent is never offered it. A fork is offered the lead's
+tools and refused this one, as it is the lead's others
+(`docs/agents/fork-agent.md`).
+
+### What the user sees
+
+- **The footer** reads `persistent` where the level was, in the same colour:
+  the row says what the next request carries, and it carries no level. An
+  agent's session view shows the level, which is what the agent runs at.
+- **A sleep** joins the collapsed tool group (`docs/tools/tool-groups.md`), so
+  a loop that checks and waits for hours stays one line: `Ran 3 shell commands,
+  slept 3 times`. While it runs, `● Sleeping…` over `⎿  for 2m (41s)`, with
+  `(ctrl+b to stop waiting)` after three seconds, the hint every wait has. The
+  group says it is asleep only then: awake again, its headline is the clauses.
+  With **Verbose output** on it is a cell of its own, `● Sleep(2m)` over
+  `⎿  Sleeping… (41s)`.
+- **The notes** show nothing where they are said: the toast and the footer did.
+  Ctrl+O has each under a dim `Persistent mode on` or `Persistent mode off`,
+  and Ctrl+D has them with the rest of the context.
+- **`/model`** names the mode among the highlighted model's facts, `Fast mode ·
+  Persistent mode`.
+
+## Verified live
+
+Against a signed-in Pro account on 2026-12-31. One of its models,
+`gpt-6.3-astra`, lists the level, described `Keep working on long-running
+tasks`; its default is `medium`.
+
+| `reasoning.effort` | `gpt-6.3-astra` | other models |
+| --- | --- | --- |
+| `disabled` | 200 | 200 on two, 400 on `gpt-5.6-luna` |
+| `persistent` | 400 | |
+
+So the listing is the gate, not what the backend happens to accept. The
+prompt cache survives the switch: on a 6,800-token prefix, a note added at the
+end, one more tool and a change of effort each kept about 6,780 tokens cached,
+where a change to the first message kept none.
+
+The note as shipped, sent as a user message with the `sleep` spec:
+
+| the conversation | the reply |
+| --- | --- |
+| a build at step 3 of 40 | says it is watching, then `sleep {"seconds": 60}` |
+| the build finished | reports it and ends the turn |
+| woken by an unrelated question | works on the question, the watch still pending |
+| `hi` | greets, and ends the turn |
+
+Then the app itself, on the same account. Asked to run a script every 15
+seconds until it said ready, it slept between checks, answered a question sent
+in the middle of one without ending its turn, and ended it when the script did:
+57 seconds, 24.4k of 29.5k tokens read from cache. Resumed with `--continue` it
+was still in the mode, and a background command that finished woke it 22
+seconds into a sleep of a minute. The turn after the mode went off ran at
+`medium`, 4.4k of its 4.7k tokens from cache.
+
+`tests/live_caching.rs` repeats the listing and a turn that sleeps
+(`live_chatgpt_persistent_mode_is_listed_and_a_turn_in_it_sleeps`, ignored by
+default).
+
+## Testing
+
+The parse, the three-state `can_persist` and its probe, the state's rules
+(what turns it off, what carries it), the request body, the configs that drop
+it, the two notes and `told` over rewinds and compactions, the palette row, the
+footer in both views, the group's clause and every way a sleep ends are
+unit-tested in their modules. Phase 222 drives the real binary against a stub
+of the account's endpoints: a saved model learning the mode from the listing,
+the row, the toast, the footer; each request's effort, tools and notes, with
+nothing already sent ever changing; sleeps ended by Ctrl+B, a message and Esc;
+the mode back after `--continue`, not in a new session or another conversation
+resumed from there, and gone with a switch to a model that does not list it,
+while `config.json` never had it; and a model picked from a list an older build
+kept, asked about at the pick.
+
+## Known limitations (v1)
+
+- Nothing limits a persistent turn but the user: Esc ends it, and `/usage`
+  shows what is left of the plan. The **Max tool calls** setting, off by
+  default, still applies.
+- Turning the mode on mid-turn does not reach the turn already running.
+- What waits for a turn to end waits as long as this one runs, and wakes no
+  sleep: a message with a pasted picture, a `!` command, one queued with Tab
+  (`docs/input/queue.md`). Esc ends the turn and starts the next of them.
+- The machine has to stay awake. A sleep counts the time it runs, so on a
+  laptop that suspends it picks up where it was.
+- codex's own instructions can differ per model, in the record's
+  `persistent_instructions`. Ours are one text for all.

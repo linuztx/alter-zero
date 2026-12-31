@@ -389,11 +389,9 @@ pub(super) fn live_call_lines(
         };
     }
     if tool.status == ToolStatus::Running
-        && tool
-            .name
-            .eq_ignore_ascii_case(crate::llm::imagegen::IMAGEGEN_TOOL_NAME)
+        && let Some(label) = super::tool::running_label(tool)
     {
-        return super::tool::imagegen_running_lines(tool, elapsed, pulse, width, paths);
+        return super::tool::labelled_running_lines(tool, label, elapsed, pulse, width, paths);
     }
     live_tool_lines(tool, width, pulse, paths)
 }

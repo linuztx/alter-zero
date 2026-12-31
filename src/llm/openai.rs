@@ -379,22 +379,32 @@ impl OpenAiClient {
     /// Point this client at a different **model** on the same provider — an
     /// agent definition's `model:` (`docs/agents/subagents.md`).
     ///
-    /// The thinking mode, the vision verdict and the speed tier are dropped
-    /// with the swap: all three were detected for the model being replaced,
-    /// and sending a `reasoning` parameter to a model that doesn't reason —
-    /// or a `service_tier` to one that lists none (`docs/llm/fast-mode.md`) — is
-    /// how a provider comes to reject the whole request. Everything else —
-    /// base, key, headers, provider kwargs, temperature, cache key — is the
-    /// provider's and stays.
+    /// The thinking mode, the vision verdict, the speed tier and persistent
+    /// mode are dropped with the swap: all were detected for the model being
+    /// replaced, and sending a `reasoning` parameter to a model that doesn't
+    /// reason — or a `service_tier` to one that lists none
+    /// (`docs/llm/fast-mode.md`) — is how a provider comes to reject the whole
+    /// request. Everything else — base, key, headers, provider kwargs,
+    /// temperature, cache key — is the provider's and stays.
     #[must_use]
     pub fn with_model(mut self, model: &str) -> Self {
         self.cfg.model = model.to_string();
         self.cfg.thinking = None;
         self.cfg.vision = None;
         self.cfg.service_tier = None;
+        self.cfg.persistent = false;
         // Native loading is the model's too, and so is a refusal of it.
         self.native_wire = tool_search::native_wire(&self.cfg);
         self.native_level = self.native_levels.level_for(&self.cfg);
+        self
+    }
+
+    /// This client out of persistent mode, at the level behind it: a
+    /// subagent's, since the mode is the main conversation's alone
+    /// (`docs/llm/persistent-mode.md`).
+    #[must_use]
+    pub(super) fn without_persistent_mode(mut self) -> Self {
+        self.cfg.persistent = false;
         self
     }
 
@@ -4252,6 +4262,20 @@ data: {"type":"response.completed","response":{"status":"completed"}}
         let mut plain = ModelConfig::fallback();
         plain.service_tier = Some("priority".to_string());
         assert_eq!(built_header(plain, "x-codex-routing-hint"), None);
+    }
+
+    #[test]
+    fn a_pinned_model_never_runs_in_the_sessions_persistent_mode() {
+        // The mode was listed for the model being replaced, and it is the
+        // main conversation's alone (docs/llm/persistent-mode.md).
+        let mut cfg = ModelConfig::fallback();
+        cfg.persistent = true;
+        assert!(
+            !OpenAiClient::new(cfg)
+                .with_model("other")
+                .config()
+                .persistent
+        );
     }
 
     #[test]

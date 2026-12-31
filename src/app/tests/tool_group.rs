@@ -1595,6 +1595,34 @@ fn a_resource_read_joins_a_group_as_a_read_does() {
 }
 
 #[test]
+fn a_sleep_joins_a_group_and_counts_every_time() {
+    // A persistent turn waits, looks, waits again: one line says so, not a
+    // cell per nap (docs/llm/persistent-mode.md).
+    let calls = [
+        resolved("Bash", "curl -s status", true),
+        resolved("Sleep", "2m", true),
+        resolved("Bash", "curl -s status", true),
+        resolved("Sleep", "2m", true),
+    ];
+    let paths = PathDisplay::VERBATIM;
+    assert_eq!(group_kind(&calls[1], &paths), Some(GroupKind::Sleep));
+    assert!(calls.iter().all(|call| is_group_member(call, &paths)));
+    let counts = group_counts(calls.iter(), &[], &paths);
+    assert_eq!((counts.commands, counts.sleeps), (2, 2));
+    assert!(!group_counts([&calls[1]], &[], &paths).is_empty());
+}
+
+#[test]
+fn a_sleep_that_never_slept_keeps_its_own_cell() {
+    // No length to sleep, or the turn interrupted: "slept 1 time" would not
+    // be true of either.
+    let mut refused = resolved("Sleep", "", false);
+    assert!(!is_group_member(&refused, &PathDisplay::VERBATIM));
+    refused.run.error_kind = Some(crate::stream::ToolErrorKind::ToolError);
+    assert!(!is_group_member(&refused, &PathDisplay::VERBATIM));
+}
+
+#[test]
 fn an_mcp_call_that_ran_stays_in_its_group_whatever_its_outcome() {
     // The server's own error is an answer the model read, as a command's
     // exit code is (docs/tools/tool-groups.md *MCP calls*).

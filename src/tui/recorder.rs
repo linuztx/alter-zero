@@ -2324,6 +2324,7 @@ mod tests {
             vision: None,
             context: None,
             speed: None,
+            persistent_mode: false,
         };
         let fallback = ModelSelection {
             model: "fallback".into(),

@@ -229,7 +229,7 @@ Connect to a supported subscription service, API provider, or local model server
 | **Venice** | API key. | Venice.ai's private, uncensored models straight from [Venice's own API](https://venice.ai/settings/api) — the same catalog the Agent Zero API proxies, reached with your own account. |
 | **Agent Zero API** | API key. | Accesses Venice.ai models through the Agent Zero proxy, with a free daily quota for [A0T](https://www.agent-zero.ai/p/token/) token holders. |
 
-The footer shows your active model, thinking mode, speed tier, provider and context usage. **Ctrl+T** cycles the model's supported reasoning levels and **`/effort`** lays them out on a slider (←/→ to adjust), a ChatGPT model that lists speed tiers gets a command per tier (**`/fast`**, `/ultrafast`) that switches it to that processing (faster replies at increased plan usage), vision support is checked before sending images, and requests support prompt caching where the provider allows it.
+The footer shows your active model, thinking mode, speed tier, provider and context usage. **Ctrl+T** cycles the model's supported reasoning levels and **`/effort`** lays them out on a slider (←/→ to adjust), a ChatGPT model that lists speed tiers gets a command per tier (**`/fast`**, `/ultrafast`) that switches it to that processing (faster replies at increased plan usage), one that has a persistent mode gets **`/persistent`**, which keeps it on a long-running task until the work is done, vision support is checked before sending images, and requests support prompt caching where the provider allows it.
 
 <details>
 <summary><strong>Add a provider of your own</strong></summary>
@@ -325,6 +325,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/model` | Switch the active model |
 | `/fast`, `/ultrafast`, … | Switch the model's speed tier — one command per tier its listing names, shown only on a model that lists it |
 | `/effort` | Choose how much the model thinks: its levels on a slider, each one described, the model's default marked |
+| `/persistent` | Keep the model on a long-running task until it is done, waiting between checks — shown only on a model that lists the mode |
 | `/fork` | Continue in a copy of the current chat, the original kept to resume |
 | `/worktree` | Work in a separate git worktree: continue this chat or start a new one in a new checkout, or switch to or remove one |
 | `/cd` | [Move to another directory](docs/guides/saving-and-resuming.md#move-to-another-directory) and bring the chat along: `/cd ~/dev/api`, or `/cd -` to go back |

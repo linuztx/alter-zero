@@ -757,6 +757,7 @@ fn an_agent_pinned_to_another_model_names_it_in_its_views_footer() {
             can_disable: true,
             default_effort: None,
             descriptions: None,
+            can_persist: None,
         },
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));
@@ -1249,6 +1250,7 @@ fn the_model_row_shows_the_thinking_mode_beside_the_model() {
             can_disable: true,
             default_effort: None,
             descriptions: None,
+            can_persist: None,
         },
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));
@@ -1296,6 +1298,7 @@ fn the_model_row_names_the_provider_dim_after_the_modes() {
             can_disable: true,
             default_effort: None,
             descriptions: None,
+            can_persist: None,
         },
         ThinkingMode::Effort(ReasoningEffort::High),
     )));
@@ -1900,6 +1903,68 @@ fn the_queued_memo_rebuilds_when_the_theme_changes() {
 }
 
 #[test]
+fn the_model_row_shows_persistent_mode_in_the_levels_place() {
+    // The row says what the next request carries, and in persistent mode it
+    // carries no level (docs/llm/persistent-mode.md).
+    use crate::llm::{ReasoningEffort, ReasoningSupport, ServiceTier, SpeedState, ThinkingMode};
+    let mut app = with_session();
+    app.set_thinking(Some((
+        ReasoningSupport {
+            efforts: vec![ReasoningEffort::High],
+            can_disable: true,
+            can_persist: Some(true),
+            ..ReasoningSupport::default()
+        },
+        ThinkingMode::Effort(ReasoningEffort::High),
+    )));
+    let fast = ServiceTier::new("priority", "Fast", "1.5x speed, increased usage");
+    app.set_speed(SpeedState::new(vec![fast], Some("priority".to_string())));
+    app.set_persistent(true);
+    let line = footer_model_line(&app, 60);
+    assert_eq!(plain(&line), "  ◆ dummy_model_name persistent fast");
+    let word = line
+        .spans
+        .iter()
+        .find(|s| s.content == " persistent")
+        .expect("the mode's span");
+    assert_eq!(word.style.fg, Some(footer_qualifier_color()));
+    app.set_persistent(false);
+    assert_eq!(
+        plain(&footer_model_line(&app, 60)),
+        "  ◆ dummy_model_name high fast"
+    );
+}
+
+#[test]
+fn an_agents_view_shows_the_level_it_runs_at_not_the_leads_persistent_mode() {
+    // The mode is the main conversation's alone, so a type that inherits the
+    // session's model runs at the level behind it.
+    use crate::llm::{ReasoningEffort, ReasoningSupport, ThinkingMode};
+    let mut app = App::new();
+    app.set_session_info("gpt-6.3-astra", "~");
+    app.set_thinking(Some((
+        ReasoningSupport {
+            efforts: vec![ReasoningEffort::Medium],
+            can_persist: Some(true),
+            ..ReasoningSupport::default()
+        },
+        ThinkingMode::Effort(ReasoningEffort::Medium),
+    )));
+    app.set_persistent(true);
+    app.begin_stream();
+    app.start_agent_group(false, &[spec("a1", "Review the diff", false)]);
+    assert_eq!(
+        plain(&footer_model_line(&app, 120)),
+        "  ◆ gpt-6.3-astra persistent"
+    );
+    app.open_agent_view("a1");
+    assert_eq!(
+        plain(&footer_model_line(&app, 120)),
+        "  ◆ gpt-6.3-astra medium"
+    );
+}
+
+#[test]
 fn the_model_row_shows_the_speed_tier_beside_the_thinking_mode() {
     // A selected speed tier wears its name right after the thinking mode —
     // `{model} {mode} {tier}` — so fast mode is always visible
@@ -1912,6 +1977,7 @@ fn the_model_row_shows_the_speed_tier_beside_the_thinking_mode() {
             can_disable: true,
             default_effort: None,
             descriptions: None,
+            can_persist: None,
         },
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));

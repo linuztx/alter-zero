@@ -89,6 +89,12 @@ for the `/effort` page and the confirmation toast; every other provider's
 record describes nothing, and a built-in line stands in (`docs/slash-commands/effort.md`
 *What the providers say about a level*).
 
+A ChatGPT record's levels can also name `persistent`, which is not a level but
+a mode the model works in for hours. It is kept beside the ladder
+(`ReasoningSupport::can_persist`), never on it, so Ctrl+T does not walk into
+it; `/persistent` switches it, and choosing a level leaves it
+(`docs/llm/persistent-mode.md`).
+
 ## The mode, the cycle, and the wire
 
 [`llm::reasoning::ThinkingMode`] is `Off`, `On`, or `Effort(level)` with the
@@ -191,7 +197,9 @@ so a mode confirmed there goes through the same arm.
   and **keeps the mode the user chose** wherever the fresh ladder still
   offers it; a listing that does not name the model at all leaves what the
   session knew of it standing (`llm::reasoning::after_probe`,
-  `docs/slash-commands/effort.md` *An older file learns them once*).
+  `docs/slash-commands/effort.md` *An older file learns them once*). A ChatGPT
+  selection saved before persistent mode is owed it too, to learn whether its
+  model has the mode, and so is a `/model` pick from a list kept before it.
 
 `/clear` and `/resume` never touch the state (the model didn't change); a
 switch to a non-reasoning model clears it (`App::set_thinking(None)`), which
@@ -217,9 +225,10 @@ runs (`docs/llm/llm.md`'s testing notes).
   the safe `low/medium/high` ladder; one that lists its options — every
   effort-capable model in Venice's catalog, November 2026 — gets exactly
   those. OpenRouter models use their exact advertised list.
-- The probe only covers the startup model; a model switched to via
-  `ALTER_ZERO_MODEL` mid-flight (impossible — env is read once) needs no more
-  than that.
+- The probe covers the model a session starts or resumes on, and a pick only
+  for persistent mode: any other row says what its model can do. A model
+  switched to via `ALTER_ZERO_MODEL` mid-flight (impossible — env is read once)
+  needs no more than that.
 - `ThinkingMode::On` sends nothing, so an effort-less reasoner's actual
   thinking depends on the model's own default (Venice's Claude models think
   by default; `off` is the reliable lever there via `disable_thinking`).

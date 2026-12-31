@@ -24,5 +24,7 @@ scratchpad, and the permission gate in front of all of it. Subagents are in
 | [permissions.md](permissions.md) | Permission prompts, the modes (manual, edit, auto, master), the auto-mode classifier, read-only commands | `src/permission.rs`, `src/llm/approval.rs`, `src/llm/classifier.rs`, `src/read_only/`, `src/app/permission.rs`, `src/ui/permission_view.rs` |
 | [tool-search.md](tool-search.md) | Deferred tools: MCP schemas past a budget, and where the provider loads tools itself the built-in companions, stay out of the request until `toolsearch` or the parent's result loads them | `src/llm/tool_search.rs`, `src/llm/backend.rs`, `src/llm/anthropic.rs`, `src/llm/responses.rs` |
 
-Related: how long output is folded is [rendering/long-lines.md](../rendering/long-lines.md);
+Related: the `sleep` tool, offered in persistent mode, is
+[llm/persistent-mode.md](../llm/persistent-mode.md);
+how long output is folded is [rendering/long-lines.md](../rendering/long-lines.md);
 the running bullet is [rendering/tool-pulse.md](../rendering/tool-pulse.md).

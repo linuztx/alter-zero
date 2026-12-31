@@ -1133,6 +1133,17 @@ fn ctrl_b_ends_a_wait_for_a_servers_task_too() {
 }
 
 #[test]
+fn ctrl_b_ends_a_sleep_too() {
+    // A persistent turn asleep between checks (docs/llm/persistent-mode.md):
+    // the turn goes on from there, as after any wait the key ends.
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool("Sleep", "2m", None);
+    assert!(app.can_move_to_background());
+    assert_eq!(app.on_key(ctrl('b')), Action::MoveToBackground);
+}
+
+#[test]
 fn ctrl_b_moves_a_running_shell_turn_too() {
     let mut app = App::new();
     app.begin_shell("ping x.com");

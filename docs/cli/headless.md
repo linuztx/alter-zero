@@ -350,6 +350,10 @@ silently. And nothing to continue is still an error (exit 1), as without
 `-p` — a scripted `-c` must not quietly start a new thread; the first run of
 a cron job omits `-c`, or names its session with `--resume`.
 
+A conversation left in persistent mode comes back in it here too
+(`docs/llm/persistent-mode.md`), so a run that continues one lasts until the
+work it is on is done. No flag turns the mode on.
+
 A conversation another alter-zero has open is refused, before a line of it is
 read: `This conversation is open in another app (session {id}). Close it there
 and try again.`, exit 1, and the file is left as it was

@@ -397,6 +397,8 @@ struct ReasoningOut<'a> {
     default_effort: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     descriptions: Option<BTreeMap<&'static str, &'a str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    can_persist: Option<bool>,
 }
 
 impl<'a> ReasoningOut<'a> {
@@ -409,6 +411,7 @@ impl<'a> ReasoningOut<'a> {
                 .descriptions
                 .as_ref()
                 .map(LevelDescriptions::labelled),
+            can_persist: support.can_persist,
         }
     }
 }
@@ -466,6 +469,10 @@ struct ReasoningIn {
     /// Absent in a file written before descriptions were kept: not known.
     #[serde(default)]
     descriptions: Option<BTreeMap<String, String>>,
+    /// Absent for every provider but the ChatGPT backend
+    /// (`docs/llm/persistent-mode.md`).
+    #[serde(default)]
+    can_persist: Option<bool>,
 }
 
 /// What a ladder that does not say reads as — the thinking blob's default.
@@ -490,6 +497,7 @@ impl ReasoningIn {
                         .map(|(label, text)| (label.as_str(), text.as_str())),
                 )
             }),
+            can_persist: self.can_persist,
         }
     }
 }
@@ -526,6 +534,7 @@ mod tests {
                 can_disable: false,
                 default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Medium)),
                 descriptions: None,
+                can_persist: None,
             }),
             vision: Some(true),
             context: Some(400_000),
@@ -567,6 +576,7 @@ mod tests {
                     can_disable: true,
                     default_effort: None,
                     descriptions: None,
+                    can_persist: None,
                 }),
                 vision: Some(false),
                 ..entry("venice/uncensored", "Venice Uncensored")
@@ -575,6 +585,32 @@ mod tests {
         let text = written(&kept);
         let read = CachedListing::read_from(text.as_bytes(), "openrouter");
         assert_eq!(read, Some(kept), "{text}");
+    }
+
+    #[test]
+    fn a_row_keeps_whether_its_model_lists_persistent_mode() {
+        // The `/model` list is read back from here, so a pick made without a
+        // fetch still knows (docs/llm/persistent-mode.md).
+        let row = |can_persist| ModelEntry {
+            reasoning: Some(ReasoningSupport {
+                efforts: vec![ReasoningEffort::Low, ReasoningEffort::High],
+                can_disable: true,
+                can_persist,
+                ..ReasoningSupport::default()
+            }),
+            ..entry("gpt-6.3-astra", "GPT-6.3 Astra")
+        };
+        for can_persist in [Some(true), Some(false), None] {
+            let kept = listing(vec![row(can_persist)]);
+            let text = written(&kept);
+            assert_eq!(
+                text.contains("can_persist"),
+                can_persist.is_some(),
+                "{text}"
+            );
+            let read = CachedListing::read_from(text.as_bytes(), "openrouter");
+            assert_eq!(read, Some(kept), "{text}");
+        }
     }
 
     #[test]
@@ -588,6 +624,7 @@ mod tests {
                 can_disable: true,
                 default_effort: Some(ThinkingMode::Off),
                 descriptions: None,
+                can_persist: None,
             }),
             ..entry("anthropic/claude-opus-4.8", "Claude Opus 4.8")
         }]);
@@ -611,6 +648,7 @@ mod tests {
                 can_disable: true,
                 default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Low)),
                 descriptions,
+                can_persist: None,
             })
         };
         let described = LevelDescriptions::new([

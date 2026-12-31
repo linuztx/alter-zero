@@ -122,10 +122,11 @@ conversation (a user message folded into it would corrupt the summary,
 
 `steer::SteerQueue` is the whole cross-thread surface: `push` (the loop),
 `take` (the round boundary), `take_last` (Alt+Up's pull-back — `None` once the
-turn has read it, which is the only honest answer), `is_empty`. Cloneable, every
-clone the same queue, so every backend rebuild (`/model`, a `/settings` knob)
-re-attaches the one the loop is already pushing into — `LlmBackend::with_steer`,
-beside `with_ask`/`with_tasks`.
+turn has read it, which is the only honest answer), `is_empty`, and
+`has_input`/`on_input`, what a turn in persistent mode ends a `sleep` on
+(`docs/llm/persistent-mode.md`). Cloneable, every clone the same queue, so every
+backend rebuild (`/model`, a `/settings` knob) re-attaches the one the loop is
+already pushing into — `LlmBackend::with_steer`, beside `with_ask`/`with_tasks`.
 
 `run_agent`'s `pending_notices` closure widens into `pending_inputs`, returning
 typed `PendingInput`s:

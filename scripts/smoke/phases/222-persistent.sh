@@ -1,0 +1,399 @@
+#!/usr/bin/env bash
+# Phase 222 — /persistent: listed by the model or not there at all, the request and the notes it sends, sleeps that a key, a message and Esc end, and a resume back into it
+
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+smoke_begin
+
+# Persistent mode (docs/llm/persistent-mode.md) is a switch the ChatGPT
+# backend's own listing offers, as a speed tier is. Two halves. The offline
+# dummy lists none, so its palette has no `/persistent`. Then two ChatGPT
+# Codex models on a local stub (the token mint, the `/models` catalog and the
+# Responses stream): one lists the mode, one does not. The session starts on a
+# config.json written BEFORE the mode was read, so the launch must ask the
+# listing once and learn it. `/persistent` must then turn the mode on (toast,
+# footer), and the next turn must ask for it as codex does: effort `disabled`,
+# the instructions ahead of the message, a `sleep` tool. The stub's model
+# sleeps for minutes at a time, so what ends each wait is the app: Ctrl+B, a
+# message sent mid-turn, and in a resumed session Esc. Turning it off must
+# bring back the level behind it and tell the model so without touching what
+# was already sent. config.json never hears of any of it, so a new session
+# starts out of the mode, while `--continue` comes back in it, another
+# conversation resumed from there does not take it over, and a switch to the
+# model that does not list it leaves it.
+
+# ---- half one: a model that does not list it has no such command ----
+# Its conversation is one to resume further down: the demo's file names no
+# model to go back to.
+P_DIR="$(work_dir)"
+S222="${S}_none"
+launch -c "$P_DIR" "$S222" 80 24
+submit "$S222" "!echo aside"
+wait_for 10 "$S222" -E "⎿ +aside" || fail "the demo's shell turn never ran"
+type_text "$S222" "/persistent"
+none="$(wait_pane 5 "$S222" -F "No matching commands")"
+dump "the dummy's palette on /persistent" "$none"
+expect_has "$none" -F "No matching commands" "the dummy's palette offered /persistent"
+tmux kill-session -t "$S222" 2>/dev/null
+
+# ---- half two: a model that lists it ----
+S222B="${S}_persistent"
+P_LOG="$SMOKE_TMP/persistent.log"
+P_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+python3 - "$P_PORT" "$P_LOG" <<'PY' &
+import base64, json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+port, log = int(sys.argv[1]), sys.argv[2]
+
+def b64url(raw):
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+# An access token whose claims name the seat; the app never verifies the
+# signature (docs/providers/chatgpt.md), only reads the payload.
+claims = {
+    "https://api.openai.com/auth": {"chatgpt_account_id": "acct-222", "chatgpt_plan_type": "pro"},
+    "exp": 4102444800,
+}
+jwt = ".".join([b64url(b'{"alg":"none"}'), b64url(json.dumps(claims).encode()), b64url(b"sig")])
+
+# The catalog, in the record's own shape: the mode is a level among the
+# levels, and only the first model names it.
+def model(slug, levels):
+    return {"slug": slug, "display_name": slug, "context_window": 272000,
+            "input_modalities": ["text", "image"], "default_reasoning_level": "medium",
+            "supported_reasoning_levels": [{"effort": e, "description": d} for e, d in levels]}
+
+LADDER = [("low", "Quick replies"), ("medium", "Everyday tasks"), ("high", "Complex problems")]
+catalog = {"models": [
+    model("gpt-stub-long", LADDER + [("persistent", "Keep working on long-running tasks")]),
+    model("gpt-stub-plain", LADDER),
+]}
+
+def sse(frames):
+    return "".join(f"data: {json.dumps(frame)}\n\n" for frame in frames).encode()
+
+def text(words):
+    return [{"type": "response.output_text.delta", "delta": words}]
+
+def sleep(number, seconds):
+    call = {"type": "function_call", "id": f"fc_{number}", "call_id": f"call_{number}",
+            "name": "sleep", "arguments": json.dumps({"seconds": seconds})}
+    return [{"type": "response.output_item.added", "output_index": 1, "item": dict(call, arguments="")},
+            {"type": "response.output_item.done", "output_index": 1, "item": call}]
+
+# What the model does on each request of the phase, in order.
+SCRIPT = [
+    text("Checking the build every few minutes.") + sleep(1, 600),
+    sleep(2, 3600),
+    text("The build passed."),
+    text("You are welcome."),
+    sleep(3, 7200),
+    text("Nothing left to watch."),
+]
+USAGE = {"input_tokens": 12000, "output_tokens": 5, "total_tokens": 12005}
+asked = 0
+
+class Stub(BaseHTTPRequestHandler):
+    def record(self, body):
+        with open(log, "a") as f:
+            f.write(json.dumps({"method": self.command, "path": self.path, "body": body}) + "\n")
+
+    def do_POST(self):
+        global asked
+        body = self.rfile.read(int(self.headers.get("content-length") or 0)).decode()
+        self.record(body)
+        if self.path == "/oauth/token":
+            self.reply(200, {"access_token": jwt, "refresh_token": "rt-222"})
+        elif self.path.startswith("/responses"):
+            frames = SCRIPT[asked] if asked < len(SCRIPT) else text("Done.")
+            asked += 1
+            data = sse(frames + [{"type": "response.completed",
+                                  "response": {"status": "completed", "usage": USAGE}}])
+            self.send_response(200)
+            self.send_header("content-type", "text/event-stream")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        else:
+            self.reply(404, {})
+
+    def do_GET(self):
+        self.record("")
+        if self.path.startswith("/models"):
+            self.reply(200, catalog)
+        else:
+            self.reply(404, {})
+
+    def reply(self, status, obj):
+        data = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *_args):
+        pass
+
+HTTPServer(("127.0.0.1", port), Stub).serve_forever()
+PY
+P_SERVER=$!
+smoke_on_exit kill "$P_SERVER"
+for _ in $(seq 1 30); do # wait for the stub to listen
+	if python3 -c "import socket, sys; s = socket.socket(); s.settimeout(0.2); sys.exit(0 if s.connect_ex(('127.0.0.1', $P_PORT)) == 0 else 1)" 2>/dev/null; then
+		break
+	fi
+	sleep 0.1
+done
+P_BASE="http://127.0.0.1:$P_PORT"
+P_PROVIDERS="$SMOKE_TMP/providers.toml"
+cat >"$P_PROVIDERS" <<TOML
+[providers.chatgpt_codex]
+name = "ChatGPT Codex"
+auth = "chatgpt_codex"
+wire_api = "responses"
+description = "Sign in with your ChatGPT Plus/Pro account"
+api_key_env = "CHATGPT_CODEX_REFRESH_TOKEN"
+
+[providers.chatgpt_codex.kwargs]
+api_base = "$P_BASE"
+TOML
+# What an older build left behind: everything about the model known but
+# whether it lists the mode, which nothing asked then.
+P_SETTINGS="$SMOKE_CFG/config.json"
+cat >"$P_SETTINGS" <<'JSON'
+{
+  "provider": "chatgpt_codex",
+  "model": "gpt-stub-long",
+  "thinking": {"supported": true, "mode": "high", "efforts": ["low", "medium", "high"], "can_disable": true, "descriptions": {}},
+  "vision": true,
+  "context": 272000,
+  "speed": {}
+}
+JSON
+P_ENV="NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_OPENAI_ISSUER=$P_BASE ALTER_ZERO_PROVIDERS_FILE=$P_PROVIDERS CHATGPT_CODEX_REFRESH_TOKEN=rt-222"
+P_APP="env $P_ENV $APP_ABS"
+P_HIGH="$(footer_model_re 'gpt-stub-long high \(chatgpt-codex\)')"
+P_ON="$(footer_model_re 'gpt-stub-long persistent \(chatgpt-codex\)')"
+launch -c "$P_DIR" "$S222B" 100 34 "$P_APP"
+
+# The launch learns the mode from the listing and keeps it on file; the level
+# the file chose stands, and nothing turns the mode on by itself.
+if ! poll 10 grep -q '"can_persist": true' "$P_SETTINGS"; then
+	fail "the launch never learned from the listing that the model has the mode"
+fi
+wait_for 8 "$S222B" -E "$P_HIGH" || fail "the session did not start on the saved level"
+
+# The command: a row of its own, that Enter runs.
+type_text "$S222B" "/persistent"
+row="$(wait_pane 8 "$S222B" -E "${PALETTE_ROW}persistent +Keep working on long-running tasks")"
+dump "the palette on /persistent" "$row"
+expect_has "$row" -E "${PALETTE_ROW}persistent +Keep working on long-running tasks" "/persistent is not a row on a model that lists the mode"
+keys "$S222B" Enter
+on="$(wait_pane 8 "$S222B" -F "Persistent mode: on")"
+dump "persistent mode on" "$on"
+expect_has "$on" -F "Persistent mode: on — Keep working on long-running tasks" "the toast does not say the mode is on and what it is for"
+expect_has "$on" -E "$P_ON" "the footer does not show the mode in the level's place"
+expect_lacks "$on" -F "❯ /persistent" "/persistent was left in the composer or sent as a message"
+
+# A turn that waits: the cell says it sleeps, and Ctrl+B ends the wait.
+submit "$S222B" "watch the build until it passes"
+asleep="$(wait_pane 15 "$S222B" -F "Sleeping…")"
+dump "the first sleep" "$asleep"
+expect_has "$asleep" -F "● Checking the build every few minutes." "what the model wrote beside its call is not on screen"
+expect_has "$asleep" -F "● Sleep(10m)" "the cell does not name the tool and how long it sleeps"
+expect_has "$asleep" -E "⎿  Sleeping… \([0-9]+s\)" "the cell does not say it sleeps, and for how long already"
+expect_lacks "$asleep" -F "Persistent mode is on for this conversation" "the instructions are on screen"
+keys "$S222B" C-b
+cut="$(wait_pane 10 "$S222B" -E "Woken after [0-9]+s: the user ended this wait")"
+dump "Ctrl+B ended the first sleep" "$cut"
+expect_has "$cut" -E "⎿  Woken after [0-9]+s: the user ended this wait" "Ctrl+B did not end the sleep"
+
+# The model sleeps again, for an hour, and a message sent mid-turn ends that.
+wait_for 10 "$S222B" -F "● Sleep(1h)" || fail "the turn did not go on after Ctrl+B"
+submit "$S222B" "how is it going?"
+woken="$(wait_pane 15 "$S222B" -F "● The build passed.")"
+dump "a message ended the second sleep" "$woken"
+expect_has "$woken" -E "⎿  Woken after [0-9]+s by new input" "the message did not end the sleep"
+expect_has "$woken" -F "❯ how is it going?" "the message is not in the conversation"
+wait_summaries 10 "$S222B" 1 || fail "the turn did not end on its answer"
+
+# Off again: the level behind the mode is back, and the model is told.
+type_text "$S222B" "/persistent"
+back="$(wait_pane 5 "$S222B" -E "${PALETTE_ROW}persistent +Turn persistent mode off")"
+expect_has "$back" -E "${PALETTE_ROW}persistent +Turn persistent mode off" "the row does not say what the command does now"
+keys "$S222B" Enter
+off="$(wait_pane 8 "$S222B" -F "Persistent mode: off")"
+dump "persistent mode off" "$off"
+expect_has "$off" -E "$P_HIGH" "leaving the mode did not bring back the level behind it"
+submit "$S222B" "thanks"
+wait_for 15 "$S222B" -F "● You are welcome." || fail "the turn after the mode went off never answered"
+wait_summaries 10 "$S222B" 2 || fail "the turn after the mode went off did not end"
+
+# On once more, then out: the conversation's own file keeps that.
+type_text "$S222B" "/persistent"
+wait_for 5 "$S222B" -E "${PALETTE_ROW}persistent +Keep working" || fail "/persistent is gone after a turn"
+keys "$S222B" Enter
+wait_for 8 "$S222B" -E "$P_ON" || fail "the mode did not come back on"
+if ! poll 5 grep -rqs '"persistent_mode":true' "$SMOKE_SESSIONS"; then
+	fail "the conversation's file does not record the mode"
+fi
+expect_file_lacks "$P_SETTINGS" -F 'persistent_mode' "config.json records the mode, so every new session would start in it"
+submit "$S222B" "/quit"
+wait_gone 5 "$S222B" || fail "/quit did not end the session"
+
+# ---- a new session starts out of the mode ----
+S222C="${S}_new"
+launch -c "$P_DIR" "$S222C" 100 30 "$P_APP"
+fresh="$(wait_pane 8 "$S222C" -E "$P_HIGH")"
+dump "a new session" "$fresh"
+expect_has "$fresh" -E "$P_HIGH" "a new session did not start on the saved level"
+tmux kill-session -t "$S222C" 2>/dev/null
+
+# ---- `--continue` comes back in it, collapsed view, and Esc ends a sleep ----
+S222D="${S}_resumed"
+P_QUIET="env $CFG_ENV_NOHIST ALTER_ZERO_VERBOSE=0 ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS $P_ENV $BIN_ABS --continue"
+launch -c "$P_DIR" "$S222D" 100 34 "$P_QUIET"
+resumed="$(wait_pane 8 "$S222D" -E "$P_ON")"
+dump "the conversation resumed" "$resumed"
+expect_has "$resumed" -E "$P_ON" "the conversation did not come back in the mode it was left in"
+submit "$S222D" "keep watching"
+quiet="$(wait_pane 15 "$S222D" -F "● Sleeping…")"
+dump "a sleep in the collapsed view" "$quiet"
+expect_has "$quiet" -F "● Sleeping…" "the collapsed view does not say the turn sleeps"
+expect_has "$quiet" -E "⎿  for 2h" "the collapsed view does not say how long it sleeps"
+keys "$S222D" Escape
+stopped="$(wait_pane 10 "$S222D" -iE "interrupted")"
+dump "Esc ended the sleep" "$stopped"
+expect_has "$stopped" -iE "interrupted" "Esc did not end a turn that sleeps"
+expect_lacks "$stopped" -F "● Sleeping…" "the sleep is still on screen after Esc"
+
+# The mode is the conversation's, not the session's. One that was never in it is
+# taken up on the model the session has, at its level; the first comes back in it.
+submit "$S222D" "/resume"
+wait_for 10 "$S222D" -F "Resume a previous session" || fail "/resume did not open the picker"
+type_text "$S222D" "aside"
+wait_for 5 "$S222D" -F "echo aside" || fail "the picker does not find the demo's conversation"
+keys "$S222D" Enter
+other="$(wait_pane 10 "$S222D" -E "^  ◆ gpt-stub-long")"
+dump "another conversation, resumed from one in the mode" "$other"
+expect_has "$other" -F "! echo aside" "the picker did not load the other conversation"
+expect_has "$other" -E "$P_HIGH" "a conversation that was never in the mode was resumed into it"
+submit "$S222D" "/resume"
+wait_for 10 "$S222D" -F "Resume a previous session" || fail "/resume did not open the picker again"
+type_text "$S222D" "watch the build"
+wait_for 5 "$S222D" -F "watch the build until it passes" || fail "the picker does not find the first conversation"
+keys "$S222D" Enter
+wait_for 10 "$S222D" -E "$P_ON" || fail "the conversation left in the mode did not come back in it"
+
+# A model that does not list the mode leaves it, and has no such command.
+submit "$S222D" "/model"
+wait_for 10 "$S222D" -F "gpt-stub-plain" || fail "/model does not list the second model"
+type_text "$S222D" "plain"
+wait_for 5 "$S222D" -E "^  → gpt-stub-plain" || fail "the search did not land on the second model"
+keys "$S222D" Enter
+plain="$(wait_pane 10 "$S222D" -F "Switched model to gpt-stub-plain")"
+dump "after the switch" "$plain"
+expect_has "$plain" -E "$(footer_model_re 'gpt-stub-plain medium \(chatgpt-codex\)')" "the mode came along to a model that does not list it"
+submit "$S222D" "anything else?"
+wait_for 15 "$S222D" -F "● Nothing left to watch." || fail "the second model never answered"
+type_text "$S222D" "/persistent"
+wait_for 5 "$S222D" -F "No matching commands" || fail "/persistent is still offered on a model that does not list the mode"
+keys "$S222D" C-u
+
+# A list a build before the mode kept says nothing of it. A model picked from one
+# is asked about then, so its command is there without a refresh or a restart.
+python3 - "$SMOKE_CFG/model-cache/chatgpt_codex.json" <<'PY' || fail "the kept list is not what a pick reads"
+import json, sys
+kept = json.load(open(sys.argv[1]))
+for row in kept["models"]:
+    del row["reasoning"]["can_persist"]
+json.dump(kept, open(sys.argv[1], "w"))
+PY
+submit "$S222D" "/model"
+wait_for 10 "$S222D" -F "gpt-stub-long" || fail "/model does not list the first model"
+type_text "$S222D" "long"
+wait_for 5 "$S222D" -E "^  → gpt-stub-long" || fail "the search did not land on the first model"
+keys "$S222D" Enter
+wait_for 10 "$S222D" -F "Switched model to gpt-stub-long" || fail "the switch back did not happen"
+if ! poll 10 grep -q '"can_persist": true' "$P_SETTINGS"; then
+	fail "a model picked from an older list was never asked whether it has the mode"
+fi
+type_text "$S222D" "/persistent"
+wait_for 5 "$S222D" -E "${PALETTE_ROW}persistent +Keep working" || fail "a model picked from an older list has no /persistent"
+tmux kill-session -t "$S222D" 2>/dev/null
+
+# ---- the wire ----
+python3 - "$P_LOG" "$SMOKE_ROOT/prompts/persistent.md" <<'PY' || fail "the requests were not what persistent mode sends"
+import json, sys
+entries = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+opening = open(sys.argv[2]).read().split("\n\n")[1].split("\n")[0]
+turns = [json.loads(e["body"]) for e in entries if e["path"].startswith("/responses")]
+assert len(turns) == 6, f"{len(turns)} turn requests"
+waiting, again, woken, after, resumed, switched = turns
+
+def said(body):
+    """All the user's side of the request says, in order: this wire folds a
+    note and the message after it into one entry."""
+    return "\n\n".join(part.get("text", "") for item in body["input"]
+                       if item.get("role") == "user" for part in item["content"])
+
+def tools(body):
+    return [tool.get("name") for tool in body.get("tools", [])]
+
+def output(body, call):
+    return next(item["output"] for item in body["input"]
+                if item.get("type") == "function_call_output" and item["call_id"] == call)
+
+ON, OFF = opening, "Persistent mode is off for this conversation"
+OPENS, CLOSES = '<alter_zero_internal_context source="persistent_mode">', "</alter_zero_internal_context>"
+assert ON.startswith("Persistent mode is on"), ON
+
+# In the mode: codex's effort, the tool, and the instructions said once, as the
+# app's own words, right ahead of the message that opened the turn.
+for body in (waiting, again, woken):
+    assert body["reasoning"]["effort"] == "disabled", body["reasoning"]
+    assert "sleep" in tools(body), tools(body)
+    words = said(body)
+    assert words.count(ON) == words.count(OPENS) == 1, words
+    assert words.index(OPENS) < words.index(ON), words
+    assert f"{CLOSES}\n\nwatch the build until it passes" in words, words
+assert again["input"][:len(waiting["input"])] == waiting["input"], "the prefix moved"
+
+# What the model reads of each wait: who ended it, and the time.
+cut = output(again, "call_1")
+assert cut.startswith("Woken after ") and "the user ended this wait. It is now " in cut, cut
+assert " by new input. It is now " in output(woken, "call_2"), output(woken, "call_2")
+assert said(woken).endswith("how is it going?"), said(woken)
+
+# Out of it: the level behind the mode, no tool to wait with, and the line that
+# takes the instructions back, with everything already sent left as it was.
+assert after["reasoning"]["effort"] == "high", after["reasoning"]
+assert "sleep" not in tools(after), tools(after)
+words = said(after)
+assert words.count(ON) == words.count(OFF) == 1, words
+assert words.index(ON) < words.index("how is it going?") < words.index(OFF), words
+assert words.endswith(f"{CLOSES}\n\nthanks"), words
+assert after["input"][:len(woken["input"])] == woken["input"], "the prefix moved"
+
+# Resumed in it: said again, since the conversation was last told otherwise.
+assert resumed["reasoning"]["effort"] == "disabled", resumed["reasoning"]
+assert "sleep" in tools(resumed), tools(resumed)
+words = said(resumed)
+assert words.count(ON) == 2 and words.count(OFF) == 1, words
+assert words.index(OFF) < words.rindex(ON), words
+assert words.endswith(f"{CLOSES}\n\nkeep watching"), words
+
+# On the model that does not list it, out of it, and told so.
+assert switched["model"] == "gpt-stub-plain", switched["model"]
+assert switched["reasoning"]["effort"] == "medium", switched["reasoning"]
+assert "sleep" not in tools(switched), tools(switched)
+words = said(switched)
+assert words.count(OFF) == 2 and words.endswith(f"{CLOSES}\n\nanything else?"), words
+print("ok: the effort, the tool and the notes of persistent mode")
+PY
+
+# One look at the listing for each thing that needed one: the launch that had
+# never asked about the mode, the /model page, and the pick from the older list.
+p_lists="$(grep -c '"GET", "path": "/models' "$P_LOG" 2>/dev/null || true)"
+expect_eq "${p_lists:-0}" 3 "the listing was not fetched once for the launch, once for /model and once for the pick"

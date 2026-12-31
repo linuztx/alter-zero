@@ -21,8 +21,10 @@
 //! message runs a skill (`docs/input/slash-skills.md`).
 
 use std::sync::{Arc, Mutex, Weak};
+use std::task::Waker;
 
 use crate::stream::CancelToken;
+use crate::wake::{Armed, Wakes};
 
 #[derive(Debug, Default)]
 struct Pending {
@@ -43,6 +45,11 @@ pub(crate) struct GoalSlot {
 }
 
 impl GoalSlot {
+    /// Whether an edit waits for the turn, which is still there to read it.
+    fn is_owed(&self) -> bool {
+        !self.cancel.is_cancelled() && self.note.lock().is_ok_and(|note| note.is_some())
+    }
+
     pub(crate) fn take(&self) -> Option<String> {
         self.note
             .lock()
@@ -65,6 +72,9 @@ impl GoalSlot {
 #[derive(Clone, Default, Debug)]
 pub struct SteerQueue {
     inner: Arc<Mutex<Pending>>,
+    /// The wakers of what waits for something to come in
+    /// ([`on_input`](SteerQueue::on_input)).
+    arrivals: Wakes,
 }
 
 impl SteerQueue {
@@ -87,17 +97,18 @@ impl SteerQueue {
         slot
     }
 
+    /// The running turn's goal slot, while there is a turn with one.
+    fn goal_slot(&self) -> Option<Arc<GoalSlot>> {
+        self.inner.lock().ok()?.goal.upgrade()
+    }
+
     pub(crate) fn steer_goal(&self, note: Option<String>) {
-        let slot = self
-            .inner
-            .lock()
-            .ok()
-            .and_then(|pending| pending.goal.upgrade());
-        if let Some(slot) = slot
+        if let Some(slot) = self.goal_slot()
             && let Ok(mut pending) = slot.note.lock()
         {
             *pending = note.filter(|_| !slot.cancel.is_cancelled());
         }
+        self.arrivals.ring();
     }
 
     /// Say which messages the turn about to start opens on, a message each.
@@ -132,6 +143,7 @@ impl SteerQueue {
         if let Ok(mut pending) = self.inner.lock() {
             pending.messages.push(text.to_string());
         }
+        self.arrivals.ring();
     }
 
     /// Drain every pending message, oldest first — what the agent loop calls
@@ -151,6 +163,21 @@ impl SteerQueue {
     #[must_use]
     pub fn take_last(&self) -> Option<String> {
         self.inner.lock().ok()?.messages.pop()
+    }
+
+    /// Wake `waker` whenever something comes in for the running turn — a
+    /// message, an edit of its goal — until the guard drops: what ends a
+    /// persistent turn's `sleep` early (`docs/llm/persistent-mode.md`).
+    #[must_use = "the waker is disarmed as soon as the guard drops"]
+    pub fn on_input(&self, waker: &Waker) -> Armed {
+        self.arrivals.arm(waker)
+    }
+
+    /// Is anything waiting for the running turn's next round boundary — a
+    /// message, or an edit of its goal?
+    #[must_use]
+    pub fn has_input(&self) -> bool {
+        !self.is_empty() || self.goal_slot().is_some_and(|slot| slot.is_owed())
     }
 
     /// Is nothing waiting?
@@ -240,6 +267,52 @@ mod tests {
         assert_eq!(queue.take_last(), None);
         assert!(queue.take().is_empty());
         assert_eq!(queue.take_opening("/commit"), ["/commit"]);
+    }
+
+    /// Whether `bell` was rung since it was last looked at.
+    fn rung(bell: &crate::wake::Bell) -> bool {
+        bell.wait(Some(std::time::Duration::ZERO))
+    }
+
+    #[test]
+    fn what_comes_in_for_the_turn_wakes_what_waits_on_it() {
+        // A persistent turn's `sleep` ends early for a message, or an edit of
+        // the goal it works on (docs/llm/persistent-mode.md).
+        let queue = SteerQueue::new();
+        let slot = queue.goal_turn(&CancelToken::new());
+        let bell = crate::wake::Bell::new();
+        let armed = queue.on_input(&bell.waker());
+        assert!(!queue.has_input());
+        assert!(!rung(&bell), "nothing has come in");
+
+        // The loop's clone pushes; the tool thread's waits.
+        queue.clone().push("also check Manila");
+        assert!(rung(&bell));
+        assert!(queue.has_input());
+        assert_eq!(queue.take().len(), 1);
+        assert!(!queue.has_input(), "the turn has read it");
+
+        queue.clone().steer_goal(Some("Ship by Friday".into()));
+        assert!(rung(&bell));
+        assert!(queue.has_input());
+        assert!(slot.take().is_some());
+        assert!(!queue.has_input());
+
+        drop(armed);
+        queue.push("later");
+        assert!(!rung(&bell), "a wait that is over hears no more");
+    }
+
+    #[test]
+    fn a_goal_edit_a_finished_turn_left_is_no_input() {
+        let queue = SteerQueue::new();
+        let cancel = CancelToken::new();
+        let slot = queue.goal_turn(&cancel);
+        queue.steer_goal(Some("abandoned".into()));
+        cancel.cancel();
+        assert!(!queue.has_input(), "an interrupted turn reads no edit");
+        drop(slot);
+        assert!(!queue.has_input());
     }
 
     #[test]
