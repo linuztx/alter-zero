@@ -114,7 +114,7 @@ happen once:
 | 4,000 characters typed in one write | never shown whole | 3.9 ms |
 | 20,000 | never shown whole | 10 to 16 ms |
 
-Twelve causes, none of them the textarea.
+Thirteen causes, none of them the textarea.
 
 ## 1. A frame that was due waited on a timer
 
@@ -272,7 +272,7 @@ moment a reply or a tool call lands and the user starts typing the next
 message. A resumed session paid for its whole history at once.
 
 The rendering now happens on a worker thread
-(`tui::workers::spawn_transcript_worker`). The cache hands out what it would
+(`tui::workers::spawn_render_worker`). The cache hands out what it would
 have rendered as jobs and takes the rows back:
 
 - `TranscriptCache::warm_jobs` returns the history items not yet in the
@@ -295,7 +295,7 @@ have rendered as jobs and takes the rows back:
   without rendering it (a resize drag leaves dozens).
 
 The loop bottom calls `warm_jobs` where it called `warm`, and each result's
-arrival is a wake of the loop (`Wake::Transcript`) whose own loop bottom
+arrival is a wake of the loop (`Wake::Rendered`) whose own loop bottom
 hands out the next window. An open pager is the exception: its draws render
 what they are missing themselves, there and then, exactly as before — the
 pager is where the rows are needed now — so no jobs go out while it is open,
@@ -311,7 +311,7 @@ and each would have cost a full render. Jobs cost the loop nothing, so
 
 A render that **panics** used to end the app. It still does: the worker holds
 the only sender of the result channel, so its thread ending closes the
-channel, which the loop reads as `Wake::Transcript(None)` and ends on — after
+channel, which the loop reads as `Wake::Rendered(None)` and ends on — after
 the panic hook has printed why and put the terminal back.
 
 ### Rows go straight onto the page
@@ -479,6 +479,16 @@ two tokens cost a colour change on each side of it, to print nothing.
 
 The same rebuild writes 0.75 MB.
 
+## 13. A rebuild was the whole conversation
+
+A rewind, a resize, `/resume` and `/theme` purge the terminal and write the
+conversation again, and every row of it was rendered and written before the
+loop read another key: 0.7 s for 200 turns on this machine, 4 s over ssh to a
+small VPS. The screen is painted first now, and the rows above it are rendered
+by the worker and written between the frames that follow, at a pace that leaves
+a key's echo nothing to wait behind. `docs/architecture/scrollback-refill.md`
+is the whole of it, with its numbers.
+
 ## What was measured and left alone
 
 - **One huge line.** A reply that is a single 60 KB line costs the loop 25%
@@ -527,5 +537,7 @@ The same rebuild writes 0.75 MB.
   quieted; a colour that doesn't change is not named again.
 - `scripts/smoke.sh` Phase 161 — the typed burst.
 - `scripts/smoke.sh` Phase 198 — a resize and a key ready together.
+- `scripts/smoke.sh` Phase 223 — a rebuild's first frame is the screen and no
+  more; the rest of its guards are in `docs/architecture/scrollback-refill.md`.
 - `examples/latency_probe.rs` — the numbers above. It is not a gate: a
   latency in milliseconds measures the machine it runs on.

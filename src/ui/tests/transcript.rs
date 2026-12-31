@@ -396,6 +396,41 @@ fn a_rewind_keeps_the_rows_of_the_items_above_the_cut() {
 }
 
 #[test]
+fn a_rewind_hands_its_rebuild_the_replies_it_kept() {
+    // The rebuild is the first to ask after the cut. What it kept is still
+    // on the page, and so are the rows the next preview opens on.
+    let (mut app, users) = rewindable_fixture();
+    let mut cache = TranscriptCache::new();
+    warm_through_jobs(&mut cache, &app, 80);
+    preview_message(&mut app, users - 2);
+    let _ = cache.lines(&app, 80);
+    press(&mut app, KeyCode::Enter);
+
+    let before = crate::ui::assistant::fed_lines();
+    let replies = cache.reply_rows(&app, 80);
+    let plain = Rebuild {
+        history: &app.history,
+        streaming: None,
+        width: 80,
+        max_rows: 10_000,
+        paths: app.path_display(),
+        verbose: true,
+        replies: None,
+    };
+    let asked = Rebuild {
+        replies: replies.as_ref(),
+        ..plain
+    };
+    let (rows, _) = repaint_screen(&asked, &mut StreamRender::new(), 10_000);
+    let fed = crate::ui::assistant::fed_lines() - before;
+    assert_eq!(fed, 0, "lines of the replies above the cut rendered again");
+    let (rendered, _) = repaint_screen(&plain, &mut StreamRender::new(), 10_000);
+    assert_eq!(rows, rendered);
+    assert_eq!(cache.lines(&app, 80), transcript_lines(&app, 80).as_slice());
+    assert_eq!(cache.item_renders, 0);
+}
+
+#[test]
 fn the_page_can_be_cut_back_to_any_item() {
     // Wherever the cut falls — between a `!` command and its output too,
     // where the walk holds the header back for the output that follows — the
@@ -1288,7 +1323,7 @@ fn ctrl_o_shows_a_queued_writes_whole_file() {
 /// A history with every shape the entry walk tells apart: messages, a tool
 /// cell, a `!` command (header and output, one cell), a file cell, a
 /// receipt — and more items than one window of jobs.
-fn job_fixture() -> App {
+pub(super) fn job_fixture() -> App {
     let mut app = transcript_fixture();
     app.begin_shell("ls -la");
     app.end_tool("a\nb", true);
@@ -1322,7 +1357,7 @@ fn job_fixture() -> App {
 }
 
 /// Run the job pipeline to its end on this thread: hand out, render, accept.
-fn warm_through_jobs(cache: &mut TranscriptCache, app: &App, width: u16) -> usize {
+pub(super) fn warm_through_jobs(cache: &mut TranscriptCache, app: &App, width: u16) -> usize {
     let mut accepted = 0;
     loop {
         let jobs = cache.warm_jobs(app, width);

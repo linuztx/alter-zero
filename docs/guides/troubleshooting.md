@@ -209,6 +209,10 @@ top that way; if yours doesn't, start with `ALTER_ZERO_SCROLL_MARGINS=0`, which
 scrolls the whole screen instead. Nothing is lost either way: **Ctrl+O** always
 shows the whole conversation.
 
+Right after a rewind, a resize or a `/resume`, a long conversation is still being
+written back into the scrollback behind the screen. Over ssh that takes a few
+seconds, the oldest lines first. Scroll up again once it is done.
+
 ### Pictures show as coloured blocks
 
 Real images need a terminal with an image protocol, such as kitty, Ghostty,

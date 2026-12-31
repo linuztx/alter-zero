@@ -33,9 +33,13 @@ impl Session<'_> {
     /// starts over — wherever the key lands, an overlay over the modal
     /// included — and the wait for a recap with it, whatever the terminal
     /// last said of its focus; one nobody asked for is let go of
-    /// (`docs/slash-commands/recap.md`).
+    /// (`docs/slash-commands/recap.md`). What they typed shows ahead of the
+    /// next slice of a scrollback being refilled
+    /// (`docs/architecture/scrollback-refill.md`).
     pub(crate) fn note_user_activity(&mut self) {
-        self.ask_timer.touch(Instant::now());
+        let now = Instant::now();
+        self.ask_timer.touch(now);
+        self.refill.hold(now);
         self.recap_timer.touch();
         self.app.drop_unasked_recap();
     }

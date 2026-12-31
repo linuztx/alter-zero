@@ -124,6 +124,11 @@ command's header left as the last item waits for its output again, as it did
 when it was first appended. Cut back to less than half, the store gives the room
 of the rest back (`CachedLines::release_spare`).
 
+The rewind's own rebuild of the inline view is the first to ask. It takes the
+replies' rows from here (`TranscriptCache::reply_rows`), which the two views show
+alike, instead of putting each through the grammar again
+(`docs/architecture/scrollback-refill.md`).
+
 ### Compact rows preserve the warm cache
 
 Retaining expanded ratatui rows made each highlighted token a separate text
@@ -173,10 +178,14 @@ The loop bottom now only **hands the work out**
 
 - nothing committed → a few integer compares;
 - a turn committed items → a `TranscriptJob` per new item, for the worker
-  thread `tui::workers::spawn_transcript_worker` runs for the session's life;
+  thread `tui::workers::spawn_render_worker` runs for the session's life;
 - a rewind cut the history → nothing, the rows that stand being there already;
 - a `/resume` load swapped history → the whole loaded session, a window of
   eight items at a time.
+
+The same thread renders the rows above a screen that was just rebuilt
+(`docs/architecture/scrollback-refill.md`). Those go first: the user may scroll
+up to them at once.
 
 Each job renders its item into compact rows on the worker, and the loop
 splices them onto the frozen prefix when they come back

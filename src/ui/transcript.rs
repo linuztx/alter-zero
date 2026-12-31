@@ -1014,6 +1014,34 @@ struct RenderedItem {
     user_rows: Option<usize>,
 }
 
+/// The rows of the replies a [`TranscriptCache`] holds, for a rebuild of the
+/// inline view to take ([`TranscriptCache::reply_rows`]). A reply is the
+/// grammar's work, and the one such item the two views show alike.
+pub struct ReplyRows<'a> {
+    rows: &'a CachedLines,
+    /// The row each item of the prefix starts on, and the last one ends on.
+    bounds: Vec<usize>,
+    width: u16,
+    theme: crate::app::Theme,
+}
+
+impl ReplyRows<'_> {
+    /// Whether they were made at `width` and in `theme`.
+    pub(super) fn are_in(&self, width: u16, theme: crate::app::Theme) -> bool {
+        self.width == width && self.theme == theme
+    }
+
+    /// The rows of `history[index]`, its spacer included ([`close_item`]) —
+    /// if it is a reply, and one the prefix has got to.
+    pub(super) fn of(&self, history: &[HistoryItem], index: usize) -> Option<CachedLines> {
+        let HistoryItem::Message(message) = &history[index] else {
+            return None;
+        };
+        let (start, end) = (*self.bounds.get(index)?, *self.bounds.get(index + 1)?);
+        (message.role == Role::Assistant).then(|| self.rows.copy_range(start..end))
+    }
+}
+
 /// How many history items may be out with a worker at once
 /// ([`TranscriptCache::warm_jobs`]): enough that it never waits on the loop
 /// for its next one, few enough that a resumed session's whole history is
@@ -1277,6 +1305,30 @@ impl TranscriptCache {
         self.expanded = None;
         self.sig = None;
         true
+    }
+
+    /// The replies' rows the prefix holds, for a rebuild of the inline view
+    /// at `width` to take instead of rendering them again
+    /// (`docs/architecture/scrollback-refill.md`) — `None` where the prefix
+    /// is of another history, or was made at another width or in another
+    /// theme. A rewind's rebuild is the first to ask after its cut, so this
+    /// follows one as a refresh of the page would.
+    pub fn reply_rows(&mut self, app: &App, width: u16) -> Option<ReplyRows<'_>> {
+        self.follow_rewrite(app);
+        if !self.key_matches(app, width) {
+            return None;
+        }
+        let mut row = self.chrome_rows;
+        let ends = self.items.iter().map(|item| {
+            row += item.rows;
+            row
+        });
+        Some(ReplyRows {
+            bounds: std::iter::once(self.chrome_rows).chain(ends).collect(),
+            rows: &self.rows,
+            width,
+            theme: super::palette::active_theme(),
+        })
     }
 
     /// Test-only: how many rows were ever put down on the page — so a test

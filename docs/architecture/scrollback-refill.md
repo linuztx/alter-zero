@@ -1,0 +1,232 @@
+# Scrollback refill — a rebuild paints the screen first
+
+Date: 2026-12-31
+
+## The symptom
+
+Rewinding a long conversation over ssh to a small VPS froze the app. Esc Esc
+Enter drops an exchange off the end of the conversation, and for seconds
+nothing on the screen moved and no key was read.
+
+A rewind is a **purge rebuild** (AGENTS.md invariant 3). What is in a
+terminal's scrollback can't be taken out again, so the screen and the
+scrollback are purged and the conversation is written afresh, its newest
+10,000 rows (`RESIZE_REFLOW_MAX_ROWS`). All of them were rendered, encoded
+and written on the loop, in one synchronized frame that ended on the screen
+the user was waiting for:
+
+| | written | on this machine | over ssh to a small VPS |
+| --- | ---: | ---: | ---: |
+| 10 turns | 142 KB | 39 ms | 0.24 s |
+| 50 turns | 767 KB | 0.19 s | 1.2 s |
+| 200 turns | 2.6 MB | 0.71 s | 4.2 s |
+
+(From Enter to the message back in the composer, at 120×40, by
+`examples/rewind_probe.rs`. The VPS is emulated: 40% of a core, and a line that
+carries a megabyte a second behind the couple that ssh takes in at once.)
+
+A third of it went on rendering, the grammar over every file and diff in the
+conversation; the rest on the escapes and the line. A key pressed right behind it
+had its echo wait for all of those bytes. And every other rebuild cost the same: a
+resize, `/resume`, `/theme`, the close of a permission prompt that had pushed the
+chat up.
+
+## What happens now
+
+The user sees a few dozen of those rows, so those go first:
+
+1. **The screen.** `ui::repaint_screen` renders the newest rows of the
+   conversation, two screens' worth, and `InlineViewport::reflow_screen` purges
+   the terminal and paints what the screen has room for, the live region under
+   it, in one synchronized frame. It is the same few kilobytes whatever the
+   conversation's length. One no longer than those two screens is written
+   whole there and then, and everything below is skipped.
+2. **The rows above it are rendered** by the worker thread that renders the
+   Ctrl+O transcript's (`tui::workers::spawn_render_worker`), a few items at a
+   time (`ui::ScrollbackRefill`).
+3. **They are written** into the scrollback a slice at a time, between the
+   frames that follow (`tui::refill`, `InlineViewport::refill_scrollback`).
+
+| | the screen is back | | the scrollback is whole | |
+| --- | ---: | ---: | ---: | ---: |
+| | here | VPS | here | VPS |
+| 10 turns | 4 ms | 10 ms | 31 ms | 0.7 s |
+| 50 turns | 4 ms | 12 ms | 0.18 s | 1.7 s |
+| 200 turns | 6 ms | 16 ms | 0.48 s | 4.8 s |
+
+A key pressed while it fills shows within a millisecond, there as here. On a line
+a quarter as fast (250 KB a second), 200 turns took 12 s: the screen is back in
+41 ms now, and the slowest key took 240.
+
+### Newest first, then oldest first
+
+The jobs go from the screen up. A rebuild keeps 10,000 rows and no more, the
+newest, so which row is the first one kept is known only once every row under
+it has been rendered. A job is eight steps of the conversation, a step being
+what the inline view draws as one: an item, a collapsed group, a parallel MCP
+run. A group counts over the whole history and is a line of text, so its rows
+are made on the loop as the job is handed out; an item goes as a copy, with the
+width, the paths, the theme and the look of a link it has to be rendered under.
+Two jobs are out at a time, so the worker has its next one at hand and little
+of the conversation is copied at once.
+
+**A reply goes along rendered**, where the Ctrl+O transcript has it. It is the
+grammar's work and most of a conversation's, and it looks the same in both views,
+so its rows are copied from the transcript's cache (`TranscriptCache::reply_rows`),
+on the screen too. The cache keeps what a rewind left standing, so its rebuild
+takes half as long and the worker's next is the tool cells between the replies. At
+another width or in another theme the cache has nothing to give, and a reply is
+rendered as any other item is.
+
+The rows come back compact (`CachedLines`, `docs/performance/memory.md`) and
+are written in the other order. **A scrollback takes rows at its end only**, so
+the oldest has to go in before any other, and nothing is written until the last
+job is back.
+
+### Writing rows behind the screen
+
+A row enters the scrollback one way: it scrolls off the top of the screen. So a
+slice passes its rows through the screen's first two, the fewest that scroll
+margins can hold, inside one synchronized update: the two are cleared and the
+margins set to `1;2`, the slice's rows are written two at a time and pushed off
+into the scrollback by as many linefeeds, and what stood there is put back. The
+rest of the screen is not touched and the cursor goes back to its seat. The first
+of the two is as a rule a row of the conversation, which the viewport keeps for
+that (`term::backlog`).
+
+The margins are set once a slice, not once every two rows. tmux passes on to its
+own terminal what stands inside them at each change, and nothing of a row of
+text that has come and gone since the last one. A rewind of 200 turns sends
+190 KB down the ssh line to a tmux now, and used to send 1.4 MB.
+
+### Nothing leaves the screen meanwhile
+
+The conversation goes on while rows are owed: the recalled message is sent
+again, a strip grows, a reply commits. All of that scrolls rows off the top of
+the screen, and they would land in the scrollback ahead of the older ones still
+to come. So while anything is owed, a frame that needs room **deletes** the rows
+it moves off instead of scrolling them, and the viewport owes them too
+(`Backlog::keep`), under the rest.
+
+Where a deleted row goes depends on the terminal and on the row:
+
+| The rows leave by | and are kept by |
+| --- | --- |
+| a linefeed at the bottom of margins that start at the screen's first row | every terminal but Zellij |
+| a linefeed at the bottom of margins that start lower | tmux |
+| delete-line (`ESC[nM`) on the first row | GNOME Terminal (VTE), xterm, Alacritty, WezTerm |
+| delete-line on any other row | none of them |
+
+The last is the only one that will do. `InlineViewport::shift_rows` deletes from
+under the screen's first row, which stands still, and the frame writes that row
+again as what stands there now (`InlineViewport::keep_page`). For the same
+reason the moves of `term::moves` are not made while rows are owed where they
+would begin at the first row: that frame rewrites its region, as one does after
+an overlay.
+
+### The pace
+
+The slices are timed, so that a key is never far behind one
+(`tui::refill::Pace`). They run ahead of the loop's other sources but after a key
+and a due frame, and none goes out under an overlay, which has the terminal's
+other screen.
+
+- **A terminal on this machine** takes 64 KB every 4 ms. It holds the writer up
+  for as long as it is behind, so a slice that takes longer than 8 ms to write
+  halves the next one. That also covers a terminal that is not on this machine
+  and doesn't say so, as a browser's or `docker exec`'s.
+- **Over ssh** (`SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY`, `term::over_ssh`)
+  the writer is not held up: megabytes fit between here and the terminal, and a
+  key's echo waits behind all of them. So a slice is 16 KB every 32 ms, half a
+  megabyte a second, which a line of four megabits carries as fast as it comes.
+  And none goes out within half a second of a key, so while somebody types there
+  are none, and a slower line gets to drain what it was sent. A session in a tmux
+  over ssh keeps to it too. The other pace would have 200 turns through in 1 s
+  there and not 4.5, but a key on a line of 250 KB a second would wait 0.2 s,
+  where it waits a millisecond.
+
+Scrolled up to while it is being filled, a scrollback has its oldest rows and
+not yet the ones just above the screen. That lasts as long as the refill does, a
+few seconds over ssh for the longest conversation and half of one on this
+machine.
+
+A third fewer bytes leave for each row than used to
+(`docs/performance/input-latency.md` *12. Three quarters of a rebuild was
+colours*), so a refill over ssh is over that much sooner.
+
+### What ends it early
+
+- **Another rebuild** (another rewind, a resize, a theme) drops what is left of
+  this one: its rows are among the new one's, or gone. Each rebuild is a round,
+  and the worker skips a job of an earlier one and the loop drops its answer.
+- **The history rewritten under the items still to be rendered** can't be
+  caught up with, so the screen is rebuilt again (`Session::refill_overtaken`,
+  over `App::history_standing_since`).
+- **A picture drawn over the cells** (sixel, iTerm2) that arrives meanwhile
+  would be cut by the rows passing under it, so that is a whole rebuild too.
+- **Quitting** renders what the worker has not and writes everything left
+  before the terminal is given back (`Session::settle_refill`,
+  `InlineViewport::restore`). The shell gets the whole conversation, as ever. A
+  `/cd` or `/worktree` switch drops it, since it lands on a rebuild.
+
+### Where a rebuild is still written whole
+
+`InlineViewport::can_refill_scrollback` says so: in Zellij, which keeps nothing
+that scrolls off inside margins (and wherever `ALTER_ZERO_SCROLL_MARGINS=0` says
+the same), once a picture drawn over the cells has been on the screen, and on a
+screen of two rows. Its rows are all rendered on the loop and go out in one
+frame, as before.
+
+## One more wait in the same gesture
+
+- **The Ctrl+O transcript was rendered again from nothing.** Each rewind threw
+  its cache away, so stepping back a second time opened the preview on a
+  transcript that had to be highlighted from its first item. The cache now keeps
+  the rows of the items that still stand
+  (`docs/rendering/tool-view-performance.md`).
+
+## What was considered and left
+
+- **Erasing only what was dropped.** The dropped rows still on the screen can be
+  erased, the ones in the scrollback can't, and there is no asking a terminal
+  which are where. A rebuild is the one way that ends right in every case.
+- **A lower cap on the rows over ssh**, as codex has per terminal. It trades the
+  conversation for speed, and a tenth of it would still have been a second.
+- **Finishing the refill when the user scrolls up.** The terminal scrolls its
+  own scrollback and says nothing about it.
+- **Asking the terminal how far it has read**, with a cursor query behind each
+  slice, to pace by its answers. They come in through the one reader of stdin
+  (AGENTS.md invariant 1), and crossterm's stream keeps them to itself: it hands
+  on keys, pastes, resizes and focus changes, and an answer is none of those. A
+  line slower than the pace is what that would have caught. There a key pressed
+  once the refill is well under way waits for what is queued ahead of it.
+- **Keeping the inline rows of the whole conversation**, so a rebuild renders
+  nothing. It is the transcript cache's memory a second time
+  (`docs/performance/memory.md`), to save work the worker does unnoticed. The
+  replies, which are most of it, that cache has already.
+
+## What guards it
+
+- `term::backlog::tests` run the viewport into a terminal emulator that keeps
+  what tmux keeps and counts deletes on the first row.
+  `a_rebuild_screen_first_ends_as_a_whole_one_does` drives 200 random turns
+  through two of them, one rebuilt whole and one screen first with the rows
+  above handed over at any moment, slices of any size in between and rebuilds
+  overtaking each other: the screen, the cursor and the tracked region are equal
+  after every frame, and the scrollback only ever grows towards the same rows.
+  Its siblings hold the first frame to a screenful, the slices to their size and
+  to one pair of margins, and the ways out (a resize, a whole rebuild, leaving
+  the app, a terminal that can't) to theirs.
+- `ui::tests::scrollback` — the screen's rows and the jobs' are the whole
+  rebuild's, whatever the screen or the cap cuts through; the loop renders no
+  more than it was asked for; the jobs stop at the cap, carry the theme and the
+  link display, and keep to the history the rebuild saw; a reply the transcript
+  has is not rendered again, and one made for another look is not taken.
+- `ui::tests::transcript` — a rewind keeps the rows of the items that stand, and
+  hands them to its own rebuild.
+- `tui::refill::tests` — the pace.
+- `scripts/smoke.sh` Phase 223 — in a real tmux: the rewind's frame holds the
+  screen alone, and the scrollback comes out whole and in order, also with a
+  message sent or the app quit before the rows are in.
+- `examples/rewind_probe.rs` — the numbers above. It is not a gate: a latency in
+  milliseconds measures the machine it runs on.

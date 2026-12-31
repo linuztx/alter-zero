@@ -72,7 +72,9 @@ shape in `main.rs` barely changes.
   (like `draw`) and brackets the whole rebuild — the empty-tail clear, seating
   the viewport at the top, `write_above(tail)`, and the live-region paint at
   the final viewport — in one synchronized update. A resize repaint or Ctrl+O
-  return is now a single atomic frame including the box. Stale `pending`
+  return is now a single atomic frame including the box. (The frame has since
+  come to hold the rows the screen shows, and the rest follows it:
+  `docs/architecture/scrollback-refill.md`.) Stale `pending`
   lines are dropped first: everything queued is regenerated from `history`,
   and from the buffer of a reply still streaming (*A rebuild writes the reply
   too*, below), so flushing them too would duplicate.
@@ -243,7 +245,7 @@ and a paragraph of 120 words, the frame that purged held 24 of those 140
 pieces. Under a page too tall for its window the rest stayed out until the page
 closed, since commits wait there (`docs/architecture/view-flow.md`).
 
-`ui::repaint_tail` now writes them under the history it renders, inside the
+`ui::repaint_screen` now writes them under the history it renders, inside the
 same synchronized frame, for the main conversation and an agent's session view
 alike (`Session::reflow_transcript` is the half they share). The tail is built
 first and the strip measured after it: with the whole reply still unwritten the
@@ -324,7 +326,9 @@ asserts at the **byte level** instead, where the property is exact:
   leave through a margin are the ones a terminal could drop on the way.
 - **Phase 212** stops a reply under a list, in a wrapped paragraph whose last
   words have just opened a `**`, shrinks the window and reads the frame that
-  purged: all of the reply's 140 marks have to be in it, once each.
+  purged: every row of the reply that the screen ends up showing has to be in
+  it, and the scrollback has to come to all of the reply's 140 marks, once each
+  and in order.
 - **Phase 94** captures both directions of Ctrl+O and checks for the screen
   switch and the destination text in that order inside the same update.
   In a Linux tmux run with frames up to 75 KB, all 24 entries and 24

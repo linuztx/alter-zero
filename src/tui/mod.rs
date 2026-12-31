@@ -45,6 +45,7 @@
 //! | [`startup`] | The `--continue`/`--resume` argument resolution (`docs/cli/cli.md`). |
 //! | [`headless`] | `alter-zero -p`: the same session with no screen — its loop, its streams, its exit status (`docs/cli/headless.md`). |
 //! | [`recorder`] | Mirroring history to a rollout file (`docs/sessions/resume.md`). |
+//! | [`refill`] | The rows a rebuilt screen left for later: rendered by the worker, written into the scrollback between frames (`docs/architecture/scrollback-refill.md`). |
 //! | [`resume`] | Finding recorded sessions on disk. |
 //! | [`session_lock`] | One alter-zero per conversation: the lock beside a rollout file, and who holds it (`docs/sessions/session-lock.md`). |
 //! | [`settings`] | Applying a `/settings` knob the menu cycled (`docs/config/settings.md`). |
@@ -58,7 +59,7 @@
 //! | [`usage`] | The `/usage` page's reads, one worker per subscription, its clock and its minute refresh (`docs/slash-commands/usage.md`). |
 //! | [`plugin_cli`] | The `alter-zero plugin` subcommands: resolving a plugin's name, the store operation, the printout (`docs/extensions/plugins.md`). |
 //! | [`plugins`] | The plugins on in this directory, the `/plugins` page's worker, and the reload after a change (`docs/extensions/plugins.md`). |
-//! | [`workers`] | The off-thread file-search / clipboard / model-list / usage / MCP-prompt / transcript-render jobs. |
+//! | [`workers`] | The off-thread file-search / clipboard / model-list / usage / MCP-prompt / row-render jobs. |
 //! | [`worktree`] | `/worktree`'s git runs on workers, and the check of the switch it ends in (`docs/sessions/worktree.md`). |
 //! | [`host`] | Clocks, dates, the OS string, ids — the raw impurities. |
 
@@ -84,7 +85,9 @@ use self::history_store::{HistoryLoad, InputHistoryStore};
 use self::models::ModelSession;
 use self::permission::PermissionStore;
 use self::recorder::SessionRecorder;
-use self::workers::{DeviceEvent, FileSearchResult, ModelFetch, ProbeFetch, TranscriptWorker};
+use self::workers::{
+    DeviceEvent, FileSearchResult, ModelFetch, ProbeFetch, RenderWorker, Rendered,
+};
 
 pub(crate) mod actions;
 pub(crate) mod agent;
@@ -118,6 +121,7 @@ pub(crate) mod plugins;
 pub(crate) mod prompt_suggestion;
 pub(crate) mod recap;
 pub(crate) mod recorder;
+pub(crate) mod refill;
 pub(crate) mod resume;
 pub(crate) mod secrets;
 pub(crate) mod session_lock;
@@ -179,10 +183,15 @@ pub(crate) struct Session<'t> {
     transcript: ui::TranscriptCache,
     /// The worker that renders each committed item's rows for it, and the
     /// channel they come back on — off the loop thread, where a keystroke
-    /// used to wait behind them (`docs/performance/input-latency.md`). No worker in a
-    /// headless run, which has no pager.
-    transcript_worker: Option<TranscriptWorker>,
-    transcript_rx: tokio::sync::mpsc::UnboundedReceiver<ui::RenderedTranscriptItem>,
+    /// used to wait behind them (`docs/performance/input-latency.md`). It
+    /// renders the rows above a rebuilt screen too (`refill`). No worker in a
+    /// headless run, which has no pager and no screen.
+    render_worker: Option<RenderWorker>,
+    rendered_rx: tokio::sync::mpsc::UnboundedReceiver<Rendered>,
+    /// What the last purge rebuild left to be written into the terminal's
+    /// scrollback, behind the screen it painted
+    /// (`docs/architecture/scrollback-refill.md`).
+    refill: refill::Refill,
     /// The Ctrl+D overlay's built context window, rebuilt only when its
     /// signature changes — per frame the O(conversation) derivation starved
     /// the scroll keys on a big context (`docs/context/context.md`).

@@ -172,6 +172,18 @@ impl CachedLines {
     /// compacted off the loop thread, the loop left only this splice
     /// (`docs/performance/input-latency.md`).
     pub(super) fn append(&mut self, other: Self) {
+        self.append_range(&other, 0..other.len());
+    }
+
+    /// A store of the rows in `range` alone, none of them expanded: what a
+    /// rebuild takes of the page (`docs/architecture/scrollback-refill.md`).
+    pub(super) fn copy_range(&self, range: Range<usize>) -> Self {
+        let mut copy = Self::default();
+        copy.append_range(self, range);
+        copy
+    }
+
+    fn append_range(&mut self, other: &Self, range: Range<usize>) {
         // `other`'s style ids, as this store's: interned on first use, then
         // only counted — a row of highlighted code is a dozen spans in three
         // or four styles.
@@ -187,12 +199,13 @@ impl CachedLines {
                 id
             }
         };
+        let (mut cursor, text_start) = other.starts(range.start);
+        let (span_end, text_end) = other.starts(range.end);
         let text_base = self.text.len();
-        self.text.push_str(&other.text);
-        self.spans.reserve(other.spans.len());
-        self.rows.reserve(other.rows.len());
-        let mut cursor = 0;
-        for row in &other.rows {
+        self.text.push_str(&other.text[text_start..text_end]);
+        self.spans.reserve(span_end - cursor);
+        self.rows.reserve(range.len());
+        for row in &other.rows[range] {
             while cursor < row.end() {
                 let (len, style) = read_span(&other.spans, &mut cursor);
                 let style = mapped(self, style);
@@ -201,7 +214,7 @@ impl CachedLines {
             let style = mapped(self, row.style());
             self.rows.push(CachedLine::new(
                 self.spans.len(),
-                text_base + row.text_end(),
+                text_base + row.text_end() - text_start,
                 style,
                 row.alignment(),
             ));
@@ -527,6 +540,23 @@ mod tests {
             cache.styles.is_empty() && cache.style_ids.is_empty(),
             "every style the rows held was released with them"
         );
+    }
+
+    #[test]
+    fn a_copied_range_is_a_store_of_those_rows_alone() {
+        let rows: Vec<_> = fixture().into_iter().chain(second_fixture()).collect();
+        let mut store = CachedLines::default();
+        store.extend(rows.clone());
+        for start in 0..=rows.len() {
+            for end in start..=rows.len() {
+                let mut expected = CachedLines::default();
+                expected.extend(rows[start..end].to_vec());
+                let copy = store.copy_range(start..end);
+                assert_eq!(copy.range(0..copy.len()), rows[start..end]);
+                assert_eq!(copy.text, expected.text);
+                assert_eq!(copy.style_refs, expected.style_refs, "their styles only");
+            }
+        }
     }
 
     #[test]

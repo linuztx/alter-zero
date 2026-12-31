@@ -477,8 +477,14 @@ use alter_zero::tasks::{
 #[allow(unused_imports)]
 use alter_zero::ui::{
     BulletBlink,
+    Rebuild,
+    RenderedScrollback,
     RenderedTranscriptItem,
+    ReplyRows,
     Repin,
+    ScrollbackJob,
+    ScrollbackRefill,
+    ScrollbackRows,
     SessionTranscript,
     SessionTranscriptJob,
     StreamRender,
@@ -621,7 +627,7 @@ use alter_zero::ui::{
     render_theme_picker,
     render_tool_view,
     repaint_lines,
-    repaint_tail,
+    repaint_screen,
     repin,
     restore_cursor_row,
     resume_page,

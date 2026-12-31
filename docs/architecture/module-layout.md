@@ -35,7 +35,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | `src/llm/device.rs` | Shared OAuth device-code grant, secure links, polling and cancellation for xAI and Meta Muse (`docs/providers/xai.md`, `docs/providers/meta.md`). |
 | `src/llm/goal.rs` | The main agent's goal tool definitions and requests to the session (`docs/slash-commands/goal.md`). |
 | `src/llm/left_behind.rs` | What a `bash` command's words start and leave behind: a job with `&` that nothing in it sees to, output sent through a `>(…)` (`docs/tools/bash-tools.md`). |
-| `src/term/` | The inline viewport's parts: `anchor` (the banner while its mascot moves, `docs/screen/mascot-animation.md`), `cells` (painted cells as escapes, `docs/performance/input-latency.md`), `moves` (the rows a frame has the terminal shift, and what they show after it, `docs/architecture/flicker.md`), `output` (a frame in one write, `docs/performance/input-latency.md`), `query` (the startup read, `docs/rendering/images.md`), and the tests' terminal emulator, `rig`. |
+| `src/term/` | The inline viewport's parts: `anchor` (the banner while its mascot moves, `docs/screen/mascot-animation.md`), `backlog` (what a rebuilt screen still owes the scrollback, `docs/architecture/scrollback-refill.md`), `cells` (painted cells as escapes, `docs/performance/input-latency.md`), `moves` (the rows a frame has the terminal shift, and what they show after it, `docs/architecture/flicker.md`), `output` (a frame in one write, `docs/performance/input-latency.md`), `query` (the startup read, `docs/rendering/images.md`), and the tests' terminal emulator, `rig`. |
 | `src/terminal_title.rs` | Terminal title modes, safe project and thread labels, and the save, update and restore escapes (`docs/screen/terminal-title.md`). |
 | `src/terminal_title/tests.rs` | Title text, control filtering, mode changes and exact escape bytes (`docs/screen/terminal-title.md`). |
 | `src/thread_title.rs` | The thread title's pure core: the request's window and escaping, the prompt, the lenient parse of `{"title": …}`, the cleaning an answer and a restored title go through, and `same_title` (`docs/screen/thread-title.md`). |
@@ -138,7 +138,8 @@ widened for the split.
 | `inline.rs` | Inline-span rendering: `**bold**`, `` `code` ``, links, and the wrap that keeps spans intact across a row. |
 | `table.rs` | GFM table sizing, borders, and the narrow-terminal record fallback. |
 | `message.rs` | Rendering one committed message, plus the `/compact` marker cell. |
-| `conversation.rs` | The whole-history walk and the tail a purge rebuild (resize, `/clear`, a rewind) repaints. |
+| `conversation.rs` | The whole-history walk, and the steps it takes, which a purge rebuild (resize, `/clear`, a rewind) renders newest first. |
+| `scrollback.rs` | `repaint_screen`: a purge rebuild's newest rows, and the jobs that render the ones above them for the scrollback (`docs/architecture/scrollback-refill.md`). |
 | `tool.rs` | Tool cells: the `● name(args)` header, the `⎿` output block, a running command's live tail. |
 | `hook_cell.rs` | The hook-run cell: `● Ran 1 Stop hook` collapsed inline, each hook that ran expanded in Ctrl+O (`docs/extensions/hooks.md`). |
 | `prompt_cell.rs` | An MCP prompt's rows: `● Loading prompt from …` in the strip, `Loaded prompt · N lines` inline, the whole text in Ctrl+O (`docs/extensions/mcp-prompts.md`). Its strip row is built by `under_way_line`, which a recap's and a slow `/cd`'s are too, each with one fact in parentheses behind its name. |
@@ -248,6 +249,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `mcp_cli.rs` | The `alter-zero mcp` subcommands' file I/O and printing (`docs/cli/mcp-cli.md`). |
 | `headless.rs` | `alter-zero -p`: the prompt read from the argument and stdin before the runtime, the loop that runs the same `Session` with no screen, the signals, the streams, the exit status (`docs/cli/headless.md`). |
 | `recorder.rs` | `SessionRecorder`: mirroring history to a rollout file (`docs/sessions/resume.md`) with its sidecars — the model, the goal, the usage, the checkpoints, the finished background shells and the thread title, kept within reach of the file's end (`docs/screen/thread-title.md`) — holding the conversation's lock exactly while it may write it, never writing one shown read-only (`docs/sessions/session-lock.md`), moving a `/fork` on to a file of its own (`docs/sessions/fork.md`), and putting the conversation away at an `/archive` (`docs/sessions/archive.md`). |
+| `refill.rs` | What a rebuilt screen left for later: its rows handed to the render worker, then written into the scrollback a slice at a time, at a pace the terminal can take (`docs/architecture/scrollback-refill.md`). |
 | `resume.rs` | Finding recorded sessions on disk, archiving and restoring them, the reads behind the `/resume` picker's row names (each file's thread title, from its tail: `docs/screen/thread-title.md`), expanded row and transcript preview, the `/resume` + backtrack arms, the read-only view's open, retry and fork (`docs/sessions/session-lock.md`), `/fork` (`docs/sessions/fork.md`), and `/archive`'s move under the lock the recorder holds (`docs/sessions/archive.md`). |
 | `session_lock.rs` | The conversation's lock: an exclusive OS lock on a hidden `.{rollout}.lock` beside the rollout, held by the one process that writes it (`docs/sessions/session-lock.md`). |
 | `history_store.rs` | `InputHistoryStore`, and `HistoryLoad`, its startup read on a thread of its own (`docs/input/history-persistence.md`, `docs/performance/startup.md`). |
@@ -268,7 +270,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `update_cli.rs` | The `alter-zero update` subcommand: the same check, then the Unix installer fetched to a temp file or the embedded Windows installer run over this binary's own directory (`docs/distribution/update.md`). |
 | `herdr.rs` | Reporting the session's state to the herdr pane or herdr-core terminal it runs in, including automatic Herdr Desktop profile registration. The loop feeds the library's `herdr::Tracker`, then the `herdr::Reporter` worker or the `herdr::Escapes` written between frames. Also the failed-turn hold, the interrupt that makes a turn's end idle, the resume command's `PATH`-checked first word and the release or clear on quit (`docs/cli/herdr.md`). |
 | `shell.rs` | The `!` command runner and its drain/cap unit tests (`docs/input/shell-command.md`). |
-| `workers.rs` | The off-thread file-search / clipboard / model-list / device-sign-in / usage / MCP-prompt / telemetry-ping / update-check jobs, and the Ctrl+O transcript's render worker. |
+| `workers.rs` | The off-thread file-search / clipboard / model-list / device-sign-in / usage / MCP-prompt / telemetry-ping / update-check jobs, and the render worker: the Ctrl+O transcript's rows and the ones above a rebuilt screen. |
 | `host.rs` | Clocks, dates, the OS string, the uid, ids — the raw impurities. |
 
 ### `src/stream/` — the backend seam

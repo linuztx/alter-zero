@@ -31,10 +31,12 @@
 //!   conversation, written while the agent keeps working
 //!   (`docs/context/background-compaction.md`): it drains the summarizer's own
 //!   stream and answers with the summary.
-//! - [`spawn_transcript_worker`] — the Ctrl+O transcript's rows for every
-//!   item the conversation commits (`docs/performance/input-latency.md`), the one worker
-//!   that lives as long as the session: a whole file through the grammar is
-//!   work with nothing to wait on but the CPU, and the loop has keys to read.
+//! - [`spawn_render_worker`] — the Ctrl+O transcript's rows for every item
+//!   the conversation commits (`docs/performance/input-latency.md`), and the
+//!   rows a rebuilt screen left for later
+//!   (`docs/architecture/scrollback-refill.md`): the one worker that lives as
+//!   long as the session. A whole file through the grammar is work with
+//!   nothing to wait on but the CPU, and the loop has keys to read.
 //!
 //! **Invariant 1:** a worker only ever *sends*. None of them reads stdin, so
 //! the `EventStream` stays the single stdin reader.
@@ -793,64 +795,109 @@ pub(crate) fn dispatch_file_search(
     }
 }
 
-/// The Ctrl+O transcript's render worker ([`spawn_transcript_worker`]): where
-/// the loop sends the jobs its cache hands out.
-pub(crate) struct TranscriptWorker {
-    jobs: std::sync::mpsc::Sender<ui::TranscriptJob>,
-    /// The cache's epoch as of the last hand-off: a job of an earlier one is
-    /// for a transcript that no longer exists — a resize drag leaves dozens —
-    /// and is dropped unrendered.
-    epoch: Arc<AtomicU64>,
-    /// Kept so the thread's lifetime is tied to the session's. Never joined.
-    _thread: JoinHandle<()>,
+/// What the render worker has done.
+pub(crate) enum Rendered {
+    /// A history item's rows for the Ctrl+O transcript.
+    Transcript(ui::RenderedTranscriptItem),
+    /// Some of the rows above a rebuilt screen, and which rebuild's they are
+    /// (`docs/architecture/scrollback-refill.md`).
+    Scrollback(u64, ui::RenderedScrollback),
 }
 
-impl TranscriptWorker {
-    /// Hand over `jobs`, the cache now being in `epoch`. A worker that is
-    /// gone takes nothing: its channel closing has already ended the loop
-    /// ([`spawn_transcript_worker`]).
-    pub(crate) fn send(&self, epoch: u64, jobs: Vec<ui::TranscriptJob>) {
-        self.epoch.store(epoch, Ordering::Relaxed);
-        for job in jobs {
-            let _ = self.jobs.send(job);
+/// What it is asked to do. A transcript's job is the larger by far.
+enum RenderJob {
+    Transcript(Box<ui::TranscriptJob>),
+    Scrollback(u64, ui::ScrollbackJob),
+}
+
+impl RenderJob {
+    /// Render the rows — `None` for a transcript or a screen that no longer
+    /// exists: a resize drag leaves dozens.
+    fn run(self, latest: &Latest) -> Option<Rendered> {
+        match self {
+            Self::Transcript(job) => (job.epoch() >= latest.epoch.load(Ordering::Relaxed))
+                .then(|| Rendered::Transcript(job.run())),
+            Self::Scrollback(round, job) => (round >= latest.round.load(Ordering::Relaxed))
+                .then(|| Rendered::Scrollback(round, job.run())),
         }
     }
 }
 
-/// Spawn the Ctrl+O transcript's render worker: one thread, for the session's
-/// life, rendering each history item the cache hands out
-/// ([`ui::TranscriptCache::warm_jobs`]) and sending its rows back for
-/// [`ui::TranscriptCache::accept`] — in the order they were handed out, which
-/// is the only order the cache takes them in.
+/// What the loop's latest jobs were for: one that was for anything earlier is
+/// dropped unrendered.
+#[derive(Default)]
+struct Latest {
+    /// The epoch of the transcript's cache.
+    epoch: AtomicU64,
+    /// The rebuild whose rows are still being rendered.
+    round: AtomicU64,
+}
+
+/// The render worker ([`spawn_render_worker`]): where the loop sends what its
+/// transcript cache and a rebuilt screen's refill hand out.
+pub(crate) struct RenderWorker {
+    jobs: std::sync::mpsc::Sender<RenderJob>,
+    latest: Arc<Latest>,
+    /// Kept so the thread's lifetime is tied to the session's. Never joined.
+    _thread: JoinHandle<()>,
+}
+
+impl RenderWorker {
+    /// Hand over the transcript cache's `jobs`, the cache now being in
+    /// `epoch`. A worker that is gone takes nothing: its channel closing has
+    /// already ended the loop ([`spawn_render_worker`]).
+    pub(crate) fn send_transcript(&self, epoch: u64, jobs: Vec<ui::TranscriptJob>) {
+        self.latest.epoch.store(epoch, Ordering::Relaxed);
+        for job in jobs {
+            let _ = self.jobs.send(RenderJob::Transcript(Box::new(job)));
+        }
+    }
+
+    /// Hand over `jobs` for the rows above the screen that rebuild `round`
+    /// painted.
+    pub(crate) fn send_scrollback(&self, round: u64, jobs: Vec<ui::ScrollbackJob>) {
+        self.latest.round.store(round, Ordering::Relaxed);
+        for job in jobs {
+            let _ = self.jobs.send(RenderJob::Scrollback(round, job));
+        }
+    }
+}
+
+/// Spawn the render worker: one thread, for the session's life, rendering
+/// what it is handed and sending the rows back in the order they were asked
+/// for, which is the only order either taker has them in
+/// ([`ui::TranscriptCache::accept`], [`ui::ScrollbackRefill::accept`]).
 ///
-/// The loop used to render them itself, at the bottom of the iteration that
-/// committed the item: a 2000-line `read` put the whole file through the
-/// grammar there, ~200 ms in which no key was read (`docs/performance/input-latency.md`).
+/// The loop used to render the transcript's rows itself, at the bottom of the
+/// iteration that committed the item: a 2000-line `read` put the whole file
+/// through the grammar there, ~200 ms in which no key was read
+/// (`docs/performance/input-latency.md`). A purge rebuild's rows it rendered
+/// before it painted any.
 ///
 /// It holds the only sender of `done`, so the channel closing means the
 /// worker is gone — a render that panicked, the panic hook having already
 /// put the terminal back — and the loop ends on that, as it would have ended
 /// when it rendered the item itself. It only *sends*; it never reads stdin
 /// (invariant 1).
-pub(crate) fn spawn_transcript_worker(
-    done: tokio::sync::mpsc::UnboundedSender<ui::RenderedTranscriptItem>,
-) -> TranscriptWorker {
-    let (jobs, queue) = std::sync::mpsc::channel::<ui::TranscriptJob>();
-    let epoch = Arc::new(AtomicU64::new(0));
-    let current = Arc::clone(&epoch);
+pub(crate) fn spawn_render_worker(
+    done: tokio::sync::mpsc::UnboundedSender<Rendered>,
+) -> RenderWorker {
+    let (jobs, queue) = std::sync::mpsc::channel::<RenderJob>();
+    let latest = Arc::new(Latest::default());
+    let current = Arc::clone(&latest);
     let thread = std::thread::spawn(move || {
         while let Ok(job) = queue.recv() {
-            if job.epoch() < current.load(Ordering::Relaxed) {
+            let Some(rows) = job.run(&current) else {
                 continue;
-            }
-            if done.send(job.run()).is_err() {
+            };
+            if done.send(rows).is_err() {
                 break; // the loop is gone
             }
         }
     });
-    TranscriptWorker {
+    RenderWorker {
         jobs,
-        epoch,
+        latest,
         _thread: thread,
     }
 }

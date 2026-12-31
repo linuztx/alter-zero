@@ -21,11 +21,16 @@ pub(super) type Shown = (String, vt100::Color, vt100::Color);
 
 /// A terminal that keeps what scrolls off its top whether the whole
 /// screen scrolled or only the rows inside its margins, as terminals do
-/// (`vt100` alone drops the second kind).
+/// (`vt100` alone drops the second kind) — inside any margins, tmux keeping
+/// also what a linefeed pushes off ones that start further down.
 pub(super) struct Terminal {
     pub(super) parser: vt100::Parser,
     pub(super) margins: Option<(u16, u16)>,
     pub(super) scrollback: Vec<Vec<Shown>>,
+    /// How often rows were deleted from the screen's first one down. Some
+    /// terminals drop those; GNOME Terminal, xterm, Alacritty and WezTerm keep
+    /// them, as they do rows that scroll off.
+    pub(super) deleted_from_the_first: usize,
 }
 
 impl Terminal {
@@ -34,6 +39,7 @@ impl Terminal {
             parser: vt100::Parser::new(height, width, 0),
             margins: None,
             scrollback: Vec::new(),
+            deleted_from_the_first: 0,
         }
     }
 
@@ -94,9 +100,16 @@ impl Terminal {
     fn take(&mut self, token: &str) {
         let height = self.parser.screen().size().0;
         let (top, bottom) = self.margins.unwrap_or((0, height - 1));
-        if token == "\n" && self.parser.screen().cursor_position().0 == bottom && top == 0 {
-            let leaving = self.row(0);
+        let at = self.parser.screen().cursor_position().0;
+        if token == "\n" && at == bottom {
+            let leaving = self.row(top);
             self.scrollback.push(leaving);
+        }
+        if token == "\x1b[3J" {
+            self.scrollback.clear();
+        }
+        if at == 0 && token.starts_with("\x1b[") && token.ends_with('M') {
+            self.deleted_from_the_first += 1;
         }
         if let Some(margins) = token
             .strip_prefix("\x1b[")
@@ -149,11 +162,42 @@ impl Rig {
         self.show(each);
     }
 
+    /// Rebuild the screen and the scrollback from `tail`, `region` under it.
+    pub(super) fn rebuild(&mut self, tail: &[String], region: &[String]) -> usize {
+        let (height, render) = painter(region);
+        self.term
+            .reflow(committed(tail), height, render, &self.app)
+            .expect("the rebuild");
+        self.show(|_, _| {})
+    }
+
+    /// The same, the screen first: `tail` is the conversation's end, with
+    /// rows `above` it still to be handed over.
+    pub(super) fn rebuild_screen(
+        &mut self,
+        tail: &[String],
+        above: bool,
+        region: &[String],
+    ) -> usize {
+        let (height, render) = painter(region);
+        self.term
+            .reflow_screen(committed(tail), above, height, render, &self.app)
+            .expect("the rebuild");
+        self.show(|_, _| {})
+    }
+
+    /// Write about `bytes` of what the scrollback is owed.
+    pub(super) fn refill(&mut self, bytes: usize) -> usize {
+        self.term.refill_scrollback(bytes).expect("the refill");
+        self.show(|_, _| {})
+    }
+
     /// Let the terminal read what was written, showing `each` the screen as
-    /// it goes.
-    pub(super) fn show(&mut self, each: impl FnMut(&Terminal, &str)) {
+    /// it goes. Returns how many bytes there were.
+    pub(super) fn show(&mut self, each: impl FnMut(&Terminal, &str)) -> usize {
         let bytes = std::mem::take(&mut *self.bytes.lock().expect("the bytes"));
         self.terminal.feed(&bytes, each);
+        bytes.len()
     }
 }
 

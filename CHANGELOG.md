@@ -32,6 +32,13 @@ release heading when a version is cut.
   They now come back at the speed you left it at.
   [Resume a conversation](docs/guides/saving-and-resuming.md#resume-a-conversation)
 
+- **A rewind is immediate, however long the conversation.** **Esc Esc**
+  **Enter** wrote the whole conversation to the terminal again before the
+  screen came back: over ssh to a small VPS, seconds in which no key was read.
+  The screen is painted first now, and your scrollback fills in behind it.
+  Resizing the window, `/resume`, `/theme` and closing a prompt went the same
+  way and are as quick.
+
 - **Stepping back a second time doesn't wait.** The transcript **Esc Esc** and
   **Ctrl+O** open was rendered from its first message again after every rewind.
   What still stands in it is kept.

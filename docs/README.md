@@ -69,9 +69,10 @@ For a whole area:
 | `src/main.rs`, `src/tui/event_loop.rs`, `src/frame.rs` | [architecture/async-rewrite](architecture/async-rewrite.md), [performance/input-latency](performance/input-latency.md), [performance/idle-cpu](performance/idle-cpu.md), [performance/startup](performance/startup.md) |
 | `src/ui/animation.rs`, the frames a still screen books | [performance/idle-cpu](performance/idle-cpu.md) |
 | `src/wake.rs`, a thread that waits on something that changes | [performance/idle-cpu](performance/idle-cpu.md) |
-| `src/term.rs`, `src/term/` | [architecture/design](architecture/design.md) (invariants 1 and 3), [architecture/flicker](architecture/flicker.md) (`moves`, `output`), [architecture/overlay-repaint](architecture/overlay-repaint.md), [performance/input-latency](performance/input-latency.md) (`cells`), [screen/mascot-animation](screen/mascot-animation.md) (`anchor`), [rendering/images](rendering/images.md) (`query`) |
+| `src/term.rs`, `src/term/` | [architecture/design](architecture/design.md) (invariants 1 and 3), [architecture/flicker](architecture/flicker.md) (`moves`, `output`), [architecture/scrollback-refill](architecture/scrollback-refill.md) (`backlog`), [architecture/overlay-repaint](architecture/overlay-repaint.md), [performance/input-latency](performance/input-latency.md) (`cells`), [screen/mascot-animation](screen/mascot-animation.md) (`anchor`), [rendering/images](rendering/images.md) (`query`) |
 | `src/app/`, `src/ui/`, `src/tui/`, `src/stream/` as a whole | [architecture/module-layout](architecture/module-layout.md) — one row per file |
 | Anything a user sees: `src/ui/`, a page's keys in `src/app/`, what `src/tui/` paints | [architecture/tui-design](architecture/tui-design.md) first, then the feature's own page |
+| `src/ui/conversation.rs`, `src/ui/scrollback.rs`, `src/tui/refill.rs` | [architecture/scrollback-refill](architecture/scrollback-refill.md) |
 | `src/ui/layout.rs`, `src/ui/live.rs` | [architecture/design](architecture/design.md), [architecture/strip-flow](architecture/strip-flow.md) |
 | `src/ui/view_flow.rs`, any composer-replacing page | [architecture/view-flow](architecture/view-flow.md) |
 | `src/markdown.rs`, `src/highlight.rs`, `src/ui/stream_render.rs` | [rendering/markdown](rendering/markdown.md), [architecture/slow-stream](architecture/slow-stream.md) |
@@ -117,7 +118,7 @@ For a whole area:
 | `scripts/active_cpu.py`, `scripts/test_active_cpu.py` | [performance/startup](performance/startup.md), [performance/input-latency](performance/input-latency.md) |
 | `scripts/release.sh`, `scripts/release/`, `install.sh`, `install.ps1`, `.github/workflows/` | [distribution/release](distribution/release.md), [distribution/installer-hatching](distribution/installer-hatching.md) for what `install.sh` draws, [distribution/command-name](distribution/command-name.md), [architecture/windows](architecture/windows.md) for native Windows |
 | `npm/`, `aur/`, `docker/`, `telemetry/` | [distribution/npm](distribution/npm.md), [distribution/aur](distribution/aur.md), [distribution/docker](distribution/docker.md), [distribution/telemetry](distribution/telemetry.md) |
-| `tests/*_memory.rs`, `examples/*_probe.rs` | [performance/memory](performance/memory.md), [performance/input-latency](performance/input-latency.md), [performance/startup](performance/startup.md) |
+| `tests/*_memory.rs`, `examples/*_probe.rs` | [performance/memory](performance/memory.md), [performance/input-latency](performance/input-latency.md), [performance/startup](performance/startup.md), [architecture/scrollback-refill](architecture/scrollback-refill.md) (`rewind_probe`) |
 | `vendor/` | [`vendor/README.md`](../vendor/README.md), [performance/input-latency](performance/input-latency.md) |
 
 ## Find the page for a slash command
@@ -305,6 +306,7 @@ message — is the page of that name below.
 | [saving-and-resuming](guides/saving-and-resuming.md) | guides |
 | [scratchpad](tools/scratchpad.md) | tools |
 | [scripting-and-ci](guides/scripting-and-ci.md) | guides |
+| [scrollback-refill](architecture/scrollback-refill.md) | architecture |
 | [secrets](slash-commands/secrets.md) | slash-commands |
 | [session-lock](sessions/session-lock.md) | sessions |
 | [session-model](sessions/session-model.md) | sessions |

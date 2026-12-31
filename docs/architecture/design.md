@@ -163,7 +163,9 @@ release before replacing the running copy and its short name in place
   `term::resized` re-clamps the tracked viewport inside the new screen and the
   loop rebuilds from history: the screen and its scrollback are purged and the
   conversation written again, a reply still streaming included, re-wrapped to
-  the new width, wider or narrower (`term::reflow`). Guarded by
+  the new width, wider or narrower — the screen in one frame (`term::reflow`),
+  the rows above it behind the frames that follow
+  (`docs/architecture/scrollback-refill.md`). Guarded by
   `smoke.sh` Phase 17 (a height-only shrink, a grow back, and a mid-stream
   shrink must each leave exactly one input box with the conversation tail in
   view).
@@ -1298,9 +1300,9 @@ logic is unit-testable without a real terminal.
 | `reminder.rs` | **The `<system-reminder>` the context leads with** (`docs/context/context.md`): `reminder_message` (the tags and the `Use the following contexts and instructions:` preamble over the non-blank sections, blank-line separated; empty when no section says anything, so a session with nothing to remind the model of sends no block) and `join_sections` (the shared join). The sections come from `project_doc::instructions_section`, `skills::skill_section` and `subagents::agent_section` (the latter two joined into `App::listings` by `subagents::listing_sections`, beside the secrets' `secrets::secret_section`, the MCP servers' `mcp::instructions_section` and, last, the deferred tools' `tool_search::listing`); `context::context_messages_full` composes the block at derivation, `skills::listing_message` wraps the skills section alone as a subagent's briefing. | Pure core: yes |
 | `context_usage.rs` | **What fills the context window, counted** (`docs/context/context-usage.md`): `breakdown` over `Sources` — the system prompt split at its headings, the tool schemas (`ToolDefinition`: the wire name and the JSON the client sends) with the `mcp__server__tool` ones grouped by server, the `<system-reminder>` split into project docs (the stored instructions, found whole) then skills, agent types, secrets and the MCP servers' instructions by the header each contributor writes, and last the deferred tools' names, cut only where they read back whole (`tool_search::listed_groups`) and counted with the MCP tools, the built-in companions' `builtin` line with the system tools, the derived messages split by kind and their user-role text by origin (`context::context_messages_with_origins`) — into a `Breakdown` of `Slice`s of `Part`s, the counter injected so a test can count bytes; `UsageLedger` sums the provider's usage frames and their cache share. The page over it is `app::context_usage` + `ui::context_usage_view`, kept live by `tui::context_usage`. | Yes |
 | `builtins.rs` | **The built-in skills and agent types kept current** (`docs/extensions/builtin-updates.md`): the shipped history (`prompts/shipped.sha256` — every version of every built-in file, `ShippedHistory`), the `.alter-zero-builtins.json` record of each file's base and of the `.new` offered beside it (`Manifest`), the pure `plan_sync` over an injected read of the seeded directory (seed what is missing, replace an unedited copy an older release wrote, offer an edited one this release's version as `<file>.new` when the release changed it — only where the `.new` is missing or the program's own, and only when the launch can show the card — retire a file no longer shipped from a built-in nobody edited, unless it is a link, and tidy a recorded offer once its file is as a release wrote it; `Reach::SeedOnly` for an `ALTER_ZERO_AGENTS_DIR` override, which is only seeded), the executor `sync` (temp file + rename, the mode kept, a symlink written through, the record written last and only when it changed; a copy compared with the binary's own before it is hashed, this release's hashes taken by `build.rs` — `built_hash`) and the toast's and card's wording. | Yes |
-| `term.rs`   | The custom inline viewport over `CrosstermBackend`: dynamic content-anchored height, `insert_before` (queues scrollback lines for the next frame — `docs/architecture/flicker.md`), `draw` (pending-flush + re-pin + diff + cursor, one synchronized update; the region is repainted **in place**, never blanked first, and only the rows the previous region left below it are cleared — `docs/architecture/slow-stream.md`), `reflow` (tail rebuild + live-region paint, one frame), the alternate-screen overlay (`enter_overlay`/`exit_overlay`/`draw_overlay`), init/restore (restore flushes leftovers), and the OSC 8 link emitter (`draw_cells` — the choke point every cell write goes through: strips the link-id carrier, brackets marked runs so a wrapped URL opens whole — `docs/rendering/links.md`). | No (I/O boundary) |
+| `term.rs`   | The custom inline viewport over `CrosstermBackend`: dynamic content-anchored height, `insert_before` (queues scrollback lines for the next frame — `docs/architecture/flicker.md`), `draw` (pending-flush + re-pin + diff + cursor, one synchronized update; the region is repainted **in place**, never blanked first, and only the rows the previous region left below it are cleared — `docs/architecture/slow-stream.md`), `reflow` (tail rebuild + live-region paint, one frame), `reflow_screen` and `refill_scrollback` (the same, the screen first and the rows above it between the frames that follow — `docs/architecture/scrollback-refill.md`), the alternate-screen overlay (`enter_overlay`/`exit_overlay`/`draw_overlay`), init/restore (restore flushes leftovers), and the OSC 8 link emitter (`draw_cells` — the choke point every cell write goes through: strips the link-id carrier, brackets marked runs so a wrapped URL opens whole — `docs/rendering/links.md`). | No (I/O boundary) |
 | `main.rs`   | The 77-line shell: the detached-exec hook (first statement — `docs/tools/tty-detach.md`), the `--continue`/`--resume` resolution, `InlineViewport::init`, `tui::event_loop::run`, `restore` + the exit hint. | No (I/O boundary) |
-| `tui/`      | The terminal shell, 20 area modules over one **`Session`** struct (`docs/architecture/module-layout.md`): the single-threaded **async (tokio) `select!`** loop over nine sources (`event_loop`), the `Action` dispatch (`actions`), turn lifecycle (`turn`), the reply and subagent folds (`stream`, `agent`), background shells (`background`), the permission gate's session rules (`permission`), drawing and repaints (`view`, `commit`), the backend selection (`models`, `config`), assembly and teardown (`bootstrap`, `startup`), the on-disk mirrors (`recorder`, `resume`, `history_store`), the `!` runner (`shell`), the off-thread workers (`workers`), and the raw impurities — clocks, dates, ids (`host`). | No (I/O boundary) |
+| `tui/`      | The terminal shell, 20 area modules over one **`Session`** struct (`docs/architecture/module-layout.md`): the single-threaded **async (tokio) `select!`** loop over nine sources (`event_loop`), the `Action` dispatch (`actions`), turn lifecycle (`turn`), the reply and subagent folds (`stream`, `agent`), background shells (`background`), the permission gate's session rules (`permission`), drawing and repaints (`view`, `commit`, `refill`), the backend selection (`models`, `config`), assembly and teardown (`bootstrap`, `startup`), the on-disk mirrors (`recorder`, `resume`, `history_store`), the `!` runner (`shell`), the off-thread workers (`workers`), and the raw impurities — clocks, dates, ids (`host`). | No (I/O boundary) |
 
 The real backend also retains one bounded request prefix (`llm::wire_history`)
 to preserve provider tool IDs and parallel-call grouping across human turns.
@@ -1430,11 +1432,15 @@ of each.
    view) and `term::reflow` **purges scrollback + clears the whole screen** first
    (codex's `clear_scrollback_and_visible_screen_ansi` — `ESC[2J` then the `ESC[3J`
    scrollback purge, emitted as one ANSI write), seats the viewport at the top,
-   writes the re-wrapped **full** history (`RESIZE_REFLOW_MAX_ROWS`-capped,
-   `ui::repaint_lines`) into the blank screen — `write_above` scrolling the
-   overflow back into the now-empty scrollback — and paints the live region below
-   it, all in the same synchronized frame (stale queued lines are dropped: the
-   tail regenerates them). Every full rebuild goes through it: `/clear` (truly
+   writes the newest rows of the re-wrapped history into the blank screen and
+   paints the live region below them, all in the same synchronized frame (stale
+   queued lines are dropped: the tail regenerates them). The rest of the
+   **full** history (`RESIZE_REFLOW_MAX_ROWS`-capped, `ui::repaint_screen`) goes
+   into the now-empty scrollback behind that screen, a slice between two frames
+   (`InlineViewport::reflow_screen`, `docs/architecture/scrollback-refill.md`,
+   guarded by `smoke.sh` Phase 223): until it is in, no frame scrolls a row off
+   the top of the screen, since a scrollback takes rows in one order only.
+   Every full rebuild goes through it: `/clear` (truly
    wiping scrollback — scrolling up shows nothing, not the old chat), every
    resize (the purge is what stops the emulator's own reflowed copy of the old
    rows surviving — the TUI-text duplication an in-place overwrite showed on a
@@ -1450,7 +1456,7 @@ of each.
    the emulator reflowed the main screen underneath and the queued lines carry
    the stale width). A mid-stream purge rebuild must not lose the in-flight
    partial reply (it lives in the streaming buffer, not `history`): the purge
-   dropped its committed rows with everything else, so `ui::repaint_tail`
+   dropped its committed rows with everything else, so `ui::repaint_screen`
    writes them again under the history, in the rebuild's own frame, and the
    strip carries on after them (`docs/architecture/flicker.md` *A rebuild
    writes the reply too*; guarded by `smoke.sh` Phases 35, 82 and 212).
@@ -1591,13 +1597,16 @@ channel, **draw ticks** come from the frame scheduler, the **`@` file-search
 worker** answers on a fourth channel (`docs/input/file-search.md`), and each Ctrl+V
 **image-paste worker** delivers its saved file on a fifth
 (`docs/input/image-paste.md`) — and, since, a dozen more workers each on a channel
-of its own, and two timers, each armed only while it is wanted: the wait before
-a recap nobody asked for (`docs/slash-commands/recap.md`), and the 400 ms at most
+of its own, and three timers, each armed only while it is wanted: the wait before
+a recap nobody asked for (`docs/slash-commands/recap.md`), the next slice of a
+scrollback being filled behind a rebuilt screen
+(`docs/architecture/scrollback-refill.md`), and the 400 ms at most
 that a key typed right behind a `/cd` waits for the directory to answer
 (`docs/sessions/cd.md`). Any other key, and the frame that shows it, waits
-behind nothing: input is polled first and the draw tick second. The other
-sources are chosen at random among themselves, so none of them can starve
-another (`docs/performance/input-latency.md`). The async-rewrite design lives in
+behind nothing: input is polled first and the draw tick second, ahead of a slice
+that is due. The other sources are chosen at random among themselves, so none of
+them can starve another (`docs/performance/input-latency.md`). The async-rewrite
+design lives in
 `docs/architecture/async-rewrite.md`.
 
 The `EventStream` is the **sole** stdin reader, created *after* `InlineViewport::init`
@@ -2235,8 +2244,10 @@ the backend's cell→ANSI `draw`, `append_lines` (scroll-up-into-scrollback),
   ESC[H ESC[2J ESC[3J ESC[H` (reset scroll region + SGR, home, clear screen with
   ED2, purge scrollback with **ED3**, home). Because the purge drops scrollback,
   the caller repaints the **whole** history (bounded by `RESIZE_REFLOW_MAX_ROWS`,
-  ~10k rows, mirroring codex's per-terminal resize-reflow cap) and `write_above`
-  scrolls the overflow back into the now-empty scrollback. Two things this buys,
+  ~10k rows, mirroring codex's per-terminal resize-reflow cap): `reflow_screen`
+  writes what the screen shows in this frame, and `refill_scrollback` the rest
+  into the now-empty scrollback behind it
+  (`docs/architecture/scrollback-refill.md`). Two things the purge buys,
   both matching codex: `/clear` genuinely wipes scrollback (scrolling up after it
   shows nothing, not the old chat — a bare `ED2` left it there), and a resize
   can't leave the emulator's *own* reflowed copy of the old rows on screen — the
@@ -2343,7 +2354,9 @@ stream for their own reasons).
   exchange overflows the screen, asserting no blank rows below the settled box).
 - A resize writes the newest 10,000 rows of the conversation again
   (`RESIZE_REFLOW_MAX_ROWS`), so a longer one loses its oldest rows from the
-  terminal's scrollback; Ctrl+O still has them. No size can panic a draw
+  terminal's scrollback; Ctrl+O still has them. Over ssh those rows take a few
+  seconds, the oldest first, so scrolling up in them finds a gap above the
+  screen (`docs/architecture/scrollback-refill.md`). No size can panic a draw
   (`ui::tests::render_pipeline_survives_extreme_terminal_sizes`).
 - Terminal sessions (every `bash` call, `docs/tools/bash-tools.md`) decide *waiting for input* first
   by asking Linux's `/proc` what the session's processes are blocked in (a

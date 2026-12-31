@@ -66,6 +66,7 @@
 //! [`reflow`]: InlineViewport::reflow
 
 use std::collections::VecDeque;
+use std::ffi::OsString;
 use std::io::{self, Write};
 #[cfg(unix)]
 use std::os::fd::{AsFd, BorrowedFd};
@@ -102,6 +103,7 @@ use crate::links;
 use crate::ui;
 
 mod anchor;
+mod backlog;
 mod cells;
 mod moves;
 mod output;
@@ -109,6 +111,7 @@ pub mod query;
 #[cfg(test)]
 mod rig;
 
+use self::backlog::Backlog;
 use self::cells::{quiet_blanks, write_cells};
 use self::moves::{Floor, Moves};
 use self::output::Output;
@@ -292,7 +295,26 @@ pub struct InlineViewport {
     /// those move with the rows inside margins, so while one may be up the
     /// whole screen scrolls. Cleared with the screen, on a purge rebuild.
     pictured: bool,
+    /// What the terminal's scrollback is still owed, once a rebuild has
+    /// painted the screen before the rows above it ([`reflow_screen`],
+    /// `docs/architecture/scrollback-refill.md`). `None` nearly always. Rows
+    /// enter a scrollback in order, so while it stands no frame lets one off
+    /// the top of the screen: the frame deletes it ([`shift_rows`]) and it is
+    /// kept here.
+    ///
+    /// [`reflow_screen`]: InlineViewport::reflow_screen
+    /// [`shift_rows`]: InlineViewport::shift_rows
+    backlog: Option<Backlog>,
 }
+
+/// How many rows at the top of the screen what the scrollback is owed is
+/// written through ([`InlineViewport::refill_scrollback`]): as few as margins
+/// can hold, since they have to be put back after every slice.
+const OWED_ROWS: u16 = 2;
+
+/// About how many bytes of what is owed go out in one write on the way out
+/// ([`InlineViewport::restore`]), when nothing is left to wait behind them.
+const LAST_SLICE_BYTES: usize = 64 * 1024;
 
 /// The size a headless viewport pretends to have — what the session's
 /// renderers wrap to for rows nobody sees.
@@ -488,6 +510,7 @@ impl InlineViewport {
             anchor: None,
             margins: margins_keep_scrollback(|name| std::env::var(name).ok()),
             pictured: false,
+            backlog: None,
         })
     }
 
@@ -522,6 +545,7 @@ impl InlineViewport {
             anchor: None,
             margins: true,
             pictured: false,
+            backlog: None,
         }
     }
 
@@ -884,7 +908,12 @@ impl InlineViewport {
             LiveFrame::Pending(_) => 0,
         };
         let commits = self.pending.len();
-        Moves::plan(shown.area, head, commits, height, self.screen.height)
+        let moves = Moves::plan(shown.area, head, commits, height, self.screen.height)?;
+        // While rows may not enter the scrollback the screen's first one
+        // stays where it is ([`shift_rows`](Self::shift_rows)), so it can't
+        // be one of the region's that moves, nor one closed up.
+        let first_stays = moves.area.y > 0 && moves.seam > 0;
+        (self.backlog.is_none() || first_stays).then_some(moves)
     }
 
     /// The body of a frame whose rows the terminal shifts itself: make the
@@ -1067,6 +1096,7 @@ impl InlineViewport {
         // scroll of the frame and before the cursor is seated, so it lands
         // in the same synchronized update and the cursor never rests there.
         self.paint_anchor()?;
+        self.keep_page()?;
         self.seat_cursor(app)
     }
 
@@ -1201,6 +1231,9 @@ impl InlineViewport {
     fn write_pending(&mut self, from: u16, floor: Floor, fresh: bool) -> io::Result<u16> {
         let lines = std::mem::take(&mut self.pending);
         let rows = lines.len();
+        if let Some(backlog) = &mut self.backlog {
+            backlog.commit(&lines);
+        }
         let under = self.write_above(lines, from, floor, fresh)?;
         if let Some(anchor) = &mut self.anchor {
             anchor.flushed(rows);
@@ -1447,8 +1480,11 @@ impl InlineViewport {
         // rebuild writes the banner and declares its anchor again. A same-size
         // notification gets no rebuild, so keep its anchor or the greeting
         // can freeze halfway through (`docs/screen/mascot-animation.md`).
+        // What the scrollback is owed was wrapped for the old width, and is
+        // owed again by that rebuild.
         if changed {
             self.anchor = None;
+            self.backlog = None;
         }
         // …and the alt screen the emulator just reflowed under us. The area
         // check in `overlay_paint` is NOT enough on its own: a resize burst can
@@ -1502,6 +1538,8 @@ impl InlineViewport {
         // the caller declares the banner this rebuild writes, when it still
         // stands over an empty conversation (`docs/screen/mascot-animation.md`).
         self.anchor = None;
+        // An earlier rebuild's rows still to be written are in this one's.
+        self.backlog = None;
         // A modal open right now takes its seat by this rebuild's real write —
         // note it (`modal_scrolled`): the close must purge-rebuild or its
         // collapse strands the box above the rows it vacates. Recording this
@@ -1523,6 +1561,221 @@ impl InlineViewport {
         self.prev = Some(painted?);
         ended?;
         self.flush_frame()
+    }
+
+    /// [`reflow`] the screen first: the rows of `tail` it has room for and
+    /// the live region under them go out in one frame, and the rest is owed
+    /// to the terminal's scrollback, for [`refill_scrollback`] to write
+    /// between the frames that follow. A whole conversation is megabytes,
+    /// and all of it stood between a rewind and the screen it led to
+    /// (`docs/architecture/scrollback-refill.md`).
+    ///
+    /// `tail` is the conversation's end. Where rows `above` it are still
+    /// being rendered it is a screenful at least, and nothing owed is written
+    /// before those come in through [`hand_scrollback`]. Where there are none
+    /// and it is no more than a screenful over what fits, all of it is
+    /// written at once, as [`reflow`] does. Only for a terminal whose
+    /// scrollback [can be refilled](Self::can_refill_scrollback).
+    ///
+    /// [`reflow`]: InlineViewport::reflow
+    /// [`refill_scrollback`]: InlineViewport::refill_scrollback
+    /// [`hand_scrollback`]: InlineViewport::hand_scrollback
+    pub fn reflow_screen(
+        &mut self,
+        mut tail: Vec<Line<'static>>,
+        above: bool,
+        height: u16,
+        render: impl FnOnce(Rect, &mut Buffer),
+        app: &App,
+    ) -> io::Result<()> {
+        let screen = usize::from(self.screen.height);
+        let room = screen.saturating_sub(usize::from(height.max(1)));
+        let surplus = tail.len().saturating_sub(room);
+        if !self.can_refill_scrollback() || (!above && surplus <= screen) {
+            return self.reflow(tail, height, render, app);
+        }
+        let page = tail.split_off(surplus);
+        let backlog = Backlog::new(above, tail, &page);
+        self.reflow(page, height, render, app)?;
+        self.backlog = Some(backlog);
+        Ok(())
+    }
+
+    /// Whether this terminal's scrollback can be written after its screen
+    /// ([`reflow_screen`]): it keeps what scrolls off inside margins
+    /// (`margins_keep_scrollback`), the screen has rows to pass it through,
+    /// and no picture is drawn over the cells for those rows to cut.
+    ///
+    /// [`reflow_screen`]: InlineViewport::reflow_screen
+    #[must_use]
+    pub fn can_refill_scrollback(&self) -> bool {
+        !self.headless
+            && self.margins
+            && self.screen.width > 0
+            && self.screen.height > OWED_ROWS
+            && !self.images.draws_over_cells()
+    }
+
+    /// Whether the terminal's scrollback is still owed rows
+    /// ([`reflow_screen`]).
+    ///
+    /// [`reflow_screen`]: InlineViewport::reflow_screen
+    #[must_use]
+    pub const fn owes_scrollback(&self) -> bool {
+        self.backlog.is_some()
+    }
+
+    /// Whether [`refill_scrollback`] has something to write and a screen to
+    /// write it behind: the rows owed are here, and the terminal shows what
+    /// this viewport last painted.
+    ///
+    /// [`refill_scrollback`]: InlineViewport::refill_scrollback
+    #[must_use]
+    pub fn takes_scrollback(&self) -> bool {
+        self.prev.is_some() && self.backlog.as_ref().is_some_and(Backlog::is_here)
+    }
+
+    /// The rows above everything [`reflow_screen`] was given, now that they
+    /// are rendered. Dropped where nothing is owed any more: a rebuild or a
+    /// resize has overtaken the one they were rendered for.
+    ///
+    /// [`reflow_screen`]: InlineViewport::reflow_screen
+    pub fn hand_scrollback(&mut self, rows: ui::ScrollbackRows) {
+        if let Some(backlog) = &mut self.backlog {
+            backlog.hand(rows);
+        }
+    }
+
+    /// Write the next rows the scrollback is owed, about `bytes` of them,
+    /// and leave the screen as it was: a frame of its own, for between two
+    /// others. Nothing is written while the oldest rows are still being
+    /// rendered, nor while the terminal shows something this viewport hasn't
+    /// painted (an overlay, or a screen the next [`draw`] paints anew).
+    ///
+    /// [`draw`]: InlineViewport::draw
+    pub fn refill_scrollback(&mut self, bytes: usize) -> io::Result<()> {
+        if self.takes_scrollback() {
+            self.write_owed(bytes)?;
+        }
+        Ok(())
+    }
+
+    /// Everything still owed, on the way out: the terminal is about to be
+    /// given back, its scrollback whole. Rows that were never handed over
+    /// are given up for the ones under them.
+    fn settle_scrollback(&mut self) -> io::Result<()> {
+        if let Some(backlog) = &mut self.backlog {
+            backlog.give_up();
+        }
+        while self.backlog.is_some() {
+            self.write_owed(LAST_SLICE_BYTES)?;
+        }
+        Ok(())
+    }
+
+    /// One slice of what the scrollback is owed, about `bytes` long: write
+    /// the rows through the screen's first [`OWED_ROWS`], off the top of
+    /// which margins send them into the scrollback, and put back what stood
+    /// there.
+    fn write_owed(&mut self, bytes: usize) -> io::Result<()> {
+        // Out of the viewport while its rows are written: they are the ones
+        // the scrollback takes next, so the scrolls are real
+        // ([`scroll_rows`](Self::scroll_rows)).
+        let Some(mut backlog) = self.backlog.take() else {
+            return Ok(());
+        };
+        let rows = backlog.next(bytes);
+        let written = if rows.is_empty() {
+            Ok(())
+        } else {
+            self.paint_owed(rows, &backlog)
+        };
+        if !backlog.is_paid() {
+            self.backlog = Some(backlog);
+        }
+        written
+    }
+
+    /// The frame of [`write_owed`](Self::write_owed), in one synchronized
+    /// update with the cursor hidden, as every frame is.
+    ///
+    /// The margins stay set for the whole slice: tmux sends its own terminal
+    /// what stands inside them at every change of them, and of a row that has
+    /// come and gone in between next to nothing.
+    fn paint_owed(&mut self, rows: Vec<Line<'static>>, backlog: &Backlog) -> io::Result<()> {
+        queue!(self.backend, BeginSynchronizedUpdate, Hide)?;
+        self.clear_rows(0, OWED_ROWS)?;
+        write!(self.backend, "\x1b[1;{OWED_ROWS}r")?;
+        let mut rows = rows.into_iter().peekable();
+        let mut scratch = Buffer::empty(Rect::default());
+        while rows.peek().is_some() {
+            let filled = u16::try_from(rows.len()).map_or(OWED_ROWS, |n| n.min(OWED_ROWS));
+            self.draw_rendered(0, filled, &mut rows, &mut scratch, true)?;
+            self.queue_cursor(0, OWED_ROWS - 1)?;
+            for _ in 0..filled {
+                queue!(self.backend, Print("\n"))?;
+            }
+        }
+        write!(self.backend, "\x1b[r")?;
+        self.repaint_first_rows(backlog)?;
+        if let Some((x, y, shown)) = self.seat {
+            self.queue_cursor(x, y)?;
+            if shown {
+                queue!(self.backend, Show)?;
+            }
+        }
+        queue!(self.backend, EndSynchronizedUpdate)?;
+        Backend::flush(&mut self.backend)
+    }
+
+    /// Put the screen's first [`OWED_ROWS`] back on blank rows: the
+    /// conversation's, then the live region's where it stands that high.
+    fn repaint_first_rows(&mut self, backlog: &Backlog) -> io::Result<()> {
+        let page: Vec<Line<'static>> = backlog
+            .page()
+            .take(usize::from(OWED_ROWS))
+            .cloned()
+            .collect();
+        let from = u16::try_from(page.len()).unwrap_or(OWED_ROWS);
+        self.draw_page(0, page)?;
+        let Some(shown) = self.prev.take() else {
+            return Ok(());
+        };
+        let rows = (OWED_ROWS - from).min(shown.area.height);
+        let painted = self
+            .draw_lines(from, rows, &shown.content, true)
+            .map(|_rest| ());
+        self.prev = Some(shown);
+        painted
+    }
+
+    /// Write `rows` of the conversation on blank screen rows from `y` down.
+    fn draw_page(&mut self, y: u16, rows: Vec<Line<'static>>) -> io::Result<()> {
+        let count = u16::try_from(rows.len()).unwrap_or(u16::MAX);
+        let mut rows = rows.into_iter().peekable();
+        let mut scratch = Buffer::empty(Rect::default());
+        self.draw_rendered(y, count, &mut rows, &mut scratch, true)
+    }
+
+    /// A frame's share of what the scrollback is owed: the rows it moved off
+    /// the top of the screen are owed too, under the rest, and the screen's
+    /// first row, which stood still while they left
+    /// ([`shift_rows`](Self::shift_rows)), is written as what stands there
+    /// now.
+    fn keep_page(&mut self) -> io::Result<()> {
+        let top = self.view.y;
+        let Some(backlog) = &mut self.backlog else {
+            return Ok(());
+        };
+        if !backlog.keep(top) {
+            return Ok(());
+        }
+        // None where the region has the whole screen, which painted it.
+        let Some(first) = backlog.page().next().cloned() else {
+            return Ok(());
+        };
+        self.clear_rows(0, 1)?;
+        self.draw_page(0, vec![first])
     }
 
     /// The body of one [`reflow`] frame, bracketed by its synchronized update:
@@ -1765,6 +2018,9 @@ impl InlineViewport {
         // screen: back to its rest rows, then let it go
         // (`docs/screen/mascot-animation.md`).
         self.settle_anchor()?;
+        // The rows a rebuild still owes the scrollback go in first: they are
+        // older than anything queued.
+        self.settle_scrollback()?;
         let flushed = !self.pending.is_empty();
         self.flush_pending()?;
         self.anchor = None;
@@ -1887,15 +2143,34 @@ impl InlineViewport {
     /// here, at the one place the screen scrolls.
     fn scroll_up(&mut self, n: u16) -> io::Result<()> {
         if n > 0 {
-            self.queue_cursor(0, self.screen.height.saturating_sub(1))?;
-            // Queued, where the backend's `append_lines` would flush: the
-            // scroll and the repaint it makes room for are one write.
-            for _ in 0..n {
-                queue!(self.backend, Print("\n"))?;
+            if self.backlog.is_some() {
+                self.shift_rows(self.screen.height, n)?;
+            } else {
+                self.queue_cursor(0, self.screen.height.saturating_sub(1))?;
+                // Queued, where the backend's `append_lines` would flush: the
+                // scroll and the repaint it makes room for are one write.
+                for _ in 0..n {
+                    queue!(self.backend, Print("\n"))?;
+                }
             }
             self.painted_bottom = self.painted_bottom.saturating_sub(n);
         }
         Ok(())
+    }
+
+    /// What a scroll of the top `margin` rows is while the scrollback is
+    /// still owed the rows above them ([`Backlog`]): the same rows moved up
+    /// `n`, none of them let into it. They are deleted from under the
+    /// screen's first row, and that one is written again when the frame is
+    /// done ([`keep_page`](Self::keep_page)). A plain scroll would not do
+    /// inside any margins, since tmux keeps whatever a linefeed pushes off
+    /// them, nor a delete at the first row: GNOME Terminal, xterm, Alacritty
+    /// and WezTerm keep that.
+    fn shift_rows(&mut self, margin: u16, n: u16) -> io::Result<()> {
+        write!(self.backend, "\x1b[1;{margin}r")?;
+        self.queue_cursor(0, 1)?;
+        let under = margin.saturating_sub(1);
+        write!(self.backend, "\x1b[{}M\x1b[r", n.min(under))
     }
 
     /// Scroll the top `margin` rows of the screen up `n`, the rest standing
@@ -1910,6 +2185,9 @@ impl InlineViewport {
         }
         if margin >= self.screen.height {
             return self.scroll_up(n);
+        }
+        if self.backlog.is_some() {
+            return self.shift_rows(margin, n);
         }
         write!(self.backend, "\x1b[1;{margin}r")?;
         self.queue_cursor(0, margin.saturating_sub(1))?;
@@ -2290,6 +2568,16 @@ fn margins_keep_scrollback(var: impl Fn(&str) -> Option<String>) -> bool {
         Some("1" | "true" | "yes" | "on") => true,
         _ => var("ZELLIJ").is_none(),
     }
+}
+
+/// Whether the terminal is at the other end of an ssh connection, by what
+/// `var` says the login set: `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY`. One
+/// that is set but empty names none.
+#[must_use]
+pub fn over_ssh(var: impl Fn(&str) -> Option<OsString>) -> bool {
+    ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]
+        .into_iter()
+        .any(|name| var(name).is_some_and(|value| !value.is_empty()))
 }
 
 /// How long the startup read waits for the cursor report before giving up —
