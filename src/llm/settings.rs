@@ -211,6 +211,21 @@ impl ModelSelection {
         self
     }
 
+    /// Take over whether the conversation is in persistent mode from
+    /// `stand_in`, the model it goes on with while this one, which its record
+    /// names, can't be had (`docs/sessions/session-model.md`). One that lacks
+    /// the mode, or is not known to have it, says nothing: it is off there
+    /// because it has to be, not because the user left it.
+    pub fn follow_mode(&mut self, stand_in: &Self) {
+        let has_mode = stand_in
+            .thinking
+            .as_ref()
+            .is_some_and(|thinking| thinking.can_persist == Some(true));
+        if has_mode {
+            self.persistent_mode = stand_in.persistent_mode;
+        }
+    }
+
     /// This saved selection after a session's, `now`, of the same model: with
     /// what the user just `chosen` in it, or, for `None`, with what a listing
     /// has just said of the model. No more than that: the level and the speed

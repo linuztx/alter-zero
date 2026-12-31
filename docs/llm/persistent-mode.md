@@ -143,7 +143,9 @@ The mode belongs to the conversation, as in codex:
 - **Another conversation** taken up with `/resume` is in the mode only if it was
   left in it. That holds too where it goes on with the session's model, because
   its file names none or the one it names can't be had
-  (`Session::restore_session_model`).
+  (`Session::restore_session_model`). A switch made on such a stand-in is the
+  conversation's as well, and its file says so beside the model it still names
+  (`docs/sessions/session-model.md` *Restoring it*).
 - **A `/model` switch** within a conversation keeps it when the new model lists
   the mode, and drops it otherwise. A resume and a fresh reading of the model's
   record go by the same rule (`llm::reasoning::stays_persistent`).
@@ -359,9 +361,9 @@ sleeps ended by Ctrl+B, a message and Esc; the mode back after `--continue`, not
 in a new session, another conversation resumed from there or one `/clear`
 starts, and gone with a switch to a model that does not list it, while
 `config.json` never had it; the mode kept on a model only the environment names,
-which the first turn waits to hear of, on screen and with `-p`; and a model
-picked from a list an older build kept, asked about at the pick, in the mode
-and out of it.
+which the first turn waits to hear of, on screen and with `-p`, and turned off
+there for good; and a model picked from a list an older build kept, asked about
+at the pick, in the mode and out of it.
 
 ## Known limitations (v1)
 

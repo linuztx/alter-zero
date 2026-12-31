@@ -119,6 +119,13 @@ conversation's own, which the one before it took along as it went
 - **No record.** A rollout recorded on the dummy, or by a build from before
   the record existed: nothing to restore, the session keeps its model.
 
+A record left alone (`SessionRecorder::kept`) says what model the conversation
+was on. Persistent mode is the conversation's own, on whatever model it goes on
+with, so a switch of it on the one that stands in is recorded beside the kept
+model. Where that one lacks the mode, or nobody has asked yet whether it has it,
+the record keeps the mode too: off there is nobody's choice
+(`ModelSelection::follow_mode`, `docs/llm/persistent-mode.md`).
+
 ## What `config.json` is now
 
 | | before | now |

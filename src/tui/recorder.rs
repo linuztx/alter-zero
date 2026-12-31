@@ -140,13 +140,14 @@ pub(crate) struct SessionRecorder {
     /// line at the next [`sync`](Self::sync), the file's first write carries
     /// it right after the meta, and a rewrite re-emits it.
     written: Option<ModelSelection>,
-    /// An adopted file's record the session could **not** honour — the
-    /// provider has no key here, or an environment pin outranked it — is
-    /// kept as it is rather than overwritten by the fallback: a forced
-    /// fallback is not a choice, and the file should still name the model
-    /// the conversation was on. Cleared by a `/model` pick
+    /// An adopted file's record that the session could **not** honour (the
+    /// provider has no key here, or an environment pin outranked it), kept in
+    /// the place of [`selection`](Self::selection): a forced fallback is not a
+    /// choice, and the file should still name the model the conversation was
+    /// on. Only persistent mode, which is the conversation's own, follows a
+    /// switch made on the fallback. Cleared by a `/model` pick
     /// ([`pick_model`](Self::pick_model)) and by `/clear`'s fresh file.
-    keep_record: bool,
+    kept: Option<ModelSelection>,
     /// The conversation's thread title (`docs/screen/thread-title.md`) — what
     /// the file's `thread_title` sidecar line records, so a resume brings
     /// the name back. `None` while the conversation has none.
@@ -228,7 +229,7 @@ impl SessionRecorder {
             model: model.to_string(),
             selection,
             written: None,
-            keep_record: false,
+            kept: None,
             title: None,
             title_written: None,
             title_reach: 0,
@@ -247,28 +248,29 @@ impl SessionRecorder {
     /// (`docs/sessions/session-model.md`). `model` is the backend's name (the meta
     /// line of the next file `/clear` starts); `selection` is what the
     /// file's next `model` line records, flushed by the next
-    /// [`sync`](Self::sync) when it differs from the newest one on disk.
+    /// [`sync`](Self::sync) when it differs from the newest one on disk. A
+    /// record that is [`kept`](Self::kept) takes only the conversation's own
+    /// persistent mode from it (`ModelSelection::follow_mode`).
     pub(crate) fn set_model(&mut self, model: &str, selection: Option<ModelSelection>) {
         self.model = model.to_string();
+        if let (Some(kept), Some(stand_in)) = (&mut self.kept, &selection) {
+            kept.follow_mode(stand_in);
+        }
         self.selection = selection;
     }
 
-    /// A `/model` pick — the one change that overrides a kept record
-    /// ([`keep_record`](Self::keep_record)): the user chose, so the file
-    /// follows the session from here on.
+    /// A `/model` pick — the one change that overrides a
+    /// [`kept`](Self::kept) record: the user chose, so the file follows the
+    /// session from here on.
     pub(crate) fn pick_model(&mut self, model: &str, selection: Option<ModelSelection>) {
-        self.keep_record = false;
+        self.kept = None;
         self.set_model(model, selection);
     }
 
     /// The selection the file should name: the session's own, unless an
     /// adopted record is being kept.
     fn recorded_selection(&self) -> Option<&ModelSelection> {
-        if self.keep_record {
-            self.written.as_ref()
-        } else {
-            self.selection.as_ref()
-        }
+        self.kept.as_ref().or(self.selection.as_ref())
     }
 
     /// Whether the file's newest `model` line is out of date.
@@ -535,7 +537,7 @@ impl SessionRecorder {
         // The new conversation runs on the session's own model: its file
         // records that at creation, a kept record belonging to the old file.
         self.written = None;
-        self.keep_record = false;
+        self.kept = None;
         // …and has no name until its first message is answered
         // (docs/screen/thread-title.md).
         self.title = None;
@@ -684,7 +686,7 @@ impl SessionRecorder {
         self.shells_pending = 0;
         self.tasks_written = tasks.len();
         self.tasks = tasks;
-        self.keep_record = !honoured && model.is_some();
+        self.kept = model.clone().filter(|_| !honoured);
         self.written = model;
         self.title.clone_from(&title);
         self.title_written = title;
@@ -867,7 +869,7 @@ impl SessionRecorder {
     /// restores the tree to a turn before it — the background shells that
     /// ended in it, still listed on the screen it keeps, the tasks MCP
     /// servers go on with for it, and a model record the session could not
-    /// honour ([`keep_record`](Self::keep_record)): it is the same
+    /// honour ([`kept`](Self::kept)): it is the same
     /// conversation. The usage lines stay the original's, whose requests they
     /// were (`docs/sessions/rollout-records.md`); copied, each would count
     /// twice. The fork's file is written at once, not at the next turn, so
@@ -885,11 +887,7 @@ impl SessionRecorder {
         let checkpoints = std::mem::take(&mut self.checkpoints);
         let shells = std::mem::take(&mut self.shells);
         let tasks = std::mem::take(&mut self.tasks);
-        let kept = if self.keep_record {
-            self.written.take()
-        } else {
-            None
-        };
+        let kept = self.kept.take();
         let title = self.title.take();
         let goal = self.goal.take();
         self.start_fork(original);
@@ -897,8 +895,7 @@ impl SessionRecorder {
         self.shells_pending = shells.len();
         self.shells = shells;
         self.tasks = tasks;
-        self.keep_record = kept.is_some();
-        self.written = kept;
+        self.kept = kept;
         // The copy goes by the same name (docs/screen/thread-title.md).
         self.title = title;
         // Its goal counters come with it even though the original keeps
@@ -2310,7 +2307,7 @@ mod tests {
     }
 
     /// A conversation resumed on a fallback keeps naming the model it was
-    /// on (`keep_record`, `docs/sessions/session-model.md`); its fork is the
+    /// on (`kept`, `docs/sessions/session-model.md`); its fork is the
     /// same conversation, so it names that model too, not the fallback.
     #[test]
     fn a_fork_keeps_the_model_record_its_conversation_kept() {
@@ -2339,6 +2336,68 @@ mod tests {
         recorder.fork(&[message("one")], 0, |_| None);
         let fork = recorder.active_path().expect("the fork").to_path_buf();
         assert_eq!(read_back(&fork).model, Some(chosen));
+    }
+
+    /// `model`, on a listing that says `lists` about persistent mode, with the
+    /// mode `on` or off.
+    fn selection_in(model: &str, lists: Option<bool>, on: bool) -> ModelSelection {
+        ModelSelection::new("chatgpt_codex", model)
+            .with_thinking(Some(alter_zero::llm::ThinkingSettings {
+                can_persist: lists,
+                ..Default::default()
+            }))
+            .with_persistent(on)
+    }
+
+    /// A recorder that took up a conversation left in persistent mode on
+    /// `chosen`, a model this session could not go on with, and its file.
+    fn taken_up_on_a_fallback(dir: &Path) -> (SessionRecorder, PathBuf) {
+        let path = dir.join("rollout-a.jsonl");
+        std::fs::write(&path, format!("{}\n", session::meta_line(&meta("a"), "t"))).expect("write");
+        let mut recorder = recorder(dir);
+        let lock = session_lock::acquire(&path).expect("free");
+        let mut rollout = empty_rollout("a");
+        rollout.model = Some(selection_in("chosen", Some(true), true));
+        recorder.adopt(path.clone(), rollout, 0, 0, false, lock);
+        (recorder, path)
+    }
+
+    /// The model a kept record names stays, but the mode is the
+    /// conversation's own: switched on the model that stands in, it is what
+    /// the conversation is left in (`docs/sessions/session-model.md`).
+    #[test]
+    fn a_kept_model_record_follows_the_mode_its_conversation_is_in() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (mut recorder, path) = taken_up_on_a_fallback(dir.path());
+        let stands_in = |on| Some(selection_in("fallback", Some(true), on));
+        recorder.set_model("fallback", stands_in(true));
+        recorder.sync(&[], 0);
+        assert_eq!(read_back(&path).model, None, "nothing is new");
+        for on in [false, true] {
+            recorder.set_model("fallback", stands_in(on));
+            recorder.sync(&[], 0);
+            let left = selection_in("chosen", Some(true), on);
+            assert_eq!(read_back(&path).model, Some(left.clone()));
+            assert_eq!(recorder.conversation_model(), Some(left));
+        }
+    }
+
+    /// On one that lacks the mode, or is not known to have it, it is off
+    /// because it has to be, which nobody chose.
+    #[test]
+    fn a_model_without_the_mode_leaves_a_kept_record_in_it() {
+        for lists in [Some(false), None] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let (mut recorder, path) = taken_up_on_a_fallback(dir.path());
+            recorder.set_model("fallback", Some(selection_in("fallback", lists, false)));
+            recorder.sync(&[message("one")], 0);
+            assert_eq!(read_back(&path).model, None, "{lists:?}: kept as it is");
+            assert_eq!(
+                recorder.conversation_model(),
+                Some(selection_in("chosen", Some(true), true)),
+                "{lists:?}"
+            );
+        }
     }
 
     /// A rewrite that fails part way leaves the file as it was: the new

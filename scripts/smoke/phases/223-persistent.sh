@@ -112,8 +112,8 @@ SCRIPT = [
     sleep(3, 7200),
     text("Here it is."),
     text("Nothing left to watch."),
-    text("Once more it is."),
     text("It went well."),
+    text("Once more it is."),
 ]
 USAGE = {"input_tokens": 12000, "output_tokens": 5, "total_tokens": 12005}
 asked = 0
@@ -418,24 +418,8 @@ tmux kill-session -t "$S223D" 2>/dev/null
 # first turn waits to hear.
 small="$(grep -rl "something small" "$SMOKE_SESSIONS" | sed -nE 's/.*T[0-9]{2}(-[0-9]{2}){2}-(.*)\.jsonl$/\2/p' | head -1)"
 P_PIN="ALTER_ZERO_PROVIDER=chatgpt_codex ALTER_ZERO_MODEL=gpt-stub-twin"
-S223F="${S}_pinned"
-touch "$P_FLAGS/hold"
-launch -c "$P_DIR" "$S223F" 100 34 "env $P_PIN $P_APP --resume $small"
-wait_for 8 "$S223F" -E "$(footer_model_re 'gpt-stub-twin \(chatgpt-codex\)')" || fail "the session did not start on the model the environment names"
-submit "$S223F" "once more"
-unsaid="$(wait_pane 4 "$S223F" -F "esc to interrupt")"
-dump "a turn that waits to hear of its model" "$unsaid"
-expect_has "$unsaid" -F "❯ once more" "the message is not on screen while its turn waits"
-expect_eq "$(asked POST /responses)" 9 "the request did not wait to hear whether its model has the mode"
-rm "$P_FLAGS/hold"
-pinned="$(wait_pane 10 "$S223F" -E "$(footer_model_re 'gpt-stub-twin persistent \(chatgpt-codex\)')")"
-dump "the conversation in its mode on that model" "$pinned"
-expect_has "$pinned" -E "$(footer_model_re 'gpt-stub-twin persistent \(chatgpt-codex\)')" "the conversation lost its mode to a model that has it"
-wait_for 15 "$S223F" -F "● Once more it is." || fail "the turn that waited was never answered"
-wait_summaries 10 "$S223F" 2 || fail "the turn that waited did not end"
-tmux kill-session -t "$S223F" 2>/dev/null
 
-# A headless run hears it too before it asks.
+# A headless run waits for it before it asks.
 touch "$P_FLAGS/hold"
 looks="$(asked GET /models)"
 looked_again() { [ "$(asked GET /models)" -gt "$looks" ]; }
@@ -447,6 +431,38 @@ poll 10 looked_again || fail "the headless run never asked about its model"
 rm "$P_FLAGS/hold"
 wait "$printed" || fail "the headless run failed: $(cat "$SMOKE_TMP/printed.err")"
 expect_eq "$(cat "$SMOKE_TMP/printed")" "It went well." "the headless run did not print its answer"
+
+# So does a turn on screen.
+S223F="${S}_pinned"
+P_TWIN_ON="$(footer_model_re 'gpt-stub-twin persistent \(chatgpt-codex\)')"
+touch "$P_FLAGS/hold"
+launch -c "$P_DIR" "$S223F" 100 34 "env $P_PIN $P_APP --resume $small"
+wait_for 8 "$S223F" -E "$(footer_model_re 'gpt-stub-twin \(chatgpt-codex\)')" || fail "the session did not start on the model the environment names"
+submit "$S223F" "once more"
+unsaid="$(wait_pane 4 "$S223F" -F "esc to interrupt")"
+dump "a turn that waits to hear of its model" "$unsaid"
+expect_has "$unsaid" -F "❯ once more" "the message is not on screen while its turn waits"
+expect_eq "$(asked POST /responses)" 10 "the request did not wait to hear whether its model has the mode"
+rm "$P_FLAGS/hold"
+pinned="$(wait_pane 10 "$S223F" -E "$P_TWIN_ON")"
+dump "the conversation in its mode on that model" "$pinned"
+expect_has "$pinned" -E "$P_TWIN_ON" "the conversation lost its mode to a model that has it"
+wait_for 15 "$S223F" -F "● Once more it is." || fail "the turn that waited was never answered"
+wait_summaries 10 "$S223F" 3 || fail "the turn that waited did not end"
+
+# The conversation goes on naming its own model, and is out of the mode once it
+# was turned off, on whatever model that was.
+type_text "$S223F" "/persistent"
+wait_for 5 "$S223F" -E "${PALETTE_ROW}persistent +Turn persistent mode off" || fail "/persistent is not there on that model"
+keys "$S223F" Enter
+wait_for 8 "$S223F" -E "$(footer_model_re 'gpt-stub-twin medium \(chatgpt-codex\)')" || fail "the mode did not go off on that model"
+submit "$S223F" "/quit"
+wait_gone 5 "$S223F" || fail "/quit did not end the session on that model"
+launch -c "$P_DIR" "$S223F" 100 34 "$P_APP --resume $small"
+own="$(wait_pane 8 "$S223F" -E "^  ◆ gpt-stub")"
+dump "that conversation, back on its own model" "$own"
+expect_has "$own" -E "$P_HIGH" "the conversation did not come back on its model, out of the mode it was taken out of"
+tmux kill-session -t "$S223F" 2>/dev/null
 
 # ---- a model picked from a list an older build kept ----
 # Such a list says nothing of the mode, so the pick asks, and the command is there
@@ -498,7 +514,7 @@ entries = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
 ours = open(sys.argv[2]).read().split("\n\n")[1].split("\n")[0]
 turns = [json.loads(e["body"]) for e in entries if e["path"].startswith("/responses")]
 assert len(turns) == 11, f"{len(turns)} turn requests"
-waiting, again, woken, after, broken, held, resumed, cleared, switched, pinned, printed = turns
+waiting, again, woken, after, broken, held, resumed, cleared, switched, printed, pinned = turns
 
 def said(body):
     """All the user's side of the request says, in order: this wire folds a
@@ -578,16 +594,16 @@ words = said(switched)
 assert words.count(OFF) == 2 and words.endswith(f"{CLOSES}\n\nanything else?"), words
 
 # On a model only the environment names: in the mode the conversation was left
-# in, though the first request went out before anything said the model has it,
-# and told so once, in the model's own words.
-for body in (pinned, printed):
+# in, though no file said that the model has it, and told so once, in the
+# model's own words.
+for body in (printed, pinned):
     assert body["model"] == "gpt-stub-twin", body["model"]
     assert body["reasoning"]["effort"] == "disabled", body["reasoning"]
     assert "sleep" in tools(body), tools(body)
     words = said(body)
     assert words.count(ON) == 1 and OFF not in words and ours not in words, words
-assert f"once more\n\n{OPENS}" in said(pinned), said(pinned)
-assert said(printed).endswith("how did it go?"), said(printed)
+assert said(printed).endswith(f"{CLOSES}\n\nhow did it go?"), said(printed)
+assert said(pinned).endswith("once more"), said(pinned)
 print("ok: the effort, the tool and the notes of persistent mode")
 PY
 

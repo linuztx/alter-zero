@@ -85,7 +85,7 @@ would take the `/f` + Enter that toggles `/fast`.
       so a backtrack in the fork still restores the working tree to a turn
       before the fork (`docs/sessions/checkpoint.md`). History indices are
       unchanged, so every checkpoint still points at the right item. A model
-      record the session could not honour (`keep_record`,
+      record the session could not honour (`SessionRecorder::kept`,
       `docs/sessions/session-model.md`) is kept too: the fork is the same
       conversation, so it names the same model. The usage lines stay with
       the original, whose requests they were
