@@ -41,6 +41,11 @@
 //! rather than the body's `prompt_cache_key` (`docs/providers/chatgpt.md`); it prints
 //! rather than asserts, so it stays useful when the backend drifts again.
 //!
+//! Fast mode is checked here too, on the providers that have it
+//! (`docs/llm/fast-mode.md`): `live_anthropic_*_answers_at_fast_speed` reads
+//! back the speed the API says it ran each request at, and
+//! `live_chatgpt_fast_mode_…` that a listed tier is served.
+//!
 //! The two sign-ins whose refresh token **rotates** (Anthropic Console,
 //! ChatGPT — `docs/providers/claude.md`, `docs/providers/chatgpt.md`) refuse to run without
 //! `ALTER_ZERO_LIVE_TOKEN_STORE`: the mint may retire the token it was given,
@@ -52,9 +57,9 @@
 //! `ALTER_ZERO_LIVE_VENICE_MODEL` (the proxy and the direct provider alike),
 //! `ALTER_ZERO_LIVE_VENICE_CLAUDE_MODEL`,
 //! `ALTER_ZERO_LIVE_OPENROUTER_MODEL`, `ALTER_ZERO_LIVE_ANTHROPIC_MODEL`,
-//! `ALTER_ZERO_LIVE_CHATGPT_MODEL`, `ALTER_ZERO_LIVE_OLLAMA_CLOUD_MODEL` and
-//! `ALTER_ZERO_LIVE_COPILOT_MODEL` override each provider's default model
-//! (their catalogs churn).
+//! `ALTER_ZERO_LIVE_ANTHROPIC_FAST_MODEL`, `ALTER_ZERO_LIVE_CHATGPT_MODEL`,
+//! `ALTER_ZERO_LIVE_OLLAMA_CLOUD_MODEL` and `ALTER_ZERO_LIVE_COPILOT_MODEL`
+//! override each provider's default model (their catalogs churn).
 
 use alter_zero::context::{ContextMessage, ContextRole, ContextToolCall};
 use alter_zero::llm::models::fetch_models;
@@ -600,16 +605,9 @@ fn live_anthropic_console_writes_then_reads_the_prefix() {
     );
 }
 
-/// One raw streamed Messages request, printing every frame's `usage` object.
-/// Boundary-shaped test code: the credential rides exactly as the backend
-/// sends it — a pasted key on `x-api-key`, an OAuth bearer (minted through
-/// the same cached mint the backend used, so no second exchange) with the
-/// beta header it needs — and the request is the smallest cache-warm one that
-/// shows the input side.
+/// One raw streamed Messages request, printing every frame's `usage` object:
+/// the smallest cache-warm one that shows the input side.
 fn print_raw_anthropic_usage_frames(cfg: &ModelConfig, system: &str) {
-    use std::io::BufRead;
-    let credential = cfg.api_key.as_deref().expect("a stored credential");
-    let client = raw_client();
     let body = serde_json::json!({
         "model": cfg.model,
         "max_tokens": 16,
@@ -617,21 +615,39 @@ fn print_raw_anthropic_usage_frames(cfg: &ModelConfig, system: &str) {
         "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
         "messages": [{"role": "user", "content": "Just say ONE."}],
     });
-    let mut req = client
+    for (kind, usage) in usage_frames(raw_messages_request(cfg).json(&body)) {
+        println!("raw {kind} usage: {usage}");
+    }
+}
+
+/// A raw request to the Messages API, its credential riding exactly as the
+/// backend sends it: a pasted key on `x-api-key`, an OAuth bearer (minted
+/// through the same cached mint the backend uses, so no second exchange) with
+/// the beta header it needs.
+fn raw_messages_request(cfg: &ModelConfig) -> reqwest::blocking::RequestBuilder {
+    let credential = cfg.api_key.as_deref().expect("a stored credential");
+    let req = raw_client()
         .post(format!("{}/messages", cfg.api_base))
         .header("anthropic-version", "2023-06-01")
         .header("accept", "text/event-stream");
-    req = match cfg.auth {
+    match cfg.auth {
         alter_zero::llm::AuthScheme::AnthropicConsole => {
             let access =
-                alter_zero::llm::claude::authorize(credential).expect("the mint the backend used");
+                alter_zero::llm::claude::authorize(credential).expect("the backend's own mint");
             req.bearer_auth(access.bearer)
                 .header("anthropic-beta", alter_zero::llm::claude::OAUTH_BETA)
         }
         _ => req.header("x-api-key", credential),
-    };
-    let resp = req.json(&body).send().expect("the raw request went out");
+    }
+}
+
+/// Send `req`, a raw streamed Messages request, and collect every frame's
+/// `usage` object under its event's name.
+fn usage_frames(req: reqwest::blocking::RequestBuilder) -> Vec<(String, serde_json::Value)> {
+    use std::io::BufRead;
+    let resp = req.send().expect("the raw request went out");
     println!("raw request status: {}", resp.status());
+    let mut frames = Vec::new();
     for line in std::io::BufReader::new(resp).lines().map_while(Result::ok) {
         let Some(data) = line.strip_prefix("data: ") else {
             continue;
@@ -646,9 +662,94 @@ fn print_raw_anthropic_usage_frames(cfg: &ModelConfig, system: &str) {
             _ => None,
         };
         if let (Some(kind), Some(usage)) = (kind, usage) {
-            println!("raw {kind} usage: {usage}");
+            frames.push((kind.to_string(), usage.clone()));
         }
     }
+    frames
+}
+
+/// Fast mode on the Messages API (`docs/llm/fast-mode.md`), on a real
+/// account. The listed model has the tier the app knows it to have; the body
+/// the app writes at each speed is **run** at it, which only the API can say
+/// (`usage.speed`); and a turn through the whole pipeline is answered with
+/// nothing refused. A turn on the model whose fast mode is a preview is
+/// answered as well, whether or not the account was ever let in: a refusal is
+/// the lane's news, never the turn's.
+fn anthropic_answers_at_fast_speed(provider_id: &str, key: &str) {
+    use alter_zero::llm::ServiceTier;
+    use alter_zero::llm::fast_mode::Lane;
+    let salt = salt();
+    let at = |model: &str, tier: Option<&ServiceTier>| {
+        let mut cfg = config(provider_id, model, Some(key.to_string()), salt);
+        cfg.service_tier = tier.map(|tier| tier.id.clone());
+        cfg
+    };
+    let model = model_or("ALTER_ZERO_LIVE_ANTHROPIC_FAST_MODEL", "claude-opus-5-5");
+    let listed = fetch_models(&at("probe", None), &CancelToken::new()).expect("the model listing");
+    let tier_of = |model: &str| {
+        listed
+            .iter()
+            .find(|m| m.id == model)
+            .and_then(|m| m.service_tiers.iter().find(|t| t.is_fast()))
+            .unwrap_or_else(|| panic!("{model} is listed, with a fast tier"))
+    };
+    let tier = tier_of(&model);
+    println!(
+        "model under test: {model}, tier {} ({})",
+        tier.id, tier.description
+    );
+    for (speed, tier) in [("standard", None), ("fast", Some(tier))] {
+        assert_eq!(speed_run_at(&at(&model, tier)), speed, "{model}");
+    }
+    let preview = "claude-opus-5";
+    for (model, tier) in [(model.as_str(), tier), (preview, tier_of(preview))] {
+        let lane = Lane::default();
+        let system = Some("Answer in one word.".to_string());
+        let backend =
+            LlmBackend::configure(at(model, Some(tier)), system, false).with_speed_lane(&lane);
+        let (text, usage) = complete_with_usage(&backend, "Say the word ready.");
+        let news = lane.take_news();
+        println!(
+            "{model}: {:?}, usage {usage:?}, refused: {news:?}",
+            text.trim()
+        );
+        assert!(!text.trim().is_empty(), "{model}: an answer came back");
+        assert!(news.is_none() || model == preview, "{model}: {news:?}");
+    }
+}
+
+/// The speed the API says it ran the app's own request for `cfg` at: the very
+/// body the backend sends, posted by hand to read the one field of its usage
+/// the backend has no use for.
+fn speed_run_at(cfg: &ModelConfig) -> String {
+    let (body, len) = alter_zero::llm::openai::OpenAiClient::new(cfg.clone())
+        .request_stream(vec![alter_zero::llm::ChatMessage::user(
+            "Say the word ready.",
+        )])
+        .expect("a request body");
+    let request = raw_messages_request(cfg)
+        .header("content-type", "application/json")
+        .body(reqwest::blocking::Body::sized(body, len));
+    let frames = usage_frames(request);
+    let (_, usage) = frames.first().expect("a usage frame");
+    println!("asked at {:?}, usage: {usage}", cfg.service_tier);
+    usage["speed"].as_str().unwrap_or_default().to_string()
+}
+
+#[test]
+#[ignore = "hits the network; needs ANTHROPIC_API_KEY; costs under a cent"]
+fn live_anthropic_api_key_answers_at_fast_speed() {
+    anthropic_answers_at_fast_speed("anthropic", &credential("ANTHROPIC_API_KEY"));
+}
+
+#[test]
+#[ignore = "hits the network; needs ANTHROPIC_CONSOLE_REFRESH_TOKEN + ALTER_ZERO_LIVE_TOKEN_STORE; costs under a cent"]
+fn live_anthropic_console_answers_at_fast_speed() {
+    alter_zero::llm::claude::set_store_path(token_store());
+    anthropic_answers_at_fast_speed(
+        "anthropic_console",
+        &credential("ANTHROPIC_CONSOLE_REFRESH_TOKEN"),
+    );
 }
 
 // ---------------------------------------------------------------------------

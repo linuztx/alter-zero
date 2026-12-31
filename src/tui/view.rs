@@ -1012,6 +1012,7 @@ impl Session<'_> {
         // …and each running agent's, plus the linger sweep (docs/agents/agent-tool.md).
         self.tick_agent_roster();
         self.expire_toast();
+        self.tick_speed_pause();
         // Before the paint: a question whose idle clock ran out closes in
         // this very frame (docs/tools/ask.md).
         self.tick_ask_clock();
@@ -1048,6 +1049,18 @@ impl Session<'_> {
             self.frame.schedule_frame_in(DEVICE_TICK_INTERVAL);
         }
         Ok(())
+    }
+
+    /// Read whether fast mode is paused, so this very frame's footer says so
+    /// or stops saying so; while it is, keep a frame pending for the moment
+    /// it is over, which no event marks — [`expire_toast`](Self::expire_toast)'s
+    /// re-arming. See `docs/llm/fast-mode.md`.
+    fn tick_speed_pause(&mut self) {
+        let left = self.models.speed_paused_for(std::time::Instant::now());
+        self.app.set_speed_paused(left.is_some());
+        if let Some(left) = left {
+            self.frame.schedule_frame_in(left);
+        }
     }
 
     /// Expire the transient toast when its deadline passes (so this very frame

@@ -12,6 +12,17 @@ release heading when a version is cut.
 
 ## [Unreleased]
 
+### Added
+
+- **`/fast` on Claude models.** Claude Opus 5.5, Fable 5.2 and Mythos 5.2 can
+  answer up to 2.5 times as fast for twice the price, with an API key or the
+  Console sign-in alike. `/fast` turns it on and off, and the footer shows
+  `fast` while it's on. Past the fast limit your message is answered at standard
+  speed instead of failing: the footer says `fast paused`, and fast mode comes
+  back by itself. Turned off while the agent works, it stops at the agent's next
+  request, on ChatGPT models too.
+  [Use a faster speed tier](docs/guides/connecting-models.md#use-a-faster-speed-tier)
+
 ### Fixed
 
 - **A resumed conversation keeps its speed.** A `/fast` switch was left out of

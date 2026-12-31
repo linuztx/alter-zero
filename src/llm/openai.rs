@@ -4,21 +4,24 @@
 //! Groq, Together, Sambanova, Ollama, …). The endpoint/payload builders and the
 //! SSE frame parse are pure and unit-tested; [`OpenAiClient::stream_chat`] is the
 //! boundary that opens the blocking request and drains it. See `docs/llm/llm.md`,
-//! and `docs/tools/tool-search.md` *When a wire refuses* for the request a
-//! wire refused for its tool search, sent again one step down.
+//! `docs/tools/tool-search.md` *When a wire refuses* for the request a wire
+//! refused for its tool search, sent again one step down, and
+//! `docs/llm/fast-mode.md` *When a fast request is refused* for the one
+//! refused for its speed.
 
 use std::borrow::Cow;
 use std::io::Read;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::json;
 
 use super::body::{BodyReader, BodySource, streamed_request};
 use super::config::ModelConfig;
+use super::fast_mode::{self, Lane, Limits};
 use super::thinking::ThinkingSplitter;
 use super::tool_search::{self, NativeLevel, NativeLevels, NativeRender, NativeWire};
 use super::tools::ToolCallRequest;
@@ -207,6 +210,9 @@ pub struct OpenAiClient {
     /// Where that level comes from: the session's levels, by provider and
     /// model ([`OpenAiClient::with_native_levels`]), or this client's own.
     native_levels: NativeLevels,
+    /// Whether a request may go at the speed the config's tier asks for,
+    /// shared by every clone ([`OpenAiClient::with_speed_lane`]).
+    speed_lane: Lane,
 }
 
 impl OpenAiClient {
@@ -222,6 +228,7 @@ impl OpenAiClient {
             deferred: Arc::default(),
             native_wire,
             native_levels,
+            speed_lane: Lane::default(),
         }
     }
 
@@ -278,6 +285,26 @@ impl OpenAiClient {
         self.native_levels = levels.clone();
         self.native_level = levels.level_for(&self.cfg);
         self
+    }
+
+    /// Share the session's speed lane (`docs/llm/fast-mode.md` *When a fast
+    /// request is refused*): what one client is refused, or the user turns
+    /// off, holds for the next request of them all.
+    #[must_use]
+    pub fn with_speed_lane(mut self, lane: &Lane) -> Self {
+        self.speed_lane = lane.clone();
+        self
+    }
+
+    /// This client at the speed its lane allows right now: itself, or one
+    /// with no tier while the lane is paused or closed.
+    fn at_lane_speed(&self) -> Cow<'_, Self> {
+        if self.cfg.service_tier.is_none() || self.speed_lane.is_open(Instant::now()) {
+            return Cow::Borrowed(self);
+        }
+        let mut standard = self.clone();
+        standard.cfg.service_tier = None;
+        Cow::Owned(standard)
     }
 
     /// Load deferred tools natively (or not) whatever the host — for a
@@ -760,6 +787,12 @@ impl OpenAiClient {
     /// Stream a completion, invoking `on_delta` for every non-empty split delta.
     /// Polls `cancel` between SSE frames and stops promptly when it trips.
     ///
+    /// A **fast** request refused for its speed is answered here, before the
+    /// retry driver hears of it: it goes again at standard speed, or, over a
+    /// wait of a few seconds, at the same one
+    /// (`docs/llm/fast-mode.md` *When a fast request is refused*). The
+    /// refusal is the whole of its answer, so nothing streamed is said twice.
+    ///
     /// Returns the final accumulated split. Boundary code — real HTTP.
     ///
     /// # Errors
@@ -774,7 +807,7 @@ impl OpenAiClient {
         if cancel.is_cancelled() {
             return Err(LlmError::Cancelled);
         }
-        let client = super::http_client(NET_OP_TIMEOUT)?;
+        let http = super::http_client(NET_OP_TIMEOUT)?;
         // What the request authenticates with, and where it goes. For every
         // ordinary provider that is the stored key and the configured base,
         // resolved with no I/O; GitHub Copilot's stored value is an OAuth
@@ -782,6 +815,62 @@ impl OpenAiClient {
         // account's own host — a Business seat is served from a different one
         // than the file names. See `docs/providers/copilot.md`.
         let auth = super::auth::request_auth(&self.cfg)?;
+        let limits = Arc::new(Mutex::new(Limits::default()));
+        let mut messages = messages;
+        let mut waits = 0;
+        loop {
+            // Read afresh each time round, so `/fast` turned off reaches a
+            // turn already running, at its next request.
+            let client = self.at_lane_speed();
+            // Kept to be sent again, a shallow copy, while the speed is there
+            // to be refused.
+            let kept = fast_mode::speed(&client.cfg).map(|_| messages.clone());
+            let error = match client.stream_at_speed(
+                &http,
+                &auth,
+                messages,
+                cancel,
+                &mut on_delta,
+                &limits,
+            ) {
+                Ok(outcome) => return Ok(outcome),
+                Err(error) => error,
+            };
+            let refusal = match &error {
+                LlmError::Api { status, body } => {
+                    let limits = *limits.lock().unwrap_or_else(PoisonError::into_inner);
+                    fast_mode::refusal(*status, body, limits)
+                }
+                _ => None,
+            };
+            let (Some(refusal), Some(kept)) = (refusal, kept) else {
+                return Err(self.explain(error));
+            };
+            match refusal.wait().filter(|_| waits < fast_mode::MAX_WAITS) {
+                Some(wait) => {
+                    waits += 1;
+                    super::retry::sleep_cancellable(wait, cancel);
+                }
+                None => self.speed_lane.refused(refusal, Instant::now()),
+            }
+            if cancel.is_cancelled() {
+                return Err(LlmError::Cancelled);
+            }
+            messages = kept;
+        }
+    }
+
+    /// Stream the completion at this client's own speed. A failure comes back
+    /// in the provider's words, `limits` holding what its headers said.
+    fn stream_at_speed(
+        &self,
+        http: &reqwest::blocking::Client,
+        auth: &super::auth::RequestAuth,
+        messages: Vec<ChatMessage>,
+        cancel: &CancelToken,
+        mut on_delta: impl FnMut(Delta),
+        limits: &Arc<Mutex<Limits>>,
+    ) -> Result<StreamOutcome> {
         let url = self.request_url(auth.base.as_deref());
         // A request a wire refuses for its tool search goes again at once, one
         // step down, and every later request of the provider starts there
@@ -794,7 +883,7 @@ impl OpenAiClient {
         loop {
             let kept = native.as_ref().map(|_| messages.clone());
             let loaded_companions = native.as_ref().is_some_and(NativeRender::loads_companions);
-            let req = self.request_builder(&client, &url, &auth, &messages);
+            let req = self.request_builder(http, &url, auth, &messages);
             // The body streams out of a serializer thread as the transport
             // uploads it — never held whole (`docs/performance/memory.md`).
             let (body, len) = self.request_body(messages, auth.project.as_deref(), native)?;
@@ -802,7 +891,7 @@ impl OpenAiClient {
             // Where a failed send is checked against the host
             // (`docs/llm/offline.md`): this same client, so the probe goes
             // the way the request went.
-            let reach = Reachability::new(client.clone(), &url);
+            let reach = Reachability::new(http.clone(), &url);
 
             // All blocking network I/O — the send/header exchange and every
             // body read — runs on a detached transport thread feeding this
@@ -815,7 +904,8 @@ impl OpenAiClient {
             // bounded, never joined (the loop's detach-don't-join discipline,
             // docs/input/interrupt.md).
             let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || run_transport(req, &tx, &reach));
+            let limits = Arc::clone(limits);
+            std::thread::spawn(move || run_transport(req, &tx, &reach, &limits));
             let outcome = match self.cfg.wire_api {
                 super::WireApi::Responses => drain_responses(&rx, cancel, &mut on_delta),
                 super::WireApi::Anthropic => drain_anthropic(&rx, cancel, &mut on_delta),
@@ -837,7 +927,7 @@ impl OpenAiClient {
                     native = self.native_render(&kept, level);
                     messages = kept;
                 }
-                (outcome, _) => return outcome.map_err(|e| self.explain(e)),
+                (outcome, _) => return outcome,
             }
         }
     }
@@ -872,7 +962,14 @@ impl OpenAiClient {
             req = req.header(k, v);
         }
         req = self.copilot_request_headers(req, messages);
-        self.chatgpt_request_headers(req)
+        req = self.chatgpt_request_headers(req);
+        // A fast request to a model whose fast mode is still a preview names
+        // the beta, on a line of its own: the API reads them all, so the
+        // sign-in's and the user's stand (`docs/llm/fast-mode.md`).
+        match fast_mode::beta(&self.cfg) {
+            Some(beta) => req.header("anthropic-beta", beta),
+            None => req,
+        }
     }
 
     /// Rewrite a failure the provider explains badly. The subscriptions have
@@ -1102,11 +1199,14 @@ impl Reachability {
 /// error, or a non-2xx status with its body); a clean EOF just drops the
 /// sender, the disconnect being the signal. Each blocking operation here is
 /// bounded by [`NET_OP_TIMEOUT`]; a failed channel send (the drain dropped its
-/// receiver after a cancel) exits early. Boundary code — real HTTP.
+/// receiver after a cancel) exits early. What a non-2xx answer's headers say
+/// of the limit behind it is left in `limits`, before its body is sent on.
+/// Boundary code — real HTTP.
 fn run_transport(
     req: reqwest::blocking::RequestBuilder,
     tx: &Sender<Result<Vec<u8>>>,
     reach: &Reachability,
+    limits: &Mutex<Limits>,
 ) {
     let mut resp = match req.send() {
         Ok(resp) => resp,
@@ -1120,6 +1220,9 @@ fn run_transport(
     };
     if !resp.status().is_success() {
         let status = resp.status().as_u16();
+        let headers = resp.headers();
+        *limits.lock().unwrap_or_else(PoisonError::into_inner) =
+            Limits::read(|name| headers.get(name)?.to_str().ok());
         let body = resp.text().unwrap_or_default();
         let _ = tx.send(Err(LlmError::Api { status, body }));
         return;
@@ -2682,7 +2785,12 @@ mod tests {
             len,
         ));
         let (tx, rx) = std::sync::mpsc::channel();
-        run_transport(req, &tx, &Reachability::new(client, &url));
+        run_transport(
+            req,
+            &tx,
+            &Reachability::new(client, &url),
+            &Mutex::default(),
+        );
         match rx.recv() {
             Ok(Err(LlmError::Unreachable { host, .. })) => {
                 assert_eq!(host, format!("127.0.0.1:{port}"));
@@ -4254,6 +4362,60 @@ data: {"type":"response.completed","response":{"status":"completed"}}
         assert_eq!(built_header(plain, "x-codex-routing-hint"), None);
     }
 
+    /// Every `anthropic-beta` a request of `cfg` names, a header line each,
+    /// for a Console sign-in: its bearer brings one of its own.
+    fn betas_of(cfg: ModelConfig) -> Vec<String> {
+        let auth = crate::llm::auth::RequestAuth {
+            bearer: Some("not-a-real-token".to_string()),
+            headers: vec![(
+                "anthropic-beta".to_string(),
+                crate::llm::claude::OAUTH_BETA.to_string(),
+            )],
+            ..Default::default()
+        };
+        OpenAiClient::new(cfg)
+            .request_builder(
+                &reqwest::blocking::Client::new(),
+                "https://example.test/v1/messages",
+                &auth,
+                &[ChatMessage::user("hi")],
+            )
+            .build()
+            .expect("a request builds")
+            .headers()
+            .get_all("anthropic-beta")
+            .iter()
+            .map(|value| value.to_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn a_fast_request_to_a_preview_model_adds_its_beta_to_the_ones_already_there() {
+        // The API reads every line of the header, so the preview's goes
+        // beside the sign-in's and the user's own, and replaces neither.
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = crate::llm::WireApi::Anthropic;
+        cfg.model = "claude-opus-5".to_string();
+        cfg.extra_headers = vec![("anthropic-beta".to_string(), "mine-2026-01-01".to_string())];
+        assert_eq!(
+            betas_of(cfg.clone()),
+            ["mine-2026-01-01", "oauth-2025-04-20"],
+            "at standard speed"
+        );
+        cfg.service_tier = Some("fast".to_string());
+        assert_eq!(
+            betas_of(cfg.clone()),
+            [
+                "mine-2026-01-01",
+                "oauth-2025-04-20",
+                "fast-mode-2026-02-01"
+            ]
+        );
+        // Past the preview, `speed` is a field like any other.
+        cfg.model = "claude-opus-5-5".to_string();
+        assert_eq!(betas_of(cfg), ["mine-2026-01-01", "oauth-2025-04-20"]);
+    }
+
     #[test]
     fn a_pinned_model_drops_the_sessions_speed_tier_with_its_thinking_mode() {
         // A subagent definition's `model:` swaps the model in; the tier was
@@ -4476,16 +4638,41 @@ mod native_tests {
             .unwrap_or_default()
     }
 
-    /// A provider stand-in answering its `n`th request with `answers[n]` — a
-    /// status and a body, an event stream when the status is 200 — and
+    /// One answer of the stand-in's: a status, any headers beyond the usual
+    /// ones, and a body — an event stream when the status is 200.
+    pub(super) struct Answer {
+        pub(super) status: u16,
+        pub(super) headers: Vec<(&'static str, &'static str)>,
+        pub(super) body: String,
+    }
+
+    impl From<(u16, String)> for Answer {
+        fn from((status, body): (u16, String)) -> Self {
+            Self {
+                status,
+                headers: Vec::new(),
+                body,
+            }
+        }
+    }
+
+    /// A provider stand-in answering its `n`th request with `answers[n]`, and
     /// handing each request's body back.
-    fn answering(answers: Vec<(u16, String)>) -> (String, std::sync::mpsc::Receiver<String>) {
+    pub(super) fn answering<A: Into<Answer>>(
+        answers: Vec<A>,
+    ) -> (String, std::sync::mpsc::Receiver<String>) {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}/v1", listener.local_addr().unwrap());
         let (sent, received) = std::sync::mpsc::channel();
+        let answers: Vec<Answer> = answers.into_iter().map(Into::into).collect();
         std::thread::spawn(move || {
-            for (status, body) in answers {
+            for Answer {
+                status,
+                headers,
+                body,
+            } in answers
+            {
                 let Ok((stream, _)) = listener.accept() else {
                     return;
                 };
@@ -4508,9 +4695,13 @@ mod native_tests {
                 } else {
                     "application/json"
                 };
+                let extra: String = headers
+                    .iter()
+                    .map(|(name, value)| format!("{name}: {value}\r\n"))
+                    .collect();
                 let reply = format!(
                     "HTTP/1.1 {status} X\r\ncontent-type: {kind}\r\ncontent-length: {}\r\n\
-                     connection: close\r\n\r\n{body}",
+                     {extra}connection: close\r\n\r\n{body}",
                     body.len()
                 );
                 let mut stream = reader.into_inner();
@@ -4522,7 +4713,7 @@ mod native_tests {
     }
 
     /// A whole Messages stream saying `text`.
-    fn messages_stream(text: &str) -> String {
+    pub(super) fn messages_stream(text: &str) -> String {
         [
             json!({"type": "message_start", "message": {"usage": {"input_tokens": 10, "output_tokens": 0}}}),
             json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
@@ -4804,5 +4995,314 @@ mod native_tests {
         // `stream_chat` returned: a request sent again would be here by now.
         assert!(bodies.try_recv().is_err(), "one request only");
         assert_eq!(client.native_level(), NativeLevel::Full);
+    }
+}
+
+#[cfg(test)]
+mod speed_tests {
+    //! A fast request the Messages API refuses, through the client
+    //! (`docs/llm/fast-mode.md` *When a fast request is refused*): which
+    //! speed each request goes out at, and what the session is told.
+
+    use std::time::{Duration, Instant};
+
+    use super::native_tests::{Answer, answering, messages_stream};
+    use super::*;
+    use crate::llm::fast_mode::{Lane, News, Refusal};
+    use crate::llm::tools::function_spec;
+
+    /// A client of the stand-in at `base` with fast mode on.
+    fn fast_client(base: &str, lane: &Lane) -> OpenAiClient {
+        let mut cfg = ModelConfig::fallback();
+        cfg.wire_api = super::super::WireApi::Anthropic;
+        cfg.api_base = base.to_string();
+        cfg.model = "claude-opus-5-5".to_string();
+        cfg.api_key = Some("not-a-real-key".into());
+        cfg.service_tier = Some("fast".to_string());
+        OpenAiClient::new(cfg).with_speed_lane(lane)
+    }
+
+    fn answered(text: &str) -> Answer {
+        (200, messages_stream(text)).into()
+    }
+
+    /// The API's `status`, its error's `message`, and the headers beside it.
+    fn refused(status: u16, message: &str, headers: &[(&'static str, &'static str)]) -> Answer {
+        Answer {
+            status,
+            headers: headers.to_vec(),
+            body: json!({"type": "error", "error": {"type": "error", "message": message}})
+                .to_string(),
+        }
+    }
+
+    const LIMITED: &str = "This request would exceed your organization's rate limit of 4000000 \
+                           fast mode input tokens per minute.";
+    const MINUTE: Duration = Duration::from_secs(60);
+
+    fn ask(client: &OpenAiClient) -> Result<StreamOutcome> {
+        client.stream_chat(
+            vec![ChatMessage::system("be brief"), ChatMessage::user("hi")],
+            &CancelToken::new(),
+            |_| {},
+        )
+    }
+
+    fn said(outcome: Result<StreamOutcome>) -> String {
+        outcome.expect("an answer").text.response
+    }
+
+    /// The requests the stand-in has had since this was last asked.
+    fn requests(bodies: &Receiver<String>) -> Vec<serde_json::Value> {
+        bodies
+            .try_iter()
+            .map(|body| serde_json::from_str(&body).expect("a request body"))
+            .collect()
+    }
+
+    /// The `speed` of each of them.
+    fn speeds(bodies: &Receiver<String>) -> Vec<Option<String>> {
+        requests(bodies)
+            .iter()
+            .map(|body| body["speed"].as_str().map(str::to_string))
+            .collect()
+    }
+
+    fn fast() -> Option<String> {
+        Some("fast".to_string())
+    }
+
+    #[test]
+    fn a_fast_request_past_its_limit_is_answered_at_standard_speed() {
+        let (base, bodies) = answering(vec![
+            refused(429, LIMITED, &[]),
+            answered("ok"),
+            answered("again"),
+        ]);
+        let lane = Lane::default();
+        let client = fast_client(&base, &lane);
+        assert_eq!(said(ask(&client)), "ok", "the turn never hears of it");
+        let sent = requests(&bodies);
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0]["speed"], "fast");
+        assert!(sent[1].get("speed").is_none(), "{}", sent[1]);
+        assert_eq!(sent[0]["messages"], sent[1]["messages"], "the same round");
+        assert_eq!(sent[0]["system"], sent[1]["system"]);
+        // While it lasts every client of the session asks at standard speed,
+        // with nothing to be refused first.
+        assert!(!lane.is_open(Instant::now()));
+        assert_eq!(said(ask(&client.clone())), "again");
+        assert_eq!(speeds(&bodies), [None]);
+        assert_eq!(
+            lane.take_news(),
+            Some(News::Paused(Refusal::Limited(None), MINUTE))
+        );
+    }
+
+    #[test]
+    fn a_short_retry_after_is_sat_out_and_the_request_stays_fast() {
+        let (base, bodies) = answering(vec![
+            refused(429, LIMITED, &[("retry-after", "0")]),
+            answered("ok"),
+        ]);
+        let lane = Lane::default();
+        assert_eq!(said(ask(&fast_client(&base, &lane))), "ok");
+        assert_eq!(speeds(&bodies), [fast(), fast()]);
+        assert!(lane.is_open(Instant::now()));
+        assert_eq!(lane.take_news(), None, "nothing worth saying");
+    }
+
+    #[test]
+    fn a_request_sits_out_two_waits_and_no_more() {
+        let limited = || refused(429, LIMITED, &[("retry-after", "0")]);
+        let (base, bodies) = answering(vec![limited(), limited(), limited(), answered("ok")]);
+        let lane = Lane::default();
+        assert_eq!(said(ask(&fast_client(&base, &lane))), "ok");
+        assert_eq!(speeds(&bodies), [fast(), fast(), fast(), None]);
+        assert!(!lane.is_open(Instant::now()));
+    }
+
+    #[test]
+    fn an_overloaded_fast_request_is_answered_at_standard_speed() {
+        let (base, bodies) = answering(vec![
+            refused(529, "Overloaded", &[("retry-after", "1")]),
+            answered("ok"),
+        ]);
+        let lane = Lane::default();
+        assert_eq!(said(ask(&fast_client(&base, &lane))), "ok");
+        assert_eq!(speeds(&bodies), [fast(), None]);
+        assert!(matches!(
+            lane.take_news(),
+            Some(News::Paused(Refusal::Overloaded(_), MINUTE))
+        ));
+    }
+
+    #[test]
+    fn a_speed_refused_for_good_turns_fast_mode_off_and_answers_the_turn() {
+        for (answer, refusal) in [
+            (
+                refused(
+                    429,
+                    "This request would exceed your organization's rate limit of 0 fast mode \
+                     input tokens per minute.",
+                    &[("anthropic-fast-input-tokens-limit", "0")],
+                ),
+                Refusal::NoAccess,
+            ),
+            (
+                refused(400, "speed: Extra inputs are not permitted", &[]),
+                Refusal::Unserved,
+            ),
+        ] {
+            let (base, bodies) = answering(vec![answer, answered("ok"), answered("again")]);
+            let lane = Lane::default();
+            let client = fast_client(&base, &lane);
+            assert_eq!(said(ask(&client)), "ok");
+            assert_eq!(said(ask(&client)), "again");
+            assert_eq!(speeds(&bodies), [fast(), None, None]);
+            assert_eq!(lane.take_news(), Some(News::Off(refusal)));
+        }
+    }
+
+    #[test]
+    fn a_failure_no_speed_gets_past_is_passed_on_as_it_is() {
+        let spent = Answer {
+            status: 429,
+            headers: vec![("retry-after", "0")],
+            body: r#"{"error":{"type":"rate_limit_error","message":"You have reached your limit.","details":{"error_code":"enforced_spend_limit_reached"}}}"#.to_string(),
+        };
+        let (base, bodies) = answering(vec![spent, answered("never")]);
+        let lane = Lane::default();
+        let error = ask(&fast_client(&base, &lane)).unwrap_err();
+        // In the words every request of the API's gets for it.
+        assert!(
+            matches!(&error, LlmError::Api { status: 429, body } if body.contains("spend limit")),
+            "{error:?}"
+        );
+        assert_eq!(speeds(&bodies), [fast()], "one request only");
+        assert!(lane.is_open(Instant::now()));
+        assert_eq!(lane.take_news(), None);
+    }
+
+    #[test]
+    fn what_fails_at_standard_speed_too_takes_the_ordinary_path() {
+        let (base, bodies) = answering(vec![
+            refused(529, "Overloaded", &[]),
+            refused(529, "Overloaded", &[]),
+            answered("never"),
+        ]);
+        let error = ask(&fast_client(&base, &Lane::default())).unwrap_err();
+        assert!(
+            matches!(error, LlmError::Api { status: 529, .. }),
+            "{error:?}"
+        );
+        assert_eq!(speeds(&bodies), [fast(), None], "once at each speed");
+    }
+
+    #[test]
+    fn fast_mode_turned_off_mid_turn_reaches_the_turns_next_request() {
+        // The running turn holds the client it started on, and each of its
+        // requests is billed at the tier's rate.
+        let (base, bodies) = answering(vec![answered("one"), answered("two")]);
+        let lane = Lane::default();
+        let turn = fast_client(&base, &lane);
+        assert_eq!(said(ask(&turn)), "one");
+        lane.close();
+        assert_eq!(said(ask(&turn)), "two");
+        assert_eq!(speeds(&bodies), [fast(), None]);
+    }
+
+    #[test]
+    fn a_closed_lane_takes_the_tier_off_every_wire() {
+        let (base, bodies) = answering(vec![
+            Answer::from((200, "data: [DONE]\n\n".to_string())),
+            Answer::from((200, "data: [DONE]\n\n".to_string())),
+        ]);
+        let lane = Lane::default();
+        let mut cfg = ModelConfig::fallback();
+        cfg.api_base = base;
+        cfg.api_key = Some("not-a-real-key".into());
+        cfg.service_tier = Some("priority".to_string());
+        let turn = OpenAiClient::new(cfg).with_speed_lane(&lane);
+        ask(&turn).expect("an answer");
+        lane.close();
+        ask(&turn).expect("an answer");
+        let sent = requests(&bodies);
+        assert_eq!(sent[0]["service_tier"], "priority");
+        assert!(sent[1].get("service_tier").is_none(), "{}", sent[1]);
+    }
+
+    #[test]
+    fn esc_ends_the_wait_a_refusal_asked_for() {
+        let (base, bodies) = answering(vec![
+            refused(429, LIMITED, &[("retry-after", "10")]),
+            answered("never"),
+        ]);
+        let lane = Lane::default();
+        let client = fast_client(&base, &lane);
+        let cancel = CancelToken::new();
+        let esc = cancel.clone();
+        let turn = std::thread::spawn(move || {
+            client.stream_chat(vec![ChatMessage::user("hi")], &cancel, |_| {})
+        });
+        assert!(bodies.recv().is_ok(), "the request is out");
+        esc.cancel();
+        let outcome = turn.join().unwrap();
+        assert!(matches!(outcome, Err(LlmError::Cancelled)), "{outcome:?}");
+        assert!(bodies.try_recv().is_err(), "nothing sent again");
+        assert_eq!(lane.take_news(), None);
+    }
+
+    #[test]
+    fn a_refusal_of_the_speed_and_one_of_tool_search_are_each_answered() {
+        // The two step a request down on their own accounts, whichever the
+        // API reads first, and neither undoes the other.
+        let deferred = || {
+            Arc::new(tool_search::Catalog::new(vec![function_spec(
+                "mcp__gh__get_issue",
+                "A tool.",
+                json!({"type": "object", "properties": {}}),
+            )]))
+        };
+        let tool_refusal = || {
+            refused(
+                400,
+                "tools.1.defer_loading: Extra inputs are not permitted",
+                &[],
+            )
+        };
+        let speed_refusal = || refused(429, LIMITED, &[]);
+        for (first, second, sent) in [
+            (
+                tool_refusal(),
+                speed_refusal(),
+                [(fast(), true), (fast(), false), (None, false)],
+            ),
+            (
+                speed_refusal(),
+                tool_refusal(),
+                [(fast(), true), (None, true), (None, false)],
+            ),
+        ] {
+            let (base, bodies) = answering(vec![first, second, answered("ok")]);
+            let client = fast_client(&base, &Lane::default())
+                .with_tools(vec![
+                    tool_search::tool_search_spec(),
+                    tool_search::tool_call_spec(),
+                ])
+                .with_deferred(deferred())
+                .with_native_wire(Some(NativeWire::Messages));
+            assert_eq!(said(ask(&client)), "ok");
+            let asked: Vec<(Option<String>, bool)> = requests(&bodies)
+                .iter()
+                .map(|body| {
+                    let native = body["tools"].as_array().is_some_and(|tools| {
+                        tools.iter().any(|tool| tool["defer_loading"] == true)
+                    });
+                    (body["speed"].as_str().map(str::to_string), native)
+                })
+                .collect();
+            assert_eq!(asked, sent);
+        }
     }
 }

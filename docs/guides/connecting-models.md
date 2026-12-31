@@ -191,11 +191,32 @@ press **Ctrl+T**.
 
 ## Use a faster speed tier
 
-Some ChatGPT Codex models offer priority processing. When the active model
-lists a tier, a command for it appears in the `/` palette right after
-`/model`, such as `/fast`, described like `1.5x speed, increased usage`. Run it
-to switch and run it again to return to standard speed; the footer shows `fast`
-while it's on. It uses more of your plan, so it stays off until you turn it on.
+Some models answer faster for more. When the active model offers that, a
+command for it appears in the `/` palette right after `/model`, such as
+`/fast`, with what it costs beside it. Run it to switch and run it again to
+return to standard speed; the footer shows `fast` while it's on. It stays off
+until you turn it on.
+
+| Service | Models | What it costs |
+| --- | --- | --- |
+| ChatGPT Codex | Those whose listing names a speed tier | More of your plan, such as `1.5x speed, increased usage` |
+| Anthropic, by API key or Console sign-in | Claude Opus 5.5, Claude Fable 5.2 and Claude Mythos 5.2 | `up to 2.5x speed, 2x the price`, for every token |
+| | Claude Opus 5 | The same, as a research preview for accounts Anthropic has let in |
+
+On Anthropic, `/fast` speeds up the writing of an answer, not the wait for its
+first word. Turn it on at the start of a conversation rather than deep into
+one: the two speeds don't share a prompt cache, so the first message after a
+switch is billed for the whole conversation again. Turned off while the agent
+works, it stops at the agent's next request.
+
+A fast request can be refused while the model itself is fine. Your message is
+still answered, at standard speed, and the app says what happened:
+
+- `Fast mode paused for 1m: rate limit reached` — you're past the fast limit,
+  or Anthropic is short of fast capacity. The footer shows `fast paused`, and
+  fast mode comes back by itself.
+- `Fast mode off: no access to it for claude-opus-5 on this account` — your
+  account doesn't have it on this model. `/fast` tries again.
 
 ## See how much of your plan is left
 

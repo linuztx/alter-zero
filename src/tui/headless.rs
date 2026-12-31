@@ -733,6 +733,7 @@ impl Session<'_> {
             .set_tool_definitions(self.models.backend().tool_definitions());
         self.app.sync_context_used();
         self.tick_background_compaction(compact);
+        self.sync_speed_lane();
         self.sync_rollout();
         self.reaping.retain(|handle| !handle.is_finished());
     }

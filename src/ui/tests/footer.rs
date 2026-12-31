@@ -1330,6 +1330,57 @@ fn the_model_row_names_the_provider_dim_after_the_modes() {
 }
 
 #[test]
+fn a_paused_speed_tier_says_so_in_dim() {
+    // Refused for a limit, requests go at standard speed until the pause is
+    // over (docs/llm/fast-mode.md): the word drops the colour that claims
+    // the speed and says why, and takes it back by itself.
+    use crate::llm::{SpeedState, fast_mode};
+    let mut app = with_session();
+    app.set_session_info("claude-opus-5-5", "~/alter-zero");
+    app.set_model_provider(Some("anthropic".into()));
+    app.set_speed(SpeedState::new(
+        fast_mode::tiers("claude-opus-5-5"),
+        Some("fast".to_string()),
+    ));
+    let tier_of = |app: &App| {
+        let line = footer_model_line(app, 80);
+        let span = line.spans[4].clone();
+        (plain(&line), span.content.to_string(), span.style.fg)
+    };
+    for theme in Theme::ALL {
+        with_theme(theme, || {
+            app.set_speed_paused(true);
+            assert_eq!(
+                tier_of(&app),
+                (
+                    "  ◆ claude-opus-5-5 fast paused (anthropic)".to_string(),
+                    " fast paused".to_string(),
+                    Some(footer_color())
+                ),
+                "{theme:?}"
+            );
+            app.set_speed_paused(false);
+            assert_eq!(
+                tier_of(&app),
+                (
+                    "  ◆ claude-opus-5-5 fast (anthropic)".to_string(),
+                    " fast".to_string(),
+                    Some(footer_qualifier_color())
+                ),
+                "{theme:?}"
+            );
+        });
+    }
+    // Off, there is no word for a pause to be said of.
+    app.speed.as_mut().unwrap().toggle("fast");
+    app.set_speed_paused(true);
+    assert_eq!(
+        plain(&footer_model_line(&app, 80)),
+        "  ◆ claude-opus-5-5 (anthropic)"
+    );
+}
+
+#[test]
 fn a_narrow_model_row_gives_up_the_provider_before_anything_else() {
     // The provider only changes with the model, so it takes the columns the
     // row has left: where it doesn't fit whole beside the whole gauge it

@@ -18,6 +18,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::agents::{AgentRun, AgentStatus};
 use crate::ask::AskRequest;
 use crate::file_search::{FileMatch, at_token};
+use crate::llm::fast_mode::{News, Refusal};
 use crate::llm::mcp::McpQuestion;
 use crate::llm::{ModelEntry, ReasoningSupport, ServiceTier, SpeedState, ThinkingMode};
 use crate::permission::{PermissionDecision, PermissionKind, PermissionMode, PermissionRequest};
@@ -965,12 +966,12 @@ pub struct App {
     /// [`set_session_info`]: App::set_session_info
     pub thinking: Option<ThinkingState>,
     /// The active model's **speed tiers** and the one selected — `None`
-    /// when the model lists no tier (every provider but the ChatGPT backend
-    /// today, and the dummy). Injected at the boundary ([`App::set_speed`],
-    /// the [`set_thinking`] pattern), each tier toggled by its own palette
-    /// command (`/fast`, `/ultrafast`, … — [`App::commands`]), and the
-    /// selection shown beside the model name in the footer. See
-    /// `docs/llm/fast-mode.md`.
+    /// when the model offers no tier (any but the ChatGPT backend's and
+    /// Anthropic's fast ones today, and the dummy). Injected at the boundary
+    /// ([`App::set_speed`], the [`set_thinking`] pattern), each tier toggled
+    /// by its own palette command (`/fast`, `/ultrafast`, … —
+    /// [`App::commands`]), and the selection shown beside the model name in
+    /// the footer. See `docs/llm/fast-mode.md`.
     ///
     /// [`set_thinking`]: App::set_thinking
     pub speed: Option<SpeedState>,
@@ -1368,6 +1369,51 @@ impl App {
     /// takes the tier rows out of the palette. See `docs/llm/fast-mode.md`.
     pub fn set_speed(&mut self, speed: Option<SpeedState>) {
         self.speed = speed;
+    }
+
+    /// Whether the selected speed tier is being refused for now, so the
+    /// footer can say so — injected before each draw, since the pause is the
+    /// speed lane's and ends by the clock. See `docs/llm/fast-mode.md`.
+    pub fn set_speed_paused(&mut self, paused: bool) {
+        if let Some(state) = self.speed.as_mut() {
+            state.paused = paused;
+        }
+    }
+
+    /// A fast request was refused and its turn went on at standard speed
+    /// (`docs/llm/fast-mode.md` *When a fast request is refused*): the toast
+    /// that says so. A pause is over by itself and changes nothing here; a
+    /// tier refused for good is deselected, as its own command would do it,
+    /// for the loop to rebind and persist.
+    pub fn speed_refused(&mut self, news: News) -> Toast {
+        let (refusal, text, kind) = match news {
+            News::Paused(refusal, lasts) => {
+                let millis = u64::try_from(lasts.as_millis()).unwrap_or(u64::MAX);
+                let text = format!("Fast mode paused for {}", format_timeout(millis));
+                (refusal, text, ToastKind::Info)
+            }
+            News::Off(refusal) => {
+                if let Some(state) = self.speed.as_mut() {
+                    state.tier = None;
+                    state.paused = false;
+                }
+                (refusal, "Fast mode off".to_string(), ToastKind::Error)
+            }
+        };
+        let model = self
+            .session
+            .as_ref()
+            .map_or("this model", |session| session.model.as_str());
+        let why = match refusal {
+            Refusal::Limited(_) => "rate limit reached".to_string(),
+            Refusal::Overloaded(_) => "the API is overloaded".to_string(),
+            Refusal::NoAccess => format!("no access to it for {model} on this account"),
+            Refusal::Unserved => format!("{model} doesn't take it here"),
+        };
+        Toast {
+            text: format!("{text}: {why}"),
+            kind,
+        }
     }
 
     /// Ctrl+T: advance the thinking mode through the model's cycle and

@@ -473,17 +473,17 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **Edit goal** is the multiline composer, its label in the title's place and
   its hint in the model row. Enter saves, Ctrl+J starts a line, Esc or Ctrl+C
   cancels.
-- **The footer** is two rows, each led by its mark in the colour of the name
-  it leads. The model row: `◆` and the model in the accent, its thinking and
-  speed modes in purple, its provider dim in parentheses, `· N shells`, and
-  pinned right the context gauge: a bar of `▰` over `▱`, counts (`4.5k`, whole
-  from `10k`), the percent; dim, amber, then red. The workspace row: `▸` in
-  the link blue and the cwd's name bold in it, its folders, ` ⎇ ` and the
-  branch dim (as in the banner), and pinned right the permission mode, warming
-  with its autonomy, behind `⏵⏵`. A mark is never cut, nor the mode: the
-  provider goes first, then the counts, the bar; the path and branch share a
-  row (`docs/screen/footer.md`). A goal's dim status goes before the
-  mode; a narrow row sheds its parentheses, then all of it.
+- **The footer**: two rows, each led by its mark in its name's colour. The
+  model row: `◆` and the model in the accent, its thinking and speed modes in
+  purple (a paused speed dim), its provider dim in parentheses, `· N shells`,
+  and pinned right the context gauge: a bar of `▰` over `▱`, counts (`4.5k`,
+  whole from `10k`), the percent; dim, amber, then red. The workspace row: `▸`
+  in the link blue and the cwd's name bold in it, its folders, ` ⎇ ` and the
+  branch dim, as in the banner; pinned right the permission mode, warming with
+  its autonomy, behind `⏵⏵`. A mark is never cut, nor the mode: the provider
+  goes first, then the counts, the bar; the path and branch share a row
+  (`docs/screen/footer.md`). A goal's dim status goes before the mode; a
+  narrow row sheds its parentheses, then all of it.
 - A clipped command in a collapsed group makes room before its `…` for
   the clock and line count or the result (`docs/tools/tool-groups.md`).
 - A running tool's delayed Ctrl+B hint is dim, on its last preview row, left

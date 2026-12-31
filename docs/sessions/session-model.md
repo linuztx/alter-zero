@@ -34,11 +34,10 @@ Every rollout file (`docs/sessions/resume.md`) gains a `model` record beside the
 The payload is `llm::settings::ModelSelection` — the exact shape of a
 `config.json` entry: the `(provider, model)` pair plus what the session knows
 about the model (the `thinking` blob, `vision`, `context`, and the `speed`
-blob a ChatGPT model's `/fast` tier rides in — `docs/llm/fast-mode.md`; a fact
-still unknown stays off the line, so a resume probes for it exactly as a
-launch on a fact-less entry does). One format for "a saved model selection"
-everywhere, so a future field reaches both files at once: `speed` arrived
-that way.
+blob its `/fast` tier rides in — `docs/llm/fast-mode.md`; a fact still
+unknown stays off the line, so a resume probes for it exactly as a launch on
+a fact-less entry does). One format for "a saved model selection" everywhere,
+so a future field reaches both files at once: `speed` arrived that way.
 
 It is **append-only, and the newest wins** (`session::parse_model` — the
 `parse_checkpoints` sidecar's twin, invisible to `parse_session`, so the

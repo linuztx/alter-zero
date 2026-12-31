@@ -37,7 +37,7 @@
 //! backend (docs/providers/logout.md).
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alter_zero::agents::AgentRegistry;
 use alter_zero::app::{
@@ -46,6 +46,7 @@ use alter_zero::app::{
 };
 use alter_zero::background::BackgroundRegistry;
 use alter_zero::llm::classifier::ClassifierLog;
+use alter_zero::llm::fast_mode::{self, Lane, News};
 use alter_zero::llm::model_cache::{CachedListing, FetchLedger, FetchPlan, Freshness};
 use alter_zero::llm::tool_search::ToolSearchMode;
 use alter_zero::llm::{
@@ -251,6 +252,13 @@ pub(crate) struct ModelSession {
     /// on every rebuild, so a refusal one build paid for is not paid again by
     /// the next.
     native_levels: alter_zero::llm::tool_search::NativeLevels,
+    /// Whether the active model's requests may go at their speed tier
+    /// (`docs/llm/fast-mode.md` *When a fast request is refused*) —
+    /// re-attached on every rebuild and shared with the turn already running,
+    /// so a refusal, or `/fast` turned off, holds for the next request of
+    /// them all. A new one for each model the session moves to: a limit is
+    /// its model's.
+    speed_lane: Lane,
     /// What auto mode's classifier is told of the conversation
     /// (`docs/tools/permissions.md` *Where the context comes from*) — derived
     /// before each turn, and re-attached on every rebuild, so a `/model`
@@ -521,10 +529,16 @@ impl ModelSession {
         // The saved speed blob (docs/llm/fast-mode.md) — the same rule: None =
         // unknown (the probe finds out), the empty blob = a model known to
         // list no tier, else the tiers and the /fast choice to seed from.
-        let saved_speed: Option<SpeedSettings> = saved
+        // Read as what the model offers now: on the Messages wire that is
+        // never unknown, and never what an older version saved.
+        let recorded_speed: Option<SpeedSettings> = saved
             .as_ref()
             .and_then(|s| s.speed.clone())
             .filter(|_| selection_is_saved);
+        let saved_speed = match active_provider.as_deref().zip(env_model.as_deref()) {
+            Some((provider, model)) => speed_offered(&providers, provider, model, recorded_speed),
+            None => recorded_speed,
+        };
         let startup_speed: Option<SpeedState> =
             saved_speed.as_ref().and_then(SpeedSettings::to_state);
 
@@ -591,6 +605,7 @@ impl ModelSession {
                 .as_ref()
                 .is_some_and(|setup| setup.signin.get().is_some());
         let native_levels = alter_zero::llm::tool_search::NativeLevels::default();
+        let speed_lane = Lane::default();
         let classifier_log = ClassifierLog::new();
         let backend: Box<dyn ReplySource> = match (stall_ms, real_config) {
             (Some(ms), _) => Box::new(stream::StallAi::new(Duration::from_millis(ms))),
@@ -607,6 +622,7 @@ impl ModelSession {
                 steer,
                 compaction,
                 &native_levels,
+                &speed_lane,
                 &classifier_log,
                 permissions,
                 ask,
@@ -699,6 +715,7 @@ impl ModelSession {
             steer: steer.clone(),
             compaction: compaction.clone(),
             native_levels,
+            speed_lane,
             classifier_log,
             permissions: permissions.cloned(),
             ask: ask.cloned(),
@@ -983,6 +1000,18 @@ impl ModelSession {
         self.active_speed.as_ref().and_then(|s| s.tier.clone())
     }
 
+    /// What is left at `now` of a pause on the selected speed tier, if it is
+    /// being refused (`docs/llm/fast-mode.md` *When a fast request is
+    /// refused*).
+    pub(crate) fn speed_paused_for(&self, now: Instant) -> Option<Duration> {
+        self.speed_lane.paused_for(now)
+    }
+
+    /// What the user has yet to be told of a refused fast request, once.
+    pub(crate) fn take_speed_news(&self) -> Option<News> {
+        self.speed_lane.take_news()
+    }
+
     /// The capability probe to spawn at bootstrap, if one is due.
     pub(crate) fn take_probe(&mut self) -> Option<(String, Option<ModelConfig>)> {
         self.probe.take()
@@ -1054,6 +1083,7 @@ impl ModelSession {
             &self.steer,
             &self.compaction,
             &self.native_levels,
+            &self.speed_lane,
             &self.classifier_log,
             self.permissions.as_ref(),
             self.ask.as_ref(),
@@ -1419,10 +1449,15 @@ impl ModelSession {
     ) -> bool {
         let mode = thinking.map(|(_, mode)| *mode);
         // The /fast choice carries across the switch when the new model
-        // lists the same tier — codex keeps its configured tier for any
+        // offers the same tier — codex keeps its configured tier for any
         // model that supports it — and falls back to standard otherwise
-        // (docs/llm/fast-mode.md).
-        let speed = SpeedState::new(service_tiers, self.active_tier());
+        // (docs/llm/fast-mode.md). The picked row may be an older version's,
+        // out of the listing cache, so what it offers is asked again.
+        let tiers = match self.providers.get(provider) {
+            Some(provider) => fast_mode::offered(provider.wire_api, id, service_tiers),
+            None => service_tiers,
+        };
+        let speed = SpeedState::new(tiers, self.active_tier());
         let tier = speed.as_ref().and_then(|s| s.tier.clone());
         let Some(cfg) = self
             .config_for(provider, id, mode, vision, context, tier)
@@ -1430,6 +1465,7 @@ impl ModelSession {
         else {
             return false;
         };
+        self.speed_lane = Lane::default();
         self.rebuild(cfg);
         // The picked row names a model the provider serves, so from here on the
         // one-off backends may derive from it.
@@ -1484,6 +1520,16 @@ impl ModelSession {
         ) {
             return Restore::Pinned;
         }
+        // Its `/fast` state read as what the model offers now, as the
+        // startup seed is (docs/llm/fast-mode.md): a conversation recorded
+        // before fast mode came to its model gets the command with it.
+        let speed = speed_offered(
+            &self.providers,
+            &recorded.provider,
+            &recorded.model,
+            recorded.speed.clone(),
+        );
+        let recorded = &recorded.clone().with_speed(speed);
         // Already on exactly this — the common `--continue` in a directory
         // whose entry the conversation ran on: nothing to rebuild, and a
         // probe still queued for it stays queued rather than being replaced
@@ -1519,6 +1565,7 @@ impl ModelSession {
         else {
             return Restore::Unusable;
         };
+        self.speed_lane = Lane::default();
         self.rebuild(cfg);
         self.real_backend = true;
         self.active_provider = Some(recorded.provider.clone());
@@ -1584,10 +1631,12 @@ impl ModelSession {
     }
 
     /// Rebind the *next* turn's backend so a `/fast` selection rides its
-    /// request (`docs/llm/fast-mode.md`) — `rebind_thinking`'s twin: the running
-    /// turn streams on its own thread, untouched. `tier` is the selected
-    /// tier's wire id, `None` for standard; a model listing no tier has no
-    /// state to move and is left alone.
+    /// request (`docs/llm/fast-mode.md`) — `rebind_thinking`'s twin. The running
+    /// turn streams on its own thread, untouched by a tier turned on; one
+    /// turned **off** reaches its next request through the lane, since each
+    /// is billed at the tier's rate. `tier` is the selected tier's wire id,
+    /// `None` for standard; a model listing no tier has no state to move and
+    /// is left alone.
     pub(crate) fn rebind_speed(&mut self, tier: Option<String>) {
         if !self.real_backend {
             return; // nothing to rebind: the dummy has no request to carry a tier
@@ -1596,6 +1645,11 @@ impl ModelSession {
             return;
         };
         speed.tier = tier;
+        if speed.tier.is_some() {
+            self.speed_lane.open();
+        } else {
+            self.speed_lane.close();
+        }
         if let Some(provider) = self.active_provider.clone()
             && let Some(cfg) = self
                 .config_for(
@@ -1765,7 +1819,10 @@ impl ModelSession {
                     cfg,
                     Some(alter_zero::context::COMPACT_SYSTEM_PROMPT.to_string()),
                     /*tools_enabled=*/ false,
-                );
+                )
+                // The summary runs at the session's speed, and stops with it
+                // (docs/llm/fast-mode.md).
+                .with_speed_lane(&self.speed_lane);
                 // The compact events (docs/extensions/hooks.md): PreCompact's context
                 // becomes extra summarization instructions, PostCompact hears
                 // the summary — via the wrapper, so the ordinary session
@@ -2193,6 +2250,21 @@ impl HookSetup {
     }
 }
 
+/// The speed blob `recorded` for `model` on `provider`, read as what the model
+/// offers now on that provider's wire (`SpeedSettings::resolved`,
+/// `docs/llm/fast-mode.md` *Where the state comes from*).
+fn speed_offered(
+    providers: &llm::ProvidersFile,
+    provider: &str,
+    model: &str,
+    recorded: Option<SpeedSettings>,
+) -> Option<SpeedSettings> {
+    match providers.get(provider) {
+        Some(provider) => SpeedSettings::resolved(recorded, provider.wire_api, model),
+        None => recorded,
+    }
+}
+
 /// The ChatGPT Codex sign-in as a config the `imagegen` tool can mint with
 /// (`docs/tools/imagegen.md`) — `None` while no token is stored under the
 /// provider's own variable.
@@ -2236,6 +2308,7 @@ fn session_backend(
     steer: &alter_zero::steer::SteerQueue,
     compaction: &alter_zero::compaction::CompactionSlot,
     native_levels: &alter_zero::llm::tool_search::NativeLevels,
+    speed_lane: &Lane,
     classifier_log: &ClassifierLog,
     permissions: Option<&PermissionGate>,
     ask: Option<&alter_zero::ask::AskGate>,
@@ -2263,6 +2336,9 @@ fn session_backend(
         // …and how far refusals stepped loading them natively, kept over
         // every rebuild (docs/tools/tool-search.md *When a wire refuses*).
         .with_native_levels(native_levels)
+        // …and whether its requests may go at their speed tier, shared with
+        // the turn this build replaces (docs/llm/fast-mode.md).
+        .with_speed_lane(speed_lane)
         // What a review is told of the conversation, kept over every rebuild
         // (docs/tools/permissions.md *Where the context comes from*).
         .with_classifier_log(classifier_log.clone())
@@ -2735,23 +2811,13 @@ impl Session<'_> {
     }
 
     /// A tier's palette command toggled the speed tier (the pure state
-    /// already moved — `docs/llm/fast-mode.md`). Rebind the *next* turn's backend so the tier
-    /// rides its request (the running turn streams on its own thread,
-    /// untouched — the Ctrl+T pattern), persist the choice beside the model
-    /// selection, have the rollout record it, and confirm with a transient
+    /// already moved — `docs/llm/fast-mode.md`). Adopt it
+    /// ([`adopt_speed`](Self::adopt_speed)), and confirm with a transient
     /// toast that repeats the backend's own cost statement for the tier —
     /// `Speed: fast — 1.5x speed, increased usage` — since the price of the
     /// speed is worth saying where it is bought.
     pub(crate) fn set_speed(&mut self, tier: Option<ServiceTier>) {
-        self.models
-            .rebind_speed(tier.as_ref().map(|t| t.id.clone()));
-        let thinking = self
-            .app
-            .thinking
-            .as_ref()
-            .map(|t| (t.support.clone(), t.mode));
-        self.models.persist(thinking.as_ref());
-        self.record_session_model(false);
+        self.adopt_speed(tier.as_ref().map(|t| t.id.clone()));
         let text = match &tier {
             Some(tier) if !tier.description.is_empty() => {
                 format!("Speed: {} — {}", tier.label(), tier.description)
@@ -2760,6 +2826,37 @@ impl Session<'_> {
             None => format!("Speed: {STANDARD_LABEL}"),
         };
         self.toast(text, ToastKind::Info);
+    }
+
+    /// Make the speed tier `App` now holds the session's: rebind the *next*
+    /// turn's backend so it rides the request (the Ctrl+T pattern), persist
+    /// it beside the model selection, and have the rollout record it.
+    fn adopt_speed(&mut self, tier: Option<String>) {
+        self.models.rebind_speed(tier);
+        let thinking = self
+            .app
+            .thinking
+            .as_ref()
+            .map(|t| (t.support.clone(), t.mode));
+        self.models.persist(thinking.as_ref());
+        self.record_session_model(false);
+    }
+
+    /// Say what became of a fast request the API refused, whose turn went on
+    /// at standard speed (`docs/llm/fast-mode.md` *When a fast request is
+    /// refused*): a pause, or fast mode turned off, which the session then
+    /// adopts as it would `/fast`'s. Asked at the loop bottom, as the refusal
+    /// is the backend threads' to meet, a subagent's as much as the turn's.
+    pub(crate) fn sync_speed_lane(&mut self) {
+        let Some(news) = self.models.take_speed_news() else {
+            return;
+        };
+        let toast = self.app.speed_refused(news);
+        if matches!(news, News::Off(_)) {
+            self.adopt_speed(None);
+        }
+        self.toast(toast.text, toast.kind);
+        self.frame.schedule_frame();
     }
 
     /// Persist a key to the `.env` store and confirm — or report why it couldn't
