@@ -243,6 +243,10 @@ pub struct ThinkingSettings {
     /// was read and described nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub descriptions: Option<BTreeMap<String, String>>,
+    /// The level `ultra` is requested at, where the model's record makes it
+    /// a way of working (`docs/llm/ultra.md`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ultra_effort: Option<String>,
 }
 
 impl ThinkingSettings {
@@ -261,6 +265,7 @@ impl ThinkingSettings {
             ),
             can_disable: Some(support.can_disable),
             default_effort: support.default_effort.map(|m| m.label().to_string()),
+            ultra_effort: support.ultra_effort.map(|e| e.as_str().to_string()),
             descriptions: support.descriptions.as_ref().map(|notes| {
                 notes
                     .labelled()
@@ -279,6 +284,17 @@ impl ThinkingSettings {
             supported: Some(false),
             ..Self::default()
         }
+    }
+
+    /// The blob as a ChatGPT model's saved default is read: never at codex's
+    /// `ultra`, which an older build kept here and which no new conversation
+    /// starts at (`docs/llm/ultra.md`).
+    #[must_use]
+    pub fn as_a_chatgpt_default(mut self) -> Self {
+        self.mode = self
+            .mode
+            .filter(|mode| mode != ReasoningEffort::Ultra.as_str());
+        self
     }
 
     /// What to seed [`crate::app::App::set_thinking`] with: `None` for the
@@ -306,6 +322,10 @@ impl ThinkingSettings {
                 .collect(),
             can_disable: self.can_disable.unwrap_or(true),
             default_effort: self.default_effort.as_deref().and_then(ThinkingMode::parse),
+            ultra_effort: self
+                .ultra_effort
+                .as_deref()
+                .and_then(ReasoningEffort::parse),
             descriptions: self.descriptions.as_ref().map(|labelled| {
                 LevelDescriptions::from_labelled(
                     labelled
@@ -667,6 +687,7 @@ mod tests {
             ],
             can_disable: true,
             default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Medium)),
+            ultra_effort: None,
             descriptions: None,
         }
     }
@@ -721,12 +742,52 @@ mod tests {
             efforts: vec![],
             can_disable: true,
             default_effort: None,
+            ultra_effort: None,
             descriptions: None,
         };
         let blob = ThinkingSettings::from_state(&support, ThinkingMode::On);
         let (restored, mode) = blob.to_state();
         assert_eq!(restored, support);
         assert_eq!(mode, ThinkingMode::On);
+    }
+
+    #[test]
+    fn a_saved_default_of_ultra_reads_as_the_models_own_default() {
+        let ultra = ThinkingMode::Effort(ReasoningEffort::Ultra);
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        let support = ReasoningSupport {
+            efforts: vec![
+                ReasoningEffort::Medium,
+                ReasoningEffort::High,
+                ReasoningEffort::Ultra,
+            ],
+            ..trio_support()
+        };
+        let mode_of = |mode| {
+            ThinkingSettings::from_state(&support, mode)
+                .as_a_chatgpt_default()
+                .to_state()
+                .1
+        };
+        assert_eq!(mode_of(ultra), support.default_mode());
+        assert_eq!(mode_of(high), high);
+    }
+
+    #[test]
+    fn the_level_codexs_ultra_runs_at_round_trips() {
+        let ultra = ThinkingMode::Effort(ReasoningEffort::Ultra);
+        let support = ReasoningSupport {
+            efforts: vec![ReasoningEffort::XHigh, ReasoningEffort::Ultra],
+            ultra_effort: Some(ReasoningEffort::XHigh),
+            ..trio_support()
+        };
+        let blob = ThinkingSettings::from_state(&support, ultra);
+        let json = serde_json::to_value(&blob).unwrap();
+        assert_eq!(json["ultra_effort"], "xhigh", "{json}");
+        assert_eq!(blob.to_state(), (support, ultra));
+        let plain = ThinkingSettings::from_state(&trio_support(), ThinkingMode::Off);
+        let json = serde_json::to_value(&plain).unwrap();
+        assert!(json.get("ultra_effort").is_none(), "{json}");
     }
 
     #[test]

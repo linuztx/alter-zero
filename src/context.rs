@@ -746,11 +746,15 @@ pub fn context_messages_with(
     context_messages_full(user_instructions, None, history)
 }
 
-/// Whether a note is one persistent mode put there
-/// (`docs/llm/persistent-mode.md`).
-fn is_persistent_note(label: &str) -> bool {
+/// Whether a note is one a mode of the session put there
+/// (`docs/llm/persistent-mode.md`, `docs/llm/ultra.md`).
+fn is_mode_note(label: &str) -> bool {
     use crate::llm::persistent::{DEADLINE_NOTE_LABEL, MODE_NOTE_LABEL};
-    matches!(label, MODE_NOTE_LABEL | DEADLINE_NOTE_LABEL)
+    use crate::llm::ultra::DELEGATION_NOTE_LABEL;
+    matches!(
+        label,
+        MODE_NOTE_LABEL | DEADLINE_NOTE_LABEL | DELEGATION_NOTE_LABEL
+    )
 }
 
 /// The items of `history` a request replays as they are: all of them, or
@@ -1102,12 +1106,12 @@ fn derive_item(out: &mut Derived, history: &[HistoryItem], position: usize) {
         // it gave the model nothing, so nothing is replayed (an empty entry
         // would merge into the next user message as a stray blank line).
         HistoryItem::HookNote(note) => {
-            // A summary can outlive its goal, and persistent mode. Only the
+            // A summary can outlive its goal, and a mode. Only the
             // main request sees the fresh state placed after the resulting
             // marker.
             let replayed = out.reminders
                 || (note.label != crate::goal::GOAL_STATE_LABEL
-                    && !is_persistent_note(&note.label)
+                    && !is_mode_note(&note.label)
                     && !crate::reminder::is_reminder(&note.text));
             if !note.text.is_empty() && replayed {
                 let origin = if note.is_prompt() {

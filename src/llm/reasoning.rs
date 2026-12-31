@@ -282,9 +282,55 @@ pub struct ReasoningSupport {
     /// file written before descriptions were kept, which the startup probe
     /// asks about once (`docs/slash-commands/effort.md` *An older file learns them once*).
     pub descriptions: Option<LevelDescriptions>,
+    /// The level a request carries for [`ReasoningEffort::Ultra`] on a model
+    /// whose record is codex's, where `ultra` is a way of working and not a
+    /// depth (`docs/llm/ultra.md`). `None` for a ladder without it, for
+    /// another provider's `ultra`, a rung like any other, and in a file from
+    /// before this was kept ([`ultra_unread`](Self::ultra_unread)).
+    pub ultra_effort: Option<ReasoningEffort>,
 }
 
 impl ReasoningSupport {
+    /// Whether `mode` is codex's `ultra`: the model is told to delegate, and
+    /// the level lasts as long as the conversation (`docs/llm/ultra.md`).
+    #[must_use]
+    pub fn delegates(&self, mode: ThinkingMode) -> bool {
+        self.ultra_effort.is_some() && mode == ThinkingMode::Effort(ReasoningEffort::Ultra)
+    }
+
+    /// The mode a request carries for `mode`.
+    #[must_use]
+    pub fn requested(&self, mode: ThinkingMode) -> ThinkingMode {
+        match self.ultra_effort {
+            Some(effort) if self.delegates(mode) => ThinkingMode::Effort(effort),
+            _ => mode,
+        }
+    }
+
+    /// The mode a session falls back to when its conversation ends, and the
+    /// one kept as the default for new ones: `mode` unless it
+    /// [`delegates`](Self::delegates), then `configured`, the default so far.
+    #[must_use]
+    pub fn lasting(&self, mode: ThinkingMode, configured: Option<ThinkingMode>) -> ThinkingMode {
+        if !self.delegates(mode) {
+            return mode;
+        }
+        let modes = self.modes();
+        configured
+            .into_iter()
+            .chain([self.default_mode()])
+            .chain(modes.iter().copied())
+            .find(|mode| modes.contains(mode) && !self.delegates(*mode))
+            .unwrap_or(mode)
+    }
+
+    /// Whether the ladder has an `ultra` that nothing says the level of: a
+    /// ChatGPT model's, from a file older than the fact.
+    #[must_use]
+    pub fn ultra_unread(&self) -> bool {
+        self.ultra_effort.is_none() && self.efforts.contains(&ReasoningEffort::Ultra)
+    }
+
     /// Every mode Ctrl+T cycles through, in order: `Off` (when the model
     /// allows disabling) then the effort ladder — or plain `On` when the model
     /// takes no effort parameter.
@@ -352,11 +398,16 @@ impl ReasoningSupport {
 
     /// The mode after `current` in the cycle, wrapping at the end. A `current`
     /// the model doesn't offer (a stale persisted value) steps to the default.
+    /// Codex's `ultra` is passed by: what it spends is worth a deliberate
+    /// choice, on the `/effort` page (`docs/llm/ultra.md`).
     #[must_use]
     pub fn next_mode(&self, current: ThinkingMode) -> ThinkingMode {
         let modes = self.modes();
         match modes.iter().position(|&m| m == current) {
-            Some(i) => modes[(i + 1) % modes.len()],
+            Some(i) => (1..=modes.len())
+                .map(|step| modes[(i + step) % modes.len()])
+                .find(|mode| !self.delegates(*mode))
+                .unwrap_or(current),
             None => self.default_mode(),
         }
     }
@@ -525,6 +576,7 @@ mod tests {
             ],
             can_disable: true,
             default_effort: None,
+            ultra_effort: None,
             descriptions: None,
         }
     }
@@ -550,6 +602,7 @@ mod tests {
             efforts: vec![ReasoningEffort::Max],
             can_disable: false,
             default_effort: None,
+            ultra_effort: None,
             descriptions: None,
         };
         assert_eq!(
@@ -567,6 +620,7 @@ mod tests {
             efforts: vec![],
             can_disable: true,
             default_effort: None,
+            ultra_effort: None,
             descriptions: None,
         };
         assert_eq!(support.modes(), vec![ThinkingMode::Off, ThinkingMode::On]);
@@ -607,6 +661,7 @@ mod tests {
             efforts: vec![ReasoningEffort::High, ReasoningEffort::XHigh],
             can_disable: true,
             default_effort: Some(ThinkingMode::Effort(ReasoningEffort::High)),
+            ultra_effort: None,
             descriptions: None,
         };
         assert_eq!(
@@ -626,6 +681,7 @@ mod tests {
             ],
             can_disable: true,
             default_effort: None,
+            ultra_effort: None,
             descriptions: None,
         };
         // Four levels, middle = index 4/2 = xhigh — never Off, never a panic.
@@ -641,6 +697,7 @@ mod tests {
             efforts: vec![],
             can_disable: true,
             default_effort: None,
+            ultra_effort: None,
             descriptions: None,
         };
         assert_eq!(support.default_mode(), ThinkingMode::On);
@@ -654,6 +711,7 @@ mod tests {
             efforts: vec![ReasoningEffort::Low, ReasoningEffort::High],
             can_disable: true,
             default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Max)),
+            ultra_effort: None,
             descriptions: None,
         };
         assert_eq!(
@@ -704,6 +762,81 @@ mod tests {
         assert_eq!(ReasoningEffort::parse("none"), None);
     }
 
+    /// A ladder as a ChatGPT record lists it, its `ultra` running at `xhigh`.
+    fn codex_support() -> ReasoningSupport {
+        ReasoningSupport {
+            efforts: vec![
+                ReasoningEffort::Medium,
+                ReasoningEffort::XHigh,
+                ReasoningEffort::Max,
+                ReasoningEffort::Ultra,
+            ],
+            can_disable: true,
+            default_effort: None,
+            ultra_effort: Some(ReasoningEffort::XHigh),
+            descriptions: Some(LevelDescriptions::NONE),
+        }
+    }
+
+    #[test]
+    fn codexs_ultra_is_requested_as_the_level_its_record_names() {
+        let ultra = ThinkingMode::Effort(ReasoningEffort::Ultra);
+        let max = ThinkingMode::Effort(ReasoningEffort::Max);
+        let codex = codex_support();
+        assert!(codex.delegates(ultra) && !codex.delegates(max));
+        assert_eq!(
+            codex.requested(ultra),
+            ThinkingMode::Effort(ReasoningEffort::XHigh)
+        );
+        assert_eq!(codex.requested(max), max);
+        assert_eq!(codex.requested(ThinkingMode::Off), ThinkingMode::Off);
+        // A gateway's own rung of that name is a level like any other.
+        let gateway = ReasoningSupport {
+            ultra_effort: None,
+            ..codex_support()
+        };
+        assert!(!gateway.delegates(ultra));
+        assert_eq!(gateway.requested(ultra), ultra);
+        assert!(gateway.ultra_unread() && !codex.ultra_unread());
+    }
+
+    #[test]
+    fn codexs_ultra_is_never_the_lasting_level() {
+        let ultra = ThinkingMode::Effort(ReasoningEffort::Ultra);
+        let max = ThinkingMode::Effort(ReasoningEffort::Max);
+        let medium = ThinkingMode::Effort(ReasoningEffort::Medium);
+        let codex = codex_support();
+        assert_eq!(codex.lasting(max, Some(medium)), max);
+        assert_eq!(codex.lasting(ultra, Some(max)), max);
+        assert_eq!(codex.lasting(ultra, None), medium, "the model's default");
+        assert_eq!(codex.lasting(ultra, Some(ultra)), medium);
+        assert_eq!(
+            codex.lasting(ultra, Some(ThinkingMode::Effort(ReasoningEffort::Low))),
+            medium,
+            "a default the model does not take"
+        );
+        let only = ReasoningSupport {
+            efforts: vec![ReasoningEffort::Ultra],
+            default_effort: Some(ultra),
+            ..codex_support()
+        };
+        assert_eq!(only.lasting(ultra, None), ThinkingMode::Off);
+    }
+
+    #[test]
+    fn the_cycle_passes_codexs_ultra_by() {
+        let ultra = ThinkingMode::Effort(ReasoningEffort::Ultra);
+        let max = ThinkingMode::Effort(ReasoningEffort::Max);
+        let codex = codex_support();
+        assert_eq!(codex.next_mode(max), ThinkingMode::Off);
+        assert_eq!(codex.next_mode(ultra), ThinkingMode::Off, "and out of it");
+        let gateway = ReasoningSupport {
+            ultra_effort: None,
+            ..codex_support()
+        };
+        assert_eq!(gateway.next_mode(max), ultra);
+    }
+
     #[test]
     fn next_mode_cycles_and_wraps() {
         let support = trio();
@@ -733,6 +866,7 @@ mod tests {
             efforts: vec![ReasoningEffort::Max],
             can_disable: false,
             default_effort: None,
+            ultra_effort: None,
             descriptions: None,
         };
         let max = ThinkingMode::Effort(ReasoningEffort::Max);

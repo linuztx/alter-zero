@@ -93,9 +93,10 @@ record describes nothing, and a built-in line stands in (`docs/slash-commands/ef
 
 [`llm::reasoning::ThinkingMode`] is `Off`, `On`, or `Effort(level)` with the
 canonical ladder `minimal → low → medium → high → xhigh → max → ultra`
-(`ReasoningEffort`; `ultra` is named only by the ChatGPT backend's newest
-models — `docs/providers/chatgpt.md` — and, like every rung, is offered only where a
-model's own record listed it; the ChatGPT backend is sent `max` for it).
+(`ReasoningEffort`; like every rung, `ultra` is offered only where a model's
+own record listed it, and on a ChatGPT model it is a way of working rather
+than a depth: another level on the request, off the cycle below, and never
+saved as the default — `docs/llm/ultra.md`).
 `ReasoningSupport::modes()` builds the cycle — `Off`
 (when disableable) then the model's efforts, or `[Off, On]` for an
 effort-less reasoner — and `next_mode` steps it, wrapping; a stale persisted

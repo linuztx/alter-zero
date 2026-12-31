@@ -807,6 +807,7 @@ pub fn entry_of(
                 ],
                 can_disable: false,
                 default_effort: None,
+                ultra_effort: None,
                 descriptions: Some(LevelDescriptions::NONE),
             }
         } else {
@@ -814,6 +815,7 @@ pub fn entry_of(
                 efforts: Vec::new(),
                 can_disable: true,
                 default_effort: None,
+                ultra_effort: None,
                 descriptions: Some(LevelDescriptions::NONE),
             }
         }

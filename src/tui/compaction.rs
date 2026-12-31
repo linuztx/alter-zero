@@ -51,9 +51,7 @@ impl Session<'_> {
             self.app.drop_background_compaction();
             self.compaction_hooks.clear();
         }
-        let one_off = self
-            .models
-            .compact_backend(self.app.thinking.as_ref().map(|t| t.mode), true);
+        let one_off = self.models.compact_backend(self.requested_thinking(), true);
         // A real session never writes the summary on its own backend: that
         // one checks the slot at its round tops, and would wait on itself.
         // The offline demo and the stall backend have no one-off; the demo

@@ -25,8 +25,10 @@ release heading when a version is cut.
 ### Fixed
 
 - **`ultra` thinking works on ChatGPT models.** Choosing it failed every
-  request with `Invalid value: 'ultra'`. It now runs at the highest effort the
-  API takes.
+  request with `Invalid value: 'ultra'`. It now has the agent hand work to
+  subagents without being asked, for big jobs that divide well. Choose it with
+  `/effort`; it lasts for the conversation and uses your plan fastest.
+  [Set how hard it thinks](docs/guides/connecting-models.md#set-how-hard-it-thinks)
 - **A resumed conversation keeps its speed.** Switching with `/fast` in the
   middle of a conversation wasn't saved with it, so resuming could bring it
   back at the speed it had before.

@@ -201,8 +201,12 @@ pub(crate) struct ModelSession {
     active_context: Option<u64>,
     /// The thinking mode the live backend was built with, so a rebuild the
     /// user didn't ask for (a `/settings` knob) carries it forward instead of
-    /// silently dropping the Ctrl+T choice (`docs/llm/reasoning.md`).
+    /// silently dropping the Ctrl+T choice (`docs/llm/reasoning.md`). What
+    /// the request carries, so never codex's `ultra` ([`requested`]).
     active_thinking: Option<ThinkingMode>,
+    /// The level a new conversation starts at: the last one chosen that
+    /// lasts (`ReasoningSupport::lasting`, `docs/llm/ultra.md`).
+    lasting_thinking: Option<ThinkingMode>,
     /// The speed tiers the active model lists and the `/fast` selection
     /// riding its requests (`docs/llm/fast-mode.md`) — `None` when it lists
     /// none (or the support is not yet known: the probe finds out). Tracked
@@ -449,6 +453,13 @@ impl ModelSession {
         let project = project.to_string();
         let settings_path = config::settings_file_path();
         let saved = config::adopt_selection(settings_path.as_deref(), &project);
+        // A new conversation never starts at codex's `ultra` (docs/llm/ultra.md).
+        let saved = saved.map(|s| match s.thinking.clone() {
+            Some(thinking) if signs_in_with_chatgpt(&providers, &s.provider) => {
+                s.with_thinking(Some(thinking.as_a_chatgpt_default()))
+            }
+            _ => s,
+        });
         let saved_provider = saved.as_ref().map(|s| s.provider.clone());
         // The `/settings` knobs the backend is built around — already merged
         // with their `ALTER_ZERO_*` overrides by the caller
@@ -562,7 +573,7 @@ impl ModelSession {
                     provider,
                     model,
                     temperature,
-                    startup_thinking.as_ref().map(|(_, mode)| *mode),
+                    requested(startup_thinking.as_ref()),
                     saved_vision,
                     // The window the first request is built with — the env
                     // override outranking the saved one, as the gauge's own
@@ -663,6 +674,9 @@ impl ModelSession {
         // about the same way, once (docs/slash-commands/effort.md).
         let probe = (real_backend
             && (llm::reasoning::probe_due(saved_thinking.as_ref())
+                || active_provider.as_deref().is_some_and(|provider| {
+                    ultra_unread(&providers, provider, saved_thinking.as_ref())
+                })
                 || saved_vision.is_none()
                 || saved_speed.is_none()
                 || persistent_unknown))
@@ -711,7 +725,8 @@ impl ModelSession {
             active_model,
             active_vision: real_backend.then_some(saved_vision).flatten(),
             active_context: real_backend.then_some(saved_context).flatten(),
-            active_thinking: startup_thinking.as_ref().map(|(_, mode)| *mode),
+            active_thinking: requested(startup_thinking.as_ref()),
+            lasting_thinking: startup_thinking.as_ref().map(|(_, mode)| *mode),
             active_speed: real_backend.then_some(startup_speed).flatten(),
             speed_known: real_backend && saved_speed.is_some(),
             active_persistent: saved_persistent
@@ -1470,7 +1485,7 @@ impl ModelSession {
         context: Option<u64>,
         offers: PickedOffers,
     ) -> bool {
-        let mode = thinking.map(|(_, mode)| *mode);
+        let mode = requested(thinking);
         // The /fast choice carries across the switch when the new model
         // lists the same tier — codex keeps its configured tier for any
         // model that supports it — and falls back to standard otherwise
@@ -1500,6 +1515,7 @@ impl ModelSession {
         self.active_vision = vision;
         self.active_context = context;
         self.active_thinking = mode;
+        self.lasting_thinking = self.lasting(thinking);
         self.active_speed = speed;
         self.speed_known = true;
         // The switch knows its support first-hand — a still-in-flight startup
@@ -1517,7 +1533,11 @@ impl ModelSession {
             ));
         // This directory's choice from now on — and the last one made
         // anywhere, which is what the next new directory starts with.
-        config::save_selection(self.settings_path.as_deref(), &self.project, &selection);
+        config::save_selection(
+            self.settings_path.as_deref(),
+            &self.project,
+            &self.as_a_default(&selection, thinking),
+        );
         // …and this session's own, which its rollout records
         // (docs/sessions/session-model.md).
         self.session_selection = Some(selection);
@@ -1564,7 +1584,7 @@ impl ModelSession {
             .as_ref()
             .map(llm::ThinkingSettings::to_seed);
         let seed = thinking.clone().flatten();
-        let mode = seed.as_ref().map(|(_, mode)| *mode);
+        let mode = requested(seed.as_ref());
         // The recorded `/fast` state the same way (docs/llm/fast-mode.md): the
         // blob's tiers and the tier chosen among them, `None` while the
         // record never learned any — so a conversation switched to fast
@@ -1612,6 +1632,7 @@ impl ModelSession {
         // rule (docs/llm/reasoning.md, docs/tools/tools.md, docs/llm/fast-mode.md). It
         // replaces any probe still queued for the model this one supersedes.
         self.probe = (llm::reasoning::probe_due(thinking.as_ref())
+            || ultra_unread(&self.providers, &recorded.provider, thinking.as_ref())
             || recorded.vision.is_none()
             || recorded.speed.is_none()
             || persistent_unknown)
@@ -1706,6 +1727,26 @@ impl ModelSession {
         }
     }
 
+    /// The level a conversation after this one starts at
+    /// (`docs/llm/ultra.md`): the one in force, unless it is codex's `ultra`.
+    fn lasting(&self, thinking: Option<&Thinking>) -> Option<ThinkingMode> {
+        thinking.map(|(support, mode)| support.lasting(*mode, self.lasting_thinking))
+    }
+
+    /// `selection` as `config.json` keeps it: the conversation's record of
+    /// it, at the level that outlasts the conversation.
+    fn as_a_default(
+        &self,
+        selection: &ModelSelection,
+        thinking: Option<&Thinking>,
+    ) -> ModelSelection {
+        let lasting = thinking.zip(self.lasting(thinking));
+        let blob = lasting.map(|((support, _), mode)| (support.clone(), mode));
+        selection
+            .clone()
+            .with_thinking(Some(config::thinking_settings_of(blob.as_ref())))
+    }
+
     /// Persist the active selection's reasoning state beside it. Only writes
     /// onto the pair `config.json` already records for this directory: an
     /// env-overridden selection never writes back (env always wins, never
@@ -1720,6 +1761,7 @@ impl ModelSession {
         let Some(provider) = self.active_provider.clone() else {
             return;
         };
+        self.lasting_thinking = self.lasting(thinking);
         let selection = ModelSelection::new(&provider, &self.active_model)
             .with_thinking(Some(config::thinking_settings_of(thinking)))
             .with_vision(self.active_vision)
@@ -1740,7 +1782,8 @@ impl ModelSession {
             .as_ref()
             .is_some_and(|(p, m)| *p == provider && *m == self.active_model)
         {
-            config::save_capabilities(self.settings_path.as_deref(), &self.project, &selection);
+            let kept = self.as_a_default(&selection, thinking);
+            config::save_capabilities(self.settings_path.as_deref(), &self.project, &kept);
         }
         self.session_selection = Some(selection);
     }
@@ -1829,7 +1872,7 @@ impl ModelSession {
                 .config_for(
                     provider,
                     &self.active_model.clone(),
-                    thinking.as_ref().map(|(_, mode)| *mode),
+                    requested(thinking.as_ref()),
                     vision,
                     context,
                     tier,
@@ -1840,7 +1883,7 @@ impl ModelSession {
         }
         self.active_vision = vision;
         self.active_context = context;
-        self.active_thinking = thinking.as_ref().map(|(_, mode)| *mode);
+        self.active_thinking = requested(thinking.as_ref());
         self.active_speed = speed;
         self.speed_known = true;
         self.persist(thinking.as_ref());
@@ -2205,6 +2248,28 @@ pub(crate) struct PickedOffers {
 /// Whether `provider`'s records say which models have persistent mode: only
 /// the ChatGPT backend's do (`docs/llm/persistent-mode.md`).
 fn offers_persistent(providers: &ProvidersFile, provider: &str) -> bool {
+    signs_in_with_chatgpt(providers, provider)
+}
+
+/// Whether `thinking`, read from a file, has an `ultra` that `provider`'s
+/// record gives a level and the file does not (`docs/llm/ultra.md`).
+fn ultra_unread(
+    providers: &ProvidersFile,
+    provider: &str,
+    thinking: Option<&Option<Thinking>>,
+) -> bool {
+    signs_in_with_chatgpt(providers, provider)
+        && matches!(thinking, Some(Some((support, _))) if support.ultra_unread())
+}
+
+/// The mode a request carries for a thinking state.
+fn requested(thinking: Option<&Thinking>) -> Option<ThinkingMode> {
+    thinking.map(|(support, mode)| support.requested(*mode))
+}
+
+/// Whether `provider`'s records are the ChatGPT backend's, the one listing
+/// that has codex's modes in it.
+fn signs_in_with_chatgpt(providers: &ProvidersFile, provider: &str) -> bool {
     providers
         .get(provider)
         .is_some_and(|p| p.auth == llm::AuthScheme::ChatGptCodex)
@@ -2804,7 +2869,7 @@ impl Session<'_> {
         recorded: Option<&ModelSelection>,
     ) -> ModelRestore {
         let Some(recorded) = recorded else {
-            self.leave_persistent();
+            self.leave_modes();
             return ModelRestore {
                 honoured: false,
                 failure: None,
@@ -2830,14 +2895,14 @@ impl Session<'_> {
                 failure: None,
             },
             Restore::Pinned => {
-                self.leave_persistent();
+                self.leave_modes();
                 ModelRestore {
                     honoured: false,
                     failure: None,
                 }
             }
             Restore::Unusable => {
-                self.leave_persistent();
+                self.leave_modes();
                 ModelRestore {
                     honoured: false,
                     failure: Some(format!(
@@ -2868,7 +2933,7 @@ impl Session<'_> {
     /// with a transient toast, which repeats the provider's own line for the
     /// level where the model's record gave one (`App::thinking_notice`).
     pub(crate) fn set_thinking(&mut self, mode: ThinkingMode) {
-        self.models.rebind_thinking(mode);
+        self.bind_thinking(mode);
         self.keep_model_state();
         self.toast(self.app.thinking_notice(mode), ToastKind::Info);
     }
@@ -2903,14 +2968,45 @@ impl Session<'_> {
         self.toast(self.app.persistent_notice(), ToastKind::Info);
     }
 
-    /// The conversation the mode was turned on for is no longer the one on
-    /// screen: a `/clear`, an `/archive`, or a resume onto one that brings no
-    /// model of its own.
-    pub(crate) fn leave_persistent(&mut self) {
+    /// The conversation a mode was chosen for is no longer the one on screen:
+    /// a `/clear`, an `/archive`, or a resume onto one that brings no model of
+    /// its own. Persistent mode goes off, and codex's `ultra` gives way to the
+    /// level under it (`docs/llm/ultra.md`).
+    pub(crate) fn leave_modes(&mut self) {
         if self.models.persistent_on() {
             self.bind_persistent(false);
             self.sync_persistent_state();
         }
+        let Some((support, mode)) = self.thinking() else {
+            return;
+        };
+        let lasting = support.lasting(mode, self.models.lasting_thinking);
+        if lasting != mode {
+            self.app.set_thinking(Some((support, lasting)));
+            self.bind_thinking(lasting);
+            self.keep_model_state();
+        }
+    }
+
+    /// Have the next request carry `mode`, as the model's record spells it.
+    fn bind_thinking(&mut self, mode: ThinkingMode) {
+        let mode = self
+            .thinking()
+            .map_or(mode, |(support, _)| support.requested(mode));
+        self.models.rebind_thinking(mode);
+    }
+
+    /// The session's thinking state, as [`ModelSession`] takes it.
+    fn thinking(&self) -> Option<Thinking> {
+        self.app
+            .thinking
+            .as_ref()
+            .map(|t| (t.support.clone(), t.mode))
+    }
+
+    /// The mode a request made now carries.
+    pub(crate) fn requested_thinking(&self) -> Option<ThinkingMode> {
+        requested(self.thinking().as_ref())
     }
 
     fn bind_persistent(&mut self, on: bool) {
@@ -2922,11 +3018,7 @@ impl Session<'_> {
     /// selection in `config.json`, and in the conversation's own record, which
     /// a resume comes back on (`docs/sessions/session-model.md`).
     fn keep_model_state(&mut self) {
-        let thinking = self
-            .app
-            .thinking
-            .as_ref()
-            .map(|t| (t.support.clone(), t.mode));
+        let thinking = self.thinking();
         self.models.persist(thinking.as_ref());
         self.record_session_model(false);
     }

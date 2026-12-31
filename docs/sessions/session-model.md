@@ -36,7 +36,8 @@ The payload is `llm::settings::ModelSelection` — the exact shape of a
 about the model (the `thinking` blob, `vision`, `context`, the `speed`
 blob a ChatGPT model's `/fast` tier rides in — `docs/llm/fast-mode.md` — and
 the `persistent` blob, whose `on` is kept here alone —
-`docs/llm/persistent-mode.md`; a fact
+`docs/llm/persistent-mode.md` — as is a thinking mode of `ultra` on a ChatGPT
+model, `docs/llm/ultra.md`; a fact
 still unknown stays off the line, so a resume probes for it exactly as a
 launch on a fact-less entry does). One format for "a saved model selection"
 everywhere, so a future field reaches both files at once: `speed` arrived

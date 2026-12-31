@@ -154,6 +154,7 @@ fn an_on_off_reasoner_is_a_two_stop_slider() {
             efforts: Vec::new(),
             can_disable: true,
             default_effort: None,
+            ultra_effort: None,
             descriptions: None,
         },
         ThinkingMode::On,
@@ -344,6 +345,7 @@ fn a_new_ladder_keeps_the_knob_on_its_level_where_it_still_exists() {
         ],
         can_disable: false,
         default_effort: None,
+        ultra_effort: None,
         descriptions: Some(LevelDescriptions::NONE),
     };
     app.set_thinking(Some((wider, MEDIUM)));

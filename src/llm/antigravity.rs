@@ -675,6 +675,7 @@ pub fn model_entries(rows: &[CatalogRow], provider: &str) -> Vec<ModelEntry> {
                     efforts: row.levels.clone(),
                     can_disable: false,
                     default_effort: row.default_level.map(ThinkingMode::Effort),
+                    ultra_effort: None,
                     descriptions: Some(LevelDescriptions::NONE),
                 })
             } else {
@@ -1807,6 +1808,7 @@ mod tests {
                 efforts: Vec::new(),
                 can_disable: false,
                 default_effort: None,
+                ultra_effort: None,
                 descriptions: Some(LevelDescriptions::NONE),
             }),
             "a thinking route thinks, on or not at all"

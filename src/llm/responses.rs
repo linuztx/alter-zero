@@ -36,10 +36,11 @@ use super::tools::ToolCallRequest;
 use super::{ChatMessage, ContentPart, MessageContent};
 use crate::stream::{TokenUsage, ToolCallFragment};
 
-/// The mode a server takes for the one chosen. The ChatGPT backend's records
-/// list `ultra` and its API refuses it: codex resolves it before sending, and
-/// `max` is the highest effort every model listing it accepts
-/// (`docs/providers/chatgpt.md`).
+/// The mode a server takes for the one chosen. The ChatGPT backend refuses
+/// `ultra`, which a session resolves to the level the model's record names
+/// (`docs/llm/ultra.md`). One restored from a file older than that fact has
+/// none to give, so the request carries `max`, which every model listing
+/// `ultra` accepts.
 fn accepted(cfg: &ModelConfig, mode: ThinkingMode) -> ThinkingMode {
     if cfg.auth == AuthScheme::ChatGptCodex && mode == ThinkingMode::Effort(ReasoningEffort::Ultra)
     {

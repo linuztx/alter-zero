@@ -115,7 +115,7 @@ compaction each leave a context, and what is in it is what the model knows.
 They sit ahead of the user's message so that stays the last thing the model
 reads, and so an Esc that undoes the turn takes back the message alone.
 
-A compaction drops the notes with everything else, so `restate_persistent`
+A compaction drops the notes with everything else, so `App::restate_modes`
 puts back the ones in force right after the marker, as a goal's state is
 (`docs/slash-commands/goal.md`): the instructions, and with a turn still
 running its deadline. The summarizer never reads them, so a summary can't

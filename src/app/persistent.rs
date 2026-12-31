@@ -1,21 +1,9 @@
 //! `/persistent` in the session's state (`docs/llm/persistent-mode.md`): the
-//! toggle, and the notes that tell the model of it. The rules are
-//! `llm::persistent`'s; this reads the conversation they apply to and records
-//! what they answer. Built from the speed tiers' half of `app::mod`, and its
-//! notes from `app::goal`'s.
+//! toggle and its notice. The rules are `llm::persistent`'s, and the notes that
+//! tell the model of the mode are `app::mode_notes`'. Built from the speed
+//! tiers' half of `app::mod`.
 
 use super::*;
-use crate::llm::persistent::{OwedNote, notes_owed, notes_to_restate};
-
-/// The cell-less notes of `items`, as `(label, text)`.
-fn notes<'a>(
-    items: impl IntoIterator<Item = &'a HistoryItem>,
-) -> impl Iterator<Item = (&'a str, &'a str)> {
-    items.into_iter().filter_map(|item| match item {
-        HistoryItem::HookNote(note) => Some((note.label.as_str(), note.text.as_str())),
-        _ => None,
-    })
-}
 
 impl App {
     /// Inject the active model's persistent mode (a `/model` switch, the
@@ -64,41 +52,6 @@ impl App {
             }
             Some(_) => "Persistent mode: on".to_string(),
             None => "Persistent mode: off".to_string(),
-        }
-    }
-
-    /// Record what the turn about to open must be told: the mode's
-    /// instructions once, their withdrawal once it is off, and the turn's
-    /// deadline. Called before the user's message is recorded, so that stays
-    /// the last thing the model reads.
-    pub fn note_persistent_turn(&mut self) {
-        let owed = notes_owed(
-            self.persistent.as_ref(),
-            notes(crate::context::in_context(&self.history)),
-            self.unix_clock.map(|clock| clock()),
-        );
-        self.record_owed(owed);
-    }
-
-    /// A compaction at `marker` put the notes before it out of the context:
-    /// put back the ones still in force. One made between turns
-    /// (`mid_turn` false) leaves the deadline to the next turn.
-    pub(super) fn restate_persistent(&mut self, marker: usize, mid_turn: bool) {
-        let HistoryItem::Compaction(compaction) = &self.history[marker] else {
-            return;
-        };
-        let cut = marker - compaction.kept.min(marker);
-        let kept: Vec<_> = notes(&self.history[cut..marker]).collect();
-        let owed = notes_to_restate(notes(&self.history[..marker]), mid_turn)
-            .into_iter()
-            .filter(|note| !kept.contains(&(note.label, note.text.as_str())))
-            .collect();
-        self.record_owed(owed);
-    }
-
-    fn record_owed(&mut self, owed: Vec<OwedNote>) {
-        for note in owed {
-            self.record_hook_note(note.label, &note.text, None);
         }
     }
 }

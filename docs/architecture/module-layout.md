@@ -36,6 +36,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | `src/llm/goal.rs` | The main agent's goal tool definitions and requests to the session (`docs/slash-commands/goal.md`). |
 | `src/llm/persistent.rs` | Persistent mode's pure core: what a model's record offers, what a conversation is owed, the turn's deadline (`docs/llm/persistent-mode.md`). |
 | `src/llm/persistent_tools.rs` | Its tools: a message to the user mid-turn, a sleep the conversation can cut short, the time (`docs/llm/persistent-mode.md`). |
+| `src/llm/ultra.rs` | The instruction codex's `ultra` level gives, its withdrawal, and when each is owed (`docs/llm/ultra.md`). |
 | `src/llm/left_behind.rs` | What a `bash` command's words start and leave behind: a job with `&` that nothing in it sees to, output sent through a `>(…)` (`docs/tools/bash-tools.md`). |
 | `src/term/` | The inline viewport's parts: `anchor` (the banner while its mascot moves, `docs/screen/mascot-animation.md`), `moves` (the rows a frame has the terminal shift, and what they show after it, `docs/architecture/flicker.md`), `output` (a frame in one write, `docs/performance/input-latency.md`), `query` (the startup read, `docs/rendering/images.md`). |
 | `src/terminal_title.rs` | Terminal title modes, safe project and thread labels, and the save, update and restore escapes (`docs/screen/terminal-title.md`). |
@@ -115,7 +116,8 @@ widened for the split.
 | `plugins_menu.rs` | The `/plugins` page's state — the boundary-injected catalog, the tabs (every plugin, the installed ones, one per marketplace, and the add tab), the list's search, a page per plugin, the add page's field, the confirmation — every operation a typed `PluginOp` the boundary runs under a round, and its keys (`docs/extensions/plugins.md`). The store and the catalog themselves are the top-level `crate::plugins`. |
 | `usage.rs` | The `/usage` page's state — a section per signed-in subscription, the rounds of reads every result is matched to, the reports kept across opens, the minute refresh's due check, the injected clock and local offset, its keys (`docs/slash-commands/usage.md`). The reports themselves are `crate::llm::usage`. |
 | `permission.rs` | The inline tool-permission prompt: the stashed draft, the option/amend key map (`docs/tools/permissions.md`). |
-| `persistent.rs` | `/persistent`: the toggle, and the notes a turn or a compaction owes the model (`docs/llm/persistent-mode.md`). |
+| `persistent.rs` | `/persistent`: the toggle and its notice (`docs/llm/persistent-mode.md`). |
+| `mode_notes.rs` | The notes a turn or a compaction owes the model of persistent mode and of `ultra` (`docs/llm/persistent-mode.md`, `docs/llm/ultra.md`). |
 | `ask.rs` | The inline `AskUserQuestion` modal: the tab/row state, answers under construction, the Other/notes entries, the queue against the permission prompt (`docs/tools/ask.md`). |
 | `tasks.rs` | The task tools' hidden `HistoryItem::TaskCall` record, the live checklist snapshot, and the restores that keep both in step with every rewind (`docs/tools/task-tools.md`). |
 | `elicit.rs` | A question an MCP server asks: the form's or the page's draft, what its keys do, what each field takes, and its place in the queue of the modals (`docs/extensions/mcp-elicitation.md`). |

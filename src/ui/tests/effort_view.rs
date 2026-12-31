@@ -30,6 +30,7 @@ fn ladder(efforts: &[ReasoningEffort], can_disable: bool) -> ReasoningSupport {
         efforts: efforts.to_vec(),
         can_disable,
         default_effort: None,
+        ultra_effort: None,
         descriptions: Some(LevelDescriptions::NONE),
     }
 }

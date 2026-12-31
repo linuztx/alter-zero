@@ -556,17 +556,12 @@ gets: the gauge exists to keep a turn inside the limit the API enforces, not
 the nominal one.
 
 `supported_reasoning_levels` names the **exact** rungs a model takes, so
-Ctrl+T offers what the record lists — including `ultra`, a rung above
-`max` that `ReasoningEffort` gained for this.
+Ctrl+T offers what the record lists.
 
 **`ultra` is the one listed level the API refuses** (a 400 naming `none` to
-`max`), so the request sends `max` for it (`responses::accepted`), which every
-model listing it takes: all seven, checked live on 2026-12-31. Codex resolves
-it too, to the record's `multi_agent_reasoning_effort` (`xhigh` on most) or
-else `max`, and tells the model to hand work to subagents unasked. This app
-doesn't add that instruction, so the depth is what `ultra` gives here, and
-`xhigh` would make it less than `max`. A server signed in to with a key that
-lists the level is sent the word itself.
+`max`). It is codex's word for handing work to subagents unasked: the request
+carries the level the record's `multi_agent_reasoning_effort` names, or else
+`max`, and the conversation is told to delegate (`docs/llm/ultra.md`).
 
 It is also the one listing that says what a level is **for**: each entry's
 `description` is kept beside the ladder, shown under the `/effort` slider

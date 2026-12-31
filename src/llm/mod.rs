@@ -66,6 +66,7 @@ pub mod thread_title;
 mod tool_arguments;
 pub mod tool_search;
 pub mod tools;
+pub mod ultra;
 pub mod usage;
 mod wire_history;
 pub mod xai;

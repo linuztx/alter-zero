@@ -189,6 +189,14 @@ default to `max`. The available levels run from `minimal` to `xhigh` or
 `max`, depending on the model. A model that doesn't think says so when you
 press **Ctrl+T**.
 
+Some ChatGPT Codex models also offer `ultra`. It has the agent split big jobs
+among several subagents on its own, which finishes work that divides well
+sooner and uses your plan fastest. Each agent thinks a little less deeply than
+at `max` on most models, so for one hard problem `max` is the better choice.
+Choose it with `/effort`; **Ctrl+T** skips it. It lasts for the conversation:
+resuming brings it back, while a new session, `/clear` and switching models
+start without it.
+
 ## Use a faster speed tier
 
 Some ChatGPT Codex models offer priority processing. When the active model

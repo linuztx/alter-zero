@@ -743,7 +743,7 @@ impl Session<'_> {
         self.recorder.start_new();
         // Persistent mode ends with the conversation it was turned on for, whose
         // file keeps it on for a resume (docs/llm/persistent-mode.md).
-        self.leave_persistent();
+        self.leave_modes();
         self.models.begin_conversation("clear");
         if let Some(commit) = self.checkpoints.snapshot("session start") {
             self.recorder

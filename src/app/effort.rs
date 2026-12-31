@@ -21,6 +21,10 @@
 
 use super::*;
 
+/// What the toast adds for codex's `ultra`, in codex's words: many agents
+/// spend a plan faster than any one at any depth (`docs/llm/ultra.md`).
+const ULTRA_COST: &str = " · highest usage";
+
 /// One stop of the `/effort` slider: a mode the active model takes, and what
 /// the page marks it with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,9 +76,13 @@ impl App {
             .as_ref()
             .and_then(|state| state.support.descriptions.as_ref())
             .and_then(|notes| notes.get(mode));
+        let cost = match self.thinking.as_ref() {
+            Some(state) if state.support.delegates(mode) => ULTRA_COST,
+            _ => "",
+        };
         match described {
-            Some(line) => format!("Thinking: {} — {line}", mode.label()),
-            None => format!("Thinking: {}", mode.label()),
+            Some(line) => format!("Thinking: {} — {line}{cost}", mode.label()),
+            None => format!("Thinking: {}{cost}", mode.label()),
         }
     }
 

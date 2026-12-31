@@ -348,6 +348,7 @@ fn anthropic_reasoning(caps: &serde_json::Value) -> Option<ReasoningSupport> {
             .and_then(|types| types.get("disabled"))
             .is_none_or(|leaf| supported(Some(leaf))),
         default_effort: None,
+        ultra_effort: None,
         descriptions: Some(LevelDescriptions::NONE),
     })
 }
@@ -384,6 +385,7 @@ fn flat_reasoning(record: &serde_json::Value) -> Option<ReasoningSupport> {
         can_disable: offers_none,
         efforts,
         default_effort: None,
+        ultra_effort: None,
         descriptions: Some(LevelDescriptions::NONE),
     })
 }
@@ -402,6 +404,28 @@ fn listed_efforts(labels: &[&str]) -> (Vec<ReasoningEffort>, bool) {
         .iter()
         .any(|label| label.trim().eq_ignore_ascii_case("none"));
     (efforts, offers_none)
+}
+
+/// The level a ChatGPT record's `ultra` is requested at, `None` for a ladder
+/// without it — codex's `resolve_reasoning_effort` (`docs/llm/ultra.md`): the
+/// record's `multi_agent_reasoning_effort` when the model lists it, else
+/// `max`, else the highest level under `ultra`, else `medium`.
+fn ultra_effort(
+    record: &serde_json::Value,
+    efforts: &[ReasoningEffort],
+) -> Option<ReasoningEffort> {
+    let below =
+        |effort: &ReasoningEffort| *effort != ReasoningEffort::Ultra && efforts.contains(effort);
+    efforts.contains(&ReasoningEffort::Ultra).then(|| {
+        record
+            .get("multi_agent_reasoning_effort")
+            .and_then(serde_json::Value::as_str)
+            .and_then(ReasoningEffort::parse)
+            .filter(below)
+            .or_else(|| Some(ReasoningEffort::Max).filter(below))
+            .or_else(|| efforts.iter().rev().copied().find(below))
+            .unwrap_or(ReasoningEffort::Medium)
+    })
 }
 
 /// The level a record names as the model's default (`docs/slash-commands/effort.md` *The
@@ -544,6 +568,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
             efforts,
             can_disable,
             default_effort,
+            ultra_effort: None,
             descriptions: Some(LevelDescriptions::NONE),
         });
     }
@@ -558,6 +583,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
                 efforts: DEFAULT_EFFORTS.to_vec(),
                 can_disable: true,
                 default_effort: None,
+                ultra_effort: None,
                 descriptions: Some(LevelDescriptions::NONE),
             });
         }
@@ -587,6 +613,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
                 efforts: Vec::new(),
                 can_disable: true,
                 default_effort: None,
+                ultra_effort: None,
                 descriptions: Some(LevelDescriptions::NONE),
             });
         };
@@ -606,6 +633,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
             can_disable: true,
             efforts,
             default_effort: None,
+            ultra_effort: None,
             descriptions: Some(LevelDescriptions::NONE),
         });
     }
@@ -633,6 +661,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
         if efforts.is_empty() {
             return None;
         }
+        let ultra_effort = ultra_effort(record, &efforts);
         // The one listing that says what a level is **for**: each object
         // entry's `description`, kept per mode for the `/effort` page
         // (`docs/slash-commands/effort.md`). A listed `none` is the off switch, so its line
@@ -653,6 +682,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
             can_disable: true,
             efforts,
             default_effort: default_level(record.get("default_reasoning_level")),
+            ultra_effort,
             descriptions: Some(LevelDescriptions::new(described)),
         });
     }
@@ -683,6 +713,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
                     .get("capabilities")
                     .and_then(|caps| caps.get("default_reasoning_effort")),
             ),
+            ultra_effort: None,
             descriptions: Some(LevelDescriptions::NONE),
         });
     }
@@ -740,6 +771,7 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
         // (docs/llm/reasoning.md *The Venice quirk*).
         can_disable: true,
         default_effort: default_level(capabilities.get("defaultReasoningEffort")),
+        ultra_effort: None,
         descriptions: Some(LevelDescriptions::NONE),
     })
 }
@@ -1290,6 +1322,7 @@ fn clinepass_entry(
                 efforts: DEFAULT_EFFORTS.to_vec(),
                 can_disable: true,
                 default_effort: None,
+                ultra_effort: None,
                 descriptions: Some(LevelDescriptions::NONE),
             }),
             vision: Some(false),
@@ -2064,6 +2097,46 @@ mod tests {
         assert_eq!(
             support.default_effort,
             Some(ThinkingMode::Effort(ReasoningEffort::Low))
+        );
+    }
+
+    #[test]
+    fn a_chatgpt_records_ultra_runs_at_the_level_it_names() {
+        // Codex's `resolve_reasoning_effort` (docs/llm/ultra.md).
+        let runs_at = |levels: &str, named: &str| {
+            let models = chatgpt_catalog(&format!(
+                r#"{{"slug":"m","supported_reasoning_levels":[{levels}]{named}}}"#
+            ));
+            models[0].reasoning.clone().expect("reasons").ultra_effort
+        };
+        let all = r#""low","xhigh","max","ultra""#;
+        let named = |effort: &str| format!(r#","multi_agent_reasoning_effort":"{effort}""#);
+        assert_eq!(
+            runs_at(all, &named("xhigh")),
+            Some(ReasoningEffort::XHigh),
+            "the record's own word"
+        );
+        assert_eq!(runs_at(all, ""), Some(ReasoningEffort::Max));
+        assert_eq!(
+            runs_at(all, &named("high")),
+            Some(ReasoningEffort::Max),
+            "a level the model does not list is passed over"
+        );
+        assert_eq!(runs_at(all, &named("ultra")), Some(ReasoningEffort::Max));
+        assert_eq!(
+            runs_at(r#""low","xhigh","ultra""#, ""),
+            Some(ReasoningEffort::XHigh),
+            "no max: the highest there is"
+        );
+        assert_eq!(
+            runs_at(r#""ultra""#, ""),
+            Some(ReasoningEffort::Medium),
+            "nothing else listed"
+        );
+        assert_eq!(
+            runs_at(r#""low","xhigh""#, &named("xhigh")),
+            None,
+            "a model without the level"
         );
     }
 

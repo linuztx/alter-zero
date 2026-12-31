@@ -936,6 +936,10 @@ release before replacing the running copy and its short name in place
   that finishes in the background ends the sleep. The mode is the session's:
   its rollout keeps it for a resume, `config.json` never does, and `/clear`, a
   `/model` pick, Ctrl+T or an `/effort` choice ends it.
+- **`ultra` delegates** (`docs/llm/ultra.md`). On a ChatGPT model the top
+  thinking level is sent as the one the record names for it, and the model is
+  told once to hand work to subagents unasked. It lasts for the conversation,
+  as persistent mode does, and only `/effort` lands on it.
 - **`/worktree` moves the session into another checkout**
   (`docs/sessions/worktree.md`). Idle, with no background shell or subagent
   running, it reads the repository on a worker and opens a page in the

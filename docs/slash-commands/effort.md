@@ -118,7 +118,8 @@ The same words close the confirmation toast, Ctrl+T's and the page's alike
 complex problems`, the way a speed tier's toast repeats the backend's cost
 statement (`docs/llm/fast-mode.md`). Only the provider's: a key pressed five
 times in a row should not read out five sentences of this app's own, so a
-level the record left undescribed toasts `Thinking: high`, as before.
+level the record left undescribed toasts `Thinking: high`, as before. A ChatGPT
+model's `ultra` adds its cost, ` · highest usage` (`docs/llm/ultra.md`).
 
 `descriptions` is an `Option`, and its two empty answers differ:
 `Some(LevelDescriptions::NONE)` is a record that was read and described

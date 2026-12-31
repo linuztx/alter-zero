@@ -112,7 +112,7 @@ impl App {
         self.history
             .push(HistoryItem::Compaction(compaction.clone()));
         self.record_compacted_goal(compaction.background);
-        self.restate_persistent(marker, compaction.background);
+        self.restate_modes(marker, compaction.background);
         // The gauge drops by the estimate of what the summary replaced
         // (codex's recompute_token_usage) — what the provider counts beyond
         // the estimate, its framing and its own rendering of the tool

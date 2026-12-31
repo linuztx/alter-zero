@@ -403,6 +403,8 @@ struct ReasoningOut<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     default_effort: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    ultra_effort: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     descriptions: Option<BTreeMap<&'static str, &'a str>>,
 }
 
@@ -412,6 +414,7 @@ impl<'a> ReasoningOut<'a> {
             efforts: support.efforts.iter().map(|e| e.as_str()).collect(),
             can_disable: support.can_disable,
             default_effort: support.default_effort.map(ThinkingMode::label),
+            ultra_effort: support.ultra_effort.map(ReasoningEffort::as_str),
             descriptions: support
                 .descriptions
                 .as_ref()
@@ -473,6 +476,8 @@ struct ReasoningIn {
     can_disable: bool,
     #[serde(default)]
     default_effort: Option<String>,
+    #[serde(default)]
+    ultra_effort: Option<String>,
     /// Absent in a file written before descriptions were kept: not known.
     #[serde(default)]
     descriptions: Option<BTreeMap<String, String>>,
@@ -493,6 +498,10 @@ impl ReasoningIn {
                 .collect(),
             can_disable: self.can_disable,
             default_effort: self.default_effort.as_deref().and_then(ThinkingMode::parse),
+            ultra_effort: self
+                .ultra_effort
+                .as_deref()
+                .and_then(ReasoningEffort::parse),
             descriptions: self.descriptions.as_ref().map(|labelled| {
                 LevelDescriptions::from_labelled(
                     labelled
@@ -536,6 +545,7 @@ mod tests {
                 ],
                 can_disable: false,
                 default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Medium)),
+                ultra_effort: None,
                 descriptions: None,
             }),
             vision: Some(true),
@@ -582,6 +592,7 @@ mod tests {
                     efforts: Vec::new(),
                     can_disable: true,
                     default_effort: None,
+                    ultra_effort: None,
                     descriptions: None,
                 }),
                 vision: Some(false),
@@ -603,6 +614,7 @@ mod tests {
                 efforts: vec![ReasoningEffort::Low, ReasoningEffort::High],
                 can_disable: true,
                 default_effort: Some(ThinkingMode::Off),
+                ultra_effort: None,
                 descriptions: None,
             }),
             ..entry("anthropic/claude-opus-4.8", "Claude Opus 4.8")
@@ -626,6 +638,7 @@ mod tests {
                 efforts: vec![ReasoningEffort::Low, ReasoningEffort::High],
                 can_disable: true,
                 default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Low)),
+                ultra_effort: None,
                 descriptions,
             })
         };
@@ -671,6 +684,24 @@ mod tests {
             None,
             "a file from before the key says nothing either way"
         );
+    }
+
+    #[test]
+    fn a_row_keeps_the_level_codexs_ultra_runs_at() {
+        let kept = listing(vec![ModelEntry {
+            reasoning: Some(ReasoningSupport {
+                efforts: vec![ReasoningEffort::XHigh, ReasoningEffort::Ultra],
+                can_disable: true,
+                default_effort: None,
+                ultra_effort: Some(ReasoningEffort::XHigh),
+                descriptions: None,
+            }),
+            ..entry("gpt-6-astra", "GPT-6 Astra")
+        }]);
+        let text = written(&kept);
+        assert!(text.contains(r#""ultra_effort":"xhigh""#), "{text}");
+        let read = CachedListing::read_from(text.as_bytes(), "openrouter");
+        assert_eq!(read, Some(kept), "{text}");
     }
 
     #[test]
