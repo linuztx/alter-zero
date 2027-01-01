@@ -271,12 +271,13 @@ expect_has "$on" -F "Persistent mode: on — Keep working on long-running tasks"
 expect_has "$on" -E "$P_ON" "the footer does not show the mode in the level's place"
 expect_lacks "$on" -F "❯ /persistent" "/persistent was left in the composer or sent as a message"
 
-# A turn that waits: the cell says it sleeps, and Ctrl+B ends the wait.
+# A turn that waits: the cell says it sleeps, and Ctrl+B ends the wait. A
+# running cell's bullet blinks, so a capture can have it or the blank of it.
 submit "$S225B" "watch the build until it passes"
 asleep="$(wait_pane 15 "$S225B" -E "Sleeping… \(([2-9]|[1-9][0-9]+)s\)")"
 dump "the first sleep" "$asleep"
 expect_has "$asleep" -F "● Checking the build every few minutes." "what the model wrote beside its call is not on screen"
-expect_has "$asleep" -F "● Sleep(10m)" "the cell does not name the tool and how long it sleeps"
+expect_has "$asleep" -E "^(●| ) Sleep\(10m\)" "the cell does not name the tool and how long it sleeps"
 expect_has "$asleep" -E "⎿  Sleeping… \([0-9]+s\)" "the cell does not say it sleeps, and for how long already"
 expect_lacks "$asleep" -F "Keep at it until it is done" "the instructions are on screen"
 expect_lacks "$asleep" -F "task deadline" "the turn's deadline is on screen"
@@ -298,7 +299,7 @@ expect_lacks "$told" -F "SendUserMessage" "the message is on screen as a call wh
 # answer ends the wait.
 asked="$(wait_pane 10 "$S225B" -E "⎿  Sleeping… \([0-9]+s\)")"
 dump "a question from the middle of the turn" "$asked"
-expect_has "$asked" -F "● Sleep(1h)" "the turn did not go on after Ctrl+B, and after what it asked"
+expect_has "$asked" -E "^(●| ) Sleep\(1h\)" "the turn did not go on after Ctrl+B, and after what it asked"
 expect_has "$asked" -F "● Two steps are left." "what the model told the user is not on screen as a reply"
 expect_has "$asked" -E "^  Deploy it once it passes\? *$" "its question is not on screen whole, as Markdown"
 expect_lacks "$asked" -F "SendUserMessage" "the message is on screen as a call"
@@ -434,7 +435,7 @@ keys "$S225D" Escape
 stopped="$(wait_pane 10 "$S225D" -iE "interrupted")"
 dump "Esc ended the sleep" "$stopped"
 expect_has "$stopped" -iE "interrupted" "Esc did not end a turn that sleeps"
-expect_lacks "$stopped" -F "● Sleeping…" "the sleep is still on screen after Esc"
+expect_lacks "$stopped" -E "^(●| ) Sleeping…" "the sleep is still on screen after Esc"
 
 # A rewind takes the message and, with it, the note that stood ahead of it: what
 # the page keeps of the conversation ends above both. Sent again, the message
