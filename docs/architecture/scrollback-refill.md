@@ -220,11 +220,16 @@ colours*), so a refill over ssh is over that much sooner.
   caught up with, so the screen is rebuilt again (`Session::refill_overtaken`,
   over `App::history_standing_since`).
 - **A picture drawn over the cells** (sixel, iTerm2) that arrives meanwhile
-  would be cut by the rows passing under it, so that is a whole rebuild too.
+  would be cut by the rows passing under it, so that is a whole rebuild too. A
+  session's first one can come with the screen's own rows, which are rendered
+  after the ones above were left for later: in a conversation being resumed, say.
+  Those are owed all the same, and the next frame rebuilds the screen with all of
+  them. They were not at first, and the scrollback began two screens from its end.
 - **Quitting** renders what the worker has not and writes everything left
   before the terminal is given back (`Session::settle_refill`,
-  `InlineViewport::restore`). The shell gets the whole conversation, as ever. A
-  `/cd` or `/worktree` switch drops it, since it lands on a rebuild.
+  `InlineViewport::restore`). Where one of the two above stands in the way, the
+  rebuild it asks for is made then. The shell gets the whole conversation, as
+  ever. A `/cd` or `/worktree` switch drops it, since it lands on a rebuild.
 
 ### Where a rebuild is still written whole
 
@@ -283,7 +288,7 @@ frame, as before.
   after every frame, and the scrollback only ever grows towards the same rows.
   Its siblings hold the first frame to a screenful, the slices to their size and
   to one pair of margins, and the ways out (a resize, a whole rebuild, leaving
-  the app, a terminal that can't) to theirs.
+  the app, a terminal that can't or can't any more) to theirs.
 - `ui::tests::scrollback` — the screen's rows and the jobs' are the whole
   rebuild's, whatever the screen or the cap cuts through; the loop renders no
   more than it was asked for; the jobs stop at the cap, carry the theme and the
@@ -297,7 +302,8 @@ frame, as before.
   shell behind `sudo` comes from. `tui::refill::tests` — the pace.
 - `scripts/smoke.sh` Phase 223 — in a real tmux: the rewind's frame holds the
   screen alone, and the scrollback comes out whole and in order, also with a
-  message sent, another rewind made or the app quit before the rows are in. Phase
-  224: git holds up neither the screen nor a key.
+  message sent, another rewind made or the app quit before the rows are in, and
+  where a picture that is drawn over the cells turns up among them. Phase 224: git
+  holds up neither the screen nor a key.
 - `examples/latency_probe.rs --scenario rewind` — the numbers above. It is not a
   gate: a latency in milliseconds measures the machine it runs on.

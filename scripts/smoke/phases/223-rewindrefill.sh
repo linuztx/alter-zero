@@ -13,38 +13,54 @@ smoke_begin
 # What only a real terminal can say: that frame holds the screen and no more,
 # and the scrollback ends up whole — every row once and in order, nothing of
 # the rewound exchange among them — also when a message is sent before the
-# rows are in, when another rewind comes before they are, and when the app is
-# quit. SSH_CONNECTION names a line that isn't there to be looked at, which
-# paces the refill for a slow one, so it is still going on when the keys below
-# land.
+# rows are in, when another rewind comes before they are, when the app is quit,
+# and when the screen brings a picture no row can pass under. SSH_CONNECTION
+# names a line that isn't there to be looked at, which paces the refill for a
+# slow one, so it is still going on when the keys below land.
 EXCHANGES=150
 WORK223="$(work_dir refill)"
-RECORDED="$SMOKE_TMP/recorded.jsonl"
-python3 - "$RECORDED" "$WORK223" "$EXCHANGES" <<'PY'
+RED_PNG64='iVBORw0KGgoAAAANSUhEUgAAAGQAAAA8CAIAAAAfXYiZAAAAYUlEQVR42u3QQQ0AAAgAoetfWiv4dmwkoCmOFMiSJUuWLBTIkiVLliwUyJIlS5YsFMiSJUuWLBTIkiVLliwUyJIlS5YsFMiSJUuWLBTIkiVLliwUyJIlS5YsFMiSJUvWUwvLB1nqu2gyFwAAAABJRU5ErkJggg=='
+printf '%s' "$RED_PNG64" | base64 -d >"$WORK223/shot.png"
+# The same conversation three times: plain, and looking at that picture in its
+# last exchange or in one far above the screen.
+python3 - "$SMOKE_TMP" "$WORK223" "$EXCHANGES" <<'PY'
 import json, sys
 
-path, cwd, exchanges = sys.argv[1], sys.argv[2], int(sys.argv[3])
-with open(path, "w") as out:
-    def record(kind, payload):
-        stamp = "2026-12-30T10:00:00.000Z"
-        out.write(json.dumps({"timestamp": stamp, "type": kind, "payload": payload}) + "\n")
+folder, cwd, exchanges = sys.argv[1], sys.argv[2], int(sys.argv[3])
+look = {
+    "name": "Read", "args": f"{cwd}/shot.png", "arguments": json.dumps({"path": f"{cwd}/shot.png"}),
+    "output": "Read image (PNG, 100x60, 154 B)", "timestamp": "10:00 AM",
+    "ok": True, "shell": False, "truncated": False,
+}
+for name, looking in (("plain", 0), ("pictured", exchanges), ("pictured-above", exchanges // 2)):
+    with open(f"{folder}/{name}.jsonl", "w") as out:
+        def record(kind, payload):
+            stamp = "2026-12-30T10:00:00.000Z"
+            out.write(json.dumps({"timestamp": stamp, "type": kind, "payload": payload}) + "\n")
 
-    record("session_meta", {
-        "id": "smoke-223", "timestamp": "2026-12-30T10:00:00.000Z", "cwd": cwd,
-        "model": "dummy_model_name", "originator": "alter-zero", "version": "0.26.0",
-    })
-    for n in range(1, exchanges + 1):
-        said = "\n".join(f"- answer {n:03d}.{line} in `code` and **bold**" for line in range(1, 7))
-        for role, text in (("user", f"question {n:03d}"), ("assistant", said)):
-            record("message", {"role": role, "text": text, "timestamp": "10:00 AM"})
+        record("session_meta", {
+            "id": "smoke-223", "timestamp": "2026-12-30T10:00:00.000Z", "cwd": cwd,
+            "model": "dummy_model_name", "originator": "alter-zero", "version": "0.26.0",
+        })
+        for n in range(1, exchanges + 1):
+            said = "\n".join(f"- answer {n:03d}.{line} in `code` and **bold**" for line in range(1, 7))
+            record("message", {"role": "user", "text": f"question {n:03d}", "timestamp": "10:00 AM"})
+            if n == looking:
+                record("tool", look)
+            record("message", {"role": "assistant", "text": said, "timestamp": "10:00 AM"})
 PY
 
-# open_recorded SESSION [AFTER] — the app on a copy of that conversation of
-# its own, with AFTER for the shell to run once it has quit.
-open_recorded() {
-	local sess="$1" day="$SMOKE_TMP/$1/2026/12/30"
+# give SESSION CONVERSATION — a copy of it for that session to open.
+give() {
+	local day="$SMOKE_TMP/$1/2026/12/30"
 	mkdir -p "$day"
-	cp "$RECORDED" "$day/rollout-2026-12-30T10-00-00-22222222.jsonl"
+	cp "$SMOKE_TMP/$2.jsonl" "$day/rollout-2026-12-30T10-00-00-22222222.jsonl"
+}
+# open_recorded SESSION [AFTER] — the app on the plain one, with AFTER for the
+# shell to run once it has quit.
+open_recorded() {
+	local sess="$1"
+	give "$sess" plain
 	launch -c "$WORK223" "$sess" 80 24 "env SSH_CONNECTION='198.51.100.7 52144 203.0.113.10 22' $CFG_ENV_NOHIST ALTER_ZERO_SESSIONS_DIR=$SMOKE_TMP/$sess $BIN_ABS --continue${2:-}"
 	wait_for 20 "$sess" -F "answer $EXCHANGES.6" || fail "the recorded conversation never opened in $sess"
 }
@@ -146,3 +162,50 @@ wait_for 20 "$S223D" -E "^gone" || fail "the app never quit"
 dump "after quitting straight after the rewind" "$(pane "$S223D")"
 expect_whole "$S223D" "$rewound" "quitting before the refill was done lost rows of the conversation"
 tmux kill-session -t "$S223D" 2>/dev/null
+
+# 5. A picture no row can pass under, in a terminal that draws pictures over
+# its cells. The scrollback can't be written after the screen then, so the
+# screen is rebuilt with all of it. A session's first one turns up when the
+# rows above the screen have been left for later already, here among the
+# screen's own.
+#
+# resume_pictured SESSION CONVERSATION KEY… — a fresh session's /resume on it,
+# then the keys given, all at once.
+resume_pictured() {
+	local sess="$1"
+	give "$sess" "$2"
+	shift 2
+	launch -c "$WORK223" "$sess" 80 24 "env ALTER_ZERO_IMAGE_PROTOCOL=iterm2 ALTER_ZERO_IMAGE_CELL_SIZE=5x10 $CFG_ENV_NOHIST ALTER_ZERO_SESSIONS_DIR=$SMOKE_TMP/$sess $BIN_ABS; echo gone; sleep 60"
+	tmux pipe-pane -t "$sess" -o "cat > '$SMOKE_TMP/$sess.raw'"
+	submit "$sess" "/resume"
+	wait_for 10 "$sess" -F "question 001" || fail "/resume never listed the recorded conversation in $sess"
+	keys "$sess" "$@"
+}
+complete="$(said "$EXCHANGES")"
+S223E="${S}_pictured"
+resume_pictured "$S223E" pictured Enter
+expect_whole "$S223E" "$complete" "a session's first picture cost the scrollback the rows above the screen"
+expect_has "$(pane "$S223E" -S -)" -F "Alter Zero" "a session's first picture cost the scrollback the banner"
+dump "a resumed conversation with a picture drawn over the cells" "$(pane "$S223E")"
+tmux kill-session -t "$S223E" 2>/dev/null
+
+# 6. Quitting before that rebuild: it is made on the way out. So it is where
+# the picture is further up, and turns up only among the rows left for later:
+# none of them are scrolled through the screen's first rows with it.
+for pictured in pictured pictured-above; do
+	sess="${S}_${pictured//-/_}_quit" raw="$SMOKE_TMP/${S}_${pictured//-/_}_quit.raw"
+	resume_pictured "$sess" "$pictured" Enter C-c
+	wait_for 20 "$sess" -E "^gone" || fail "the app never quit ($pictured)"
+	dump "after quitting straight after the resume ($pictured)" "$(pane "$sess")"
+	expect_whole "$sess" "$complete" "quitting before the screen was rebuilt around the picture lost rows of the conversation ($pictured)"
+	poll 10 grep -q "^gone" "$raw" || fail "the quit never got into what the app wrote ($pictured)"
+	python3 - "$raw" <<'PY' || fail "the picture was not written in one whole rebuild ($pictured)"
+import re, sys
+
+raw = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+rebuild = raw[raw.rfind("\x1b[3J"):]
+assert "1337;File=" in rebuild, "the last rebuild has no picture in it"
+assert not re.search(r"\x1b\[\d+;\d+r", rebuild), "rows were scrolled inside margins after it"
+PY
+	tmux kill-session -t "$sess" 2>/dev/null
+done

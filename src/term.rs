@@ -1572,10 +1572,16 @@ impl InlineViewport {
     ///
     /// `tail` is the conversation's end. Where rows `above` it are still
     /// being rendered it is a screenful at least, and nothing owed is written
-    /// before those come in through [`hand_scrollback`]. Where there are none
-    /// and it is no more than a screenful over what fits, all of it is
-    /// written at once, as [`reflow`] does. Only for a terminal whose
-    /// scrollback [can be refilled](Self::can_refill_scrollback).
+    /// before those come in through [`hand_scrollback`]. Where there are none,
+    /// all of it is written at once, as [`reflow`] does, if it is no more than
+    /// a screenful over what fits or the terminal's scrollback
+    /// [can't be refilled](Self::can_refill_scrollback).
+    ///
+    /// It may have been one that can when the rows above were left for
+    /// later. The screen's own, rendered since, can have brought the first
+    /// picture, and it is drawn over the cells here. The rows above are owed
+    /// all the same: a scrollback that is owed rows and can't be refilled is
+    /// what tells the caller to rebuild with all of them.
     ///
     /// [`reflow`]: InlineViewport::reflow
     /// [`refill_scrollback`]: InlineViewport::refill_scrollback
@@ -1591,7 +1597,7 @@ impl InlineViewport {
         let screen = usize::from(self.screen.height);
         let room = screen.saturating_sub(usize::from(height.max(1)));
         let surplus = tail.len().saturating_sub(room);
-        if !self.can_refill_scrollback() || (!above && surplus <= screen) {
+        if !above && (surplus <= screen || !self.can_refill_scrollback()) {
             return self.reflow(tail, height, render, app);
         }
         let page = tail.split_off(surplus);

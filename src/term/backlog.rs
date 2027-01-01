@@ -388,4 +388,23 @@ mod tests {
             assert!(!term.can_refill_scrollback(), "{width}x{height}");
         }
     }
+
+    #[test]
+    fn rows_left_for_later_are_owed_though_there_is_no_later_for_them() {
+        // The screen's rows can bring the first picture, in a terminal that
+        // draws those over its cells: it could be refilled when the rest was
+        // left for later, and can't be any more. Nothing kept note of the
+        // rest then, so nobody rebuilt the screen with it.
+        let said = conversation(300);
+        let mut rig = Rig::new(40, 24);
+        rig.term.margins = false;
+        rig.rebuild_screen(&said[260..], true, &region(&["box"]));
+        assert!(rig.term.owes_scrollback());
+        // All there is can go out in the rebuild that follows.
+        rig.rebuild_screen(&said, false, &region(&["box"]));
+        assert!(!rig.term.owes_scrollback());
+        let mut whole = Rig::new(40, 24);
+        whole.rebuild(&said, &region(&["box"]));
+        assert_same(&rig, &whole, "rebuilt whole");
+    }
 }

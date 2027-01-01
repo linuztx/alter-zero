@@ -287,14 +287,25 @@ impl Session<'_> {
     /// given back with the whole conversation in its scrollback
     /// (`InlineViewport::restore` writes it).
     pub(crate) fn settle_refill(&mut self) {
-        if self.refill_overtaken() {
-            return;
-        }
-        if let Some((_, rows)) = self.refill.rendering.take() {
+        loop {
+            // What can't be written any more is in the rebuild the next frame
+            // would have made, so that is made now. Not under an overlay,
+            // which only an error leaves up: the screen to rebuild isn't the
+            // one shown.
+            if self.refill_overtaken()
+                && (self.app.view != View::Conversation || self.repaint_active_view().is_err())
+            {
+                return;
+            }
+            let Some((_, rows)) = self.refill.rendering.take() else {
+                return;
+            };
             let width = self.term.screen().width;
             let replies = shown_replies(&self.app, &mut self.transcript, width);
             let rows = rows.render_now(shown_history(&self.app), replies.as_ref());
             self.term.hand_scrollback(rows);
+            // Once more: with a picture among them that is drawn over the
+            // cells, they can't be written either.
         }
     }
 }
