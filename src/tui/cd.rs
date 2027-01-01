@@ -114,6 +114,9 @@ impl Session<'_> {
     /// the place of any look still under way. The command stays in the box
     /// until it can.
     pub(crate) fn change_directory(&mut self, typed: &str) {
+        // A rewind's reset may be about to take the directory away
+        // (docs/sessions/checkpoint.md).
+        self.settle_tree();
         let home = host::home_dir();
         let paths = match cd::targets(typed, self.origins(home.as_deref())) {
             Ok(paths) => paths,

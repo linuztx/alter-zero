@@ -84,6 +84,7 @@ mod prompt_cell;
 mod reasoning;
 mod recap_cell;
 mod resume_view;
+mod scrollback;
 mod secrets_view;
 mod settings_view;
 mod skills_view;
@@ -125,9 +126,7 @@ pub use self::context_usage_view::{
 pub use self::context_view::{
     ContextCache, DebugBody, context_body, context_lines, render_context_view,
 };
-pub use self::conversation::{
-    banner_tail, committed_history, conversation_lines, repaint_lines, repaint_tail,
-};
+pub use self::conversation::{banner_tail, committed_history, conversation_lines, repaint_lines};
 pub use self::diff_view::{diff_body_rows, render_diff_view};
 pub use self::discord_view::{discord_page_height, discord_view_lines, render_discord_page};
 pub use self::donate_view::{donate_picker_height, donate_view_lines, render_donate_picker};
@@ -179,6 +178,9 @@ pub use self::recap_cell::recap_lines;
 pub use self::resume_view::{
     render_resume_picker, resume_page, resume_preview_max_scroll, resume_preview_width,
 };
+pub use self::scrollback::{
+    Rebuild, RenderedScrollback, ScrollbackJob, ScrollbackRefill, ScrollbackRows, repaint_screen,
+};
 pub use self::secrets_view::{render_secrets_picker, secrets_picker_height, secrets_view_lines};
 pub use self::settings_view::{render_settings, settings_height};
 pub use self::skills_view::{render_skills_menu, skills_menu_height};
@@ -199,11 +201,11 @@ pub use self::tips::{tip_lines, tip_rows};
 pub use self::tool::{held_run_len, resolved_tools_commit_lines, tool_commit_lines, tool_lines};
 pub use self::tool_group::tool_group_lines;
 pub use self::transcript::{
-    RenderedTranscriptItem, SessionTranscript, SessionTranscriptJob, TRANSCRIPT_WARM_WINDOW,
-    TranscriptCache, TranscriptEntry, TranscriptJob, TranscriptPage, agent_transcript,
-    agent_transcript_lines, backtrack_scroll, backtrack_scroll_for, render_tool_view,
-    tool_view_body_rows, tool_view_max_scroll, tool_view_max_scroll_for, transcript_lines,
-    transcript_page, transcript_selection,
+    RenderedTranscriptItem, ReplyRows, SessionTranscript, SessionTranscriptJob,
+    TRANSCRIPT_WARM_WINDOW, TranscriptCache, TranscriptEntry, TranscriptJob, TranscriptPage,
+    agent_transcript, agent_transcript_lines, backtrack_scroll, backtrack_scroll_for,
+    render_tool_view, tool_view_body_rows, tool_view_max_scroll, tool_view_max_scroll_for,
+    transcript_lines, transcript_page, transcript_selection,
 };
 pub use self::usage_view::{render_usage_page, usage_page_height, usage_view_lines};
 pub use self::view_flow::{ViewFlow, view_body_skip, view_flow, view_flow_signature};

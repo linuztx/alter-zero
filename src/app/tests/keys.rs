@@ -1263,6 +1263,103 @@ fn history_generation_bumps_on_every_non_append_mutation() {
     assert_ne!(app.history_generation(), after_load, "/clear bumps");
 }
 
+/// Rewind to the `ordinal`th user message (oldest = 0), as the preview's
+/// Enter does.
+fn rewind_to(app: &mut App, ordinal: usize) {
+    app.on_key(key(KeyCode::Esc)); // arm
+    app.on_key(key(KeyCode::Esc)); // preview at the newest
+    app.backtrack.selected = Some(ordinal);
+    app.on_key(key(KeyCode::Enter));
+    app.input = TextArea::default();
+}
+
+#[test]
+fn a_rewind_leaves_the_items_above_the_cut_standing() {
+    // A rewind only takes items off the end, so whatever was rendered from
+    // the ones above the cut is still good: the transcript's cache asks how
+    // many stand rather than render the whole conversation again
+    // (docs/rendering/tool-view-performance.md).
+    let mut app = App::new();
+    for turn in 0..6 {
+        exchange(&mut app, &format!("question {turn}"), "answer");
+    }
+    let per_turn = app.history.len() / 6;
+    let before = app.history_generation();
+    assert_eq!(
+        app.history_standing_since(before),
+        app.history.len(),
+        "nothing was rewritten: all of it stands"
+    );
+
+    rewind_to(&mut app, 4);
+    assert_eq!(app.history.len(), 4 * per_turn);
+    assert_eq!(app.history_standing_since(before), 4 * per_turn);
+
+    // What is said next is new, and stands for whoever saw it said.
+    let after = app.history_generation();
+    exchange(&mut app, "another way", "answer");
+    exchange(&mut app, "and on", "answer");
+    assert_eq!(app.history_standing_since(before), 4 * per_turn);
+    assert_eq!(app.history_standing_since(after), app.history.len());
+
+    // A shallower rewind takes nothing more from a prefix the first one had
+    // cut already, and only what it cut from one that saw both.
+    rewind_to(&mut app, 5);
+    assert_eq!(app.history_standing_since(before), 4 * per_turn);
+    assert_eq!(app.history_standing_since(after), 5 * per_turn);
+    // A deeper one answers for them all.
+    rewind_to(&mut app, 1);
+    assert_eq!(app.history_standing_since(before), per_turn);
+    assert_eq!(app.history_standing_since(after), per_turn);
+    assert_eq!(
+        app.history_standing_since(app.history_generation()),
+        app.history.len()
+    );
+}
+
+#[test]
+fn a_replaced_conversation_leaves_nothing_standing() {
+    let mut app = App::new();
+    exchange(&mut app, "hello", "hi");
+    let before = app.history_generation();
+    app.load_session(app.history.clone());
+    assert_eq!(
+        app.history_standing_since(before),
+        0,
+        "a /resume, the same items or not"
+    );
+
+    let before = app.history_generation();
+    app.clear_conversation();
+    exchange(&mut app, "hello", "hi");
+    assert_eq!(app.history_standing_since(before), 0, "/clear");
+
+    // A switch that changes what the rows are, not what is in them.
+    let before = app.history_generation();
+    app.invalidate_rendered_history();
+    assert_eq!(app.history_standing_since(before), 0);
+}
+
+#[test]
+fn an_undone_submission_leaves_what_came_before_it_standing() {
+    let mut app = App::new();
+    exchange(&mut app, "hello", "hi");
+    let (before, items) = (app.history_generation(), app.history.len());
+    app.record_user_message("new");
+    app.begin_stream();
+    assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
+    assert_ne!(app.history_generation(), before);
+    assert_eq!(app.history_standing_since(before), items);
+
+    // A prompt a hook refused goes the same way: the note recorded behind
+    // it moves up, so it is not what stood at its index.
+    let before = app.history_generation();
+    app.record_user_message("blocked");
+    app.begin_stream();
+    assert!(app.block_prompt("no secrets"));
+    assert_eq!(app.history_standing_since(before), items);
+}
+
 #[test]
 fn the_newline_keys_keep_their_meaning_under_the_highlight() {
     // Shift/Alt+Enter and Ctrl+J are the newline keys (docs/input/shift-enter.md):

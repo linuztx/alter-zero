@@ -654,22 +654,58 @@ fn a_prompt_a_hook_refused_takes_its_note_too() {
     assert!(notes(&app).is_empty(), "{:?}", app.history);
 }
 
+/// Rewind to the newest message, as Esc Esc Enter does.
+fn rewind(app: &mut App) {
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Enter));
+}
+
 #[test]
 fn a_rewind_takes_the_note_its_message_came_with() {
     let mut app = persistent_app();
     exchange(&mut app, "hello", "hi");
     turn(&mut app, "watch the deploy");
-    let rewind = |app: &mut App| {
-        app.on_key(key(KeyCode::Esc));
-        app.on_key(key(KeyCode::Esc));
-        app.on_key(key(KeyCode::Enter));
-    };
     rewind(&mut app);
     assert_eq!(app.input.text(), "watch the deploy");
     assert!(notes(&app).is_empty(), "{:?}", app.history);
     // The mode is still on, so the next turn says so.
     turn(&mut app, "watch the tests instead");
     assert_eq!(notes(&app), [PERSISTENT_ON_LABEL]);
+}
+
+#[test]
+fn a_note_that_went_is_not_among_what_still_stands() {
+    // The transcript keeps the rows of as many items as a rewrite says it
+    // left (docs/rendering/tool-view-performance.md), and the note goes with
+    // the message it was put ahead of.
+    type Way = (&'static str, fn(&mut App));
+    let ways: [Way; 3] = [
+        ("undone", |app| assert!(app.interrupt_turn(1).is_some())),
+        ("refused", |app| {
+            assert!(app.block_prompt("not on a Friday"))
+        }),
+        ("rewound", |app| {
+            app.push_chunk("done");
+            app.finish_stream();
+            app.end_turn(1);
+            rewind(app);
+        }),
+    ];
+    for (way, take_back) in ways {
+        let mut app = able_app();
+        exchange(&mut app, "hello", "hi");
+        let items = app.history.len();
+        app.set_persistent(true);
+        app.sync_mode_notes();
+        app.record_user_message("watch the deploy");
+        app.begin_stream();
+        assert_eq!(app.history.len(), items + 2, "the note and the message");
+        let rendered = app.history_generation();
+        take_back(&mut app);
+        assert!(notes(&app).is_empty(), "{way}");
+        assert_eq!(app.history_standing_since(rendered), items, "{way}");
+    }
 }
 
 // ===== compaction =====

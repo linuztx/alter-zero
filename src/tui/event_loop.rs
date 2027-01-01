@@ -7,9 +7,10 @@
 //! startup capability probe, background-shell events, subagent events, MCP
 //! server events, an MCP prompt's text, the background summary's worker, the
 //! conversation's title, its recap, the next message's suggestion, the
-//! telemetry ping's report, the update check's, the rows the transcript worker
-//! has rendered, and the `/worktree` page's git runs — and one timer, for a
-//! recap nobody asked for.
+//! telemetry ping's report, the update check's, the rows the render worker
+//! has done, and the `/worktree` page's git runs — and two timers, one for
+//! the next slice of a scrollback being refilled and one for a recap nobody
+//! asked for.
 //!
 //! **Input and a due frame come first, in that order** (`biased`), and every
 //! other source is chosen fairly among the rest ([`next_wake`]'s own
@@ -19,7 +20,10 @@
 //! true. With every branch drawn at random a due frame won one poll in
 //! fourteen against a reply channel that always had an event ready, so a fast
 //! stream held each keystroke's paint behind a dozen more of its own events
-//! (`docs/performance/input-latency.md`).
+//! (`docs/performance/input-latency.md`). A slice of the scrollback that is
+//! due comes between the frame and the rest, for the same two reasons: a
+//! stream must not hold it up, and its own pace keeps it out of the way
+//! (`docs/architecture/scrollback-refill.md`).
 //!
 //! Every branch is one call on the [`Session`] that owns both ends of all the
 //! channels, then [`Session::after_iteration`] for the loop-bottom bookkeeping.
@@ -65,7 +69,6 @@ use alter_zero::stream::StreamEvent;
 use alter_zero::telemetry::Delivery;
 use alter_zero::term::InlineViewport;
 use alter_zero::thread_title::TitleAnswer;
-use alter_zero::ui;
 
 use super::Session;
 use super::actions::Flow;
@@ -77,7 +80,7 @@ use super::startup::Startup;
 use super::switch::{NextSession, RunFlags};
 use super::usage::UsageResult;
 use super::workers::{
-    CompactionDone, DeviceEvent, FileSearchResult, ModelFetch, ProbeFetch, PromptLoad,
+    CompactionDone, DeviceEvent, FileSearchResult, ModelFetch, ProbeFetch, PromptLoad, Rendered,
 };
 use super::worktree::WorktreeResult;
 
@@ -144,6 +147,7 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
     loop {
         let recap_due = session.recap_timer.due();
         let keys_from = session.keys_from();
+        let refill_due = session.refill_due();
         // An answer to a `/cd` waits out whatever covers the box it was sent
         // from.
         let cd_can_land = session.app.cd_can_land();
@@ -170,7 +174,13 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
             //    sources below nothing they would notice.
             Some(()) = session.draw_rx.recv() => session.on_draw_tick()?,
 
-            // 3. Every other source, fairly among themselves. The branch
+            // 3. The next slice of what a rebuilt screen left the scrollback
+            //    without (docs/architecture/scrollback-refill.md): by its own
+            //    clock, so it costs the sources below no more than a frame
+            //    does, and none of them can hold it up.
+            () = until(refill_due) => session.refill_scrollback()?,
+
+            // 4. Every other source, fairly among themselves. The branch
             //    always matches, so `select!` can never run out of armed
             //    ones.
             wake = next_wake(Sources {
@@ -200,10 +210,11 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
                     .as_mut()
                     .filter(|_| cd_can_land)
                     .map(|check| &mut check.answer),
+                tree: session.tree_reset.as_mut().map(|reset| &mut reset.answer),
                 telemetry: &mut session.telemetry_rx,
                 update: &mut session.update_rx,
-                transcript: &mut session.transcript_rx,
-                transcript_open: session.transcript_worker.is_some(),
+                rendered: &mut session.rendered_rx,
+                rendered_open: session.render_worker.is_some(),
                 worktree: &mut session.worktree_rx,
             }) => {
                 if session.on_wake(wake)? == Flow::Quit {
@@ -211,7 +222,7 @@ async fn drive(session: &mut Session<'_>) -> io::Result<Option<NextSession>> {
                 }
             }
 
-            // 4. What the loop waits for by the clock, behind whatever has
+            // 5. What the loop waits for by the clock, behind whatever has
             //    actually happened: a recap for a user who has been away a
             //    while (docs/slash-commands/recap.md), and the keys above.
             () = until(recap_due) => session.on_recap_due(),
@@ -280,14 +291,18 @@ enum Wake {
     Folder(Directories),
     /// Where the `/cd` that was sent leads, or why it can't.
     Directory(Reached),
+    /// The files are a rewind's checkpoint's now, or could not be made so
+    /// (`docs/sessions/checkpoint.md`).
+    Tree(bool),
     /// The day's telemetry ping was delivered (`docs/distribution/telemetry.md`).
     Telemetry(Delivery),
     /// The update check answered (`docs/distribution/update.md`).
     Update(String),
-    /// A history item's rows for the Ctrl+O transcript, rendered off this
-    /// thread — or `None`: the worker is gone, which only a render that
-    /// panicked does (`docs/performance/input-latency.md`).
-    Transcript(Option<ui::RenderedTranscriptItem>),
+    /// Rows rendered off this thread, for the Ctrl+O transcript or for the
+    /// scrollback above a rebuilt screen — or `None`: the worker is gone,
+    /// which only a render that panicked does
+    /// (`docs/performance/input-latency.md`).
+    Rendered(Option<Rendered>),
     /// A `/worktree` git run answered (`docs/sessions/worktree.md`).
     Worktree(WorktreeResult),
 }
@@ -325,12 +340,14 @@ struct Sources<'a> {
     folder: Option<&'a mut UnboundedReceiver<Directories>>,
     /// The channel of the directory being looked at, which goes with it.
     directory: Option<&'a mut UnboundedReceiver<Reached>>,
+    /// The channel of the reset under way, which goes with it.
+    tree: Option<&'a mut UnboundedReceiver<bool>>,
     telemetry: &'a mut UnboundedReceiver<Delivery>,
     update: &'a mut UnboundedReceiver<String>,
-    transcript: &'a mut UnboundedReceiver<ui::RenderedTranscriptItem>,
-    /// Whether a transcript worker was started at all — a headless session
-    /// has none, and its closed channel is nobody's news.
-    transcript_open: bool,
+    rendered: &'a mut UnboundedReceiver<Rendered>,
+    /// Whether a render worker was started at all — a headless session has
+    /// none, and its closed channel is nobody's news.
+    rendered_open: bool,
     worktree: &'a mut UnboundedReceiver<WorktreeResult>,
 }
 
@@ -361,10 +378,11 @@ async fn next_wake(sources: Sources<'_>) -> Wake {
         Some(answer) = next_answer(sources.suggestion) => Wake::Suggestion(answer),
         Some(found) = next_answer(sources.folder) => Wake::Folder(found),
         Some(reached) = next_answer(sources.directory) => Wake::Directory(reached),
+        Some(reset) = next_answer(sources.tree) => Wake::Tree(reset),
         Some(delivered) = sources.telemetry.recv() => Wake::Telemetry(delivered),
         Some(latest) = sources.update.recv() => Wake::Update(latest),
         // No `Some(…)` pattern: this channel closing is itself the event.
-        done = sources.transcript.recv(), if sources.transcript_open => Wake::Transcript(done),
+        rows = sources.rendered.recv(), if sources.rendered_open => Wake::Rendered(rows),
         Some(result) = sources.worktree.recv() => Wake::Worktree(result),
         // Every channel closed (the session holds a sender of each, so this
         // is the teardown's own business): nothing more will arrive, and the
@@ -401,15 +419,16 @@ impl Session<'_> {
             Wake::Suggestion(answer) => self.on_prompt_suggestion(answer),
             Wake::Folder(found) => self.on_cd_directories(found),
             Wake::Directory(reached) => return Ok(self.on_cd_reached(reached)),
+            Wake::Tree(reset) => self.on_tree_reset(reset),
             Wake::Telemetry(delivered) => self.on_telemetry_result(&delivered),
             Wake::Update(latest) => self.on_update_result(&latest),
-            Wake::Transcript(Some(done)) => self.on_transcript_item(done),
+            Wake::Rendered(Some(rows)) => self.on_rendered(rows),
             // The worker's thread ended, which it does only by panicking in
             // a render: the hook has printed why and put the terminal back,
             // and the session ends here as it did when this thread rendered
             // the item itself.
-            Wake::Transcript(None) => {
-                return Err(io::Error::other("the transcript worker stopped"));
+            Wake::Rendered(None) => {
+                return Err(io::Error::other("the render worker stopped"));
             }
             Wake::Worktree(result) => return self.on_worktree_result(result),
         }
@@ -427,9 +446,12 @@ async fn next_answer<T>(answer: Option<&mut UnboundedReceiver<T>>) -> Option<T> 
 }
 
 /// Sleep until `moment` — or for good, with nothing to wait for: no timer is
-/// made then, so an ordinary turn of the loop pays nothing for this one.
+/// made then, so an ordinary turn of the loop pays nothing for this one. A
+/// moment already here needs none either, and a timer made for it could lose
+/// to a source that always has something ready.
 async fn until(moment: Option<Instant>) {
     match moment {
+        Some(moment) if moment <= Instant::now() => {}
         Some(moment) => tokio::time::sleep_until(moment.into()).await,
         None => std::future::pending().await,
     }

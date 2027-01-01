@@ -124,6 +124,9 @@ impl Session<'_> {
     /// a message that runs one can't go out
     /// (`docs/input/slash-skills.md` *When a skill does not load*).
     pub(crate) fn rescan_skills(&mut self) -> Vec<SkillError> {
+        // The project's are files a rewind may be putting back
+        // (docs/sessions/checkpoint.md).
+        self.settle_tree();
         // The `imagegen` tool first (docs/tools/imagegen.md): a ChatGPT sign-in
         // since the last turn turns it on, and with it the seeded skill that
         // drives it, which the walk withholds while the tool is not offered.

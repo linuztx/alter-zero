@@ -304,7 +304,7 @@ impl StreamRender {
 
     /// The reply's stable rows once more, wrapped at `width`, for a purge
     /// rebuild: it took the ones in scrollback along with everything else
-    /// ([`repaint_tail`]). The render starts over and has committed them
+    /// ([`repaint_screen`]). The render starts over and has committed them
     /// again, so the next [`preview`](Self::preview) shows the rows after
     /// them and the next [`commit`](Self::commit) what arrives later.
     ///

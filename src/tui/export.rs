@@ -35,6 +35,9 @@ impl Session<'_> {
     /// it there, then say what happened. The page is already closed (the
     /// pick is the whole point of it), so the toast lands over the composer.
     pub(crate) fn export_conversation(&mut self, target: ExportTarget) {
+        // A rewind's reset would take a file it doesn't know away again
+        // (docs/sessions/checkpoint.md).
+        self.settle_tree();
         let text = ui::export_text(&self.app, self.term.screen().width);
         match target {
             ExportTarget::Clipboard => match self.copy_text(&text) {

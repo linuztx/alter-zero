@@ -71,15 +71,15 @@ pub fn conversation_lines(
 /// What [`conversation_lines`] renders as one, starting at some item: a
 /// collapsed group, a parallel MCP run, or the item alone. Where the
 /// steps fall depends on the history alone, so they are found without
-/// rendering anything ([`conversation_tail`]).
-enum Step<'a> {
+/// rendering anything ([`step_starts`]).
+pub(super) enum Step<'a> {
     Group(usize),
     McpRun(Vec<&'a str>),
     Item,
 }
 
 /// The step the walk takes at `history[index]`, and how many items it covers.
-fn step_at<'a>(
+pub(super) fn step_at<'a>(
     history: &'a [HistoryItem],
     index: usize,
     paths: &PathDisplay,
@@ -97,8 +97,9 @@ fn step_at<'a>(
     (Step::Item, 1)
 }
 
-/// The rows of the step at `history[index]`, appended to `lines`.
-fn push_step(
+/// The rows of the step at `history[index]`, appended to `lines`. A
+/// [`Step::Item`]'s come from the item alone, whatever is around it.
+pub(super) fn push_step(
     history: &[HistoryItem],
     index: usize,
     step: Step<'_>,
@@ -162,47 +163,67 @@ fn push_step(
     }
 }
 
-/// The last `max_rows` rows of [`conversation_lines`], rendering only the
-/// steps they come from: the steps are found first, then rendered newest
-/// first until there are enough. A purge rebuild keeps at most
-/// `RESIZE_REFLOW_MAX_ROWS` rows, so a long conversation's rebuild costs
-/// what that tail does instead of rendering — and highlighting — the whole
-/// history to throw most of it away (`docs/performance/memory.md`).
-fn conversation_tail(
+/// The first item of every step of `history`, oldest first.
+pub(super) fn step_starts(
     history: &[HistoryItem],
-    width: u16,
-    max_rows: usize,
     paths: &PathDisplay,
     verbose: bool,
-) -> Vec<Line<'static>> {
+) -> Vec<usize> {
     let mut starts = Vec::new();
     let mut index = 0;
     while index < history.len() {
         starts.push(index);
         index += step_at(history, index, paths, verbose).1;
     }
+    starts
+}
+
+/// The rows of the newest of a rebuild's `steps` ([`step_starts`]), rendered
+/// newest first and whole until there are `rows` of them, and how many steps
+/// are left above those.
+pub(super) fn newest_rows(
+    rebuild: &Rebuild<'_>,
+    steps: &[usize],
+    rows: usize,
+) -> (Vec<Line<'static>>, usize) {
+    let &Rebuild {
+        history,
+        width,
+        paths,
+        verbose,
+        replies,
+        ..
+    } = rebuild;
     let mut parts: Vec<Vec<Line<'static>>> = Vec::new();
-    let mut rows = 0;
-    for &start in starts.iter().rev() {
-        if rows >= max_rows {
-            break;
-        }
-        let mut part = Vec::new();
-        let (step, _) = step_at(history, start, paths, verbose);
-        push_step(history, start, step, width, paths, &mut part);
-        rows += part.len();
+    let mut count = 0;
+    let mut left = steps.len();
+    while left > 0 && count < rows {
+        left -= 1;
+        let start = steps[left];
+        let part = match replies.and_then(|replies| replies.of(history, start)) {
+            Some(reply) => reply.owned_range(0..reply.len()),
+            None => {
+                let mut part = Vec::new();
+                let (step, _) = step_at(history, start, paths, verbose);
+                push_step(history, start, step, width, paths, &mut part);
+                part
+            }
+        };
+        count += part.len();
         parts.push(part);
     }
-    let mut lines = Vec::with_capacity(rows);
+    let mut lines = Vec::with_capacity(count);
     for part in parts.into_iter().rev() {
         lines.extend(part);
     }
-    keep_last_rows(lines, max_rows)
+    (lines, left)
 }
 
-/// The last `max_rows` lines of the conversation, wrapped at `width`: what a
-/// resumed session opens on, and the finished half of a purge rebuild
-/// ([`repaint_tail`]).
+/// The last `max_rows` rows of [`conversation_lines`], wrapped at `width`:
+/// what a resumed session opens on. Only the steps they come from are
+/// rendered, so a long conversation costs what that tail does instead of
+/// rendering — and highlighting — the whole history to throw most of it away
+/// (`docs/performance/memory.md`).
 #[must_use]
 pub fn repaint_lines(
     history: &[HistoryItem],
@@ -211,51 +232,45 @@ pub fn repaint_lines(
     paths: &PathDisplay,
     verbose: bool,
 ) -> Vec<Line<'static>> {
-    conversation_tail(history, width, max_rows, paths, verbose)
+    let steps = step_starts(history, paths, verbose);
+    let rebuild = Rebuild {
+        history,
+        streaming: None,
+        width,
+        max_rows,
+        paths,
+        verbose,
+        replies: None,
+    };
+    let (lines, _) = newest_rows(&rebuild, &steps, max_rows);
+    keep_last_rows(lines, max_rows)
 }
 
-/// Everything a purge rebuild writes above the live region: the finished
-/// history, then the rows of the reply in flight that won't change any more.
+/// The rows of the reply in flight that won't change any more, for a purge
+/// rebuild — none of a reply with nothing to show.
 ///
 /// The purge takes the rows the reply had committed along with the rest of the
-/// scrollback, so `render` writes them again ([`StreamRender::recommit`]) here,
-/// in the frame that rebuilds the screen. Queued for the draw after it instead,
-/// a reply taller than the strip lost its first rows for a frame on every
-/// resize (`docs/architecture/flicker.md`).
-///
-/// The reply's rows are the newest, so the cap takes from the history first.
-#[must_use]
-pub fn repaint_tail(
-    history: &[HistoryItem],
+/// scrollback, so `render` writes them again ([`StreamRender::recommit`]) in
+/// the frame that rebuilds the screen, and is left as having committed exactly
+/// those. Queued for the draw after it instead, a reply taller than the strip
+/// lost its first rows for a frame on every resize
+/// (`docs/architecture/flicker.md`).
+pub(super) fn settled_reply_rows(
     streaming: Option<&str>,
     render: &mut StreamRender,
     width: u16,
-    max_rows: usize,
-    paths: &PathDisplay,
-    verbose: bool,
 ) -> Vec<Line<'static>> {
-    let partial = match streaming.filter(|text| !text.trim_start().is_empty()) {
+    match streaming.filter(|text| !text.trim_start().is_empty()) {
         Some(text) => render.recommit(text, width),
         None => {
             render.reset();
             Vec::new()
         }
-    };
-    let mut lines = conversation_tail(
-        history,
-        width,
-        max_rows.saturating_sub(partial.len()),
-        paths,
-        verbose,
-    );
-    lines.extend(partial);
-    keep_last_rows(lines, max_rows)
+    }
 }
 
-/// The last `max_rows` of `lines` — the shared cap of [`repaint_lines`] and
-/// [`repaint_tail`] (applied *after* the partial's rows join the tail, so the
-/// budget always keeps the newest rows, like a screen would).
-fn keep_last_rows(mut lines: Vec<Line<'static>>, max_rows: usize) -> Vec<Line<'static>> {
+/// The last `max_rows` of `lines`: the cap on what is written again.
+pub(super) fn keep_last_rows(mut lines: Vec<Line<'static>>, max_rows: usize) -> Vec<Line<'static>> {
     if lines.len() > max_rows {
         lines = lines.split_off(lines.len() - max_rows);
     }

@@ -58,6 +58,27 @@ release heading when a version is cut.
   about in full. A late answer about the model it started on could end that
   early, and leave the context gauge or `/fast` missing until the next launch.
 
+- **A rewind is immediate, however long the conversation.** **Esc Esc**
+  **Enter** wrote the whole conversation to the terminal again before the
+  screen came back: over ssh to a small VPS, seconds in which no key was read.
+  The screen is painted first now, and your scrollback fills in behind it, as
+  fast as your connection takes it. Resizing the window, `/resume`, `/theme`,
+  closing a prompt and the **Esc** that takes a message back before the reply
+  starts went the same way and are as quick.
+
+- **Stepping back a second time doesn't wait.** The transcript **Esc Esc** and
+  **Ctrl+O** open was rendered from its first message again after every rewind.
+  What still stands in it is kept.
+
+- **With checkpoints on, a rewind doesn't wait for Git.** Your files are put back
+  behind the conversation, which is on the screen already and takes your keys.
+  What you send before they are done waits for them.
+  [Undo file changes with checkpoints](docs/guides/permissions-and-safety.md#undo-file-changes-with-checkpoints)
+
+- **Less to send over ssh.** A colour goes to your terminal when it changes, no
+  longer with every word, which takes over a quarter off what a conversation
+  costs to draw.
+
 ## [0.26.0] - 2026-12-31
 
 ### Added

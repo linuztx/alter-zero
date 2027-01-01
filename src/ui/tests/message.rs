@@ -312,7 +312,7 @@ fn repaint_lines_of_empty_history_is_empty() {
 /// A conversation holding every kind of step the rebuild walk takes:
 /// messages (one with a code block), a collapsible run of reads, a `!`
 /// command's flush exec cell, a parallel MCP run, a compaction marker.
-fn segmented_history() -> Vec<HistoryItem> {
+pub(super) fn segmented_history() -> Vec<HistoryItem> {
     let mut ask = tool("mcp__deepwiki__ask_question", "q", ToolStatus::Ok, "answer");
     ask.batch = Some(7);
     let mut page = tool("mcp__deepwiki__read_wiki", "r", ToolStatus::Ok, "page");

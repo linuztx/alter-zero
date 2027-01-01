@@ -119,7 +119,7 @@ in it, and not a word about agents. One run each:
 The record's level is tested in `llm::models`; the request, the cycle, what
 lasts and the words in `llm::reasoning`; the files in `llm::settings` and
 `llm::model_cache`; the notes over turns, an undone message, a summary and
-persistent mode, and the choice itself, in `src/app/tests/ultra.rs`. Phase 224
+persistent mode, and the choice itself, in `src/app/tests/ultra.rs`. Phase 226
 drives the real binary against a stub of the account's endpoints: a file an
 older build left at `ultra`, Ctrl+T passing it by, the page and the toast, each
 request's level and notes with nothing already sent ever changing, a subagent

@@ -463,6 +463,12 @@ pub struct App {
     /// re-highlighting all of history every open. Read via
     /// [`history_generation`](Self::history_generation).
     history_generation: u64,
+    /// What each of those mutations left standing, as `(the generation it
+    /// began, how many leading items it kept)` — read through
+    /// [`history_standing_since`](Self::history_standing_since). A later
+    /// rewrite that kept no more answers for the ones before it, so both
+    /// numbers only grow down the list: a session of rewinds holds a handful.
+    history_rewrites: Vec<(u64, usize)>,
     /// Bumped when the conversation is **replaced or rewound** — a `/clear`,
     /// a `/resume` load, a backtrack — and by nothing else. Unlike
     /// [`history_generation`](Self::history_generation), which also moves for
@@ -1246,8 +1252,35 @@ impl App {
     /// is the case that needs it: the inline view purge-rebuilds and drops
     /// the pictures, while a warm transcript cache would keep serving the
     /// rows that still reserve them (`docs/rendering/images.md`).
-    pub const fn invalidate_rendered_history(&mut self) {
+    pub fn invalidate_rendered_history(&mut self) {
+        self.history_rewritten(0);
+    }
+
+    /// Note that [`history`](Self::history) was changed some other way than
+    /// by growing, its first `kept` items left exactly as they were: the one
+    /// place [`history_generation`](Self::history_generation) moves, so no
+    /// rewrite can forget to say what it kept.
+    fn history_rewritten(&mut self, kept: usize) {
         self.history_generation += 1;
+        self.history_rewrites
+            .retain(|&(_, standing)| standing < kept);
+        self.history_rewrites.push((self.history_generation, kept));
+    }
+
+    /// How many of the leading [`history`](Self::history) items are the ones
+    /// that stood there at `generation` — all of them while it is still the
+    /// current one.
+    ///
+    /// A rewind only takes items off the end, so whatever was rendered from
+    /// the ones above the cut is as good as it was: the Ctrl+O transcript's
+    /// cache keeps those rows instead of rendering the conversation again
+    /// (`docs/rendering/tool-view-performance.md`).
+    #[must_use]
+    pub fn history_standing_since(&self, generation: u64) -> usize {
+        self.history_rewrites
+            .iter()
+            .find(|&&(began, _)| began > generation)
+            .map_or(self.history.len(), |&(_, kept)| kept)
     }
 
     /// Inject the wall-clock used to stamp recorded items (called once at the I/O
@@ -1705,7 +1738,7 @@ impl App {
             state.start_over();
         }
         self.history.clear();
-        self.history_generation += 1;
+        self.history_rewritten(0);
         self.history_epoch += 1;
         // The open-elsewhere notice was about the conversation that just
         // went: whatever replaces it is this process's, unless the boundary

@@ -907,7 +907,8 @@ impl App {
     /// A background agent completed: update its recorded group entry's
     /// display fields (status, counters, response) so the Ctrl+O cell shows
     /// the final state — the one sanctioned mutation of a committed item,
-    /// paid for with a generation bump (full cache re-render). The
+    /// paid for with a generation bump (the cache renders again from the
+    /// group on). The
     /// model-facing `output` is untouched (the wire history stays faithful).
     /// A [`resumed`](AgentNotice::resumed) notice reports no outcome, so the
     /// entry keeps the last one until the run reports its own.
@@ -916,8 +917,8 @@ impl App {
             return;
         }
         let run = self.agents.iter().find(|agent| agent.id == notice.id);
-        let mut changed = false;
-        for item in &mut self.history {
+        let mut first = None;
+        for (index, item) in self.history.iter_mut().enumerate() {
             let HistoryItem::AgentGroup(group) = item else {
                 continue;
             };
@@ -933,11 +934,11 @@ impl App {
                     entry.tokens = run.tokens;
                     entry.tool_headers = agent_tool_headers(run);
                 }
-                changed = true;
+                first.get_or_insert(index);
             }
         }
-        if changed {
-            self.history_generation += 1;
+        if let Some(index) = first {
+            self.history_rewritten(index);
         }
     }
 

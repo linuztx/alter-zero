@@ -21,10 +21,7 @@
 
 use ratatui::crossterm::event::{Event, KeyEventKind};
 
-use alter_zero::app::{
-    ARCHIVED_NOTICE, Action, CHECKPOINT_REWOUND_NOTICE, COPY_OK_NOTICE, ToastKind, View,
-};
-use alter_zero::checkpoint;
+use alter_zero::app::{ARCHIVED_NOTICE, Action, COPY_OK_NOTICE, ToastKind, View};
 use alter_zero::clipboard;
 
 use super::turn::TurnInput;
@@ -736,10 +733,7 @@ impl Session<'_> {
         self.follow_modes();
         self.record_session_model(false);
         self.models.begin_conversation("clear");
-        if let Some(commit) = self.checkpoints.snapshot("session start") {
-            self.recorder
-                .record_checkpoint(checkpoint::Checkpoint { after: 0, commit });
-        }
+        self.checkpoint("session start", 0);
         // Purge scrollback + clear the screen (codex's /clear), not just blank
         // the visible screen — the old conversation must be gone from scrollback
         // too, so scrolling up shows nothing. The screen it leaves is a fresh
@@ -797,15 +791,14 @@ impl Session<'_> {
     }
 
     /// Esc-Esc backtrack confirmed: history is already truncated to the chosen
-    /// message and the composer prefilled. Reset the code to that point's
-    /// checkpoint (`docs/sessions/checkpoint.md`) before returning to the inline view.
+    /// message and the composer prefilled. Return to the inline view as the
+    /// conversation is now, and reset the code to that point's checkpoint
+    /// behind it (`docs/sessions/checkpoint.md`,
+    /// [`begin_tree_rewind`](Self::begin_tree_rewind)).
     ///
-    /// The restore target is the latest checkpoint at or before the new history
-    /// length; the current tree is backed up first (recoverable via the store's
-    /// reflog). The loop-bottom `recorder.sync` sees history shrink and rewrites
-    /// the file, dropping the rewound-away checkpoints in lockstep.
+    /// The loop-bottom `recorder.sync` sees history shrink and rewrites the
+    /// file, dropping the rewound-away checkpoints in lockstep.
     fn confirm_backtrack(&mut self) -> std::io::Result<()> {
-        let restored = self.restore_checkpoint_at(self.app.history.len());
         // `App::confirm_backtrack` already rewound the checklist to the
         // snapshot at the cut; the shared registry follows
         // (docs/tools/task-tools.md).
@@ -814,18 +807,22 @@ impl Session<'_> {
         // leak to the next return); we purge unconditionally below anyway.
         self.overlay_resized = false;
         self.term.exit_overlay()?;
-        // (The transcript cache needs no explicit clear: the truncation bumped
-        // the history generation, so the loop-bottom warm rebuilds the kept
-        // prefix.)
+        // (The transcript cache needs no explicit clear: it cuts itself back
+        // to the items that still stand, and keeps their rows
+        // (docs/rendering/tool-view-performance.md).)
         // Backtrack TRUNCATES history, so lines already on screen or queued
         // for scrollback may belong to the dropped exchange. Purge-rebuild
         // like /resume and resize (the reflow drops the queue): the truncated
         // conversation replaces the screen AND scrollback cleanly
         // (invariant 3).
-        self.repaint_conversation()?;
-        if restored {
-            self.toast(CHECKPOINT_REWOUND_NOTICE, ToastKind::Info);
+        if self.draws_from_the_tree() {
+            // The files first, where the screen shows one of them.
+            self.begin_tree_rewind();
+            self.settle_tree();
+            return self.repaint_conversation();
         }
+        self.repaint_conversation()?;
+        self.begin_tree_rewind();
         Ok(())
     }
 

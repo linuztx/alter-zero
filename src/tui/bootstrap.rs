@@ -58,7 +58,9 @@ use super::shell::{SHELL_POLL_INTERVAL, SHELL_QUIT_KILL_WINDOW};
 use super::startup::{LoadedSession, Startup, StartupSession};
 use super::switch::Carried;
 use super::view::RESIZE_REFLOW_MAX_ROWS;
-use super::workers::{ModelFetch, ProbeFetch, spawn_file_search_worker, spawn_transcript_worker};
+use super::workers::{
+    ModelFetch, ProbeFetch, Rendered, spawn_file_search_worker, spawn_render_worker,
+};
 use super::{Session, StatusClocks, config, host};
 
 impl<'t> Session<'t> {
@@ -628,12 +630,14 @@ impl<'t> Session<'t> {
         let (file_req_tx, file_req_rx) = std::sync::mpsc::channel::<String>();
         let (file_res_tx, file_rx) = tokio::sync::mpsc::unbounded_channel();
         let file_worker = spawn_file_search_worker(cwd.clone(), file_req_rx, file_res_tx);
-        // The Ctrl+O transcript's render worker (docs/performance/input-latency.md): each
-        // committed item's rows are rendered there and spliced in here. It
-        // holds the channel's only sender, so the channel closing says the
-        // worker is gone. A headless run has no pager to render for.
-        let (transcript_tx, transcript_rx) = tokio::sync::mpsc::unbounded_channel();
-        let transcript_worker = (!headless).then(|| spawn_transcript_worker(transcript_tx));
+        // The render worker (docs/performance/input-latency.md): each committed
+        // item's rows for the Ctrl+O transcript are rendered there and spliced
+        // in here, and so are the rows above a rebuilt screen
+        // (docs/architecture/scrollback-refill.md). It holds the channel's only
+        // sender, so the channel closing says the worker is gone. A headless
+        // run has no pager and no screen to render for.
+        let (rendered_tx, rendered_rx) = tokio::sync::mpsc::unbounded_channel();
+        let render_worker = (!headless).then(|| spawn_render_worker(rendered_tx));
         // The Ctrl+V image-paste pipeline (docs/input/image-paste.md) and the `/model`
         // picker's list fetch (docs/llm/llm.md): each runs on its own short-lived
         // worker thread and reports here.
@@ -730,8 +734,9 @@ impl<'t> Session<'t> {
             strip_floor: ui::StripFloor::default(),
             blink: ui::BulletBlink::default(),
             transcript: ui::TranscriptCache::new(),
-            transcript_worker,
-            transcript_rx,
+            render_worker,
+            rendered_rx,
+            refill: super::refill::Refill::new(),
             context: ui::ContextCache::new(),
             burst: PasteBurst::new(),
             clocks: StatusClocks::started_now(),
@@ -862,6 +867,7 @@ impl<'t> Session<'t> {
             suggestion_job: None,
             folder_read: None,
             cd_check: None,
+            tree_reset: None,
             recap_timer: alter_zero::recap::AwayTimer::default(),
             clipboard_lease: None,
             overlay_resized: false,
@@ -1117,10 +1123,7 @@ impl<'t> Session<'t> {
                 .insert_before(ui::startup_notice_lines(&notice, width));
             self.draw_conversation()?;
         }
-        if let Some(commit) = self.checkpoints.snapshot("session start") {
-            self.recorder
-                .record_checkpoint(checkpoint::Checkpoint { after: 0, commit });
-        }
+        self.checkpoint("session start", 0);
         Ok(())
     }
 
@@ -1349,6 +1352,10 @@ impl<'t> Session<'t> {
         // (docs/slash-commands/recap.md). A switch leaves them on for the
         // session it hands the terminal to.
         self.term.stop_focus_reports();
+        // The rows a rebuild left for later are all written before the
+        // terminal is given back (docs/architecture/scrollback-refill.md). A
+        // switch needs none of them: it rebuilds the screen it lands on.
+        self.settle_refill();
         // Claude Code's reason for an interactive quit is
         // `prompt_input_exit`; a headless run's end is `other`.
         self.wind_down(if self.headless {
@@ -1380,6 +1387,9 @@ impl<'t> Session<'t> {
     /// `SessionEnd` with `reason`. The terminal, the stdin reader and the
     /// herdr pane are left to the caller.
     pub(crate) fn wind_down(&mut self, reason: &str) {
+        // A rewind's reset of the files finishes, never left half done
+        // (docs/sessions/checkpoint.md).
+        self.settle_tree();
         // A history still being read finishes, so a compaction the read
         // started is never cut off part way.
         self.settle_input_history();
@@ -1550,6 +1560,9 @@ impl<'t> Session<'t> {
         // under it — a tool round landing, a server connecting
         // (docs/context/context-usage.md). Nothing at all while the page is closed.
         self.sync_context_usage();
+        // The rows a rebuilt screen left for later are the worker's next
+        // jobs, ahead of the transcript's (docs/architecture/scrollback-refill.md).
+        self.feed_refill();
         // Have whatever this iteration committed rendered for the Ctrl+O
         // transcript (docs/rendering/tool-view-performance.md): a few integer compares
         // when nothing did, a job for the worker per new item when something
@@ -1570,25 +1583,33 @@ impl<'t> Session<'t> {
     /// each result's arrival runs this again, which hands out the next.
     ///
     /// Not while the pager is open: its own draws render what it is missing,
-    /// there and then, so a job for the same item would only be refused.
+    /// there and then, so a job for the same item would only be refused. Nor
+    /// while the rows above a rebuilt screen are being rendered, which the
+    /// user may scroll up to at any moment.
     fn warm_transcript(&mut self) {
-        let Some(worker) = &self.transcript_worker else {
+        let Some(worker) = &self.render_worker else {
             return;
         };
-        if self.app.view == alter_zero::app::View::ToolOutput {
+        if self.app.view == alter_zero::app::View::ToolOutput || self.refill_rendering() {
             return;
         }
         let width = self.term.screen().width;
         let jobs = self.transcript.warm_jobs(&self.app, width);
-        worker.send(self.transcript.epoch(), jobs);
+        worker.send_transcript(self.transcript.epoch(), jobs);
     }
 
-    /// A history item's rows, back from the transcript worker: spliced onto
+    /// Rows back from the render worker. A history item's are spliced onto
     /// the Ctrl+O cache when they are still the next ones it wants
-    /// ([`ui::TranscriptCache::accept`]) — the loop bottom then hands the
-    /// worker the item after the window.
-    pub(crate) fn on_transcript_item(&mut self, done: ui::RenderedTranscriptItem) {
-        self.transcript.accept(done);
+    /// ([`ui::TranscriptCache::accept`]), a rebuilt screen's go over the ones
+    /// under them ([`Session::on_scrollback_rows`]) — and the loop bottom
+    /// hands the worker what comes after its window.
+    pub(crate) fn on_rendered(&mut self, rows: Rendered) {
+        match rows {
+            Rendered::Transcript(done) => {
+                self.transcript.accept(done);
+            }
+            Rendered::Scrollback(round, done) => self.on_scrollback_rows(round, done),
+        }
     }
 
     /// Write the spinner tip walk's position back to the per-user

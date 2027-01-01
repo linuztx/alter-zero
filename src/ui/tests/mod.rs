@@ -59,6 +59,7 @@ mod prompt_suggestion;
 mod reasoning;
 mod recap_cell;
 mod resume_view;
+mod scrollback;
 mod secrets_view;
 mod settings_view;
 mod skills_view;
@@ -87,6 +88,31 @@ mod wrap;
 fn native_path(path: &str) -> String {
     let drive = if cfg!(windows) { "C:" } else { "" };
     format!("{drive}{path}")
+}
+
+/// A purge rebuild's rows all at once, as a terminal whose scrollback can't
+/// be written after its screen is given them.
+fn repaint_tail(
+    history: &[HistoryItem],
+    streaming: Option<&str>,
+    render: &mut StreamRender,
+    width: u16,
+    max_rows: usize,
+    paths: &PathDisplay,
+    verbose: bool,
+) -> Vec<Line<'static>> {
+    let rebuild = Rebuild {
+        history,
+        streaming,
+        width,
+        max_rows,
+        paths,
+        verbose,
+        replies: None,
+    };
+    let (rows, above) = repaint_screen(&rebuild, render, max_rows);
+    assert!(above.is_none(), "rows left over a rebuild asked for whole");
+    rows
 }
 
 /// The `(r, g, b)` of an RGB colour — the blends' test arithmetic.

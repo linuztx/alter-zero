@@ -257,7 +257,10 @@ The rules are the notes' own (`src/mode_notes.rs`, `src/app/mode_notes.rs`), and
 - **It leaves with its message.** An undone, refused or rewound message takes
   the note that came with it along, ahead of it or behind
   (`App::withdraw_mode_notes`), and the next turn says it again if it still
-  holds.
+  holds. What is left is counted after that (`App::history_rewritten`): the
+  transcript keeps the rows of that many items
+  (`docs/rendering/tool-view-performance.md`), and would reach past the end of
+  the history if the note were among them.
 - **After a compaction.** The summarizer never reads the notes. A turn that a
   background compaction lands in goes on working by the instructions, so they
   are restated behind the summary, unless the tail it kept still has them
@@ -367,7 +370,7 @@ instructions is told and that no file has them, the state's rules (what turns it
 off, what carries it), the request body, the configs that drop it, the two notes
 and `told` over rewinds and compactions, the palette row, the footer in both
 views, the group's clause and every way a sleep ends are unit-tested in their
-modules. Phase 223 drives the real binary against a stub of the account's
+modules. Phase 225 drives the real binary against a stub of the account's
 endpoints: a saved model learning the mode from the listing, the row, the toast,
 the footer; each request's effort, tools and notes, with nothing already sent
 ever changing; the model's own instructions where the listing has them, waited
