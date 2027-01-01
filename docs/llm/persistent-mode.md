@@ -225,9 +225,9 @@ message sent right behind `/persistent` or a resume is held at all: it is on
 screen with its turn under way, and Esc takes it back. A `-p` run waits the same
 way before it submits its prompt (`Session::settle_persistent`). A listing that
 fails holds nothing up. A conversation that was told already waits for nothing
-and keeps what it was told, unless the mode itself is still held. Then an answer
-that comes too late leaves that one turn at the model's level, told so, and the
-next one is back in the mode.
+and goes on with what it was told, unless the mode itself is still held. Then an
+answer that comes too late leaves that one turn at the model's level, told so,
+and the next one is back in the mode.
 
 They travel as a cell-less hook note (`docs/extensions/hooks.md`), wrapped as
 the goal's are:
@@ -249,8 +249,15 @@ The rules are the notes' own (`src/mode_notes.rs`, `src/app/mode_notes.rs`), and
   opens on no message (a background notice, a goal's next round), one that
   waited for the listing and one the mode was switched under while it waited to
   start. The note of the last two stands behind their message.
-- **What it was told is derived**, never stored: `mode_notes::told` reads the
-  newest of the two notes still in the context, so a rewind or a resume needs
+- **Other instructions take the place of the first**, as in codex. Where the
+  conversation was last told something else than the model's record now says, the
+  turn opens on the record's text, under a line saying that it replaces all
+  earlier ones (`persistent::replacement`). That is after a `/model` switch to
+  another model with the mode, when the listing's text has changed since, or when
+  the first turn worked by this app's own because the listing was late or failed.
+  A record this session has yet to read replaces nothing.
+- **What it was told is derived**, never stored: `mode_notes::in_force` reads the
+  newest of a mode's notes still in the context, so a rewind or a resume needs
   nothing of its own.
 - **Where.** At the frontier, never in the system prompt or the leading
   reminder, so the cached prefix stays whole (`docs/llm/prompt-caching.md`).
@@ -382,7 +389,7 @@ to a model that does not list it, while `config.json` never had it; the mode
 kept on a model only the environment names, which the first turn waits to hear
 of, on screen and with `-p`, and turned off there for good; and a model picked
 from a list an older build kept, asked about at the pick, in the mode and out of
-it.
+it, with a second one's instructions in the place of the first one's.
 
 ## Known limitations (v1)
 
@@ -397,8 +404,5 @@ it.
   laptop that suspends it picks up where it was.
 - A turn that sleeps is a turn that runs: its status line goes on animating, for
   about 1.5% of one core, as under a long command.
-- A conversation keeps the instructions it was told, also when the model
-  changes under it to another that lists the mode. codex sends that model's own
-  in their place. One model lists the mode so far.
 - With a model that lacks the mode nothing says that another has it, but for the
   facts `/model` shows of the one highlighted.

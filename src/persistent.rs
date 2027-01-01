@@ -1,7 +1,7 @@
 //! What a conversation is told about persistent mode: the instructions it
-//! works by while the mode is on, and the line that takes them back. When
-//! they are said is `app/mode_notes.rs`'s. See `docs/llm/persistent-mode.md`
-//! *What the model is told*.
+//! works by while the mode is on, the ones that take their place, and the line
+//! that takes them back. When they are said is `app/mode_notes.rs`'s. See
+//! `docs/llm/persistent-mode.md` *What the model is told*.
 
 use crate::context::internal_context;
 
@@ -31,6 +31,11 @@ const ONLY_IN_CODEX: [&str; 3] = [
 /// [`WHEN_AVAILABLE`] holds here as well.
 const CODEX_TOOLS: [&str; 2] = ["`functions.", "`clock."];
 const WHEN_AVAILABLE: &str = "when available";
+
+/// What instructions open on where the conversation already works by others,
+/// which it still carries.
+const REPLACES: &str = "These persistent mode instructions replace all earlier persistent mode \
+     instructions.";
 
 /// What takes them back: said rather than left out, since the conversation
 /// still carries them.
@@ -63,19 +68,37 @@ fn own_instructions(record: &str) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-/// The note that says the mode is `on`, or off. `record` is what the model's
-/// own record has it told in the mode, once this session has read that;
-/// without it, the app's own instructions do.
+/// What the model works by while the mode is on. `record` is what its own
+/// record has it told, once this session has read that; without it, the app's
+/// own instructions do.
+fn instructions(record: Option<&str>) -> String {
+    let text = record
+        .and_then(own_instructions)
+        .unwrap_or_else(|| INSTRUCTIONS.trim_end().into());
+    format!("{text}\n\n{LIMITS}")
+}
+
+fn wrapped(text: &str) -> String {
+    internal_context("persistent_mode", text)
+}
+
+/// The note that says the mode is `on`, with the [`instructions`] of it, or
+/// off.
 pub(crate) fn note(on: bool, record: Option<&str>) -> String {
-    let text = if on {
-        let instructions = record
-            .and_then(own_instructions)
-            .unwrap_or_else(|| INSTRUCTIONS.trim_end().into());
-        format!("{instructions}\n\n{LIMITS}")
+    if on {
+        wrapped(&instructions(record))
     } else {
-        TAKEN_BACK.into()
-    };
-    internal_context("persistent_mode", &text)
+        wrapped(TAKEN_BACK)
+    }
+}
+
+/// The note that puts the instructions of the model's own `record` in the
+/// place of `told`, the note the conversation works by. `None` where that one
+/// has them already.
+pub(crate) fn replacement(told: &str, record: &str) -> Option<String> {
+    let instructions = instructions(Some(record));
+    let note = wrapped(&format!("{REPLACES}\n\n{instructions}"));
+    (told != wrapped(&instructions) && told != note).then_some(note)
 }
 
 #[cfg(test)]

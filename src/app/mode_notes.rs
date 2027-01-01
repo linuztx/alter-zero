@@ -26,9 +26,9 @@ impl App {
 
     /// Tell the conversation what its modes are now, where it was last told
     /// otherwise: the line that takes back the instructions of one that
-    /// ended, then the instructions of one that began. Called as a turn
-    /// opens, before its message is recorded, and again as its request is
-    /// derived, for the turns that open on none.
+    /// ended, then the instructions of one that began, or other ones of one
+    /// that goes on. Called as a turn opens, before its message is recorded,
+    /// and again as its request is derived, for the turns that open on none.
     pub fn sync_mode_notes(&mut self) {
         for on in [false, true] {
             for mode in Mode::ALL {
@@ -37,6 +37,20 @@ impl App {
                 }
             }
         }
+        if self.is_persistent()
+            && let Some(record) = self.persistent_record()
+            && let Some(told) = mode_notes::in_force(&self.history, Mode::Persistent)
+            && let Some(text) = persistent::replacement(told, record)
+        {
+            self.record_hook_note(Mode::Persistent.label(true), &text, None);
+        }
+    }
+
+    /// What the model's own record has it told in persistent mode, once this
+    /// session has read that.
+    fn persistent_record(&self) -> Option<&str> {
+        let thinking = self.thinking.as_ref()?;
+        thinking.support.persistent_instructions.as_deref()
     }
 
     /// Say `mode` went `on`, or off, at the end of the conversation — with
@@ -44,13 +58,7 @@ impl App {
     /// Ctrl+O transcript shows what the model was told.
     fn record_mode_note(&mut self, mode: Mode, on: bool) {
         let text = match mode {
-            Mode::Persistent => {
-                let record = self
-                    .thinking
-                    .as_ref()
-                    .and_then(|state| state.support.persistent_instructions.as_deref());
-                persistent::note(on, record)
-            }
+            Mode::Persistent => persistent::note(on, self.persistent_record()),
             Mode::Delegation => ultra::note(on),
         };
         self.record_hook_note(mode.label(on), &text, None);

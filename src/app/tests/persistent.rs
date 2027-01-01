@@ -511,16 +511,111 @@ fn a_turn_opens_on_the_models_own_instructions_once_they_are_read() {
     assert!(told(&app)[0].contains("Keep at it."), "{:?}", told(&app));
 }
 
+/// Whether `note` says that it takes the place of what was said before it.
+fn replaces(note: &str) -> bool {
+    note.contains("replace all earlier persistent mode instructions")
+}
+
 #[test]
-fn a_conversation_keeps_the_instructions_it_was_told() {
-    // Sent before the listing answered: the app's own do as well, and what
-    // was sent never changes (docs/llm/prompt-caching.md).
+fn another_models_instructions_take_the_place_of_the_ones_it_was_told() {
+    // As codex has it: each model has its own, so after a switch the newest
+    // word is the new model's, and it says that the old one's are over.
+    let mut app = able_app();
+    read_instructions(&mut app, "Keep at it.");
+    app.set_persistent(true);
+    turn(&mut app, "watch the deploy");
+    read_instructions(&mut app, "Hold on to it.");
+    turn(&mut app, "and the tests");
+    turn(&mut app, "and the docs");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL, PERSISTENT_ON_LABEL]);
+    let told = told(&app);
+    assert!(!replaces(told[0]), "{told:?}");
+    assert!(replaces(told[1]), "{told:?}");
+    assert!(told[1].contains("Hold on to it."), "{told:?}");
+    assert!(!told[1].contains("Keep at it."), "{told:?}");
+    // …and a switch back is one more.
+    read_instructions(&mut app, "Keep at it.");
+    turn(&mut app, "and the release");
+    assert_eq!(notes(&app).len(), 3);
+    run(&mut app);
+    turn(&mut app, "stop there");
+    assert_eq!(notes(&app)[3..], [PERSISTENT_OFF_LABEL]);
+}
+
+#[test]
+fn instructions_read_later_take_the_place_of_the_apps_own() {
+    // Sent before the listing answered, a turn works by this app's own. The
+    // model's are what it should, from the next one on.
     let mut app = persistent_app();
     turn(&mut app, "watch the deploy");
     read_instructions(&mut app, "Keep at it.");
     turn(&mut app, "and the tests");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL, PERSISTENT_ON_LABEL]);
+    let told = told(&app);
+    assert!(!told[0].contains("Keep at it."), "{told:?}");
+    assert!(
+        replaces(told[1]) && told[1].contains("Keep at it."),
+        "{told:?}"
+    );
+}
+
+#[test]
+fn a_record_that_gives_none_asks_for_the_apps_own() {
+    // Read, and empty: what the model is told is this app's text, which a
+    // conversation that opened on it has, and one that came from another
+    // model has not.
+    let mut app = persistent_app();
+    turn(&mut app, "watch the deploy");
+    read_instructions(&mut app, "");
+    turn(&mut app, "and the tests");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL], "told that already");
+    let mut app = able_app();
+    read_instructions(&mut app, "Keep at it.");
+    app.set_persistent(true);
+    turn(&mut app, "watch the deploy");
+    read_instructions(&mut app, "");
+    turn(&mut app, "and the tests");
+    let told = told(&app);
+    assert_eq!(told.len(), 2);
+    assert!(
+        replaces(told[1]) && told[1].contains("Persistent mode is on"),
+        "{told:?}"
+    );
+}
+
+#[test]
+fn a_record_nobody_has_read_replaces_nothing() {
+    // A resume knows from its file that the model has the mode and not what
+    // it is told in it: until the listing answers, or where it fails, the
+    // conversation works by what it was told.
+    let mut app = able_app();
+    read_instructions(&mut app, "Keep at it.");
+    app.set_persistent(true);
+    turn(&mut app, "watch the deploy");
+    app.set_thinking(Some((support(Some(true)), MEDIUM)));
+    assert!(app.owes_persistent_instructions(), "not read here");
+    assert!(app.is_persistent());
+    turn(&mut app, "and the tests");
     assert_eq!(notes(&app), [PERSISTENT_ON_LABEL]);
-    assert!(!told(&app)[0].contains("Keep at it."), "{:?}", told(&app));
+}
+
+#[test]
+fn an_undone_message_takes_the_replacement_it_came_with() {
+    // What is left is the first model's word, so the next turn says the
+    // second one's again.
+    let mut app = able_app();
+    read_instructions(&mut app, "Keep at it.");
+    app.set_persistent(true);
+    turn(&mut app, "watch the deploy");
+    read_instructions(&mut app, "Hold on to it.");
+    app.sync_mode_notes();
+    app.record_user_message("and the tests");
+    app.begin_stream();
+    assert_eq!(notes(&app).len(), 2);
+    assert_eq!(app.interrupt_turn(1), Some(InterruptedTurn::Undone));
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL]);
+    turn(&mut app, "and the docs");
+    assert!(told(&app)[1].contains("Hold on to it."), "{:?}", told(&app));
 }
 
 #[test]

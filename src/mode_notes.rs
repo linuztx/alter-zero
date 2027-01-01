@@ -32,8 +32,8 @@ impl Mode {
     }
 }
 
-/// The mode `item` is a note of, and whether it says on or off.
-fn says(item: &HistoryItem) -> Option<(Mode, bool)> {
+/// The mode `item` is a note of, whether it says on or off, and its words.
+fn says(item: &HistoryItem) -> Option<(Mode, bool, &str)> {
     let HistoryItem::HookNote(note) = item else {
         return None;
     };
@@ -41,6 +41,7 @@ fn says(item: &HistoryItem) -> Option<(Mode, bool)> {
         .into_iter()
         .flat_map(|mode| [(mode, true), (mode, false)])
         .find(|(mode, on)| note.label == mode.label(*on))
+        .map(|(mode, on)| (mode, on, note.text.as_str()))
 }
 
 /// Whether `item` is a mode's note.
@@ -48,13 +49,18 @@ pub(crate) fn is_note(item: &HistoryItem) -> bool {
     says(item).is_some()
 }
 
-/// Whether the conversation as the next request carries it says `mode` is on:
-/// its newest note still in it, none being off. One a compaction summarized
-/// is gone, since the summarizer never reads them.
-pub(crate) fn told(history: &[HistoryItem], mode: Mode) -> bool {
+/// The note the conversation works by in `mode`, as the next request carries
+/// it: the newest one still in it, unless that says the mode is off. One a
+/// compaction summarized is gone, since the summarizer never reads them.
+pub(crate) fn in_force(history: &[HistoryItem], mode: Mode) -> Option<&str> {
     replayed_items(history)
         .rev()
         .filter_map(says)
-        .find(|(of, _)| *of == mode)
-        .is_some_and(|(_, on)| on)
+        .find(|(of, ..)| *of == mode)
+        .and_then(|(_, on, text)| on.then_some(text))
+}
+
+/// Whether the conversation was last told that `mode` is on. None being off.
+pub(crate) fn told(history: &[HistoryItem], mode: Mode) -> bool {
+    in_force(history, mode).is_some()
 }

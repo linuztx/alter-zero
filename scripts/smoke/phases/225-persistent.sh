@@ -75,6 +75,7 @@ def model(slug, levels, window, **messages):
 
 LADDER = [("low", "Quick replies"), ("medium", "Everyday tasks"), ("high", "Complex problems")]
 TOLD = "Keep at it until it is done.\n\nCall `update_up_next` before sleep.\n\nUse sleep between checks."
+TWINS = "Hold on to it until it is done.\n\nUse sleep between checks."
 looks = 0
 
 def catalog():
@@ -86,7 +87,7 @@ def catalog():
               window, persistent_instructions=TOLD),
         model("gpt-stub-plain", LADDER, window),
         model("gpt-stub-twin", LADDER + [("persistent", "Keep working on long-running tasks")],
-              window, persistent_instructions=TOLD),
+              window, persistent_instructions=TWINS),
     ]}
 
 def sse(frames):
@@ -123,6 +124,8 @@ SCRIPT = [
     text("None yet."),
     text("It went well."),
     text("Once more it is."),
+    text("Watching the release."),
+    text("Watching it still."),
 ]
 USAGE = {"input_tokens": 12000, "output_tokens": 5, "total_tokens": 12005}
 asked = 0
@@ -554,10 +557,26 @@ expect_file_has "$P_SETTINGS" -F '"can_persist": true' "what the pick learned wa
 # In the mode by now, it stays there on another model from that list.
 keys "$S225E" Enter
 wait_for 8 "$S225E" -E "$P_ON" || fail "the mode did not come on on a model picked from an older list"
+submit "$S225E" "watch the release"
+wait_for 15 "$S225E" -F "● Watching the release." || fail "the turn on the first model was never answered"
+wait_summaries 10 "$S225E" 1 || fail "the turn on the first model did not end"
 pick twin gpt-stub-twin
 kept="$(wait_pane 8 "$S225E" -E "$(footer_model_re 'gpt-stub-twin persistent \(chatgpt-codex\)')")"
 dump "a second pick from that list, in the mode" "$kept"
 expect_has "$kept" -E "$(footer_model_re 'gpt-stub-twin persistent \(chatgpt-codex\)')" "a pick from an older list took the mode from the conversation"
+# From here on it works by the instructions of the model it is on now, which came
+# with the listing's word that this one has the mode.
+learned() {
+	python3 - "$P_SETTINGS" <<-'PY'
+		import json, sys
+		saved = json.load(open(sys.argv[1]))
+		sys.exit(saved["model"] != "gpt-stub-twin" or not saved["thinking"].get("can_persist"))
+	PY
+}
+poll 8 learned || fail "the second pick never took in what the listing says of its model"
+submit "$S225E" "and the next one"
+wait_for 15 "$S225E" -F "● Watching it still." || fail "the turn on the second model was never answered"
+wait_summaries 10 "$S225E" 2 || fail "the turn on the second model did not end"
 tmux kill-session -t "$S225E" 2>/dev/null
 
 # ---- the wire ----
@@ -566,9 +585,9 @@ import json, sys
 entries = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
 ours = open(sys.argv[2]).read().split("\n\n")[1].split("\n")[0]
 turns = [json.loads(e["body"]) for e in entries if e["path"].startswith("/responses")]
-assert len(turns) == 14, f"{len(turns)} turn requests"
+assert len(turns) == 16, f"{len(turns)} turn requests"
 (waiting, again, woken, after, broken, left, held, resumed, resent, cleared, switched, bare,
- printed, pinned) = turns
+ printed, pinned, first, second) = turns
 
 def said(body):
     """All the user's side of the request says, in order: this wire folds a
@@ -586,6 +605,7 @@ def output(body, call):
 # What the record has the model told, but for the paragraph about a tool this app
 # does not have, and with the one it adds.
 ON = "Keep at it until it is done.\n\nUse sleep between checks.\n\nThis mode changes how long you work"
+TWINS = ON.replace("Keep at it", "Hold on to it")
 OFF = "Persistent mode is off for this conversation"
 OPENS, CLOSES = '<alter_zero_internal_context source="persistent_mode">', "</alter_zero_internal_context>"
 assert ours.startswith("Persistent mode is on"), ours
@@ -669,9 +689,20 @@ for body in (printed, pinned):
     assert body["reasoning"]["effort"] == "disabled", body["reasoning"]
     assert "sleep" in tools(body), tools(body)
     words = said(body)
-    assert words.count(ON) == 1 and OFF not in words and ours not in words, words
+    assert words.count(TWINS) == 1 and OFF not in words and ON not in words and ours not in words, words
 assert said(printed).endswith(f"{CLOSES}\n\nhow did it go?"), said(printed)
 assert said(pinned).endswith("once more"), said(pinned)
+
+# Switched in the mode to another model that has it: told that one's own words, in
+# the place of the first one's, with everything already sent left as it was.
+assert (first["model"], second["model"]) == ("gpt-stub-long", "gpt-stub-twin"), second["model"]
+assert second["reasoning"]["effort"] == "disabled", second["reasoning"]
+words = said(second)
+assert words.count(ON) == words.count(TWINS) == 1 and OFF not in words, words
+replaces = f"{OPENS}\nThese persistent mode instructions replace all earlier persistent mode instructions.\n\nHold on to it"
+assert words.index(ON) < words.index(replaces), words
+assert words.endswith(f"{CLOSES}\n\nand the next one"), words
+assert second["input"][:len(first["input"])] == first["input"], "the prefix moved"
 print("ok: the effort, the tool and the notes of persistent mode")
 PY
 
