@@ -18,6 +18,8 @@
 //! brings a round the app writes and the model is never asked for
 //! (`docs/input/slash-skills.md`).
 
+use std::borrow::Cow;
+
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::exec::ToolProgress;
@@ -432,6 +434,19 @@ pub enum RoundOutcome {
     Compacted(Vec<ChatMessage>),
 }
 
+impl RoundOutcome {
+    /// What the model said in the round, as its reply or beside its calls.
+    pub(super) fn said(&self) -> Cow<'_, str> {
+        match self {
+            Self::Complete { text } | Self::CutOff { text, .. } => Cow::Borrowed(text),
+            Self::ToolCalls { assistant, .. } => super::flatten_text(&assistant.content),
+            Self::Cancelled | Self::Failed(_) | Self::Limit(_) | Self::Compacted(_) => {
+                Cow::Borrowed("")
+            }
+        }
+    }
+}
+
 /// One thing waiting to be folded into the next round's context, taken at
 /// every round boundary by [`run_agent`]'s `pending_inputs` seam. All but
 /// [`Start`](Self::Start) become a user-role message; what separates those is
@@ -584,6 +599,9 @@ pub fn run_agent(
     // Whether the model has been asked anything yet. A round that compacted
     // instead sent nothing.
     let mut asked = false;
+    // The message the turn sent the user last, while nothing has come after it
+    // that calls for more (docs/llm/persistent-mode.md *Telling the user*).
+    let mut last_word: Option<String> = None;
     loop {
         if cancel.is_cancelled() {
             return;
@@ -592,7 +610,11 @@ pub fn run_agent(
         // *result*, belonging with the tool results it follows, while what the
         // user just said is the newest thing in the conversation and must be
         // the last thing the model reads.
-        let (notices, steered): (Vec<_>, Vec<_>) = pending_inputs()
+        let pending = pending_inputs();
+        if !pending.is_empty() {
+            last_word = None;
+        }
+        let (notices, steered): (Vec<_>, Vec<_>) = pending
             .into_iter()
             .partition(|input| matches!(input, PendingInput::Notice { .. }));
         let mut starts: Vec<AppCall> = Vec::new();
@@ -651,8 +673,9 @@ pub fn run_agent(
         match outcome {
             // No answer at all: a round that only thought, or said nothing,
             // and ended its turn. Ending the turn with it looked finished
-            // while nothing was (docs/llm/unfinished-replies.md).
-            RoundOutcome::Complete { text } if text.trim().is_empty() => {
+            // while nothing was (docs/llm/unfinished-replies.md) — but where
+            // it had just sent the user what it had to say, it is.
+            RoundOutcome::Complete { text } if text.trim().is_empty() && last_word.is_none() => {
                 if !continue_unfinished(
                     &Unfinished::Empty,
                     &text,
@@ -707,7 +730,9 @@ pub fn run_agent(
                 // feedback's, or one of its own when they let the turn end
                 // (docs/extensions/hooks.md *The hook-run cell*).
                 if !cancel.is_cancelled() {
-                    let verdict = hooks.stop(stop_hook_active, &text, cancel);
+                    let said = last_word.take().filter(|_| text.trim().is_empty());
+                    let said = said.as_deref().unwrap_or(&text);
+                    let verdict = hooks.stop(stop_hook_active, said, cancel);
                     // An Esc while they ran reaped them, so what they said
                     // is moot: no feedback to continue on (the user stopped
                     // the turn), no cell saying a hook broke because of it,
@@ -885,6 +910,7 @@ pub fn run_agent(
                 ));
                 let mut results: Vec<(String, String)> = Vec::with_capacity(calls.len());
                 if !agent_calls.is_empty() {
+                    last_word = None;
                     // `PreToolUse` gates a subagent launch too — Claude Code
                     // fires it for its Task tool, and `Task` aliases to our
                     // `agent` in the matcher (docs/extensions/hooks.md). A block refuses
@@ -986,6 +1012,11 @@ pub fn run_agent(
                         });
                         results.push((call.id.clone(), outcome.context_text().to_string()));
                         continue;
+                    }
+                    // Keeping the goal, like the task list above, is nothing
+                    // to tell the user of.
+                    if !super::tools::is_goal_tool(&call.name) {
+                        last_word = None;
                     }
                     // Cut off at the output cap before its arguments were
                     // whole: nothing to run, so nothing to put to a hook or
@@ -1154,6 +1185,9 @@ pub fn run_agent(
                     let ran = outcome.run(started.elapsed());
                     if outcome.ok {
                         required.retain(|id| id != &call.id);
+                        if call.name == super::send_message::SEND_MESSAGE_TOOL_NAME {
+                            last_word = Some(outcome.output.clone());
+                        }
                     }
                     // What the executor knows of how the call ran — an image
                     // the older model made (docs/tools/imagegen.md) — goes on the
@@ -2545,6 +2579,104 @@ mod tests {
         let (events, _, _) = scripted_turn(vec![reply(""), reply("The answer.")], &hooks);
         assert_eq!(hooks.stop_seen(), vec![(false, "The answer.".to_string())]);
         assert!(matches!(events.last(), Some(StreamEvent::StreamDone)));
+    }
+
+    /// A round that calls `tool` and says nothing beside it.
+    fn round_of(tool: &str) -> RoundOutcome {
+        let calls = vec![call("c1", tool, "{}")];
+        RoundOutcome::ToolCalls {
+            assistant: assistant_with(&calls),
+            calls,
+            cut_off: false,
+        }
+    }
+
+    const SEND: &str = crate::llm::send_message::SEND_MESSAGE_TOOL_NAME;
+
+    #[test]
+    fn a_turn_whose_last_word_was_a_message_it_sent_ends_on_an_empty_reply() {
+        // docs/llm/persistent-mode.md *Telling the user*: the models it was
+        // made for are told not to say the same twice, so there is nothing
+        // left for the reply to hold. Keeping the list and the goal is no work
+        // to tell of.
+        for kept in [vec![], vec!["taskupdate", "update_goal"]] {
+            let mut script = vec![mcp_round(), round_of(SEND)];
+            script.extend(kept.into_iter().map(round_of));
+            script.push(reply(""));
+            let rounds = script.len();
+            let hooks = FakeHooks::default();
+            let (events, _, ran) = scripted_turn(script, &hooks);
+            assert_eq!(ran, rounds, "asked for nothing more");
+            assert!(notes(&events).is_empty(), "{events:?}");
+            assert!(
+                matches!(events.last(), Some(StreamEvent::StreamDone)),
+                "{events:?}"
+            );
+            // The hook hears the turn's last words, as it does a reply's.
+            assert_eq!(hooks.stop_seen(), vec![(false, "ran {}".to_string())]);
+        }
+    }
+
+    #[test]
+    fn a_message_it_sent_earlier_excuses_no_empty_reply() {
+        // What it did since has yet to be told of.
+        let (events, _, _) = scripted_turn(
+            vec![
+                round_of(SEND),
+                mcp_round(),
+                reply(""),
+                reply("And the docs."),
+            ],
+            &NoHooks,
+        );
+        assert_eq!(notes(&events), vec![(EMPTY_REPLY_LABEL, EMPTY_REPLY_NOTE)]);
+        // Nor was one that said nothing to anyone.
+        let (events, _, _) = scripted_turn(
+            vec![round_of(SEND), reply(""), reply("Done.")],
+            &FakeHooks {
+                pre: PreToolVerdict {
+                    blocked: Some("not at night".into()),
+                    ..PreToolVerdict::default()
+                },
+                ..FakeHooks::default()
+            },
+        );
+        assert_eq!(notes(&events), vec![(EMPTY_REPLY_LABEL, EMPTY_REPLY_NOTE)]);
+    }
+
+    #[test]
+    fn what_comes_in_after_a_message_it_sent_has_yet_to_be_answered() {
+        let (tx, mut rx) = unbounded_channel();
+        let script = RefCell::new(std::collections::VecDeque::from([
+            round_of(SEND),
+            reply(""),
+            reply("51."),
+        ]));
+        let boundaries = RefCell::new(0);
+        run_agent(
+            &tx,
+            &CancelToken::new(),
+            MAX_TOOL_ITERATIONS,
+            &mut vec![ChatMessage::user("watch the deploy")],
+            |_msgs| script.borrow_mut().pop_front().expect("a round"),
+            |c, _sink| ToolOutcome::ok(format!("ran {}", c.arguments)),
+            || {
+                *boundaries.borrow_mut() += 1;
+                if *boundaries.borrow() == 2 {
+                    vec![PendingInput::User("what is 17 times 3?".into())]
+                } else {
+                    Vec::new()
+                }
+            },
+            |_, _calls| Vec::new(),
+            |_call, _force| Approval::Allow,
+            &NoHooks,
+            &no_sessions,
+            no_precheck,
+        );
+        let events = drain(&mut rx);
+        assert_eq!(notes(&events), vec![(EMPTY_REPLY_LABEL, EMPTY_REPLY_NOTE)]);
+        assert!(script.borrow().is_empty(), "and it was answered");
     }
 
     #[test]

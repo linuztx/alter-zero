@@ -33,17 +33,24 @@ const ONLY_IN_CODEX: [&str; 2] = ["`update_up_next`", "task deadline is"];
 /// model with no such budget never hears of.
 const DEADLINE_GIVEN: &str = "system-provided deadline";
 
-/// What codex's clock is here: a sleep of no time returns at once with it.
-const CLOCK: [(&str, &str); 4] = [
+/// What a record calls something this app has too. Its clock is two tools: a
+/// sleep of no time returns at once with the time. The last is what the one
+/// that tells the user something used to go by.
+const RENAMED: [(&str, &str); 5] = [
     ("`clock.curr_time`", "`sleep` with 0 seconds"),
     ("clock.curr_time", "`sleep` with 0 seconds"),
     ("`clock.sleep`", "`sleep`"),
     ("clock.sleep", "`sleep`"),
+    (
+        "functions.send_user_message_async",
+        "functions.send_message_to_user_async",
+    ),
 ];
 
-/// How a record's text names codex's own tools. A paragraph that uses one only
-/// [`WHEN_AVAILABLE`] holds here as well.
+/// How a record's text names a tool, and the one of those this app has. A
+/// paragraph that uses another only [`WHEN_AVAILABLE`] holds here as well.
 const CODEX_TOOLS: [&str; 2] = ["`functions.", "`clock."];
+const OURS: &str = "`functions.send_message_to_user_async`";
 const WHEN_AVAILABLE: &str = "when available";
 
 /// What instructions open on where the conversation already works by others,
@@ -55,7 +62,8 @@ const REPLACES: &str = "These persistent mode instructions replace all earlier p
 /// still carries them.
 const TAKEN_BACK: &str = "Persistent mode is off for this conversation: its instructions no \
      longer apply, nor does any time budget or deadline it gave. Work as you did before it: do \
-     what the user asks, then end your turn. The `sleep` tool is gone.";
+     what the user asks, then end your turn. The `sleep` and `send_message_to_user_async` tools \
+     are gone.";
 
 /// What takes back a deadline that nothing can say anew: the time a turn gets
 /// is the record's to say, and this session could not read that.
@@ -68,9 +76,11 @@ fn in_this_app(text: &str, given: bool) -> Option<String> {
     if text.len() > INSTRUCTIONS_MAX_BYTES {
         return None;
     }
-    let text = CLOCK.iter().fold(text.to_string(), |text, (theirs, ours)| {
-        text.replace(theirs, ours)
-    });
+    let text = RENAMED
+        .iter()
+        .fold(text.to_string(), |text, (theirs, ours)| {
+            text.replace(theirs, ours)
+        });
     let holds = |paragraph: &&str| {
         !ONLY_IN_CODEX.iter().any(|only| paragraph.contains(only))
             && (given || !paragraph.contains(DEADLINE_GIVEN))
@@ -82,8 +92,8 @@ fn in_this_app(text: &str, given: bool) -> Option<String> {
         .filter(holds)
         .collect();
     let needs_codex = |paragraph: &&str| {
-        CODEX_TOOLS.iter().any(|tool| paragraph.contains(tool))
-            && !paragraph.contains(WHEN_AVAILABLE)
+        let others = paragraph.replace(OURS, "");
+        CODEX_TOOLS.iter().any(|tool| others.contains(tool)) && !others.contains(WHEN_AVAILABLE)
     };
     if kept.iter().any(needs_codex) {
         return None;
@@ -287,13 +297,18 @@ mod tests {
     }
 
     #[test]
-    fn the_instructions_name_the_tool_the_mode_waits_with() {
+    fn the_instructions_name_the_tools_the_mode_works_with() {
         let text = note(true, None);
         assert!(text.contains("Persistent mode is on"), "{text}");
         assert!(
             text.contains(&format!("`{}`", crate::llm::sleep::SLEEP_TOOL_NAME)),
             "{text}"
         );
+        // And the one it tells the user things with, that a turn can go on
+        // from (docs/llm/persistent-mode.md *Telling the user*).
+        let message = format!("`{}`", crate::llm::send_message::SEND_MESSAGE_TOOL_NAME);
+        assert!(text.contains(&message), "{text}");
+        assert!(note(false, None).contains(&message), "gone with the mode");
         // Every request of the conversation carries them.
         assert!(crate::tokens::estimate(&text) < 700, "{}", text.len());
         let text = note(false, None);
@@ -406,14 +421,26 @@ mod tests {
     }
 
     #[test]
+    fn what_codex_used_to_call_the_message_tool_is_read_as_it() {
+        // Those same records: what is said while work remains goes through
+        // the tool under its old name.
+        let old = "Because a `final` answer ends the turn, use \
+             `functions.send_user_message_async` to deliver answers while useful work remains.";
+        let text = note(true, Some(&saying(old)));
+        let name = crate::llm::send_message::SEND_MESSAGE_TOOL_NAME;
+        assert!(
+            text.contains(&format!("use `functions.{name}` to")),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn a_text_that_works_through_codexs_tools_leaves_the_apps_own() {
-        // Those same records: what is said while work remains goes through a
-        // tool no model is offered here. Taking that paragraph out would take
-        // the point with it.
+        // One that waits or asks through a tool no model is offered here.
+        // Taking that paragraph out would take the point with it.
         let ours = note(true, None);
         for counts_on in [
-            "Because a `final` answer ends the turn, use `functions.send_user_message_async` \
-             to deliver answers while useful work remains.",
+            "Use `functions.request_user_input_async` to ask what you need to know.",
             "You can use `clock.alarm` to be woken at a time of day.",
         ] {
             let record = format!("## Overview\n\nYou are now in persistent mode.\n\n{counts_on}");

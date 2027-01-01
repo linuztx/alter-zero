@@ -55,6 +55,7 @@ pub mod recap;
 pub mod responses;
 pub mod retry;
 pub mod secret_exec;
+pub mod send_message;
 pub mod service_tier;
 pub mod settings;
 pub mod skill;

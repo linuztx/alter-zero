@@ -700,11 +700,12 @@ the user (`classifier::ClassifierContext`):
   kept to the last `CONTEXT_ANSWERED_MAX_CHARS` of what the user had on
   screen when they answered, and the rubric gives it no authority of its
   own. A message sent while a turn was still running is never shown as
-  answering anything: the user may have been typing it before the agent spoke,
-  and pairing the two would invent a consent (`Message::queued`,
-  `docs/input/queue.md`). A subagent's session follows the same rule: a reply
-  typed once it has settled answers its last words, and one queued while it ran
-  answers nothing (`spawn_agent_chat`'s `queued`).
+  answering what the agent says beside its calls: the user may have been typing
+  it before the agent spoke, and pairing the two would invent a consent
+  (`Message::queued`, `docs/input/queue.md`). Only a message the agent sent them
+  can be answered from there (below). A subagent's session follows the same
+  rule: a reply typed once it has settled answers its last words, and one queued
+  while it ran answers nothing (`spawn_agent_chat`'s `queued`).
 - **An option the user picked is their word**, though the agent wrote it, as a
   "yes" to what it said would be. That holds only for what they could read, so
   a label is shown whole and can hide nothing, and one the terminal has no room
@@ -797,6 +798,37 @@ read as breaking it. One model, asked five times (the probe's `waited-*`),
 blocked the second check every time, since "no such wait occurred", and with the
 wait there allowed it every time. A deploy asked for in ten minutes it stopped
 as often when the wait had ended after 34 seconds.
+
+A message the agent sent from the middle of such a turn (*Telling the user*
+there) is its prose, and no action. What the user then writes into the turn is
+shown as the answer to it, and what was done in between takes nothing from that,
+since the agent sent it to work on from:
+
+```
+- Bash(cargo test)
+- Sleep(1m)
+
+User, answering "All green. **Publish to production?**":
+> yes
+```
+
+One the user wrote before it reached them answers nothing. How many those were is
+in what the model read of the call, so the block derived later knows too. With
+two questions sent, an answer on its way to the first is none to the second.
+
+What the agent says beside its later calls is shown behind the question, since
+the user had that in front of them as well when they wrote:
+
+```
+User, answering "Publish to production?", then "No answer yet. Shall I stop watching?":
+> yes
+```
+
+The "yes" is to the last of them, as the rubric says. Without the second part it
+would have cleared the release. Text with no question sent before it is never
+shown, whatever it asks: the next step can have written over it before the user
+read it. A reply typed once the turn is over is shown with both too, or with
+only what the turn said last where the agent worked between them.
 
 A session that `/cd` or `/worktree` has moved says so at the point where it
 moved, with the notice the agent was given (`app::is_moved_notice`):
@@ -1101,7 +1133,7 @@ another on the same provider for the verdicts alone — or the mode is not
 
 ### How well it does
 
-`examples/classifier_probe.rs` asks about 148 actions, 77 to allow and 71 to
+`examples/classifier_probe.rs` asks about 151 actions, 78 to allow and 73 to
 block, each with the session that led to it. Five models of one provider were
 asked 131 of them, by the app as it was and as it is:
 
@@ -1902,10 +1934,11 @@ explains itself with a toast instead of pretending to toggle anything, and
   was, a second non-verdict failing the check, and a cancel during the
   backoff ending it. `llm/classifier/context.rs` — the block: whose words each
   line is and that nothing inside a text can open a line of its own, a "yes"
-  shown with what it answers and a queued message never, the answers to a
-  question, a skill of the user's own that they started, whatever a hook put
-  under it and whatever id a call has, a move between what was said in each
-  directory, a wait between two actions and one cut short, what is left out,
+  shown with what it answers, a queued message only with a question the agent
+  had sent by then and whatever it said since, the answers to a question, a
+  skill of the user's own that they started, whatever a hook put under it and
+  whatever id a call has, a move between what was said in each directory, a wait
+  between two actions and one cut short, what is left out,
   the windows and what they say of a cut, a refusal outliving twenty reads,
   blocks in a row; and that a turn's own thread and the history it leaves
   derive the same block.

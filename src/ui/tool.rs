@@ -1170,6 +1170,15 @@ fn tool_cell_lines(
     lines
 }
 
+/// A message the agent sent from the middle of its turn
+/// (`docs/llm/persistent-mode.md` *Telling the user*), drawn as the reply it
+/// is, whole, here and in the transcript alike. `None` for every other call,
+/// and until this one has sent it.
+fn sent_message_lines(tool: &ToolCall, width: u16) -> Option<Vec<Line<'static>>> {
+    let message = tool.sent_message()?;
+    Some(super::message_lines(Role::Assistant, message, width))
+}
+
 /// A resolved `AskUserQuestion` cell (`docs/tools/ask.md`): the output's first line
 /// **is** the headline (`User answered Alter Zero's questions:` /
 /// `User declined…` / `User wants to chat…` / `User did not answer within
@@ -1627,6 +1636,9 @@ fn tool_cell_body(
     pulse: Option<Duration>,
     paths: &PathDisplay,
 ) -> Vec<Line<'static>> {
+    if let Some(lines) = sent_message_lines(tool, width) {
+        return lines;
+    }
     // The resolved ask cell replaces the whole header with its outcome
     // headline (`docs/tools/ask.md`).
     if let Some(lines) = ask_cell_lines(tool, width, pulse, /*cap=*/ true) {
@@ -1956,6 +1968,9 @@ fn tool_full_body(tool: &ToolCall, width: u16, paths: &PathDisplay) -> (Vec<Line
     // move or cost a full-tail re-render every 32 ms, for a bullet nobody is
     // watching blink. See `docs/rendering/tool-pulse.md`.
     let pulse: Option<Duration> = None;
+    if let Some(lines) = sent_message_lines(tool, width) {
+        return (lines, 0);
+    }
     // The resolved ask cell keeps its headline header in the transcript too,
     // with the answer rows uncapped (`docs/tools/ask.md`).
     if let Some(lines) = ask_cell_lines(tool, width, pulse, /*cap=*/ false) {

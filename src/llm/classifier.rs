@@ -1152,6 +1152,15 @@ mod tests {
         // A label the rubric never mentions is one a model guesses at.
         let mut lead = ClassifierContext::new();
         lead.push_reply("yes", "Shall I run it?");
+        let ask = crate::llm::send_message::SEND_MESSAGE_TOOL_NAME;
+        let ask = crate::llm::tools::ToolCallRequest {
+            id: "m".into(),
+            name: ask.into(),
+            arguments: r#"{"message":"Publish?"}"#.into(),
+        };
+        lead.record_ran(&ask, &crate::llm::tools::ToolOutcome::ok("Publish?"));
+        lead.says("Nothing heard. Shall I stop?");
+        lead.push_steered("yes");
         lead.push_skill("release", "Tag it.");
         let mut app = crate::app::App::new();
         let [old, new] = ["/old", "/p"].map(std::path::Path::new);
@@ -1168,6 +1177,7 @@ mod tests {
             ("## Task context", "`## Task context`"),
             ("\n> yes", "`> ` lines"),
             ("User, answering \"", "`User, answering \"…\":`"),
+            ("?\", then \"", "`then \"…\"`"),
             ("\n| Tag it.", "`| ` lines"),
             (
                 "The main agent told this subagent: \"",

@@ -331,8 +331,10 @@ release before replacing the running copy and its short name in place
 - **Persistent mode.** `/persistent`, listed while the active ChatGPT model's
   record has the mode, keeps the model on a long-running task. The request's
   effort becomes `disabled`, a note in the conversation has the model work on
-  until the task is done, and a `sleep` tool lets it wait between checks
-  without ending its turn. A message, news from the background or Ctrl+B ends
+  until the task is done, and another gives each turn the time the model's
+  record does. Two tools let it do so without ending its turn: `sleep` waits
+  between checks, and `send_message_to_user_async` tells the user something,
+  shown as a reply. A message, news from the background or Ctrl+B ends
   a sleep early. The mode belongs to the conversation: a resume comes back in
   it, and a new one starts without it. See `docs/llm/persistent-mode.md`;
   `smoke.sh` Phase 225 drives it against a stub of the account's endpoints.

@@ -387,7 +387,10 @@ The **answer** is the run's last reply: the assistant messages after the last
 thing that was not one (a tool call, a notice, a hook's note, the prompt) in
 the history this run added, joined by a blank line — so a Stop hook's
 continuation answers with its own reply, and narration before a tool call is
-never mistaken for the result.
+never mistaken for the result. A message a persistent turn sends as it works
+(`docs/llm/persistent-mode.md` *Telling the user*) counts as a reply in all of
+this: narration where the run went on from it, and a part of the answer where
+nothing but a closing line followed it.
 
 ### `text`
 
@@ -410,7 +413,8 @@ Fixed the empty-input panic in parse.rs; all 238 tests pass.                 ←
 Without `--verbose` the same run writes only its last line, to stdout. The
 log is plain text — no colour, no cursor movement — so it reads the same in
 a CI log, a cron mail and a terminal. A reply the run went on from is
-narration and goes to the log; only the answer goes to stdout.
+narration and goes to the log; only the answer goes to stdout. So is a message a
+persistent turn sent, in its own words and not as a call.
 
 ### `json`
 
@@ -473,7 +477,8 @@ codex's item stream, closed by the result:
   `web_search` items carry exactly that bug.
 - A tool call is **started** when it starts and **completed** when it
   resolves, under one id; everything else appears once, whole — there are no
-  deltas, codex's rule.
+  deltas, codex's rule. A message sent by a tool is an `agent_message` of its
+  own, right ahead of that call's completion, as codex has the two.
 - **Nothing is ever printed that the session later takes back**: a reply
   attempt a lost connection voids is withdrawn from the history
   (`docs/llm/offline.md`), so items past `App::settled_history_len` — what such a

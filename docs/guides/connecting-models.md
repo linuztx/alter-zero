@@ -248,6 +248,12 @@ as `● Sleeping…` with how long it is for. You don't have to sit it out:
 - **Ctrl+B** ends the wait, so the model checks now.
 - **Esc** ends the turn.
 
+The model can write to you in the middle of its work too, to answer you, ask
+you something or report a result. Its message looks like any reply, and the work
+goes on. Answer whenever you like: it reads your message at its next step. To
+be alerted when you're away from the terminal, add
+[a hook](using-hooks.md#events) for it.
+
 Run `/persistent` again to turn the mode off and go back to the thinking level
 you had. Picking a level with **Ctrl+T** or `/effort` turns it off too. While
 the agent is working, either change applies from the next turn. The mode needs

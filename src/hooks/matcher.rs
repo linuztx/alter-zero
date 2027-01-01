@@ -90,6 +90,9 @@ pub fn claude_code_alias(tool: &str) -> Option<&'static str> {
         }
         // And persistent mode's (docs/llm/persistent-mode.md).
         crate::llm::sleep::SLEEP_TOOL_NAME => Some(crate::llm::sleep::SLEEP_TOOL_DISPLAY),
+        crate::llm::send_message::SEND_MESSAGE_TOOL_NAME => {
+            Some(crate::llm::send_message::SEND_MESSAGE_TOOL_DISPLAY)
+        }
         // The reference's own names for the two that read a server's
         // resources, a little longer than the ones shown here
         // (docs/extensions/mcp-resources.md).

@@ -414,6 +414,9 @@ impl App {
     /// long it had run: the command clock the running cell displays, so to
     /// within a frame. A sibling still waiting never ran, so it has no
     /// duration (`docs/sessions/rollout-records.md`).
+    ///
+    /// A message the running call had sent by then stays sent: the user has
+    /// read it (`docs/llm/persistent-mode.md` *Telling the user*).
     pub(super) fn fail_live_queue(
         &mut self,
         output: &str,
@@ -422,13 +425,18 @@ impl App {
         let ran_for = self.command_elapsed.map(crate::stream::ToolRun::millis);
         let mut resolved = Vec::with_capacity(self.tool_queue.len());
         while let Some(front) = self.tool_queue.front_mut() {
-            front.run = crate::stream::ToolRun {
-                duration_ms: ran_for.filter(|_| front.status == ToolStatus::Running),
-                ..crate::stream::ToolRun::refused(kind)
+            let duration_ms = ran_for.filter(|_| front.status == ToolStatus::Running);
+            let sent = front.sent_message().map(str::to_string);
+            let run = match sent {
+                Some(_) => crate::stream::ToolRun::default(),
+                None => crate::stream::ToolRun::refused(kind),
             };
-            let Some(tool) = self.end_tool(output, false) else {
-                break;
+            front.run = crate::stream::ToolRun { duration_ms, ..run };
+            let settled = match sent {
+                Some(message) => self.answer_tool(&message, crate::llm::send_message::SENT),
+                None => self.end_tool(output, false),
             };
+            let Some(tool) = settled else { break };
             resolved.push(tool);
         }
         resolved
@@ -1005,6 +1013,22 @@ impl ToolCall {
             }
             None => self.approval_note = Some(note.to_string()),
         }
+    }
+
+    /// The message this call sent the user from the middle of a turn
+    /// (`docs/llm/persistent-mode.md` *Telling the user*): words of the
+    /// agent's as any reply's are, and shown as one. `None` for every other
+    /// call, and for one that has yet to send its message or never did. A call
+    /// can have sent it and still run, for a hook that is told of it.
+    #[must_use]
+    pub fn sent_message(&self) -> Option<&str> {
+        let sent = match self.status {
+            ToolStatus::Ok => true,
+            ToolStatus::Running => !self.output.is_empty(),
+            ToolStatus::Waiting | ToolStatus::Failed | ToolStatus::Backgrounded => false,
+        };
+        let sends = self.name == crate::llm::send_message::SEND_MESSAGE_TOOL_DISPLAY;
+        (sends && sent).then_some(&self.output)
     }
 
     /// What the **model** read as this call's result — [`context_output`]

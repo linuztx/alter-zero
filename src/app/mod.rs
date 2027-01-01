@@ -1591,10 +1591,12 @@ impl App {
             .viewed_agent()
             .map_or(self.history.as_slice(), |run| run.history.as_slice());
         let latest = history.iter().rev().find_map(|item| match item {
-            HistoryItem::Message(m) if m.role == Role::Assistant => Some(&m.text),
+            HistoryItem::Message(m) if m.role == Role::Assistant => Some(m.text.as_str()),
+            // Sent from the middle of a turn, and on screen as a reply.
+            HistoryItem::Tool(call) => call.sent_message(),
             _ => None,
         })?;
-        (!latest.is_empty()).then(|| latest.clone())
+        (!latest.is_empty()).then(|| latest.to_string())
     }
 
     /// Inject the active backend's system prompt (from

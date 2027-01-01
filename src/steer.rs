@@ -198,12 +198,18 @@ impl SteerQueue {
         !self.is_empty() || self.goal_slot().is_some_and(|slot| slot.is_owed())
     }
 
+    /// How many messages are waiting.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.inner
+            .lock()
+            .map_or(0, |pending| pending.messages.len())
+    }
+
     /// Is nothing waiting?
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.inner
-            .lock()
-            .map_or(true, |pending| pending.messages.is_empty())
+        self.len() == 0
     }
 }
 

@@ -18,7 +18,8 @@ smoke_begin
 # well, so each opens on a deadline and is given a new one as it runs on, until
 # the mode goes off or a model with no such budget takes over. The stub's model
 # sleeps for minutes at a time, so what ends each wait is the app: Ctrl+B, a
-# message sent mid-turn, and in a resumed session Esc. Turning it off must
+# message sent mid-turn, and in a resumed session Esc. That message answers a
+# question the model asked with the mode's other tool, from a turn that went on. Turning it off must
 # bring back the level behind it and tell the model so without touching what
 # was already sent. config.json never hears of any of it, so a new session
 # starts out of the mode, while `--continue` comes back in it, another
@@ -108,16 +109,22 @@ def text(*messages):
                    {"type": "response.output_text.delta", "output_index": slot, "delta": words}]
     return frames
 
-def sleep(number, seconds):
+def call(number, slot, name, **arguments):
     call = {"type": "function_call", "id": f"fc_{number}", "call_id": f"call_{number}",
-            "name": "sleep", "arguments": json.dumps({"seconds": seconds})}
-    return [{"type": "response.output_item.added", "output_index": 1, "item": dict(call, arguments="")},
-            {"type": "response.output_item.done", "output_index": 1, "item": call}]
+            "name": name, "arguments": json.dumps(arguments)}
+    return [{"type": "response.output_item.added", "output_index": slot, "item": dict(call, arguments="")},
+            {"type": "response.output_item.done", "output_index": slot, "item": call}]
+
+def sleep(number, seconds):
+    return call(number, 1, "sleep", seconds=seconds)
+
+def tell(number, message):
+    return call(number, 0, "send_message_to_user_async", message=message)
 
 # What the model does on each request of the phase, in order.
 SCRIPT = [
     text("Checking the build every few minutes.") + sleep(1, 600),
-    sleep(2, 3600),
+    tell(4, "Two steps are left.\n\n**Deploy it once it passes?**") + sleep(2, 3600),
     text("The build passed.", "The deploy comes next."),
     text("You are welcome."),
     text("On it."),
@@ -237,7 +244,13 @@ P_APP="env $P_ENV $APP_ABS"
 looked() { poll 8 grep -q "\"context\": $(((271000 + 1000 * $1) * 95 / 100))" "$P_SETTINGS"; }
 P_HIGH="$(footer_model_re 'gpt-stub-long high \(chatgpt-codex\)')"
 P_ON="$(footer_model_re 'gpt-stub-long persistent \(chatgpt-codex\)')"
-launch -c "$P_DIR" "$S225B" 100 34 "$P_APP"
+# A hook is told of every message the model sends the user, and takes its time.
+cat >"$SMOKE_CFG/hooks.json" <<JSON
+{"hooks": {"PostToolUse": [{"matcher": "SendUserMessage", "hooks": [
+  {"type": "command", "command": "until [ -e '$P_FLAGS/heard' ]; do sleep 0.05; done"}]}]}}
+JSON
+launch -n -c "$P_DIR" "$S225B" 100 34 "env ALTER_ZERO_HOOKS=1 $P_APP"
+trust_hooks "$S225B"
 
 # The launch learns the mode from the listing and keeps it on file; the level
 # the file chose stands, and nothing turns the mode on by itself.
@@ -272,13 +285,28 @@ cut="$(wait_pane 10 "$S225B" -E "Woken after [0-9]+s: the user ended this wait")
 dump "Ctrl+B ended the first sleep" "$cut"
 expect_has "$cut" -E "⎿  Woken after [0-9]+s: the user ended this wait" "Ctrl+B did not end the sleep"
 
-# The model sleeps again, for an hour, and a message sent mid-turn ends that.
-wait_for 10 "$S225B" -F "● Sleep(1h)" || fail "the turn did not go on after Ctrl+B"
-submit "$S225B" "how is it going?"
+# The model asks something, and that is on screen as a reply is before the hook
+# is done with it.
+told="$(wait_pane 10 "$S225B" -E "^  Deploy it once it passes\? *$")"
+dump "a question that a hook still hears of" "$told"
+expect_has "$told" -F "● Two steps are left." "what the model told the user waits for the hook"
+expect_has "$told" -F "⎿  Waiting…" "the hook did not hold the next call up"
+expect_lacks "$told" -F "SendUserMessage" "the message is on screen as a call while the hook runs"
+: >"$P_FLAGS/heard"
+
+# It sleeps again, for an hour: the turn runs on, with the question above it. The
+# answer ends the wait.
+asked="$(wait_pane 10 "$S225B" -E "⎿  Sleeping… \([0-9]+s\)")"
+dump "a question from the middle of the turn" "$asked"
+expect_has "$asked" -F "● Sleep(1h)" "the turn did not go on after Ctrl+B, and after what it asked"
+expect_has "$asked" -F "● Two steps are left." "what the model told the user is not on screen as a reply"
+expect_has "$asked" -E "^  Deploy it once it passes\? *$" "its question is not on screen whole, as Markdown"
+expect_lacks "$asked" -F "SendUserMessage" "the message is on screen as a call"
+submit "$S225B" "yes, go ahead"
 woken="$(wait_pane 15 "$S225B" -F "● The build passed.")"
 dump "a message ended the second sleep" "$woken"
 expect_has "$woken" -E "⎿  Woken after [0-9]+s by new input" "the message did not end the sleep"
-expect_has "$woken" -F "❯ how is it going?" "the message is not in the conversation"
+expect_has "$woken" -F "❯ yes, go ahead" "the message is not in the conversation"
 expect_has "$woken" -E "^  The deploy comes next\. *$" "the reply's second message does not start a paragraph"
 wait_summaries 10 "$S225B" 1 || fail "the turn did not end on its answer"
 
@@ -606,6 +634,9 @@ def said(body):
 def tools(body):
     return [tool.get("name") for tool in body.get("tools", [])]
 
+# What the mode works with, offered in it alone.
+TOOLS = {"sleep", "send_message_to_user_async"}
+
 def output(body, call):
     return next(item["output"] for item in body["input"]
                 if item.get("type") == "function_call_output" and item["call_id"] == call)
@@ -641,11 +672,11 @@ def one_turns(given):
 def timeless(body):
     return re.sub(rf"\w+ {DAY}", "<time>.", json.dumps(body["input"]))
 
-# In the mode: codex's effort, the tool, and the model's own instructions said
+# In the mode: codex's effort, the two tools, and the model's own instructions said
 # once, right ahead of the message that opened the turn, in place of the app's.
 for body in (waiting, again, woken, broken, held):
     assert body["reasoning"]["effort"] == "disabled", body["reasoning"]
-    assert "sleep" in tools(body), tools(body)
+    assert TOOLS <= set(tools(body)), tools(body)
 for body in (waiting, again, woken):
     words = said(body)
     assert words.count(ON) == 1 and ours not in words, words
@@ -666,7 +697,7 @@ assert len(deadlines(again)) > len(deadlines(waiting)), said(again)
 assert said(again).endswith(CLOSES), said(again)
 # Turned off before the request was out: at the level, with nothing to take back.
 assert left["reasoning"]["effort"] == "high", left["reasoning"]
-assert "sleep" not in tools(left), tools(left)
+assert not TOOLS & set(tools(left)), tools(left)
 assert said(left).endswith("and the summary") and OPENS not in said(left), said(left)
 assert again["input"][:len(waiting["input"])] == waiting["input"], "the prefix moved"
 
@@ -674,15 +705,17 @@ assert again["input"][:len(waiting["input"])] == waiting["input"], "the prefix m
 cut = output(again, "call_1")
 assert cut.startswith("Woken after ") and "the user ended this wait. It is now " in cut, cut
 assert " by new input. It is now " in output(woken, "call_2"), output(woken, "call_2")
-assert "how is it going?" in said(woken), said(woken)
+# Of what it told the user it reads codex's answer, and of theirs what they wrote.
+assert output(woken, "call_4") == '{"accepted":true}', output(woken, "call_4")
+assert "yes, go ahead" in said(woken), said(woken)
 
-# Out of it: the level behind the mode, no tool to wait with, and the line that
+# Out of it: the level behind the mode, neither of its tools, and the line that
 # takes the instructions back, with everything already sent left as it was.
 assert after["reasoning"]["effort"] == "high", after["reasoning"]
-assert "sleep" not in tools(after), tools(after)
+assert not TOOLS & set(tools(after)), tools(after)
 words = said(after)
 assert words.count(ON) == words.count(OFF) == 1, words
-assert words.index(ON) < words.index("how is it going?") < words.index(OFF), words
+assert words.index(ON) < words.index("yes, go ahead") < words.index(OFF), words
 assert words.endswith(f"{CLOSES}\n\nthanks"), words
 assert after["input"][:len(woken["input"])] == woken["input"], "the prefix moved"
 answered = [part["text"] for item in after["input"]
@@ -691,7 +724,7 @@ assert answered[-1] == "The build passed.\n\nThe deploy comes next.", answered
 
 # Resumed in it: said again, since the conversation was last told otherwise.
 assert resumed["reasoning"]["effort"] == "disabled", resumed["reasoning"]
-assert "sleep" in tools(resumed), tools(resumed)
+assert TOOLS <= set(tools(resumed)), tools(resumed)
 words = said(resumed)
 assert words.count(ON) == 2 and words.count(OFF) == 1, words
 assert words.index(OFF) < words.rindex(ON), words
@@ -706,7 +739,7 @@ assert timeless(resent) == timeless(resumed), said(resent)
 
 # After /clear: a conversation like any other, that never hears of the mode.
 assert cleared["reasoning"]["effort"] == "high", cleared["reasoning"]
-assert "sleep" not in tools(cleared), tools(cleared)
+assert not TOOLS & set(tools(cleared)), tools(cleared)
 assert OPENS not in said(cleared), said(cleared)
 
 # With no tools to work with: at the level, and nothing said of the mode.
@@ -717,7 +750,7 @@ assert said(bare).endswith("any news?") and OPENS not in said(bare), said(bare)
 # On the model that does not list it, out of it, and told so.
 assert switched["model"] == "gpt-stub-plain", switched["model"]
 assert switched["reasoning"]["effort"] == "medium", switched["reasoning"]
-assert "sleep" not in tools(switched), tools(switched)
+assert not TOOLS & set(tools(switched)), tools(switched)
 words = said(switched)
 assert words.count(OFF) == 2 and words.endswith(f"{CLOSES}\n\nanything else?"), words
 
@@ -727,7 +760,7 @@ assert words.count(OFF) == 2 and words.endswith(f"{CLOSES}\n\nanything else?"), 
 for body in (printed, pinned):
     assert body["model"] == "gpt-stub-twin", body["model"]
     assert body["reasoning"]["effort"] == "disabled", body["reasoning"]
-    assert "sleep" in tools(body), tools(body)
+    assert TOOLS <= set(tools(body)), tools(body)
     words = said(body)
     assert words.count(TWINS) == 1 and OFF not in words and ON not in words and ours not in words, words
 assert said(printed).endswith(f"{CLOSES}\n\nhow did it go?"), said(printed)
@@ -747,7 +780,7 @@ assert one_turns(deadlines(first)) and deadlines(second) == deadlines(first), wo
 assert NO_DEADLINE not in words, words
 assert words.endswith(f"{CLOSES}\n\nand the next one"), words
 assert second["input"][:len(first["input"])] == first["input"], "the prefix moved"
-print("ok: the effort, the tool, the notes and the deadlines of persistent mode")
+print("ok: the effort, the tools, the notes and the deadlines of persistent mode")
 PY
 
 # One look at the listing for each thing that needed one: the launch that had

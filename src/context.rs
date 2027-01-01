@@ -19,6 +19,7 @@
 use std::path::PathBuf;
 
 use crate::app::{Compaction, HistoryItem, Role, ToolCall};
+use crate::llm::send_message::{SEND_MESSAGE_TOOL_DISPLAY, SEND_MESSAGE_TOOL_NAME};
 
 /// Codex's `/compact` summarization prompt (`prompts/compact_prompt.md`,
 /// shortened): the user message the compact turn sends over the whole current
@@ -442,7 +443,9 @@ pub(crate) fn wire_tool_name(display: &str) -> String {
         "Write" => "write".to_string(),
         "Edit" => "edit".to_string(),
         // The lowercase fallback would lose the underscores in the goal
-        // tools and legacy session tool.
+        // tools, the one that sends the user a message and the legacy session
+        // tool.
+        SEND_MESSAGE_TOOL_DISPLAY => SEND_MESSAGE_TOOL_NAME.to_string(),
         crate::llm::tools::GET_GOAL_DISPLAY => crate::llm::tools::GET_GOAL_TOOL.to_string(),
         crate::llm::tools::CREATE_GOAL_DISPLAY => crate::llm::tools::CREATE_GOAL_TOOL.to_string(),
         crate::llm::tools::UPDATE_GOAL_DISPLAY => crate::llm::tools::UPDATE_GOAL_TOOL.to_string(),

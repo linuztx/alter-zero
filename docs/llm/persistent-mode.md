@@ -9,7 +9,8 @@ Some ChatGPT models have a mode for long-running work: the model keeps its
 turn open, watches what it started, waits between checks, and ends only when
 the work is done and verified or needs the user. This page covers how the TUI
 learns which models have it, the command that switches it, what the request
-and the conversation carry, and the `sleep` tool the mode waits with.
+and the conversation carry, and the two tools it works with: `sleep`, to wait,
+and `send_message_to_user_async`, to tell the user something and go on.
 
 ```
 ❯ watch the deploy and tell me when it's live
@@ -56,7 +57,11 @@ Read out of `openai/codex` (`codex-rs`), the reference this ports:
 - **The tools.** A `clock` namespace: `curr_time`, and `sleep`, 1 ms to 12
   hours, which ends early when input arrives
   (`core/src/tools/handlers/sleep.rs`). Before every request the model is
-  told the time.
+  told the time. Beside them `send_message_to_user_async`, whose message is
+  shown as any reply is, and neither ends the turn nor waits
+  (`core/src/tools/handlers/send_message_to_user_async.rs`). It is off unless
+  the model's record turns it on (`experimental_supported_tools`), as
+  `gpt-6.3-astra`'s does.
 - **No loop.** codex never continues a persistent turn on its own. A reply
   that calls no tool ends the turn, as always. What keeps it going is the
   model, told to and given a way to wait.
@@ -77,7 +82,7 @@ The same mode over this crate's own seams, most of them `/fast`'s:
 | pure state | `SpeedState` on `App::speed` | `ThinkingState::persistent` on `App::thinking` |
 | switched by | each tier's own command (`Action::SetSpeed`) | `/persistent` (`Action::SetPersistent`) |
 | rides the request as | `service_tier: "priority"` | `reasoning: {"effort": "disabled"}` |
-| told to the model | never | a note in the conversation, and the `sleep` tool |
+| told to the model | never | a note in the conversation, and the two tools |
 | shown | after the thinking mode | in the thinking mode's place |
 | kept in | `config.json` and the conversation's own rollout | that rollout alone |
 | applies from | the *next* turn; off, the running turn's next request too | the *next* turn |
@@ -202,16 +207,16 @@ them beside the level (`ReasoningSupport::persistent_instructions`), and
   Without one the paragraph on how its deadline renews itself is left out too.
 - **One line is added**: the mode changes how long the model works, never what
   it may do without asking.
-- They send answers in the middle of a turn through a message tool "when
-  available, or commentary otherwise". Commentary is what this app has: text
-  beside the next tool call.
+- **Their message tool is this app's** (*Telling the user*). They call it
+  `functions.send_message_to_user_async`, `functions` being where a model finds
+  every function it is offered. Five models in the catalog codex ships with,
+  none of which lists the mode yet, have a text that knows it by an older name,
+  `functions.send_user_message_async`, and are given this one.
 
 `prompts/persistent.md`, this app's own text, stands in where the record gives
-none, an empty or an endless one (over 32 KiB), or can't be read. It does too
-where the record's text works through codex's own tools. Five models in the
-catalog codex ships with, none of which lists the mode yet, have one that sends
-every answer with `functions.send_user_message_async`, and the paragraphs that
-say so can't be left out without the point of them.
+none, an empty or an endless one (over 32 KiB), or can't be read. It would too
+where a record's text worked through a tool only codex has, since the paragraphs
+that say so can't be left out without the point of them. None does today.
 
 **No file keeps them.** They run to five kilobytes, `config.json` has an entry
 per directory and every conversation a `model` record, and a copy goes stale.
@@ -358,6 +363,49 @@ three turns that only wait and give the same answer stall it
 offered the lead's tools and refused this one, as it is the lead's others
 (`docs/agents/fork-agent.md`).
 
+### Telling the user: the `send_message_to_user_async` tool
+
+A reply with no call beside it ends the turn. So a model asked something in the
+middle of a watch, and answering it in so many words, would end the watch with
+its answer. This is how it says something and works on, offered where `sleep` is:
+to the main conversation while the mode is on.
+
+`{"message": "**Publish to production?**"}` returns at once. What the user
+writes back is a message like any other, which ends the wait it finds the turn
+in. Routine progress needs no call: that is the text beside the next one.
+
+- **It is shown as a reply**, whole, behind a reply's `●`, and counts as one
+  wherever the agent's words are read (`ToolCall::sent_message`): `/copy`, a
+  recap, the expanded `/resume` row, and a `-p` run's answer, log and
+  `agent_message` items (`docs/cli/headless.md`). In the history it stays the
+  call it was, so the next request repeats it as the model made it. Until it is
+  sent, or where a hook blocked it, it is a call's cell:
+  `● SendUserMessage(**Publish to production?**)`.
+- **It is sent before a `PostToolUse` hook hears of it**, and is on screen from
+  then on, however long the hook takes. The user answers what they can read, so
+  what they had written by then is settled at that moment as well. Esc under the
+  hook leaves it sent.
+- **The model reads codex's answer**, `{"accepted":true}`. Where the user had
+  already written something the turn has yet to read, the answer says so too,
+  and how many messages. A "yes, go on" to something else would be the next
+  thing the model reads after its question, and would pass for the reply to it.
+- **Auto mode's reviewer goes by the same.** What the user next writes into the
+  turn is shown as their answer to the message and to what the agent has said
+  since, whatever was done in between, and never where they had written it first
+  (`docs/tools/permissions.md` *The session so far*). That is what lets a
+  question asked from the middle of a turn clear a deploy.
+- **It can be the turn's last word.** A model that has sent what it had to say
+  may end on an empty reply, which is asked for again anywhere else
+  (`docs/llm/unfinished-replies.md`). Here the turn is over, and its `Stop` hook
+  hears the message. Only keeping the task list or the goal may come in between:
+  after any other call, or anything new to read, there is more to say.
+- **It asks no permission**, is no action to that reviewer and no progress on a
+  goal (`docs/slash-commands/goal.md`). A subagent is never offered it, and a
+  fork is refused it: its report is how it tells anyone anything.
+- **Nothing rings.** The app raises no desktop notification, so a user who is
+  away finds the message when they are back. A `PostToolUse` hook matching
+  `SendUserMessage` is where to send one from (`docs/extensions/hooks.md`).
+
 ### What the user sees
 
 - **The footer** reads `persistent` where the level was, in the same colour:
@@ -370,6 +418,7 @@ offered the lead's tools and refused this one, as it is the lead's others
   group says it is asleep only then: awake again, its headline is the clauses.
   With **Verbose output** on it is a cell of its own, `● Sleep(2m)` over
   `⎿  Sleeping… (41s)`.
+- **A message the model sends** as it works is a reply like any other.
 - **The notes** show nothing where they are said: the toast and the footer did.
   Ctrl+O has each under a dim `Persistent mode on` or `Persistent mode off`, a
   turn's deadline under `Task deadline`, and one that is taken back under `Task
@@ -426,27 +475,36 @@ The parse, the three-state `can_persist` and its probe, what of a record's
 instructions is told and that no file has them, the state's rules (what turns it
 off, what carries it), the request body, the configs that drop it, the notes and
 `told` over rewinds and compactions, the deadline of each turn and what renews,
-replaces or ends it, the palette row, the footer in both
-views, the group's clause and every way a sleep ends are unit-tested in their
-modules. Phase 225 drives the real binary against a stub of the account's
-endpoints: a saved model learning the mode from the listing, the row, the toast,
-the footer; each request's effort, tools and notes, with nothing already sent
-ever changing; the model's own instructions where the listing has them, waited
-for while it is slow, and this app's where it fails; the mode turned off while
-its turn waits, and a run with no tools to work with; sleeps ended by Ctrl+B, a
-message and Esc; the mode back after `--continue`, not in a new session, another
-conversation resumed from there or one `/clear` starts, and gone with a switch
-to a model that does not list it, while `config.json` never had it; the mode
-kept on a model only the environment names, which the first turn waits to hear
-of, on screen and with `-p`, and turned off there for good; and a model picked
-from a list an older build kept, asked about at the pick, in the mode and out of
-it, with a second one's instructions in the place of the first one's.
+replaces or ends it, the palette row, the footer in both views, the group's
+clause, every way a sleep ends, what the model reads of a message it sends and
+everything that shows one are unit-tested in their modules. Phase 225 drives the
+real binary against a stub of the account's endpoints: a saved model learning
+the mode from the listing, the row, the toast, the footer; each request's
+effort, tools and notes, with nothing already sent ever changing; the model's
+own instructions where the listing has them, waited for while it is slow, and
+this app's where it fails; a deadline as each turn opens, a new one as it runs
+on, and none once the mode is off or on a model that gives no time; the mode
+turned off while its turn waits, and a run with no tools to work with; sleeps
+ended by Ctrl+B, a message and Esc; a question from the middle of a turn, on
+screen as a reply and answered there; the mode back after `--continue`, not in a
+new session, another conversation resumed from there or one `/clear` starts, and
+gone with a switch to a model that does not list it, while `config.json` never
+had it; the mode kept on a model only the environment names, which the first
+turn waits to hear of, on screen and with `-p`, and turned off there for good;
+and a model picked from a list an older build kept, asked about at the pick, in
+the mode and out of it, with a second one's instructions in the place of the
+first one's.
 
 ## Known limitations (v1)
 
 - Nothing limits a persistent turn but the user: Esc ends it, and `/usage`
   shows what is left of the plan. The **Max tool calls** setting, off by
   default, still applies.
+- A model that answers in a reply with no call beside it still ends its turn,
+  whatever it was watching. It is told what to do instead, and nothing more.
+- A queued message taken back with Alt+Up and sent again still counts as written
+  before a question that came in between, so a "yes" in it answers nothing. Auto
+  mode then asks once more than it had to.
 - A model told to use 24 hours is thorough with a small task as well, and that
   costs: nothing says how long a task is worth but what the user asks for.
 - Turning the mode on mid-turn does not reach the turn already running.

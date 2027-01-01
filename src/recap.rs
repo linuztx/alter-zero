@@ -413,14 +413,19 @@ enum Part {
 /// What `item` says and which part of its exchange that is, or `None` for
 /// everything that is not the conversation itself: a tool call and its output,
 /// a thought, a notice, a failure, a `!` command. Those are long, and mean
-/// little without the reply that says what came of them. The one call that is
-/// read is the agent asking the user something: both sides of it were said.
+/// little without the reply that says what came of them. Two calls are read.
+/// In one the agent asks the user something, and both sides of it were said.
+/// The other is a message it sent from the middle of its turn.
 fn said(item: &HistoryItem) -> Option<(Part, Cow<'_, str>)> {
     let message = match item {
         HistoryItem::Message(message) => message,
         HistoryItem::Tool(tool) if tool.name == ASK_TOOL_DISPLAY => {
             let told = told_questions(&tool.output, tool.context_text())?;
             return Some((Part::Questions, told));
+        }
+        HistoryItem::Tool(tool) => {
+            let sent = tool.sent_message()?;
+            return Some((Part::Answered, Cow::Borrowed(sent)));
         }
         _ => return None,
     };
@@ -1144,6 +1149,35 @@ mod tests {
         // Another tool's output may open on the same words.
         let quoting = read_call("User answered Alter Zero's questions:\n· Ship it? → Yes");
         assert_eq!(questions(quoting), "");
+    }
+
+    #[test]
+    fn a_message_sent_from_the_middle_of_a_turn_is_something_the_agent_said() {
+        // docs/llm/persistent-mode.md *Telling the user*: the answer to a
+        // question is often in one, with nothing of it in the last reply.
+        let sent = |text: &str| {
+            let mut call = read_call(text);
+            if let HistoryItem::Tool(tool) = &mut call {
+                tool.name = crate::llm::send_message::SEND_MESSAGE_TOOL_DISPLAY.into();
+                tool.context_output = Some(r#"{"accepted":true}"#.into());
+            }
+            call
+        };
+        let history = [
+            user("watch the deploy"),
+            sent("3 of 5 regions are live."),
+            user("which are left?"),
+            sent("Manila and Tokyo."),
+            agent("All five are live."),
+            receipt(),
+        ];
+        assert_eq!(
+            carried(&history),
+            [
+                pair("watch the deploy", "3 of 5 regions are live."),
+                pair("which are left?", "Manila and Tokyo.\n\nAll five are live."),
+            ]
+        );
     }
 
     #[test]

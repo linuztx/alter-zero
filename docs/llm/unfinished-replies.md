@@ -155,6 +155,12 @@ notice derives into (`docs/context/context.md`).
 round, and never on a turn that ran out — so a hook sees the reply it was
 written to check.
 
+**One empty reply is an ending**: the one behind a message the turn has just
+sent the user with persistent mode's `send_message_to_user_async`. Everything
+was said, and being asked to continue would have it said twice. The turn ends
+there, and `Stop` is given the message as the reply
+(`docs/llm/persistent-mode.md` *Telling the user*).
+
 ## A call cut off part-way
 
 The output cap can stop a reply in the middle of a **tool call**, and a
@@ -282,8 +288,10 @@ carry (Ctrl+D).
 
 ## Tests
 
-- `llm::agent::tests` — the loop: an empty reply, a whitespace one, a cut-off
-  one with and without text, `Stop` hearing only the answer, the give-up on
+- `llm::agent::tests` — the loop: an empty reply, a whitespace one, one behind a
+  message the turn had just sent and one behind a message it had gone on working
+  from, a cut-off one with and without text, `Stop` hearing only the answer, the
+  give-up on
   each kind with its `StopFailure` type, progress earning the budget back, an
   Esc under an unfinished round, the prompts' `[system]` tag, and the errors'
   wording; a cut call answered and never run, a whole one beside it run,

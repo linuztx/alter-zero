@@ -86,7 +86,8 @@ have been given with a value in it hidden — get their arguments expanded
 the document re-serialized, so a value holding `"` or `\` is escaped
 correctly). The tools whose arguments are shown to a person or handed to
 another model never do: `agent` (the subagent gets the placeholder and its
-own listing), `askuserquestion` (the modal would show the value), `skill`,
+own listing), `askuserquestion` (the modal would show the value),
+`send_message_to_user_async` (so would the message), `skill`,
 and the task tools. Where a `skill` call gives the address of an MCP server's
 skill, `SkillRun::wanted` expands that alone, for the server that is asked
 (`docs/extensions/mcp-skills.md` *A secret in its address*).

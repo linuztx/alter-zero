@@ -1769,6 +1769,9 @@ pub fn display_name(name: &str) -> String {
             crate::llm::imagegen::IMAGEGEN_TOOL_DISPLAY.to_string()
         }
         super::sleep::SLEEP_TOOL_NAME => super::sleep::SLEEP_TOOL_DISPLAY.to_string(),
+        super::send_message::SEND_MESSAGE_TOOL_NAME => {
+            super::send_message::SEND_MESSAGE_TOOL_DISPLAY.to_string()
+        }
         crate::llm::tool_search::TOOL_SEARCH_TOOL_NAME => {
             crate::llm::tool_search::TOOL_SEARCH_TOOL_DISPLAY.to_string()
         }
@@ -1907,6 +1910,9 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => field("prompt"),
         // `● Sleep(2m)` — for how long (`docs/llm/persistent-mode.md`).
         super::sleep::SLEEP_TOOL_NAME => super::sleep::summary(arguments),
+        // `● SendUserMessage(Publish to production?)` — how it opens, while it
+        // waits to be sent (`docs/llm/persistent-mode.md`).
+        super::send_message::SEND_MESSAGE_TOOL_NAME => super::send_message::summary(arguments),
         // `● ReadMcpResource(docs: file:///readme.md)` and
         // `● ListMcpResources(docs, "invoice")` — whose, and which
         // (`docs/extensions/mcp-resources.md`).

@@ -703,6 +703,30 @@ fn a_goal_that_only_waits_stalls_until_a_check_follows_the_wait() {
 }
 
 #[test]
+fn a_goal_that_only_tells_the_user_things_stalls() {
+    // What is said is no work, said in a reply or from the middle of a turn
+    // (docs/llm/persistent-mode.md *Telling the user*).
+    use crate::goal::GoalStatus;
+    let mut app = App::new();
+    enter(&mut app, "/goal see the deploy through");
+    for turn in 0..3 {
+        app.begin_stream();
+        let news = format!("Still rolling out, look {turn}");
+        app.start_tool(
+            crate::llm::send_message::SEND_MESSAGE_TOOL_DISPLAY,
+            &news,
+            None,
+        );
+        app.answer_tool(&news, r#"{"accepted":true}"#);
+        app.push_chunk("Waiting for it.");
+        app.finish_stream();
+        app.end_turn(1);
+        app.take_goal_continuation(true);
+    }
+    assert_eq!(app.goal().unwrap().status, GoalStatus::Blocked);
+}
+
+#[test]
 fn a_queue_goes_first_and_real_work_resets_the_stall_count() {
     let mut app = App::new();
     enter(&mut app, "/goal review all files");

@@ -396,11 +396,11 @@ History is a sequence of **cells**, one blank row after each (a `!` command
 sits flush on its output), each opening on its bullet's two columns and
 wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
-- **Messages** (`ui::message_lines`): the user's words as typed on the muted
-  bubble behind `❯`; the reply's markdown, once it says something, behind
-  `●`, a quote in it behind a dim `▎` bar (`docs/rendering/markdown.md`); a
-  system notice behind the accent `●`; a failure behind the red `●`; a `!`
-  command behind the red `!`.
+- **Messages** (`ui::message_lines`): the user's words on the muted bubble
+  behind `❯`; the reply's markdown, once it says something, or what a turn
+  sends as it works, behind `●`, a quote behind a dim `▎`
+  (`docs/rendering/markdown.md`); a system notice behind the accent `●`; a
+  failure behind the red `●`; a `!` command behind the red `!`.
 - **Goal cells** (`ui::message_lines`, `docs/slash-commands/goal.md`) use
   the system notice's accent `●` and a bold heading. `Goal set` and
   `Goal updated` hang the literal objective below it in the `⎿`
@@ -518,7 +518,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   `format_token_count()` (`1.5k`), durations `format_elapsed()` (`1m 30s`),
   limits `format_timeout()` (whole: `2m`), ages `model_view::age_text`
   (`updated 3m ago`); dates read `resets in 1d 23h · Tue 2:36 PM`. A clock
-  time is `CLOCK_TIME_FORMAT` (`3:58 PM`, no leading zero) over
+  time is `CLOCK_TIME_FORMAT` (`3:58 PM`) over
   `app::local_datetime`; a past one is dated once it is not today
   (`Dec 18 at 11:14 PM`). A count
   agrees with its noun (`1 line`); a share is a whole percent, `>99%` and

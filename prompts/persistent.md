@@ -39,9 +39,10 @@ hold.
 
 ## Report while you work
 
-- A reply without a tool call ends your turn. While work remains, write what the
-  user needs to know (an answer, a result, a milestone, a blocker) beside your
-  next tool call.
+- A reply without a tool call ends your turn. While work remains, send what the
+  user needs to know (an answer, a question, a result, a blocker) with
+  `send_message_to_user_async`, and write routine progress beside your next tool
+  call.
 - Keep it short, and don't report a check that found nothing new.
 - End your turn only when every active request is done and verified, or nothing
   can move without the user. Waiting is no reason to end it.

@@ -38,6 +38,7 @@ use crate::checkpoint::Checkpoint;
 use crate::goal::Goal;
 use crate::llm::ModelSelection;
 use crate::llm::mcp::McpTaskTicket;
+use crate::llm::send_message::SEND_MESSAGE_TOOL_DISPLAY;
 
 /// The `session_meta` payload — the first line of every rollout file (codex's
 /// `SessionMeta`: identity plus enough context to label the session later).
@@ -1727,9 +1728,11 @@ pub struct ExcerptLine {
 /// The newest `limit` non-blank lines of the user's and the assistant's
 /// messages in `reader` — a rollout, or its tail — oldest first: the expanded
 /// `/resume` row's look at where a conversation left off
-/// (`docs/sessions/resume.md`). Read a line at a time, keeping only the
-/// newest `limit`; a record of any other type is stepped over without being
-/// built ([`scan_head`]'s peek), and so is a line that isn't UTF-8.
+/// (`docs/sessions/resume.md`). A message the assistant sent from the middle
+/// of a turn is one of its own, though the file has it as a call
+/// (`docs/llm/persistent-mode.md` *Telling the user*). Read a line at a time,
+/// keeping only the newest `limit`; any other record is stepped over without
+/// being built ([`scan_head`]'s peek), and so is a line that isn't UTF-8.
 /// `mid_file` says the reader starts inside the file: everything up to its
 /// first newline is a fragment, never a record.
 ///
@@ -1745,6 +1748,7 @@ pub fn recent_lines(
         reader.skip_until(b'\n')?;
     }
     let mut kept = std::collections::VecDeque::with_capacity(limit + 1);
+    let mut items = Vec::new();
     let mut bytes = Vec::new();
     loop {
         bytes.clear();
@@ -1754,20 +1758,32 @@ pub fn recent_lines(
         let Ok(line) = std::str::from_utf8(&bytes) else {
             continue;
         };
-        if record_kind(line.trim()).is_some_and(|kind| kind != "message") {
-            continue;
-        }
-        let Some(ItemRecord::Message(message)) = parse_line(line) else {
+        let may_say = match record_kind(line.trim()).as_deref() {
+            None | Some("message") => true,
+            Some("tool") => line.contains(SEND_MESSAGE_TOOL_DISPLAY),
+            Some(_) => false,
+        };
+        let Some(record) = may_say.then(|| parse_line(line)).flatten() else {
             continue;
         };
-        let Some(role) =
-            role_from(&message.role).filter(|role| matches!(role, Role::User | Role::Assistant))
-        else {
-            continue;
+        items.clear();
+        push_history_item(&mut items, record);
+        let (role, text) = match items.first() {
+            Some(HistoryItem::Message(message)) if message.role.is_user() => {
+                (Role::User, message.text.as_str())
+            }
+            Some(HistoryItem::Message(message)) if message.role == Role::Assistant => {
+                (Role::Assistant, message.text.as_str())
+            }
+            Some(HistoryItem::Tool(call)) => match call.sent_message() {
+                Some(text) => (Role::Assistant, text),
+                None => continue,
+            },
+            _ => continue,
         };
         // Only this message's own newest lines can still be among the
         // newest overall, so a long one is never split whole.
-        let lines = message.text.lines().filter(|text| !text.trim().is_empty());
+        let lines = text.lines().filter(|text| !text.trim().is_empty());
         let newest = lines.clone().count().saturating_sub(limit);
         for (index, text) in lines.enumerate().skip(newest) {
             let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -3922,6 +3938,48 @@ mod tests {
         assert_eq!(
             recent(text.as_bytes(), false, 2),
             [line(Role::Assistant, "four"), line(Role::Assistant, "five")]
+        );
+    }
+
+    #[test]
+    fn a_message_sent_from_the_middle_of_a_turn_is_among_the_recent_lines() {
+        // docs/llm/persistent-mode.md *Telling the user*: a call in the file,
+        // and a reply to whoever was there. A session that was left while it
+        // waited may end on one.
+        let call = |name: &str, status, output: &str| {
+            let HistoryItem::Tool(mut call) = failed_command() else {
+                unreachable!()
+            };
+            call.name = name.into();
+            call.status = status;
+            call.output = output.into();
+            item_line(&HistoryItem::Tool(call), "t")
+        };
+        let text = [
+            item_line(&message(Role::User, "release it"), "t"),
+            call(
+                "SendUserMessage",
+                ToolStatus::Ok,
+                "All green.\n\n**Publish?**",
+            ),
+            // One a hook blocked reached nobody, and another call may print
+            // the name.
+            call("SendUserMessage", ToolStatus::Failed, "Blocked by a hook"),
+            call("Bash", ToolStatus::Ok, "SendUserMessage(Publish?)"),
+        ]
+        .join("\n");
+        let lines = recent_lines(text.as_bytes(), false, 6).expect("an in-memory read");
+        let read: Vec<_> = lines
+            .iter()
+            .map(|line| (line.role, line.text.as_str(), line.first))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (Role::User, "release it", true),
+                (Role::Assistant, "All green.", true),
+                (Role::Assistant, "**Publish?**", false),
+            ]
         );
     }
 

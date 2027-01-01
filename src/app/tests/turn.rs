@@ -1055,6 +1055,66 @@ fn last_assistant_text_skips_trailing_non_assistant_items() {
 }
 
 #[test]
+fn a_message_sent_from_the_middle_of_a_turn_is_the_last_one_to_copy() {
+    // It is on screen as a reply (docs/llm/persistent-mode.md *Telling the
+    // user*), whatever was done since.
+    use crate::llm::send_message::SEND_MESSAGE_TOOL_DISPLAY;
+    let mut app = App::new();
+    app.begin_stream();
+    app.push_chunk("Watching it.");
+    app.flush_streaming_segment();
+    app.start_tool(SEND_MESSAGE_TOOL_DISPLAY, "**Publish?**", None);
+    assert_eq!(app.last_assistant_text().as_deref(), Some("Watching it."));
+    assert_eq!(app.tool_queue()[0].sent_message(), None, "it is being sent");
+    // It is on screen from here, whatever a hook has to say about it first.
+    app.push_tool_screen("**Publish?**\n\nAll green.", "");
+    let running = &app.tool_queue()[0];
+    assert_eq!(running.status, ToolStatus::Running);
+    assert_eq!(
+        running.sent_message(),
+        Some("**Publish?**\n\nAll green."),
+        "{running:?}"
+    );
+    app.answer_tool("**Publish?**\n\nAll green.", r#"{"accepted":true}"#);
+    app.start_tool("Sleep", "10m", None);
+    app.end_tool("Slept 10m", true);
+    let sent = Some("**Publish?**\n\nAll green.");
+    assert_eq!(app.last_assistant_text().as_deref(), sent);
+    // One that was refused said nothing to anyone.
+    app.start_tool(SEND_MESSAGE_TOOL_DISPLAY, "", None);
+    app.end_tool("message must not be empty", false);
+    assert_eq!(app.last_assistant_text().as_deref(), sent);
+}
+
+#[test]
+fn esc_leaves_a_message_that_was_sent_as_it_was_read() {
+    // A `PostToolUse` hook is told of it before its call settles
+    // (docs/llm/persistent-mode.md *Telling the user*), and the user can stop
+    // the turn meanwhile, or send it on its way with an answer.
+    use crate::llm::send_message::SEND_MESSAGE_TOOL_DISPLAY;
+    let interrupted = |sent: bool| {
+        let mut app = App::new();
+        app.begin_stream();
+        app.start_tool(SEND_MESSAGE_TOOL_DISPLAY, "Publish?", None);
+        if sent {
+            app.push_tool_screen("Publish?", "");
+        }
+        match app.interrupt_turn(3) {
+            Some(InterruptedTurn::Kept { mut tools, .. }) => tools.remove(0),
+            other => panic!("{other:?}"),
+        }
+    };
+    let tool = interrupted(true);
+    assert_eq!(tool.sent_message(), Some("Publish?"), "{tool:?}");
+    assert_eq!(tool.context_text(), r#"{"accepted":true}"#);
+    assert_eq!(tool.run.error_kind, None, "{tool:?}");
+    // One that had yet to go out never did.
+    let tool = interrupted(false);
+    assert_eq!(tool.sent_message(), None);
+    assert_eq!(tool.output, INTERRUPT_TOOL_OUTPUT);
+}
+
+#[test]
 fn enter_runs_copy_returning_the_last_assistant_text() {
     let mut app = App::new();
     app.begin_stream();

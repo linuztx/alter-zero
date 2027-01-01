@@ -636,7 +636,7 @@ impl LlmBackend {
     /// Build the tool set from what is attached — the `agent` spec when a
     /// subagent registry is, the ask spec when an ask gate is, the task specs
     /// when a task registry is, goal specs for the interactive session,
-    /// `sleep` for a conversation in persistent mode, the MCP specs when a
+    /// the two of a conversation in persistent mode, the MCP specs when a
     /// manager is — in one fixed order, so [`with_agents`](Self::with_agents)/
     /// [`with_ask`](Self::with_ask)/[`with_tasks`](Self::with_tasks)/
     /// [`with_mcp`](Self::with_mcp) compose in any order. The schemas carry
@@ -674,6 +674,7 @@ impl LlmBackend {
         }
         if self.client.config().persistent {
             specs.push(super::sleep::sleep_spec());
+            specs.push(super::send_message::send_message_spec());
         }
         if let Some(manager) = &self.mcp {
             specs.extend(manager.own_specs());
@@ -1373,6 +1374,9 @@ impl ReplySource for LlmBackend {
                     if let Some(usage) = usage {
                         meter.measured(usage.input, sent);
                     }
+                    // In front of the user when they write next
+                    // (docs/tools/permissions.md *The session so far*).
+                    classifier_log.update(|log| log.says(&outcome.said()));
                     outcome
                 },
                 // An `askuserquestion` call takes the ask path — raise the
@@ -1488,6 +1492,11 @@ impl ReplySource for LlmBackend {
                                         call,
                                     )
                                 }
+                                // And one telling the user something it goes
+                                // on working from.
+                                (_, super::send_message::SEND_MESSAGE_TOOL_NAME) if persistent => {
+                                    super::send_message::run_send_message(&steer, call, on_output)
+                                }
                                 _ => executor.execute(call, &cancel, on_output),
                             }
                         },
@@ -1530,7 +1539,7 @@ impl ReplySource for LlmBackend {
                     }
                     pending.extend(skill_run.take_starts());
                     for text in steer.take() {
-                        classifier_log.update(|log| log.push_request(&text));
+                        classifier_log.update(|log| log.push_steered(&text));
                         pending.extend(skill_run.steered(text));
                     }
                     pending
@@ -2359,8 +2368,9 @@ fn searches(outcome: &agent::RoundOutcome) -> bool {
 /// What a fork is told when it calls a tool that stays the lead's
 /// (`docs/agents/fork-agent.md`): it is offered the lead's whole set so its
 /// requests share the lead's cached prefix, but the user's attention, task
-/// list and goal are the lead's, and so is a persistent turn's waiting
-/// (`docs/llm/persistent-mode.md`). `None` for every other tool.
+/// list and goal are the lead's, and so are a persistent turn's waiting and
+/// what it tells the user (`docs/llm/persistent-mode.md`). `None` for every
+/// other tool.
 fn fork_refusal(name: &str) -> Option<&'static str> {
     if name == tools::ASK_TOOL_NAME {
         Some(
@@ -2378,6 +2388,11 @@ fn fork_refusal(name: &str) -> Option<&'static str> {
         Some(
             "A fork does not wait: finish what you can now, and say in your \
              report what is still to be waited for.",
+        )
+    } else if name == super::send_message::SEND_MESSAGE_TOOL_NAME {
+        Some(
+            "A fork does not message the user. Say it in your report: the agent \
+             that forked you will tell them.",
         )
     } else {
         None
@@ -4706,20 +4721,24 @@ mod tests {
     }
 
     #[test]
-    fn only_the_main_conversation_in_persistent_mode_is_offered_sleep() {
-        // docs/llm/persistent-mode.md *Waiting*
-        let sleep = |names: Vec<String>| names.iter().any(|name| name == "sleep");
+    fn only_the_main_conversation_in_persistent_mode_is_offered_its_tools() {
+        // docs/llm/persistent-mode.md *Waiting*, *Telling the user*
         let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
         let lead = persistent_backend(1).with_agents(AgentRegistry::new(events));
-        assert!(sleep(tool_names(&lead)));
-        assert!(!sleep(tool_names(&forking_backend(1))), "the mode is off");
-        let child = ReplySource::agent_tool_definitions(&lead, "explore")
-            .iter()
-            .map(|tool| tool.name.clone())
-            .collect();
-        assert!(!sleep(child), "a subagent reports back instead");
-        // A fork is offered the lead's set for its cached prefix, and told no.
-        assert!(fork_refusal("sleep").is_some_and(|reason| reason.contains("report")));
+        for tool in ["sleep", "send_message_to_user_async"] {
+            let has = |names: Vec<String>| names.iter().any(|name| name == tool);
+            assert!(has(tool_names(&lead)), "{tool}");
+            assert!(!has(tool_names(&forking_backend(1))), "{tool}: it is off");
+            let child = ReplySource::agent_tool_definitions(&lead, "explore")
+                .iter()
+                .map(|tool| tool.name.clone())
+                .collect();
+            assert!(!has(child), "{tool}: a subagent reports back instead");
+            // A fork is offered the lead's set for its cached prefix, and
+            // told no.
+            let refused = fork_refusal(tool).unwrap_or_default();
+            assert!(refused.contains("report"), "{tool}: {refused:?}");
+        }
 
         let config = persistent_backend(1).client.config().clone();
         let without_tools = LlmBackend::configure(config, None, false);
@@ -4775,6 +4794,105 @@ mod tests {
         let last = second["messages"].as_array().unwrap().last().unwrap();
         assert_eq!(last["role"], "user");
         assert_eq!(body_text(last), "also check Manila");
+    }
+
+    #[test]
+    fn a_question_asked_from_the_middle_of_a_turn_is_answered_there() {
+        // The whole way round (docs/llm/persistent-mode.md *Telling the
+        // user*): the message reaches the screen, the turn runs on, and what
+        // the user says to it is the next thing the model reads.
+        let (port, bodies) = sse_server_recording(vec![
+            calling_all(&[
+                (
+                    "ask",
+                    "send_message_to_user_async",
+                    r#"{"message":"**Publish to production?**"}"#,
+                ),
+                ("nap", "sleep", r#"{"seconds":5}"#),
+            ]),
+            saying("Published."),
+        ]);
+        let queue = SteerQueue::new();
+        let log = ClassifierLog::new();
+        let backend = persistent_backend(port)
+            .with_steer(queue.clone())
+            .with_permissions(refusing_gate())
+            .with_classifier_log(log.clone());
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn(
+            "get the release out".into(),
+            Vec::new(),
+            Vec::new(),
+            tx,
+            CancelToken::new(),
+        );
+        let question = "**Publish to production?**";
+        let mut asked = Vec::new();
+        while let Some(event) = events.blocking_recv() {
+            match event {
+                // Answered once it is on screen, which ends the wait.
+                StreamEvent::ToolAnswered { display, .. } if display == question => {
+                    queue.push("yes");
+                    asked.push(display);
+                }
+                StreamEvent::Permission(_) => panic!("it changes nothing to ask about"),
+                _ => {}
+            }
+        }
+        turn.join().expect("the turn");
+        assert_eq!(asked, [question]);
+
+        let _first = bodies.recv().expect("the first round");
+        let second: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the second round")).expect("json");
+        assert_eq!(answered(&second, "ask"), r#"{"accepted":true}"#);
+        let last = second["messages"].as_array().unwrap().last().unwrap();
+        assert_eq!(body_text(last), "yes");
+        // Auto mode's reviewer is told what that yes is to.
+        let heading = format!("User, answering \"{question}\":\n> yes");
+        assert!(log.render().ends_with(&heading), "{}", log.render());
+    }
+
+    #[test]
+    fn what_the_turn_says_after_its_question_reaches_the_reviewer_with_it() {
+        // docs/tools/permissions.md *The session so far*: it asks, hears
+        // nothing, and asks something else beside its next wait. The "yes" is
+        // as likely to that.
+        let mut watching = calling("nap", "sleep", r#"{"seconds":43200}"#);
+        let later = delta_frame("content", "Nothing heard. Shall I stop watching?");
+        watching.frames.insert(0, later);
+        let (port, _bodies) = sse_server_recording(vec![
+            calling(
+                "ask",
+                "send_message_to_user_async",
+                r#"{"message":"Publish to production?"}"#,
+            ),
+            watching,
+            saying("Stopped."),
+        ]);
+        let queue = SteerQueue::new();
+        let log = ClassifierLog::new();
+        let backend = persistent_backend(port)
+            .with_steer(queue.clone())
+            .with_permissions(refusing_gate())
+            .with_classifier_log(log.clone());
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn(
+            "get the release out".into(),
+            Vec::new(),
+            Vec::new(),
+            tx,
+            CancelToken::new(),
+        );
+        while let Some(event) = events.blocking_recv() {
+            if matches!(&event, StreamEvent::ToolStart { name, .. } if name == "Sleep") {
+                queue.push("yes");
+            }
+        }
+        turn.join().expect("the turn");
+        let heading = "User, answering \"Publish to production?\", \
+                       then \"Nothing heard. Shall I stop watching?\":\n> yes";
+        assert!(log.render().ends_with(heading), "{}", log.render());
     }
 
     #[test]
@@ -6210,11 +6328,23 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     /// A round in which the model makes one call: `name` with `arguments`,
     /// under `id`.
     fn calling(id: &str, name: &str, arguments: &str) -> SseAnswer {
-        let call = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [
-            {"index": 0, "id": id, "type": "function",
-             "function": {"name": name, "arguments": arguments}}
-        ]}}]})
-        .to_string();
+        calling_all(&[(id, name, arguments)])
+    }
+
+    /// A round that makes all of `calls`, each `(id, name, arguments)`.
+    fn calling_all(calls: &[(&str, &str, &str)]) -> SseAnswer {
+        let calls: Vec<serde_json::Value> = calls
+            .iter()
+            .enumerate()
+            .map(|(index, (id, name, arguments))| {
+                serde_json::json!({
+                    "index": index, "id": id, "type": "function",
+                    "function": {"name": name, "arguments": arguments}
+                })
+            })
+            .collect();
+        let call = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": calls}}]})
+            .to_string();
         let finished = serde_json::json!({
             "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]
         })

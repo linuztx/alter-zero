@@ -164,6 +164,8 @@ fn every_other_call_keeps_its_own_cell() {
         ("Edit", "a.py"),
         ("Agent", "explore the repo"),
         ("AgentOutput", "a7k2m9x4q"),
+        // What the agent told the user, on screen as a reply.
+        ("SendUserMessage", "Publish to production?"),
         // A name that only looks like an MCP call's: no ` - ` between a
         // server and a tool.
         ("Deepwiki (MCP)", "{}"),
