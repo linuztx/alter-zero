@@ -270,6 +270,32 @@ impl LevelDescriptions {
     }
 }
 
+/// What a model's own record has a conversation told in persistent mode
+/// (`docs/llm/persistent-mode.md` *What the model is told*).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PersistentInstructions {
+    /// How to work in it. Empty where the record does not say.
+    pub text: String,
+    /// The time each turn in it is given, where the record gives any.
+    pub budget: Option<TimeBudget>,
+}
+
+/// The time a turn in persistent mode is given
+/// (`docs/llm/persistent-mode.md` *The time budget*).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TimeBudget {
+    /// What the model is to make of it.
+    pub instructions: String,
+    /// The sentence that gives a turn its deadline, which stands in it as
+    /// `{{ deadline }}`.
+    pub deadline: String,
+    /// The seconds from a turn's start to that deadline.
+    pub seconds: u32,
+    /// The seconds a turn runs before it is given as long again from then.
+    /// `None` where its first deadline is its last.
+    pub renewed_after: Option<u32>,
+}
+
 /// What a model's `/v1/models` record said about its reasoning: which effort
 /// levels it accepts (empty = it reasons but takes no effort parameter) and
 /// whether reasoning can be turned off at all (OpenRouter marks some models
@@ -310,11 +336,10 @@ pub struct ReasoningSupport {
     /// asks about once.
     pub can_persist: Option<bool>,
     /// What the record of a model with that mode has a conversation told
-    /// while it is on, empty where it says nothing. `None` until this session
-    /// has read the record: a file keeps only that the mode is listed, so what
-    /// the model is told is never an old copy
-    /// (`docs/llm/persistent-mode.md` *What the model is told*).
-    pub persistent_instructions: Option<Arc<str>>,
+    /// while it is on. `None` until this session has read the record: a file
+    /// keeps only that the mode is listed, so what the model is told is never
+    /// an old copy (`docs/llm/persistent-mode.md` *What the model is told*).
+    pub persistent_instructions: Option<Arc<PersistentInstructions>>,
     /// The level a request asks for where **`ultra`** is chosen, on a ChatGPT
     /// model that lists it (`docs/llm/ultra.md`): there it is a way of working
     /// rather than a depth. `None` for every other provider's record, whose
@@ -1151,7 +1176,12 @@ mod tests {
         let owes = |can_persist, told: Option<&str>| {
             ReasoningSupport {
                 can_persist,
-                persistent_instructions: told.map(Into::into),
+                persistent_instructions: told.map(|text| {
+                    Arc::new(PersistentInstructions {
+                        text: text.into(),
+                        budget: None,
+                    })
+                }),
                 ..trio()
             }
             .owes_instructions()

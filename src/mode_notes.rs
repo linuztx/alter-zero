@@ -44,9 +44,29 @@ fn says(item: &HistoryItem) -> Option<(Mode, bool, &str)> {
         .map(|(mode, on)| (mode, on, note.text.as_str()))
 }
 
-/// Whether `item` is a mode's note.
+/// What heads the note that gives a turn in persistent mode its deadline
+/// (`docs/llm/persistent-mode.md` *The time budget*).
+pub(crate) const DEADLINE_LABEL: &str = "Task deadline";
+
+/// What heads the one that takes back a deadline nothing can say anew.
+pub(crate) const NO_DEADLINE_LABEL: &str = "Task deadline withdrawn";
+
+/// What `item` says of the deadline a persistent turn works to: the note that
+/// gives it, or `Some(None)` where there is none any more. Whatever the mode
+/// itself says takes back the time that was given before it.
+fn says_of_deadline(item: &HistoryItem) -> Option<Option<&str>> {
+    match item {
+        HistoryItem::HookNote(note) if note.label == DEADLINE_LABEL => Some(Some(&note.text)),
+        HistoryItem::HookNote(note) if note.label == NO_DEADLINE_LABEL => Some(None),
+        _ => says(item)
+            .is_some_and(|(mode, ..)| mode == Mode::Persistent)
+            .then_some(None),
+    }
+}
+
+/// Whether `item` is a note of a mode, or of the time it gives.
 pub(crate) fn is_note(item: &HistoryItem) -> bool {
-    says(item).is_some()
+    says(item).is_some() || says_of_deadline(item).is_some()
 }
 
 /// The note the conversation works by in `mode`, as the next request carries
@@ -63,4 +83,27 @@ pub(crate) fn in_force(history: &[HistoryItem], mode: Mode) -> Option<&str> {
 /// Whether the conversation was last told that `mode` is on. None being off.
 pub(crate) fn told(history: &[HistoryItem], mode: Mode) -> bool {
     in_force(history, mode).is_some()
+}
+
+/// The note of the deadline the conversation works to, as the next request
+/// carries it: the newest one said since the mode last spoke.
+pub(crate) fn deadline(history: &[HistoryItem]) -> Option<&str> {
+    replayed_items(history)
+        .rev()
+        .find_map(says_of_deadline)
+        .flatten()
+}
+
+/// Whether the turn that is opening has its deadline already: nothing came
+/// after that but what a turn opens on, its message and notes.
+pub(crate) fn deadline_given(history: &[HistoryItem]) -> bool {
+    let opening = |item: &&HistoryItem| match item {
+        HistoryItem::HookNote(_) => true,
+        HistoryItem::Message(message) => message.role.is_user(),
+        _ => false,
+    };
+    let said = history.iter().rev().take_while(opening);
+    said.filter_map(says_of_deadline)
+        .next()
+        .is_some_and(|deadline| deadline.is_some())
 }

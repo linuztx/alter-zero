@@ -664,7 +664,10 @@ pub fn env_outranks(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
+    use crate::llm::reasoning::PersistentInstructions;
 
     #[test]
     fn a_saved_selection_naming_the_legacy_chatgpt_id_reads_as_the_renamed_provider() {
@@ -956,7 +959,10 @@ mod tests {
         // conversation would only let go stale (docs/llm/persistent-mode.md).
         let support = ReasoningSupport {
             can_persist: Some(true),
-            persistent_instructions: Some("Keep at it.".into()),
+            persistent_instructions: Some(Arc::new(PersistentInstructions {
+                text: "Keep at it.".into(),
+                budget: None,
+            })),
             ..trio_support()
         };
         let blob = ThinkingSettings::from_state(&support, ThinkingMode::On);

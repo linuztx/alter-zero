@@ -39,6 +39,7 @@ use crate::context::ContextMessage;
 use crate::context_usage::ToolDefinition;
 use crate::images::AttachmentUrl;
 use crate::permission::PermissionGate;
+use crate::persistent::TurnDeadline;
 use crate::prompt_suggestion::{SuggestionAnswer, SuggestionRequest};
 use crate::recap::{RecapAnswer, RecapRequest};
 use crate::steer::SteerQueue;
@@ -1160,6 +1161,7 @@ impl ReplySource for LlmBackend {
         let max_retries = self.max_retries;
         let max_tool_calls = self.max_tool_calls;
         let persistent = self.client.config().persistent;
+        let mut deadline = self.steer.take_deadline();
         // The run's reply budget, when it has one (docs/cli/headless.md).
         let round_budget = self.round_budget.clone();
         let hooks = self.hook_sink();
@@ -1512,8 +1514,19 @@ impl ReplySource for LlmBackend {
                             text: note.context,
                         })
                         .collect();
-                    if let Some(note) = goal_slot.as_ref().and_then(|slot| slot.take()) {
-                        pending.push(PendingInput::Goal(note));
+                    // More time for a turn that outlasts its deadline
+                    // (docs/llm/persistent-mode.md *The time budget*).
+                    if let Some(text) = deadline.as_mut().and_then(TurnDeadline::renewed) {
+                        pending.push(PendingInput::Note {
+                            label: crate::mode_notes::DEADLINE_LABEL,
+                            text,
+                        });
+                    }
+                    if let Some(text) = goal_slot.as_ref().and_then(|slot| slot.take()) {
+                        pending.push(PendingInput::Note {
+                            label: crate::goal::GOAL_UPDATE_LABEL,
+                            text,
+                        });
                     }
                     pending.extend(skill_run.take_starts());
                     for text in steer.take() {
@@ -3509,6 +3522,8 @@ mod tests {
 
     use crate::context::{ContextMessage, ContextRole, ContextToolCall};
     use crate::llm::MessageContent;
+    use crate::llm::reasoning::{PersistentInstructions, TimeBudget};
+    use crate::persistent::LocalClock;
     use crate::recap::{NoRecap, RecapTrigger};
 
     /// A fake encoder for the pure tests: every path "encodes" to a data URL
@@ -4760,6 +4775,77 @@ mod tests {
         let last = second["messages"].as_array().unwrap().last().unwrap();
         assert_eq!(last["role"], "user");
         assert_eq!(body_text(last), "also check Manila");
+    }
+
+    #[test]
+    fn a_turn_that_outlasts_its_deadlines_interval_is_given_another() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        // docs/llm/persistent-mode.md *The time budget*: on the first request
+        // after it, between what the tools answered and what the user said.
+        // The clock reads nine until that request, and thirteen hours on.
+        static READS: AtomicUsize = AtomicUsize::new(0);
+        let clock = LocalClock {
+            now: || {
+                let asked_before = READS.fetch_add(1, Ordering::Relaxed) < 2;
+                1_798_794_000 + if asked_before { 0 } else { 13 * 3_600 }
+            },
+            offset: |_| 0,
+        };
+        let day = PersistentInstructions {
+            text: String::new(),
+            budget: Some(TimeBudget {
+                instructions: "Use it fully.".into(),
+                deadline: "The task deadline is {{ deadline }}.".into(),
+                seconds: 86_400,
+                renewed_after: Some(43_200),
+            }),
+        };
+        let (port, bodies) = sse_server_recording(vec![
+            calling("nap", "sleep", r#"{"seconds":43200}"#),
+            saying("On it."),
+        ]);
+        let queue = SteerQueue::new();
+        queue.set_deadline(TurnDeadline::opening(&day, clock));
+        let backend = persistent_backend(port)
+            .with_steer(queue.clone())
+            .with_permissions(refusing_gate());
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn(
+            "watch the deployment".into(),
+            Vec::new(),
+            Vec::new(),
+            tx,
+            CancelToken::new(),
+        );
+        let mut recorded = Vec::new();
+        while let Some(event) = events.blocking_recv() {
+            match event {
+                StreamEvent::ToolStart { .. } => queue.push("also check Manila"),
+                StreamEvent::HookNote { label, text, .. } => recorded.push((label, text)),
+                _ => {}
+            }
+        }
+        turn.join().expect("the turn");
+        let [(label, note)] = recorded.as_slice() else {
+            panic!("one note: {recorded:?}")
+        };
+        assert_eq!(label, crate::mode_notes::DEADLINE_LABEL);
+        assert!(
+            note.contains("is Saturday 2027-01-02 22:00:00 +00:00. This"),
+            "{note}"
+        );
+
+        let first = bodies.recv().expect("the first round");
+        assert!(!first.contains("deadline is"), "{first}");
+        let second: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the second round")).expect("json");
+        let messages = second["messages"].as_array().unwrap();
+        let [.., answer, told, said] = messages.as_slice() else {
+            panic!("{messages:?}")
+        };
+        assert_eq!(answer["tool_call_id"], "nap");
+        assert_eq!(&body_text(told), note);
+        assert_eq!(body_text(said), "also check Manila");
     }
 
     #[test]

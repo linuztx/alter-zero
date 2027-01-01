@@ -23,6 +23,7 @@
 use std::sync::{Arc, Mutex, Weak};
 use std::task::Waker;
 
+use crate::persistent::TurnDeadline;
 use crate::stream::CancelToken;
 use crate::wake::{Armed, Wakes};
 
@@ -31,6 +32,8 @@ struct Pending {
     messages: Vec<String>,
     /// What the turn about to start opens on, a message each.
     opening: Vec<String>,
+    /// What keeps its deadline, in persistent mode.
+    deadline: Option<TurnDeadline>,
     // Only the running main turn owns its goal slot. An interrupted turn
     // cannot drain a new turn's update, and a finished one retains nothing.
     goal: Weak<GoalSlot>,
@@ -136,6 +139,21 @@ impl SteerQueue {
         } else {
             Vec::new()
         }
+    }
+
+    /// Hand the turn about to start what gives it more time as it runs on, if
+    /// it works to a deadline (`docs/llm/persistent-mode.md` *The time
+    /// budget*). Replaces whatever an earlier turn left.
+    pub(crate) fn set_deadline(&self, deadline: Option<TurnDeadline>) {
+        if let Ok(mut pending) = self.inner.lock() {
+            pending.deadline = deadline;
+        }
+    }
+
+    /// What the turn that starts was handed, once.
+    #[must_use]
+    pub(crate) fn take_deadline(&self) -> Option<TurnDeadline> {
+        self.inner.lock().ok()?.deadline.take()
     }
 
     /// Hand one message to the running turn — read at its next round boundary.

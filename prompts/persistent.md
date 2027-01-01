@@ -2,8 +2,8 @@
 
 Persistent mode is on for this conversation until a later message says it is off.
 The user turned it on for long work: see their goal through to the end, for hours
-or days if it takes that. There is no deadline. The user's own limits on time,
-cost and scope always hold.
+or days if it takes that. The user's own limits on time, cost and scope always
+hold.
 
 ## Keep going
 

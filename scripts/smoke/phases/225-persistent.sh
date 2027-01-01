@@ -14,7 +14,9 @@ smoke_begin
 # footer), and the next turn must ask for it as codex does: effort `disabled`,
 # the model's own instructions, out of its record, ahead of the message, and a
 # `sleep` tool. A session that knows of the mode from the file alone has to ask
-# the listing for those as the mode goes on. The stub's model
+# the listing for those as the mode goes on. The record gives its turns time as
+# well, so each opens on a deadline and is given a new one as it runs on, until
+# the mode goes off or a model with no such budget takes over. The stub's model
 # sleeps for minutes at a time, so what ends each wait is the app: Ctrl+B, a
 # message sent mid-turn, and in a resumed session Esc. Turning it off must
 # bring back the level behind it and tell the model so without touching what
@@ -75,6 +77,10 @@ def model(slug, levels, window, **messages):
 
 LADDER = [("low", "Quick replies"), ("medium", "Everyday tasks"), ("high", "Complex problems")]
 TOLD = "Keep at it until it is done.\n\nCall `update_up_next` before sleep.\n\nUse sleep between checks."
+# A day for every turn, and another once one has run for two seconds.
+BUDGET = {"budget_seconds": 86400, "refresh_interval_seconds": 2,
+          "instructions": "Use your 24-hour time budget fully.",
+          "deadline_template": "The task deadline is {{ deadline }}."}
 TWINS = "Hold on to it until it is done.\n\nUse sleep between checks."
 looks = 0
 
@@ -84,7 +90,7 @@ def catalog():
     window = 271000 + 1000 * looks
     return {"models": [
         model("gpt-stub-long", LADDER + [("persistent", "Keep working on long-running tasks")],
-              window, persistent_instructions=TOLD),
+              window, persistent_instructions=TOLD, persistent_turn_budget=BUDGET),
         model("gpt-stub-plain", LADDER, window),
         model("gpt-stub-twin", LADDER + [("persistent", "Keep working on long-running tasks")],
               window, persistent_instructions=TWINS),
@@ -254,12 +260,13 @@ expect_lacks "$on" -F "❯ /persistent" "/persistent was left in the composer or
 
 # A turn that waits: the cell says it sleeps, and Ctrl+B ends the wait.
 submit "$S225B" "watch the build until it passes"
-asleep="$(wait_pane 15 "$S225B" -F "Sleeping…")"
+asleep="$(wait_pane 15 "$S225B" -E "Sleeping… \(([2-9]|[1-9][0-9]+)s\)")"
 dump "the first sleep" "$asleep"
 expect_has "$asleep" -F "● Checking the build every few minutes." "what the model wrote beside its call is not on screen"
 expect_has "$asleep" -F "● Sleep(10m)" "the cell does not name the tool and how long it sleeps"
 expect_has "$asleep" -E "⎿  Sleeping… \([0-9]+s\)" "the cell does not say it sleeps, and for how long already"
-expect_lacks "$asleep" -F "Persistent mode is on for this conversation" "the instructions are on screen"
+expect_lacks "$asleep" -F "Keep at it until it is done" "the instructions are on screen"
+expect_lacks "$asleep" -F "task deadline" "the turn's deadline is on screen"
 keys "$S225B" C-b
 cut="$(wait_pane 10 "$S225B" -E "Woken after [0-9]+s: the user ended this wait")"
 dump "Ctrl+B ended the first sleep" "$cut"
@@ -581,7 +588,8 @@ tmux kill-session -t "$S225E" 2>/dev/null
 
 # ---- the wire ----
 python3 - "$P_LOG" "$SMOKE_ROOT/prompts/persistent.md" <<'PY' || fail "the requests were not what persistent mode sends"
-import json, sys
+import json, re, sys
+from datetime import datetime, timedelta
 entries = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
 ours = open(sys.argv[2]).read().split("\n\n")[1].split("\n")[0]
 turns = [json.loads(e["body"]) for e in entries if e["path"].startswith("/responses")]
@@ -603,32 +611,59 @@ def output(body, call):
                 if item.get("type") == "function_call_output" and item["call_id"] == call)
 
 # What the record has the model told, but for the paragraph about a tool this app
-# does not have, and with the one it adds.
-ON = "Keep at it until it is done.\n\nUse sleep between checks.\n\nThis mode changes how long you work"
-TWINS = ON.replace("Keep at it", "Hold on to it")
+# does not have, and with the one it adds. What to make of a turn's time is a part
+# of it, where the record gives turns any.
+ON = ("Keep at it until it is done.\n\nUse sleep between checks.\n\n"
+      "Use your 24-hour time budget fully.\n\nThis mode changes how long you work")
+TWINS = "Hold on to it until it is done.\n\nUse sleep between checks.\n\nThis mode changes how long you work"
 OFF = "Persistent mode is off for this conversation"
 OPENS, CLOSES = '<alter_zero_internal_context source="persistent_mode">', "</alter_zero_internal_context>"
 assert ours.startswith("Persistent mode is on"), ours
+
+# A turn's deadline: the time it is, and the record's sentence, a day later.
+DAY = r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) [+-]\d\d:\d\d\."
+DEADLINE = rf"{re.escape(OPENS)}\nIt is now \w+ {DAY}\nThe task deadline is \w+ {DAY}( This replaces the previous task deadline\.)?\n{CLOSES}"
+NO_DEADLINE = "The task deadline given earlier no longer applies."
+
+def deadlines(body):
+    """Each deadline the request tells of: whether it replaces another."""
+    given = list(re.finditer(DEADLINE, said(body)))
+    assert len(given) == said(body).count("The task deadline is"), said(body)
+    for one in given:
+        now, due = (datetime.fromisoformat(one[group]) for group in (1, 2))
+        assert due - now == timedelta(days=1), one[0]
+    return [bool(one[3]) for one in given]
+
+def one_turns(given):
+    """A turn is given one as it opens, and each new one replaces the last."""
+    return bool(given) and given == [False] + [True] * (len(given) - 1)
+
+def timeless(body):
+    return re.sub(rf"\w+ {DAY}", "<time>.", json.dumps(body["input"]))
 
 # In the mode: codex's effort, the tool, and the model's own instructions said
 # once, right ahead of the message that opened the turn, in place of the app's.
 for body in (waiting, again, woken, broken, held):
     assert body["reasoning"]["effort"] == "disabled", body["reasoning"]
     assert "sleep" in tools(body), tools(body)
-    assert said(body).count(OPENS) == 1, said(body)
 for body in (waiting, again, woken):
     words = said(body)
     assert words.count(ON) == 1 and ours not in words, words
     assert words.index(OPENS) < words.index(ON), words
     assert f"{CLOSES}\n\nwatch the build until it passes" in words, words
-# Where the listing failed, the app's own; where it was slow, the model's, right
-# behind the message whose turn waited for them.
+# Where the listing failed, the app's own, which give a turn no time; where it was
+# slow, the model's, right behind the message whose turn waited for them.
 words = said(broken)
-assert ours in words and ON not in words, words
+assert ours in words and ON not in words and deadlines(broken) == [], words
 assert words.endswith(f"{CLOSES}\n\nstart on the report"), words
 words = said(held)
-assert words.count(ON) == 1 and ours not in words, words
+assert words.count(ON) == 1 and ours not in words and one_turns(deadlines(held)), words
 assert f"then the appendix\n\n{OPENS}" in words and words.endswith(CLOSES), words
+# The turn had its deadline as it opened, and a new one behind the wait that
+# outlasted the first.
+assert one_turns(deadlines(waiting)) and one_turns(deadlines(again)), said(again)
+assert len(deadlines(again)) > len(deadlines(waiting)), said(again)
+assert said(again).endswith(CLOSES), said(again)
 # Turned off before the request was out: at the level, with nothing to take back.
 assert left["reasoning"]["effort"] == "high", left["reasoning"]
 assert "sleep" not in tools(left), tools(left)
@@ -639,7 +674,7 @@ assert again["input"][:len(waiting["input"])] == waiting["input"], "the prefix m
 cut = output(again, "call_1")
 assert cut.startswith("Woken after ") and "the user ended this wait. It is now " in cut, cut
 assert " by new input. It is now " in output(woken, "call_2"), output(woken, "call_2")
-assert said(woken).endswith("how is it going?"), said(woken)
+assert "how is it going?" in said(woken), said(woken)
 
 # Out of it: the level behind the mode, no tool to wait with, and the line that
 # takes the instructions back, with everything already sent left as it was.
@@ -661,8 +696,13 @@ words = said(resumed)
 assert words.count(ON) == 2 and words.count(OFF) == 1, words
 assert words.index(OFF) < words.rindex(ON), words
 assert words.endswith(f"{CLOSES}\n\nkeep watching"), words
-# Sent again after the rewind, which left nothing of it or of its note: the same.
-assert resent["input"] == resumed["input"], said(resent)
+# With a deadline of its own, and none for it to replace: the mode took the last
+# one along as it went off.
+before = len(deadlines(after))
+assert one_turns(deadlines(after)) and one_turns(deadlines(resumed)[before:]), words
+# Sent again after the rewind, which left nothing of it or of its notes: the same,
+# but for the time it is.
+assert timeless(resent) == timeless(resumed), said(resent)
 
 # After /clear: a conversation like any other, that never hears of the mode.
 assert cleared["reasoning"]["effort"] == "high", cleared["reasoning"]
@@ -699,11 +739,15 @@ assert (first["model"], second["model"]) == ("gpt-stub-long", "gpt-stub-twin"), 
 assert second["reasoning"]["effort"] == "disabled", second["reasoning"]
 words = said(second)
 assert words.count(ON) == words.count(TWINS) == 1 and OFF not in words, words
-replaces = f"{OPENS}\nThese persistent mode instructions replace all earlier persistent mode instructions.\n\nHold on to it"
+replaces = (f"{OPENS}\nThese persistent mode instructions replace all earlier persistent mode instructions, "
+            "with any time budget and deadline that came with them.\n\nHold on to it")
 assert words.index(ON) < words.index(replaces), words
+# That one gives a turn no time, so the first one's deadline went with its words.
+assert one_turns(deadlines(first)) and deadlines(second) == deadlines(first), words
+assert NO_DEADLINE not in words, words
 assert words.endswith(f"{CLOSES}\n\nand the next one"), words
 assert second["input"][:len(first["input"])] == first["input"], "the prefix moved"
-print("ok: the effort, the tool and the notes of persistent mode")
+print("ok: the effort, the tool, the notes and the deadlines of persistent mode")
 PY
 
 # One look at the listing for each thing that needed one: the launch that had

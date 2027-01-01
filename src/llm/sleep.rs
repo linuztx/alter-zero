@@ -13,13 +13,13 @@
 
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, TimeZone};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::tools::{ToolCallRequest, ToolOutcome, function_spec, lenient, parse_args};
 use crate::app::{INTERRUPT_TOOL_OUTPUT, format_timeout};
 use crate::background::BackgroundRegistry;
+use crate::persistent::clock;
 use crate::steer::SteerQueue;
 use crate::stream::{CancelToken, ToolErrorKind};
 use crate::wake::Bell;
@@ -182,16 +182,6 @@ pub(super) fn cut_short(shown: &str) -> Option<&str> {
     lasted
         .strip_suffix(BY_INPUT)
         .or_else(|| lasted.strip_suffix(BY_USER))
-}
-
-/// `Thursday 2026-12-31 14:05:12 +08:00`: the day as the environment block
-/// gives it (`docs/context/environment.md`), the time, and how far that is
-/// from UTC, which is what a server's own clock tends to be in.
-fn clock<Tz: TimeZone>(now: &DateTime<Tz>) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    now.format("%A %Y-%m-%d %H:%M:%S %:z").to_string()
 }
 
 #[cfg(test)]

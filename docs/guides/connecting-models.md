@@ -259,6 +259,11 @@ A turn like this can run for hours, and each check uses some of your plan
 the conversation you turned it on in, including when you resume it. A new
 conversation starts without it, after `/clear` as in a new session.
 
+OpenAI's instructions for the mode give `gpt-6.3-astra` 24 hours for each turn
+and ask it to use them fully. So it checks and improves its work more than it
+otherwise would, and spends more of your plan, even on a small task. Say how
+long something may take if it matters: a limit you set comes first.
+
 ## See how much of your plan is left
 
 `/usage` shows the limits of each subscription you've signed in to: how much of

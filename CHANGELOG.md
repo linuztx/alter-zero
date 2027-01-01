@@ -29,8 +29,10 @@ release heading when a version is cut.
   the mode on and off, and is listed when your model has it. A wait shows as
   `● Sleeping…` with how long it is for. A message from you ends it early, as
   does a background command that finishes, and **Ctrl+B** has the model check
-  now. The mode stays with the conversation you turned it on in, so a new one
-  starts without it.
+  now. OpenAI gives the model 24 hours for each turn in it and asks for them to
+  be used, so it checks its work more, and spends more of your plan, even on a
+  small task. The mode stays with the conversation you turned it on in, so a new
+  one starts without it.
   [Keep it on a long-running task](docs/guides/connecting-models.md#keep-it-on-a-long-running-task)
 - **`ultra`, for big jobs that divide.** The newest ChatGPT models list it above
   `max`, and choosing it made every message fail with `Invalid value: 'ultra'`.

@@ -444,6 +444,11 @@ impl Session<'_> {
             return;
         };
         self.refresh_project();
+        // What its modes say stands ahead of what the round is about, as it
+        // does of a message (docs/llm/persistent-mode.md).
+        if !self.awaits_persistent() {
+            self.app.sync_mode_notes();
+        }
         self.app
             .record_hook_note(GOAL_CONTINUATION_LABEL, &prompt, None);
         self.start_synthetic_turn(prompt);
@@ -636,6 +641,7 @@ impl Session<'_> {
             &self.app.history,
         );
         self.derive_classifier_log();
+        self.app.hand_deadline(&self.steer);
         if synthetic {
             self.models.mark_synthetic_turn();
         } else {

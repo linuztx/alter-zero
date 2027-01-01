@@ -1,9 +1,13 @@
 //! Persistent mode's switch and the note a turn opens with
 //! (`docs/llm/persistent-mode.md`).
 
+use std::cell::Cell;
+use std::sync::Arc;
+
 use super::*;
 use crate::context::{context_messages, conversation_messages};
-use crate::mode_notes::Mode;
+use crate::llm::reasoning::{PersistentInstructions, TimeBudget};
+use crate::mode_notes::{self, Mode};
 
 const PERSISTENT_ON_LABEL: &str = Mode::Persistent.label(true);
 const PERSISTENT_OFF_LABEL: &str = Mode::Persistent.label(false);
@@ -485,7 +489,10 @@ fn a_turn_opens_on_the_instructions_once() {
 /// `app`, once the listing has said what its model is told in the mode.
 fn read_instructions(app: &mut App, told: &str) {
     let mut read = support(Some(true));
-    read.persistent_instructions = Some(told.into());
+    read.persistent_instructions = Some(Arc::new(PersistentInstructions {
+        text: told.into(),
+        budget: None,
+    }));
     app.set_thinking(Some((read, MEDIUM)));
 }
 
@@ -950,6 +957,370 @@ fn the_summarizer_never_reads_either_note() {
     assert!(
         read.iter()
             .all(|message| !message.text.contains("ersistent")),
+        "{read:#?}"
+    );
+}
+
+// ===== the deadline a turn is given =====
+
+const DEADLINE: &str = mode_notes::DEADLINE_LABEL;
+const NO_DEADLINE: &str = mode_notes::NO_DEADLINE_LABEL;
+
+thread_local! {
+    /// The time the session's clock tells.
+    static NOW: Cell<i64> = const { Cell::new(NINE) };
+}
+
+/// Friday 2027-01-01 09:00:00 UTC.
+const NINE: i64 = 1_798_794_000;
+
+fn hours_pass(hours: i64) {
+    NOW.set(NOW.get() + hours * 3_600);
+}
+
+/// What a model is told in the mode that gives a turn `time` in it.
+fn record(time: Option<u32>) -> PersistentInstructions {
+    PersistentInstructions {
+        text: "Keep at it.".into(),
+        budget: time.map(|seconds| TimeBudget {
+            instructions: "Use the time you have.".into(),
+            deadline: "The task deadline is {{ deadline }}.".into(),
+            seconds,
+            renewed_after: Some(seconds / 2),
+        }),
+    }
+}
+
+/// The record of a model that gives each turn a day.
+fn a_day() -> Option<PersistentInstructions> {
+    Some(record(Some(86_400)))
+}
+
+/// `app` on a model whose record this session has `read`, or not.
+fn on_model(app: &mut App, read: Option<PersistentInstructions>) {
+    let mut support = support(Some(true));
+    support.persistent_instructions = read.map(Arc::new);
+    app.set_thinking(Some((support, MEDIUM)));
+}
+
+/// A session in the mode, with a clock, on a model that gives each turn a day.
+fn timed_app() -> App {
+    let mut app = able_app();
+    NOW.set(NINE);
+    app.set_unix_clock(|| NOW.get());
+    on_model(&mut app, a_day());
+    app.set_persistent(true);
+    app
+}
+
+/// Open a turn on `text` as the boundary does, its request derived at the end.
+fn open(app: &mut App, text: &str) {
+    app.sync_mode_notes();
+    app.record_user_message(text);
+    app.begin_stream();
+    app.sync_mode_notes();
+}
+
+/// End it.
+fn answer(app: &mut App) {
+    app.push_chunk("done");
+    app.finish_stream();
+    app.end_turn(1);
+}
+
+#[test]
+fn every_turn_in_the_mode_is_given_a_deadline_ahead_of_its_message() {
+    // codex's rule (docs/llm/persistent-mode.md *The time budget*). What to
+    // do with the time is said once, with the rest of the instructions.
+    let mut app = timed_app();
+    open(&mut app, "watch the deploy");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL, DEADLINE]);
+    assert!(matches!(app.history.last(), Some(HistoryItem::Message(_))));
+    answer(&mut app);
+    hours_pass(3);
+    open(&mut app, "and the tests");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL, DEADLINE, DEADLINE]);
+    let told = told(&app);
+    assert!(told[0].contains("Use the time you have."), "{told:?}");
+    assert!(
+        told[1].contains(
+            "It is now Friday 2027-01-01 09:00:00 +00:00.\n\
+             The task deadline is Saturday 2027-01-02 09:00:00 +00:00.\n"
+        ),
+        "{told:?}"
+    );
+    assert!(
+        told[2].contains(
+            "is Saturday 2027-01-02 12:00:00 +00:00. This replaces the previous task deadline."
+        ),
+        "{told:?}"
+    );
+    let context = context_messages(&app.history);
+    let asked = &context.last().expect("a request").text;
+    assert!(asked.contains("2027-01-02 12:00:00"), "{asked}");
+    assert!(asked.ends_with("and the tests"), "{asked}");
+}
+
+#[test]
+fn a_turn_that_opens_on_no_message_is_given_a_deadline_too() {
+    // One for what finished in the background, or a goal's next round, whose
+    // words are in the conversation by the time the request is derived.
+    let mut app = timed_app();
+    open(&mut app, "watch the deploy");
+    answer(&mut app);
+    app.begin_stream();
+    app.sync_mode_notes();
+    app.sync_mode_notes();
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL, DEADLINE, DEADLINE]);
+    answer(&mut app);
+    app.sync_mode_notes();
+    app.record_hook_note(crate::goal::GOAL_CONTINUATION_LABEL, "Go on.", None);
+    app.begin_stream();
+    app.sync_mode_notes();
+    assert_eq!(
+        notes(&app)[3..],
+        [DEADLINE, crate::goal::GOAL_CONTINUATION_LABEL]
+    );
+}
+
+#[test]
+fn a_turn_without_a_time_budget_or_a_clock_is_given_no_deadline() {
+    let mut app = timed_app();
+    on_model(&mut app, Some(record(None)));
+    open(&mut app, "watch the deploy");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL]);
+    let mut app = able_app();
+    on_model(&mut app, a_day());
+    open(&mut app, "the mode is off");
+    assert!(notes(&app).is_empty());
+    answer(&mut app);
+    app.set_persistent(true);
+    open(&mut app, "watch the deploy");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL], "nobody set a clock");
+}
+
+#[test]
+fn a_message_taken_back_takes_its_deadline_along() {
+    type Way = (&'static str, fn(&mut App));
+    let ways: [Way; 3] = [
+        ("undone", |app| assert!(app.interrupt_turn(1).is_some())),
+        ("refused", |app| {
+            assert!(app.block_prompt("not on a Friday"))
+        }),
+        ("rewound", |app| {
+            answer(app);
+            rewind(app);
+        }),
+    ];
+    for (way, take_back) in ways {
+        let mut app = timed_app();
+        open(&mut app, "watch the deploy");
+        answer(&mut app);
+        let before = app.history.len();
+        open(&mut app, "and the tests");
+        assert_eq!(
+            app.history.len(),
+            before + 2,
+            "the deadline and the message"
+        );
+        take_back(&mut app);
+        assert_eq!(notes(&app), [PERSISTENT_ON_LABEL, DEADLINE], "{way}");
+        open(&mut app, "and the docs");
+        assert_eq!(
+            notes(&app),
+            [PERSISTENT_ON_LABEL, DEADLINE, DEADLINE],
+            "{way}"
+        );
+    }
+}
+
+#[test]
+fn the_deadline_goes_with_the_mode_or_the_model_that_gave_it() {
+    // What takes the instructions back takes the time with them
+    // (`persistent::note`), and the next turn has none.
+    let mut app = timed_app();
+    open(&mut app, "watch the deploy");
+    answer(&mut app);
+    run(&mut app);
+    for text in ["stop there", "thanks"] {
+        open(&mut app, text);
+        answer(&mut app);
+    }
+    assert_eq!(
+        notes(&app),
+        [PERSISTENT_ON_LABEL, DEADLINE, PERSISTENT_OFF_LABEL]
+    );
+    let mut app = timed_app();
+    open(&mut app, "watch the deploy");
+    answer(&mut app);
+    on_model(&mut app, Some(record(None)));
+    for text in ["and the tests", "and the docs"] {
+        open(&mut app, text);
+        answer(&mut app);
+    }
+    assert_eq!(
+        notes(&app),
+        [PERSISTENT_ON_LABEL, DEADLINE, PERSISTENT_ON_LABEL]
+    );
+    // A model that gives other time says so, and then when it ends.
+    on_model(&mut app, Some(record(Some(3_600))));
+    open(&mut app, "and the release");
+    assert_eq!(notes(&app)[3..], [PERSISTENT_ON_LABEL, DEADLINE]);
+    let last = told(&app)[4];
+    assert!(last.contains("2027-01-01 10:00:00"), "{last}");
+    assert!(!last.contains("This replaces"), "the new word did: {last}");
+}
+
+#[test]
+fn a_deadline_from_before_a_resume_never_stands_for_a_later_turn() {
+    // It may be days ago by now. The record that says how long a turn has is
+    // no file's to keep, so the turn waits for it, and where it never comes
+    // the old deadline is taken back.
+    let mut app = timed_app();
+    open(&mut app, "watch the deploy");
+    answer(&mut app);
+    on_model(&mut app, None);
+    hours_pass(50);
+    assert!(app.owes_persistent_instructions(), "not read here");
+    assert!(app.awaits_persistent());
+    open(&mut app, "still there?");
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL, DEADLINE, NO_DEADLINE]);
+    assert!(
+        told(&app)[2].contains("no longer applies"),
+        "{:?}",
+        told(&app)
+    );
+    answer(&mut app);
+    assert!(!app.awaits_persistent(), "there is none to replace");
+    open(&mut app, "and now?");
+    assert_eq!(notes(&app).len(), 3, "said once");
+    answer(&mut app);
+    on_model(&mut app, a_day());
+    open(&mut app, "go on");
+    assert_eq!(notes(&app)[3..], [DEADLINE]);
+}
+
+#[test]
+fn a_turn_of_its_own_is_given_time_of_its_own_whatever_it_opens_behind() {
+    // Its deadline and its message can be all there is of the turn before it
+    // (docs/llm/persistent-mode.md *The time budget*), and a turn that opens
+    // on several messages is given one for all of them.
+    type Way = (&'static str, fn() -> App);
+    let ways: [Way; 2] = [
+        ("resumed", || {
+            // The terminal was closed over its first thought.
+            let mut app = timed_app();
+            open(&mut app, "watch the deploy");
+            let saved = app.history.clone();
+            let mut app = timed_app();
+            app.load_session(saved);
+            on_model(&mut app, a_day());
+            app.set_persistent(true);
+            app
+        }),
+        ("rewound", || {
+            // To the second of the messages that opened it.
+            let mut app = timed_app();
+            app.sync_mode_notes();
+            app.record_user_message("watch the deploy");
+            app.record_queued_message("and the docs", Vec::new());
+            app.begin_stream();
+            app.sync_mode_notes();
+            answer(&mut app);
+            rewind(&mut app);
+            assert_eq!(app.input.text(), "and the docs");
+            app
+        }),
+    ];
+    for (way, left) in ways {
+        let mut app = left();
+        assert_eq!(notes(&app), [PERSISTENT_ON_LABEL, DEADLINE], "{way}");
+        assert!(
+            matches!(app.history.last(), Some(HistoryItem::Message(message)) if message.role == Role::User),
+            "{way}"
+        );
+        hours_pass(72);
+        open(&mut app, "and the tests");
+        assert_eq!(
+            notes(&app),
+            [PERSISTENT_ON_LABEL, DEADLINE, DEADLINE],
+            "{way}"
+        );
+        let last = told(&app)[2];
+        assert!(
+            last.contains("is Tuesday 2027-01-05 09:00:00 +00:00. This replaces"),
+            "{way}: {last}"
+        );
+    }
+}
+
+#[test]
+fn a_deadline_a_background_summary_dropped_is_restated_with_the_instructions() {
+    // The turn goes on working to it, whatever the time is by then.
+    let mut app = timed_app();
+    open(&mut app, "watch the deploy");
+    hours_pass(2);
+    compact_in_background(&mut app);
+    assert_eq!(
+        notes(&app),
+        [PERSISTENT_ON_LABEL, DEADLINE, PERSISTENT_ON_LABEL, DEADLINE]
+    );
+    let last = told(&app)[3];
+    assert!(
+        last.contains("It is now Friday 2027-01-01 11:00:00"),
+        "{last}"
+    );
+    assert!(last.contains("is Saturday 2027-01-02 09:00:00"), "{last}");
+    // Behind the tail it kept, whose own stands ahead of the instructions.
+    let mut app = timed_app();
+    open(&mut app, "watch the deploy");
+    answer(&mut app);
+    app.begin_background_compaction(1);
+    open(&mut app, "and the tests");
+    land(&mut app);
+    assert_eq!(notes(&app)[2..], [DEADLINE, PERSISTENT_ON_LABEL, DEADLINE]);
+    // Between turns the next one is given its own.
+    let mut app = timed_app();
+    open(&mut app, "watch the deploy");
+    answer(&mut app);
+    compact_in_background(&mut app);
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL, DEADLINE]);
+    open(&mut app, "and now?");
+    assert_eq!(notes(&app)[2..], [PERSISTENT_ON_LABEL, DEADLINE]);
+}
+
+#[test]
+fn the_turn_is_handed_what_renews_its_deadline() {
+    // The turn's own thread gives it more time while it runs on
+    // (docs/llm/persistent-mode.md *The time budget*).
+    let turn = crate::steer::SteerQueue::new();
+    let mut app = timed_app();
+    app.hand_deadline(&turn);
+    let mut deadline = turn.take_deadline().expect("a day");
+    assert_eq!(deadline.renewed(), None);
+    hours_pass(12);
+    assert!(deadline.renewed().is_some());
+    assert!(turn.take_deadline().is_none(), "handed once");
+    // The next turn has its own, or none.
+    app.hand_deadline(&turn);
+    app.set_persistent(false);
+    app.hand_deadline(&turn);
+    assert!(turn.take_deadline().is_none());
+}
+
+#[test]
+fn the_summarizer_reads_nothing_of_the_deadline() {
+    let mut app = timed_app();
+    open(&mut app, "watch the deploy");
+    answer(&mut app);
+    on_model(&mut app, None);
+    open(&mut app, "and the tests");
+    answer(&mut app);
+    assert_eq!(notes(&app), [PERSISTENT_ON_LABEL, DEADLINE, NO_DEADLINE]);
+    let read = conversation_messages(&app.history);
+    assert!(
+        read.iter()
+            .all(|message| !message.text.contains("deadline")),
         "{read:#?}"
     );
 }

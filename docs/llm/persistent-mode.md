@@ -192,12 +192,14 @@ the model and changes them without a release of this app. `llm::models` reads
 them beside the level (`ReasoningSupport::persistent_instructions`), and
 `persistent::note` gives them as far as they hold here:
 
-- **Two paragraphs are left out**: the one on codex's *Up Next* line, set with a
-  tool nothing here offers, and the one on its deadline, a date or one that
-  renews itself.
-- **So is the whole time budget.** It repeats the instructions' own "ask
-  yourself what you would do next", asks for 24 hours to be used fully whatever
-  the task, and gives a deadline that renews itself before it arrives.
+- **What only codex has is left out**, a paragraph at a time: its *Up Next* line,
+  set with a tool nothing here offers, and the deadline some records write out
+  as a date, the same day for every conversation.
+- **Its clock goes by what does the same here.** Where they have the model read
+  `clock.curr_time`, it is told of `sleep` with 0 seconds, which answers with
+  the time.
+- **What they make of the time a turn gets follows them** (*The time budget*).
+  Without one the paragraph on how its deadline renews itself is left out too.
 - **One line is added**: the mode changes how long the model works, never what
   it may do without asking.
 - They send answers in the middle of a turn through a message tool "when
@@ -206,10 +208,10 @@ them beside the level (`ReasoningSupport::persistent_instructions`), and
 
 `prompts/persistent.md`, this app's own text, stands in where the record gives
 none, an empty or an endless one (over 32 KiB), or can't be read. It does too
-where the record's text works through codex's own tools. Five models that do not
-list the mode yet have one that has every answer sent with
-`functions.send_user_message_async` and every wait spent in `clock.sleep`, and
-the paragraphs that say so can't be left out without the point of them.
+where the record's text works through codex's own tools. Five models in the
+catalog codex ships with, none of which lists the mode yet, have one that sends
+every answer with `functions.send_user_message_async`, and the paragraphs that
+say so can't be left out without the point of them.
 
 **No file keeps them.** They run to five kilobytes, `config.json` has an entry
 per directory and every conversation a `model` record, and a copy goes stale.
@@ -225,12 +227,14 @@ message sent right behind `/persistent` or a resume is held at all: it is on
 screen with its turn under way, and Esc takes it back. A `-p` run waits the same
 way before it submits its prompt (`Session::settle_persistent`). A listing that
 fails holds nothing up. A conversation that was told already waits for nothing
-and goes on with what it was told, unless the mode itself is still held. Then an
-answer that comes too late leaves that one turn at the model's level, told so,
-and the next one is back in the mode.
+and goes on with what it was told, but for two things. One is the mode itself,
+while it is still held: an answer that comes too late leaves that one turn at
+the model's level, told so, and the next one is back in the mode. The other is a
+deadline an earlier turn was given, since how long the next one has is the
+record's to say.
 
-They travel as a cell-less hook note (`docs/extensions/hooks.md`), wrapped as
-the goal's are:
+All of it travels as cell-less hook notes (`docs/extensions/hooks.md`), wrapped
+as the goal's are:
 
 ```
 <alter_zero_internal_context source="persistent_mode">
@@ -244,8 +248,8 @@ The rules are the notes' own (`src/mode_notes.rs`, `src/app/mode_notes.rs`), and
 - **When.** `App::sync_mode_notes` runs as a turn opens, before the
   user's message is recorded, and compares the mode with what the
   conversation was last told. On and not told: the instructions. Off and
-  still told: a few lines that take them back. A toggle on and off between two
-  turns says nothing. It runs again as the request is derived, for a turn that
+  still told: a few lines that take them back, with the time and the deadline
+  they gave. A toggle on and off between two turns says nothing. It runs again as the request is derived, for a turn that
   opens on no message (a background notice, a goal's next round), one that
   waited for the listing and one the mode was switched under while it waited to
   start. The note of the last two stands behind their message.
@@ -269,12 +273,57 @@ The rules are the notes' own (`src/mode_notes.rs`, `src/app/mode_notes.rs`), and
   (`docs/rendering/tool-view-performance.md`), and would reach past the end of
   the history if the note were among them.
 - **After a compaction.** The summarizer never reads the notes. A turn that a
-  background compaction lands in goes on working by the instructions, so they
-  are restated behind the summary, unless the tail it kept still has them
-  (`docs/context/background-compaction.md`). After a `/compact`, or a background
+  background compaction lands in goes on working by the instructions, and to its
+  deadline, so they are restated behind the summary, unless the tail it kept
+  still has them (`docs/context/background-compaction.md`). After a `/compact`, or a background
   summary that lands between turns, the next turn finds them gone and opens on
   them again. Said at once, they would stand behind the answer a headless run
   ends on, which would then print none.
+
+### The time budget
+
+A record can give every turn in the mode time, and `gpt-6.3-astra`'s is the one
+that does: 24 hours, to be used fully. It is what has the model check and
+improve its work where it would have stopped, so it is told here as codex tells
+it (`llm::reasoning::TimeBudget`, `persistent::TurnDeadline`).
+
+**What to make of it** is the record's own paragraph, and a part of the
+instructions. So whatever takes those back, replaces or restates them does the
+same for it. A budget is taken whole or not at all: one without a length, a
+deadline to give or a word on what it is for is none.
+
+**When it ends** is a note of its own, said as each turn opens, ahead of its
+message:
+
+```
+It is now Friday 2027-01-01 17:00:00 +08:00.
+The task deadline is Saturday 2027-01-02 17:00:00 +08:00.
+```
+
+- **The sentence is the record's**, with the deadline where it has
+  `{{ deadline }}`. codex says it alone, since it tells the time before every
+  request. Here the time it is stands beside it, and in the answer to every
+  `sleep`, both in the one format (`persistent::clock`).
+- **Every turn gets all of it, from its own start.** A message sent after a turn
+  of six hours is given 24 again. Where the conversation still carries an
+  earlier deadline, the new one ends on `This replaces the previous task
+  deadline.`
+- **A turn that runs on is given more**, as often as the record says, every 12
+  hours. The turn's own thread does it: handed the deadline as the turn starts
+  (`App::hand_deadline`, over the queue that hands it the user's messages,
+  `docs/input/queue.md`), it looks at the clock before each request. One that is
+  due counts from then, so a wait that ran past two of them is followed by one
+  deadline. No interval, or one of 0: the first deadline is the last.
+- **It goes with what gave it.** The mode's off note and other instructions both
+  end it, and so does a turn on a model whose record gives no time.
+- **One from before a resume or a rewind never stands**, since it may have
+  passed, or was given to a turn that is no more. After a resume the first turn
+  waits for the listing, as for the instructions, and where that fails says `The
+  task deadline given earlier no longer applies.`
+- **A compaction** that lands in the turn restates it: the same deadline, at the
+  time it is by then.
+
+It is for the model to plan by. Nothing ends a turn that passes it.
 
 ### Waiting: the `sleep` tool
 
@@ -291,9 +340,9 @@ on one bell (`docs/performance/idle-cpu.md`) and ends at the first of:
 | Esc | `Interrupted by user` | nothing: the turn is over |
 
 The model reads the first three with the time behind them: `Slept 2m. It is now
-Thursday 2026-12-31 14:05:12 +08:00.` It is told the time nowhere else in a
-turn, and needs it nowhere else, so there is no `curr_time` and no reminder
-before every request.
+Thursday 2026-12-31 14:05:12 +08:00.` It is told the time there and with a
+deadline (*The time budget*), and can ask for it with a sleep of no time, so
+there is no `curr_time` and no reminder before every request.
 
 `sleep` does not say which input woke it: that is read where it always is, at
 the next round's top. It only sees that something is waiting there, on the
@@ -322,8 +371,9 @@ offered the lead's tools and refused this one, as it is the lead's others
   With **Verbose output** on it is a cell of its own, `● Sleep(2m)` over
   `⎿  Sleeping… (41s)`.
 - **The notes** show nothing where they are said: the toast and the footer did.
-  Ctrl+O has each under a dim `Persistent mode on` or `Persistent mode off`,
-  and Ctrl+D has them with the rest of the context.
+  Ctrl+O has each under a dim `Persistent mode on` or `Persistent mode off`, a
+  turn's deadline under `Task deadline`, and one that is taken back under `Task
+  deadline withdrawn`. Ctrl+D has them with the rest of the context.
 - **`/model`** names the mode among the highlighted model's facts, `Fast mode ·
   Persistent mode`.
 
@@ -374,8 +424,9 @@ default).
 
 The parse, the three-state `can_persist` and its probe, what of a record's
 instructions is told and that no file has them, the state's rules (what turns it
-off, what carries it), the request body, the configs that drop it, the two notes
-and `told` over rewinds and compactions, the palette row, the footer in both
+off, what carries it), the request body, the configs that drop it, the notes and
+`told` over rewinds and compactions, the deadline of each turn and what renews,
+replaces or ends it, the palette row, the footer in both
 views, the group's clause and every way a sleep ends are unit-tested in their
 modules. Phase 225 drives the real binary against a stub of the account's
 endpoints: a saved model learning the mode from the listing, the row, the toast,
@@ -396,6 +447,8 @@ it, with a second one's instructions in the place of the first one's.
 - Nothing limits a persistent turn but the user: Esc ends it, and `/usage`
   shows what is left of the plan. The **Max tool calls** setting, off by
   default, still applies.
+- A model told to use 24 hours is thorough with a small task as well, and that
+  costs: nothing says how long a task is worth but what the user asks for.
 - Turning the mode on mid-turn does not reach the turn already running.
 - What waits for a turn to end waits as long as this one runs, and wakes no
   sleep: a message with a pasted picture, a `!` command, one queued with Tab

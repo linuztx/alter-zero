@@ -448,9 +448,11 @@ pub enum PendingInput {
     /// [`StreamEvent::NoticeDelivered`] as it is taken, so the loop records
     /// the held notice cell exactly where the model reads it.
     Notice { seq: u64, text: String },
-    /// The latest goal change during this turn. Recorded at delivery as
-    /// a cell-less note (`docs/slash-commands/goal.md`).
-    Goal(String),
+    /// Something the **app** tells the model in the middle of the turn: the
+    /// latest change of the goal (`docs/slash-commands/goal.md`), or more time
+    /// (`docs/llm/persistent-mode.md`). Recorded at delivery as a cell-less
+    /// note, `label` its heading.
+    Note { label: &'static str, text: String },
     /// A message the **user** queued while the turn was running
     /// (`docs/input/queue.md`). Announced with [`StreamEvent::Steered`] as it is
     /// taken, so the loop can turn its queued row into a real user bubble.
@@ -492,8 +494,10 @@ pub struct AppCall {
 ///   since the last request: a completion, or a kill the model itself just
 ///   ran (`kill`/`pkill` in a bash call, or the user's `x` in the ↓ manager).
 ///   Invisible; the loop already recorded it (`docs/tools/background.md`).
-/// - [`PendingInput::Goal`] — the latest goal change during a turn, delivered
-///   before the queued messages (`docs/slash-commands/goal.md`).
+/// - [`PendingInput::Note`] — what the app itself has to say, delivered before
+///   the queued messages: the latest goal change during a turn
+///   (`docs/slash-commands/goal.md`), or more time for one in persistent mode
+///   that outlasts its deadline (`docs/llm/persistent-mode.md`).
 /// - [`PendingInput::User`] — a message the user queued **while this turn was
 ///   running**. Announced with [`StreamEvent::Steered`] as it is taken, so
 ///   the loop turns its queued row into a real user bubble at the moment the
@@ -601,10 +605,10 @@ pub fn run_agent(
                     let _ = tx.send(StreamEvent::NoticeDelivered { seq });
                     messages.push(ChatMessage::user(&text));
                 }
-                PendingInput::Goal(text) => {
+                PendingInput::Note { label, text } => {
                     messages.push(ChatMessage::user(&text));
                     let _ = tx.send(StreamEvent::HookNote {
-                        label: crate::goal::GOAL_UPDATE_LABEL.into(),
+                        label: label.into(),
                         text,
                         report: None,
                     });

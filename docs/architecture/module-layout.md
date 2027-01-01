@@ -32,9 +32,9 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | `src/json_text.rs` | `JsonText`: JSON kept as its text, which every copy shares, and built as a `Value` only while it is read (`docs/performance/memory.md` *An MCP server's tools*). |
 | `src/columns.rs` | `cols`, the terminal columns a string is painted into, and `expand_tabs`, a tab as it is drawn (`docs/rendering/table-streaming.md` *What is measured is what is painted*). |
 | `src/goal.rs` | The conversation goal, its status, usage and continuation prompt (`docs/slash-commands/goal.md`). |
-| `src/persistent.rs` | What a conversation is told about persistent mode: the instructions, the model's own or this app's, and the note that takes them back (`docs/llm/persistent-mode.md`). |
+| `src/persistent.rs` | What a conversation is told about persistent mode: the instructions, the model's own or this app's, the deadline each turn is given and what renews it, and the note that takes them back (`docs/llm/persistent-mode.md`). |
 | `src/ultra.rs` | What a conversation is told at a ChatGPT model's `ultra`: to hand work to subagents unasked, and the line that takes it back (`docs/llm/ultra.md`). |
-| `src/mode_notes.rs` | The two modes a conversation is told of by a note, persistent mode and `ultra`: the labels, which note an item is, and what it was last told of each (`docs/llm/persistent-mode.md` *What the model is told*). |
+| `src/mode_notes.rs` | The two modes a conversation is told of by a note, persistent mode and `ultra`: the labels, which note an item is, what it was last told of each, and the deadline it works to (`docs/llm/persistent-mode.md` *What the model is told*). |
 | `src/llm/device.rs` | Shared OAuth device-code grant, secure links, polling and cancellation for xAI and Meta Muse (`docs/providers/xai.md`, `docs/providers/meta.md`). |
 | `src/llm/goal.rs` | The main agent's goal tool definitions and requests to the session (`docs/slash-commands/goal.md`). |
 | `src/llm/sleep.rs` | The `sleep` tool a turn in persistent mode waits with: its spec, the wait on one bell and what ends it, the answer with the time in it (`docs/llm/persistent-mode.md` *Waiting*). |

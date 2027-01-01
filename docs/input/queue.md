@@ -122,8 +122,9 @@ conversation (a user message folded into it would corrupt the summary,
 
 `steer::SteerQueue` is the whole cross-thread surface: `push` (the loop),
 `take` (the round boundary), `take_last` (Alt+Up's pull-back — `None` once the
-turn has read it, which is the only honest answer), `is_empty`, and
-`has_input`/`on_input`, what a turn in persistent mode ends a `sleep` on
+turn has read it, which is the only honest answer), `is_empty`,
+`has_input`/`on_input`, what a turn in persistent mode ends a `sleep` on, and
+`set_deadline`/`take_deadline`, what gives one more time as it runs on
 (`docs/llm/persistent-mode.md`). Cloneable, every clone the same queue, so every
 backend rebuild (`/model`, a `/settings` knob) re-attaches the one the loop is
 already pushing into — `LlmBackend::with_steer`, beside `with_ask`/`with_tasks`.
@@ -139,8 +140,10 @@ typed `PendingInput`s:
   note that landed while the model was writing a call in front of that call.)
 - `PendingInput::User(String)` — a message the user queued. Announced with
   `StreamEvent::Steered`.
-- `PendingInput::Goal(String)` carries the latest change to the objective
-  at the next round boundary. Its transcript entry is a cell-less note
+- `PendingInput::Note { label, text }` — what the app itself has to say,
+  recorded as a cell-less note under `label` where the model read it: more time
+  for a turn in persistent mode that outlasts its deadline
+  (`docs/llm/persistent-mode.md`), or the latest change to the objective
   (`docs/slash-commands/goal.md`).
 - `PendingInput::Start(AppCall)` — the skill a message opens on, by its
   `/name`. It follows that message, and is the one that adds no user message:

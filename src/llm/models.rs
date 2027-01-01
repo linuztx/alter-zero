@@ -3,13 +3,15 @@
 //! [`fetch_models`] that GETs it. See `docs/llm/llm.md`.
 
 use std::io::Read;
+use std::sync::Arc;
 
 use serde::Deserialize;
 
 use super::config::ModelConfig;
 use super::fast_mode;
 use super::reasoning::{
-    LevelDescriptions, PERSISTENT_LEVEL, ReasoningEffort, ReasoningSupport, ThinkingMode,
+    LevelDescriptions, PERSISTENT_LEVEL, PersistentInstructions, ReasoningEffort, ReasoningSupport,
+    ThinkingMode, TimeBudget,
 };
 use super::service_tier::ServiceTier;
 use super::{LlmError, Result};
@@ -445,6 +447,33 @@ fn default_level(value: Option<&serde_json::Value>) -> Option<ThinkingMode> {
     ReasoningEffort::parse(label).map(ThinkingMode::Effort)
 }
 
+/// What a ChatGPT record's `model_messages` have a conversation told in
+/// persistent mode: codex's own text and time budget for the model.
+fn persistent_instructions(messages: Option<&serde_json::Value>) -> PersistentInstructions {
+    let said = |key: &str| messages.and_then(|messages| messages.get(key));
+    let text = said("persistent_instructions").and_then(serde_json::Value::as_str);
+    PersistentInstructions {
+        text: text.unwrap_or_default().into(),
+        budget: said("persistent_turn_budget").and_then(time_budget),
+    }
+}
+
+/// A record's `persistent_turn_budget`, whole or not at all. No interval, or
+/// one of 0, never renews the deadline.
+fn time_budget(budget: &serde_json::Value) -> Option<TimeBudget> {
+    let text = |key: &str| Some(budget.get(key)?.as_str()?.to_string());
+    let seconds = |key: &str| {
+        let seconds = u32::try_from(budget.get(key)?.as_u64()?).ok()?;
+        (seconds > 0).then_some(seconds)
+    };
+    Some(TimeBudget {
+        instructions: text("instructions")?,
+        deadline: text("deadline_template")?,
+        seconds: seconds("budget_seconds")?,
+        renewed_after: seconds("refresh_interval_seconds"),
+    })
+}
+
 /// Can this client actually call the model? Copilot's list carries records
 /// this one can't use, and offering them puts models in the picker that fail
 /// every turn:
@@ -702,14 +731,8 @@ fn reasoning_support_of(record: &serde_json::Value) -> Option<ReasoningSupport> 
             can_persist: Some(persists),
             // What codex has it told in that mode, beside the rest of what a
             // record has the model told.
-            persistent_instructions: persists.then(|| {
-                record
-                    .get("model_messages")
-                    .and_then(|messages| messages.get("persistent_instructions"))
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or_default()
-                    .into()
-            }),
+            persistent_instructions: persists
+                .then(|| Arc::new(persistent_instructions(record.get("model_messages")))),
             ultra_effort,
         });
     }
@@ -2250,28 +2273,83 @@ mod tests {
         assert_eq!(asked(r#""low","xhigh""#, &named("xhigh")), None);
     }
 
+    /// What the only model of a listing is told in persistent mode: one of
+    /// these `levels`, whose record has these `messages` besides.
+    fn told(levels: &str, messages: &str) -> Option<Arc<PersistentInstructions>> {
+        let record = format!(
+            r#"{{"slug":"m","supported_reasoning_levels":[{levels}],"model_messages":{messages}}}"#
+        );
+        let support = chatgpt_catalog(&record)[0].reasoning.clone().unwrap();
+        support.persistent_instructions
+    }
+
+    /// The levels of a model with persistent mode.
+    const PERSISTS: &str = r#""low","persistent""#;
+
     #[test]
     fn what_a_chatgpt_record_says_in_persistent_mode_is_read_beside_the_mode() {
         // codex takes it from the record too, and has its own text for one that
         // gives none (docs/llm/persistent-mode.md *What the model is told*).
         // Read and empty is an answer; a model without the mode is owed none.
-        let read = |levels: &str, messages: &str| {
-            let record =
-                format!(r#"{{"slug":"m","supported_reasoning_levels":[{levels}]{messages}}}"#);
-            let support = chatgpt_catalog(&record)[0].reasoning.clone().unwrap();
-            support.persistent_instructions
-        };
-        let own = r#","model_messages":{"persistent_instructions":"Keep at it."}"#;
-        let listed = r#""low","persistent""#;
-        assert_eq!(read(listed, own).as_deref(), Some("Keep at it."));
-        for nothing in [
-            "",
-            r#","model_messages":null"#,
-            r#","model_messages":{"persistent_instructions":null}"#,
-        ] {
-            assert_eq!(read(listed, nothing).as_deref(), Some(""), "{nothing}");
+        let own = r#"{"persistent_instructions":"Keep at it."}"#;
+        let read = told(PERSISTS, own).expect("read");
+        assert_eq!(read.text, "Keep at it.");
+        assert_eq!(read.budget, None);
+        for nothing in ["{}", "null", r#"{"persistent_instructions":null}"#] {
+            let read = told(PERSISTS, nothing).expect("read, if empty");
+            assert_eq!(*read, PersistentInstructions::default(), "{nothing}");
         }
-        assert_eq!(read(r#""low""#, own), None);
+        assert_eq!(told(r#""low""#, own), None);
+    }
+
+    #[test]
+    fn the_time_a_chatgpt_record_gives_a_persistent_turn_is_read_as_codex_reads_it() {
+        // docs/llm/persistent-mode.md *The time budget*.
+        let budget = |fields: &str| {
+            let read = told(
+                PERSISTS,
+                &format!(r#"{{"persistent_turn_budget":{{{fields}}}}}"#),
+            );
+            read.expect("read").budget.clone()
+        };
+        let words = r#""instructions":"Use it fully.","deadline_template":"Due {{ deadline }}.""#;
+        let day = TimeBudget {
+            instructions: "Use it fully.".into(),
+            deadline: "Due {{ deadline }}.".into(),
+            seconds: 86_400,
+            renewed_after: Some(43_200),
+        };
+        assert_eq!(
+            budget(&format!(
+                r#"{words},"budget_seconds":86400,"refresh_interval_seconds":43200"#
+            )),
+            Some(day.clone())
+        );
+        // Without an interval the deadline stands for the whole turn.
+        for never in [
+            "",
+            r#","refresh_interval_seconds":null"#,
+            r#","refresh_interval_seconds":0"#,
+        ] {
+            assert_eq!(
+                budget(&format!(r#"{words},"budget_seconds":86400{never}"#)),
+                Some(TimeBudget {
+                    renewed_after: None,
+                    ..day.clone()
+                }),
+                "{never}"
+            );
+        }
+        // Half a budget, or one of no time, is none.
+        for broken in [
+            words.to_string(),
+            format!(r#"{words},"budget_seconds":0"#),
+            format!(r#"{words},"budget_seconds":"a day""#),
+            r#""deadline_template":"Due {{ deadline }}.","budget_seconds":60"#.into(),
+            r#""instructions":"Use it fully.","budget_seconds":60"#.into(),
+        ] {
+            assert_eq!(budget(&broken), None, "{broken}");
+        }
     }
 
     #[test]

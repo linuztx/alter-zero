@@ -59,12 +59,14 @@ impl App {
     /// whether its model has the mode at all, while that is
     /// [held](Self::hold_persistent), or what the model is told in it. A
     /// conversation told that already opens on no more of it, whatever this
-    /// session has read.
+    /// session has read, unless it works to a deadline: that was an earlier
+    /// turn's, and how long the next one has is the listing's to say.
     #[must_use]
     pub fn awaits_persistent(&self) -> bool {
         self.persistent_held && self.settings.tools
             || self.owes_persistent_instructions()
-                && !mode_notes::told(&self.history, Mode::Persistent)
+                && (!mode_notes::told(&self.history, Mode::Persistent)
+                    || mode_notes::deadline(&self.history).is_some())
     }
 
     /// Whether the conversation is in the mode, or was left in it and waits

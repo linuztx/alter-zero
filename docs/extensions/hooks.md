@@ -484,8 +484,9 @@ existing could express them:
   and shows in the Ctrl+O transcript under its dim `● {label}` heading. The
   goal change note uses the display label `Goal instructions` so it stays
   distinct from the edit confirmation (`docs/slash-commands/goal.md`), and
-  persistent mode's read `Persistent mode on` and `Persistent mode off`
-  (`docs/llm/persistent-mode.md`), a ChatGPT model's `ultra` having the like
+  persistent mode's read `Persistent mode on`, `Persistent mode off` and, for
+  the time a turn in it gets, `Task deadline` (`docs/llm/persistent-mode.md`), a
+  ChatGPT model's `ultra` having the like of the first two
   (`docs/llm/ultra.md`). The text is replayed **verbatim**
   by `context_messages` as the user-role message the model actually read,
   and round-tripped through the rollout so a `/resume` keeps it. Context

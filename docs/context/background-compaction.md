@@ -192,7 +192,8 @@ still needs the running agent's own acknowledgement
 
 Persistent mode's instructions are restated the same way in a turn the
 summary lands in, which goes on working by them, unless the `kept` items still
-have them (`docs/llm/persistent-mode.md` *What the model is told*). Between
+have them, and so is the turn's deadline (`docs/llm/persistent-mode.md` *What
+the model is told*, *The time budget*). Between
 turns the next one opens on them. The summarizer skips those notes too.
 
 What a compaction keeps of what its summary covers is one walk, codex's: the

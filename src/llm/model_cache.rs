@@ -515,8 +515,11 @@ impl ReasoningIn {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
     use crate::llm::config::{AuthScheme, WireApi};
+    use crate::llm::reasoning::PersistentInstructions;
 
     const VERSION: &str = "1.2.3";
     const NOW: i64 = 1_763_100_000;
@@ -658,7 +661,11 @@ mod tests {
             }),
             ..entry("gpt-6.3-astra", "GPT-6.3 Astra")
         };
-        let text = written(&listing(vec![row(Some("Keep at it.".into()))]));
+        let read = PersistentInstructions {
+            text: "Keep at it.".into(),
+            budget: None,
+        };
+        let text = written(&listing(vec![row(Some(Arc::new(read)))]));
         assert!(!text.contains("Keep at it."), "{text}");
         let read = CachedListing::read_from(text.as_bytes(), "openrouter");
         assert_eq!(read, Some(listing(vec![row(None)])), "{text}");
