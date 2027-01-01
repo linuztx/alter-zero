@@ -128,7 +128,10 @@ two places:
   every encoded picture with the scrollback (*Resize*), so after one a picture
   whose file is gone could never be drawn again. Checking there costs one
   header read per picture, against a rebuild that re-renders the whole
-  history anyway.
+  history anyway. A backtrack with checkpoints on puts the files back behind its
+  rebuild, except where the conversation shows a picture from the working
+  directory: then they go first, so the picture is drawn from the file the
+  conversation is about (`docs/sessions/checkpoint.md`).
 
 A missing mark is not forever. Any later sighting clears it: a recheck that
 finds the file again (the agent took the screenshot again; a checkpoint
@@ -371,10 +374,10 @@ direct-emit path, had to learn them:
   the `ForcedWidth` that says so.
 
 `term::draw_cells` additionally ends its cell run **behind** such a blob. The
-backend only re-addresses a cell that isn't adjacent to the one before it, and
-an escape blob can leave the cursor anywhere — a sixel placement clears its
-area row by row first — so the cell after it starts a fresh `draw`, which
-always opens with a cursor move.
+writer (`term::cells::write_cells`) only re-addresses a cell that isn't adjacent
+to the one before it, and an escape blob can leave the cursor anywhere — a sixel
+placement clears its area row by row first — so the cell after it starts a fresh
+run, which always opens with a cursor move, in a style reset behind the blob.
 
 ### Decoding at the fitted size
 

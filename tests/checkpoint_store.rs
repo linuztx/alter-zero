@@ -118,6 +118,38 @@ fn a_restore_never_touches_the_users_real_git_or_vendor_dirs() {
     );
 }
 
+/// A rewind resets the files on a thread of its own, from a copy of the
+/// session's store: the tree as it was is backed up first, and the session's
+/// own copy goes on from where the reset left the tree.
+#[test]
+fn a_copy_of_the_store_resets_the_tree_on_another_thread() {
+    if !git_runs() {
+        eprintln!("git not available; skipping");
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let work = work.path();
+    let store = store(root.path(), work);
+    write(work, "a.txt", "one\n");
+    let first = store.snapshot("first").expect("snapshot");
+    write(work, "a.txt", "two\n");
+    write(work, "b.txt", "new\n");
+
+    let (copy, target) = (store.clone(), first.clone());
+    let reset = std::thread::spawn(move || copy.reset_to(&target, "before the rewind"));
+    assert!(reset.join().unwrap());
+    assert_eq!(read(work, "a.txt").as_deref(), Some("one\n"));
+    assert_eq!(read(work, "b.txt"), None);
+
+    // What the reset threw away is one step back in the store's reflog.
+    assert!(store.restore("HEAD@{1}").unwrap(), "the backup is there");
+    assert_eq!(read(work, "a.txt").as_deref(), Some("two\n"));
+    assert_eq!(read(work, "b.txt").as_deref(), Some("new\n"));
+
+    assert!(!store.reset_to("0000000000000000000000000000000000000000", "x"));
+}
+
 #[test]
 fn restoring_an_unknown_commit_is_a_graceful_no_op() {
     if !git_runs() {

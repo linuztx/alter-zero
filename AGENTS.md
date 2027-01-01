@@ -232,10 +232,13 @@ is `docs/architecture/design.md` *The four invariants*.
 3. **The viewport is content-anchored** (top fixed): it grows down and scrolls
    the screen up only on overflow; never seat it at `screen.height - height`. A
    resize, `/clear`, rewind or resume is a **purge rebuild** (`term::reflow`:
-   purge scrollback and screen, rewrite history, paint the region, one
-   synchronized frame). Reseat with `term::set_view_height` before a turn's final
-   commits. An inline modal's one-way scrolls are answered by a purge rebuild
-   when it closes or shrinks.
+   purge scrollback and screen, write the screen's rows and the region, one
+   synchronized frame). `reflow_screen` owes the scrollback the rows above
+   those and writes them between the frames that follow, the oldest first, so
+   until they are in no frame may scroll a row off the top
+   (`docs/architecture/scrollback-refill.md`). Reseat with
+   `term::set_view_height` before a turn's final commits. An inline modal's
+   one-way scrolls are answered by a purge rebuild when it closes or shrinks.
 4. **Tool calls interleave with text, and overlays queue commits.** Flush the
    streaming segment before a tool or a thought ("flush before you interleave");
    at most one tool *runs*. `insert_before` only queues: under Ctrl+O or Ctrl+D

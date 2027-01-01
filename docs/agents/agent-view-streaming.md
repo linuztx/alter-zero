@@ -97,7 +97,7 @@ the `None` fallback, which is what the pure unit tests and any caller without a
 render use — the *same* shape `preview_lines` already had for the main branch.
 
 `repaint_agent_view` and `repaint_conversation` each build their own tail, the
-reply's finished rows included (`ui::repaint_tail`), and hand it to one
+reply's finished rows included (`ui::repaint_screen`), and hand it to one
 `Session::reflow_transcript`. That computes the preview **before**
 `live_region_height()` (the count feeds the height) and passes it to the render
 closure. The agent's rebuild passed `None` once, so every purge rebuild of the

@@ -199,6 +199,9 @@ second opens the transcript with your last message highlighted.
   removed, and its text returns to the composer to edit and send again.
 - **q** cancels.
 
+The screen comes back at once. In a long conversation the scrollback above it
+fills in behind it, which takes a few seconds over ssh. You can type meanwhile.
+
 The agent forgets the removed part of the conversation, but **files on disk are
 not changed**. To have a rewind put your files back too, turn on checkpoints:
 see [Permissions and safety](permissions-and-safety.md#undo-file-changes-with-checkpoints).

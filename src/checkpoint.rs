@@ -608,6 +608,10 @@ pub fn git_on_path(path: Option<&std::ffi::OsStr>) -> bool {
 /// area, branches, or global git config. A disabled store (no root, git
 /// missing, or `ALTER_ZERO_CHECKPOINTS=0`) makes every operation an inert
 /// no-op. See `docs/sessions/checkpoint.md`.
+///
+/// A clone is the same store, for a thread to run git from; two runs in one
+/// store at a time is the caller's to rule out.
+#[derive(Debug, Clone)]
 pub struct CheckpointStore {
     /// The private object store dir (`GIT_DIR`). Empty when disabled.
     git_dir: PathBuf,
@@ -682,6 +686,15 @@ impl CheckpointStore {
     #[must_use]
     pub fn is_capable(&self) -> bool {
         self.capable
+    }
+
+    /// Whether a [`restore`](Self::restore) could change the file at `path`:
+    /// it is under the work tree, or said from there, and the store is on.
+    #[must_use]
+    pub fn covers(&self, path: &Path) -> bool {
+        // Joined, not asked whether it is relative: on Windows `/state/a.png`
+        // is, for want of a drive, and is no more in the tree for that.
+        self.enabled && self.work_tree.join(path).starts_with(&self.work_tree)
     }
 
     /// Turn snapshotting on or off mid-session — the `/settings` **Checkpoints**
@@ -941,6 +954,15 @@ impl CheckpointStore {
         (!sha.is_empty()).then_some(sha)
     }
 
+    /// Back the work tree up under `label`, then [`restore`](Self::restore)
+    /// it to `commit`: what both rewinds do to the files. Whether the files
+    /// are `commit`'s now.
+    #[must_use]
+    pub fn reset_to(&self, commit: &str, label: &str) -> bool {
+        let _ = self.snapshot(label);
+        self.restore(commit).unwrap_or(false)
+    }
+
     /// Restore the work tree to `commit`: tracked files reset to it and files
     /// created since removed (`git clean`, honouring the excludes so the user's
     /// `.git`/vendor dirs are never deleted). Returns `Ok(true)` on success,
@@ -995,6 +1017,18 @@ mod tests {
             Path::new("/work"),
             true,
         )
+    }
+
+    #[test]
+    fn a_store_covers_what_a_restore_could_change() {
+        // A picture drawn from one of these is drawn wrong until the restore
+        // is over (docs/sessions/checkpoint.md).
+        let mut store = armed_store();
+        assert!(store.covers(Path::new("/work/shots/a.png")));
+        assert!(store.covers(Path::new("shots/a.png")), "said from the cwd");
+        assert!(!store.covers(Path::new("/state/pastes/a.png")));
+        store.set_enabled(false);
+        assert!(!store.covers(Path::new("/work/shots/a.png")));
     }
 
     #[test]

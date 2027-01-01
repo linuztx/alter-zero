@@ -771,6 +771,8 @@ impl Session<'_> {
     /// `queued` marks one sent while the agent was running, which answers
     /// nothing the agent has said since (docs/tools/permissions.md).
     pub(crate) fn agent_chat(&mut self, id: &str, text: &str, queued: bool) {
+        // The run it may start reads the files (docs/sessions/checkpoint.md).
+        self.settle_tree();
         match self.models.backend().spawn_agent_chat(id, text, queued) {
             AgentChatDelivery::Queued => {
                 self.app.queue_agent_chat(id, text);

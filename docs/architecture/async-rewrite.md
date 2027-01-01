@@ -102,3 +102,6 @@ subagents — are chosen at random among themselves, by `next_wake`'s own
 `select!`. Neither of the first two can crowd the rest out: keys arrive at a
 person's pace, and the scheduler emits at most one frame per floor plus one
 per run of keys handled together. See `docs/performance/input-latency.md`.
+Between those and the rest comes a timer that is armed only behind a rebuilt
+screen, for the next slice of its scrollback; its pace leaves the sources below
+it their turn (`docs/architecture/scrollback-refill.md`).

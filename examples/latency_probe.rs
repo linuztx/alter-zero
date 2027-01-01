@@ -32,6 +32,23 @@
 //! scenario runs a command that prints `--bytes` of output at `--rate` lines
 //! a second, `write` streams a file of that size into a `write` call, and
 //! `thought` thinks in one paragraph of that size, with no line break in it.
+//!
+//! `rewind` streams nothing. It resumes a recorded session of `--exchanges`
+//! turns and times what an Esc Esc rewind keeps the user waiting for: the
+//! preview, the message back in the composer, the keys typed behind it, the
+//! scrollback whole again, and the preview right behind another rewind.
+//!
+//! `--link KB` puts a line of that many kilobytes a second behind the app, the
+//! way ssh does: the app is told it is over ssh, about a megabyte is taken in
+//! before it is held up, and everything is seen when the line has carried it.
+//! `--under CMD` starts the app under a command: one that caps its CPU, say, or
+//! an `ssh` to a host with the same files (the CPU and the memory reported are
+//! those of whatever the command turns into).
+//!
+//! ```bash
+//! cargo run --release --example latency_probe -- --scenario rewind
+//! cargo run --release --example latency_probe -- --scenario rewind --exchanges 200 --link 1000
+//! ```
 
 #[cfg(unix)]
 use std::collections::BTreeMap;
@@ -77,6 +94,22 @@ const BURST_END: &str = "ENDBURST";
 #[cfg(unix)]
 const STEP_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// How far a writer gets ahead of an ssh connection before it is held up: what
+/// a plain one did over OpenSSH, down lines from 0.5 to 4 MB a second.
+#[cfg(unix)]
+const SSH_AHEAD: u64 = 1_000_000;
+
+/// How far apart the keys behind a rewind are: further than the scrollback
+/// waits for somebody typing (`tui::refill`), so that each finds some of it on
+/// the line ahead of it.
+#[cfg(unix)]
+const REWOUND_KEY_EVERY: Duration = Duration::from_millis(700);
+
+/// How long nothing has to arrive for a rewind to be over. It is silent while
+/// the rows above the screen are rendered.
+#[cfg(unix)]
+const REWOUND: Duration = Duration::from_secs(4);
+
 #[cfg(unix)]
 struct Options {
     bin: PathBuf,
@@ -97,6 +130,12 @@ struct Options {
     warmup: usize,
     /// Time the Ctrl+O pager's scroll keys instead of the composer's.
     overlay: bool,
+    /// Turns in the session the `rewind` scenario resumes.
+    exchanges: usize,
+    /// Kilobytes a second the line behind the app carries; 0 is no line.
+    link: u64,
+    /// The command the app is started under, if any.
+    under: String,
     json: Option<PathBuf>,
     keep: bool,
     env: Vec<(String, String)>,
@@ -107,8 +146,10 @@ fn usage() -> ! {
     eprintln!(
         "usage: latency_probe [--bin PATH] [--scenario NAME[,NAME…]|all] [--rate N] \
          [--chars N] [--bytes N] [--key-every MS] [--rows N] [--cols N] [--draft N] \
-         [--warmup TURNS] [--overlay] [--env K=V] [--json PATH] [--keep]\n\
-         scenarios: idle burst prose code table oneline mixed reasoning thought write bash"
+         [--warmup TURNS] [--overlay] [--exchanges N] [--link KB] [--under CMD] [--env K=V] \
+         [--json PATH] [--keep]\n\
+         scenarios: idle burst prose code table oneline mixed reasoning thought write bash, \
+         or rewind by itself"
     );
     std::process::exit(2);
 }
@@ -127,6 +168,9 @@ fn parse_options() -> Options {
         draft: 0,
         warmup: 0,
         overlay: false,
+        exchanges: 60,
+        link: 0,
+        under: String::new(),
         json: None,
         keep: false,
         env: Vec::new(),
@@ -170,6 +214,9 @@ fn parse_options() -> Options {
             "--draft" => options.draft = value().parse().unwrap_or_else(|_| usage()),
             "--warmup" => options.warmup = value().parse().unwrap_or_else(|_| usage()),
             "--overlay" => options.overlay = true,
+            "--exchanges" => options.exchanges = value().parse().unwrap_or_else(|_| usage()),
+            "--link" => options.link = value().parse().unwrap_or_else(|_| usage()),
+            "--under" => options.under = value(),
             "--json" => options.json = Some(PathBuf::from(value())),
             "--keep" => options.keep = true,
             "--env" => {
@@ -588,7 +635,11 @@ struct Terminal {
     process: PtyProcess,
     input: std::fs::File,
     output: Receiver<(Instant, Vec<u8>)>,
+    /// A chunk still on the line when the last wait ended.
+    on_its_way: Option<(Instant, Vec<u8>)>,
     screen: Screen,
+    /// When the last chunk was seen.
+    last: Instant,
     bytes: u64,
     frames: u64,
     /// The tail of the last chunk, so a frame marker cut by a read still counts.
@@ -600,18 +651,29 @@ const FRAME_OPEN: &[u8] = b"\x1b[?2026h";
 
 #[cfg(unix)]
 impl Terminal {
-    fn start(command: &str, rows: u16, cols: u16) -> Self {
+    fn start(command: &str, options: &Options) -> Self {
         let process = spawn(None, command).expect("start the app in a terminal");
         let input = process.master.try_clone().expect("clone the terminal");
         let mut reader = process.master.try_clone().expect("clone the terminal");
         let (tx, output) = channel();
+        let link = options.link;
         std::thread::spawn(move || {
             let mut buf = vec![0u8; 65_536];
+            let mut carried = Instant::now();
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
-                        if tx.send((Instant::now(), buf[..n].to_vec())).is_err() {
+                        let mut at = Instant::now();
+                        if link > 0 {
+                            // One byte after another: what is written now is
+                            // seen behind everything still on its way.
+                            let takes = |bytes: u64| Duration::from_micros(bytes * 1000 / link);
+                            carried = carried.max(at) + takes(n as u64);
+                            std::thread::sleep((carried - at).saturating_sub(takes(SSH_AHEAD)));
+                            at = carried;
+                        }
+                        if tx.send((at, buf[..n].to_vec())).is_err() {
                             break;
                         }
                     }
@@ -622,7 +684,9 @@ impl Terminal {
             process,
             input,
             output,
-            screen: Screen::new(rows, cols),
+            on_its_way: None,
+            screen: Screen::new(options.rows, options.cols),
+            last: Instant::now(),
             bytes: 0,
             frames: 0,
             carry: Vec::new(),
@@ -664,8 +728,19 @@ impl Terminal {
         }
         loop {
             let left = deadline.checked_duration_since(Instant::now())?;
-            match self.output.recv_timeout(left) {
+            let next = match self.on_its_way.take() {
+                Some(next) => Ok(next),
+                None => self.output.recv_timeout(left),
+            };
+            match next {
+                Ok((at, chunk)) if at > deadline => {
+                    self.on_its_way = Some((at, chunk));
+                    std::thread::sleep(left);
+                    return None;
+                }
                 Ok((at, chunk)) => {
+                    std::thread::sleep(at.saturating_duration_since(Instant::now()));
+                    self.last = at;
                     self.absorb(&chunk);
                     if done(&self.screen) {
                         return Some(at);
@@ -677,22 +752,33 @@ impl Terminal {
         }
     }
 
+    /// Wait for `done`, or end the run saying `what` never showed.
+    fn wait(&mut self, what: &str, done: impl FnMut(&Screen) -> bool) -> Instant {
+        self.until(STEP_TIMEOUT, done).unwrap_or_else(|| {
+            eprintln!("{what} never showed:\n{}", self.dump());
+            std::process::exit(1);
+        })
+    }
+
     /// Fold in whatever arrives for `span`.
     fn settle(&mut self, span: Duration) {
         let _ = self.until(span, |_| false);
     }
 
     fn shows(&self, needle: &str) -> bool {
-        self.screen
-            .snapshot()
-            .rows
-            .iter()
-            .any(|row| row.contains(needle))
+        shows(&self.screen, needle)
     }
 
     fn dump(&self) -> String {
         self.screen.snapshot().rows.join("\n")
     }
+}
+
+/// Whether a row of `screen` holds `needle`.
+#[cfg(unix)]
+fn shows(screen: &Screen, needle: &str) -> bool {
+    let rows = screen.snapshot().rows;
+    rows.iter().any(|row| row.contains(needle))
 }
 
 /// Nanoseconds of CPU a thread has run, off `/proc/{pid}/task/{tid}/schedstat`.
@@ -766,7 +852,7 @@ fn shell_quote(text: &str) -> String {
 }
 
 #[cfg(unix)]
-fn launch(options: &Options, root: &Path, port: u16) -> Terminal {
+fn launch(options: &Options, root: &Path, port: u16, args: &str) -> Terminal {
     let providers = root.join("providers.toml");
     std::fs::write(
         &providers,
@@ -813,34 +899,26 @@ fn launch(options: &Options, root: &Path, port: u16) -> Terminal {
         ("ALTER_ZERO_MODEL".into(), "stub-model".into()),
         ("STUB_API_KEY".into(), "stand-in".into()),
     ];
+    if options.link > 0 {
+        env.push(("SSH_TTY".into(), "/dev/pts/0".into()));
+    }
     env.extend(options.env.iter().cloned());
     let assignments: Vec<String> = env
         .iter()
         .map(|(key, value)| format!("{key}={}", shell_quote(value)))
         .collect();
     let command = format!(
-        "stty rows {} cols {}; cd {} && exec env -i {} {}",
+        "stty rows {} cols {}; cd {} && exec {} env -i {} {} {args}",
         options.rows,
         options.cols,
         shell_quote(&dir("work")),
+        options.under,
         assignments.join(" "),
         shell_quote(&bin.display().to_string()),
     );
-    let mut terminal = Terminal::start(&command, options.rows, options.cols);
+    let mut terminal = Terminal::start(&command, options);
     // The composer is up once the footer names the model.
-    if terminal
-        .until(STEP_TIMEOUT, |screen| {
-            screen
-                .snapshot()
-                .rows
-                .iter()
-                .any(|row| row.contains("stub-model"))
-        })
-        .is_none()
-    {
-        eprintln!("the app never reached its composer:\n{}", terminal.dump());
-        std::process::exit(1);
-    }
+    terminal.wait("the composer", |screen| shows(screen, "stub-model"));
     terminal.settle(Duration::from_millis(400));
     terminal
 }
@@ -1026,7 +1104,7 @@ fn run(options: &Options, scenario: &str, state: &Arc<StubState>, port: u16) -> 
     state.frames_sent.store(0, Ordering::Relaxed);
     state.streaming.store(false, Ordering::Relaxed);
 
-    let mut terminal = launch(options, &root, port);
+    let mut terminal = launch(options, &root, port, "");
     let pid = terminal.process.child.id();
     let mut outcome = Outcome {
         scenario: scenario.to_string(),
@@ -1137,11 +1215,225 @@ fn run(options: &Options, scenario: &str, state: &Arc<StubState>, port: u16) -> 
     outcome
 }
 
+// ---------------------------------------------------------------------------
+// The rewind.
+// ---------------------------------------------------------------------------
+
+/// What says that the preview is open.
+#[cfg(unix)]
+const PREVIEW_HINT: &str = "enter to edit message";
+
+/// What the session's `n`th user message says.
+#[cfg(unix)]
+fn ask(n: usize) -> String {
+    format!("please take step {n} now")
+}
+
+/// A recorded session of `exchanges` turns in `cwd`: each one a message, two
+/// commands, a file written, and a reply of prose with a code block in it.
+#[cfg(unix)]
+fn rollout(exchanges: usize, cwd: &Path) -> String {
+    use serde_json::json;
+    const STAMP: &str = "2026-07-23T10:00:00.000Z";
+    const CLOCK: &str = "10:00 AM";
+    let mut text = String::new();
+    let mut line = |kind: &str, payload: serde_json::Value| {
+        let record = json!({"timestamp": STAMP, "type": kind, "payload": payload});
+        text.push_str(&format!("{record}\n"));
+    };
+    line(
+        "session_meta",
+        json!({"id": "probe", "timestamp": STAMP, "cwd": cwd.display().to_string(),
+               "model": "stub-model", "originator": "alter-zero", "version": "0.1.0"}),
+    );
+    let said = |role: &str, text: String| json!({"role": role, "text": text, "timestamp": CLOCK});
+    let ran = |name: &str, args: String, output: String| {
+        json!({"name": name, "args": args, "ok": true, "output": output,
+               "timestamp": CLOCK, "shell": false, "truncated": false})
+    };
+    for n in 1..=exchanges {
+        line("message", said("user", ask(n)));
+        for run in 0..2 {
+            let mut output = String::from("Exit code: 0");
+            for row in 0..60 {
+                output.push_str(&format!("\ntest module_{n}::case_{run}_{row} ... ok"));
+            }
+            line(
+                "tool",
+                ran("Bash", format!("cargo test step_{n}_{run}"), output),
+            );
+        }
+        let mut written = format!("Created src/step_{n}.rs (90 lines)");
+        for (at, row) in code(6000).lines().skip(3).take(90).enumerate() {
+            written.push_str(&format!("\n{:4} {row}", at + 1));
+        }
+        line("tool", ran("Write", format!("src/step_{n}.rs"), written));
+        let reply = format!("{}{}Step {n} is done.", prose(1200), code(2400));
+        line("message", said("assistant", reply));
+        line(
+            "summary",
+            json!({"verb": "Hatched", "secs": 3, "timestamp": CLOCK}),
+        );
+    }
+    text
+}
+
+/// Esc Esc: how long the preview took to open, from the second Esc.
+#[cfg(unix)]
+fn open_preview(terminal: &mut Terminal) -> Duration {
+    terminal.send(b"\x1b");
+    terminal.wait("the armed Esc", |screen| shows(screen, "esc again to edit"));
+    let sent = terminal.send(b"\x1b");
+    let shown = terminal.wait("the preview", |screen| shows(screen, PREVIEW_HINT));
+    shown.saturating_duration_since(sent)
+}
+
+/// Enter in the preview, which is on message `n`: when it was pressed, and how
+/// long the message took to be back in the composer.
+#[cfg(unix)]
+fn confirm(terminal: &mut Terminal, n: usize) -> (Instant, Duration) {
+    let message = ask(n);
+    let sent = terminal.send(b"\r");
+    let shown = terminal.wait("the rewound conversation", |screen| {
+        !shows(screen, PREVIEW_HINT) && !screen.cursor_hidden() && screen.holds_at_cursor(&message)
+    });
+    (sent, shown.saturating_duration_since(sent))
+}
+
+/// Empty the composer, which Esc Esc goes by.
+#[cfg(unix)]
+fn clear_composer(terminal: &mut Terminal) {
+    terminal.send(&[0x15]); // Ctrl+U
+    terminal.wait("the empty composer", |screen| {
+        !screen.cursor_hidden() && !screen.holds_at_cursor("now")
+    });
+}
+
+/// Resume a session of `--exchanges` turns and take its last messages back,
+/// timing what the user waits for at each step.
+#[cfg(unix)]
+fn rewind(options: &Options, port: u16) {
+    let root = std::env::temp_dir().join(format!("latency-probe-{}-rewind", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let day = root.join("sessions/2026/07/23");
+    std::fs::create_dir_all(&day).expect("create the run's sessions");
+    std::fs::create_dir_all(root.join("work")).expect("create the run's work directory");
+    let cwd = std::fs::canonicalize(root.join("work")).expect("the work directory");
+    let newest = options.exchanges.max(4);
+    let session = rollout(newest, &cwd);
+    std::fs::write(
+        day.join("rollout-2026-07-23T10-00-00-probe.jsonl"),
+        &session,
+    )
+    .expect("write the session");
+    // A long session is past what the model takes in, and the first rewind
+    // would be timed taking the summary of it back.
+    let settings =
+        serde_json::json!({"projects": {&*cwd.to_string_lossy(): {"auto_compact": false}}});
+    std::fs::create_dir_all(root.join("cfg")).expect("create the run's settings");
+    std::fs::write(root.join("cfg/settings.json"), settings.to_string())
+        .expect("write the run's settings");
+    let mut terminal = launch(options, &root, port, "--resume probe");
+    let pid = terminal.process.child.id();
+    // The first preview opens on rows that are rendered once the session is
+    // up, off the loop. Nothing on the screen says when that is over.
+    let mut cpu = 0;
+    terminal.settle(Duration::from_secs(3));
+    while process_cpu(pid) > cpu + 10_000_000 {
+        cpu = process_cpu(pid);
+        terminal.settle(Duration::from_millis(500));
+    }
+
+    let mut waited: Vec<(&str, Duration)> = Vec::new();
+    waited.push(("the preview", open_preview(&mut terminal)));
+    let older = ask(newest - 1);
+    let sent = terminal.send(b"\x1b[D");
+    let shown = terminal.wait("the older message", |screen| shows(screen, &older));
+    waited.push(("a step back", shown.saturating_duration_since(sent)));
+    terminal.send(b"\x1b[C");
+    terminal.settle(Duration::from_millis(500));
+
+    // One rewind left to itself.
+    let (cpu0, frames0, bytes0) = (thread_cpu(pid, pid), terminal.frames, terminal.bytes);
+    let (sent, back) = confirm(&mut terminal, newest);
+    waited.push(("the rewind", back));
+    while terminal.last.elapsed() < REWOUND {
+        terminal.settle(Duration::from_millis(100));
+    }
+    let whole = terminal.last.saturating_duration_since(sent);
+    let loop_cpu = Duration::from_nanos(thread_cpu(pid, pid) - cpu0);
+    let (frames, bytes) = (terminal.frames - frames0, terminal.bytes - bytes0);
+
+    // One the user goes on typing behind.
+    clear_composer(&mut terminal);
+    open_preview(&mut terminal);
+    confirm(&mut terminal, newest - 1);
+    let sent = terminal.send(b"Q");
+    let shown = terminal.wait("the key behind the rewind", |screen| {
+        !screen.cursor_hidden() && screen.holds_at_cursor("nowQ")
+    });
+    waited.push((
+        "a key right behind it",
+        shown.saturating_duration_since(sent),
+    ));
+    terminal.settle(REWOUND_KEY_EVERY);
+    let mut keys = Outcome::default();
+    type_keys(&mut terminal, 8, REWOUND_KEY_EVERY, |_| false, &mut keys);
+    let slowest = keys.latencies_us.iter().max().copied().unwrap_or_default();
+    waited.push(("the slowest one later", Duration::from_micros(slowest)));
+
+    // And one that another follows at once.
+    open_preview(&mut terminal);
+    confirm(&mut terminal, newest - 2);
+    clear_composer(&mut terminal);
+    waited.push(("the preview again", open_preview(&mut terminal)));
+    waited.push(("the scrollback whole", whole));
+
+    println!(
+        "rewind: {} · {}x{} · {newest} exchanges, a {} KB session{}",
+        options.bin.display(),
+        options.cols,
+        options.rows,
+        session.len() / 1000,
+        if options.link > 0 {
+            format!(" · over ssh at {} KB/s", options.link)
+        } else {
+            String::new()
+        },
+    );
+    for (what, time) in waited {
+        println!("  {what:<24} {:>9.1} ms", time.as_secs_f64() * 1e3);
+    }
+    println!(
+        "  {} KB in {frames} frames, {:.0} ms of the loop's CPU, {:.1} MB resident{}",
+        bytes / 1000,
+        loop_cpu.as_secs_f64() * 1e3,
+        resident_kb(pid) as f64 / 1024.0,
+        if keys.missed > 0 {
+            format!("  ({} keys never shown)", keys.missed)
+        } else {
+            String::new()
+        },
+    );
+    let _ = terminal.process.child.kill();
+    let _ = terminal.process.child.wait();
+    if !options.keep {
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 #[cfg(unix)]
 fn main() {
     let options = parse_options();
     let state = Arc::new(StubState::default());
     let port = start_stub(state.clone());
+    if options.scenarios.iter().any(|name| name == "rewind") {
+        if options.scenarios.len() > 1 {
+            usage();
+        }
+        rewind(&options, port);
+        return;
+    }
     println!(
         "latency_probe: {} · {}x{} · {} frames/s × {} chars · {} KB replies · a key every {} ms{}{}{}",
         options.bin.display(),

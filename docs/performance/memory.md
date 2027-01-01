@@ -840,6 +840,11 @@ history to rebuild it, and its strip the agent's reply every frame, only to
 hold a borrow apart from `&mut self`; both now borrow the run, and the
 rebuild shares the main view's capped tail.
 
+(A rebuild renders two screens of rows since, and the worker the rest
+(`docs/architecture/scrollback-refill.md`). Those wait for their turn in the
+transcript's compact form, 33 bytes a row and the text, and each chunk is freed
+as the terminal has had it.)
+
 The twelve-turn stress session, before both fixes and after them (release
 builds, 120 by 40, `RssAnon` and the peak `VmHWM`):
 

@@ -63,6 +63,7 @@ cargo build --release && cargo run --release --example latency_probe
 cargo run --release --example latency_probe -- --scenario code --rate 0
 cargo run --release --example latency_probe -- --scenario code --overlay
 cargo run --release --example latency_probe -- --scenario burst --draft 4000
+cargo run --release --example latency_probe -- --scenario rewind --exchanges 200
 ```
 
 A scenario is the shape of what streams: `prose`, `code`, `table`, `mixed`,
@@ -77,6 +78,15 @@ the measured turn a history of N turns. Per scenario it prints the latency's
 distribution, the CPU the loop thread spent, the frames and bytes written and
 the resident memory; `--json` adds the five slowest keys and where in the run
 they fell.
+
+`rewind` streams nothing and runs by itself. It resumes a recorded session of
+`--exchanges N` turns (60), rewinds it with Esc Esc and Enter, and times the
+preview, the message back in the composer, the keys typed behind it, the
+scrollback whole again, and the preview right behind another rewind
+(*13. A rebuild was the whole conversation*). `--link KB` puts a line of that
+many kilobytes a second behind the app, which takes a megabyte in first, as ssh
+does; `--under CMD` starts the app under a command: one that caps its CPU, or an
+`ssh`. Both go with every scenario.
 
 Everything below is the release binary on a 120×40 terminal. "A model's
 pace" is 400 stream events a second of four characters each, a 60 KB reply,
@@ -114,7 +124,7 @@ happen once:
 | 4,000 characters typed in one write | never shown whole | 3.9 ms |
 | 20,000 | never shown whole | 10 to 16 ms |
 
-Ten causes, none of them the textarea.
+Thirteen causes, none of them the textarea.
 
 ## 1. A frame that was due waited on a timer
 
@@ -272,7 +282,7 @@ moment a reply or a tool call lands and the user starts typing the next
 message. A resumed session paid for its whole history at once.
 
 The rendering now happens on a worker thread
-(`tui::workers::spawn_transcript_worker`). The cache hands out what it would
+(`tui::workers::spawn_render_worker`). The cache hands out what it would
 have rendered as jobs and takes the rows back:
 
 - `TranscriptCache::warm_jobs` returns the history items not yet in the
@@ -295,7 +305,7 @@ have rendered as jobs and takes the rows back:
   without rendering it (a resize drag leaves dozens).
 
 The loop bottom calls `warm_jobs` where it called `warm`, and each result's
-arrival is a wake of the loop (`Wake::Transcript`) whose own loop bottom
+arrival is a wake of the loop (`Wake::Rendered`) whose own loop bottom
 hands out the next window. An open pager is the exception: its draws render
 what they are missing themselves, there and then, exactly as before — the
 pager is where the rows are needed now — so no jobs go out while it is open,
@@ -311,7 +321,7 @@ and each would have cost a full render. Jobs cost the loop nothing, so
 
 A render that **panics** used to end the app. It still does: the worker holds
 the only sender of the result channel, so its thread ending closes the
-channel, which the loop reads as `Wake::Transcript(None)` and ends on — after
+channel, which the loop reads as `Wake::Rendered(None)` and ends on — after
 the panic hook has printed why and put the terminal back.
 
 ### Rows go straight onto the page
@@ -458,6 +468,37 @@ paint in the terminal's output queue, resizes and sends `q`, then drains
 the paint. Both the screen switch and the resize rebuild must arrive
 without further input, in either order.
 
+## 12. Three quarters of a rebuild was colours
+
+Over ssh a frame takes as long as it is, and little of one was text. A purge
+rebuild of a 50-turn conversation wrote 1.1 MB: 0.2 MB of text and 0.85 MB of
+colours. The library's cell writer (`CrosstermBackend::draw`) names a cell's text
+colour and its background whenever either differs from the last cell's. So
+highlighted code named its background after every token, and the space between
+two tokens cost a colour change on each side of it, to print nothing.
+
+`term::cells` writes the cells now:
+
+- `write_cells` says only what changed: the text colour, the background, or an
+  attribute.
+- `quiet_blanks` gives a blank the text colour of the ink before it in its row,
+  or of the first after it where the row opens on one. A blank shows its
+  background alone. That is for committed rows only: the live region and the
+  overlays keep every cell's own colour, since many terminals draw the cursor in
+  the text colour of the cell under it.
+
+The same rebuild writes 0.75 MB.
+
+## 13. A rebuild was the whole conversation
+
+A rewind, a resize, `/resume` and `/theme` purge the terminal and write the
+conversation again, and every row of it was rendered and written before the
+loop read another key: 0.6 s for 200 turns on this machine, 3.3 s over ssh to a
+small VPS. The screen is painted first now, and the rows above it are rendered
+by the worker and written between the frames that follow, at a pace that leaves
+a key's echo nothing to wait behind. `docs/architecture/scrollback-refill.md`
+is the whole of it, with its numbers.
+
 ## What was measured and left alone
 
 - **One huge line.** A reply that is a single 60 KB line costs the loop 25%
@@ -501,7 +542,12 @@ without further input, in either order.
   counts the bytes the wrapper walks, and the two `the_kept_tail_agrees_…`
   tests hold every frame of a hostile thought to the whole-paragraph wrap.
 - `term::output::tests` — a frame is one write.
+- `term::cells::tests` — random cells look the same in an emulator as the
+  library's writer has them, in fewer bytes, and so do rows with their blanks
+  quieted; a colour that doesn't change is not named again.
 - `scripts/smoke.sh` Phase 161 — the typed burst.
 - `scripts/smoke.sh` Phase 198 — a resize and a key ready together.
+- `scripts/smoke.sh` Phase 223 — a rebuild's first frame is the screen and no
+  more; the rest of its guards are in `docs/architecture/scrollback-refill.md`.
 - `examples/latency_probe.rs` — the numbers above. It is not a gate: a
   latency in milliseconds measures the machine it runs on.

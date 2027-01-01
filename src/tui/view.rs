@@ -21,7 +21,7 @@
 //!
 //! A repaint must not lose the in-flight partial reply — it lives in the
 //! streaming buffer, not `history` — so the rebuild writes its finished rows
-//! under the history, in the same frame (`ui::repaint_tail`,
+//! under the history, in the same frame (`ui::repaint_screen`,
 //! `docs/architecture/flicker.md`). Nor may it reserve rows for a picture it
 //! can no longer draw: the purge drops every encoded picture with the
 //! scrollback, so each rebuild first looks again for the pictures' files
@@ -42,6 +42,7 @@ use ratatui::text::Line;
 use alter_zero::app::{App, DebugPage, HistoryItem, View};
 use alter_zero::images;
 use alter_zero::paste;
+use alter_zero::term::InlineViewport;
 use alter_zero::ui;
 
 use super::Session;
@@ -596,6 +597,8 @@ impl Session<'_> {
             // (`docs/architecture/view-flow.md`; the flow check runs first so a prompt
             // opening over a flowed menu cleans the flow in the very rebuild
             // that seats the prompt).
+            // …or the rows the last rebuild left for later can't be written
+            // any more (docs/architecture/scrollback-refill.md).
             View::Conversation => {
                 // The two checks and the paint are one frame: each reads the
                 // strip's live cells, and they share one build of them
@@ -603,7 +606,8 @@ impl Session<'_> {
                 // frame of its own — it looks for the pictures' files again
                 // first, which can change what a cell reserves.
                 let painted = ui::frame(|| {
-                    if self.view_flow_stale() || self.modal_rebuild_due() {
+                    if self.view_flow_stale() || self.modal_rebuild_due() || self.refill_overtaken()
+                    {
                         return Ok(false);
                     }
                     self.draw_conversation().map(|()| true)
@@ -671,8 +675,11 @@ impl Session<'_> {
     /// The purge drops the terminal's scrollback, so the **whole** history is
     /// repainted (bounded by [`RESIZE_REFLOW_MAX_ROWS`]) — otherwise older
     /// turns would be lost from the purged scrollback — and the finished rows
-    /// of a reply in flight with it, from `App`'s streaming buffer
-    /// (`ui::repaint_tail`).
+    /// of a reply in flight with it, from `App`'s streaming buffer. The
+    /// screen's rows are rendered here and go out in the rebuild's frame; the
+    /// ones above them are rendered by the worker and written between the
+    /// frames after it (`ui::repaint_screen`, [`super::refill`],
+    /// `docs/architecture/scrollback-refill.md`).
     pub(crate) fn repaint_conversation(&mut self) -> io::Result<()> {
         let screen = self.term.screen();
         let verbose = self.app.settings().verbose;
@@ -684,16 +691,19 @@ impl Session<'_> {
         let history =
             ui::committed_history(&self.app.history, self.app.tool_queue(), held, verbose);
         recheck_pictures(history);
-        let tail = ui::repaint_tail(
+        let replies = self.transcript.reply_rows(&self.app, screen.width);
+        let rebuild = ui::Rebuild {
             history,
-            self.app.streaming_text(),
-            &mut self.render,
-            screen.width,
-            RESIZE_REFLOW_MAX_ROWS,
-            self.app.path_display(),
+            streaming: self.app.streaming_text(),
+            width: screen.width,
+            max_rows: RESIZE_REFLOW_MAX_ROWS,
+            paths: self.app.path_display(),
             verbose,
-        );
-        self.reflow_transcript(tail)
+            replies: replies.as_ref(),
+        };
+        let (tail, above) =
+            ui::repaint_screen(&rebuild, &mut self.render, rows_to_paint(self.term));
+        self.reflow_transcript(tail, above)
     }
 
     /// Rebuild the screen as an **agent session view** (`docs/agents/agent-tool.md`):
@@ -713,26 +723,33 @@ impl Session<'_> {
         };
         let history = ui::committed_history(&run.history, &run.tool_queue, None, true);
         recheck_pictures(history);
-        let tail = ui::repaint_tail(
+        let rebuild = ui::Rebuild {
             history,
-            run.streaming.as_deref(),
-            &mut self.agent_render,
-            screen.width,
-            RESIZE_REFLOW_MAX_ROWS,
-            self.app.path_display(),
-            true,
-        );
-        self.reflow_transcript(tail)
+            streaming: run.streaming.as_deref(),
+            width: screen.width,
+            max_rows: RESIZE_REFLOW_MAX_ROWS,
+            paths: self.app.path_display(),
+            verbose: true,
+            replies: None,
+        };
+        let (tail, above) =
+            ui::repaint_screen(&rebuild, &mut self.agent_render, rows_to_paint(self.term));
+        self.reflow_transcript(tail, above)
     }
 
     /// The half of a purge rebuild the two views share: `tail` under the
     /// banner, a flowed page's top under that, and the live region at the
-    /// bottom, in one synchronized frame.
+    /// bottom, in one synchronized frame. Where rows go `above` the tail that
+    /// are still to be rendered, the banner goes over those.
     ///
     /// The caller built `tail` first because it takes the reply's finished
     /// rows, which leaves the strip only the ones after them: measured before
     /// it, the preview held them all, and the region shrank a frame later.
-    fn reflow_transcript(&mut self, tail: Vec<Line<'static>>) -> io::Result<()> {
+    fn reflow_transcript(
+        &mut self,
+        tail: Vec<Line<'static>>,
+        mut above: Option<ui::ScrollbackRefill>,
+    ) -> io::Result<()> {
         let screen = self.term.screen();
         // The rebuild's own frame: the height, the flow and the paint share
         // one build of the strip's live cells (`ui::frame`,
@@ -753,7 +770,14 @@ impl Session<'_> {
             // nothing under it: it stays repaintable where it lands, exactly
             // as at launch (docs/screen/mascot-animation.md).
             let bare = tail.is_empty() && self.app.banner_is_live();
-            let mut tail = ui::banner_tail(ui::header_lines(&self.app, screen.width), tail);
+            let banner = ui::header_lines(&self.app, screen.width);
+            let mut tail = match &mut above {
+                Some(above) => {
+                    above.under(banner);
+                    tail
+                }
+                None => ui::banner_tail(banner, tail),
+            };
             // A screen-tall framed view flows its page top into scrollback:
             // the rows ride the tail's very end, so they land directly above
             // the live region — the page reads whole across the seam.
@@ -769,8 +793,9 @@ impl Session<'_> {
                 tail.extend(flow.lines);
             }
             let app = &self.app;
-            self.term.reflow(
+            self.term.reflow_screen(
                 tail,
+                above.is_some(),
                 height,
                 |area, buf| ui::render_live_with_preview(area, buf, app, preview.as_deref()),
                 app,
@@ -779,7 +804,21 @@ impl Session<'_> {
                 self.term.anchor_above(banner);
             }
             Ok(())
-        })
+        })?;
+        self.begin_refill(above);
+        Ok(())
+    }
+}
+
+/// How many rows of a purge rebuild are rendered before it paints: two
+/// screens', so a conversation no longer than that is written whole, there
+/// and then — or all of them, for a terminal whose scrollback can't be
+/// written after its screen (`docs/architecture/scrollback-refill.md`).
+fn rows_to_paint(term: &InlineViewport) -> usize {
+    if term.can_refill_scrollback() {
+        2 * usize::from(term.screen().height)
+    } else {
+        RESIZE_REFLOW_MAX_ROWS
     }
 }
 

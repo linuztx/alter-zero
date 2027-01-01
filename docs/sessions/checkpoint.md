@@ -282,6 +282,11 @@ store-local file), no prompts, all stdio detached.
   nothing to do in a store with `gc.auto=0`, which every snapshot paid for
   (`docs/performance/startup.md`); `a_snapshot_starts_no_git_maintenance`
   reads git's own trace to keep it so.
+- **`reset_to(commit, label) -> bool`** — a `snapshot(label)` of the tree as it
+  is, then `restore(commit)`: what both restores below do. A clone of the store
+  is the same store, for a thread to run it from.
+- **`covers(path) -> bool`** — whether a restore could change that file: the
+  store is on, and the path is the work tree's.
 - **`restore(commit) -> io::Result<bool>`** — verify the commit exists in this
   store (`cat-file -e`; a session recorded in a *different* cwd is unknown → the
   restore is a graceful `Ok(false)`), then `git reset --hard <commit>` (tracked
@@ -335,11 +340,40 @@ store-local file), no prompts, all stdio detached.
   and restores the final one before the purge-repaint. The new
   `ConfirmBacktrack` action (the Enter arm of the backtrack preview now
   returns it instead of `ToggleToolView`) restores
-  `restore_target(recorder.checkpoints(), history.len())` before a
+  `restore_target(recorder.checkpoints(), history.len())` behind a
   **purge-rebuild** repaint (backtrack shrinks history, so — like `/resume` — an
   in-place overwrite would leave the dropped exchange stale in scrollback;
-  `docs/input/backtrack.md`); the loop-bottom `recorder.sync` then rewrites the file,
-  dropping the rewound-away checkpoint lines.
+  `docs/input/backtrack.md`). The loop-bottom `recorder.sync` then rewrites the
+  file, dropping the rewound-away checkpoint lines.
+
+### The reset runs behind the screen
+
+A backtrack's restore is a backup snapshot and a reset, half a dozen git
+commands. For this repository's 1,300 files they take 25 ms, and 60 on 40% of a
+core; for a tree of 8,700 files 65 and 190; and a disk that has to be read first
+adds its own. They used to run on the loop before the conversation was repainted,
+though the screen has nothing to learn from them. It is painted first now, and a
+thread runs `CheckpointStore::reset_to` on a clone of the store
+(`Session::begin_tree_rewind`, `src/tui/tree.rs`). The `Reset files to the
+checkpoint for that message` toast goes up when that is over, so it means what
+it says.
+
+Until then whatever reads or changes the files waits for it
+(`Session::settle_tree`, a join): a turn of any kind before it reads its first
+file, a subagent's follow-up, a `!` command, `/diff`, an `/export` to a file
+(which `git clean` would have taken away again), the skills and agents read again
+(`/skills`), `/worktree`'s count of changed files, `/cd`'s look at a directory,
+every other snapshot or restore, and the end of the session. So git never runs
+twice at once in the store, no turn starts on files about to change, and no reset
+is left half done. The wait is at most what the rewind used to take, and only for
+what is asked within it. An `@` search alone doesn't wait: it walks the directory
+again at the next letter. `/resume` still restores before it paints.
+
+**A picture is drawn from its file again** by the rebuild, which drops every
+encoded one with the scrollback (`docs/rendering/images.md`). So where the
+conversation shows one from the work tree (`Session::draws_from_the_tree`), the
+files go first and the repaint after them, as it was: painted first, it showed the
+picture a later turn had made of it, or none.
 
 ## The rollout line (`session`)
 
@@ -381,7 +415,7 @@ with `ALTER_ZERO_CHECKPOINTS=1` or a store path override.
 > this repo's working directory*, and a restore's `git clean` would delete files
 > not captured in a snapshot. So the suite runs every repo-cwd phase with
 > `ALTER_ZERO_CHECKPOINTS=0` and enables checkpoints only in the phases that run
-> in a throwaway temp directory (Phases 46–47, 49, 71). Keep that gating if you
+> in a throwaway temp directory (Phases 46–47, 49, 71, 224). Keep that gating if you
 > add phases that resume/backtrack.
 
 ## Known limitations (v1)
@@ -410,7 +444,8 @@ with `ALTER_ZERO_CHECKPOINTS=1` or a store path override.
   *remove* the pause rather than bound it is moving the cold snapshot to a
   worker thread (the Ctrl+V image pipeline's shape) — still future work, and
   it needs care: a background `git add -A` must never overlap a restore's
-  `git reset --hard`. The *pathological* cases are refused outright by
+  `git reset --hard` (a rewind's has a thread already, and `settle_tree` is
+  what keeps the two apart). The *pathological* cases are refused outright by
   `cwd_scope` and the probe rather than paused for, and those refusals do not
   depend on the cap.
 - **No pruning.** `gc.auto=0` keeps every snapshot restorable across the fork a
@@ -446,7 +481,9 @@ with `ALTER_ZERO_CHECKPOINTS=1` or a store path override.
 - `tests/checkpoint_store.rs` (real git): after edits/creates/deletes, restoring
   an earlier snapshot returns the tree exactly (edits reverted, new files removed,
   deletions undone); a restore never deletes the user's `.git` or vendored dirs;
-  an unknown commit is a graceful no-op; a disabled store is inert. And for the
+  an unknown commit is a graceful no-op; a disabled store is inert; a clone's
+  `reset_to` on another thread leaves the store ready for the next restore, the
+  backup one step back in its reflog. And for the
   probe: it counts the files a snapshot would stage with their bytes, is blind
   to `.gitignore`d and `info/exclude`d trees, stops early past a file cap,
   catches a few enormous files a file cap alone would wave through, shrinks to
@@ -454,7 +491,10 @@ with `ALTER_ZERO_CHECKPOINTS=1` or a store path override.
 - `scripts/smoke.sh` Phases 46–47 (the real binary, in a temp cwd): an Esc-Esc
   backtrack reverts a `!`-mutated working file to its pristine checkpoint; a
   `/resume` restores a working file to the saved session's final checkpoint even
-  after it was diverged on disk between launches. Phase 49: launched with
+  after it was diverged on disk between launches. Phase 224: with a git that
+  holds its reset, a backtrack is on screen and taking keys before the files are
+  back, a `!` command sent and a `/skills` opened meanwhile read them reset, and
+  a picture the reset puts back is drawn as it was. Phase 49: launched with
   cwd == `$HOME` (even under an explicit `ALTER_ZERO_CHECKPOINTS=1`) the store
   is never created, while a project dir under that same home still snapshots.
   Phase 71: launching in `/tmp` or in the state dir never creates the store and

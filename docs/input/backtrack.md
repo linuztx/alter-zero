@@ -97,11 +97,12 @@ true (`esc to quit` ↔ `esc esc to edit previous`).
    history recall (cursor at the end, palette/shell-mode re-derived).
 
 The key arm returns `Action::ConfirmBacktrack` (a dedicated action, not
-`ToggleToolView` — the loop also resets the code to that point's checkpoint,
-`docs/sessions/checkpoint.md`), then runs `exit_overlay` + a **`ReflowClear::Purge`**
+`ToggleToolView`). The loop runs `exit_overlay` + a purging
 `repaint_conversation`, which rebuilds the inline view **from the truncated
 history** (invariant 3's repaint — truncation is just a shorter tail; an empty
-result repaints like `/clear`). No scrollback commits happen while the overlay
+result repaints like `/clear`), and a thread resets the code to that point's
+checkpoint behind that screen (`docs/sessions/checkpoint.md` *The reset runs
+behind the screen*). No scrollback commits happen while the overlay
 is up (invariant 4), so there is nothing stale to retract — the repaint *is*
 the rewind. The submitted-input ↑ history is untouched (codex's cross-session
 input history likewise survives a fork).
@@ -116,6 +117,14 @@ the terminal's own scrollback, clearing only on the next resize
 rewound conversation the whole record, screen and scrollback alike. (This is the
 one deliberate divergence from codex, whose post-fork scrollback keeps the
 dropped cells; the duplication it caused here wasn't worth the parity.)
+
+**What it costs.** The purge takes the whole conversation, and writing it all
+again held the loop for as long as that took: seconds in a long one over ssh.
+The screen goes out first now, so the message is back in the composer in one
+small frame however long the conversation is, and the scrollback above it fills
+behind the frames that follow (`docs/architecture/scrollback-refill.md`). The
+transcript keeps the rows of what still stands, so the next Esc Esc opens on it
+at once (`docs/rendering/tool-view-performance.md`).
 
 There is no backend session to fork: a `ReplySource` gets one prompt per turn
 (`docs/architecture/design.md`), so truncating `App::history` *is* the whole rollback —
@@ -215,4 +224,6 @@ slot, and the three-way shortcuts entry. `scripts/smoke.sh`'s backtrack phase
 drives the real binary end-to-end: two exchanges, Esc-Esc, a step older,
 Enter, then asserts the composer holds the first message, the second exchange
 left the repainted screen, and a resubmitted turn still streams to its
-summary (`Tinkered for …`, the third turn's).
+summary (`Tinkered for …`, the third turn's). Phase 223 rewinds a conversation
+of 150 exchanges and holds the frame it paints to one screen, and the scrollback
+that follows to the whole conversation.
