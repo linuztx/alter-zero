@@ -13,7 +13,8 @@ use crate::{persistent, ultra};
 /// What a running turn was told of the modes it works in.
 #[derive(Debug, Default)]
 pub(super) struct ToldInTurn {
-    modes: Vec<Mode>,
+    /// The note of each, as it was given.
+    modes: Vec<(Mode, String)>,
     deadline: Option<String>,
 }
 
@@ -123,11 +124,12 @@ impl App {
         if !self.turn_active() {
             return ToldInTurn::default();
         }
+        let told = |mode| {
+            let note = mode_notes::in_force(&self.history, mode)?;
+            Some((mode, note.to_string()))
+        };
         ToldInTurn {
-            modes: Mode::ALL
-                .into_iter()
-                .filter(|mode| mode_notes::told(&self.history, *mode))
-                .collect(),
+            modes: Mode::ALL.into_iter().filter_map(told).collect(),
             deadline: mode_notes::deadline(&self.history).map(str::to_string),
         }
     }
@@ -135,11 +137,12 @@ impl App {
     /// Put what the turn was `told` back behind a background summary that
     /// took it from the turn it landed in
     /// (`docs/context/background-compaction.md`). That turn runs on in the
-    /// modes it opened in, whatever they are by now, and to its deadline.
+    /// modes and with the model it opened in, whatever they are by now, and to
+    /// its deadline.
     pub(super) fn restate_mode_notes(&mut self, told: ToldInTurn) {
-        for mode in told.modes {
+        for (mode, note) in told.modes {
             if !mode_notes::told(&self.history, mode) {
-                self.record_mode_note(mode, true);
+                self.record_hook_note(mode.label(true), &note, None);
             }
         }
         if let Some(mut deadline) = told.deadline

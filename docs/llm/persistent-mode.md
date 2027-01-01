@@ -279,8 +279,9 @@ The rules are the notes' own (`src/mode_notes.rs`, `src/app/mode_notes.rs`), and
   the history if the note were among them.
 - **After a compaction.** The summarizer never reads the notes. A turn that a
   background compaction lands in goes on working by the instructions, and to its
-  deadline, so they are restated behind the summary, unless the tail it kept
-  still has them (`docs/context/background-compaction.md`). After a `/compact`, or a background
+  deadline, so they are restated behind the summary, word for word, unless the
+  tail it kept still has them (`docs/context/background-compaction.md`). A
+  `/model` switch meanwhile is the next turn's. After a `/compact`, or a background
   summary that lands between turns, the next turn finds them gone and opens on
   them again. Said at once, they would stand behind the answer a headless run
   ends on, which would then print none.

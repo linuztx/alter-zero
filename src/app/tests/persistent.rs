@@ -1255,6 +1255,26 @@ fn a_turn_of_its_own_is_given_time_of_its_own_whatever_it_opens_behind() {
 }
 
 #[test]
+fn a_summary_restates_what_the_turn_was_told_whatever_model_was_picked_since() {
+    // `/model` is for the next turn. This one runs on with the model it has,
+    // in the words it opened on and to the deadline they speak of.
+    let mut app = timed_app();
+    open(&mut app, "watch the deploy");
+    let opened_on = told(&app)[0].to_string();
+    let other = PersistentInstructions {
+        text: "Other words.".into(),
+        budget: None,
+    };
+    on_model(&mut app, Some(other));
+    compact_in_background(&mut app);
+    assert_eq!(
+        notes(&app),
+        [PERSISTENT_ON_LABEL, DEADLINE, PERSISTENT_ON_LABEL, DEADLINE]
+    );
+    assert_eq!(told(&app)[2], opened_on);
+}
+
+#[test]
 fn a_deadline_a_background_summary_dropped_is_restated_with_the_instructions() {
     // The turn goes on working to it, whatever the time is by then.
     let mut app = timed_app();
