@@ -217,7 +217,7 @@ pub(super) fn assert_frame_hugs_content(what: &str, page: &[Line<'_>]) {
 /// A queued text batch with no attachments — the queue tests' usual shape.
 pub(super) fn batch(texts: &[&str]) -> QueuedTurn {
     QueuedTurn::Messages {
-        texts: texts.iter().map(|s| (*s).to_string()).collect(),
+        messages: texts.iter().map(|&text| text.into()).collect(),
         images: Vec::new(),
     }
 }
@@ -272,6 +272,7 @@ pub(super) fn stamped_history() -> Vec<HistoryItem> {
             timestamp: STAMP.to_string(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }),
         HistoryItem::Tool(ToolCall {
             name: "Read".to_string(),
@@ -296,6 +297,7 @@ pub(super) fn stamped_history() -> Vec<HistoryItem> {
             timestamp: STAMP.to_string(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }),
     ]
 }
@@ -408,6 +410,7 @@ pub(super) fn msg(role: Role, text: &str) -> HistoryItem {
         timestamp: String::new(),
         images: Vec::new(),
         queued: false,
+        answering: Vec::new(),
     })
 }
 

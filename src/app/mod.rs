@@ -144,7 +144,7 @@ pub use self::open_elsewhere::{
     FORKED_NOTICE, OPEN_ELSEWHERE_TITLE, OpenElsewhere, STILL_OPEN_ELSEWHERE_NOTICE,
 };
 pub use self::permission::PermissionPrompt;
-pub use self::queue::QueuedTurn;
+pub use self::queue::{QueuedMessage, QueuedTurn};
 pub use self::reasoning::{LiveThought, Reasoning};
 pub use self::recap::{
     RECAP_AGENT_VIEW_NOTICE, RECAP_BUSY_NOTICE, RECAP_EMPTY_NOTICE, RECAP_OVERTAKEN_NOTICE,
@@ -272,7 +272,7 @@ pub struct App {
     /// [`deliver_steered`]: App::deliver_steered
     /// [`reclaim_steered`]: App::reclaim_steered
     /// [`StreamEvent::Steered`]: crate::stream::StreamEvent::Steered
-    pub steered: VecDeque<String>,
+    pub steered: VecDeque<QueuedMessage>,
     /// Has a steered message been **delivered** into this turn
     /// (`docs/input/queue.md`)? Reset by [`begin_stream`](App::begin_stream).
     ///
@@ -1567,6 +1567,7 @@ impl App {
             timestamp,
             images,
             queued: false,
+            answering: Vec::new(),
         }));
     }
 
@@ -1694,11 +1695,18 @@ impl App {
 
     /// [`record_user_message_with_images`](Self::record_user_message_with_images)
     /// for a message sent while a turn was still running, whether that turn
-    /// took it or the next one opens on it ([`Message::queued`]).
-    pub fn record_queued_message(&mut self, text: &str, images: Vec<PathBuf>) {
+    /// took it or the next one opens on it ([`Message::queued`]), and what it
+    /// answers ([`Message::answering`]).
+    pub fn record_queued_message(
+        &mut self,
+        text: &str,
+        answering: Vec<String>,
+        images: Vec<PathBuf>,
+    ) {
         self.record_user_message_with_images(text, images);
         if let Some(HistoryItem::Message(message)) = self.history.last_mut() {
             message.queued = true;
+            message.answering = answering;
         }
     }
 

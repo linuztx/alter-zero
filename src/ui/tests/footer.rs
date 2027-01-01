@@ -799,7 +799,7 @@ fn steered_messages_show_above_the_box_until_the_turn_takes_them() {
     // A message handed to the running turn reads exactly like a queued one —
     // it is pending either way; what differs is which turn it belongs to.
     let mut app = App::new();
-    app.steered.push_back("also check the tests".to_string());
+    app.steered.push_back("also check the tests".into());
     assert_eq!(queued_rows(&app, 40), 1);
     assert!(
         plain(&queued_lines(&app, 40)[0]).contains("❯ also check the tests"),
@@ -812,7 +812,7 @@ fn steered_messages_lead_the_follow_up_turns() {
     // They belong to the turn already running, so they are what happens next
     // — a Tab follow-up comes after, divided by the usual blank row.
     let mut app = App::new();
-    app.steered.push_back("now".to_string());
+    app.steered.push_back("now".into());
     app.queued.push_back(batch(&["later"]));
     let rows: Vec<String> = queued_lines(&app, 40).iter().map(plain).collect();
     assert_eq!(rows.len(), 3, "one each + the divider");
@@ -863,7 +863,7 @@ fn an_agent_session_view_with_nothing_queued_reserves_no_rows() {
     app.begin_stream();
     app.start_agent_group(false, &[spec("a1", "Fetch Manila weather", false)]);
     app.queued.push_back(batch(&["a main follow-up"]));
-    app.steered.push_back("and a steered one".to_string());
+    app.steered.push_back("and a steered one".into());
     app.open_agent_view("a1");
     assert_eq!(queued_rows(&app, 40), 0, "the main session's stay off it");
 }
@@ -1023,7 +1023,7 @@ fn queued_rows_are_uncapped_every_message_counts() {
     // are ten rows.
     let mut app = App::new();
     app.queued.push_back(QueuedTurn::Messages {
-        texts: (0..10).map(|i| format!("m{i}")).collect(),
+        messages: (0..10).map(|i| format!("m{i}").as_str().into()).collect(),
         images: Vec::new(),
     });
     assert_eq!(queued_rows(&app, 40), 10);
@@ -1083,7 +1083,7 @@ fn queued_lines_wrap_a_long_message_across_rows() {
 fn queued_lines_list_the_whole_backlog_uncapped() {
     let mut app = App::new();
     app.queued.push_back(QueuedTurn::Messages {
-        texts: (0..10).map(|i| format!("m{i}")).collect(),
+        messages: (0..10).map(|i| format!("m{i}").as_str().into()).collect(),
         images: Vec::new(),
     });
     let lines = queued_lines(&app, 40);

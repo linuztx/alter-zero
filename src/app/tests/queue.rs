@@ -367,12 +367,12 @@ fn enter_mid_turn_hands_the_message_to_the_running_turn() {
     app.input = TextArea::from_text("also check the tests");
     assert_eq!(
         app.on_key(key(KeyCode::Enter)),
-        Action::Steer("also check the tests".to_string()),
+        Action::Steer("also check the tests".into()),
         "the boundary is handed the text to steer"
     );
     assert_eq!(
         app.steered,
-        ["also check the tests"],
+        ["also check the tests".into()],
         "and it shows above the box until the turn takes it"
     );
     assert!(
@@ -390,7 +390,7 @@ fn consecutive_enters_steer_in_submission_order() {
         app.input = TextArea::from_text(text);
         app.on_key(key(KeyCode::Enter));
     }
-    assert_eq!(app.steered, ["first", "second"]);
+    assert_eq!(app.steered, ["first".into(), "second".into()]);
 }
 
 /// Whether each user message in `app`'s history was sent while a turn ran.
@@ -416,7 +416,7 @@ fn a_message_sent_while_a_turn_ran_says_so() {
     app.deliver_steered("and a test");
     app.finish_stream();
     app.end_turn(3);
-    app.record_queued_message("then push", Vec::new());
+    app.record_queued_message("then push", Vec::new(), Vec::new());
     app.record_user_message("thanks");
     assert_eq!(queued_flags(&app), [false, true, true, false]);
 }
@@ -582,7 +582,76 @@ fn alt_up_edits_a_follow_up_turn_before_reaching_the_running_one() {
     app.on_key(key(KeyCode::Tab)); // a follow-up turn
     assert_eq!(app.on_key(alt(KeyCode::Up)), Action::None);
     assert_eq!(app.input.text(), "later");
-    assert_eq!(app.steered, ["now"], "the running turn keeps its message");
+    assert_eq!(
+        app.steered,
+        ["now".into()],
+        "the running turn keeps its message"
+    );
+}
+
+/// A turn that has just sent the user a question from the middle of itself
+/// (`docs/llm/persistent-mode.md` *Telling the user*).
+fn asking(question: &str) -> App {
+    let mut app = App::new();
+    app.record_user_message("release it");
+    app.begin_stream();
+    app.start_tool("SendUserMessage", question, None);
+    app.answer_tool(question, r#"{"accepted":true}"#);
+    app
+}
+
+/// What the newest message of the conversation says it answers.
+fn answering(app: &App) -> &[String] {
+    match app.history.last() {
+        Some(HistoryItem::Message(message)) => &message.answering,
+        other => panic!("a message is recorded last: {other:?}"),
+    }
+}
+
+#[test]
+fn a_steered_message_carries_what_it_answers_into_the_conversation() {
+    let mut app = asking("Publish?");
+    type_str(&mut app, "yes");
+    let sent = QueuedMessage {
+        text: "yes".into(),
+        answering: vec!["Publish?".into()],
+    };
+    assert_eq!(
+        app.on_key(key(KeyCode::Enter)),
+        Action::Steer(sent.clone()),
+        "the turn that reads it is told as well"
+    );
+    assert_eq!(app.steered, [sent]);
+    // Said before the turn came round to it, and after it was sent.
+    app.push_chunk("Shall I delete the old one?");
+    app.deliver_steered("yes");
+    assert_eq!(answering(&app), ["Publish?"]);
+}
+
+#[test]
+fn a_message_held_for_the_next_turn_answers_as_it_was_sent() {
+    // A picture can't be steered in, so Enter queues this one: no less an
+    // answer. Tab says it is for later, which is none to this turn.
+    for (enter, answers) in [(KeyCode::Enter, vec!["Publish?"]), (KeyCode::Tab, vec![])] {
+        let mut app = asking("Publish?");
+        app.attach_image(PathBuf::from("/tmp/logo.png"));
+        type_str(&mut app, "yes, with this");
+        assert_eq!(app.on_key(key(enter)), Action::None);
+        let Some(QueuedTurn::Messages { messages, .. }) = app.queued.front() else {
+            panic!("{enter:?} queues it")
+        };
+        assert_eq!(messages[0].answering, answers, "{enter:?}");
+        // What they then send into the turn is their answer, or their second
+        // word on it.
+        type_str(&mut app, "go on");
+        app.on_key(key(KeyCode::Enter));
+        let open = if answers.is_empty() {
+            vec!["Publish?"]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(app.steered[0].answering, open, "{enter:?}");
+    }
 }
 
 #[test]

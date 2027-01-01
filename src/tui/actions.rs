@@ -128,7 +128,7 @@ impl Session<'_> {
                 self.start_turn(TurnInput {
                     texts: vec![text],
                     images,
-                    queued: false,
+                    queued: None,
                 });
             }
             Action::RunMcpPrompt(run) => self.run_mcp_prompt(run),
@@ -153,7 +153,7 @@ impl Session<'_> {
             // pushing it here is what puts it in front of the backend, which
             // takes it at its next round boundary and answers with
             // `StreamEvent::Steered`.
-            Action::Steer(text) => self.steer.push(&text),
+            Action::Steer(message) => self.steer.push(message),
             // Alt+Up reaching past an empty follow-up queue to the messages
             // handed to the running turn: only the shared queue knows whether
             // the turn has read one yet, so it answers. Still waiting → back
@@ -161,7 +161,7 @@ impl Session<'_> {
             // fallback finds the queue empty (that is why this arm ran) and
             // does nothing, which is the honest outcome.
             Action::ReclaimSteered => match self.steer.take_last() {
-                Some(text) => self.app.recall_steered(&text),
+                Some(sent) => self.app.recall_steered(&sent.text),
                 None => self.app.recall_last_queued(),
             },
             // The same pull-back inside an agent session view, over that

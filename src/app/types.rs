@@ -72,6 +72,13 @@ pub struct Message {
     /// classifier has to know (`docs/tools/permissions.md`). `false` for every
     /// other role.
     pub queued: bool,
+    /// What a message sent into a running turn answers: the last one the agent
+    /// had sent them in it (`docs/llm/persistent-mode.md` *Telling the user*)
+    /// and had no answer to, then what it had said since, a line each. Taken as
+    /// the user sent it, from what was on their screen: the turn reads it
+    /// later, behind things they had yet to see. Empty for one that answers
+    /// nothing so sent, and for every other message.
+    pub answering: Vec<String>,
 }
 
 /// One ordered entry of finished conversation history: a [`Message`], a

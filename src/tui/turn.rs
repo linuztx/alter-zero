@@ -62,9 +62,10 @@ use super::workers::{PromptLoad, spawn_prompt_load};
 pub(crate) struct TurnInput {
     pub(crate) texts: Vec<String>,
     pub(crate) images: Vec<(String, PathBuf)>,
-    /// Whether they waited out a turn that was still running when they were
-    /// sent ([`Message::queued`](alter_zero::app::Message::queued)).
-    pub(crate) queued: bool,
+    /// For those that waited out a turn that was still running when they were
+    /// sent ([`Message::queued`](alter_zero::app::Message::queued)), what each
+    /// answers ([`Message::answering`](alter_zero::app::Message::answering)).
+    pub(crate) queued: Option<Vec<Vec<String>>>,
 }
 
 /// How long a turn waits at most for the listing to say what it opens on in
@@ -160,7 +161,7 @@ impl Session<'_> {
     /// text the turn is about ([`Session::on_prompt_load`]).
     pub(crate) fn run_mcp_prompt(&mut self, run: McpPromptRun) {
         let images = self.app.take_submission_images();
-        let (prompt, images, _) = self.open_turn(&[run.text], images, false);
+        let (prompt, images, _) = self.open_turn(&[run.text], images, None);
         self.app.begin_prompt_load(&run.command.server);
         self.prompt_round += 1;
         let cancel = CancelToken::new();
@@ -222,7 +223,7 @@ impl Session<'_> {
         &mut self,
         texts: &[String],
         images: Vec<(String, PathBuf)>,
-        queued: bool,
+        queued: Option<Vec<Vec<String>>>,
     ) -> (String, Vec<PathBuf>, Vec<SkillError>) {
         let width = self.term.screen().width;
         // Each path is recorded onto the message whose text carries its
@@ -248,12 +249,16 @@ impl Session<'_> {
         if !self.awaits_persistent() {
             self.app.sync_mode_notes();
         }
+        let mut queued = queued.map(Vec::into_iter);
         for (text, attached) in texts.iter().zip(&mut per_text) {
             let attached = std::mem::take(attached);
-            if queued {
-                self.app.record_queued_message(text, attached);
-            } else {
-                self.app.record_user_message_with_images(text, attached);
+            match &mut queued {
+                Some(answering) => self.app.record_queued_message(
+                    text,
+                    answering.next().unwrap_or_default(),
+                    attached,
+                ),
+                None => self.app.record_user_message_with_images(text, attached),
             }
             // Render the recorded item just as a resize would. This keeps
             // the goal heading, attached images and spacer in one place.
@@ -327,7 +332,7 @@ impl Session<'_> {
         self.start_turn(TurnInput {
             texts: vec![prompt],
             images: Vec::new(),
-            queued: false,
+            queued: None,
         });
     }
 
@@ -766,11 +771,15 @@ impl Session<'_> {
             // The batch's Ctrl+V attachments dispatch with it — the whole
             // (placeholder, path) pairs, so start_turn can record each path on
             // the message carrying its placeholder (docs/input/image-paste.md).
-            Some(QueuedTurn::Messages { texts, images }) => {
+            Some(QueuedTurn::Messages { messages, images }) => {
+                let (texts, answering) = messages
+                    .into_iter()
+                    .map(|sent| (sent.text, sent.answering))
+                    .unzip();
                 self.start_turn(TurnInput {
                     texts,
                     images,
-                    queued: true,
+                    queued: Some(answering),
                 });
                 true
             }

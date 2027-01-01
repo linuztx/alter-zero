@@ -159,6 +159,7 @@ fn the_conversations_parts_name_what_the_user_did_not_type() {
         timestamp: String::new(),
         images: Vec::new(),
         queued: false,
+        answering: Vec::new(),
     }));
     app.record_user_message("next");
     app.open_context_usage();

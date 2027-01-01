@@ -668,6 +668,7 @@ fn conversation_lines_keep_the_shell_cell_flush() {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }),
         HistoryItem::Tool(t),
     ];

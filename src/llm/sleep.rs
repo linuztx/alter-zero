@@ -271,7 +271,7 @@ mod tests {
         });
         assert!(outcome.ok);
         assert!(outcome.output.ends_with(" by new input"), "{outcome:?}");
-        assert_eq!(turn.steer.take(), ["also check Manila"]);
+        assert_eq!(turn.steer.take(), ["also check Manila".into()]);
     }
 
     #[test]

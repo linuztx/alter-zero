@@ -1088,6 +1088,7 @@ mod tests {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         })
     }
 
@@ -2178,6 +2179,7 @@ mod tests {
             timestamp: String::new(),
             images: vec![PathBuf::from(picture)],
             queued: false,
+            answering: Vec::new(),
         })
     }
 

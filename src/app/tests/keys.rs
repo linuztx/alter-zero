@@ -32,13 +32,13 @@ fn enter_while_streaming_does_not_submit() {
     app.input = TextArea::from_text("hello");
     app.begin_stream();
     let action = app.on_key(key(KeyCode::Enter));
-    assert_eq!(action, Action::Steer("hello".to_string()));
+    assert_eq!(action, Action::Steer("hello".into()));
     assert_eq!(
         app.input.text(),
         "",
         "the composer is consumed into the running turn"
     );
-    assert_eq!(app.steered.front(), Some(&"hello".to_string()));
+    assert_eq!(app.steered.front(), Some(&"hello".into()));
     assert!(app.queued.is_empty(), "it is not a follow-up turn");
 }
 
@@ -502,7 +502,11 @@ fn enter_mid_turn_steers_in_order_and_batches_only_if_unread() {
     app.on_key(key(KeyCode::Enter));
     app.input = TextArea::from_text("second");
     app.on_key(key(KeyCode::Enter));
-    assert_eq!(app.steered, ["first", "second"], "FIFO, oldest first");
+    assert_eq!(
+        app.steered,
+        ["first".into(), "second".into()],
+        "FIFO, oldest first"
+    );
     app.reclaim_steered();
     assert_eq!(app.queued.len(), 1, "unread, both land in one batch");
     assert_eq!(app.queued[0], batch(&["first", "second"]));
@@ -519,7 +523,7 @@ fn an_enter_after_a_tab_goes_to_the_running_turn_not_the_follow_up() {
     app.input = TextArea::from_text("c");
     app.on_key(key(KeyCode::Enter)); // into the turn already running
     assert_eq!(app.queued, [batch(&["b"])], "the follow-up is untouched");
-    assert_eq!(app.steered, ["c"]);
+    assert_eq!(app.steered, ["c".into()]);
 }
 
 #[test]
@@ -1254,6 +1258,7 @@ fn history_generation_bumps_on_every_non_append_mutation() {
         timestamp: String::new(),
         images: Vec::new(),
         queued: false,
+        answering: Vec::new(),
     })]);
     let after_load = app.history_generation();
     assert_ne!(after_load, after_undo, "a session load bumps");

@@ -18,8 +18,6 @@
 //! brings a round the app writes and the model is never asked for
 //! (`docs/input/slash-skills.md`).
 
-use std::borrow::Cow;
-
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::exec::ToolProgress;
@@ -432,19 +430,6 @@ pub enum RoundOutcome {
     /// with — the conversation re-derived from history, the summary bridged
     /// in. The loop replaces its list with it and asks again.
     Compacted(Vec<ChatMessage>),
-}
-
-impl RoundOutcome {
-    /// What the model said in the round, as its reply or beside its calls.
-    pub(super) fn said(&self) -> Cow<'_, str> {
-        match self {
-            Self::Complete { text } | Self::CutOff { text, .. } => Cow::Borrowed(text),
-            Self::ToolCalls { assistant, .. } => super::flatten_text(&assistant.content),
-            Self::Cancelled | Self::Failed(_) | Self::Limit(_) | Self::Compacted(_) => {
-                Cow::Borrowed("")
-            }
-        }
-    }
 }
 
 /// One thing waiting to be folded into the next round's context, taken at

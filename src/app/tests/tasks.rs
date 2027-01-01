@@ -222,6 +222,7 @@ fn load_session_restores_the_last_records_snapshot() {
         timestamp: String::new(),
         images: Vec::new(),
         queued: false,
+        answering: Vec::new(),
     })]);
     assert!(app.tasks().is_empty());
 }

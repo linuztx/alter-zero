@@ -309,6 +309,13 @@ expect_has "$woken" -E "⎿  Woken after [0-9]+s by new input" "the message did 
 expect_has "$woken" -F "❯ yes, go ahead" "the message is not in the conversation"
 expect_has "$woken" -E "^  The deploy comes next\. *$" "the reply's second message does not start a paragraph"
 wait_summaries 10 "$S225B" 1 || fail "the turn did not end on its answer"
+# The turn read it behind the sleep it ended, so the conversation's file says
+# what it answers.
+P_ANSWER='"text":"yes, go ahead".*"answering":\["Two steps are left\. \*\*Deploy it once it passes\?\*\*"\]'
+if ! poll 5 grep -rqsE "$P_ANSWER" "$SMOKE_SESSIONS"; then
+	grep -rhs "yes, go ahead" "$SMOKE_SESSIONS" >&2
+	fail "the conversation does not say what the message answered"
+fi
 
 # Off again: the level behind the mode is back, and the model is told.
 type_text "$S225B" "/persistent"

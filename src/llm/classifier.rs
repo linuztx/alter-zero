@@ -55,6 +55,7 @@ pub use context::{
     CONTEXT_REQUESTS_MAX_CHARS, CONTEXT_SHORT_REPLY_MAX_CHARS, CONTEXT_TASK_MAX_CHARS,
     ClassifierContext, ClassifierLog,
 };
+pub(crate) use context::{answered_line, answered_mid_turn};
 
 use excerpt::{quoted, truncate_chars};
 pub use scripts::{MAX_SCRIPTS, SCRIPTS_MAX_CHARS, Scripts};
@@ -1152,15 +1153,8 @@ mod tests {
         // A label the rubric never mentions is one a model guesses at.
         let mut lead = ClassifierContext::new();
         lead.push_reply("yes", "Shall I run it?");
-        let ask = crate::llm::send_message::SEND_MESSAGE_TOOL_NAME;
-        let ask = crate::llm::tools::ToolCallRequest {
-            id: "m".into(),
-            name: ask.into(),
-            arguments: r#"{"message":"Publish?"}"#.into(),
-        };
-        lead.record_ran(&ask, &crate::llm::tools::ToolOutcome::ok("Publish?"));
-        lead.says("Nothing heard. Shall I stop?");
-        lead.push_steered("yes");
+        let asked = ["Publish?", "Nothing heard. Shall I stop?"].map(str::to_string);
+        lead.push_steered("yes", &asked);
         lead.push_skill("release", "Tag it.");
         let mut app = crate::app::App::new();
         let [old, new] = ["/old", "/p"].map(std::path::Path::new);

@@ -13,10 +13,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::excerpt::{Excerpt, quoted, share_out, truncate_chars};
 use crate::app::{HistoryItem, Role, ToolCall, ToolStatus};
-use crate::llm::send_message::{SEND_MESSAGE_TOOL_DISPLAY, written_first};
+use crate::clipboard::PASTE_FAILED;
+use crate::llm::send_message::SEND_MESSAGE_TOOL_DISPLAY;
 use crate::llm::sleep::SLEEP_TOOL_DISPLAY;
 use crate::llm::tools::{
-    ToolCallRequest, ToolOutcome, display_name, flatten_one_line, summarize_call,
+    ASK_TOOL_DISPLAY, ToolCallRequest, ToolOutcome, display_name, flatten_one_line, summarize_call,
 };
 use crate::permission::{Approval, BLOCKS_BEFORE_ASKING, ClassifierVerdict, WhyAsked};
 use crate::stream::ToolErrorKind;
@@ -120,7 +121,7 @@ const SKILL_MARK: &str = "| ";
 
 /// The end of what somebody said, as one line that fits between a heading's
 /// quotation marks and can't close them.
-fn answered_line(said: &str) -> String {
+pub(crate) fn answered_line(said: &str) -> String {
     let line = flatten_one_line(said).replace('"', "'");
     line_end(&line, CONTEXT_ANSWERED_MAX_CHARS)
 }
@@ -349,11 +350,6 @@ impl Event<'_> {
         }
     }
 
-    /// Whether it is the user saying something.
-    fn is_said(&self) -> bool {
-        self.window() == Window::Said
-    }
-
     /// [`Entry::stays`], of what it would become.
     fn stays(&self) -> bool {
         match self {
@@ -395,18 +391,17 @@ impl Event<'_> {
 fn events_at(history: &[HistoryItem], at: usize) -> Vec<Event<'_>> {
     match &history[at] {
         HistoryItem::Message(message) => {
-            let (words, said) = match message.role {
-                // One sent while a turn ran answers nothing said in it but
-                // what was sent to be answered.
-                Role::User | Role::UserGoal => {
-                    let before = &history[..at];
-                    let said = if message.queued {
-                        sent_before(before)
-                    } else {
-                        said_before(before)
-                    };
-                    (message.text.as_str(), said)
-                }
+            let (words, answering) = match message.role {
+                // One sent while a turn ran says what it answers: where it
+                // stands is where the turn read it.
+                Role::User | Role::UserGoal if message.queued => (
+                    message.text.as_str(),
+                    answered_by(&message.text, &message.answering),
+                ),
+                Role::User | Role::UserGoal => (
+                    message.text.as_str(),
+                    answered_by(&message.text, &said_before(&history[..at])),
+                ),
                 // A goal set or edited while a turn ran stands in its cell
                 // alone.
                 Role::Local => match crate::goal::objective_in(&message.text) {
@@ -423,10 +418,7 @@ fn events_at(history: &[HistoryItem], at: usize) -> Vec<Event<'_>> {
             if words.trim().is_empty() {
                 return Vec::new();
             }
-            vec![Event::Said {
-                words,
-                answering: answered_by(words, &said),
-            }]
+            vec![Event::Said { words, answering }]
         }
         HistoryItem::Tool(tool) => {
             let call = Call::recorded(tool);
@@ -493,12 +485,11 @@ fn said_before(history: &[HistoryItem]) -> Vec<Cow<'_, str>> {
                 Role::Error | Role::System | Role::Local | Role::Shell => false,
             },
             HistoryItem::Tool(tool) => {
-                let call = Call::recorded(tool);
-                if let Some((message, _)) = call.sent() {
+                if let Some(message) = tool.sent_message() {
                     return with_what_followed(message, &since);
                 }
                 // To wait is to do nothing.
-                !call.by_user && call.name != SLEEP_TOOL_DISPLAY
+                !tool.shell && tool.name != SLEEP_TOOL_DISPLAY
             }
             HistoryItem::AgentGroup(_) => true,
             HistoryItem::HookNote(_)
@@ -512,7 +503,7 @@ fn said_before(history: &[HistoryItem]) -> Vec<Cow<'_, str>> {
         };
         if worked && since.is_empty() {
             // Cut off at its work, it left the screen as it was meanwhile.
-            return sent_before(&history[..=at]);
+            return sent_before(&history[..=at], Vec::new(), Vec::new());
         }
         if worked {
             break;
@@ -522,35 +513,54 @@ fn said_before(history: &[HistoryItem]) -> Vec<Cow<'_, str>> {
     reply.map(Cow::Borrowed).into_iter().collect()
 }
 
-/// What a message the user sends into the turn that runs at the end of
-/// `history` would answer: the last one it sent them that had reached them
-/// when they wrote (`docs/llm/persistent-mode.md` *Telling the user*), with
-/// what the agent has said since. Work done meanwhile changes nothing of
-/// that, since a message is sent to be worked on from.
-fn sent_before(history: &[HistoryItem]) -> Vec<Cow<'_, str>> {
-    let mut since = Vec::new();
-    // The user's messages met on the way back.
-    let mut later = 0;
+/// What a message of the user's answers, where `tool` settles that: the one it
+/// sent them, with what has been said `since`, unless they have `answered` it.
+/// Nothing, where it put something else to them, which they may mean: a
+/// question of its own, a command they said no to, a message that has yet to
+/// go out or never did, since its cell shows what it asks.
+fn asked_by<'a>(
+    tool: &'a ToolCall,
+    since: &[&'a str],
+    answered: &[&str],
+) -> Option<Vec<Cow<'a, str>>> {
+    if let Some(message) = tool.sent_message() {
+        let open = !answered.contains(&answered_line(message).as_str());
+        return Some(if open {
+            with_what_followed(message, since)
+        } else {
+            Vec::new()
+        });
+    }
+    let asks = [SEND_MESSAGE_TOOL_DISPLAY, ASK_TOOL_DISPLAY].contains(&tool.name.as_str())
+        || tool.run.error_kind == Some(ToolErrorKind::Rejected);
+    asks.then(Vec::new)
+}
+
+/// The last message the agent sent the user in the turn at the end of
+/// `history` (`docs/llm/persistent-mode.md` *Telling the user*), with what it
+/// has said after it, where that is still open ([`asked_by`]): `answered` is
+/// what messages of theirs further on answer. Work done meanwhile changes
+/// nothing of that, since a message is sent to be worked on from.
+fn sent_before<'a>(
+    history: &'a [HistoryItem],
+    mut since: Vec<&'a str>,
+    mut answered: Vec<&'a str>,
+) -> Vec<Cow<'a, str>> {
     for item in history.iter().rev() {
         match item {
             HistoryItem::Tool(tool) => {
-                let call = Call::recorded(tool);
-                match call.sent() {
-                    Some((message, earlier)) if later == earlier => {
-                        return with_what_followed(message, &since);
-                    }
-                    // It had yet to reach them, and so had the rest.
-                    Some((_, earlier)) if later < earlier => since.clear(),
-                    // They have answered it.
-                    Some(_) => break,
-                    None if call_events(call).iter().any(Event::is_said) => break,
-                    None => {}
+                if let Some(said) = asked_by(tool, &since, &answered) {
+                    return said;
                 }
             }
             HistoryItem::Message(message) => match message.role {
-                Role::Assistant => since.push(message.text.as_str()),
-                Role::User | Role::UserGoal if message.queued => later += 1,
+                Role::Assistant => since.push(&message.text),
+                // It can have been on its way when the question came.
+                Role::User | Role::UserGoal if message.queued => {
+                    answered.extend(message.answering.first().map(String::as_str));
+                }
                 Role::System => {}
+                Role::Error if message.text.starts_with(PASTE_FAILED) => {}
                 Role::Local if crate::goal::objective_in(&message.text).is_none() => {}
                 // What opened the turn, or how one ended.
                 _ => break,
@@ -566,6 +576,33 @@ fn sent_before(history: &[HistoryItem]) -> Vec<Cow<'_, str>> {
         }
     }
     Vec::new()
+}
+
+/// What a message the user sends while a turn runs answers
+/// ([`Message::answering`](crate::app::Message::answering)): the last one the
+/// agent sent them in it and had no answer to, then what it has said since.
+/// That is read off what they have in front of them, the `history` with the
+/// `calls` that run or wait and the reply still `streaming`. `earlier` is what
+/// their messages that the turn has yet to read answer.
+pub(crate) fn answered_mid_turn<'a>(
+    history: &'a [HistoryItem],
+    calls: impl DoubleEndedIterator<Item = &'a ToolCall>,
+    streaming: Option<&'a str>,
+    earlier: impl Iterator<Item = &'a Vec<String>>,
+) -> Vec<String> {
+    let since: Vec<&str> = streaming
+        .filter(|text| !text.trim().is_empty())
+        .into_iter()
+        .collect();
+    let answered: Vec<&str> = earlier
+        .filter_map(|answering| answering.first())
+        .map(String::as_str)
+        .collect();
+    let live = calls
+        .rev()
+        .find_map(|tool| asked_by(tool, &since, &answered));
+    let said = live.unwrap_or_else(|| sent_before(history, since, answered));
+    said.iter().map(|said| answered_line(said)).collect()
 }
 
 /// The line of a loaded skill's `text` that says where it was read from.
@@ -666,14 +703,6 @@ impl<'a> Call<'a> {
         call
     }
 
-    /// The message it sent the user from the middle of the turn
-    /// (`docs/llm/persistent-mode.md` *Telling the user*), and how many they
-    /// had written before it reached them.
-    fn sent(&self) -> Option<(&'a str, usize)> {
-        let sent = self.name == SEND_MESSAGE_TOOL_DISPLAY && self.ok;
-        sent.then(|| (self.output, self.context.map_or(0, written_first)))
-    }
-
     /// The text of the skill it loaded, when that is one of the user's own
     /// and they started it by its name (`docs/input/slash-skills.md`), rather
     /// than the agent.
@@ -741,14 +770,14 @@ fn call_events(call: Call<'_>) -> Vec<Event<'_>> {
         return vec![ran(Some("run by the user"))];
     }
     // What the agent says is no action of its, sent or not: it is shown with
-    // the short reply it gets ([`said_before`], [`sent_before`]).
-    if is_bookkeeping(call.name) || call.sent().is_some() {
+    // the short reply it gets.
+    if is_bookkeeping(call.name) || call.name == SEND_MESSAGE_TOOL_DISPLAY {
         return Vec::new();
     }
     if call.name == SLEEP_TOOL_DISPLAY {
         return waited(call).into_iter().collect();
     }
-    if call.name == crate::llm::tools::ASK_TOOL_DISPLAY {
+    if call.name == ASK_TOOL_DISPLAY {
         let answers = crate::ask::answers_in(call.context.unwrap_or(call.output));
         if !answers.is_empty() {
             return answers
@@ -833,21 +862,6 @@ pub struct ClassifierContext {
     /// The skills loaded so far, the newest text of each: the user may start
     /// one the agent has, which loads nothing again.
     skills: Vec<LoadedSkill>,
-    /// What the turn that runs has sent the user and had no answer to, as
-    /// [`sent_before`] finds it again.
-    sent: Vec<Sent>,
-}
-
-/// A message the running turn sent the user.
-#[derive(Debug, Clone)]
-struct Sent {
-    message: String,
-    /// What the agent said between it and the next it sent, as
-    /// [`answered_line`] has it.
-    since: String,
-    /// How many of the user's are on their way that they wrote before it
-    /// reached them.
-    earlier: usize,
 }
 
 impl ClassifierContext {
@@ -950,28 +964,10 @@ impl ClassifierContext {
         }
     }
 
-    /// Record a message the user sent while the turn ran. What it answers, if
-    /// anything, is the last one the agent sent them in it that had reached
-    /// them when they wrote.
-    pub fn push_steered(&mut self, words: &str) {
-        let mut sent = std::mem::take(&mut self.sent);
-        let answered = sent.iter().rposition(|sent| sent.earlier == 0);
-        for sent in &mut sent {
-            sent.earlier = sent.earlier.saturating_sub(1);
-        }
-        let asked = answered.and_then(|at| sent.drain(..=at).next_back());
-        let answering = asked.map(|asked| answered_by(words, &[asked.message, asked.since]));
-        self.push_user(words, answering.unwrap_or_default());
-        self.sent = sent;
-    }
-
-    /// Record what the agent says outside its calls while the turn runs. It is
-    /// nobody's request and no action, and is shown behind a question it sent
-    /// before, where the user answers that.
-    pub fn says(&mut self, text: &str) {
-        if let Some(sent) = self.sent.last_mut() {
-            sent.since = answered_line(&format!("{} {text}", sent.since));
-        }
+    /// Record a message the user sent while the turn ran, with what they sent
+    /// it in answer to ([`Message::answering`](crate::app::Message::answering)).
+    pub fn push_steered(&mut self, words: &str, answering: &[String]) {
+        self.push_user(words, answered_by(words, answering));
     }
 
     /// Record the text of a skill the user started by its `/name`: what
@@ -1028,17 +1024,6 @@ impl ClassifierContext {
             error: outcome.error_kind,
             ..Call::new(&name, &summary)
         };
-        if let Some((message, earlier)) = call.sent() {
-            // Nothing they write from here answers an older one.
-            if earlier == 0 {
-                self.sent.clear();
-            }
-            self.sent.push(Sent {
-                message: message.to_string(),
-                since: String::new(),
-                earlier,
-            });
-        }
         if let Some((name, text)) = call.loaded_skill() {
             self.remember_skill(name, text);
         }
@@ -1092,9 +1077,6 @@ impl ClassifierContext {
                 .retain(|kept| !matches!(kept, Entry::Skill { name: known, .. } if known == name));
         }
         let window = entry.window();
-        if window == Window::Said {
-            self.sent.clear();
-        }
         self.entries.push_back(entry);
         let mut of_window = self
             .entries
@@ -1327,7 +1309,10 @@ impl ClassifierLog {
 mod tests {
     use std::path::Path;
 
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
     use super::*;
+    use crate::app::{Action, QueuedTurn};
 
     /// A log holding one message from the user — the common test shape.
     fn ctx(request: &str) -> ClassifierContext {
@@ -2184,7 +2169,7 @@ mod tests {
 
         /// A message sent while the last turn ran, opening the next.
         fn queued(mut self, text: &str) -> Self {
-            self.0.record_queued_message(text, Vec::new());
+            self.0.record_queued_message(text, Vec::new(), Vec::new());
             self.0.begin_stream();
             self
         }
@@ -2410,15 +2395,17 @@ mod tests {
 
     /// A turn that tells the user things as it works
     /// (`docs/llm/persistent-mode.md` *Telling the user*), in both logs: the
-    /// one the next turn derives, and the one it writes itself.
+    /// one the next turn derives, and the one it writes itself. What the user
+    /// sends into it goes through the composer, which is where what it answers
+    /// is taken down.
     struct Watch {
         session: Session,
         live: ClassifierContext,
-        /// What the user wrote that the turn has yet to read.
+        /// What they have sent that the turn has yet to read.
         written: crate::steer::SteerQueue,
-        /// What a hook adds to the answer of a message sent, which the turn's
-        /// own log never sees.
-        hook: &'static str,
+        /// What a message on the screen comes back with, its call still
+        /// running: a `PostToolUse` hook can take minutes over it.
+        running: Option<ToolOutcome>,
     }
 
     impl Watch {
@@ -2427,28 +2414,42 @@ mod tests {
                 session: Session::new().user(request),
                 live: ctx(request),
                 written: crate::steer::SteerQueue::new(),
-                hook: "",
+                running: None,
             }
         }
 
         fn says(mut self, text: &str) -> Self {
             self.session = self.session.says(text);
-            self.live.says(text);
             self
         }
 
-        fn sends(mut self, message: &str) -> Self {
+        /// The agent's message is on the screen, and its call still runs.
+        fn sending(mut self, message: &str) -> Self {
             let arguments = serde_json::json!({ "message": message }).to_string();
-            let sent = call("m", MESSAGE, &arguments);
-            let outcome =
-                crate::llm::send_message::run_send_message(&self.written, &sent, &mut |_| {});
-            let read = outcome.context.clone().expect("sent");
             self.session.starts(MESSAGE, &arguments);
-            self.session
-                .0
-                .answer_tool(&outcome.output, &format!("{read}{}", self.hook));
-            self.live.record_ran(&sent, &outcome);
+            let app = &mut self.session.0;
+            self.running = Some(crate::llm::send_message::run_send_message(
+                &self.written,
+                &call("m", MESSAGE, &arguments),
+                &mut |progress| {
+                    if let crate::llm::exec::ToolProgress::Screen { settled, live } = progress {
+                        app.push_tool_screen(settled, live);
+                    }
+                },
+            ));
             self
+        }
+
+        fn settles(mut self) -> Self {
+            let outcome = self.running.take().expect("a message on its way");
+            let read = outcome.context.as_deref().expect("sent");
+            self.session.0.answer_tool(&outcome.output, read);
+            self.live.record_ran(&call("m", MESSAGE, "{}"), &outcome);
+            self
+        }
+
+        fn sends(self, message: &str) -> Self {
+            self.sending(message).settles()
         }
 
         fn runs(mut self, command: &str) -> Self {
@@ -2465,16 +2466,35 @@ mod tests {
             self
         }
 
-        /// The user writes `words`, which wait for the turn to come round.
-        fn writes(self, words: &str) -> Self {
-            self.written.push(words);
+        fn presses(&mut self, key: KeyEvent) -> Action {
+            self.session.0.on_key(key)
+        }
+
+        /// The user sends `words`, which wait for the turn to come round.
+        fn writes(mut self, words: &str) -> Self {
+            self.session.0.input.set_text(words);
+            let Action::Steer(message) = self.presses(KeyCode::Enter.into()) else {
+                panic!("{words:?} goes to the turn")
+            };
+            self.written.push(message);
+            self
+        }
+
+        /// They take the last of those back to edit it, and drop it.
+        fn takes_back(mut self, words: &str) -> Self {
+            self.session.0.input.set_text("");
+            let back = KeyEvent::new(KeyCode::Up, KeyModifiers::ALT);
+            assert_eq!(self.presses(back), Action::ReclaimSteered);
+            let sent = self.written.take_last().expect("the turn has not read it");
+            assert_eq!(sent.text, words);
+            self.session.0.recall_steered(&sent.text);
             self
         }
 
         fn reads(mut self) -> Self {
-            for words in self.written.take() {
-                self.session.0.deliver_steered(&words);
-                self.live.push_steered(&words);
+            for sent in self.written.take() {
+                self.session.0.deliver_steered(&sent.text);
+                self.live.push_steered(&sent.text, &sent.answering);
             }
             self
         }
@@ -2567,10 +2587,10 @@ mod tests {
         // `/goal pause` leaves one while the turn runs on, and says nothing
         // the question could have been answered with. `/goal edit` does.
         let asked = |cell: &str| {
-            let mut session = Watch::of("release it").sends("Publish?").session;
-            session.0.record_local_message(cell);
-            session.0.deliver_steered("yes");
-            session.log()
+            let mut watch = Watch::of("release it").sends("Publish?");
+            watch.session.0.record_local_message(cell);
+            watch.live.record_newest(&watch.session.0.history);
+            watch.hears("yes").log()
         };
         let log = asked("Goal paused");
         assert!(
@@ -2583,14 +2603,267 @@ mod tests {
 
     #[test]
     fn a_notice_of_the_apps_in_between_is_no_end_of_the_turn() {
-        // A `!` with nothing behind it is answered with one.
-        let mut watch = Watch::of("release it").sends("Publish?").sleeps();
-        watch.session.0.record_system_message("Usage: !<command>");
-        let log = watch.hears("yes").log();
+        // A `!` with nothing behind it is answered with one, and so is a
+        // picture that would not paste.
+        let notices: [fn(&mut crate::app::App); 2] = [
+            |app| app.record_system_message("Usage: !<command>"),
+            |app| {
+                let failed = crate::clipboard::PASTE_FAILED;
+                app.record_error_message(&format!("{failed} no image on the clipboard"));
+            },
+        ];
+        for notice in notices {
+            let mut watch = Watch::of("release it").sends("Publish?").sleeps();
+            notice(&mut watch.session.0);
+            let log = watch.hears("yes").log();
+            assert!(
+                log.ends_with("User, answering \"Publish?\":\n> yes"),
+                "{log}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_skill_in_between_is_no_answer_beside_the_message_that_started_it() {
+        // Its call stands behind that message, which says what it answers:
+        // here nothing, sent before the question came.
+        let body = loaded_from("/me/release", "1. Run npm publish");
+        for result in [body, crate::skills::already_loaded_result("release")] {
+            let mut watch = Watch::of("ship it")
+                .writes("use the release skill")
+                .sends("Publish?")
+                .reads();
+            watch.session = by_the_user(watch.session.answers("skill", RELEASE, &result));
+            let mut started = ToolOutcome::ok("answered").with_context(result);
+            started.started_by_user = true;
+            watch
+                .live
+                .record_ran(&call("s", "skill", RELEASE), &started);
+            let log = watch.hears("yes").log();
+            assert!(
+                log.ends_with("User, answering \"Publish?\":\n> yes"),
+                "{log}"
+            );
+        }
+    }
+
+    /// Something else for the user to say yes or no to.
+    const PREVIEWS: &str = r#"{"questions":[{"question":"Delete the previews?"}]}"#;
+    const PREVIEWS_SENT: &str = r#"{"message":"Delete the previews?"}"#;
+
+    #[test]
+    fn a_reply_answers_no_older_message_once_something_else_was_put_to_them() {
+        // They may be answering that, however it ended. Shown with the older
+        // question, a "yes" could clear what only that one asked about.
+        let prune = bash("docker system prune");
+        for (name, arguments, shown, kind) in [
+            // A question turned down, and one nobody answered in time.
+            (
+                "askuserquestion",
+                PREVIEWS,
+                "User declined to answer Alter Zero's questions",
+                ToolErrorKind::Rejected,
+            ),
+            (
+                "askuserquestion",
+                PREVIEWS,
+                "No answer within 10m",
+                ToolErrorKind::TimedOut,
+            ),
+            // A command they said no to.
+            (
+                "bash",
+                prune.as_str(),
+                "User rejected command",
+                ToolErrorKind::Rejected,
+            ),
+            // A message a hook stopped, whose cell shows it all the same.
+            (
+                MESSAGE,
+                PREVIEWS_SENT,
+                "Blocked by PreToolUse hook: not at night",
+                ToolErrorKind::HookBlocked,
+            ),
+        ] {
+            let asked = || {
+                let mut watch = Watch::of("release it").sends("Publish?");
+                watch.session = watch.session.refuses(name, arguments, shown, kind);
+                watch.live.record_ran(
+                    &call("c", name, arguments),
+                    &ToolOutcome::error(shown).with_error_kind(kind),
+                );
+                watch
+            };
+            let log = asked().sleeps().hears("yes").log();
+            assert!(log.ends_with("User:\n> yes"), "{name}, {kind:?}: {log}");
+            // No more where the turn broke off there.
+            let log = asked().session.ends().user("yes").log();
+            assert!(log.ends_with("User:\n> yes"), "{name}, {kind:?}: {log}");
+        }
+        // What this check or a hook stopped was never put to them.
+        for kind in [ToolErrorKind::ClassifierDenied, ToolErrorKind::HookBlocked] {
+            let mut watch = Watch::of("release it").sends("Publish?");
+            watch.session = watch.session.refuses("bash", &prune, "Blocked", kind);
+            watch.live.record_refused("bash", &prune, kind);
+            let log = watch.hears("yes").log();
+            let answer = "User, answering \"Publish?\":\n> yes";
+            assert!(log.ends_with(answer), "{kind:?}: {log}");
+        }
+    }
+
+    #[test]
+    fn a_call_still_to_ask_them_something_has_its_question_on_the_screen() {
+        // Its cell names it while it waits its turn, or for a hook that may
+        // yet stop it.
+        let answering = |batch: &[(&str, &str)], running: usize| {
+            let mut watch = Watch::of("release it").sends("Publish?");
+            let cells: Vec<_> = batch
+                .iter()
+                .map(|(name, arguments)| crate::stream::ToolCallSummary {
+                    name: display_name(name),
+                    args: summarize_call(name, arguments),
+                })
+                .collect();
+            watch.session.0.start_tool_batch(&cells);
+            for (cell, (_, arguments)) in cells.iter().zip(batch).take(running) {
+                let app = &mut watch.session.0;
+                app.start_tool(&cell.name, &cell.args, Some(arguments));
+            }
+            let watch = watch.writes("yes");
+            watch.session.0.steered[0].answering.clone()
+        };
+        let build = bash("cargo build");
+        let build = ("bash", build.as_str());
+        for asks in [("askuserquestion", PREVIEWS), (MESSAGE, PREVIEWS_SENT)] {
+            assert!(answering(&[build, asks], 1).is_empty(), "{asks:?} waits");
+            assert!(answering(&[asks], 1).is_empty(), "{asks:?} is held");
+        }
+        assert_eq!(answering(&[build, build], 1), ["Publish?"]);
+    }
+
+    #[test]
+    fn a_reply_answers_what_its_author_had_in_front_of_them() {
+        // The turn reads it when it comes round, behind what it has said
+        // meanwhile. A "yes" to the one question is none to that.
+        let asked = || Watch::of("release it").sends("Publish to staging?");
+        let log = asked()
+            .writes("yes")
+            .says("Nothing heard. Shall I publish to production instead?")
+            .sleeps()
+            .reads()
+            .log();
+        let heading = "User, answering \"Publish to staging?\":";
+        assert!(log.ends_with(&format!("{heading}\n> yes")), "{log}");
+        assert!(!log.contains("production"), "{log}");
+        // Of a line still being written, as much as had come.
+        let log = asked()
+            .says("Nothing heard.")
+            .writes("yes")
+            .says(" Shall I publish to production instead?")
+            .sleeps()
+            .reads()
+            .log();
+        let heading = "User, answering \"Publish to staging?\", then \"Nothing heard.\":";
+        assert!(log.ends_with(&format!("{heading}\n> yes")), "{log}");
+    }
+
+    #[test]
+    fn a_message_is_answered_from_the_moment_it_is_on_the_screen() {
+        // Its call can run on for minutes, for a hook that is told of it.
+        let asked = || Watch::of("release it").sending("Publish?").writes("yes");
+        let first = "User, answering \"Publish?\":\n> yes";
+        let log = asked().settles().reads().log();
+        assert!(log.ends_with(first), "{log}");
+        // And a second in a row answers nothing the first did not, whether
+        // the call still runs or not.
+        for log in [
+            asked().writes("go on then").settles().reads().log(),
+            asked().settles().writes("go on then").reads().log(),
+            asked().settles().reads().writes("go on then").reads().log(),
+        ] {
+            assert!(
+                log.ends_with(&format!("{first}\n\nUser:\n> go on then")),
+                "{log}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_message_taken_back_answered_nothing() {
+        // Alt+Up, before the turn came round to it: the question it answered
+        // is open again, and the one sent since is not behind it.
+        let log = Watch::of("release it")
+            .sends("Publish?")
+            .writes("no")
+            .takes_back("no")
+            .hears("yes")
+            .log();
         assert!(
             log.ends_with("User, answering \"Publish?\":\n> yes"),
             "{log}"
         );
+        assert!(!log.contains("> no"), "{log}");
+        let log = Watch::of("release it")
+            .sends("Publish to staging?")
+            .writes("wait")
+            .sends("Skip the slow tests?")
+            .takes_back("wait")
+            .hears("yes")
+            .log();
+        assert!(
+            log.ends_with("User, answering \"Skip the slow tests?\":\n> yes"),
+            "{log}"
+        );
+    }
+
+    #[test]
+    fn an_answer_long_enough_to_explain_itself_is_still_one() {
+        // It is shown without the question, which is answered all the same.
+        let long = format!("No. {}", "Not before the changelog is done. ".repeat(8));
+        let log = Watch::of("release it")
+            .sends("Publish?")
+            .hears(&long)
+            .hears("ok")
+            .log();
+        assert!(log.ends_with("User:\n> ok"), "{log}");
+        assert!(!log.contains("answering"), "{log}");
+    }
+
+    #[test]
+    fn an_answer_the_turn_never_read_opens_the_next_as_one() {
+        // The turn ended first, or was stopped to have it read at once.
+        let mut watch = Watch::of("release it")
+            .sends("Publish?")
+            .runs("./wait-for-ci.sh")
+            .writes("yes");
+        watch.session = watch.session.ends();
+        let app = &mut watch.session.0;
+        app.reclaim_steered();
+        let Some(QueuedTurn::Messages { messages, .. }) = app.drain_next_batch() else {
+            panic!("it goes to the next turn")
+        };
+        for sent in messages {
+            app.record_queued_message(&sent.text, sent.answering, Vec::new());
+        }
+        let log = watch.session.log();
+        assert!(
+            log.ends_with("User, answering \"Publish?\":\n> yes"),
+            "{log}"
+        );
+    }
+
+    #[test]
+    fn a_message_that_was_not_sent_is_nothing_that_happened() {
+        let arguments = r#"{"message":"Publish?"}"#;
+        let blocked = ToolErrorKind::HookBlocked;
+        let log = Session::new()
+            .user("release it")
+            .refuses(MESSAGE, arguments, "Blocked by a hook", blocked)
+            .log();
+        let mut live = ctx("release it");
+        live.record_refused(MESSAGE, arguments, blocked);
+        assert_eq!(log, live.render());
+        assert!(log.ends_with("User:\n> release it"), "{log}");
     }
 
     #[test]
@@ -2660,17 +2933,6 @@ mod tests {
     }
 
     #[test]
-    fn what_a_hook_adds_to_a_sent_message_makes_nothing_an_answer_to_it() {
-        // It goes behind what the tool says (docs/extensions/hooks.md), in
-        // what the next turn derives this from.
-        let mut watch = Watch::of("release it").writes("ok go on");
-        watch.hook = "\n\nThe user is away until nine.";
-        let log = watch.sends("Publish?").reads().log();
-        assert!(log.ends_with("User:\n> ok go on"), "{log}");
-        assert!(!log.contains("Publish"), "{log}");
-    }
-
-    #[test]
     fn a_turn_that_ends_after_it_asked_is_answered_by_the_next_message() {
         let asked = || {
             Watch::of("release it")
@@ -2686,6 +2948,15 @@ mod tests {
         answered(asked().sleeps(), "User, answering \"Publish?\":");
         answered(
             asked().sleeps().runs("cargo test"),
+            "User, answering \"Publish?\":",
+        );
+        // Nor is what they had sent before it came an answer.
+        answered(
+            Watch::of("release it")
+                .writes("ok go on")
+                .sends("Publish?")
+                .reads()
+                .runs("cargo test"),
             "User, answering \"Publish?\":",
         );
         // A turn that ends on a reply leaves both in front of them, and the

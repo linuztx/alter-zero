@@ -2850,6 +2850,7 @@ fn resolving_nothing_commits_nothing() {
         timestamp: String::new(),
         images: Vec::new(),
         queued: false,
+        answering: Vec::new(),
     }));
     assert!(resolved_tools_commit_lines(&history, 0, 80, &PathDisplay::VERBATIM, true).is_empty());
 }

@@ -484,6 +484,7 @@ impl AgentRun {
                 timestamp: String::new(),
                 images: Vec::new(),
                 queued: false,
+                answering: Vec::new(),
             })],
             streaming: None,
             queued: Vec::new(),
@@ -1233,6 +1234,7 @@ impl AgentRun {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }));
     }
 
@@ -1474,6 +1476,7 @@ impl AgentRun {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }));
         Some(text)
     }

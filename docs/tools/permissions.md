@@ -812,9 +812,19 @@ User, answering "All green. **Publish to production?**":
 > yes
 ```
 
-One the user wrote before it reached them answers nothing. How many those were is
-in what the model read of the call, so the block derived later knows too. With
-two questions sent, an answer on its way to the first is none to the second.
+What it answers is taken down as the user sends it, from what is on their screen,
+and kept with the message (`Message::answering`). The turn reads it only at its
+next round, so its place in the conversation says nothing: a "yes" can stand
+behind a question that came after it. One sent before the question was there
+answers nothing, and with two questions sent, an answer on its way to the first
+is none to the second. One the turn never came round to opens the next turn and
+still says what it answers, unless it was held for later with Tab.
+
+Nor does it answer the agent's message once something else has been put to the
+user: a question of `askuserquestion`, answered or not, a command they said no to,
+or another message that is still to be sent or never was, since its cell shows what
+it asks. The "yes" may be to that, and shown with the older question it could
+clear a release nobody was talking about any more.
 
 What the agent says beside its later calls is shown behind the question, since
 the user had that in front of them as well when they wrote:

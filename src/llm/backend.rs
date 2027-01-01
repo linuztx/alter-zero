@@ -1374,9 +1374,6 @@ impl ReplySource for LlmBackend {
                     if let Some(usage) = usage {
                         meter.measured(usage.input, sent);
                     }
-                    // In front of the user when they write next
-                    // (docs/tools/permissions.md *The session so far*).
-                    classifier_log.update(|log| log.says(&outcome.said()));
                     outcome
                 },
                 // An `askuserquestion` call takes the ask path — raise the
@@ -1538,9 +1535,9 @@ impl ReplySource for LlmBackend {
                         });
                     }
                     pending.extend(skill_run.take_starts());
-                    for text in steer.take() {
-                        classifier_log.update(|log| log.push_steered(&text));
-                        pending.extend(skill_run.steered(text));
+                    for sent in steer.take() {
+                        classifier_log.update(|log| log.push_steered(&sent.text, &sent.answering));
+                        pending.extend(skill_run.steered(sent.text));
                     }
                     pending
                 },
@@ -4832,7 +4829,10 @@ mod tests {
             match event {
                 // Answered once it is on screen, which ends the wait.
                 StreamEvent::ToolAnswered { display, .. } if display == question => {
-                    queue.push("yes");
+                    queue.push(crate::app::QueuedMessage {
+                        text: "yes".into(),
+                        answering: vec![display.clone()],
+                    });
                     asked.push(display);
                 }
                 StreamEvent::Permission(_) => panic!("it changes nothing to ask about"),
@@ -4851,48 +4851,6 @@ mod tests {
         // Auto mode's reviewer is told what that yes is to.
         let heading = format!("User, answering \"{question}\":\n> yes");
         assert!(log.render().ends_with(&heading), "{}", log.render());
-    }
-
-    #[test]
-    fn what_the_turn_says_after_its_question_reaches_the_reviewer_with_it() {
-        // docs/tools/permissions.md *The session so far*: it asks, hears
-        // nothing, and asks something else beside its next wait. The "yes" is
-        // as likely to that.
-        let mut watching = calling("nap", "sleep", r#"{"seconds":43200}"#);
-        let later = delta_frame("content", "Nothing heard. Shall I stop watching?");
-        watching.frames.insert(0, later);
-        let (port, _bodies) = sse_server_recording(vec![
-            calling(
-                "ask",
-                "send_message_to_user_async",
-                r#"{"message":"Publish to production?"}"#,
-            ),
-            watching,
-            saying("Stopped."),
-        ]);
-        let queue = SteerQueue::new();
-        let log = ClassifierLog::new();
-        let backend = persistent_backend(port)
-            .with_steer(queue.clone())
-            .with_permissions(refusing_gate())
-            .with_classifier_log(log.clone());
-        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
-        let turn = backend.spawn(
-            "get the release out".into(),
-            Vec::new(),
-            Vec::new(),
-            tx,
-            CancelToken::new(),
-        );
-        while let Some(event) = events.blocking_recv() {
-            if matches!(&event, StreamEvent::ToolStart { name, .. } if name == "Sleep") {
-                queue.push("yes");
-            }
-        }
-        turn.join().expect("the turn");
-        let heading = "User, answering \"Publish to production?\", \
-                       then \"Nothing heard. Shall I stop watching?\":\n> yes";
-        assert!(log.render().ends_with(heading), "{}", log.render());
     }
 
     #[test]
@@ -8554,6 +8512,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 timestamp: String::new(),
                 images: Vec::new(),
                 queued: false,
+                answering: Vec::new(),
             })
         };
         let history = [
@@ -8656,6 +8615,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 timestamp: String::new(),
                 images: Vec::new(),
                 queued: false,
+                answering: Vec::new(),
             })
         };
         let history = [

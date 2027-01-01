@@ -808,6 +808,7 @@ fn the_tool_view_renders_a_shell_cell_headerless_with_full_output() {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }),
         HistoryItem::Tool(t),
     ];
@@ -849,6 +850,7 @@ fn transcript_lines_keep_the_shell_cell_flush() {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }),
         HistoryItem::Tool(t),
     ];
@@ -1182,7 +1184,7 @@ fn the_transcript_shows_a_message_waiting_for_the_running_turn() {
     app.record_user_message("go");
     app.begin_stream();
     app.push_chunk("working");
-    app.steered.push_back("also check the tests".to_string());
+    app.steered.push_back("also check the tests".into());
     let mut cache = TranscriptCache::default();
     let text = cache
         .lines(&app, 40)
@@ -1213,7 +1215,7 @@ fn queueing_a_message_invalidates_the_transcript_cache() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(!before.contains("❯ later"));
-    app.steered.push_back("later".to_string());
+    app.steered.push_back("later".into());
     let after = cache
         .lines(&app, 40)
         .iter()

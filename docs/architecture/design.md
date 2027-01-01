@@ -502,7 +502,7 @@ release before replacing the running copy and its short name in place
   line, inset two columns and styled exactly like a sent user message (`❯`
   bullet, dark background, wrapped) — every queued entry, uncapped. The queue is
   a sequence of **typed turn-entries** (`VecDeque<QueuedTurn>` — text
-  `Messages { texts, images }` batches and standalone `Shell` commands, see
+  `Messages { messages, images }` batches and standalone `Shell` commands, see
   `docs/input/queue.md`): **Enter appends to the current batch** (consecutive Enters
   share one next turn — Claude-Code batching) while **Tab opens a new batch**
   (codex's Tab-to-queue — its message
@@ -1825,10 +1825,11 @@ file-search worker ► tokio mpsc ───┘                           draw ti
   thread adds to it while it runs. So a `/model`, a settings row or a resume,
   each of which builds a backend, loses nothing the user said
   (`docs/tools/permissions.md` *Where the context comes from*).
-- `Message { role, text, timestamp, images, queued }` — one finished message (the
-  `timestamp` is displayed only for **user** messages, in the Ctrl+O
-  transcript; `queued` marks one sent while a turn still ran, which follows
-  the agent's reply without answering it — `docs/input/queue.md`).
+- `Message { role, text, timestamp, images, queued, answering }` — one finished
+  message (the `timestamp` is displayed only for **user** messages, in the
+  Ctrl+O transcript; `queued` marks one sent while a turn still ran, which
+  follows the agent's reply without answering it, and `answering` says what it
+  does answer — `docs/input/queue.md`).
 - `ToolStatus { Running, Ok, Failed }` — a tool's lifecycle (blinking grey while
   it runs — `docs/rendering/tool-pulse.md` — then green/red).
 - `ToolCall { name, args, status, output, timestamp, shell, truncated,
@@ -1860,7 +1861,7 @@ file-search worker ► tokio mpsc ───┘                           draw ti
 - `HistoryItem { Message(Message), Tool(ToolCall), Summary(TurnSummary) }` — one
   ordered history entry; messages, tools, and per-turn summaries share
   `App::history` so they repaint interleaved in order.
-- `QueuedTurn { Messages { texts, images }, Shell(String) }` — one typed entry
+- `QueuedTurn { Messages { messages, images }, Shell(String) }` — one typed entry
   in the mid-turn queue (`App::queued`, a `VecDeque` drained one entry per
   turn-end): an Enter-batched text turn (its Ctrl+V attachments riding along as
   `(placeholder, path)` pairs) dispatched to the model, or a standalone `!`

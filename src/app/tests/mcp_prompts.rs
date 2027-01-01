@@ -1044,7 +1044,7 @@ fn esc_while_loading_takes_the_command_back_whatever_came_after_it() {
     assert_eq!(app.input.text(), COMMAND);
     assert_eq!(app.input_history.up().as_deref(), Some("a draft"));
     // What was sent behind it goes out on its own, as after a failed load.
-    assert_eq!(app.steered, ["and Rome"]);
+    assert_eq!(app.steered, ["and Rome".into()]);
     assert_eq!(app.queued.len(), 1);
 }
 

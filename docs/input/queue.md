@@ -68,21 +68,21 @@ we don't have). The mechanics that matter:
 Two pending sets, one rendering, one reclaim.
 
 **Steering — what the running turn is about to read.** `App::steered:
-VecDeque<String>` holds the messages Enter handed to the turn in flight. The
-boundary pushes each onto a shared `steer::SteerQueue` — an
-`Arc<Mutex<Vec<String>>>` the backend thread drains — and `run_agent` takes it at
-the top of **every round**, right where the background-completion notes are
-taken, appending each as a user-role message after the round's tool results. The
-take is announced with `StreamEvent::Steered { text }`, and that event is the
-handoff: the loop drops the pending row, finalises the assistant text streamed
-ahead of it (invariant 4), records the real user message and counts it into the
-turn's `↑` tally. From then on it is an ordinary part of the conversation —
-Ctrl+O shows it, the derived context carries it, the rollout keeps it, a
-backtrack can rewind to it.
+VecDeque<QueuedMessage>` holds the messages Enter handed to the turn in flight.
+The boundary pushes each onto a shared `steer::SteerQueue` — an
+`Arc<Mutex<Vec<QueuedMessage>>>` the backend thread drains — and `run_agent`
+takes it at the top of **every round**, right where the background-completion
+notes are taken, appending each as a user-role message after the round's tool
+results. The take is announced with `StreamEvent::Steered { text }`, and that
+event is the handoff: the loop drops the pending row, finalises the assistant
+text streamed ahead of it (invariant 4), records the real user message and counts
+it into the turn's `↑` tally. From then on it is an ordinary part of the
+conversation — Ctrl+O shows it, the derived context carries it, the rollout keeps
+it, a backtrack can rewind to it.
 
 **Follow-up turns — the classic queue.** `App::queued: VecDeque<QueuedTurn>` is
 unchanged: typed entries (codex's action-tagged `QueuedInputAction`) drained
-FIFO, one per turn end. A `QueuedTurn::Messages { texts, images }` is a text
+FIFO, one per turn end. A `QueuedTurn::Messages { messages, images }` is a text
 batch (sent to the model, its Ctrl+V attachments riding along as
 `(placeholder, path)` pairs — `docs/input/image-paste.md`); a `QueuedTurn::Shell(String)`
 is a standalone `!` command (**run locally**). The variant is the dispatch
@@ -158,15 +158,20 @@ the boundary is about to re-dispatch.
 
 ### State (`app/queue.rs`)
 
-- `App.steered: VecDeque<String>` — the app's mirror of the shared queue: what
-  the strip renders, and what survives a turn that ended without reading it.
+- `QueuedMessage { text, answering }` — a message on its way to this turn or the
+  next. `answering` is what it answers, taken down as it is sent
+  (`App::answered_now`): a question a persistent turn sent the user
+  (`docs/llm/persistent-mode.md` *Telling the user*), or nothing, as everywhere
+  else. It travels with the text to the turn and to the history.
+- `App.steered: VecDeque<QueuedMessage>` — the app's mirror of the shared queue:
+  what the strip renders, and what survives a turn that ended without reading it.
 - `App.queued: VecDeque<QueuedTurn>` — the follow-up turns. We never push an
   empty entry, so `is_empty()`/`len()` count entries and `queued[0]` is the next
   turn.
 - `App::turn_steerable()` — can a message submitted now go into the running
   turn? A model turn can; a `!` shell turn can't.
-- `App::steer_draft() -> Option<String>` — Enter's mid-turn path. Consumes the
-  composer, records the text in `input_history` (↑ recalls it like a submit),
+- `App::steer_draft() -> Option<QueuedMessage>` — Enter's mid-turn path. Consumes
+  the composer, records the text in `input_history` (↑ recalls it like a submit),
   parks it in `steered`, and returns it for `Action::Steer` to push onto the
   shared queue. `None` for the two fall-through cases above, which it routes to
   `queue_draft` itself.
@@ -179,7 +184,8 @@ the boundary is about to re-dispatch.
   kept in the rollout. In the transcript such a message sits right after a
   reply its author hadn't read the end of, so nothing may take "yes, go ahead"
   there for an answer to that reply; the auto mode classifier is what has to
-  tell the two apart (`docs/tools/permissions.md`).
+  tell the two apart (`docs/tools/permissions.md`). `Message::answering` beside
+  it is what the message does answer.
 - `App::reclaim_steered()` — the turn-end fallback described above. A no-op when
   nothing is waiting, so no empty batch is ever invented.
 - `App::steered_this_turn` — has this turn *read* one? The Esc-interrupt undo

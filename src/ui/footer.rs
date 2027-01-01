@@ -181,15 +181,15 @@ fn build_queued_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     // What the *running* turn is about to read comes first — it is what
     // happens next. They share one undivided block: the model reads them
     // together at its next round boundary.
-    for text in &app.steered {
-        lines.extend(user_rows(text));
+    for message in &app.steered {
+        lines.extend(user_rows(&message.text));
     }
     for entry in &app.queued {
         divide(&mut lines);
         match entry {
-            QueuedTurn::Messages { texts, .. } => {
-                for msg in texts {
-                    lines.extend(user_rows(msg));
+            QueuedTurn::Messages { messages, .. } => {
+                for message in messages {
+                    lines.extend(user_rows(&message.text));
                 }
             }
             // A queued `!` command renders like the exec cell it becomes: the

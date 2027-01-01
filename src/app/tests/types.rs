@@ -63,6 +63,7 @@ fn record_system_message_appends_a_system_role_message() {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }))
     );
 }
@@ -140,6 +141,7 @@ fn load_session_installs_history_and_returns_to_the_conversation() {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }),
         HistoryItem::Message(Message {
             role: Role::Assistant,
@@ -147,6 +149,7 @@ fn load_session_installs_history_and_returns_to_the_conversation() {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }),
     ];
     app.load_session(items.clone());

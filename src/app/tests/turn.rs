@@ -101,6 +101,7 @@ fn finish_stream_records_the_assistant_message_in_history() {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }))
     );
 }
@@ -793,6 +794,7 @@ fn flush_streaming_segment_records_text_and_reopens_an_empty_buffer() {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }))
     );
 }
@@ -1112,6 +1114,39 @@ fn esc_leaves_a_message_that_was_sent_as_it_was_read() {
     let tool = interrupted(false);
     assert_eq!(tool.sent_message(), None);
     assert_eq!(tool.output, INTERRUPT_TOOL_OUTPUT);
+}
+
+#[test]
+fn a_message_stopped_as_it_was_sent_still_says_what_was_on_its_way() {
+    // What waits goes out next, and the model would take it for the answer.
+    // The first the user sent under the message is one; what they had sent
+    // before it came is not (docs/llm/persistent-mode.md).
+    use crate::llm::send_message::{SEND_MESSAGE_TOOL_DISPLAY, SENT};
+    let read = |before: &[&str], under: &[&str]| {
+        let mut app = App::new();
+        app.begin_stream();
+        let send = |app: &mut App, texts: &[&str]| {
+            for text in texts {
+                type_str(app, text);
+                assert!(matches!(app.on_key(key(KeyCode::Enter)), Action::Steer(_)));
+            }
+        };
+        send(&mut app, before);
+        app.start_tool(SEND_MESSAGE_TOOL_DISPLAY, "Publish?", None);
+        app.push_tool_screen("Publish?", "");
+        send(&mut app, under);
+        match app.interrupt_turn(3) {
+            Some(InterruptedTurn::Kept { tools, .. }) => tools[0].context_text().to_string(),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(read(&[], &["yes", "go on then"]), SENT);
+    let one = "The user wrote the message that follows before they saw this one.";
+    let crossed = read(&["and the docs"], &["yes", "go on then"]);
+    assert!(crossed.contains(one), "{crossed}");
+    let two = "The user wrote the 2 messages that follow before they saw this one.";
+    let crossed = read(&["and the docs", "and hurry"], &[]);
+    assert!(crossed.contains(two), "{crossed}");
 }
 
 #[test]

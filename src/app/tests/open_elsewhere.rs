@@ -81,6 +81,7 @@ fn n_leaves_the_conversation_to_its_holder_and_starts_a_new_one_as_clear_does() 
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }));
         app.hold_in_composer("fix the bug");
         assert_eq!(app.on_key(key(code)), Action::Clear, "{code:?}");
@@ -176,6 +177,7 @@ fn the_transcript_over_the_notice_is_a_look_and_its_esc_edits_nothing() {
             timestamp: String::new(),
             images,
             queued: false,
+            answering: Vec::new(),
         })
     };
     let mut app = App::new();

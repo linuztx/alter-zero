@@ -21,6 +21,7 @@ pub(super) fn request(round: u64, exchanges: &[(&str, &str)]) -> SuggestionReque
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         })
     };
     let history: Vec<HistoryItem> = exchanges

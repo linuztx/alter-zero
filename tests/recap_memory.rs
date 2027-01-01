@@ -92,6 +92,7 @@ fn message(role: Role, text: String) -> HistoryItem {
         timestamp: String::new(),
         images: Vec::new(),
         queued: false,
+        answering: Vec::new(),
     })
 }
 

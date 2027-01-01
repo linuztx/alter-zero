@@ -64,22 +64,12 @@ const CROSSED: &str = r#"{"accepted":true,"note":"The user wrote the "#;
 
 /// What the model reads of a message that reached the user when they had
 /// written `earlier` of theirs.
-fn read_of(earlier: usize) -> String {
+pub(crate) fn read_of(earlier: usize) -> String {
     match earlier {
         0 => SENT.to_string(),
         1 => format!(r#"{CROSSED}message that follows before they saw this one."}}"#),
         _ => format!(r#"{CROSSED}{earlier} messages that follow before they saw this one."}}"#),
     }
-}
-
-/// How many messages the user had written before one reached them, by what the
-/// model `read` of sending it, which a hook's words can follow.
-pub(super) fn written_first(read: &str) -> usize {
-    let Some(note) = read.strip_prefix(CROSSED) else {
-        return 0;
-    };
-    let count = note.split_once(' ').map(|(count, _)| count.parse());
-    count.and_then(Result::ok).unwrap_or(1)
 }
 
 /// The message the call with these `arguments` sends, if it says anything.
@@ -153,14 +143,13 @@ mod tests {
         assert_eq!(sent.output, "**Publish to production?**\n\nAll green.");
         // codex's answer, word for word: what the model was trained on.
         assert_eq!(sent.context.as_deref(), Some(r#"{"accepted":true}"#));
-        assert_eq!(written_first(sent.context.as_deref().unwrap()), 0);
     }
 
     #[test]
     fn a_message_is_in_front_of_the_user_before_a_hook_hears_of_it() {
         // `PostToolUse` runs before the call settles, and can take minutes
-        // (docs/extensions/hooks.md). What they write meanwhile is counted as
-        // written under the message, so it has to be there to read.
+        // (docs/extensions/hooks.md). What they send meanwhile is taken for
+        // an answer to the message, so it has to be there to read.
         let queue = SteerQueue::new();
         let (sent, screens) = shown(&queue, &json!({"message": "Publish?\n\nAll green."}));
         assert_eq!(screens, [sent.output.as_str()]);
@@ -195,19 +184,6 @@ mod tests {
             note(&twice),
             "The user wrote the 2 messages that follow before they saw this one."
         );
-        for (sent, earlier) in [(sent, 1), (twice, 2)] {
-            let read = sent.context.unwrap();
-            assert_eq!(written_first(&read), earlier, "{read}");
-            // A hook's words go behind the tool's own.
-            let hooked = format!("{read}\n\nThe user is away.");
-            assert_eq!(written_first(&hooked), earlier, "{hooked}");
-        }
-        for hooked in [
-            "{\"accepted\":true}\n\n{\"note\":\"The user wrote the message\"}",
-            "",
-        ] {
-            assert_eq!(written_first(hooked), 0, "{hooked}");
-        }
     }
 
     #[test]
@@ -216,7 +192,7 @@ mod tests {
         let _turn = queue.goal_turn(&CancelToken::new());
         queue.steer_goal(Some("Ship by Friday".into()));
         let sent = send(&queue, &json!({"message": "Publish?"}));
-        assert_eq!(written_first(sent.context.as_deref().expect("sent")), 0);
+        assert_eq!(sent.context.as_deref(), Some(SENT));
     }
 
     #[test]

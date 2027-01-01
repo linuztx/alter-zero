@@ -120,7 +120,10 @@ overlay machinery.
     message submitted as an objective includes `"goal":true` to restore
     the `Goal set` cell. Older messages keep their original appearance. One
     sent while a turn was running includes `"queued":true`: it follows that
-    turn's reply without answering it (`docs/input/queue.md`).
+    turn's reply without answering it (`docs/input/queue.md`). Where it answers a
+    message the agent sent from the middle of the turn, `"answering"` holds that
+    and what the agent had said since, a line each
+    (`docs/llm/persistent-mode.md` *Telling the user*).
     A `"local"` notice, such as a `/goal` summary or confirmation, appears in the
     transcript and stays out of the model context and the picker's message
     preview and excerpt.

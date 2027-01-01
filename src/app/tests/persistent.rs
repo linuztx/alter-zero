@@ -1223,7 +1223,7 @@ fn a_turn_of_its_own_is_given_time_of_its_own_whatever_it_opens_behind() {
             let mut app = timed_app();
             app.sync_mode_notes();
             app.record_user_message("watch the deploy");
-            app.record_queued_message("and the docs", Vec::new());
+            app.record_queued_message("and the docs", Vec::new(), Vec::new());
             app.begin_stream();
             app.sync_mode_notes();
             answer(&mut app);

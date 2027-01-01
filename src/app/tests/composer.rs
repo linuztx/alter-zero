@@ -555,7 +555,7 @@ fn queueing_a_draft_mid_turn_carries_its_image_attachments() {
     assert_eq!(
         app.drain_next_batch(),
         Some(QueuedTurn::Messages {
-            texts: vec!["[Image #1] describe".to_string()],
+            messages: vec!["[Image #1] describe".into()],
             images: vec![("[Image #1]".to_string(), PathBuf::from("/tmp/img1.png"))],
         })
     );
@@ -570,7 +570,7 @@ fn a_tab_follow_up_batch_carries_its_images_too() {
     assert_eq!(
         app.drain_next_batch(),
         Some(QueuedTurn::Messages {
-            texts: vec!["[Image #1]".to_string()],
+            messages: vec!["[Image #1]".into()],
             images: vec![("[Image #1]".to_string(), PathBuf::from("/tmp/pic.png"))],
         })
     );
@@ -585,8 +585,8 @@ fn merging_enters_merges_their_images_in_order() {
     app.attach_image(PathBuf::from("/b.png"));
     app.on_key(key(KeyCode::Enter)); // appends to batch 1
     match app.drain_next_batch() {
-        Some(QueuedTurn::Messages { texts, images }) => {
-            assert_eq!(texts.len(), 2, "one merged batch");
+        Some(QueuedTurn::Messages { messages, images }) => {
+            assert_eq!(messages.len(), 2, "one merged batch");
             let paths: Vec<_> = images.into_iter().map(|(_, p)| p).collect();
             assert_eq!(
                 paths,

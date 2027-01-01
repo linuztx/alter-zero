@@ -552,7 +552,7 @@ impl DummyAi {
             .steer
             .take()
             .into_iter()
-            .map(|text| StreamEvent::Steered { text });
+            .map(|sent| StreamEvent::Steered { text: sent.text });
         notices.chain(steered).all(|event| tx.send(event).is_ok())
     }
 

@@ -23,13 +23,14 @@
 use std::sync::{Arc, Mutex, Weak};
 use std::task::Waker;
 
+use crate::app::QueuedMessage;
 use crate::persistent::TurnDeadline;
 use crate::stream::CancelToken;
 use crate::wake::{Armed, Wakes};
 
 #[derive(Debug, Default)]
 struct Pending {
-    messages: Vec<String>,
+    messages: Vec<QueuedMessage>,
     /// What the turn about to start opens on, a message each.
     opening: Vec<String>,
     /// What keeps its deadline, in persistent mode.
@@ -157,9 +158,9 @@ impl SteerQueue {
     }
 
     /// Hand one message to the running turn — read at its next round boundary.
-    pub fn push(&self, text: &str) {
+    pub fn push(&self, message: impl Into<QueuedMessage>) {
         if let Ok(mut pending) = self.inner.lock() {
-            pending.messages.push(text.to_string());
+            pending.messages.push(message.into());
         }
         self.arrivals.ring();
     }
@@ -168,7 +169,7 @@ impl SteerQueue {
     /// once per round. Empty when nothing is waiting, which is the common case
     /// and costs one uncontended lock.
     #[must_use]
-    pub fn take(&self) -> Vec<String> {
+    pub fn take(&self) -> Vec<QueuedMessage> {
         self.inner
             .lock()
             .map(|mut pending| std::mem::take(&mut pending.messages))
@@ -179,7 +180,7 @@ impl SteerQueue {
     /// it into the composer. `None` once the round boundary has taken it — the
     /// model has it, so there is nothing left to edit.
     #[must_use]
-    pub fn take_last(&self) -> Option<String> {
+    pub fn take_last(&self) -> Option<QueuedMessage> {
         self.inner.lock().ok()?.messages.pop()
     }
 
@@ -224,7 +225,7 @@ mod tests {
         queue.push("follow up");
         queue.steer_goal(Some("old".into()));
         queue.clone().steer_goal(Some("new".into()));
-        assert_eq!(queue.take_last().as_deref(), Some("follow up"));
+        assert_eq!(queue.take_last(), Some("follow up".into()));
         assert!(queue.is_empty());
         assert!(queue.take().is_empty());
         assert_eq!(slot.take().as_deref(), Some("new"));
@@ -343,7 +344,7 @@ mod tests {
     fn a_pushed_message_is_taken_once() {
         let queue = SteerQueue::default();
         queue.push("also check Manila");
-        assert_eq!(queue.take(), vec!["also check Manila".to_string()]);
+        assert_eq!(queue.take(), ["also check Manila".into()]);
         assert!(queue.take().is_empty(), "drained once");
     }
 
@@ -354,7 +355,7 @@ mod tests {
         queue.push("second");
         assert_eq!(
             queue.take(),
-            vec!["first".to_string(), "second".to_string()],
+            ["first".into(), "second".into()],
             "the round boundary reads them oldest first"
         );
     }
@@ -366,7 +367,7 @@ mod tests {
         queue.push("mid-turn note");
         assert_eq!(
             handed_to_the_backend.take(),
-            vec!["mid-turn note".to_string()],
+            ["mid-turn note".into()],
             "the boundary pushes and the agent thread drains one queue"
         );
     }
@@ -378,14 +379,10 @@ mod tests {
         queue.push("second");
         assert_eq!(
             queue.take_last(),
-            Some("second".to_string()),
+            Some("second".into()),
             "Alt+Up pulls the newest still-undelivered message back"
         );
-        assert_eq!(
-            queue.take(),
-            vec!["first".to_string()],
-            "the older one stays"
-        );
+        assert_eq!(queue.take(), ["first".into()], "the older one stays");
         assert_eq!(queue.take_last(), None, "nothing left to reclaim");
     }
 

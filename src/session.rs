@@ -665,6 +665,9 @@ struct MessageRecord {
     /// ([`Message::queued`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     queued: bool,
+    /// What it answers ([`Message::answering`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    answering: Vec<String>,
 }
 
 /// A finished [`ToolCall`] on disk. Only finished statuses exist in history,
@@ -1114,6 +1117,7 @@ fn item_record(item: &HistoryItem) -> ItemRecord {
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect(),
             queued: message.queued,
+            answering: message.answering.clone(),
         }),
         // Only finished tools reach history, so status collapses to ok/failed
         // (a Running status — impossible here — would record as failed), plus
@@ -1913,6 +1917,7 @@ fn push_history_item(items: &mut Vec<HistoryItem>, record: ItemRecord) {
                     timestamp: message.timestamp,
                     images: message.images.into_iter().map(PathBuf::from).collect(),
                     queued: message.queued,
+                    answering: message.answering,
                 }));
             }
         }
@@ -2277,6 +2282,7 @@ mod tests {
             timestamp: "03:20 PM".into(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         })
     }
 
@@ -2441,6 +2447,7 @@ mod tests {
             timestamp: "03:20 PM".into(),
             images: vec![PathBuf::from("/tmp/alter-zero-clipboard-a.png")],
             queued: false,
+            answering: Vec::new(),
         });
         let (_, parsed) = parse_session(&file_of(std::slice::from_ref(&item))).expect("parses");
         assert_eq!(parsed, vec![item]);
@@ -2449,22 +2456,34 @@ mod tests {
     #[test]
     fn a_message_sent_while_a_turn_ran_round_trips() {
         // A resumed session still must not read it as an answer to the reply
-        // it follows (docs/tools/permissions.md).
-        let message = |queued: bool| {
+        // it follows, and has only its word for what it does answer
+        // (docs/tools/permissions.md).
+        let message = |queued: bool, answering: &[&str]| {
             HistoryItem::Message(Message {
                 role: Role::User,
                 text: "then push".into(),
                 timestamp: "03:20 PM".into(),
                 images: Vec::new(),
                 queued,
+                answering: answering.iter().map(ToString::to_string).collect(),
             })
         };
-        let items = [message(true), message(false)];
+        let items = [
+            message(true, &["Push now?", "Nothing heard."]),
+            message(true, &[]),
+            message(false, &[]),
+        ];
         let (_, parsed) = parse_session(&file_of(&items)).expect("parses");
         assert_eq!(parsed, items);
-        assert!(item_line(&items[0], "t").contains(r#""queued":true"#));
+        let [answer, queued, ordinary] = items.map(|item| item_line(&item, "t"));
         assert!(
-            !item_line(&items[1], "t").contains("queued"),
+            answer.contains(r#""queued":true,"answering":["Push now?","Nothing heard."]"#),
+            "{answer}"
+        );
+        assert!(queued.contains(r#""queued":true"#), "{queued}");
+        assert!(!queued.contains("answering"), "{queued}");
+        assert!(
+            !ordinary.contains("queued"),
             "an ordinary message's line keeps the shape it had"
         );
     }
@@ -2991,6 +3010,7 @@ mod tests {
             timestamp: String::new(),
             images: vec![bad],
             queued: false,
+            answering: Vec::new(),
         });
         let line = item_line(&item, "t"); // must not panic
         let value: serde_json::Value = serde_json::from_str(&line).expect("valid JSON");
@@ -5296,6 +5316,7 @@ mod tests {
                 timestamp: "03:20 PM".into(),
                 images: vec![PathBuf::from("/tmp/alter-zero-clipboard-a.png")],
                 queued: false,
+                answering: Vec::new(),
             }),
             failed_command(),
             HistoryItem::HookNote(crate::app::HookNote {

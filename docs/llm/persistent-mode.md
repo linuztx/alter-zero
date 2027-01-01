@@ -254,10 +254,11 @@ The rules are the notes' own (`src/mode_notes.rs`, `src/app/mode_notes.rs`), and
   user's message is recorded, and compares the mode with what the
   conversation was last told. On and not told: the instructions. Off and
   still told: a few lines that take them back, with the time and the deadline
-  they gave. A toggle on and off between two turns says nothing. It runs again as the request is derived, for a turn that
-  opens on no message (a background notice, a goal's next round), one that
-  waited for the listing and one the mode was switched under while it waited to
-  start. The note of the last two stands behind their message.
+  they gave. A toggle on and off between two turns says nothing. It runs again
+  as the request is derived, for a turn that opens on no message (a background
+  notice, a goal's next round), one that waited for the listing and one the mode
+  was switched under while it waited to start. The note of the last two stands
+  behind their message.
 - **Other instructions take the place of the first**, as in codex. Where the
   conversation was last told something else than the model's record now says, the
   turn opens on the record's text, under a line saying that it replaces all
@@ -383,17 +384,19 @@ in. Routine progress needs no call: that is the text beside the next one.
   sent, or where a hook blocked it, it is a call's cell:
   `● SendUserMessage(**Publish to production?**)`.
 - **It is sent before a `PostToolUse` hook hears of it**, and is on screen from
-  then on, however long the hook takes. The user answers what they can read, so
-  what they had written by then is settled at that moment as well. Esc under the
-  hook leaves it sent.
+  then on, however long the hook takes: the user can answer it meanwhile, and Esc
+  under the hook leaves it sent.
 - **The model reads codex's answer**, `{"accepted":true}`. Where the user had
   already written something the turn has yet to read, the answer says so too,
   and how many messages. A "yes, go on" to something else would be the next
   thing the model reads after its question, and would pass for the reply to it.
-- **Auto mode's reviewer goes by the same.** What the user next writes into the
-  turn is shown as their answer to the message and to what the agent has said
-  since, whatever was done in between, and never where they had written it first
-  (`docs/tools/permissions.md` *The session so far*). That is what lets a
+- **The user's message says what it answers** (`Message::answering`): the last
+  message sent to them that they haven't answered, unless something else has been
+  put to them since, and what the agent has said after it. That is taken down as
+  they press Enter, off what is on their screen (`App::answered_now`), because
+  the turn reads the message only at its next round. By then it may stand behind
+  another question, one they never saw. Auto mode's reviewer is shown it
+  (`docs/tools/permissions.md` *The session so far*), which is what lets a
   question asked from the middle of a turn clear a deploy.
 - **It can be the turn's last word.** A model that has sent what it had to say
   may end on an empty reply, which is asked for again anywhere else
@@ -503,9 +506,13 @@ first one's.
   default, still applies.
 - A model that answers in a reply with no call beside it still ends its turn,
   whatever it was watching. It is told what to do instead, and nothing more.
-- A queued message taken back with Alt+Up and sent again still counts as written
-  before a question that came in between, so a "yes" in it answers nothing. Auto
-  mode then asks once more than it had to.
+- What a message answers goes by what was on the screen when it was sent. One
+  the user was already typing when a question came up counts as the answer to it,
+  as it does to the reply a turn ends on.
+- A question a turn ends on is no longer open once another turn has started by
+  itself: a goal's next round, or one that a command in the background woke. The
+  model reads the user's answer as ever, but auto mode's reviewer is shown it
+  bare, and asks once more than it had to.
 - A model told to use 24 hours is thorough with a small task as well, and that
   costs: nothing says how long a task is worth but what the user asks for.
 - Turning the mode on mid-turn does not reach the turn already running.
