@@ -92,8 +92,14 @@ def catalog():
 def sse(frames):
     return "".join(f"data: {json.dumps(frame)}\n\n" for frame in frames).encode()
 
-def text(words):
-    return [{"type": "response.output_text.delta", "delta": words}]
+def text(*messages):
+    """A reply, each of its messages an item of its own."""
+    frames = []
+    for slot, words in enumerate(messages):
+        item = {"type": "message", "id": f"msg_{slot}", "role": "assistant", "content": []}
+        frames += [{"type": "response.output_item.added", "output_index": slot, "item": item},
+                   {"type": "response.output_text.delta", "output_index": slot, "delta": words}]
+    return frames
 
 def sleep(number, seconds):
     call = {"type": "function_call", "id": f"fc_{number}", "call_id": f"call_{number}",
@@ -105,7 +111,7 @@ def sleep(number, seconds):
 SCRIPT = [
     text("Checking the build every few minutes.") + sleep(1, 600),
     sleep(2, 3600),
-    text("The build passed."),
+    text("The build passed.", "The deploy comes next."),
     text("You are welcome."),
     text("On it."),
     text("Never mind then."),
@@ -262,6 +268,7 @@ woken="$(wait_pane 15 "$S223B" -F "● The build passed.")"
 dump "a message ended the second sleep" "$woken"
 expect_has "$woken" -E "⎿  Woken after [0-9]+s by new input" "the message did not end the sleep"
 expect_has "$woken" -F "❯ how is it going?" "the message is not in the conversation"
+expect_has "$woken" -E "^  The deploy comes next\. *$" "the reply's second message does not start a paragraph"
 wait_summaries 10 "$S223B" 1 || fail "the turn did not end on its answer"
 
 # Off again: the level behind the mode is back, and the model is told.
@@ -604,6 +611,9 @@ assert words.count(ON) == words.count(OFF) == 1, words
 assert words.index(ON) < words.index("how is it going?") < words.index(OFF), words
 assert words.endswith(f"{CLOSES}\n\nthanks"), words
 assert after["input"][:len(woken["input"])] == woken["input"], "the prefix moved"
+answered = [part["text"] for item in after["input"]
+            if item.get("role") == "assistant" for part in item["content"]]
+assert answered[-1] == "The build passed.\n\nThe deploy comes next.", answered
 
 # Resumed in it: said again, since the conversation was last told otherwise.
 assert resumed["reasoning"]["effort"] == "disabled", resumed["reasoning"]

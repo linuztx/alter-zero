@@ -50,6 +50,10 @@ release heading when a version is cut.
 - **Resuming a conversation leaves your defaults alone.** Going back to one could
   make the thinking level and the speed it was left at the ones every new session
   in that directory starts with.
+- **Two messages in one reply no longer run together.** A ChatGPT model can send
+  an answer and then say where the work stands, and the second started right on
+  the end of the first: `doneThe rollout is still going on.` Each is a paragraph
+  of its own now, from Grok and Meta models too.
 - A model you resume or switch to while the session is still starting is asked
   about in full. A late answer about the model it started on could end that
   early, and leave the context gauge or `/fast` missing until the next launch.

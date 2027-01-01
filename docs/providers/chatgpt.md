@@ -496,6 +496,7 @@ identically whichever format is in flight.
 | event | becomes |
 | --- | --- |
 | `response.output_text.delta` | reply text |
+| `response.output_item.added` (a `message` item) | a new paragraph, when the reply has said something before it |
 | `response.reasoning_summary_text.delta`, `response.reasoning_text.delta` | reasoning |
 | `response.refusal.delta`, `response.refusal.done` | what the model said as it declined, which is no reply text (`docs/llm/unfinished-replies.md` *A model that declines*) |
 | `response.output_item.added` (a `function_call` item) | a `ToolCallFragment` naming the call |
@@ -512,6 +513,11 @@ exactly as the chat path surfaces its own, so the status line ticks while the
 call is produced, and for the live `write` preview; the finished item adds
 whatever of the call none of them carried, so each part is counted once
 (`responses::ToolStreams`, `docs/tools/write-streaming.md`).
+
+**One response can hold several messages**: an answer, then where the work
+stands, mostly from a model in persistent mode (`docs/llm/persistent-mode.md`).
+The reply is one text here, so each opens a paragraph of it. Their text used to
+run together: `doneThe rollout is still going on.`
 
 Usage is renamed but not reshaped: `input_tokens`/`output_tokens` rather than
 `prompt_tokens`/`completion_tokens`, with `input_tokens_details.cached_tokens`

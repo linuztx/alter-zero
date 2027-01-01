@@ -500,6 +500,9 @@ fn native_tools(tools: &[Value], native: &NativeRender) -> Vec<Value> {
 /// event-typed rather than delta-shaped: the frame names what happened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResponseEvent {
+    /// A message of the reply **opened**. A response may hold several, such as
+    /// an answer and where the work stands, and each is words of its own.
+    MessageOpened,
     /// Reply text to show.
     Text(String),
     /// Reasoning summary text (the model's own summary of its thinking).
@@ -583,17 +586,19 @@ pub fn parse_event(data: &str) -> ResponseEvent {
         },
         "response.output_item.added" => value
             .get("item")
-            .and_then(|item| match item.get("type").and_then(Value::as_str)? {
-                "function_call" => item.get("name").and_then(Value::as_str),
-                "tool_search_call" if is_client_run(item) => {
-                    Some(tool_search::TOOL_SEARCH_TOOL_NAME)
-                }
-                _ => None,
+            .and_then(|item| {
+                let name = match item.get("type").and_then(Value::as_str)? {
+                    "message" => return Some(ResponseEvent::MessageOpened),
+                    "function_call" => item.get("name").and_then(Value::as_str)?,
+                    "tool_search_call" if is_client_run(item) => tool_search::TOOL_SEARCH_TOOL_NAME,
+                    _ => return None,
+                };
+                Some(ResponseEvent::ToolOpened {
+                    slot: slot(),
+                    name: name.to_string(),
+                })
             })
-            .map_or(ResponseEvent::Ignored, |name| ResponseEvent::ToolOpened {
-                slot: slot(),
-                name: name.to_string(),
-            }),
+            .unwrap_or(ResponseEvent::Ignored),
         "response.output_item.done" => {
             value
                 .get("item")
@@ -1645,6 +1650,16 @@ mod tests {
     }
 
     #[test]
+    fn a_message_says_when_it_opens() {
+        assert_eq!(
+            parse_event(
+                r#"{"type":"response.output_item.added","output_index":2,"item":{"type":"message","id":"m","role":"assistant","content":[]}}"#
+            ),
+            ResponseEvent::MessageOpened
+        );
+    }
+
+    #[test]
     fn both_reasoning_deltas_are_reasoning() {
         for kind in [
             "response.reasoning_summary_text.delta",
@@ -1873,7 +1888,7 @@ mod tests {
         for frame in [
             r#"{"type":"response.created","response":{}}"#,
             r#"{"type":"response.in_progress"}"#,
-            r#"{"type":"response.output_item.added","item":{"type":"message"}}"#,
+            r#"{"type":"response.output_item.added","item":{"type":"reasoning"}}"#,
             r#"{"type":"response.content_part.added"}"#,
             "not json",
             "",

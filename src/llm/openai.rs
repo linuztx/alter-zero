@@ -1292,6 +1292,9 @@ fn drain_responses(
     // tally.
     let mut streams = super::responses::ToolStreams::default();
     let mut refusal: Option<String> = None;
+    // Another message opened behind what the reply has said, so its words
+    // start a paragraph (docs/providers/chatgpt.md).
+    let mut another = false;
     pump_lines(rx, cancel, &mut |line: &[u8]| {
         let Ok(frame) = std::str::from_utf8(line) else {
             return SseStep::Continue;
@@ -1303,8 +1306,14 @@ fn drain_responses(
             return SseStep::Done;
         }
         match super::responses::parse_event(data) {
-            super::responses::ResponseEvent::Text(chunk) => {
+            super::responses::ResponseEvent::MessageOpened => {
+                another = !text.trim_end().is_empty();
+            }
+            super::responses::ResponseEvent::Text(mut chunk) => {
                 if !chunk.is_empty() {
+                    if std::mem::take(&mut another) {
+                        chunk.insert_str(0, paragraph_break(&text));
+                    }
                     text.push_str(&chunk);
                     on_delta(Delta {
                         response: chunk,
@@ -1397,6 +1406,17 @@ fn drain_responses(
         unfinished_call: streams.unfinished(),
     }
     .or_declined(refusal)
+}
+
+/// What `said` lacks of ending its paragraph.
+fn paragraph_break(said: &str) -> &'static str {
+    if said.ends_with("\n\n") {
+        ""
+    } else if said.ends_with('\n') {
+        "\n"
+    } else {
+        "\n\n"
+    }
 }
 
 /// [`drain_stream`]'s Anthropic sibling, over the same [`pump_lines`] byte
@@ -3888,6 +3908,66 @@ data: {"type":"response.completed","response":{"status":"completed"}}
         let outcome = out.expect("the stream completes");
         assert_eq!(outcome.tool_calls.len(), 1);
         assert_eq!(outcome.tool_calls[0].arguments, r#"{"path":"a.py"}"#);
+    }
+
+    /// A Responses round that says each of `messages` in an item of its own,
+    /// in the pieces given: what it came to, and what was streamed of it.
+    fn said_in_messages(messages: &[&[&str]]) -> (String, String) {
+        use serde_json::json;
+        let mut frames = Vec::new();
+        for (slot, pieces) in messages.iter().enumerate() {
+            let item = json!({"type": "message", "id": format!("msg_{slot}"), "role": "assistant"});
+            frames.push(
+                json!({"type": "response.output_item.added", "output_index": slot, "item": item}),
+            );
+            frames.extend(pieces.iter().map(|delta| {
+                json!({"type": "response.output_text.delta", "output_index": slot, "delta": delta})
+            }));
+            frames.push(
+                json!({"type": "response.output_item.done", "output_index": slot, "item": item}),
+            );
+        }
+        frames.push(json!({"type": "response.completed", "response": {"status": "completed"}}));
+        let lines = frames.iter().map(|frame| format!("data: {frame}\n"));
+        let (out, deltas) =
+            drain_responses_queued(vec![Ok(lines.collect::<String>().into_bytes())]);
+        (
+            out.expect("the stream completes").text.response,
+            deltas.into_iter().map(|delta| delta.response).collect(),
+        )
+    }
+
+    #[test]
+    fn two_messages_of_one_responses_round_are_two_paragraphs() {
+        // A model that answers and says how the work stands sends each as a
+        // message, and ran them together: "doneThe rollout goes on."
+        let said = "done\n\nThe rollout goes on.";
+        assert_eq!(
+            said_in_messages(&[&["done"], &["The rollout ", "goes on."]]),
+            (said.to_string(), said.to_string())
+        );
+        // No more of a gap than is missing.
+        for first in ["done\n", "done\n\n"] {
+            let (read, _) = said_in_messages(&[&[first], &["The rollout goes on."]]);
+            assert_eq!(read, said, "{first:?}");
+        }
+    }
+
+    #[test]
+    fn a_message_with_nothing_said_before_it_opens_no_paragraph() {
+        for messages in [
+            &[&["Hello."][..]][..],
+            &[&[], &["Hello."]],
+            &[&["", ""], &["Hello."]],
+            &[&["Hello."], &[]],
+        ] {
+            let (read, shown) = said_in_messages(messages);
+            assert_eq!(
+                (read.as_str(), shown.as_str()),
+                ("Hello.", "Hello."),
+                "{messages:?}"
+            );
+        }
     }
 
     #[test]
