@@ -391,7 +391,9 @@ never mistaken for the result. A message a persistent turn sends as it works
 (`docs/llm/persistent-mode.md` *Telling the user*) counts as a reply in all of
 this: narration where the run went on from it, and a part of the answer where
 nothing but a closing line followed it. A turn can end right behind one, with the
-tick that finishes the task list at most, and then it is the answer.
+tick that finishes the task list at most, and then it is the answer. So is a reply
+or a message that a summary lands behind, with the goal and the modes the app says
+again there (`docs/context/background-compaction.md`).
 
 ### `text`
 

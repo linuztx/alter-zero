@@ -193,8 +193,9 @@ pub fn combine_prompt(arg: Option<&str>, stdin: Option<&str>) -> Option<String> 
 // ===== the run's answer and how it ended =====
 
 /// Whether `item` can follow a turn's answer without being part of it — the
-/// turn's own summary, a compaction, a notice that settled at its end, a
-/// hook's cell, a thought — so the answer is still what came before it.
+/// turn's own summary, a compaction and what the app says again behind it, a
+/// notice that settled at its end, a hook's cell, a thought — so the answer is
+/// still what came before it.
 fn trails_an_answer(item: &HistoryItem) -> bool {
     match item {
         HistoryItem::Summary(_)
@@ -205,7 +206,7 @@ fn trails_an_answer(item: &HistoryItem) -> bool {
         | HistoryItem::Recap(_) => true,
         // A hook's cell with nothing for the model; one whose text the
         // model read is a turn of its own (a Stop hook's continuation).
-        HistoryItem::HookNote(note) => note.text.is_empty(),
+        HistoryItem::HookNote(note) => note.text.is_empty() || crate::context::restates(item),
         // A turn can end on a tick on the task list, behind a message it sent
         // (docs/llm/persistent-mode.md *Telling the user*).
         HistoryItem::TaskCall(_) => true,
@@ -1721,6 +1722,25 @@ mod tests {
         })
     }
 
+    /// What the app says again behind a summary, so the model goes on by it.
+    fn restated() -> Vec<HistoryItem> {
+        let labels = [
+            crate::goal::GOAL_STATE_LABEL,
+            crate::mode_notes::Mode::Persistent.label(true),
+            crate::mode_notes::DEADLINE_LABEL,
+        ];
+        labels
+            .map(|label| {
+                HistoryItem::HookNote(HookNote {
+                    label: label.to_string(),
+                    text: "Go on by this.".to_string(),
+                    report: None,
+                    timestamp: String::new(),
+                })
+            })
+            .into()
+    }
+
     fn shell_notice() -> HistoryItem {
         HistoryItem::Background(BackgroundNotice {
             kind: crate::app::BgKind::Shell,
@@ -1826,6 +1846,25 @@ mod tests {
         // A reply behind the tick is the answer alone, as ever.
         run.insert(5, reply("Done."));
         assert_eq!(final_answer(&run).as_deref(), Some("Done."));
+    }
+
+    #[test]
+    fn a_summary_behind_the_answer_hides_none_of_it() {
+        // One can land at the turn's end, or behind a message it sent, and
+        // the app then says again what the model works by
+        // (docs/context/background-compaction.md).
+        for answer in [reply("2.1.0 is out."), sent("2.1.0 is out.")] {
+            for ends in [0, 4] {
+                let mut run = vec![user("release it"), answer.clone(), compaction()];
+                run.extend(restated());
+                run.insert(run.len() - ends, summary(9));
+                assert_eq!(
+                    final_answer(&run).as_deref(),
+                    Some("2.1.0 is out."),
+                    "{run:?}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -2595,6 +2634,13 @@ mod tests {
             vec![user("q"), sent("M"), listed(), summary(1)],
             vec![user("q"), sent("M"), reply("A"), listed(), summary(1)],
             vec![user("q"), sent("M"), listed(), reply("B"), summary(1)],
+            [vec![user("q"), reply("A"), compaction()], restated()].concat(),
+            [
+                vec![user("q"), sent("M"), compaction()],
+                restated(),
+                vec![reply("B"), summary(1)],
+            ]
+            .concat(),
             vec![
                 user("q"),
                 reply("A"),

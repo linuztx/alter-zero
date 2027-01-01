@@ -290,7 +290,9 @@ when the skipped item is in the short tail itself.
   the idle loop bottom if the history it covers is unchanged.
 - **Rate limits**: the summary is a second request on the same provider while
   the turn makes its own; its retries back off on the same budget.
-- **Headless** (`-p`) runs the same loop, so a long `-p` task compacts too.
+- **Headless** (`-p`) runs the same loop, so a long `-p` task compacts too. One
+  that lands as the run ends stands behind its answer, with the goal and the modes
+  said again, and the run prints the answer all the same (`docs/cli/headless.md`).
 - **Subagents** compact too, on their own threads — the next section.
 
 ## Subagents

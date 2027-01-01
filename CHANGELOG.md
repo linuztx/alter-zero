@@ -57,6 +57,10 @@ release heading when a version is cut.
   an answer and then say where the work stands, and the second started right on
   the end of the first: `doneThe rollout is still going on.` Each is a paragraph
   of its own now, from Grok and Meta models too.
+- **A `-p` run prints its answer when a summary lands right behind it.** In a
+  conversation with a `/goal`, a background summary that finished as the run did
+  left the output empty, with exit status 0.
+  [Choose the output](docs/guides/scripting-and-ci.md#choose-the-output)
 - A model you resume or switch to while the session is still starting is asked
   about in full. A late answer about the model it started on could end that
   early, and leave the context gauge or `/fast` missing until the next launch.

@@ -1109,6 +1109,15 @@ fn record_calls(item: &HistoryItem, ids: &mut CallIds, entries: &mut Vec<RoundEn
     }
 }
 
+/// Whether `item` is the app's word on what the model works by, which it says
+/// again behind a summary: the goal, a mode, the time one gives.
+pub(crate) fn restates(item: &HistoryItem) -> bool {
+    let HistoryItem::HookNote(note) = item else {
+        return false;
+    };
+    note.label == crate::goal::GOAL_STATE_LABEL || crate::mode_notes::is_note(item)
+}
+
 /// The per-item mapping for everything that bears no calls (see
 /// [`context_messages`]); `position` is the item's index, which the
 /// `Role::Shell` header needs to see whether its tool cell follows.
@@ -1124,9 +1133,7 @@ fn derive_item(out: &mut Derived, history: &[HistoryItem], position: usize) {
             // was in. Only the main request sees the fresh state placed after
             // the resulting marker.
             let replayed = out.reminders
-                || (note.label != crate::goal::GOAL_STATE_LABEL
-                    && !crate::mode_notes::is_note(&history[position])
-                    && !crate::reminder::is_reminder(&note.text));
+                || (!restates(&history[position]) && !crate::reminder::is_reminder(&note.text));
             if !note.text.is_empty() && replayed {
                 let origin = if note.is_prompt() {
                     TextOrigin::Typed
@@ -1287,6 +1294,7 @@ mod tests {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         })
     }
 
@@ -1506,6 +1514,7 @@ mod tests {
             timestamp: String::new(),
             images: vec![PathBuf::from("/tmp/shot.png")],
             queued: false,
+            answering: Vec::new(),
         })];
         let ctx = context_messages(&history);
         assert_eq!(ctx.len(), 1);
@@ -2359,6 +2368,7 @@ mod tests {
                 timestamp: String::new(),
                 images: vec![PathBuf::from("/a.png")],
                 queued: false,
+                answering: Vec::new(),
             }),
             HistoryItem::Message(Message {
                 role: Role::User,
@@ -2366,6 +2376,7 @@ mod tests {
                 timestamp: String::new(),
                 images: vec![PathBuf::from("/b.png")],
                 queued: false,
+                answering: Vec::new(),
             }),
         ];
         let ctx = context_messages(&history);
@@ -2417,6 +2428,7 @@ mod tests {
                 timestamp: String::new(),
                 images: Vec::new(),
                 queued: false,
+                answering: Vec::new(),
             }),
         ];
         let messages = context_messages(&history);
@@ -3327,6 +3339,7 @@ mod tests {
                 timestamp: String::new(),
                 images: vec![PathBuf::from("/tmp/shot.png")],
                 queued: false,
+                answering: Vec::new(),
             }),
             compaction("saw it"),
         ];
@@ -3871,6 +3884,7 @@ mod tests {
                 timestamp: String::new(),
                 images: vec![],
                 queued: false,
+                answering: Vec::new(),
             }),
             HistoryItem::AgentGroup(crate::app::AgentGroup {
                 background: false,
