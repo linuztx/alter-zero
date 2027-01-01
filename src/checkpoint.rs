@@ -692,7 +692,9 @@ impl CheckpointStore {
     /// it is under the work tree, or said from there, and the store is on.
     #[must_use]
     pub fn covers(&self, path: &Path) -> bool {
-        self.enabled && (path.is_relative() || path.starts_with(&self.work_tree))
+        // Joined, not asked whether it is relative: on Windows `/state/a.png`
+        // is, for want of a drive, and is no more in the tree for that.
+        self.enabled && self.work_tree.join(path).starts_with(&self.work_tree)
     }
 
     /// Turn snapshotting on or off mid-session — the `/settings` **Checkpoints**
