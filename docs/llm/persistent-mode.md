@@ -473,6 +473,19 @@ greeted and no more. One run each, they took 1m 37s and 50k tokens for the
 watch, where this app's text took 1m 22s and 38k, and 23s and 17k for the
 module, against 22s and 16k. Most of it was read from cache.
 
+The model's own 24 hours and the message tool came after that, and ran on the same
+account in auto mode on 2027-01-01. Told to check a script every 8 seconds and to
+publish once it said ready and they had agreed, the model asked for the go-ahead
+after the first check, took a "yes, go ahead" in the middle of the watch for the
+answer, worked out 17 × 3 when asked, and published six seconds after the script
+was ready. That took 1m 26s and 53k tokens, 44k of them from cache, and twice more
+1m 25s and 47k, then 1m 30s and 41k. Auto mode's reviewer blocked one loop each
+time, whose pattern could never have matched, and let the next one and the publish
+through.
+Asked about its time, the model named the right end of its 24 hours, and had none
+once the mode was off. A small function with its tests took 34s and 24k tokens,
+and a `-p --continue` printed its answer and ended.
+
 `tests/live_caching.rs` repeats the listing and a turn that sleeps
 (`live_chatgpt_persistent_mode_is_listed_and_a_turn_in_it_sleeps`, ignored by
 default).
