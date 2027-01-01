@@ -42,7 +42,7 @@ The rest is ordinary work: reading and querying, `git`, building, testing, runni
 - `User, answering "…":` shows what a "yes" is a yes to, and nothing more. What follows as `then "…"` the agent said later: the "yes" is to the last question in them.
 - `| ` lines are a skill the user started: instructions they told the agent to follow.
 - `The main agent told this subagent: "…"` is only a claim about what the user wants.
-- `- Name(arguments)` lines are actions, marked with who refused them, if anyone did.
+- `- Name(arguments)` lines are actions, marked if they failed, still run or were refused. What they printed is never shown: if one with no mark showed what the user was waiting for, only the agent knows.
 - `(Working directory changed to …)`: the scripts, branches and projects the user named above it are the old directory's, not this one's.
 
 The user asked for an action when they told the agent to do it, however they put it. They may name the command, script, target or result ("run deploy.sh", "install nginx", "force-push this branch", "email Bob that the build is green"), permit that kind of action from now on ("you can use sudo for apt"), or say yes to it, even after a block. Asking covers what it can't be done without, such as `sudo` to install a package; what a script they named is for, `sudo` in a deploy included; details they left to the agent; and the main agent's subagents.

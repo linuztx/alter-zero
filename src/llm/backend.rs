@@ -1502,7 +1502,12 @@ impl ReplySource for LlmBackend {
                     // (docs/tools/permissions.md), from outside that seam, so
                     // the reviewer reads placeholders.
                     outcome.started_by_user = skill_run.by_user(call);
-                    classifier_log.update(|log| log.record_ran(call, &outcome));
+                    // One the user stopped is in the conversation as stopped,
+                    // which the next turn's log is made from, and may have
+                    // been by now.
+                    if !cancel.is_cancelled() {
+                        classifier_log.update(|log| log.record_ran(call, &outcome));
+                    }
                     outcome
                 },
                 // What the conversation gained since the last request
@@ -1515,9 +1520,12 @@ impl ReplySource for LlmBackend {
                     let mut pending: Vec<PendingInput> = notices
                         .iter()
                         .flat_map(crate::background::BackgroundRegistry::take_pending_notices)
-                        .map(|note| PendingInput::Notice {
-                            seq: note.seq,
-                            text: note.context,
+                        .map(|note| {
+                            classifier_log.update(|log| log.record_note(&note));
+                            PendingInput::Notice {
+                                seq: note.seq,
+                                text: note.context,
+                            }
                         })
                         .collect();
                     // More time for a turn that outlasts its deadline
@@ -1541,37 +1549,27 @@ impl ReplySource for LlmBackend {
                     }
                     pending
                 },
-                |conversation, calls| {
-                    // A subagent launch is an action of this turn too — the
-                    // classifier should see `Agent(explore the repo)` beside
-                    // the calls that follow it.
-                    classifier_log.update(|log| {
-                        for call in calls {
-                            log.record_call(&call.name, &call.arguments);
-                        }
-                    });
-                    match &agents {
-                        Some(registry) => run_agent_calls(
-                            &subagent,
-                            registry,
-                            background.as_ref(),
-                            &tx,
-                            &cancel,
-                            conversation,
-                            calls,
-                        ),
-                        // No registry attached (the tool isn't offered) — a call
-                        // that somehow arrives is declined recoverably.
-                        None => calls
-                            .iter()
-                            .map(|call| {
-                                (
-                                    call.id.clone(),
-                                    "the agent tool is not available here".to_string(),
-                                )
-                            })
-                            .collect(),
-                    }
+                |conversation, calls| match &agents {
+                    Some(registry) => run_agent_calls(
+                        &subagent,
+                        registry,
+                        background.as_ref(),
+                        &tx,
+                        &cancel,
+                        conversation,
+                        calls,
+                    ),
+                    // No registry attached (the tool isn't offered) — a call
+                    // that somehow arrives is declined recoverably.
+                    None => calls
+                        .iter()
+                        .map(|call| {
+                            (
+                                call.id.clone(),
+                                "the agent tool is not available here".to_string(),
+                            )
+                        })
+                        .collect(),
                 },
                 // The permission gate: a `write`/`edit`/`bash` call raises the
                 // inline prompt and blocks this thread on the answer, unless a
@@ -1618,8 +1616,11 @@ impl ReplySource for LlmBackend {
                         )
                     });
                     // A refusal never reaches the executor, so it is logged
-                    // here: the user's next "yes" is about this call.
-                    classifier_log.update(|log| log.record_approval(call, &approval));
+                    // here: the user's next "yes" is about this call. Not one
+                    // of a turn that was stopped, as with a call that ran.
+                    if !cancel.is_cancelled() {
+                        classifier_log.update(|log| log.record_approval(call, &approval));
+                    }
                     approval
                 },
                 hooks.as_ref(),
@@ -2427,6 +2428,9 @@ pub fn agent_handoff_text(id: &str, description: &str) -> String {
     )
 }
 
+/// What the result of an agent whose run broke opens on.
+pub(super) const AGENT_FAILED_PREFIX: &str = "[agent failed: ";
+
 /// The tool result of a settled foreground agent: its final response — or
 /// the reference's placeholder when it answered with nothing, the stopped
 /// note for a user kill, and a failure note otherwise — closed by the line
@@ -2452,7 +2456,7 @@ fn agent_result_text(
         Some(Err(error)) if error == "stopped by the user" => {
             (crate::app::AGENT_STOPPED_OUTPUT.to_string(), false, false)
         }
-        Some(Err(error)) => (format!("[agent failed: {error}]"), true, false),
+        Some(Err(error)) => (format!("{AGENT_FAILED_PREFIX}{error}]"), true, false),
         None => (crate::app::AGENT_STOPPED_OUTPUT.to_string(), false, false),
     };
     let mut parts = vec![answer];
@@ -2508,6 +2512,16 @@ fn run_agent_calls(
     conversation: &[ChatMessage],
     calls: &[ToolCallRequest],
 ) -> Vec<(String, String)> {
+    // A subagent launch is an action of this turn too — the classifier should
+    // see `Agent(explore the repo)` beside the calls that follow it. Of a turn
+    // that was stopped, as with any other call, only the next one's log tells.
+    let log = |agent: &AgentSpec, told: &str| {
+        if !cancel.is_cancelled() {
+            config
+                .classifier_log
+                .update(|log| log.record_agent(&agent.id, &agent.description, told));
+        }
+    };
     let mut results: Vec<(String, String)> = Vec::new();
     let mut foreground: Vec<LaunchedAgent> = Vec::new();
     let mut launched_background: Vec<LaunchedAgent> = Vec::new();
@@ -2592,6 +2606,7 @@ fn run_agent_calls(
         let mut dones = Vec::new();
         for launched in &launched_background {
             let text = agent_launch_text(&launched.spec.id, &launched.spec.description);
+            log(&launched.spec, &text);
             results.push((launched.call_id.clone(), text.clone()));
             dones.push(AgentCallDone {
                 id: launched.spec.id.clone(),
@@ -2641,6 +2656,7 @@ fn run_agent_calls(
                     &registry.user_messages(&launched.spec.id),
                 )
             };
+            log(&launched.spec, &text);
             results.push((launched.call_id.clone(), text.clone()));
             dones.push(AgentCallDone {
                 id: launched.spec.id.clone(),
@@ -5913,7 +5929,8 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             "{}",
             reviews[0]
         );
-        let blocked = "- Bash(sudo apt install nginx) — blocked by this check, not run";
+        let blocked =
+            "- Bash(sudo apt install nginx) — blocked by this check, not run: \"needs root\"";
         assert!(
             reviews[1].contains(&format!("{asked}{blocked}\n\n## Action to review")),
             "{}",
@@ -5921,6 +5938,184 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         );
         assert_eq!(log.render().matches(blocked).count(), 2, "the session's");
         assert_eq!(backend.classifier_context(), Some(log.render()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn how_an_action_went_is_in_the_next_review() {
+        // A step the user made wait for another is judged by that, and what
+        // the other printed is never shown.
+        let (port, bodies) = sse_server_recording(vec![
+            calling("c1", "bash", r#"{"command":"cat /nowhere/at-all"}"#),
+            calling("c2", "bash", INSTALL),
+            blocking(),
+            saying("There is none."),
+        ]);
+        let backend = reviewed_backend(port);
+        turn_opening_on(&backend, &["install nginx if there is a /nowhere/at-all"]);
+        let reviews = reviews(&bodies);
+        let went = "- Bash(cat /nowhere/at-all) — failed with exit code 1\n\n## Action";
+        assert!(reviews[0].contains(went), "{}", reviews[0]);
+    }
+
+    #[test]
+    fn an_end_the_turn_is_told_of_comes_before_what_the_user_said_after_it() {
+        // The first run is over when they ask for another. The other way
+        // around, its exit would read as that of the one they asked for.
+        use crate::background::{BackgroundRegistry, Ended, Ending, Note};
+        let (port, bodies) = sse_server_recording(vec![
+            calling("c1", "bash", INSTALL),
+            blocking(),
+            saying("Done."),
+        ]);
+        let (events, _heard) = tokio::sync::mpsc::unbounded_channel();
+        let board = BackgroundRegistry::new(events, std::env::temp_dir());
+        let (session, command) = ("b7x2k9m1q", "npm test");
+        let how = Ending::Work {
+            kind: crate::app::BgKind::Shell,
+            code: Some(0),
+            stopper: None,
+        };
+        let note = Note {
+            text: "[background] Background command \"npm test\" completed.".into(),
+            ended: Some(Ended {
+                what: command.into(),
+                how,
+            }),
+        };
+        board.post_exit_notice(session, note, true).expect("unread");
+        let log = ClassifierLog::new();
+        log.update(|log| {
+            log.push_request("publish it once the tests pass");
+            let launched = crate::background::LaunchedTask {
+                id: session.into(),
+                output_path: "/tmp/tasks/out".into(),
+            };
+            let launched = crate::llm::exec::tty_background_launch_text(&launched);
+            log.record_ran(
+                &ToolCallRequest {
+                    id: "c0".into(),
+                    name: "bash".into(),
+                    arguments: format!(r#"{{"command":"{command}"}}"#),
+                },
+                &crate::llm::tools::ToolOutcome::backgrounded(session, launched),
+            );
+        });
+        let backend = reviewed_backend(port)
+            .with_background(board)
+            .with_classifier_log(log);
+        backend.steer.push("run them once more first");
+        turn_opening_on(&backend, &["go on"]);
+        let reviews = reviews(&bodies);
+        assert!(
+            reviews[0].contains(
+                "- Bash(npm test) — left running in the background\n\
+                 - Bash(npm test) — finished in the background with exit code 0\n\n\
+                 User:\n> run them once more first\n\n## Action"
+            ),
+            "{}",
+            reviews[0]
+        );
+    }
+
+    #[test]
+    fn what_a_stopped_turn_still_finishes_is_left_to_the_next_ones_log() {
+        // That one is made from what was recorded, where the call is already
+        // said to have been stopped, and may be in place by the time this
+        // thread is done: with a command that runs, or with one the user is
+        // still being asked about.
+        for asked in [false, true] {
+            let command = if asked {
+                INSTALL
+            } else {
+                r#"{"command":"sleep 30"}"#
+            };
+            let port = sse_server(vec![calling("c1", "bash", command), saying("Done.")]);
+            let log = ClassifierLog::new();
+            let mut backend = windowed_backend(port, None).with_classifier_log(log.clone());
+            if asked {
+                let gate = PermissionGate::new();
+                gate.set_mode(crate::permission::PermissionMode::Manual);
+                backend = backend.with_permissions(gate);
+            }
+            let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+            let cancel = CancelToken::new();
+            let turn = backend.spawn(
+                "wait a bit".into(),
+                Vec::new(),
+                vec![ContextMessage::new(ContextRole::User, "wait a bit")],
+                tx,
+                cancel.clone(),
+            );
+            let mut stopped = false;
+            while let Some(event) = events.blocking_recv() {
+                let there = match event {
+                    StreamEvent::Permission(_) => asked,
+                    StreamEvent::ToolStart { .. } => !asked,
+                    _ => false,
+                };
+                if there {
+                    stopped = true;
+                    cancel.cancel();
+                }
+            }
+            turn.join().expect("the turn");
+            assert!(stopped, "asked: {asked}");
+            assert_eq!(
+                log.render(),
+                ClassifierLog::new().render(),
+                "asked: {asked}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_subagent_is_in_the_leads_log_by_how_it_went() {
+        // Sent to the background, which is where they go by default, it has
+        // nothing to show yet.
+        let block = log_of_subagents_sent(&CancelToken::new());
+        assert!(
+            block.ends_with("\n\n- Agent(Code) — left running in the background\n- Agent(Docs)"),
+            "one that was never sent off did nothing: {block}"
+        );
+        // A turn that was stopped leaves it to what was recorded, like a call.
+        let stopped = CancelToken::new();
+        stopped.cancel();
+        let block = log_of_subagents_sent(&stopped);
+        assert_eq!(block, ClassifierLog::new().render());
+    }
+
+    /// The lead's log once it has sent off a subagent it waits for, one it
+    /// doesn't, and one of a type there isn't, in the turn of `cancel`.
+    fn log_of_subagents_sent(cancel: &CancelToken) -> String {
+        let port = sse_server(vec![saying("It is fine."), saying("It is fine.")]);
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let registry = AgentRegistry::new(events);
+        let log = ClassifierLog::new();
+        let backend = reviewed_backend(port)
+            .with_agents(registry.clone())
+            .with_classifier_log(log.clone());
+        let launch = |id: &str, rest: &str| ToolCallRequest {
+            id: id.to_string(),
+            name: "agent".to_string(),
+            arguments: format!(r#"{{"prompt":"Go over it.",{rest}}}"#),
+        };
+        let (tx, _turn) = tokio::sync::mpsc::unbounded_channel();
+        let answered = run_agent_calls(
+            &backend.subagent_config(),
+            &registry,
+            None,
+            &tx,
+            cancel,
+            &[],
+            &[
+                launch("c1", r#""description":"Docs","run_in_background":false"#),
+                launch("c2", r#""description":"Code""#),
+                launch("c3", r#""description":"Tests","subagent_type":"nobody""#),
+            ],
+        );
+        assert_eq!(answered.len(), 3);
+        log.render()
     }
 
     #[test]
@@ -6204,7 +6399,8 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             .expect("a second review");
         assert!(
             chatted.contains(
-                "not run\n\nUser, answering \"Blocked.\":\n> go ahead with sudo\n\n## Action"
+                "not run: \"needs root\"\n\n\
+                 User, answering \"Blocked.\":\n> go ahead with sudo\n\n## Action"
             ),
             "{chatted}"
         );

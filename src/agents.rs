@@ -3044,12 +3044,22 @@ impl AgentRegistry {
             });
         }
         // Whose words they are decides what they can authorize
-        // (docs/tools/permissions.md), and a routed note is nobody's.
+        // (docs/tools/permissions.md), and a routed note is nobody's: of the
+        // end it tells, the log has only how it went.
         slot.classifier.update(|log| {
             for input in &taken {
                 if input.from_user {
                     log.push_request(&input.text);
-                } else if input.routed.is_none() {
+                } else if let Some(note) = &input.routed {
+                    if let Some(exit) = &note.exit {
+                        let how = crate::background::Ending::Work {
+                            kind: crate::app::BgKind::Shell,
+                            code: exit.code,
+                            stopper: exit.stopper,
+                        };
+                        log.record_ended(&note.shell, &exit.command, how);
+                    }
+                } else {
                     log.push_task(&input.text);
                 }
             }
@@ -3220,7 +3230,7 @@ impl AgentRegistry {
     }
 
     /// The loop handled the **unobserved** settle of `id`'s run `run`: post
-    /// its completion notice on `board` when it owes one (`context`), tagged
+    /// its completion notice on `board` when it owes one (`note`), tagged
     /// with the run — unless a report already handed the lead that answer
     /// ([`report_settled`](Self::report_settled)). Called for every such
     /// settle, a notice owed or not, so each one is accounted for once.
@@ -3232,7 +3242,7 @@ impl AgentRegistry {
         id: &str,
         run: u64,
         board: &crate::background::BackgroundRegistry,
-        context: Option<String>,
+        note: Option<crate::background::Note>,
     ) -> NoticePost {
         let mut inner = self.inner.lock().expect("agent registry poisoned");
         if let Some(slot) = inner.slots.get_mut(id) {
@@ -3241,10 +3251,10 @@ impl AgentRegistry {
             };
             slot.notices_owed.remove(at);
         }
-        NoticePost::Posted(context.map(|context| board.post_agent_notice(context, id, Some(run))))
+        NoticePost::Posted(note.map(|note| board.post_agent_notice(note, id, Some(run))))
     }
 
-    /// Post the note that the user started `id` again (`context`) on `board`
+    /// Post the note that the user started `id` again on `board`
     /// — only while that run is going, and under the registry lock, where a
     /// report of the run's end and the lead's stop take the note back too
     /// ([`report_settled`](Self::report_settled), [`stop`](Self::stop)), so
@@ -3258,11 +3268,11 @@ impl AgentRegistry {
         &self,
         id: &str,
         board: &crate::background::BackgroundRegistry,
-        context: String,
+        note: crate::background::Note,
     ) -> Option<u64> {
         let inner = self.inner.lock().expect("agent registry poisoned");
         let slot = inner.slots.get(id)?;
-        (!slot.done).then(|| board.post_agent_resume_notice(context, id, slot.run))
+        (!slot.done).then(|| board.post_agent_resume_notice(note, id, slot.run))
     }
 
     /// Can this agent take a **new turn** right now — settled, not stopped,
@@ -4889,6 +4899,44 @@ mod tests {
             "{}",
             log(&registry)
         );
+    }
+
+    #[test]
+    fn an_agents_classifier_log_hears_its_command_end() {
+        // Nothing else brings it there: no conversation is kept of an agent's
+        // that its log could be derived from.
+        let registry = test_registry();
+        let (agent, _cancel) = registry.register(GENERAL_PURPOSE);
+        let (_dir, board, shell) = exited_shell(&registry, &agent);
+        let log = registry.classifier_log(&agent).expect("registered");
+        let task = crate::background::LaunchedTask {
+            id: shell.clone(),
+            output_path: "/tmp/tasks/out".into(),
+        };
+        log.update(|log| {
+            log.record_ran(
+                &crate::llm::tools::ToolCallRequest {
+                    id: "c1".into(),
+                    name: "bash".into(),
+                    arguments: r#"{"command":"echo done","run_in_background":true}"#.into(),
+                },
+                &crate::llm::tools::ToolOutcome::backgrounded(
+                    &shell,
+                    crate::llm::exec::tty_background_launch_text(&task),
+                ),
+            );
+        });
+        let Route::Routed(_) =
+            registry.route_shell_note(&agent, &shell, "[background] note", false, &board)
+        else {
+            panic!("its launcher is there to hear it");
+        };
+        let launched = "\n\n- Bash(echo done) — left running in the background";
+        assert!(log.render().ends_with(launched), "{}", log.render());
+        assert_eq!(registry.take_pending_texts(&agent), ["[background] note"]);
+        let heard =
+            format!("{launched}\n- Bash(echo done) — finished in the background with exit code 0");
+        assert!(log.render().ends_with(&heard), "{}", log.render());
     }
 
     #[test]

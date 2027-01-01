@@ -57,6 +57,16 @@ release heading when a version is cut.
   an answer and then say where the work stands, and the second started right on
   the end of the first: `doneThe rollout is still going on.` Each is a paragraph
   of its own now, from Grok and Meta models too.
+- **Auto mode lets a step through once what it waits for is done.** Asked to
+  publish a package once the tests pass, the agent ran them and was then blocked:
+  the safety check never sees what a command printed, and waited for a result. It
+  knows now whether each command, subagent or MCP task failed or is still running,
+  so the publish goes through after a run that went well, and is blocked after one
+  that is known to have failed.
+  [How the reviewer works](docs/guides/permissions-and-safety.md#how-the-reviewer-in-auto-mode-works)
+- **A corrected command gets a fair look in auto mode.** Once the safety check had
+  stopped a command, it mostly stopped the corrected one too, and then the next
+  step you had asked for. It is told now why it stopped the first.
 - **A `-p` run prints its answer when a summary lands right behind it.** In a
   conversation with a `/goal`, a background summary that finished as the run did
   left the output empty, with exit status 0.

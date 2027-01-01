@@ -3,6 +3,7 @@
 //! See `docs/agents/agent-tool.md`.
 
 use super::*;
+use crate::background::{Ended, Ending, Note};
 
 /// One subagent of a recorded [`AgentGroup`] (`docs/agents/agent-tool.md`). The
 /// display fields (`status`, counters, `result`, `tool_headers`) snapshot the
@@ -114,6 +115,28 @@ pub struct AgentNotice {
 }
 
 impl AgentNotice {
+    /// How the subagent's run ended, or that the user started its next.
+    #[must_use]
+    pub const fn ending(&self) -> Ending {
+        if self.resumed {
+            Ending::Resumed
+        } else {
+            Ending::Agent(self.status)
+        }
+    }
+
+    /// The note the lead is told this by.
+    #[must_use]
+    pub fn note_to_lead(&self) -> Note {
+        Note {
+            text: self.context_text(),
+            ended: Some(Ended {
+                what: self.description.clone(),
+                how: self.ending(),
+            }),
+        }
+    }
+
     /// Did the agent finish cleanly? Green vs red bullet.
     #[must_use]
     pub const fn ok(&self) -> bool {

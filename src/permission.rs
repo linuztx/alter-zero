@@ -639,6 +639,9 @@ pub const CLASSIFIER_ALLOWED_NOTE: &str = "Allowed by auto mode classifier";
 /// this call ([`CLASSIFIER_ALLOWED_NOTE`]'s sibling, `docs/tools/scratchpad.md`).
 pub const SCRATCHPAD_ALLOWED_NOTE: &str = "Allowed in the session scratchpad";
 
+/// What the classifier's reason stands behind, on the cell of a call it denied.
+const CLASSIFIER_REASON_LABEL: &str = "Reason: ";
+
 /// The short output recorded on a cell the classifier **denied** — the red
 /// counterpart of [`CLASSIFIER_ALLOWED_NOTE`], with the classifier's reason
 /// on a second line when it gave one (the amend-feedback shape).
@@ -646,9 +649,16 @@ pub const SCRATCHPAD_ALLOWED_NOTE: &str = "Allowed in the session scratchpad";
 pub fn classifier_denied_display(reason: Option<&str>) -> String {
     let headline = "Denied by auto mode classifier";
     match reason.map(str::trim).filter(|r| !r.is_empty()) {
-        Some(reason) => format!("{headline}\nReason: {reason}"),
+        Some(reason) => format!("{headline}\n{CLASSIFIER_REASON_LABEL}{reason}"),
         None => headline.to_string(),
     }
+}
+
+/// The classifier's reason, read back out of its [`classifier_denied_display`],
+/// which its next verdict is told (`docs/tools/permissions.md`).
+pub(crate) fn classifier_denied_reason(display: &str) -> Option<&str> {
+    let (_, reason) = display.split_once('\n')?;
+    reason.strip_prefix(CLASSIFIER_REASON_LABEL)
 }
 
 /// The model-facing tool result for a classifier denial — adapted from

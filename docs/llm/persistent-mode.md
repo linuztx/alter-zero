@@ -406,9 +406,10 @@ in. Routine progress needs no call: that is the text beside the next one.
   a newer last word. A task left open is still to do. Any other call brings back
   something to answer for, and so does a hook with words on the message itself: a
   goal marked complete asks for a report.
-- **It asks no permission**, is no action to that reviewer and no progress on a
-  goal (`docs/slash-commands/goal.md`). A subagent is never offered it, and a
-  fork is refused it: its report is how it tells anyone anything.
+- **It asks no permission**, is no action to that reviewer, which is told only
+  that one was sent, and no progress on a goal (`docs/slash-commands/goal.md`). A
+  subagent is never offered it, and a fork is refused it: its report is how it
+  tells anyone anything.
 - **Nothing rings.** The app raises no desktop notification, so a user who is
   away finds the message when they are back. A `PostToolUse` hook matching
   `SendUserMessage` is where to send one from (`docs/extensions/hooks.md`).

@@ -58,6 +58,7 @@ pub use self::task_tools::{
     is_mcp_task_tool, task_wait_ms,
 };
 use self::tasks::Tasks;
+pub(crate) use self::tasks::handed_over_task;
 pub use self::tasks::{McpTaskEnd, McpTaskOutcome, McpTaskStart, McpTaskTicket};
 
 /// Does a call to the tool `name` go to the servers: to a tool of theirs, or

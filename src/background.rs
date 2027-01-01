@@ -33,6 +33,8 @@ use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::agents::AgentStatus;
+use crate::app::BgKind;
 use crate::pty::keys::InputChunk;
 use crate::pty::session::{Finish, SessionIo};
 use crate::stream::CancelToken;
@@ -200,6 +202,61 @@ pub struct PendingNotice {
     /// so it takes back that run's completion and hands the earlier ones
     /// back to carry (`docs/agents/agent-tools.md` *One notice per answer*).
     pub run: Option<u64>,
+    /// What the note says is over, for auto mode's reviewer.
+    pub ended: Option<Ended>,
+}
+
+impl PendingNotice {
+    /// What the model calls what the note is about.
+    #[must_use]
+    pub fn about(&self) -> Option<&str> {
+        let about = [&self.shell, &self.agent, &self.resumed];
+        about.into_iter().find_map(Option::as_deref)
+    }
+}
+
+/// A note for the model, and what it says is over.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Note {
+    pub text: String,
+    pub ended: Option<Ended>,
+}
+
+impl From<String> for Note {
+    fn from(text: String) -> Self {
+        Self { text, ended: None }
+    }
+}
+
+impl From<&str> for Note {
+    fn from(text: &str) -> Self {
+        text.to_string().into()
+    }
+}
+
+/// What a note says is over, and how it went: the app's own word, which is all
+/// that auto mode's reviewer is told of the note
+/// (`docs/tools/permissions.md` *The session so far*).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ended {
+    /// What the notice calls it: a command nobody described, by its text.
+    pub what: String,
+    pub how: Ending,
+}
+
+/// How work ended that went on without the call that began it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ending {
+    /// A command, or a call an MCP server kept as a task.
+    Work {
+        kind: BgKind,
+        code: Option<i32>,
+        stopper: Option<Stopper>,
+    },
+    /// A subagent's run.
+    Agent(AgentStatus),
+    /// That run is over, and the user has started the subagent's next.
+    Resumed,
 }
 
 /// An exit no call reported — the monitor finalized it with nobody waiting,
@@ -1728,10 +1785,11 @@ impl BackgroundRegistry {
     /// run it ended — named by that run's settle
     /// ([`AgentRegistry::post_notice`](crate::agents::AgentRegistry::post_notice))
     /// or by the user's stop. Returns the note's [`seq`](PendingNotice::seq).
-    pub fn post_agent_notice(&self, context: String, agent: &str, run: Option<u64>) -> u64 {
+    pub fn post_agent_notice(&self, note: Note, agent: &str, run: Option<u64>) -> u64 {
         let inner = self.inner.lock().expect("registry lock");
         let notice = PendingNotice {
-            context,
+            context: note.text,
+            ended: note.ended,
             from_model: true,
             agent: Some(agent.to_string()),
             run,
@@ -1748,10 +1806,11 @@ impl BackgroundRegistry {
     /// the one caller). Returns the note's [`seq`](PendingNotice::seq).
     ///
     /// [`AgentRegistry::post_resume_notice`]: crate::agents::AgentRegistry::post_resume_notice
-    pub fn post_agent_resume_notice(&self, context: String, agent: &str, run: u64) -> u64 {
+    pub fn post_agent_resume_notice(&self, note: Note, agent: &str, run: u64) -> u64 {
         let inner = self.inner.lock().expect("registry lock");
         let notice = PendingNotice {
-            context,
+            context: note.text,
+            ended: note.ended,
             resumed: Some(agent.to_string()),
             run: Some(run),
             ..PendingNotice::default()
@@ -1770,7 +1829,7 @@ impl BackgroundRegistry {
     /// A `from_model` note no agent reads starts a turn of its own, except
     /// where an agent stopped the session: whoever asked for that is not
     /// waiting to hear of it.
-    pub fn post_exit_notice(&self, id: &str, context: String, from_model: bool) -> Option<u64> {
+    pub fn post_exit_notice(&self, id: &str, note: Note, from_model: bool) -> Option<u64> {
         let mut guard = self.inner.lock().expect("registry lock");
         let inner = &mut *guard;
         let ended = inner.ended.iter_mut().rev().find(|(ended, _)| ended == id);
@@ -1793,7 +1852,8 @@ impl BackgroundRegistry {
             by_agent = ended.stopper == Some(Stopper::Agent);
         }
         let seq = inner.push_notice(PendingNotice {
-            context,
+            context: note.text,
+            ended: note.ended,
             from_model: from_model && !by_agent,
             shell: Some(id.to_string()),
             ..PendingNotice::default()
@@ -3374,6 +3434,7 @@ mod tests {
                     shell: None,
                     resumed: None,
                     run: None,
+                    ended: None,
                 },
                 PendingNotice {
                     seq: second,
@@ -3383,6 +3444,7 @@ mod tests {
                     shell: None,
                     resumed: None,
                     run: None,
+                    ended: None,
                 },
             ]
         );
@@ -3409,6 +3471,7 @@ mod tests {
                 shell: None,
                 resumed: Some("a1".into()),
                 run: Some(1),
+                ended: None,
             }]
         );
     }

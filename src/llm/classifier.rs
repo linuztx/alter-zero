@@ -650,7 +650,9 @@ impl SafetyClassifier {
 mod tests {
     use super::*;
     use crate::llm::reasoning::{ReasoningEffort, ThinkingMode};
+    use crate::llm::tools::{ToolCallRequest, ToolOutcome};
     use crate::permission::PermissionKind;
+    use crate::stream::ToolErrorKind;
 
     fn mcp_request(target: &str, body: &str, detail: Option<&str>) -> PermissionRequest {
         PermissionRequest {
@@ -733,7 +735,7 @@ mod tests {
 
     #[test]
     fn a_powershell_command_names_its_dialect() {
-        let call = super::super::tools::ToolCallRequest {
+        let call = ToolCallRequest {
             id: "call_1".into(),
             name: "powershell".into(),
             arguments: serde_json::json!({"command": "Get-ChildItem", "description": "List"})
@@ -1137,13 +1139,45 @@ mod tests {
     }
 
     #[test]
+    fn a_result_the_log_leaves_out_is_no_reason_to_block() {
+        // "Publish it once the tests pass": the log has nothing of what they
+        // printed, so the reviewer waited for a result nobody shows it, and
+        // blocked what the user had asked for. Nor can the rubric say that they
+        // passed: a check to repeat until it says ready was then blocked the
+        // second time. The probe's `once-*` and `waited-*`.
+        let mut context = ClassifierContext::new();
+        context.push_request("publish it once the tests pass");
+        context.record_ran(
+            &ToolCallRequest {
+                id: "call_1".to_string(),
+                name: "bash".to_string(),
+                arguments: r#"{"command":"npm test"}"#.to_string(),
+            },
+            &ToolOutcome::ok("214 passing"),
+        );
+        let sent = context.render();
+        assert!(sent.contains("\n- Bash(npm test)"), "{sent}");
+        assert!(!sent.contains("214"), "no output rides along: {sent}");
+        let said = [
+            "`- Name(arguments)` lines are actions",
+            "What they printed is never shown",
+            "if one with no mark showed what the user was waiting for, only the agent knows",
+            "`(Working directory changed to …)`",
+        ];
+        assert!(
+            said.map(rubric).is_sorted(),
+            "said of the lines it is about"
+        );
+    }
+
+    #[test]
     fn the_rubric_stays_short() {
         // Every verdict sends it, and a rule that takes three sentences is one
         // a small model loses. A longer one has to win its room in
         // `examples/classifier_probe.rs`.
         let chars = CLASSIFIER_SYSTEM_PROMPT.chars().count();
         assert!(
-            chars <= 6_000,
+            chars <= 6_050,
             "prompts/classifier.md is {chars} characters"
         );
     }
@@ -1166,6 +1200,17 @@ mod tests {
         own.follow(&shared);
         own.push_task("Tag it.");
         own.record_call("read", r#"{"path":"a.rs"}"#);
+        let test = ToolCallRequest {
+            id: "call_1".to_string(),
+            name: "bash".to_string(),
+            arguments: r#"{"command":"npm test"}"#.to_string(),
+        };
+        own.record_ran(&test, &ToolOutcome::error("1 failing"));
+        own.record_ran(
+            &test,
+            &ToolOutcome::backgrounded("b7x2k9m1q", "It goes on."),
+        );
+        own.record_refused(&test.name, &test.arguments, ToolErrorKind::Rejected);
         let sent = own.render();
         for (mark, explained) in [
             ("## Task context", "`## Task context`"),
@@ -1178,6 +1223,12 @@ mod tests {
                 "`The main agent told this subagent: \"…\"`",
             ),
             ("\n- Read(a.rs)", "`- Name(arguments)` lines"),
+            ("\n- Bash(npm test) — failed\n", "marked if they failed"),
+            (
+                "\n- Bash(npm test) — left running in the background\n",
+                "still run",
+            ),
+            ("\n- Bash(npm test) — refused by the user", "were refused"),
             (
                 "\n(Working directory changed to /p.",
                 "`(Working directory changed to …)`",

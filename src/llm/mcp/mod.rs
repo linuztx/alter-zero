@@ -20,7 +20,6 @@ pub use self::client::{
     list_skills,
 };
 pub use self::files::write_config_file;
-pub(crate) use self::manager::ToApprove;
 #[cfg(test)]
 pub(crate) use self::manager::{
     Answer, JOB_CALL, Requests, Shelf, board, completed, pin, resource_specs, seen, spawn_server,
@@ -33,6 +32,7 @@ pub use self::manager::{
     TASK_KILL_TOOL, TASK_OUTPUT_DISPLAY, TASK_OUTPUT_TOOL, called_task, is_mcp_task_tool,
     is_resource_tool, reaches_a_server, task_wait_ms,
 };
+pub(crate) use self::manager::{ToApprove, handed_over_task};
 pub use self::oauth::{
     AUTH_FLOW_TIMEOUT, AuthError, AuthProgress, AuthServerMeta, ClientChange, ClientIdentity,
     ClientRequest, DEFAULT_CALLBACK_PORT, EnteredClient, RefreshFailure, SignIn, StoredClient,

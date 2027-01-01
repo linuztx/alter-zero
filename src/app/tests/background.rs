@@ -522,6 +522,45 @@ fn a_shell_an_agent_stopped_is_not_the_users_doing() {
 }
 
 #[test]
+fn the_note_on_a_completion_says_what_is_over_for_auto_modes_reviewer() {
+    // By what it is called in the conversation: a command nobody described,
+    // by its text (docs/tools/permissions.md).
+    use crate::background::{BgOrigin, Ended, Ending};
+    let of = |description: Option<&str>, origin: Option<BgOrigin>| {
+        let mut app = App::new();
+        app.bg_started("b1", "npm test", description.map(Into::into), true, origin);
+        app
+    };
+    let exit = |app: &mut App| app.bg_exited("b1", Some(1), false).expect("completes");
+    for (description, what) in [(Some("The tests"), "The tests"), (None, "npm test")] {
+        let completion = exit(&mut of(description, None));
+        let note = completion.note_to_model();
+        assert_eq!(note.text, completion.context_text());
+        assert_eq!(
+            note.ended,
+            Some(Ended {
+                what: what.to_string(),
+                how: Ending::Work {
+                    kind: BgKind::Shell,
+                    code: Some(1),
+                    stopper: None,
+                },
+            })
+        );
+    }
+    // One that asks for input goes on, and a subagent's is no action of this
+    // conversation's.
+    let waiting = of(None, None).bg_waiting("b1").expect("it asks");
+    assert_eq!(waiting.note_to_model().ended, None);
+    let origin = BgOrigin {
+        agent_id: "a7k2m9x4q".into(),
+        agent_type: "general-purpose".into(),
+    };
+    let subagents = exit(&mut of(None, Some(origin)));
+    assert_eq!(subagents.note_to_model().ended, None);
+}
+
+#[test]
 fn a_notice_tells_the_model_what_stopped_with_the_command() {
     use crate::llm::tools::{REAPED_NOTE, SUBSTITUTION_NOTE};
     let mut app = App::new();

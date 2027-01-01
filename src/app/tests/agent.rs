@@ -1845,6 +1845,36 @@ fn a_resume_leaves_the_recorded_group_entry_as_its_last_run_ended() {
 }
 
 #[test]
+fn the_note_on_a_subagent_says_what_became_of_it_for_auto_modes_reviewer() {
+    use crate::agents::AgentStatus;
+    use crate::background::{Ended, Ending};
+    for (status, resumed, how) in [
+        (AgentStatus::Done, false, Ending::Agent(AgentStatus::Done)),
+        (
+            AgentStatus::Failed,
+            false,
+            Ending::Agent(AgentStatus::Failed),
+        ),
+        (AgentStatus::Failed, true, Ending::Resumed),
+    ] {
+        let notice = crate::app::AgentNotice {
+            id: "a1".into(),
+            description: "Build the frontend".into(),
+            status,
+            secs: 0,
+            result: String::new(),
+            timestamp: String::new(),
+            user_messages: Vec::new(),
+            resumed,
+        };
+        let note = notice.note_to_lead();
+        assert_eq!(note.text, notice.context_text());
+        let what = "Build the frontend".to_string();
+        assert_eq!(note.ended, Some(Ended { what, how }));
+    }
+}
+
+#[test]
 fn a_resume_notice_says_the_agent_works_again_and_quotes_the_user() {
     let notice = |status| crate::app::AgentNotice {
         id: "a1".into(),

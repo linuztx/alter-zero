@@ -642,7 +642,9 @@ pub(super) fn run_in_turn(
 /// Leave a call in the background, and say what it is called there.
 pub(super) fn handed_over(manager: &McpManager, board: &BackgroundRegistry) -> String {
     let outcome = run_in_turn(manager, board, &CancelToken::new());
-    outcome.background.expect("it goes on in the background")
+    let id = outcome.background.expect("it goes on in the background");
+    assert_eq!(super::handed_over_task(&outcome.output), Some(id.as_str()));
+    id
 }
 
 /// The next task that goes on in the background.

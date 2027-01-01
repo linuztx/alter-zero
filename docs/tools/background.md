@@ -153,12 +153,14 @@ executor (`llm::exec`), and the `!` shell runner:
   quit there is no monitor left to find them
   (`subprocess::kill_whole_session`).
 - The **completion notice board** (`PendingNotice { seq, context,
-  from_model, agent, shell }`, `post_exit_notice`/`post_waiting_notice`/
+  from_model, agent, shell, ended }`, `post_exit_notice`/`post_waiting_notice`/
   `post_agent_notice`/`take_pending_notices`): the event loop posts a finished
   shell's model-facing note (`BgCompletion::context_text` — the same text the
   settled notice replays into later contexts) the moment it handles the
   `Exited` event. Every note is **numbered** as it is posted (`seq`) and
-  tagged with the shell (or agent) it reports. Two consumers race, each
+  tagged with the shell (or agent) it reports, and with what it says is over
+  (`ended`), which is all that auto mode's reviewer hears of it
+  (`docs/tools/permissions.md` *The session so far*). Two consumers race, each
   taking a note exactly once:
   - the **in-flight agent** — `llm::agent::run_agent` takes the board at the
     top of every round (after its cancel check, so an abandoned turn can't
