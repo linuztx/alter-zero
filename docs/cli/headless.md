@@ -390,7 +390,8 @@ continuation answers with its own reply, and narration before a tool call is
 never mistaken for the result. A message a persistent turn sends as it works
 (`docs/llm/persistent-mode.md` *Telling the user*) counts as a reply in all of
 this: narration where the run went on from it, and a part of the answer where
-nothing but a closing line followed it.
+nothing but a closing line followed it. A turn can end right behind one, with the
+tick that finishes the task list at most, and then it is the answer.
 
 ### `text`
 

@@ -206,10 +206,10 @@ fn trails_an_answer(item: &HistoryItem) -> bool {
         // A hook's cell with nothing for the model; one whose text the
         // model read is a turn of its own (a Stop hook's continuation).
         HistoryItem::HookNote(note) => note.text.is_empty(),
-        HistoryItem::Message(_)
-        | HistoryItem::Tool(_)
-        | HistoryItem::TaskCall(_)
-        | HistoryItem::AgentGroup(_) => false,
+        // A turn can end on a tick on the task list, behind a message it sent
+        // (docs/llm/persistent-mode.md *Telling the user*).
+        HistoryItem::TaskCall(_) => true,
+        HistoryItem::Message(_) | HistoryItem::Tool(_) | HistoryItem::AgentGroup(_) => false,
     }
 }
 
@@ -781,12 +781,12 @@ impl Reporter {
         match item {
             item if within_an_answer(item) => {}
             item if trails_an_answer(item) => {
-                let line = trailing_line(item);
+                let lines = Self::item_lines(item, announced);
                 if self.held.is_empty() {
-                    out.extend(line.map(Emit::Stderr));
+                    out.extend(lines.into_iter().map(Emit::Stderr));
                 } else {
                     self.held_closed = true;
-                    self.after.extend(line);
+                    self.after.extend(lines);
                 }
             }
             item => {
@@ -800,7 +800,7 @@ impl Reporter {
         }
     }
 
-    /// The log lines of an item that is no reply and no trailing one.
+    /// The log lines of an item that is no reply.
     fn item_lines(item: &HistoryItem, announced: bool) -> Vec<String> {
         match item {
             HistoryItem::Tool(call) => {
@@ -1672,6 +1672,22 @@ mod tests {
         item
     }
 
+    /// The task list kept up to date, which shows no cell.
+    fn listed() -> HistoryItem {
+        HistoryItem::TaskCall(crate::app::TaskCallRecord {
+            name: "TaskUpdate".to_string(),
+            args: "#1 → completed".to_string(),
+            arguments: r#"{"taskId":"1","status":"completed"}"#.to_string(),
+            output: "Updated task #1 status".to_string(),
+            ok: true,
+            call_id: None,
+            batch: None,
+            position: None,
+            timestamp: String::new(),
+            tasks: crate::tasks::TaskStore::default(),
+        })
+    }
+
     fn summary(secs: u64) -> HistoryItem {
         HistoryItem::Summary(TurnSummary {
             verb: "Worked",
@@ -1788,6 +1804,28 @@ mod tests {
             final_answer(&told).as_deref(),
             Some("Manila and Tokyo.\n\nI'll stop here.")
         );
+    }
+
+    #[test]
+    fn a_turn_that_ends_behind_a_message_it_sent_answers_with_it() {
+        // Its last word, with the reply left empty: a tick on the task list
+        // is nothing more to say (docs/llm/persistent-mode.md).
+        let mut run = vec![
+            user("release it"),
+            tool("bash", ToolStatus::Ok, "Exit code: 0"),
+            sent("2.1.0 is out."),
+            listed(),
+            summary(9),
+        ];
+        assert_eq!(final_answer(&run).as_deref(), Some("2.1.0 is out."));
+        run.insert(3, reply("Nothing else is left."));
+        assert_eq!(
+            final_answer(&run).as_deref(),
+            Some("2.1.0 is out.\n\nNothing else is left.")
+        );
+        // A reply behind the tick is the answer alone, as ever.
+        run.insert(5, reply("Done."));
+        assert_eq!(final_answer(&run).as_deref(), Some("Done."));
     }
 
     #[test]
@@ -2553,6 +2591,10 @@ mod tests {
                 reply("B"),
                 summary(1),
             ],
+            vec![user("q"), reply("A"), listed(), sent("M"), summary(1)],
+            vec![user("q"), sent("M"), listed(), summary(1)],
+            vec![user("q"), sent("M"), reply("A"), listed(), summary(1)],
+            vec![user("q"), sent("M"), listed(), reply("B"), summary(1)],
             vec![
                 user("q"),
                 reply("A"),

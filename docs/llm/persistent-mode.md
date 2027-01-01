@@ -400,9 +400,12 @@ in. Routine progress needs no call: that is the text beside the next one.
   question asked from the middle of a turn clear a deploy.
 - **It can be the turn's last word.** A model that has sent what it had to say
   may end on an empty reply, which is asked for again anywhere else
-  (`docs/llm/unfinished-replies.md`). Here the turn is over, and its `Stop` hook
-  hears the message. Only keeping the task list or the goal may come in between:
-  after any other call, or anything new to read, there is more to say.
+  (`docs/llm/unfinished-replies.md`). Here the turn is over, its `Stop` hook
+  hears the message, and a `-p` run prints it. Only the tick that finishes the
+  task list may stand beside it or behind it, and what the model says with that is
+  a newer last word. A task left open is still to do. Any other call brings back
+  something to answer for, and so does a hook with words on the message itself: a
+  goal marked complete asks for a report.
 - **It asks no permission**, is no action to that reviewer and no progress on a
   goal (`docs/slash-commands/goal.md`). A subagent is never offered it, and a
   fork is refused it: its report is how it tells anyone anything.
