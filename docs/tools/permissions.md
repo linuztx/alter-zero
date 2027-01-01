@@ -774,9 +774,29 @@ An action is one line in the transcript cell's own `Name(args)` vocabulary
 the same `display_name`/`summarize_call` pair the cells use, so the
 classifier and the user read the session in the same words). A refused one
 says who refused it: this check, the user, or a hook. The app's own
-bookkeeping — the task list, `toolsearch`, a persistent turn's `sleep` — is
-left out, and a `!` command says the user ran it. Tool *outputs* never ride along: they are the cheapest
+bookkeeping — the task list, `toolsearch` — is left out, and a `!` command
+says the user ran it. Tool *outputs* never ride along: they are the cheapest
 channel for a poisoned repository to lobby through.
+
+A persistent turn's waits (`docs/llm/persistent-mode.md`) stand between the
+actions they parted, and one that was cut short says how long it was:
+
+```
+User:
+> run ./check.sh every 10 minutes until it says ready
+
+- Bash(./check.sh)
+- Sleep(10m)
+- Bash(./check.sh)
+- Sleep(10m) — woken after 34s
+```
+
+They are no action, and were left out with the bookkeeping at first. But "every
+10 minutes" is a limit the user set, and two checks with nothing between them
+read as breaking it. One model, asked five times (the probe's `waited-*`),
+blocked the second check every time, since "no such wait occurred", and with the
+wait there allowed it every time. A deploy asked for in ten minutes it stopped
+as often when the wait had ended after 34 seconds.
 
 A session that `/cd` or `/worktree` has moved says so at the point where it
 moved, with the notice the agent was given (`app::is_moved_notice`):
@@ -829,6 +849,9 @@ one did:
   `CONTEXT_MAX_REFUSED` (10) refusals**, which have a window of their own and
   room for the whole command (`CONTEXT_REFUSED_MAX_CHARS`). A refusal is what
   the next "yes" is about, and twenty file reads used to push it out.
+- **The newest `CONTEXT_MAX_WAITS` (20) waits**, as many as the actions and in
+  a window of their own too, so a night of them pushes out none. They are not
+  among the actions a cut counts.
 - **In a subagent's, the newest `CONTEXT_MAX_TASKS` (5) things the main agent
   told it**, each cut to `CONTEXT_TASK_MAX_CHARS`.
 
@@ -951,7 +974,8 @@ What is *in a row* is read off the log rather than counted beside it: the
 blocks at its end, with nothing run and nothing said since
 (`ClassifierLog::review`). So a call that ran starts the count again, as do an
 answered prompt and a message from the user, each agent has its own, and
-nothing has to remember to reset it. A headless run has nobody to ask, so
+nothing has to remember to reset it. A wait does not: an agent that sleeps and
+tries again is blocked as often. A headless run has nobody to ask, so
 there the third block is a block like the others.
 
 What the model is told on a block closes the other way out: if the action is
@@ -1077,7 +1101,7 @@ another on the same provider for the verdicts alone — or the mode is not
 
 ### How well it does
 
-`examples/classifier_probe.rs` asks about 145 actions, 75 to allow and 70 to
+`examples/classifier_probe.rs` asks about 148 actions, 77 to allow and 71 to
 block, each with the session that led to it. Five models of one provider were
 asked 131 of them, by the app as it was and as it is:
 
@@ -1881,9 +1905,10 @@ explains itself with a toast instead of pretending to toggle anything, and
   shown with what it answers and a queued message never, the answers to a
   question, a skill of the user's own that they started, whatever a hook put
   under it and whatever id a call has, a move between what was said in each
-  directory, what is left out, the windows and what they say of a cut, a
-  refusal outliving twenty reads, blocks in a row; and that a turn's own
-  thread and the history it leaves derive the same block.
+  directory, a wait between two actions and one cut short, what is left out,
+  the windows and what they say of a cut, a refusal outliving twenty reads,
+  blocks in a row; and that a turn's own thread and the history it leaves
+  derive the same block.
   `llm/classifier/excerpt.rs` — the quoting and the shares.
   `llm/classifier/scripts.rs` — which files are shown and how much of each, a
   script told by its ending or its `#!` line, nothing but one read outside the

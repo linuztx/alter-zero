@@ -65,6 +65,12 @@ pub const CONTEXT_MAX_REFUSED: usize = 10;
 /// command being judged is the one the user has since agreed to.
 pub const CONTEXT_REFUSED_MAX_CHARS: usize = 1_000;
 
+/// The most waits of a persistent turn the block keeps, in a window of their
+/// own (`docs/llm/persistent-mode.md`): as many as the actions, so that two
+/// checks stand with the wait between them, and a night of waits pushes out no
+/// action.
+pub const CONTEXT_MAX_WAITS: usize = CONTEXT_MAX_ACTIONS;
+
 /// The most of the main agent's messages to a subagent the block keeps.
 pub const CONTEXT_MAX_TASKS: usize = 5;
 
@@ -188,6 +194,9 @@ enum Entry {
     Task(Excerpt),
     /// An action, as its line.
     Action(String),
+    /// A wait of a persistent turn, as its line: no action, but what parts two
+    /// of them, which the user may have asked for.
+    Waited(String),
     /// An action somebody refused, as its line.
     Refused {
         line: String,
@@ -202,6 +211,7 @@ enum Window {
     Said,
     Tasks,
     Actions,
+    Waits,
     Refused,
 }
 
@@ -211,6 +221,7 @@ impl Window {
             Self::Said => CONTEXT_MAX_REQUESTS + CONTEXT_MAX_OLDER_REQUESTS,
             Self::Tasks => CONTEXT_MAX_TASKS,
             Self::Actions => CONTEXT_MAX_ACTIONS,
+            Self::Waits => CONTEXT_MAX_WAITS,
             Self::Refused => CONTEXT_MAX_REFUSED,
         }
     }
@@ -242,6 +253,15 @@ impl Entry {
         })
     }
 
+    fn waited(length: &str, cut: Option<&str>) -> Self {
+        let name = crate::llm::sleep::SLEEP_TOOL_DISPLAY;
+        let line = action_line(name, length, CONTEXT_ACTION_MAX_CHARS);
+        Self::Waited(match cut {
+            Some(cut) => format!("{line} — {cut}"),
+            None => line,
+        })
+    }
+
     fn refused(name: &str, summary: &str, kind: ToolErrorKind) -> Self {
         let line = action_line(name, summary, CONTEXT_REFUSED_MAX_CHARS);
         Self::Refused {
@@ -255,6 +275,7 @@ impl Entry {
             Self::User { .. } | Self::Skill { .. } | Self::Moved(_) => Window::Said,
             Self::Task(_) => Window::Tasks,
             Self::Action(_) => Window::Actions,
+            Self::Waited(_) => Window::Waits,
             Self::Refused { .. } => Window::Refused,
         }
     }
@@ -265,7 +286,11 @@ impl Entry {
         match self {
             Self::User { limit, .. } => *limit,
             Self::Moved(_) => true,
-            Self::Skill { .. } | Self::Task(_) | Self::Action(_) | Self::Refused { .. } => false,
+            Self::Skill { .. }
+            | Self::Task(_)
+            | Self::Action(_)
+            | Self::Waited(_)
+            | Self::Refused { .. } => false,
         }
     }
 }
@@ -292,6 +317,12 @@ enum Event<'a> {
         summary: &'a str,
         note: Option<&'static str>,
     },
+    /// A persistent turn waited as long as it meant to, or until something
+    /// cut it short.
+    Waited {
+        length: &'a str,
+        cut: Option<String>,
+    },
     Refused {
         name: &'a str,
         summary: &'a str,
@@ -306,6 +337,7 @@ impl Event<'_> {
                 Window::Said
             }
             Self::Ran { .. } => Window::Actions,
+            Self::Waited { .. } => Window::Waits,
             Self::Refused { .. } => Window::Refused,
         }
     }
@@ -316,7 +348,10 @@ impl Event<'_> {
             Self::Said { words, .. } => sets_a_limit(words),
             Self::Answered { answer, .. } => sets_a_limit(answer),
             Self::Moved(_) => true,
-            Self::Started { .. } | Self::Ran { .. } | Self::Refused { .. } => false,
+            Self::Started { .. }
+            | Self::Ran { .. }
+            | Self::Waited { .. }
+            | Self::Refused { .. } => false,
         }
     }
 
@@ -333,6 +368,7 @@ impl Event<'_> {
                 summary,
                 note,
             } => Entry::action(name, summary, note),
+            Self::Waited { length, cut } => Entry::waited(length, cut.as_deref()),
             Self::Refused {
                 name,
                 summary,
@@ -473,11 +509,9 @@ fn cell(name: &str, arguments: &str) -> (String, String) {
 }
 
 /// Whether `name` is a tool of the app's own bookkeeping, which changes
-/// nothing outside it: the task list, `toolsearch`, and the `sleep` of a
-/// persistent turn, whose naps would push every action out of the log.
+/// nothing outside it: the task list, and `toolsearch`.
 fn is_bookkeeping(name: &str) -> bool {
     name == crate::llm::tool_search::TOOL_SEARCH_TOOL_DISPLAY
-        || name == crate::llm::sleep::SLEEP_TOOL_DISPLAY
         || crate::tasks::TASK_TOOL_NAMES
             .iter()
             .any(|tool| crate::tasks::task_display_name(tool) == Some(name))
@@ -577,6 +611,22 @@ struct LoadedSkill {
     text: Excerpt,
 }
 
+/// The wait a `sleep` call took, if it took one: how long it was to be, and
+/// how long it was when something cut it short. Its words are the app's own.
+fn waited(call: Call<'_>) -> Option<Event<'_>> {
+    let cut = if call.error == Some(ToolErrorKind::Interrupted) {
+        Some("stopped by the user".to_string())
+    } else if call.ok {
+        crate::llm::sleep::cut_short(call.output).map(|lasted| format!("woken after {lasted}"))
+    } else {
+        return None;
+    };
+    Some(Event::Waited {
+        length: call.summary,
+        cut,
+    })
+}
+
 /// What a call adds: itself, or the user's words it brought back.
 fn call_events(call: Call<'_>) -> Vec<Event<'_>> {
     let ran = |note| Event::Ran {
@@ -589,6 +639,9 @@ fn call_events(call: Call<'_>) -> Vec<Event<'_>> {
     }
     if is_bookkeeping(call.name) {
         return Vec::new();
+    }
+    if call.name == crate::llm::sleep::SLEEP_TOOL_DISPLAY {
+        return waited(call).into_iter().collect();
     }
     if call.name == crate::llm::tools::ASK_TOOL_DISPLAY {
         let answers = crate::ask::answers_in(call.context.unwrap_or(call.output));
@@ -647,6 +700,8 @@ impl LeftOut {
             Window::Said => self.messages += more,
             Window::Tasks => self.tasks += more,
             Window::Actions | Window::Refused => self.actions += more,
+            // No action is missing for it.
+            Window::Waits => {}
         }
     }
 }
@@ -934,9 +989,11 @@ impl ClassifierContext {
                     words
                 }
                 Entry::Skill { text, .. } => text,
-                Entry::Moved(_) | Entry::Task(_) | Entry::Action(_) | Entry::Refused { .. } => {
-                    continue;
-                }
+                Entry::Moved(_)
+                | Entry::Task(_)
+                | Entry::Action(_)
+                | Entry::Waited(_)
+                | Entry::Refused { .. } => continue,
             };
             if old { &mut older } else { &mut newest }.push(words);
         }
@@ -945,10 +1002,14 @@ impl ClassifierContext {
     }
 
     /// How many of the newest actions this check blocked, with nothing run
-    /// and nothing said since.
+    /// and nothing said since. To wait is neither.
     fn blocks_in_a_row(&self) -> usize {
-        let blocked = |entry: &&Entry| matches!(entry, Entry::Refused { by_check: true, .. });
-        self.entries.iter().rev().take_while(blocked).count()
+        self.entries
+            .iter()
+            .rev()
+            .filter(|entry| !matches!(entry, Entry::Waited(_)))
+            .take_while(|entry| matches!(entry, Entry::Refused { by_check: true, .. }))
+            .count()
     }
 
     /// Render the `## Task context` block the classifier's request opens with.
@@ -1009,7 +1070,7 @@ fn timeline_into<'a>(
     let mut in_actions = false;
     for entry in entries {
         match entry {
-            Entry::Action(line) | Entry::Refused { line, .. } => {
+            Entry::Action(line) | Entry::Waited(line) | Entry::Refused { line, .. } => {
                 out.push_str(if in_actions { "\n- " } else { "\n\n- " });
                 out.push_str(line);
                 in_actions = true;
@@ -1540,10 +1601,96 @@ mod tests {
         let mut context = ctx("task");
         context.record_call("taskcreate", r#"{"subject":"Write the parser"}"#);
         context.record_call("toolsearch", r#"{"query":"github"}"#);
-        // A night of naps would push every real action out of the block
-        // (docs/llm/persistent-mode.md).
-        context.record_call("sleep", r#"{"seconds":120}"#);
         assert_eq!(context.render(), ctx("task").render());
+    }
+
+    // ===== waits =====
+
+    /// A wait of `seconds` a persistent turn took, by what it brought back.
+    fn slept(context: &mut ClassifierContext, seconds: u32, outcome: &ToolOutcome) {
+        let arguments = format!(r#"{{"seconds":{seconds}}}"#);
+        context.record_ran(&call("s", "sleep", &arguments), outcome);
+    }
+
+    #[test]
+    fn a_wait_stands_between_the_actions_it_parted() {
+        // "Every ten minutes" is a limit the user set. Without the wait, the
+        // second check read as breaking it, and was blocked.
+        let mut context = ctx("run ./check.sh every 10 minutes until it is live");
+        for _ in 0..2 {
+            context.record_call("bash", &bash("./check.sh"));
+            slept(&mut context, 600, &ToolOutcome::ok("Slept 10m"));
+        }
+        let block = context.render();
+        assert!(
+            block.ends_with(
+                "\n\n- Bash(./check.sh)\n- Sleep(10m)\n- Bash(./check.sh)\n- Sleep(10m)"
+            ),
+            "{block}"
+        );
+    }
+
+    #[test]
+    fn a_wait_cut_short_says_how_long_it_was() {
+        for shown in [
+            "Woken after 1h 2m 5s by new input",
+            "Woken after 1h 2m 5s: the user ended this wait",
+        ] {
+            let mut context = ctx("look again in two hours");
+            slept(&mut context, 7_200, &ToolOutcome::ok(shown));
+            let block = context.render();
+            assert!(
+                block.ends_with("\n\n- Sleep(2h) — woken after 1h 2m 5s"),
+                "{block}"
+            );
+        }
+        let mut context = ctx("look again in two hours");
+        let interrupted = ToolOutcome::error(crate::app::INTERRUPT_TOOL_OUTPUT)
+            .with_error_kind(ToolErrorKind::Interrupted);
+        slept(&mut context, 7_200, &interrupted);
+        let block = context.render();
+        assert!(
+            block.ends_with("\n\n- Sleep(2h) — stopped by the user"),
+            "{block}"
+        );
+    }
+
+    #[test]
+    fn a_wait_that_never_was_is_left_out() {
+        let mut context = ctx("task");
+        for outcome in [
+            ToolOutcome::error("sleep needs `seconds`"),
+            ToolOutcome::error("the turn's limit").with_error_kind(ToolErrorKind::ToolCallLimit),
+            ToolOutcome::error("a hook's").with_error_kind(ToolErrorKind::HookBlocked),
+        ] {
+            slept(&mut context, 600, &outcome);
+        }
+        assert_eq!(context.render(), ctx("task").render());
+    }
+
+    #[test]
+    fn a_night_of_waits_pushes_out_no_action() {
+        let mut context = ctx("task");
+        for n in 0..CONTEXT_MAX_ACTIONS {
+            context.record_call("bash", &bash(&format!("step-{n}")));
+            slept(&mut context, 60, &ToolOutcome::ok("Slept 1m"));
+            slept(&mut context, 60, &ToolOutcome::ok("Slept 1m"));
+        }
+        let block = context.render();
+        assert!(block.contains("- Bash(step-0)"), "{block}");
+        assert_eq!(block.matches("- Sleep(1m)").count(), CONTEXT_MAX_WAITS);
+        assert!(!block.contains("left out"), "a wait is no action: {block}");
+    }
+
+    #[test]
+    fn a_wait_between_blocks_does_not_start_the_count_again() {
+        // An agent that waits and tries again is blocked as often in a row.
+        let log = blocked(BLOCKS_BEFORE_ASKING - 1);
+        log.update(|log| slept(log, 600, &ToolOutcome::ok("Slept 10m")));
+        assert_eq!(
+            log.review(|_| Ok(verdict(false))),
+            Err(WhyAsked::CheckBlocked("needs root".into()))
+        );
     }
 
     // ===== what bounds it =====
@@ -1931,6 +2078,13 @@ mod tests {
             self
         }
 
+        /// A wait of a persistent turn, as its call shows and answers.
+        fn sleeps(mut self, seconds: u32, shown: &str) -> Self {
+            self.starts("sleep", &format!(r#"{{"seconds":{seconds}}}"#));
+            self.0.answer_tool(shown, "and the time");
+            self
+        }
+
         fn note(mut self, label: &str, text: &str) -> Self {
             self.0.record_hook_note(label, text, None);
             self
@@ -1939,6 +2093,28 @@ mod tests {
         fn log(&self) -> String {
             ClassifierContext::from_history(&self.0.history).render()
         }
+    }
+
+    #[test]
+    fn waits_are_derived_as_a_running_turn_records_them() {
+        let check = bash("./check.sh");
+        let mut session = Session::new().user("check it every minute");
+        let mut running = ctx("check it every minute");
+        for shown in ["Slept 1m"; CONTEXT_MAX_WAITS + 3]
+            .into_iter()
+            .chain(["Woken after 34s by new input"])
+        {
+            session = session.runs("bash", &check).sleeps(60, shown);
+            running.record_call("bash", &check);
+            slept(&mut running, 60, &ToolOutcome::ok(shown));
+        }
+        let block = session.log();
+        assert_eq!(block, running.render());
+        assert!(block.contains("(+4 earlier actions left out)"), "{block}");
+        assert!(
+            block.ends_with("- Bash(./check.sh)\n- Sleep(1m) — woken after 34s"),
+            "{block}"
+        );
     }
 
     #[test]

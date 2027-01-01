@@ -151,6 +151,12 @@ fn wait(ctx: &SleepContext<'_>, began: Instant, length: Duration) -> End {
     }
 }
 
+/// What a call shows of a wait that was cut short, around how long it lasted:
+/// the start, and how it ends by what cut it.
+const WOKEN: &str = "Woken after ";
+const BY_INPUT: &str = " by new input";
+const BY_USER: &str = ": the user ended this wait";
+
 /// The call's outcome after `slept`: how the sleep went, for its cell, and
 /// that with the time `now`, for the model — the only clock it is given
 /// while its turn runs on.
@@ -158,8 +164,8 @@ fn report(end: End, slept: Duration, now: &str) -> ToolOutcome {
     let slept = spelled(slept);
     let went = match end {
         End::Passed => format!("Slept {slept}"),
-        End::Input => format!("Woken after {slept} by new input"),
-        End::User => format!("Woken after {slept}: the user ended this wait"),
+        End::Input => format!("{WOKEN}{slept}{BY_INPUT}"),
+        End::User => format!("{WOKEN}{slept}{BY_USER}"),
         End::Interrupted => {
             return ToolOutcome::error(INTERRUPT_TOOL_OUTPUT)
                 .with_error_kind(ToolErrorKind::Interrupted);
@@ -167,6 +173,15 @@ fn report(end: End, slept: Duration, now: &str) -> ToolOutcome {
     };
     let read = format!("{went}. It is now {now}.");
     ToolOutcome::ok(went).with_context(read)
+}
+
+/// How long a wait that was cut short lasted, off what its call shows
+/// ([`report`]): `34s`, and `None` of one that ran its time.
+pub(super) fn cut_short(shown: &str) -> Option<&str> {
+    let lasted = shown.strip_prefix(WOKEN)?;
+    lasted
+        .strip_suffix(BY_INPUT)
+        .or_else(|| lasted.strip_suffix(BY_USER))
 }
 
 /// `Thursday 2026-12-31 14:05:12 +08:00`: the day as the environment block
@@ -381,6 +396,15 @@ mod tests {
                 "the time is the model's, whose clock this is"
             );
         }
+    }
+
+    #[test]
+    fn a_wait_cut_short_is_told_from_one_that_ran() {
+        let shown = |end| report(end, Duration::from_secs(3_725), "now").output;
+        assert_eq!(cut_short(&shown(End::Input)), Some("1h 2m 5s"));
+        assert_eq!(cut_short(&shown(End::User)), Some("1h 2m 5s"));
+        assert_eq!(cut_short(&shown(End::Passed)), None);
+        assert_eq!(cut_short(&shown(End::Interrupted)), None);
     }
 
     #[test]

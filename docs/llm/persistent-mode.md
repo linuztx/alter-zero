@@ -290,11 +290,14 @@ the next round's top. It only sees that something is waiting there, on the
 steer queue (`docs/input/queue.md`) or the notice board
 (`docs/tools/background.md`), and returns at once if something already was.
 
-It asks no permission, and auto mode's log leaves it out with the other
-bookkeeping. It is no progress on a goal either: three turns that only wait and
-give the same answer stall it (`docs/slash-commands/goal.md`). A subagent is
-never offered it. A fork is offered the lead's tools and refused this one, as it
-is the lead's others (`docs/agents/fork-agent.md`).
+It asks no permission. Auto mode's reviewer is shown it between the actions it
+parted, with how long it really was: "check it every ten minutes" is a limit the
+user set, and two checks with no wait between them read as breaking it
+(`docs/tools/permissions.md` *The session so far*). It is no progress on a goal:
+three turns that only wait and give the same answer stall it
+(`docs/slash-commands/goal.md`). A subagent is never offered it. A fork is
+offered the lead's tools and refused this one, as it is the lead's others
+(`docs/agents/fork-agent.md`).
 
 ### What the user sees
 
