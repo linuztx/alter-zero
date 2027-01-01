@@ -22,7 +22,9 @@ Read out of `openai/codex` (`codex-rs`), the reference this ports:
   (`ModelInfo::resolve_reasoning_effort`).
 - **It is an instruction.** At `ultra` the conversation is told that delegation
   is active, and at every other level to launch no agent unless asked to
-  (`prompts/src/model_messages/multi_agent.rs`).
+  (`prompts/src/model_messages/multi_agent.rs`). A record may word either itself
+  (`model_messages.multi_agent.mode`), and none does: not in the catalog codex
+  ships with, nor in the live listing on 2026-12-31.
 - **It is the conversation's.** It is never saved as the default, and the key
   that raises the level refuses to step into it. The picker calls it `For
   demanding work using multiple agents · highest usage`.
