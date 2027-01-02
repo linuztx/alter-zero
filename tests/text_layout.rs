@@ -364,6 +364,10 @@ fn the_profiled_sessions_are_like_peoples() {
         ),
         ("an update check that succeeded", "6update8is_newer"),
         ("an update to tell of", "19update_notice_lines"),
+        (
+            "something the author asks",
+            "18announcements_view18announcement_lines",
+        ),
         ("a model in Anthropic's format", "9anthropic7request"),
         ("a model in the Responses format", "9responses7request"),
         (

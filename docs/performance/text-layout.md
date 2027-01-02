@@ -224,10 +224,10 @@ most in common side by side. So a session touches the groups that name it, and
 one that runs a part of what another adds keeps that part and not the whole. A
 feature that is not always on joins as a scenario of its own in the script.
 
-In the v0 profile a configured session runs 2,304 patterns. A first run adds 38,
-plugins 288, the day's first launch 1,367, MCP servers 773, a resumed
-conversation 914, two turns 1,312, the two other formats 54 and 38, the agent's
-other tools 636, an MCP tool 101 and everyday use 527. That makes 65 groups. The
+In the v0 profile a configured session runs 2,347 patterns. A first run adds 38,
+plugins 288, the day's first launch 1,505, MCP servers 728, a resumed
+conversation 916, two turns 1,304, the two other formats 54 and 38, the agent's
+other tools 633, an MCP tool 102 and everyday use 521. That makes 70 groups. The
 nine largest hold 85% of it. Nearly half of them are of four functions or fewer,
 most of which run on one timing and not on another, and cost nothing.
 
