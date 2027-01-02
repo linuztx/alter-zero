@@ -26,6 +26,14 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **A local server's context window stays current.** The window of a model in
+  LM Studio, or any local server without a key, was read once and then
+  remembered, so after you raised it the conversation was still compacted at
+  the old size until you opened `/model`. It is now read again at every launch
+  and after every turn, which also fills in the gauge for a model your first
+  message loaded.
+  [Connect a local model](docs/guides/connecting-models.md#connect-a-local-model)
+
 - **A resumed conversation keeps its speed.** A `/fast` switch was left out of
   what a conversation remembers, so `--continue` and `/resume` went back to the
   speed the session had started at, even to fast after you had turned it off.

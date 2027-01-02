@@ -670,6 +670,9 @@ impl Session<'_> {
         // …and the footer's branch, which the turn may have switched
         // (docs/screen/footer.md).
         self.sync_git_branch();
+        // …and what a local server says of its model, which the turn may have
+        // had it load (docs/providers/local-models.md *Facts that move*).
+        self.refresh_model_facts();
         self.settle_bg_completions();
         // A plan whose every task is completed retires here — the turn that
         // finished it showed the all-green rows, and from now on the list is

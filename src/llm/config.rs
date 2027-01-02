@@ -327,6 +327,18 @@ impl Provider {
         }
     }
 
+    /// Can what this provider says of a model change from one turn to the
+    /// next? A keyless chat server's can: which model it runs, the window it
+    /// runs it with and whether it is loaded at all are set where the server
+    /// is started, so a session reads them again at every launch and turn end
+    /// (`docs/providers/local-models.md` *Facts that move*). A hosted
+    /// provider's catalog holds still, and Ollama is told the window by each
+    /// request.
+    #[must_use]
+    pub fn facts_move(&self) -> bool {
+        self.auth.key_optional() && self.wire_api != WireApi::Ollama
+    }
+
     /// Is this provider configured by its definition alone? One whose key is
     /// optional and that names no host variable has nothing left to set: the
     /// block pointing at it *is* the configuration — a local LM Studio,
@@ -2768,6 +2780,31 @@ api_base = "http://localhost:8080/v1"
         assert!(!file.get("openrouter").unwrap().configured_by_definition());
         assert!(!file.get("ollama").unwrap().configured_by_definition());
         assert!(!file.get("lmstudio").unwrap().configured_by_definition());
+    }
+
+    #[test]
+    fn a_keyless_chat_server_s_facts_move_under_the_session() {
+        // Its model, its window and whether the model is loaded are the
+        // user's to change with the server, not with this app
+        // (docs/providers/local-models.md).
+        let (file, _) = layer(
+            r#"
+[providers.vllm]
+auth = "optional_key"
+
+[providers.vllm.kwargs]
+api_base = "http://localhost:8000/v1"
+"#,
+        );
+        let mut moving: Vec<&str> = file
+            .providers
+            .iter()
+            .filter(|(_, p)| p.facts_move())
+            .map(|(id, _)| id.as_str())
+            .collect();
+        moving.sort_unstable();
+        // Ollama is told the window by each request, so it holds still.
+        assert_eq!(moving, ["lmstudio", "vllm"]);
     }
 
     #[test]

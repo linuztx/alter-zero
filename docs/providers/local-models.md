@@ -310,6 +310,32 @@ not that switch. LM Studio documents `reasoning.effort` only on its
 server ignores. An LM Studio model therefore offers **no** Ctrl+T cycle: it
 thinks as LM Studio is configured to, and its thoughts still stream.
 
+## Facts that move
+
+A hosted provider's catalog holds still, so what a session learned of its
+model is saved and never asked about again. A local server's does not. Which
+model it runs, the window it runs it with and whether the model is loaded at
+all are set where the server is started, and the saved answer went stale in
+silence: a window raised in LM Studio kept being gauged, and compacted, at the
+old size until the user ran `/model`.
+
+So for a keyless server the session reads the listing again **at every launch
+and after every turn** (`Session::refresh_model_facts`, over the capability
+probe of `docs/llm/reasoning.md`). `Provider::facts_move` decides: a keyless
+provider on any wire but Ollama's, whose window each request asks for.
+
+- **After a turn**, because a turn is what loads a model. An LM Studio model
+  not loaded yet has no window to report, and does once the first request has
+  loaded it.
+- **No news costs nothing.** An answer that matches what the session has
+  recorded changes nothing: no rebuild, no write (`ModelSession::apply_probe`).
+- **Silence takes nothing back.** A record without a window leaves what was
+  read before it.
+- **A stale answer is dropped.** Each probe has a round, and only the latest
+  one's answer is used, so one sent before a `/model` switch cannot land after
+  it.
+- **A headless run asks at launch alone**: it ends with its turn.
+
 ## Self-signed certificates
 
 A local server reached over **https** often has a certificate no public CA
@@ -446,9 +472,8 @@ phase.
   `lms load <model> --context-length 32768`. Loading the selected model at
   the session's window through LM Studio's `/api/v1/models/load` is the
   next step.
-- **A model not yet loaded has no gauge** until its window is read loaded: a
-  `/model` pick or the next launch's probe reads it once the first request
-  has loaded it.
+- **A model not yet loaded has no gauge** until the first turn has loaded it
+  (*Facts that move*).
 - **No Ctrl+T for LM Studio** (above).
 - **No "save anyway"** for an address that fails its test (above).
 - **Self-signed certificates** are trusted through `ALTER_ZERO_CA_FILE`; asking
