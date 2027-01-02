@@ -34,7 +34,8 @@ const FORBIDDEN_NOTICE: &str = "ALTER_ZERO_ANNOUNCEMENTS turned announcements of
 const OFF_NOTICE: &str = "Announcements are off — turn them on in /settings";
 
 /// What the page says to an Enter that can't send.
-const PICK_ONE: &str = "Choose at least one with Space";
+const PICK_ONE: &str = "Choose an answer first";
+const PICK_SOME: &str = "Choose at least one with Space";
 const NEEDS_WORDS: &str = "Write your answer first";
 
 /// What the app knows of announcements: the boundary's file and what this
@@ -75,8 +76,10 @@ pub struct AnswerBack {
 /// What is picked and written on the page for one announcement.
 #[derive(Debug, Clone, Default)]
 pub struct AnnouncementDraft {
-    /// The highlighted row.
-    pub row: usize,
+    /// The highlighted row, `None` until the user picks one: the Enter that
+    /// opened the page, pressed twice, must not send an answer nobody chose.
+    /// Rows to tick start on the first, where Enter alone sends nothing.
+    pub row: Option<usize>,
     /// The rows that are ticked; on a question that takes one answer, the one
     /// given before.
     pub picked: BTreeSet<usize>,
@@ -97,7 +100,7 @@ impl AnnouncementDraft {
             .filter(|at| *at < rows)
             .collect();
         Self {
-            row: picked.first().copied().unwrap_or(0),
+            row: picked.first().copied(),
             picked,
             text: TextArea::from_text(&record.text),
             typing: false,
@@ -109,8 +112,25 @@ impl AnnouncementDraft {
         match one.kind {
             AnnouncementKind::Note | AnnouncementKind::Text => Vec::new(),
             AnnouncementKind::Poll if one.multiple => self.picked.iter().copied().collect(),
-            AnnouncementKind::YesNo | AnnouncementKind::Poll => vec![self.row],
+            AnnouncementKind::YesNo | AnnouncementKind::Poll => self.row.into_iter().collect(),
         }
+    }
+
+    /// Whether `one` has what it asks for in rows: one chosen, or none to
+    /// choose from.
+    #[must_use]
+    pub fn has_chosen(&self, one: &Announcement) -> bool {
+        one.choices() == 0 || !self.choices(one).is_empty()
+    }
+
+    /// ↑ or ↓ among `rows` of them. From none, ↓ goes to the first and ↑ to
+    /// the last, as over `/cd`'s band.
+    fn step(&mut self, rows: usize, delta: isize) {
+        self.row = Some(match self.row {
+            Some(row) => wrap_step(row, rows, delta),
+            None if delta < 0 => rows - 1,
+            None => 0,
+        });
     }
 
     /// Whether the words are the answer itself, rather than a comment on it.
@@ -126,8 +146,9 @@ impl AnnouncementDraft {
         one.comment || self.needs_words(one)
     }
 
-    fn is_untouched(&self) -> bool {
-        self.row == 0 && self.picked.is_empty() && self.text.is_empty()
+    /// Whether it says nothing that isn't there when `one` is opened afresh.
+    fn is_untouched(&self, one: &Announcement) -> bool {
+        self.row == one.multiple.then_some(0) && self.picked.is_empty() && self.text.is_empty()
     }
 }
 
@@ -213,6 +234,9 @@ impl AnnouncementState {
             (None, None) => AnnouncementDraft::default(),
         };
         draft.typing = one.kind == AnnouncementKind::Text;
+        if one.multiple {
+            draft.row.get_or_insert(0);
+        }
         draft
     }
 
@@ -470,7 +494,7 @@ impl App {
         };
         let draft = std::mem::take(&mut page.draft);
         if let Some(one) = page.items.get(page.at)
-            && !draft.is_untouched()
+            && !draft.is_untouched(one)
         {
             self.announcements.drafts.push((one.id.clone(), draft));
         }
@@ -527,10 +551,10 @@ impl App {
         match key.code {
             KeyCode::Esc => return self.leave_announcement(),
             KeyCode::Enter => return self.send_announcement(),
-            KeyCode::Up if rows > 0 => draft.row = wrap_step(draft.row, rows, -1),
-            KeyCode::Down if rows > 0 => draft.row = wrap_step(draft.row, rows, 1),
-            KeyCode::Home => draft.row = 0,
-            KeyCode::End => draft.row = rows.saturating_sub(1),
+            KeyCode::Up if rows > 0 => draft.step(rows, -1),
+            KeyCode::Down if rows > 0 => draft.step(rows, 1),
+            KeyCode::Home if rows > 0 => draft.row = Some(0),
+            KeyCode::End if rows > 0 => draft.row = Some(rows - 1),
             KeyCode::Left if at > 0 => self.turn_to_announcement(at - 1),
             KeyCode::Right if at + 1 < count => self.turn_to_announcement(at + 1),
             KeyCode::Tab if one.comment => draft.typing = true,
@@ -542,7 +566,7 @@ impl App {
                     _ => None,
                 };
                 if let Some(row) = row.filter(|row| *row < rows) {
-                    draft.row = row;
+                    draft.row = Some(row);
                     return if one.multiple {
                         self.tick_announcement();
                         Action::None
@@ -552,10 +576,10 @@ impl App {
                 }
                 if c == ' ' && one.multiple {
                     self.tick_announcement();
-                } else if one.is_other(draft.row) {
+                } else if let Some(other) = draft.row.filter(|row| one.is_other(*row)) {
                     // Typing beside *something else* is what it is for.
                     if one.multiple {
-                        draft.picked.insert(draft.row);
+                        draft.picked.insert(other);
                     }
                     draft.typing = true;
                     return self.on_key_announcement_text(key);
@@ -575,9 +599,11 @@ impl App {
             return;
         };
         let (one, draft) = (&page.items[page.at], &mut page.draft);
-        if !draft.picked.remove(&draft.row) {
-            draft.picked.insert(draft.row);
-            draft.typing = one.is_other(draft.row);
+        if let Some(row) = draft.row
+            && !draft.picked.remove(&row)
+        {
+            draft.picked.insert(row);
+            draft.typing = one.is_other(row);
         }
     }
 
@@ -681,8 +707,11 @@ impl App {
         if one.kind == AnnouncementKind::Note && text.is_empty() {
             return self.leave_announcement();
         }
-        if one.multiple && choices.is_empty() {
-            page.problem = Some(PICK_ONE.to_string());
+        if !draft.has_chosen(one) {
+            // Choosing is done on the rows, so a comment gives up the keys.
+            draft.typing = false;
+            let asks_for = if one.multiple { PICK_SOME } else { PICK_ONE };
+            page.problem = Some(asks_for.to_string());
             return Action::None;
         }
         if draft.needs_words(one) && text.is_empty() {

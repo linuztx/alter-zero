@@ -290,9 +290,9 @@ composer's place.
   highlighted box in the accent, a caution only where a mistake can't be
   undone; copying keeps the page open, with a toast.
 - **Announcements** — `/announcements`: the maintainer's news or question in
-  the confirmations' frame, answered with `y`/`n`, a numbered row or the ask
-  modal's field. What goes with an answer stands dim above the hint; `✔` marks
-  the one given.
+  the confirmations' frame, answered with `y`/`n`, a numbered row (none marked
+  until ↑/↓ pick one) or the ask modal's field. What goes with an answer
+  stands dim above the hint; `✔` marks one given.
 - **Info pages** — `/context`, `/usage`: read-only, usable mid-turn;
   freshness reads `updated 3m ago` or `refreshing…`.
 - **Confirmations** — `/archive`, `/logout`, `/goal`'s replacement and resume

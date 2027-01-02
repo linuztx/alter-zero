@@ -136,7 +136,7 @@ fn page_build(
     let rows = one.choices();
     let mut gap = Line::default();
     if rows > 0 {
-        let (above, shown, below) = list_window(rows, draft.row, window);
+        let (above, shown, below) = list_window(rows, draft.row.unwrap_or(0), window);
         lines.push(model_overflow_slot(HOOKS_UP_MARKER, above, "above", width));
         for at in shown {
             lines.extend(answer_rows(one, draft, at, width));
@@ -210,7 +210,7 @@ fn answer_rows(
     at: usize,
     width: u16,
 ) -> Vec<Line<'static>> {
-    let selected = at == draft.row;
+    let selected = draft.row == Some(at);
     let accent = Style::new().fg(model_selected_color());
     let (marker, key_style, label_style) = if selected {
         let marker = if draft.typing { "  " } else { HOOKS_MARKER };
@@ -378,15 +378,22 @@ fn hint(
     }
     // A note with no reply on it is put away by either key.
     let reads = note && draft.text.text().trim().is_empty();
-    clauses.push(match one.kind {
-        _ if reads => (ANNOUNCE_HINT_READ, 0),
-        AnnouncementKind::YesNo => (ANNOUNCE_HINT_LETTERS, 1),
-        _ => (ANNOUNCE_HINT_SEND, 1),
-    });
+    let chosen = draft.has_chosen(one);
+    if reads {
+        clauses.push((ANNOUNCE_HINT_READ, 0));
+    } else if one.kind == AnnouncementKind::YesNo {
+        clauses.push((ANNOUNCE_HINT_LETTERS, 1));
+    } else if chosen {
+        clauses.push((ANNOUNCE_HINT_SEND, 1));
+    }
     if one.multiple {
         clauses.push((ANNOUNCE_HINT_TICK, 2));
     } else if one.kind == AnnouncementKind::Poll {
-        clauses.push((ANNOUNCE_HINT_MOVE, 4));
+        clauses.push(if chosen {
+            (ANNOUNCE_HINT_MOVE, 4)
+        } else {
+            (ANNOUNCE_HINT_CHOOSE, 1)
+        });
     }
     if one.comment {
         let words = if note {

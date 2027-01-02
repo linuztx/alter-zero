@@ -125,7 +125,7 @@ export const SITE_SCRIPT = `(() => {
     let clauses = ({
       note: [['Enter to close', 0], ...extras],
       yes_no: [['y or n to answer', 1], ...extras, skip],
-      poll: [['Enter to send', 1], multiple ? ['Space to choose', 2] : ['↑/↓ to navigate', 4], ...extras, skip],
+      poll: [multiple ? ['Space to choose', 2] : ['↑/↓ to choose', 1], ...extras, skip],
       text: [['Enter to send', 1], ['Shift+Enter for a new line', 2], skip],
     })[kind].filter(Boolean);
     const said = () => clauses.map(([words]) => words).join(' · ');
@@ -146,8 +146,11 @@ export const SITE_SCRIPT = `(() => {
 
     const choices = { yes_no: [['y', 'Yes'], ['n', 'No']], poll: said.options.map((option, i) => [i + 1 + '.', option]) }[said.kind] || [];
     if (said.kind === 'poll' && said.other) choices.push([choices.length + 1 + '.', 'Something else, in my own words']);
-    const picks = choices.map(([key, label], i) => node('div', i ? 'pick' : 'pick here',
-      node('span', '', i ? ' ' : '❯'), dim(key), node('b', '', (said.multiple && said.kind === 'poll' ? '[ ] ' : '') + label)));
+    // As it opens: nothing is chosen for them, and only boxes have a row that
+    // Space would tick.
+    const boxes = said.kind === 'poll' && said.multiple;
+    const picks = choices.map(([key, label], i) => node('div', boxes && !i ? 'pick here' : 'pick',
+      node('span', '', boxes && !i ? '❯' : ' '), dim(key), node('b', '', (boxes ? '[ ] ' : '') + label)));
     const from = (asks ? 'A question from the' : 'From the') + ' Alter Zero team' + (said.closes_on ? ' · closes ' + day(said.closes_on) : '');
     target.replaceChildren(
       line(title, asks, columns),

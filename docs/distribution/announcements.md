@@ -75,7 +75,7 @@ has answered. A session left open counts each new day it is still up.
   What should we build next?
   A question from the Alter Zero team · closes Jan 9
 
-  ❯ 1. Voice input
+    1. Voice input
     2. Vim keys
     3. Shared sessions
     4. Something else, in my own words
@@ -83,14 +83,22 @@ has answered. A session left open counts each new day it is still up.
   Sent with your answer: your country, Linux (Ubuntu 24.04),
   x86_64 and version 0.26.0. No name, no install id.
 
-  Enter to send · ↑/↓ to navigate · Esc to skip
+  ↑/↓ to choose · Esc to skip
 ──────────────────────────────────────────────────────────────
 ```
+
+**Nothing is chosen until the user chooses it.** A row highlighted from the
+start would be sent by the Enter that opened the page, pressed twice, and a
+poll read for what people want would count every such slip for its first
+answer. So no row has the `❯` until ↑ or ↓ gives it one, as over `/cd`'s band,
+and Enter before that says `Choose an answer first`. Rows to tick do start on
+the first, since Enter alone sends none of them. The hint offers Enter once
+there is something for it to send.
 
 | keys | do |
 | --- | --- |
 | `y` `n`, or a digit | answer at once; where several answers can go together a digit ticks one |
-| ↑/↓, then Enter | pick a row and send it (they wrap; Home and End jump) |
+| ↑/↓, then Enter | choose a row and send it (they wrap; Home and End jump) |
 | Space | tick the row, where several can go together |
 | Tab | open and leave the field for a comment or a reply |
 | any letter on *something else* | start writing it |

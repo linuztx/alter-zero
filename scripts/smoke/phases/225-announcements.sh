@@ -119,16 +119,20 @@ expect_lacks "$(pane "$S225")" -Fx "$AN_POLL" "the line is up over a running tur
 wait_summaries 15 "$S225" 1 >/dev/null || fail "the turn never ended"
 wait_for 5 "$S225" -Fx "$AN_POLL" || fail "the line did not come back after the turn"
 
-# 3. The page: who asks, the answers, and what an answer sends. ↓ and Enter
-#    send the second row, and the next question takes the page.
+# 3. The page: who asks, the answers, and what an answer sends. None of them
+#    is highlighted, so a second Enter sends nothing. ↓ twice and Enter send
+#    the second row, and the next question takes the page.
 submit "$S225" "/announcements"
 an_page="$(wait_pane 5 "$S225" -F "A question from the Alter Zero team · 1 of 3")" || fail "the page never opened"
 dump "a poll" "$an_page"
-expect_has "$an_page" -F "  ❯ 1. Voice input" "the first answer is not highlighted"
+expect_has "$an_page" -F "    1. Voice input" "an answer is highlighted before one is chosen"
 expect_has "$an_page" -F "4. Something else, in my own words" "the poll lacks its own-words row"
 expect_has "$an_page" -F "Sent with your answer: your country, " "the page does not say what is sent"
 expect_has "$(an_words "$an_page")" -F "No name, no install id." "the page does not say what is not"
-keys "$S225" Down
+keys "$S225" Enter
+wait_for 5 "$S225" -F "Choose an answer first" || fail "Enter with nothing chosen did not ask for an answer"
+expect_eq "$(an_asked /v1/answers)" "0" "Enter sent an answer nobody chose"
+keys "$S225" Down Down
 wait_for 5 "$S225" -F "  ❯ 2. Vim keys" || fail "↓ did not move"
 keys "$S225" Enter
 poll 5 an_sent 1 || fail "the answer was not sent"
@@ -136,7 +140,7 @@ an_page="$(wait_pane 5 "$S225" -F "Do you work over SSH?")" || fail "the next qu
 dump "a yes or no" "$an_page"
 expect_has "$an_page" -F "A question from the Alter Zero team · 2 of 3" "the next question did not keep its place"
 expect_has "$an_page" -F "$AN_THANKS" "nothing says the answer arrived"
-expect_has "$an_page" -F "❯ y  Yes" "a yes or no is not answered by its letters"
+expect_has "$an_page" -F "    y  Yes" "a yes or no is not answered by its letters"
 python3 - "$(an_body /v1/answers)" "$AN/home/telemetry.json" "$AN/home/announcements.json" <<'PY' || fail "the answer is not the promised shape: '$(an_body /v1/answers)'"
 import json, re, sys
 body, telemetry, mine = json.loads(sys.argv[1]), json.load(open(sys.argv[2])), json.load(open(sys.argv[3]))

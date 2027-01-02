@@ -360,6 +360,39 @@ fn one_that_was_reworded_is_read_as_it_is_now() {
 // ===== answering =====
 
 #[test]
+fn nothing_is_chosen_until_the_user_chooses_it() {
+    // The Enter that opened the page, pressed twice, must not answer.
+    for question in [YES_NO, POLL, POLL_COMMENT] {
+        let mut app = open(&[question]);
+        assert_eq!(press(&mut app, KeyCode::Enter), Action::None, "{question}");
+        assert_eq!(problem(&app), Some("Choose an answer first"), "{question}");
+        press(&mut app, KeyCode::Down);
+        assert_eq!(problem(&app), None, "a key answers the complaint");
+        let action = press(&mut app, KeyCode::Enter);
+        assert_eq!(sent(action), (vec![0], String::new()), "{question}");
+    }
+}
+
+#[test]
+fn words_without_an_answer_send_the_keys_back_to_the_rows() {
+    let many = r#"{"id":"pollpollpoll","kind":"poll","title":"Which?",
+        "options":["One","Two"],"multiple":true,"comment":true}"#;
+    for (question, asks_for, choose) in [
+        (POLL_COMMENT, "Choose an answer first", KeyCode::Down),
+        (many, "Choose at least one with Space", KeyCode::Char(' ')),
+    ] {
+        let mut app = open(&[question]);
+        press(&mut app, KeyCode::Tab);
+        type_in(&mut app, "because");
+        assert_eq!(press(&mut app, KeyCode::Enter), Action::None);
+        assert_eq!(problem(&app), Some(asks_for));
+        press(&mut app, choose);
+        let action = press(&mut app, KeyCode::Enter);
+        assert_eq!(sent(action), (vec![0], "because".into()), "{asks_for}");
+    }
+}
+
+#[test]
 fn y_and_n_answer_at_once() {
     for (pressed, row) in [('y', 0), ('n', 1), ('Y', 0), ('N', 1)] {
         let mut app = open(&[YES_NO]);
@@ -459,7 +492,7 @@ fn tab_adds_a_few_words_to_an_answer() {
     press(&mut app, KeyCode::Tab);
     type_in(&mut app, "1 day, yes");
     let action = press(&mut app, KeyCode::Enter);
-    assert_eq!(sent(action), (vec![1], "1 day, yes".into()));
+    assert_eq!(sent(action), (vec![0], "1 day, yes".into()));
     // With no comment to make there is nowhere to go.
     let mut app = open(&[POLL]);
     press(&mut app, KeyCode::Tab);
@@ -526,6 +559,7 @@ fn a_paste_goes_into_the_field_and_never_into_the_draft() {
     let mut app = open(&[POLL_COMMENT]);
     app.on_paste("lost");
     assert!(app.input.is_empty(), "the draft isn't on screen");
+    press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Tab);
     app.on_paste("one\r\ntwo\u{7}");
     let action = press(&mut app, KeyCode::Enter);
@@ -633,7 +667,7 @@ fn an_answer_opened_again_is_changed_rather_than_skipped() {
     let (_, draft) = page.current().expect("one");
     assert_eq!(
         (draft.row, draft.text.text()),
-        (1, "hjkl"),
+        (Some(1), "hjkl"),
         "as it was given"
     );
     assert_eq!(press(&mut app, KeyCode::Esc), Action::CloseAnnouncements);
@@ -771,7 +805,11 @@ fn left_and_right_go_through_them_keeping_what_was_picked() {
     press(&mut app, KeyCode::Left);
     assert_eq!(shown(&app), "What next?");
     let action = press(&mut app, KeyCode::Enter);
-    assert_eq!(sent(action), (vec![1], String::new()));
+    assert_eq!(
+        sent(action),
+        (vec![0], String::new()),
+        "the first was picked"
+    );
 }
 
 #[test]

@@ -2372,6 +2372,8 @@ pub(super) const ANNOUNCE_CHECK_FAILED: &str = "Couldn't check for announcements
 pub(super) const ANNOUNCE_HINT_SEND: &str = "Enter to send";
 pub(super) const ANNOUNCE_HINT_READ: &str = "Enter to close";
 pub(super) const ANNOUNCE_HINT_LETTERS: &str = "y or n to answer";
+/// …on a poll with no row highlighted yet, where Enter has nothing to send.
+pub(super) const ANNOUNCE_HINT_CHOOSE: &str = "↑/↓ to choose";
 pub(super) const ANNOUNCE_HINT_MOVE: &str = "↑/↓ to navigate";
 pub(super) const ANNOUNCE_HINT_TICK: &str = "Space to choose";
 pub(super) const ANNOUNCE_HINT_COMMENT: &str = "Tab to comment";

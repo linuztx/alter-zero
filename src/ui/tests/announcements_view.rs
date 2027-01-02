@@ -195,27 +195,42 @@ fn closed_it_builds_nothing() {
 
 #[test]
 fn a_poll_lists_its_answers_over_what_is_sent_with_one() {
+    let mut app = open(&[POLL]);
     assert_eq!(
-        page(&open(&[POLL])),
+        page(&app),
         [
             "  What should we build next?",
             "  A question from the Alter Zero team · closes Jan 9",
             "",
-            "  ❯ 1. Voice input",
+            "    1. Voice input",
             "    2. Vim keys",
             "    3. Something else, in my own words",
             "",
             "  Sent with your answer: your country, Linux (Ubuntu 24.04),",
             "  x86_64 and version 0.26.0. No name, no install id.",
             "",
-            "  Enter to send · ↑/↓ to navigate · Esc to skip",
+            "  ↑/↓ to choose · Esc to skip",
         ]
+    );
+    assert_eq!(ink(&app, "Voice input"), model_id_color(), "none is chosen");
+    press(&mut app, KeyCode::Down);
+    let rows = page(&app);
+    assert_eq!(rows[3], "  ❯ 1. Voice input");
+    assert_eq!(
+        rows.last().expect("the hint"),
+        "  Enter to send · ↑/↓ to navigate · Esc to skip"
     );
 }
 
 #[test]
 fn several_answers_are_boxes_to_tick() {
     let mut app = open(&[MANY]);
+    let rows = page(&app);
+    assert_eq!(rows[3], "  ❯ 1. [ ] One", "where Space goes");
+    assert_eq!(
+        rows.last().expect("the hint"),
+        "  Space to choose · Tab to comment · Esc to skip"
+    );
     press(&mut app, KeyCode::Down);
     press(&mut app, KeyCode::Char(' '));
     assert_eq!(
@@ -251,7 +266,7 @@ fn a_yes_or_no_is_answered_by_its_letter() {
             "  Do you want Vim keys?",
             "  A question from the Alter Zero team",
             "",
-            "  ❯ y  Yes",
+            "    y  Yes",
             "    n  No",
             "",
             "  Sent with your answer: your country, Linux (Ubuntu 24.04),",
@@ -437,7 +452,7 @@ fn nothing_the_maintainer_wrote_is_cut() {
     assert_eq!(
         rows[4..7],
         [
-            "  ❯ 1. An answer that is long enough to need a second row of",
+            "    1. An answer that is long enough to need a second row of",
             "       its own, and then some",
             "    2. b",
         ]
@@ -499,7 +514,7 @@ fn every_page_hugs_its_frame_and_fits_the_width() {
 #[test]
 fn a_short_terminal_scrolls_the_answers_and_keeps_the_rest() {
     let mut app = open(&[LONG]);
-    for _ in 0..4 {
+    for _ in 0..5 {
         press(&mut app, KeyCode::Down);
     }
     let whole = page_at(&app, WIDTH, TALL);
@@ -562,6 +577,7 @@ fn the_caret_is_in_the_field_and_hidden_on_the_rows() {
     for height in [TALL, 12, 9] {
         let mut app = open(&[POLL]);
         assert!(!cursor_visible(&app), "nothing to type into");
+        assert!(caret(&app, WIDTH, height).1.ends_with("Esc to skip"));
         press(&mut app, KeyCode::Down);
         assert_eq!(caret(&app, WIDTH, height).0, "❯", "its seat, unseen");
         press(&mut app, KeyCode::Char('3'));
