@@ -1761,12 +1761,13 @@ impl ModelSession {
             .as_ref()
             .and_then(|selection| selection.thinking.as_ref())
             .map(llm::ThinkingSettings::to_seed);
-        let entry = models
-            .iter()
-            .find(|m| m.id == self.active_model)
-            .filter(|m| !llm::reasoning::stands(read.as_ref(), m.reasoning.as_ref()));
-        let thinking =
-            llm::reasoning::after_probe(known, entry.map(|entry| entry.reasoning.clone()));
+        let entry = models.iter().find(|m| m.id == self.active_model);
+        // A llama.cpp router's record of a model at rest says nothing of its
+        // thinking, and still names the window and the sight it will have.
+        let record = entry
+            .map(|entry| entry.reasoning.clone())
+            .filter(|record| !llm::reasoning::stands(read.as_ref(), record.as_ref()));
+        let thinking = llm::reasoning::after_probe(known, record);
         // A record silent on a fact takes nothing back: LM Studio names a
         // window only while the model is loaded.
         let vision = entry.and_then(|entry| entry.vision).or(self.active_vision);
@@ -1788,11 +1789,14 @@ impl ModelSession {
             return None;
         }
         let tier = speed.as_ref().and_then(|s| s.tier.clone());
-        // Rebind when something actually changes a request: a thinking mode to
-        // ride it, a known-blind model whose attachments must degrade
-        // (Some(true)/None both attach — nothing to rebind for), a selected
-        // tier the record no longer lists, or — on the one wire that sends
-        // it — a window now known (docs/providers/ollama.md). A new window
+        // Rebind when something actually changes a request, whichever way it
+        // moved — a server restarted with other abilities gains and loses
+        // them alike: a thinking mode to ride it, or one it no longer takes;
+        // a known-blind model whose attachments must degrade, or one that
+        // sees again (Some(true)/None both attach — nothing to rebind for
+        // between them); a selected tier the record no longer lists; or — on
+        // the one wire that sends it — a window now known
+        // (docs/providers/ollama.md). A new window
         // also moves `auto` tool search's budget: MCP servers that connected
         // first were split against the 10,000-token cap alone
         // (docs/tools/tool-search.md *When tools defer*).
@@ -1804,12 +1808,17 @@ impl ModelSession {
         let window_matters =
             (context.is_some() && self.wire_sends_context(provider)) || splits_again;
         let tier_dropped = tier != self.active_tier();
-        if (thinking.is_some() || vision == Some(false) || window_matters || tier_dropped)
+        let mode = thinking.as_ref().map(|(_, mode)| *mode);
+        let blind = |vision: Option<bool>| vision == Some(false);
+        if (mode != self.active_thinking
+            || blind(vision) != blind(self.active_vision)
+            || window_matters
+            || tier_dropped)
             && let Some(cfg) = self
                 .config_for(
                     provider,
                     &self.active_model.clone(),
-                    thinking.as_ref().map(|(_, mode)| *mode),
+                    mode,
                     vision,
                     context,
                     tier,
@@ -1820,7 +1829,7 @@ impl ModelSession {
         }
         self.active_vision = vision;
         self.active_context = context;
-        self.active_thinking = thinking.as_ref().map(|(_, mode)| *mode);
+        self.active_thinking = mode;
         self.active_speed = speed;
         self.speed_known = true;
         self.persist(thinking.as_ref());

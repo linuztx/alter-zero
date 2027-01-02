@@ -134,6 +134,14 @@ fn usages(events: &[StreamEvent]) -> Vec<TokenUsage> {
         .collect()
 }
 
+/// Is this a router's model that is not loaded, whose thinking nobody can
+/// read yet?
+fn unread(row: &ModelEntry) -> bool {
+    row.reasoning
+        .as_ref()
+        .is_some_and(|support| support.descriptions.is_none())
+}
+
 #[test]
 #[ignore = "needs a running llama-server"]
 fn live_listing_names_models_and_the_windows_they_run_with() {
@@ -147,7 +155,13 @@ fn live_listing_names_models_and_the_windows_they_run_with() {
     assert!(!rows.is_empty(), "the server lists a model");
     for row in &rows {
         assert_eq!(row.provider, "llamacpp");
-        assert!(row.context.is_some(), "{} has no window", row.id);
+        // A router started without `--ctx-size` cannot tell a model's window
+        // before it has loaded it.
+        assert!(
+            row.context.is_some() || unread(row),
+            "{} has no window",
+            row.id
+        );
         assert!(row.vision.is_some(), "{} says nothing of images", row.id);
     }
 }
@@ -298,11 +312,6 @@ fn live_a_guarded_server_refuses_a_listing_without_its_key() {
 #[test]
 #[ignore = "needs a running llama-server started with no model (a router)"]
 fn live_a_routers_model_is_read_once_a_turn_has_loaded_it() {
-    let unread = |row: &ModelEntry| {
-        row.reasoning
-            .as_ref()
-            .is_some_and(|support| support.descriptions.is_none())
-    };
     let Some(row) = listing().into_iter().find(unread) else {
         println!("skipped: no model waits to be loaded");
         return;
@@ -320,4 +329,5 @@ fn live_a_routers_model_is_read_once_a_turn_has_loaded_it() {
         .expect("still listed");
     println!("read: {:?} {:?}", loaded.context, loaded.reasoning);
     assert!(!unread(&loaded), "its props are there to read now");
+    assert!(loaded.context.is_some(), "and so is its window");
 }

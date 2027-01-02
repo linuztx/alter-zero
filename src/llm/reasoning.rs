@@ -393,11 +393,12 @@ pub fn probe_due(restored: Option<&Option<(ReasoningSupport, ThinkingMode)>>) ->
     }
 }
 
-/// Does what the session has read of a model stand over what a fresh listing
-/// says? It does against a record nobody could read
+/// Does what the session has read of a model's **thinking** stand over what a
+/// fresh listing says of it? It does against a record nobody could read
 /// ([`ReasoningSupport::unread`]): a llama.cpp router that has put the model
-/// to rest knows less of it than a session that has run it. `known` is the
-/// state as [`probe_due`] takes it, a known non-reasoner included.
+/// to rest knows less of it than a session that has run it. The record's
+/// other facts are news all the same. `known` is the state as [`probe_due`]
+/// takes it, a known non-reasoner included.
 #[must_use]
 pub fn stands(
     known: Option<&Option<(ReasoningSupport, ThinkingMode)>>,

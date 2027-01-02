@@ -147,7 +147,8 @@ Some things to know about local models:
   `--jinja` before its models can call tools.
 - **Several llama.cpp models.** Start `llama-server` with `--models-dir` and a
   folder of GGUF files instead of `-m`, and `/model` lists them all. The one
-  you pick is loaded by your first message, so that reply takes longer.
+  you pick is loaded by your first message, so that reply takes longer. Add
+  `--ctx-size` to see its context window before then.
 - **A llama.cpp key.** If you started the server with `--api-key`, enter that
   key when `/login` asks for a token.
 - **Self-signed certificates.** For a server behind HTTPS with its own

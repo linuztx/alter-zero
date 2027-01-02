@@ -20,9 +20,14 @@ smoke_begin
 #   (f) a router lists the models that can chat. One it has not loaded is
 #       asked nothing, so reading the list loads none; once a turn has had it
 #       loaded, the gauge takes the window it really runs with and Ctrl+T the
-#       levels its template takes, with no trip through /model;
+#       levels its template takes, with no trip through /model. Put back to
+#       rest under another `--ctx-size`, it is gauged at that, and keeps the
+#       levels the router no longer tells;
 #   (g) a prompt longer than the window ends the turn on the `--ctx-size` to
-#       restart the server with.
+#       restart the server with;
+#   (h) a server restarted with another template, then without its projector
+#       and with it again, changes the requests that follow: a level it no
+#       longer takes is not sent, nor a picture while it can see none.
 S225="${S}_llamacpp"
 C_LOG="$SMOKE_TMP/llamacpp.log"
 c_port() {
@@ -33,32 +38,49 @@ C_ONE="$(c_port)"
 C_KEY="$(c_port)"
 C_ROUTER="$(c_port)"
 C_FULL="$(c_port)"
+C_MOVES="$(c_port)"
+# The `--ctx-size` the router puts its model to rest under, and how the last
+# server has been restarted: each read again at every request.
+C_REST="$SMOKE_TMP/llamacpp.rest"
+C_NOW="$SMOKE_TMP/llamacpp.now"
 
 # c_stub MODE PORT — one stub llama-server in the background, killed at exit.
-# It logs each request, a chat's with the `reasoning_effort` it carried.
+# It logs each request, a chat's with the `reasoning_effort` and the pictures
+# it carried.
 c_stub() {
-	python3 - "$1" "$2" "$C_LOG" <<'PY' &
-import json, sys
+	python3 - "$1" "$2" "$C_LOG" "$C_REST" "$C_NOW" <<'PY' &
+import json, os, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-mode, port, log = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+mode, port, log, rest, now = sys.argv[1], int(sys.argv[2]), *sys.argv[3:]
 KEY = "Bearer sk-llama-smoke"
 TEXT = {"input_modalities": ["text"], "output_modalities": ["text"]}
+SEES = {"input_modalities": ["text", "image"], "output_modalities": ["text"]}
 ROUTED = "ggml-org/gemma-4-E4B-it-GGUF:Q4_K_M"
 loaded = False
 
 def record(name, **facts):
     return {"id": name, "object": "model", "owned_by": "llamacpp", "created": 1, **facts}
 
+def said(path):
+    return open(path).read().strip() if os.path.exists(path) else ""
+
+def routed():
+    if loaded:
+        return {"status": {"value": "loaded", "args": ["llama-server"]}, "context_length": 40960,
+                "meta": {"n_ctx": 40960, "n_ctx_train": 131072}}
+    size = said(rest)
+    return {"status": {"value": "unloaded", "args": ["llama-server", *(["--ctx-size", size] if size else [])]},
+            "context_length": int(size or 131072)}
+
 def listing():
     if mode != "router":
-        return [record("/home/me/models/Qwen3.5-2B-Q4_K_M.gguf", aliases=[], architecture=TEXT,
+        return [record("/home/me/models/Qwen3.5-2B-Q4_K_M.gguf", aliases=[],
+                       architecture=SEES if mode == "moves" and said(now) != "blind" else TEXT,
                        meta={"n_ctx": 32768, "n_ctx_train": 262144})]
-    here = {"status": {"value": "loaded"}, "meta": {"n_ctx": 40960, "n_ctx_train": 131072}}
     return [
-        record(ROUTED, architecture=TEXT, context_length=131072,
-               **(here if loaded else {"status": {"value": "unloaded"}})),
+        record(ROUTED, architecture=TEXT, **routed()),
         record("still-downloading", status={"value": "downloading"}),
         record("a-voice", status={"value": "unloaded"}, context_length=8192,
                architecture={"input_modalities": ["text"], "output_modalities": ["audio"]}),
@@ -69,6 +91,8 @@ def props():
         return {"default_generation_settings": {"n_ctx": 40960}, "chat_template": "{{ reasoning_effort }}",
                 "chat_template_caps": {"supports_reasoning_effort": True,
                                        "reasoning_effort_levels": ["low", "medium", "high"]}}
+    if mode == "moves" and said(now):
+        return {"default_generation_settings": {"n_ctx": 32768}, "chat_template": "{{ messages }}"}
     return {"default_generation_settings": {"n_ctx": 32768},
             "chat_template": "{%- if enable_thinking is defined %}",
             "chat_template_caps": {"supports_reasoning_effort": False, "reasoning_effort_levels": []}}
@@ -110,14 +134,15 @@ class Stub(BaseHTTPRequestHandler):
     def do_POST(self):
         global loaded
         body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)))
-        self.note(f" model={body.get('model')} effort={body.get('reasoning_effort', 'unsent')}")
+        seen = json.dumps(body.get("messages")).count('"image_url": {')
+        self.note(f" model={body.get('model')} effort={body.get('reasoning_effort', 'unsent')} images={seen}")
         if self.keyless():
             return self.refuse(401, "Invalid API Key", "authentication_error")
         if mode == "full":
             return self.refuse(
                 400, "request (41000 tokens) exceeds the available context size (32768 tokens), try increasing it",
                 "exceed_context_size_error", n_prompt_tokens=41000, n_ctx=32768)
-        loaded = True
+        loaded = not said(rest)
         frames = [{"choices": [{"index": 0, "delta": {"content": "A llama answers."}}]},
                   {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
                   {"choices": [], "usage": {"prompt_tokens": 4096, "completion_tokens": 4, "total_tokens": 4100}}]
@@ -136,10 +161,11 @@ c_stub one "$C_ONE"
 c_stub key "$C_KEY"
 c_stub router "$C_ROUTER"
 c_stub full "$C_FULL"
+c_stub moves "$C_MOVES"
 c_listening() {
 	python3 -c "import socket, sys; s = socket.socket(); s.settimeout(0.2); sys.exit(s.connect_ex(('127.0.0.1', $1)) != 0)" 2>/dev/null
 }
-for port in "$C_LOADING" "$C_ONE" "$C_KEY" "$C_ROUTER" "$C_FULL"; do
+for port in "$C_LOADING" "$C_ONE" "$C_KEY" "$C_ROUTER" "$C_FULL" "$C_MOVES"; do
 	poll 5 c_listening "$port" || fail "a stub server did not start"
 done
 
@@ -239,6 +265,7 @@ routed="$(wait_pane 10 "$S225R" -F "gemma-4-E4B-it-GGUF:Q4_K_M")" || fail "/mode
 dump "/model over a router" "$routed"
 expect_lacks "$routed" -F "still-downloading" "/model offers a model still downloading"
 expect_lacks "$routed" -F "a-voice" "/model offers a speech model"
+expect_lacks "$routed" -F "k context" "the picker tells the trained maximum as a resting model's window"
 type_text "$S225R" "gemma"
 sleep "$SMOKE_TYPE_SETTLE"
 keys "$S225R" Enter
@@ -254,6 +281,12 @@ c_logged "router GET /props?model=ggml-org%2Fgemma-4-E4B-it-GGUF%3AQ4_K_M&autolo
 	fail "the loaded model's props were not read, or were asked for in a way that loads it"
 keys "$S225R" C-t
 wait_for 5 "$S225R" -iF "thinking: high" || fail "Ctrl+T does not step through the template's levels"
+echo 20480 >"$C_REST"
+submit "$S225R" "$USER_MSG"
+wait_summaries 15 "$S225R" 2 || fail "the router's second turn did not settle"
+rested="$(wait_pane 10 "$S225R" -F "/20k")" || fail "the gauge did not take the window the model will be loaded with"
+dump "the router's model, back at rest" "$rested"
+expect_has "$rested" -F "Q4_K_M high" "the levels read while the model ran were lost when it was put to rest"
 tmux kill-session -t "$S225R" 2>/dev/null
 
 # ---- (g) a prompt longer than the window says what to restart with ----
@@ -264,4 +297,55 @@ full="$(wait_pane 15 "$S225F" -F "context window of 32768 tokens")" || fail "the
 dump "a prompt longer than the window" "$full"
 expect_has "$full" -F -e "--ctx-size 65536" "the advice does not name a size to restart with"
 tmux kill-session -t "$S225F" 2>/dev/null
-note "llama.cpp is offered, named by its model's file, asked for its key, steered by its template, learned from the turn that loads it, and explained when its window is too small"
+
+# ---- (h) a server restarted with other abilities changes the next requests ----
+S225M="${S}_llamacpp_moves"
+C_DAY="$SMOKE_TMP/llamacpp-sessions/2026/12/30"
+mkdir -p "$C_DAY"
+python3 - "$C_DAY" <<'PY'
+import json, struct, sys, zlib
+day = sys.argv[1]
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+with open(f"{day}/shot.png", "wb") as f:
+    f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress((b"\0" + b"\xc0\x20\x20" * 8) * 8)) + chunk(b"IEND", b""))
+at = "2026-12-30T10:00:0{}.000Z"
+rows = [
+    ("session_meta", {"id": "smoke-225h", "timestamp": at.format(0), "cwd": day, "model": "dummy_model_name",
+                      "originator": "alter-zero", "version": "0.1.0"}),
+    ("message", {"role": "user", "text": "[Image #1] what is this", "timestamp": "10:00 AM",
+                 "images": [f"{day}/shot.png"]}),
+    ("message", {"role": "assistant", "text": "I cannot see it.", "timestamp": "10:00 AM"}),
+]
+with open(f"{day}/rollout-2026-12-30T10-00-00-225f0000.jsonl", "w") as f:
+    for n, (kind, payload) in enumerate(rows):
+        f.write(json.dumps({"timestamp": at.format(n), "type": kind, "payload": payload}) + "\n")
+PY
+launch -c "$C_DAY" "$S225M" 100 34 "env $CFG_ENV LLAMACPP_HOST=127.0.0.1:$C_MOVES ALTER_ZERO_SESSIONS_DIR=$SMOKE_TMP/llamacpp-sessions NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 $BIN_ABS --resume 225f0000"
+submit "$S225M" "/model"
+wait_for 10 "$S225M" -F "[llamacpp]" || fail "/model did not list the moving server's model"
+keys "$S225M" Enter
+wait_for 5 "$S225M" -F "◆ Qwen3.5-2B-Q4_K_M" || fail "picking the moving server's model did not select it"
+keys "$S225M" C-t
+wait_for 5 "$S225M" -F "Q4_K_M off" || fail "Ctrl+T does not offer Off on the moving server"
+# c_turn N NEXT SENT MESSAGE — restart the server as NEXT, which the session
+# learns as its Nth turn ends, and check that turn's request still carried SENT.
+c_turn() {
+	echo "$2" >"$C_NOW"
+	submit "$S225M" "$USER_MSG"
+	wait_summaries 15 "$S225M" "$1" -S -300 >/dev/null || fail "the moving server's turn $1 did not settle"
+	grep '^moves POST' "$C_LOG" | tail -n 1 | grep -qF " $3" || fail "$4"
+}
+c_sees() { wait_file 10 "$SMOKE_CFG/config.json" -E "\"vision\": ?$1" || fail "the session did not learn that the model's sight is $1"; }
+c_level_gone() { ! tmux capture-pane -t "$S225M" -p | grep -qF "Q4_K_M off"; }
+c_turn 1 plain "effort=none images=1" "the first request did not carry Off and the picture"
+poll 10 c_level_gone || fail "a level the server no longer takes stays in the footer"
+c_turn 2 blind "effort=unsent images=1" "a level the server no longer takes still rides the request"
+c_sees false
+c_turn 3 sees "effort=unsent images=0" "a picture the server can no longer see is still sent"
+c_sees true
+c_turn 4 sees "effort=unsent images=1" "a picture the server can see again is still left out of the request"
+dump "what the moving server was sent" "$(grep '^moves POST' "$C_LOG")"
+tmux kill-session -t "$S225M" 2>/dev/null
+note "llama.cpp is offered, named by its model's file, asked for its key, steered by its template, learned from the turn that loads it, explained when its window is too small, and followed when it is restarted with other abilities"

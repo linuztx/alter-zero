@@ -65,7 +65,10 @@ so a user's own block over a `llama-server` reads the same.
   router, which picks the model to load by it.
 - **The window is the one in force**: `meta.n_ctx`, what one request may fill.
   For a router's model that is not loaded it is `context_length`, what the
-  router will start it with. `meta.n_ctx_train` is the most the model was
+  router will start it with, where `status.args` has a `--ctx-size`. Without
+  one that number is the trained maximum, which the server cuts to what fits in
+  memory as it loads the model, so the window is unknown until then
+  (`llamacpp::sets_window`). `meta.n_ctx_train` is the most the model was
   trained for and is never read: the gauge would claim 262k right up to the
   server's refusal at 32k.
 - **Image input** is `architecture.input_modalities`, which has `image` in it
@@ -116,8 +119,9 @@ can act on (`llamacpp::Props::reasoning`):
 - **On sends nothing**, which is the model's own default.
 - **A router's unloaded model is unread** (`ReasoningSupport::unread`): On and
   Off, marked as not known yet, so the session asks again once a turn has had
-  it loaded (*Facts that move*). What was read of a model stands when the
-  router later puts it to rest (`reasoning::stands`).
+  it loaded (*Facts that move*). The thinking read of a model stands when the
+  router later puts it to rest (`reasoning::stands`); its window and image
+  input are still the listing's.
 - **A block of your own that sends the `reasoning` object** (the default for
   a block with an id of its own) is offered no levels, since the server would
   ignore them. Add `reasoning_param = "reasoning_effort"`.
@@ -128,7 +132,9 @@ A turn can have a router load its model, and you can restart the server with a
 larger window or another model while the session is open. The session reads the
 listing again at every launch and after every turn
 (`docs/providers/local-models.md` *Facts that move*), so the gauge,
-auto-compaction and Ctrl+T follow without a trip through `/model`.
+auto-compaction and Ctrl+T follow without a trip through `/model`. So does the
+next request: a level the new template doesn't take is no longer sent, and
+pictures are left out or sent as the projector comes and goes.
 
 ## When it refuses
 
@@ -173,9 +179,10 @@ A key saved for it is still read, and it gains the thinking modes.
 
 The listing, `/props`, the ladder each template gives and the sentences are
 unit-tested on bodies trimmed from a real server, over a loopback stub where
-requests are counted. `smoke.sh` Phase 225 drives the real binary against five
+requests are counted. `smoke.sh` Phase 225 drives the real binary against six
 stubs: a server still loading, one model, one behind a key whose listing is
-public, a router, and one whose window is full.
+public, a router, one whose window is full, and one restarted with other
+abilities.
 
 `tests/live_llamacpp.rs` runs the production pipeline against a real server:
 the listing, thinking on and off, a tool round, an image, an overflow, a

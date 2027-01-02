@@ -332,8 +332,13 @@ provider on any wire but Ollama's, whose window each request asks for.
   thinking levels, and both do once the first request has loaded them.
 - **No news costs nothing.** An answer that matches what the session has
   recorded changes nothing: no rebuild, no write (`ModelSession::apply_probe`).
-- **Silence takes nothing back.** A record without a window, or of a model at
-  rest, leaves what was read before it (`reasoning::stands`).
+- **Silence takes nothing back.** A record without a window leaves the one read
+  before it, and a model at rest, whose thinking no one can read, keeps what was
+  read of that (`reasoning::stands`). Whatever such a record does say is news.
+- **A fact moves a request both ways.** The next turn's backend is rebuilt when a
+  model gains or loses thinking or image input. It was once rebuilt only for a
+  loss of sight, so a server restarted with a projector kept being sent a note in
+  each picture's place.
 - **A stale answer is dropped.** Each probe has a round, and only the latest
   one's answer is used, so one sent before a `/model` switch cannot land after
   it.

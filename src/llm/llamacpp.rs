@@ -57,17 +57,30 @@ fn standing(record: &serde_json::Value) -> Option<&str> {
     record.get("status")?.get("value")?.as_str()
 }
 
+/// Does a router start the model with a `--ctx-size` somebody gave? Without
+/// one the server begins at the trained maximum and cuts it to what fits in
+/// memory, which nobody knows until the model is loaded.
+fn sets_window(record: &serde_json::Value) -> bool {
+    record
+        .get("status")
+        .and_then(|status| status.get("args")?.as_array())
+        .is_some_and(|args| args.iter().any(|arg| arg.as_str() == Some("--ctx-size")))
+}
+
 /// The window a request to the model may fill: what a running one was given
 /// (`meta.n_ctx`, one slot's share of `--ctx-size`), or what a router will
-/// start one with (`context_length`). Never `meta.n_ctx_train` beside it, the
-/// most the model was trained for, which a gauge would claim right up to the
-/// server's refusal.
+/// start one with (`context_length`) where the launch sets it. Never
+/// `meta.n_ctx_train` beside it, the most the model was trained for, which a
+/// gauge would claim right up to the server's refusal.
 #[must_use]
 pub fn window(record: &serde_json::Value) -> Option<u64> {
     record
         .get("meta")
         .and_then(|meta| meta.get("n_ctx")?.as_u64())
-        .or_else(|| record.get("context_length")?.as_u64())
+        .or_else(|| {
+            let known = standing(record).is_none() || sets_window(record);
+            record.get("context_length").filter(|_| known)?.as_u64()
+        })
         .filter(|&tokens| tokens > 0)
 }
 
@@ -302,6 +315,35 @@ mod tests {
         let trained = record(json!({"meta": {"n_ctx_train": 262_144}}));
         assert_eq!(window(&trained), None);
         assert_eq!(window(&record(json!({"context_length": 0}))), None);
+    }
+
+    #[test]
+    fn a_resting_models_window_is_known_where_its_launch_sets_one() {
+        // A router works `context_length` out for a model it has not loaded.
+        // Left to itself the server starts from the trained maximum and cuts
+        // it to what fits in memory, so the number is a ceiling, and a gauge
+        // would claim it right up to the refusal. Given `--ctx-size`, on the
+        // command line or in the model's preset, it is the window to come.
+        let resting = |standing: &str, args: &serde_json::Value| {
+            window(&record(json!({"context_length": 16_384,
+                "status": {"value": standing, "args": args}})))
+        };
+        let given = json!(["llama-server", "--port", "0", "--ctx-size", "16384"]);
+        let left = json!([
+            "llama-server",
+            "--port",
+            "0",
+            "--model",
+            "/m/--ctx-size.gguf"
+        ]);
+        for standing in ["unloaded", "loading"] {
+            assert_eq!(resting(standing, &given), Some(16_384));
+            assert_eq!(resting(standing, &left), None);
+        }
+        // Running, its own word is there to read.
+        let running = record(json!({"context_length": 16_384, "meta": {"n_ctx": 16_384},
+            "status": {"value": "loaded", "args": left}}));
+        assert_eq!(window(&running), Some(16_384));
     }
 
     #[test]
