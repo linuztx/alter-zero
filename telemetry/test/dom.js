@@ -119,6 +119,10 @@ class Node {
     return event;
   }
 
+  // Laid out in columns: a character is one wide, and a block fills its page.
+  clientWidth = 100;
+  getBoundingClientRect() { return { width: [...this.textContent].length }; }
+
   click() { this.clicks = (this.clicks ?? 0) + 1; return this.fire('click'); }
   focus() { this.document.activeElement = this; this.fire('focus'); }
 }
@@ -176,5 +180,6 @@ export function open(markup, { saved = {}, storage = true } = {}) {
     find: (selector) => top.querySelector(selector),
     all: (selector) => top.querySelectorAll(selector),
     press: (key, target = top, fields = {}) => target.fire('keydown', { key, ...fields }),
+    resize: () => window.fire('resize'),
   };
 }

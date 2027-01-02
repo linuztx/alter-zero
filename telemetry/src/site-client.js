@@ -117,14 +117,23 @@ export const SITE_SCRIPT = `(() => {
     return node('div', 'block line', node('span', 'accent', parts[0]), dim(parts[1]), node('b', '', parts[2]), node('span', 'accent', parts[3]), dim(parts[4]));
   };
 
-  const hint = ({ kind, multiple, comment, link }) => {
-    const extras = [comment && (kind === 'note' ? 'Tab to reply' : 'Tab to comment'), link && 'c to copy link'];
-    return ({
-      note: ['Enter to close', ...extras],
-      yes_no: ['y or n to answer', ...extras, 'Esc to skip'],
-      poll: ['Enter to send', multiple ? 'Space to choose' : '↑/↓ to navigate', ...extras, 'Esc to skip'],
-      text: ['Enter to send', 'Shift+Enter for a new line', 'Esc to skip'],
-    })[kind].filter(Boolean).join(' · ');
+  // The keys on one row: too narrow, whole clauses go, the highest numbers
+  // first and a 0 never.
+  const hint = ({ kind, multiple, comment, link }, columns) => {
+    const extras = [comment && [kind === 'note' ? 'Tab to reply' : 'Tab to comment', 3], link && ['c to copy link', 5]];
+    const skip = ['Esc to skip', 0];
+    let clauses = ({
+      note: [['Enter to close', 0], ...extras],
+      yes_no: [['y or n to answer', 1], ...extras, skip],
+      poll: [['Enter to send', 1], multiple ? ['Space to choose', 2] : ['↑/↓ to navigate', 4], ...extras, skip],
+      text: [['Enter to send', 1], ['Shift+Enter for a new line', 2], skip],
+    })[kind].filter(Boolean);
+    const said = () => clauses.map(([words]) => words).join(' · ');
+    while (long(said()) + 4 > columns && clauses.length > 1) {
+      const first = Math.max(...clauses.map(([, rank]) => rank));
+      clauses = clauses.filter(([, rank]) => rank !== first);
+    }
+    return said();
   };
 
   const draw = (target, said) => {
@@ -149,7 +158,7 @@ export const SITE_SCRIPT = `(() => {
       ...(picks.length ? [node('div', 'block', ...picks)] : []),
       ...(said.kind === 'text' ? [node('div', 'block', node('span', 'accent', '❯ '), node('span', 'caret', ' '))] : []),
       ...(asks ? [node('div', 'block', dim('Sent with your answer: your country, Linux (Ubuntu 24.04), x86_64 and version 0.26.0. No name, no install id.'))] : []),
-      node('div', 'block', dim(hint(said))),
+      node('div', 'block', dim(hint(said, columns))),
       node('hr'),
     );
   };

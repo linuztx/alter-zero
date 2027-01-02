@@ -142,6 +142,26 @@ test('the preview follows what is typed, in the words the app uses', () => {
   assert.equal(preview.querySelectorAll('img, script, i').length, 0);
 });
 
+test('a preview too narrow for a row drops what the app would drop, and never wraps it', () => {
+  const poll = { kind: 'poll', title: 'What should we build next?', options: 'Voice\nVim', comment: 'on', link: 'https://example.com/' };
+  const { values } = readDraft(new URLSearchParams(poll), TODAY);
+  const page = open(form({ values }));
+  const preview = page.find('[data-preview]');
+  const at = (columns) => {
+    preview.clientWidth = columns;
+    page.resize();
+    const rows = preview.querySelectorAll('.block').map((block) => block.textContent);
+    return [rows[0], rows.at(-1)];
+  };
+  const all = 'Enter to send · ↑/↓ to navigate · Tab to comment · c to copy link · Esc to skip';
+  const line = '● What should we build next?  /announcements';
+  assert.deepEqual(at(83), [`● Alter Zero asks: What should we build next?  /announcements to answer`, all]);
+  assert.deepEqual(at(82), [`● Alter Zero asks: What should we build next?  /announcements to answer`, 'Enter to send · ↑/↓ to navigate · Tab to comment · Esc to skip']);
+  assert.deepEqual(at(64), [`${line} to answer`, 'Enter to send · Tab to comment · Esc to skip']);
+  assert.deepEqual(at(47), ['● What should we build nex…  /announcements', 'Enter to send · Esc to skip']);
+  assert.deepEqual(at(20).at(-1), 'Esc to skip', 'how to leave is the last to go');
+});
+
 test('the counters count what the app will count', () => {
   const page = open(form());
   const counter = (name) => page.find(`[data-count="${name}"]`);
