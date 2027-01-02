@@ -17,5 +17,6 @@ key store. The backend these feed is in [llm/](../llm/).
 | [venice.md](venice.md) | Venice.ai over Chat Completions | `providers.toml`, `src/llm/openai.rs` |
 | [ollama.md](ollama.md) | Ollama's native `/api/chat` wire and the `num_ctx` it carries | `src/llm/ollama.rs` |
 | [local-models.md](local-models.md) | Signing in to a local model server: the address test, LM Studio, keyless servers | `src/llm/local.rs`, `src/tui/login.rs` |
+| [llama-cpp.md](llama-cpp.md) | llama.cpp's `llama-server`: one model or a router, its windows, thinking levels and refusals | `src/llm/llamacpp.rs`, `src/llm/models.rs` |
 | [user-providers.md](user-providers.md) | Your own `~/.alter-zero/providers.toml`, laid over the shipped table | `src/llm/config.rs`, `providers.toml` |
 | [callback-page.md](callback-page.md) | The browser page every loopback sign-in lands on | `src/llm/loopback.rs`, `src/llm/loopback/page.rs` |

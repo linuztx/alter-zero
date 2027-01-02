@@ -112,9 +112,14 @@ impl Drop for AnswerOnPanic {
     }
 }
 
-/// The startup capability probe's answer: the provider it fetched and
-/// either its models or a one-line error (`docs/llm/reasoning.md`).
-pub(crate) type ProbeFetch = (String, Result<Vec<ModelEntry>, String>);
+/// A capability probe's answer: the round it was sent in, the provider it
+/// fetched and either its models or a one-line error
+/// (`docs/llm/reasoning.md`).
+pub(crate) struct ProbeFetch {
+    pub(crate) round: u64,
+    pub(crate) provider: String,
+    pub(crate) result: Result<Vec<ModelEntry>, String>,
+}
 
 /// What the `/login` workers report back. A sign-in sends two messages, in
 /// order — the code to show, then the flow's verdict (`docs/providers/copilot.md`); a
@@ -961,17 +966,25 @@ pub(crate) fn spawn_model_fetch(
     });
 }
 
-/// Fetch the active provider's `/models` list for the startup capability
-/// probe on a background thread, sending the answer to the loop
+/// What a capability probe asks: which provider's `/models` to read, with the
+/// config to read it with, and the round its answer is for.
+pub(crate) struct Probe {
+    pub(crate) round: u64,
+    pub(crate) provider: String,
+    pub(crate) cfg: Option<ModelConfig>,
+}
+
+/// Fetch the active provider's `/models` list for a capability probe on a
+/// background thread, sending the answer to the loop
 /// (`docs/llm/reasoning.md`).
-pub(crate) fn spawn_probe_fetch(
-    provider: String,
-    cfg: Option<ModelConfig>,
-    tx: tokio::sync::mpsc::UnboundedSender<ProbeFetch>,
-) {
+pub(crate) fn spawn_probe_fetch(probe: Probe, tx: tokio::sync::mpsc::UnboundedSender<ProbeFetch>) {
     std::thread::spawn(move || {
-        let result = fetch_list(cfg.as_ref(), &CancelToken::new());
-        let _ = tx.send((provider, result));
+        let result = fetch_list(probe.cfg.as_ref(), &CancelToken::new());
+        let _ = tx.send(ProbeFetch {
+            round: probe.round,
+            provider: probe.provider,
+            result,
+        });
     });
 }
 

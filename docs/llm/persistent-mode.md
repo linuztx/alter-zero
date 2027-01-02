@@ -529,7 +529,7 @@ off, what carries it), the request body, the configs that drop it, the notes and
 `told` over rewinds and compactions, the deadline of each turn and what renews,
 replaces or ends it, the palette row, the footer in both views, the group's
 clause, every way a sleep ends, what the model reads of a message it sends and
-everything that shows one are unit-tested in their modules. Phase 225 drives the
+everything that shows one are unit-tested in their modules. Phase 226 drives the
 real binary against a stub of the account's endpoints: a saved model learning
 the mode from the listing, the row, the toast, the footer; each request's
 effort, tools and notes, with nothing already sent ever changing; the model's

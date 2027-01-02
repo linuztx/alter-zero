@@ -261,6 +261,11 @@ pub struct Provider {
     /// `reasoning` object by default (see [`ReasoningParam`]).
     #[serde(default)]
     pub reasoning_param: ReasoningParam,
+    /// Whether a user's own file gave this shipped provider its address
+    /// ([`configured_by_definition`](Self::configured_by_definition)). Set by
+    /// the layering, never read from a file.
+    #[serde(skip)]
+    pub pointed_at: bool,
     /// Every top-level key of the block this build does not read. Kept rather
     /// than dropped so a user's own file can be told about a typo — a misspelt
     /// key otherwise reads as configuration while changing nothing
@@ -327,17 +332,31 @@ impl Provider {
         }
     }
 
+    /// Can what this provider says of a model change from one turn to the
+    /// next? A keyless chat server's can: which model it runs, the window it
+    /// runs it with and whether it is loaded at all are set where the server
+    /// is started, so a session reads them again at every launch and turn end
+    /// (`docs/providers/local-models.md` *Facts that move*). A hosted
+    /// provider's catalog holds still, and Ollama is told the window by each
+    /// request.
+    #[must_use]
+    pub fn facts_move(&self) -> bool {
+        self.auth.key_optional() && self.wire_api != WireApi::Ollama
+    }
+
     /// Is this provider configured by its definition alone? One whose key is
     /// optional and that names no host variable has nothing left to set: the
-    /// block pointing at it *is* the configuration — a local LM Studio,
-    /// llama.cpp or vLLM server described in a user's own file
-    /// (`docs/providers/user-providers.md`). Ollama names `OLLAMA_HOST`, so it is
-    /// configured by being pointed at instead (`docs/providers/ollama.md`), and no
-    /// shipped provider qualifies — otherwise every `/model` open would fetch
-    /// from a server the user never asked for.
+    /// block pointing at it *is* the configuration — a vLLM server described
+    /// in a user's own file (`docs/providers/user-providers.md`). A shipped
+    /// local server (LM Studio, llama.cpp, Ollama) names one, so it is
+    /// configured by being pointed at instead (`docs/providers/ollama.md`) —
+    /// which a user's own file does too, by giving its address
+    /// ([`pointed_at`](Self::pointed_at)). No shipped provider qualifies as it
+    /// ships — otherwise every `/model` open would fetch from a server the
+    /// user never asked for.
     #[must_use]
     pub fn configured_by_definition(&self) -> bool {
-        self.auth.key_optional() && self.api_base_env.is_none()
+        self.auth.key_optional() && (self.api_base_env.is_none() || self.pointed_at)
     }
 
     /// The pass-through kwargs (minus `api_base`) as a JSON object to merge into
@@ -653,6 +672,13 @@ fn layer_block(
         issues.push(format!("providers.{id} is not a table — {dropped}"));
         return None;
     };
+    // A block that says where a shipped server is has pointed at it, unless
+    // it names a variable of its own to be told through.
+    let gives_address = block
+        .get("kwargs")
+        .and_then(|kwargs| kwargs.get("api_base")?.as_str())
+        .is_some_and(|base| !base.trim().is_empty());
+    let pointed_at = shipped.is_some() && gives_address && !block.contains_key("api_base_env");
     let mut merged = shipped.cloned().unwrap_or_default();
     merge_tables(&mut merged, block);
     // The schemes' own spellings, for the unknown-value warnings below: the
@@ -679,6 +705,7 @@ fn layer_block(
             return None;
         }
     };
+    provider.pointed_at = pointed_at;
     // A local server can be its base and nothing else: the id is the label
     // a `/login` row and the footer need.
     if provider.name.trim().is_empty() {
@@ -2017,6 +2044,65 @@ api_base = "http://127.0.0.1:11434"
     }
 
     #[test]
+    fn the_builtin_file_ships_llama_cpp_as_a_local_server() {
+        // llama.cpp's own server, reached the way LM Studio's is
+        // (docs/providers/llama-cpp.md): no key unless it was started with
+        // `--api-key`, and its address in a variable `/login` writes.
+        let file = ProvidersFile::builtin();
+        let llamacpp = file.get("llamacpp").expect("shipped");
+        assert_eq!(llamacpp.name, "Llama.cpp");
+        assert_eq!(llamacpp.auth, AuthScheme::OptionalKey);
+        assert_eq!(
+            llamacpp.wire_api,
+            WireApi::Chat,
+            "its OpenAI-compatible /v1"
+        );
+        // Its own name, not the `LLAMA_API_KEY` llama-server reads its key
+        // from: Meta's hosted Llama API keeps its key there too, and a key
+        // found is a provider configured.
+        assert_eq!(llamacpp.key_env("llamacpp"), "LLAMACPP_API_KEY");
+        assert_eq!(llamacpp.api_base_env.as_deref(), Some("LLAMACPP_HOST"));
+        // llama-server's port since October 2026; builds before it listen on
+        // 8080, which the description says where the address is asked for.
+        assert_eq!(llamacpp.kwargs.api_base, "http://127.0.0.1:9931/v1");
+        assert!(
+            llamacpp
+                .description
+                .as_deref()
+                .is_some_and(|text| text.contains("8080")),
+            "an older build's port is named"
+        );
+        // It lists where it chats, and reads the thinking level from
+        // OpenAI's own `reasoning_effort` rather than the `reasoning` object.
+        assert_eq!(llamacpp.models_base(), "http://127.0.0.1:9931/v1");
+        assert_eq!(llamacpp.reasoning_param, ReasoningParam::ReasoningEffort);
+        // An address is completed from the block's, and one with a path is
+        // taken as typed; the listing follows the chat either way.
+        for (host, base) in [
+            ("gpu-box", "http://gpu-box:9931/v1"),
+            ("localhost:8080", "http://localhost:8080/v1"),
+            (
+                "https://proxy.example/llama/v1/",
+                "https://proxy.example/llama/v1",
+            ),
+        ] {
+            let config = file
+                .model_config(&Selection {
+                    provider_id: "llamacpp".to_string(),
+                    model: "m".to_string(),
+                    api_base: Some(host.to_string()),
+                    ..Selection::default()
+                })
+                .expect("resolves");
+            assert!(config.is_usable(), "no key needed");
+            assert_eq!(
+                (config.api_base.as_str(), config.api_model_base.as_str()),
+                (base, base)
+            );
+        }
+    }
+
+    #[test]
     fn a_relative_listing_base_follows_the_chat_base_wherever_it_points() {
         let file = ProvidersFile::builtin();
         let at = |host: Option<&str>| {
@@ -2324,15 +2410,15 @@ api_base = "https://proxy.example/v1"
         // A local server can be its base and nothing else: the id is the
         // label a `/login` row and the footer need.
         let (file, issues) =
-            layer("[providers.llamacpp.kwargs]\napi_base = \"http://localhost:8080/v1\"\n");
+            layer("[providers.vllm.kwargs]\napi_base = \"http://localhost:8000/v1\"\n");
         assert_eq!(issues, Vec::<String>::new());
-        assert_eq!(file.get("llamacpp").unwrap().name, "llamacpp");
+        assert_eq!(file.get("vllm").unwrap().name, "vllm");
         // A blank one is no name either.
         let (file, issues) = layer(
-            "[providers.llamacpp]\nname = \"  \"\n[providers.llamacpp.kwargs]\napi_base = \"http://localhost:8080/v1\"\n",
+            "[providers.vllm]\nname = \"  \"\n[providers.vllm.kwargs]\napi_base = \"http://localhost:8000/v1\"\n",
         );
         assert_eq!(issues, Vec::<String>::new());
-        assert_eq!(file.get("llamacpp").unwrap().name, "llamacpp");
+        assert_eq!(file.get("vllm").unwrap().name, "vllm");
     }
 
     #[test]
@@ -2566,14 +2652,16 @@ api_base = "http://localhost:20128/v1"
         };
         let cfg = file.model_config(&sel).expect("defined");
         assert_eq!(cfg.reasoning_param, ReasoningParam::ReasoningEffort);
-        // Every shipped provider, and the fallback, keeps the object.
+        // Every other shipped provider, and the fallback, keeps the object:
+        // llama-server alone reads the string (docs/providers/llama-cpp.md).
         let shipped = ProvidersFile::builtin();
-        assert!(
-            shipped
-                .providers
-                .values()
-                .all(|p| p.reasoning_param == ReasoningParam::Reasoning)
-        );
+        let strings: Vec<&str> = shipped
+            .providers
+            .iter()
+            .filter(|(_, p)| p.reasoning_param == ReasoningParam::ReasoningEffort)
+            .map(|(id, _)| id.as_str())
+            .collect();
+        assert_eq!(strings, ["llamacpp"]);
         assert_eq!(
             ModelConfig::fallback().reasoning_param,
             ReasoningParam::Reasoning
@@ -2786,9 +2874,60 @@ api_base = "http://localhost:20128/v1"
 
     #[test]
     fn a_keyless_provider_naming_no_host_variable_is_configured_by_its_definition() {
-        // A local llama.cpp / vLLM server of the user's own takes no key and
+        // A local vLLM server of the user's own takes no key and
         // has no host variable to resolve: the file pointing at it is the
         // configuration, so `/model` lists it without a trip through `/login`.
+        let (file, issues) = layer(
+            r#"
+[providers.vllm]
+name = "vLLM"
+auth = "optional_key"
+
+[providers.vllm.kwargs]
+api_base = "http://localhost:8000/v1"
+"#,
+        );
+        assert_eq!(issues, Vec::<String>::new());
+        assert!(file.get("vllm").unwrap().configured_by_definition());
+        // A pasted key is still needed for a keyed provider, and the shipped
+        // local servers are pointed at through their address variables
+        // (docs/providers/local-models.md).
+        assert!(!file.get("openrouter").unwrap().configured_by_definition());
+        assert!(!file.get("ollama").unwrap().configured_by_definition());
+        assert!(!file.get("lmstudio").unwrap().configured_by_definition());
+    }
+
+    #[test]
+    fn a_keyless_chat_server_s_facts_move_under_the_session() {
+        // Its model, its window and whether the model is loaded are the
+        // user's to change with the server, not with this app
+        // (docs/providers/local-models.md).
+        let (file, _) = layer(
+            r#"
+[providers.vllm]
+auth = "optional_key"
+
+[providers.vllm.kwargs]
+api_base = "http://localhost:8000/v1"
+"#,
+        );
+        let mut moving: Vec<&str> = file
+            .providers
+            .iter()
+            .filter(|(_, p)| p.facts_move())
+            .map(|(id, _)| id.as_str())
+            .collect();
+        moving.sort_unstable();
+        // Ollama is told the window by each request, so it holds still.
+        assert_eq!(moving, ["llamacpp", "lmstudio", "vllm"]);
+    }
+
+    #[test]
+    fn a_block_moving_a_shipped_local_server_points_at_it() {
+        // The block this repository's docs gave for llama.cpp before it
+        // shipped: written by someone who runs that server, it names where
+        // the server is, so `/model` keeps listing it with no trip through
+        // `/login` — the same for any shipped server it names an address for.
         let (file, issues) = layer(
             r#"
 [providers.llamacpp]
@@ -2797,16 +2936,33 @@ auth = "optional_key"
 
 [providers.llamacpp.kwargs]
 api_base = "http://localhost:8080/v1"
+
+[providers.ollama.kwargs]
+api_base = "gpu-box:11434"
+
+[providers.lmstudio]
+name = "Studio"
 "#,
         );
         assert_eq!(issues, Vec::<String>::new());
         assert!(file.get("llamacpp").unwrap().configured_by_definition());
-        // A pasted key is still needed for a keyed provider, and the shipped
-        // local servers are pointed at through their address variables
-        // (docs/providers/local-models.md).
-        assert!(!file.get("openrouter").unwrap().configured_by_definition());
-        assert!(!file.get("ollama").unwrap().configured_by_definition());
+        assert!(file.get("ollama").unwrap().configured_by_definition());
+        // A block that says nothing of where the server is points nowhere,
+        // and neither does an address on a provider that needs a key.
         assert!(!file.get("lmstudio").unwrap().configured_by_definition());
+        let (file, _) = layer(
+            "[providers.openrouter.kwargs]\napi_base = \"https://proxy.example/v1\"\n\
+             [providers.lmstudio.kwargs]\napi_base = \"  \"\n",
+        );
+        assert!(!file.get("openrouter").unwrap().configured_by_definition());
+        assert!(!file.get("lmstudio").unwrap().configured_by_definition());
+        // A block naming an address variable of its own asks for the address
+        // through it, shipped or not.
+        let (file, _) = layer(
+            "[providers.llamacpp]\napi_base_env = \"MY_LLAMA\"\n\
+             [providers.llamacpp.kwargs]\napi_base = \"http://localhost:8080/v1\"\n",
+        );
+        assert!(!file.get("llamacpp").unwrap().configured_by_definition());
     }
 
     #[test]

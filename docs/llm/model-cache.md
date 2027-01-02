@@ -74,7 +74,7 @@ kept.
 | fetched from somewhere else (`source` differs) | **unusable**: treated as none |
 | under an hour old, same app version | **fresh**: shown, nothing is fetched |
 | an hour old or more, dated in the future, or kept by another app version | **stale**: shown at once, fetched again behind it (`refreshing…`) |
-| a server the user runs (`auth = "optional_key"`: Ollama, LM Studio, a keyless server of their own) | **stale** at any age |
+| a server the user runs (`auth = "optional_key"`: Ollama, LM Studio, llama.cpp, a keyless server of their own) | **stale** at any age |
 
 - **An hour** (`MODEL_CACHE_TTL_SECS`). A catalog changes over days, so a
   model listed this morning is there by lunch without anyone pressing

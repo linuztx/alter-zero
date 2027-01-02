@@ -46,6 +46,7 @@ use alter_zero::app::{
 };
 use alter_zero::background::BackgroundRegistry;
 use alter_zero::llm::classifier::ClassifierLog;
+use alter_zero::llm::config::Provider;
 use alter_zero::llm::fast_mode::{self, Lane, News};
 use alter_zero::llm::model_cache::{CachedListing, FetchLedger, FetchPlan, Freshness};
 use alter_zero::llm::tool_search::ToolSearchMode;
@@ -60,7 +61,9 @@ use alter_zero::stream::{self, DummyAi, ReplySource};
 use alter_zero::ui;
 
 use super::turn::InFlight;
-use super::workers::{ModelFetch, ModelFetchJob, spawn_model_fetch, spawn_probe_fetch};
+use super::workers::{
+    ModelFetch, ModelFetchJob, Probe, ProbeFetch, spawn_model_fetch, spawn_probe_fetch,
+};
 use super::{Session, config};
 
 /// A model's capabilities as the loop tracks them: its reasoning support (and
@@ -344,16 +347,19 @@ pub(crate) struct ModelSession {
     /// a reopen waits on it, and a `/login` save retires it.
     fetch_ledger: FetchLedger,
     /// Whether a capability probe is still outstanding — the gate on its
-    /// `select!` branch. Cleared by the active provider's answer, or by a
-    /// `/model` switch that learned the same facts first-hand.
+    /// `select!` branch. Cleared by its result, or by a `/model` switch that
+    /// learned the same facts first-hand.
     probe_pending: bool,
+    /// The round of the last capability probe queued. An answer from an
+    /// earlier one — to a question a switch made moot — is dropped.
+    probe_round: u64,
     /// The thinking state [`Self::resolve`] recovered from `config.json`, handed
     /// to `App` once at bootstrap.
     thinking_seed: Option<Thinking>,
-    /// The capability probe bootstrap should spawn: the active provider's **id**
-    /// (the `select!` arm matches it against `active_provider`) and the config to
+    /// The capability probe waiting to be spawned: the active provider's **id**
+    /// (its answer is matched against `active_provider`) and the config to
     /// fetch with. Taken once.
-    probe: Option<(String, Option<ModelConfig>)>,
+    probe: Option<Probe>,
 }
 
 impl ModelSession {
@@ -678,7 +684,9 @@ impl ModelSession {
         // since the upgrade that added the blob), fetch the provider's
         // `/models` once in the background and read the record out of it. A
         // ladder saved before its levels' descriptions were kept is asked
-        // about the same way, once (docs/slash-commands/effort.md).
+        // about the same way, once (docs/slash-commands/effort.md), and a
+        // server the user runs at every launch: it may have been started
+        // differently since (docs/providers/local-models.md).
         let probe = (real_backend
             && (llm::reasoning::probe_due(
                 saved_thinking.as_ref(),
@@ -686,23 +694,14 @@ impl ModelSession {
                     .as_deref()
                     .is_some_and(|provider| providers.lists_codex_modes(provider)),
             ) || saved_vision.is_none()
-                || saved_speed.is_none()))
+                || saved_speed.is_none()
+                || active_provider
+                    .as_deref()
+                    .and_then(|id| providers.get(id))
+                    .is_some_and(Provider::facts_move)))
         .then(|| active_provider.as_deref().zip(env_model.as_deref()))
         .flatten()
-        .map(|(p, m)| {
-            let cfg = config::model_config_for(
-                &providers,
-                &env_file,
-                p,
-                m,
-                temperature,
-                None,
-                None,
-                None,
-                None,
-            );
-            (p.to_string(), cfg)
-        });
+        .map(|(p, m)| probe_of(&providers, &env_file, p, m, temperature, 0));
         Self {
             providers,
             provider_issues,
@@ -768,6 +767,7 @@ impl ModelSession {
             hooks,
             fetch_ledger: FetchLedger::default(),
             probe_pending: probe.is_some(),
+            probe_round: 0,
             session_start_held: false,
             thinking_seed: real_backend.then_some(startup_thinking).flatten(),
             probe,
@@ -838,7 +838,7 @@ impl ModelSession {
         self.stall_ms.is_some()
     }
 
-    /// Is the startup capability probe still outstanding? Gates its `select!`
+    /// Is a capability probe still outstanding? Gates its `select!`
     /// branch, so a late result can't undo a `/model` switch that raced it.
     pub(crate) fn probe_pending(&self) -> bool {
         self.probe_pending
@@ -1042,9 +1042,55 @@ impl ModelSession {
         self.speed_lane.take_news()
     }
 
-    /// The capability probe to spawn at bootstrap, if one is due.
-    pub(crate) fn take_probe(&mut self) -> Option<(String, Option<ModelConfig>)> {
+    /// The capability probe to spawn, if one is queued.
+    pub(crate) fn take_probe(&mut self) -> Option<Probe> {
         self.probe.take()
+    }
+
+    /// Queue a fresh look at the active model where the server's word on it
+    /// can have moved ([`Provider::facts_move`]). One still out answers for
+    /// both.
+    pub(crate) fn queue_fact_refresh(&mut self) {
+        let moves = self
+            .active_provider
+            .as_deref()
+            .and_then(|provider| self.providers.get(provider))
+            .is_some_and(Provider::facts_move);
+        if self.real_backend && moves {
+            self.probe_active();
+        }
+    }
+
+    /// Queue a probe of `provider`'s listing for `model`, in a round of its
+    /// own, when one is `due`, for the caller to spawn
+    /// ([`take_probe`](Self::take_probe)). Due or not, it replaces one queued
+    /// or in flight for the model before.
+    fn queue_probe(&mut self, provider: &str, model: &str, due: bool) {
+        self.probe = None;
+        self.probe_pending = due;
+        if due {
+            self.probe_round += 1;
+            self.probe = Some(probe_of(
+                &self.providers,
+                &self.env_file,
+                provider,
+                model,
+                self.temperature,
+                self.probe_round,
+            ));
+        }
+    }
+
+    /// Queue the capability probe for the model in use, for a fact this
+    /// session is missing — unless one is under way, whose answer has it too.
+    fn probe_active(&mut self) {
+        if self.probe_pending {
+            return;
+        }
+        let model = self.active_model.clone();
+        if let Some(provider) = self.active_provider.clone() {
+            self.queue_probe(&provider, &model, true);
+        }
     }
 
     // ----- rebuilding -----
@@ -1515,9 +1561,9 @@ impl ModelSession {
         self.active_thinking = mode;
         self.active_speed = speed;
         self.speed_known = true;
-        // The switch knows its support first-hand — a still-in-flight startup
-        // probe is stale — but for codex's modes, when the row is from a list
-        // kept before those were read (docs/llm/persistent-mode.md,
+        // The switch knows its support first-hand — a still-in-flight probe is
+        // stale — but for codex's modes, when the row is from a list kept
+        // before those were read (docs/llm/persistent-mode.md,
         // docs/llm/ultra.md).
         let unsaid = thinking.is_some_and(|(support, _)| {
             support.owes_codex_modes(self.providers.lists_codex_modes(provider))
@@ -1630,42 +1676,13 @@ impl ModelSession {
             thinking.as_ref(),
             self.providers.lists_codex_modes(&recorded.provider),
         ) || recorded.vision.is_none()
-            || recorded.speed.is_none();
+            || recorded.speed.is_none()
+            || self
+                .providers
+                .get(&recorded.provider)
+                .is_some_and(Provider::facts_move);
         self.queue_probe(&recorded.provider, &recorded.model, due);
         Restore::Restored(seed)
-    }
-
-    /// Queue the capability probe for the model just taken up, when one is
-    /// `due`, for the caller to spawn ([`take_probe`](Self::take_probe)). Due
-    /// or not, it replaces one queued or in flight for the model before.
-    fn queue_probe(&mut self, provider: &str, model: &str, due: bool) {
-        self.probe = due.then(|| {
-            let cfg = config::model_config_for(
-                &self.providers,
-                &self.env_file,
-                provider,
-                model,
-                self.temperature,
-                None,
-                None,
-                None,
-                None,
-            );
-            (provider.to_string(), cfg)
-        });
-        self.probe_pending = self.probe.is_some();
-    }
-
-    /// Queue the capability probe for the model in use, for a fact this
-    /// session is missing — unless one is under way, whose answer has it too.
-    fn probe_active(&mut self) {
-        if self.probe_pending {
-            return;
-        }
-        let model = self.active_model.clone();
-        if let Some(provider) = self.active_provider.clone() {
-            self.queue_probe(&provider, &model, true);
-        }
     }
 
     /// The session's own selection, for the rollout's `model` record
@@ -1787,7 +1804,7 @@ impl ModelSession {
         self.session_selection = Some(selection.with_persistent(self.persistent));
     }
 
-    /// Apply the capability probe's answer for `provider` (`docs/llm/reasoning.md`,
+    /// Apply a capability probe's answer for `provider` (`docs/llm/reasoning.md`,
     /// `docs/tools/tools.md`): read the active model's record, adopt its reasoning /
     /// vision / context, and rebind the next turn's backend when that changes
     /// what a request looks like. `known` is the thinking state the session
@@ -1795,8 +1812,9 @@ impl ModelSession {
     /// that still offers it (`llm::reasoning::after_probe`). Returns the
     /// thinking state for `App`, which the caller then
     /// [`persist`](Self::persist)s, so later startups seed from the file
-    /// instead of probing. The answer is the one
-    /// [`settle_probe`](Self::settle_probe) took.
+    /// instead of probing — or `None` with nothing touched where the answer is
+    /// no news: for a provider that is no longer active, or exactly what the
+    /// session has recorded and holds, as a local server's is after most turns.
     ///
     /// A listing that **does not name the model** — an alias the provider
     /// resolves, a model since delisted — says nothing about it, so what the
@@ -1810,24 +1828,59 @@ impl ModelSession {
         provider: &str,
         models: &[ModelEntry],
         known: Option<Thinking>,
-    ) -> Option<Thinking> {
+    ) -> Option<Option<Thinking>> {
+        if self.active_provider.as_deref() != Some(provider) {
+            return None;
+        }
+        let read = self
+            .session_selection
+            .as_ref()
+            .and_then(|selection| selection.thinking.as_ref())
+            .map(llm::ThinkingSettings::to_seed);
         let entry = models.iter().find(|m| m.id == self.active_model);
-        let thinking =
-            llm::reasoning::after_probe(known, entry.map(|entry| entry.reasoning.clone()));
-        let vision = entry.map_or(self.active_vision, |entry| entry.vision);
-        let context = entry.map_or(self.active_context, |entry| entry.context);
+        // A llama.cpp router's record of a model at rest says nothing of its
+        // thinking, and still names the window and the sight it will have.
+        let thinking = match entry.map(|entry| entry.reasoning.clone()) {
+            Some(record) if llm::reasoning::stands(read.as_ref(), record.as_ref()) => known.clone(),
+            record => llm::reasoning::after_probe(known.clone(), record),
+        };
+        // A record silent on a fact takes nothing back: LM Studio names a
+        // window only while the model is loaded.
+        let vision = entry.and_then(|entry| entry.vision).or(self.active_vision);
+        let context = entry
+            .and_then(|entry| entry.context)
+            .or(self.active_context);
         // The listed speed tiers, keeping the current /fast choice only when
         // the record still offers it (docs/llm/fast-mode.md).
         let speed = match entry {
             Some(entry) => SpeedState::new(entry.service_tiers.clone(), self.active_tier()),
             None => self.active_speed.clone(),
         };
+        // Persistent mode goes with a record that no longer lists it, as the
+        // tier does.
+        let persistent = llm::reasoning::stays_persistent(self.persistent, thinking.as_ref());
+        let learned = ModelSelection::new(provider, &self.active_model)
+            .with_thinking(Some(config::thinking_settings_of(
+                thinking.as_ref().map(|(support, mode)| (support, *mode)),
+            )))
+            .with_vision(vision)
+            .with_context(context)
+            .with_speed(SpeedSettings::recorded(true, speed.as_ref()))
+            .with_persistent(persistent);
+        // What the model is told in persistent mode is in no record, so what
+        // the session holds is compared as well (docs/llm/persistent-mode.md).
+        if self.session_selection.as_ref() == Some(&learned) && thinking == known {
+            return None;
+        }
         let tier = speed.as_ref().and_then(|s| s.tier.clone());
-        // Rebind when something actually changes a request: a thinking mode to
-        // ride it, a known-blind model whose attachments must degrade
-        // (Some(true)/None both attach — nothing to rebind for), a selected
-        // tier the record no longer lists, or — on the one wire that sends
-        // it — a window now known (docs/providers/ollama.md). A new window
+        // Rebind when something actually changes a request, whichever way it
+        // moved — a server restarted with other abilities gains and loses
+        // them alike: a thinking mode to ride it, or one it no longer takes;
+        // a known-blind model whose attachments must degrade, or one that
+        // sees again (Some(true)/None both attach — nothing to rebind for
+        // between them); a selected tier or persistent mode the record no
+        // longer lists; or — on the one wire that sends it — a window now known
+        // (docs/providers/ollama.md). A new window
         // also moves `auto` tool search's budget: MCP servers that connected
         // first were split against the 10,000-token cap alone
         // (docs/tools/tool-search.md *When tools defer*).
@@ -1839,13 +1892,12 @@ impl ModelSession {
         let window_matters =
             (context.is_some() && self.wire_sends_context(provider)) || splits_again;
         let tier_dropped = tier != self.active_tier();
-        // Persistent mode goes with a record that no longer lists it, as the
-        // tier does.
-        let persistent = llm::reasoning::stays_persistent(self.persistent, thinking.as_ref());
+        let mode = requested(thinking.as_ref());
+        let blind = |vision: Option<bool>| vision == Some(false);
         let mode_dropped = persistent != self.persistent;
         self.persistent = persistent;
-        if (thinking.is_some()
-            || vision == Some(false)
+        if (mode != self.active_thinking
+            || blind(vision) != blind(self.active_vision)
             || window_matters
             || tier_dropped
             || mode_dropped)
@@ -1853,7 +1905,7 @@ impl ModelSession {
                 .config_for(
                     provider,
                     &self.active_model.clone(),
-                    requested(thinking.as_ref()),
+                    mode,
                     vision,
                     context,
                     tier,
@@ -1864,10 +1916,10 @@ impl ModelSession {
         }
         self.active_vision = vision;
         self.active_context = context;
-        self.active_thinking = requested(thinking.as_ref());
+        self.active_thinking = mode;
         self.active_speed = speed;
         self.speed_known = true;
-        thinking
+        Some(thinking)
     }
 
     /// The one-off **tools-free** backend a `/compact` turn runs on (codex
@@ -2051,12 +2103,11 @@ impl ModelSession {
         self.fetch_ledger.cancel_all();
     }
 
-    /// Whether an answer from `provider` is the one the session waits for,
-    /// which closes the capability-probe gate. One asked for a model since
-    /// left on another provider is dropped, and the gate stands: the model
-    /// taken up since may have a probe of its own out.
-    pub(crate) fn settle_probe(&mut self, provider: &str) -> bool {
-        let awaited = self.active_provider.as_deref() == Some(provider);
+    /// The answer to the probe sent in `round` arrived: clear the gate and
+    /// say whether it is the one being waited for. An earlier round's leaves
+    /// the gate to the probe still out.
+    pub(crate) fn settle_probe(&mut self, round: u64) -> bool {
+        let awaited = round == self.probe_round;
         if awaited {
             self.probe_pending = false;
         }
@@ -2105,14 +2156,15 @@ impl ModelSession {
     }
 
     /// The providers `choice`'s credential signs in: every provider reading
-    /// its variable, or, for the shared key, those without a key of their
-    /// own. What a sign-out retires and what "in use" is checked against,
+    /// its variable, or, for the shared key, those that take it and have no
+    /// key of their own. What a sign-out retires and what "in use" is checked against,
     /// so the row and the sign-out never disagree.
     fn signed_in_by(&self, choice: &LogoutChoice) -> Vec<String> {
         if choice.env_var == "ALTER_ZERO_API_KEY" {
             self.providers
                 .ids()
                 .into_iter()
+                .filter(|id| config::takes_shared_key(&self.providers, id))
                 .filter(|id| {
                     let key = self.key_env(id);
                     key == choice.env_var
@@ -2512,6 +2564,33 @@ fn session_backend(
         backend = backend.with_secrets(secrets.clone());
     }
     backend
+}
+
+/// A capability probe of `provider`'s listing for `model`, sent in `round`:
+/// the config a request would use, with none of the facts it is to find out.
+fn probe_of(
+    providers: &ProvidersFile,
+    env_file: &EnvFile,
+    provider: &str,
+    model: &str,
+    temperature: Option<f32>,
+    round: u64,
+) -> Probe {
+    Probe {
+        round,
+        provider: provider.to_string(),
+        cfg: config::model_config_for(
+            providers,
+            env_file,
+            provider,
+            model,
+            temperature,
+            None,
+            None,
+            None,
+            None,
+        ),
+    }
 }
 
 // ===== the loop's `/model`, `/login`, Ctrl+T and probe arms =====
@@ -2925,15 +3004,32 @@ impl Session<'_> {
     /// bootstrap, after a resume onto a model whose facts the record never
     /// learned (`docs/sessions/session-model.md`), and after a pick from a list
     /// that left one open — or the one a conversation in persistent mode owes
-    /// (`docs/llm/persistent-mode.md`). Its answer lands on `probe_rx`, gated
-    /// by `probe_pending`.
+    /// (`docs/llm/persistent-mode.md`).
     pub(crate) fn spawn_pending_probe(&mut self) {
         if self.app.owes_persistent_instructions() {
             self.models.probe_active();
         }
-        if let Some((provider, cfg)) = self.models.take_probe() {
-            spawn_probe_fetch(provider, cfg, self.probe_tx.clone());
+        self.spawn_queued_probe();
+    }
+
+    /// Spawn the probe that is queued, if one is. Its answer lands on
+    /// `probe_rx`, gated by `probe_pending`.
+    fn spawn_queued_probe(&mut self) {
+        if let Some(probe) = self.models.take_probe() {
+            spawn_probe_fetch(probe, self.probe_tx.clone());
         }
+    }
+
+    /// Read a local server's word on the active model again, at a turn's end
+    /// (`docs/providers/local-models.md` *Facts that move*): the turn may have
+    /// had it load the model, and the user may have restarted it with a larger
+    /// window. A headless run ends with its turn, and asks at launch alone.
+    pub(crate) fn refresh_model_facts(&mut self) {
+        if self.headless {
+            return;
+        }
+        self.models.queue_fact_refresh();
+        self.spawn_queued_probe();
     }
 
     /// Ctrl+T advanced the thinking mode, or the `/effort` page confirmed one
@@ -3036,12 +3132,8 @@ impl Session<'_> {
     /// `/model` switch that raced the probe already knows those facts first-hand
     /// and wins; a failed fetch just leaves the support unknown (no toast — this
     /// is background bookkeeping the user never asked for).
-    pub(crate) fn apply_capability_probe(
-        &mut self,
-        provider: &str,
-        result: Result<Vec<ModelEntry>, String>,
-    ) {
-        if !self.models.settle_probe(provider) {
+    pub(crate) fn apply_capability_probe(&mut self, answer: ProbeFetch) {
+        if !self.models.settle_probe(answer.round) {
             return;
         }
         // What the session holds of the model's thinking: the mode chosen in
@@ -3051,12 +3143,15 @@ impl Session<'_> {
             .thinking
             .as_ref()
             .map(|t| (t.support.clone(), t.mode));
-        let Ok(entries) = result else {
-            // Nothing will say now whether the model has persistent mode.
+        let learned = answer
+            .result
+            .ok()
+            .and_then(|entries| self.models.apply_probe(&answer.provider, &entries, known));
+        let Some(thinking) = learned else {
+            // Nothing more will say whether the model has persistent mode.
             self.app.hold_persistent(false);
             return;
         };
-        let thinking = self.models.apply_probe(provider, &entries, known);
         self.app.set_thinking(thinking);
         // …persistent mode among them, where a conversation left in it had to
         // hear that its model has it (docs/llm/persistent-mode.md).

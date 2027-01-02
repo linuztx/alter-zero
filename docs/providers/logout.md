@@ -46,8 +46,8 @@ request is sent to revoke a key or account.
 
 The boundary marks `in use` from the same providers the sign-out retires
 (`ModelSession::signed_in_by`: every provider reading the variable, or for
-the shared key those without one of their own). The row, the warning and
-the switch therefore never disagree.
+the shared key the hosted ones without a key of their own). The row, the
+warning and the switch therefore never disagree.
 
 ## What changes
 

@@ -2,8 +2,8 @@
 #
 # These are the providers the app ships with; this file is embedded in the
 # binary. To add one of your own — any OpenAI-compatible API, or a local
-# server such as llama.cpp or vLLM — don't copy this file: write the
-# block in ~/.alter-zero/providers.toml, which is laid over these
+# server such as vLLM — don't copy this file: write the block in
+# ~/.alter-zero/providers.toml, which is laid over these
 # (docs/providers/user-providers.md). A block there with a new id adds a provider, and
 # one naming a provider here changes only the keys it sets.
 #
@@ -188,6 +188,29 @@ api_model_base = "../api/v1"
 
 [providers.lmstudio.kwargs]
 api_base = "http://127.0.0.1:1234/v1"
+
+# llama.cpp's own server, `llama-server` (docs/providers/llama-cpp.md),
+# reached over its OpenAI-compatible `/v1` and pointed at like LM Studio
+# above: `/login` → Sign in with a local model → llama.cpp tests the address
+# typed and saves it to `LLAMACPP_HOST`. The port is the server's default
+# since October 2026; a build from before it listens on 8080. A server
+# started with `--api-key` takes the key as a bearer. It is deliberately not
+# read from `LLAMA_API_KEY`, which Meta's hosted Llama API uses too: a key
+# that resolves is a provider configured. The listing is the chat base's own
+# `/v1/models`, which carries the window and the image input of
+# what the server runs, and the server's `/props` the thinking levels of the
+# model's chat template, which a request names with `reasoning_effort`.
+[providers.llamacpp]
+name = "Llama.cpp"
+description = "GGUF models served by llama.cpp on your own machine — nothing leaves it, and no key is needed. Start `llama-server`, then point this at it. Builds from before October 2026 listen on port 8080."
+api_key_url = "https://llama.app"
+auth = "optional_key"
+api_key_env = "LLAMACPP_API_KEY"
+api_base_env = "LLAMACPP_HOST"
+reasoning_param = "reasoning_effort"
+
+[providers.llamacpp.kwargs]
+api_base = "http://127.0.0.1:9931/v1"
 
 # Ollama's hosted models (ollama.com), reached directly with an API key from
 # ollama.com/settings/keys — the same wire, an ordinary pasted key. It keeps

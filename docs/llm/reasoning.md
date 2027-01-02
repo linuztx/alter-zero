@@ -209,10 +209,21 @@ so a mode confirmed there goes through the same arm.
   and in no file, so `/persistent`, or resuming a conversation in the mode, asks
   for it on the same probe unless this session has read it
   (`docs/llm/persistent-mode.md` *What the model is told*).
-- **An answer is the active provider's or nobody's.** A launch's probe can still
-  be out when the session moves to a model of another provider. What it then
-  brings is dropped, and does not end the wait for the probe the new model may
-  have out (`ModelSession::settle_probe`).
+- **An answer is for the last probe sent or for nobody.** A launch's probe can
+  still be out when the session moves to another model. What it then brings is
+  dropped, and does not end the wait for the probe the new model may have out:
+  each carries the round it was sent in (`ModelSession::settle_probe`).
+- **An answer that is no news changes nothing.** It is held against the
+  session's record and what the session holds: the record alone would miss what
+  a model is told in persistent mode, which no file keeps
+  (`ModelSession::apply_probe`).
+- **A local server** — asked at every launch and again after every turn,
+  known or not, since what it runs is the user's to change
+  (`docs/providers/local-models.md` *Facts that move*). A llama.cpp router
+  knows a model's levels only once it has loaded it: until then the state is
+  `ReasoningSupport::unread`, On and Off with no `descriptions`, which leaves
+  the probe due, and it never replaces what was read before
+  (`llm::reasoning::stands`, `docs/providers/llama-cpp.md`).
 
 `/clear` never touches the level (the model didn't change), unless it is a
 ChatGPT model's `ultra`, which goes with its conversation (`docs/llm/ultra.md`).
@@ -241,11 +252,11 @@ runs (`docs/llm/llm.md`'s testing notes).
   the safe `low/medium/high` ladder; one that lists its options — every
   effort-capable model in Venice's catalog, November 2026 — gets exactly
   those. OpenRouter models use their exact advertised list.
-- The probe covers the model a session starts or resumes on. After a pick it
-  runs only for persistent mode and `ultra`, where the row is from a list kept
-  before those were read: any other says what its model can do. A model switched
-  to via `ALTER_ZERO_MODEL` mid-flight (impossible — env is read once) needs no
-  more than that.
+- On a hosted provider the probe covers the model a session starts or resumes
+  on. After a pick it runs only for persistent mode and `ultra`, where the row
+  is from a list kept before those were read: any other says what its model can
+  do. A model switched to via `ALTER_ZERO_MODEL` mid-flight (impossible — env is
+  read once) needs no more than that.
 - `ThinkingMode::On` sends nothing, so an effort-less reasoner's actual
   thinking depends on the model's own default (Venice's Claude models think
   by default; `off` is the reliable lever there via `disable_thinking`).

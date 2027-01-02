@@ -262,7 +262,7 @@ enum Wake {
     Plugin(PluginResult),
     /// A finished `/model` fetch from one provider's worker thread.
     Model(ModelFetch),
-    /// The startup capability probe answered.
+    /// A capability probe answered.
     Probe(ProbeFetch),
     /// A background-shell event from the registry's monitors.
     Background(BgEvent),
@@ -322,7 +322,7 @@ struct Sources<'a> {
     plugin: &'a mut UnboundedReceiver<PluginResult>,
     model: &'a mut UnboundedReceiver<ModelFetch>,
     probe: &'a mut UnboundedReceiver<ProbeFetch>,
-    /// Whether the startup probe's answer is still wanted — a `/model`
+    /// Whether a probe's answer is still wanted — a `/model`
     /// switch that raced it (and already knows its support first-hand) wins,
     /// so its channel is only read while this holds.
     probe_pending: bool,
@@ -408,7 +408,7 @@ impl Session<'_> {
             Wake::Usage(result) => self.on_usage_result(result),
             Wake::Plugin(result) => self.on_plugin_result(result),
             Wake::Model(fetch) => self.on_model_fetch(fetch),
-            Wake::Probe((provider, result)) => self.apply_capability_probe(&provider, result),
+            Wake::Probe(answer) => self.apply_capability_probe(answer),
             Wake::Background(event) => self.on_bg_event(event),
             Wake::Agent(event) => self.on_agent_message(event),
             Wake::Mcp(event) => self.on_mcp_event(event),

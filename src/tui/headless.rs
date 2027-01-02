@@ -421,10 +421,8 @@ pub(crate) async fn run(mut startup: Startup) -> i32 {
             // A long `-p` task compacts as it runs
             // (docs/context/background-compaction.md).
             Some(done) = session.compaction_rx.recv() => session.on_compaction_done(done),
-            Some((provider, result)) = session.probe_rx.recv(),
-                if session.models.probe_pending() =>
-            {
-                session.apply_capability_probe(&provider, result);
+            Some(answer) = session.probe_rx.recv(), if session.models.probe_pending() => {
+                session.apply_capability_probe(answer);
             }
             // The frame scheduler still ticks for a session that paints
             // nothing; its ticks are taken and dropped.
@@ -561,8 +559,7 @@ impl Session<'_> {
                 break;
             }
             tokio::select! {
-                Some((provider, result)) = self.probe_rx.recv() =>
-                    self.apply_capability_probe(&provider, result),
+                Some(answer) = self.probe_rx.recv() => self.apply_capability_probe(answer),
                 () = tokio::time::sleep(left) => break,
                 signal = signals.recv() => return Some(signal),
             }

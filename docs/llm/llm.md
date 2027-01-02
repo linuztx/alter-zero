@@ -43,6 +43,7 @@ network calls are boundary code (like `main.rs`/`term.rs`), verified by hand.
 | `llm/models.rs` | `/v1/models` response → `Vec<ModelEntry>` (parse pure; fetch boundary; each entry carries its model's reasoning capability — `docs/llm/reasoning.md`; records decode one at a time off borrowed `RawValue` slices, never a whole-list tree — `docs/performance/memory.md`; the Ollama wire's `/api/tags` + `/api/show` walk lives here too, as does a Cline sign-in's: the ClinePass plan's published list, each model's facts borrowed from Cline's catalog — `docs/providers/cline.md`) | split |
 | `llm/model_cache.rs` | the `/model` picker's list cache — the kept listing's file format (`CachedListing`), what a kept list is worth when the picker opens (`freshness`: fresh, stale and shown while fetched again, or another server's), the fingerprint of what a listing is fetched through, the file a provider's listing lives in, and the fetches still out (`FetchLedger`: one live ticket per provider, superseded by a newer fetch, waited on by a reopen, retired by a `/login` save or by an open that will not wait on it) with what an open does about each provider (`plan`) (`docs/llm/model-cache.md`) | **pure** |
 | `llm/ollama.rs` | Ollama's **native** wire format (`wire_api = "ollama"`): the `OLLAMA_HOST` grammar, the `/api/chat` body (`options.num_ctx` — the reason it exists beside Ollama's `/v1`), the NDJSON fold, the catalog parse with the context-window rule, and the explained refusals (`docs/providers/ollama.md`) | **pure** |
+| `llm/llamacpp.rs` | what llama.cpp's server says of its models: a record's name, window and whether it can chat, and the thinking levels its chat template takes, off `/props` (`docs/providers/llama-cpp.md`) | **pure** |
 | `llm/cloud_code.rs` | Google's **Cloud Code Assist** wire format (`wire_api = "cloud_code"`): the `{project, model, request}` envelope around Gemini's `generateContent` body, the per-family tool schemas (`parametersJsonSchema` for Gemini, the bridge's six keywords for Claude/GPT-OSS), thinking per family, the SSE fold, and the process-wide memo of the thought signatures (and Claude thinking) a later request must hand back (`docs/providers/antigravity.md`) | mostly |
 | `llm/antigravity.rs` | the Google Antigravity sign-in: the PKCE URLs and grants, the agy CLI `User-Agent`, `loadCodeAssist`/`onboardUser`'s shapes, the catalog's curation and level grouping, the explained refusals (pure); the flow, the token cache, the project lookup and the catalog fetch (`docs/providers/antigravity.md`) | split |
 | `llm/meta.rs` | the Muse catalog and per-model output limit, device sign-in, Model API key exchange and in-memory cache (`docs/providers/meta.md`) | split |
@@ -168,8 +169,8 @@ and `venice`, Venice's own API behind it, `docs/providers/venice.md`; `openroute
 `cline` and `cline_pass` (`docs/providers/cline.md`); `antigravity`
 (`docs/providers/antigravity.md`); `xai_grok` (`docs/providers/xai.md`),
 `meta` and `meta_muse` (`docs/providers/meta.md`), `ollama` and
-`ollama_cloud`; and `lmstudio`,
-`docs/providers/local-models.md`), with
+`ollama_cloud`; `lmstudio`, `docs/providers/local-models.md`; and
+`llamacpp`, `docs/providers/llama-cpp.md`), with
 the user's own `~/.alter-zero/providers.toml` **laid over** them: a block with
 a new id adds a provider, one naming a shipped provider changes only the keys
 it sets, and every problem in the file is a toast rather than a silence
@@ -192,7 +193,7 @@ directory's entry being only what a *new* session starts on
 | `ALTER_ZERO_DUMMY` | truthy (`1`/`true`/`yes`) forces the dummy backend | unset |
 | `ALTER_ZERO_PROVIDER` | active provider id | saved selection, then first in the file |
 | `ALTER_ZERO_MODEL` | active model id | saved selection, then unset → dummy |
-| `ALTER_ZERO_API_KEY` | generic API key (fallback) | unset |
+| `ALTER_ZERO_API_KEY` | generic API key, the fallback of every provider but a local server (`docs/providers/local-models.md`) | unset |
 | `<PROVIDER>_API_KEY` | per-provider key, e.g. `OPENROUTER_API_KEY` | unset |
 | `ALTER_ZERO_CONFIG_DIR` | the config home (holds `.env` + `config.json`, and the user's own `providers.toml`) | `~/.alter-zero` |
 | `ALTER_ZERO_PROVIDERS_FILE` | a provider file that stands **alone** — only its providers, none of the built-ins (`docs/providers/user-providers.md`) | the built-ins + `{config_home}/providers.toml` |
@@ -203,6 +204,7 @@ directory's entry being only what a *new* session starts on
 | `OLLAMA_HOST` / `OLLAMA_HOST_API_KEY` / `OLLAMA_CONTEXT_LENGTH` | the `ollama` provider's host (pointing at it is what configures it), that server's optional bearer, and the mirrored server default window (`docs/providers/ollama.md`) | unset |
 | `OLLAMA_API_KEY` | `ollama_cloud`'s key alone — the two Ollama providers read two variables, so one does not configure the other (`docs/providers/ollama.md`) | unset |
 | `LMSTUDIO_HOST` / `LM_API_TOKEN` | the `lmstudio` provider's address (a bare `localhost:1234` is completed to its `/v1`; pointing at it is what configures it, and `/login` → Sign in with a local model writes it once the connection test passes) and the token LM Studio's server wants when set to require one (`docs/providers/local-models.md`) | unset |
+| `LLAMACPP_HOST` / `LLAMACPP_API_KEY` | the `llamacpp` provider's address, completed and configured the same way, and the key of a `llama-server` started with `--api-key` (`docs/providers/llama-cpp.md`) | unset |
 | `ALTER_ZERO_TEMPERATURE` | sampling temperature | provider/omit |
 | `ALTER_ZERO_TOOLS` | falsy (`0`/`false`/`no`/`off`) disables the `bash`/`read`/`write`/`edit` tools (see `docs/tools/tools.md`) | tools on |
 | `ALTER_ZERO_SYSTEM_PROMPT` | override the "Alter Zero" persona; empty sends no system prompt. Any non-empty prompt still gets the runtime environment context (date/os/user/cwd, `docs/context/environment.md`) folded on. `--system-prompt` is its flag form and outranks it, and `--append-system-prompt` adds to whichever persona the run has (`docs/context/system-prompt.md`) | persona in `prompts/alter_zero.md` |

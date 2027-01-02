@@ -14,6 +14,15 @@ release heading when a version is cut.
 
 ### Added
 
+- **Llama.cpp.** `/login` → **Sign in with a local model** now lists
+  Llama.cpp: start `llama-server`, press **Enter** on its address, and pick
+  its model in `/model`. The footer shows the context window the server really
+  runs with, **Ctrl+T** offers the thinking levels the model's template takes,
+  and a server over a whole folder of models lists them all. A conversation
+  that outgrows the window ends on the `--ctx-size` to restart with. A
+  `[providers.llamacpp]` block you already wrote keeps working.
+  [Connect a local model](docs/guides/connecting-models.md#connect-a-local-model)
+
 - **`/fast` on Claude models.** Claude Opus 5.5, Fable 5.2 and Mythos 5.2 can
   answer up to 2.5 times as fast for twice the token price, with an API key or
   the Console sign-in alike. Claude Opus 5 can too, if Anthropic has given your
@@ -44,6 +53,20 @@ release heading when a version is cut.
   [Set how hard it thinks](docs/guides/connecting-models.md#set-how-hard-it-thinks)
 
 ### Fixed
+
+- **`ALTER_ZERO_API_KEY` is no longer sent to local servers.** With that shared
+  key set, opening `/model` sent it to the default addresses of Ollama and LM
+  Studio on your machine, whether or not you ran them, and listed both as
+  unavailable. It is now tried for hosted providers only. If your own server
+  relied on it, enter the key in `/login` under **Sign in with a local model**.
+
+- **A local server's context window stays current.** The window of a model in
+  LM Studio, or any local server without a key, was read once and then
+  remembered, so after you raised it the conversation was still compacted at
+  the old size until you opened `/model`. It is now read again at every launch
+  and after every turn, which also fills in the gauge for a model your first
+  message loaded.
+  [Connect a local model](docs/guides/connecting-models.md#connect-a-local-model)
 
 - **A resumed conversation keeps its speed.** A `/fast` switch was left out of
   what a conversation remembers, so `--continue` and `/resume` went back to the
