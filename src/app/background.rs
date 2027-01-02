@@ -907,6 +907,7 @@ impl App {
         self.shortcuts_open = false;
         self.backtrack = Backtrack::default();
         self.background_focus = false;
+        self.warnings_focus = false;
         self.background_view = Some(BackgroundView::List { selected: 0 });
     }
 
@@ -934,13 +935,17 @@ impl App {
                 self.open_background_view();
                 Some(Action::None)
             }
-            // A second ↓ steps past the shell indicator into the agent
+            // A second ↓ steps past the shell indicator onto the warning
+            // count beside it (`docs/screen/warnings.md`), or into the agent
             // roster's selection when one is listed (`docs/agents/agent-tool.md`) —
             // onto the last picked agent's row when there is one, else
-            // `● main`; with no roster it keeps the highlight (the one
+            // `● main`; with neither it keeps the highlight (the one
             // indicator).
             KeyCode::Down => {
-                if self.agent_selectable() {
+                if self.warnings_focusable() {
+                    self.background_focus = false;
+                    self.warnings_focus = true;
+                } else if self.agent_selectable() {
                     self.background_focus = false;
                     self.agent_selection = Some(self.agent_selection_start());
                 }

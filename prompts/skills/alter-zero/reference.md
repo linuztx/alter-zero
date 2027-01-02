@@ -37,6 +37,7 @@ with. For more than a line about one, read the guide `SKILL.md` names.
 | `/server:prompt` | Run a connected MCP server's prompt. Its arguments follow the name, in order or as `name=value` |
 | `/server:skill` | Run a connected MCP server's skill |
 | `/plugins` | Browse, install and manage plugins and marketplaces |
+| `/warnings` | List what isn't working (an MCP server, a config file, the model's key) and how to fix each. The footer counts them |
 | `/donate` | Support the project with a crypto donation |
 | `/sponsor` | Sponsor the developer or get in touch |
 | `/discord` | Join the community on Discord |

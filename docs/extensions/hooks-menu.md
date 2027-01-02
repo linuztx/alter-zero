@@ -164,8 +164,8 @@ the reference's, whose exit codes mean different things.
   loop supplies the data.
 
 A missing or empty `hooks.json` still opens the menu — `0 hooks configured`,
-every event at zero — and a malformed one browses as empty while the
-startup toast (`docs/extensions/hooks.md`) carries the actual error.
+every event at zero — and a malformed one browses as empty while its
+warning (`docs/screen/warnings.md`) carries the actual error.
 
 ## What this deliberately is not
 

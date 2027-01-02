@@ -54,6 +54,7 @@ model implements was about 250 and the offline demo backend was 1,100. See
 | `src/llm/fast_mode.rs` | Fast mode on the Messages API: the models that have it, the field and the beta its request carries, what a refused one means, and the `Lane` a refusal pauses or closes for every client of the session (`docs/llm/fast-mode.md`). |
 | `src/wake.rs` | What a waiting thread sleeps on instead of polling: its own `Bell`, and the `Wakes` a source (the agent registry, the Ctrl+B latch, a cancel token) wakes when it changes (`docs/performance/idle-cpu.md`). |
 | `src/worktree.rs` | `/worktree`'s pure core: the repository's checkouts as `git worktree list --porcelain` reports them (`docs/sessions/worktree.md`). |
+| `src/warnings/` | What isn't working in the session and how to fix it (`docs/screen/warnings.md`): `mod.rs` the list each area replaces its own share of, with what the transcript has said of it; `causes.rs` each problem in words. |
 | `src/cd.rs` | `/cd`'s pure core: the argument in a draft, the directories a typed path can mean — `~`, `-`, a relative path, one in quotes or with escapes — and those it can go on to (`docs/sessions/cd.md`). |
 | `src/herdr.rs` | herdr's pure half and its socket worker: where the session reports (`host`: a herdr pane or a herdr-core terminal), what it is doing (`activity`), what herdr is told (`Tracker`), herdr-core's OSC 7501 status (`Escapes`), and the `Reporter` thread that writes the socket's requests (`docs/cli/herdr.md`). |
 | `src/herdr/profile.rs` | Automatic Herdr Desktop program registration and the bundled Crest SVG (`docs/cli/herdr.md`). |
@@ -107,6 +108,7 @@ widened for the split.
 | `discord.rs` | The Discord invite, the read-only `/discord` page's state, and its keys (`docs/slash-commands/discord.md`). |
 | `export.rs` | The `/export` page's state, its two targets, and the `conversation-YYYY-MM-DD-HHMMSS.txt` file name (`docs/slash-commands/export.md`). |
 | `archive.rs` | The `/archive` confirmation's state, its two answers and key grammar, the notices, and the wipe once the loop has moved the file (`docs/sessions/archive.md`). |
+| `warnings.rs` | The open warnings as the screen's own: the footer's count and ↓'s step onto it, the `/warnings` page's state and key map, and when a cell may land (`docs/screen/warnings.md`). |
 | `worktree.rs` | The `/worktree` page's state: its screens, the menu's choices and a checkout's actions with what stops each, the key map, the git runs it asks the loop for and their answers, each matched to its round, and the switch it ends in (`docs/sessions/worktree.md`). |
 | `cd.rs` | `/cd` in the composer: what choosing its row does, the band listing directories under its path, what it waits for, how long a command sent stands, and the draft it keeps until the loop has moved (`docs/sessions/cd.md`). |
 | `effort.rs` | The `/effort` slider's state — the mode its knob is on, the stops derived from the model's thinking ladder — its key grammar, and the toast a thinking mode change confirms with (`docs/slash-commands/effort.md`). |
@@ -145,6 +147,7 @@ widened for the split.
 | `hook_cell.rs` | The hook-run cell: `● Ran 1 Stop hook` collapsed inline, each hook that ran expanded in Ctrl+O (`docs/extensions/hooks.md`). |
 | `prompt_cell.rs` | An MCP prompt's rows: `● Loading prompt from …` in the strip, `Loaded prompt · N lines` inline, the whole text in Ctrl+O (`docs/extensions/mcp-prompts.md`). Its strip row is built by `under_way_line`, which a recap's and a slow `/cd`'s are too, each with one fact in parentheses behind its name. |
 | `recap_cell.rs` | A recap's cell: `● Recap · 4s` over the summary, dim and italic, and the next step behind an accent `Next:` (`docs/slash-commands/recap.md`). |
+| `warning_cell.rs` | The warning cell: one as its own heading over what it costs, several as a row each behind `✘` or `⚠` (`docs/screen/warnings.md`). |
 | `file_cell.rs` | The `read`/`write`/`edit` numbered-diff cell. |
 | `tool_group.rs` | The collapsed group's two looks — the live `● Reading 2 files…` cell (or a described command's own description) with its `⎿` hint (a path, a command, a session step, an MCP call as its prompt names it) and its tail, and the settled dim `Ran 1 shell command, called Deepwiki, read 2 files` line a closed group commits (`docs/tools/tool-groups.md`). |
 | `inline_diff.rs` | Character-level refinement of a diff cell's `-`/`+` pairs — which bytes of a line actually changed (`docs/rendering/inline-diff.md`). |
@@ -171,6 +174,7 @@ widened for the split.
 | `archive_view.rs` | The `/archive` confirmation — the question, the warning derived from the turn state, the two answers over the highlighted one's description (`docs/sessions/archive.md`). |
 | `goal_view.rs` | The goal replacement and resume confirmations (`docs/slash-commands/goal.md`). |
 | `worktree_view.rs` | The `/worktree` page — the menu, the checkout list over the highlighted one's details, a checkout's actions, the removal's question, the waits between — and its shedding ladder (`docs/sessions/worktree.md`). |
+| `warnings_view.rs` | The `/warnings` page — `/hooks`' list over the highlighted warning's detail — and its shedding on a short terminal (`docs/screen/warnings.md`). |
 | `effort_view.rs` | The `/effort` slider — the gradient track filled up to the knob, each level named under its stop, the default tagged, the knob's level described — and its shedding ladder (`docs/slash-commands/effort.md`). |
 | `context_usage_view.rs` | The read-only `/context` page — the window bar, the legend with the highlighted category's parts beside or under it, the provider's usage rows and cache meter, and its shedding ladder (`docs/context/context-usage.md`). |
 | `secrets_view.rs` | The `/secrets` page — the names, with the highlighted secret's placeholder, fixed mask and context beside them; the form, its value masked in the builder — and the form's caret seat (`docs/slash-commands/secrets.md`). |
@@ -232,6 +236,7 @@ opening the viewport, running the loop — and everything else lives here:
 | `permission.rs` | `PermissionStore` — the gate, its file, this project's key — and the prompt's answers (`docs/tools/permissions.md`). |
 | `ask.rs` | The `AskUserQuestion` idle clock's boundary half: `Instant::now()` into the pure `ask::AskTimer` on every key, paste and draw, and the expiry that resolves the waiting questions unanswered (`docs/tools/ask.md`). |
 | `view.rs` | Drawing: the draw tick, the overlays, the repaints, `live_region_height`, the injected clocks. |
+| `warnings.rs` | Warnings at the boundary: what each part of the session found wrong handed to the list, the cell committed, a headless run's stderr lines (`docs/screen/warnings.md`). |
 | `diff.rs` | The `/diff` review's off-thread Git reads and its alternate-screen lifecycle (`docs/slash-commands/diff.md`). |
 | `git_diff_loader.rs` | The read-only Git and file I/O behind that worker (`docs/slash-commands/diff.md`), and the `git` command `/diff`'s and `/worktree`'s runs start from. |
 | `git_info.rs` | The checkout a directory lies in — its branch and shared repository — read from its `.git` files without running `git`, for a session's meta line and the `/resume` picker (`docs/sessions/resume.md`); whether two directories lie in one repository, by the repository's own record (`docs/sessions/cd.md`); and the branch the footer names, re-read as turns and tools settle (`Session::sync_git_branch`, `docs/screen/footer.md`). |

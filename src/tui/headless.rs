@@ -733,6 +733,7 @@ impl Session<'_> {
         self.tick_background_compaction(compact);
         self.sync_speed_lane();
         self.sync_rollout();
+        self.sync_warnings();
         self.reaping.retain(|handle| !handle.is_finished());
     }
 

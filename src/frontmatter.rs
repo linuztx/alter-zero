@@ -19,30 +19,6 @@ pub struct FileError {
     pub message: String,
 }
 
-/// The errors in `current` whose file `reported` has not already raised — the
-/// per-turn rescan's toast filter.
-///
-/// A file that stops parsing has to say so: silence is what makes "the model
-/// ignores my skill" and "I typo'd the frontmatter" read as two unrelated
-/// problems. But the walks re-run every turn and a broken file stays broken,
-/// so the startup toast's shape alone would put the same red row on every
-/// turn for the rest of the session.
-///
-/// Keyed on the **path**, and the caller re-seeds its set from each rescan's
-/// errors: a file that is fixed is forgotten, so breaking it again reports
-/// again.
-#[must_use]
-pub fn unreported(
-    reported: &std::collections::BTreeSet<std::path::PathBuf>,
-    current: &[FileError],
-) -> Vec<FileError> {
-    current
-        .iter()
-        .filter(|error| !reported.contains(&error.path))
-        .cloned()
-        .collect()
-}
-
 /// Split a `---`-delimited frontmatter block off the front of `contents`,
 /// returning it and the remaining body. `None` when the block never opens or
 /// never closes — the caller decides whether that is an error.
@@ -263,24 +239,6 @@ mod tests {
         let fields = scalars("description:\nname: x");
         assert_eq!(field(&fields, "description"), None);
         assert_eq!(field(&fields, "missing"), None);
-    }
-
-    #[test]
-    fn unreported_filters_the_paths_already_raised() {
-        let errors = vec![
-            FileError {
-                path: "a.md".into(),
-                message: "bad".into(),
-            },
-            FileError {
-                path: "b.md".into(),
-                message: "worse".into(),
-            },
-        ];
-        let reported = std::collections::BTreeSet::from(["a.md".into()]);
-        let fresh = unreported(&reported, &errors);
-        assert_eq!(fresh.len(), 1);
-        assert_eq!(fresh[0].path, std::path::Path::new("b.md"));
     }
 
     #[test]

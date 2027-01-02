@@ -1292,11 +1292,13 @@ impl App {
             KeyCode::Up => {
                 if selected == 0 {
                     // Step back the way ↓ came: from `● main` onto the
-                    // footer's shell indicator when a shell is running (a
-                    // second ↑ there dismisses it to the composer), else
-                    // straight back to the composer.
+                    // footer's warning count, else its shell indicator when a
+                    // shell is running (a second ↑ there dismisses it to the
+                    // composer), else straight back to the composer.
                     self.agent_selection = None;
-                    if self.background_focusable() {
+                    if self.warnings_focusable() {
+                        self.warnings_focus = true;
+                    } else if self.background_focusable() {
                         self.background_focus = true;
                     }
                 } else {

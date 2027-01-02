@@ -241,11 +241,11 @@ reading a FIFO the plain way waits for a writer forever.
 
 `.alter-zero-builtins.json` is written last, and only when it changed. A step
 that failed keeps its file's old record, so the next launch tries it again,
-and every failure is a red startup toast — never a failed launch. Something
+and every failure is a warning (`docs/screen/warnings.md`) — never a failed launch. Something
 at the record's path that is not a file is never written over: the copies
 nobody edited still follow the release, but no offer is made — only the
 record could say one was, so every launch would make it again — and the
-toast names the path.
+warning names the path.
 `ALTER_ZERO_SKILLS_DIR` is still never written into, and an
 `ALTER_ZERO_AGENTS_DIR` override is only **seeded** (`Reach::SeedOnly`,
 `subagent::agents_reach`): a missing built-in is written there, as it always

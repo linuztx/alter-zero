@@ -20,18 +20,6 @@ use alter_zero::secrets::{SecretDraft, SecretStore, masked_notice, placeholder};
 use super::{Session, config};
 
 impl Session<'_> {
-    /// A `secrets.json` that would not load at startup: a red toast, since
-    /// the session then runs with no secrets — a placeholder the user
-    /// expects to work would reach its tool unexpanded, never silently.
-    pub(crate) fn report_secrets_error(&mut self, error: Option<String>) {
-        if let Some(error) = error {
-            self.toast(
-                format!("{error} — no secrets this session"),
-                ToastKind::Error,
-            );
-        }
-    }
-
     /// A send that masked a stored value the user typed says so
     /// (`App::take_masked_secrets`): the bubble no longer shows what was
     /// typed, and this says why. Raised before the send's own action runs,
@@ -56,13 +44,28 @@ impl Session<'_> {
     /// so a secret another session saved is listed and usable. A file that
     /// no longer parses keeps the store the session has, loudly.
     pub(crate) fn open_secrets_page(&mut self) {
-        if let Some(path) = config::secrets_json_path() {
-            match load_secrets_file(&path) {
-                Ok(store) => self.secrets.replace(store),
-                Err(error) => self.toast(error, ToastKind::Error),
-            }
+        if let Err(error) = self.reload_secrets() {
+            self.toast(error, ToastKind::Error);
         }
+    }
+
+    /// The store as the file has it now, and the warning of one that is no
+    /// use (`docs/screen/warnings.md`): the session then runs with no
+    /// secrets, and a placeholder the user expects to work reaches its tool
+    /// unexpanded.
+    pub(crate) fn reload_secrets(&mut self) -> Result<(), String> {
+        let loaded = config::secrets_json_path().map(|path| load_secrets_file(&path));
+        let read = match loaded {
+            Some(Ok(store)) => {
+                self.secrets.replace(store);
+                Ok(())
+            }
+            Some(Err(error)) => Err(error),
+            None => Ok(()),
+        };
+        self.sync_secrets_warning();
         self.sync_secrets();
+        read
     }
 
     /// The form's Enter: apply the draft to the file, then to the shared

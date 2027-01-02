@@ -21,12 +21,13 @@ smoke_begin
 #   (c) the file is re-read when /login opens: a provider added mid-session
 #       is a row at once, a block the file gets wrong is a red toast naming
 #       the fix — and the toast comes back at the next open, since one said
-#       once is easily lost under the next;
+#       once is easily lost under the next — while the footer counts it
+#       (docs/screen/warnings.md);
 #   (d) a file saved half-edited under the running model keeps the session's
 #       providers, and a /settings change still reaches the request — first
 #       for a file that does not parse, then for a block of the provider in
 #       use that can't be used;
-#   (e) a file that does not parse at launch is a startup toast naming its
+#   (e) a file that does not parse at launch is a warning naming its
 #       line, and the shipped providers stay;
 #   (f) ALTER_ZERO_CONFIG_DIR moves the file with the rest of the state:
 #       `~/.alter-zero/providers.toml` is not read under it;
@@ -124,12 +125,16 @@ TOML
 P_APP="env NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 $CFG_ENV_NOHIST ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS ACME_API_KEY=smoke-140 env -u ALTER_ZERO_CONFIG_DIR $BIN_ABS"
 P_SHOWN="~/.alter-zero/providers.toml"
 
+# The toast, led by the file where the warning's cell hangs under its `⎿`
+# (docs/screen/warnings.md), and the footer's count of the warnings open.
+P_TOAST='^  ~/\.alter-zero/providers\.toml: '
+P_COUNT='( · ⚠ [0-9]+ warnings?)?'
 # p_close SESSION — Esc out of whatever page is open, back to the composer.
 p_close() {
 	local _
 	for _ in 1 2 3 4; do
 		pane_has "$1" -E "$FOOTER_RE" && return 0
-		pane_has "$1" -E "$(footer_model_re 'acme/coder-large \(acme\)')" && return 0
+		pane_has "$1" -E "$(footer_model_re "acme/coder-large \(acme\)$P_COUNT")" && return 0
 		keys "$1" Escape
 		sleep 0.3
 	done
@@ -233,7 +238,7 @@ p_close "$S140"
 sleep 4.5 # outlast the first toast
 again="$(p_key_list "$S140")" || fail "/login did not reopen"
 dump "/login reopened over the same file" "$again"
-expect_has "$again" -F "providers.zeta.base_url is not a known key" "a file still wrong was not said again when /login reopened"
+expect_has "$again" -E "${P_TOAST}providers.zeta.base_url is not a known key" "a file still wrong was not said again when /login reopened"
 p_close "$S140"
 
 # ---- (d) a file saved half-edited keeps the running model's provider ----
@@ -271,22 +276,24 @@ expect_has "$third" -E "temperature=0\.3" "the Temperature change never reached 
 printf '%s\n' "$P_ACME" >"$P_FILE"
 fixed="$(p_key_list "$S140")" || fail "/login did not open over the fixed file"
 dump "/login over the fixed file" "$fixed"
-expect_lacks "$fixed" -F "providers.toml:" "a fixed file still raised a toast"
+expect_lacks "$fixed" -E "$P_TOAST" "a fixed file still raised a toast"
 expect_has "$fixed" -F "Acme Cloud" "the fixed file lost its provider"
 p_close "$S140"
+wait_for 5 "$S140" -E "$(footer_model_re 'acme/coder-large \(acme\)')" || fail "the footer still counts a fixed file"
 submit "$S140" "/quit"
 wait_gone 5 "$S140" || fail "/quit did not exit"
 tmux kill-session -t "$S140" 2>/dev/null
 
-# ---- (e) a file that does not parse at launch: a toast, the built-ins stay ----
+# ---- (e) a file that does not parse at launch: a warning, the built-ins stay ----
 printf '[providers.acme]\nname = Acme Cloud\n' >"$P_FILE"
 launch -c "$P_DIR" "$S140" 150 40 "$P_APP"
-broken="$(wait_pane 5 "$S140" -F "$P_SHOWN: line 2, column")" || fail "a providers.toml that does not parse raised no startup toast"
+broken="$(wait_pane 5 "$S140" -F "✘ providers.toml has a problem: line 2, column")" || fail "a providers.toml that does not parse raised no warning"
 dump "launched over a providers.toml that does not parse" "$broken"
-expect_has "$broken" -F "— using the built-in providers" "the startup toast did not say what the session fell back to"
+expect_has "$broken" -F "✘ acme is not a known provider, so the offline demo answers" "the model the file took with it is not named"
 fallback="$(p_key_list "$S140")" || fail "/login did not open over the broken file"
 dump "/login over the broken file" "$fallback"
-expect_has "$fallback" -F "$P_SHOWN: line 2, column" "/login did not say again what is wrong with the file"
+expect_has "$fallback" -E "${P_TOAST}line 2, column" "/login did not say again what is wrong with the file"
+expect_lacks "$fallback" -F "● providers.toml has a problem" "a problem read again was said in a second cell"
 expect_has "$fallback" -F "OpenRouter" "the shipped providers did not stand in for the broken file"
 expect_lacks "$fallback" -F "Acme Cloud" "a provider from a file that does not parse was loaded"
 p_close "$S140"

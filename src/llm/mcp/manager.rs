@@ -139,7 +139,7 @@ pub enum McpHold {
 #[derive(Debug, Clone, Default)]
 pub struct McpSources {
     pub entries: Vec<McpServerEntry>,
-    /// Config parse problems, surfaced once as a red startup toast.
+    /// Config parse problems, surfaced as warnings (`docs/screen/warnings.md`).
     pub errors: Vec<String>,
     /// The per-project disabled set (from the user file).
     pub disabled: std::collections::BTreeSet<String>,
@@ -641,7 +641,7 @@ impl McpManager {
         self.lock().attended = false;
     }
 
-    /// The config parse problems, for the one red startup toast.
+    /// The config parse problems, for the warnings.
     #[must_use]
     pub fn config_errors(&self) -> Vec<String> {
         self.lock().errors.clone()
@@ -4056,7 +4056,9 @@ done
         token_url: String,
         /// The token generation `/mcp` currently accepts (`tok-{required}`).
         pub(super) required: Arc<std::sync::atomic::AtomicUsize>,
-        /// How many requests `/mcp` answered 401.
+        /// How many messages `/mcp` answered 401. The stream a client opens
+        /// for what the server says is none: it is asked for on its own
+        /// time once connected, before or after a test moves the token on.
         pub(super) unauthorized: Arc<std::sync::atomic::AtomicUsize>,
     }
 
@@ -4135,7 +4137,9 @@ done
                 // The MCP endpoint: auth first, then the method dispatch.
                 let expected = format!("tok-{}", required_t.load(Ordering::SeqCst));
                 if bearer != expected {
-                    unauthorized_t.fetch_add(1, Ordering::SeqCst);
+                    if line.starts_with("POST ") {
+                        unauthorized_t.fetch_add(1, Ordering::SeqCst);
+                    }
                     let _ = stream.write_all(
                         b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer error=\"invalid_token\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
                     );

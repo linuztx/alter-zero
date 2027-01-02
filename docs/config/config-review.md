@@ -114,7 +114,7 @@ hooks: a hook removed from the file is dropped, so the same command added back
 later is asked about again.
 
 A malformed `trust.json` **fails closed** — nothing trusted, nothing enabled,
-a red toast naming the file — and is **never written over**: what the user
+a warning naming the file (`docs/screen/warnings.md`) — and is **never written over**: what the user
 decided before is still in it, waiting for the typo to be fixed, so a
 decision made meanwhile holds for the session only, and a red toast says so
 (`trust.json: … — not saved, so this choice lasts this session only`).

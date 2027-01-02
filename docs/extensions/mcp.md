@@ -244,9 +244,9 @@ The row reads `unavailable` when no server is declared anywhere (the
 **Skills** rule: nothing to connect). The startup review asks nothing about
 a project's servers while MCP is off — nothing could run — and turning the
 row on over servers that wait for it opens the review's servers page then,
-the **Hooks** row's rule (`docs/config/config-review.md`). A config problem the
-startup toast would have named is kept quiet while MCP is off and said when
-the row turns MCP on.
+the **Hooks** row's rule (`docs/config/config-review.md`). What is wrong in an
+`mcp.json`, or with a server, is no warning while MCP is off, and is one again
+when the row turns MCP on (`docs/screen/warnings.md`).
 
 `ALTER_ZERO_MCP` used to remove the manager outright, so `/mcp` could only
 explain itself in a toast and a restart was the only way back. The manager
@@ -264,7 +264,8 @@ in **`src/llm/mcp/`**.
   `Stdio { command, args, env }` / `Http { url, headers }` /
   `Sse { url, headers }`, the `type`-defaulting rules, the per-project
   disabled sets, scope labels). A server whose entry won't parse is reported
-  by name (a red startup toast), never silence — the `SKILL.md` posture.
+  by name (a warning, `docs/screen/warnings.md`), never silence — the
+  `SKILL.md` posture.
 - `mcp::names` — the naming contract. `normalize_name` maps anything outside
   `[A-Za-z0-9_-]` to `_` (Claude Code's `normalizeNameForMCP`);
   `tool_wire_name(server, tool)` builds `mcp__{server}__{tool}`;

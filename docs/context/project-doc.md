@@ -25,7 +25,9 @@ Codex's discovery (`codex-rs/core/src/agents_md.rs`) and injection
    an inner directory's guide refines the outer one.
 3. **Cap the total** at `project_doc_max_bytes` (default **32 KiB**): each
    file is truncated to the remaining budget, blank files are skipped, and
-   discovery stops when the budget is spent.
+   discovery stops when the budget is spent. Codex says nothing of it; here
+   `doc_overrun` finds it out from the files' sizes and the session warns
+   (`docs/screen/warnings.md`).
 4. **Inject as a user-role message** at the front of the conversation — not
    the system prompt — rendered with recognisable markers
    (`ContextualUserFragment::render`):

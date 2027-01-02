@@ -58,6 +58,7 @@ use alter_zero::permission::PermissionGate;
 use alter_zero::settings::SessionSettings;
 use alter_zero::stream::{self, DummyAi, ReplySource};
 use alter_zero::ui;
+use alter_zero::warnings::NoModel;
 
 use super::workers::{
     ModelFetch, ModelFetchJob, Probe, ProbeFetch, spawn_model_fetch, spawn_probe_fetch,
@@ -141,7 +142,7 @@ pub(crate) struct ModelSession {
     /// opens, so a provider added mid-session is there without a restart.
     providers: ProvidersFile,
     /// What the startup read found wrong with the provider file, held for
-    /// bootstrap's toast ([`Self::take_provider_issues`]).
+    /// bootstrap to report ([`Self::take_provider_issues`]).
     provider_issues: Vec<String>,
     /// The user home, so a re-read names the provider file `~`-relative the way
     /// the startup read does.
@@ -236,6 +237,12 @@ pub(crate) struct ModelSession {
     /// sent `POST /chat/completions` for `dummy_model_name` and failed the turn
     /// (`Self::compact_backend`).
     real_backend: bool,
+    /// The provider and model this launch was to run and couldn't, until the
+    /// session runs on a model at all ([`Self::no_model`]).
+    unmet: Option<(String, String)>,
+    /// A choice made here wrote over a `config.json` that was no use
+    /// ([`take_wrote_over`](Self::take_wrote_over)).
+    wrote_over: bool,
     /// The shared attachment set every rebuild must re-attach (see the module
     /// doc). Cheap `Arc` clones of the loop's own registries.
     registry: BackgroundRegistry,
@@ -596,6 +603,11 @@ impl ModelSession {
                     // tier the conversation was running (docs/llm/fast-mode.md).
                     .with_speed(saved_speed.clone())
             });
+        // The selection that came to nothing (docs/screen/warnings.md). The
+        // demo asked for, and the test backend, miss none.
+        let unmet = (!real_backend && stall_ms.is_none() && !config::dummy_forced())
+            .then(|| active_provider.clone().zip(env_model.clone()))
+            .flatten();
         // The ChatGPT Codex sign-in the `imagegen` tool makes images with,
         // whatever provider this session runs on (docs/tools/imagegen.md).
         if let Some(setup) = &imagegen {
@@ -709,6 +721,8 @@ impl ModelSession {
             session_selection,
             backend,
             real_backend,
+            unmet,
+            wrote_over: false,
             registry: registry.clone(),
             agents: agents.clone(),
             steer: steer.clone(),
@@ -762,6 +776,34 @@ impl ModelSession {
     /// (`docs/cli/headless.md`).
     pub(crate) const fn is_real(&self) -> bool {
         self.real_backend
+    }
+
+    /// The provider and model this launch was to run, and what it lacks for
+    /// it now, while the offline demo answers in its place
+    /// (`docs/screen/warnings.md`). `None` once the session runs on a model,
+    /// and where none was ever chosen.
+    pub(crate) fn no_model(&self) -> Option<(&str, &str, NoModel)> {
+        let (provider, model) = self.unmet.as_ref()?;
+        let usable = || {
+            self.config_for(provider, model, None, None, None, None)
+                .is_some_and(|config| config.is_usable())
+        };
+        let why = if self.providers.get(provider).is_none() {
+            NoModel::Provider
+        } else if usable() {
+            NoModel::Unchosen
+        } else if self.is_subscription(provider) {
+            NoModel::SignIn
+        } else {
+            NoModel::Key(self.key_env(provider))
+        };
+        Some((provider, model, why))
+    }
+
+    /// Whether a choice has written over a `config.json` that was no use since
+    /// the last time this was asked (`docs/screen/warnings.md`).
+    pub(crate) fn take_wrote_over(&mut self) -> bool {
+        std::mem::take(&mut self.wrote_over)
     }
 
     /// The model id the footer shows (`docs/screen/footer.md`).
@@ -820,7 +862,7 @@ impl ModelSession {
     }
 
     /// What the startup read found wrong with the provider file, for
-    /// bootstrap's toast — taken once (`docs/providers/user-providers.md`).
+    /// bootstrap to report — taken once (`docs/providers/user-providers.md`).
     pub(crate) fn take_provider_issues(&mut self) -> Vec<String> {
         std::mem::take(&mut self.provider_issues)
     }
@@ -839,10 +881,9 @@ impl ModelSession {
     /// can keeps the active provider's definition whenever it no longer
     /// gives a usable one.
     ///
-    /// Returns everything wrong with the file, every time: a problem said
-    /// once at startup is easily lost under the next toast, and the moment
-    /// someone opens the page their provider is missing from is the moment
-    /// to say it again.
+    /// Returns everything wrong with the file, every time: the moment
+    /// someone opens the page their provider is missing from is the moment to
+    /// say it again, over the footer's count the page hides.
     pub(crate) fn reload_providers(&mut self) -> Vec<String> {
         let in_use = self
             .active_provider
@@ -1504,6 +1545,7 @@ impl ModelSession {
         // The picked row names a model the provider serves, so from here on the
         // one-off backends may derive from it.
         self.real_backend = true;
+        self.unmet = None;
         self.active_provider = Some(provider.to_string());
         self.active_model = id.to_string();
         self.active_vision = vision;
@@ -1522,7 +1564,8 @@ impl ModelSession {
             .with_speed(SpeedSettings::recorded(true, self.active_speed.as_ref()));
         // This directory's choice from now on — and the last one made
         // anywhere, which is what the next new directory starts with.
-        config::save_selection(self.settings_path.as_deref(), &self.project, &selection);
+        self.wrote_over |=
+            config::save_selection(self.settings_path.as_deref(), &self.project, &selection);
         // …and this session's own, which its rollout records
         // (docs/sessions/session-model.md).
         self.session_selection = Some(selection);
@@ -1602,6 +1645,7 @@ impl ModelSession {
         self.speed_lane = Lane::default();
         self.rebuild(cfg);
         self.real_backend = true;
+        self.unmet = None;
         self.active_provider = Some(recorded.provider.clone());
         self.active_model = recorded.model.clone();
         self.active_vision = recorded.vision;
@@ -2177,6 +2221,8 @@ impl ModelSession {
             permissions: self.permissions.as_ref(),
         });
         self.real_backend = false;
+        // Signed out of on purpose: the demo is what was asked for.
+        self.unmet = None;
         self.active_provider = None;
         self.active_model = self.backend.model_name();
         self.active_vision = None;
@@ -2677,12 +2723,12 @@ impl Session<'_> {
         self.app.set_resource_mentions(self.mcp.resource_mentions());
     }
 
-    /// Say that the provider file had problems — the skills toast's rule
-    /// (`docs/providers/user-providers.md`): a provider the user wrote that silently
-    /// never appears makes "my provider isn't in /login" and "I typo'd the
-    /// file" read as two unrelated problems. One row names the first issue;
-    /// the rest are counted.
-    pub(crate) fn report_provider_issues(&mut self, issues: &[String]) {
+    /// Say over a page built from the provider file what is wrong with it
+    /// (`docs/providers/user-providers.md`): a provider the user wrote that
+    /// silently never appears makes "my provider isn't in /login" and "I
+    /// typo'd the file" read as two unrelated problems. One row names the
+    /// first issue and counts the rest, which `/warnings` has.
+    fn toast_provider_issues(&mut self, issues: &[String]) {
         let Some(first) = issues.first() else {
             return;
         };
@@ -2700,7 +2746,8 @@ impl Session<'_> {
     /// (`docs/providers/user-providers.md`).
     pub(crate) fn reload_providers(&mut self) {
         let issues = self.models.reload_providers();
-        self.report_provider_issues(&issues);
+        self.report_provider_warnings(&issues);
+        self.toast_provider_issues(&issues);
     }
 
     /// `/model` from an idle composer (`docs/llm/llm.md`): open the inline picker (it

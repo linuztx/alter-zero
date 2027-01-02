@@ -157,6 +157,7 @@ impl App {
             || self.discord_page.is_some()
             || self.export_picker.is_some()
             || self.archive_confirm.is_some()
+            || self.warnings_page.is_some()
             || self.worktree_page.is_some()
             || self.effort_picker.is_some()
             || self.context_usage.is_some()
@@ -175,6 +176,7 @@ impl App {
     /// $mention is looked at again.
     fn paste_into_draft(&mut self, pasted: &str) {
         self.background_focus = false;
+        self.warnings_focus = false;
         self.agent_selection = None;
         self.shortcuts_open = false;
         self.backtrack.primed = false;
@@ -273,6 +275,7 @@ impl App {
         self.history_search = None;
         self.backtrack = Backtrack::default();
         self.background_focus = false;
+        self.warnings_focus = false;
         self.agent_selection = None;
         self.set_draft_aside()
     }

@@ -626,6 +626,21 @@ impl App {
         });
     }
 
+    /// Turn the open manager to the page of the server called `name`, as
+    /// Enter on its row does: where `/warnings` sends the user for a
+    /// server's trouble (`docs/screen/warnings.md`). One that has left the
+    /// config since leaves the list.
+    pub fn show_mcp_server(&mut self, name: &str) {
+        let Some(menu) = &mut self.mcp_menu else {
+            return;
+        };
+        if let Some(server) = menu.servers.iter().position(|one| one.name == name) {
+            menu.server = server;
+            menu.page = McpPage::Server;
+            menu.selected = 0;
+        }
+    }
+
     /// Close the manager (Esc from the list, Ctrl+C anywhere).
     pub fn close_mcp_menu(&mut self) {
         self.mcp_menu = None;

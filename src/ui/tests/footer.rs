@@ -10,10 +10,11 @@ use crate::ui::palette::{palette, with_theme};
 use crate::ui::theme::{
     FOOTER_BRANCH_SEPARATOR, FOOTER_CWD_MARK, FOOTER_GAUGE_CELLS, FOOTER_GAUGE_EMPTY,
     FOOTER_GAUGE_FILLED, FOOTER_INDENT, FOOTER_MODE_MARK, FOOTER_MODEL_MARK, FOOTER_ROWS,
-    SEARCH_PROMPT, context_usage_full_color, context_usage_warn_color, error_color,
-    footer_branch_color, footer_color, footer_cwd_color, footer_focus_bg, footer_focus_fg,
-    footer_gauge_fill_color, footer_mode_color, footer_model_color, footer_qualifier_color,
-    search_query_color, shell_mode_color, status_thinking_color, toast_color, toast_error_color,
+    SEARCH_PROMPT, ask_warning_color, context_usage_full_color, context_usage_warn_color,
+    error_color, footer_branch_color, footer_color, footer_cwd_color, footer_focus_bg,
+    footer_focus_fg, footer_gauge_fill_color, footer_mode_color, footer_model_color,
+    footer_qualifier_color, search_query_color, shell_mode_color, status_thinking_color,
+    toast_color, toast_error_color,
 };
 use crate::ui::wrap::cols;
 
@@ -2006,4 +2007,93 @@ fn the_model_row_shows_the_speed_tier_beside_the_thinking_mode() {
         plain(&footer_model_line(&app, 60)),
         "  ◆ dummy_model_name ultrafast"
     );
+}
+
+// --- the warning count (docs/screen/warnings.md) ---
+
+/// [`gauged`] with `count` warnings open and a provider named.
+fn warned(count: usize) -> App {
+    let mut app = gauged("gpt-5.5", 1_000, 300_000);
+    app.set_model_provider(Some("chatgpt_codex".into()));
+    let warnings = (0..count)
+        .map(|i| crate::warnings::Warning {
+            severity: crate::warnings::Severity::Attention,
+            title: format!("w{i}"),
+            tail: String::new(),
+            detail: String::new(),
+            fix: crate::warnings::Fix::Read,
+        })
+        .collect();
+    app.set_warnings(crate::warnings::Area::Mcp, warnings);
+    app
+}
+
+#[test]
+fn the_model_row_counts_the_open_warnings_in_amber() {
+    let line = footer_model_line(&warned(3), 90);
+    let text = plain(&line);
+    assert!(
+        text.starts_with("  ◆ gpt-5.5 (chatgpt-codex) · ⚠ 3 warnings   "),
+        "{text:?}"
+    );
+    assert!(text.ends_with("1k/300k (<1%)"), "{text:?}");
+    let chip = line
+        .spans
+        .iter()
+        .find(|span| span.content.contains('⚠'))
+        .expect("the count");
+    assert_eq!(chip.style.fg, Some(ask_warning_color()));
+    assert_eq!(chip.style.bg, None);
+    assert!(plain(&footer_model_line(&warned(1), 90)).contains("· ⚠ 1 warning  "));
+    assert!(!plain(&footer_model_line(&warned(0), 90)).contains('⚠'));
+}
+
+#[test]
+fn the_warning_count_follows_the_shells_and_lights_up_like_them() {
+    let mut app = warned(2);
+    app.bg_started("b1", "sleep 9", None, true, None);
+    let text = plain(&footer_model_line(&app, 100));
+    assert!(text.contains("· 1 shell · ⚠ 2 warnings"), "{text:?}");
+    let chip = |app: &App| {
+        let line = footer_model_line(app, 100);
+        let span = line.spans.iter().find(|span| span.content.contains('⚠'));
+        span.expect("the count").style
+    };
+    let press = |app: &mut App, code| {
+        app.on_key(ratatui::crossterm::event::KeyEvent::from(code));
+    };
+    press(&mut app, ratatui::crossterm::event::KeyCode::Down);
+    assert_eq!(chip(&app).bg, None, "↓ lights the shells first");
+    press(&mut app, ratatui::crossterm::event::KeyCode::Down);
+    assert_eq!(chip(&app).bg, Some(footer_focus_bg()));
+    assert_eq!(chip(&app).fg, Some(footer_focus_fg()));
+}
+
+#[test]
+fn a_narrow_row_keeps_the_count_and_sheds_around_it() {
+    let app = warned(4);
+    let row = |width| plain(&footer_model_line(&app, width));
+    // The provider first, then the count's word, then the gauge's own ladder.
+    assert!(row(70).contains("(chatgpt-codex) · ⚠ 4 warnings"));
+    let narrower = row(54);
+    assert!(
+        !narrower.contains("chatgpt") && narrower.contains("⚠ 4 warnings"),
+        "{narrower:?}"
+    );
+    let narrow = row(40);
+    assert!(
+        narrow.starts_with("  ◆ gpt-5.5 · ⚠ 4 ") && !narrow.contains("warning"),
+        "{narrow:?}"
+    );
+    // A model too long for the row is cut ahead of the count, never over it.
+    let mut long = warned(4);
+    long.set_session_info("a-model-with-a-very-long-name-indeed", "~/app");
+    let cut = plain(&footer_model_line(&long, 40));
+    assert!(cut.contains("… · ⚠ 4"), "{cut:?}");
+    for width in 1..120 {
+        for app in [&app, &long] {
+            let text = plain(&footer_model_line(app, width));
+            assert!(cols(&text) <= usize::from(width), "{width}: {text:?}");
+        }
+    }
 }

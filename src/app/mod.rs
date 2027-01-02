@@ -82,6 +82,7 @@ mod turn;
 mod types;
 mod usage;
 mod views;
+mod warnings;
 mod worktree;
 
 pub use self::action::{Action, McpOp};
@@ -199,6 +200,7 @@ pub(crate) use self::types::{IMAGE_INPUT_TOKENS, count_tokens};
 pub use self::usage::{
     USAGE_EMPTY_NOTICE, USAGE_REFRESH_SECS, UsagePage, UsageSection, UsageTarget,
 };
+pub use self::warnings::{NO_WARNINGS_NOTICE, WarningsPage};
 pub(crate) use self::worktree::is_moved_notice;
 pub use self::worktree::{
     SwitchConversation, WORKTREE_BACKGROUND_NOTICE, WORKTREE_BUSY_NOTICE, WORKTREE_HEAD_START,
@@ -800,6 +802,10 @@ pub struct App {
     /// conversation, or put it away and start a new one. See
     /// `docs/sessions/archive.md`.
     pub archive_confirm: Option<ArchiveConfirm>,
+    /// The open `/warnings` page; `None` when closed. The `/hooks` menu's
+    /// sibling (no text entry) over what isn't working. See
+    /// `docs/screen/warnings.md`.
+    pub warnings_page: Option<WarningsPage>,
     /// The goal's multiline composer or one of its two confirmations.
     /// See `docs/slash-commands/goal.md`.
     pub goal_page: Option<GoalPage>,
@@ -1074,6 +1080,15 @@ pub struct App {
     /// last shell exiting clears it with the indicator. See
     /// `docs/tools/background.md`.
     background_focus: bool,
+    /// What isn't working, as each part of the session last reported it: the
+    /// footer's `⚠ N warnings` counts it and the `/warnings` page lists it.
+    /// See `docs/screen/warnings.md`.
+    warnings: crate::warnings::Warnings,
+    /// Is the footer's `⚠ N warnings` **focused** — lit like the shell
+    /// indicator it follows ([`background_focus`](Self::background_focus)),
+    /// waiting for the Enter that opens the page? See
+    /// `docs/screen/warnings.md`.
+    warnings_focus: bool,
     /// The open ↓ background manager band; `None` when closed. Inline like
     /// [`model_picker`](Self::model_picker) — it replaces the composer and
     /// owns every key while open. See `docs/tools/background.md`.
@@ -1746,6 +1761,7 @@ impl App {
         self.finished_shells.clear();
         self.background_view = None;
         self.background_focus = false;
+        self.warnings_focus = false;
         self.pending_bg.clear();
         // And the subagents — the loop's Clear arm kills their threads via
         // the registry; the wiped roster drops the late events

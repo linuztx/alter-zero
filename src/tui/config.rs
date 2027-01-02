@@ -39,6 +39,7 @@ use alter_zero::settings::{SessionSettings, SettingKey, SettingsFile};
 use alter_zero::stream;
 use alter_zero::terminal_title;
 use alter_zero::ui;
+use alter_zero::warnings::{ConfigFile, FileFault};
 
 use super::host::{self, local_date, os_context, user_context};
 
@@ -62,7 +63,7 @@ pub(crate) fn user_providers_path() -> Option<PathBuf> {
 }
 
 /// Read the provider table, and what was wrong with the file it came from —
-/// one row per problem, each led by the file (`~`-relative), for the toast
+/// one row per problem, each led by the file (`~`-relative), for the warning
 /// that says so (`docs/providers/user-providers.md`):
 ///
 /// - `ALTER_ZERO_PROVIDERS_FILE` names a file that stands **alone**: its
@@ -574,55 +575,100 @@ pub(crate) fn save_permission_commands(
     path: Option<&Path>,
     project: &str,
     rules: &PermissionRules,
-) {
-    save_permissions(path, |file| file.record_commands(project, rules));
+) -> bool {
+    save_permissions(path, |file| file.record_commands(project, rules))
 }
 
 /// Remember one exact PowerShell script, without rewriting Bash rules or the
 /// mode the project saved (`PermissionsFile::record_powershell_script`).
-pub(crate) fn save_permission_powershell_script(path: Option<&Path>, project: &str, script: &str) {
-    save_permissions(path, |file| file.record_powershell_script(project, script));
+pub(crate) fn save_permission_powershell_script(
+    path: Option<&Path>,
+    project: &str,
+    script: &str,
+) -> bool {
+    save_permissions(path, |file| file.record_powershell_script(project, script))
 }
 
 /// Remember one MCP server's skill in the version the user approved, without
 /// touching what else the project allows (`PermissionsFile::record_skill`).
-pub(crate) fn save_permission_skill(path: Option<&Path>, project: &str, skill: &SkillScope) {
-    save_permissions(path, |file| file.record_skill(project, skill));
+pub(crate) fn save_permission_skill(
+    path: Option<&Path>,
+    project: &str,
+    skill: &SkillScope,
+) -> bool {
+    save_permissions(path, |file| file.record_skill(project, skill))
 }
 
 /// Persist `mode` — one the user picked — as this project's saved mode,
 /// keeping its allowlist (`PermissionsFile::record_mode`).
-pub(crate) fn save_permission_mode(path: Option<&Path>, project: &str, mode: PermissionMode) {
-    save_permissions(path, |file| file.record_mode(project, mode));
+pub(crate) fn save_permission_mode(
+    path: Option<&Path>,
+    project: &str,
+    mode: PermissionMode,
+) -> bool {
+    save_permissions(path, |file| file.record_mode(project, mode))
 }
 
 /// The write both of those make: a read-modify-write — the file is re-read
 /// first, so entries other projects wrote meanwhile survive, and `change`
 /// moves across only what changed in this project's — best-effort like
 /// `save_settings`: a write failure is swallowed (a read-only home must never
-/// kill the TUI). See `docs/tools/permissions.md`.
-fn save_permissions(path: Option<&Path>, change: impl FnOnce(&mut PermissionsFile)) {
+/// kill the TUI). Returns whether it wrote over a file that was no use
+/// ([`writes_over`]). See `docs/tools/permissions.md`.
+fn save_permissions(path: Option<&Path>, change: impl FnOnce(&mut PermissionsFile)) -> bool {
     let Some(path) = path else {
-        return;
+        return false;
     };
-    let mut file = load_permissions(Some(path));
-    change(&mut file);
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+    writes_over(ConfigFile::Permissions, path, || {
+        let mut file = load_permissions(Some(path));
+        change(&mut file);
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(path, file.to_json());
+    })
+}
+
+/// Run `write`, which writes the app's own file at `path`, and tell whether
+/// that put a whole file where one was no use. What the broken one held is
+/// gone with it, and what the session runs on is what the file has: there is
+/// nothing left to put right (`docs/screen/warnings.md`).
+fn writes_over(file: ConfigFile, path: &Path, write: impl FnOnce()) -> bool {
+    let broken = config_fault(file, path).is_some();
+    write();
+    broken && config_fault(file, path).is_none()
+}
+
+/// What is wrong with the file at `path`, as `parse` has it — nothing for one
+/// that isn't there, which most sessions have none of. For the readers that
+/// take a file they can't use for an empty one (`docs/screen/warnings.md`).
+pub(crate) fn file_fault(
+    path: &Path,
+    parse: impl FnOnce(&str) -> Result<(), String>,
+) -> Option<FileFault> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => parse(&text).err().map(FileFault::Malformed),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+        Err(err) => Some(FileFault::Unreadable(err.to_string())),
     }
-    let _ = std::fs::write(path, file.to_json());
+}
+
+/// What is wrong with one of the app's own files, which its reader takes for
+/// an empty one.
+pub(crate) fn config_fault(file: ConfigFile, path: &Path) -> Option<FileFault> {
+    file_fault(path, |text| file.problem(text).map_or(Ok(()), Err))
 }
 
 /// Load the user's `hooks.json` (`docs/extensions/hooks.md`).
 ///
-/// Returns the parsed file and, when something was wrong with it, the message
-/// to raise. Deliberately **not** the `load_permissions` best-effort posture:
+/// Returns the parsed file and, when something was wrong with it, what — for
+/// the warning (`docs/screen/warnings.md`). Deliberately **not** the `load_permissions` best-effort posture:
 /// silently reading a typo'd hooks file as "no hooks" is how a user comes to
 /// believe a guard is running when it is not, so a parse failure yields the
 /// empty config *and* an error the boundary shows.
 ///
 /// An absent file is not an error — most sessions have none.
-pub(crate) fn load_hooks(path: Option<&Path>) -> (alter_zero::hooks::HooksFile, Option<String>) {
+pub(crate) fn load_hooks(path: Option<&Path>) -> (alter_zero::hooks::HooksFile, Option<FileFault>) {
     let empty = alter_zero::hooks::HooksFile::default;
     let Some(path) = path else {
         return (empty(), None);
@@ -631,17 +677,11 @@ pub(crate) fn load_hooks(path: Option<&Path>) -> (alter_zero::hooks::HooksFile, 
         Ok(text) => match alter_zero::hooks::HooksFile::parse(&text) {
             // Every handler remembers this file, so a verdict can name it.
             Ok(file) => (file.with_source(path), None),
-            Err(err) => (
-                empty(),
-                Some(format!("hooks.json: {err} — hooks are off this session")),
-            ),
+            Err(err) => (empty(), Some(FileFault::Malformed(err))),
         },
         // Missing is the normal case; unreadable is worth saying out loud.
         Err(err) if err.kind() == io::ErrorKind::NotFound => (empty(), None),
-        Err(err) => (
-            empty(),
-            Some(format!("hooks.json: {err} — hooks are off this session")),
-        ),
+        Err(err) => (empty(), Some(FileFault::Unreadable(err.to_string()))),
     }
 }
 
@@ -675,31 +715,24 @@ pub(crate) fn user_hooks_path() -> Option<PathBuf> {
 /// Load `trust.json` — the [`load_hooks`] posture, for the same reason: a
 /// guard file that silently reads as something other than what the user
 /// decided must say so. Missing is the normal case; malformed/unreadable
-/// **fails closed** (nothing trusted) with the message to raise — and is
+/// **fails closed** (nothing trusted) with what to warn of — and is
 /// never written over (`tui::trust`'s `persist`).
 pub(crate) fn load_trust_file(
     path: Option<&Path>,
-) -> (alter_zero::trust::TrustFile, Option<String>) {
-    let closed = |err: String| {
-        (
-            alter_zero::trust::TrustFile::default(),
-            Some(format!(
-                "trust.json: {err} — nothing in it is trusted this session"
-            )),
-        )
-    };
+) -> (alter_zero::trust::TrustFile, Option<FileFault>) {
+    let closed = |fault| (alter_zero::trust::TrustFile::default(), Some(fault));
     let Some(path) = path else {
         return (alter_zero::trust::TrustFile::default(), None);
     };
     match std::fs::read_to_string(path) {
         Ok(text) => match alter_zero::trust::TrustFile::parse(&text) {
             Ok(file) => (file, None),
-            Err(err) => closed(err),
+            Err(err) => closed(FileFault::Malformed(err)),
         },
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             (alter_zero::trust::TrustFile::default(), None)
         }
-        Err(err) => closed(err.to_string()),
+        Err(err) => closed(FileFault::Unreadable(err.to_string())),
     }
 }
 
@@ -948,14 +981,21 @@ pub(crate) fn adopt_selection(path: Option<&Path>, project: &str) -> Option<Mode
 /// (`docs/context/compact.md`) — as the directory's entry **and** the last selection
 /// made anywhere. A read-modify-write ([`save_permissions`]' pattern): the
 /// file is re-read first, so entries other directories wrote meanwhile
-/// survive. Best-effort like every write here.
-pub(crate) fn save_selection(path: Option<&Path>, project: &str, selection: &ModelSelection) {
+/// survive. Best-effort like every write here. Returns whether it wrote over
+/// a file that was no use ([`writes_over`]).
+pub(crate) fn save_selection(
+    path: Option<&Path>,
+    project: &str,
+    selection: &ModelSelection,
+) -> bool {
     let Some(path) = path else {
-        return;
+        return false;
     };
-    let mut saved = load_settings(Some(path));
-    saved.record(project, selection);
-    write_settings(Some(path), &saved);
+    writes_over(ConfigFile::Selection, path, || {
+        let mut saved = load_settings(Some(path));
+        saved.record(project, selection);
+        write_settings(Some(path), &saved);
+    })
 }
 
 /// Persist what Ctrl+T or the capability probe learned about the model
@@ -1617,23 +1657,26 @@ pub(crate) fn apply_setting_overrides(mut settings: SessionSettings) -> SessionS
 /// `ALTER_ZERO_*` override merged in at startup never sticks and entries
 /// other directories wrote meanwhile survive. Best-effort like
 /// [`save_permissions`]: a write failure is swallowed (a read-only home must
-/// never kill the TUI) and a `None` path (no config home) no-ops. See
+/// never kill the TUI) and a `None` path (no config home) no-ops. Returns
+/// whether it wrote over a file that was no use ([`writes_over`]). See
 /// `docs/config/settings.md`, `docs/config/per-directory-state.md`.
 pub(crate) fn save_setting(
     path: Option<&Path>,
     project: &str,
     key: SettingKey,
     live: &SessionSettings,
-) {
+) -> bool {
     let Some(path) = path else {
-        return;
+        return false;
     };
-    let mut file = load_settings_file(Some(path));
-    file.record_value(project, key, live);
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::write(path, file.to_json());
+    writes_over(ConfigFile::Settings, path, || {
+        let mut file = load_settings_file(Some(path));
+        file.record_value(project, key, live);
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(path, file.to_json());
+    })
 }
 
 /// The dummy's pre-stream pause, so the status indicator is visibly working

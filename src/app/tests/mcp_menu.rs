@@ -10,7 +10,7 @@ use crate::mcp::{
 };
 use crate::secrets::SecretValue;
 
-fn snapshot(name: &str, status: McpServerStatus, tools: usize) -> McpServerSnapshot {
+pub(super) fn snapshot(name: &str, status: McpServerStatus, tools: usize) -> McpServerSnapshot {
     // The auth row derives exactly as the manager derives it: only a server
     // that demands auth (or holds tokens) shows one.
     let auth = crate::mcp::auth_state(true, false, false, &status);

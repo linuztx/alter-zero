@@ -143,7 +143,7 @@ fn reach_for(override_dir: Option<&Path>, offer: bool) -> crate::builtins::Reach
 /// `.new` is never read as a type (its extension is not `md`).
 ///
 /// Best-effort: a directory that cannot be created or a file that cannot be
-/// written is in the report for the startup toast, never a failed launch —
+/// written is in the report for the startup warning, never a failed launch —
 /// the embedded copies still back the types up ([`with_builtins`]).
 #[must_use]
 pub fn sync_builtin_agents(
@@ -181,7 +181,7 @@ fn file_stem(path: &Path) -> String {
 /// Walk `roots` for `<root>/<name>.md`, parsing each one.
 ///
 /// Never fails a session: an unreadable root is skipped, and a file that will
-/// not parse is collected as an [`AgentFileError`] for the toast — going
+/// not parse is collected as an [`AgentFileError`] for the warning — going
 /// quiet is what makes "my agent type isn't there" unanswerable.
 #[must_use]
 pub fn discover_agents(roots: &[PathBuf]) -> (Vec<AgentDefinition>, Vec<AgentFileError>) {

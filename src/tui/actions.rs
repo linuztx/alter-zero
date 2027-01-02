@@ -19,7 +19,7 @@
 //! Every key press ends with [`Session::after_key`] — schedule the frame, re-derive
 //! the `@` picker's query, delete any temp image the key discarded.
 
-use ratatui::crossterm::event::{Event, KeyEventKind};
+use ratatui::crossterm::event::{Event, KeyCode, KeyEventKind};
 
 use alter_zero::app::{ARCHIVED_NOTICE, Action, COPY_OK_NOTICE, ToastKind, View};
 use alter_zero::clipboard;
@@ -63,6 +63,13 @@ impl Session<'_> {
                     self.app.set_ask_unread(unread);
                 }
                 let goal_page_open = self.app.goal_page.is_some();
+                // Enter is what lets a conversation go (`/clear`, another one
+                // in `/resume`, `/cd`), and the App wipes it before the loop
+                // hears of it: what a failed write left out is tried first
+                // (docs/screen/warnings.md).
+                if key.code == KeyCode::Enter && self.recorder.failure().is_some() {
+                    self.save_before_leaving();
+                }
                 let action = self.app.on_key(key);
                 // A send that masked a typed secret's value says so — first,
                 // so the action's own toast (a refusal) is the one left
@@ -384,6 +391,13 @@ impl Session<'_> {
                 // collapses back to the composer on the next draw.
             }
             Action::ArchiveConversation => self.archive_conversation()?,
+            Action::OpenWarningsPage => self.open_warnings_page(),
+            Action::CloseWarningsPage => {
+                // Esc/Ctrl+C dismissed the page: nothing to reap; the region
+                // collapses back to the composer on the next draw.
+            }
+            Action::CopyWarningPath(path) => self.copy_warning_path(&path),
+            Action::OpenMcpServer(name) => self.open_mcp_server(&name),
             // The `/worktree` page (docs/sessions/worktree.md): its git runs
             // on workers, answering with the round they were asked under.
             Action::ReadWorktrees { round } => self.read_worktrees(round),
@@ -646,7 +660,7 @@ impl Session<'_> {
     /// the turn is killed as `/clear` kills it, so the archived file keeps
     /// what had been recorded.
     fn archive_conversation(&mut self) -> std::io::Result<()> {
-        self.sync_rollout();
+        self.save_before_leaving();
         if let Err(why) = self.recorder.archive() {
             self.toast(why, ToastKind::Error);
             return Ok(());

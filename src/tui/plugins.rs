@@ -395,24 +395,6 @@ impl Session<'_> {
         }
     }
 
-    /// The plugins that could not be read, as one red toast — the first,
-    /// and how many more (the agent files' rule).
-    pub(crate) fn report_plugin_errors(&mut self) {
-        let Some(first) = self.plugins.errors.first() else {
-            return;
-        };
-        let more = self.plugins.errors.len() - 1;
-        let tail = if more > 0 {
-            format!(" (+{more} more)")
-        } else {
-            String::new()
-        };
-        self.toast(
-            format!("Plugin not loaded: {first}{tail}"),
-            ToastKind::Error,
-        );
-    }
-
     /// Take what is installed and on now into the running session
     /// (`docs/extensions/plugins.md`): the plugins read again; their hooks and servers
     /// handed to the trust layer and from there to the runner and the MCP
@@ -427,11 +409,7 @@ impl Session<'_> {
         let servers_before: std::collections::BTreeSet<String> =
             self.mcp.awaiting_review().into_iter().collect();
         self.plugins = load_plugins(self.plugin_store.as_ref(), &self.started_in);
-        // An open page says it on the plugin's own row (`✘ not loaded`): a
-        // toast over the page would move it.
-        if self.app.plugins_menu.is_none() {
-            self.report_plugin_errors();
-        }
+        self.report_plugin_errors();
         self.trust.set_plugins(&self.plugins);
         self.models.set_hooks_file(self.trust.runner_hooks());
         let (entries, held) = plugin_mcp_entries(&self.trust, &self.plugins, &self.cwd);

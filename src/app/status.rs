@@ -493,7 +493,7 @@ impl App {
     /// while a call waits on the user, either. The ↓ manager band and **every**
     /// composer-replacing picker (`/model`, `/login`, `/settings`, `/hooks`,
     /// `/skills`, `/mascot`, `/spinner`, `/theme`, `/donate`, `/sponsor`,
-    /// `/discord`, `/secrets`, `/export`, `/goal`, `/worktree`, `/effort`, `/context`, `/usage`) own every key
+    /// `/discord`, `/secrets`, `/export`, `/warnings`, `/goal`, `/worktree`, `/effort`, `/context`, `/usage`) own every key
     /// the same way, so the running cell they keep visible above themselves
     /// stays hintless while one is open (`docs/tools/background.md`, `docs/llm/llm.md`,
     /// `docs/extensions/skills.md`, `docs/screen/mascot.md`, `docs/screen/spinner.md`, `docs/rendering/theme.md`,
@@ -518,6 +518,7 @@ impl App {
             || self.secrets_page.is_some()
             || self.export_picker.is_some()
             || self.archive_confirm.is_some()
+            || self.warnings_page.is_some()
             || self.goal_page.is_some()
             || self.worktree_page.is_some()
             || self.effort_picker.is_some()

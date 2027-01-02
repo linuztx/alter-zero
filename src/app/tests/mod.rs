@@ -67,6 +67,7 @@ mod turn;
 mod types;
 mod usage;
 mod views;
+mod warnings;
 mod worktree;
 
 pub(super) fn key(code: KeyCode) -> KeyEvent {

@@ -215,13 +215,15 @@ pub fn find_project_root(cwd: &Path) -> Option<PathBuf> {
 /// (`0` disables loading entirely).
 #[must_use]
 pub fn load_user_instructions(cwd: &Path) -> Option<String> {
-    load_user_instructions_with(
-        cwd,
-        doc_budget(
-            std::env::var("ALTER_ZERO_PROJECT_DOC_MAX_BYTES")
-                .ok()
-                .as_deref(),
-        ),
+    load_user_instructions_with(cwd, budget_from_env())
+}
+
+/// The budget this run reads guides under ([`doc_budget`]).
+fn budget_from_env() -> usize {
+    doc_budget(
+        std::env::var("ALTER_ZERO_PROJECT_DOC_MAX_BYTES")
+            .ok()
+            .as_deref(),
     )
 }
 
@@ -242,6 +244,64 @@ pub fn load_user_instructions_with(cwd: &Path, max_bytes: usize) -> Option<Strin
         .collect();
     let docs = budget_docs(docs, max_bytes);
     (!docs.is_empty()).then(|| instructions_section(&docs))
+}
+
+/// The project's guides, when they come to more than is read of them
+/// ([`doc_overrun`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocOverrun {
+    /// The guide the budget runs out in: the one cut short.
+    pub path: PathBuf,
+    /// How many guides there are, root to cwd.
+    pub files: usize,
+    /// What they come to, in bytes.
+    pub total: u64,
+    /// What is read of them, in bytes.
+    pub limit: usize,
+}
+
+/// Whether the guides [`load_user_instructions`] reads for `cwd` are cut
+/// short by its budget, which drops the end of them without a word to the
+/// model or the user — so the user is told (`docs/screen/warnings.md`).
+/// `None` when they fit, and with loading turned off. Boundary: the
+/// discovery again and one stat a guide, nothing read.
+#[must_use]
+pub fn doc_overrun(cwd: &Path) -> Option<DocOverrun> {
+    doc_overrun_with(cwd, budget_from_env())
+}
+
+/// [`doc_overrun`] under an explicit budget.
+#[must_use]
+pub fn doc_overrun_with(cwd: &Path, max_bytes: usize) -> Option<DocOverrun> {
+    if max_bytes == 0 {
+        return None;
+    }
+    let root = find_project_root(cwd);
+    let guides: Vec<(PathBuf, u64)> = doc_chain(root.as_deref(), cwd)
+        .iter()
+        .filter_map(|dir| {
+            PROJECT_DOC_FILENAMES.iter().find_map(|name| {
+                let path = dir.join(name);
+                let size = std::fs::metadata(&path).ok()?.len();
+                Some((path, size))
+            })
+        })
+        .collect();
+    let limit = max_bytes as u64;
+    let mut total = 0;
+    let mut cut = None;
+    for (path, size) in &guides {
+        total += size;
+        if total > limit && cut.is_none() {
+            cut = Some(path.clone());
+        }
+    }
+    Some(DocOverrun {
+        path: cut?,
+        files: guides.len(),
+        total,
+        limit: max_bytes,
+    })
 }
 
 /// The first readable [`PROJECT_DOC_FILENAMES`] candidate in `dir`, read
@@ -629,6 +689,36 @@ mod tests {
         assert_eq!(load_user_instructions_with(&dir, 0), None);
         // A tiny budget still loads (truncated) — 0 alone is the switch.
         assert!(load_user_instructions_with(&dir, 6).is_some());
+    }
+
+    /// The cut is silent to the model and to the user, so the loader's twin
+    /// says when it happens, and in which file.
+    #[test]
+    fn guides_past_the_budget_are_reported_with_the_one_cut_short() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("repo");
+        let inner = root.join("app");
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::write(root.join("AGENTS.md"), "r".repeat(40)).unwrap();
+        assert_eq!(doc_overrun_with(&inner, 40), None, "it fits exactly");
+        std::fs::write(inner.join("AGENTS.md"), "a".repeat(30)).unwrap();
+        assert_eq!(
+            doc_overrun_with(&inner, 64),
+            Some(DocOverrun {
+                path: inner.join("AGENTS.md"),
+                files: 2,
+                total: 70,
+                limit: 64,
+            })
+        );
+        assert_eq!(
+            doc_overrun_with(&inner, 20).map(|over| over.path),
+            Some(root.join("AGENTS.md")),
+            "the first one already spends it"
+        );
+        assert_eq!(doc_overrun_with(&inner, 0), None, "loading is off");
+        assert_eq!(doc_overrun_with(&inner, 70), None);
     }
 
     #[test]

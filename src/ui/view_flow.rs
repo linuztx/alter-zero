@@ -297,6 +297,14 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             term_height,
         ));
     }
+    if app.warnings_page.is_some() {
+        // …and the `/warnings` page: it changes on a keystroke, or when a
+        // problem comes or goes (`docs/screen/warnings.md`).
+        return Some(FlowPage::framed(
+            super::warnings_view::warnings_view_lines(app, width, term_height),
+            term_height,
+        ));
+    }
     if let Some(lines) = super::goal_view::goal_view_lines(app, width, term_height) {
         return Some(FlowPage::framed(lines, term_height));
     }

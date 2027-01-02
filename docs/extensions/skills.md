@@ -611,14 +611,13 @@ The `/settings` **Skills** row's availability is re-derived too, since "did
 anything load" can now flip mid-session.
 
 Discovery never fails a session: an unreadable root is skipped, and a
-`SKILL.md` that won't parse is collected as a [`SkillError`] and surfaced as a
-one-row toast naming the file and the reason
-(`Skill /p/.claude/skills/broken/SKILL.md: missing YAML frontmatter delimited
-by ---`, `(+N more)` when there are others), never a panic and never
-silence — going quiet is what makes "my skill isn't being used" unanswerable.
-Because the walk now repeats, so would the toast: [`unreported_errors`] keeps
-it to **once per file**, and the reported set is re-seeded from each walk, so
-a file that is fixed and broken again reports again.
+`SKILL.md` that won't parse is collected as a [`SkillError`] and becomes a
+warning naming the skill, the file and the reason (`Skill broken isn't loaded:
+missing YAML frontmatter delimited by ---`, `docs/screen/warnings.md`), never a
+panic and never silence — going quiet is what makes "my skill isn't being used"
+unanswerable. Every walk reports all it found, so the warning is said **once
+per problem**, goes at the first walk after the file is fixed, and comes back if
+the file breaks again.
 
 ## The listing
 
@@ -1081,7 +1080,7 @@ here unchanged (`hooks::claude_code_alias`, `docs/extensions/hooks.md`).
 | `src/llm/tools.rs` | `skill_spec()`, `display_name`, `summarize_call` |
 | `src/llm/backend.rs` | `with_skills` — the `with_tasks` pattern |
 | `src/context.rs` | the leading listing fragment |
-| `src/tui/bootstrap.rs` | the built-in sync, then discovery at startup, and the failure toast |
+| `src/tui/bootstrap.rs` | the built-in sync, then discovery at startup |
 | `src/tui/models.rs` | `with_skills` on every backend rebuild, `sync_skill_listing` |
 | `src/app/skills_menu.rs` | the `/skills` picker's state, rows and key map |
 | `src/ui/skills_view.rs` | the `/skills` picker's rendering and geometry |

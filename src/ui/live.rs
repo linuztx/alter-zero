@@ -1080,6 +1080,17 @@ pub fn render_live_with_preview(
         super::archive_view::render_archive_confirm(body, buf, app);
         return;
     }
+    // …and the `/warnings` page, the `/hooks` menu's sibling. See
+    // `docs/screen/warnings.md`.
+    if app.warnings_page.is_some() {
+        let [strip, body] = view_split(
+            area,
+            super::warnings_view::warnings_menu_rows(app, area.width, area.height),
+        );
+        render_strip_above(strip, buf, app, stream_preview);
+        super::warnings_view::render_warnings_page(body, buf, app);
+        return;
+    }
     if let Some(lines) = super::goal_view::goal_view_lines(app, area.width, area.height) {
         let [strip, body] = view_split(area, u16::try_from(lines.len()).unwrap_or(u16::MAX));
         render_strip_above(strip, buf, app, stream_preview);

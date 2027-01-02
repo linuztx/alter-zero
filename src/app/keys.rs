@@ -113,6 +113,11 @@ impl App {
         if self.view == View::Conversation && self.archive_confirm.is_some() {
             return self.on_key_archive_confirm(key);
         }
+        // …and the `/warnings` page, the `/hooks` menu's sibling. See
+        // `docs/screen/warnings.md`.
+        if self.view == View::Conversation && self.warnings_page.is_some() {
+            return self.on_key_warnings_page(key);
+        }
         if self.view == View::Conversation && self.goal_page.is_some() {
             return self.on_key_goal_page(key);
         }
@@ -168,6 +173,14 @@ impl App {
         if self.view == View::Conversation
             && self.background_focus
             && let Some(action) = self.on_key_background_focus(key)
+        {
+            return action;
+        }
+        // …and so does a lit warning count, the next step of the same walk.
+        // See `docs/screen/warnings.md`.
+        if self.view == View::Conversation
+            && self.warnings_focus
+            && let Some(action) = self.on_key_warnings_focus(key)
         {
             return action;
         }
@@ -870,6 +883,10 @@ impl App {
         if footer_walk {
             if self.background_focusable() {
                 self.background_focus = true;
+                return Action::None;
+            }
+            if self.warnings_focusable() {
+                self.warnings_focus = true;
                 return Action::None;
             }
             if self.agent_selectable() {

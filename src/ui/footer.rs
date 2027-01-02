@@ -328,10 +328,12 @@ pub fn backtrack_hint_line() -> Line<'static> {
 /// (`docs/llm/fast-mode.md`) beside it in the status line's thinking colour,
 /// the provider serving it dim in parentheses,
 /// then ` · {n} shell(s)` while background shells run, ` · {n} MCP task(s)`
-/// while a server's tasks do — and the context
+/// while a server's tasks do, then ` · ⚠ {n} warnings` in amber while
+/// anything isn't working (`docs/screen/warnings.md`) — and the context
 /// gauge pinned at the right edge, over the permission mode. Too narrow, the
-/// provider goes, then the gauge sheds its counts, then its bar, and only then
-/// is the chain behind the mark cut with a trailing `…`; the mark never is
+/// provider goes, then the count's word, then the gauge sheds its counts, then
+/// its bar, and only then is the chain behind the mark cut with a trailing
+/// `…`; the mark never is, nor the warnings' number
 /// (`docs/screen/footer.md`). Empty when no session info has been injected.
 #[must_use]
 pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
@@ -408,6 +410,18 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
     // gauge's form is chosen in, and the names behind it take any cut.
     let mut left = vec![Span::styled(FOOTER_MODEL_MARK, model_style), Span::raw(" ")];
     let mark_cols = spans_cols(&left);
+    // What isn't working, last in the chain: whole beside the whole gauge,
+    // else its number alone. It keeps its place when the names before it are
+    // cut, since a count that a long model name could push off the row would
+    // be no reminder (docs/screen/warnings.md).
+    let warnings = [true, false].map(|worded| warnings_chip(app, worded));
+    let warnings_fit = |chain: &[Span<'static>], chip: &[Span<'static>]| {
+        fits_beside(
+            mark_cols + spans_cols(chain) + spans_cols(chip),
+            forms.first(),
+            width,
+        )
+    };
     // The provider, spelled as `/model`'s tags spell it, behind the model
     // and its modes and ahead of what runs — a pinned agent model runs on the
     // session's too. It takes only columns nothing else wants: whole, beside
@@ -416,14 +430,50 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
         let provider = ModelPicker::provider_label(provider);
         let provider = format!("{FOOTER_PROVIDER_OPEN}{provider}{FOOTER_PROVIDER_CLOSE}");
         let provider = Span::styled(provider, dim);
-        let chain_cols = mark_cols + spans_cols(&chain) + cols(&provider.content);
-        if fits_beside(chain_cols, forms.first(), width) {
-            chain.insert(named, provider);
+        let mut with_provider = chain.clone();
+        with_provider.insert(named, provider);
+        if warnings_fit(&with_provider, &warnings[0]) {
+            chain = with_provider;
         }
     }
-    let (form, budget) = pin(mark_cols + spans_cols(&chain), forms, width);
-    left.extend(cut_chain(chain, budget.saturating_sub(mark_cols)));
+    let [worded, number] = warnings;
+    let chip = if warnings_fit(&chain, &worded) {
+        worded
+    } else {
+        number
+    };
+    let chip_cols = spans_cols(&chip);
+    let (form, budget) = pin(mark_cols + spans_cols(&chain) + chip_cols, forms, width);
+    left.extend(cut_chain(
+        chain,
+        budget.saturating_sub(mark_cols + chip_cols),
+    ));
+    left.extend(chip);
     seat(left, form, width)
+}
+
+/// The count of what isn't working behind its ` · ` — `⚠ 3 warnings`, or
+/// `⚠ 3` without its word — amber, or lit like the shells' while ↓ is on it.
+/// Nothing while everything works.
+fn warnings_chip(app: &App, worded: bool) -> Vec<Span<'static>> {
+    let count = app.warnings().count();
+    if count == 0 {
+        return Vec::new();
+    }
+    let word = match (worded, count) {
+        (false, _) => "",
+        (true, 1) => " warning",
+        (true, _) => " warnings",
+    };
+    let style = if app.warnings_focused() {
+        Style::new().fg(footer_focus_fg()).bg(footer_focus_bg())
+    } else {
+        Style::new().fg(ask_warning_color())
+    };
+    vec![
+        Span::styled(FOOTER_SEPARATOR, Style::new().fg(footer_color())),
+        Span::styled(format!("{WARNINGS_ATTENTION_MARK} {count}{word}"), style),
+    ]
 }
 
 /// The footer's workspace row shows `▸` (`FOOTER_CWD_MARK`) and the cwd,

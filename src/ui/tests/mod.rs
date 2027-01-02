@@ -81,6 +81,8 @@ mod transcript_navigation;
 mod tui_design;
 mod usage_view;
 mod view_flow;
+mod warning_cell;
+mod warnings_view;
 mod worktree_view;
 mod wrap;
 

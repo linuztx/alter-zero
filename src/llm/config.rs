@@ -401,7 +401,7 @@ impl ProvidersFile {
 
     /// The built-in providers with a user's own `providers.toml` laid over
     /// them (`docs/providers/user-providers.md`), and what was wrong with it — one row
-    /// per problem, worded for the toast that reports it.
+    /// per problem, worded for the warning that reports it.
     ///
     /// The file **adds**: a block whose id is new is a new provider, beside
     /// every shipped one. A block naming a shipped provider **patches** it,

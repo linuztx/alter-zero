@@ -190,6 +190,7 @@ use alter_zero::app::{
     WorktreeChoice,
     WorktreeConversation,
     WorktreeCreated,
+    WarningsPage,
     WorktreePage,
     WorktreeRepo,
     WorktreeRow,
@@ -200,6 +201,7 @@ use alter_zero::app::{
     AGENT_STOPPED_OUTPUT,
     CHECKPOINT_RESTORED_NOTICE,
     CHECKPOINT_REWOUND_NOTICE,
+    NO_WARNINGS_NOTICE,
     COMMANDS,
     CLOCK_TIME_FORMAT,
     CONNECTION_LOST_NOTICE,
@@ -336,7 +338,6 @@ use alter_zero::skills::{
     shell_flavored_query,
     skill_listing,
     skill_section,
-    unreported_errors,
     validate_skill_name,
 };
 
@@ -365,7 +366,6 @@ use alter_zero::subagents::{
     parse_agent,
     system_prompt_for,
     unknown_agent_message,
-    unreported_errors as unreported_agent_errors,
     validate_agent_name,
     withheld_tool_message,
 };
@@ -423,6 +423,7 @@ use alter_zero::reminder::{
 use alter_zero::project_doc::{
     DOC_CHECKED_IN_NOTE,
     DOC_OVERRIDE_NOTE,
+    DocOverrun,
     INSTRUCTIONS_PREAMBLE,
     PROJECT_DOC_FILENAME,
     PROJECT_DOC_FILENAMES,
@@ -433,6 +434,8 @@ use alter_zero::project_doc::{
     doc_budget,
     doc_chain,
     doc_heading,
+    doc_overrun,
+    doc_overrun_with,
     find_project_root,
     instructions_section,
     load_user_instructions,
@@ -448,7 +451,39 @@ use alter_zero::frontmatter::{
     scalars,
     split,
     truncate_chars,
-    unreported,
+};
+
+// --- `warnings` — what isn't working, and how to fix it (docs/screen/warnings.md) ---
+#[rustfmt::skip]
+#[allow(unused_imports)]
+use alter_zero::warnings::{
+    Area,
+    ConfigFile,
+    FileFault,
+    Fix,
+    GATHER,
+    Loaded,
+    NoModel,
+    Severity,
+    Warning,
+    Warnings,
+    builtins_warning,
+    checkpoints_warning,
+    config_warning,
+    doc_budget_warning,
+    gather_for,
+    hooks_warning,
+    load_warnings,
+    mcp_config_warnings,
+    mcp_warnings,
+    model_warning,
+    plugin_warnings,
+    project_hooks_warning,
+    provider_warnings,
+    recording_warning,
+    restart_warning,
+    secrets_warning,
+    trust_warning,
 };
 
 // --- `tasks` — the task tools' pure model (docs/tools/task-tools.md) ---
@@ -608,6 +643,7 @@ use alter_zero::ui::{
     render_effort_picker,
     render_export_picker,
     render_archive_confirm,
+    render_warnings_page,
     render_worktree_page,
     render_hooks_menu,
     render_mcp_menu,
@@ -681,6 +717,9 @@ use alter_zero::ui::{
     view_flow_signature,
     with_theme,
     worktree_page_height,
+    warning_lines,
+    warnings_page_height,
+    warnings_view_lines,
     worktree_view_lines,
     wrap_text,
 };

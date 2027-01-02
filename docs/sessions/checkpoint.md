@@ -223,15 +223,17 @@ ALTER_ZERO_CHECKPOINT_MAX_BYTES=0     # no byte ceiling
 
 ### Saying so
 
-Every refusal raises a one-row `Checkpoints off — {reason}` toast on the first
-frame (`CheckpointRefusal`'s `Display`), and `/settings` shows **Checkpoints**
-as `unavailable`, with what they need. The toast is suppressed when the user had already
-turned checkpoints off — a refusal is only news when it took something away.
+A directory checkpoints never run in raises a one-row `Checkpoints off —
+{reason}` toast on the first frame (`CheckpointRefusal`'s `Display`). A project
+too big for them, which the user can do something about, is a warning that says
+what (`docs/screen/warnings.md`); in a headless run it is the toast too. Either
+way `/settings` shows **Checkpoints** as `unavailable`, with what they need, and
+both are suppressed when the user had already turned checkpoints off — a refusal is only news when it took something away.
 Disabling itself in silence is what made this hard to place: "alter-zero takes
 seconds to boot in `/tmp`" and "checkpoints do nothing here" were the same
 fact seen from two sides.
 
-The refusal toast has a sibling for the snapshot that **does** run: the
+The refusal has a sibling for the snapshot that **does** run: the
 pre-flight **announcement**. The session-start snapshot hashes the whole cwd
 before the first frame paints, so on a big cold tree the terminal sits frozen
 for seconds with nothing saying why. `seed_checkpoints` now binds the probe's

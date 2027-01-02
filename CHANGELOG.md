@@ -33,7 +33,21 @@ release heading when a version is cut.
   request, on ChatGPT models too.
   [Use a faster speed tier](docs/guides/connecting-models.md#use-a-faster-speed-tier)
 
+- **See what isn't working.** An MCP server that needs a sign-in or can't start,
+  a config file that doesn't parse, a model with no key, an `AGENTS.md` too long
+  to be read whole: each used to flash by for a few seconds, or say nothing. Now
+  it is said once in the conversation with what it costs you, and the footer
+  counts it (`⚠ 3 warnings`) until it's fixed. `/warnings`, or **↓** and
+  **Enter** from an empty composer, lists them all, and **Enter** there takes you
+  to the fix.
+  [See what isn't working](docs/guides/troubleshooting.md#see-what-isnt-working)
+
 ### Fixed
+
+- **A full disk no longer leaves a hole in a saved conversation.** What was said
+  while a conversation couldn't be written was missing from it for good. You are
+  told now, and what is missing is saved as soon as writing works again, whether or
+  not you are typing. `/archive` refuses a conversation that isn't all saved.
 
 - **`ALTER_ZERO_API_KEY` is no longer sent to local servers.** With that shared
   key set, opening `/model` sent it to the default addresses of Ollama and LM

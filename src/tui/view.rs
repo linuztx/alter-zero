@@ -769,8 +769,19 @@ impl Session<'_> {
             // A rebuild of an empty conversation writes the banner and
             // nothing under it: it stays repaintable where it lands, exactly
             // as at launch (docs/screen/mascot-animation.md).
-            let bare = tail.is_empty() && self.app.banner_is_live();
+            // What isn't working is said again under the banner: its cell is
+            // no part of `history` either, and the purge took it
+            // (docs/screen/warnings.md). The banner then stands still, since
+            // only rows right above the region can be repainted.
+            self.sync_live_warnings();
+            let trouble = ui::warning_lines(&self.app.warnings().said(), screen.width);
+            let bare = tail.is_empty() && self.app.banner_is_live() && trouble.is_empty();
             let banner = ui::header_lines(&self.app, screen.width);
+            let banner = if trouble.is_empty() {
+                banner
+            } else {
+                ui::banner_tail(banner, trouble)
+            };
             let mut tail = match &mut above {
                 Some(above) => {
                     above.under(banner);
@@ -929,6 +940,10 @@ fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
     }
     // The `/archive` confirmation, likewise (docs/sessions/archive.md).
     if let Some(height) = ui::archive_confirm_height(app, screen.width, screen.height) {
+        return height;
+    }
+    // The `/warnings` page, likewise (docs/screen/warnings.md).
+    if let Some(height) = ui::warnings_page_height(app, screen.width, screen.height) {
         return height;
     }
     // The goal editor keeps the composer. Only the two confirmations

@@ -43,7 +43,7 @@ You are Alter Zero's explore subagent. …
 
 Unknown keys are ignored, not rejected (the `SKILL.md` rule): an agent file
 written for another tool — `color:`, `allowed-tools:`, `version:` — loads
-here unchanged. A file that cannot be parsed raises a toast naming it and is
+here unchanged. A file that cannot be parsed is a warning naming it and is
 skipped; one bad file never costs a session the rest.
 
 The frontmatter parse is the **shared** `crate::frontmatter` module — the
@@ -240,9 +240,8 @@ The roots are re-walked at **every turn start**, beside the `SKILL.md`
 rescan: an agent file you just added — or one the agent wrote *for* you — is
 live on the next turn instead of the next restart. The registry is a shared
 handle, so a replaced set is already what the launcher reads; the listing is
-re-rendered in the same pass, and a file that stopped parsing reports once
-per path (`unreported_errors`, re-seeded each pass so a file fixed and
-re-broken reports again).
+re-rendered in the same pass, and a file that stopped parsing is a warning
+until it parses (`docs/screen/warnings.md`).
 
 ## Layout
 
