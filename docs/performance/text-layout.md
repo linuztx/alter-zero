@@ -45,7 +45,8 @@ again:
   - **with plugins** — the configured session with a plugin on that brings
     a skill, a command, an agent and a hook, the hook trusted in the review;
   - **the first launch of a day** — the configured session as it sends the
-    telemetry ping, checks for an update and says there is one;
+    telemetry ping, checks for an update and says there is one, and hears
+    something new from the Alter Zero team;
   - **with MCP servers** — the configured session with four servers
     connected: one it starts, and three over HTTPS, signed in to, open to
     anyone and with a key ([With MCP servers](#with-mcp-servers));
@@ -68,9 +69,9 @@ again:
 
   Nothing leaves the machine: a stub on the loopback is the provider, the
   telemetry collector, the release page and the MCP servers, over HTTPS as
-  they all are. The first launch's daily ping and update check land there, so
-  the launches that are measured find both done for the day, as a session
-  that is not the day's first does. Each launch is in a 120×40 pane of a private tmux
+  they all are. What the first launch does once a day (the ping, the update
+  check, the look for announcements) lands there, so the launches that are
+  measured find it done, as a session that is not the day's first does. Each launch is in a 120×40 pane of a private tmux
   server, in an environment holding `PATH`, `TERM` and nothing of the
   user's. `measure` waits for the banner, then eight seconds, reads `VmRSS`,
   `RssAnon` and `RssFile` from `/proc/{pid}/status` and the resident part
@@ -223,12 +224,12 @@ most in common side by side. So a session touches the groups that name it, and
 one that runs a part of what another adds keeps that part and not the whole. A
 feature that is not always on joins as a scenario of its own in the script.
 
-In the v0 profile a configured session runs 2,304 patterns. A first run adds 38,
-plugins 288, the day's first launch 1,367, MCP servers 773, a resumed
-conversation 914, two turns 1,312, the two other formats 54 and 38, the agent's
-other tools 636, an MCP tool 101 and everyday use 527. That makes 65 groups. The
-nine largest hold 85% of it. Nearly half of them are of four functions or fewer,
-most of which run on one timing and not on another, and cost nothing.
+In the v0 profile a configured session runs 2,402 patterns. A first run adds 42,
+plugins 285, the day's first launch 1,498, MCP servers 712, a resumed
+conversation 914, two turns 1,304, the two other formats 61 and 38, the agent's
+other tools 618, an MCP tool 109 and everyday use 528. That makes 71 groups. The
+nine largest hold 85% of it. Just over half of them are of four functions or
+fewer, most of which run on one timing and not on another, and cost nothing.
 
 Each scenario had two groups before: what a later one runs as well, and what it
 alone does. That is too coarse for twelve. What two turns run would be spread
@@ -633,6 +634,9 @@ what people have, down to what looks like detail:
   address, which takes the same.
 - **An update to be told of**, and proof that it was: a day whose check failed is
   noted like any other.
+- **A question from the Alter Zero team**, which a configured session has
+  skipped and a first run hasn't, and something new on another day. It is read
+  from its file at every launch for as long as it is out.
 - **Tools whose arguments are written as the TypeScript SDK writes them, as the
   Python one does and by hand**, each with its keys in another order.
 - **A model that answers what it is asked beside the conversation.** The stub

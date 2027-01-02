@@ -4,7 +4,8 @@ collector, the release page and three MCP servers, over HTTPS on the loopback.
 
     stub.py WORK PROJECT    serve them, with the certificates in WORK/tls, on
                             the port that WORK/port then holds. WORK/release
-                            is the newest version there is, WORK/pace the
+                            is the newest version there is, WORK/news how much
+                            the Alter Zero team has said, WORK/pace the
                             seconds between a model's words, and PROJECT where
                             the sessions are, for the model to work in
     stub.py stdio           a fourth MCP server, for a session to start itself
@@ -361,6 +362,31 @@ def quiet():
         time.sleep(15)
 
 
+# ---- The collector ----
+
+# What the Alter Zero team says, in the order it says it.
+NEWS = [
+    {
+        "id": "layoutfirst1",
+        "kind": "poll",
+        "title": "What should we build next?",
+        "body": "One of these comes first. Which would you use every day?",
+        "options": ["Voice input", "Vim keys", "Shared sessions"],
+        "other": True,
+        "comment": True,
+        "systems": ["linux", "macos", "windows"],
+        "min_version": "0.1.0",
+        "closes_on": "2099-12-31",
+    },
+    {
+        "id": "layoutsecond",
+        "kind": "note",
+        "title": "Version 99 reads your mind",
+        "body": "It also prints a greeting.",
+        "link": "https://example.com/news",
+    },
+]
+
 # The server a session starts itself, on its standard input and output.
 if sys.argv[1] == "stdio":
     for line in sys.stdin:
@@ -384,7 +410,8 @@ class Stub(BaseHTTPRequestHandler):
     """The provider is at /v1, in FORMATS. Three MCP servers: /mcp speaks today's
     protocol, /older the one before, in events, and /keyed the same in plain
     answers. All but /older want TOKEN, which /token hands out for a second at
-    a time. The release page is asked with HEAD, and any other POST is a ping."""
+    a time. The release page is asked with HEAD, the collector has its NEWS
+    beside the ping, and any other POST is one."""
 
     protocol_version = "HTTP/1.1"
     MCP = ("/mcp", "/older", "/keyed")
@@ -400,6 +427,8 @@ class Stub(BaseHTTPRequestHandler):
             self.reply(200, MODELS)
         elif self.path == "/older":
             self.stream(quiet())
+        elif self.path == "/announcements":
+            self.reply(200, {"v": 1, "announcements": NEWS[int(told("news")) - 1 :: -1]})
         else:
             self.reply(405 if self.path in self.MCP else 404)
 

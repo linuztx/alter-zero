@@ -36,7 +36,8 @@
 #   --plugins      the configured session with a plugin on that brings a
 #                  skill, a command, an agent and a hook
 #   --daily        the configured session as the first of a day, which sends
-#                  the telemetry ping, checks for an update and finds one
+#                  the telemetry ping, checks for an update and finds one, and
+#                  hears something new from the Alter Zero team
 #   --mcp          the configured session with four MCP servers connected:
 #                  one it starts, and three over HTTPS, signed in to, open to
 #                  anyone and with a key
@@ -65,9 +66,10 @@
 # Nothing leaves the machine. Every launch is in a private tmux server, in an
 # environment holding nothing but PATH, TERM and what is set below. A stub on
 # the loopback is the provider, the telemetry collector, the release page and
-# the MCP servers, and speaks HTTPS as they all do. The first launch's daily
-# ping and update check land there, so the launches that are looked at find
-# both done for the day, as a session that is not the day's first does.
+# the MCP servers, and speaks HTTPS as they all do. What the first launch does
+# once a day (the ping, the update check, the look for announcements) lands
+# there, so the launches that are looked at find it done, as a session that is
+# not the day's first does.
 #
 # What a fixture leaves out is what a list then lacks, and no check says so:
 # keep it like what people have.
@@ -161,7 +163,7 @@ start_stub() {
 
 # A fresh fixture for BINARY: an empty home and config home, a project that
 # is a git checkout with an AGENTS.md, and the stub, whose release page has
-# nothing newer.
+# nothing newer and whose collector has a question out.
 fixture() {
 	local bin="$1" version
 	tmux -L "$SOCK" kill-server 2>/dev/null || true
@@ -178,6 +180,7 @@ fixture() {
 		commit -q -m "A project"
 	version="$("$bin" --version 2>/dev/null | awk '{ print $NF }')"
 	printf '%s\n' "${version:-0.0.0}" >"$WORK/release"
+	printf '1\n' >"$WORK/news"
 	start_stub
 }
 
@@ -281,7 +284,8 @@ app_pid() {
 
 # A first run: one plain launch, so the launches that count are ordinary
 # ones — the first writes the built-in agents and skills into the config
-# home, shows the telemetry notice and makes the day's ping and update check.
+# home, shows the telemetry notice and makes the day's ping and its checks.
+# The team's question is left where it stands, over the input box.
 scenario_first_run() {
 	launch "$1"
 	wait_screen "Alter Zero" 60
@@ -299,7 +303,8 @@ say_hello() {
 TURN_OVER="^(✻ )?[A-Z][a-z]+ for ([0-9]+m )?[0-9]+s"
 # scenario_configured BINARY [FORMAT] — a configured session: a provider with
 # a key, spoken to in FORMAT, a model chosen from its listing, a turn taken, a
-# theme, a setting and a permission mode changed.
+# theme, a setting and a permission mode changed, and the team's question
+# skipped.
 scenario_configured() {
 	local bin="$1" format="${2:-chat}"
 	cat >"$WORK/cfg/providers.toml" <<TOML
@@ -339,6 +344,14 @@ TOML
 	press Enter
 	press Escape
 	press BTab
+	# A build from before announcements keeps no such file.
+	if [ -e "$WORK/cfg/announcements.json" ]; then
+		wait_screen "/announcements to answer" 20
+		type_text "/announcements"
+		press Enter
+		wait_screen "Esc to skip" 20
+		press Escape
+	fi
 	sleep 0.5
 	quit_session
 	[ -s "$WORK/cfg/config.json" ] || die "the session saved no model selection"
@@ -409,17 +422,23 @@ servers_connected() {
 	done
 }
 
-# The launch that follows is its day's first: the last ping, the last update
-# check and the last word of an update are dated back. There is an update.
+# The launch that follows is its day's first: the last ping, the last checks
+# and the last word of an update are dated back. There is an update, and the
+# team has said something new.
 LONG_AGO=2000-01-01
+DATED=(telemetry.json update.json announcements.json)
 another_day() {
 	printf '99.0.0\n' >"$WORK/release"
-	python3 -I - "$LONG_AGO" "$WORK/cfg/telemetry.json" "$WORK/cfg/update.json" <<'PY'
+	printf '2\n' >"$WORK/news"
+	python3 -I - "$LONG_AGO" "${DATED[@]/#/$WORK/cfg/}" <<'PY'
 import json
+import os
 import sys
 
 long_ago, *paths = sys.argv[1:]
 for path in paths:
+    if not os.path.exists(path):  # from a build that keeps none
+        continue
     with open(path) as file:
         saved = json.load(file)
     # By their names, so a file that spells them another way stops the script.
@@ -598,10 +617,11 @@ session() {
 proven() {
 	case "$1" in
 	daily)
-		# A day is noted for a ping that arrived, and for the card that says
-		# there is an update.
-		! grep -qs "$LONG_AGO" "$WORK/cfg/telemetry.json" "$WORK/cfg/update.json" ||
-			die "the session made no ping or found no update"
+		# A day is noted for a ping that arrived, for the card that says there
+		# is an update, and for news that was asked for.
+		! grep -qs "$LONG_AGO" "${DATED[@]/#/$WORK/cfg/}" ||
+			die "the session made no ping, found no update or asked for no news"
+		[ ! -e "$WORK/cfg/announcements.json" ] || wait_screen "/announcements to read" 20
 		;;
 	mcp | mcp-tools) servers_connected ;;
 	esac
