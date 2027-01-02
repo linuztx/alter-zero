@@ -1,7 +1,7 @@
 //! The list — order, replacement, what has been said — then what each problem
 //! is worded as, and what raises none.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::checkpoint::CheckpointRefusal;
@@ -146,10 +146,28 @@ fn a_fix_names_the_command_that_opens_it() {
 
 // --- The causes ---
 
-const HOME: &str = "/home/u";
+/// A whole path everywhere: one without its drive is not, on Windows, and
+/// nothing is shown under a home that isn't.
+const HOME: &str = if cfg!(windows) {
+    r"C:\home\u"
+} else {
+    "/home/u"
+};
 
 fn home() -> Option<&'static Path> {
     Some(Path::new(HOME))
+}
+
+/// `text`, whose only slashes are its paths', as the platform writes them:
+/// `/home/u/x` under [`HOME`], `~/x` with its separator.
+fn native(text: &str) -> String {
+    text.replace("/home/u", HOME)
+        .replace('/', std::path::MAIN_SEPARATOR_STR)
+}
+
+/// The path [`native`] writes.
+fn at(path: &str) -> PathBuf {
+    native(path).into()
 }
 
 fn malformed(text: &str) -> FileFault {
@@ -177,7 +195,7 @@ fn server(name: &str, stdio: bool, status: McpServerStatus) -> McpServerSnapshot
     McpServerSnapshot {
         name: name.to_string(),
         scope: McpScope::User,
-        config_path: "~/.alter-zero/mcp.json".to_string(),
+        config_path: native("~/.alter-zero/mcp.json"),
         config,
         status,
         auth,
@@ -201,7 +219,7 @@ fn lines(warnings: &[Warning]) -> Vec<String> {
 
 #[test]
 fn a_hooks_file_that_wont_parse_says_the_hooks_are_off_and_where_it_is() {
-    let path = Path::new("/home/u/.alter-zero/hooks.json");
+    let path = &at("/home/u/.alter-zero/hooks.json");
     let warning = hooks_warning(path, home(), &malformed("expected `,` at line 3"));
     assert_eq!(warning.severity, Severity::Broken);
     assert_eq!(
@@ -212,7 +230,7 @@ fn a_hooks_file_that_wont_parse_says_the_hooks_are_off_and_where_it_is() {
     assert!(
         warning
             .detail
-            .starts_with("~/.alter-zero/hooks.json: expected `,` at line 3."),
+            .starts_with(&native("~/.alter-zero/hooks.json: expected `,` at line 3.")),
         "{}",
         warning.detail
     );
@@ -223,14 +241,14 @@ fn a_hooks_file_that_wont_parse_says_the_hooks_are_off_and_where_it_is() {
     );
     assert_eq!(
         warning.fix,
-        Fix::Copy("/home/u/.alter-zero/hooks.json".into()),
+        Fix::Copy(native("/home/u/.alter-zero/hooks.json")),
         "the whole path, which an editor can open"
     );
 }
 
 #[test]
 fn a_file_that_couldnt_be_read_is_not_called_unparsable() {
-    let path = Path::new("/home/u/.alter-zero/trust.json");
+    let path = &at("/home/u/.alter-zero/trust.json");
     let fault = FileFault::Unreadable("Permission denied (os error 13)".into());
     assert_eq!(
         trust_warning(path, home(), &fault).line(),
@@ -240,13 +258,13 @@ fn a_file_that_couldnt_be_read_is_not_called_unparsable() {
     assert!(
         trust_warning(path, home(), &fault)
             .detail
-            .starts_with("~/.alter-zero/trust.json: Permission denied. ")
+            .starts_with(&native("~/.alter-zero/trust.json: Permission denied. "))
     );
 }
 
 #[test]
 fn every_startup_file_says_what_it_costs() {
-    let at = |name: &str| std::path::PathBuf::from(format!("/home/u/.alter-zero/{name}"));
+    let at = |name: &str| at(&format!("/home/u/.alter-zero/{name}"));
     let fault = malformed("EOF while parsing");
     let config = |file, name: &str| config_warning(file, &at(name), home(), &fault);
     assert_eq!(
@@ -398,9 +416,9 @@ fn a_list_a_connected_server_couldnt_give_is_one_warning_a_server() {
 #[test]
 fn problems_in_one_file_are_one_warning() {
     let issues = [
-        "~/.alter-zero/mcp.json: `a`: no command".to_string(),
-        "~/.alter-zero/mcp.json: `b`: no url".to_string(),
-        "/work/.mcp.json: expected value at line 1".to_string(),
+        native("~/.alter-zero/mcp.json: `a`: no command"),
+        native("~/.alter-zero/mcp.json: `b`: no url"),
+        native("/work/.mcp.json: expected value at line 1"),
     ];
     let warnings = mcp_config_warnings(&issues, home());
     assert_eq!(
@@ -412,12 +430,12 @@ fn problems_in_one_file_are_one_warning() {
     );
     assert_eq!(
         warnings[0].fix,
-        Fix::Copy("/home/u/.alter-zero/mcp.json".into())
+        Fix::Copy(native("/home/u/.alter-zero/mcp.json"))
     );
     assert!(
-        warnings[0].detail.starts_with(
+        warnings[0].detail.starts_with(&native(
             "~/.alter-zero/mcp.json: `a`: no command. `b`: no url. A server it gets wrong is not started."
-        ),
+        )),
         "{}",
         warnings[0].detail
     );
@@ -498,7 +516,7 @@ fn what_a_read_fell_back_to_is_no_part_of_the_problem() {
 #[test]
 fn a_skill_or_agent_that_didnt_load_is_named_by_what_it_would_have_been() {
     let error = |path: &str| FileError {
-        path: path.into(),
+        path: at(path),
         message: "missing field `description`".into(),
     };
     let skills = load_warnings(
@@ -527,14 +545,14 @@ fn a_skill_or_agent_that_didnt_load_is_named_by_what_it_would_have_been() {
     );
     assert_eq!(
         agents[0].fix,
-        Fix::Copy("/home/u/.alter-zero/agents/reviewer.md".into())
+        Fix::Copy(native("/home/u/.alter-zero/agents/reviewer.md"))
     );
 }
 
 #[test]
 fn built_in_files_that_couldnt_be_written_are_one_warning_naming_the_first() {
     let error = |path: &str| FileError {
-        path: path.into(),
+        path: at(path),
         message: "Permission denied (os error 13)".into(),
     };
     assert_eq!(builtins_warning(&[], home()), None);
@@ -546,11 +564,11 @@ fn built_in_files_that_couldnt_be_written_are_one_warning_naming_the_first() {
         "The built-in skills and agents couldn't be updated: Permission denied"
     );
     assert_eq!(one.severity, Severity::Attention);
-    assert_eq!(one.fix, Fix::Copy("/home/u/.alter-zero/skills".into()));
+    assert_eq!(one.fix, Fix::Copy(native("/home/u/.alter-zero/skills")));
     assert!(
-        one.detail
-            .starts_with("~/.alter-zero/skills: Permission denied. One may be missing")
-            && one.detail.contains("restart"),
+        one.detail.starts_with(&native(
+            "~/.alter-zero/skills: Permission denied. One may be missing"
+        )) && one.detail.contains("restart"),
         "written at a launch and never again: {}",
         one.detail
     );
@@ -565,10 +583,10 @@ fn built_in_files_that_couldnt_be_written_are_one_warning_naming_the_first() {
     )
     .expect("several are one warning still");
     assert!(
-        more.detail.starts_with(
+        more.detail.starts_with(&native(
             "~/.alter-zero/skills/imagegen/SKILL.md: Permission denied, \
              and 2 more files."
-        ),
+        )),
         "{}",
         more.detail
     );
@@ -624,7 +642,7 @@ fn a_model_that_cant_answer_says_the_demo_does() {
 #[test]
 fn a_conversation_that_cant_be_written_names_the_folder() {
     let warning = recording_warning(
-        Path::new("/home/u/.alter-zero/sessions"),
+        &at("/home/u/.alter-zero/sessions"),
         home(),
         "No space left on device (os error 28)",
     );
@@ -635,9 +653,13 @@ fn a_conversation_that_cant_be_written_names_the_folder() {
     assert_eq!(warning.severity, Severity::Broken);
     assert_eq!(
         warning.fix,
-        Fix::Copy("/home/u/.alter-zero/sessions".into())
+        Fix::Copy(native("/home/u/.alter-zero/sessions"))
     );
-    assert!(warning.detail.starts_with("~/.alter-zero/sessions: "));
+    assert!(
+        warning
+            .detail
+            .starts_with(&native("~/.alter-zero/sessions: "))
+    );
 }
 
 #[test]
@@ -691,7 +713,7 @@ fn only_a_checkpoint_refusal_the_user_can_lift_is_a_warning() {
 #[test]
 fn every_warning_is_punctuated_alike() {
     let fault = malformed("EOF");
-    let path = Path::new("/home/u/.alter-zero/x.json");
+    let path = &at("/home/u/.alter-zero/x.json");
     let mut all = vec![
         hooks_warning(path, home(), &fault),
         project_hooks_warning(path, home(), &fault),
@@ -776,12 +798,14 @@ fn the_apps_own_files_are_judged_as_their_readers_judge_them() {
 
 #[test]
 fn a_file_put_right_says_it_takes_a_restart() {
-    let warning = restart_warning(Path::new("/home/u/.alter-zero/settings.json"), home());
+    let warning = restart_warning(&at("/home/u/.alter-zero/settings.json"), home());
     assert_eq!(warning.line(), "settings.json is fixed, but not in use yet");
     assert_eq!(
         warning.detail,
-        "~/.alter-zero/settings.json is read only when Alter Zero starts. Restart it to use the \
-         file."
+        native(
+            "~/.alter-zero/settings.json is read only when Alter Zero starts. Restart it to use \
+             the file."
+        )
     );
     assert_eq!(warning.severity, Severity::Attention);
     assert_eq!(warning.fix, Fix::Read);
@@ -789,7 +813,7 @@ fn a_file_put_right_says_it_takes_a_restart() {
 
 #[test]
 fn secrets_read_before_the_file_broke_are_still_in_use() {
-    let path = Path::new("/home/u/.alter-zero/secrets.json");
+    let path = &at("/home/u/.alter-zero/secrets.json");
     let kept = secrets_warning(path, home(), &malformed("EOF"), true);
     assert_eq!(
         kept.line(),
@@ -803,20 +827,20 @@ fn secrets_read_before_the_file_broke_are_still_in_use() {
 fn two_files_of_one_name_are_told_apart() {
     let configs = mcp_config_warnings(
         &[
-            "~/.alter-zero/mcp.json: `a`: no command".to_string(),
-            "/work/app/.alter-zero/mcp.json: `b`: no url".to_string(),
+            native("~/.alter-zero/mcp.json: `a`: no command"),
+            native("/work/app/.alter-zero/mcp.json: `b`: no url"),
         ],
         home(),
     );
     assert_eq!(
         lines(&configs),
         [
-            "mcp.json has a problem (~/.alter-zero): `a`: no command",
-            "mcp.json has a problem (/work/app/.alter-zero): `b`: no url",
+            native("mcp.json has a problem (~/.alter-zero): `a`: no command"),
+            native("mcp.json has a problem (/work/app/.alter-zero): `b`: no url"),
         ]
     );
     let error = |path: &str| FileError {
-        path: path.into(),
+        path: at(path),
         message: "no name".into(),
     };
     let skills = load_warnings(
@@ -831,9 +855,9 @@ fn two_files_of_one_name_are_told_apart() {
     assert_eq!(
         titles(&skills),
         [
-            "Skill release isn't loaded (~/.alter-zero/skills/release)",
-            "Skill release isn't loaded (/work/app/.alter-zero/skills/release)",
-            "Skill review isn't loaded",
+            native("Skill release isn't loaded (~/.alter-zero/skills/release)"),
+            native("Skill release isn't loaded (/work/app/.alter-zero/skills/release)"),
+            "Skill review isn't loaded".to_string(),
         ]
     );
 }
