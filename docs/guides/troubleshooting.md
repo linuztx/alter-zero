@@ -157,6 +157,8 @@ key avoids the browser altogether.
 
 | Message | What to do |
 | --- | --- |
+| `Nothing is answering at 127.0.0.1:8080 — is llama.cpp's server running?` | Start `llama-server -m /path/to/model.gguf` or change the address in `/login` |
+| `… exceeds the context window for …` | Shorten the conversation with `/compact` or restart `llama-server` with a larger `--ctx-size` if the model supports it |
 | `Nothing is answering at 127.0.0.1:1234 — is LM Studio's server running?` | Start the server in LM Studio's Developer tab, or with `lms server start` |
 | ``Could not reach Ollama at … — is `ollama serve` running?`` | Start Ollama, or point `OLLAMA_HOST` at the machine running it |
 | `Ollama has no model named …` | `ollama pull <model>`, or pick one it has in `/model` |

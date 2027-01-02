@@ -14,6 +14,13 @@ release heading when a version is cut.
 
 ### Added
 
+- **Connect llama.cpp from `/login`.** Start `llama-server`, choose **Sign in
+  with a local model → llama.cpp**, then pick a model in `/model`. Alter Zero
+  tests the address, asks for a key only if needed and reads the context
+  window the server reports. If you used the old `[providers.llamacpp]`
+  example, connect once to save its address.
+  [Connect a local model](docs/guides/connecting-models.md#connect-a-local-model)
+
 - **`/fast` on Claude models.** Claude Opus 5.5, Fable 5.2 and Mythos 5.2 can
   answer up to 2.5 times as fast for twice the token price, with an API key or
   the Console sign-in alike. Claude Opus 5 can too, if Anthropic has given your

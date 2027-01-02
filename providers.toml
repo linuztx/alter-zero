@@ -2,7 +2,7 @@
 #
 # These are the providers the app ships with; this file is embedded in the
 # binary. To add one of your own — any OpenAI-compatible API, or a local
-# server such as llama.cpp or vLLM — don't copy this file: write the
+# server such as vLLM — don't copy this file: write the
 # block in ~/.alter-zero/providers.toml, which is laid over these
 # (docs/providers/user-providers.md). A block there with a new id adds a provider, and
 # one naming a provider here changes only the keys it sets.
@@ -29,8 +29,8 @@
 #   - `api_key_env` (optional) names the environment variable the API key is read
 #     from; it defaults to `<ID_UPPERCASE>_API_KEY` (e.g. `OPENROUTER_API_KEY`).
 #   - `api_base_env` (optional) names an environment variable whose value
-#     replaces `kwargs.api_base` when set (Ollama's `OLLAMA_HOST`, LM Studio's
-#     `LMSTUDIO_HOST`); a bare host there is completed from the base.
+#     replaces `kwargs.api_base` when set (`OLLAMA_HOST`, `LMSTUDIO_HOST`,
+#     `LLAMACPP_HOST`). A bare host there is completed from the base.
 #   - `auth` (optional) is how the provider authenticates: a pasted key by
 #     default, a subscription sign-in (`github_copilot`, `chatgpt_codex`,
 #     `anthropic_console`, `cline_account`, `google_antigravity`,
@@ -188,6 +188,20 @@ api_model_base = "../api/v1"
 
 [providers.lmstudio.kwargs]
 api_base = "http://127.0.0.1:1234/v1"
+
+# llama-server lists both single models and router entries at /v1/models.
+# The same /v1 base serves chat completions. Only a server started with
+# --api-key (or a proxy) needs a bearer (docs/providers/local-models.md).
+[providers.llamacpp]
+name = "llama.cpp"
+description = "Run a local GGUF model with llama.cpp. Start `llama-server -m /path/to/model.gguf --jinja` with a model that supports tool calls, then enter its address."
+api_key_url = "https://github.com/ggml-org/llama.cpp/releases"
+auth = "optional_key"
+api_key_env = "LLAMACPP_API_KEY"
+api_base_env = "LLAMACPP_HOST"
+
+[providers.llamacpp.kwargs]
+api_base = "http://127.0.0.1:8080/v1"
 
 # Ollama's hosted models (ollama.com), reached directly with an API key from
 # ollama.com/settings/keys — the same wire, an ordinary pasted key. It keeps

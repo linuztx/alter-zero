@@ -572,8 +572,9 @@ release before replacing the running copy and its short name in place
   search line: three rows are a question, not a list): a subscription's
   account sign-in, an API key — pick a provider from a searchable list, then
   paste its key (masked, under an `Enter your … API key` title and the
-  variable it is saved as) — or a **local model** server, whose address is **tested before
-  it is saved**: the page lists the server's models the way `/model` will, a
+  variable it is saved as) — or a **local model** server such as llama.cpp,
+  LM Studio or Ollama. The page **tests the address before saving** by
+  listing the server's models the way `/model` will. A
   failure stays on the page in red, and a server answering 401 asks for its
   token (`docs/providers/local-models.md`). On save the key, token or address is written
   to `~/.alter-zero/.env` (`llm::keystore::EnvFile`, a pure `.env`
@@ -2287,7 +2288,7 @@ two places that have to agree (both now applied by every phase for itself, so
 a phase run on its own is as hermetic as one run by the suite):
 
 - **The variables.** The script unsets every `*_API_KEY`, every `ALTER_ZERO_*`
-  knob, `OLLAMA_HOST`, `LMSTUDIO_HOST` and `LM_API_TOKEN`, `NO_COLOR`, `DISPLAY`/`WAYLAND_DISPLAY`/`XAUTHORITY`, and
+  knob, `LLAMACPP_HOST`, `OLLAMA_HOST`, `LMSTUDIO_HOST` and `LM_API_TOKEN`, `NO_COLOR`, `DISPLAY`/`WAYLAND_DISPLAY`/`XAUTHORITY`, and
   herdr's four `HERDR_*` pane variables and herdr-core's `HC_*` terminal
   ones (run from a herdr pane, every phase would report its turns to the
   developer's real multiplexer — `docs/cli/herdr.md`) before its first

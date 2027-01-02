@@ -168,6 +168,7 @@ Each applies to the run it is set for and is never saved;
 | Variable | What it does |
 | --- | --- |
 | `ALTER_ZERO_PROVIDER`, `ALTER_ZERO_MODEL` | Choose the provider and model before launch |
+| `LLAMACPP_HOST`, `LLAMACPP_API_KEY` | Address and optional token for `llamacpp`. Start [llama-server](https://github.com/ggml-org/llama.cpp/releases) with a GGUF model, then choose llama.cpp under `/login` → Sign in with a local model. The default address is `127.0.0.1:8080`. |
 | `META_API_KEY` | The key for provider `meta`. A Muse subscription is `meta_muse`, signed in to with `/login` |
 | `ALTER_ZERO_CONFIG_DIR` | Use another configuration folder |
 | `ALTER_ZERO_PERMISSION_MODE` | The permission mode for the run |

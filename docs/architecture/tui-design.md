@@ -300,11 +300,11 @@ composer's place.
   The safe answer comes first, highlighted, so Enter right away changes
   nothing. A paused goal offers `Leave paused`; a stalled or usage-limited one
   names the reason beside the objective and offers `Leave stopped`.
-- **Forms** — `/login`'s key and server pages, `/secrets`' form, `/mcp`'s
-  client form: a field per row, introduced by what it asks for; a secret is
-  masked in the builder, never at paint time; a failure stays on the page.
-  A redirect or a web page answering Meta Muse's device sign-in is an error
-  naming the host to check, never quoting the body.
+- **Forms** — `/login`'s key and server pages, `/secrets` and `/mcp`'s client
+  form: one labelled field per row. Mask secrets in the builder. Leave addresses
+  visible. Failures stay on the page.
+  For Meta Muse device sign-in, a redirect or web page names the host to
+  check without quoting the body.
 - **A question is not a list**: two or three rows asking *how*
   (`Select login method`) are a menu under a picker's header, each answer's
   state in a column.
@@ -564,7 +564,7 @@ A new page adds its row.
 | `export_view` | `/export` | menu, `donate_view` | terse | `docs/slash-commands/export.md` |
 | `goal_view` | `/goal` | confirmations, `archive_view`, and the composer | terse, editor spoken | `docs/slash-commands/goal.md` |
 | `hooks_view` | `/hooks` | menu, `background_view` | spoken | `docs/extensions/hooks-menu.md` |
-| `login_view` | `/login`, `/logout` | `skills_view` pickers, `archive_view` questions, forms, waits | terse, forms spoken | `docs/providers/chatgpt.md`, `docs/providers/meta.md`, `docs/providers/logout.md` |
+| `login_view` | `/login`, `/logout` | `skills_view` pickers, `archive_view` questions, forms, waits | terse, forms spoken | `docs/providers/chatgpt.md`, `docs/providers/meta.md`, `docs/providers/local-models.md`, `docs/providers/logout.md` |
 | `mascot_view` | `/mascot` | previewed picker, `theme_view` | spoken | `docs/screen/mascot.md` |
 | `mcp_view` | `/mcp` | menu, `hooks_view` | spoken | `docs/extensions/mcp.md` |
 | `model_view` | `/model` | picker (the first) | spoken | `docs/llm/model-cache.md` |

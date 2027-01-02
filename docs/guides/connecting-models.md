@@ -28,11 +28,11 @@ shows `dummy_model_name`.
 | Ollama Cloud | Sign in with an API key | A key from [ollama.com](https://ollama.com/settings/keys) |
 | OpenRouter | Sign in with an API key | A key from [OpenRouter](https://openrouter.ai/workspaces/default/keys) |
 | Venice | Sign in with an API key | A key from [Venice](https://venice.ai/settings/api) |
+| llama.cpp | Sign in with a local model | [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) running `llama-server` with a GGUF model |
 | LM Studio | Sign in with a local model | [LM Studio](https://lmstudio.ai/download) running its server |
 | Ollama | Sign in with a local model | [Ollama](https://ollama.com/download) running on this or another machine |
 
-Anything else that speaks the OpenAI API, such as Groq, DeepSeek, llama.cpp or
-vLLM, can be added in a file of your own: see
+For other OpenAI-compatible servers, such as Groq, DeepSeek or vLLM, see
 [Add your own provider](#add-your-own-provider).
 
 The first page counts what you have already connected in each list and names
@@ -102,34 +102,47 @@ Saving a key doesn't switch models either: pick one with `/model` next.
 
 ## Connect a local model
 
-Start the server first: in LM Studio, start it from the Developer tab or with
-`lms server start`; for Ollama, run `ollama serve` or open the Ollama app.
+Start your server in another terminal and keep it running.
 
-1. Run `/login`, choose **Sign in with a local model**, and pick LM Studio or
-   Ollama.
-2. The address field shows the default, `http://127.0.0.1:1234` for LM Studio
-   or `http://127.0.0.1:11434` for Ollama. Press **Enter** to use it, or type
-   another, such as `gpu-box:1234` for a server on another machine.
-3. Alter Zero tests the connection before saving anything, then confirms with
-   something like `Connected to LM Studio — 3 models · run /model to pick one`.
+| Server | How to start it | Default address |
+| --- | --- | --- |
+| llama.cpp | `llama-server -m /path/to/model.gguf --alias coder --jinja` | `http://127.0.0.1:8080` |
+| LM Studio | Start it from the Developer tab or run `lms server start` | `http://127.0.0.1:1234` |
+| Ollama | Open the app or run `ollama serve` | `http://127.0.0.1:11434` |
+
+1. Run `/login`, choose **Sign in with a local model**, and pick your server.
+2. Press **Enter** to test the address shown, or type another, such as
+   `gpu-box:8080`. For a reverse proxy, enter the full API base including
+   its path, such as `https://proxy.example/llama/v1`.
+3. Alter Zero saves the address once the server lists its models. If you
+   started llama.cpp with `--api-key`, enter the key when prompted.
+4. Run `/model` and choose a model. The llama.cpp example above appears as
+   `coder [llamacpp]`. A server started with `--models-dir` can list several
+   models.
+
+To use that llama.cpp example directly from the shell, run
+`ALTER_ZERO_PROVIDER=llamacpp ALTER_ZERO_MODEL=coder alter-zero`.
+Set `LLAMACPP_HOST` too if you changed the address.
 
 If the test fails, it says why, for example
 `Nothing is answering at 127.0.0.1:1234 — is LM Studio's server running?`.
-Fix the cause and press **Enter** to test again. If the server asks for a
-token, a second step asks for it.
+Fix the cause and press **Enter** to test again.
 
 Some things to know about local models:
 
-- **Tools.** The agent works by calling tools. If an Ollama model doesn't
-  support tool calling, the error says so; pick another model or turn **Tools**
-  off in `/settings`.
+- **Tools.** For llama.cpp, use a model and chat template that support tool
+  calls. If the model prints tool calls as text or Ollama reports that it
+  cannot use tools, pick another model or turn **Tools** off in `/settings`.
 - **Context length.** Ollama sends each model a context window of up to 32,768
   tokens unless the model's own `num_ctx` or `OLLAMA_CONTEXT_LENGTH` says
   otherwise. In LM Studio, raise the model's context length if Alter Zero
   reports it too small, or load it with
-  `lms load <model> --context-length 32768`.
-- **Thinking.** LM Studio models think as LM Studio is configured, so
-  **Ctrl+T** does nothing for them.
+  `lms load <model> --context-length 32768`. For llama.cpp, restart
+  `llama-server` with a larger `--ctx-size` if your model and memory allow it.
+  If an older server omits the window, set `ALTER_ZERO_CONTEXT_WINDOW` to
+  the tokens available per request to enable the footer gauge.
+- **Thinking.** For llama.cpp and LM Studio, configure thinking on the
+  server. These models have no **Ctrl+T** switch.
 - **Self-signed certificates.** For a server behind HTTPS with its own
   certificate authority, point `ALTER_ZERO_CA_FILE` at the CA certificate (a
   PEM file) before you start Alter Zero.
@@ -246,18 +259,21 @@ Groq now appears under **Sign in with an API key**. Its key is saved as
 `GROQ_API_KEY`: the id in capitals plus `_API_KEY`. Keys never go in this
 file.
 
-A server on your own machine that needs no key, such as llama.cpp or vLLM, takes
+A server on your own machine that needs no key, such as vLLM, takes
 `auth = "optional_key"`. It is then listed under local models and in `/model`
 without a sign-in:
 
 ```toml
-[providers.llamacpp]
-name = "llama.cpp"
+[providers.vllm]
+name = "vLLM"
 auth = "optional_key"
 
-[providers.llamacpp.kwargs]
-api_base = "http://localhost:8080/v1"   # vLLM: http://localhost:8000/v1
+[providers.vllm.kwargs]
+api_base = "http://localhost:8000/v1"
 ```
+
+If you used the old `[providers.llamacpp]` example, your block now updates
+the built-in provider. Connect once through `/login` to save its address.
 
 A block that uses a built-in provider's id changes only the keys it sets, for
 example to send an extra header to OpenRouter. If the file has a mistake, a
@@ -287,6 +303,7 @@ alter-zero
 | ClinePass | `cline_pass` | `CLINE_ACCOUNT_REFRESH_TOKEN` |
 | GitHub Copilot | `github_copilot` | `GITHUB_COPILOT_TOKEN` |
 | Google Antigravity | `antigravity` | `ANTIGRAVITY_REFRESH_TOKEN` |
+| llama.cpp | `llamacpp` | `LLAMACPP_HOST` for the address and `LLAMACPP_API_KEY` if the server requires a key |
 | LM Studio | `lmstudio` | `LMSTUDIO_HOST` for the address; `LM_API_TOKEN` if it needs one |
 | Meta | `meta` | `META_API_KEY` |
 | Meta Muse | `meta_muse` | `META_MUSE_IDENTITY_TOKEN` |

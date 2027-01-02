@@ -233,6 +233,12 @@ fn service_tiers_of(record: &serde_json::Value) -> Vec<ServiceTier> {
     }
 }
 
+/// Both a direct llama-server and its router label the OpenAI records
+/// this way, including when reached through a custom provider block.
+fn is_llamacpp_record(record: &serde_json::Value) -> bool {
+    record.get("owned_by").and_then(serde_json::Value::as_str) == Some("llamacpp")
+}
+
 /// Is this a record of **LM Studio's** native listing (`GET /api/v1/models`,
 /// `docs/providers/local-models.md`)? Its shape is its own: a model is named by its
 /// `key`, and every record lists the instances loaded from it — the pair no
@@ -429,6 +435,16 @@ fn default_level(value: Option<&serde_json::Value>) -> Option<ThinkingMode> {
 /// ([`copilot_capabilities`]) — or that has none at all — passes untouched:
 /// another server's endpoint list says nothing about what this one serves.
 fn is_callable(record: &serde_json::Value) -> bool {
+    // llama-server can list speech and decision models alongside chat
+    // models. Older servers omit modalities altogether.
+    if is_llamacpp_record(record)
+        && let Some(outputs) = record
+            .get("architecture")
+            .and_then(|arch| arch.get("output_modalities"))
+            .and_then(serde_json::Value::as_array)
+    {
+        return outputs.iter().any(|m| m.as_str() == Some("text"));
+    }
     // LM Studio lists its embedding models beside the ones that chat — and
     // ships one with every install (`docs/providers/local-models.md`).
     if is_lmstudio_record(record) {
@@ -837,6 +853,14 @@ fn context_window_of(record: &serde_json::Value) -> Option<u64> {
     let raw = record
         .get("context_length")
         .and_then(serde_json::Value::as_u64)
+        .or_else(|| {
+            // A router reports context_length above. A direct llama-server
+            // reports its slot size here. n_ctx_train can be much larger.
+            if is_llamacpp_record(record) {
+                return record.get("meta")?.get("n_ctx")?.as_u64();
+            }
+            None
+        })
         .or_else(|| {
             ["max_model_len", "max_context_length"]
                 .iter()
@@ -3193,6 +3217,60 @@ mod tests {
         assert_eq!(support.efforts, DEFAULT_EFFORTS.to_vec());
         assert!(support.can_disable);
         assert_eq!(support.default_effort, None);
+    }
+
+    // --- llama-server's /v1/models (docs/providers/local-models.md) ---
+
+    #[test]
+    fn llamacpp_lists_the_alias_once_with_its_slot_size_and_vision() {
+        // A direct server returns both arrays. The same model appears in each.
+        let listing = r#"{
+            "models":[{"name":"local/coder","model":"local/coder","capabilities":["completion"]}],
+            "data":[{"id":"local/coder","owned_by":"llamacpp",
+                     "architecture":{"input_modalities":["text"],"output_modalities":["text"]},
+                     "meta":{"n_ctx":4096,"n_ctx_train":131072}}]
+        }"#;
+        let models = parse_models(listing, "llamacpp").unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "local/coder");
+        assert_eq!(models[0].context, Some(4096));
+        assert_eq!(models[0].vision, Some(false));
+        assert_eq!(models[0].reasoning, None);
+    }
+
+    #[test]
+    fn llamacpp_router_keeps_unloaded_chat_models_and_skips_non_text_outputs() {
+        let listing = r#"{"data":[
+            {"id":"speech","owned_by":"llamacpp","architecture":{"output_modalities":["audio"]}},
+            {"id":"judge","owned_by":"llamacpp","architecture":{"output_modalities":["decisions"]}},
+            {"id":"vision","owned_by":"llamacpp","status":{"value":"unloaded"},
+             "architecture":{"input_modalities":["text","image"],"output_modalities":["text","audio"]},
+             "context_length":8192},
+            {"id":"coder","owned_by":"llamacpp","context_length":2048,"meta":{"n_ctx":4096}}
+        ]}"#;
+        let models = parse_models(listing, "llamacpp").unwrap();
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0].id, "coder");
+        assert_eq!(models[0].context, Some(2048));
+        assert_eq!(models[1].id, "vision");
+        assert_eq!(models[1].context, Some(8192));
+        assert_eq!(models[1].vision, Some(true));
+    }
+
+    #[test]
+    fn llamacpp_never_sizes_a_request_by_the_training_window() {
+        let listing = r#"{"data":[
+            {"id":"old.gguf","owned_by":"llamacpp","meta":{"n_ctx_train":131072}},
+            {"id":"starting","owned_by":"llamacpp","meta":null},
+            {"id":"zero","owned_by":"llamacpp","meta":{"n_ctx":0,"n_ctx_train":4096}}
+        ]}"#;
+        let models = parse_models(listing, "llamacpp").unwrap();
+        assert_eq!(models.len(), 3);
+        assert!(
+            models
+                .iter()
+                .all(|m| m.context.is_none() && m.vision.is_none())
+        );
     }
 
     // --- LM Studio's native listing (docs/providers/local-models.md) ---

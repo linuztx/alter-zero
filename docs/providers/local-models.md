@@ -2,7 +2,7 @@
 
 `/login` has three ways in. **Sign in with an account** signs in to an account,
 **Sign in with an API key** pastes a provider's key, and **Sign in with a local model**
-connects a model server the user runs: Ollama, LM Studio, or a keyless server
+connects a model server the user runs: llama.cpp, LM Studio, Ollama, or a keyless server
 described in their own `providers.toml`. A local server needs no key. What it
 needs is an **address**, and the page asking for it **tests the connection
 before it saves anything**.
@@ -41,13 +41,13 @@ service reached with a pasted key.
 
 The same list page the other two use (`docs/llm/llm.md`): `Select local
 server` over where an address is saved, the search line, the servers in name
-order (`LM Studio` before `Ollama`) with `✔ configured` or `◯ unconfigured`
+order (`llama.cpp`, `LM Studio`, `Ollama`) with `✔ configured` or `◯ unconfigured`
 beside each, the highlighted one's description, the `(n/total)` counter, and
 `↑↓ navigate  enter connect  esc back`.
 
 **Configured means pointed at** (`tui::config::is_configured`, the rule
 `docs/providers/ollama.md` set out for Ollama): the provider's address variable
-resolves (`OLLAMA_HOST`, `LMSTUDIO_HOST`), or a key resolves, or
+resolves (`LLAMACPP_HOST`, `LMSTUDIO_HOST`, `OLLAMA_HOST`), or a key resolves, or
 `ALTER_ZERO_PROVIDER` names it. A server a user's own block fixes in place,
 with no address variable, is configured by that block alone
 (`Provider::configured_by_definition`, `docs/providers/user-providers.md`). Configured
@@ -158,6 +158,7 @@ and only once the test passed:
 
 | server | address | token |
 | --- | --- | --- |
+| llama.cpp | `LLAMACPP_HOST` | `LLAMACPP_API_KEY` (one key accepted by `llama-server --api-key`) |
 | Ollama | `OLLAMA_HOST` (Ollama's own variable, in its own grammar) | `OLLAMA_HOST_API_KEY` |
 | LM Studio | `LMSTUDIO_HOST` | `LM_API_TOKEN` (LM Studio's own name for it) |
 | a server the user's block fixes | *(nothing: its address is the file's)* | its `api_key_env` |
@@ -184,6 +185,33 @@ There is deliberately no "save anyway" for an address that fails its test.
 `/login` saves what it has seen work. A server that is down right now is
 pointed at by setting its variable by hand (`export LMSTUDIO_HOST=…`, or a
 line in `~/.alter-zero/.env`).
+
+## llama.cpp as a provider
+
+The built-in `llamacpp` row connects to a running `llama-server`. The user
+chooses the GGUF file, chat template and memory settings when starting the
+server. Alter Zero uses the same local address and token form as LM Studio.
+It opens no server process and makes no discovery requests until configured.
+The default chat base is `http://127.0.0.1:8080/v1`. A bare host inherits
+port 8080 and `/v1`. A full URL with a path keeps that path, so a reverse
+proxy can expose the API under a prefix.
+
+- **One listing.** Both the connection test and the picker call
+  `GET /v1/models`. A direct server can send both `models` and `data`.
+  The OpenAI `data` records supply the exact id to send back, including
+  paths and aliases. A router can list several models, even unloaded ones.
+  Reading the listing alone avoids loading each model to probe it.
+- **Capabilities.** A router's `context_length` takes precedence over
+  `meta.n_ctx`, the slot size a direct server reports. An older server may
+  report only `meta.n_ctx_train`. The training limit says nothing about
+  the space available to a request, so the window stays unknown there.
+  `architecture.input_modalities` supplies vision support. Skip records
+  whose output modalities explicitly exclude text.
+- **Chat.** The shared Chat Completions client already streams text,
+  reasoning, tool calls and usage from `POST /v1/chat/completions`.
+  Tool use depends on the model and its template. A context overflow
+  (`exceed_context_size_error`) points to `llama-server --ctx-size` and
+  shortening the conversation. A 401 or 403 uses the shared token flow.
 
 ## LM Studio as a provider
 
@@ -354,6 +382,10 @@ rather than built, so its shape is agreed before any code exists:
 
 ## Upgrading
 
+- A `[providers.llamacpp]` block from the old example now patches the
+  built-in row. Its address and custom settings still apply. If it had no
+  host variable, connect once under **Sign in with a local model** to
+  save the address for discovery in `/model`.
 - **A `[providers.lmstudio]` block of your own** (written from the 0.15.0
   `docs/providers/user-providers.md` example) now **patches** the shipped LM Studio
   instead of adding a provider, since a block naming a shipped id changes
@@ -379,7 +411,7 @@ rather than built, so its shape is agreed before any code exists:
   server's refusals into that advice, `parse_sse_error` reads a bare string
   frame and a string-valued `error` as the server's failure, and
   `chat_request` leaves a keyless provider's messages unmarked.
-- **`llm::config`** (pure): the shipped `lmstudio` block; a non-Ollama
+- **`llm::config`** (pure): the shipped `llamacpp` and `lmstudio` blocks; a non-Ollama
   `api_base_env` value completed by `base_from_host`; relative
   `api_model_base` (`is_relative_base`, `resolve_relative_base`), accepted in
   a user's block.
@@ -410,7 +442,11 @@ The grammar, the verdict, the listing parse and its fallback (against a
 loopback stub), the relative listing base, and the page's whole key grammar
 are unit-tested (`llm::local`, `llm::config`, `llm::models`, `llm::ollama`,
 `llm::openai`, `app::tests::login`, `ui::tests::login_view`). `smoke.sh`
-Phase 141 drives the real binary against local stubs: an LM Studio listing
+Phase 141 drives the real binary against local stubs. A protected
+llama-server checks the bearer on `/v1/models`. The address and token
+must be saved together, and `/model` must show its alias under `[llamacpp]`.
+
+The other stubs include an LM Studio listing
 one language model and one embedding model, an LM Studio requiring a token,
 an LM Studio before 0.4, an LM Studio refusing every prompt as longer than
 its loaded context, and an Ollama. Every LM Studio stub answers a path it
@@ -431,7 +467,7 @@ raise the context length, not on an empty reply. Each of those checks was
 seen to fail with its fix taken out. The token step's pass is awaited on the `.env` write,
 not its toast: the earlier pass's confirmation reads the same and a toast
 lives 4 s, so a toast wait could return before the test did. The suite
-unsets `OLLAMA_HOST`,
+unsets `LLAMACPP_HOST`, `OLLAMA_HOST`,
 `LMSTUDIO_HOST` and `LM_API_TOKEN` (the last does not end in `API_KEY`, so
 the key scrub would miss it), so a developer's own server never configures a
 phase.

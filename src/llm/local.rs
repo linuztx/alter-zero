@@ -1,7 +1,7 @@
 //! Local model servers — the pure half of `/login`'s **Sign in with a local
 //! model** (`docs/providers/local-models.md`): the address grammar a host typed into
 //! its field is read in, for a server that speaks chat completions (LM
-//! Studio, or a llama.cpp / vLLM a user described in their own file —
+//! Studio, llama.cpp or a vLLM server in a user's own file —
 //! Ollama's own grammar is [`super::ollama::host_url`]), and the sentences a
 //! connection test answers with ([`verdict`]), which a session's request
 //! refused by a stopped server on this machine is answered with too
@@ -238,7 +238,7 @@ const OVERFLOW_TELLS: [&str; 2] = ["greater than the context length", "context l
 
 /// The advice for a session's request that a keyless server refused, in words
 /// that say what to do (`docs/providers/local-models.md`): a prompt longer than the
-/// context LM Studio loaded `model` with, and a token the server wants.
+/// context the server loaded `model` with, and a token the server wants.
 /// `None` keeps the server's own body, which for everything else is the best
 /// account. `name` is the provider's label and `base` its chat base.
 #[must_use]
@@ -250,6 +250,17 @@ pub fn refusal_advice(
     body: &str,
 ) -> Option<String> {
     let lower = body.to_ascii_lowercase();
+    // llama-server returns the error type over HTTP. Inside a stream the
+    // chat client extracts only the message (docs/providers/local-models.md).
+    if lower.contains("exceed_context_size_error")
+        || (name.eq_ignore_ascii_case("llama.cpp")
+            && lower.contains("exceeds the available context size"))
+    {
+        return Some(format!(
+            "This conversation exceeds the context window for {model} — shorten it or restart \
+             `llama-server` with a larger `--ctx-size`, then try again."
+        ));
+    }
     if OVERFLOW_TELLS.iter().any(|tell| lower.contains(tell)) {
         return Some(format!(
             "{model} is loaded with a context window too small for this conversation — raise \
@@ -601,6 +612,23 @@ mod tests {
             None,
             "any other refusal keeps its words"
         );
+    }
+
+    #[test]
+    fn llamacpp_overflow_explains_how_to_increase_the_server_window() {
+        // A non-success HTTP response carries the full envelope. An error
+        // frame inside the stream reaches us as just its message.
+        for body in [
+            r#"{"error":{"code":400,"type":"exceed_context_size_error","n_prompt_tokens":10018,"n_ctx":2048}}"#,
+            "request (10018 tokens) exceeds the available context size (2048 tokens), try increasing it",
+        ] {
+            let advice =
+                refusal_advice("llama.cpp", "http://127.0.0.1:8080/v1", "coder", 400, body)
+                    .expect("advice for llama-server");
+            assert!(advice.contains("coder"), "{advice}");
+            assert!(advice.contains("restart `llama-server`"), "{advice}");
+            assert!(advice.contains("--ctx-size"), "{advice}");
+        }
     }
 
     #[test]

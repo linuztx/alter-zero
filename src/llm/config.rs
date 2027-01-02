@@ -1952,6 +1952,40 @@ api_base = "http://127.0.0.1:11434"
     }
 
     #[test]
+    fn the_builtin_llamacpp_server_lists_and_chats_at_the_same_address() {
+        let file = ProvidersFile::builtin();
+        let provider = file.get("llamacpp").expect("llama.cpp shipped");
+        assert_eq!(provider.name, "llama.cpp");
+        assert_eq!(provider.auth, AuthScheme::OptionalKey);
+        assert_eq!(provider.wire_api, WireApi::Chat);
+        assert_eq!(provider.api_base_env.as_deref(), Some("LLAMACPP_HOST"));
+        assert_eq!(provider.key_env("llamacpp"), "LLAMACPP_API_KEY");
+        assert!(!provider.configured_by_definition());
+
+        for (host, base) in [
+            (None, "http://127.0.0.1:8080/v1"),
+            (Some("gpu-box"), "http://gpu-box:8080/v1"),
+            (Some("localhost:9000"), "http://localhost:9000/v1"),
+            (
+                Some("https://proxy.example/llama/v1/"),
+                "https://proxy.example/llama/v1",
+            ),
+        ] {
+            let cfg = file
+                .model_config(&Selection {
+                    provider_id: "llamacpp".into(),
+                    model: "local/coder".into(),
+                    api_base: host.map(str::to_string),
+                    ..Selection::default()
+                })
+                .unwrap();
+            assert!(cfg.is_usable(), "no key needed");
+            assert_eq!(cfg.api_base, base);
+            assert_eq!(cfg.api_model_base, base);
+        }
+    }
+
+    #[test]
     fn the_builtin_file_ships_lm_studio_as_a_local_server() {
         // LM Studio's server, reached the way Ollama's is: no key needed, its
         // address in a variable of its own — `/login` → Sign in with a local
@@ -2285,15 +2319,15 @@ api_base = "https://proxy.example/v1"
         // A local server can be its base and nothing else: the id is the
         // label a `/login` row and the footer need.
         let (file, issues) =
-            layer("[providers.llamacpp.kwargs]\napi_base = \"http://localhost:8080/v1\"\n");
+            layer("[providers.vllm.kwargs]\napi_base = \"http://localhost:8000/v1\"\n");
         assert_eq!(issues, Vec::<String>::new());
-        assert_eq!(file.get("llamacpp").unwrap().name, "llamacpp");
+        assert_eq!(file.get("vllm").unwrap().name, "vllm");
         // A blank one is no name either.
         let (file, issues) = layer(
-            "[providers.llamacpp]\nname = \"  \"\n[providers.llamacpp.kwargs]\napi_base = \"http://localhost:8080/v1\"\n",
+            "[providers.vllm]\nname = \"  \"\n[providers.vllm.kwargs]\napi_base = \"http://localhost:8000/v1\"\n",
         );
         assert_eq!(issues, Vec::<String>::new());
-        assert_eq!(file.get("llamacpp").unwrap().name, "llamacpp");
+        assert_eq!(file.get("vllm").unwrap().name, "vllm");
     }
 
     #[test]
@@ -2747,21 +2781,21 @@ api_base = "http://localhost:20128/v1"
 
     #[test]
     fn a_keyless_provider_naming_no_host_variable_is_configured_by_its_definition() {
-        // A local llama.cpp / vLLM server of the user's own takes no key and
+        // A local vLLM server of the user's own takes no key and
         // has no host variable to resolve: the file pointing at it is the
         // configuration, so `/model` lists it without a trip through `/login`.
         let (file, issues) = layer(
             r#"
-[providers.llamacpp]
-name = "llama.cpp"
+[providers.vllm]
+name = "vLLM"
 auth = "optional_key"
 
-[providers.llamacpp.kwargs]
-api_base = "http://localhost:8080/v1"
+[providers.vllm.kwargs]
+api_base = "http://localhost:8000/v1"
 "#,
         );
         assert_eq!(issues, Vec::<String>::new());
-        assert!(file.get("llamacpp").unwrap().configured_by_definition());
+        assert!(file.get("vllm").unwrap().configured_by_definition());
         // A pasted key is still needed for a keyed provider, and the shipped
         // local servers are pointed at through their address variables
         // (docs/providers/local-models.md).

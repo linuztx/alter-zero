@@ -146,7 +146,8 @@ and `SMOKE_BIN` are the environment spellings of the knobs.
 - **`$TMPDIR` pointed into the tree**, so a bare `mktemp -d` — and the app's
   own scratchpad — land inside it;
 - the sanitized environment (`smoke_sanitize_env`: every `*_API_KEY`, every
-  `ALTER_ZERO_*`, `OLLAMA_HOST`, `NO_COLOR`, the display variables unset;
+  `ALTER_ZERO_*`, `LLAMACPP_HOST`, `LMSTUDIO_HOST`, `LM_API_TOKEN`, `OLLAMA_HOST`,
+  `NO_COLOR`, the display variables unset;
   telemetry, the update check, the spinner tips, the banner mascot's
   animation (whose moves, dealt afresh every session, would put a different
   pose in every capture of a fresh screen and a frame in every byte count of

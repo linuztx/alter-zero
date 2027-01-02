@@ -172,8 +172,8 @@ advice surfaced in seconds — **only when the base is on this machine**
 (`ollama::is_local_base`: a loopback address or `localhost`). Ollama's cloud
 and an `OLLAMA_HOST` elsewhere keep the wait.
 
-Every other **keyless** provider (`auth = "optional_key"`: LM Studio, a
-llama.cpp or vLLM block) is a server the user runs too, so it gets the same
+Every other **keyless** provider (`auth = "optional_key"`: llama.cpp, LM Studio
+or a vLLM block) is a server the user runs too, so it gets the same
 exception on any wire, worded the way the `/login` connection test words it
 (`local::refused_advice`, `docs/providers/local-models.md`): `Nothing is answering at
 127.0.0.1:1234 — is LM Studio's server running?`. The same server on another

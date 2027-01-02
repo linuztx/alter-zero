@@ -5,8 +5,9 @@
 smoke_begin
 
 # `/login` → Sign in with a local model (docs/providers/local-models.md). Local stubs stand in
-# for the servers: an LM Studio listing one language model and one embedding
-# model over its native /api/v1/models, a second LM Studio set to require an
+# for the servers: a token-protected llama-server, an LM Studio listing one
+# language model and one embedding model over its native /api/v1/models,
+# a second LM Studio set to require an
 # API token (401 without `Bearer sk-lm-smoke`), an LM Studio before 0.4 (no
 # native listing, only /v1/models), an LM Studio that refuses every prompt as
 # longer than the context it loaded the model with, and an Ollama answering
@@ -14,7 +15,8 @@ smoke_begin
 # path it does not serve with 200 and an error object, never a 404. Against
 # the real binary:
 #   (a) the root offers a third way in; its list holds the local servers, and
-#       the API-key list no longer offers the local Ollama a key field;
+#       the API-key list offers none of them. llama.cpp tests and saves a
+#       protected address, and /model lists its alias;
 #   (b) an address nothing answers at is tested, refused in red on the page,
 #       and saved nowhere — the page stays, to fix the address;
 #   (c) the stub's address passes: the flow closes on a `Connected to
@@ -42,6 +44,7 @@ L_LOG="$SMOKE_TMP/local.log"
 l_port() {
 	python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
 }
+L_LLAMA="$(l_port)"
 L_OPEN="$(l_port)"
 L_TOKEN="$(l_port)"
 L_OLLAMA="$(l_port)"
@@ -91,6 +94,11 @@ class Stub(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.note()
+        if mode == "llamacpp" and self.path == "/v1/models":
+            if self.headers.get("authorization") != "Bearer sk-llama-smoke":
+                return self.reply(401, {"error": {"message": "Invalid API Key"}})
+            return self.reply(200, {"object": "list", "data": [
+                {"id": "local/coder", "owned_by": "llamacpp", "meta": {"n_ctx": 8192}}]})
         if mode == "lmstudio-token" and self.headers.get("authorization") != TOKEN:
             return self.reply(401, {"error": "Missing or invalid API token"})
         if mode == "lmstudio-old" and self.path == "/v1/models":
@@ -131,12 +139,13 @@ HTTPServer(("127.0.0.1", port), Stub).serve_forever()
 PY
 	smoke_on_exit kill "$!"
 }
+l_stub llamacpp "$L_LLAMA"
 l_stub lmstudio "$L_OPEN"
 l_stub lmstudio-token "$L_TOKEN"
 l_stub ollama "$L_OLLAMA"
 l_stub lmstudio-old "$L_OLD"
 l_stub lmstudio-overflow "$L_OVERFLOW"
-for port in "$L_OPEN" "$L_TOKEN" "$L_OLLAMA" "$L_OLD" "$L_OVERFLOW"; do # wait for each to listen
+for port in "$L_LLAMA" "$L_OPEN" "$L_TOKEN" "$L_OLLAMA" "$L_OLD" "$L_OVERFLOW"; do # wait for each to listen
 	for _ in $(seq 1 30); do
 		if python3 -c "import socket, sys; s = socket.socket(); s.settimeout(0.2); sys.exit(0 if s.connect_ex(('127.0.0.1', $port)) == 0 else 1)" 2>/dev/null; then
 			break
@@ -156,18 +165,16 @@ l_clear() {
 	for _ in $(seq 1 "$2"); do keys "$1" BSpace; done
 	sleep 0.2
 }
-# l_server SESSION NAME DOWNS — /login → Sign in with a local model → the server DOWNS
-# rows down the list, and print its page.
+# l_server SESSION NAME — find the server by name so a new row cannot move it.
 l_server() {
-	local _
 	submit "$1" "/login"
 	wait_for 5 "$1" -F "Sign in with a local model" || fail "/login did not open"
 	keys "$1" Up # the root's last row
 	sleep 0.2
 	keys "$1" Enter
 	wait_for 5 "$1" -F "enter connect" || fail "Sign in with a local model did not open the server list"
-	for _ in $(seq 1 "$3"); do keys "$1" Down; done
-	sleep 0.2
+	type_text "$1" "$2"
+	wait_for 5 "$1" -F "❯ $2" || fail "could not filter the local list to $2"
 	keys "$1" Enter
 	wait_pane 5 "$1" -F "Enter your $2 server URL"
 }
@@ -187,19 +194,42 @@ key_list="$(wait_pane 5 "$S141" -F "Keys are saved to")" || fail "the API-key li
 dump "the API-key list" "$key_list"
 expect_has "$key_list" -F "Ollama Cloud" "Ollama Cloud, a pasted key, left the API-key list"
 expect_lacks "$key_list" -E 'Ollama +(✔|◯) ' "the local Ollama is still offered a key field"
+expect_lacks "$key_list" -F "llama.cpp" "llama.cpp is offered a key field"
 expect_lacks "$key_list" -F "LM Studio" "LM Studio is offered a key field"
 keys "$S141" Escape
 sleep 0.3
 keys "$S141" 3 # Sign in with a local model
 local_list="$(wait_pane 5 "$S141" -F "enter connect")" || fail "Sign in with a local model did not open the server list"
 dump "the local server list" "$local_list"
+expect_has "$local_list" -E 'llama[.]cpp +◯ unconfigured' "llama.cpp is not an unconfigured row"
 expect_has "$local_list" -E 'LM Studio +◯ unconfigured' "LM Studio is not an unconfigured row"
 expect_has "$local_list" -E 'Ollama +◯ unconfigured' "the local Ollama is not an unconfigured row"
 expect_lacks "$local_list" -F "Ollama Cloud" "a pasted-key provider is offered as a local server"
 
-# ---- (b) an address nothing answers at is refused, and saved nowhere ----
+# llama.cpp comes first in name order. A 401 must not save either field.
 keys "$S141" Enter
-page="$(wait_pane 5 "$S141" -F "Enter your LM Studio server URL")" || fail "LM Studio's page did not open"
+page="$(wait_pane 5 "$S141" -F "Enter your llama.cpp server URL")" || fail "llama.cpp's page did not open"
+dump "llama.cpp's page" "$page"
+expect_has "$page" -F "❯ http://127.0.0.1:8080" "the field does not offer llama-server's default address"
+llama="127.0.0.1:$L_LLAMA"
+submit "$S141" "$llama"
+wait_for 10 "$S141" -F "Enter your llama.cpp API token" || fail "llama.cpp did not ask for its token"
+if [ -f "$L_ENV" ] && grep -q "^LLAMACPP_" "$L_ENV"; then
+	fail "llama.cpp saved an untested credential"
+fi
+submit "$S141" "sk-llama-smoke"
+wait_for 10 "$S141" -F "Connected to llama.cpp — 1 model" || fail "llama.cpp did not connect"
+l_saved LLAMACPP_HOST "$llama" || fail "llama.cpp's address was not saved"
+l_saved LLAMACPP_API_KEY "sk-llama-smoke" || fail "llama.cpp's token was not saved"
+submit "$S141" "/model"
+picker="$(wait_pane 10 "$S141" -F "local/coder")" || fail "/model did not list llama.cpp's alias"
+dump "/model over llama.cpp" "$picker"
+expect_has "$picker" -E 'local/coder +\[llamacpp\]' "the model is not tagged with llama.cpp"
+keys "$S141" Escape
+sleep 0.3
+
+# ---- (b) an address nothing answers at is refused, and saved nowhere ----
+page="$(l_server "$S141" "LM Studio")" || fail "LM Studio's page did not open"
 dump "LM Studio's page" "$page"
 expect_has "$page" -F "❯ http://127.0.0.1:1234" "the field does not offer LM Studio's own address"
 expect_has "$page" -F "Install it from https://lmstudio.ai/download" "the page does not say where LM Studio comes from"
@@ -239,7 +269,7 @@ keys "$S141" Escape
 sleep 0.3
 
 # ---- (d) a server that wants a token asks for one, then saves both ----
-page="$(l_server "$S141" "LM Studio" 0)" || fail "LM Studio's page did not reopen"
+page="$(l_server "$S141" "LM Studio")" || fail "LM Studio's page did not reopen"
 dump "LM Studio's page, pointed at" "$page"
 expect_has "$page" -F "❯ $open" "the field does not offer the saved address"
 guarded="127.0.0.1:$L_TOKEN"
@@ -271,7 +301,7 @@ grep -qF "lmstudio-token GET /api/v1/models Bearer sk-lm-smoke" "$L_LOG" ||
 	fail "the token never rode the test's request as a bearer"
 
 # ---- (e) Ollama: the same page, its own variable ----
-page="$(l_server "$S141" "Ollama" 1)" || fail "Ollama's page did not open"
+page="$(l_server "$S141" "Ollama")" || fail "Ollama's page did not open"
 dump "Ollama's page" "$page"
 expect_has "$page" -F "❯ http://127.0.0.1:11434" "the field does not offer Ollama's own address"
 ollama="127.0.0.1:$L_OLLAMA"
@@ -283,7 +313,7 @@ l_saved OLLAMA_HOST "$ollama" || fail "OLLAMA_HOST=$ollama was not saved"
 grep -qF "ollama POST /api/show" "$L_LOG" || fail "the Ollama test did not read the model's show record"
 
 # ---- (f) an LM Studio before 0.4: its native listing is an error on a 200 ----
-page="$(l_server "$S141" "LM Studio" 0)" || fail "LM Studio's page did not reopen"
+page="$(l_server "$S141" "LM Studio")" || fail "LM Studio's page did not reopen"
 old="127.0.0.1:$L_OLD"
 type_text "$S141" "$old"
 sleep 0.2
@@ -299,7 +329,7 @@ dump "an LM Studio before 0.4" "$older"
 expect_lacks "$older" -F "no models to chat with" "the older LM Studio was confirmed as having no models"
 
 # ---- (g) LM Studio's port typed in as Ollama's is not an Ollama ----
-page="$(l_server "$S141" "Ollama" 1)" || fail "Ollama's page did not reopen"
+page="$(l_server "$S141" "Ollama")" || fail "Ollama's page did not reopen"
 type_text "$S141" "$open"
 sleep 0.2
 keys "$S141" Enter
@@ -328,7 +358,7 @@ expect_has "$stopped" -F "Nothing is answering at $dead" "the advice does not na
 expect_lacks "$stopped" -F "Waiting for internet" "a stopped local server was waited out as an outage"
 
 # ---- (i) an exported variable overrides the save, and the toast says so ----
-page="$(l_server "$S141F" "LM Studio" 0)" || fail "LM Studio's page did not open over the exported host"
+page="$(l_server "$S141F" "LM Studio")" || fail "LM Studio's page did not open over the exported host"
 dump "LM Studio's page, the host exported" "$page"
 expect_has "$page" -F "❯ $dead" "the field does not offer the exported address in force"
 type_text "$S141F" "$open"

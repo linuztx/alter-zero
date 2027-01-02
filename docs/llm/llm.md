@@ -165,8 +165,8 @@ and `venice`, Venice's own API behind it, `docs/providers/venice.md`; `openroute
 `cline` and `cline_pass` (`docs/providers/cline.md`); `antigravity`
 (`docs/providers/antigravity.md`); `xai_grok` (`docs/providers/xai.md`),
 `meta` and `meta_muse` (`docs/providers/meta.md`), `ollama` and
-`ollama_cloud`; and `lmstudio`,
-`docs/providers/local-models.md`), with
+`ollama_cloud`, and `llamacpp` and `lmstudio`
+(`docs/providers/local-models.md`)), with
 the user's own `~/.alter-zero/providers.toml` **laid over** them: a block with
 a new id adds a provider, one naming a shipped provider changes only the keys
 it sets, and every problem in the file is a toast rather than a silence
@@ -199,6 +199,7 @@ directory's entry being only what a *new* session starts on
 | `ALTER_ZERO_CLINE_AUTH_BASE` / `ALTER_ZERO_CLINE_API_BASE` | the two hosts Cline's account sign-in talks to — WorkOS and Cline's own API — a fork's own, or the smoke suite's local stub (`docs/providers/cline.md`) | `https://api.workos.com` / `https://api.cline.bot` |
 | `OLLAMA_HOST` / `OLLAMA_HOST_API_KEY` / `OLLAMA_CONTEXT_LENGTH` | the `ollama` provider's host (pointing at it is what configures it), that server's optional bearer, and the mirrored server default window (`docs/providers/ollama.md`) | unset |
 | `OLLAMA_API_KEY` | `ollama_cloud`'s key alone — the two Ollama providers read two variables, so one does not configure the other (`docs/providers/ollama.md`) | unset |
+| `LLAMACPP_HOST` / `LLAMACPP_API_KEY` | Address and optional bearer key for `llamacpp`. The server defaults to `http://127.0.0.1:8080/v1` when selected (`docs/providers/local-models.md`). | unset |
 | `LMSTUDIO_HOST` / `LM_API_TOKEN` | the `lmstudio` provider's address (a bare `localhost:1234` is completed to its `/v1`; pointing at it is what configures it, and `/login` → Sign in with a local model writes it once the connection test passes) and the token LM Studio's server wants when set to require one (`docs/providers/local-models.md`) | unset |
 | `ALTER_ZERO_TEMPERATURE` | sampling temperature | provider/omit |
 | `ALTER_ZERO_TOOLS` | falsy (`0`/`false`/`no`/`off`) disables the `bash`/`read`/`write`/`edit` tools (see `docs/tools/tools.md`) | tools on |
