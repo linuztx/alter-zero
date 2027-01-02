@@ -53,7 +53,14 @@ function peerNetwork(request) {
 }
 
 /** All POST attempts consume budget before parsing; infrastructure failure closes the gate. */
-export async function limitPing(request, env, day = utcDay()) {
+export const limitPing = (request, env, day) => limitRequest('ping', request, env, day);
+
+/**
+ * The gate for one route, named by `scope`: `ping`, `feed` (the app reading
+ * announcements) or `answer`. A network has a budget in each, under keys that
+ * share nothing (docs/distribution/announcements.md).
+ */
+export async function limitRequest(scope, request, env, day = utcDay()) {
   if (typeof env.PING_RATE_LIMITER?.limit !== 'function' ||
       typeof env.RATE_LIMIT_SECRET !== 'string' || !SECRET_RE.test(env.RATE_LIMIT_SECRET)) {
     return 'unavailable';
@@ -63,10 +70,10 @@ export async function limitPing(request, env, day = utcDay()) {
   try {
     const secret = Uint8Array.from(env.RATE_LIMIT_SECRET.match(/../g), (byte) => Number.parseInt(byte, 16));
     const key = await crypto.subtle.importKey('raw', secret, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-    const message = encoder.encode(`alter-zero:ping:v1:${day}:${network}`);
+    const message = encoder.encode(`alter-zero:${scope}:v1:${day}:${network}`);
     const digest = new Uint8Array(await crypto.subtle.sign('HMAC', key, message));
     const opaque = [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-    const verdict = await env.PING_RATE_LIMITER.limit({ key: `ping:v1:${opaque}` });
+    const verdict = await env.PING_RATE_LIMITER.limit({ key: `${scope}:v1:${opaque}` });
     if (verdict?.success === true) return 'allowed';
     if (verdict?.success === false) return 'limited';
   } catch {

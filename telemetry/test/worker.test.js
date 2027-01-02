@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import worker from '../src/worker.js';
+import { NO_SQLITE, openEnv, realDb } from './d1.js';
 
 // A real SQLite, when this Node has one (`node:sqlite`, unflagged since
 // 22.13), so the statement the worker issues can be proved against the real
@@ -26,13 +27,18 @@ const rateLimitEnv = {
 
 const ID = '6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980';
 const PING = {
-  v: 2,
+  v: 3,
   id: ID,
   version: '0.1.0',
   os: 'linux',
   arch: 'x86_64',
   distro: 'ubuntu',
   os_version: '24.04',
+  install: 'npm',
+  terminal: 'ghostty',
+  ssh: true,
+  cores: 8,
+  memory_gb: 16,
 };
 
 /** A D1 stand-in that records every statement and its bound arguments. */
@@ -88,6 +94,11 @@ const statsRows = () => [
   [{ n: 3 }],
   [{ n: 9 }],
   [{ n: 12 }],
+  [{ name: 'npm', users: 2 }],
+  [{ name: 'ghostty', users: 2 }],
+  [{ size: 8, users: 2 }],
+  [{ size: 16, users: 2 }],
+  [{ reported: 2, wsl: 0, container: 1, ssh: 2 }],
 ];
 
 test('a good ping is stored once, keyed on the day and id, with the edge country', async () => {
@@ -104,13 +115,13 @@ test('a good ping is stored once, keyed on the day and id, with the edge country
   assert.match(sql, /^INSERT INTO pings/);
   assert.doesNotMatch(sql, /OR IGNORE/);
   assert.match(sql, /ON CONFLICT\s*\(day, id\) DO UPDATE SET/);
-  for (const column of ['country', 'version', 'os', 'arch', 'distro', 'os_version']) {
+  for (const column of ['country', 'version', 'os', 'arch', 'distro', 'os_version', 'install', 'terminal', 'wsl', 'container', 'ssh', 'cores', 'memory_gb']) {
     assert.match(sql, new RegExp(`\\b${column} = excluded\\.${column}\\b`), `${column} is refreshed`);
   }
   // The binding ORDER is the thing worth pinning: a swap here would file
   // every install under the wrong column and no test of the pure half
   // would notice.
-  const [day, id, country, version, os, arch, distro, osVersion] = args;
+  const [day, id, country, version, os, arch, distro, osVersion, ...machine] = args;
   assert.match(day, /^\d{4}-\d{2}-\d{2}$/, 'the server dates the row, not the client');
   assert.equal(id, ID);
   assert.equal(country, 'PH', "the edge's country reached the row");
@@ -119,6 +130,8 @@ test('a good ping is stored once, keyed on the day and id, with the edge country
   assert.equal(arch, 'x86_64');
   assert.equal(distro, 'ubuntu');
   assert.equal(osVersion, '24.04');
+  // D1 has no boolean: where it runs is 0 or 1.
+  assert.deepEqual(machine, ['npm', 'ghostty', 0, 0, 1, 8, 16]);
 });
 
 test(
@@ -155,7 +168,11 @@ test(
     migrated.exec(
       'CREATE TABLE pings (day TEXT NOT NULL, id TEXT NOT NULL, country TEXT NOT NULL, version TEXT NOT NULL, os TEXT NOT NULL, arch TEXT NOT NULL, PRIMARY KEY (day, id))',
     );
-    migrated.exec(readFileSync(new URL('../migrations/0001_platform.sql', import.meta.url), 'utf8'));
+    for (const file of ['0001_platform.sql', '0002_announcements.sql']) {
+      migrated.exec(readFileSync(new URL(`../migrations/${file}`, import.meta.url), 'utf8'));
+    }
+    const shape = (database) => database.prepare("SELECT m.name AS tbl, c.name, c.type, c.\"notnull\", c.dflt_value FROM sqlite_master m, pragma_table_info(m.name) c WHERE m.type = 'table' ORDER BY 1, c.cid").all().map((row) => ({ ...row }));
+    assert.deepEqual(shape(migrated), shape(real), 'the migrations end where schema.sql starts');
     for (const version of ['0.1.0', '0.1.1']) {
       const db = fakeDb();
       await worker.fetch(pingRequest({ ...PING, version }), { ...rateLimitEnv, DB: db });
@@ -185,7 +202,7 @@ test('an edge with no country files the row under ZZ, never blank', async () => 
 });
 
 test('a malformed ping is a 400 and writes nothing', async () => {
-  for (const body of [{ ...PING, id: 'nope' }, { ...PING, v: 3 }, { ...PING, distro: 'Ubuntu' }, 'not json', {}]) {
+  for (const body of [{ ...PING, id: 'nope' }, { ...PING, v: 4 }, { ...PING, distro: 'Ubuntu' }, 'not json', {}]) {
     const db = fakeDb();
     const response = await worker.fetch(pingRequest(body), { ...rateLimitEnv, DB: db });
     assert.equal(response.status, 400, JSON.stringify(body));
@@ -232,7 +249,32 @@ test('stats answer JSON over the window the query asked for', async () => {
   assert.deepEqual(stats.totals, { users_7d: 3, users_30d: 9, installs: 12 });
   assert.deepEqual(stats.countries, [{ country: 'PH', users: 3 }]);
   assert.deepEqual(stats.platforms, [{ platform: 'ubuntu', version: '24.04', users: 2 }]);
+  assert.deepEqual(stats.install_methods, [{ method: 'npm', users: 2 }]);
+  assert.deepEqual(stats.terminals, [{ terminal: 'ghostty', users: 2 }]);
+  assert.deepEqual(stats.cores, [{ cores: 8, users: 2 }]);
+  assert.deepEqual(stats.memory_gb, [{ memory_gb: 16, users: 2 }]);
+  assert.deepEqual(stats.places, { reported: 2, wsl: 0, container: 1, ssh: 2 });
 });
+
+test(
+  'an older client that says nothing of its machine is in no share of it',
+  { skip: NO_SQLITE },
+  async () => {
+    // Counted into `reported` it would read as "not in a container", which is
+    // not what a client that never looked said.
+    const db = realDb();
+    const { install: _a, terminal: _b, ssh: _c, cores: _d, memory_gb: _e, ...v2 } = { ...PING, v: 2 };
+    for (const body of [{ ...v2, id: '0'.repeat(32) }, PING, { ...PING, id: '1'.repeat(32), install: 'cargo', ssh: false, wsl: true }]) {
+      assert.equal((await worker.fetch(pingRequest(body), openEnv(db))).status, 204);
+    }
+    const response = await worker.fetch(new Request('https://c.example/v1/stats?token=s3cret'), openEnv(db));
+    const stats = await response.json();
+    assert.equal(stats.totals.installs, 3, 'and is still counted everywhere else');
+    assert.deepEqual(stats.places, { reported: 2, wsl: 1, container: 0, ssh: 1 });
+    assert.deepEqual(stats.install_methods, [{ method: 'cargo', users: 1 }, { method: 'npm', users: 1 }]);
+    assert.deepEqual(stats.cores, [{ cores: 8, users: 2 }]);
+  },
+);
 
 test('the platform query names the distribution where there is one, else the OS', async () => {
   // `ubuntu 24.04` and `macos 15.3.1` answer the same question, so they
@@ -285,9 +327,14 @@ test('DASHBOARD_TOKEN gates the dashboard and stats but never the ping', async (
 test('the retention cron deletes only rows past the window', async () => {
   const db = fakeDb();
   await worker.scheduled(null, { ...rateLimitEnv, DB: db, RETENTION_DAYS: '30' }, { waitUntil: (p) => p });
-  assert.equal(db.calls.length, 1);
-  assert.match(db.calls[0].sql, /DELETE FROM pings WHERE day < \?1/);
-  const cutoff = db.calls[0].args[0];
+  const purge = db.calls.find(({ sql }) => /DELETE FROM pings/.test(sql));
+  assert.match(purge.sql, /DELETE FROM pings WHERE day < \?1/);
+  const cutoff = purge.args[0];
+  // The same cutoff for everything else it drops, so nothing outlives a ping.
+  for (const { sql, args } of db.calls) {
+    assert.match(sql, /^DELETE FROM (pings|announcements|answers) /);
+    assert.ok(args.every((arg) => arg === cutoff), sql);
+  }
   assert.match(cutoff, /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(cutoff < new Date().toISOString().slice(0, 10), 'the cutoff is in the past');
 });

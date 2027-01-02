@@ -5,14 +5,15 @@
 // `node --test` covers all of it with no network and no install.
 
 /** The payload shape the current client sends (`telemetry::PAYLOAD_VERSION`). */
-export const PAYLOAD_VERSION = 2;
+export const PAYLOAD_VERSION = 3;
 /**
  * Every shape this collector still counts. `2` is `1` plus the optional
- * `distro`; `1` stays on the list because refusing it would answer every
- * install that has not updated a `400` — which reads, in the numbers, as
- * everyone leaving at once.
+ * `distro`, and `3` is `2` plus how it was installed, its terminal and its
+ * size; the old ones stay on the list because refusing them would answer
+ * every install that has not updated a `400` — which reads, in the numbers,
+ * as everyone leaving at once.
  */
-export const ACCEPTED_PAYLOAD_VERSIONS = [1, 2];
+export const ACCEPTED_PAYLOAD_VERSIONS = [1, 2, 3];
 /** A ping is a few dozen bytes; anything past this is not one. */
 export const MAX_BODY_BYTES = 1024;
 /** The dashboard's default window, and the widest it will compute. */
@@ -34,15 +35,18 @@ const DISTRO_RE = /^[a-z0-9._-]{1,32}$/;
 // A version number as its own file writes it: `24.04`, `39`, `15.3.1`.
 const OS_VERSION_RE = /^[a-z0-9][a-z0-9._-]{0,15}$/;
 const COUNTRY_RE = /^[A-Z]{2}$/;
+/** The sizes a ping names cores and memory by: a band, never the exact count. */
+const isBand = (n) => Number.isInteger(n) && n >= 1 && n <= 1024 && (n & (n - 1)) === 0;
 
 /**
  * Validate a decoded request body. `{ ok: true, ping }` carries exactly the
- * six stored fields — extra keys are dropped, so the table can never grow a
+ * stored fields — extra keys are dropped, so the table can never grow a
  * column by accident — else `{ ok: false, error }` with a one-line reason.
  *
  * `distro` and `os_version` are the optional two: a v1 client has never heard
  * of either, macOS and Windows have no distribution, and a rolling release
- * has no version. Absent is a blank column rather than a refusal.
+ * has no version. Absent is a blank column rather than a refusal, and the
+ * same goes for everything a v3 client adds.
  */
 export function validatePing(body) {
   if (body === null || typeof body !== 'object' || Array.isArray(body)) {
@@ -51,10 +55,56 @@ export function validatePing(body) {
   if (!ACCEPTED_PAYLOAD_VERSIONS.includes(body.v)) {
     return refuse(`v must be one of ${ACCEPTED_PAYLOAD_VERSIONS.join(', ')}`);
   }
-  const { id, version, os, arch, distro, os_version: osVersion } = body;
-  if (typeof id !== 'string' || !ID_RE.test(id)) {
-    return refuse('id must be 32 lowercase hex characters');
+  const { id } = body;
+  if (!isRandomId(id)) return refuse('id must be 32 lowercase hex characters');
+  const machine = validateMachine(body);
+  if (!machine.ok) return machine;
+  const { install, terminal, wsl, container, ssh, cores, memory_gb: memoryGb } = body;
+  for (const [name, value] of Object.entries({ install, terminal })) {
+    if (value != null && (typeof value !== 'string' || !DISTRO_RE.test(value))) {
+      return refuse(`${name} must be 1-32 characters of [a-z0-9._-]`);
+    }
   }
+  for (const [name, value] of Object.entries({ wsl, container, ssh })) {
+    if (value != null && typeof value !== 'boolean') return refuse(`${name} must be true or false`);
+  }
+  for (const [name, value] of Object.entries({ cores, memory_gb: memoryGb })) {
+    if (value != null && !isBand(value)) return refuse(`${name} must be a power of two up to 1024`);
+  }
+  return {
+    ok: true,
+    ping: {
+      id,
+      ...machine.facts,
+      install: install ?? '',
+      terminal: terminal ?? '',
+      wsl: wsl ?? false,
+      container: container ?? false,
+      ssh: ssh ?? false,
+      cores: cores ?? 0,
+      memory_gb: memoryGb ?? 0,
+    },
+  };
+}
+
+/** An install's id, or an answer's: 16 random bytes as lowercase hex. */
+export function isRandomId(id) {
+  return typeof id === 'string' && ID_RE.test(id);
+}
+
+/** `YYYY-MM-DD` naming a day that exists. */
+export function isDay(day) {
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const date = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && utcDay(date) === day;
+}
+
+/**
+ * The app version and platform a ping and an answer to an announcement both
+ * carry: `{ ok: true, facts }`, or the refusal.
+ */
+export function validateMachine(body) {
+  const { version, os, arch, distro, os_version: osVersion } = body;
   if (typeof version !== 'string' || !VERSION_RE.test(version)) {
     return refuse('version must be 1-32 characters of [0-9A-Za-z.+-]');
   }
@@ -77,8 +127,7 @@ export function validatePing(body) {
   }
   return {
     ok: true,
-    ping: {
-      id,
+    facts: {
       version,
       os,
       arch,
@@ -139,6 +188,11 @@ export function shapeStats({
   versions,
   oses,
   platforms,
+  methods,
+  terminals,
+  cores,
+  memory,
+  places,
   totals,
   generatedAt,
 }) {
@@ -171,6 +225,18 @@ export function shapeStats({
       version: row.os_version ?? '',
       users: Number(row.users),
     })),
+    install_methods: (methods ?? []).map((row) => ({ method: row.name, users: Number(row.users) })),
+    terminals: (terminals ?? []).map((row) => ({ terminal: row.name, users: Number(row.users) })),
+    cores: (cores ?? []).map((row) => ({ cores: Number(row.size), users: Number(row.users) })),
+    memory_gb: (memory ?? []).map((row) => ({ memory_gb: Number(row.size), users: Number(row.users) })),
+    // Of the installs on a version that says, which of these it runs in. One
+    // can be in two: a container reached over SSH.
+    places: {
+      reported: Number(places?.reported ?? 0),
+      wsl: Number(places?.wsl ?? 0),
+      container: Number(places?.container ?? 0),
+      ssh: Number(places?.ssh ?? 0),
+    },
   };
 }
 
@@ -195,7 +261,6 @@ export function escapeHtml(value) {
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
 }
-
 
 /**
  * The UTF-8 size of a string — what [`MAX_BODY_BYTES`] is measured in.

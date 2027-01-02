@@ -35,7 +35,7 @@ function bootWith(storage) {
 }
 
 test('the theme preference restores only a supported palette', () => {
-  for (const theme of ['system', 'mocha', 'macchiato', 'frappe', 'latte', 'nord', 'dracula']) {
+  for (const theme of ['system', 'aurora', 'ridge', 'tide', 'atlas', 'mocha', 'macchiato', 'frappe', 'latte', 'nord', 'dracula']) {
     const storage = { getItem(key) {
       assert.equal(key, 'alter-zero-telemetry-theme');
       return theme;
@@ -131,4 +131,10 @@ test('unlocatable country rows remain available without a fabricated map positio
   assert.ok(markers.every((tag) => !/\bdata-country="(?:ZZ|QQ)"/.test(tag)));
   assert.match(html, /Unknown/);
   assert.match(html, /QQ/);
+});
+
+test('every terminal the app names has a name of its own', () => {
+  // The words src/machine.rs sends, spelled as their projects do.
+  const html = renderDashboard({ ...fixture(), terminals: ['neovim', 'linux-console', 'zellij', 'tmux', 'st'].map((terminal) => ({ terminal, users: 1 })) });
+  for (const name of ['Neovim', 'Linux console', 'Zellij', 'tmux', 'st']) assert.ok(html.includes(`>${name}<`), name);
 });

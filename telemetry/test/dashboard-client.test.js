@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { DASHBOARD_BOOT, DASHBOARD_SCRIPT } from '../src/dashboard-client.js';
+import { ANNOUNCEMENT_SCRIPT, DASHBOARD_BOOT, DASHBOARD_SCRIPT } from '../src/dashboard-client.js';
 
 // A deliberately small DOM: selectors must match the server-rendered contract.
 // In particular, the SVG itself owns .world-map; there is no .world-map wrapper.
@@ -29,7 +29,7 @@ class Element {
   focus() { this.focused = true; this.emit('focus'); }
 }
 
-function fixture({ empty = false, storageBlocked = false, hash = '', observer = false } = {}) {
+function fixture({ empty = false, storageBlocked = false, hash = '' } = {}) {
   const root = new Element('html');
   const ids = new Map();
   const queries = new Map();
@@ -70,18 +70,10 @@ function fixture({ empty = false, storageBlocked = false, hash = '', observer = 
   const map = new Element('svg');
   map.attributes.viewBox = '0 0 960 460';
   queries.set('svg.world-map', map);
-  const heading = new Element();
-  queries.set('.page-heading', heading);
-  const navigation = ['overview', 'activity', 'geography', 'environment', 'daily-data'].map((id) => {
-    const link = new Element('a');
-    link.attributes.href = '#' + id;
-    create(id, id === 'daily-data' ? 'details' : 'section');
-    return link;
-  });
+  create('daily-data', 'details').open = false;
   const viewData = new Element('a');
   viewData.attributes.href = '#daily-data';
-  queries.set('.main-nav a[href^="#"]', navigation);
-  queries.set('a[href^="#"]', [...navigation, viewData]);
+  queries.set('a[href^="#"]', [viewData]);
   const document = {
     documentElement: root,
     getElementById: (id) => empty ? null : ids.get(id) || null,
@@ -91,24 +83,16 @@ function fixture({ empty = false, storageBlocked = false, hash = '', observer = 
   const saved = {};
   const location = { hash, reload: () => { location.refreshed = true; } };
   const window = new Element();
-  const observed = [];
-  let intersect;
   const context = vm.createContext({
     document, location, window, Intl,
     localStorage: {
       getItem: () => { if (storageBlocked) throw new Error('denied'); return 'latte'; },
       setItem: (key, value) => { if (storageBlocked) throw new Error('denied'); saved[key] = value; },
     },
-    ...(observer ? {
-      IntersectionObserver: class {
-        constructor(callback) { intersect = callback; }
-        observe(element) { observed.push(element); }
-      },
-    } : {}),
   });
   vm.runInContext(DASHBOARD_BOOT, context);
   vm.runInContext(DASHBOARD_SCRIPT, context);
-  return { root, ids, theme, refresh, chart, points, chartReadout, metricLabel, views, series, marker, country, outline, countryReadout, clear, map, zoomIn, zoomOut, zoomReset, navigation, viewData, heading, location, window, saved, observed, intersect };
+  return { root, ids, theme, refresh, chart, points, chartReadout, metricLabel, views, series, marker, country, outline, countryReadout, clear, map, zoomIn, zoomOut, zoomReset, viewData, location, window, saved };
 }
 
 test('theme selection persists, rejects unsupported values, and refresh is explicit', () => {
@@ -225,19 +209,69 @@ test('map zoom uses the rendered SVG, clamps its extent, pans to focused countri
   assert.equal(zoomOut.disabled, true);
 });
 
-test('navigation and chart links open daily data, and scroll observers track the current section', () => {
-  const page = fixture({ observer: true });
-  page.navigation[2].emit('click');
-  assert.equal(page.navigation[2].getAttribute('aria-current'), 'location');
-  assert.equal(page.navigation[0].getAttribute('aria-current'), null);
+test('a link to the daily data opens it, and so does arriving at its address', () => {
+  const page = fixture();
+  assert.equal(page.ids.get('daily-data').open, false);
   page.viewData.emit('click');
   assert.equal(page.ids.get('daily-data').open, true);
-  assert(page.navigation[4].classes.has('active'));
-  assert(page.observed.includes(page.heading), 'overview uses its heading, not the entire workspace');
-  page.intersect([{ target: page.ids.get('environment'), isIntersecting: true, boundingClientRect: { top: 50 } }]);
-  assert.equal(page.navigation[3].getAttribute('aria-current'), 'location');
-  page.location.hash = '#activity';
-  page.window.emit('hashchange');
-  assert.equal(page.navigation[1].getAttribute('aria-current'), 'location');
   assert.equal(fixture({ hash: '#daily-data' }).ids.get('daily-data').open, true);
+  const arrived = fixture();
+  arrived.location.hash = '#daily-data';
+  arrived.window.emit('hashchange');
+  assert.equal(arrived.ids.get('daily-data').open, true);
+});
+
+// ---------------------------------------------------------------------------
+// The form's preview of an announcement in the terminal
+// ---------------------------------------------------------------------------
+
+/** What the form previews for `fields`, as the terminal's rows. */
+function previewed(fields) {
+  const preview = {
+    rows: [],
+    set textContent(_) { this.rows = []; },
+    append(row) { this.rows.push(row.textContent); },
+  };
+  const elements = Object.fromEntries(Object.entries({
+    kind: 'notice', title: '', body: '', options: '', reply: false, ends: '', ...fields,
+  }).map(([name, value]) => [name, { value: String(value), checked: value === true }]));
+  const form = { elements, addEventListener() {} };
+  vm.runInNewContext(ANNOUNCEMENT_SCRIPT, {
+    document: {
+      getElementById: (id) => ({ 'announcement-form': form, 'announcement-preview': preview })[id],
+      createElement: () => ({ className: '', textContent: '' }),
+    },
+  });
+  return preview.rows.join('').split('\n');
+}
+
+test('the preview reads as the page in the terminal does', () => {
+  // `a_yes_or_no_reads_top_to_bottom` in src/ui/tests/announcements_view.rs,
+  // without the rules, the inset and a pick.
+  assert.deepEqual(previewed({
+    kind: 'yes_no', title: 'Would you use a plugin marketplace?', body: 'One place to browse and install.', reply: true, ends: '2027-01-16',
+  }), [
+    'Would you use a plugin marketplace?',
+    'From the author of Alter Zero · open until Jan 16',
+    '',
+    'One place to browse and install.',
+    '',
+    '  1. Yes',
+    '  2. No',
+    '',
+    '  Add a note, if you like',
+    '',
+    'Sent with your app version, system and country, and nothing else about you',
+    '',
+    'y/n answer  tab note  enter send  esc close',
+  ]);
+  const hint = (fields) => previewed({ title: 'T', ...fields }).at(-1);
+  assert.equal(hint({ kind: 'notice' }), 'esc close');
+  assert.equal(hint({ kind: 'choice', options: 'A\nB' }), '↑↓ navigate  enter send  esc close');
+  assert.equal(hint({ kind: 'choices', options: 'A\nB', reply: true }), '↑↓ navigate  space mark  tab note  enter send  esc close');
+  assert.equal(hint({ kind: 'rating' }), '1-5 rate  enter send  esc close');
+  assert.equal(hint({ kind: 'text' }), 'ctrl+j newline  enter send  esc close');
+  assert.equal(previewed({ kind: 'notice', title: 'T', ends: '2027-01-16' })[1], 'From the author of Alter Zero');
+  assert.ok(previewed({ kind: 'text', title: 'T' }).includes('❯ Write your reply'));
+  assert.ok(previewed({ kind: 'choices', title: 'T', options: 'A\nB' }).includes('❯ 1. ◯ A'));
 });

@@ -1,9 +1,13 @@
 // These scripts contain application code only. Dashboard values are supplied
 // through escaped HTML attributes and read as text, never embedded in JavaScript.
 // See docs/distribution/telemetry.md *The dashboard*.
+/** The themes the picker offers, in its order: the scenes, then the palettes of the app's own `/theme`. */
+export const THEME_NAMES = ['system', 'aurora', 'ridge', 'tide', 'atlas', 'mocha', 'macchiato', 'frappe', 'latte', 'nord', 'dracula'];
+const THEME_LIST = `[${THEME_NAMES.map((name) => `'${name}'`).join(', ')}]`;
+
 export const DASHBOARD_BOOT = String.raw`
 (() => {
-  const themes = ['system', 'mocha', 'macchiato', 'frappe', 'latte', 'nord', 'dracula'];
+  const themes = ${THEME_LIST};
   let theme = 'system';
   try {
     const saved = localStorage.getItem('alter-zero-telemetry-theme');
@@ -16,7 +20,7 @@ export const DASHBOARD_BOOT = String.raw`
 export const DASHBOARD_SCRIPT = String.raw`
 (() => {
   const root = document.documentElement;
-  const themes = ['system', 'mocha', 'macchiato', 'frappe', 'latte', 'nord', 'dracula'];
+  const themes = ${THEME_LIST};
   const number = new Intl.NumberFormat();
   const date = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const count = (value) => {
@@ -199,49 +203,69 @@ export const DASHBOARD_SCRIPT = String.raw`
     }
   }
 
-  const navigation = Array.from(document.querySelectorAll('.main-nav a[href^="#"]'));
-  const setActiveSection = (id) => {
-    if (!navigation.some((link) => link.getAttribute('href') === '#' + id)) return;
-    navigation.forEach((link) => {
-      const active = link.getAttribute('href') === '#' + id;
-      link.classList.toggle('active', active);
-      if (active) link.setAttribute('aria-current', 'location');
-      else link.removeAttribute('aria-current');
-    });
-  };
+  // A link to a folded section opens it on the way.
   const openSection = (hash) => {
     if (!hash || hash[0] !== '#') return;
-    const id = hash.slice(1);
-    const section = document.getElementById(id);
+    const section = document.getElementById(hash.slice(1));
     if (section && section.tagName.toLowerCase() === 'details') section.open = true;
-    setActiveSection(id);
   };
   document.querySelectorAll('a[href^="#"]').forEach((link) => {
     link.addEventListener('click', () => openSection(link.getAttribute('href')));
   });
   if (typeof location !== 'undefined') openSection(location.hash);
   if (typeof window !== 'undefined') window.addEventListener('hashchange', () => openSection(location.hash));
-  if (typeof IntersectionObserver !== 'undefined' && navigation.length) {
-    const sectionIds = new Map();
-    const visibleSections = new Map();
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) visibleSections.set(entry.target, entry);
-        else visibleSections.delete(entry.target);
-      });
-      const nearest = Array.from(visibleSections.values()).sort((a, b) => Math.abs(a.boundingClientRect.top) - Math.abs(b.boundingClientRect.top))[0];
-      if (nearest) setActiveSection(sectionIds.get(nearest.target));
-    }, { rootMargin: '-8% 0px -55% 0px', threshold: 0 });
-    navigation.forEach((link) => {
-      const id = link.getAttribute('href').slice(1);
-      const section = id === 'overview' ? document.querySelector('.page-heading') || document.getElementById(id) : document.getElementById(id);
-      if (section) {
-        sectionIds.set(section, id);
-        observer.observe(section);
-      }
-    });
-  }
 
   root.classList.add('js');
+})();
+`;
+
+/**
+ * The form's preview: the page the app opens (`src/ui/announcement_view.rs`),
+ * rebuilt from the fields as they change, as text.
+ */
+export const ANNOUNCEMENT_SCRIPT = String.raw`
+(() => {
+  const form = document.getElementById('announcement-form');
+  const preview = document.getElementById('announcement-preview');
+  if (!form || !preview) return;
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  // The page's own rows: src/ui/announcements_view.rs, and its words in
+  // src/ui/theme.rs. The author writes against what a reader will see.
+  const draw = () => {
+    const value = (name) => { const field = form.elements[name]; return field ? String(field.value).trim() : ''; };
+    const kind = value('kind');
+    const asks = kind !== 'notice';
+    const day = /^\d{4}-(\d\d)-(\d\d)$/.exec(value('ends'));
+    const closes = asks && day ? ' · open until ' + months[day[1] - 1] + ' ' + Number(day[2]) : '';
+    const rows = [[value('title') || 'Your question', 't'], ['From the author of Alter Zero' + closes, 'd'], ['']];
+    if (value('body')) rows.push([value('body')], ['']);
+    const typed = form.elements.options.value.split('\n').map((line) => line.trim()).filter(Boolean);
+    const options = { yes_no: ['Yes', 'No'], choice: typed, choices: typed }[kind] || [];
+    if ((kind === 'choice' || kind === 'choices') && !options.length) options.push('Your first choice');
+    // Several choices open on the first row; one choice opens on none, so a
+    // second Enter can't send it.
+    options.forEach((option, i) => {
+      const at = kind === 'choices' && i === 0;
+      rows.push([(at ? '❯ ' : '  ') + (i + 1) + '. ' + (kind === 'choices' ? '◯ ' : '') + option, at ? 's' : '']);
+    });
+    if (kind === 'rating') rows.push(['❯  1  2  3  4  5', 's'], ['  1 is the lowest, 5 the highest', 'd']);
+    if (kind === 'text') rows.push(['❯ Write your reply', 'd']);
+    else if (asks) rows.push(['']);
+    const note = kind !== 'text' && asks && form.elements.reply.checked;
+    if (note) rows.push(['  Add a note, if you like', 'd']);
+    if (note || kind === 'text') rows.push(['']);
+    if (asks) rows.push(['Sent with your app version, system and country, and nothing else about you', 'd'], ['']);
+    const keys = { yes_no: ['y/n answer'], choice: ['↑↓ navigate'], choices: ['↑↓ navigate', 'space mark'], rating: ['1-5 rate'], text: ['ctrl+j newline'] }[kind] || [];
+    rows.push([[...keys, ...(note ? ['tab note'] : []), ...(asks ? ['enter send'] : []), 'esc close'].join('  '), 'd']);
+    preview.textContent = '';
+    rows.forEach(([text, dress], i) => {
+      const row = document.createElement('span');
+      if (dress) row.className = dress;
+      row.textContent = text + (i < rows.length - 1 ? '\n' : '');
+      preview.append(row);
+    });
+  };
+  form.addEventListener('input', draw);
+  draw();
 })();
 `;

@@ -24,16 +24,24 @@ import {
 } from '../src/lib.js';
 
 const GOOD = {
-  v: 2,
+  v: 3,
   id: '6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980',
   version: '0.1.0',
   os: 'linux',
   arch: 'x86_64',
   distro: 'ubuntu',
   os_version: '24.04',
+  install: 'npm',
+  terminal: 'ghostty',
+  container: true,
+  cores: 8,
+  memory_gb: 16,
 };
 
-test('a well-formed ping validates to exactly its six stored fields', () => {
+/** What a client that says nothing about a machine's size or setting stores. */
+const UNSAID = { install: '', terminal: '', wsl: false, container: false, ssh: false, cores: 0, memory_gb: 0 };
+
+test('a well-formed ping validates to exactly its thirteen stored fields', () => {
   const result = validatePing(GOOD);
   assert.equal(result.ok, true);
   assert.deepEqual(result.ping, {
@@ -43,20 +51,63 @@ test('a well-formed ping validates to exactly its six stored fields', () => {
     arch: 'x86_64',
     distro: 'ubuntu',
     os_version: '24.04',
+    install: 'npm',
+    terminal: 'ghostty',
+    wsl: false,
+    container: true,
+    ssh: false,
+    cores: 8,
+    memory_gb: 16,
   });
-  assert.equal(PAYLOAD_VERSION, 2);
+  assert.equal(PAYLOAD_VERSION, 3);
   assert.equal(MAX_BODY_BYTES, 1024);
 });
 
-test('a v1 client is still counted, and simply reports no distribution', () => {
+test('the older clients are still counted, and simply report less', () => {
   // Bumping the payload version must not stop counting everyone who has not
   // updated: a collector that only spoke the newest shape would answer every
   // older install a 400 and read as "our users all left".
-  assert.deepEqual(ACCEPTED_PAYLOAD_VERSIONS, [1, 2]);
+  assert.deepEqual(ACCEPTED_PAYLOAD_VERSIONS, [1, 2, 3]);
   const v1 = validatePing({ v: 1, id: GOOD.id, version: '0.1.0', os: 'linux', arch: 'x86_64' });
   assert.equal(v1.ok, true);
   assert.equal(v1.ping.distro, '', 'nothing to file it under, not a guess');
   assert.equal(v1.ping.os_version, '');
+  const v2 = validatePing({ v: 2, id: GOOD.id, version: '0.26.0', os: 'linux', arch: 'x86_64', distro: 'arch' });
+  assert.equal(v2.ok, true);
+  for (const ping of [v1.ping, v2.ping]) {
+    const { install, terminal, wsl, container, ssh, cores, memory_gb } = ping;
+    assert.deepEqual({ install, terminal, wsl, container, ssh, cores, memory_gb }, UNSAID);
+  }
+});
+
+test('how it was installed and its terminal are short names, or nothing at all', () => {
+  for (const field of ['install', 'terminal']) {
+    for (const name of ['script', 'apple-terminal', 'iterm2']) {
+      assert.equal(validatePing({ ...GOOD, [field]: name }).ping?.[field], name, name);
+    }
+    assert.equal(validatePing({ ...GOOD, [field]: null }).ping[field], '');
+    for (const bad of ['', 'Ghostty', '/usr/bin/x', 'x'.repeat(33), '<b>', 7, {}]) {
+      assert.equal(validatePing({ ...GOOD, [field]: bad }).ok, false, `${field} ${JSON.stringify(bad)}`);
+    }
+  }
+});
+
+test('where it runs is yes or no, and its size is a band', () => {
+  for (const field of ['wsl', 'container', 'ssh']) {
+    assert.equal(validatePing({ ...GOOD, [field]: true }).ping[field], true);
+    assert.equal(validatePing({ ...GOOD, [field]: null }).ping[field], false);
+    for (const bad of [1, 'true', 'my-host', {}]) {
+      assert.equal(validatePing({ ...GOOD, [field]: bad }).ok, false, `${field} ${JSON.stringify(bad)}`);
+    }
+  }
+  for (const field of ['cores', 'memory_gb']) {
+    for (const size of [1, 2, 16, 1024]) assert.equal(validatePing({ ...GOOD, [field]: size }).ping[field], size);
+    assert.equal(validatePing({ ...GOOD, [field]: null }).ping[field], 0);
+    // An exact count tells one machine from the next, so it isn't taken.
+    for (const bad of [0, -8, 12, 15.6, 2048, '16', {}]) {
+      assert.equal(validatePing({ ...GOOD, [field]: bad }).ok, false, `${field} ${JSON.stringify(bad)}`);
+    }
+  }
 });
 
 test('the platform version is a version number, or nothing at all', () => {
@@ -95,11 +146,18 @@ test('extra fields are dropped, never stored', () => {
   assert.equal(result.ok, true);
   assert.deepEqual(Object.keys(result.ping).sort(), [
     'arch',
+    'container',
+    'cores',
     'distro',
     'id',
+    'install',
+    'memory_gb',
     'os',
     'os_version',
+    'ssh',
+    'terminal',
     'version',
+    'wsl',
   ]);
 });
 
@@ -108,8 +166,8 @@ test('every malformed ping is refused with a reason', () => {
     [null, 'not an object'],
     ['string', 'a string'],
     [[], 'an array'],
-    [{ ...GOOD, v: 3 }, 'a future version'],
-    [{ ...GOOD, v: '2' }, 'a stringly version'],
+    [{ ...GOOD, v: 4 }, 'a future version'],
+    [{ ...GOOD, v: '3' }, 'a stringly version'],
     [{ ...GOOD, id: GOOD.id.toUpperCase() }, 'an uppercase id'],
     [{ ...GOOD, id: GOOD.id.slice(1) }, 'a short id'],
     [{ ...GOOD, id: `${GOOD.id}0` }, 'a long id'],

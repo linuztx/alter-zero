@@ -11,7 +11,8 @@ main = "src/worker.js"
 compatibility_date = "2025-09-01"
 logpush = false
 
-# POST attempts per IPv4 address or IPv6 /64, within each Cloudflare location.
+# Requests per IPv4 address or IPv6 /64, within each Cloudflare location: pings,
+# reads of the announcements and answers to them, each counted apart.
 # Use an account-unique namespace; the Worker passes a daily keyed digest.
 # Adjust the limit for your shared-office/VPN traffic. Period must be 10 or 60.
 [[ratelimits]]
@@ -22,8 +23,9 @@ simple = { limit = 60, period = 60 }
 [observability]
 enabled = false
 
-# The pings table (schema.sql). `npx wrangler d1 create alter-zero-telemetry`
-# prints the database_id to paste below; `npm run db:init` creates the table.
+# The tables (schema.sql). `npx wrangler d1 create alter-zero-telemetry`
+# prints the database_id to paste below; `npm run db:init` creates them,
+# and `npm run db:migrate` brings an older database up to date.
 [[d1_databases]]
 binding = "DB"
 database_name = "alter-zero-telemetry"
@@ -39,11 +41,13 @@ RETENTION_DAYS = "400"
 
 # DASHBOARD_TOKEN is a *secret*, not a var: `npx wrangler secret put
 # DASHBOARD_TOKEN`. When set, `/` and `/v1/stats` require it; unset, they are
-# public. `/v1/ping` needs no dashboard token, but is rate limited.
+# public, and the announcements pages don't exist: publishing to everyone's
+# terminal is never open. The app's own routes (`/v1/ping`, `/v1/announcements`,
+# `/v1/answers`) need no dashboard token, but are rate limited.
 # RATE_LIMIT_SECRET is a separate required secret: exactly 64 random hex
 # characters (32 bytes). `npm run secret:rate-limit` generates and sets it.
 # Missing/invalid rate-limit configuration returns 503 rather than accepting
-# unprotected pings. Set the secret before deploying this version.
+# unprotected requests. Set the secret before deploying this version.
 #
 # Workers Logs / Logpush are explicitly disabled above: the collector's promise is
 # that no address is ever written anywhere, and a request log would be one.

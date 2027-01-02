@@ -4,7 +4,7 @@
 -- `ADD COLUMN IF NOT EXISTS`, so running it there is a "duplicate column
 -- name" error and nothing worse.
 --
---   npm run db:migrate          (or db:migrate:local)
+--   npm run db:migrate:platform
 --
 -- Existing rows read '' in both — "did not say" — which is exactly what they
 -- did.
