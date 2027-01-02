@@ -36,7 +36,8 @@
 #   --plugins      the configured session with a plugin on that brings a
 #                  skill, a command, an agent and a hook
 #   --daily        the configured session as the first of a day, which sends
-#                  the telemetry ping, checks for an update and finds one
+#                  the telemetry ping, checks for an update and finds one,
+#                  and has a question from the author over its box
 #   --mcp          the configured session with four MCP servers connected:
 #                  one it starts, and three over HTTPS, signed in to, open to
 #                  anyone and with a key
@@ -66,8 +67,9 @@
 # environment holding nothing but PATH, TERM and what is set below. A stub on
 # the loopback is the provider, the telemetry collector, the release page and
 # the MCP servers, and speaks HTTPS as they all do. The first launch's daily
-# ping and update check land there, so the launches that are looked at find
-# both done for the day, as a session that is not the day's first does.
+# ping, update check and look for announcements land there, so the launches that
+# are looked at find them done for the day, as a session that is not the day's
+# first does.
 #
 # What a fixture leaves out is what a list then lacks, and no check says so:
 # keep it like what people have.
@@ -178,6 +180,7 @@ fixture() {
 		commit -q -m "A project"
 	version="$("$bin" --version 2>/dev/null | awk '{ print $NF }')"
 	printf '%s\n' "${version:-0.0.0}" >"$WORK/release"
+	printf 'no\n' >"$WORK/asked"
 	start_stub
 }
 
@@ -189,6 +192,7 @@ session_env() {
 		"PATH=$PATH" "TERM=xterm-256color" "LANG=C.UTF-8" "HOME=$WORK/home" \
 		"ALTER_ZERO_CONFIG_DIR=$WORK/cfg" "ALTER_ZERO_SESSIONS_DIR=$WORK/sessions" \
 		"ALTER_ZERO_TELEMETRY_URL=${STUB/localhost/127.0.0.1}/ping" "ALTER_ZERO_UPDATE_URL=$STUB" \
+		"ALTER_ZERO_ANNOUNCEMENTS_URL=${STUB/localhost/127.0.0.1}" \
 		"ALTER_ZERO_CA_FILE=$WORK/tls/root.pem" \
 		"NO_PROXY=localhost,127.0.0.1" "no_proxy=localhost,127.0.0.1" \
 		"${EXTRA_ENV[@]}"
@@ -410,11 +414,13 @@ servers_connected() {
 }
 
 # The launch that follows is its day's first: the last ping, the last update
-# check and the last word of an update are dated back. There is an update.
+# check, the last look for announcements and the last word of an update are dated
+# back. There is an update, and a question.
 LONG_AGO=2000-01-01
 another_day() {
 	printf '99.0.0\n' >"$WORK/release"
-	python3 -I - "$LONG_AGO" "$WORK/cfg/telemetry.json" "$WORK/cfg/update.json" <<'PY'
+	printf 'yes\n' >"$WORK/asked"
+	python3 -I - "$LONG_AGO" "$WORK"/cfg/{telemetry,update,announcements}.json <<'PY'
 import json
 import sys
 
@@ -602,6 +608,8 @@ proven() {
 		# there is an update.
 		! grep -qs "$LONG_AGO" "$WORK/cfg/telemetry.json" "$WORK/cfg/update.json" ||
 			die "the session made no ping or found no update"
+		grep -qs "plugin marketplace" "$WORK/cfg/announcements.json" ||
+			die "the session was asked nothing"
 		;;
 	mcp | mcp-tools) servers_connected ;;
 	esac

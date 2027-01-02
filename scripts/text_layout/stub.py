@@ -5,8 +5,9 @@ collector, the release page and three MCP servers, over HTTPS on the loopback.
     stub.py WORK PROJECT    serve them, with the certificates in WORK/tls, on
                             the port that WORK/port then holds. WORK/release
                             is the newest version there is, WORK/pace the
-                            seconds between a model's words, and PROJECT where
-                            the sessions are, for the model to work in
+                            seconds between a model's words, WORK/asked whether
+                            the author asks something, and PROJECT where the
+                            sessions are, for the model to work in
     stub.py stdio           a fourth MCP server, for a session to start itself
 """
 import json
@@ -16,6 +17,21 @@ import ssl
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+# What the author asks on the day there is an announcement: WORK/asked says so.
+ASKED = {
+    "announcements": [
+        {
+            "id": "0123456789abcdef",
+            "kind": "yes_no",
+            "title": "Would you use a plugin marketplace?",
+            "body": "One place to browse and install.",
+            "options": ["Yes", "No"],
+            "reply": True,
+            "ends": "2099-12-31",
+        }
+    ]
+}
 
 # ---- The provider ----
 
@@ -398,6 +414,8 @@ class Stub(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/v1/models"):
             self.reply(200, MODELS)
+        elif self.path == "/v1/announcements":
+            self.reply(200, ASKED if told("asked") == "yes" else {"announcements": []})
         elif self.path == "/older":
             self.stream(quiet())
         else:

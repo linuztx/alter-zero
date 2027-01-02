@@ -68,11 +68,12 @@ again:
 
   Nothing leaves the machine: a stub on the loopback is the provider, the
   telemetry collector, the release page and the MCP servers, over HTTPS as
-  they all are. The first launch's daily ping and update check land there, so
-  the launches that are measured find both done for the day, as a session
-  that is not the day's first does. Each launch is in a 120×40 pane of a private tmux
-  server, in an environment holding `PATH`, `TERM` and nothing of the
-  user's. `measure` waits for the banner, then eight seconds, reads `VmRSS`,
+  they all are. The first launch's daily ping, update check and look for
+  announcements land there, so the launches that are measured find them done
+  for the day, as a session that is not the day's first does. Each launch is in
+  a 120×40 pane of a private tmux server, in an environment holding `PATH`,
+  `TERM` and nothing of the user's. `measure` waits for the banner, then eight
+  seconds, reads `VmRSS`,
   `RssAnon` and `RssFile` from `/proc/{pid}/status` and the resident part
   of the binary's executable mapping from `/proc/{pid}/smaps`, and reports
   the median of five launches.
