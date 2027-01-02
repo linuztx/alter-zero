@@ -53,17 +53,6 @@ pub const FORK_CONTEXT: &str = "fork";
 /// thrown: one bad agent file must not cost a session the rest.
 pub type AgentFileError = FileError;
 
-/// The errors in `current` whose file `reported` has not already raised — the
-/// per-turn rescan's toast filter ([`crate::skills::unreported_errors`]'s
-/// twin, and the same rule: loud once, then quiet until it changes).
-#[must_use]
-pub fn unreported_errors(
-    reported: &std::collections::BTreeSet<PathBuf>,
-    current: &[AgentFileError],
-) -> Vec<AgentFileError> {
-    frontmatter::unreported(reported, current)
-}
-
 /// Which model a subagent type runs on.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum AgentModel {

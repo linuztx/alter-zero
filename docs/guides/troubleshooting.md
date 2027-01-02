@@ -4,6 +4,25 @@ Fixes for the problems people run into most, grouped by where they show up.
 Quoted messages are what Alter Zero prints, so searching this page for a
 message's words is the quickest way in.
 
+## See what isn't working
+
+When something you set up isn't working, such as an MCP server that needs a
+sign-in, a config file with a typo or a model with no key, Alter Zero says so
+once in the conversation and counts it in the footer until it's fixed:
+
+```
+● 2 things need attention · /warnings
+  ⎿  ✘ hooks.json doesn't parse, so your hooks are off
+     ⚠ linear needs a sign-in · /mcp
+```
+
+`/warnings` lists what is still wrong. You can also press **↓** on an empty
+composer and **Enter** on the `⚠ 2 warnings` in the footer. The highlighted one
+says what it costs you and how to fix it, and **Enter** opens the page that
+fixes it, or copies the path of the file to edit. A warning goes away by itself
+once its cause is fixed. A few files are read only when Alter Zero starts, and
+their warnings say to restart.
+
 ## Installing and updating
 
 ### command not found after installing
@@ -333,8 +352,9 @@ usually because the model was unavailable.
 ### My "don't ask again" rules disappeared
 
 `~/.alter-zero/permissions.json` stopped being valid JSON, so it was read as
-empty and rewritten. Keep the file valid when editing it by hand, and quit
-Alter Zero first.
+empty. Alter Zero warns about it when it starts, and the next time you allow
+something for good it writes over the file. Keep the file valid when editing it
+by hand, and quit Alter Zero first.
 
 ### A hook doesn't run
 
@@ -343,16 +363,17 @@ Check, in order:
 1. It was trusted: `/hooks` marks untrusted hooks `⚠ not trusted`.
 2. **Hooks** is on in `/settings` for this directory.
 3. You restarted after editing `hooks.json`.
-4. No startup message said `hooks.json: … — hooks are off this session`.
+4. `/warnings` doesn't list `hooks.json`.
 5. A model is connected; the offline demo runs no hooks.
 6. The matcher has no spaces around `|`, and a script that checks `tool_name`
    accepts the lowercase names (`bash`, `write`).
 
 ### An MCP server shows `✘ failed` or `△ needs authentication`
 
-Open it in `/mcp`: the `Error:` line says what went wrong, and
-**Authenticate** signs in. [MCP servers](using-mcp-servers.md#when-a-server-doesnt-work)
-covers the common causes.
+It's in `/warnings` too, and **Enter** there opens it. Or open it in `/mcp`:
+the `Error:` line says what went wrong, and **Authenticate** signs in. [MCP
+servers](using-mcp-servers.md#when-a-server-doesnt-work) covers the common
+causes.
 
 ### `/resume is disabled while a task is in progress`
 

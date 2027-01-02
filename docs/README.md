@@ -41,7 +41,7 @@ use and extending the agent. Every other folder here is design notes.
 | [architecture/](architecture/) | The design and its invariants, the module map, the event loop, and the inline viewport's frame pipeline (commits, flicker, flows into scrollback, overlay repaints) |
 | [rendering/](rendering/) | How content is drawn: markdown, streaming tables, links, inline images, diff marking, long output, themes, the thinking stream, the Ctrl+O transcript |
 | [input/](input/) | The composer and the keys around it: textarea, pastes, history and Ctrl+R, the `@`/`$`/`?` bands, skills run by `/name`, `!` shell mode, the mid-turn queue, Esc and Esc-Esc |
-| [screen/](screen/) | The startup banner and mascot, the status line and spinner, tips, toasts, the thread title, the footer |
+| [screen/](screen/) | The startup banner and mascot, the status line and spinner, tips, toasts, warnings, the thread title, the footer |
 | [slash-commands/](slash-commands/) | Individual commands including `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/recap`, `/usage`, `/effort`, `/secrets`, `/donate`, `/sponsor` and `/discord` |
 | [llm/](llm/) | The model backend: `/model`, the model-list cache, thinking modes, fast mode, prompt caching, the lost-connection wait, replies that answer nothing |
 | [providers/](providers/) | Each provider and its sign-in: `/logout`, the `/login` fork and Copilot, ChatGPT, Anthropic, Cline, Antigravity, xAI, Meta, Venice, Ollama, local servers, your own `providers.toml` |
@@ -96,6 +96,7 @@ For a whole area:
 | `src/plugins/` | [extensions/plugins](extensions/plugins.md), [config/agents-dir](config/agents-dir.md) |
 | `src/builtins.rs`, `prompts/skills/`, `prompts/agents/`, `prompts/shipped.sha256` | [extensions/builtin-updates](extensions/builtin-updates.md), [extensions/skills](extensions/skills.md), [agents/subagents](agents/subagents.md) |
 | `src/context.rs`, `src/reminder.rs`, `src/project_doc.rs`, `src/compaction.rs`, `src/context_usage.rs`, `src/tokens.rs` | [context/](context/) |
+| `src/warnings/` | [screen/warnings](screen/warnings.md) |
 | `src/session.rs`, `src/checkpoint.rs`, `src/tui/tree.rs` | [sessions/](sessions/) |
 | `src/cd.rs`, `src/app/cd.rs`, `src/tui/cd.rs`, `src/tui/switch.rs` | [sessions/cd](sessions/cd.md), [sessions/worktree](sessions/worktree.md) |
 | `src/env_paths.rs`, a path an `ALTER_ZERO_*` variable names | [sessions/worktree](sessions/worktree.md), [guides/configuration](guides/configuration.md) |
@@ -155,6 +156,7 @@ For a whole area:
 | `/server:prompt`, a prompt an MCP server offers | [extensions/mcp-prompts](extensions/mcp-prompts.md) |
 | `/server:skill`, a skill an MCP server offers | [extensions/mcp-skills](extensions/mcp-skills.md), [input/slash-skills](input/slash-skills.md) |
 | `/plugins` | [extensions/plugins](extensions/plugins.md) |
+| `/warnings` | [screen/warnings](screen/warnings.md) |
 | `/donate`, `/sponsor`, `/discord` | [slash-commands/donate](slash-commands/donate.md), [slash-commands/sponsor](slash-commands/sponsor.md), [slash-commands/discord](slash-commands/discord.md) |
 | `/secrets` | [slash-commands/secrets](slash-commands/secrets.md) |
 
@@ -178,6 +180,7 @@ For a whole area:
 | Ctrl+D | [context/context](context/context.md) |
 | Ctrl+T | [llm/reasoning](llm/reasoning.md) |
 | Ctrl+B, ↓ to the shells and the MCP tasks | [tools/background](tools/background.md), [extensions/mcp-tasks](extensions/mcp-tasks.md) |
+| ↓ to the warning count | [screen/warnings](screen/warnings.md) |
 | Shift+Tab | [tools/permissions](tools/permissions.md) |
 | `r`, `f`, `n`, Esc, `q` on *This conversation is open in another app* | [sessions/session-lock](sessions/session-lock.md) |
 | Ctrl+O, Ctrl+E, Ctrl+A, Ctrl+T, Ctrl+P, Ctrl+N in the `/resume` picker | [sessions/resume](sessions/resume.md) |
@@ -362,6 +365,7 @@ message — is the page of that name below.
 | [using-subagents](guides/using-subagents.md) | guides |
 | [venice](providers/venice.md) | providers |
 | [view-flow](architecture/view-flow.md) | architecture |
+| [warnings](screen/warnings.md) | screen |
 | [windows](architecture/windows.md) | architecture |
 | [worktree](sessions/worktree.md) | sessions |
 | [write-streaming](tools/write-streaming.md) | tools |

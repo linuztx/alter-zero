@@ -317,7 +317,9 @@ page (`docs/sessions/worktree.md`) sheds as well, tested in
 `ui::tests::worktree_view` rather than that phase: its list of checkouts drops
 the highlighted one's details, then windows round the highlight down to the
 compact pages' ladder, and a checkout's actions drop their description, then
-their facts. The ↓ manager's list (`docs/tools/background.md`) sheds the same
+their facts. The `/warnings` page (`docs/screen/warnings.md`) drops the
+highlighted warning's detail, then its subtitle, then windows its list, tested
+in `ui::tests::warnings_view`. The ↓ manager's list (`docs/tools/background.md`) sheds the same
 way, and the page of its finished shells with it: a last row that counts none
 of those, then the highlighted shell's detail. Both are tested in
 `ui::tests::background_view`. The list's runtimes tick, so a row of it left in
@@ -326,7 +328,7 @@ scrollback would go stale or cost a rebuild a second.
 ## Scope — which views flow
 
 - **Flow + bottom anchor**: every content-driven framed view — the browsing
-  menus (`/mcp`, `/hooks`, the startup review, `/donate`, `/export`, `/archive`, the `/goal` replacement confirmation, `/effort`, `/context`, `/usage`, `/secrets`, `/plugins`, `/worktree`) *and* the windowed pickers (`/model`,
+  menus (`/mcp`, `/hooks`, the startup review, `/donate`, `/export`, `/archive`, the `/goal` replacement confirmation, `/effort`, `/context`, `/usage`, `/secrets`, `/plugins`, `/warnings`, `/worktree`) *and* the windowed pickers (`/model`,
   `/login`, `/logout`, `/settings`, `/skills`), all of them line builders now
   (`*_view_lines` / `key_onboarding_lines`, their heights the built line
   count). Their content is **static per state**: it changes only on a user

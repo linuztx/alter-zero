@@ -1,6 +1,6 @@
 //! The MCP config-file format (`docs/extensions/mcp.md`) — Claude Code's `mcpServers`
 //! shape, parsed leniently but **loudly**: a server whose entry won't parse is
-//! reported by name (the boundary raises a red toast), never dropped in
+//! reported by name (the boundary warns of it), never dropped in
 //! silence — the `SKILL.md` posture, because a silently-missing server reads
 //! as "MCP doesn't work" instead of "fix this one entry".
 
@@ -230,7 +230,7 @@ pub struct McpServerEntry {
 }
 
 /// The parse of one config file: the servers that parsed, and the names that
-/// didn't (with why) — surfaced as a red startup toast.
+/// didn't (with why) — surfaced as a warning.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct McpFile {
     pub servers: Vec<(String, McpServerConfig)>,

@@ -349,7 +349,7 @@ pub enum Emit {
 /// stderr: a warning, a retry, what a run left behind.
 pub const STDERR_PREFIX: &str = "alter-zero: ";
 
-/// A warning line for stderr — a startup toast, a held hook — in every format.
+/// A warning line for stderr — something not working, a held hook — in every format.
 #[must_use]
 pub fn warning(text: &str) -> Emit {
     Emit::Stderr(format!("{STDERR_PREFIX}{text}"))

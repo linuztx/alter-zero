@@ -857,8 +857,8 @@ included) is the same hole one directory over.
 
 A malformed `hooks.json` is **not** silently treated as "no hooks" — that is
 how a user comes to believe a guard is running when it is not. The parse
-returns an error, the boundary raises it as a red startup toast, and the
-session continues with hooks off.
+returns an error, the session continues with hooks off, and a warning says so
+until the file is fixed (`docs/screen/warnings.md`).
 
 On Unix the child uses the **tty-detach tier walk** (`docs/tools/tty-detach.md`),
 so a hook that tries to prompt on `/dev/tty` fails fast instead of hijacking the

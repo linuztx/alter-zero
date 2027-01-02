@@ -39,6 +39,7 @@ use alter_zero::settings::{SessionSettings, SettingKey, SettingsFile};
 use alter_zero::stream;
 use alter_zero::terminal_title;
 use alter_zero::ui;
+use alter_zero::warnings::FileFault;
 
 use super::host::{self, local_date, os_context, user_context};
 
@@ -62,7 +63,7 @@ pub(crate) fn user_providers_path() -> Option<PathBuf> {
 }
 
 /// Read the provider table, and what was wrong with the file it came from —
-/// one row per problem, each led by the file (`~`-relative), for the toast
+/// one row per problem, each led by the file (`~`-relative), for the warning
 /// that says so (`docs/providers/user-providers.md`):
 ///
 /// - `ALTER_ZERO_PROVIDERS_FILE` names a file that stands **alone**: its
@@ -597,16 +598,30 @@ fn save_permissions(path: Option<&Path>, change: impl FnOnce(&mut PermissionsFil
     let _ = std::fs::write(path, file.to_json());
 }
 
+/// What is wrong with the file at `path`, as `parse` has it — nothing for one
+/// that isn't there, which most sessions have none of. For the readers that
+/// take a file they can't use for an empty one (`docs/screen/warnings.md`).
+pub(crate) fn file_fault(
+    path: &Path,
+    parse: impl FnOnce(&str) -> Result<(), String>,
+) -> Option<FileFault> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => parse(&text).err().map(FileFault::Malformed),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+        Err(err) => Some(FileFault::Unreadable(err.to_string())),
+    }
+}
+
 /// Load the user's `hooks.json` (`docs/extensions/hooks.md`).
 ///
-/// Returns the parsed file and, when something was wrong with it, the message
-/// to raise. Deliberately **not** the `load_permissions` best-effort posture:
+/// Returns the parsed file and, when something was wrong with it, what — for
+/// the warning (`docs/screen/warnings.md`). Deliberately **not** the `load_permissions` best-effort posture:
 /// silently reading a typo'd hooks file as "no hooks" is how a user comes to
 /// believe a guard is running when it is not, so a parse failure yields the
 /// empty config *and* an error the boundary shows.
 ///
 /// An absent file is not an error — most sessions have none.
-pub(crate) fn load_hooks(path: Option<&Path>) -> (alter_zero::hooks::HooksFile, Option<String>) {
+pub(crate) fn load_hooks(path: Option<&Path>) -> (alter_zero::hooks::HooksFile, Option<FileFault>) {
     let empty = alter_zero::hooks::HooksFile::default;
     let Some(path) = path else {
         return (empty(), None);
@@ -615,17 +630,11 @@ pub(crate) fn load_hooks(path: Option<&Path>) -> (alter_zero::hooks::HooksFile, 
         Ok(text) => match alter_zero::hooks::HooksFile::parse(&text) {
             // Every handler remembers this file, so a verdict can name it.
             Ok(file) => (file.with_source(path), None),
-            Err(err) => (
-                empty(),
-                Some(format!("hooks.json: {err} — hooks are off this session")),
-            ),
+            Err(err) => (empty(), Some(FileFault::Malformed(err))),
         },
         // Missing is the normal case; unreadable is worth saying out loud.
         Err(err) if err.kind() == io::ErrorKind::NotFound => (empty(), None),
-        Err(err) => (
-            empty(),
-            Some(format!("hooks.json: {err} — hooks are off this session")),
-        ),
+        Err(err) => (empty(), Some(FileFault::Unreadable(err.to_string()))),
     }
 }
 
@@ -659,31 +668,24 @@ pub(crate) fn user_hooks_path() -> Option<PathBuf> {
 /// Load `trust.json` — the [`load_hooks`] posture, for the same reason: a
 /// guard file that silently reads as something other than what the user
 /// decided must say so. Missing is the normal case; malformed/unreadable
-/// **fails closed** (nothing trusted) with the message to raise — and is
+/// **fails closed** (nothing trusted) with what to warn of — and is
 /// never written over (`tui::trust`'s `persist`).
 pub(crate) fn load_trust_file(
     path: Option<&Path>,
-) -> (alter_zero::trust::TrustFile, Option<String>) {
-    let closed = |err: String| {
-        (
-            alter_zero::trust::TrustFile::default(),
-            Some(format!(
-                "trust.json: {err} — nothing in it is trusted this session"
-            )),
-        )
-    };
+) -> (alter_zero::trust::TrustFile, Option<FileFault>) {
+    let closed = |fault| (alter_zero::trust::TrustFile::default(), Some(fault));
     let Some(path) = path else {
         return (alter_zero::trust::TrustFile::default(), None);
     };
     match std::fs::read_to_string(path) {
         Ok(text) => match alter_zero::trust::TrustFile::parse(&text) {
             Ok(file) => (file, None),
-            Err(err) => closed(err),
+            Err(err) => closed(FileFault::Malformed(err)),
         },
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             (alter_zero::trust::TrustFile::default(), None)
         }
-        Err(err) => closed(err.to_string()),
+        Err(err) => closed(FileFault::Unreadable(err.to_string())),
     }
 }
 

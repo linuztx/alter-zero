@@ -335,7 +335,7 @@ release before replacing the running copy and its short name in place
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
   `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/recap`, `/model`, `/effort`, `/fork`, `/worktree`, `/cd`, `/login`, `/logout`, `/settings`,
-  `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
+  `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/warnings`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
   commands at a time over a dim `(n/total)` counter in the names' column — which
@@ -593,8 +593,8 @@ release before replacing the running copy and its short name in place
   running model's provider away: a file that can't be used keeps the whole
   table, and one without a usable definition of the provider in use keeps
   that one's, since every rebuild resolves it again. Every problem in it is a
-  red toast, raised again at each of those opens, that costs only its own
-  block, never a silently missing provider.
+  warning (`docs/screen/warnings.md`) and a red toast at each of those opens,
+  and costs only its own block, never a silently missing provider.
   `ALTER_ZERO_PROVIDERS_FILE` names a file that stands alone, and a
   `providers.toml` in the working directory is never read, since a checkout
   must not be able to point a stored key at a host of its choosing.
@@ -999,6 +999,15 @@ release before replacing the running copy and its short name in place
 
   A headless `-p` run refuses a held conversation with exit 1, naming it by
   its id.
+- **Warnings** (`docs/screen/warnings.md`). What the user set up and isn't
+  working (an MCP server that failed or wants a sign-in, a config file that
+  doesn't parse, a model with no key, a conversation that isn't being saved)
+  is said once in a cell of its own, counted in the footer as `⚠ N warnings`
+  until it is fixed, and listed on `/warnings` with the fix. Each part of the
+  session reports its whole state to `warnings::Warnings`, so a warning
+  leaves with its cause and nothing dismisses one. The cell is chrome, like
+  the banner: never `history`, and a purge rebuild shows only what is still
+  wrong.
 - **Quit:** Ctrl+C, the `/quit` command, or Esc in the conversation while
   **idle, with an empty composer and no previous user message to edit** —
   mid-turn Esc interrupts, once a user message exists idle Esc arms the

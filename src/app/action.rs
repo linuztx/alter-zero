@@ -467,6 +467,20 @@ pub enum Action {
     /// `/clear` does — or, if the file stays, keeps the conversation under
     /// an error toast. See `docs/sessions/archive.md`.
     ArchiveConversation,
+    /// `/warnings`, or Enter on the footer's count: the page is open (the
+    /// pure open already happened — the list is the App's own); the loop
+    /// just repaints. Works mid-turn. See `docs/screen/warnings.md`.
+    OpenWarningsPage,
+    /// The warnings page was dismissed (Esc, Ctrl+C):
+    /// [`App::warnings_page`] is already cleared; the loop repaints the
+    /// collapsed region.
+    CloseWarningsPage,
+    /// Enter on a warning a file's owner fixes: the loop copies its path and
+    /// raises the toast; the page stays open. See `docs/screen/warnings.md`.
+    CopyWarningPath(String),
+    /// Enter on a warning about an MCP server: the page is closed, and the
+    /// loop opens `/mcp` on that server. See `docs/screen/warnings.md`.
+    OpenMcpServer(String),
     /// `/worktree` opened its page on `Reading the repository…`: the loop
     /// reads the repository's checkouts on a worker and answers through
     /// [`App::worktree_read`] under `round`. See `docs/sessions/worktree.md`.

@@ -384,6 +384,13 @@ impl Session<'_> {
                 // collapses back to the composer on the next draw.
             }
             Action::ArchiveConversation => self.archive_conversation()?,
+            Action::OpenWarningsPage => self.open_warnings_page(),
+            Action::CloseWarningsPage => {
+                // Esc/Ctrl+C dismissed the page: nothing to reap; the region
+                // collapses back to the composer on the next draw.
+            }
+            Action::CopyWarningPath(path) => self.copy_warning_path(&path),
+            Action::OpenMcpServer(name) => self.open_mcp_server(&name),
             // The `/worktree` page (docs/sessions/worktree.md): its git runs
             // on workers, answering with the round they were asked under.
             Action::ReadWorktrees { round } => self.read_worktrees(round),

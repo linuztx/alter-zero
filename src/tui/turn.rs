@@ -372,6 +372,9 @@ impl Session<'_> {
             self.app
                 .set_user_instructions(project_doc::load_user_instructions(&cwd));
         }
+        // …and with it whether all of it is read, and whether the app's own
+        // files that were broken have been put right (docs/screen/warnings.md).
+        self.recheck_warnings();
         // The branch may have moved while the app idled — another terminal's
         // `git switch` — and the footer names it under this turn
         // (docs/screen/footer.md).

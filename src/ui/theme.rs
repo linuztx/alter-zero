@@ -2490,6 +2490,44 @@ pub(super) const ARCHIVE_DESC: &str =
 /// The dim key hint — the `/export` page's grammar.
 pub(super) const ARCHIVE_HINT: &str = EXPORT_HINT;
 
+// --- What isn't working (docs/screen/warnings.md): the warning cell, the
+// footer's count and the /warnings page, which is the /hooks menu's list in the
+// pages' frame.
+
+/// A warning's mark: what is broken, and what only waits for the user. The
+/// footer's count leads with the second whatever it counts.
+pub(super) const WARNINGS_BROKEN_MARK: &str = PLUGINS_BROKEN_MARK;
+pub(super) const WARNINGS_ATTENTION_MARK: &str = "⚠";
+
+/// What the cell's heading ends on when it lists several.
+pub(super) const WARNINGS_COMMAND: &str = "/warnings";
+
+/// The most warnings a cell lists: past it the rest are counted, and the page
+/// has them all.
+pub(super) const WARNING_CELL_MAX: usize = 6;
+
+/// The most rows one warning takes in the cell: one of several, and one on
+/// its own.
+pub(super) const WARNING_LISTED_ROWS: usize = 3;
+pub(super) const WARNING_ONE_ROWS: usize = 4;
+
+/// The page's title and the dim line under it.
+pub(super) const WARNINGS_TITLE: &str = "Warnings";
+pub(super) const WARNINGS_SUBTITLE: &str = "Each one goes away by itself once it's fixed";
+
+/// In the list's place once the last one is fixed with the page open.
+pub(super) const WARNINGS_NONE: &str = "Nothing needs attention";
+
+/// The marker column of a row that isn't highlighted and hides no others.
+pub(super) const WARNINGS_NO_MARKER: &str = "  ";
+
+/// The hint's clauses: Enter's says what it does to the highlighted warning,
+/// and is left out where that is nothing.
+pub(super) const WARNINGS_HINT_MOVE: &str = "↑/↓ to navigate";
+pub(super) const WARNINGS_HINT_OPEN: &str = "Enter to open ";
+pub(super) const WARNINGS_HINT_COPY: &str = "Enter to copy the path";
+pub(super) const WARNINGS_HINT_CLOSE: &str = "Esc to close";
+
 // --- The /goal confirmations and editor (docs/slash-commands/goal.md).
 // Each confirmation uses the /archive frame, with the safer answer first.
 

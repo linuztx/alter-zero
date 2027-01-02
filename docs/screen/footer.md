@@ -13,7 +13,8 @@ directly below the input box's bottom rule, giving ambient session context —
 
 — the **model row**, behind its `◆`, names what the session talks to: the
 model, its thinking mode and speed tier, the provider serving it, the running
-background shells, and pinned flush at its **right edge** the **context
+background shells, how many things aren't working (`⚠ 3 warnings`, in amber;
+`docs/screen/warnings.md`), and pinned flush at its **right edge** the **context
 gauge**, a bar of how full the window is beside the counts and the percent. The **workspace row** under
 it, behind its `▸`, names where the work happens: the working directory, the
 git branch checked out there, the current goal's status and the session's
@@ -199,7 +200,8 @@ reads `gpt-6.1-terra high fast (chatgpt-codex)` now.
   and the provider closes it as an aside, ahead of what is running. Dim keeps
   the accent on the model and the purple on the modes.
 - **It is the first thing a narrow row gives up**, whole: it shows only where
-  it fits beside the full gauge and every count. It changes only when the
+  it fits beside the full gauge and every count. The warnings' word goes next
+  (`⚠ 3`), and their number never does. It changes only when the
   user switches models, while the gauge and the counts move as they work, so
   a row too narrow for it reads exactly as one with no provider would.
 - **It is cleaned** (`App::set_model_provider`): it is a key of the user's

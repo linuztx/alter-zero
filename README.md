@@ -338,6 +338,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/skills` | Browse skills and enable or disable each one |
 | `/mcp` | Manage MCP servers |
 | `/plugins` | Browse, install and manage plugins and their marketplaces |
+| `/warnings` | See what isn't working, from an MCP sign-in to a config file with a typo, and how to fix it |
 | `/donate` | Support the project with a crypto donation |
 | `/sponsor` | Sponsor the developer or get in touch |
 | `/discord` | Join the community on Discord |

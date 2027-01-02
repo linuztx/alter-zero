@@ -236,7 +236,7 @@ Two consequences at the boundary:
   checkpoint phases set `ALTER_ZERO_CHECKPOINTS=1`, so a directory's saved
   opt-out can never skip them. Like every override it wins for the run and
   is never saved.
-- The checkpoint refusal toast (`Checkpoints off — …`) is silent by default,
+- The checkpoint refusal (`Checkpoints off — …`) is silent by default,
   since it was only ever raised when the user had asked for checkpoints; a
   directory that turned them on still hears why it did not get them.
 

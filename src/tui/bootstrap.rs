@@ -197,6 +197,10 @@ impl<'t> Session<'t> {
         }
 
         let home = host::home_dir();
+        // Before anything writes one of them: a file whose reader takes what
+        // it can't parse for nothing would be whole again, and empty, by the
+        // time it was looked at (docs/screen/warnings.md).
+        let config_faults = super::warnings::config_faults();
 
         // The session id, minted ONCE (it is nanos-derived — a second call is a
         // different id) and shared by everything that needs one: the temp tree
@@ -267,14 +271,14 @@ impl<'t> Session<'t> {
         // The user's secrets (docs/slash-commands/secrets.md), loaded before anything that
         // runs a tool: the shell registry carries the handle to the executor,
         // the `!` runner and every backend build, so a command's output is
-        // redacted from the first call. A file that won't parse is a red
-        // toast below and an empty store — never a silent one.
-        let (secrets, secrets_error) = match config::secrets_json_path()
+        // redacted from the first call. A file that won't parse is a
+        // warning below and an empty store — never a silent one.
+        let (secrets, secrets_fault) = match config::secrets_json_path()
             .map(|path| alter_zero::llm::keystore::load_secrets_file(&path))
         {
-            Some(Ok(store)) => (store, None),
-            Some(Err(error)) => (alter_zero::secrets::SecretStore::new(), Some(error)),
-            None => (alter_zero::secrets::SecretStore::new(), None),
+            Some(Ok(store)) => (store, false),
+            Some(Err(_)) => (alter_zero::secrets::SecretStore::new(), true),
+            None => (alter_zero::secrets::SecretStore::new(), false),
         };
         let secrets = alter_zero::secrets::SecretRegistry::new(secrets);
 
@@ -323,8 +327,8 @@ impl<'t> Session<'t> {
         // over the project's and the user's roots, done once here so the
         // listing and the tool set are settled before the backend is built.
         // A `SKILL.md` that will not parse is collected, not thrown — one bad
-        // skill must not cost a session the rest — and becomes the startup
-        // toast below.
+        // skill must not cost a session the rest — and becomes a warning
+        // below.
         // The built-in skills are synced into the personal root first, so this
         // very walk finds them — a skill that appeared only on the *second*
         // launch would be missing from exactly the session that just
@@ -337,10 +341,6 @@ impl<'t> Session<'t> {
         let skill_sync =
             alter_zero::llm::skill::resolved_builtin_skills_dir(config::config_home().as_deref())
                 .map(|root| alter_zero::llm::skill::sync_builtin_skills(&root, !headless));
-        let mut skill_errors = skill_sync
-            .as_ref()
-            .map(|report| report.errors.clone())
-            .unwrap_or_default();
         // The `imagegen` tool's setup (docs/tools/imagegen.md): the ChatGPT Codex
         // sign-in it makes images with — filled in by `ModelSession::resolve`
         // — where those images are saved, the seeded skill that drives it,
@@ -374,12 +374,11 @@ impl<'t> Session<'t> {
         // Tools row off, the offline dummy).
         let imagegen_provisional = imagegen_setup.is_some()
             && config::chatgpt_signin_id(&startup_providers.0, &env_file).is_some();
-        let (mut found_skills, walk_errors) = alter_zero::llm::skill::load_skills(
+        let (mut found_skills, skill_errors) = alter_zero::llm::skill::load_skills(
             &cwd,
             config::config_home().as_deref(),
             imagegen_provisional,
         );
-        skill_errors.extend(walk_errors);
         // The plugins this directory has on (docs/extensions/plugins.md): read once
         // here, before every registry they add to — their skills (each
         // `{plugin}:{name}`, so never one a root already has) join the walk's,
@@ -407,8 +406,8 @@ impl<'t> Session<'t> {
         // (docs/extensions/builtin-updates.md) — then the walk over the project's and
         // the user's roots. Done here, before the backend, so a launch and
         // the `<system-reminder>` listing agree from the first turn. A file
-        // that will not parse is collected, not thrown, and becomes the
-        // startup toast.
+        // that will not parse is collected, not thrown, and becomes a
+        // warning.
         let agent_sync = alter_zero::llm::subagent::user_agents_dir(
             config::config_home().as_deref(),
         )
@@ -418,16 +417,11 @@ impl<'t> Session<'t> {
                 alter_zero::llm::subagent::agents_reach(!headless),
             )
         });
-        let mut agent_errors = agent_sync
-            .as_ref()
-            .map(|report| report.errors.clone())
-            .unwrap_or_default();
         // What the two syncs changed, for the toast and the card below.
         let builtin_syncs: Vec<alter_zero::builtins::SyncReport> =
             skill_sync.into_iter().chain(agent_sync).collect();
-        let (mut found_agents, walk_errors) =
+        let (mut found_agents, agent_errors) =
             alter_zero::llm::subagent::load_agents(&cwd, config::config_home().as_deref());
-        agent_errors.extend(walk_errors);
         found_agents.extend(plugins.agents());
         let subagents = alter_zero::subagents::SubagentRegistry::new(found_agents);
 
@@ -437,11 +431,11 @@ impl<'t> Session<'t> {
         // (docs/config/project-config.md) and trust.json — each read once, here,
         // BEFORE the MCP manager and the hooks setup, both of which run only
         // what the user trusts. A malformed hooks.json is deliberately loud —
-        // the startup toast below rather than a silent "no hooks", which is
+        // the startup warning below rather than a silent "no hooks", which is
         // how a user comes to trust a guard that isn't there.
         let hooks_path = config::user_hooks_path();
-        let (user_hooks_file, hooks_error) = config::load_hooks(hooks_path.as_deref());
-        let (mut trust, trust_error) = super::trust::TrustState::load(
+        let (user_hooks_file, hooks_fault) = config::load_hooks(hooks_path.as_deref());
+        let (mut trust, trust_fault, migration_error) = super::trust::TrustState::load(
             hooks_path.map(|path| (path, user_hooks_file)),
             super::trust::load_project_layer(&cwd),
         );
@@ -843,16 +837,7 @@ impl<'t> Session<'t> {
             mcp_revision,
             trust,
             held_prompt: None,
-            // Seeded with the startup walk's failures, so the first turn's
-            // rescan doesn't re-toast what the banner already said.
-            reported_skill_errors: skill_errors
-                .iter()
-                .map(|error| error.path.clone())
-                .collect(),
-            reported_agent_errors: agent_errors
-                .iter()
-                .map(|error| error.path.clone())
-                .collect(),
+            warnings_since: None,
             recorder,
             hist_store,
             history_load,
@@ -878,26 +863,28 @@ impl<'t> Session<'t> {
             previous,
         };
         session.seed_app(settings);
-        // First of the startup's toasts: an update is news, not a problem, so
-        // any of the reports below covers it.
         session.report_builtin_updates(&builtin_syncs);
         session.seed_checkpoints(refusal, checkpoints_wanted)?;
-        // After the checkpoint toast, so a session with both problems ends up
-        // showing the hooks one — the actionable typo beats the size refusal.
-        session.report_hooks_error(hooks_error);
-        session.report_skill_errors(&skill_errors);
-        session.report_agent_errors(&agent_errors);
-        session.report_plugin_errors();
-        session.report_mcp_errors();
-        session.report_trust_state(trust_error);
-        session.report_secrets_error(secrets_error);
-        // Last of the config reports, so it is the one left showing: a
-        // provider the user wrote that did not load is the likeliest to
-        // leave the session on a model it was not meant to run
-        // (docs/providers/user-providers.md). A later toast can still cover it, which
-        // is why `/login` and `/model` say it again whenever they open.
-        let provider_issues = session.models.take_provider_issues();
-        session.report_provider_issues(&provider_issues);
+        // What this launch found wrong (docs/screen/warnings.md): counted in
+        // the footer from the first frame, and said in a cell once the MCP
+        // servers have had a moment to join it.
+        let providers = session.models.take_provider_issues();
+        session.report_startup(super::warnings::StartupFaults {
+            config: config_faults,
+            hooks: hooks_fault,
+            trust: trust_fault,
+            secrets: secrets_fault,
+            providers,
+            skills: skill_errors,
+            agents: agent_errors,
+            builtins: builtin_syncs
+                .iter()
+                .flat_map(|report| report.errors.iter().cloned())
+                .collect(),
+        });
+        if let Some(error) = migration_error {
+            session.toast(error, ToastKind::Error);
+        }
         let offer_goal_resume = !headless && !switched && prompt.is_none();
         let picker = session.apply_startup(startup, offer_goal_resume);
         // A switch's conversation carried on, recorded anew in this
@@ -1067,7 +1054,7 @@ impl<'t> Session<'t> {
     /// store); on top of it a **pre-flight probe** measures what the snapshot
     /// would actually cost — enumerating with `git ls-files` instead of hashing,
     /// ~800× cheaper — and retires the store when a tree is past the budget.
-    /// Either way the reason is toasted once, so the feature never goes quiet
+    /// Either way the reason is said, so the feature never goes quiet
     /// without saying why. And a snapshot that *does* run announces itself
     /// first — the `Snapshotting …` row committed above the banner — because
     /// hashing is O(bytes) and a cold store's first snapshot can hold the
@@ -1105,7 +1092,7 @@ impl<'t> Session<'t> {
             // Silent when the user had already turned checkpoints off — a
             // refusal is only news when it took something away.
             if wanted {
-                self.toast(reason.to_string(), ToastKind::Info);
+                self.report_checkpoint_refusal(&reason);
             }
             return Ok(());
         }
@@ -1127,43 +1114,9 @@ impl<'t> Session<'t> {
         Ok(())
     }
 
-    /// Say once, at startup, that the `hooks.json` could not be read — the
-    /// checkpoint refusal's rule: a feature that switches itself off must
-    /// never do it quietly, because "my hook stopped firing" and "I typo'd the
-    /// config" otherwise read as two unrelated problems (`docs/extensions/hooks.md`).
-    fn report_hooks_error(&mut self, error: Option<String>) {
-        if let Some(error) = error {
-            self.toast(error, ToastKind::Error);
-        }
-    }
-
-    /// Say that some `SKILL.md` could not be loaded — the hooks toast's rule
-    /// (`docs/extensions/skills.md`): a skill that silently never appears in the listing
-    /// makes "the model ignores my skill" and "I typo'd the frontmatter" read
-    /// as two unrelated problems. One row names the count and the first
-    /// offender; the rest are the same shape.
-    ///
-    /// Shared with the per-turn rescan (`Session::rescan_skills`), which hands
-    /// it only the files it has not already reported.
-    pub(crate) fn report_skill_errors(&mut self, errors: &[alter_zero::skills::SkillError]) {
-        let Some(first) = errors.first() else {
-            return;
-        };
-        let more = errors.len() - 1;
-        let tail = if more > 0 {
-            format!(" (+{more} more)")
-        } else {
-            String::new()
-        };
-        self.toast(
-            format!("Skill {}: {}{tail}", first.path.display(), first.message),
-            ToastKind::Error,
-        );
-    }
-
     /// Say which built-in skills and agent types this launch brought up to
     /// date or removed (`docs/extensions/builtin-updates.md`) — one dim toast, raised
-    /// before the startup's other reports so any of them covers it. Silent on
+    /// before the startup's other toasts so any of them covers it. Silent on
     /// a first launch, a restored file, and a release that changed nothing.
     fn report_builtin_updates(&mut self, syncs: &[alter_zero::builtins::SyncReport]) {
         let syncs: Vec<&alter_zero::builtins::SyncReport> = syncs.iter().collect();
@@ -1210,30 +1163,6 @@ impl<'t> Session<'t> {
         ));
         self.term.insert_before(vec![Line::default()]);
         self.frame.schedule_frame();
-    }
-
-    /// Raise the first agent-definition failure as a red toast — the
-    /// `report_skill_errors` rule one feature over (`docs/agents/subagents.md`): an
-    /// `agents/*.md` that silently never becomes a type makes "the model says
-    /// my agent type is unknown" and "I typo'd the frontmatter" read as two
-    /// unrelated problems.
-    ///
-    /// Shared with the per-turn rescan ([`Session::rescan_agents`]), which
-    /// hands it only the failures it hasn't already raised.
-    pub(crate) fn report_agent_errors(&mut self, errors: &[alter_zero::subagents::AgentFileError]) {
-        let Some(first) = errors.first() else {
-            return;
-        };
-        let more = errors.len() - 1;
-        let tail = if more > 0 {
-            format!(" (+{more} more)")
-        } else {
-            String::new()
-        };
-        self.toast(
-            format!("Agent {}: {}{tail}", first.path.display(), first.message),
-            ToastKind::Error,
-        );
     }
 
     /// Apply the CLI's `--continue`/`--resume` directive (`docs/cli/cli.md`).
@@ -1518,6 +1447,8 @@ impl<'t> Session<'t> {
         // …and the built-in card a bare `--resume` held behind its picker
         // (docs/extensions/builtin-updates.md).
         self.flush_builtin_offers();
+        // …and the cell for what has stopped working (docs/screen/warnings.md).
+        self.sync_warnings();
         // Release any permission request dropped without an answer (Esc,
         // `/clear`): the tool thread parked on it would otherwise wait for a
         // decision that is never coming — a cancelled turn's reaps itself, but a

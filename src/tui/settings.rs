@@ -146,12 +146,11 @@ impl Session<'_> {
         self.sync_setting_availability();
         self.sync_listings();
         self.models.refresh_skills();
-        // A `SKILL.md` that stopped parsing says so — once. Silence here is
-        // what makes "the model ignores my skill" and "I typo'd the
-        // frontmatter" read as two unrelated problems.
-        let fresh = alter_zero::skills::unreported_errors(&self.reported_skill_errors, &errors);
-        self.reported_skill_errors = errors.iter().map(|error| error.path.clone()).collect();
-        self.report_skill_errors(&fresh);
+        // A `SKILL.md` that stopped parsing is a warning until it parses
+        // (docs/screen/warnings.md). Silence here is what makes "the model
+        // ignores my skill" and "I typo'd the frontmatter" read as two
+        // unrelated problems.
+        self.report_skill_errors(&errors);
         errors
     }
 
@@ -174,9 +173,7 @@ impl Session<'_> {
         agents.extend(self.plugins.agents());
         self.subagents.replace(agents);
         self.sync_listings();
-        let fresh = alter_zero::subagents::unreported_errors(&self.reported_agent_errors, &errors);
-        self.reported_agent_errors = errors.iter().map(|error| error.path.clone()).collect();
-        self.report_agent_errors(&fresh);
+        self.report_agent_errors(&errors);
     }
 
     /// Apply the `/skills` menu's toggle: make it true of the running session
@@ -330,6 +327,7 @@ impl Session<'_> {
                     .then(|| project_doc::load_user_instructions(&self.cwd))
                     .flatten();
                 self.app.set_user_instructions(instructions);
+                self.sync_doc_budget();
             }
             // The hook sink is attached per backend build, so flipping the
             // row rebuilds — the next turn genuinely stops (or starts)
@@ -448,11 +446,6 @@ impl Session<'_> {
             format!("{}: {}", key.label(), settings.value_text(key, mode))
         };
         self.toast(said, ToastKind::Info);
-        // Turned on, a config problem MCP kept quiet about while it was off
-        // is said now — after the row's own toast, which it outranks.
-        if key == SettingKey::Mcp && settings.mcp_active() {
-            self.report_mcp_errors();
-        }
         // After the toast, so the rebuilt frame already carries it (the
         // `/mascot` switch's ordering).
         if rebuild {

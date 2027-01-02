@@ -201,10 +201,11 @@ with a note on stderr: a log with one stray byte is still worth reading.
    built-in skills and agent types are brought up to date like any
    launch's, but an edited one is offered nothing: the offer beside it is
    made once, so it waits for an interactive launch that can show its card
-   (`docs/extensions/builtin-updates.md`). An error
-   toast — a `SKILL.md` that would not parse, a provider file's problem —
-   is written to stderr as an `alter-zero: …` line; an info toast only with
-   `--verbose`.
+   (`docs/extensions/builtin-updates.md`). A
+   warning — a `SKILL.md` that would not parse, a provider file's problem, a
+   conversation that isn't being saved (`docs/screen/warnings.md`) — and an
+   error toast are each written to stderr as an `alter-zero: …` line; an
+   info toast only with `--verbose`.
 3. **No model, no run**: when no provider, model and key resolve, the TUI
    falls back to the offline demo. A headless run refuses instead (exit 1,
    naming `/login` and the `ALTER_ZERO_PROVIDER`/`ALTER_ZERO_MODEL`

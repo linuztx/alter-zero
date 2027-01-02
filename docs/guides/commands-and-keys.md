@@ -53,6 +53,7 @@ come last.
 | `/skills` | Browse skills and enable or disable each one | [Skills](using-skills.md) |
 | `/mcp` | Manage MCP servers | [MCP servers](using-mcp-servers.md) |
 | `/plugins` | Browse, install and manage plugins | [Plugins](using-plugins.md) |
+| `/warnings` | See what isn't working and how to fix it | [Troubleshooting](troubleshooting.md#see-what-isnt-working) |
 | `/donate` | Support the project with a crypto donation | |
 | `/sponsor` | Sponsor the developer or get in touch | |
 | `/discord` | Join the community on Discord | |
@@ -107,7 +108,7 @@ The directories the path can go on to are listed under the box
 | **Ctrl+T** | Cycle the model's thinking level |
 | **Shift+Tab** | Cycle the permission mode: `manual` → `edit` → `auto` → `master` |
 | **Ctrl+B** | Move the running command, or the running group of subagents, to the background |
-| **↓** | On an empty composer, highlight the background shells and MCP tasks in the footer, then the agents; **Enter** opens them |
+| **↓** | On an empty composer, highlight the background shells and MCP tasks in the footer, then the warnings, then the agents; **Enter** opens them |
 | **Alt+↑** | On an empty composer, pull the last queued message back to edit |
 | **Esc** | Interrupt the running turn; see below for the rest |
 
@@ -222,6 +223,7 @@ Some pages add their own:
 | `/logout` | **1** returns to the list, **2** confirms sign-out |
 | `/archive` | **1** keeps the conversation, **2** archives it |
 | `/worktree` | A digit picks its numbered row; **Esc** steps back one screen, and cancels a worktree being made |
+| `/warnings` | **Enter** opens the page that fixes the highlighted warning, or copies the path of the file to edit |
 
 ## A conversation open in another app
 

@@ -446,7 +446,8 @@ server already goes through (`docs/config/config-review.md`):
   recorded under the plugin's MCP file — so `/mcp`'s Enable and Disable on a
   plugin server are the review's decision too, kept in `trust.json`, never in
   the user's MCP file. A plugin server whose name the user or the project
-  already uses is not started, and the startup toast says so.
+  already uses is not started, and a warning says so
+  (`docs/screen/warnings.md`).
 
 Installing from `/plugins` opens that review as soon as the copy is in place,
 so the commands are on screen, verbatim, before anything of the plugin has

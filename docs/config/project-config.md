@@ -77,7 +77,7 @@ no precedence rules to invent — and each layer contributes only the hooks
 trusted in it (`trust::trusted_only`). The existing `select()` rules already
 answer every collision: duplicates dedup by command (first wins — the user's
 copy), any block wins, `deny` > `ask` > `allow`, contexts concatenate. A
-malformed project file is a red toast naming it and the project's hooks stay
+malformed project file is a warning naming it and the project's hooks stay
 off; the user's own hooks still load (each layer fails alone).
 
 **MCP: first name wins** across `[{root}/.alter-zero/mcp.json,

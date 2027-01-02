@@ -145,6 +145,7 @@ pub(crate) mod update;
 pub(crate) mod update_cli;
 pub(crate) mod usage;
 pub(crate) mod view;
+pub(crate) mod warnings;
 pub(crate) mod workers;
 pub(crate) mod worktree;
 
@@ -504,15 +505,10 @@ pub(crate) struct Session<'t> {
     /// asks what may run, so the first turn starts with its answers
     /// (`docs/config/config-review.md`).
     held_prompt: Option<String>,
-    /// The `SKILL.md` files whose parse failure has already been raised as a
-    /// toast, so the rescan doesn't repeat itself every turn. Re-seeded from
-    /// each walk's errors, so a file that is fixed and broken again reports
-    /// again (`alter_zero::skills::unreported_errors`).
-    reported_skill_errors: std::collections::BTreeSet<std::path::PathBuf>,
-    /// The agent definition files whose parse failure has already been raised
-    /// as a toast — [`reported_skill_errors`](Self::reported_skill_errors)'s
-    /// twin, one feature over (`alter_zero::subagents::unreported_errors`).
-    reported_agent_errors: std::collections::BTreeSet<std::path::PathBuf>,
+    /// When the oldest warning the transcript has yet to say was found, while
+    /// there is one: how long its cell has waited for the servers still
+    /// connecting (`docs/screen/warnings.md`).
+    warnings_since: Option<Instant>,
     /// Mirrors history to the `/resume` rollout file (`docs/sessions/resume.md`).
     recorder: SessionRecorder,
     /// The cross-session input history (`docs/input/history-persistence.md`).

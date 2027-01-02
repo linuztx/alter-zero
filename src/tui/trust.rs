@@ -19,6 +19,7 @@ use alter_zero::app::{
 use alter_zero::trust::{
     self, HookIdentity, HookTrust, ServerChange, ServerReview, ServerTrust, TrustFile,
 };
+use alter_zero::warnings::FileFault;
 use alter_zero::{hooks, mcp};
 
 use super::Session;
@@ -105,7 +106,7 @@ pub(crate) struct TrustState {
     /// hold for the session only.
     store_path: Option<PathBuf>,
     /// The user's hooks file: its path and parse (empty when absent or
-    /// broken — the broken one's toast is `report_hooks_error`'s).
+    /// broken — the broken one is `StartupFaults`' to say).
     user_hooks: Option<(PathBuf, hooks::HooksFile)>,
     /// The project layer; `None` when `ALTER_ZERO_PROJECT_CONFIG` is off or
     /// the cwd resolves to the home directory.
@@ -117,14 +118,14 @@ pub(crate) struct TrustState {
 impl TrustState {
     /// Read `trust.json` and hold the user's hooks file and the project
     /// layer beside it, carrying the project's `/trust`-era approvals over
-    /// first. The second return is the error to toast, if any — a
-    /// malformed store is loud.
+    /// first. What is wrong with the store comes back with it — a malformed
+    /// one is loud — and then why carrying the old approvals over failed.
     pub(crate) fn load(
         user_hooks: Option<(PathBuf, hooks::HooksFile)>,
         project: Option<ProjectLayer>,
-    ) -> (Self, Option<String>) {
+    ) -> (Self, Option<FileFault>, Option<String>) {
         let store_path = config::trust_json_path();
-        let (store, error) = config::load_trust_file(store_path.as_deref());
+        let (store, fault) = config::load_trust_file(store_path.as_deref());
         let mut state = Self {
             store,
             store_path,
@@ -133,7 +134,15 @@ impl TrustState {
             plugins: PluginLayer::default(),
         };
         let migrated = state.migrate_legacy().err();
-        (state, error.or(migrated))
+        (state, fault, migrated)
+    }
+
+    /// The project's hooks file and what is wrong with it, when it is no use
+    /// (`docs/screen/warnings.md`).
+    pub(crate) fn project_hooks_fault(&self) -> Option<(&Path, FileFault)> {
+        let file = self.project.as_ref()?.hooks.as_ref()?;
+        let error = file.parsed.as_ref().err()?;
+        Some((&file.path, FileFault::Malformed(error.clone())))
     }
 
     /// Carry over what `/trust` approved in this project at exactly the
@@ -596,33 +605,6 @@ pub(crate) fn load_project_layer(cwd: &Path) -> Option<ProjectLayer> {
 }
 
 impl Session<'_> {
-    /// The startup toasts for what the review reads, least severe first so
-    /// the one toast slot ends on what matters most: a project hooks file
-    /// that would not parse (red — its MCP siblings' errors ride
-    /// `report_mcp_errors`), then a malformed `trust.json` (red — the guard
-    /// file limits everything).
-    pub(crate) fn report_trust_state(&mut self, trust_error: Option<String>) {
-        let hooks_error = self
-            .trust
-            .project
-            .as_ref()
-            .and_then(|project| project.hooks.as_ref())
-            .and_then(|file| {
-                file.parsed.as_ref().err().map(|err| {
-                    format!(
-                        "{}: {err} — project hooks are off this session",
-                        file.path.display()
-                    )
-                })
-            });
-        if let Some(message) = hooks_error {
-            self.toast(message, ToastKind::Error);
-        }
-        if let Some(error) = trust_error {
-            self.toast(error, ToastKind::Error);
-        }
-    }
-
     /// The review's pages for what is new or changed: the hooks page while
     /// the session runs hooks, the servers page for the servers the manager
     /// holds for it while MCP is on (the `/settings` **MCP** row).

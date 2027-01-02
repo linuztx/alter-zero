@@ -288,13 +288,13 @@ at launch instead, with `ALTER_ZERO_PROVIDER` and `ALTER_ZERO_MODEL`.
 
 ## When the file is wrong
 
-Nothing about the file is skipped in silence. Every problem is one row, raised
-as a red toast at startup and again **every time** `/login`, `/logout` or `/model` opens,
-showing the first row with the rest counted (`(+2 more)`), each led by the
-file, `~`-relative (`~/.alter-zero/providers.toml: …`). Every time, because
-a toast is easily lost: the startup one can be covered at once by the next
-(a resumed session's checkpoint notice, say), and the page a provider is
-missing from is the moment to say why. A problem costs only the block it is
+Nothing about the file is skipped in silence. What is wrong with it is a
+warning from startup on, counted in the footer until the file is read whole
+(`docs/screen/warnings.md`), and a red toast **every time** `/login`, `/logout`
+or `/model` opens, showing the first problem with the rest counted
+(`(+2 more)`), each led by the file, `~`-relative
+(`~/.alter-zero/providers.toml: …`). The page hides the footer, and the page a
+provider is missing from is the moment to say why. A problem costs only the block it is
 in:
 
 | what | the row | what becomes of it |

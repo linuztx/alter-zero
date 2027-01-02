@@ -219,6 +219,11 @@ pub enum CommandEffect {
     /// Works **mid-turn** like `/hooks` — it only replaces the composer;
     /// connection work runs on worker threads either way. See `docs/extensions/mcp.md`.
     Mcp,
+    /// Open the `/warnings` page: what isn't working in this session and how
+    /// to fix each — or, with nothing wrong, say so in a
+    /// [`NO_WARNINGS_NOTICE`] toast. Works **mid-turn**, as it only replaces
+    /// the composer. See `docs/screen/warnings.md`.
+    Warnings,
     /// Open the `/plugins` page: the plugins of the added marketplaces, to
     /// install, update, toggle and remove, and the marketplaces themselves.
     /// Works **mid-turn** like `/mcp` — it only replaces the composer, and
@@ -495,6 +500,13 @@ pub const COMMANDS: &[SlashCommand] = &[
         "plugins",
         "Browse, install and manage plugins",
         CommandEffect::Plugins,
+    ),
+    // What of all those didn't work, behind the pages that set them up
+    // (docs/screen/warnings.md). Alone under `/wa`; `/w` is /worktree's.
+    SlashCommand::builtin(
+        "warnings",
+        "See what isn't working and how to fix it",
+        CommandEffect::Warnings,
     ),
     SlashCommand::builtin(
         "donate",
@@ -1145,6 +1157,17 @@ impl App {
                 // *loop* opens the page and reads the catalog
                 // (docs/extensions/plugins.md).
                 Action::OpenPluginsMenu
+            }
+            CommandEffect::Warnings => {
+                // /warnings works mid-turn like /hooks: the page only
+                // replaces the composer, over a list App already holds.
+                // docs/screen/warnings.md.
+                if self.warnings().is_empty() {
+                    Action::Toast(NO_WARNINGS_NOTICE.to_string())
+                } else {
+                    self.open_warnings_page();
+                    Action::OpenWarningsPage
+                }
             }
             CommandEffect::Donate => {
                 // /donate works mid-turn like /hooks: a read-only page that

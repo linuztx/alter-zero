@@ -19,6 +19,10 @@ there" and fades it after a few seconds.
 ───────────────────────────────────────────────────────────────
 ```
 
+A toast says what just happened. What is *still* wrong, such as an MCP server
+that can't start or a `hooks.json` that doesn't parse, is a **warning**, which
+stays until it is fixed (`docs/screen/warnings.md`).
+
 ## What routes through a toast
 
 | trigger | toast | kind |
@@ -30,6 +34,8 @@ there" and fades it after a few seconds.
 | `/archive` with nothing said yet | `Nothing to archive` | info |
 | `/archive` answered Yes | `Conversation archived — restore it from /resume` | info |
 | `/archive` refused, or its move failed | `Can't archive: {reason}` | error |
+| `/warnings` with nothing wrong | `No warnings` | info |
+| Enter on a file's warning | `Copied {path} to clipboard` | info |
 | `/model` switch succeeds | `Switched model to {id}` | info |
 | `/model` switch with no key | `Can't switch to {id}: run /login to set {ENV}` | error |
 | `/login` key saved | `Saved {ENV} — run /model to use {provider}` | info |

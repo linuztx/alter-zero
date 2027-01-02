@@ -293,7 +293,7 @@ pub fn withheld_builtin_skills(
 /// Walk `roots` for `<root>/<name>/SKILL.md`, parsing each one's frontmatter.
 ///
 /// Never fails a session: an unreadable root is skipped, and a `SKILL.md`
-/// that will not parse is collected as a [`SkillError`] for the startup toast
+/// that will not parse is collected as a [`SkillError`] for the startup warning
 /// — going quiet is what makes "my skill isn't being used" unanswerable.
 #[must_use]
 pub fn discover_skills(roots: &[PathBuf]) -> (Vec<SkillMetadata>, Vec<SkillError>) {
@@ -2965,7 +2965,7 @@ mod tests {
     #[test]
     fn the_built_in_skill_is_a_skill_this_crate_can_load() {
         // The seeded bytes are what a session then discovers, so a built-in
-        // that will not parse ships a startup toast to every user.
+        // that will not parse ships a startup warning to every user.
         let mut skills = 0;
         for (path, contents) in BUILTIN_SKILL_FILES {
             let (dir, file) = path.split_once('/').expect("a <name>/<file> path");

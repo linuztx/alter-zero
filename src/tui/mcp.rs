@@ -102,7 +102,7 @@ fn merge_declarations(
             .collect()
     };
     // The project files: `(parse, display path, enabled names)` per file
-    // that parsed, plus its parse errors for the toast.
+    // that parsed, plus its parse errors for the warning.
     let mut errors = Vec::new();
     let scoped = |file: Option<&super::trust::ProjectFile<mcp::McpFile>>,
                   errors: &mut Vec<String>| {
@@ -202,7 +202,6 @@ impl Session<'_> {
         };
         if self.mcp_revision != current {
             self.mcp_revision = current;
-            let before = self.mcp.config_errors();
             let updated = read.and_then(|text| {
                 let file = mcp::McpFile::parse(&text)
                     .map_err(|error| format!("{}: {error}", path.display()))?;
@@ -221,9 +220,7 @@ impl Session<'_> {
             self.sync_setting_availability();
             // As for a /mcp operation, the manager posts Changed. A
             // submitted prompt also checks for it before spawning.
-            if self.mcp.config_errors() != before {
-                self.report_mcp_errors();
-            }
+            self.report_mcp_config();
         }
         if self.mcp.is_active() && !self.mcp.user_reviews().is_empty() {
             self.open_servers_review();
@@ -249,6 +246,10 @@ impl Session<'_> {
     /// review asks now — the **Hooks** row's rule (`docs/config/config-review.md`).
     pub(crate) fn apply_mcp_setting(&mut self, on: bool) {
         self.mcp.set_active(on);
+        // What was wrong with the servers goes with them, and comes back
+        // with them (docs/screen/warnings.md).
+        self.report_mcp_config();
+        self.report_mcp_servers(&self.mcp.snapshot());
         self.sync_mcp();
         if on {
             self.open_servers_review();
@@ -416,33 +417,16 @@ impl Session<'_> {
                 }
             }
         }
-        self.app.update_mcp_snapshot(self.mcp.snapshot());
+        let servers = self.mcp.snapshot();
+        // One that failed or wants a sign-in is a warning until it serves
+        // (docs/screen/warnings.md).
+        self.report_mcp_servers(&servers);
+        self.app.update_mcp_snapshot(servers);
         // The offered tool set may have flipped (a server connected, failed,
         // was disabled) — re-attach the backend only when it really did (the
         // `refresh_skills` pattern) — and with it the servers' instructions
         // and skills the reminder carries.
         self.sync_mcp();
         self.frame.schedule_frame();
-    }
-
-    /// Say that an `mcp.json` entry could not be parsed — at startup, and
-    /// again when the `/settings` **MCP** row turns MCP on — the hooks-file
-    /// rule: a server that vanishes must never do it quietly
-    /// (`docs/extensions/mcp.md`). Nothing while MCP is off, when no server is meant to
-    /// run.
-    pub(crate) fn report_mcp_errors(&mut self) {
-        if !self.mcp.is_active() {
-            return;
-        }
-        let errors = self.mcp.config_errors();
-        if let Some(first) = errors.first() {
-            let extra = errors.len().saturating_sub(1);
-            let text = if extra > 0 {
-                format!("MCP config: {first} (+{extra} more)")
-            } else {
-                format!("MCP config: {first}")
-            };
-            self.toast(text, ToastKind::Error);
-        }
     }
 }

@@ -139,7 +139,7 @@ pub enum McpHold {
 #[derive(Debug, Clone, Default)]
 pub struct McpSources {
     pub entries: Vec<McpServerEntry>,
-    /// Config parse problems, surfaced once as a red startup toast.
+    /// Config parse problems, surfaced as warnings (`docs/screen/warnings.md`).
     pub errors: Vec<String>,
     /// The per-project disabled set (from the user file).
     pub disabled: std::collections::BTreeSet<String>,
@@ -641,7 +641,7 @@ impl McpManager {
         self.lock().attended = false;
     }
 
-    /// The config parse problems, for the one red startup toast.
+    /// The config parse problems, for the warnings.
     #[must_use]
     pub fn config_errors(&self) -> Vec<String> {
         self.lock().errors.clone()

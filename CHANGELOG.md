@@ -24,7 +24,20 @@ release heading when a version is cut.
   request, on ChatGPT models too.
   [Use a faster speed tier](docs/guides/connecting-models.md#use-a-faster-speed-tier)
 
+- **See what isn't working.** An MCP server that needs a sign-in or can't start,
+  a config file that doesn't parse, a model with no key, an `AGENTS.md` too long
+  to be read whole: each used to flash by for a few seconds, or say nothing. Now
+  it is said once in the conversation with what it costs you, and the footer
+  counts it (`⚠ 3 warnings`) until it's fixed. `/warnings`, or **↓** and
+  **Enter** from an empty composer, lists them all, and **Enter** there takes you
+  to the fix.
+  [See what isn't working](docs/guides/troubleshooting.md#see-what-isnt-working)
+
 ### Fixed
+
+- **A full disk no longer leaves a hole in a saved conversation.** What was said
+  while a conversation couldn't be written was missing from it for good. You are
+  told now, and the whole of it is saved as soon as writing works again.
 
 - **A resumed conversation keeps its speed.** A `/fast` switch was left out of
   what a conversation remembers, so `--continue` and `/resume` went back to the

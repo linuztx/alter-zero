@@ -175,27 +175,34 @@ pub enum CheckpointRefusal {
     TooSlow,
 }
 
-impl std::fmt::Display for CheckpointRefusal {
-    /// The toast line, always one row and always prefixed the same way so the
-    /// reason reads as one family of message.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Checkpoints off — ")?;
+impl CheckpointRefusal {
+    /// Why, in a clause: what follows `Checkpoints off — ` in the toast and
+    /// `Checkpoints are off: ` in the warning (`docs/screen/warnings.md`).
+    #[must_use]
+    pub fn reason(&self) -> String {
         match self {
-            Self::FilesystemRoot => f.write_str("a filesystem root is not a project directory"),
-            Self::HomeDirectory => f.write_str("the home directory is not a project directory"),
-            Self::StateDirectory => f.write_str("this is alter-zero's own state directory"),
+            Self::FilesystemRoot => "a filesystem root is not a project directory".to_string(),
+            Self::HomeDirectory => "the home directory is not a project directory".to_string(),
+            Self::StateDirectory => "this is alter-zero's own state directory".to_string(),
             Self::SharedDirectory => {
-                f.write_str("a shared scratch directory holds other programs' files")
+                "a shared scratch directory holds other programs' files".to_string()
             }
-            Self::SystemDirectory => f.write_str("a system directory is not a project directory"),
-            Self::TooLarge { files, bytes } => write!(
-                f,
+            Self::SystemDirectory => "a system directory is not a project directory".to_string(),
+            Self::TooLarge { files, bytes } => format!(
                 "{files} file{} / {} is too big to snapshot per turn",
                 if *files == 1 { "" } else { "s" },
                 human_bytes(*bytes)
             ),
-            Self::TooSlow => f.write_str("this directory is too slow to scan, let alone snapshot"),
+            Self::TooSlow => "this directory is too slow to scan, let alone snapshot".to_string(),
         }
+    }
+}
+
+impl std::fmt::Display for CheckpointRefusal {
+    /// The toast line, always one row and always prefixed the same way so the
+    /// reason reads as one family of message.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Checkpoints off — {}", self.reason())
     }
 }
 

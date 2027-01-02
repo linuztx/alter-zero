@@ -169,6 +169,9 @@
 //!   own `Bell`, woken through the `Wakes` of whatever it waits for — an
 //!   agent settling, the Ctrl+B latch, a cancel (see
 //!   `docs/performance/idle-cpu.md`).
+//! - [`warnings`]    — what isn't working in this session and how to fix it:
+//!   each cause in words, the open list the cell, the footer and `/warnings`
+//!   read, and what has been said of it (pure; see `docs/screen/warnings.md`).
 //! - [`worktree`]    — `/worktree`'s pure core: the repository's checkouts
 //!   as `git worktree list --porcelain` reports them (the git runs are the
 //!   boundary's; see `docs/sessions/worktree.md`).
@@ -242,4 +245,5 @@ pub mod trust;
 pub mod ui;
 pub mod update;
 pub mod wake;
+pub mod warnings;
 pub mod worktree;
