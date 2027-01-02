@@ -445,6 +445,10 @@ are unit-tested (`llm::local`, `llm::config`, `llm::models`, `llm::ollama`,
 Phase 141 drives the real binary against local stubs. A protected
 llama-server checks the bearer on `/v1/models`. The address and token
 must be saved together, and `/model` must show its alias under `[llamacpp]`.
+For a live check, run `cargo test --test live_llamacpp -- --ignored` with
+`LLAMACPP_HOST` pointing at a running server. Set `ALTER_ZERO_MODEL` for
+a router and `LLAMACPP_API_KEY` for a protected server. The test checks
+discovery, streamed chat and the final usage frame.
 
 The other stubs include an LM Studio listing
 one language model and one embedding model, an LM Studio requiring a token,
