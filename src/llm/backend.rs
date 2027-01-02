@@ -6023,14 +6023,17 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         // That one is made from what was recorded, where the call is already
         // said to have been stopped, and may be in place by the time this
         // thread is done: with a command that runs, or with one the user is
-        // still being asked about.
+        // still being asked about. Both in the platform's own shell, which has a
+        // `sleep` either way: a call of the other one fails at once, and can be
+        // over before the turn is stopped.
+        let shell = tools::SHELL_TOOL;
         for asked in [false, true] {
             let command = if asked {
                 INSTALL
             } else {
                 r#"{"command":"sleep 30"}"#
             };
-            let port = sse_server(vec![calling("c1", "bash", command), saying("Done.")]);
+            let port = sse_server(vec![calling("c1", shell, command), saying("Done.")]);
             let log = ClassifierLog::new();
             let mut backend = windowed_backend(port, None).with_classifier_log(log.clone());
             if asked {
