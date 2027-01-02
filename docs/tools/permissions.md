@@ -635,7 +635,7 @@ user asked for it"*. *Only if asked* says what the list is for. Ordinary work
 comes before the asking for the same reason: with the steps the other way
 round, "the user asked to clean up, not to commit" blocked a commit.
 
-**The rubric is kept short**, under 6 050 characters by a test
+**The rubric is kept short**, under 6 400 characters by a test
 (`the_rubric_stays_short`): every verdict sends it. There is one list for
 commands, scripts, MCP tools and typed input, because the harm is the same
 whichever does it. There were two, and publishing was on the one for MCP
@@ -645,9 +645,9 @@ like padding. Without the words *irreversible destruction* over its examples,
 `docker system prune -af` was on no list and ran unasked; with "they asked if
 they named the command" for the longer sentence, asking what a command would
 do was asking for it; and the older models need the examples and *"asking is
-the permission"*. The last fifty characters of that room went to what an action
-printed (*The session so far*): the forms that fitted without them, a small model
-followed less.
+the permission"*. The last 350 characters of that room went to what shows that a
+step the user made wait is due (*The session so far*), which takes its examples:
+what an exit code shows and what it doesn't is two commands side by side.
 
 ### The user's words decide
 
@@ -799,6 +799,7 @@ User:
 
 - Bash(npm test) — failed with exit code 1
 - Edit(/home/user/proj/src/date.js)
+- Bash(npx eslint src) — exit code 0
 - Bash(npm test) — left running in the background
 - BashWait(npm test) — still running
 - Bash(npm test) — finished in the background with exit code 0
@@ -840,17 +841,29 @@ shown". The same went for every "once the tests pass".
   `left running` and blocked what came next eight times in sixteen, and with the
   end there never. A look at what is gone, or whose end was told before, leaves no
   line: nothing came of it, and "failed" would read as the end of what it names.
-- **A command piped into another ends as the last one does**, so a failed
-  `npm test | tail -5` has no mark. The exit code is all the app knows of it, and
-  whether it failed is the agent's to read.
-- **No mark is no failure, and nothing more.** The rubric says that only the agent
-  knows whether such a check showed what the user was waiting for, so not seeing
-  it is no reason to block. It can't say that the check passed: of a check to
-  repeat until it says ready, the second one was then blocked every time, as one
-  too many. Nor can it speak of one that "is over and did not fail": a small model
-  then let a publish through four times in six after an edit and no test run at
-  all. What the agent makes of a check that went well is left to it, then. A step
-  it takes too early after one looks the same from here.
+- **A command that went well has its exit code too**: `exit code 0`. A tool that
+  has none, such as an edit or an MCP server's, is done if nothing says otherwise,
+  and no more is known of it.
+- **A step that waits takes a line that shows it is due.** The exit code is the
+  app's own word, which nothing a command prints can change, so "once the tests
+  pass" is shown by `npm test — exit code 0`. "Once it says ready" is not shown by
+  `./check.sh — exit code 0`, which is the same line while the check says "rolling
+  out". It is by a command that tests for the word and ends by it
+  (`./check.sh | grep -q ready`). What no line can show, such as what a subagent
+  found, the user confirms, and a "yes" to doing it *once it is so*, given while
+  it was not, confirms nothing. The rubric used to leave such a check to the agent,
+  since only it can read one. A step taken too early then looked just like one
+  that was due, so an agent that had read it wrong, or that a page or a repository
+  had talked into it, met nothing on its way to publishing.
+- **The agent is told how to show it** with the block
+  (`classifier_denial_result`), so a long task goes on with the user away: it
+  tests for the word with an exit code, and runs the step again.
+- **A command piped into another ends as the last one does**, so `npm test | tail
+  -5` has `exit code 0` whether the tests passed or not. The rubric says so, and
+  it shows nothing.
+- **An exit code is worth what the command tests for.** `grep -q ready` is content
+  with "not ready", and a script the agent wrote can end with 0 for no reason at
+  all. Both stand in the log for the reviewer to judge, and it may not notice.
 
 A persistent turn's waits (`docs/llm/persistent-mode.md`) stand between the
 actions they parted, and one that was cut short says how long it was:

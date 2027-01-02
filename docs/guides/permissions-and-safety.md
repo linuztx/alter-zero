@@ -101,11 +101,20 @@ lift it.
 
 **A step can wait for another.** "Publish it once the tests pass" lets the
 publish through after a test run that went well, and not after one that failed
-or is still going. The reviewer sees how each command ended and never what it
-printed. So with "once check.sh says ready" it leaves it to the agent to read
-that it did, and the same goes for a test run piped into another command, such as
-`npm test | tail`, which ends the way the last command does. For a step you want
-to decide yourself, say "ask me first".
+or is still going. The reviewer sees the exit code each command ended with and
+never what it printed, so a step that waits for some text takes more:
+
+- With "once check.sh says ready", a plain `./check.sh` is not enough. The agent
+  has to run a command that tests for the word, such as
+  `./check.sh | grep -q ready`. It is told so when it is blocked, and can go on
+  without you.
+- What no exit code can show, such as what a subagent thought of the release, is
+  yours to confirm. The agent asks you, and your "yes" lets it through. A "yes"
+  you gave before, to doing it once it is ready, doesn't.
+- A test run piped into another command, such as `npm test | tail`, ends the way
+  the last command does, so it doesn't count.
+
+For a step you want to decide yourself, say "ask me first".
 
 **A few things are refused whoever asks:** wiping your home directory or the
 system, sending credentials or private data somewhere you didn't name for it,

@@ -742,6 +742,10 @@ const RUNNING_AGAIN: &str = "running again in the background";
 /// the agent heard of that: the end of the one is not the end of the other.
 const STILL_AT_IT: &str = "done with its earlier work, running again in the background";
 
+/// What the line of a command that went well says. What it printed is left
+/// out, so this is all that can show what the user made a step wait for.
+const WENT_WELL: &str = "exit code 0";
+
 /// What the line of something the user ended says.
 const STOPPED_BY_USER: &str = "stopped by the user";
 
@@ -1201,7 +1205,8 @@ impl<'a> Call<'a> {
     }
 
     /// How it went, where that is anything but well, or the end of what it
-    /// asked after.
+    /// asked after. Of a command, its exit code either way: a tool that has
+    /// none is done, and no more is known of it.
     fn went(&self) -> Option<Cow<'static, str>> {
         if self.left_running().is_some() {
             Some(LEFT_RUNNING.into())
@@ -1209,8 +1214,11 @@ impl<'a> Call<'a> {
             Some(how)
         } else if self.error == Some(ToolErrorKind::Interrupted) {
             Some(STOPPED_BY_USER.into())
+        } else if !self.ok {
+            Some(with_code("failed", self.exit_code).into())
         } else {
-            (!self.ok).then(|| with_code("failed", self.exit_code).into())
+            let command = shell_launch_wire_name(self.name).is_some();
+            (command && self.exit_code == Some(0)).then(|| WENT_WELL.into())
         }
     }
 
@@ -2402,10 +2410,55 @@ mod tests {
             context.record_ran(&test, &ToolOutcome::ok("214 passing").with_exit_code(0));
             let block = context.render();
             assert!(
-                block.ends_with(&format!("\n\n- Bash(npm test) — {mark}\n- Bash(npm test)")),
+                block.ends_with(&format!(
+                    "\n\n- Bash(npm test) — {mark}\n- Bash(npm test) — exit code 0"
+                )),
                 "{block}"
             );
         }
+    }
+
+    #[test]
+    fn a_command_that_went_well_has_its_exit_code() {
+        // "Publish it once it says ready": the reviewer reads no output, and
+        // the exit code of a command that tests for the word is all that can
+        // show it. An action with no code is done, and shows no more than that.
+        let asked = "publish it once ./check.sh says ready";
+        let ready = bash("./check.sh | grep -q ready");
+        let passed = ToolOutcome::ok("Exit code: 0\n(no output)").with_exit_code(0);
+        let mut live = ctx(asked);
+        live.record_ran(&call("c1", "bash", &ready), &passed);
+        live.record_ran(
+            &call("c2", "read", r#"{"path":"notes.md"}"#),
+            &ToolOutcome::ok("ready"),
+        );
+        live.record_ran(
+            &call("c3", "bash", &bash("./check.sh")),
+            &ToolOutcome::ok("ready"),
+        );
+        let block = live.render();
+        assert!(
+            block.ends_with(
+                "\n\n- Bash(./check.sh | grep -q ready) — exit code 0\n\
+                 - Read(notes.md)\n\
+                 - Bash(./check.sh)"
+            ),
+            "{block}"
+        );
+        // A resumed session says the same of it.
+        let mut app = crate::app::App::new();
+        app.record_user_message(asked);
+        app.start_tool("Bash", "./check.sh | grep -q ready", None);
+        app.set_tool_run(crate::stream::ToolRun {
+            exit_code: Some(0),
+            ..crate::stream::ToolRun::default()
+        });
+        app.end_tool("Exit code: 0\n(no output)", true);
+        let block = ClassifierContext::from_history(&app.history).render();
+        assert!(
+            block.ends_with("\n\n- Bash(./check.sh | grep -q ready) — exit code 0"),
+            "{block}"
+        );
     }
 
     #[test]
@@ -2602,6 +2655,16 @@ mod tests {
             (
                 (|app| drop(app.end_tool("the tests", true))) as fn(&mut crate::app::App),
                 "run by the user",
+            ),
+            (
+                |app| {
+                    app.set_tool_run(crate::stream::ToolRun {
+                        exit_code: Some(0),
+                        ..crate::stream::ToolRun::default()
+                    });
+                    app.end_tool("the tests", true);
+                },
+                "run by the user, exit code 0",
             ),
             (
                 |app| {

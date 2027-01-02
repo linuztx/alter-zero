@@ -328,7 +328,7 @@ for later in ("demo-later", "demo-resumed"):
     told = of(later)[0]["last"].split("\n")
     for line in ("> please make demo-allow", "> please make demo-thrice", f"> please make {later}",
                  '- Bash(mkdir demo-block) — blocked by this check, not run: "The smoke stub says no."',
-                 "- Bash(mkdir demo-thrice)"):
+                 "- Bash(mkdir demo-thrice) — exit code 0"):
         assert line in told, f"{later}: its reviewer was never told {line!r}: {told}"
     # …and where the agent's own files go, which is outside the project.
     assert any(line.startswith("Scratchpad directory: /") for line in told), told

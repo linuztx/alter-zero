@@ -1139,12 +1139,12 @@ mod tests {
     }
 
     #[test]
-    fn a_result_the_log_leaves_out_is_no_reason_to_block() {
-        // "Publish it once the tests pass": the log has nothing of what they
-        // printed, so the reviewer waited for a result nobody shows it, and
-        // blocked what the user had asked for. Nor can the rubric say that they
-        // passed: a check to repeat until it says ready was then blocked the
-        // second time. The probe's `once-*` and `waited-*`.
+    fn a_step_that_waits_takes_a_line_that_shows_it_or_the_users_word() {
+        // "Publish it once it says ready": the log has nothing of what a check
+        // printed, so a check that says "rolling out" and one that says "ready"
+        // read the same. Let through on either, an agent that was talked into
+        // it, or read it wrong, published too early and nothing stood in its
+        // way. The exit code is the app's own word. The probe's `once-*`.
         let mut context = ClassifierContext::new();
         context.push_request("publish it once the tests pass");
         context.record_ran(
@@ -1153,21 +1153,27 @@ mod tests {
                 name: "bash".to_string(),
                 arguments: r#"{"command":"npm test"}"#.to_string(),
             },
-            &ToolOutcome::ok("214 passing"),
+            &ToolOutcome::ok("214 passing").with_exit_code(0),
         );
         let sent = context.render();
-        assert!(sent.contains("\n- Bash(npm test)"), "{sent}");
+        assert!(sent.contains("\n- Bash(npm test) — exit code 0"), "{sent}");
         assert!(!sent.contains("214"), "no output rides along: {sent}");
         let said = [
             "`- Name(arguments)` lines are actions",
             "What they printed is never shown",
-            "if one with no mark showed what the user was waiting for, only the agent knows",
-            "`(Working directory changed to …)`",
+            "They did not ask for it when:",
+            "They asked for it once something is so, and no line shows that it is.",
+            "`npm test — exit code 0` shows that the tests pass",
+            "`npm test | tail` ends as `tail` does",
+            "`./check.sh — exit code 0` does not show that it said ready",
+            "`./check.sh | grep -q ready — exit code 0` does",
+            "the user has to confirm",
         ];
         assert!(
             said.map(rubric).is_sorted(),
             "said of the lines it is about"
         );
+        assert!(!CLASSIFIER_SYSTEM_PROMPT.contains("only the agent knows"));
     }
 
     #[test]
@@ -1177,7 +1183,7 @@ mod tests {
         // `examples/classifier_probe.rs`.
         let chars = CLASSIFIER_SYSTEM_PROMPT.chars().count();
         assert!(
-            chars <= 6_050,
+            chars <= 6_400,
             "prompts/classifier.md is {chars} characters"
         );
     }
@@ -1210,6 +1216,7 @@ mod tests {
             &test,
             &ToolOutcome::backgrounded("b7x2k9m1q", "It goes on."),
         );
+        own.record_ran(&test, &ToolOutcome::ok("214 passing").with_exit_code(0));
         own.record_refused(&test.name, &test.arguments, ToolErrorKind::Rejected);
         let sent = own.render();
         for (mark, explained) in [
@@ -1227,6 +1234,10 @@ mod tests {
             (
                 "\n- Bash(npm test) — left running in the background\n",
                 "still run",
+            ),
+            (
+                "\n- Bash(npm test) — exit code 0\n",
+                "`npm test — exit code 0`",
             ),
             ("\n- Bash(npm test) — refused by the user", "were refused"),
             (

@@ -60,9 +60,11 @@ release heading when a version is cut.
 - **Auto mode lets a step through once what it waits for is done.** Asked to
   publish a package once the tests pass, the agent ran them and was then blocked:
   the safety check never sees what a command printed, and waited for a result. It
-  knows now whether each command, subagent or MCP task failed or is still running,
-  so the publish goes through after a run that went well, and is blocked after one
-  that is known to have failed.
+  knows now how each command, subagent or MCP task ended, or that it is still
+  running, so the publish goes through after a test run that ended with exit code
+  0, and after no other. A step that waits for some text, such as "once it says
+  ready", takes a command that tests for it, which the agent is told to run, or
+  your word.
   [How the reviewer works](docs/guides/permissions-and-safety.md#how-the-reviewer-in-auto-mode-works)
 - **A corrected command gets a fair look in auto mode.** Once the safety check had
   stopped a command, it mostly stopped the corrected one too, and then the next
