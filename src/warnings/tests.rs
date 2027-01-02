@@ -350,7 +350,7 @@ fn a_refused_header_is_not_a_sign_in_to_offer() {
     let warning = &mcp_warnings(&[api], &[])[0];
     assert_eq!(warning.title, "api refused its Authorization header");
     assert!(
-        warning.detail.contains("~/.alter-zero/mcp.json"),
+        warning.detail.contains(&native("~/.alter-zero/mcp.json")),
         "{}",
         warning.detail
     );
