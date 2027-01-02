@@ -158,8 +158,8 @@ key avoids the browser altogether.
 | Message | What to do |
 | --- | --- |
 | `Nothing is answering at 127.0.0.1:1234 — is LM Studio's server running?` | Start the server in LM Studio's Developer tab, or with `lms server start` |
-| `Nothing is answering at 127.0.0.1:9931 — is llama.cpp's server running?` | Start `llama-server`. If it is running, check its port: a build from before October 2026 uses 8080, so enter `127.0.0.1:8080` in `/login` |
-| `llama.cpp at … is still loading its model — …` | Wait until `llama-server` has loaded the model, then try again |
+| `Nothing is answering at 127.0.0.1:9931 — is Llama.cpp's server running?` | Start `llama-server`. If it is running, check its port: a build from before October 2026 uses 8080, so enter `127.0.0.1:8080` in `/login` |
+| `Llama.cpp at … is still loading its model — …` | Wait until `llama-server` has loaded the model, then try again |
 | ``Could not reach Ollama at … — is `ollama serve` running?`` | Start Ollama, or point `OLLAMA_HOST` at the machine running it |
 | `Ollama has no model named …` | `ollama pull <model>`, or pick one it has in `/model` |
 | `… does not support tool calling on Ollama — …` | Pick a model that supports tools, or turn **Tools** off in `/settings` |

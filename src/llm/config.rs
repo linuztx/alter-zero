@@ -2011,7 +2011,7 @@ api_base = "http://127.0.0.1:11434"
         // `--api-key`, and its address in a variable `/login` writes.
         let file = ProvidersFile::builtin();
         let llamacpp = file.get("llamacpp").expect("shipped");
-        assert_eq!(llamacpp.name, "llama.cpp");
+        assert_eq!(llamacpp.name, "Llama.cpp");
         assert_eq!(llamacpp.auth, AuthScheme::OptionalKey);
         assert_eq!(
             llamacpp.wire_api,

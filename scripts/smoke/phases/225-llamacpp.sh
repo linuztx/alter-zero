@@ -183,7 +183,7 @@ c_server() {
 	keys "$1" 3
 	wait_for 5 "$1" -F "enter connect" || fail "the list of local servers did not open"
 	keys "$1" Enter
-	wait_pane 5 "$1" -F "Enter your llama.cpp server URL"
+	wait_pane 5 "$1" -F "Enter your Llama.cpp server URL"
 }
 # c_connect SESSION ADDRESS — type ADDRESS into the open page and test it.
 c_connect() {
@@ -199,9 +199,9 @@ wait_for 5 "$S225" -F "Sign in with a local model" || fail "/login did not open"
 keys "$S225" 3
 list="$(wait_pane 5 "$S225" -F "enter connect")" || fail "the list of local servers did not open"
 dump "the local servers" "$list"
-expect_has "$list" -E 'llama\.cpp +◯ unconfigured' "llama.cpp is not an unconfigured row"
+expect_has "$list" -E 'Llama\.cpp +◯ unconfigured' "Llama.cpp is not an unconfigured row"
 keys "$S225" Enter
-page="$(wait_pane 5 "$S225" -F "Enter your llama.cpp server URL")" || fail "llama.cpp's page did not open"
+page="$(wait_pane 5 "$S225" -F "Enter your Llama.cpp server URL")" || fail "llama.cpp's page did not open"
 dump "llama.cpp's page" "$page"
 expect_has "$page" -F "❯ http://127.0.0.1:9931" "the field does not offer llama.cpp's own address"
 expect_has "$page" -F "port 8080" "the page does not name the port older builds listen on"
@@ -222,7 +222,7 @@ sleep 0.2
 # ---- (c) a server running one model: saved, and its model named by its file ----
 c_server "$S225" >/dev/null || fail "llama.cpp's page did not reopen"
 c_connect "$S225" "127.0.0.1:$C_ONE"
-wait_for 15 "$S225" -F "Connected to llama.cpp — 1 model · run /model to use it" ||
+wait_for 15 "$S225" -F "Connected to Llama.cpp — 1 model · run /model to use it" ||
 	fail "a running llama-server did not pass"
 c_saved LLAMACPP_HOST "127.0.0.1:$C_ONE" || fail "LLAMACPP_HOST was not saved"
 submit "$S225" "/model"
@@ -249,7 +249,7 @@ c_logged "one POST /v1/chat/completions model=Qwen3.5-2B-Q4_K_M effort=none" ||
 # ---- (e) a key the listing alone would not have asked for ----
 c_server "$S225" >/dev/null || fail "llama.cpp's page did not reopen"
 c_connect "$S225" "127.0.0.1:$C_KEY"
-asked="$(wait_pane 15 "$S225" -F "Enter your llama.cpp API token")" ||
+asked="$(wait_pane 15 "$S225" -F "Enter your Llama.cpp API token")" ||
 	fail "a server that keeps its chat behind a key passed without one"
 dump "the key step" "$asked"
 type_text "$S225" "sk-llama-smoke"

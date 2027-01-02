@@ -4,7 +4,8 @@
 `llama-server` serves them over an OpenAI-compatible API. It ships as a local
 provider beside Ollama and LM Studio, signed in to the same way
 (`docs/providers/local-models.md`): `/login` → **Sign in with a local model** →
-llama.cpp → Enter.
+**Llama.cpp** → Enter. The provider's name takes a capital, as its neighbours' do;
+the project it is named for is written llama.cpp.
 
 ```bash
 llama-server -hf ggml-org/gemma-4-E4B-it-GGUF --ctx-size 32768   # one model
@@ -19,7 +20,7 @@ server: the app talks to one you run.
 
 ```toml
 [providers.llamacpp]
-name = "llama.cpp"
+name = "Llama.cpp"
 api_key_url = "https://llama.app"
 auth = "optional_key"
 api_key_env = "LLAMACPP_API_KEY"
@@ -143,10 +144,10 @@ The sentences are `llm::local`'s (`verdict` on the `/login` page,
 
 | the server says | the app says |
 | --- | --- |
-| 503 `Loading model`, until the model is in memory | `llama.cpp at 127.0.0.1:9931 is still loading its model — wait a moment, then try again.` A turn retries for a few seconds before it says so |
+| 503 `Loading model`, until the model is in memory | `Llama.cpp at 127.0.0.1:9931 is still loading its model — wait a moment, then try again.` A turn retries for a few seconds before it says so |
 | 400 `exceed_context_size_error`, naming both counts | `{model} is running with a context window of 4096 tokens, too small for this conversation — restart llama-server with a larger one (--ctx-size 32768), then try again.` |
-| 401 | `llama.cpp at 127.0.0.1:9931 wants an API token — run /login to enter it.` |
-| nothing: it is not running | `Nothing is answering at 127.0.0.1:9931 — is llama.cpp's server running?` |
+| 401 | `Llama.cpp at 127.0.0.1:9931 wants an API token — run /login to enter it.` |
+| nothing: it is not running | `Nothing is answering at 127.0.0.1:9931 — is Llama.cpp's server running?` |
 
 An overflow is known by its words as well as its type, since an error frame
 inside a stream arrives as the message alone. The counts are read from the

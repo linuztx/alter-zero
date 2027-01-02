@@ -201,7 +201,7 @@ api_base = "http://127.0.0.1:1234/v1"
 # what the server runs, and the server's `/props` the thinking levels of the
 # model's chat template, which a request names with `reasoning_effort`.
 [providers.llamacpp]
-name = "llama.cpp"
+name = "Llama.cpp"
 description = "GGUF models served by llama.cpp on your own machine — nothing leaves it, and no key is needed. Start `llama-server`, then point this at it. Builds from before October 2026 listen on port 8080."
 api_key_url = "https://llama.app"
 auth = "optional_key"

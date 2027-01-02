@@ -28,7 +28,7 @@ shows `dummy_model_name`.
 | Ollama Cloud | Sign in with an API key | A key from [ollama.com](https://ollama.com/settings/keys) |
 | OpenRouter | Sign in with an API key | A key from [OpenRouter](https://openrouter.ai/workspaces/default/keys) |
 | Venice | Sign in with an API key | A key from [Venice](https://venice.ai/settings/api) |
-| llama.cpp | Sign in with a local model | [llama.cpp](https://llama.app)'s `llama-server` running on this or another machine |
+| Llama.cpp | Sign in with a local model | [llama.cpp](https://llama.app)'s `llama-server` running on this or another machine |
 | LM Studio | Sign in with a local model | [LM Studio](https://lmstudio.ai/download) running its server |
 | Ollama | Sign in with a local model | [Ollama](https://ollama.com/download) running on this or another machine |
 
@@ -107,7 +107,7 @@ Start the server first, and keep it running:
 
 | Server | How to start it | Its address |
 | --- | --- | --- |
-| llama.cpp | `llama-server -m model.gguf --ctx-size 32768` | `http://127.0.0.1:9931` |
+| Llama.cpp | `llama-server -m model.gguf --ctx-size 32768` | `http://127.0.0.1:9931` |
 | LM Studio | The Developer tab, or `lms server start` | `http://127.0.0.1:1234` |
 | Ollama | The Ollama app, or `ollama serve` | `http://127.0.0.1:11434` |
 
@@ -308,7 +308,7 @@ alter-zero
 | ClinePass | `cline_pass` | `CLINE_ACCOUNT_REFRESH_TOKEN` |
 | GitHub Copilot | `github_copilot` | `GITHUB_COPILOT_TOKEN` |
 | Google Antigravity | `antigravity` | `ANTIGRAVITY_REFRESH_TOKEN` |
-| llama.cpp | `llamacpp` | `LLAMACPP_HOST` for the address; `LLAMACPP_API_KEY` if it needs one |
+| Llama.cpp | `llamacpp` | `LLAMACPP_HOST` for the address; `LLAMACPP_API_KEY` if it needs one |
 | LM Studio | `lmstudio` | `LMSTUDIO_HOST` for the address; `LM_API_TOKEN` if it needs one |
 | Meta | `meta` | `META_API_KEY` |
 | Meta Muse | `meta_muse` | `META_MUSE_IDENTITY_TOKEN` |

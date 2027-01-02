@@ -14,8 +14,8 @@ release heading when a version is cut.
 
 ### Added
 
-- **llama.cpp.** `/login` → **Sign in with a local model** now lists
-  llama.cpp: start `llama-server`, press **Enter** on its address, and pick
+- **Llama.cpp.** `/login` → **Sign in with a local model** now lists
+  Llama.cpp: start `llama-server`, press **Enter** on its address, and pick
   its model in `/model`. The footer shows the context window the server really
   runs with, **Ctrl+T** offers the thinking levels the model's template takes,
   and a server over a whole folder of models lists them all. A conversation

@@ -41,7 +41,7 @@ service reached with a pasted key.
 
 The same list page the other two use (`docs/llm/llm.md`): `Select local
 server` over where an address is saved, the search line, the servers in name
-order (`llama.cpp`, `LM Studio`, `Ollama`) with `✔ configured` or `◯ unconfigured`
+order (`Llama.cpp`, `LM Studio`, `Ollama`) with `✔ configured` or `◯ unconfigured`
 beside each, the highlighted one's description, the `(n/total)` counter, and
 `↑↓ navigate  enter connect  esc back`.
 
@@ -169,7 +169,7 @@ and only once the test passed:
 | --- | --- | --- |
 | Ollama | `OLLAMA_HOST` (Ollama's own variable, in its own grammar) | `OLLAMA_HOST_API_KEY` |
 | LM Studio | `LMSTUDIO_HOST` | `LM_API_TOKEN` (LM Studio's own name for it) |
-| llama.cpp | `LLAMACPP_HOST` | `LLAMACPP_API_KEY` |
+| Llama.cpp | `LLAMACPP_HOST` | `LLAMACPP_API_KEY` |
 | a server the user's block fixes | *(nothing: its address is the file's)* | its `api_key_env` |
 
 The address is saved **as typed**, as the old host field saved it; the

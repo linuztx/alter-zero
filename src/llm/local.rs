@@ -686,7 +686,7 @@ mod tests {
                 r#"{{"error":{{"code":400,"message":"request ({needs} tokens) exceeds the available context size ({window} tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":{needs},"n_ctx":{window}}}}}"#
             );
             refusal_advice(
-                "llama.cpp",
+                "Llama.cpp",
                 "http://127.0.0.1:9931/v1",
                 "Qwen3.5-2B",
                 400,
@@ -759,23 +759,23 @@ mod tests {
             body: body.to_string(),
         });
         assert_eq!(
-            verdict("llama.cpp", "127.0.0.1:9931", &loading),
+            verdict("Llama.cpp", "127.0.0.1:9931", &loading),
             Verdict::Failed(
-                "llama.cpp at 127.0.0.1:9931 is still loading its model — wait a moment, then \
+                "Llama.cpp at 127.0.0.1:9931 is still loading its model — wait a moment, then \
                  test again."
                     .to_string()
             )
         );
         assert_eq!(
-            refusal_advice("llama.cpp", "http://127.0.0.1:9931/v1", "m", 503, body).as_deref(),
+            refusal_advice("Llama.cpp", "http://127.0.0.1:9931/v1", "m", 503, body).as_deref(),
             Some(
-                "llama.cpp at 127.0.0.1:9931 is still loading its model — wait a moment, then \
+                "Llama.cpp at 127.0.0.1:9931 is still loading its model — wait a moment, then \
                  try again."
             )
         );
         // Any other 503 keeps the server's words.
         assert_eq!(
-            refusal_advice("llama.cpp", "http://127.0.0.1:9931/v1", "m", 503, "busy"),
+            refusal_advice("Llama.cpp", "http://127.0.0.1:9931/v1", "m", 503, "busy"),
             None
         );
     }
