@@ -408,9 +408,11 @@ read. A bar across the top switches between the overview and the announcements
   newest first. The footer defines the counts and links to the same numbers
   as JSON.
 
-The theme picker has two groups. **Aurora** and **Tide**, dark, and **Ridge** and
-**Atlas**, light, are the backgrounds: `src/scenes.js` draws each as inline SVG, layered so it has
-depth (a sky, its light, the ground in front), and each is a theme of its own in
+The site opens on **Atlas**, whatever the browser prefers (`DEFAULT_THEME` in
+`dashboard-client.js`), and the theme picker changes it. It has two groups.
+**Atlas** and **Ridge**, light, and **Aurora** and **Tide**, dark, are the
+backgrounds: `src/scenes.js` draws each as inline SVG, layered so it has depth
+(a sky, its light, the ground in front), and each is a theme of its own in
 `dashboard-style.js`, with panels, shadows and chart colours chosen against it.
 The plain ones are the terminal's own palettes: the four Catppuccin flavours
 **Mocha / Macchiato / Frappé / Latte**, **Nord** and **Dracula**. **System**
@@ -418,7 +420,7 @@ is Aurora for a dark browser preference and Ridge for a light one. An explicit
 choice is saved only in that browser's local storage under
 `alter-zero-telemetry-theme`; it neither changes the terminal's theme nor goes
 to the collector. Unknown saved values or unavailable storage fall back to
-System. Text keeps a 4.5:1 contrast on every panel of every theme, over the
+Atlas. Text keeps a 4.5:1 contrast on every panel of every theme, over the
 brightest and the darkest the scene puts behind it. Reduced-motion preferences
 turn off animated transitions and smooth scrolling.
 

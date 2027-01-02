@@ -43,13 +43,19 @@ test('the theme preference restores only a supported palette', () => {
     assert.equal(bootWith(storage), theme);
   }
   for (const saved of [null, '', 'removed-theme', '__proto__', 'constructor', '<svg onload=alert(1)>']) {
-    assert.equal(bootWith({ getItem: () => saved }), 'system', String(saved));
+    assert.equal(bootWith({ getItem: () => saved }), 'atlas', String(saved));
   }
 });
 
+test('a page nobody has picked a theme on opens on Atlas, scripts or none', () => {
+  const html = renderDashboard(fixture());
+  assert.match(html, /<html lang="en" data-theme="atlas">/);
+  assert.match(html, /<option value="system">System<\/option>/, 'following the browser is still a choice');
+});
+
 test('unavailable browser storage leaves a usable default theme', () => {
-  assert.equal(bootWith(undefined), 'system', 'storage may be absent');
-  assert.equal(bootWith({ getItem() { throw new Error('Storage access denied'); } }), 'system');
+  assert.equal(bootWith(undefined), 'atlas', 'storage may be absent');
+  assert.equal(bootWith({ getItem() { throw new Error('Storage access denied'); } }), 'atlas');
 });
 
 test('dashboard interactions are self-contained, syntactically valid static scripts', () => {

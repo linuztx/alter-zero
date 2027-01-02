@@ -114,7 +114,8 @@ panels lit over them: **Aurora** and **Tide** are dark, **Ridge** and
 **Atlas** are light. The **plain** ones are the terminal's own palettes:
 **Catppuccin Mocha, Macchiato, Frappé, Latte**, **Nord**, and **Dracula**.
 **System** follows the browser's light or dark preference with Ridge or Aurora.
-An explicit choice stays in that browser's local storage under
+The site opens on **Atlas** (`DEFAULT_THEME` in `src/dashboard-client.js`) until
+its reader picks another. An explicit choice stays in that browser's local storage under
 `alter-zero-telemetry-theme`. It does not change the terminal app's theme.
 Every scene is inline SVG and CSS, so none of them loads anything.
 Reduced-motion preferences are respected. With JavaScript disabled, the

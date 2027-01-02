@@ -107,14 +107,14 @@ test('theme selection persists, rejects unsupported values, and refresh is expli
   assert.equal(page.saved['alter-zero-telemetry-theme'], 'nord');
   page.theme.value = '<script>';
   page.theme.emit('change');
-  assert.equal(page.root.dataset.theme, 'system');
+  assert.equal(page.root.dataset.theme, 'atlas');
   page.refresh.emit('click');
   assert.equal(page.location.refreshed, true);
 });
 
 test('blocked storage and an empty dashboard still enhance safely', () => {
   const page = fixture({ storageBlocked: true });
-  assert.equal(page.root.dataset.theme, 'system');
+  assert.equal(page.root.dataset.theme, 'atlas');
   page.theme.value = 'dracula';
   page.theme.emit('change');
   assert.equal(page.root.dataset.theme, 'dracula');

@@ -3,7 +3,7 @@
 // and the small formatters. Values are escaped here and by each page; scripts
 // are static text, run by the response's nonce.
 import { dashboardHref, escapeHtml } from './lib.js';
-import { DASHBOARD_BOOT, THEME_NAMES } from './dashboard-client.js';
+import { DASHBOARD_BOOT, DEFAULT_THEME, THEME_NAMES } from './dashboard-client.js';
 import { DASHBOARD_STYLE } from './dashboard-style.js';
 import { SCENES } from './scenes.js';
 
@@ -54,7 +54,7 @@ export function renderShell({ title, current, token, nonce, tools = '', main, fo
   const links = [['overview', 'Overview', token ? dashboardHref({ token }) : '/'], ['announcements', 'Announcements', null]]
     .map(([id, label, href]) => `<a href="${href === null ? siteHref('/announcements', token) : safe(href)}"${id === current ? ' aria-current="page"' : ''}>${label}</a>`).join('');
   return `<!doctype html>
-<html lang="en" data-theme="system">
+<html lang="en" data-theme="${DEFAULT_THEME}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
 <title>${safe(title)}</title><link rel="icon" href="data:,">${script('theme-init', DASHBOARD_BOOT, nonce)}<style>${DASHBOARD_STYLE}</style></head>
 <body><a class="skip-link" href="#main">Skip to the page</a>${SCENES}

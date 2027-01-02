@@ -3,12 +3,14 @@
 // See docs/distribution/telemetry.md *The dashboard*.
 /** The themes the picker offers, in its order: the scenes, then the palettes of the app's own `/theme`. */
 export const THEME_NAMES = ['system', 'aurora', 'ridge', 'tide', 'atlas', 'mocha', 'macchiato', 'frappe', 'latte', 'nord', 'dracula'];
+/** The one a page opens on until its reader picks another. */
+export const DEFAULT_THEME = 'atlas';
 const THEME_LIST = `[${THEME_NAMES.map((name) => `'${name}'`).join(', ')}]`;
 
 export const DASHBOARD_BOOT = String.raw`
 (() => {
   const themes = ${THEME_LIST};
-  let theme = 'system';
+  let theme = '${DEFAULT_THEME}';
   try {
     const saved = localStorage.getItem('alter-zero-telemetry-theme');
     if (themes.includes(saved)) theme = saved;
@@ -29,9 +31,9 @@ export const DASHBOARD_SCRIPT = String.raw`
   };
   const themePicker = document.getElementById('theme-picker');
   if (themePicker) {
-    themePicker.value = themes.includes(root.dataset.theme) ? root.dataset.theme : 'system';
+    themePicker.value = themes.includes(root.dataset.theme) ? root.dataset.theme : '${DEFAULT_THEME}';
     themePicker.addEventListener('change', () => {
-      const theme = themes.includes(themePicker.value) ? themePicker.value : 'system';
+      const theme = themes.includes(themePicker.value) ? themePicker.value : '${DEFAULT_THEME}';
       root.dataset.theme = theme;
       themePicker.value = theme;
       try { localStorage.setItem('alter-zero-telemetry-theme', theme); } catch {}
