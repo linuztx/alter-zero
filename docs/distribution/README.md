@@ -14,7 +14,8 @@ user's calls to run — see [AGENTS.md](../../AGENTS.md) *Don't*.
 | [aur.md](aur.md) | The Arch User Repository recipes, source and binary | `aur/` |
 | [docker.md](docker.md) | The headless Kali container image and its launcher scripts | `docker/` |
 | [update.md](update.md) | The once-a-day release check and `alter-zero update` | `src/update.rs`, `src/tui/update.rs`, `src/tui/update_cli.rs` |
-| [telemetry.md](telemetry.md) | The anonymous daily usage ping and its collector | `src/telemetry.rs`, `src/tui/telemetry.rs`, `telemetry/` |
+| [telemetry.md](telemetry.md) | The anonymous daily usage ping and its collector | `src/telemetry.rs`, `src/machine.rs`, `src/tui/telemetry.rs`, `telemetry/` |
+| [announcements.md](announcements.md) | The author's news, questions and polls over the input box, and the answers on the telemetry website | `src/announcements.rs`, `src/app/announcements.rs`, `src/ui/announcements_view.rs`, `src/tui/announcements.rs`, `telemetry/src/announcements.js` |
 
 The user-facing statement of what telemetry sends is
 [`TELEMETRY.md`](../../TELEMETRY.md); this folder is the design.

@@ -81,6 +81,10 @@
 //!   the `mcp__server__tool` naming contract, the JSON-RPC/SSE protocol
 //!   shapes, and the `/mcp` manager's snapshot vocabulary (the I/O client is
 //!   [`llm::mcp`]; see `docs/extensions/mcp.md`).
+//! - [`machine`]     — what the daily ping says of the machine: how this copy
+//!   was installed, the terminal's name, WSL, a container or SSH, and the
+//!   core and memory bands (pure over the environment and the file texts the
+//!   boundary reads; see `docs/distribution/telemetry.md`).
 //! - [`paste`]       — paste-burst detection and the large-paste/image
 //!   placeholder helpers.
 //! - [`permission`]  — tool permission requests: the pure prompt vocabulary
@@ -130,7 +134,7 @@
 //!   the shared registry the executor and the loop hold together (see
 //!   `docs/tools/task-tools.md`).
 //! - [`telemetry`]   — the anonymous daily usage ping's pure half: the
-//!   `telemetry.json` format and its install id, the five-field payload,
+//!   `telemetry.json` format and its install id, the fourteen-field payload,
 //!   the once-a-day decision and the environment predicate — plus the one
 //!   boundary send the worker thread calls (see `docs/distribution/telemetry.md`).
 //! - [`subagents`]   — the `agents/*.md` subagent definitions behind the
@@ -215,6 +219,7 @@ pub mod mcp;
 pub mod paste;
 pub mod permission;
 pub mod plugins;
+pub mod machine;
 pub mod project_doc;
 pub mod prompt_suggestion;
 pub mod pty;

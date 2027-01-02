@@ -469,10 +469,10 @@ fn telemetry_card_keeps_every_disclosure_and_opt_out_character_at_all_widths() {
             .filter(|c| !c.is_whitespace() && !"╭╮╰╯─│*`".contains(*c))
             .collect::<String>()
     };
-    let expected = compact(&format!("Telemetry{}", crate::telemetry::notice()));
-    assert!(telemetry_notice_lines(0).is_empty());
-    for width in 1..=160 {
-        let lines = telemetry_notice_lines(width);
+    assert!(telemetry_notice_lines(0, false).is_empty());
+    for (width, again) in (1..=160).flat_map(|width| [(width, false), (width, true)]) {
+        let expected = compact(&format!("Telemetry{}", crate::telemetry::notice(again)));
+        let lines = telemetry_notice_lines(width, again);
         let rendered: String = lines.iter().map(plain).collect();
         assert_eq!(
             compact(&rendered),
@@ -486,12 +486,12 @@ fn telemetry_card_keeps_every_disclosure_and_opt_out_character_at_all_widths() {
             );
         }
     }
-    let wide = telemetry_notice_lines(120);
+    let wide = telemetry_notice_lines(120, false);
     assert!(
         wide.iter().all(|line| line.width() <= 78),
         "bounded reading width"
     );
-    assert_eq!(wide.len(), 7, "the card stays compact on a normal terminal");
+    assert_eq!(wide.len(), 8, "the card stays compact on a normal terminal");
 }
 
 #[test]
@@ -500,7 +500,7 @@ fn telemetry_card_uses_the_active_theme_for_title_border_and_commands() {
 
     for theme in crate::app::Theme::ALL {
         with_theme(theme, || {
-            let lines = telemetry_notice_lines(80);
+            let lines = telemetry_notice_lines(80, false);
             let span_for = |needle: &str| {
                 lines
                     .iter()
@@ -574,7 +574,7 @@ fn update_card_keeps_every_character_at_all_widths_and_shares_the_telemetry_chro
     );
     assert_eq!(wide.len(), 7, "the card stays compact on a normal terminal");
     // The same chrome as the telemetry card: one builder, two texts.
-    let telemetry = telemetry_notice_lines(120);
+    let telemetry = telemetry_notice_lines(120, false);
     assert_eq!(
         plain(&wide[0]).chars().next(),
         plain(&telemetry[0]).chars().next()

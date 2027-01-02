@@ -33,6 +33,14 @@ release heading when a version is cut.
   [Resume a conversation](docs/guides/saving-and-resuming.md#resume-a-conversation)
 
 - **A rewind is immediate, however long the conversation.** **Esc Esc**
+### Changed
+
+- **The daily ping says what it runs on.** It now also carries how Alter Zero
+  was installed, the terminal's name, whether it is in WSL, in a container or
+  over SSH, and the cores and memory rounded to a power of two. The notice under
+  the banner is shown once more before the first ping that does.
+  [What is sent](TELEMETRY.md#what-is-sent)
+
   **Enter** wrote the whole conversation to the terminal again before the
   screen came back: over ssh to a small VPS, seconds in which no key was read.
   The screen is painted first now, and your scrollback fills in behind it, as

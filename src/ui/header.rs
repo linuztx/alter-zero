@@ -288,8 +288,12 @@ pub fn startup_paragraph_lines(text: &str, width: u16) -> Vec<Line<'static>> {
 /// banner (`docs/distribution/telemetry.md`): [`notice_card_lines`] over
 /// `telemetry::notice()`.
 #[must_use]
-pub fn telemetry_notice_lines(width: u16) -> Vec<Line<'static>> {
-    notice_card_lines(TELEMETRY_CARD_TITLE, &crate::telemetry::notice(), width)
+pub fn telemetry_notice_lines(width: u16, again: bool) -> Vec<Line<'static>> {
+    notice_card_lines(
+        TELEMETRY_CARD_TITLE,
+        &crate::telemetry::notice(again),
+        width,
+    )
 }
 
 /// The update notice as the same card (`docs/distribution/update.md`): [`notice_card_lines`]

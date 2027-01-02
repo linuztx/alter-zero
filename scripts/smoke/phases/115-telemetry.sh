@@ -71,7 +71,7 @@ tm_open_row() {
 }
 
 # (a) The first launch ever for this config home: the disclosure under the
-# banner, an install id minted, exactly one five-field ping posted with the
+# banner, an install id minted, exactly one ping posted with the
 # alter-zero user-agent, and the day recorded once the stub answered 204.
 tmux new-session -d -s "$S115" -x 100 -y 30 "$TM_BASE ALTER_ZERO_CONFIG_DIR=$TM_CFG/home $BIN"
 tm_first=""
@@ -118,16 +118,22 @@ case "$tm_line" in
 *) tm_fail "the ping did not hit /v1/ping with the alter-zero/$TM_VERSION user-agent: '$tm_line'" ;;
 esac
 tm_body="${tm_line#/v1/ping alter-zero/$TM_VERSION }"
-# The body is the seven fields and nothing else — the shape docs/distribution/telemetry.md
-# promises — with the id the file holds and the crate's own version. The suite
-# runs on Linux, so `distro` must be there; `os_version` is checked only if
-# present, because a rolling-release host (Arch, Void) legitimately names none.
+# The body is the fourteen fields and nothing else — the shape
+# docs/distribution/telemetry.md promises — with the id the file holds and the
+# crate's own version. The suite runs on Linux, so `distro` must be there;
+# what a host may not have is checked only if present: a rolling release (Arch,
+# Void) names no version, and WSL, a container and SSH are sent only when true.
 if ! python3 - "$tm_body" "$tm_id" "$TM_VERSION" <<'PY'; then
 import json, re, sys
 body, install_id, version = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3]
-required = {"arch", "distro", "id", "os", "v", "version"}
-assert required <= set(body) <= required | {"os_version"}, body
-assert body["v"] == 2, body
+required = {"arch", "cores", "distro", "id", "install", "memory_gb", "os", "terminal", "v", "version"}
+settings = {"wsl", "container", "ssh"}
+assert required <= set(body) <= required | settings | {"os_version"}, body
+assert body["v"] == 3, body
+assert all(body[name] is True for name in settings & set(body)), body
+assert all(re.fullmatch(r"[a-z0-9-]{1,32}", body[name]) for name in ("install", "terminal")), body
+# Sizes are bands: a power of two says about how big, never which machine.
+assert all(body[name] > 0 and body[name] & (body[name] - 1) == 0 for name in ("cores", "memory_gb")), body
 assert body["id"] == install_id, body
 assert body["version"] == version, body
 assert re.fullmatch(r"[a-z0-9_]{1,16}", body["os"]), body
@@ -136,7 +142,7 @@ assert re.fullmatch(r"[a-z0-9._-]{1,32}", body["distro"]), body
 if "os_version" in body:
     assert re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,15}", body["os_version"]), body
 PY
-	tm_fail "the ping body is not the promised seven-field shape: '$tm_body'"
+	tm_fail "the ping body is not the promised shape: '$tm_body'"
 fi
 tm_quit
 
@@ -348,6 +354,25 @@ case "$tm_line2" in
 esac
 if printf '%s' "$tm_updated" | grep -qF "$TM_NOTICE"; then
 	tm_fail "the launch after an update repeated the one-time notice"
+fi
+tm_quit
+
+# (g) Someone who saw the notice of a ping that said less: it is shown once
+# more, in the words that say the ping grew, before anything new is sent, and
+# not at the launch after (docs/distribution/telemetry.md *The notice*).
+sed -i -E 's/"notice_version": *[0-9]+/"notice_version": 0/' "$TM_CFG/home/telemetry.json"
+tmux new-session -d -s "$S115" -x 100 -y 30 "$TM_BASE ALTER_ZERO_CONFIG_DIR=$TM_CFG/home $BIN"
+tm_grown="$(wait_pane 6 "$S115" -S -40 -- -F "now also says what it runs on")"
+echo "==== Phase 115: the notice again, for a ping that says more ===="
+printf '%s\n' "$tm_grown"
+if ! printf '%s' "$tm_grown" | grep -qF "now also says what it runs on"; then
+	tm_fail "an install told of the smaller ping was not told what was added"
+fi
+tm_quit
+tmux new-session -d -s "$S115" -x 100 -y 30 "$TM_BASE ALTER_ZERO_CONFIG_DIR=$TM_CFG/home $BIN"
+sleep 1.5
+if pane "$S115" -S -40 | grep -qF "now also says what it runs on"; then
+	tm_fail "the second notice was shown twice"
 fi
 tm_quit
 

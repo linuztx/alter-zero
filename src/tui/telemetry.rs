@@ -17,9 +17,10 @@
 //!   be one.
 //! - **No ping before the disclosure.** Every path that can send goes
 //!   through [`Session::telemetry_tick`], which commits the notice first
-//!   when it has never been shown. Having the two call sites each remember
-//!   to do that is how the `/settings` path came to send a ping with
-//!   `notice_shown: false` still in the file.
+//!   when it has never been shown, or when the one shown was of a ping that
+//!   said less (`telemetry::NOTICE_VERSION`). Having the two call sites each
+//!   remember to do that is how the `/settings` path came to send a ping
+//!   with `notice_shown: false` still in the file.
 //! - **After the first frame, never before it.** `Session::bootstrap` calls
 //!   [`Session::start_telemetry`] once `paint_first_frame` has queued the
 //!   banner, and the send runs on a detached worker
@@ -39,6 +40,7 @@
 
 use ratatui::text::Line;
 
+use alter_zero::machine::{self, Machine};
 use alter_zero::telemetry::{self, Delivery, Ping, TelemetryFile};
 use alter_zero::ui;
 
@@ -116,9 +118,9 @@ impl Session<'_> {
             file.install_id_or_mint(host::random_bytes());
         });
         // Said once, and always before the first ping leaves the machine.
-        if !file.notice_shown {
-            self.commit_telemetry_notice();
-            config::update_telemetry_file(Some(&path), |file| file.notice_shown = true);
+        if file.notice_due() {
+            self.commit_telemetry_notice(file.had_notice());
+            config::update_telemetry_file(Some(&path), TelemetryFile::record_notice);
         }
         self.send_ping_if_due(&file);
     }
@@ -126,9 +128,9 @@ impl Session<'_> {
     /// Spawn the send when `telemetry::should_ping` says today's has not been
     /// delivered from this version — the first launch after an update pings
     /// once more that day — and remember that this session tried. The
-    /// payload is the seven fields and nothing else (`telemetry::Ping`): the
-    /// id the file holds, the crate version, the OS, the architecture and
-    /// the platform's own name and version.
+    /// payload is `telemetry::Ping` and nothing else: the id the file holds,
+    /// the crate version, the OS, the architecture, the platform's own name
+    /// and version, and, filled in on the worker, the [`machine`].
     fn send_ping_if_due(&mut self, file: &TelemetryFile) {
         let today = host::utc_day();
         let version = env!("CARGO_PKG_VERSION");
@@ -162,14 +164,15 @@ impl Session<'_> {
         );
     }
 
-    /// Commit the one-time disclosure as scrollback chrome under the banner:
+    /// Commit the disclosure as scrollback chrome under the banner:
     /// framed and wrapped to the terminal (`ui::telemetry_notice_lines`) over a blank
     /// spacer, through the same queue the banner rides, so the next draw
     /// flushes both in one frame. Chrome, never `history`; a purge rebuild
     /// does not re-emit it.
-    fn commit_telemetry_notice(&mut self) {
+    fn commit_telemetry_notice(&mut self, again: bool) {
         let width = self.term.screen().width;
-        self.term.insert_before(ui::telemetry_notice_lines(width));
+        self.term
+            .insert_before(ui::telemetry_notice_lines(width, again));
         self.term.insert_before(vec![Line::default()]);
     }
 }
@@ -187,7 +190,7 @@ impl Session<'_> {
 ///   has to explain away.
 /// - **Anything else**: neither. Reading Windows' version needs a registry
 ///   crate or a subprocess, and neither is worth a startup cost here yet.
-fn platform() -> (Option<String>, Option<String>) {
+pub(crate) fn platform() -> (Option<String>, Option<String>) {
     // Runtime `cfg!` rather than `#[cfg]` blocks, so every branch is compiled
     // — and type-checked — on every platform.
     if cfg!(target_os = "linux") {
@@ -208,4 +211,54 @@ fn platform() -> (Option<String>, Option<String>) {
         return (None, version);
     }
     (None, None)
+}
+
+/// What the ping says about the machine, read at the boundary: the running
+/// binary's path, the environment, the files a container leaves, and the two
+/// sizes, each given to the pure function in [`machine`] that turns it into
+/// a word, a yes or a band. Called on the ping's own thread, since macOS
+/// answers its memory through a command.
+pub(crate) fn machine() -> Machine {
+    let var = |name: &str| std::env::var(name).ok();
+    let read = |path: &str| std::fs::read_to_string(path).ok();
+    let container = machine::is_container(
+        var,
+        machine::CONTAINER_MARKERS
+            .iter()
+            .any(|path| std::path::Path::new(path).exists()),
+    );
+    let install = super::update_cli::running_binary().map_or_else(
+        |_| String::new(),
+        |exe| machine::install_method(&exe, container).to_string(),
+    );
+    Machine {
+        install,
+        terminal: machine::terminal(var).to_string(),
+        wsl: machine::is_wsl(var, read(machine::KERNEL_PATH).as_deref()),
+        container,
+        ssh: machine::is_ssh(var),
+        cores: std::thread::available_parallelism()
+            .ok()
+            .and_then(|cores| machine::core_band(cores.get())),
+        memory_gb: memory_bytes().and_then(machine::memory_band),
+    }
+}
+
+/// The machine's memory: Linux says it in a file, macOS through `sysctl`.
+/// `None` elsewhere, where it would take a crate to ask.
+fn memory_bytes() -> Option<u64> {
+    if cfg!(target_os = "linux") {
+        let contents = std::fs::read_to_string(machine::MEMINFO_PATH).ok()?;
+        return machine::meminfo_total(&contents);
+    }
+    if cfg!(target_os = "macos") {
+        let output = std::process::Command::new("/usr/sbin/sysctl")
+            .args(["-n", "hw.memsize"])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        return String::from_utf8(output.stdout).ok()?.trim().parse().ok();
+    }
+    None
 }

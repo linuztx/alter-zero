@@ -1,13 +1,14 @@
 # Telemetry — counting users by day and country
 
-**One anonymous ping a day per install**, so the project can answer two
-questions and nothing else: *how many people ran Alter Zero today?* and
-*where in the world are they?* The client side is a few dozen bytes of JSON
+**One anonymous ping a day per install**, so the project can answer three
+questions and nothing else: *how many people ran Alter Zero today?*, *where in
+the world are they?* and *what does it have to run on?* The client side is
+about two hundred bytes of JSON
 sent once a day from a background thread after the first frame; the server
 side is a Cloudflare Worker over a D1 table that notes the **country** the
 connection came from (never the address) and serves a small dashboard. Both
-halves live in this repository — the client in `src/telemetry.rs` and
-`src/tui/telemetry.rs`, the collector in `telemetry/` — because a ping with
+halves live in this repository — the client in `src/telemetry.rs`,
+`src/machine.rs` and `src/tui/telemetry.rs`, the collector in `telemetry/` — because a ping with
 nothing listening is just a request that fails quietly, and the collector is
 the half a "usage counter" is most often missing.
 
@@ -31,17 +32,21 @@ install — and once more on the day the install is updated, since the version
 is one of the fields (*When it is sent*):
 
 ```json
-{"v":2,"id":"6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980","version":"0.1.0","os":"linux","arch":"x86_64","distro":"ubuntu","os_version":"24.04"}
+{"v":3,"id":"6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980","version":"0.26.0","os":"linux","arch":"x86_64","distro":"ubuntu","os_version":"24.04","install":"script","terminal":"ghostty","ssh":true,"cores":8,"memory_gb":16}
 ```
 
 | field | what it is | why |
 |---|---|---|
-| `v` | the payload version, `2` | so a future shape can be told from this one; the collector still accepts `1` |
+| `v` | the payload version, `3` | so a future shape can be told from this one; the collector still accepts `1` and `2` |
 | `id` | the **install id** — 16 random bytes as 32 hex characters, minted once and kept in `telemetry.json` | "how many people" needs to tell two launches by one person from two people; a random id does that without identifying anyone. It is not derived from anything about the machine — no MAC, no hostname, no user name — so it cannot be reversed into one, and deleting the file mints a new one |
 | `version` | `CARGO_PKG_VERSION` | which versions are still out there |
 | `os`, `arch` | `std::env::consts::OS` / `ARCH` | which platforms to build for |
 | `distro` | the Linux distribution's os-release `ID` — **Linux only**, and absent from the body entirely elsewhere | which distributions to test and package for (below) |
 | `os_version` | the version of whatever `distro`/`os` names: the distribution's `VERSION_ID`, or macOS's `ProductVersion`. Absent when the platform names none | which versions to build against — glibc, SDK floor (below) |
+| `install` | the way this copy was installed, a word from a list | which installers to look after (*The machine*) |
+| `terminal` | the terminal program, a word from a list | which terminals to test in; most drawing bugs belong to one |
+| `wsl`, `container`, `ssh` | `true`, and absent otherwise | how many people the clipboard, pictures and a browser sign-in have to work for from there |
+| `cores`, `memory_gb` | the machine's size, each a power of two | what "fast enough" and "small enough" have to mean |
 
 ### The platform
 
@@ -94,6 +99,34 @@ place at startup yet.
 
 [os-release]: https://www.freedesktop.org/software/systemd/man/os-release.html
 
+### The machine
+
+`src/machine.rs` is pure over what the boundary (`tui::telemetry::machine`)
+reads, and **every answer it gives is a word from a list in that file, a yes,
+or a band**. A path, a variable's value, a version or an exact size has no way
+into the payload: what the lists don't know is `other`.
+
+| field | read from | decided by |
+|---|---|---|
+| `install` | the running binary's path, links resolved | `install_method`: a package manager's `node_modules` (`update::package_manager`), a build directory, `~/.cargo/bin`, `~/.local/bin` (`script`), `/usr/bin` (only the AUR packages put it there), and the image's `/usr/local/bin`, which counts as `docker` only inside a container since anyone can install there |
+| `terminal` | `TERM_PROGRAM`, `TERM`, the terminals' own variables | `terminal`: a multiplexer or an editor's terminal first, since the variables of the terminal around it reach inside |
+| `wsl` | `WSL_DISTRO_NAME`, `/proc/sys/kernel/osrelease` | `is_wsl` |
+| `container` | `/.dockerenv`, `/run/.containerenv`, the `container` variable | `is_container` |
+| `ssh` | `SSH_CONNECTION`, `SSH_TTY`, `SSH_CLIENT` | `is_ssh`: that one is set, never what it says |
+| `cores` | `available_parallelism` | `core_band`: the largest power of two reached |
+| `memory_gb` | `/proc/meminfo`; `sysctl -n hw.memsize` on macOS | `memory_band`: the nearest power of two, since a 16 GB machine reports 15.5 |
+
+- **Bands, because a size is half a fingerprint.** 7,812 MB and 12 cores
+  narrow a person down; 8 GB and 8 cores are everyone.
+- **A `no` is absent**, as a missing `distro` is, so the common machine sends
+  the shorter body and the dashboard counts what was said.
+- **It is gathered on the ping's thread** (`workers::spawn_telemetry_ping`).
+  macOS has no file that says its memory, so this is the one fact that runs a
+  command, and the loop never waits for it.
+- **The notice came first.** These fields are more than what people had been
+  told, so the release that added them says so before it sends them (*The
+  one-time notice*).
+
 Two headers ride along: `User-Agent: alter-zero/{version}` and
 `Content-Type: application/json`. The response body is ignored; any `2xx`
 counts as delivered.
@@ -115,11 +148,11 @@ to the telemetry database, a log, or the response.
 ### What is deliberately not sent
 
 No prompts, no replies, no file paths, no working directory, no model or
-provider names, no keys, no hostname, no user name, no locale, no terminal,
-no session id, no timings. The rollout and the input history never leave the
+provider names, no keys, no hostname, no user name, no locale, no
+session id, no timings, no processor name, no exact size. The rollout and the input history never leave the
 machine. A reader who wants to check this against the code has one function
 to read: `telemetry::Ping::to_json` is the whole wire body, and
-`the_payload_carries_exactly_the_seven_fields` pins it.
+`the_payload_carries_exactly_the_fourteen_fields` pins it.
 
 ## When it is sent
 
@@ -188,7 +221,7 @@ resurrecting the `true` the user just cleared).
 **No ping is ever sent before the disclosure.** Every path that can send — the
 launch, a turn's rollover, the `/settings` row — goes through the one
 `Session::telemetry_tick`, which commits the notice first when it has never
-been shown. Leaving that to each call site is exactly how the `/settings` path
+been shown, or when the one shown was of a ping that said less. Leaving that to each call site is exactly how the `/settings` path
 came to send a ping with `notice_shown: false` still in the file.
 
 ## Turning it off
@@ -238,7 +271,8 @@ banner:
 ```
   ╭─ Telemetry ──────────────────────────────────────────────────────────────╮
   │  Alter Zero sends one anonymous ping a day to count active users.        │
-  │  Shares App version, OS and connection country.                          │
+  │  Shares App version, OS, country, how it was installed, terminal, cores  │
+  │  and memory, and if it runs in WSL, a container or over SSH.             │
   │  Never Your prompts, files, keys or IP address.                          │
   │                                                                          │
   │  Opt out /settings → Telemetry or ALTER_ZERO_TELEMETRY=0                 │
@@ -257,6 +291,15 @@ will be sent (the variable or the file says off), since there is nothing to
 disclose. Chrome like the banner, it never enters `history`, and like the
 checkpoint notice it is a startup fact a purge rebuild does not re-emit.
 
+**It is shown again when the ping starts to say more.** `telemetry.json`'s
+`notice_version` is which notice was shown, and `telemetry::NOTICE_VERSION`
+which one this build has; an older one is due again
+(`TelemetryFile::notice_due`), before the first ping with the new fields. To
+someone who saw the first it opens with *Alter Zero's one anonymous ping a day
+now also says what it runs on.* A file with `notice_shown` and no version
+saw the first. A change to what is sent raises the constant in the same
+commit; a change of wording alone doesn't.
+
 ## `telemetry.json`
 
 `{config_home}/telemetry.json`, its own file (one file per feature that owns
@@ -267,8 +310,9 @@ it):
   "enabled": true,
   "install_id": "6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980",
   "last_ping_day": "2026-09-06",
-  "last_ping_version": "0.1.0",
-  "notice_shown": true
+  "last_ping_version": "0.26.0",
+  "notice_shown": true,
+  "notice_version": 2
 }
 ```
 
@@ -302,9 +346,10 @@ runner.
 
 | route | who | does |
 |---|---|---|
-| `POST /v1/ping` | the app | checks the network rate limit before reading the body or using D1; validates the payload (`v` ∈ {1, 2}, `id` 32 hex, `version` ≤ 32 chars of `[0-9A-Za-z.+-]`, `os`/`arch` ≤ 16 of `[a-z0-9_]`, an optional `distro` ≤ 32 of `[a-z0-9._-]` and an optional `os_version` ≤ 16 of the same opening on a letter or digit, body ≤ 1 KiB of UTF-8, enforced while streaming); then upserts one row keyed on **the server's** UTC date and the id with the edge's country — an install's second ping that day refreshes the row's version, platform and country (`INSERT … ON CONFLICT(day, id) DO UPDATE`) rather than adding a row or being dropped, which is what lets the ping an update sends move the install onto its new version. Answers `204`; a bad or unreadable body `400`; a big one `413`; anything but `POST` `405`; rate limiting `429`; unavailable protection `503`. Every refusal is a JSON `{"error": …}` |
-| `GET /v1/stats?days=30` | you | JSON: today's users, 7- and 30-day distinct users, total installs seen, per-day users and new installs, users per country, per app version, per OS, per platform (`ubuntu` + `24.04`) over the window (`days` clamped to 1–365). Its refusals are JSON too — this is the route a script reads |
+| `POST /v1/ping` | the app | checks the network rate limit before reading the body or using D1; validates the payload (`v` ∈ {1, 2, 3}, `id` 32 hex, `version` ≤ 32 chars of `[0-9A-Za-z.+-]`, `os`/`arch` ≤ 16 of `[a-z0-9_]`, an optional `distro` ≤ 32 of `[a-z0-9._-]` and an optional `os_version` ≤ 16 of the same opening on a letter or digit, and from `v3` an optional `install` and `terminal` of a `distro`'s shape, three optional booleans, and `cores` and `memory_gb` a power of two up to 1024, body ≤ 1 KiB of UTF-8, enforced while streaming); then upserts one row keyed on **the server's** UTC date and the id with the edge's country — an install's second ping that day refreshes the row's version, platform and country (`INSERT … ON CONFLICT(day, id) DO UPDATE`) rather than adding a row or being dropped, which is what lets the ping an update sends move the install onto its new version. Answers `204`; a bad or unreadable body `400`; a big one `413`; anything but `POST` `405`; rate limiting `429`; unavailable protection `503`. Every refusal is a JSON `{"error": …}` |
+| `GET /v1/stats?days=30` | you | JSON: today's users, 7- and 30-day distinct users, total installs seen, per-day users and new installs, users per country, per app version, per OS, per platform (`ubuntu` + `24.04`), and per install method, terminal, place, core and memory band over the window (`days` clamped to 1–365). Its refusals are JSON too — this is the route a script reads |
 | `GET /` | you | the same numbers as a page (below) |
+| `/v1/announcements`, `/v1/answers`, `/announcements` | the app, and you | the announcements (`docs/distribution/announcements.md` *The collector*) |
 | `GET /healthz` | uptime checks | `ok` |
 
 "Users" is always `COUNT(DISTINCT id)`; a "new install" is an id whose
@@ -327,9 +372,10 @@ assets, web fonts, or map tiles to load; inspecting data or changing the
 theme contacts no other service. Refresh and window navigation request the
 same collector again.
 
-The responsive layout carries Alter Zero's terminal styling into a sidebar
-and overview, with sections for activity, geography, environments, and
-daily data:
+Panels of lit glass stand on a **drawn background**: the site opens over a
+scene, not a flat colour, and the numbers stay on surfaces opaque enough to
+read. A bar across the top switches between the overview and the announcements
+(`docs/distribution/announcements.md`), and holds the theme picker:
 
 - The **7d / 30d / 90d / 365d** switcher also includes the current window
   when it is none of those. Four summary cards show users today, their change
@@ -354,19 +400,27 @@ daily data:
   `linux`. **Operating systems** shows a ring and counts for the coarse OS
   split. An install can appear in multiple country or system groups, so
   those grouped counts do not imply a global distinct-user total.
+- **Installed with**, **Terminals**, **Runs in** (WSL, a container, over SSH),
+  **Processor cores** and **Memory** describe the machines, over the installs
+  on a version that says. The two sizes are columns on a power-of-two axis
+  with the empty bands kept, so the shape reads as a distribution.
 - **Daily data** is a native `<details>` table with every day of the window,
   newest first. The footer defines the counts and links to the same numbers
   as JSON.
 
-The theme picker offers **System**, the four Catppuccin flavours
-**Mocha / Macchiato / Frappé / Latte**, **Nord**, and **Dracula**, matching
-families in the terminal's `/theme` picker. System uses Mocha for a dark
-browser preference and Latte for a light one. An explicit choice is saved
-only in that browser's local storage under `alter-zero-telemetry-theme`;
-it neither changes the terminal's theme nor goes to the collector. Unknown
-saved values or unavailable storage fall back to System. Theme colours
-apply to every surface, chart, and map, and reduced-motion preferences turn
-off animated transitions and smooth scrolling.
+The theme picker has two groups. **Aurora** and **Tide**, dark, and **Ridge** and
+**Atlas**, light, are the backgrounds: `src/scenes.js` draws each as inline SVG, layered so it has
+depth (a sky, its light, the ground in front), and each is a theme of its own in
+`dashboard-style.js`, with panels, shadows and chart colours chosen against it.
+The plain ones are the terminal's own palettes: the four Catppuccin flavours
+**Mocha / Macchiato / Frappé / Latte**, **Nord** and **Dracula**. **System**
+is Aurora for a dark browser preference and Ridge for a light one. An explicit
+choice is saved only in that browser's local storage under
+`alter-zero-telemetry-theme`; it neither changes the terminal's theme nor goes
+to the collector. Unknown saved values or unavailable storage fall back to
+System. Text keeps a 4.5:1 contrast on every panel of every theme, over the
+brightest and the darkest the scene puts behind it. Reduced-motion preferences
+turn off animated transitions and smooth scrolling.
 
 The page is also useful without JavaScript: server-rendered charts, the
 map, counts, native expandable tables, and ordinary window/JSON links
@@ -394,15 +448,18 @@ The renderer preserves four data and privacy rules:
   attributes and update readouts as text. A hand-edited database row cannot
   inject markup or an executable script.
 
-The page lives in `telemetry/src/dashboard.js`, its layout and theme roles
-in `dashboard-style.js`, and its two static scripts in `dashboard-client.js`.
+The page lives in `telemetry/src/dashboard.js`, inside the frame every page
+shares (`shell.js`), its layout and theme roles in `dashboard-style.js`, and the
+static scripts in `dashboard-client.js`. Scripts run by a nonce each response
+draws, under a policy that lets a page load nothing and be framed by nothing:
+the written replies on the announcements pages are text from anyone.
 `world-map.js` renders the bundled outlines and anchors in
 `world-map-data.js`; `lib.js` retains the shared helpers and re-exports the
 dashboard renderer. Node's built-in tests cover the collector, renderer,
 script behaviour, and map without a network or client framework.
 
 For design work, `cd telemetry && npm run preview` starts a dependency-free
-Node server at `http://127.0.0.1:8788`. Its dashboard is labeled **Sample
+Node server at `http://127.0.0.1:8788`, with every page on it. Its dashboard is labeled **Sample
 data** and uses generated numbers, not actual telemetry; `/?empty=1`
 previews the empty state. It has no D1 connection and does not collect pings.
 The existing `npm run db:init:local` / `npm run dev` Wrangler flow remains
@@ -420,6 +477,13 @@ CREATE TABLE IF NOT EXISTS pings (
   arch    TEXT NOT NULL,
   distro  TEXT NOT NULL DEFAULT '',  -- the os-release ID; '' off Linux, and from any client older than payload v2
   os_version TEXT NOT NULL DEFAULT '',  -- VERSION_ID, or macOS's ProductVersion; '' when the platform names none
+  install  TEXT NOT NULL DEFAULT '',    -- from payload v3 on, like the six after it
+  terminal TEXT NOT NULL DEFAULT '',
+  wsl       INTEGER NOT NULL DEFAULT 0,
+  container INTEGER NOT NULL DEFAULT 0,
+  ssh       INTEGER NOT NULL DEFAULT 0,
+  cores     INTEGER NOT NULL DEFAULT 0,
+  memory_gb INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, id)
 );
 ```
@@ -427,9 +491,13 @@ CREATE TABLE IF NOT EXISTS pings (
 The platforms panel groups on `CASE WHEN distro != '' THEN distro ELSE os END`
 and `os_version`, so a blank distro is not a bucket of its own: a macOS row
 files under `macos`, and a Linux row from a client older than payload v2
-files under plain `linux`. An existing deployment gains both columns with
-`migrations/0001_platform.sql` (`npm run db:migrate`); a database created from
-the current `schema.sql` already has them.
+files under plain `linux`. The machine's panels
+count only rows that say, so installs on an older app are left out of them
+rather than filed under a blank. An existing deployment gains the platform's
+columns with `migrations/0001_platform.sql` (`npm run db:migrate:platform`) and
+the machine's, with the announcements' tables, with
+`migrations/0002_announcements.sql` (`npm run db:migrate`); a database created
+from the current `schema.sql` already has them all.
 
 One row per install per day, whatever the client does — and the row holds
 the newest thing the install said that day: the worker's `ON CONFLICT(day,
@@ -445,7 +513,9 @@ accepted imprecision for a counter, not a ledger.
 ### Ping abuse prevention
 
 The native `PING_RATE_LIMITER` binding permits **60 POST attempts per
-minute** per IPv4 address or IPv6 `/64` prefix. The threshold leaves room
+minute** per IPv4 address or IPv6 `/64` prefix, and as many reads of the
+announcements and answers to them: each has a scope of its own in the digest,
+so a flood of one never spends another's budget. The threshold leaves room
 for installs behind shared networks; the client itself still sends at most
 once a day. Malformed POST attempts count too, because the check precedes
 body reading and database work. Neither changing the install ID nor
@@ -501,15 +571,19 @@ npm install                                         # Wrangler >= 4.36.0
 npx wrangler login
 npx wrangler d1 create alter-zero-telemetry          # paste the database_id into wrangler.toml
 npx wrangler d1 execute alter-zero-telemetry --remote --file=schema.sql
-npx wrangler d1 execute alter-zero-telemetry --remote --file=migrations/0001_platform.sql  # only if the table predates payload v2
+npm run db:migrate:platform                          # only if the table predates payload v2
+npm run db:migrate                                   # only if it predates announcements; before the deploy
 npm run secret:rate-limit                            # required: generate and upload RATE_LIMIT_SECRET
-npx wrangler secret put DASHBOARD_TOKEN              # optional: gate the dashboard
+npm run secret:token                                 # gate the dashboard; announcements need it
 npx wrangler deploy                                  # prints https://alter-zero-telemetry.<subdomain>.workers.dev
 ```
 
 `npm run secret:rate-limit` generates the random 32-byte secret and pipes
 its hex value directly to Wrangler. Provision it before upgrading an
 existing deployment; the rate limit requires no new D1 table or migration.
+Deploy the collector **before** releasing an app that sends a newer payload
+version: a collector that doesn't know it answers `400`, and those installs
+count for nothing until it does.
 Do not reuse `DASHBOARD_TOKEN` or put either secret in source control.
 For local `wrangler dev`, create `RATE_LIMIT_SECRET` in the ignored
 `telemetry/.dev.vars` using the setup in
@@ -538,9 +612,12 @@ this file.
   mint (a valid id is kept, an invalid one replaced, the hex shape), the
   payload's exact fields, the once-a-day decision and its update-day
   exception (a new version the same day is due, a downgrade too, and so is a
-  file that recorded no version), and the environment predicate
+  file that recorded no version), the notice that is due again, and the
+  environment predicate
   (`DO_NOT_TRACK` outranking `ALTER_ZERO_TELEMETRY`, an unset pair deferring
   to the file).
+- **The machine** (`src/machine.rs`): every install path, terminal and band,
+  and that an unknown one reads `other`.
 - **Settings** (`src/settings/tests.rs`, `src/app/tests/settings.rs`,
   `src/ui/tests/settings_view.rs`): the row exists, cycles, is never
   serialized into `settings.json`, never moves through `copy_value`, and
@@ -573,8 +650,10 @@ this file.
   deployed edge; a local test double cannot prove those properties.
 - **Boundary** (`scripts/smoke.sh` Phase 115): a local Python stub stands in
   for the collector; a fresh config home's first launch shows the notice,
-  posts exactly the seven-field body once, and records the day and the
-  version; the relaunch shows no notice and posts nothing; `/settings` turns
+  posts exactly the promised fields once, and records the day and the
+  version; the relaunch shows no notice and posts nothing; someone who saw the
+  first notice sees the one that says what was added, before the ping that
+  carries it; `/settings` turns
   it off with a toast and the file says so; the first launch after an update
   (the file's recorded version edited to another) posts exactly one more
   ping, carrying the same id and the crate's version, records it, and repeats

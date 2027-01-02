@@ -515,9 +515,9 @@ fn spawn_copilot_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSend
 }
 
 /// Deliver the day's telemetry ping on a detached thread (`docs/distribution/telemetry.md`),
-/// sending `day` and the version the ping carried back on success
-/// (`telemetry::Delivery`) so the loop — never this thread — records them in
-/// `telemetry.json`. A failure sends nothing: there is nothing the user
+/// which fills in the machine first (`telemetry::machine`), sending `day` and
+/// the version the ping carried back on success (`telemetry::Delivery`) so the
+/// loop — never this thread — records them in `telemetry.json`. A failure sends nothing: there is nothing the user
 /// could act on, and the next launch that day simply tries again. The send
 /// itself is `telemetry::send_ping`, over the shared cached HTTP client; the
 /// receiver closing first (a quick quit) just drops the result. It only
@@ -529,6 +529,7 @@ pub(crate) fn spawn_telemetry_ping(
     tx: tokio::sync::mpsc::UnboundedSender<alter_zero::telemetry::Delivery>,
 ) {
     std::thread::spawn(move || {
+        let ping = ping.with_machine(&super::telemetry::machine());
         if alter_zero::telemetry::send_ping(&endpoint, &ping).is_ok() {
             let _ = tx.send(alter_zero::telemetry::Delivery {
                 day,

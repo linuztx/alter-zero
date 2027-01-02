@@ -1,8 +1,8 @@
 # Telemetry
 
-Alter Zero sends **one anonymous ping a day** so the project can answer two
-questions: how many people use it, and roughly where they are. That is the
-whole purpose. It is on by default, it is disclosed in the app on the first
+Alter Zero sends **one anonymous ping a day** so the project can answer three
+questions: how many people use it, roughly where they are, and what kind of
+machine it has to work on. That is the whole purpose. It is on by default, it is disclosed in the app on the first
 launch that would send one, and it goes away with a single setting, a single
 environment variable, or the `DO_NOT_TRACK` convention.
 
@@ -14,11 +14,11 @@ third-party analytics service.
 
 ## What is sent
 
-One `POST` of about a hundred and twenty bytes, once per UTC day — and once
+One `POST` of about two hundred bytes, once per UTC day — and once
 more on the day you update the app, since the version is one of the fields:
 
 ```json
-{"v":2,"id":"6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980","version":"0.1.0","os":"linux","arch":"x86_64","distro":"ubuntu","os_version":"24.04"}
+{"v":3,"id":"6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980","version":"0.26.0","os":"linux","arch":"x86_64","distro":"ubuntu","os_version":"24.04","install":"script","terminal":"ghostty","ssh":true,"cores":8,"memory_gb":16}
 ```
 
 | field | what it is |
@@ -29,6 +29,10 @@ more on the day you update the app, since the version is one of the fields:
 | `os`, `arch` | `linux`/`macos`/`windows` and `x86_64`/`aarch64`, so we know what to build for |
 | `distro` | **Linux only**: the distribution's `ID` from `/etc/os-release` — `ubuntu`, `arch`, `fedora`, `nixos` — so we know which distributions to test and package for. On macOS and Windows the field is not sent at all |
 | `os_version` | the version of that platform: on Linux the distribution's own `VERSION_ID` (`24.04`), on macOS the system's `ProductVersion` (`15.3.1`). Not sent when the platform names none — a rolling release like Arch — and not sent on Windows |
+| `install` | how this copy was installed: `script`, `npm`, `pnpm`, `yarn`, `bun`, `cargo`, `aur`, `docker`, `source` or `other`, so we know which ways in to look after |
+| `terminal` | the terminal program, by name alone: `ghostty`, `iterm2`, `vscode`, `tmux` and so on, or `other`. Most drawing bugs belong to one terminal |
+| `wsl`, `container`, `ssh` | `true` when it runs inside WSL, inside a container, or over SSH. Not sent at all when it doesn't |
+| `cores`, `memory_gb` | the size of the machine, each rounded to a power of two: `8` cores, `16` GB. Never the exact figure, and no processor name |
 
 ### About `distro` and `os_version`
 
@@ -51,8 +55,8 @@ Everything else in those files is left where it is. Not `PRETTY_NAME`, not
 the machine — the plist holds none of that, and this reads one key out of it.
 So `ubuntu` and `24.04`, never `Ubuntu 22.04.3 LTS (Jammy Jellyfish)`.
 
-Nothing is run to find this out: both are file reads, so no `sw_vers`, no
-`lsb_release`, no subprocess of any kind.
+Nothing is run to find this out: both are file reads, so no `sw_vers` and no
+`lsb_release`.
 
 Some systems name less than that, and the ping says so rather than
 inventing a value:
@@ -70,21 +74,40 @@ inventing a value:
 And if either value does not fit the shape the collector accepts, that field
 is dropped and the rest of the ping is sent without it.
 
+### About the machine
+
+Every one of these leaves as a word from a fixed list, a yes, or a rounded
+number. `src/machine.rs` is the list, and a value it doesn't know is sent as
+`other`, never as the value.
+
+| field | what is looked at | what is taken |
+|---|---|---|
+| `install` | the path of the running program | which installer puts programs there. The path itself is not sent |
+| `terminal` | `TERM_PROGRAM`, `TERM`, and the variables terminals and multiplexers set for themselves (`TMUX`, `KITTY_WINDOW_ID`, …) | the name of the one they belong to. Not its version, and not what the variables hold |
+| `wsl` | `WSL_DISTRO_NAME`, and on Linux `/proc/sys/kernel/osrelease` | that it is WSL |
+| `container` | whether `/.dockerenv` or `/run/.containerenv` exists, and the `container` variable | that it is a container. Not its name or image |
+| `ssh` | whether `SSH_CONNECTION`, `SSH_TTY` or `SSH_CLIENT` is set | that it is set. They hold addresses, which are never read |
+| `cores` | what the system says this program may use | the largest power of two it reaches |
+| `memory_gb` | `/proc/meminfo` on Linux, `sysctl -n hw.memsize` on macOS | the nearest power of two. Not sent on Windows |
+
+That `sysctl` is the one command any of this runs, and it runs on the ping's
+own thread.
+
 Two headers ride along: `Content-Type: application/json` and
 `User-Agent: alter-zero/{version}`. The reply is ignored.
 
 ## What is never sent
 
 No prompts. No replies. No file names, paths, or contents. No working
-directory. No model, provider, or API key. No hostname, user name, locale,
-terminal, or session id. No timings, and no record of which commands or
+directory. No model, provider, or API key. No hostname, user name, locale
+or session id. No timings, and no record of which commands or
 features you used. Your conversations, your rollout files and your input
 history never leave the machine.
 
 There is one function to read if you want to check that rather than take my
 word for it — `Ping::to_json` in `src/telemetry.rs` is the entire request
-body, and the test `the_payload_carries_exactly_the_seven_fields` fails the
-build if an eighth field is ever added.
+body, and the test `the_payload_carries_exactly_the_fourteen_fields` fails
+the build if a fifteenth field is ever added.
 
 ## The country, and your IP address
 
@@ -176,7 +199,8 @@ once, under the banner:
 ```
   ╭─ Telemetry ──────────────────────────────────────────────────────────────╮
   │  Alter Zero sends one anonymous ping a day to count active users.        │
-  │  Shares App version, OS and connection country.                          │
+  │  Shares App version, OS, country, how it was installed, terminal, cores  │
+  │  and memory, and if it runs in WSL, a container or over SSH.             │
   │  Never Your prompts, files, keys or IP address.                          │
   │                                                                          │
   │  Opt out /settings → Telemetry or ALTER_ZERO_TELEMETRY=0                 │
@@ -185,6 +209,11 @@ once, under the banner:
 
 A run that will not ping — the variable or your saved choice says off — shows
 nothing, because there is nothing to disclose.
+
+**When the ping starts to say more, the notice is shown again**, before the
+first ping that does. Everyone who saw the notice from before the machine's
+fields sees this one once, opening with `Alter Zero's one anonymous ping a day
+now also says what it runs on.`
 
 ## What is kept on your machine
 
@@ -195,8 +224,9 @@ nothing, because there is nothing to disclose.
   "enabled": true,
   "install_id": "6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980",
   "last_ping_day": "2026-09-06",
-  "last_ping_version": "0.1.0",
-  "notice_shown": true
+  "last_ping_version": "0.26.0",
+  "notice_shown": true,
+  "notice_version": 2
 }
 ```
 
@@ -219,6 +249,13 @@ CREATE TABLE pings (
   arch    TEXT NOT NULL,
   distro  TEXT NOT NULL DEFAULT '',  -- Linux only; '' elsewhere
   os_version TEXT NOT NULL DEFAULT '',  -- '' when the platform names none
+  install TEXT NOT NULL DEFAULT '',     -- these seven are '' or 0 from an older app
+  terminal TEXT NOT NULL DEFAULT '',
+  wsl INTEGER NOT NULL DEFAULT 0,
+  container INTEGER NOT NULL DEFAULT 0,
+  ssh INTEGER NOT NULL DEFAULT 0,
+  cores INTEGER NOT NULL DEFAULT 0,
+  memory_gb INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, id)
 );
 ```
@@ -368,8 +405,8 @@ carries.
 
 An opt-in counter measures the people who go looking for a setting, which is
 not the number anyone actually wants to know. The compromise the project makes
-in exchange is the rest of this document: the payload is five fields with
-nothing personal in it, the disclosure is in the app rather than buried here,
+in exchange is the rest of this document: the payload is fourteen fields
+with nothing personal in them, the disclosure is in the app rather than buried here,
 the off switch is one keystroke and honours a convention you may already have
 set globally, and both halves of the system are in this repository where you
 can read them.

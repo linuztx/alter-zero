@@ -297,7 +297,9 @@ Alter Zero also follows `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and
 
 Once a day, Alter Zero sends one anonymous ping so its users can be counted: a
 random install id, the app version, the operating system (with the Linux
-distribution) and its version, and the CPU architecture. The collector records
+distribution) and its version, the CPU architecture, how Alter Zero was
+installed, the terminal's name, whether it runs in WSL, in a container or over
+SSH, and the number of cores and the memory, rounded. The collector records
 the country the request came from, but not the IP address. Your prompts,
 files, paths, keys, models and usage are never sent. A notice explains this
 before the first ping, and print-mode runs never send it.
