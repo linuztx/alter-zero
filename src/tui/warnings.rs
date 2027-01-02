@@ -390,6 +390,11 @@ impl Session<'_> {
             return;
         }
         self.warnings_since = None;
+        // A server settles a moment before its event says so, and the cell
+        // would go without it: a second one right under the first.
+        if self.mcp.is_active() {
+            self.report_mcp_servers(&self.mcp.snapshot());
+        }
         let news = self.app.take_warning_news();
         let width = self.term.screen().width;
         self.term.insert_before(ui::warning_lines(&news, width));
