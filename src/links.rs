@@ -755,7 +755,7 @@ pub fn wants_terminal_name(var: impl Fn(&str) -> Option<String>) -> bool {
 /// terminal draws for itself and may open no hyperlink at all, while its
 /// environment still carries every variable of the terminal the editor was
 /// started from; it sets no `TERM_PROGRAM` of its own to be judged by.
-const EDITOR_TERMINAL_VARS: [&str; 4] =
+pub(crate) const EDITOR_TERMINAL_VARS: [&str; 4] =
     ["NVIM", "VIM_TERMINAL", "INSIDE_EMACS", "TERMINAL_EMULATOR"];
 
 /// Whether this is a terminal known to open an OSC 8 hyperlink — rules 3 to
@@ -829,23 +829,25 @@ fn answers_as_a_linking_terminal(answer: &str) -> bool {
         })
 }
 
+/// A terminal's own name without what each spells in its own way: case,
+/// spaces, dots, dashes and underscores (`iTerm.app`, `Apple_Terminal`).
+pub(crate) fn plain_name(name: &str) -> String {
+    name.chars()
+        .filter(|c| !matches!(c, ' ' | '-' | '_' | '.'))
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
 /// Whether a `TERM_PROGRAM` value is the name of a terminal known to open
-/// hyperlinks. The spelling is each terminal's own — `iTerm.app`, `WezTerm`,
-/// `vscode` — so it is compared with its case, spaces, dots, dashes and
-/// underscores taken out.
+/// hyperlinks, as [`plain_name`] reads it.
 ///
 /// Left off on purpose: Apple's Terminal, which does not read the escape;
 /// Konsole, which reads it only once its profile allows it; and every name
 /// not listed, since a wrong yes hides a URL and a wrong no only keeps it on
 /// screen.
 fn names_a_linking_terminal(program: &str) -> bool {
-    let name: String = program
-        .chars()
-        .filter(|c| !matches!(c, ' ' | '-' | '_' | '.'))
-        .map(|c| c.to_ascii_lowercase())
-        .collect();
     matches!(
-        name.as_str(),
+        plain_name(program).as_str(),
         "ghostty"
             | "iterm"
             | "iterm2"

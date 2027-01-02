@@ -651,7 +651,8 @@ notice, one ping a day, its own off switches intact (`TELEMETRY.md`, a copy of
 which ships at `/usr/share/doc/alter-zero/`). Building the image and starting
 the idle container launch nothing and so send nothing.
 
-`/etc/os-release` reads `ID=kali`, so the ping's `distro` is `kali`. The
+`/etc/os-release` reads `ID=kali`, so the ping's `distro` is `kali`; the
+`/run/alter-zero` the image makes is how its `install` is `docker`. The
 install id is in `/root/.alter-zero/telemetry.json`, inside the home volume,
 which is what keeps a recreated container — and every container sharing that
 volume — one install rather than many.
@@ -660,8 +661,8 @@ This is tested rather than asserted. `smoke_image.py` launches the real CLI on
 a PTY inside a container started with **`--network=none`**, beside a stub
 collector on loopback named by `ALTER_ZERO_TELEMETRY_URL`. With no route out,
 the stub is the only collector reachable, so the test can prove the ping is
-sent (once, carrying `distro: kali`, and not again on a relaunch over the same
-home) without one test run landing in the production numbers.
+sent (once, carrying `distro: kali` and `install: docker`, and not again on a
+relaunch over the same home) without one test run landing in the production numbers.
 
 ## Tests
 

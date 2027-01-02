@@ -36,8 +36,8 @@ const DISTRO_RE = /^[a-z0-9._-]{1,32}$/;
 // A version number as its own file writes it: `24.04`, `39`, `15.3.1`.
 const OS_VERSION_RE = /^[a-z0-9][a-z0-9._-]{0,15}$/;
 // A terminal's or an install method's name, from the client's own fixed list
-// (`telemetry::terminal_name`, `telemetry::install_method`). Only the shape is
-// checked, so a client that learns a new name needs no new collector.
+// (`telemetry::machine`). Only the shape is checked, so a client that learns a
+// new name needs no new collector.
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,23}$/;
 /** The largest sizes a ping may name, each a power of two. */
 const CPUS_MAX = 256;

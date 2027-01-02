@@ -561,8 +561,10 @@ base file also works with `podman compose`. Without `ALTER_ZERO_WORKSPACE`,
 The image changes nothing about it. It sets neither `ALTER_ZERO_TELEMETRY` nor
 `DO_NOT_TRACK`, so Alter Zero behaves as any install does: the first launch
 shows its notice, and it sends one anonymous ping a day — a random install id,
-the app version, `linux`, the architecture, and the distribution, which here
-reads `kali`. Never a prompt, a path, a model name or a key.
+the app version, `linux`, the architecture, the distribution, which here reads
+`kali`, that it was installed with Docker and runs in a container, your
+terminal, and the machine's cores and memory, rounded. Never a prompt, a path,
+a model name or a key.
 [`TELEMETRY.md`](../TELEMETRY.md) is the complete statement; a copy ships in
 the image at `/usr/share/doc/alter-zero/`.
 

@@ -1,24 +1,26 @@
 # Telemetry
 
-Alter Zero sends **one anonymous ping a day** so the project can answer two
-questions: how many people use it, and roughly where they are. That is the
-whole purpose. It is on by default, it is disclosed in the app on the first
-launch that would send one, and it goes away with a single setting, a single
-environment variable, or the `DO_NOT_TRACK` convention.
+Alter Zero sends **one anonymous ping a day** so the project can answer three
+questions: how many people use it, roughly where they are, and what kind of
+machine it has to run well on. That is the whole purpose. It is on by default,
+it is disclosed in the app before the first one is sent, and again before one
+says more than that disclosure did, and it goes away with a single setting, a
+single environment variable, or the `DO_NOT_TRACK` convention.
 
 This document is the complete statement of what leaves your machine. The
-implementation is `src/telemetry.rs` and `src/tui/telemetry.rs`; the design
+implementation is `src/telemetry.rs`, `src/telemetry/machine.rs` and
+`src/tui/telemetry.rs`; the design
 notes are in [`docs/distribution/telemetry.md`](docs/distribution/telemetry.md), and the collector that
 receives the ping is in [`telemetry/`](telemetry/) — nothing here talks to a
 third-party analytics service.
 
 ## What is sent
 
-One `POST` of about a hundred and twenty bytes, once per UTC day — and once
-more on the day you update the app, since the version is one of the fields:
+One `POST` of about two hundred bytes, once per UTC day — and once more on the
+day you update the app, since the version is one of the fields:
 
 ```json
-{"v":2,"id":"6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980","version":"0.1.0","os":"linux","arch":"x86_64","distro":"ubuntu","os_version":"24.04"}
+{"v":3,"id":"6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980","version":"0.26.0","os":"linux","arch":"x86_64","distro":"ubuntu","os_version":"24.04","terminal":"kitty","install":"npm","cpus":8,"memory_gb":16,"runs_in":["ssh"]}
 ```
 
 | field | what it is |
@@ -29,6 +31,10 @@ more on the day you update the app, since the version is one of the fields:
 | `os`, `arch` | `linux`/`macos`/`windows` and `x86_64`/`aarch64`, so we know what to build for |
 | `distro` | **Linux only**: the distribution's `ID` from `/etc/os-release` — `ubuntu`, `arch`, `fedora`, `nixos` — so we know which distributions to test and package for. On macOS and Windows the field is not sent at all |
 | `os_version` | the version of that platform: on Linux the distribution's own `VERSION_ID` (`24.04`), on macOS the system's `ProductVersion` (`15.3.1`). Not sent when the platform names none — a rolling release like Arch — and not sent on Windows |
+| `terminal` | the terminal the app is drawn by, as one name of a [fixed list](#about-the-terminal-the-install-and-the-machine) or `other`, so we know where to fix a drawing bug first |
+| `install` | how the app got there: `npm`, `pnpm`, `yarn`, `bun`, `script`, `aur`, `docker`, `cargo`, `source` or `other`, so we know which ways in people use |
+| `cpus`, `memory_gb` | the processor's cores and the memory in gigabytes, each **rounded to a power of two**, so we know how small a machine the app has to run well on |
+| `runs_in` | which of `container`, `ssh` and `wsl` the app runs inside, since each explains a clipboard, a browser or a sandbox that isn't there. Not sent when it is none of them |
 
 ### About `distro` and `os_version`
 
@@ -70,21 +76,50 @@ inventing a value:
 And if either value does not fit the shape the collector accepts, that field
 is dropped and the rest of the ping is sent without it.
 
+### About the terminal, the install and the machine
+
+None of these goes out as your machine has it.
+
+**The names are ours.** `terminal`, `install` and `runs_in` are words from
+`src/telemetry/machine.rs` and nothing else. A terminal that isn't on the list
+is sent as `other`, never by the name it gives itself: one that only you use
+would say who you are. The list is `alacritty`, `apple-terminal`, `contour`,
+`emacs`, `foot`, `ghostty`, `gnome-terminal`, `herdr`, `hyper`, `iterm2`,
+`jetbrains`, `kitty`, `konsole`, `linux-console`, `mintty`, `neovim`, `ptyxis`,
+`rio`, `rxvt`, `screen`, `st`, `tabby`, `tmux`, `vim`, `vscode`, `vte`, `warp`,
+`wave`, `wezterm`, `windows-terminal`, `xterm`, `zed` and `zellij`.
+
+**The sizes are rounded** before they are put in the ping: 12 cores are sent as
+`8`, and a 16 GB and an 18 GB Mac both send `16`. The collector refuses any
+other number, so it can't hold an exact one.
+
+| field | where it is read |
+|---|---|
+| `terminal` | `TERM`, `TERM_PROGRAM` and the variables that terminals, multiplexers and editors set (`KITTY_WINDOW_ID`, `TMUX`, `NVIM` and the like), and the name your terminal gave if the app asked for it at startup |
+| `install` | the folder the program runs from, and whether the license folder of the AUR package or `/run/alter-zero` of the Docker image is there. The path is not sent |
+| `cpus` | how many cores the system lets the app use |
+| `memory_gb` | Linux: the `MemTotal` line of `/proc/meminfo`. macOS: `/usr/sbin/sysctl -n hw.memsize`, the one command a ping runs. Windows: not read and not sent |
+| `runs_in` | whether `/.dockerenv` or `/run/.containerenv` exists; the variables `container`, `KUBERNETES_SERVICE_HOST`, `WSL_DISTRO_NAME` and the ones an ssh login sets; on Linux, the kernel's release name and whether an ssh server started the app |
+
+A variable is only looked at for whether it is set, or for which terminal it
+names. What it holds is not sent.
+
 Two headers ride along: `Content-Type: application/json` and
 `User-Agent: alter-zero/{version}`. The reply is ignored.
 
 ## What is never sent
 
 No prompts. No replies. No file names, paths, or contents. No working
-directory. No model, provider, or API key. No hostname, user name, locale,
-terminal, or session id. No timings, and no record of which commands or
-features you used. Your conversations, your rollout files and your input
-history never leave the machine.
+directory. No model, provider, or API key. No hostname, user name, locale, or
+session id. No hardware model or serial number, and no exact size. No timings,
+and no record of which commands or features you used. Your conversations, your
+rollout files and your input history never leave the machine.
 
 There is one function to read if you want to check that rather than take my
 word for it — `Ping::to_json` in `src/telemetry.rs` is the entire request
-body, and the test `the_payload_carries_exactly_the_seven_fields` fails the
-build if an eighth field is ever added.
+body, and the test `the_payload_carries_these_fields_and_no_others` fails the
+build if another field is ever added. A second test fails it if the notice in
+the app doesn't name everything the ping carries.
 
 ## The country, and your IP address
 
@@ -167,7 +202,7 @@ directory. Every other one is a fact about a project; this is a fact about
 you, and an opt-out that quietly applied only to the folder you happened to be
 in would be worse than useless.
 
-## The first-run notice
+## The notice
 
 No ping is ever sent before this notice has appeared — not at launch, not
 when you switch the row on. The first launch that would send one says so,
@@ -175,13 +210,21 @@ once, under the banner:
 
 ```
   ╭─ Telemetry ──────────────────────────────────────────────────────────────╮
-  │  Alter Zero sends one anonymous ping a day to count active users.        │
-  │  Shares App version, OS and connection country.                          │
+  │  Alter Zero sends one anonymous ping a day to count active users, and    │
+  │  fetches its team's announcements.                                       │
+  │  Shares App version, install method, OS, terminal, rounded CPU and       │
+  │  memory, WSL, container or SSH, and connection country.                  │
   │  Never Your prompts, files, keys or IP address.                          │
   │                                                                          │
   │  Opt out /settings → Telemetry or ALTER_ZERO_TELEMETRY=0                 │
   ╰──────────────────────────────────────────────────────────────────────────╯
 ```
+
+**When a ping comes to carry more, you are told again first.** The notice has
+a number, and an update that raises it shows the new one, opening on *What
+Alter Zero shares in its anonymous daily ping has changed*, before it sends
+anything. Whoever updates from a version whose ping had only the app's version
+and the system in it sees it once.
 
 A run that will not ping — the variable or your saved choice says off — shows
 nothing, because there is nothing to disclose.
@@ -194,13 +237,14 @@ nothing, because there is nothing to disclose.
 {
   "enabled": true,
   "install_id": "6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980",
-  "last_ping_day": "2026-09-06",
-  "last_ping_version": "0.1.0",
-  "notice_shown": true
+  "last_ping_day": "2027-01-06",
+  "last_ping_version": "0.26.0",
+  "notice_version": 2
 }
 ```
 
-Setting `"enabled": false` by hand is the same as turning the `/settings` row off.
+`notice_version` is the newest notice you have been shown. Setting
+`"enabled": false` by hand is the same as turning the `/settings` row off.
 Deleting the file resets the install: a new id, and the notice once more.
 
 ## What is kept on the server
@@ -219,6 +263,11 @@ CREATE TABLE pings (
   arch    TEXT NOT NULL,
   distro  TEXT NOT NULL DEFAULT '',  -- Linux only; '' elsewhere
   os_version TEXT NOT NULL DEFAULT '',  -- '' when the platform names none
+  terminal  TEXT NOT NULL DEFAULT '',
+  install   TEXT NOT NULL DEFAULT '',
+  cpus      INTEGER NOT NULL DEFAULT 0,  -- a power of two; 0 when not sent
+  memory_gb INTEGER NOT NULL DEFAULT 0,  -- the same
+  runs_in   TEXT NOT NULL DEFAULT '',  -- '' for none of them
   PRIMARY KEY (day, id)
 );
 ```
@@ -255,8 +304,9 @@ automated.
 
 Forks and self-hosters are the reason `ALTER_ZERO_TELEMETRY_URL` exists.
 [`telemetry/`](telemetry/) is a complete Cloudflare Worker over a D1 database
-with a dashboard of users per day, per country, per app version, per OS and
-per platform (`ubuntu 24.04`, `macos 15.3.1`);
+with a website: users per day, per country, per app version, per platform
+(`ubuntu 24.04`, `macos 15.3.1`) and per terminal, install and machine size,
+and the pages to write an announcement and read its answers.
 [`telemetry/README.md`](telemetry/README.md) deploys it in about five
 commands. Point your build at it with that variable, or change
 `telemetry::DEFAULT_ENDPOINT` in `src/telemetry.rs`.
@@ -423,8 +473,7 @@ carries.
 
 An opt-in counter measures the people who go looking for a setting, which is
 not the number anyone actually wants to know. The compromise the project makes
-in exchange is the rest of this document: the payload is five fields with
-nothing personal in it, the disclosure is in the app rather than buried here,
-the off switch is one keystroke and honours a convention you may already have
-set globally, and both halves of the system are in this repository where you
-can read them.
+in exchange is the rest of this document: there is nothing personal in the
+payload, the disclosure is in the app rather than buried here, the off switch
+is one keystroke and honours a convention you may already have set globally,
+and both halves of the system are in this repository where you can read them.

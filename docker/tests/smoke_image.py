@@ -398,8 +398,10 @@ def check_telemetry_is_on(version):
             body = ping["body"]
             assert body["version"] == version and body["os"] == "linux", body
             assert body["distro"] == "kali", f"the container must report itself as kali: {body}"
+            assert body["install"] == "docker" and "container" in body["runs_in"], \
+                f"the image must report itself as Docker's: {body}"
             kept = state()
-            assert kept.get("enabled") is True and kept.get("notice_shown") is True, kept
+            assert kept.get("enabled") is True and kept.get("notice_version") == 2, kept
             assert body["id"] == kept.get("install_id"), "the ping carries the persisted install id"
 
             # A relaunch on the same config home is the same install, the same

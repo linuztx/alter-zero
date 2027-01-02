@@ -4,7 +4,9 @@
 //!
 //! This module is the pure half: the `telemetry.json` format
 //! ([`TelemetryFile`]), the install id it keeps, the wire payload ([`Ping`] —
-//! the *whole* body, pinned field by field by a test), the once-a-day decision
+//! the *whole* body, pinned field by field by a test), what it says of the
+//! machine ([`machine`]), the notice shown before any of it is sent
+//! ([`notice`]), the once-a-day decision
 //! ([`should_ping`] — once a day, and once more on the day the app is
 //! updated, since the version is one of the fields), the worker's report
 //! ([`Delivery`]) and the environment predicate ([`enabled_by_env`]). No
@@ -21,11 +23,21 @@ use serde::{Deserialize, Serialize};
 
 use crate::APP_NAME;
 
+pub mod machine;
+pub use machine::Machine;
+
 /// The payload shape's version, sent as `v`, so a future shape can be told
-/// from this one by the collector. `2` is `1` plus the optional [`Platform::distro`];
-/// the collector still accepts `1`, because bumping this must not stop
-/// counting everyone who has not updated yet.
-pub const PAYLOAD_VERSION: u32 = 2;
+/// from this one by the collector. `2` added [`Platform::distro`] and
+/// [`Platform::os_version`], `3` added [`Machine`]; the collector still
+/// accepts both older ones, because bumping this must not stop counting
+/// everyone who has not updated yet.
+pub const PAYLOAD_VERSION: u32 = 3;
+
+/// Which [`notice`] this build shows. Raised whenever a ping comes to carry
+/// more than the notice before it said, so that nobody's machine sends what
+/// they were not told of: an install that saw an older one sees the new one
+/// before its next ping ([`TelemetryFile::notice_due`]).
+pub const NOTICE_VERSION: u32 = 2;
 
 /// Where the ping goes unless [`ENDPOINT_ENV`] says otherwise: the collector
 /// in `telemetry/`, deployed as the Cloudflare Worker `alter-zero-telemetry`
@@ -76,8 +88,8 @@ pub const MACOS_VERSION_PLIST: &str = "/System/Library/CoreServices/SystemVersio
 pub const OS_VERSION_MAX_LEN: usize = 16;
 
 /// What `telemetry.json` holds: the switch, the install id, the last day a
-/// ping was delivered and the version it carried, and whether the one-time
-/// notice has been shown.
+/// ping was delivered and the version it carried, and which notice has been
+/// shown.
 ///
 /// Every field is written on every save — this is a status file the user may
 /// open, and `"enabled": true` on the page says more than its absence would —
@@ -106,8 +118,10 @@ pub struct TelemetryFile {
     /// written by a build that recorded only the day — an update by
     /// definition, so that launch pings too.
     pub last_ping_version: Option<String>,
-    /// Whether the one-time disclosure has been committed under the banner.
-    pub notice_shown: bool,
+    /// The newest [`NOTICE_VERSION`] committed under the banner, `0` for
+    /// none. A file from before notices were numbered says `notice_shown`,
+    /// which is not read: that one told of less than is sent now.
+    pub notice_version: u32,
 }
 
 impl Default for TelemetryFile {
@@ -117,7 +131,7 @@ impl Default for TelemetryFile {
             install_id: None,
             last_ping_day: None,
             last_ping_version: None,
-            notice_shown: false,
+            notice_version: 0,
         }
     }
 }
@@ -153,6 +167,12 @@ impl TelemetryFile {
             self.install_id = Some(hex_id(&random));
         }
         self.install_id.as_deref().unwrap_or_default()
+    }
+
+    /// Whether the [`notice`] has to be shown before the next ping.
+    #[must_use]
+    pub fn notice_due(&self) -> bool {
+        self.notice_version < NOTICE_VERSION
     }
 
     /// Note that the collector accepted today's ping, sent from `version`.
@@ -381,36 +401,39 @@ impl Platform {
     }
 }
 
-/// The wire body — **all** of it. Seven fields: the shape version, the
-/// install id, the app version, the OS, the CPU architecture, on Linux the
-/// distribution's `ID`, and the version of whichever of those two names the
-/// platform. No prompt, path, model, key, hostname or user name is in reach
-/// of this struct, and `the_payload_carries_exactly_the_seven_fields` pins
-/// the key set so adding one is a deliberate act (`docs/distribution/telemetry.md` *What
-/// is sent*).
+/// The wire body — **all** of it: the shape version, the install id, what
+/// system the app runs on ([`Platform`]) and what machine ([`Machine`]). No
+/// prompt, path, model, key, hostname or user name is in reach of this
+/// struct, and `the_payload_carries_these_fields_and_no_others` pins the key
+/// set so adding one is a deliberate act (`docs/distribution/telemetry.md`
+/// *What is sent*).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Ping {
     /// [`PAYLOAD_VERSION`].
     pub v: u32,
     /// The install id ([`TelemetryFile::install_id_or_mint`]).
     pub id: String,
-    /// What it says about the install.
+    /// The app's version and the system under it.
     #[serde(flatten)]
     pub platform: Platform,
+    /// The terminal, the install and the machine around them.
+    #[serde(flatten)]
+    pub machine: Machine,
 }
 
 impl Ping {
     /// A ping for this install, in the current payload shape.
     #[must_use]
-    pub fn new(id: &str, platform: Platform) -> Self {
+    pub fn new(id: &str, platform: Platform, machine: Machine) -> Self {
         Self {
             v: PAYLOAD_VERSION,
             id: id.to_string(),
             platform,
+            machine,
         }
     }
 
-    /// The request body: compact JSON, a few dozen bytes.
+    /// The request body: compact JSON, a couple of hundred bytes.
     #[must_use]
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_else(|_| "{}".to_string())
@@ -471,17 +494,29 @@ pub fn enabled_by_env(telemetry: Option<&str>, dnt: Option<&str>) -> Option<bool
     telemetry.map(|v| !falsy(v))
 }
 
-/// The one-time disclosure committed under the banner on the first launch
-/// that will ping (`ui::telemetry_notice_lines` frames and wraps it): what is
-/// sent, what never is, and both ways to turn it off. Inline markdown marks
-/// the labels and commands; newlines separate the details from the opt-out.
-/// Built rather than a `const` so the app's name comes from [`APP_NAME`] like every other place the app
-/// speaks its own name.
+/// The disclosure committed under the banner before the first ping, and
+/// before the first one that carries more than an older notice said
+/// ([`TelemetryFile::notice_due`]; `ui::telemetry_notice_lines` frames and
+/// wraps it): what is sent, what never is, and both ways to turn it off.
+/// `changed` is for an install that has pinged before, which hears that this
+/// isn't the notice it knows. The same collector is asked for announcements
+/// (`docs/distribution/announcements.md`), so the notice says that too.
+///
+/// Inline markdown marks the labels and commands; newlines separate the
+/// details from the opt-out. Built rather than a `const` so the app's name
+/// comes from [`APP_NAME`] like every other place the app speaks its own
+/// name. What a ping carries and this doesn't name fails a test.
 #[must_use]
-pub fn notice() -> String {
+pub fn notice(changed: bool) -> String {
+    let ping = if changed {
+        format!("What {APP_NAME} shares in its anonymous daily ping has changed, and it now")
+    } else {
+        format!("{APP_NAME} sends one anonymous ping a day to count active users, and")
+    };
     format!(
-        "{APP_NAME} sends one anonymous ping a day to count active users.\n\
-         **Shares** App version, OS and connection country.\n\
+        "{ping} fetches its team's announcements.\n\
+         **Shares** App version, install method, OS, terminal, rounded CPU and memory, \
+         WSL, container or SSH, and connection country.\n\
          **Never** Your prompts, files, keys or IP address.\n\n\
          **Opt out** `/settings → Telemetry` or `{TELEMETRY_ENV}=0`"
     )
@@ -547,7 +582,7 @@ mod tests {
         assert!(d.install_id.is_none());
         assert!(d.last_ping_day.is_none());
         assert!(d.last_ping_version.is_none());
-        assert!(!d.notice_shown);
+        assert!(d.notice_due(), "nobody has been told anything");
     }
 
     #[test]
@@ -557,7 +592,7 @@ mod tests {
         let mut file = TelemetryFile::default();
         file.install_id_or_mint(BYTES_A);
         file.record_ping("2026-09-06", "0.1.0");
-        file.notice_shown = true;
+        file.notice_version = NOTICE_VERSION;
         file.enabled = false;
         let json = file.to_json();
         for key in [
@@ -565,13 +600,33 @@ mod tests {
             "install_id",
             "last_ping_day",
             "last_ping_version",
-            "notice_shown",
+            "notice_version",
         ] {
             assert!(json.contains(&format!("\"{key}\"")), "{key}: {json}");
         }
         assert_eq!(TelemetryFile::parse(&json), file);
         let fresh = TelemetryFile::default().to_json();
         assert!(fresh.contains("\"enabled\": true"), "{fresh}");
+    }
+
+    #[test]
+    fn whoever_saw_an_older_notice_is_told_again() {
+        // What the notice said when this install agreed to it is not all a
+        // ping carries now, so the older word for it counts for nothing.
+        let old = TelemetryFile::parse(
+            r#"{"enabled": true, "last_ping_day": "2026-09-15", "notice_shown": true}"#,
+        );
+        assert!(old.notice_due());
+        let told = |notice_version| TelemetryFile {
+            notice_version,
+            ..TelemetryFile::default()
+        };
+        assert!(told(NOTICE_VERSION - 1).notice_due());
+        assert!(!told(NOTICE_VERSION).notice_due());
+        assert!(
+            !told(NOTICE_VERSION + 1).notice_due(),
+            "a newer build told it"
+        );
     }
 
     #[test]
@@ -787,66 +842,96 @@ mod tests {
         assert!(!is_valid_distro(&"x".repeat(33)));
     }
 
-    #[test]
-    fn the_payload_carries_exactly_the_seven_fields() {
-        // The whole wire body, pinned field by field — adding one here is a
-        // deliberate act the doc must describe (`docs/distribution/telemetry.md`).
-        let ping = Ping::new(
+    /// A ping with every field it can have.
+    fn whole_ping() -> Ping {
+        Ping::new(
             "6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980",
             Platform::new("0.1.0", "linux", "x86_64", Some("ubuntu"), Some("24.04")),
-        );
-        let value: serde_json::Value = serde_json::from_str(&ping.to_json()).unwrap();
-        let object = value.as_object().expect("an object");
-        let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
-        keys.sort_unstable();
+            Machine::new(
+                "kitty",
+                "npm",
+                Some(8),
+                Some(16 << 30),
+                vec!["container", "ssh"],
+            ),
+        )
+    }
+
+    /// The fields of a ping's wire body.
+    fn fields(ping: &Ping) -> serde_json::Map<String, serde_json::Value> {
+        match serde_json::from_str(&ping.to_json()).unwrap() {
+            serde_json::Value::Object(fields) => fields,
+            other => panic!("not an object: {other}"),
+        }
+    }
+
+    #[test]
+    fn the_payload_carries_these_fields_and_no_others() {
+        // The whole wire body, pinned field by field — adding one here is a
+        // deliberate act the doc must describe (`docs/distribution/telemetry.md`).
+        let ping = whole_ping();
         assert_eq!(
-            keys,
-            vec!["arch", "distro", "id", "os", "os_version", "v", "version"]
+            serde_json::Value::Object(fields(&ping)),
+            serde_json::json!({
+                "v": PAYLOAD_VERSION,
+                "id": "6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980",
+                "version": "0.1.0",
+                "os": "linux",
+                "arch": "x86_64",
+                "distro": "ubuntu",
+                "os_version": "24.04",
+                "terminal": "kitty",
+                "install": "npm",
+                "cpus": 8,
+                "memory_gb": 16,
+                "runs_in": ["container", "ssh"],
+            })
         );
-        assert_eq!(object["v"], PAYLOAD_VERSION);
-        assert_eq!(object["id"], "6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980");
-        assert_eq!(object["version"], "0.1.0");
-        assert_eq!(object["os"], "linux");
-        assert_eq!(object["arch"], "x86_64");
-        assert_eq!(object["distro"], "ubuntu");
-        assert_eq!(object["os_version"], "24.04");
         assert!(
-            ping.to_json().len() < 200,
-            "a few dozen bytes, not a document"
+            ping.to_json().len() < 256,
+            "a couple of hundred bytes, not a document"
         );
     }
 
     #[test]
-    fn a_machine_with_no_distribution_sends_no_distro_key_at_all() {
+    fn what_a_machine_has_no_answer_for_is_left_out() {
         // macOS and Windows have no distribution, and a placeholder in the
         // column would be a bucket the dashboard has to explain away — but a
         // Mac still names its own version.
-        let mac = Ping::new(
-            "6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980",
+        let plain = |memory| Machine::new("other", "other", None, memory, Vec::new());
+        let keys = |platform, machine| {
+            let ping = Ping::new("6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980", platform, machine);
+            fields(&ping).keys().cloned().collect::<Vec<_>>()
+        };
+        let mut mac = keys(
             Platform::new("0.1.0", "macos", "aarch64", None, Some("15.3.1")),
+            plain(Some(8 << 30)),
         );
-        let value: serde_json::Value = serde_json::from_str(&mac.to_json()).unwrap();
-        let object = value.as_object().expect("an object");
-        let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
-        keys.sort_unstable();
-        assert_eq!(keys, vec!["arch", "id", "os", "os_version", "v", "version"]);
-        assert_eq!(object["os_version"], "15.3.1");
-
-        // A rolling distribution, or a platform that names neither: back to
-        // the v1 shape exactly.
-        let bare = Ping::new(
-            "6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980",
+        mac.sort_unstable();
+        assert_eq!(
+            mac,
+            [
+                "arch",
+                "id",
+                "install",
+                "memory_gb",
+                "os",
+                "os_version",
+                "terminal",
+                "v",
+                "version"
+            ]
+        );
+        // A system that names neither, and gives its memory in no file.
+        let mut bare = keys(
             Platform::new("0.1.0", "windows", "x86_64", None, None),
+            plain(None),
         );
-        let value: serde_json::Value = serde_json::from_str(&bare.to_json()).unwrap();
-        let mut keys: Vec<&str> = value
-            .as_object()
-            .expect("an object")
-            .keys()
-            .map(String::as_str)
-            .collect();
-        keys.sort_unstable();
-        assert_eq!(keys, vec!["arch", "id", "os", "v", "version"]);
+        bare.sort_unstable();
+        assert_eq!(
+            bare,
+            ["arch", "id", "install", "os", "terminal", "v", "version"]
+        );
     }
 
     #[test]
@@ -862,7 +947,7 @@ mod tests {
 
     #[test]
     fn the_first_launch_after_an_update_pings_again_that_day() {
-        // The version is one of the ping's seven fields, so the day's ping
+        // The version is one of the ping's fields, so the day's ping
         // says which version the install is on — and `alter-zero update`
         // changes the answer mid-day. Keying the throttle on the day alone
         // meant the next launch stayed silent until midnight UTC, and the
@@ -919,19 +1004,50 @@ mod tests {
 
     #[test]
     fn the_notice_names_the_app_and_both_off_switches() {
-        let text = notice();
-        assert!(text.starts_with(crate::APP_NAME), "{text}");
-        for needle in [
-            "one anonymous ping a day",
-            "country",
-            "**Never** Your prompts, files, keys",
-            "IP address",
-            "/settings",
-            "Telemetry",
-            "ALTER_ZERO_TELEMETRY=0",
-        ] {
-            assert!(text.contains(needle), "{needle:?} in {text}");
+        for changed in [false, true] {
+            let text = notice(changed);
+            for needle in [
+                crate::APP_NAME,
+                "anonymous",
+                "announcements",
+                "country",
+                "**Never** Your prompts, files, keys",
+                "IP address",
+                "/settings",
+                "Telemetry",
+                "ALTER_ZERO_TELEMETRY=0",
+            ] {
+                assert!(text.contains(needle), "{needle:?} in {text}");
+            }
         }
+    }
+
+    #[test]
+    fn the_notice_names_everything_a_ping_carries() {
+        let text = notice(false);
+        for field in fields(&whole_ping()).keys() {
+            let said = match field.as_str() {
+                "v" | "id" => "one anonymous ping a day",
+                "version" => "App version",
+                "os" | "arch" | "distro" | "os_version" => "OS",
+                "terminal" => "terminal",
+                "install" => "install method",
+                "cpus" => "rounded CPU",
+                "memory_gb" => "memory",
+                "runs_in" => "WSL, container or SSH",
+                new => panic!("say {new} in the notice, and raise NOTICE_VERSION with it"),
+            };
+            assert!(text.contains(said), "{field}: {said:?} in {text}");
+        }
+    }
+
+    #[test]
+    fn whoever_has_pinged_before_hears_that_it_has_changed() {
+        assert!(!notice(false).contains("changed"));
+        assert!(notice(true).contains("has changed"), "{}", notice(true));
+        // The same facts either way, and the same way out.
+        let rest = |text: String| text.split_once('\n').map(|(_, rest)| rest.to_string());
+        assert_eq!(rest(notice(true)), rest(notice(false)));
     }
 
     #[test]

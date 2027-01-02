@@ -17,9 +17,9 @@
 //!   be one.
 //! - **No ping before the disclosure.** Every path that can send goes
 //!   through [`Session::telemetry_tick`], which commits the notice first
-//!   when it has never been shown. Having the two call sites each remember
-//!   to do that is how the `/settings` path came to send a ping with
-//!   `notice_shown: false` still in the file.
+//!   when this install has not been shown the one that names all a ping
+//!   carries. Having the two call sites each remember to do that is how the
+//!   `/settings` path came to send a ping nobody had been told of.
 //! - **After the first frame, never before it.** `Session::bootstrap` calls
 //!   [`Session::start_telemetry`] once `paint_first_frame` has queued the
 //!   banner, and the send runs on a detached worker
@@ -37,13 +37,17 @@
 //!   which version the install is on, and keyed on the day alone the update
 //!   went unreported until midnight UTC.
 
+use std::path::Path;
+use std::process::{Command, Stdio};
+
 use ratatui::text::Line;
 
-use alter_zero::telemetry::{self, Delivery, Ping, Platform, TelemetryFile};
+use alter_zero::telemetry::{self, Delivery, Machine, Ping, Platform, TelemetryFile, machine};
+use alter_zero::term::ssh;
 use alter_zero::ui;
 
 use super::workers::spawn_telemetry_ping;
-use super::{Session, config, host};
+use super::{Session, config, host, update_cli};
 
 impl Session<'_> {
     /// Start the day's telemetry, once per launch, after the first frame is
@@ -100,7 +104,7 @@ impl Session<'_> {
     }
 
     /// The one path to a ping: mint the id if this install has none, show the
-    /// disclosure if it has never been shown, then send when today's has not
+    /// disclosure if this install is owed it, then send when today's has not
     /// gone yet. Every caller — the launch, a turn's day rollover, the
     /// `/settings` row — goes through here, which is what makes "no ping
     /// before the notice" a property of the code rather than a habit.
@@ -117,10 +121,13 @@ impl Session<'_> {
         let file = config::update_telemetry_file(Some(&path), |file| {
             file.install_id_or_mint(host::random_bytes());
         });
-        // Said once, and always before the first ping leaves the machine.
-        if !file.notice_shown {
-            self.commit_telemetry_notice();
-            config::update_telemetry_file(Some(&path), |file| file.notice_shown = true);
+        // Said before the first ping, and again before the first one that
+        // carries more.
+        if file.notice_due() {
+            self.commit_telemetry_notice(file.last_ping_day.is_some());
+            config::update_telemetry_file(Some(&path), |file| {
+                file.notice_version = telemetry::NOTICE_VERSION;
+            });
         }
         self.send_ping_if_due(&file);
     }
@@ -128,9 +135,10 @@ impl Session<'_> {
     /// Spawn the send when `telemetry::should_ping` says today's has not been
     /// delivered from this version — the first launch after an update pings
     /// once more that day — and remember that this session tried. The
-    /// payload is the seven fields and nothing else (`telemetry::Ping`): the
-    /// id the file holds, the crate version, the OS, the architecture and
-    /// the platform's own name and version.
+    /// payload is `telemetry::Ping` and nothing else: the id the file holds,
+    /// this build and its system ([`platform`]), and the machine
+    /// ([`about_this_machine`]). The worker gathers them, so nothing on the
+    /// loop waits for a file, a walk through `/proc` or a command.
     fn send_ping_if_due(&mut self, file: &TelemetryFile) {
         let today = host::utc_day();
         let version = env!("CARGO_PKG_VERSION");
@@ -144,7 +152,9 @@ impl Session<'_> {
         }) else {
             return;
         };
-        let ping = Ping::new(id, platform());
+        let id = id.to_string();
+        let answered = self.term.terminal_name().map(str::to_string);
+        let ping = move || Ping::new(&id, platform(), about_this_machine(answered.as_deref()));
         // Marked before the spawn, not after the answer: this is "we tried
         // today", the bound on a collector that never answers.
         self.telemetry_attempted = Some(today.clone());
@@ -156,14 +166,16 @@ impl Session<'_> {
         );
     }
 
-    /// Commit the one-time disclosure as scrollback chrome under the banner:
-    /// framed and wrapped to the terminal (`ui::telemetry_notice_lines`) over a blank
-    /// spacer, through the same queue the banner rides, so the next draw
-    /// flushes both in one frame. Chrome, never `history`; a purge rebuild
-    /// does not re-emit it.
-    fn commit_telemetry_notice(&mut self) {
+    /// Commit the disclosure as scrollback chrome under the banner: framed
+    /// and wrapped to the terminal (`ui::telemetry_notice_lines`) over a
+    /// blank spacer, through the same queue the banner rides, so the next
+    /// draw flushes both in one frame. Chrome, never `history`; a purge
+    /// rebuild does not re-emit it. `changed` for an install that has pinged
+    /// before.
+    fn commit_telemetry_notice(&mut self, changed: bool) {
         let width = self.term.screen().width;
-        self.term.insert_before(ui::telemetry_notice_lines(width));
+        self.term
+            .insert_before(ui::telemetry_notice_lines(width, changed));
         self.term.insert_before(vec![Line::default()]);
     }
 }
@@ -215,4 +227,44 @@ fn system() -> (Option<String>, Option<String>) {
         return (None, version);
     }
     (None, None)
+}
+
+/// What a ping says of the machine (`telemetry::machine`), `answered` being
+/// the name the terminal gave the startup read. Each fact is a variable or a
+/// file, but for a Mac's memory ([`memory`]).
+fn about_this_machine(answered: Option<&str>) -> Machine {
+    let var = |name: &str| std::env::var(name).ok();
+    let exists = |path: &str| Path::new(path).exists();
+    let exe = update_cli::running_binary().unwrap_or_default();
+    let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+    let over_ssh = ssh::over_ssh(|name| std::env::var_os(name)) || ssh::under_sshd();
+    Machine::new(
+        machine::terminal_name(var, answered),
+        machine::install_method(&exe, exists),
+        std::thread::available_parallelism()
+            .ok()
+            .map(std::num::NonZero::get),
+        memory(),
+        machine::runs_in(var, exists, &kernel, over_ssh),
+    )
+}
+
+/// The machine's memory in bytes. Linux has it in a file. macOS has it in
+/// none, and asking its kernel takes unsafe code, so `sysctl` is run, by its
+/// full path. On Windows it takes more than either.
+fn memory() -> Option<u64> {
+    if cfg!(target_os = "linux") {
+        let contents = std::fs::read_to_string("/proc/meminfo").ok()?;
+        return machine::memory_from_meminfo(&contents);
+    }
+    if cfg!(target_os = "macos") {
+        let output = Command::new("/usr/sbin/sysctl")
+            .args(["-n", "hw.memsize"])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        return String::from_utf8(output.stdout).ok()?.trim().parse().ok();
+    }
+    None
 }

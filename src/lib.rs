@@ -134,9 +134,11 @@
 //!   the shared registry the executor and the loop hold together (see
 //!   `docs/tools/task-tools.md`).
 //! - [`telemetry`]   — the anonymous daily usage ping's pure half: the
-//!   `telemetry.json` format and its install id, the five-field payload,
-//!   the once-a-day decision and the environment predicate — plus the one
-//!   boundary send the worker thread calls (see `docs/distribution/telemetry.md`).
+//!   `telemetry.json` format and its install id, the payload and the notice
+//!   that names all of it, what it says of the machine
+//!   ([`telemetry::machine`]), the once-a-day decision and the environment
+//!   predicate — plus the one boundary send the worker thread calls (see
+//!   `docs/distribution/telemetry.md`).
 //! - [`subagents`]   — the `agents/*.md` subagent definitions behind the
 //!   `agent` tool's `subagent_type`: the frontmatter parse, the tool
 //!   allowlist, the model/system-prompt overrides, the budgeted listing and

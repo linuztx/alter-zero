@@ -4,7 +4,7 @@
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 smoke_begin
 
-# telemetry — one anonymous ping a day, disclosed once, off with one setting (docs/distribution/telemetry.md)
+# telemetry — one anonymous ping a day, disclosed before it says anything new, off with one setting (docs/distribution/telemetry.md)
 # A local Python stub stands in for the collector: it appends every POST it
 # receives (path, user-agent, body) to a log and answers 204. The launches
 # below UNSET the suite-wide ALTER_ZERO_TELEMETRY=0 (and a developer's own
@@ -43,6 +43,8 @@ for _ in $(seq 1 30); do # wait for the stub to listen
 done
 TM_BASE="env -u ALTER_ZERO_TELEMETRY -u DO_NOT_TRACK NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 ALTER_ZERO_TELEMETRY_URL=http://127.0.0.1:$TM_PORT/v1/ping ALTER_ZERO_PROJECT_CONFIG=0 ALTER_ZERO_CHECKPOINTS=0 ALTER_ZERO_HISTORY_FILE=/dev/null ALTER_ZERO_SKILLS_DIR=$SMOKE_SKILLS ALTER_ZERO_AGENTS_DIR=$SMOKE_AGENTS ALTER_ZERO_STARTUP_DELAY_MS=$SMOKE_STARTUP_MS"
 TM_NOTICE="sends one anonymous ping a day"
+# What an install that has pinged before reads instead.
+TM_CHANGED="ping has changed"
 TM_VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
 tm_quit() {
 	submit "$S115" "/quit"
@@ -71,8 +73,8 @@ tm_open_row() {
 }
 
 # (a) The first launch ever for this config home: the disclosure under the
-# banner, an install id minted, exactly one five-field ping posted with the
-# alter-zero user-agent, and the day recorded once the stub answered 204.
+# banner, an install id minted, exactly one ping posted with the alter-zero
+# user-agent, and the day recorded once the stub answered 204.
 tmux new-session -d -s "$S115" -x 100 -y 30 "$TM_BASE ALTER_ZERO_CONFIG_DIR=$TM_CFG/home $BIN"
 tm_first=""
 for _ in $(seq 1 60); do # up to ~6s: the ping is a real (loopback) request
@@ -103,8 +105,8 @@ fi
 if [ "$(tm_field "$TM_CFG/home/telemetry.json" last_ping_version)" != "$TM_VERSION" ]; then
 	tm_fail "last_ping_version was not recorded as $TM_VERSION after the stub's 204"
 fi
-if [ "$(tm_field "$TM_CFG/home/telemetry.json" notice_shown)" != "true" ]; then
-	tm_fail "notice_shown was not recorded"
+if [ "$(tm_field "$TM_CFG/home/telemetry.json" notice_version)" != "2" ]; then
+	tm_fail "notice_version was not recorded"
 fi
 if [ "$(tm_field "$TM_CFG/home/telemetry.json" enabled)" != "true" ]; then
 	tm_fail "enabled should read true after a default first launch"
@@ -118,16 +120,20 @@ case "$tm_line" in
 *) tm_fail "the ping did not hit /v1/ping with the alter-zero/$TM_VERSION user-agent: '$tm_line'" ;;
 esac
 tm_body="${tm_line#/v1/ping alter-zero/$TM_VERSION }"
-# The body is the seven fields and nothing else — the shape docs/distribution/telemetry.md
-# promises — with the id the file holds and the crate's own version. The suite
-# runs on Linux, so `distro` must be there; `os_version` is checked only if
-# present, because a rolling-release host (Arch, Void) legitimately names none.
-if ! python3 - "$tm_body" "$tm_id" "$TM_VERSION" <<'PY'; then
+# The body is the promised fields and nothing else — the shape
+# docs/distribution/telemetry.md gives — with the id the file holds and the
+# crate's own version: `tm_check_body BODY ID`. The suite runs on Linux, so
+# `distro`, `cpus` and `memory_gb` must be there; `os_version` is checked only
+# if present, because a rolling-release host (Arch, Void) legitimately names
+# none, and `runs_in` only where the host is one of them. The app is drawn by
+# tmux here and runs from cargo's build directory, and it has to say both.
+tm_check_body() {
+	python3 - "$1" "$2" "$TM_VERSION" <<'PY'
 import json, re, sys
 body, install_id, version = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3]
-required = {"arch", "distro", "id", "os", "v", "version"}
-assert required <= set(body) <= required | {"os_version"}, body
-assert body["v"] == 2, body
+required = {"arch", "cpus", "distro", "id", "install", "memory_gb", "os", "terminal", "v", "version"}
+assert required <= set(body) <= required | {"os_version", "runs_in"}, body
+assert body["v"] == 3, body
 assert body["id"] == install_id, body
 assert body["version"] == version, body
 assert re.fullmatch(r"[a-z0-9_]{1,16}", body["os"]), body
@@ -135,8 +141,15 @@ assert re.fullmatch(r"[a-z0-9_]{1,16}", body["arch"]), body
 assert re.fullmatch(r"[a-z0-9._-]{1,32}", body["distro"]), body
 if "os_version" in body:
     assert re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,15}", body["os_version"]), body
+assert body["terminal"] == "tmux", body
+assert body["install"] == "source", body
+for size in ("cpus", "memory_gb"):
+    assert body[size] > 0 and body[size] & (body[size] - 1) == 0, body
+assert set(body.get("runs_in", [])) <= {"container", "ssh", "wsl"}, body
 PY
-	tm_fail "the ping body is not the promised seven-field shape: '$tm_body'"
+}
+if ! tm_check_body "$tm_body" "$tm_id"; then
+	tm_fail "the ping body is not the promised shape: '$tm_body'"
 fi
 tm_quit
 
@@ -346,8 +359,47 @@ case "$tm_line2" in
 "/v1/ping alter-zero/$TM_VERSION "*"\"id\":\"$tm_id\""*"\"version\":\"$TM_VERSION\""*) ;;
 *) tm_fail "the update-day ping did not carry the same id and the crate's version: '$tm_line2'" ;;
 esac
-if printf '%s' "$tm_updated" | grep -qF "$TM_NOTICE"; then
+if printf '%s' "$tm_updated" | grep -qE "$TM_NOTICE|$TM_CHANGED"; then
 	tm_fail "the launch after an update repeated the one-time notice"
+fi
+tm_quit
+
+# (g) An install from before the ping named the machine: it saw the notice of
+# then, which isn't numbered, and has pinged. It is told what has changed
+# before anything new leaves the machine, once, and keeps its id.
+sed -i -E 's/"notice_version": *[0-9]+/"notice_shown": true/; s/"last_ping_version": *"[^"]*"/"last_ping_version": "0.0.0"/' "$TM_CFG/home/telemetry.json"
+if [ "$(tm_field "$TM_CFG/home/telemetry.json" notice_shown)" != "true" ]; then
+	tm_fail "could not stage the older file: notice_shown did not take"
+fi
+tmux new-session -d -s "$S115" -x 100 -y 30 "$TM_BASE ALTER_ZERO_CONFIG_DIR=$TM_CFG/home $BIN"
+tm_older=""
+for _ in $(seq 1 60); do
+	tm_older="$(tmux capture-pane -t "$S115" -p -S -40)"
+	if [ "$(tm_field "$TM_CFG/home/telemetry.json" last_ping_version)" = "$TM_VERSION" ]; then
+		break
+	fi
+	sleep 0.1
+done
+echo "==== Phase 115: an install that saw the older notice ===="
+printf '%s\n' "$tm_older"
+cat "$TM_CFG/home/telemetry.json" 2>/dev/null
+if ! printf '%s' "$tm_older" | grep -qF "$TM_CHANGED"; then
+	tm_fail "an install that saw the older notice was not told what has changed"
+fi
+if [ "$(tm_field "$TM_CFG/home/telemetry.json" notice_version)" != "2" ]; then
+	tm_fail "the newer notice was not recorded"
+fi
+if [ "$(tm_pings)" != "3" ]; then
+	tm_fail "expected one ping after the newer notice, got $(tm_pings) in the log"
+fi
+if ! tm_check_body "$(sed -n 3p "$TM_LOG" | sed "s|^/v1/ping alter-zero/$TM_VERSION ||")" "$tm_id"; then
+	tm_fail "the ping after the newer notice is not the promised shape, or not this install's"
+fi
+tm_quit
+tmux new-session -d -s "$S115" -x 100 -y 30 "$TM_BASE ALTER_ZERO_CONFIG_DIR=$TM_CFG/home $BIN"
+sleep 1.5
+if tmux capture-pane -t "$S115" -p -S -40 | grep -qF "$TM_CHANGED"; then
+	tm_fail "the newer notice was shown twice"
 fi
 tm_quit
 

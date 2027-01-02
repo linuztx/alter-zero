@@ -1,25 +1,26 @@
 # Telemetry — counting users by day and country
 
-**One anonymous ping a day per install**, so the project can answer two
-questions and nothing else: *how many people ran Alter Zero today?* and
-*where in the world are they?* The client side is a few dozen bytes of JSON
-sent once a day from a background thread after the first frame; the server
-side is a Cloudflare Worker over a D1 table that notes the **country** the
-connection came from (never the address) and serves a small website. Both
-halves live in this repository — the client in `src/telemetry.rs` and
-`src/tui/telemetry.rs`, the collector in `telemetry/` — because a ping with
-nothing listening is just a request that fails quietly, and the collector is
-the half a "usage counter" is most often missing.
+**One anonymous ping a day per install**, so the project can answer three
+questions and nothing else: *how many people ran Alter Zero today?*, *where in
+the world are they?* and *what does it have to run well on?* The client side is
+a couple of hundred bytes of JSON sent once a day from a background thread
+after the first frame; the server side is a Cloudflare Worker over a D1 table
+that notes the **country** the connection came from (never the address) and
+serves a small website. Both halves live in this repository — the client in
+`src/telemetry.rs`, `src/telemetry/machine.rs` and `src/tui/telemetry.rs`, the
+collector in `telemetry/` — because a ping with nothing listening is just a
+request that fails quietly, and the collector is the half a "usage counter" is
+most often missing.
 
 The design is Homebrew's / Next.js's / Astro's: **opt-out, anonymous,
-disclosed once, off with one setting or one variable, and honouring
-`DO_NOT_TRACK`.** What follows is exactly what is sent, what is deliberately
-not, how the two halves agree, and how to deploy the collector.
+disclosed before it says anything new, off with one setting or one variable,
+and honouring `DO_NOT_TRACK`.** What follows is exactly what is sent, what is
+deliberately not, how the two halves agree, and how to deploy the collector.
 
 This file is the *design*. The **user-facing statement** — what leaves a
 user's machine, how to turn it off, what the server keeps, and how to verify
 any of it — is `TELEMETRY.md` at the repository root, which is where the
-app's own first-run notice sends people. The README carries none of it by
+app's own notice sends people. The README carries none of it by
 design — a privacy statement is a document someone goes looking for, not a
 section they scroll past. Change one of the two and re-read the other: they
 describe the same feature to two different readers.
@@ -31,17 +32,21 @@ install — and once more on the day the install is updated, since the version
 is one of the fields (*When it is sent*):
 
 ```json
-{"v":2,"id":"6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980","version":"0.1.0","os":"linux","arch":"x86_64","distro":"ubuntu","os_version":"24.04"}
+{"v":3,"id":"6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980","version":"0.26.0","os":"linux","arch":"x86_64","distro":"ubuntu","os_version":"24.04","terminal":"kitty","install":"npm","cpus":8,"memory_gb":16,"runs_in":["ssh"]}
 ```
 
 | field | what it is | why |
 |---|---|---|
-| `v` | the payload version, `2` | so a future shape can be told from this one; the collector still accepts `1` |
+| `v` | the payload version, `3` | so a future shape can be told from this one; the collector still accepts `1` and `2` |
 | `id` | the **install id** — 16 random bytes as 32 hex characters, minted once and kept in `telemetry.json` | "how many people" needs to tell two launches by one person from two people; a random id does that without identifying anyone. It is not derived from anything about the machine — no MAC, no hostname, no user name — so it cannot be reversed into one, and deleting the file mints a new one |
 | `version` | `CARGO_PKG_VERSION` | which versions are still out there |
 | `os`, `arch` | `std::env::consts::OS` / `ARCH` | which platforms to build for |
 | `distro` | the Linux distribution's os-release `ID` — **Linux only**, and absent from the body entirely elsewhere | which distributions to test and package for (below) |
 | `os_version` | the version of whatever `distro`/`os` names: the distribution's `VERSION_ID`, or macOS's `ProductVersion`. Absent when the platform names none | which versions to build against — glibc, SDK floor (below) |
+| `terminal` | the terminal the app is drawn by: a name from `telemetry::machine`'s list, or `other` | where to fix a drawing bug first (*The machine*) |
+| `install` | how the app got there: `npm`, `pnpm`, `yarn`, `bun`, `script`, `aur`, `docker`, `cargo`, `source` or `other` | which ways in people use |
+| `cpus`, `memory_gb` | cores and gigabytes, each rounded to a power of two. `memory_gb` is absent on Windows | how small a machine the app has to run well on |
+| `runs_in` | which of `container`, `ssh`, `wsl`, in that order; absent for none of them | what explains a clipboard, a browser or a sandbox that isn't there |
 
 ### The platform
 
@@ -94,6 +99,67 @@ place at startup yet.
 
 [os-release]: https://www.freedesktop.org/software/systemd/man/os-release.html
 
+### The machine
+
+`telemetry::machine` (`src/telemetry/machine.rs`) is pure: the boundary's
+`about_this_machine` hands it the environment, the terminal's own answer and
+what it read from files, on the ping's worker, so nothing on the loop waits for
+any of it. Two rules keep these facts from singling anyone out:
+
+- **A name is one of ours.** `terminal_name`, `install_method` and `runs_in`
+  return words written in that file, never one read from the machine. A
+  terminal this build doesn't know is `other`: its own name, if only its
+  author runs it, is a name for its author. The collector checks the shape of
+  a name and not the list, so a client that learns a terminal needs no new
+  Worker.
+- **A size is rounded where it is stored.** `Machine::new` takes the cores and
+  the bytes and keeps the nearest power of two, the lower one halfway, so no
+  caller can pass on an exact number, and the collector refuses one. Memory is
+  rounded in megabytes, since the kernel keeps some for itself and a 16 GB
+  machine has 15 and a half.
+
+**The terminal is the nearest one.** A terminal started from another inherits
+its variables, so `KITTY_WINDOW_ID` is set in a tmux, in a Neovim terminal and
+in an Alacritty that kitty started. What is believed comes in the order of how
+hard it is to inherit:
+
+1. a `TERM` of `tmux` or `screen`, which those set over any other (tmux goes
+   by `screen` too, and `TMUX` says which it is);
+2. the variables of a program that is a terminal to what runs in it: Neovim's,
+   Vim's, Emacs' and JetBrains' own terminals, then tmux, screen and zellij
+   under another `TERM`, then herdr-core. A test holds this list to the ones
+   `links` and `images` keep for their own questions;
+3. the terminal's answer to `XTVERSION`, where the startup read asked for it
+   (`InlineViewport::terminal_name`): over ssh it is all there is. An answer that names
+   a library (`libghostty`, `VTE(7600)`) says nothing about the terminal made
+   of it, so the rest is asked first;
+4. a `TERM` only one terminal uses, `xterm-kitty` or `alacritty`. `xterm` is
+   not one: nearly every terminal says it;
+5. `TERM_PROGRAM`. One that is set but isn't on the list settles it as
+   `other`, rather than as the terminal around it;
+6. the variables of terminals that say their name nowhere else
+   (`KONSOLE_VERSION`, `WT_SESSION`, …), VTE's last, since GNOME Terminal and
+   Ptyxis set it too.
+
+**The install is where the binary is**: a `node_modules` (`update::package_manager`),
+cargo's build directory (`update::is_cargo_build_dir`, sent as `source`) or its
+`bin`, and the folders `install.sh` and `install.ps1` choose. `/usr/bin` and
+`/usr/local/bin` hold anything, so the AUR packages are known by their license
+folder and the Docker image by its `/run/alter-zero`. A binary anywhere else is
+`other`, an installer pointed at another folder included.
+
+**One command is run**, on macOS: memory is in no file there, and asking the
+kernel takes unsafe code, so `/usr/sbin/sysctl -n hw.memsize` is asked, by its
+full path, on the worker. Windows gives it to neither a file nor a command
+worth starting, so it isn't sent.
+
+`container` is a marker file of Docker's or Podman's, a Kubernetes variable, or
+systemd's `container` variable, whose `wsl` is not one. `ssh` is the question
+the scrollback's pace asks (`term::ssh`). `wsl` is its variable or a kernel of
+Microsoft's.
+
+### The rest of the request
+
 Two headers ride along: `User-Agent: alter-zero/{version}` and
 `Content-Type: application/json`. The response body is ignored; any `2xx`
 counts as delivered.
@@ -115,11 +181,11 @@ to the telemetry database, a log, or the response.
 ### What is deliberately not sent
 
 No prompts, no replies, no file paths, no working directory, no model or
-provider names, no keys, no hostname, no user name, no locale, no terminal,
+provider names, no keys, no hostname, no user name, no locale, no exact size,
 no session id, no timings. The rollout and the input history never leave the
 machine. A reader who wants to check this against the code has one function
 to read: `telemetry::Ping::to_json` is the whole wire body, and
-`the_payload_carries_exactly_the_seven_fields` pins it.
+`the_payload_carries_these_fields_and_no_others` pins it.
 
 ## When it is sent
 
@@ -137,7 +203,7 @@ records `last_ping_day` and `last_ping_version`, and `telemetry::should_ping`
 compares them with the boundary's UTC date and `CARGO_PKG_VERSION`. Both are
 recorded **only when the collector answered `2xx`** — the worker reports back
 over its own channel (`telemetry::Delivery`: the day and the version the ping
-carried; `Session::on_telemetry_result`, the eleventh `select!` source) and
+carried; `Session::on_telemetry_result`) and
 the *loop* does the read-modify-write, so a launch while offline is simply
 retried by the next launch that day rather than lost, and the file is never
 written from two threads. The collector keys its row on `(day, id)` too, so
@@ -187,9 +253,10 @@ resurrecting the `true` the user just cleared).
 
 **No ping is ever sent before the disclosure.** Every path that can send — the
 launch, a turn's rollover, the `/settings` row — goes through the one
-`Session::telemetry_tick`, which commits the notice first when it has never
-been shown. Leaving that to each call site is exactly how the `/settings` path
-came to send a ping with `notice_shown: false` still in the file.
+`Session::telemetry_tick`, which commits the notice first when this install
+has not seen the newest (*The notice*). Leaving that to each call site is
+exactly how the `/settings` path once came to send a ping nobody had been told
+of.
 
 ## Turning it off
 
@@ -230,15 +297,17 @@ it, the `PermissionMode` pattern. The environment's *value* seeds the row for
 a run like any other override (`config::apply_setting_overrides`) and is never
 written back; its *veto* additionally withdraws the row, as above.
 
-### The one-time notice
+### The notice
 
 The first launch that would ping says so, once, in scrollback under the
 banner:
 
 ```
   ╭─ Telemetry ──────────────────────────────────────────────────────────────╮
-  │  Alter Zero sends one anonymous ping a day to count active users.        │
-  │  Shares App version, OS and connection country.                          │
+  │  Alter Zero sends one anonymous ping a day to count active users, and    │
+  │  fetches its team's announcements.                                       │
+  │  Shares App version, install method, OS, terminal, rounded CPU and       │
+  │  memory, WSL, container or SSH, and connection country.                  │
   │  Never Your prompts, files, keys or IP address.                          │
   │                                                                          │
   │  Opt out /settings → Telemetry or ALTER_ZERO_TELEMETRY=0                 │
@@ -251,11 +320,20 @@ The card is capped at 76 columns; prose and commands **wrap** inside it,
 and panes too narrow for the frame show the same content without the box.
 The copy lives in `telemetry::notice`, with inline markdown for emphasis.
 Unlike the checkpoint notice's `startup_notice_lines`, nothing is clamped
-away. `notice_shown`
-in `telemetry.json` keeps it to once, and it is skipped entirely when nothing
-will be sent (the variable or the file says off), since there is nothing to
-disclose. Chrome like the banner, it never enters `history`, and like the
-checkpoint notice it is a startup fact a purge rebuild does not re-emit.
+away. It is skipped entirely when nothing will be sent (the variable or the
+file says off), since there is nothing to disclose. Chrome like the banner, it
+never enters `history`, and like the checkpoint notice it is a startup fact a
+purge rebuild does not re-emit.
+
+**The notice has a number**, `telemetry::NOTICE_VERSION`, and `telemetry.json`
+keeps the newest one shown. Agreeing to a ping of seven fields is not agreeing
+to one of twelve, so whatever makes a ping carry more raises the number, and
+every install is told again before its next ping. One that has pinged before
+reads *What Alter Zero shares in its anonymous daily ping has changed* in place
+of the first sentence. `2` came with the machine's facts; a file from before
+notices were numbered says `notice_shown`, which isn't read.
+`the_notice_names_everything_a_ping_carries` fails for a field the notice
+leaves out, and says to raise the number.
 
 ## `telemetry.json`
 
@@ -266,9 +344,9 @@ it):
 {
   "enabled": true,
   "install_id": "6f1c2a4d9e0b7c3a5f8e1d2c4b6a7980",
-  "last_ping_day": "2026-09-06",
-  "last_ping_version": "0.1.0",
-  "notice_shown": true
+  "last_ping_day": "2027-01-06",
+  "last_ping_version": "0.26.0",
+  "notice_version": 2
 }
 ```
 
@@ -390,6 +468,11 @@ CREATE TABLE IF NOT EXISTS pings (
   arch    TEXT NOT NULL,
   distro  TEXT NOT NULL DEFAULT '',  -- the os-release ID; '' off Linux, and from any client older than payload v2
   os_version TEXT NOT NULL DEFAULT '',  -- VERSION_ID, or macOS's ProductVersion; '' when the platform names none
+  terminal  TEXT NOT NULL DEFAULT '',  -- from here on payload v3; '' or 0 from an older client
+  install   TEXT NOT NULL DEFAULT '',
+  cpus      INTEGER NOT NULL DEFAULT 0,
+  memory_gb INTEGER NOT NULL DEFAULT 0,
+  runs_in   TEXT NOT NULL DEFAULT '',  -- joined by '+'; '' for none of them
   PRIMARY KEY (day, id)
 );
 ```
@@ -397,9 +480,10 @@ CREATE TABLE IF NOT EXISTS pings (
 The platforms panel groups on `CASE WHEN distro != '' THEN distro ELSE os END`
 and `os_version`, so a blank distro is not a bucket of its own: a macOS row
 files under `macos`, and a Linux row from a client older than payload v2
-files under plain `linux`. An existing deployment gains both columns with
-`migrations/0001_platform.sql` (`npm run db:migrate`); a database created from
-the current `schema.sql` already has them.
+files under plain `linux`. An existing deployment gains what its table lacks
+from `migrations/`, `0001_platform.sql` for those two columns and
+`0002_announcements.sql` (`npm run db:migrate`) for the machine's; a database
+created from the current `schema.sql` already has them all.
 
 One row per install per day, whatever the client does — and the row holds
 the newest thing the install said that day: the worker's `ON CONFLICT(day,
@@ -510,11 +594,16 @@ this file.
 
 - **Pure** (`src/telemetry.rs`): the file round-trip and its leniency, the id
   mint (a valid id is kept, an invalid one replaced, the hex shape), the
-  payload's exact fields, the once-a-day decision and its update-day
+  payload's exact fields, the notice naming every one of them and coming back
+  when its number is raised, the once-a-day decision and its update-day
   exception (a new version the same day is due, a downgrade too, and so is a
   file that recorded no version), and the environment predicate
   (`DO_NOT_TRACK` outranking `ALTER_ZERO_TELEMETRY`, an unset pair deferring
   to the file).
+- **The machine** (`src/telemetry/machine.rs`): each way a terminal says its
+  name, the nearest one winning over what it inherited, an unknown one never
+  sent by its name, where each install puts the binary, the rounding, and what
+  the app runs inside; every name held to the shape the collector takes.
 - **Settings** (`src/settings/tests.rs`, `src/app/tests/settings.rs`,
   `src/ui/tests/settings_view.rs`): the row exists, cycles, is never
   serialized into `settings.json`, never moves through `copy_value`, and
@@ -548,12 +637,14 @@ this file.
   deployed edge; a local test double cannot prove those properties.
 - **Boundary** (`scripts/smoke.sh` Phase 115): a local Python stub stands in
   for the collector; a fresh config home's first launch shows the notice,
-  posts exactly the seven-field body once, and records the day and the
-  version; the relaunch shows no notice and posts nothing; `/settings` turns
+  posts exactly the promised body once, naming tmux and a source build, and
+  records the day and the version; the relaunch shows no notice and posts
+  nothing; `/settings` turns
   it off with a toast and the file says so; the first launch after an update
   (the file's recorded version edited to another) posts exactly one more
   ping, carrying the same id and the crate's version, records it, and repeats
-  no notice; under `DO_NOT_TRACK=1` the row is unavailable, Space
+  no notice; a file that saw the older notice is told what has changed before
+  its next ping, and once; under `DO_NOT_TRACK=1` the row is unavailable, Space
   refuses, and no file or ping appears; and against a collector that answers
   `500`, one attempt is made at boot and **still one** after a turn — the
   rollover check must not retry per turn. Every other phase runs with

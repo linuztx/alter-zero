@@ -33,6 +33,17 @@ release heading when a version is cut.
   telemetry off there are none.
   [Answer the Alter Zero team's questions](docs/guides/everyday-use.md#answer-the-alter-zero-teams-questions)
 
+### Changed
+
+- **The daily ping says what it runs on.** Beside the version and the system,
+  the anonymous ping now names your terminal (from a fixed list, or `other`),
+  how you installed the app, your cores and memory rounded to a power of two,
+  and whether that is WSL, a container or ssh. It is how drawing bugs, install
+  paths and slow machines get looked at where people have them. A notice says
+  so once before the first such ping, and **Telemetry** in `/settings`,
+  `ALTER_ZERO_TELEMETRY=0` and `DO_NOT_TRACK=1` still turn it off.
+  [Telemetry](docs/guides/configuration.md#telemetry)
+
 ### Fixed
 
 - **A resumed conversation keeps its speed.** A `/fast` switch was left out of

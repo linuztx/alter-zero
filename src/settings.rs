@@ -371,7 +371,7 @@ impl SettingKey {
                 "Ask GitHub once a day whether a newer release is out and say so under the banner — one request that carries nothing about you"
             }
             Self::Telemetry => {
-                "Send one anonymous ping a day (app version, OS, country) to count Alter Zero's users — never your prompts, files or keys"
+                "Send one anonymous ping a day to count users: app, terminal, machine and country — never your prompts, files or keys"
             }
         }
     }

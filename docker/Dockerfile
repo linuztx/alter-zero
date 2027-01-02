@@ -217,7 +217,8 @@ RUN ln -s alter-zero /usr/local/bin/az
 COPY LICENSE TELEMETRY.md /usr/share/doc/alter-zero/
 
 # /workspace is where you work; /run/alter-zero is where docker/run.sh
-# --clipboard mounts the desktop's sockets (a runtime dir wants mode 0700).
+# --clipboard mounts the desktop's sockets (a runtime dir wants mode 0700),
+# and how the daily ping knows this image (src/telemetry/machine.rs).
 RUN mkdir -p /workspace && mkdir -m 0700 /run/alter-zero
 
 # Defaults only. `docker exec -e TERM -e COLORTERM …` hands over your real

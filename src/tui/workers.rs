@@ -524,11 +524,12 @@ fn spawn_copilot_login(cancel: CancelToken, tx: tokio::sync::mpsc::UnboundedSend
 /// *sends* — never a stdin reader (invariant 1).
 pub(crate) fn spawn_telemetry_ping(
     endpoint: String,
-    ping: alter_zero::telemetry::Ping,
+    ping: impl FnOnce() -> alter_zero::telemetry::Ping + Send + 'static,
     day: String,
     tx: tokio::sync::mpsc::UnboundedSender<alter_zero::telemetry::Delivery>,
 ) {
     std::thread::spawn(move || {
+        let ping = ping();
         if alter_zero::telemetry::send_ping(&endpoint, &ping).is_ok() {
             let _ = tx.send(alter_zero::telemetry::Delivery {
                 day,

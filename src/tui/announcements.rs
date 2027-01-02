@@ -86,7 +86,7 @@ impl Session<'_> {
         // Today's day comes with it, for a line still up from yesterday.
         self.hand_over_announcements(file);
         let told = config::load_telemetry_file(config::telemetry_json_path().as_deref());
-        if due && told.notice_shown {
+        if due && !told.notice_due() {
             self.ask_for_announcements(today);
         }
     }

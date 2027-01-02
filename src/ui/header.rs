@@ -284,12 +284,16 @@ pub fn startup_paragraph_lines(text: &str, width: u16) -> Vec<Line<'static>> {
         .collect()
 }
 
-/// The one-time telemetry disclosure as a compact, themed card under the
-/// banner (`docs/distribution/telemetry.md`): [`notice_card_lines`] over
-/// `telemetry::notice()`.
+/// The telemetry disclosure as a compact, themed card under the banner
+/// (`docs/distribution/telemetry.md`): [`notice_card_lines`] over
+/// `telemetry::notice()`, `changed` for an install that has pinged before.
 #[must_use]
-pub fn telemetry_notice_lines(width: u16) -> Vec<Line<'static>> {
-    notice_card_lines(TELEMETRY_CARD_TITLE, &crate::telemetry::notice(), width)
+pub fn telemetry_notice_lines(width: u16, changed: bool) -> Vec<Line<'static>> {
+    notice_card_lines(
+        TELEMETRY_CARD_TITLE,
+        &crate::telemetry::notice(changed),
+        width,
+    )
 }
 
 /// The update notice as the same card (`docs/distribution/update.md`): [`notice_card_lines`]
