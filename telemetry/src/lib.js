@@ -1,8 +1,8 @@
 // The collector's pure half (docs/distribution/telemetry.md): what a ping must look like,
 // what the edge's country becomes, the day arithmetic the window and the
-// retention share, the shape of the stats document, and the dashboard page.
-// Nothing here touches a request, a database or a clock it wasn't handed, so
-// `node --test` covers all of it with no network and no install.
+// retention share, and the shape of the stats document. Nothing here touches
+// a request, a database or a clock it wasn't handed, so `node --test` covers
+// all of it with no network and no install.
 
 /** The payload shape the current client sends (`telemetry::PAYLOAD_VERSION`). */
 export const PAYLOAD_VERSION = 3;
@@ -27,8 +27,9 @@ export const UNKNOWN_COUNTRY = 'ZZ';
 // The same shapes the app's `telemetry::is_valid_install_id` and the smoke
 // suite's stub check, so client and collector can never disagree.
 const ID_RE = /^[0-9a-f]{32}$/;
-const VERSION_RE = /^[0-9A-Za-z.+-]{1,32}$/;
-const TOKEN_RE = /^[a-z0-9_]{1,16}$/;
+export const VERSION_RE = /^[0-9A-Za-z.+-]{1,32}$/;
+/** An operating system or an architecture, as `std::env::consts` spells it. */
+export const OS_RE = /^[a-z0-9_]{1,16}$/;
 // The os-release spec's own charset for `ID`, which allows `.` and `-` that
 // `os`/`arch` never need: `opensuse-leap`, `centos.stream`.
 const DISTRO_RE = /^[a-z0-9._-]{1,32}$/;
@@ -120,10 +121,10 @@ export function readPlatform(body) {
   if (typeof version !== 'string' || !VERSION_RE.test(version)) {
     return { error: 'version must be 1-32 characters of [0-9A-Za-z.+-]' };
   }
-  if (typeof os !== 'string' || !TOKEN_RE.test(os)) {
+  if (typeof os !== 'string' || !OS_RE.test(os)) {
     return { error: 'os must be 1-16 characters of [a-z0-9_]' };
   }
-  if (typeof arch !== 'string' || !TOKEN_RE.test(arch)) {
+  if (typeof arch !== 'string' || !OS_RE.test(arch)) {
     return { error: 'arch must be 1-16 characters of [a-z0-9_]' };
   }
   // Absent and `null` both mean "did not say"; anything else present is
@@ -200,6 +201,7 @@ export function shapeStats({
   oses,
   platforms,
   totals,
+  machines,
   generatedAt,
 }) {
   const usersByDay = new Map(daily.map((row) => [row.day, Number(row.users)]));
@@ -231,31 +233,39 @@ export function shapeStats({
       version: row.os_version ?? '',
       users: Number(row.users),
     })),
+    machines: shapeMachines(machines ?? []),
   };
 }
 
 /**
- * Whether a dashboard request may pass: always when no token is configured;
- * otherwise a `Bearer` header or a `?token=` query carrying exactly it.
+ * The machine panel's lists, from rows of `{ fact, value, users }`. A blank
+ * value is an install that left that one fact out, and sizes come back in
+ * order of size rather than of popularity, since that is how one reads them.
+ * An install can run in a container *and* over SSH, so `runs_in` is taken
+ * apart and its parts may add up to more than the installs.
  */
-export function authorized(expected, authorizationHeader, tokenQuery) {
-  if (!expected) return true;
-  if (tokenQuery === expected) return true;
-  if (typeof authorizationHeader !== 'string') return false;
-  const match = /^bearer\s+(.+)$/i.exec(authorizationHeader.trim());
-  return match !== null && match[1] === expected;
+function shapeMachines(rows) {
+  const of = (fact) => rows
+    .filter((row) => row.fact === fact && row.value !== '' && row.value !== '0')
+    .map((row) => ({ value: row.value, users: Number(row.users) }));
+  const sizes = (fact) => of(fact)
+    .map(({ value, users }) => ({ [fact]: Number(value), users }))
+    .sort((a, b) => a[fact] - b[fact]);
+  const names = (list) => list.map(({ value, users }) => ({ name: value, users }));
+  const inside = new Map();
+  for (const { value, users } of of('runs_in')) {
+    for (const name of value.split('+')) inside.set(name, (inside.get(name) ?? 0) + users);
+  }
+  return {
+    installs: of('terminal').reduce((sum, { users }) => sum + users, 0),
+    terminals: names(of('terminal')),
+    methods: names(of('install')),
+    cpus: sizes('cpus'),
+    memory_gb: sizes('memory_gb'),
+    runs_in: [...inside].map(([name, users]) => ({ name, users }))
+      .sort((a, b) => b.users - a.users || a.name.localeCompare(b.name)),
+  };
 }
-
-/** HTML-escape a value for the page. Every printed value goes through it. */
-export function escapeHtml(value) {
-  return String(value)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
-
 
 /**
  * The UTF-8 size of a string — what [`MAX_BODY_BYTES`] is measured in.
@@ -314,16 +324,3 @@ function regionName(code) {
     return code;
   }
 }
-
-/**
- * A link back to this collector, carrying the `?token=` the reader arrived
- * with. The page's own navigation is the reason: a dashboard reached with a
- * token whose links drop it answers 401 on the first click.
- */
-export function dashboardHref({ days, token, path = '/' } = {}) {
-  const query = `days=${windowDays(days)}`;
-  return token ? `${path}?${query}&token=${encodeURIComponent(token)}` : `${path}?${query}`;
-}
-
-// Keep the collector's public import path stable while the UI lives separately.
-export { renderDashboard } from './dashboard.js';

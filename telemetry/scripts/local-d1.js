@@ -1,6 +1,7 @@
-// A D1 stand-in over Node's own SQLite, built from the real `schema.sql`, so a
-// route test runs the statements a deployment would. Node before 22.13 has no
-// `node:sqlite`; `NEEDS_SQLITE` is the `skip` a test passes then.
+// D1's own methods over Node's SQLite, built from the real `schema.sql`, for
+// the tests and the local preview: a statement that is wrong there is wrong
+// here. `node:sqlite` is unflagged since Node 22.13; without it the tests that
+// need a database say they were skipped.
 import { readFileSync } from 'node:fs';
 
 const sqlite = await import('node:sqlite').then((module) => module, () => null);

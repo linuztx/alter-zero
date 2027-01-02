@@ -3,10 +3,11 @@
 The telemetry map uses **Natural Earth v5.1.2**, a public-domain dataset.
 Natural Earth's [terms of use](https://www.naturalearthdata.com/about/terms-of-use/)
 allow redistribution and modification without permission or attribution.
-The dashboard credits Natural Earth as a courtesy.
+The website credits Natural Earth as a courtesy.
 
 The generated `world-map-data.js` contains only geographic outlines and fixed
-country label anchors. It contains no telemetry, device locations, or downloaded
+country label anchors. `world-dots.js` beside it turns them into the dots the
+website draws (`node scripts/world-dots.js`), which are all the Worker ships. It contains no telemetry, device locations, or downloaded
 scripts. Rendering does not contact an external map provider.
 
 ## Pinned sources

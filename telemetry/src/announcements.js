@@ -2,7 +2,8 @@
 // (docs/distribution/announcements.md). What the form on the website may say,
 // what the app is served, what an answer must look like, and how answers
 // become numbers. Nothing here touches a request, a database or a clock it
-// wasn't handed; `worker.js` and `announcement-routes.js` are the other half.
+// wasn't handed: `announcement-store.js` has the queries, and
+// `announcement-api.js` and `site.js` the routes.
 import { readPlatform } from './lib.js';
 
 /** What an announcement can be. A client skips a kind it doesn't know. */
@@ -296,10 +297,19 @@ export function percents(counts) {
   return whole;
 }
 
-/** Shares of `total` people: of the ticks' own sum when each could tick once. */
-function shares(counts, total, multiple) {
-  if (!multiple) return percents(counts);
-  return counts.map((count) => (total ? Math.round((count / total) * 100) : 0));
+const sum = (tallies) => tallies.reduce((total, tally) => total + Number(tally.n), 0);
+
+/**
+ * How `tallies` (`{ choices, n }`, a row for each combination sent) split over
+ * the answers of `row`: `[{ label, count, percent }]`. Where one person could
+ * pick several the percents are of people, and may add up to more than 100.
+ */
+export function tallyShares(row, tallies) {
+  const labels = allChoices(row);
+  const total = sum(tallies);
+  const counts = labels.map((_, index) => sum(tallies.filter((tally) => Number(tally.choices) & (1 << index))));
+  const shown = row.multiple ? counts.map((count) => (total ? Math.round((count / total) * 100) : 0)) : percents(counts);
+  return labels.map((label, index) => ({ label, count: counts[index], percent: shown[index] }));
 }
 
 /**
@@ -310,19 +320,9 @@ function shares(counts, total, multiple) {
 export function shapeResults({
   row, filters, tallies, countries, versions, replies, repliesTotal, answersTotal, people, today,
 }) {
-  const labels = allChoices(row);
-  const multiple = Boolean(row.multiple);
-  const count = (rows) => labels.map((_, index) => rows
-    .filter((tally) => Number(tally.choices) & (1 << index))
-    .reduce((sum, tally) => sum + Number(tally.n), 0));
-  const sum = (rows) => rows.reduce((total, tally) => total + Number(tally.n), 0);
-
-  const total = sum(tallies);
-  const counts = count(tallies);
-  const shown = shares(counts, total, multiple);
   const systems = [...new Set(tallies.map((tally) => tally.os))].map((os) => {
     const own = tallies.filter((tally) => tally.os === os);
-    return { os, total: sum(own), percents: shares(count(own), sum(own), multiple) };
+    return { os, total: sum(own), percents: tallyShares(row, own).map(({ percent }) => percent) };
   }).sort((a, b) => b.total - a.total || a.os.localeCompare(b.os));
 
   return {
@@ -331,10 +331,10 @@ export function shapeResults({
     closed_at: row.closed_at || null,
     live: isLive(row, today),
     filters,
-    total,
+    total: sum(tallies),
     answers: Number(answersTotal),
     people: Number(people),
-    options: labels.map((label, index) => ({ index, label, count: counts[index], percent: shown[index] })),
+    options: tallyShares(row, tallies).map((share, index) => ({ index, ...share })),
     systems,
     countries: countries.map(({ country, n }) => ({ country, answers: Number(n) })),
     versions: versions.map(({ version, n }) => ({ version, answers: Number(n) })),

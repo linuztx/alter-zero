@@ -5,7 +5,7 @@ questions and nothing else: *how many people ran Alter Zero today?* and
 *where in the world are they?* The client side is a few dozen bytes of JSON
 sent once a day from a background thread after the first frame; the server
 side is a Cloudflare Worker over a D1 table that notes the **country** the
-connection came from (never the address) and serves a small dashboard. Both
+connection came from (never the address) and serves a small website. Both
 halves live in this repository — the client in `src/telemetry.rs` and
 `src/tui/telemetry.rs`, the collector in `telemetry/` — because a ping with
 nothing listening is just a request that fails quietly, and the collector is
@@ -79,7 +79,7 @@ could have gone wrong:
 - **Absent beats invented.** A rolling release names no `VERSION_ID`, so it
   sends none — `arch` says more than `arch` with a made-up number would.
   macOS and Windows have no distribution, and `distro: "macos"` would be a
-  bucket on the dashboard that is not a distribution. Both fields are
+  bucket on the website that is not a distribution. Both fields are
   `Option<String>` with `skip_serializing_if`, so a platform that names
   neither sends a body byte-identical to v1's plus the version bump.
 - **A value that will not fit is dropped, never sent.** One malformed field
@@ -147,7 +147,7 @@ config home) counts once.
 **The day the app is updated pings twice**, and that is the rule's one
 exception. The ping names the version, and `alter-zero update` changes the
 answer mid-day: keyed on the day alone, the throttle kept the next launch
-silent until midnight UTC, so the dashboard's Versions panel showed an
+silent until midnight UTC, so the website's Versions panel showed an
 install still on the old release for the rest of the day it had updated —
 the reported *updated to 0.1.1, but the site still says 0.1.0*. So the
 version is recorded beside the day, and a launch on a different version (a
@@ -302,111 +302,81 @@ runner.
 
 | route | who | does |
 |---|---|---|
-| `POST /v1/ping` | the app | checks the network rate limit before reading the body or using D1; validates the payload (`v` ∈ {1, 2}, `id` 32 hex, `version` ≤ 32 chars of `[0-9A-Za-z.+-]`, `os`/`arch` ≤ 16 of `[a-z0-9_]`, an optional `distro` ≤ 32 of `[a-z0-9._-]` and an optional `os_version` ≤ 16 of the same opening on a letter or digit, body ≤ 1 KiB of UTF-8, enforced while streaming); then upserts one row keyed on **the server's** UTC date and the id with the edge's country — an install's second ping that day refreshes the row's version, platform and country (`INSERT … ON CONFLICT(day, id) DO UPDATE`) rather than adding a row or being dropped, which is what lets the ping an update sends move the install onto its new version. Answers `204`; a bad or unreadable body `400`; a big one `413`; anything but `POST` `405`; rate limiting `429`; unavailable protection `503`. Every refusal is a JSON `{"error": …}` |
-| `GET /v1/stats?days=30` | you | JSON: today's users, 7- and 30-day distinct users, total installs seen, per-day users and new installs, users per country, per app version, per OS, per platform (`ubuntu` + `24.04`) over the window (`days` clamped to 1–365). Its refusals are JSON too — this is the route a script reads |
+| `POST /v1/ping` | the app | checks the network rate limit before reading the body or using D1; validates the payload (`v` ∈ {1, 2, 3}, `id` 32 hex, `version` ≤ 32 chars of `[0-9A-Za-z.+-]`, `os`/`arch` ≤ 16 of `[a-z0-9_]`, an optional `distro` ≤ 32 of `[a-z0-9._-]` and an optional `os_version` ≤ 16 of the same opening on a letter or digit, the optional machine facts (`terminal` and `install` ≤ 24 of `[a-z0-9-]`, `cpus` and `memory_gb` powers of two, `runs_in` ≤ 4 names), body ≤ 1 KiB of UTF-8, enforced while streaming); then upserts one row keyed on **the server's** UTC date and the id with the edge's country — an install's second ping that day refreshes the row's version, platform and country (`INSERT … ON CONFLICT(day, id) DO UPDATE`) rather than adding a row or being dropped, which is what lets the ping an update sends move the install onto its new version. Answers `204`; a bad or unreadable body `400`; a big one `413`; anything but `POST` `405`; rate limiting `429`; unavailable protection `503`. Every refusal is a JSON `{"error": …}` |
+| `GET /v1/stats?days=30` | you | JSON: today's users, 7- and 30-day distinct users, total installs seen, per-day users and new installs, users per country, per app version, per OS, per platform (`ubuntu` + `24.04`), and the machines (terminal, install method, cores, memory, what they run in) over the window (`days` clamped to 1–365). Its refusals are JSON too — this is the route a script reads |
 | `GET /` | you | the same numbers as a page (below) |
+| `GET /v1/announcements`, `POST /v1/answers`, `/announcements…`, `/signin`, `/signout` | the app, and you | `docs/distribution/announcements.md` *Routes* |
 | `GET /healthz` | uptime checks | `ok` |
 
 "Users" is always `COUNT(DISTINCT id)`; a "new install" is an id whose
-earliest day is the day in question. Set the `DASHBOARD_TOKEN` secret and
-`/` and `/v1/stats` require it (`Authorization: Bearer …` or `?token=`);
-unset, they are public. The ping limiter does not cover these read routes;
-configure the token to protect access to their database queries.
-`/v1/ping` requires no dashboard token but does enforce its rate limit. Every
-response — the ping's `204` included — carries `cache-control: no-store` and
-`x-robots-tag: noindex`: this is a private counter with a maintainer's page
-on it, and that rule is stated once rather than on the two routes that
-happen to print numbers.
+earliest day is the day in question. A **machine** is counted once, under what
+it said last: of the installs that named a terminal (only payload 3 does, and
+it always does), the newest row in the window speaks for each, so every one of
+those lists adds up to the same number. Set the `DASHBOARD_TOKEN` secret and
+`/` and `/v1/stats` require it (signed in, `Authorization: Bearer …` or
+`?token=`); unset, they are public. The rate limits do not cover these read
+routes; configure the token to protect access to their database queries.
+The app's routes require no dashboard token but do enforce theirs. Every
+response, the ping's `204` included, carries `cache-control: no-store` and
+`x-robots-tag: noindex`: this is a private counter with a maintainer's pages
+on it, and that rule is stated once (`telemetry/src/http.js`) rather than on
+the routes that happen to print numbers.
 
-### The dashboard
+### The website
 
-`GET /` is the stats document as **server-rendered HTML with inline CSS and
-vanilla JavaScript**. The browser receives the numbers, chart geometry, map,
-and interactions in one document. There are no runtime packages, external
-assets, web fonts, or map tiles to load; inspecting data or changing the
-theme contacts no other service. Refresh and window navigation request the
-same collector again.
+Pages rendered on the server, in the app's own look: dark and monospaced, the
+theme's accent for what is selected, block bars, a world of dots, and a reply
+drawn the way the app draws a message. Two tabs: **Overview**, which is the
+stats document and nothing that isn't in it, and **Announcements**
+(`docs/distribution/announcements.md` *On the website*).
 
-The responsive layout carries Alter Zero's terminal styling into a sidebar
-and overview, with sections for activity, geography, environments, and
-daily data:
+The overview leads with four numbers, then the days one by one, the systems,
+the countries, what is live now (for whoever is signed in), the versions and
+the machines, and a table of every day. Lists draw each row against their
+largest and fold their tail behind `… N more`, unless the tail is a single
+row, which would take the line it hides. New installs have a scale of their
+own in the chart, since they are a fraction of the people.
 
-- The **7d / 30d / 90d / 365d** switcher also includes the current window
-  when it is none of those. Four summary cards show users today, their change
-  from yesterday, distinct users over 7 and 30 days, and installs seen within
-  retained history.
-- **Activity** switches between bars and a line, and between daily users and
-  new installs. Hover or focus a day for its exact numbers; **Left / Right /
-  Home / End** move through the chart with the keyboard. A zero day stays on
-  the baseline, and an empty window has an explicit no-data state.
-- **Around the world** uses bundled Natural Earth outlines and fixed country
-  anchors in an SVG. The map works offline once the document is loaded.
-  Markers represent country totals, never device positions or more precise
-  locations. Select a marker or country row to inspect its count; markers
-  support **Enter / Space**, and zoom controls let the reader inspect the
-  map. Unknown or unmapped countries stay in the textual list and are never
-  assigned invented positions. Source and transformation details live in
-  `telemetry/src/world-map-data.md`.
-- **Countries**, **Versions**, and **Platforms** show counts and bars
-  relative to each panel's largest row. Additional rows expand in place.
-  **Platforms** is `distro` where the row named one and `os` where it did
-  not, qualified by `os_version`: `ubuntu 24.04`, `macos 15.3.1`, `arch`,
-  `linux`. **Operating systems** shows a ring and counts for the coarse OS
-  split. An install can appear in multiple country or system groups, so
-  those grouped counts do not imply a global distinct-user total.
-- **Daily data** is a native `<details>` table with every day of the window,
-  newest first. The footer defines the counts and links to the same numbers
-  as JSON.
+**The map lights countries, never places.** A country is lit as a whole, in one
+of three steps of how many people are in it, because there is no finer fact to
+show. One too small to catch a dot of the grid gets one at its label's place,
+and people whose country is unknown are counted in words under the map.
+`telemetry/scripts/world-dots.js` turns the Natural Earth outlines
+(`telemetry/scripts/world-map-data.md`) into the dots the Worker ships, so a
+page view draws them without the outlines or the arithmetic; a test fails when
+the two disagree.
 
-The theme picker offers **System**, the four Catppuccin flavours
-**Mocha / Macchiato / Frappé / Latte**, **Nord**, and **Dracula**, matching
-families in the terminal's `/theme` picker. System uses Mocha for a dark
-browser preference and Latte for a light one. An explicit choice is saved
-only in that browser's local storage under `alter-zero-telemetry-theme`;
-it neither changes the terminal's theme nor goes to the collector. Unknown
-saved values or unavailable storage fall back to System. Theme colours
-apply to every surface, chart, and map, and reduced-motion preferences turn
-off animated transitions and smooth scrolling.
+Rules the pages keep:
 
-The page is also useful without JavaScript: server-rendered charts, the
-map, counts, native expandable tables, and ordinary window/JSON links
-remain available. Theme, chart-mode, refresh, and zoom controls are hidden.
-The enhancements add theme persistence, keyboard chart inspection, map
-selection, and section navigation without replacing that underlying page.
+- **A page works without its script.** Links are links and changes are forms.
+  The script (`site-client.js`) adds keys, the theme, the chart's readout and
+  the preview of an announcement. A key has no handler of its own: it presses
+  the element whose `data-key` says it, so a hint can't name something the
+  page doesn't do.
+- **Values never become code or markup.** Every template goes through `html`
+  (`src/html.js`), which escapes whatever it didn't build itself, and the
+  script writes text with `textContent` only. These pages print words that
+  strangers typed on the screen that publishes to everyone, so there is a
+  second wall: the content policy runs only the two scripts carrying the
+  response's nonce, loads nothing from anywhere else, and lets no form post
+  elsewhere.
+- **Nothing is loaded from another site.** The font is JetBrains Mono, cut to
+  Latin, arrows and box drawing (20 KB a weight, `telemetry/public/fonts/`)
+  and served by the same Worker's assets. It has no `⎿ ▰ ▱`, so gauges and a
+  reply's corner are drawn in CSS.
+- **A theme is thirteen colours.** They are the app's palettes
+  (`src/ui/palette.rs`) with the dim ink raised where a browser needs it, and
+  a test holds each to a contrast of 4.5. Mocha is the default; the choice
+  stays in the browser under `alter-zero-telemetry-theme`, and `System`
+  follows its light or dark preference with Latte or Mocha.
+- **The address never keeps the token.** `?token=` signs in and redirects to
+  the clean address; a page never prints it.
 
-The renderer preserves four data and privacy rules:
-
-- **Its own window and JSON links carry only the query token it was given.**
-  A reader who authenticated through `Authorization` gives the page no token
-  to print, and it never invents one from `DASHBOARD_TOKEN`. A no-referrer
-  policy also prevents the dashboard URL from becoming a referrer.
-- **Counts describe installs and retained history.** A user is an anonymous
-  install ID; a new install is an ID first seen that day within the rows
-  still retained. No zero count receives an artificial visible bar.
-- **Country rows retain their readable identity.** Flags come from the
-  code's regional-indicator letters and names from `Intl.DisplayNames`.
-  Unknown codes receive the globe; a malformed stored country value remains
-  visible as escaped text. The map does not discard those rows from the
-  rest of the dashboard.
-- **Telemetry values never become executable source.** Every printed string
-  is escaped and every count is coerced at the renderer. The two inline
-  scripts are static application code; they read escaped `data-*`
-  attributes and update readouts as text. A hand-edited database row cannot
-  inject markup or an executable script.
-
-The page lives in `telemetry/src/dashboard.js`, its layout and theme roles
-in `dashboard-style.js`, and its two static scripts in `dashboard-client.js`.
-`world-map.js` renders the bundled outlines and anchors in
-`world-map-data.js`; `lib.js` retains the shared helpers and re-exports the
-dashboard renderer. Node's built-in tests cover the collector, renderer,
-script behaviour, and map without a network or client framework.
-
-For design work, `cd telemetry && npm run preview` starts a dependency-free
-Node server at `http://127.0.0.1:8788`. Its dashboard is labeled **Sample
-data** and uses generated numbers, not actual telemetry; `/?empty=1`
-previews the empty state. It has no D1 connection and does not collect pings.
-The existing `npm run db:init:local` / `npm run dev` Wrangler flow remains
-the way to exercise the actual Worker and local D1.
+`cd telemetry && npm run preview` runs the real Worker over an in-memory SQLite
+filled with made-up numbers (`scripts/sample-data.js`), at
+`http://127.0.0.1:8788`. Everything on it works, and the app can be pointed at
+it with `ALTER_ZERO_TELEMETRY_URL`, which is the quickest way to see an
+announcement arrive and its answer come back.
 
 ### The table
 
@@ -501,11 +471,15 @@ npm install                                         # Wrangler >= 4.36.0
 npx wrangler login
 npx wrangler d1 create alter-zero-telemetry          # paste the database_id into wrangler.toml
 npx wrangler d1 execute alter-zero-telemetry --remote --file=schema.sql
-npx wrangler d1 execute alter-zero-telemetry --remote --file=migrations/0001_platform.sql  # only if the table predates payload v2
 npm run secret:rate-limit                            # required: generate and upload RATE_LIMIT_SECRET
-npx wrangler secret put DASHBOARD_TOKEN              # optional: gate the dashboard
+npm run secret:token                                 # what you sign in with; announcements need it
 npx wrangler deploy                                  # prints https://alter-zero-telemetry.<subdomain>.workers.dev
 ```
+
+An existing deployment runs the migrations its database lacks **before** the
+new Worker is deployed, since the Worker writes columns an old table doesn't
+have: `npm run db:migrate` for the newest, `migrations/0001_platform.sql` first
+if the table predates payload 2.
 
 `npm run secret:rate-limit` generates the random 32-byte secret and pipes
 its hex value directly to Wrangler. Provision it before upgrading an
@@ -515,8 +489,8 @@ For local `wrangler dev`, create `RATE_LIMIT_SECRET` in the ignored
 `telemetry/.dev.vars` using the setup in
 [`telemetry/README.md`](../../telemetry/README.md#develop), preserving any
 existing dashboard token. The `.dev.vars.example` placeholder must be
-replaced with generated random bytes. The sample `npm run preview`
-dashboard needs no secret and collects no pings.
+replaced with generated random bytes. `npm run preview` needs neither secret
+nor wrangler.
 
 The client's `telemetry::DEFAULT_ENDPOINT` is
 `https://alter-zero-telemetry.linuztx.workers.dev/v1/ping` — the URL
@@ -524,7 +498,7 @@ The client's `telemetry::DEFAULT_ENDPOINT` is
 `linuztx` workers.dev subdomain. **If the printed URL differs, change the
 constant** (or give the worker a custom domain and point the constant at it);
 until the deployed URL and the constant agree every ping fails silently and
-the dashboard stays empty. `ALTER_ZERO_TELEMETRY_URL` overrides the endpoint
+the website stays empty. `ALTER_ZERO_TELEMETRY_URL` overrides the endpoint
 for a run — how the smoke suite points a real binary at a local stub, and how
 anyone who forks the app points their build at their own collector.
 
@@ -548,9 +522,8 @@ this file.
 - **Header** (`src/ui/tests/header.rs`): the wrapped notice.
 - **Collector** (`telemetry/test/lib.test.js`): payload validation edge by
   edge, the country normalisation, the day arithmetic, the stats shaping,
-  the country label (flag, name, an unnameable code, junk), the byte length a
-  body is capped by, the token-carrying links, and that the dashboard escapes
-  and coerces what it prints — including that an empty window draws no bar.
+  the country label (flag, name, an unnameable code, junk) and the byte length
+  a body is capped by.
 - **Collector routes** (`telemetry/test/worker.test.js`): the fetch handler
   over a fake D1 — the upsert's shape (`ON CONFLICT(day, id) DO UPDATE`,
   every describing column refreshed from `excluded`) and its binding *in
@@ -559,13 +532,15 @@ this file.
   against the real `schema.sql` — and against a v1-era table brought up by
   the migration — proving that the day's second ping moves the row's version
   and adds no row; the edge's country reaching the row (and `ZZ` when it has
-  none), a malformed body as a
-  400 that writes nothing, the size and method refusals, the stats and
-  dashboard shapes, the token gating both read routes but never the ping (and
-  reaching the page's own links without ever printing a token the reader did
-  not send), each route refusing in its own content type, every response
-  being `no-store`/`noindex`, and the retention cron's cutoff. The pure half can be entirely right while the
-  handler files every install under the wrong column.
+  none), a malformed body as a 400 that writes nothing, the size and method
+  refusals, each route refusing in its own content type, and the retention
+  cron's cutoff. The pure half can be entirely right while the handler files
+  every install under the wrong column.
+- **Website** (`telemetry/test/{stats,overview,page,site,site-client,dot-map}.test.js`):
+  the queries over a real SQLite built from `schema.sql`, every address through
+  the Worker's own `fetch` (who gets in, what a change needs, what each one
+  does), and the pages' markup parsed by a small DOM (`test/dom.js`) that runs
+  the real scripts on it, so a selector that no longer matches is a failure.
 - **Ping protection**: tests cover address normalization and IPv6 prefix
   grouping, opaque daily keys, refusal before body reads and D1 writes,
   missing configuration and limiter failure, and bounded streamed bodies.

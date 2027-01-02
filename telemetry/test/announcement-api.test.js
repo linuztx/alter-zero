@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 import worker from '../src/worker.js';
 import { daysBefore, utcDay } from '../src/lib.js';
-import { NEEDS_SQLITE, database, sql as sqlText } from './d1.js';
+import { NEEDS_SQLITE, database, sql as sqlText } from '../scripts/local-d1.js';
 
 const TODAY = utcDay();
 const RESPONSE = '5b0e1c2a4d9e0b7c3a5f8e1d2c4b6a79';

@@ -1,0 +1,4 @@
+# Cloudflare reads this file and never serves it. The font never changes under
+# its name, so a browser asks for it once: give a new one a new name.
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable

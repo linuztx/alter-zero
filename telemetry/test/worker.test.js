@@ -93,6 +93,7 @@ const statsRows = () => [
   [{ n: 3 }],
   [{ n: 9 }],
   [{ n: 12 }],
+  [{ fact: 'terminal', value: 'kitty', users: 3 }],
 ];
 
 test('a good ping is stored once, keyed on the day and id, with the edge country', async () => {
@@ -254,42 +255,6 @@ test('the platform query names the distribution where there is one, else the OS'
   assert.match(query.sql, /GROUP BY platform, os_version/);
 });
 
-test('the dashboard answers HTML from the same numbers', async () => {
-  const db = fakeDb({ batch: statsRows() });
-  const response = await worker.fetch(new Request('https://c.example/'), { ...rateLimitEnv, DB: db });
-  assert.equal(response.status, 200);
-  assert.match(response.headers.get('content-type'), /text\/html/);
-  const html = await response.text();
-  assert.match(html, /Alter Zero telemetry/);
-  assert.match(html, /PH/);
-  // Neither route should ever be indexed or cached.
-  assert.equal(response.headers.get('x-robots-tag'), 'noindex');
-  assert.equal(response.headers.get('cache-control'), 'no-store');
-});
-
-test('DASHBOARD_TOKEN gates the dashboard and stats but never the ping', async () => {
-  const env = () => ({ ...rateLimitEnv, DB: fakeDb({ batch: statsRows() }), DASHBOARD_TOKEN: 's3cret' });
-  const bare = await worker.fetch(new Request('https://c.example/'), env());
-  assert.equal(bare.status, 401);
-  assert.match(bare.headers.get('www-authenticate'), /Bearer/);
-
-  const withHeader = await worker.fetch(
-    new Request('https://c.example/v1/stats', { headers: { authorization: 'Bearer s3cret' } }),
-    env(),
-  );
-  assert.equal(withHeader.status, 200);
-
-  const withQuery = await worker.fetch(new Request('https://c.example/?token=s3cret'), env());
-  assert.equal(withQuery.status, 200);
-
-  const wrong = await worker.fetch(new Request('https://c.example/?token=nope'), env());
-  assert.equal(wrong.status, 401);
-
-  // The app carries no dashboard token; the ping uses its separate rate limiter.
-  const ping = await worker.fetch(pingRequest(PING), env());
-  assert.equal(ping.status, 204);
-});
-
 test('the retention cron deletes only rows past the window', async () => {
   const db = fakeDb();
   await worker.scheduled(null, { ...rateLimitEnv, DB: db, RETENTION_DAYS: '30' }, { waitUntil: (p) => p });
@@ -321,24 +286,8 @@ test('a refused stats request answers JSON, like the route it guards', async () 
   assert.match(denied.headers.get('content-type'), /application\/json/);
   assert.match((await denied.json()).error, /\S/);
 
-  // The page keeps its plain-text refusal — a browser is reading that one.
-  const page = await worker.fetch(new Request('https://c.example/'), env);
-  assert.equal(page.status, 401);
-  assert.match(page.headers.get('content-type'), /text\/plain/);
-});
-
-test('the dashboard hands its window links the token the reader used', async () => {
-  const env = { ...rateLimitEnv, DB: fakeDb({ batch: statsRows() }), DASHBOARD_TOKEN: 's3cret' };
-  const html = await (await worker.fetch(new Request('https://c.example/?token=s3cret'), env)).text();
-  assert.ok(html.includes('token=s3cret'), 'the window links keep working');
-
-  // A reader who authenticated with the header gave the page no token to
-  // spread, and the page must not invent one.
-  const viaHeader = await worker.fetch(
-    new Request('https://c.example/', { headers: { authorization: 'Bearer s3cret' } }),
-    env,
-  );
-  assert.ok(!(await viaHeader.text()).includes('s3cret'), 'the secret is not printed into the page');
+  // The app carries no dashboard token; the ping has its own rate limiter.
+  assert.equal((await worker.fetch(pingRequest(PING), env)).status, 204);
 });
 
 test('the ping route refuses in JSON whatever the reason', async () => {

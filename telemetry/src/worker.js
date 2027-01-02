@@ -11,33 +11,23 @@
 //   POST /v1/answers        one answer to it (docs/distribution/announcements.md)
 //   GET  /v1/stats          the numbers as JSON (`?days=`, 1–365, default 30)
 //   GET  /                  the numbers as a page
+//   *    /announcements…    writing one and reading the answers (site.js)
+//   *    /signin, /signout  the cookie those take
 //   GET  /healthz           `ok`
 //   scheduled               delete rows older than RETENTION_DAYS
 //
-// `/` and `/v1/stats` require DASHBOARD_TOKEN when that secret is set; the
-// app's routes need no token, but have an anonymous per-network rate limit.
-// Every decision that can be made without a
-// request or a database lives in lib.js, where `node --test` reaches it.
+// `/` and `/v1/stats` require DASHBOARD_TOKEN when that secret is set, and the
+// announcement pages always do; the app's routes need no token, but have an
+// anonymous per-network rate limit. Every decision that can be made without a
+// request or a database lives in lib.js and announcements.js, where
+// `node --test` reaches it.
 
 import { handleAnswer, handleFeed } from './announcement-api.js';
 import { purgeStatements } from './announcement-store.js';
-import { NO_STORE, edgeCountry, noContent, plain, readJson, refuse, refuseLimited } from './http.js';
-import {
-  DEFAULT_RETENTION_DAYS,
-  MAX_BODY_BYTES,
-  authorized,
-  daysBefore,
-  renderDashboard,
-  shapeStats,
-  utcDay,
-  validatePing,
-  windowDays,
-} from './lib.js';
+import { edgeCountry, noContent, plain, readJson, refuse, refuseLimited } from './http.js';
+import { DEFAULT_RETENTION_DAYS, MAX_BODY_BYTES, daysBefore, utcDay, validatePing } from './lib.js';
 import { limitPing } from './rate-limit.js';
-
-const TEXT = { 'content-type': 'text/plain; charset=utf-8' };
-const JSON_TYPE = { 'content-type': 'application/json; charset=utf-8' };
-const HTML = { 'content-type': 'text/html; charset=utf-8' };
+import { handleSite, handleStats } from './site.js';
 
 export default {
   async fetch(request, env) {
@@ -50,24 +40,11 @@ export default {
       case '/v1/answers':
         return handleAnswer(request, env);
       case '/v1/stats':
-        // A refusal on this route answers JSON too: it is read by scripts, and
-        // the one response a caller is likeliest to meet should not be the one
-        // shape it cannot parse.
-        return guarded(request, env, url, JSON_TYPE, () =>
-          handleStats(env, url, JSON_TYPE, (s) => JSON.stringify(s, null, 2)),
-        );
-      case '/':
-        return guarded(request, env, url, TEXT, () =>
-          handleStats(env, url, HTML, (s) =>
-            // The `?token=` the reader arrived with, so the page's own links
-            // keep working — never a token it was not given.
-            renderDashboard(s, { token: url.searchParams.get('token') }),
-          ),
-        );
+        return handleStats(request, env, url);
       case '/healthz':
         return plain(200, 'ok');
       default:
-        return plain(404, 'not found');
+        return handleSite(request, env, url);
     }
   },
 
@@ -104,65 +81,6 @@ async function handlePing(request, env) {
   const row = { day: utcDay(), country: edgeCountry(request), ...verdict.ping };
   await env.DB.prepare(PING_UPSERT).bind(...PING_COLUMNS.map((column) => row[column])).run();
   return noContent();
-}
-
-/**
- * The dashboard token, when configured, gates a route. `type` is the route's
- * own content type, so a refusal speaks whatever the route speaks.
- */
-async function guarded(request, env, url, type, handler) {
-  const deny = type === JSON_TYPE ? refuse : plain;
-  if (request.method !== 'GET' && request.method !== 'HEAD') {
-    return deny(405, 'method not allowed', { allow: 'GET, HEAD' });
-  }
-  if (!authorized(env.DASHBOARD_TOKEN, request.headers.get('authorization'), url.searchParams.get('token'))) {
-    return deny(401, 'unauthorized', { 'www-authenticate': 'Bearer realm="alter-zero-telemetry"' });
-  }
-  return handler();
-}
-
-/** `GET /v1/stats` and `GET /`: the same queries, rendered by `render`. */
-async function handleStats(env, url, headers, render) {
-  const days = windowDays(url.searchParams.get('days'));
-  const today = utcDay();
-  const since = daysBefore(today, days - 1);
-  const [daily, newInstalls, countries, versions, oses, platforms, users7, users30, installs] =
-    await env.DB.batch([
-    env.DB.prepare('SELECT day, COUNT(DISTINCT id) AS users FROM pings WHERE day >= ?1 GROUP BY day ORDER BY day').bind(since),
-    env.DB.prepare(
-      'SELECT first_day AS day, COUNT(*) AS installs FROM (SELECT id, MIN(day) AS first_day FROM pings GROUP BY id) WHERE first_day >= ?1 GROUP BY first_day ORDER BY first_day',
-    ).bind(since),
-    env.DB.prepare('SELECT country, COUNT(DISTINCT id) AS users FROM pings WHERE day >= ?1 GROUP BY country ORDER BY users DESC, country').bind(since),
-    env.DB.prepare('SELECT version, COUNT(DISTINCT id) AS users FROM pings WHERE day >= ?1 GROUP BY version ORDER BY users DESC, version').bind(since),
-    env.DB.prepare('SELECT os, COUNT(DISTINCT id) AS users FROM pings WHERE day >= ?1 GROUP BY os ORDER BY users DESC, os').bind(since),
-    // What people actually run: the distribution where the row named one,
-    // else the OS — `ubuntu 24.04` and `macos 15.3.1` answer the same
-    // question, so they belong in one panel rather than two. A Linux row from
-    // a client that named no distribution still counts, as plain `linux`.
-    env.DB.prepare(
-      "SELECT CASE WHEN distro != '' THEN distro ELSE os END AS platform, os_version, COUNT(DISTINCT id) AS users FROM pings WHERE day >= ?1 GROUP BY platform, os_version ORDER BY users DESC, platform, os_version",
-    ).bind(since),
-    env.DB.prepare('SELECT COUNT(DISTINCT id) AS n FROM pings WHERE day >= ?1').bind(daysBefore(today, 6)),
-    env.DB.prepare('SELECT COUNT(DISTINCT id) AS n FROM pings WHERE day >= ?1').bind(daysBefore(today, 29)),
-    env.DB.prepare('SELECT COUNT(DISTINCT id) AS n FROM pings'),
-  ]);
-  const stats = shapeStats({
-    today,
-    days,
-    daily: daily.results,
-    newInstalls: newInstalls.results,
-    countries: countries.results,
-    versions: versions.results,
-    oses: oses.results,
-    platforms: platforms.results,
-    totals: {
-      users_7d: users7.results[0]?.n ?? 0,
-      users_30d: users30.results[0]?.n ?? 0,
-      installs: installs.results[0]?.n ?? 0,
-    },
-    generatedAt: new Date().toISOString(),
-  });
-  return new Response(render(stats), { headers: { ...headers, ...NO_STORE } });
 }
 
 /** The retention cron: rows older than RETENTION_DAYS go, in one batch. */

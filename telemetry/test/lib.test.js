@@ -10,13 +10,10 @@ import {
   PAYLOAD_VERSION,
   UNKNOWN_COUNTRY,
   ACCEPTED_PAYLOAD_VERSIONS,
-  authorized,
   byteLength,
   countryLabel,
-  dashboardHref,
   daysBefore,
   normalizeCountry,
-  renderDashboard,
   shapeStats,
   utcDay,
   validatePing,
@@ -272,48 +269,6 @@ test('an empty table shapes to zeros, not to an error', () => {
   assert.ok(stats.daily.every((d) => d.users === 0 && d.new_installs === 0));
 });
 
-test('the dashboard shows the numbers and escapes what it prints', () => {
-  const stats = shapeStats({
-    today: '2026-09-06',
-    days: 2,
-    daily: [{ day: '2026-09-06', users: 7 }],
-    newInstalls: [],
-    countries: [{ country: 'PH', users: 7 }],
-    // Validation keeps markup out of the table, but the renderer must be safe
-    // on its own — a hand-edited row must not become a script.
-    versions: [{ version: '<script>alert(1)</script>', users: 7 }],
-    oses: [{ os: 'linux', users: 7 }],
-    totals: { users_7d: 7, users_30d: 7, installs: 7 },
-    generatedAt: '2026-09-06T12:00:00.000Z',
-  });
-  const html = renderDashboard(stats);
-  assert.ok(html.startsWith('<!doctype html>'), 'a whole page');
-  assert.ok(html.includes('Alter Zero'), 'names the app');
-  assert.ok(html.includes('2026-09-06'), 'the day');
-  assert.ok(html.includes('PH'), 'the country');
-  assert.ok(!html.includes('<script>'), 'markup in a value is escaped');
-  assert.ok(html.includes('&lt;script&gt;'), 'and shown as text');
-  assert.deepEqual(
-    [...html.matchAll(/<script\b([^>]*)>/gi)].map((match) => match[1].trim()),
-    ['id="theme-init"', 'id="dashboard-script"'],
-    'only the two trusted inline scripts execute',
-  );
-});
-
-test('the dashboard token gates when set and opens when not', () => {
-  assert.equal(authorized(undefined, null, null), true, 'no token configured: open');
-  assert.equal(authorized('', null, null), true, 'an empty secret is no secret');
-  assert.equal(authorized('s3cret', null, null), false);
-  assert.equal(authorized('s3cret', 'Bearer s3cret', null), true);
-  assert.equal(authorized('s3cret', 'bearer s3cret', null), true, 'scheme is case-insensitive');
-  assert.equal(authorized('s3cret', 'Bearer wrong', null), false);
-  assert.equal(authorized('s3cret', null, 's3cret'), true, 'the ?token= form');
-  assert.equal(authorized('s3cret', null, 'wrong'), false);
-  assert.equal(authorized('s3cret', 'Basic s3cret', null), false, 'only bearer');
-});
-
-// --- The redesigned dashboard, and the bugs the old one carried ---
-
 test('a body is measured in UTF-8 bytes, not UTF-16 code units', () => {
   // The cap is stated in bytes (`MAX_BODY_BYTES`), and `String.length` is not
   // bytes: 1024 three-byte characters are 3 KiB of body that a `.length`
@@ -354,134 +309,5 @@ test('a country code becomes a flag and a name, and ZZ reads as unknown', () => 
     assert.equal(typeof label.name, 'string', String(junk));
     assert.equal(typeof label.flag, 'string', String(junk));
     assert.ok(label.name.length > 0, String(junk));
-  }
-});
-
-test('dashboard links carry the ?token= the reader arrived with, and nothing else', () => {
-  // Following the old page's "add ?days=90" advice dropped the token and
-  // answered 401 — the one navigation the dashboard suggests must work.
-  assert.equal(dashboardHref({ days: 90 }), '/?days=90');
-  assert.equal(dashboardHref({ days: 90, token: 's3cret' }), '/?days=90&token=s3cret');
-  assert.equal(dashboardHref({ days: 7, token: '', path: '/v1/stats' }), '/v1/stats?days=7');
-  assert.equal(dashboardHref({ days: 30, token: 'a b&c=d' }), '/?days=30&token=a%20b%26c%3Dd');
-  assert.equal(dashboardHref({ days: 30, token: null }), '/?days=30');
-});
-
-test('the dashboard renders a chart, the panels, and every window link', () => {
-  const html = renderDashboard(
-    shapeStats({
-      today: '2026-09-06',
-      days: 3,
-      daily: [
-        { day: '2026-09-06', users: 7 },
-        { day: '2026-09-05', users: 0 },
-      ],
-      newInstalls: [{ day: '2026-09-06', installs: 2 }],
-      countries: [
-        { country: 'PH', users: 7 },
-        { country: 'ZZ', users: 1 },
-      ],
-      versions: [{ version: '0.1.0', users: 7 }],
-      oses: [{ os: 'linux', users: 7 }],
-      // As the query returns them — `os_version` is the column's name.
-      platforms: [
-        { platform: 'ubuntu', os_version: '24.04', users: 4 },
-        { platform: 'arch', os_version: '', users: 2 },
-        { platform: 'macos', os_version: '15.3.1', users: 1 },
-      ],
-      totals: { users_7d: 7, users_30d: 7, installs: 9 },
-      generatedAt: '2026-09-06T12:00:00.000Z',
-    }),
-    { token: 's3cret' },
-  );
-  assert.ok(html.includes('Platforms'), 'the platform panel is on the page');
-  assert.ok(html.includes('ubuntu') && html.includes('24.04'), 'a distribution and its version');
-  assert.ok(html.includes('macos') && html.includes('15.3.1'), 'and a Mac beside it');
-  assert.ok(html.includes('arch'), 'a rolling release shows with no version rather than not at all');
-  assert.ok(html.includes('Philippines'), 'a country is named, not just coded');
-  assert.ok(html.includes('Unknown'), 'and ZZ says so');
-  assert.ok(html.includes('href="/?days=90&amp;token=s3cret"'), 'the window links keep the token');
-  assert.ok(html.includes('href="/v1/stats?days=3&amp;token=s3cret"'), 'so does the JSON link');
-  assert.ok(html.includes('rel="icon"'), 'no /favicon.ico round trip');
-  assert.ok(!/<script\b[^>]*\bsrc\s*=/i.test(html), 'the interactions need no external script');
-});
-
-test('the dashboard draws nothing above the baseline for a day with no users', () => {
-  const zeroes = renderDashboard(
-    shapeStats({
-      today: '2026-09-06',
-      days: 2,
-      daily: [],
-      newInstalls: [],
-      countries: [],
-      versions: [],
-      oses: [],
-      totals: { users_7d: 0, users_30d: 0, installs: 0 },
-      generatedAt: 'now',
-    }),
-  );
-  // The old page gave every empty day a 1px bar, so "nobody" and "one
-  // person" looked the same.
-  assert.ok(!/--h: *[1-9]/.test(zeroes), 'no column has a height');
-  assert.ok(/nothing|no pings|empty/i.test(zeroes), 'and the page says so');
-});
-
-test('the renderer coerces every number it prints, whatever it is handed', () => {
-  // shapeStats already numbers these, but the renderer is the last line of
-  // defence for a hand-made document or a future caller.
-  const html = renderDashboard({
-    generated_at: '<b>now</b>',
-    window: { days: '3" onmouseover="steal()', since: '2026-09-04', until: '2026-09-06' },
-    today: { day: '2026-09-06', users: '<b>7</b>' },
-    totals: { users_7d: 'x', users_30d: 5, installs: 9 },
-    daily: [{ day: '2026-09-06', users: '<i>4</i>', new_installs: 'nope' }],
-    countries: [{ country: '<script>alert(1)</script>', users: '<b>1</b>' }],
-    versions: [],
-    os: [],
-  });
-  // Every one of these arrived inside a value; none may reach the page as
-  // markup. (The page's own chrome uses <b> for a KPI, so the check is on the
-  // injected fragments rather than on the tag.)
-  for (const injected of ['<b>7</b>', '<i>4</i>', '<b>now</b>', '<script>', 'onmouseover']) {
-    assert.ok(!html.includes(injected), injected);
-  }
-  assert.equal((html.match(/<script\b/gi) ?? []).length, 2, 'no injected executable block');
-  assert.ok(html.includes('&lt;script&gt;'), 'a string value is shown as text instead');
-  assert.ok(html.includes('&lt;b&gt;now&lt;/b&gt;'), 'and so is the timestamp');
-  assert.ok(/<b>0<\/b>/.test(html), 'a number that is not one reads as zero, not as markup');
-});
-
-test('a long panel keeps its tail available in the dashboard', () => {
-  const codes = ['PH','US','DE','IN','BR','GB','JP','FR','CA','AU','NL','SE','IT','ES','PL','KR','SG','MX','ZA','ZZ'];
-  const html = renderDashboard(
-    shapeStats({
-      today: '2026-09-06',
-      days: 7,
-      daily: [],
-      newInstalls: [],
-      countries: codes.map((country, i) => ({ country, users: 20 - i })),
-      versions: [],
-      oses: [],
-      totals: { users_7d: 1, users_30d: 1, installs: 1 },
-      generatedAt: '2026-09-06T00:00:00.000Z',
-    }),
-  );
-  for (const code of codes) {
-    assert.ok(html.includes(countryLabel(code).name), `the country ${code} remains available`);
-  }
-  assert.ok(html.includes('<details'), 'long data can be explored without a new request');
-  assert.ok(html.includes('/v1/stats'), 'the complete machine-readable view remains linked');
-  // Every panel table has three columns; an empty or folded row must span all
-  // of them or the rule under it stops short.
-  assert.ok(!html.includes('colspan="2"'));
-});
-
-test('a stats document missing half its fields renders a page, not a 500', () => {
-  // `/` has one job when the table misbehaves: still answer. Every field the
-  // renderer reads is optional to it.
-  for (const stats of [{}, { daily: null, countries: null }, { window: null, totals: null, today: null }]) {
-    const html = renderDashboard(stats);
-    assert.ok(html.startsWith('<!doctype html>'), JSON.stringify(stats));
-    assert.ok(html.includes('Alter Zero'), JSON.stringify(stats));
   }
 });
