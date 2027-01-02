@@ -108,6 +108,12 @@ pub struct ModelSelection {
     /// The model's speed tiers and the `/fast` choice (`docs/llm/fast-mode.md`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed: Option<SpeedSettings>,
+    /// Whether the conversation runs in persistent mode
+    /// (`docs/llm/persistent-mode.md`), left out while it does not. A
+    /// rollout's record alone carries it: [`Settings`] drops it, so a new
+    /// session never starts in the mode.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub persistent_mode: bool,
 }
 
 /// Deserialize a provider id as this build spells it — the ChatGPT Codex
@@ -140,6 +146,7 @@ impl ModelSelection {
             vision: None,
             context: None,
             speed: None,
+            persistent_mode: false,
         }
     }
 
@@ -148,6 +155,29 @@ impl ModelSelection {
     #[must_use]
     pub fn with_thinking(mut self, thinking: Option<ThinkingSettings>) -> Self {
         self.thinking = thinking;
+        self
+    }
+
+    /// The same selection at another of the model's thinking levels.
+    #[must_use]
+    pub fn with_level(mut self, mode: ThinkingMode) -> Self {
+        if let Some(thinking) = &mut self.thinking
+            && thinking.supported != Some(false)
+        {
+            thinking.mode = Some(mode.label().to_string());
+        }
+        self
+    }
+
+    /// The selection as what a new session starts on, where it names a ChatGPT
+    /// model: `ultra` is a conversation's own there (`docs/llm/ultra.md`), and
+    /// a build from before that kept it like any level.
+    #[must_use]
+    pub fn without_ultra(mut self) -> Self {
+        if let Some(thinking) = &mut self.thinking {
+            let ultra = ReasoningEffort::Ultra.as_str();
+            thinking.mode = thinking.mode.take().filter(|mode| mode != ultra);
+        }
         self
     }
 
@@ -174,12 +204,79 @@ impl ModelSelection {
         self
     }
 
+    /// The same selection with persistent mode on or off.
+    #[must_use]
+    pub fn with_persistent(mut self, persistent: bool) -> Self {
+        self.persistent_mode = persistent;
+        self
+    }
+
+    /// Take over whether the conversation is in persistent mode from
+    /// `stand_in`, the model it goes on with while this one, which its record
+    /// names, can't be had (`docs/sessions/session-model.md`). One that lacks
+    /// the mode, or is not known to have it, says nothing: it is off there
+    /// because it has to be, not because the user left it.
+    pub fn follow_mode(&mut self, stand_in: &Self) {
+        let has_mode = stand_in
+            .thinking
+            .as_ref()
+            .is_some_and(|thinking| thinking.can_persist == Some(true));
+        if has_mode {
+            self.persistent_mode = stand_in.persistent_mode;
+        }
+    }
+
+    /// This saved selection after a session's, `now`, of the same model: with
+    /// what the user just `chosen` in it, or, for `None`, with what a listing
+    /// has just said of the model. No more than that: the level and the speed
+    /// `now` is at are its conversation's, which may have come back at its own
+    /// (`docs/sessions/session-model.md`), and this is what new ones start on.
+    fn updated(&self, now: &Self, chosen: Option<ModelChoice>) -> Self {
+        let mut saved = self.clone().with_persistent(false);
+        let level = self
+            .thinking
+            .as_ref()
+            .and_then(|own| own.mode.as_deref())
+            .and_then(ThinkingMode::parse);
+        let ladder = now.thinking.as_ref().and_then(ThinkingSettings::to_seed);
+        match chosen {
+            Some(ModelChoice::Level) => {
+                saved.thinking = now.thinking.clone();
+                if let Some((support, mode)) = ladder {
+                    saved = saved.with_level(support.lasting(mode, level));
+                }
+            }
+            Some(ModelChoice::Speed) => saved.speed = now.speed.clone(),
+            None => {
+                let tier = self.speed.as_ref().and_then(|own| own.tier.clone());
+                saved = now.clone().with_persistent(false);
+                if let Some((support, _)) = ladder {
+                    saved = saved.with_level(support.starting(level));
+                }
+                if let Some(speed) = &mut saved.speed {
+                    speed.tier = tier.filter(|id| speed.tiers.iter().any(|tier| tier.id == *id));
+                }
+            }
+        }
+        saved
+    }
+
     /// The `(provider, model)` pair — what makes two selections the *same*
     /// model, whatever each knows about it.
     #[must_use]
     pub fn pair(&self) -> (&str, &str) {
         (&self.provider, &self.model)
     }
+}
+
+/// What the user just switched about the model in use, and so what a save of it
+/// carries over to new sessions ([`Settings::record_capabilities`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelChoice {
+    /// Its thinking level: Ctrl+T, `/effort` (`docs/llm/reasoning.md`).
+    Level,
+    /// Its speed tier: `/fast` (`docs/llm/fast-mode.md`).
+    Speed,
 }
 
 /// The persisted reasoning state, as plain labels so a hand-edited or
@@ -214,6 +311,15 @@ pub struct ThinkingSettings {
     /// was read and described nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub descriptions: Option<BTreeMap<String, String>>,
+    /// Whether the model lists persistent mode, absent until its record has
+    /// been read for it ([`ReasoningSupport::can_persist`]). Whether the mode
+    /// is *on* is [`ModelSelection::persistent_mode`]'s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can_persist: Option<bool>,
+    /// The level a request asks for at `ultra`
+    /// ([`ReasoningSupport::ultra_effort`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ultra_effort: Option<String>,
 }
 
 impl ThinkingSettings {
@@ -239,6 +345,8 @@ impl ThinkingSettings {
                     .map(|(label, text)| (label.to_string(), text.to_string()))
                     .collect()
             }),
+            can_persist: support.can_persist,
+            ultra_effort: support.ultra_effort.map(|e| e.as_str().to_string()),
         }
     }
 
@@ -284,6 +392,12 @@ impl ThinkingSettings {
                         .map(|(label, text)| (label.as_str(), text.as_str())),
                 )
             }),
+            can_persist: self.can_persist,
+            persistent_instructions: None,
+            ultra_effort: self
+                .ultra_effort
+                .as_deref()
+                .and_then(ReasoningEffort::parse),
         };
         let mode = self
             .mode
@@ -439,6 +553,7 @@ impl Settings {
             vision: self.vision,
             context: self.context,
             speed: self.speed.clone(),
+            persistent_mode: false,
         })
     }
 
@@ -488,32 +603,44 @@ impl Settings {
     /// new directory). Every other directory's entry is untouched — the caller
     /// re-reads the file first, so two sessions in two directories never
     /// clobber each other.
+    ///
+    /// Persistent mode is left behind here and in
+    /// [`record_capabilities`](Self::record_capabilities): the conversation
+    /// it was turned on in keeps it, and what is saved seeds other ones
+    /// (`docs/llm/persistent-mode.md`).
     pub fn record(&mut self, dir: &str, selection: &ModelSelection) {
-        self.projects.insert(dir.to_string(), selection.clone());
+        let saved = selection.clone().with_persistent(false);
+        self.projects.insert(dir.to_string(), saved);
         self.set_last(selection);
     }
 
-    /// Attach what Ctrl+T or the startup probe learned about the model `dir`
-    /// already records — its thinking state, vision, window — **without**
-    /// changing which model that is: the entry is replaced only when it names
-    /// the same pair, and the last selection moves with it only when it is
-    /// that same pair too (so a new directory then seeds without a probe).
+    /// Save what a session switched or learned of the model `dir` already
+    /// records, `selection` being that model as the session has it now, and
+    /// `chosen` what the user just switched in it: that alone is saved then.
+    /// `None` is a listing that answered, whose facts are saved — the ladder,
+    /// vision, the window, the tiers — while the level and the speed stay what
+    /// they were, since nobody chose those. The entry is updated only when it
+    /// names the same pair, and the last selection beside it, keeping its own,
+    /// only when it does too (so a new directory then seeds without a probe).
     /// Returns whether the entry was updated; a directory recording a
     /// different model, or none, refuses — an env-overridden selection never
     /// writes back through here (env always wins, never sticks).
-    pub fn record_capabilities(&mut self, dir: &str, selection: &ModelSelection) -> bool {
-        let Some(entry) = self.projects.get_mut(dir) else {
+    pub fn record_capabilities(
+        &mut self,
+        dir: &str,
+        selection: &ModelSelection,
+        chosen: Option<ModelChoice>,
+    ) -> bool {
+        let Some(entry) = self
+            .projects
+            .get_mut(dir)
+            .filter(|entry| entry.pair() == selection.pair())
+        else {
             return false;
         };
-        if entry.pair() != selection.pair() {
-            return false;
-        }
-        *entry = selection.clone();
-        if self
-            .last()
-            .is_some_and(|last| last.pair() == selection.pair())
-        {
-            self.set_last(selection);
+        *entry = entry.updated(selection, chosen);
+        if let Some(last) = self.last().filter(|last| last.pair() == selection.pair()) {
+            self.set_last(&last.updated(selection, chosen));
         }
         true
     }
@@ -537,7 +664,10 @@ pub fn env_outranks(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
+    use crate::llm::reasoning::PersistentInstructions;
 
     #[test]
     fn a_saved_selection_naming_the_legacy_chatgpt_id_reads_as_the_renamed_provider() {
@@ -613,6 +743,9 @@ mod tests {
             can_disable: true,
             default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Medium)),
             descriptions: None,
+            can_persist: None,
+            persistent_instructions: None,
+            ultra_effort: None,
         }
     }
 
@@ -667,6 +800,9 @@ mod tests {
             can_disable: true,
             default_effort: None,
             descriptions: None,
+            can_persist: None,
+            persistent_instructions: None,
+            ultra_effort: None,
         };
         let blob = ThinkingSettings::from_state(&support, ThinkingMode::On);
         let (restored, mode) = blob.to_state();
@@ -728,6 +864,137 @@ mod tests {
             r#"{"thinking":{"mode":"high","efforts":["low","medium","high"],"can_disable":true}}"#,
         );
         assert_eq!(older.thinking.unwrap().to_state().0.descriptions, None);
+    }
+
+    #[test]
+    fn whether_a_model_lists_persistent_mode_survives_the_file_in_three_states() {
+        // Listed, not listed, and never asked (docs/llm/persistent-mode.md):
+        // a blob from before the mode was read has no key, and reads as the
+        // one the startup probe then asks about.
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        for (can_persist, key) in [
+            (Some(true), serde_json::json!(true)),
+            (Some(false), serde_json::json!(false)),
+            (None, serde_json::Value::Null),
+        ] {
+            let support = ReasoningSupport {
+                can_persist,
+                ..trio_support()
+            };
+            let blob = ThinkingSettings::from_state(&support, high);
+            let json = serde_json::to_value(&blob).unwrap();
+            assert_eq!(json["can_persist"], key, "{json}");
+            assert_eq!(json.get("can_persist").is_some(), can_persist.is_some());
+            assert_eq!(blob.to_state(), (support, high));
+        }
+    }
+
+    #[test]
+    fn the_level_ultra_is_asked_for_at_survives_the_file() {
+        // A conversation resumed at `ultra` runs at it from its first request,
+        // before any listing has been read (docs/llm/ultra.md).
+        let ultra = ThinkingMode::Effort(ReasoningEffort::Ultra);
+        let support = ReasoningSupport {
+            efforts: vec![ReasoningEffort::XHigh, ReasoningEffort::Ultra],
+            ultra_effort: Some(ReasoningEffort::XHigh),
+            ..trio_support()
+        };
+        let blob = ThinkingSettings::from_state(&support, ultra);
+        let text = serde_json::to_string(&blob).unwrap();
+        assert!(text.contains(r#""ultra_effort":"xhigh""#), "{text}");
+        let read: ThinkingSettings = serde_json::from_str(&text).unwrap();
+        assert_eq!(read.to_state(), (support, ultra));
+        let blob = ThinkingSettings::from_state(&trio_support(), ThinkingMode::On);
+        let text = serde_json::to_string(&blob).unwrap();
+        assert!(!text.contains("ultra_effort"), "left out: {text}");
+    }
+
+    #[test]
+    fn a_default_saved_at_ultra_reads_as_the_models_own() {
+        // By a build that kept the level like any other, from a time when it
+        // failed every request: no new session is put to delegating by it.
+        let ultra = ThinkingMode::Effort(ReasoningEffort::Ultra);
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        let support = ReasoningSupport {
+            efforts: vec![
+                ReasoningEffort::Medium,
+                ReasoningEffort::High,
+                ReasoningEffort::Ultra,
+            ],
+            ..trio_support()
+        };
+        let starts = |mode| {
+            let saved = ModelSelection::new("chatgpt_codex", "m")
+                .with_thinking(Some(ThinkingSettings::from_state(&support, mode)));
+            saved.without_ultra().thinking.unwrap().to_state().1
+        };
+        assert_eq!(starts(ultra), support.default_mode());
+        assert_eq!(starts(high), high);
+        let unknown = ModelSelection::new("chatgpt_codex", "m");
+        assert_eq!(unknown.clone().without_ultra(), unknown);
+    }
+
+    #[test]
+    fn a_selection_moves_to_another_level_and_nothing_else_of_it_does() {
+        // What a conversation's record keeps and what `config.json` does can
+        // differ in the level alone (docs/llm/ultra.md).
+        let high = ThinkingMode::Effort(ReasoningEffort::High);
+        let blob = |mode| Some(ThinkingSettings::from_state(&trio_support(), mode));
+        let at = |mode| {
+            ModelSelection::new("p", "m")
+                .with_context(Some(9))
+                .with_thinking(blob(mode))
+        };
+        assert_eq!(at(ThinkingMode::Off).with_level(high), at(high));
+        // Nothing to move where nothing is known, or there is no thinking.
+        let unknown = ModelSelection::new("p", "m");
+        assert_eq!(unknown.clone().with_level(high), unknown);
+        let none = unknown.with_thinking(Some(ThinkingSettings::unsupported()));
+        assert_eq!(none.clone().with_level(high), none);
+    }
+
+    #[test]
+    fn what_a_model_is_told_in_persistent_mode_stays_out_of_the_file() {
+        // Pages of the provider's text, which a copy per directory and per
+        // conversation would only let go stale (docs/llm/persistent-mode.md).
+        let support = ReasoningSupport {
+            can_persist: Some(true),
+            persistent_instructions: Some(Arc::new(PersistentInstructions {
+                text: "Keep at it.".into(),
+                budget: None,
+            })),
+            ..trio_support()
+        };
+        let blob = ThinkingSettings::from_state(&support, ThinkingMode::On);
+        let text = serde_json::to_string(&blob).unwrap();
+        assert!(!text.contains("Keep at it."), "{text}");
+        let (read, _) = blob.to_state();
+        assert_eq!(read.can_persist, Some(true));
+        assert_eq!(read.persistent_instructions, None, "to be read again");
+    }
+
+    #[test]
+    fn a_conversations_record_keeps_persistent_mode_and_a_saved_choice_never_does() {
+        // The mode is a conversation's own: its rollout brings it back, and
+        // `config.json`, which seeds every new session, never holds it.
+        let on = ModelSelection::new("chatgpt_codex", "gpt-6.3-astra").with_persistent(true);
+        let json = serde_json::to_string(&on).unwrap();
+        assert!(json.contains(r#""persistent_mode":true"#), "{json}");
+        assert_eq!(serde_json::from_str::<ModelSelection>(&json).unwrap(), on);
+        let off = on.clone().with_persistent(false);
+        let json = serde_json::to_string(&off).unwrap();
+        assert!(!json.contains("persistent"), "off is not written: {json}");
+
+        let mut settings = Settings::default();
+        settings.record("/work", &on);
+        assert_eq!(settings.selection_for("/work"), Some(off.clone()));
+        assert!(settings.record_capabilities("/work", &on, None));
+        assert_eq!(settings.selection_for("/work"), Some(off));
+        assert!(
+            !settings.to_json().contains("persistent"),
+            "{}",
+            settings.to_json()
+        );
     }
 
     #[test]
@@ -902,7 +1169,7 @@ mod tests {
         let learned = own("p", "m").with_thinking(Some(ThinkingSettings::unsupported()));
         let mut s = Settings::for_selection("p", "m");
         s.record("/a", &own("p", "m"));
-        assert!(s.record_capabilities("/a", &learned));
+        assert!(s.record_capabilities("/a", &learned, None));
         assert_eq!(s.project("/a"), Some(&learned));
         assert_eq!(
             s.last(),
@@ -913,15 +1180,139 @@ mod tests {
         // The last selection is a different model now — it must not move.
         s.record("/b", &own("p", "other"));
         let refreshed = own("p", "m").with_vision(Some(false));
-        assert!(s.record_capabilities("/a", &refreshed));
+        assert!(s.record_capabilities("/a", &refreshed, None));
         assert_eq!(s.project("/a"), Some(&refreshed));
         assert_eq!(s.last(), Some(own("p", "other")));
 
         // A directory recording a different pair, or none, refuses.
-        assert!(!s.record_capabilities("/b", &refreshed));
+        assert!(!s.record_capabilities("/b", &refreshed, None));
         assert_eq!(s.project("/b"), Some(&own("p", "other")));
-        assert!(!s.record_capabilities("/nowhere", &refreshed));
+        assert!(!s.record_capabilities("/nowhere", &refreshed, None));
         assert!(s.project("/nowhere").is_none());
+    }
+
+    /// Model `m` as a session has it: at the level `mode`, on the tier `tier`.
+    fn at(mode: ThinkingMode, tier: Option<&str>) -> ModelSelection {
+        own("p", "m")
+            .with_thinking(Some(ThinkingSettings::from_state(&trio_support(), mode)))
+            .with_speed(Some(SpeedSettings {
+                tiers: vec![fast_tier()],
+                tier: tier.map(str::to_string),
+            }))
+    }
+
+    const LOW: ThinkingMode = ThinkingMode::Effort(ReasoningEffort::Low);
+    const MEDIUM: ThinkingMode = ThinkingMode::Effort(ReasoningEffort::Medium);
+    const HIGH: ThinkingMode = ThinkingMode::Effort(ReasoningEffort::High);
+    const FAST: Option<&str> = Some("priority");
+
+    #[test]
+    fn what_a_listing_says_moves_no_level_or_speed_that_new_sessions_start_on() {
+        // A conversation comes back at the level and the speed it was left at,
+        // and only then does the listing it was asked of answer
+        // (docs/sessions/session-model.md). Nobody chose anything: at `high`
+        // and fast, every new session here would think longer and cost more.
+        let mut s = Settings::default();
+        s.record("/a", &at(MEDIUM, None));
+        let learned = |selection: ModelSelection| {
+            let mut selection = selection.with_vision(Some(true)).with_context(Some(9));
+            selection.thinking.as_mut().unwrap().can_persist = Some(true);
+            selection
+        };
+        assert!(s.record_capabilities("/a", &learned(at(HIGH, FAST)), None));
+        assert_eq!(s.project("/a"), Some(&learned(at(MEDIUM, None))));
+        assert_eq!(s.last(), Some(learned(at(MEDIUM, None))));
+    }
+
+    #[test]
+    fn a_switch_saves_what_it_switched_and_not_the_rest_of_its_conversation() {
+        let after = |chosen| {
+            let mut s = Settings::default();
+            s.record("/a", &at(MEDIUM, None));
+            assert!(s.record_capabilities("/a", &at(HIGH, FAST), Some(chosen)));
+            assert_eq!(s.last().as_ref(), s.project("/a"));
+            s.project("/a").cloned().unwrap()
+        };
+        assert_eq!(after(ModelChoice::Level), at(HIGH, None));
+        assert_eq!(after(ModelChoice::Speed), at(MEDIUM, FAST));
+        // Nor does it unsay what this session has yet to learn: an old
+        // conversation's file can know nothing of the model's levels, and its
+        // window or its tiers no more than that.
+        let mut s = Settings::default();
+        s.record("/a", &at(HIGH, FAST).with_context(Some(9)));
+        let mut now = at(LOW, None);
+        now.thinking = Some(ThinkingSettings::unsupported());
+        assert!(s.record_capabilities("/a", &now, Some(ModelChoice::Speed)));
+        assert_eq!(s.project("/a"), Some(&at(HIGH, None).with_context(Some(9))));
+        let now = at(LOW, None).with_speed(None);
+        assert!(s.record_capabilities("/a", &now, Some(ModelChoice::Level)));
+        assert_eq!(s.project("/a"), Some(&at(LOW, None).with_context(Some(9))));
+    }
+
+    #[test]
+    fn a_directory_and_the_last_selection_each_keep_a_level_and_speed_of_their_own() {
+        let mut s = Settings::default();
+        s.record("/a", &at(LOW, FAST));
+        s.record("/b", &at(HIGH, None));
+        assert!(s.record_capabilities("/a", &at(MEDIUM, None), None));
+        assert_eq!(s.project("/a"), Some(&at(LOW, FAST)));
+        assert_eq!(s.last(), Some(at(HIGH, None)));
+        assert_eq!(s.project("/b"), Some(&at(HIGH, None)), "untouched");
+    }
+
+    #[test]
+    fn a_saved_level_or_speed_the_model_does_not_have_gives_way_to_its_default() {
+        let mut s = Settings::default();
+        s.record("/a", &at(LOW, FAST));
+        let shorter = ReasoningSupport {
+            efforts: vec![ReasoningEffort::Medium, ReasoningEffort::High],
+            ..trio_support()
+        };
+        let now = |mode| {
+            own("p", "m")
+                .with_thinking(Some(ThinkingSettings::from_state(&shorter, mode)))
+                .with_speed(Some(SpeedSettings::default()))
+        };
+        assert!(s.record_capabilities("/a", &now(HIGH), None));
+        assert_eq!(s.project("/a"), Some(&now(MEDIUM)));
+        // A model nothing was known of starts there too, whatever the
+        // conversation that asked about it was at.
+        s.record("/a", &own("p", "m"));
+        assert!(s.record_capabilities("/a", &at(HIGH, FAST), None));
+        assert_eq!(s.project("/a"), Some(&at(MEDIUM, None)));
+    }
+
+    #[test]
+    fn choosing_ultra_saves_no_level() {
+        // It is its conversation's own (docs/llm/ultra.md), so what new
+        // sessions start on is what it was before.
+        let chatgpt = ReasoningSupport {
+            efforts: vec![
+                ReasoningEffort::Medium,
+                ReasoningEffort::High,
+                ReasoningEffort::Ultra,
+            ],
+            ultra_effort: Some(ReasoningEffort::High),
+            ..trio_support()
+        };
+        let now = |mode| {
+            let blob = ThinkingSettings::from_state(&chatgpt, mode);
+            own("p", "m").with_thinking(Some(blob))
+        };
+        let ultra = now(ThinkingMode::Effort(ReasoningEffort::Ultra));
+        for (saved, kept) in [
+            (now(HIGH), HIGH),
+            (own("p", "m"), MEDIUM),
+            // An older build kept it like any level.
+            (ultra.clone(), MEDIUM),
+        ] {
+            for chosen in [Some(ModelChoice::Level), None] {
+                let mut s = Settings::default();
+                s.record("/a", &saved);
+                assert!(s.record_capabilities("/a", &ultra, chosen));
+                assert_eq!(s.project("/a"), Some(&now(kept)), "{chosen:?}");
+            }
+        }
     }
 
     #[test]

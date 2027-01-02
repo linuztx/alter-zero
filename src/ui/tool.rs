@@ -490,7 +490,8 @@ pub(super) fn is_command_tool(tool: &ToolCall) -> bool {
 /// session that already runs there — `bashwait`, `bashsend`, the legacy
 /// tool — or on an agent — `agentoutput` (`docs/agents/agent-tools.md`) — or on
 /// a server's task — `mcptaskoutput` (`docs/extensions/mcp-tasks.md`) — stops
-/// waiting, and `bashkill`, which never answers the key, hints nothing
+/// waiting, as a persistent turn's `sleep` does (`docs/llm/persistent-mode.md`),
+/// and `bashkill`, which never answers the key, hints nothing
 /// (`docs/tools/background.md`).
 pub(super) fn ctrl_b_hint(tool: &ToolCall) -> Option<&'static str> {
     if tool.shell {
@@ -503,7 +504,8 @@ pub(super) fn ctrl_b_hint(tool: &ToolCall) -> Option<&'static str> {
         | crate::llm::tools::BASH_SEND_DISPLAY
         | crate::llm::tools::BASH_SESSION_TOOL_DISPLAY
         | crate::llm::tools::AGENT_OUTPUT_DISPLAY
-        | crate::llm::mcp::TASK_OUTPUT_DISPLAY => Some(TOOL_STOP_WAITING_HINT),
+        | crate::llm::mcp::TASK_OUTPUT_DISPLAY
+        | crate::llm::sleep::SLEEP_TOOL_DISPLAY => Some(TOOL_STOP_WAITING_HINT),
         _ => None,
     }
 }
@@ -590,10 +592,25 @@ fn generated_image_body(
     Some(rows)
 }
 
-/// A running `imagegen` call: its header over `⎿ Generating image… (42s)`,
-/// the call's own clock (`docs/tools/imagegen.md`).
-pub(super) fn imagegen_running_lines(
+/// What a running call says it is doing, for a tool that can take minutes
+/// and prints nothing meanwhile: a bare `Running…` that long reads as stuck.
+pub(super) fn running_label(tool: &ToolCall) -> Option<&'static str> {
+    let is = |name: &str| tool.name.eq_ignore_ascii_case(name);
+    if is(crate::llm::imagegen::IMAGEGEN_TOOL_NAME) {
+        Some(IMAGEGEN_RUNNING)
+    } else if is(crate::llm::sleep::SLEEP_TOOL_NAME) {
+        Some(SLEEP_RUNNING)
+    } else {
+        None
+    }
+}
+
+/// A running call with a [`running_label`] of its own: its header over
+/// `⎿ Generating image… (42s)`, the call's own clock
+/// (`docs/tools/imagegen.md`).
+pub(super) fn labelled_running_lines(
     tool: &ToolCall,
+    label: &str,
     elapsed: Duration,
     pulse: Duration,
     width: u16,
@@ -602,7 +619,7 @@ pub(super) fn imagegen_running_lines(
     let mut lines = tool_header_lines(tool, width, /*collapsed=*/ true, Some(pulse), paths);
     lines.push(result_row(
         0,
-        format!("{IMAGEGEN_RUNNING} ({})", format_elapsed(elapsed.as_secs())),
+        format!("{label} ({})", format_elapsed(elapsed.as_secs())),
     ));
     lines
 }
@@ -1153,6 +1170,15 @@ fn tool_cell_lines(
     lines
 }
 
+/// A message the agent sent from the middle of its turn
+/// (`docs/llm/persistent-mode.md` *Telling the user*), drawn as the reply it
+/// is, whole, here and in the transcript alike. `None` for every other call,
+/// and until this one has sent it.
+fn sent_message_lines(tool: &ToolCall, width: u16) -> Option<Vec<Line<'static>>> {
+    let message = tool.sent_message()?;
+    Some(super::message_lines(Role::Assistant, message, width))
+}
+
 /// A resolved `AskUserQuestion` cell (`docs/tools/ask.md`): the output's first line
 /// **is** the headline (`User answered Alter Zero's questions:` /
 /// `User declined…` / `User wants to chat…` / `User did not answer within
@@ -1610,6 +1636,9 @@ fn tool_cell_body(
     pulse: Option<Duration>,
     paths: &PathDisplay,
 ) -> Vec<Line<'static>> {
+    if let Some(lines) = sent_message_lines(tool, width) {
+        return lines;
+    }
     // The resolved ask cell replaces the whole header with its outcome
     // headline (`docs/tools/ask.md`).
     if let Some(lines) = ask_cell_lines(tool, width, pulse, /*cap=*/ true) {
@@ -1939,6 +1968,9 @@ fn tool_full_body(tool: &ToolCall, width: u16, paths: &PathDisplay) -> (Vec<Line
     // move or cost a full-tail re-render every 32 ms, for a bullet nobody is
     // watching blink. See `docs/rendering/tool-pulse.md`.
     let pulse: Option<Duration> = None;
+    if let Some(lines) = sent_message_lines(tool, width) {
+        return (lines, 0);
+    }
     // The resolved ask cell keeps its headline header in the transcript too,
     // with the answer rows uncapped (`docs/tools/ask.md`).
     if let Some(lines) = ask_cell_lines(tool, width, pulse, /*cap=*/ false) {

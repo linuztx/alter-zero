@@ -58,6 +58,10 @@ a scrollback bullet. See `docs/screen/toast.md`.
 
 ### What we copy (`App::last_assistant_text`)
 
+> **Update (2027-01-01):** a message the agent sent from the middle of its turn
+> (`docs/llm/persistent-mode.md` *Telling the user*) is a response as well. It
+> is on screen as one, though the history has it as a tool call.
+
 > **Update (2026-08-26):** it copies **the conversation the screen is
 > showing**. Inside an agent session view that is the *viewed agent's* own
 > transcript, not `App::history` — the `viewed_agent()` branch every other

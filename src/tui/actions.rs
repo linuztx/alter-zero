@@ -128,7 +128,7 @@ impl Session<'_> {
                 self.start_turn(TurnInput {
                     texts: vec![text],
                     images,
-                    queued: false,
+                    queued: None,
                 });
             }
             Action::RunMcpPrompt(run) => self.run_mcp_prompt(run),
@@ -153,7 +153,7 @@ impl Session<'_> {
             // pushing it here is what puts it in front of the backend, which
             // takes it at its next round boundary and answers with
             // `StreamEvent::Steered`.
-            Action::Steer(text) => self.steer.push(&text),
+            Action::Steer(message) => self.steer.push(message),
             // Alt+Up reaching past an empty follow-up queue to the messages
             // handed to the running turn: only the shared queue knows whether
             // the turn has read one yet, so it answers. Still waiting → back
@@ -161,7 +161,7 @@ impl Session<'_> {
             // fallback finds the queue empty (that is why this arm ran) and
             // does nothing, which is the honest outcome.
             Action::ReclaimSteered => match self.steer.take_last() {
-                Some(text) => self.app.recall_steered(&text),
+                Some(sent) => self.app.recall_steered(&sent.text),
                 None => self.app.recall_last_queued(),
             },
             // The same pull-back inside an agent session view, over that
@@ -253,6 +253,7 @@ impl Session<'_> {
             } => self.select_model(&provider, &id, reasoning, vision, context, service_tiers),
             Action::SetThinking(mode) => self.set_thinking(mode),
             Action::SetSpeed(tier) => self.set_speed(tier),
+            Action::SetPersistent => self.set_persistent(),
             Action::OpenEffortPicker | Action::CloseEffortPicker => {
                 // The pure open or close already happened — the slider's
                 // stops are derived from the thinking state App holds,
@@ -725,6 +726,12 @@ impl Session<'_> {
         // with a pristine snapshot of the current tree so a backtrack in the new
         // session can restore its starting point (docs/sessions/checkpoint.md).
         self.recorder.start_new();
+        // Persistent mode and a ChatGPT model's `ultra` went with the
+        // conversation they were chosen in, whose file keeps them; the new
+        // one's says what the session now runs (docs/llm/persistent-mode.md,
+        // docs/llm/ultra.md).
+        self.follow_modes();
+        self.record_session_model(false);
         self.models.begin_conversation("clear");
         self.checkpoint("session start", 0);
         // Purge scrollback + clear the screen (codex's /clear), not just blank

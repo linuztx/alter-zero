@@ -32,6 +32,25 @@ release heading when a version is cut.
   itself. Turned off while the agent works, it stops at the agent's next
   request, on ChatGPT models too.
   [Use a faster speed tier](docs/guides/connecting-models.md#use-a-faster-speed-tier)
+- **Persistent mode for long-running tasks.** Some ChatGPT models can stay with
+  work that is mostly waiting, such as a deployment or a long build: they
+  check, wait, check again, and hand back when it is done. `/persistent` turns
+  the mode on and off, and is listed when your model has it. A wait shows as
+  `● Sleeping…` with how long it is for. A message from you ends it early, as
+  does a background command that finishes, and **Ctrl+B** has the model check
+  now. It can answer you, or ask you something, and go on working. OpenAI gives
+  the model 24 hours for each turn in it and asks for them to be used, so it
+  checks its work more, and spends more of your plan, even on a small task. The
+  mode stays with the conversation you turned it on in, so a new one starts
+  without it.
+  [Keep it on a long-running task](docs/guides/connecting-models.md#keep-it-on-a-long-running-task)
+- **`ultra`, for big jobs that divide.** The newest ChatGPT models list it above
+  `max`, and choosing it made every message fail with `Invalid value: 'ultra'`.
+  It now does what it does in Codex: the agent hands parts of the job to
+  subagents without being asked. It uses the most of your plan, so you choose it
+  in `/effort`, **Ctrl+T** skips it, and a new conversation goes back to the
+  level you had before.
+  [Set how hard it thinks](docs/guides/connecting-models.md#set-how-hard-it-thinks)
 
 ### Fixed
 
@@ -54,6 +73,36 @@ release heading when a version is cut.
   speed the session had started at, even to fast after you had turned it off.
   They now come back at the speed you left it at.
   [Resume a conversation](docs/guides/saving-and-resuming.md#resume-a-conversation)
+- **Resuming a conversation leaves your defaults alone.** Going back to one could
+  make the thinking level and the speed it was left at the ones every new session
+  in that directory starts with.
+- **Two messages in one reply no longer run together.** A ChatGPT model can send
+  an answer and then say where the work stands, and the second started right on
+  the end of the first: `doneThe rollout is still going on.` Each is a paragraph
+  of its own now, from Grok and Meta models too.
+- **Auto mode lets a step through once what it waits for is done.** Asked to
+  publish a package once the tests pass, the agent ran them and was then blocked:
+  the safety check never sees what a command printed, and waited for a result. It
+  knows now how each command, subagent or MCP task ended, or that it is still
+  running, so the publish goes through after a test run that ended with exit code
+  0, and after no other. A step that waits for some text, such as "once it says
+  ready", takes a command that tests for it, which the agent is told to run, or
+  your word.
+  [How the reviewer works](docs/guides/permissions-and-safety.md#how-the-reviewer-in-auto-mode-works)
+- **A corrected command gets a fair look in auto mode.** Once the safety check had
+  stopped a command, it mostly stopped the corrected one too, and then the next
+  step you had asked for. It is told now why it stopped the first.
+- **The agent is told when a subagent goes back to work.** A message the agent
+  sent as a subagent was writing its last reply started it again without a word,
+  so what it had just been asked for was taken as done. The agent hears of it now,
+  and you see `Agent "…" is running again`.
+- **A `-p` run prints its answer when a summary lands right behind it.** In a
+  conversation with a `/goal`, a background summary that finished as the run did
+  left the output empty, with exit status 0.
+  [Choose the output](docs/guides/scripting-and-ci.md#choose-the-output)
+- A model you resume or switch to while the session is still starting is asked
+  about in full. A late answer about the model it started on could end that
+  early, and leave the context gauge or `/fast` missing until the next launch.
 
 - **A rewind is immediate, however long the conversation.** **Esc Esc**
   **Enter** wrote the whole conversation to the terminal again before the

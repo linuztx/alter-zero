@@ -154,7 +154,10 @@ Then:
   arguments, each answered `Interrupted by user` (Claude Code's answer for a
   tool use an abort left without a result). Dropping the siblings, as this
   used to, erased calls the model had made from everything after the Esc:
-  the next turn saw the first call alone. See `docs/tools/parallel-tools.md`
+  the next turn saw the first call alone. A message the running call had
+  already sent the user stays one, green and as they read it
+  (`docs/llm/persistent-mode.md` *Telling the user*). See
+  `docs/tools/parallel-tools.md`
   *Interrupting a batch* — and its *Limitations* for the calls a round never
   announced (behind a foreground agent group, an unreached task call), which
   still leave no record.

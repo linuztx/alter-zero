@@ -1311,6 +1311,15 @@ fn the_highlight_drives_one_line_of_known_capabilities() {
         "    Vendor: Model 0 · 400k context · Reasoning · Image input · Fast mode"
     );
     assert_eq!(detail(&picker, 36).1, "    Vendor: Model 0 · 400k context");
+    // Persistent mode is one more, named where the listing has it.
+    if let Some(reasoning) = &mut picker.models[0].reasoning {
+        reasoning.can_persist = Some(true);
+    }
+    assert_eq!(
+        detail(&picker, 100),
+        (height, format!("{text} · Persistent mode"))
+    );
+    assert_eq!(detail(&picker, 80).1, text, "a fact that does not fit goes");
     picker.selected = 1;
     assert_eq!(
         detail(&picker, 90),

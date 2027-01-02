@@ -245,6 +245,7 @@ mod tests {
                 timestamp: String::new(),
                 images: Vec::new(),
                 queued: false,
+                answering: Vec::new(),
             })
         };
         let tool = |path: &str, output: &str| {
@@ -317,6 +318,7 @@ mod tests {
                 timestamp: String::new(),
                 images: Vec::new(),
                 queued: false,
+                answering: Vec::new(),
             })
         };
         let hook = |text: &str| {

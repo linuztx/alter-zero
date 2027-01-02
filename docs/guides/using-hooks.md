@@ -88,6 +88,11 @@ trust it or stop trusting it. To add or change hooks, edit the file.
 | `PostCompact` | After the summary is in place | Nothing |
 | `Notification` | When an approval prompt appears on screen | Nothing; useful for alerts |
 
+`Notification` is for prompts that wait for you. In
+[persistent mode](connecting-models.md#keep-it-on-a-long-running-task) the agent
+can also send you a message and go on working: a `PostToolUse` hook with the
+matcher `SendUserMessage` runs then, with the text in `.tool_input.message`.
+
 ## Matchers
 
 A `matcher` picks the calls a group applies to: a tool name for the tool

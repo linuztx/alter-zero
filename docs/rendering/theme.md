@@ -60,7 +60,7 @@ chrome paints is one of these or derived from one:
 | `success` | the finished tool bullet, a diff's `+`, the active model's ✓, a completed task, a background notice that went well |
 | `error` | the error bullet, a failed tool, a diff's `-`, the `!` shell mode, the footer's `master` mode and a context gauge past the auto-compact threshold — and, mixed a third of the way to `dim`, an error toast |
 | `warning` | the `retrying n/m` clause, a turn waiting for its connection (the spinner, the verb and the `offline for` clause, the ripple's dot and the host under them: `docs/llm/offline.md`), the context view's system tag, the ask review's unanswered warning, a context gauge past 75% (the footer's and `/context`'s), the footer's `auto` mode |
-| `purple` | the context view's tool tag — and *reasoning*: the status line's `Thinking for` clause and the footer's thinking mode and speed tier |
+| `purple` | the context view's tool tag — and *reasoning*: the status line's `Thinking for` clause and the footer's thinking mode (or `persistent`) and speed tier |
 | `diff_add_bg` / `diff_del_bg` | an added / removed numbered row's ground |
 | `diff_add_mark_bg` / `diff_del_mark_bg` | the brighter marks under the characters that actually changed (`docs/rendering/inline-diff.md`); a changed run's ink is held to 3:1 against them, lifted toward `text` where the code theme's colour won't read |
 | `ember` | what a spinner's light fades to before it goes out: a comet's tail, the trace behind a heartbeat's pen, a bar at its lowest (`spinner_ember_color()`, `docs/screen/spinner.md` *Light*); fainter than `dim`, which is what rests |

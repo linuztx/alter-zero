@@ -81,6 +81,9 @@ pub(super) fn chat_entry(mut entry: ModelEntry) -> Option<ModelEntry> {
             can_disable: false,
             default_effort: Some(ThinkingMode::Effort(model.default_effort)),
             descriptions: Some(LevelDescriptions::NONE),
+            can_persist: None,
+            persistent_instructions: None,
+            ultra_effort: None,
         }
     });
     Some(entry)

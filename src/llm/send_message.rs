@@ -1,0 +1,233 @@
+//! The `send_message_to_user_async` tool (`docs/llm/persistent-mode.md`
+//! *Telling the user*): how a turn in persistent mode says what needs the
+//! user, an answer or a question, and works on. A reply with no call beside it
+//! ends the turn.
+//!
+//! Built from [`super::sleep`], and offered as that is: to the main
+//! conversation alone, and only while the mode is on.
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::exec::ToolProgress;
+use super::tools::{ToolCallRequest, ToolOutcome, function_spec, parse_args};
+use crate::app::QueuedMessage;
+use crate::context::internal_context;
+use crate::steer::SteerQueue;
+
+/// The tool's wire name, codex's: the one a ChatGPT model's own instructions
+/// have it use.
+pub const SEND_MESSAGE_TOOL_NAME: &str = "send_message_to_user_async";
+
+/// The name its cell shows until the message is sent, and a hook's matcher
+/// goes by.
+pub const SEND_MESSAGE_TOOL_DISPLAY: &str = "SendUserMessage";
+
+/// The tool as the model is offered it.
+#[must_use]
+pub fn send_message_spec() -> Value {
+    function_spec(
+        SEND_MESSAGE_TOOL_NAME,
+        "Send the user a message that needs their attention, and go on working: it \
+         doesn't end your turn or wait, and a reply comes as a new user message. Use \
+         it for the answer to something they asked, a question of your own, a \
+         blocker, or a result that changes the plan. Routine progress goes in text \
+         beside a tool call.",
+        json!({
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string",
+                    "description": "The message, in Markdown, with any question in bold."
+                }
+            },
+            "required": ["message"],
+            "additionalProperties": false
+        }),
+    )
+}
+
+#[derive(Debug, Deserialize)]
+struct SendMessageArgs {
+    #[serde(default)]
+    message: Option<String>,
+}
+
+/// What a call with nothing to say is told.
+const NO_MESSAGE: &str = "send_message_to_user_async needs `message`: what to tell the user";
+
+/// What the model reads of a message that was sent: codex's answer.
+pub const SENT: &str = r#"{"accepted":true}"#;
+
+/// What the model is told ahead of `messages` of the user's, where it is about
+/// to read them behind a message of its own that they had yet to see: the first
+/// of them would pass for the reply.
+pub(crate) fn crossed_note(messages: &[QueuedMessage]) -> Option<String> {
+    let crossed = messages.iter().filter(|sent| sent.crossed).count();
+    let theirs = match crossed {
+        0 => return None,
+        1 => "their next message".to_string(),
+        _ => format!("their next {crossed} messages"),
+    };
+    let said = format!("The user wrote {theirs} before they saw the last one you sent them.");
+    Some(internal_context("persistent_mode", &said))
+}
+
+/// The message the call with these `arguments` sends, if it says anything.
+fn message(arguments: &str) -> Option<String> {
+    let message = parse_args::<SendMessageArgs>(arguments).ok()?.message?;
+    let message = message.trim();
+    (!message.is_empty()).then(|| message.to_string())
+}
+
+/// The first line of the message a call sends, for its cell's header.
+pub(super) fn summary(arguments: &str) -> Option<String> {
+    message(arguments)?.lines().next().map(str::to_string)
+}
+
+/// Run one call. Its cell is the message itself, drawn as the reply it is
+/// (`ToolCall::sent_message`) from the moment `on_output` has it, and `steer`
+/// is the turn's own queue: what the user wrote first waits there, and is marked
+/// as no reply to it.
+#[must_use]
+pub fn run_send_message(
+    steer: &SteerQueue,
+    call: &ToolCallRequest,
+    on_output: &mut dyn FnMut(ToolProgress<'_>),
+) -> ToolOutcome {
+    let Some(message) = message(&call.arguments) else {
+        return ToolOutcome::error(NO_MESSAGE);
+    };
+    // They can read it from here on, whatever a `PostToolUse` hook has to do
+    // before the call settles.
+    on_output(ToolProgress::Screen {
+        settled: &message,
+        live: "",
+    });
+    steer.cross();
+    ToolOutcome::ok(message).with_context(SENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::context::wire_tool_name;
+    use crate::llm::tools::{display_name, summarize_call};
+    use crate::stream::CancelToken;
+
+    fn send(steer: &SteerQueue, arguments: &Value) -> ToolOutcome {
+        shown(steer, arguments).0
+    }
+
+    /// [`send`], with what its cell shows while the call still runs.
+    fn shown(steer: &SteerQueue, arguments: &Value) -> (ToolOutcome, Vec<String>) {
+        let call = ToolCallRequest {
+            id: "m1".into(),
+            name: SEND_MESSAGE_TOOL_NAME.into(),
+            arguments: arguments.to_string(),
+        };
+        let mut screens = Vec::new();
+        let outcome = run_send_message(steer, &call, &mut |progress| {
+            if let ToolProgress::Screen { settled, live } = progress {
+                screens.push(format!("{settled}{live}"));
+            }
+        });
+        (outcome, screens)
+    }
+
+    #[test]
+    fn a_message_is_shown_as_it_was_written_and_the_model_hears_it_was_sent() {
+        let written = json!({"message": "\n**Publish to production?**\n\nAll green.\n"});
+        let sent = send(&SteerQueue::new(), &written);
+        assert!(sent.ok, "{}", sent.output);
+        assert_eq!(sent.output, "**Publish to production?**\n\nAll green.");
+        // codex's answer, word for word: what the model was trained on.
+        assert_eq!(sent.context.as_deref(), Some(r#"{"accepted":true}"#));
+    }
+
+    #[test]
+    fn a_message_is_in_front_of_the_user_before_a_hook_hears_of_it() {
+        // `PostToolUse` runs before the call settles, and can take minutes
+        // (docs/extensions/hooks.md). What they send meanwhile is taken for
+        // an answer to the message, so it has to be there to read.
+        let queue = SteerQueue::new();
+        let (sent, screens) = shown(&queue, &json!({"message": "Publish?\n\nAll green."}));
+        assert_eq!(screens, [sent.output.as_str()]);
+        let (_, screens) = shown(&queue, &json!({"message": " "}));
+        assert!(screens.is_empty(), "{screens:?}");
+    }
+
+    #[test]
+    fn a_message_the_user_wrote_first_is_marked_as_sent_before_it() {
+        // "go on", about something else, was on its way when this question
+        // reached them, and the model reads it behind the question. Which of
+        // them that is true of is told as they are read, since the user can
+        // take one back until then.
+        let queue = SteerQueue::new();
+        queue.push("yes, go on");
+        let sent = send(&queue, &json!({"message": "Publish?"}));
+        assert_eq!(sent.output, "Publish?", "the user reads the same");
+        assert_eq!(sent.context.as_deref(), Some(SENT), "and so does the model");
+        queue.push("no");
+        let crossed: Vec<(String, bool)> = queue
+            .take()
+            .into_iter()
+            .map(|sent| (sent.text, sent.crossed))
+            .collect();
+        assert_eq!(
+            crossed,
+            [("yes, go on".to_string(), true), ("no".to_string(), false)]
+        );
+    }
+
+    #[test]
+    fn an_edit_of_the_goal_answers_nothing_it_could_be_taken_for() {
+        let queue = SteerQueue::new();
+        let _turn = queue.goal_turn(&CancelToken::new());
+        queue.steer_goal(Some("Ship by Friday".into()));
+        let sent = send(&queue, &json!({"message": "Publish?"}));
+        assert_eq!(sent.context.as_deref(), Some(SENT));
+    }
+
+    #[test]
+    fn a_message_that_says_nothing_is_refused() {
+        for nothing in [
+            json!({}),
+            json!({"message": " \n"}),
+            json!({"message": null}),
+            json!({"text": "Publish?"}),
+        ] {
+            let sent = send(&SteerQueue::new(), &nothing);
+            assert!(!sent.ok, "{nothing}");
+            assert!(sent.output.contains("message"), "{}", sent.output);
+            assert_eq!(sent.context, None);
+        }
+    }
+
+    #[test]
+    fn a_call_goes_by_one_name_on_screen_and_by_its_own_on_the_wire() {
+        let shown = display_name(SEND_MESSAGE_TOOL_NAME);
+        assert_eq!(shown, SEND_MESSAGE_TOOL_DISPLAY);
+        assert_eq!(wire_tool_name(&shown), SEND_MESSAGE_TOOL_NAME);
+        // Its header, while the message waits to be sent, is one line.
+        let written = json!({"message": "\n**Publish?**\n\nAll green."}).to_string();
+        assert_eq!(
+            summarize_call(SEND_MESSAGE_TOOL_NAME, &written),
+            "**Publish?**"
+        );
+    }
+
+    #[test]
+    fn the_model_is_told_how_it_differs_from_a_reply() {
+        let spec = send_message_spec();
+        let function = &spec["function"];
+        assert_eq!(function["name"], SEND_MESSAGE_TOOL_NAME);
+        assert_eq!(function["parameters"]["required"], json!(["message"]));
+        let said = function["description"].as_str().expect("a description");
+        for point in ["end your turn", "new user message", "progress"] {
+            assert!(said.contains(point), "{point:?} is missing from {said}");
+        }
+    }
+}

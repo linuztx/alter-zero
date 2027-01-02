@@ -406,22 +406,32 @@ impl OpenAiClient {
     /// Point this client at a different **model** on the same provider — an
     /// agent definition's `model:` (`docs/agents/subagents.md`).
     ///
-    /// The thinking mode, the vision verdict and the speed tier are dropped
-    /// with the swap: all three were detected for the model being replaced,
-    /// and sending a `reasoning` parameter to a model that doesn't reason —
-    /// or a `service_tier` to one that lists none (`docs/llm/fast-mode.md`) — is
-    /// how a provider comes to reject the whole request. Everything else —
-    /// base, key, headers, provider kwargs, temperature, cache key — is the
-    /// provider's and stays.
+    /// The thinking mode, the vision verdict, the speed tier and persistent
+    /// mode are dropped with the swap: all were detected for the model being
+    /// replaced, and sending a `reasoning` parameter to a model that doesn't
+    /// reason — or a `service_tier` to one that lists none
+    /// (`docs/llm/fast-mode.md`) — is how a provider comes to reject the whole
+    /// request. Everything else — base, key, headers, provider kwargs,
+    /// temperature, cache key — is the provider's and stays.
     #[must_use]
     pub fn with_model(mut self, model: &str) -> Self {
         self.cfg.model = model.to_string();
         self.cfg.thinking = None;
         self.cfg.vision = None;
         self.cfg.service_tier = None;
+        self.cfg.persistent = false;
         // Native loading is the model's too, and so is a refusal of it.
         self.native_wire = tool_search::native_wire(&self.cfg);
         self.native_level = self.native_levels.level_for(&self.cfg);
+        self
+    }
+
+    /// This client out of persistent mode, at the level behind it: a
+    /// subagent's, since the mode is the main conversation's alone
+    /// (`docs/llm/persistent-mode.md`).
+    #[must_use]
+    pub(super) fn without_persistent_mode(mut self) -> Self {
+        self.cfg.persistent = false;
         self
     }
 
@@ -1282,6 +1292,9 @@ fn drain_responses(
     // tally.
     let mut streams = super::responses::ToolStreams::default();
     let mut refusal: Option<String> = None;
+    // Another message opened behind what the reply has said, so its words
+    // start a paragraph (docs/providers/chatgpt.md).
+    let mut another = false;
     pump_lines(rx, cancel, &mut |line: &[u8]| {
         let Ok(frame) = std::str::from_utf8(line) else {
             return SseStep::Continue;
@@ -1293,8 +1306,14 @@ fn drain_responses(
             return SseStep::Done;
         }
         match super::responses::parse_event(data) {
-            super::responses::ResponseEvent::Text(chunk) => {
+            super::responses::ResponseEvent::MessageOpened => {
+                another = !text.trim_end().is_empty();
+            }
+            super::responses::ResponseEvent::Text(mut chunk) => {
                 if !chunk.is_empty() {
+                    if std::mem::take(&mut another) {
+                        chunk.insert_str(0, paragraph_break(&text));
+                    }
                     text.push_str(&chunk);
                     on_delta(Delta {
                         response: chunk,
@@ -1387,6 +1406,17 @@ fn drain_responses(
         unfinished_call: streams.unfinished(),
     }
     .or_declined(refusal)
+}
+
+/// What `said` lacks of ending its paragraph.
+fn paragraph_break(said: &str) -> &'static str {
+    if said.ends_with("\n\n") {
+        ""
+    } else if said.ends_with('\n') {
+        "\n"
+    } else {
+        "\n\n"
+    }
 }
 
 /// [`drain_stream`]'s Anthropic sibling, over the same [`pump_lines`] byte
@@ -3880,6 +3910,66 @@ data: {"type":"response.completed","response":{"status":"completed"}}
         assert_eq!(outcome.tool_calls[0].arguments, r#"{"path":"a.py"}"#);
     }
 
+    /// A Responses round that says each of `messages` in an item of its own,
+    /// in the pieces given: what it came to, and what was streamed of it.
+    fn said_in_messages(messages: &[&[&str]]) -> (String, String) {
+        use serde_json::json;
+        let mut frames = Vec::new();
+        for (slot, pieces) in messages.iter().enumerate() {
+            let item = json!({"type": "message", "id": format!("msg_{slot}"), "role": "assistant"});
+            frames.push(
+                json!({"type": "response.output_item.added", "output_index": slot, "item": item}),
+            );
+            frames.extend(pieces.iter().map(|delta| {
+                json!({"type": "response.output_text.delta", "output_index": slot, "delta": delta})
+            }));
+            frames.push(
+                json!({"type": "response.output_item.done", "output_index": slot, "item": item}),
+            );
+        }
+        frames.push(json!({"type": "response.completed", "response": {"status": "completed"}}));
+        let lines = frames.iter().map(|frame| format!("data: {frame}\n"));
+        let (out, deltas) =
+            drain_responses_queued(vec![Ok(lines.collect::<String>().into_bytes())]);
+        (
+            out.expect("the stream completes").text.response,
+            deltas.into_iter().map(|delta| delta.response).collect(),
+        )
+    }
+
+    #[test]
+    fn two_messages_of_one_responses_round_are_two_paragraphs() {
+        // A model that answers and says how the work stands sends each as a
+        // message, and ran them together: "doneThe rollout goes on."
+        let said = "done\n\nThe rollout goes on.";
+        assert_eq!(
+            said_in_messages(&[&["done"], &["The rollout ", "goes on."]]),
+            (said.to_string(), said.to_string())
+        );
+        // No more of a gap than is missing.
+        for first in ["done\n", "done\n\n"] {
+            let (read, _) = said_in_messages(&[&[first], &["The rollout goes on."]]);
+            assert_eq!(read, said, "{first:?}");
+        }
+    }
+
+    #[test]
+    fn a_message_with_nothing_said_before_it_opens_no_paragraph() {
+        for messages in [
+            &[&["Hello."][..]][..],
+            &[&[], &["Hello."]],
+            &[&["", ""], &["Hello."]],
+            &[&["Hello."], &[]],
+        ] {
+            let (read, shown) = said_in_messages(messages);
+            assert_eq!(
+                (read.as_str(), shown.as_str()),
+                ("Hello.", "Hello."),
+                "{messages:?}"
+            );
+        }
+    }
+
     #[test]
     fn a_responses_call_never_seen_opening_is_named_when_it_finishes() {
         // A server that skips `output_item.added`: the argument pieces stream
@@ -4414,6 +4504,20 @@ data: {"type":"response.completed","response":{"status":"completed"}}
         // Past the preview, `speed` is a field like any other.
         cfg.model = "claude-opus-5-5".to_string();
         assert_eq!(betas_of(cfg), ["mine-2026-01-01", "oauth-2025-04-20"]);
+    }
+
+    #[test]
+    fn a_pinned_model_never_runs_in_the_sessions_persistent_mode() {
+        // The mode was listed for the model being replaced, and it is the
+        // main conversation's alone (docs/llm/persistent-mode.md).
+        let mut cfg = ModelConfig::fallback();
+        cfg.persistent = true;
+        assert!(
+            !OpenAiClient::new(cfg)
+                .with_model("other")
+                .config()
+                .persistent
+        );
     }
 
     #[test]

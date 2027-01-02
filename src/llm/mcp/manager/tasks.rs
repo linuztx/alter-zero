@@ -983,6 +983,14 @@ fn handed_over(job: &Job) -> String {
     )
 }
 
+/// The task that [`handed_over`] names, read back from the result of its call:
+/// what auto mode's reviewer knows it by when it ends
+/// (`docs/tools/permissions.md` *The session so far*).
+pub(crate) fn handed_over_task(told: &str) -> Option<&str> {
+    let (_, named) = told.split_once(" goes on in the background: ")?;
+    named.split_once('.').map(|(id, _)| id)
+}
+
 /// What a task asks the user while it runs: each question once, whatever the
 /// server goes on listing, and taken back when the task no longer waits for
 /// it. One that was taken back unanswered is put again if the task comes to

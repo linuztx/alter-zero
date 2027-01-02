@@ -155,8 +155,10 @@ shows — `bashsend` answers to `BashSend`, likewise `BashWait`, `BashKill`,
 selects them: it is an exact name. The two tools that read MCP servers' resources
 have the reference's own names, `ListMcpResourcesTool` and `ReadMcpResourceTool`,
 and the two for servers' tasks the ones their cells show, `McpTaskOutput` and
-`McpTaskKill`. Agent types (`SubagentStart`/`SubagentStop`)
-and the other non-tool queries are never aliased.
+`McpTaskKill`, as do persistent mode's `current_time`, `sleep` and
+`send_message_to_user_async`: `CurrentTime`, `Sleep` and `SendUserMessage`. Agent
+types (`SubagentStart`/`SubagentStop`) and the other non-tool queries are never
+aliased.
 
 ## Where each event attaches
 
@@ -483,8 +485,11 @@ existing could express them:
   commits the report's cell; a note with no report stays cell-less inline
   and shows in the Ctrl+O transcript under its dim `● {label}` heading. The
   goal change note uses the display label `Goal instructions` so it stays
-  distinct from the edit confirmation (`docs/slash-commands/goal.md`). The
-  text is replayed **verbatim**
+  distinct from the edit confirmation (`docs/slash-commands/goal.md`), and
+  persistent mode's read `Persistent mode on`, `Persistent mode off` and, for
+  the time a turn in it gets, `Task deadline` (`docs/llm/persistent-mode.md`), a
+  ChatGPT model's `ultra` having the like of the first two
+  (`docs/llm/ultra.md`). The text is replayed **verbatim**
   by `context_messages` as the user-role message the model actually read,
   and round-tripped through the rollout so a `/resume` keeps it. Context
   wire text uses Claude Code's exact shape — the

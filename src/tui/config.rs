@@ -30,8 +30,8 @@ use alter_zero::checkpoint;
 use alter_zero::llm::config::Provider;
 use alter_zero::llm::model_cache::{self, CachedListing};
 use alter_zero::llm::{
-    self, AuthScheme, EnvFile, ModelConfig, ModelSelection, ProvidersFile, ReasoningSupport,
-    Selection, Settings, ThinkingMode, ThinkingSettings,
+    self, AuthScheme, EnvFile, ModelChoice, ModelConfig, ModelSelection, ProvidersFile,
+    ReasoningSupport, Selection, Settings, ThinkingMode, ThinkingSettings,
 };
 use alter_zero::permission::{PermissionMode, PermissionRules, PermissionsFile, SkillScope};
 use alter_zero::scratchpad;
@@ -958,17 +958,22 @@ pub(crate) fn save_selection(path: Option<&Path>, project: &str, selection: &Mod
     write_settings(Some(path), &saved);
 }
 
-/// Persist what Ctrl+T or the capability probe learned about the model
-/// `project` already records (`Settings::record_capabilities` — the entry is
-/// touched only when it names that same pair, so an env-overridden selection
-/// never writes back: env always wins, never sticks). The same
-/// read-modify-write as [`save_selection`].
-pub(crate) fn save_capabilities(path: Option<&Path>, project: &str, selection: &ModelSelection) {
+/// Persist what the user just `chosen` of the model `project` already records,
+/// or, for `None`, what the capability probe learned about it
+/// (`Settings::record_capabilities` — the entry is touched only when it names
+/// that same pair, so an env-overridden selection never writes back: env always
+/// wins, never sticks). The same read-modify-write as [`save_selection`].
+pub(crate) fn save_capabilities(
+    path: Option<&Path>,
+    project: &str,
+    selection: &ModelSelection,
+    chosen: Option<ModelChoice>,
+) {
     let Some(path) = path else {
         return;
     };
     let mut saved = load_settings(Some(path));
-    if saved.record_capabilities(project, selection) {
+    if saved.record_capabilities(project, selection, chosen) {
         write_settings(Some(path), &saved);
     }
 }
@@ -978,10 +983,10 @@ pub(crate) fn save_capabilities(path: Option<&Path>, project: &str, selection: &
 /// said so (so startup doesn't re-probe it). Use only when the support is
 /// known; an unknown (probe pending/failed) should persist `None` instead.
 pub(crate) fn thinking_settings_of(
-    thinking: Option<&(ReasoningSupport, ThinkingMode)>,
+    thinking: Option<(&ReasoningSupport, ThinkingMode)>,
 ) -> ThinkingSettings {
     match thinking {
-        Some((support, mode)) => ThinkingSettings::from_state(support, *mode),
+        Some((support, mode)) => ThinkingSettings::from_state(support, mode),
         None => ThinkingSettings::unsupported(),
     }
 }

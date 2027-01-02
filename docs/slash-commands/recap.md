@@ -248,13 +248,15 @@ keep the old wording
 Answer with the JSON object alone, in the language the user writes in.
 ```
 
-- Only what was **said** is read: messages and replies, a goal's objective
-  each time one is set or edited, and the questions below. Tool calls and
+- Only what was **said** is read: messages and replies, those the agent sent
+  from the middle of a turn among them (`docs/llm/persistent-mode.md` *Telling
+  the user*), a goal's objective each time one is set or edited, and the
+  questions below. Tool calls and
   their output, thoughts, notices and `!` commands stay out. They are long, and
   the reply already says what came of them; the prompt tells the model they
   exist.
 - **What the agent asked the user** as it worked, with what they said to each,
-  is the one tool call told (`docs/tools/ask.md`), since both sides of it were
+  is the one call told as such (`docs/tools/ask.md`), since both sides of it were
   said. Left out, a user who had picked three jobs to do was told after the
   first that nothing was left open. It stands in the exchange it was asked in,
   between the message and the reply, as its cell shows it, and under that the

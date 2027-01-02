@@ -2684,12 +2684,30 @@ mod tests {
         );
     }
 
+    /// Every command the palette can list by a name of the app's own: the
+    /// registry's, and the ones a model's record brings, of whose speed tiers
+    /// the code names one.
+    fn commands_the_app_has() -> Vec<String> {
+        use crate::llm::{ReasoningSupport, ServiceTier, SpeedState, ThinkingMode};
+        let mut app = crate::app::App::new();
+        app.set_speed(SpeedState::new(vec![ServiceTier::fast()], None));
+        let support = ReasoningSupport {
+            can_persist: Some(true),
+            ..ReasoningSupport::default()
+        };
+        app.set_thinking(Some((support, ThinkingMode::On)));
+        app.commands()
+            .iter()
+            .map(|command| command.name.to_string())
+            .collect()
+    }
+
     #[test]
     fn alter_zero_names_every_slash_command() {
         let reference = built_in_file("alter-zero/reference.md");
-        let missing: Vec<String> = crate::app::COMMANDS
+        let missing: Vec<String> = commands_the_app_has()
             .iter()
-            .map(|command| format!("`/{}`", command.name))
+            .map(|name| format!("`/{name}`"))
             .filter(|command| !reference.contains(command.as_str()))
             .collect();
         assert!(
@@ -2702,9 +2720,8 @@ mod tests {
     #[test]
     fn alter_zero_names_only_commands_the_app_has() {
         // The check above can't see a command the skill still names after
-        // the app dropped or renamed it. A speed tier's row is built from
-        // the model's record, and `/fast` is the one tier the code names.
-        let fast = crate::llm::ServiceTier::fast().command_name();
+        // the app dropped or renamed it.
+        let commands = commands_the_app_has();
         let mut named = 0;
         for file in ALTER_ZERO_FILES {
             let text = built_in_file(file);
@@ -2720,10 +2737,7 @@ mod tests {
                 }
                 named += 1;
                 assert!(
-                    name == fast
-                        || crate::app::COMMANDS
-                            .iter()
-                            .any(|command| command.name == name),
+                    commands.contains(&name),
                     "{file} names /{name}, which is not a slash command"
                 );
             }

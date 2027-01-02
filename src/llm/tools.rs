@@ -86,7 +86,9 @@ pub struct ToolOutcome {
     /// which `run_agent` surfaces as `StreamEvent::TaskCall` — the single
     /// event that replaces the `ToolStart`/`ToolEnd` pair for these calls —
     /// so the live checklist under the status line tracks every change.
-    /// `None` for every other tool.
+    /// A message sent to the user has the list as it stood, which says whether
+    /// the turn can end on it (`docs/llm/persistent-mode.md`). `None` for every
+    /// other tool.
     pub tasks: Option<crate::tasks::TaskStore>,
     /// `Some(text)` when the **model-facing result differs from the displayed
     /// cell text**. The goal tools return JSON under a short status
@@ -1768,6 +1770,13 @@ pub fn display_name(name: &str) -> String {
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => {
             crate::llm::imagegen::IMAGEGEN_TOOL_DISPLAY.to_string()
         }
+        super::sleep::SLEEP_TOOL_NAME => super::sleep::SLEEP_TOOL_DISPLAY.to_string(),
+        super::current_time::CURRENT_TIME_TOOL_NAME => {
+            super::current_time::CURRENT_TIME_TOOL_DISPLAY.to_string()
+        }
+        super::send_message::SEND_MESSAGE_TOOL_NAME => {
+            super::send_message::SEND_MESSAGE_TOOL_DISPLAY.to_string()
+        }
         crate::llm::tool_search::TOOL_SEARCH_TOOL_NAME => {
             crate::llm::tool_search::TOOL_SEARCH_TOOL_DISPLAY.to_string()
         }
@@ -1893,7 +1902,7 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
             None => Some(partial_file_path(arguments).unwrap_or_default()),
         },
         AGENT_TOOL_NAME => field("description"),
-        GET_GOAL_TOOL => Some(String::new()),
+        GET_GOAL_TOOL | super::current_time::CURRENT_TIME_TOOL_NAME => Some(String::new()),
         CREATE_GOAL_TOOL => field("objective"),
         UPDATE_GOAL_TOOL => field("status"),
         // `● Skill(dataviz)` — the name alone, the reference's header, under
@@ -1904,6 +1913,11 @@ pub fn summarize_call(name: &str, arguments: &str) -> String {
         // `● ImageGen(a red fox at dawn)` — the prompt, on one line
         // (`docs/tools/imagegen.md`).
         crate::llm::imagegen::IMAGEGEN_TOOL_NAME => field("prompt"),
+        // `● Sleep(2m)` — for how long (`docs/llm/persistent-mode.md`).
+        super::sleep::SLEEP_TOOL_NAME => super::sleep::summary(arguments),
+        // `● SendUserMessage(Publish to production?)` — how it opens, while it
+        // waits to be sent (`docs/llm/persistent-mode.md`).
+        super::send_message::SEND_MESSAGE_TOOL_NAME => super::send_message::summary(arguments),
         // `● ReadMcpResource(docs: file:///readme.md)` and
         // `● ListMcpResources(docs, "invoice")` — whose, and which
         // (`docs/extensions/mcp-resources.md`).

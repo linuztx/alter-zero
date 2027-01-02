@@ -39,6 +39,7 @@ use crate::context::ContextMessage;
 use crate::context_usage::ToolDefinition;
 use crate::images::AttachmentUrl;
 use crate::permission::PermissionGate;
+use crate::persistent::TurnDeadline;
 use crate::prompt_suggestion::{SuggestionAnswer, SuggestionRequest};
 use crate::recap::{RecapAnswer, RecapRequest};
 use crate::steer::SteerQueue;
@@ -635,11 +636,12 @@ impl LlmBackend {
     /// Build the tool set from what is attached — the `agent` spec when a
     /// subagent registry is, the ask spec when an ask gate is, the task specs
     /// when a task registry is, goal specs for the interactive session,
-    /// the MCP specs when a manager is — in one
-    /// fixed order, so [`with_agents`](Self::with_agents)/[`with_ask`](Self::with_ask)/
-    /// [`with_tasks`](Self::with_tasks)/[`with_mcp`](Self::with_mcp) compose
-    /// in any order. The schemas carry the whole capability story — no prose
-    /// note rides the system prompt, so enabling tools costs no prompt tokens.
+    /// the two of a conversation in persistent mode, the MCP specs when a
+    /// manager is — in one fixed order, so [`with_agents`](Self::with_agents)/
+    /// [`with_ask`](Self::with_ask)/[`with_tasks`](Self::with_tasks)/
+    /// [`with_mcp`](Self::with_mcp) compose in any order. The schemas carry
+    /// the whole capability story — no prose note rides the system prompt, so
+    /// enabling tools costs no prompt tokens.
     ///
     /// The MCP specs are the manager's as it stands at that first read. One
     /// that moved after the boundary took its fingerprint, right before the
@@ -669,6 +671,11 @@ impl LlmBackend {
         }
         if self.imagegen.is_some() {
             specs.push(super::imagegen::imagegen_spec());
+        }
+        if self.client.config().persistent {
+            specs.push(super::current_time::current_time_spec());
+            specs.push(super::sleep::sleep_spec());
+            specs.push(super::send_message::send_message_spec());
         }
         if let Some(manager) = &self.mcp {
             specs.extend(manager.own_specs());
@@ -1155,6 +1162,8 @@ impl ReplySource for LlmBackend {
         let log_is_derived = self.log_is_derived;
         let max_retries = self.max_retries;
         let max_tool_calls = self.max_tool_calls;
+        let persistent = self.client.config().persistent;
+        let mut deadline = self.steer.take_deadline();
         // The run's reply budget, when it has one (docs/cli/headless.md).
         let round_budget = self.round_budget.clone();
         let hooks = self.hook_sink();
@@ -1467,6 +1476,37 @@ impl ReplySource for LlmBackend {
                                 (Some(gate), tools::ASK_TOOL_NAME) => {
                                     super::ask::ask_user(gate, &tx, &cancel, call)
                                 }
+                                // A persistent turn waiting
+                                // (docs/llm/persistent-mode.md): this thread
+                                // sleeps until the time is up or something
+                                // comes in for the turn.
+                                (_, super::sleep::SLEEP_TOOL_NAME) if persistent => {
+                                    super::sleep::run_sleep(
+                                        &super::sleep::SleepContext {
+                                            cancel: &cancel,
+                                            steer: &steer,
+                                            background: background.as_ref(),
+                                        },
+                                        call,
+                                    )
+                                }
+                                // One reading the clock its deadline is
+                                // told by.
+                                (_, super::current_time::CURRENT_TIME_TOOL_NAME) if persistent => {
+                                    let now = crate::persistent::clock(&chrono::Local::now());
+                                    super::current_time::run_current_time(&now)
+                                }
+                                // And one telling the user something it goes
+                                // on working from.
+                                (_, super::send_message::SEND_MESSAGE_TOOL_NAME) if persistent => {
+                                    let sent = super::send_message::run_send_message(
+                                        &steer, call, on_output,
+                                    );
+                                    match &task_list {
+                                        Some(list) => sent.with_tasks(list.snapshot()),
+                                        None => sent,
+                                    }
+                                }
                                 _ => executor.execute(call, &cancel, on_output),
                             }
                         },
@@ -1475,7 +1515,12 @@ impl ReplySource for LlmBackend {
                     // (docs/tools/permissions.md), from outside that seam, so
                     // the reviewer reads placeholders.
                     outcome.started_by_user = skill_run.by_user(call);
-                    classifier_log.update(|log| log.record_ran(call, &outcome));
+                    // One the user stopped is in the conversation as stopped,
+                    // which the next turn's log is made from, and may have
+                    // been by now.
+                    if !cancel.is_cancelled() {
+                        classifier_log.update(|log| log.record_ran(call, &outcome));
+                    }
                     outcome
                 },
                 // What the conversation gained since the last request
@@ -1488,52 +1533,63 @@ impl ReplySource for LlmBackend {
                     let mut pending: Vec<PendingInput> = notices
                         .iter()
                         .flat_map(crate::background::BackgroundRegistry::take_pending_notices)
-                        .map(|note| PendingInput::Notice {
-                            seq: note.seq,
-                            text: note.context,
+                        .map(|note| {
+                            classifier_log.update(|log| log.record_note(&note));
+                            PendingInput::Notice {
+                                seq: note.seq,
+                                text: note.context,
+                            }
                         })
                         .collect();
-                    if let Some(note) = goal_slot.as_ref().and_then(|slot| slot.take()) {
-                        pending.push(PendingInput::Goal(note));
+                    // More time for a turn that outlasts its deadline
+                    // (docs/llm/persistent-mode.md *The time budget*).
+                    if let Some(text) = deadline.as_mut().and_then(TurnDeadline::renewed) {
+                        pending.push(PendingInput::Note {
+                            label: crate::mode_notes::DEADLINE_LABEL,
+                            text,
+                        });
+                    }
+                    if let Some(text) = goal_slot.as_ref().and_then(|slot| slot.take()) {
+                        pending.push(PendingInput::Note {
+                            label: crate::goal::GOAL_UPDATE_LABEL,
+                            text,
+                        });
                     }
                     pending.extend(skill_run.take_starts());
-                    for text in steer.take() {
-                        classifier_log.update(|log| log.push_request(&text));
-                        pending.extend(skill_run.steered(text));
+                    let waited = steer.take();
+                    if let Some(text) = super::send_message::crossed_note(&waited) {
+                        pending.push(PendingInput::Note {
+                            label: crate::mode_notes::CROSSED_LABEL,
+                            text,
+                        });
+                    }
+                    for sent in waited {
+                        classifier_log.update(|log| log.push_steered(&sent.text, &sent.answering));
+                        pending.extend(skill_run.steered(sent.text));
                     }
                     pending
                 },
-                |conversation, calls| {
-                    // A subagent launch is an action of this turn too — the
-                    // classifier should see `Agent(explore the repo)` beside
-                    // the calls that follow it.
-                    classifier_log.update(|log| {
-                        for call in calls {
-                            log.record_call(&call.name, &call.arguments);
-                        }
-                    });
-                    match &agents {
-                        Some(registry) => run_agent_calls(
-                            &subagent,
-                            registry,
-                            background.as_ref(),
-                            &tx,
-                            &cancel,
-                            conversation,
-                            calls,
-                        ),
-                        // No registry attached (the tool isn't offered) — a call
-                        // that somehow arrives is declined recoverably.
-                        None => calls
-                            .iter()
-                            .map(|call| {
-                                (
-                                    call.id.clone(),
-                                    "the agent tool is not available here".to_string(),
-                                )
-                            })
-                            .collect(),
-                    }
+                |conversation, calls| match &agents {
+                    Some(registry) => run_agent_calls(
+                        &subagent,
+                        registry,
+                        background.as_ref(),
+                        &tx,
+                        &cancel,
+                        conversation,
+                        calls,
+                    ),
+                    // No registry attached (the tool isn't offered) — a call
+                    // that somehow arrives is declined recoverably.
+                    None => calls
+                        .iter()
+                        .map(|call| {
+                            (
+                                call.id.clone(),
+                                "the agent tool is not available here".to_string(),
+                            )
+                        })
+                        .collect(),
                 },
                 // The permission gate: a `write`/`edit`/`bash` call raises the
                 // inline prompt and blocks this thread on the answer, unless a
@@ -1580,8 +1636,11 @@ impl ReplySource for LlmBackend {
                         )
                     });
                     // A refusal never reaches the executor, so it is logged
-                    // here: the user's next "yes" is about this call.
-                    classifier_log.update(|log| log.record_approval(call, &approval));
+                    // here: the user's next "yes" is about this call. Not one
+                    // of a turn that was stopped, as with a call that ran.
+                    if !cancel.is_cancelled() {
+                        classifier_log.update(|log| log.record_approval(call, &approval));
+                    }
                     approval
                 },
                 hooks.as_ref(),
@@ -1987,7 +2046,7 @@ impl LlmBackend {
         lead_deferred: Arc<super::tool_search::Catalog>,
     ) -> SubagentConfig {
         SubagentConfig {
-            client: self.client.clone(),
+            client: self.client.clone().without_persistent_mode(),
             lead_specs,
             lead_deferred,
             context_window: self.context_window,
@@ -2327,7 +2386,9 @@ fn searches(outcome: &agent::RoundOutcome) -> bool {
 /// What a fork is told when it calls a tool that stays the lead's
 /// (`docs/agents/fork-agent.md`): it is offered the lead's whole set so its
 /// requests share the lead's cached prefix, but the user's attention, task
-/// list and goal are the lead's. `None` for every other tool.
+/// list and goal are the lead's, and so are a persistent turn's waiting and
+/// what it tells the user (`docs/llm/persistent-mode.md`). `None` for every
+/// other tool.
 fn fork_refusal(name: &str) -> Option<&'static str> {
     if name == tools::ASK_TOOL_NAME {
         Some(
@@ -2340,6 +2401,21 @@ fn fork_refusal(name: &str) -> Option<&'static str> {
         Some(
             "A fork cannot change the task list: it belongs to the agent that \
              forked you. Say in your report what is left to do.",
+        )
+    } else if name == super::current_time::CURRENT_TIME_TOOL_NAME {
+        Some(
+            "A fork has no deadline to keep: finish what you can now, and put it \
+             in your report.",
+        )
+    } else if name == super::sleep::SLEEP_TOOL_NAME {
+        Some(
+            "A fork does not wait: finish what you can now, and say in your \
+             report what is still to be waited for.",
+        )
+    } else if name == super::send_message::SEND_MESSAGE_TOOL_NAME {
+        Some(
+            "A fork does not message the user. Say it in your report: the agent \
+             that forked you will tell them.",
         )
     } else {
         None
@@ -2377,6 +2453,9 @@ pub fn agent_handoff_text(id: &str, description: &str) -> String {
     )
 }
 
+/// What the result of an agent whose run broke opens on.
+pub(super) const AGENT_FAILED_PREFIX: &str = "[agent failed: ";
+
 /// The tool result of a settled foreground agent: its final response — or
 /// the reference's placeholder when it answered with nothing, the stopped
 /// note for a user kill, and a failure note otherwise — closed by the line
@@ -2402,7 +2481,7 @@ fn agent_result_text(
         Some(Err(error)) if error == "stopped by the user" => {
             (crate::app::AGENT_STOPPED_OUTPUT.to_string(), false, false)
         }
-        Some(Err(error)) => (format!("[agent failed: {error}]"), true, false),
+        Some(Err(error)) => (format!("{AGENT_FAILED_PREFIX}{error}]"), true, false),
         None => (crate::app::AGENT_STOPPED_OUTPUT.to_string(), false, false),
     };
     let mut parts = vec![answer];
@@ -2458,6 +2537,16 @@ fn run_agent_calls(
     conversation: &[ChatMessage],
     calls: &[ToolCallRequest],
 ) -> Vec<(String, String)> {
+    // A subagent launch is an action of this turn too — the classifier should
+    // see `Agent(explore the repo)` beside the calls that follow it. Of a turn
+    // that was stopped, as with any other call, only the next one's log tells.
+    let log = |agent: &AgentSpec, told: &str| {
+        if !cancel.is_cancelled() {
+            config
+                .classifier_log
+                .update(|log| log.record_agent(&agent.id, &agent.description, told));
+        }
+    };
     let mut results: Vec<(String, String)> = Vec::new();
     let mut foreground: Vec<LaunchedAgent> = Vec::new();
     let mut launched_background: Vec<LaunchedAgent> = Vec::new();
@@ -2542,6 +2631,7 @@ fn run_agent_calls(
         let mut dones = Vec::new();
         for launched in &launched_background {
             let text = agent_launch_text(&launched.spec.id, &launched.spec.description);
+            log(&launched.spec, &text);
             results.push((launched.call_id.clone(), text.clone()));
             dones.push(AgentCallDone {
                 id: launched.spec.id.clone(),
@@ -2591,6 +2681,7 @@ fn run_agent_calls(
                     &registry.user_messages(&launched.spec.id),
                 )
             };
+            log(&launched.spec, &text);
             results.push((launched.call_id.clone(), text.clone()));
             dones.push(AgentCallDone {
                 id: launched.spec.id.clone(),
@@ -3484,6 +3575,8 @@ mod tests {
 
     use crate::context::{ContextMessage, ContextRole, ContextToolCall};
     use crate::llm::MessageContent;
+    use crate::llm::reasoning::{PersistentInstructions, TimeBudget};
+    use crate::persistent::LocalClock;
     use crate::recap::{NoRecap, RecapTrigger};
 
     /// A fake encoder for the pure tests: every path "encodes" to a data URL
@@ -4499,6 +4592,23 @@ mod tests {
     }
 
     #[test]
+    fn subagents_and_forks_run_at_the_level_behind_persistent_mode() {
+        // The mode is the main conversation's alone
+        // (docs/llm/persistent-mode.md): an agent has a task to finish and a
+        // report to give, not a turn to keep open.
+        use crate::llm::reasoning::{ReasoningEffort, ThinkingMode};
+        let high = Some(ThinkingMode::Effort(ReasoningEffort::High));
+        let mut cfg = ModelConfig::fallback();
+        cfg.thinking = high;
+        cfg.persistent = true;
+        let backend = LlmBackend::configure(cfg, None, true);
+        let agent = backend.subagent_config();
+        assert!(!agent.client.config().persistent);
+        assert_eq!(agent.client.config().thinking, high);
+        assert!(backend.client.config().persistent, "the lead keeps it");
+    }
+
+    #[test]
     fn a_promptless_backend_still_hands_subagents_the_note() {
         // An empty ALTER_ZERO_SYSTEM_PROMPT drops the main prompt entirely,
         // but a subagent still needs its framing — the note alone is its
@@ -4639,6 +4749,360 @@ mod tests {
             // must be refused at execution time.
             assert!(fork_refusal(name).is_some_and(|reason| reason.contains("goal")));
         }
+    }
+
+    /// [`windowed_backend`] on a conversation in persistent mode.
+    fn persistent_backend(port: u16) -> LlmBackend {
+        let mut cfg = windowed_backend(port, None).client.config().clone();
+        cfg.persistent = true;
+        LlmBackend::configure(cfg, Some("lead prompt".into()), true)
+    }
+
+    #[test]
+    fn only_the_main_conversation_in_persistent_mode_is_offered_its_tools() {
+        // docs/llm/persistent-mode.md *Waiting*, *Telling the user*
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let lead = persistent_backend(1).with_agents(AgentRegistry::new(events));
+        for tool in ["current_time", "sleep", "send_message_to_user_async"] {
+            let has = |names: Vec<String>| names.iter().any(|name| name == tool);
+            assert!(has(tool_names(&lead)), "{tool}");
+            assert!(!has(tool_names(&forking_backend(1))), "{tool}: it is off");
+            let child = ReplySource::agent_tool_definitions(&lead, "explore")
+                .iter()
+                .map(|tool| tool.name.clone())
+                .collect();
+            assert!(!has(child), "{tool}: a subagent reports back instead");
+            // A fork is offered the lead's set for its cached prefix, and
+            // told no.
+            let refused = fork_refusal(tool).unwrap_or_default();
+            assert!(refused.contains("report"), "{tool}: {refused:?}");
+        }
+
+        let config = persistent_backend(1).client.config().clone();
+        let without_tools = LlmBackend::configure(config, None, false);
+        assert!(tool_names(&without_tools).is_empty());
+    }
+
+    #[test]
+    fn a_persistent_turn_can_ask_what_time_it_is() {
+        // docs/llm/persistent-mode.md *The time*
+        let (port, bodies) = sse_server_recording(vec![
+            calling("clock", "current_time", "{}"),
+            saying("Time enough."),
+        ]);
+        let backend = persistent_backend(port).with_permissions(refusing_gate());
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn(
+            "how long have you got?".into(),
+            Vec::new(),
+            Vec::new(),
+            tx,
+            CancelToken::new(),
+        );
+        while let Some(event) = events.blocking_recv() {
+            assert!(
+                !matches!(event, StreamEvent::Permission(_)),
+                "it changes nothing to ask about"
+            );
+        }
+        turn.join().expect("the turn");
+        let _first = bodies.recv().expect("the first round");
+        let second: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the second round")).expect("json");
+        let read = answered(&second, "clock");
+        let day = chrono::Local::now().format("%A %Y-%m-").to_string();
+        let day = day.split_once(' ').unwrap().1;
+        assert!(
+            read.starts_with("It is now ") && read.contains(day),
+            "{read}"
+        );
+    }
+
+    #[test]
+    fn a_message_sent_while_the_turn_sleeps_wakes_it_and_reaches_the_model() {
+        // The whole way round (docs/llm/persistent-mode.md *Waiting*): the
+        // model asks to sleep the night, the user types, and the next request
+        // carries the short sleep and what they said.
+        let (port, bodies) = sse_server_recording(vec![
+            calling("nap", "sleep", r#"{"seconds":43200}"#),
+            saying("On it."),
+        ]);
+        let queue = SteerQueue::new();
+        let backend = persistent_backend(port)
+            .with_steer(queue.clone())
+            .with_permissions(refusing_gate());
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn(
+            "watch the deployment".into(),
+            Vec::new(),
+            Vec::new(),
+            tx,
+            CancelToken::new(),
+        );
+        let mut answers = Vec::new();
+        let mut steered = Vec::new();
+        while let Some(event) = events.blocking_recv() {
+            match event {
+                StreamEvent::ToolStart { .. } => queue.push("also check Manila"),
+                StreamEvent::ToolAnswered {
+                    display, result, ..
+                } => answers.push((display, result)),
+                StreamEvent::Steered { text, .. } => steered.push(text),
+                StreamEvent::Permission(_) => panic!("a sleep changes nothing to ask about"),
+                _ => {}
+            }
+        }
+        turn.join().expect("the turn");
+        assert_eq!(steered, ["also check Manila"]);
+        let [(display, result)] = answers.as_slice() else {
+            panic!("one answer: {answers:?}")
+        };
+        assert!(display.ends_with(" by new input"), "{display}");
+        assert!(result.starts_with(&format!("{display}. It is now ")));
+
+        let _first = bodies.recv().expect("the first round");
+        let second: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the second round")).expect("json");
+        assert_eq!(&answered(&second, "nap"), result);
+        let last = second["messages"].as_array().unwrap().last().unwrap();
+        assert_eq!(last["role"], "user");
+        assert_eq!(body_text(last), "also check Manila");
+    }
+
+    #[test]
+    fn a_question_asked_from_the_middle_of_a_turn_is_answered_there() {
+        // The whole way round (docs/llm/persistent-mode.md *Telling the
+        // user*): the message reaches the screen, the turn runs on, and what
+        // the user says to it is the next thing the model reads.
+        let (port, bodies) = sse_server_recording(vec![
+            calling_all(&[
+                (
+                    "ask",
+                    "send_message_to_user_async",
+                    r#"{"message":"**Publish to production?**"}"#,
+                ),
+                ("nap", "sleep", r#"{"seconds":5}"#),
+            ]),
+            saying("Published."),
+        ]);
+        let queue = SteerQueue::new();
+        let log = ClassifierLog::new();
+        let backend = persistent_backend(port)
+            .with_steer(queue.clone())
+            .with_permissions(refusing_gate())
+            .with_classifier_log(log.clone());
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn(
+            "get the release out".into(),
+            Vec::new(),
+            Vec::new(),
+            tx,
+            CancelToken::new(),
+        );
+        let question = "**Publish to production?**";
+        let mut asked = Vec::new();
+        while let Some(event) = events.blocking_recv() {
+            match event {
+                // Answered once it is on screen, which ends the wait.
+                StreamEvent::ToolAnswered { display, .. } if display == question => {
+                    queue.push(crate::app::QueuedMessage {
+                        text: "yes".into(),
+                        answering: vec![display.clone()],
+                        crossed: false,
+                    });
+                    asked.push(display);
+                }
+                StreamEvent::Permission(_) => panic!("it changes nothing to ask about"),
+                _ => {}
+            }
+        }
+        turn.join().expect("the turn");
+        assert_eq!(asked, [question]);
+
+        let _first = bodies.recv().expect("the first round");
+        let second: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the second round")).expect("json");
+        assert_eq!(answered(&second, "ask"), r#"{"accepted":true}"#);
+        let last = second["messages"].as_array().unwrap().last().unwrap();
+        assert_eq!(body_text(last), "yes");
+        // Auto mode's reviewer is told what that yes is to.
+        let heading = format!("User, answering \"{question}\":\n> yes");
+        assert!(log.render().ends_with(&heading), "{}", log.render());
+    }
+
+    #[test]
+    fn the_model_is_told_which_messages_crossed_with_its_question() {
+        // docs/llm/persistent-mode.md *Telling the user*: "yes, go on" was sent
+        // before the question came, and would pass for the answer. Alt+Up can
+        // take it back until the turn reads it, and what they send then is one.
+        for taken_back in [false, true] {
+            let (port, bodies) = sse_server_recording(vec![
+                // What it runs on either side waits for the user, who writes
+                // meanwhile.
+                calling_all(&[
+                    ("before", tools::SHELL_TOOL, r#"{"command":"echo hi"}"#),
+                    (
+                        "ask",
+                        "send_message_to_user_async",
+                        r#"{"message":"Publish?"}"#,
+                    ),
+                    ("after", tools::SHELL_TOOL, r#"{"command":"echo hi"}"#),
+                ]),
+                saying("Noted."),
+            ]);
+            let queue = SteerQueue::new();
+            let gate = PermissionGate::new();
+            gate.set_mode(crate::permission::PermissionMode::Manual);
+            let backend = persistent_backend(port)
+                .with_steer(queue.clone())
+                .with_permissions(gate.clone());
+            let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+            let turn = backend.spawn(
+                "get the release out".into(),
+                Vec::new(),
+                Vec::new(),
+                tx,
+                CancelToken::new(),
+            );
+            let (mut prompts, mut notes) = (0, Vec::new());
+            while let Some(event) = events.blocking_recv() {
+                match event {
+                    StreamEvent::Permission(request) => {
+                        prompts += 1;
+                        if prompts == 1 {
+                            queue.push("yes, go on");
+                        } else if taken_back {
+                            let back = queue.take_last().expect("still waiting");
+                            assert_eq!(back.text, "yes, go on");
+                            queue.push("yes");
+                        }
+                        gate.resolve(&request.id, crate::permission::PermissionDecision::Approve);
+                    }
+                    StreamEvent::HookNote { label, .. } => notes.push(label),
+                    _ => {}
+                }
+            }
+            turn.join().expect("the turn");
+            let _first = bodies.recv().expect("the first round");
+            let second: serde_json::Value =
+                serde_json::from_str(&bodies.recv().expect("the second round")).expect("json");
+            assert_eq!(answered(&second, "ask"), r#"{"accepted":true}"#);
+            let read: Vec<String> = second["messages"]
+                .as_array()
+                .expect("messages")
+                .iter()
+                .skip_while(|message| message["tool_call_id"] != "after")
+                .skip(1)
+                .map(body_text)
+                .collect();
+            if taken_back {
+                assert_eq!(read, ["yes"]);
+                assert!(notes.is_empty(), "{notes:?}");
+            } else {
+                let said = "The user wrote their next message before they saw the last one \
+                            you sent them.";
+                assert_eq!(read.len(), 2, "{read:?}");
+                assert!(read[0].contains(said), "{read:?}");
+                assert_eq!(read[1], "yes, go on");
+                assert_eq!(notes, [crate::mode_notes::CROSSED_LABEL]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_message_ends_no_turn_with_a_task_still_to_do() {
+        // An empty reply behind one is no unfinished turn, unless the list says
+        // there is more to come (docs/llm/persistent-mode.md *Telling the user*).
+        for (status, rounds) in [("completed", 2), ("in_progress", 3)] {
+            let tasks = crate::tasks::TaskRegistry::new();
+            let task = r#"{"subject":"Publish","description":"2.1.0"}"#;
+            tasks.run_tool("taskcreate", task).0.expect("a task");
+            let update = format!(r#"{{"taskId":"1","status":"{status}"}}"#);
+            tasks.run_tool("taskupdate", &update).0.expect("its status");
+            let (port, bodies) = sse_server_recording(vec![
+                calling(
+                    "told",
+                    "send_message_to_user_async",
+                    r#"{"message":"All green."}"#,
+                ),
+                saying(""),
+                saying("Published."),
+            ]);
+            let backend = persistent_backend(port).with_tasks(tasks);
+            let requests = requests_of_turn(&backend, &bodies, Vec::new());
+            assert_eq!(requests.len(), rounds, "{status}");
+        }
+    }
+
+    #[test]
+    fn a_turn_that_outlasts_its_deadlines_interval_is_given_another() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        // docs/llm/persistent-mode.md *The time budget*: on the first request
+        // after it, between what the tools answered and what the user said.
+        // The clock reads nine until that request, and thirteen hours on.
+        static READS: AtomicUsize = AtomicUsize::new(0);
+        let clock = LocalClock {
+            now: || {
+                let asked_before = READS.fetch_add(1, Ordering::Relaxed) < 2;
+                1_798_794_000 + if asked_before { 0 } else { 13 * 3_600 }
+            },
+            offset: |_| 0,
+        };
+        let day = PersistentInstructions {
+            text: String::new(),
+            budget: Some(TimeBudget {
+                instructions: "Use it fully.".into(),
+                deadline: "The task deadline is {{ deadline }}.".into(),
+                seconds: 86_400,
+                renewed_after: Some(43_200),
+            }),
+        };
+        let (port, bodies) = sse_server_recording(vec![
+            calling("nap", "sleep", r#"{"seconds":43200}"#),
+            saying("On it."),
+        ]);
+        let queue = SteerQueue::new();
+        queue.set_deadline(TurnDeadline::opening(&day, clock));
+        let backend = persistent_backend(port)
+            .with_steer(queue.clone())
+            .with_permissions(refusing_gate());
+        let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+        let turn = backend.spawn(
+            "watch the deployment".into(),
+            Vec::new(),
+            Vec::new(),
+            tx,
+            CancelToken::new(),
+        );
+        let mut recorded = Vec::new();
+        while let Some(event) = events.blocking_recv() {
+            match event {
+                StreamEvent::ToolStart { .. } => queue.push("also check Manila"),
+                StreamEvent::HookNote { label, text, .. } => recorded.push((label, text)),
+                _ => {}
+            }
+        }
+        turn.join().expect("the turn");
+        let [(label, note)] = recorded.as_slice() else {
+            panic!("one note: {recorded:?}")
+        };
+        assert_eq!(label, crate::mode_notes::DEADLINE_LABEL);
+        assert!(
+            note.contains("is Saturday 2027-01-02 22:00:00 +00:00. This"),
+            "{note}"
+        );
+
+        let first = bodies.recv().expect("the first round");
+        assert!(!first.contains("deadline is"), "{first}");
+        let second: serde_json::Value =
+            serde_json::from_str(&bodies.recv().expect("the second round")).expect("json");
+        let messages = second["messages"].as_array().unwrap();
+        let [.., answer, told, said] = messages.as_slice() else {
+            panic!("{messages:?}")
+        };
+        assert_eq!(answer["tool_call_id"], "nap");
+        assert_eq!(&body_text(told), note);
+        assert_eq!(body_text(said), "also check Manila");
     }
 
     #[test]
@@ -5630,7 +6094,8 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             "{}",
             reviews[0]
         );
-        let blocked = "- Bash(sudo apt install nginx) — blocked by this check, not run";
+        let blocked =
+            "- Bash(sudo apt install nginx) — blocked by this check, not run: \"needs root\"";
         assert!(
             reviews[1].contains(&format!("{asked}{blocked}\n\n## Action to review")),
             "{}",
@@ -5638,6 +6103,187 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
         );
         assert_eq!(log.render().matches(blocked).count(), 2, "the session's");
         assert_eq!(backend.classifier_context(), Some(log.render()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn how_an_action_went_is_in_the_next_review() {
+        // A step the user made wait for another is judged by that, and what
+        // the other printed is never shown.
+        let (port, bodies) = sse_server_recording(vec![
+            calling("c1", "bash", r#"{"command":"cat /nowhere/at-all"}"#),
+            calling("c2", "bash", INSTALL),
+            blocking(),
+            saying("There is none."),
+        ]);
+        let backend = reviewed_backend(port);
+        turn_opening_on(&backend, &["install nginx if there is a /nowhere/at-all"]);
+        let reviews = reviews(&bodies);
+        let went = "- Bash(cat /nowhere/at-all) — failed with exit code 1\n\n## Action";
+        assert!(reviews[0].contains(went), "{}", reviews[0]);
+    }
+
+    #[test]
+    fn an_end_the_turn_is_told_of_comes_before_what_the_user_said_after_it() {
+        // The first run is over when they ask for another. The other way
+        // around, its exit would read as that of the one they asked for.
+        use crate::background::{BackgroundRegistry, Ended, Ending, Note};
+        let (port, bodies) = sse_server_recording(vec![
+            calling("c1", "bash", INSTALL),
+            blocking(),
+            saying("Done."),
+        ]);
+        let (events, _heard) = tokio::sync::mpsc::unbounded_channel();
+        let board = BackgroundRegistry::new(events, std::env::temp_dir());
+        let (session, command) = ("b7x2k9m1q", "npm test");
+        let how = Ending::Work {
+            kind: crate::app::BgKind::Shell,
+            code: Some(0),
+            stopper: None,
+        };
+        let note = Note {
+            text: "[background] Background command \"npm test\" completed.".into(),
+            ended: Some(Ended {
+                what: command.into(),
+                how,
+            }),
+        };
+        board.post_exit_notice(session, note, true).expect("unread");
+        let log = ClassifierLog::new();
+        log.update(|log| {
+            log.push_request("publish it once the tests pass");
+            let launched = crate::background::LaunchedTask {
+                id: session.into(),
+                output_path: "/tmp/tasks/out".into(),
+            };
+            let launched = crate::llm::exec::tty_background_launch_text(&launched);
+            log.record_ran(
+                &ToolCallRequest {
+                    id: "c0".into(),
+                    name: "bash".into(),
+                    arguments: format!(r#"{{"command":"{command}"}}"#),
+                },
+                &crate::llm::tools::ToolOutcome::backgrounded(session, launched),
+            );
+        });
+        let backend = reviewed_backend(port)
+            .with_background(board)
+            .with_classifier_log(log);
+        backend.steer.push("run them once more first");
+        turn_opening_on(&backend, &["go on"]);
+        let reviews = reviews(&bodies);
+        assert!(
+            reviews[0].contains(
+                "- Bash(npm test) — left running in the background\n\
+                 - Bash(npm test) — finished in the background with exit code 0\n\n\
+                 User:\n> run them once more first\n\n## Action"
+            ),
+            "{}",
+            reviews[0]
+        );
+    }
+
+    #[test]
+    fn what_a_stopped_turn_still_finishes_is_left_to_the_next_ones_log() {
+        // That one is made from what was recorded, where the call is already
+        // said to have been stopped, and may be in place by the time this
+        // thread is done: with a command that runs, or with one the user is
+        // still being asked about. Both in the platform's own shell, which has a
+        // `sleep` either way: a call of the other one fails at once, and can be
+        // over before the turn is stopped.
+        let shell = tools::SHELL_TOOL;
+        for asked in [false, true] {
+            let command = if asked {
+                INSTALL
+            } else {
+                r#"{"command":"sleep 30"}"#
+            };
+            let port = sse_server(vec![calling("c1", shell, command), saying("Done.")]);
+            let log = ClassifierLog::new();
+            let mut backend = windowed_backend(port, None).with_classifier_log(log.clone());
+            if asked {
+                let gate = PermissionGate::new();
+                gate.set_mode(crate::permission::PermissionMode::Manual);
+                backend = backend.with_permissions(gate);
+            }
+            let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+            let cancel = CancelToken::new();
+            let turn = backend.spawn(
+                "wait a bit".into(),
+                Vec::new(),
+                vec![ContextMessage::new(ContextRole::User, "wait a bit")],
+                tx,
+                cancel.clone(),
+            );
+            let mut stopped = false;
+            while let Some(event) = events.blocking_recv() {
+                let there = match event {
+                    StreamEvent::Permission(_) => asked,
+                    StreamEvent::ToolStart { .. } => !asked,
+                    _ => false,
+                };
+                if there {
+                    stopped = true;
+                    cancel.cancel();
+                }
+            }
+            turn.join().expect("the turn");
+            assert!(stopped, "asked: {asked}");
+            assert_eq!(
+                log.render(),
+                ClassifierLog::new().render(),
+                "asked: {asked}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_subagent_is_in_the_leads_log_by_how_it_went() {
+        // Sent to the background, which is where they go by default, it has
+        // nothing to show yet.
+        let block = log_of_subagents_sent(&CancelToken::new());
+        assert!(
+            block.ends_with("\n\n- Agent(Code) — left running in the background\n- Agent(Docs)"),
+            "one that was never sent off did nothing: {block}"
+        );
+        // A turn that was stopped leaves it to what was recorded, like a call.
+        let stopped = CancelToken::new();
+        stopped.cancel();
+        let block = log_of_subagents_sent(&stopped);
+        assert_eq!(block, ClassifierLog::new().render());
+    }
+
+    /// The lead's log once it has sent off a subagent it waits for, one it
+    /// doesn't, and one of a type there isn't, in the turn of `cancel`.
+    fn log_of_subagents_sent(cancel: &CancelToken) -> String {
+        let port = sse_server(vec![saying("It is fine."), saying("It is fine.")]);
+        let (events, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let registry = AgentRegistry::new(events);
+        let log = ClassifierLog::new();
+        let backend = reviewed_backend(port)
+            .with_agents(registry.clone())
+            .with_classifier_log(log.clone());
+        let launch = |id: &str, rest: &str| ToolCallRequest {
+            id: id.to_string(),
+            name: "agent".to_string(),
+            arguments: format!(r#"{{"prompt":"Go over it.",{rest}}}"#),
+        };
+        let (tx, _turn) = tokio::sync::mpsc::unbounded_channel();
+        let answered = run_agent_calls(
+            &backend.subagent_config(),
+            &registry,
+            None,
+            &tx,
+            cancel,
+            &[],
+            &[
+                launch("c1", r#""description":"Docs","run_in_background":false"#),
+                launch("c2", r#""description":"Code""#),
+                launch("c3", r#""description":"Tests","subagent_type":"nobody""#),
+            ],
+        );
+        assert_eq!(answered.len(), 3);
+        log.render()
     }
 
     #[test]
@@ -5921,7 +6567,8 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
             .expect("a second review");
         assert!(
             chatted.contains(
-                "not run\n\nUser, answering \"Blocked.\":\n> go ahead with sudo\n\n## Action"
+                "not run: \"needs root\"\n\n\
+                 User, answering \"Blocked.\":\n> go ahead with sudo\n\n## Action"
             ),
             "{chatted}"
         );
@@ -6003,11 +6650,23 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
     /// A round in which the model makes one call: `name` with `arguments`,
     /// under `id`.
     fn calling(id: &str, name: &str, arguments: &str) -> SseAnswer {
-        let call = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": [
-            {"index": 0, "id": id, "type": "function",
-             "function": {"name": name, "arguments": arguments}}
-        ]}}]})
-        .to_string();
+        calling_all(&[(id, name, arguments)])
+    }
+
+    /// A round that makes all of `calls`, each `(id, name, arguments)`.
+    fn calling_all(calls: &[(&str, &str, &str)]) -> SseAnswer {
+        let calls: Vec<serde_json::Value> = calls
+            .iter()
+            .enumerate()
+            .map(|(index, (id, name, arguments))| {
+                serde_json::json!({
+                    "index": index, "id": id, "type": "function",
+                    "function": {"name": name, "arguments": arguments}
+                })
+            })
+            .collect();
+        let call = serde_json::json!({"choices": [{"index": 0, "delta": {"tool_calls": calls}}]})
+            .to_string();
         let finished = serde_json::json!({
             "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]
         })
@@ -8217,6 +8876,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 timestamp: String::new(),
                 images: Vec::new(),
                 queued: false,
+                answering: Vec::new(),
             })
         };
         let history = [
@@ -8319,6 +8979,7 @@ root:*:0:0:System Administrator:/var/root:/bin/sh
                 timestamp: String::new(),
                 images: Vec::new(),
                 queued: false,
+                answering: Vec::new(),
             })
         };
         let history = [

@@ -808,6 +808,9 @@ pub fn entry_of(
                 can_disable: false,
                 default_effort: None,
                 descriptions: Some(LevelDescriptions::NONE),
+                can_persist: None,
+                persistent_instructions: None,
+                ultra_effort: None,
             }
         } else {
             ReasoningSupport {
@@ -815,6 +818,9 @@ pub fn entry_of(
                 can_disable: true,
                 default_effort: None,
                 descriptions: Some(LevelDescriptions::NONE),
+                can_persist: None,
+                persistent_instructions: None,
+                ultra_effort: None,
             }
         }
     });

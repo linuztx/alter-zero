@@ -190,6 +190,12 @@ the compacted context. The summarizer skips that note. A pending edit
 still needs the running agent's own acknowledgement
 (`docs/slash-commands/goal.md`).
 
+Persistent mode's instructions are restated the same way in a turn the
+summary lands in, which goes on working by them, unless the `kept` items still
+have them, and so is the turn's deadline (`docs/llm/persistent-mode.md` *What
+the model is told*, *The time budget*). Between
+turns the next one opens on them. The summarizer skips those notes too.
+
 What a compaction keeps of what its summary covers is one walk, codex's: the
 user's own messages (an MCP prompt's command with the text it loaded, as one
 message, `docs/extensions/mcp-prompts.md`) and **the hooks' added context** —
@@ -284,7 +290,9 @@ when the skipped item is in the short tail itself.
   the idle loop bottom if the history it covers is unchanged.
 - **Rate limits**: the summary is a second request on the same provider while
   the turn makes its own; its retries back off on the same budget.
-- **Headless** (`-p`) runs the same loop, so a long `-p` task compacts too.
+- **Headless** (`-p`) runs the same loop, so a long `-p` task compacts too. One
+  that lands as the run ends stands behind its answer, with the goal and the modes
+  said again, and the run prints the answer all the same (`docs/cli/headless.md`).
 - **Subagents** compact too, on their own threads — the next section.
 
 ## Subagents

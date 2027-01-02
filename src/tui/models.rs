@@ -42,7 +42,7 @@ use std::time::{Duration, Instant};
 use alter_zero::agents::AgentRegistry;
 use alter_zero::app::{
     LocalChoice, LogoutChoice, ProviderChoice, ProviderLoad, ServerTest, SubscriptionChoice,
-    ToastKind, UsageTarget,
+    ThinkingState, ToastKind, UsageTarget,
 };
 use alter_zero::background::BackgroundRegistry;
 use alter_zero::llm::classifier::ClassifierLog;
@@ -51,14 +51,16 @@ use alter_zero::llm::fast_mode::{self, Lane, News};
 use alter_zero::llm::model_cache::{CachedListing, FetchLedger, FetchPlan, Freshness};
 use alter_zero::llm::tool_search::ToolSearchMode;
 use alter_zero::llm::{
-    self, AuthScheme, EnvFile, LlmBackend, ModelConfig, ModelEntry, ModelSelection, ProvidersFile,
-    ReasoningSupport, STANDARD_LABEL, ServiceTier, SpeedSettings, SpeedState, ThinkingMode,
+    self, AuthScheme, EnvFile, LlmBackend, ModelChoice, ModelConfig, ModelEntry, ModelSelection,
+    ProvidersFile, ReasoningSupport, STANDARD_LABEL, ServiceTier, SpeedSettings, SpeedState,
+    ThinkingMode,
 };
 use alter_zero::permission::PermissionGate;
 use alter_zero::settings::SessionSettings;
 use alter_zero::stream::{self, DummyAi, ReplySource};
 use alter_zero::ui;
 
+use super::turn::InFlight;
 use super::workers::{
     ModelFetch, ModelFetchJob, Probe, ProbeFetch, spawn_model_fetch, spawn_probe_fetch,
 };
@@ -69,6 +71,12 @@ use super::{Session, config};
 /// big its context window is. `None` anywhere means "unknown" — the startup
 /// probe finds out, and until it does the loop stays optimistic.
 type Thinking = (ReasoningSupport, ThinkingMode);
+
+/// What a request asks for in the thinking state `thinking`
+/// ([`ReasoningSupport::requested`]).
+fn requested(thinking: Option<&Thinking>) -> Option<ThinkingMode> {
+    thinking.map(|(support, mode)| support.requested(*mode))
+}
 
 /// A `/model` round as [`ModelSession::model_round`] plans it: what the
 /// picker shows of every configured provider at once, and the fetches it
@@ -204,8 +212,16 @@ pub(crate) struct ModelSession {
     active_context: Option<u64>,
     /// The thinking mode the live backend was built with, so a rebuild the
     /// user didn't ask for (a `/settings` knob) carries it forward instead of
-    /// silently dropping the Ctrl+T choice (`docs/llm/reasoning.md`).
+    /// silently dropping the Ctrl+T choice (`docs/llm/reasoning.md`). It is
+    /// what the requests ask for ([`requested`]), so never a ChatGPT model's
+    /// `ultra`.
     active_thinking: Option<ThinkingMode>,
+    /// Whether the conversation's requests run in persistent mode
+    /// (`docs/llm/persistent-mode.md`). [`Self::rebuild`] puts it on every
+    /// backend the session builds, so no rebuild can drop it; the one-off
+    /// backends are built past it, at the level behind the mode. It is never
+    /// saved to `config.json`, only to the conversation's own record.
+    persistent: bool,
     /// The speed tiers the active model lists and the `/fast` selection
     /// riding its requests (`docs/llm/fast-mode.md`) — `None` when it lists
     /// none (or the support is not yet known: the probe finds out). Tracked
@@ -452,7 +468,15 @@ impl ModelSession {
         // switch elsewhere never moves it.
         let project = project.to_string();
         let settings_path = config::settings_file_path();
-        let saved = config::adopt_selection(settings_path.as_deref(), &project);
+        // A ChatGPT model's `ultra` starts no new conversation, though an
+        // older build kept it here (docs/llm/ultra.md).
+        let saved = config::adopt_selection(settings_path.as_deref(), &project).map(|saved| {
+            if providers.lists_codex_modes(&saved.provider) {
+                saved.without_ultra()
+            } else {
+                saved
+            }
+        });
         let saved_provider = saved.as_ref().map(|s| s.provider.clone());
         // The `/settings` knobs the backend is built around — already merged
         // with their `ALTER_ZERO_*` overrides by the caller
@@ -561,7 +585,7 @@ impl ModelSession {
                     provider,
                     model,
                     temperature,
-                    startup_thinking.as_ref().map(|(_, mode)| *mode),
+                    requested(startup_thinking.as_ref()),
                     saved_vision,
                     // The window the first request is built with — the env
                     // override outranking the saved one, as the gauge's own
@@ -664,8 +688,12 @@ impl ModelSession {
         // server the user runs at every launch: it may have been started
         // differently since (docs/providers/local-models.md).
         let probe = (real_backend
-            && (llm::reasoning::probe_due(saved_thinking.as_ref())
-                || saved_vision.is_none()
+            && (llm::reasoning::probe_due(
+                saved_thinking.as_ref(),
+                active_provider
+                    .as_deref()
+                    .is_some_and(|provider| providers.lists_codex_modes(provider)),
+            ) || saved_vision.is_none()
                 || saved_speed.is_none()
                 || active_provider
                     .as_deref()
@@ -703,7 +731,9 @@ impl ModelSession {
             active_model,
             active_vision: real_backend.then_some(saved_vision).flatten(),
             active_context: real_backend.then_some(saved_context).flatten(),
-            active_thinking: startup_thinking.as_ref().map(|(_, mode)| *mode),
+            active_thinking: requested(startup_thinking.as_ref()),
+            // A launch starts out of the mode, whatever the last one was in.
+            persistent: false,
             active_speed: real_backend.then_some(startup_speed).flatten(),
             speed_known: real_backend && saved_speed.is_some(),
             session_selection,
@@ -1021,34 +1051,46 @@ impl ModelSession {
     /// can have moved ([`Provider::facts_move`]). One still out answers for
     /// both.
     pub(crate) fn queue_fact_refresh(&mut self) {
-        if !self.real_backend || self.probe_pending {
-            return;
-        }
-        let Some(provider) = self.active_provider.clone() else {
-            return;
-        };
-        if self
-            .providers
-            .get(&provider)
-            .is_some_and(Provider::facts_move)
-        {
-            self.queue_probe(&provider, &self.active_model.clone());
+        let moves = self
+            .active_provider
+            .as_deref()
+            .and_then(|provider| self.providers.get(provider))
+            .is_some_and(Provider::facts_move);
+        if self.real_backend && moves {
+            self.probe_active();
         }
     }
 
     /// Queue a probe of `provider`'s listing for `model`, in a round of its
-    /// own.
-    fn queue_probe(&mut self, provider: &str, model: &str) {
-        self.probe_round += 1;
-        self.probe = Some(probe_of(
-            &self.providers,
-            &self.env_file,
-            provider,
-            model,
-            self.temperature,
-            self.probe_round,
-        ));
-        self.probe_pending = true;
+    /// own, when one is `due`, for the caller to spawn
+    /// ([`take_probe`](Self::take_probe)). Due or not, it replaces one queued
+    /// or in flight for the model before.
+    fn queue_probe(&mut self, provider: &str, model: &str, due: bool) {
+        self.probe = None;
+        self.probe_pending = due;
+        if due {
+            self.probe_round += 1;
+            self.probe = Some(probe_of(
+                &self.providers,
+                &self.env_file,
+                provider,
+                model,
+                self.temperature,
+                self.probe_round,
+            ));
+        }
+    }
+
+    /// Queue the capability probe for the model in use, for a fact this
+    /// session is missing — unless one is under way, whose answer has it too.
+    fn probe_active(&mut self) {
+        if self.probe_pending {
+            return;
+        }
+        let model = self.active_model.clone();
+        if let Some(provider) = self.active_provider.clone() {
+            self.queue_probe(&provider, &model, true);
+        }
     }
 
     // ----- rebuilding -----
@@ -1092,8 +1134,12 @@ impl ModelSession {
     /// the background registry, the subagent registry (enabling the `agent`
     /// tool) and the permission gate. Every (re)build in the session goes
     /// through here: the initial pick and each rebind (a `/model` switch, a
-    /// Ctrl+T thinking change, the capability probe) alike.
-    fn rebuild(&mut self, cfg: ModelConfig) {
+    /// Ctrl+T thinking change, the capability probe) alike — and leaves it in
+    /// the mode the session is in ([`Self::persistent`]).
+    fn rebuild(&mut self, mut cfg: ModelConfig) {
+        // …put aside while the model is offered no tools, as
+        // `App::is_persistent` has it (docs/llm/persistent-mode.md).
+        cfg.persistent = self.persistent && self.tools;
         // Recorded here because this is the one place a backend is actually
         // built — `set_tools`, a `/model` switch and a skill toggle all land
         // on it, and any of them can change the verdict.
@@ -1471,7 +1517,9 @@ impl ModelSession {
     /// Switch to a `/model` picker row: rebuild the backend for the chosen
     /// provider/model and adopt its capabilities, persisting the choice so it
     /// is the default next run. `false` when the config isn't usable (no key) —
-    /// the current backend then stands, and the caller says so.
+    /// the current backend then stands, and the caller says so. What the row
+    /// leaves open is probed for: the caller spawns
+    /// [`take_probe`](Self::take_probe).
     pub(crate) fn switch_to(
         &mut self,
         provider: &str,
@@ -1481,7 +1529,7 @@ impl ModelSession {
         context: Option<u64>,
         service_tiers: Vec<ServiceTier>,
     ) -> bool {
-        let mode = thinking.map(|(_, mode)| *mode);
+        let mode = requested(thinking);
         // The /fast choice carries across the switch when the new model
         // offers the same tier — codex keeps its configured tier for any
         // model that supports it — and falls back to standard otherwise
@@ -1499,6 +1547,8 @@ impl ModelSession {
         else {
             return false;
         };
+        // Persistent mode comes along only to a model that lists it.
+        self.persistent = llm::reasoning::stays_persistent(self.persistent, thinking);
         self.speed_lane = Lane::default();
         self.rebuild(cfg);
         // The picked row names a model the provider serves, so from here on the
@@ -1511,12 +1561,19 @@ impl ModelSession {
         self.active_thinking = mode;
         self.active_speed = speed;
         self.speed_known = true;
-        // The switch knows its support first-hand — a still-in-flight probe
-        // is stale.
-        self.probe_pending = false;
+        // The switch knows its support first-hand — a still-in-flight probe is
+        // stale — but for codex's modes, when the row is from a list kept
+        // before those were read (docs/llm/persistent-mode.md,
+        // docs/llm/ultra.md).
+        let unsaid = thinking.is_some_and(|(support, _)| {
+            support.owes_codex_modes(self.providers.lists_codex_modes(provider))
+        });
+        self.queue_probe(provider, id, unsaid);
         self.persisted_selection = Some((provider.to_string(), id.to_string()));
         let selection = ModelSelection::new(provider, id)
-            .with_thinking(Some(config::thinking_settings_of(thinking)))
+            .with_thinking(Some(config::thinking_settings_of(
+                thinking.map(|(support, mode)| (support, *mode)),
+            )))
             .with_vision(vision)
             .with_context(context)
             .with_speed(SpeedSettings::recorded(true, self.active_speed.as_ref()));
@@ -1525,7 +1582,7 @@ impl ModelSession {
         config::save_selection(self.settings_path.as_deref(), &self.project, &selection);
         // …and this session's own, which its rollout records
         // (docs/sessions/session-model.md).
-        self.session_selection = Some(selection);
+        self.session_selection = Some(selection.with_persistent(self.persistent));
         // A session that ran the offline demo until now — a `/login`, then a
         // pick — has its `startup` still queued: it fires now, on the backend
         // that makes it real (docs/extensions/hooks.md). A no-op for one already real.
@@ -1579,7 +1636,7 @@ impl ModelSession {
             .as_ref()
             .map(llm::ThinkingSettings::to_seed);
         let seed = thinking.clone().flatten();
-        let mode = seed.as_ref().map(|(_, mode)| *mode);
+        let mode = requested(seed.as_ref());
         // The recorded `/fast` state the same way (docs/llm/fast-mode.md): the
         // blob's tiers and the tier chosen among them, `None` while the
         // record never learned any — so a conversation switched to fast
@@ -1599,6 +1656,9 @@ impl ModelSession {
         else {
             return Restore::Unusable;
         };
+        // The mode the conversation was left in, which its record alone keeps
+        // (docs/llm/persistent-mode.md).
+        self.persistent = llm::reasoning::stays_persistent(recorded.persistent_mode, seed.as_ref());
         self.speed_lane = Lane::default();
         self.rebuild(cfg);
         self.real_backend = true;
@@ -1609,22 +1669,19 @@ impl ModelSession {
         self.active_thinking = mode;
         self.active_speed = speed;
         self.speed_known = recorded.speed.is_some();
-        self.session_selection = Some(recorded.clone());
+        self.session_selection = Some(recorded.clone().with_persistent(self.persistent));
         // What the record never learned, the probe finds out — the startup
-        // rule (docs/llm/reasoning.md, docs/tools/tools.md, docs/llm/fast-mode.md). It
-        // replaces any probe still queued for the model this one supersedes.
-        self.probe = None;
-        self.probe_pending = false;
-        if llm::reasoning::probe_due(thinking.as_ref())
-            || recorded.vision.is_none()
+        // rule (docs/llm/reasoning.md, docs/tools/tools.md, docs/llm/fast-mode.md).
+        let due = llm::reasoning::probe_due(
+            thinking.as_ref(),
+            self.providers.lists_codex_modes(&recorded.provider),
+        ) || recorded.vision.is_none()
             || recorded.speed.is_none()
             || self
                 .providers
                 .get(&recorded.provider)
-                .is_some_and(Provider::facts_move)
-        {
-            self.queue_probe(&recorded.provider, &recorded.model);
-        }
+                .is_some_and(Provider::facts_move);
+        self.queue_probe(&recorded.provider, &recorded.model, due);
         Restore::Restored(seed)
     }
 
@@ -1634,32 +1691,35 @@ impl ModelSession {
         self.session_selection.as_ref()
     }
 
-    /// Rebind the *next* turn's backend so a Ctrl+T thinking mode rides its
-    /// request (the running turn streams on its own thread, untouched — the
-    /// `/model` pattern). A model with no usable config is left alone.
-    pub(crate) fn rebind_thinking(&mut self, mode: ThinkingMode) {
-        if !self.real_backend {
-            return; // nothing to rebind: the dummy has no request to carry a mode
+    /// Rebind the *next* turn's backend to the level and the modes the
+    /// conversation runs in (`App::thinking`), where its requests ask for
+    /// another: a level was chosen or `/persistent` switched, or another
+    /// conversation took the place of the one that was in them
+    /// (`docs/llm/persistent-mode.md`, `docs/llm/ultra.md`). The running turn
+    /// streams on its own thread, untouched (the `/model` pattern). The
+    /// session's own record says where they are now, so a resume comes back
+    /// there; what a new session starts on is [`persist`](Self::persist)'s.
+    /// A no-op for a model with no levels, and for the dummy, which has no
+    /// request to carry one.
+    pub(crate) fn follow(&mut self, thinking: Option<&ThinkingState>) {
+        let Some(state) = thinking.filter(|_| self.real_backend) else {
+            return;
+        };
+        let asked = Some(state.requested());
+        if self.active_thinking != asked || self.persistent != state.persistent {
+            self.active_thinking = asked;
+            self.persistent = state.persistent;
+            self.rebuild_current();
         }
-        self.active_thinking = Some(mode);
-        if let Some(provider) = self.active_provider.clone()
-            && let Some(cfg) = self
-                .config_for(
-                    &provider,
-                    &self.active_model.clone(),
-                    Some(mode),
-                    self.active_vision,
-                    self.active_context,
-                    self.active_tier(),
-                )
-                .filter(ModelConfig::is_usable)
-        {
-            self.rebuild(cfg);
-        }
+        self.session_selection = self.session_selection.take().map(|selection| {
+            selection
+                .with_level(state.mode)
+                .with_persistent(state.persistent)
+        });
     }
 
     /// Rebind the *next* turn's backend so a `/fast` selection rides its
-    /// request (`docs/llm/fast-mode.md`) — `rebind_thinking`'s twin. The running
+    /// request (`docs/llm/fast-mode.md`) — [`follow`](Self::follow)'s twin. The running
     /// turn streams on its own thread, untouched by a tier turned on; one
     /// turned **off** reaches its next request through the lane, since each
     /// is billed at the tier's rate. `tier` is the selected tier's wire id,
@@ -1694,14 +1754,22 @@ impl ModelSession {
         }
     }
 
-    /// Persist the active selection's reasoning state beside it. Only writes
-    /// onto the pair `config.json` already records for this directory: an
-    /// env-overridden selection never writes back (env always wins, never
-    /// sticks), so persisting its thinking would hijack the saved default.
-    /// The session's own record follows either way (`docs/sessions/session-model.md`):
-    /// a resumed conversation on a model other than the entry's still keeps
-    /// its facts fresh in its rollout.
-    pub(crate) fn persist(&mut self, thinking: Option<&Thinking>) {
+    /// Persist what the user just `chosen` of the model in use beside it, or,
+    /// for `None`, what a listing just said of it. Only writes onto the pair
+    /// `config.json` already records for this directory: an env-overridden
+    /// selection never writes back (env always wins, never sticks), so
+    /// persisting its thinking would hijack the saved default. And only that
+    /// much, since the entry is what a new session starts on: the level and the
+    /// speed a conversation came back at are its own
+    /// (`Settings::record_capabilities`). The session's own record follows
+    /// whole either way (`docs/sessions/session-model.md`): a resumed
+    /// conversation on a model other than the entry's still keeps its facts
+    /// fresh in its rollout.
+    pub(crate) fn persist(
+        &mut self,
+        thinking: Option<&ThinkingState>,
+        chosen: Option<ModelChoice>,
+    ) {
         if !self.real_backend {
             return; // the dummy has no selection to describe
         }
@@ -1709,7 +1777,9 @@ impl ModelSession {
             return;
         };
         let selection = ModelSelection::new(&provider, &self.active_model)
-            .with_thinking(Some(config::thinking_settings_of(thinking)))
+            .with_thinking(Some(config::thinking_settings_of(
+                thinking.map(|state| (&state.support, state.mode)),
+            )))
             .with_vision(self.active_vision)
             .with_context(self.active_context)
             // Nothing at all while the tiers are still unknown — the empty
@@ -1724,21 +1794,27 @@ impl ModelSession {
             .as_ref()
             .is_some_and(|(p, m)| *p == provider && *m == self.active_model)
         {
-            config::save_capabilities(self.settings_path.as_deref(), &self.project, &selection);
+            config::save_capabilities(
+                self.settings_path.as_deref(),
+                &self.project,
+                &selection,
+                chosen,
+            );
         }
-        self.session_selection = Some(selection);
+        self.session_selection = Some(selection.with_persistent(self.persistent));
     }
 
     /// Apply a capability probe's answer for `provider` (`docs/llm/reasoning.md`,
     /// `docs/tools/tools.md`): read the active model's record, adopt its reasoning /
-    /// vision / context, rebind the next turn's backend when that changes what
-    /// a request looks like, and persist so later startups seed from the file
-    /// instead of probing. `known` is the thinking state the session holds
-    /// (`App::thinking`): the mode chosen in it outlives a fresh ladder that
-    /// still offers it (`llm::reasoning::after_probe`). Returns the thinking
-    /// state for `App`, or `None` with nothing touched where the answer is no
-    /// news: for a provider that is no longer active, or exactly what the
-    /// session has recorded, as a local server's is after most turns.
+    /// vision / context, and rebind the next turn's backend when that changes
+    /// what a request looks like. `known` is the thinking state the session
+    /// holds (`App::thinking`): the mode chosen in it outlives a fresh ladder
+    /// that still offers it (`llm::reasoning::after_probe`). Returns the
+    /// thinking state for `App`, which the caller then
+    /// [`persist`](Self::persist)s, so later startups seed from the file
+    /// instead of probing — or `None` with nothing touched where the answer is
+    /// no news: for a provider that is no longer active, or exactly what the
+    /// session has recorded and holds, as a local server's is after most turns.
     ///
     /// A listing that **does not name the model** — an alias the provider
     /// resolves, a model since delisted — says nothing about it, so what the
@@ -1764,10 +1840,10 @@ impl ModelSession {
         let entry = models.iter().find(|m| m.id == self.active_model);
         // A llama.cpp router's record of a model at rest says nothing of its
         // thinking, and still names the window and the sight it will have.
-        let record = entry
-            .map(|entry| entry.reasoning.clone())
-            .filter(|record| !llm::reasoning::stands(read.as_ref(), record.as_ref()));
-        let thinking = llm::reasoning::after_probe(known, record);
+        let thinking = match entry.map(|entry| entry.reasoning.clone()) {
+            Some(record) if llm::reasoning::stands(read.as_ref(), record.as_ref()) => known.clone(),
+            record => llm::reasoning::after_probe(known.clone(), record),
+        };
         // A record silent on a fact takes nothing back: LM Studio names a
         // window only while the model is loaded.
         let vision = entry.and_then(|entry| entry.vision).or(self.active_vision);
@@ -1780,12 +1856,20 @@ impl ModelSession {
             Some(entry) => SpeedState::new(entry.service_tiers.clone(), self.active_tier()),
             None => self.active_speed.clone(),
         };
+        // Persistent mode goes with a record that no longer lists it, as the
+        // tier does.
+        let persistent = llm::reasoning::stays_persistent(self.persistent, thinking.as_ref());
         let learned = ModelSelection::new(provider, &self.active_model)
-            .with_thinking(Some(config::thinking_settings_of(thinking.as_ref())))
+            .with_thinking(Some(config::thinking_settings_of(
+                thinking.as_ref().map(|(support, mode)| (support, *mode)),
+            )))
             .with_vision(vision)
             .with_context(context)
-            .with_speed(SpeedSettings::recorded(true, speed.as_ref()));
-        if self.session_selection.as_ref() == Some(&learned) {
+            .with_speed(SpeedSettings::recorded(true, speed.as_ref()))
+            .with_persistent(persistent);
+        // What the model is told in persistent mode is in no record, so what
+        // the session holds is compared as well (docs/llm/persistent-mode.md).
+        if self.session_selection.as_ref() == Some(&learned) && thinking == known {
             return None;
         }
         let tier = speed.as_ref().and_then(|s| s.tier.clone());
@@ -1794,8 +1878,8 @@ impl ModelSession {
         // them alike: a thinking mode to ride it, or one it no longer takes;
         // a known-blind model whose attachments must degrade, or one that
         // sees again (Some(true)/None both attach — nothing to rebind for
-        // between them); a selected tier the record no longer lists; or — on
-        // the one wire that sends it — a window now known
+        // between them); a selected tier or persistent mode the record no
+        // longer lists; or — on the one wire that sends it — a window now known
         // (docs/providers/ollama.md). A new window
         // also moves `auto` tool search's budget: MCP servers that connected
         // first were split against the 10,000-token cap alone
@@ -1808,12 +1892,15 @@ impl ModelSession {
         let window_matters =
             (context.is_some() && self.wire_sends_context(provider)) || splits_again;
         let tier_dropped = tier != self.active_tier();
-        let mode = thinking.as_ref().map(|(_, mode)| *mode);
+        let mode = requested(thinking.as_ref());
         let blind = |vision: Option<bool>| vision == Some(false);
+        let mode_dropped = persistent != self.persistent;
+        self.persistent = persistent;
         if (mode != self.active_thinking
             || blind(vision) != blind(self.active_vision)
             || window_matters
-            || tier_dropped)
+            || tier_dropped
+            || mode_dropped)
             && let Some(cfg) = self
                 .config_for(
                     provider,
@@ -1832,7 +1919,6 @@ impl ModelSession {
         self.active_thinking = mode;
         self.active_speed = speed;
         self.speed_known = true;
-        self.persist(thinking.as_ref());
         Some(thinking)
     }
 
@@ -2182,6 +2268,7 @@ impl ModelSession {
         self.active_vision = None;
         self.active_context = None;
         self.active_thinking = None;
+        self.persistent = false;
         self.active_speed = None;
         self.speed_known = false;
         self.session_selection = None;
@@ -2770,6 +2857,7 @@ impl Session<'_> {
             let mode = support.default_mode();
             (support, mode)
         });
+        let persistent = self.app.wants_persistent();
         if self.models.switch_to(
             provider,
             id,
@@ -2783,9 +2871,16 @@ impl Session<'_> {
             // …and its listed speed tiers seed /fast (docs/llm/fast-mode.md).
             let speed = self.models.speed_state();
             self.app.set_speed(speed);
+            // The mode comes along where the new model has it, which a row from
+            // a list an older build kept leaves to the probe
+            // (docs/llm/persistent-mode.md).
+            self.follow_modes();
             // The pick is this conversation's model from here on — its
             // rollout records it (docs/sessions/session-model.md).
             self.record_session_model(true);
+            self.spawn_pending_probe();
+            self.app
+                .hold_persistent(persistent && self.models.probe_pending());
             self.toast(format!("Switched model to {id}"), ToastKind::Info);
         } else {
             let fix = self.login_fix(provider);
@@ -2810,10 +2905,11 @@ impl Session<'_> {
     /// Mirror the session's model selection into the recorder
     /// (`docs/sessions/session-model.md`), after every site that moves it or learns
     /// about it: a `/model` pick (`chosen`, which also overrides a kept
-    /// record), a Ctrl+T cycle, a `/fast` switch, the probe's answer, a
-    /// resume, a sign-out that leaves the session on the offline demo. The
-    /// recorder flushes a changed selection as the rollout's next `model`
-    /// line at the loop bottom.
+    /// record), a level, speed tier or persistent mode switched, the probe's
+    /// answer, a resume, a new conversation, a sign-out that leaves the
+    /// session on the offline demo. The recorder
+    /// flushes a changed selection as the rollout's next `model` line at the
+    /// loop bottom.
     pub(crate) fn record_session_model(&mut self, chosen: bool) {
         let name = self.models.model_name();
         let selection = self.models.session_selection().cloned();
@@ -2834,12 +2930,36 @@ impl Session<'_> {
         &mut self,
         recorded: Option<&ModelSelection>,
     ) -> ModelRestore {
-        let Some(recorded) = recorded else {
-            return ModelRestore {
+        let restore = recorded.map_or(
+            ModelRestore {
                 honoured: false,
                 failure: None,
-            };
-        };
+            },
+            |recorded| self.restore_recorded_model(recorded),
+        );
+        // The mode is the conversation's own: the one it was left in, on its
+        // model or on the session's, never that of the one before it. A model
+        // out of the environment may be one nobody has asked about yet, so the
+        // answer decides (docs/llm/persistent-mode.md).
+        let persistent = recorded.is_some_and(|recorded| recorded.persistent_mode);
+        self.app.set_persistent(persistent);
+        self.follow_modes();
+        self.spawn_pending_probe();
+        self.app
+            .hold_persistent(persistent && self.models.probe_pending());
+        restore
+    }
+
+    /// Have the *next* turn's backend and the session's own record follow the
+    /// level and the modes the conversation is in by now
+    /// ([`ModelSession::follow`]).
+    pub(crate) fn follow_modes(&mut self) {
+        self.models.follow(self.app.thinking.as_ref());
+    }
+
+    /// [`restore_session_model`](Self::restore_session_model) for a file that
+    /// names a model.
+    fn restore_recorded_model(&mut self, recorded: &ModelSelection) -> ModelRestore {
         match self.models.restore(recorded) {
             Restore::Restored(thinking) => {
                 self.sync_backend_info();
@@ -2848,16 +2968,23 @@ impl Session<'_> {
                 // agree with the request (docs/llm/fast-mode.md).
                 let speed = self.models.speed_state();
                 self.app.set_speed(speed);
-                self.spawn_pending_probe();
                 ModelRestore {
                     honoured: true,
                     failure: None,
                 }
             }
-            Restore::AlreadyActive => ModelRestore {
-                honoured: true,
-                failure: None,
-            },
+            Restore::AlreadyActive => {
+                // But for a level of its own, which the conversation before
+                // took with it (docs/llm/ultra.md).
+                let recorded = recorded.thinking.as_ref();
+                if let Some((_, mode)) = recorded.and_then(llm::ThinkingSettings::to_seed) {
+                    self.app.set_level(mode);
+                }
+                ModelRestore {
+                    honoured: true,
+                    failure: None,
+                }
+            }
             Restore::Pinned => ModelRestore {
                 honoured: false,
                 failure: None,
@@ -2875,10 +3002,19 @@ impl Session<'_> {
 
     /// Spawn the capability probe [`ModelSession`] has queued, if any — at
     /// bootstrap, after a resume onto a model whose facts the record never
-    /// learned (`docs/sessions/session-model.md`), and at a turn's end
-    /// ([`refresh_model_facts`](Self::refresh_model_facts)). Its answer lands
-    /// on `probe_rx`, gated by `probe_pending`.
+    /// learned (`docs/sessions/session-model.md`), and after a pick from a list
+    /// that left one open — or the one a conversation in persistent mode owes
+    /// (`docs/llm/persistent-mode.md`).
     pub(crate) fn spawn_pending_probe(&mut self) {
+        if self.app.owes_persistent_instructions() {
+            self.models.probe_active();
+        }
+        self.spawn_queued_probe();
+    }
+
+    /// Spawn the probe that is queued, if one is. Its answer lands on
+    /// `probe_rx`, gated by `probe_pending`.
+    fn spawn_queued_probe(&mut self) {
         if let Some(probe) = self.models.take_probe() {
             spawn_probe_fetch(probe, self.probe_tx.clone());
         }
@@ -2893,7 +3029,7 @@ impl Session<'_> {
             return;
         }
         self.models.queue_fact_refresh();
-        self.spawn_pending_probe();
+        self.spawn_queued_probe();
     }
 
     /// Ctrl+T advanced the thinking mode, or the `/effort` page confirmed one
@@ -2904,15 +3040,19 @@ impl Session<'_> {
     /// with a transient toast, which repeats the provider's own line for the
     /// level where the model's record gave one (`App::thinking_notice`).
     pub(crate) fn set_thinking(&mut self, mode: ThinkingMode) {
-        self.models.rebind_thinking(mode);
-        let thinking = self
-            .app
-            .thinking
-            .as_ref()
-            .map(|t| (t.support.clone(), t.mode));
-        self.models.persist(thinking.as_ref());
-        self.record_session_model(false);
+        self.follow_modes();
+        self.keep_model_state(Some(ModelChoice::Level));
         self.toast(self.app.thinking_notice(mode), ToastKind::Info);
+    }
+
+    /// Keep what the user just `chosen` of the model, or what a listing said
+    /// of it ([`ModelSession::persist`]): beside the selection in
+    /// `config.json`, and with the rest of its state in the conversation's own
+    /// file, whose record a resume comes back on
+    /// (`docs/sessions/session-model.md`).
+    fn keep_model_state(&mut self, chosen: Option<ModelChoice>) {
+        self.models.persist(self.app.thinking.as_ref(), chosen);
+        self.record_session_model(false);
     }
 
     /// A tier's palette command toggled the speed tier (the pure state
@@ -2933,18 +3073,26 @@ impl Session<'_> {
         self.toast(text, ToastKind::Info);
     }
 
+    /// `/persistent` switched the mode, or a Ctrl+T press left it for the
+    /// level behind it (the pure state already moved —
+    /// `docs/llm/persistent-mode.md`). Rebind the *next* turn's backend, let
+    /// the conversation's file record it, ask the listing what the model is
+    /// told in the mode, and confirm with a transient toast.
+    pub(crate) fn set_persistent(&mut self) {
+        self.follow_modes();
+        self.record_session_model(false);
+        self.spawn_pending_probe();
+        // A turn that still waits to send its request takes the switch along.
+        let under_way = matches!(self.inflight, Some(InFlight::Running(..)));
+        self.toast(self.app.persistent_notice(under_way), ToastKind::Info);
+    }
+
     /// Make the speed tier `App` now holds the session's: rebind the *next*
-    /// turn's backend so it rides the request (the Ctrl+T pattern), persist
-    /// it beside the model selection, and have the rollout record it.
+    /// turn's backend so it rides the request (the Ctrl+T pattern), and keep
+    /// it as any switch is kept.
     fn adopt_speed(&mut self, tier: Option<String>) {
         self.models.rebind_speed(tier);
-        let thinking = self
-            .app
-            .thinking
-            .as_ref()
-            .map(|t| (t.support.clone(), t.mode));
-        self.models.persist(thinking.as_ref());
-        self.record_session_model(false);
+        self.keep_model_state(Some(ModelChoice::Speed));
     }
 
     /// Say what became of a fast request the API refused, whose turn went on
@@ -2995,27 +3143,35 @@ impl Session<'_> {
             .thinking
             .as_ref()
             .map(|t| (t.support.clone(), t.mode));
-        if let Ok(entries) = answer.result
-            && let Some(thinking) = self.models.apply_probe(&answer.provider, &entries, known)
-        {
-            self.app.set_thinking(thinking);
-            // The listed speed tiers, for /fast (docs/llm/fast-mode.md).
-            let speed = self.models.speed_state();
-            self.app.set_speed(speed);
-            let window = self.models.context_window();
-            self.app.set_context_window(window);
-            // …and the listings: their budget follows the window, and a
-            // window learned late may have split the tools again
-            // (docs/tools/tool-search.md *When tools defer*).
-            self.sync_listings();
-            // An inheriting subagent's gauge shares that window
-            // (`docs/agents/agent-context-gauge.md`).
-            self.sync_agent_view_context();
-            // …and the session's record learns the same facts
-            // (docs/sessions/session-model.md).
-            self.record_session_model(false);
-            self.frame.schedule_frame();
-        }
+        let learned = answer
+            .result
+            .ok()
+            .and_then(|entries| self.models.apply_probe(&answer.provider, &entries, known));
+        let Some(thinking) = learned else {
+            // Nothing more will say whether the model has persistent mode.
+            self.app.hold_persistent(false);
+            return;
+        };
+        self.app.set_thinking(thinking);
+        // …persistent mode among them, where a conversation left in it had to
+        // hear that its model has it (docs/llm/persistent-mode.md).
+        self.follow_modes();
+        // The listed speed tiers, for /fast (docs/llm/fast-mode.md).
+        let speed = self.models.speed_state();
+        self.app.set_speed(speed);
+        let window = self.models.context_window();
+        self.app.set_context_window(window);
+        // …and the listings: their budget follows the window, and a
+        // window learned late may have split the tools again
+        // (docs/tools/tool-search.md *When tools defer*).
+        self.sync_listings();
+        // An inheriting subagent's gauge shares that window
+        // (`docs/agents/agent-context-gauge.md`).
+        self.sync_agent_view_context();
+        // …and the files learn the same facts, the session's own record
+        // included (docs/sessions/session-model.md).
+        self.keep_model_state(None);
+        self.frame.schedule_frame();
     }
 }
 

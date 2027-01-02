@@ -268,6 +268,8 @@ footer counts it as `· 1 shell`.
   `● Background command "Set up the project" is waiting for input` says so,
   and the agent is told so that it can answer. You can't type into it yourself.
 - **Ctrl+B** also sends a running group of subagents to the background.
+- To have a ChatGPT model stay with a long job and check on it until it's done,
+  see [Keep it on a long-running task](connecting-models.md#keep-it-on-a-long-running-task).
 - A long job that an MCP server works on is in the same list, and the footer
   counts it as `· 1 MCP task`. A remote server goes on with it when you quit
   ([Long-running jobs](using-mcp-servers.md#long-running-jobs)).

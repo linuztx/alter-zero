@@ -757,6 +757,9 @@ fn an_agent_pinned_to_another_model_names_it_in_its_views_footer() {
             can_disable: true,
             default_effort: None,
             descriptions: None,
+            can_persist: None,
+            persistent_instructions: None,
+            ultra_effort: None,
         },
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));
@@ -796,7 +799,7 @@ fn steered_messages_show_above_the_box_until_the_turn_takes_them() {
     // A message handed to the running turn reads exactly like a queued one —
     // it is pending either way; what differs is which turn it belongs to.
     let mut app = App::new();
-    app.steered.push_back("also check the tests".to_string());
+    app.steered.push_back("also check the tests".into());
     assert_eq!(queued_rows(&app, 40), 1);
     assert!(
         plain(&queued_lines(&app, 40)[0]).contains("❯ also check the tests"),
@@ -809,7 +812,7 @@ fn steered_messages_lead_the_follow_up_turns() {
     // They belong to the turn already running, so they are what happens next
     // — a Tab follow-up comes after, divided by the usual blank row.
     let mut app = App::new();
-    app.steered.push_back("now".to_string());
+    app.steered.push_back("now".into());
     app.queued.push_back(batch(&["later"]));
     let rows: Vec<String> = queued_lines(&app, 40).iter().map(plain).collect();
     assert_eq!(rows.len(), 3, "one each + the divider");
@@ -860,7 +863,7 @@ fn an_agent_session_view_with_nothing_queued_reserves_no_rows() {
     app.begin_stream();
     app.start_agent_group(false, &[spec("a1", "Fetch Manila weather", false)]);
     app.queued.push_back(batch(&["a main follow-up"]));
-    app.steered.push_back("and a steered one".to_string());
+    app.steered.push_back("and a steered one".into());
     app.open_agent_view("a1");
     assert_eq!(queued_rows(&app, 40), 0, "the main session's stay off it");
 }
@@ -1020,7 +1023,7 @@ fn queued_rows_are_uncapped_every_message_counts() {
     // are ten rows.
     let mut app = App::new();
     app.queued.push_back(QueuedTurn::Messages {
-        texts: (0..10).map(|i| format!("m{i}")).collect(),
+        messages: (0..10).map(|i| format!("m{i}").as_str().into()).collect(),
         images: Vec::new(),
     });
     assert_eq!(queued_rows(&app, 40), 10);
@@ -1080,7 +1083,7 @@ fn queued_lines_wrap_a_long_message_across_rows() {
 fn queued_lines_list_the_whole_backlog_uncapped() {
     let mut app = App::new();
     app.queued.push_back(QueuedTurn::Messages {
-        texts: (0..10).map(|i| format!("m{i}")).collect(),
+        messages: (0..10).map(|i| format!("m{i}").as_str().into()).collect(),
         images: Vec::new(),
     });
     let lines = queued_lines(&app, 40);
@@ -1249,6 +1252,9 @@ fn the_model_row_shows_the_thinking_mode_beside_the_model() {
             can_disable: true,
             default_effort: None,
             descriptions: None,
+            can_persist: None,
+            persistent_instructions: None,
+            ultra_effort: None,
         },
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));
@@ -1296,6 +1302,9 @@ fn the_model_row_names_the_provider_dim_after_the_modes() {
             can_disable: true,
             default_effort: None,
             descriptions: None,
+            can_persist: None,
+            persistent_instructions: None,
+            ultra_effort: None,
         },
         ThinkingMode::Effort(ReasoningEffort::High),
     )));
@@ -1951,6 +1960,74 @@ fn the_queued_memo_rebuilds_when_the_theme_changes() {
 }
 
 #[test]
+fn the_model_row_shows_persistent_mode_in_the_levels_place() {
+    // The row says what the next request carries, and in persistent mode it
+    // carries no level (docs/llm/persistent-mode.md).
+    use crate::llm::{ReasoningEffort, ReasoningSupport, ServiceTier, SpeedState, ThinkingMode};
+    let mut app = with_session();
+    app.set_thinking(Some((
+        ReasoningSupport {
+            efforts: vec![ReasoningEffort::High],
+            can_disable: true,
+            can_persist: Some(true),
+            ..ReasoningSupport::default()
+        },
+        ThinkingMode::Effort(ReasoningEffort::High),
+    )));
+    let fast = ServiceTier::new("priority", "Fast", "1.5x speed, increased usage");
+    app.set_speed(SpeedState::new(vec![fast], Some("priority".to_string())));
+    app.set_persistent(true);
+    let line = footer_model_line(&app, 60);
+    assert_eq!(plain(&line), "  ◆ dummy_model_name persistent fast");
+    let word = line
+        .spans
+        .iter()
+        .find(|s| s.content == " persistent")
+        .expect("the mode's span");
+    assert_eq!(word.style.fg, Some(footer_qualifier_color()));
+    // Put aside for want of tools, or off, it leaves the level to the request.
+    let at_the_level = "  ◆ dummy_model_name high fast";
+    app.settings_mut().tools = false;
+    assert_eq!(plain(&footer_model_line(&app, 60)), at_the_level);
+    app.settings_mut().tools = true;
+    app.set_persistent(false);
+    assert_eq!(plain(&footer_model_line(&app, 60)), at_the_level);
+}
+
+#[test]
+fn an_agents_view_shows_the_level_it_runs_at_not_the_leads_mode() {
+    // Persistent mode and a ChatGPT model's `ultra` are the main
+    // conversation's alone, so a type that inherits the session's model runs
+    // at the level behind the one, and at what a request asks for at the
+    // other (docs/llm/persistent-mode.md, docs/llm/ultra.md).
+    use crate::llm::{ReasoningEffort, ReasoningSupport, ThinkingMode};
+    for (level, persistent, lead, agent) in [
+        (ReasoningEffort::Medium, true, "persistent", "medium"),
+        (ReasoningEffort::Ultra, false, "ultra", "xhigh"),
+        (ReasoningEffort::Medium, false, "medium", "medium"),
+    ] {
+        let mut app = App::new();
+        app.set_session_info("gpt-6.3-astra", "~");
+        app.set_thinking(Some((
+            ReasoningSupport {
+                efforts: vec![ReasoningEffort::Medium, ReasoningEffort::Ultra],
+                can_persist: Some(true),
+                ultra_effort: Some(ReasoningEffort::XHigh),
+                ..ReasoningSupport::default()
+            },
+            ThinkingMode::Effort(level),
+        )));
+        app.set_persistent(persistent);
+        app.begin_stream();
+        app.start_agent_group(false, &[spec("a1", "Review the diff", false)]);
+        let row = |app: &App| plain(&footer_model_line(app, 120));
+        assert_eq!(row(&app), format!("  ◆ gpt-6.3-astra {lead}"));
+        app.open_agent_view("a1");
+        assert_eq!(row(&app), format!("  ◆ gpt-6.3-astra {agent}"));
+    }
+}
+
+#[test]
 fn the_model_row_shows_the_speed_tier_beside_the_thinking_mode() {
     // A selected speed tier wears its name right after the thinking mode —
     // `{model} {mode} {tier}` — so fast mode is always visible
@@ -1963,6 +2040,9 @@ fn the_model_row_shows_the_speed_tier_beside_the_thinking_mode() {
             can_disable: true,
             default_effort: None,
             descriptions: None,
+            can_persist: None,
+            persistent_instructions: None,
+            ultra_effort: None,
         },
         ThinkingMode::Effort(ReasoningEffort::Medium),
     )));

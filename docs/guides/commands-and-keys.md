@@ -38,6 +38,7 @@ come last.
 | `/model` | Switch the active model | [Connect a model](connecting-models.md#choose-a-model) |
 | `/fast`, `/ultrafast`, … | Answer faster for more: switch to that speed tier, or back to standard. Listed only when the active model offers the tier | [Connect a model](connecting-models.md#use-a-faster-speed-tier) |
 | `/effort` | Choose the thinking effort | [Connect a model](connecting-models.md#set-how-hard-it-thinks) |
+| `/persistent` | Keep the model on a long-running task until it's done, or stop doing so. Listed only when the active model has the mode | [Connect a model](connecting-models.md#keep-it-on-a-long-running-task) |
 | `/fork` | Continue in a copy of the current chat; the original stays in `/resume` as it was. Not while a turn runs | [Sessions](saving-and-resuming.md#fork-a-conversation) |
 | `/worktree` | Work in a separate git worktree of this repository: continue this conversation or start a new one in a new checkout, or switch to or remove one. Not while a turn, a background shell, an MCP task or an agent runs | [Sessions](saving-and-resuming.md#work-in-a-separate-worktree) |
 | `/cd` | Move to another directory and bring the conversation along: `/cd ~/dev/api`, `/cd ../web`. `/cd` alone goes home, and `/cd -` goes back. Not while a turn, a background shell, an MCP task or an agent runs | [Sessions](saving-and-resuming.md#move-to-another-directory) |
@@ -106,7 +107,7 @@ The directories the path can go on to are listed under the box
 | **Ctrl+D** | Show the context sent to the model |
 | **Ctrl+T** | Cycle the model's thinking level |
 | **Shift+Tab** | Cycle the permission mode: `manual` → `edit` → `auto` → `master` |
-| **Ctrl+B** | Move the running command, or the running group of subagents, to the background |
+| **Ctrl+B** | Move the running command, or the running group of subagents, to the background. End a wait in [persistent mode](connecting-models.md#keep-it-on-a-long-running-task) |
 | **↓** | On an empty composer, highlight the background shells and MCP tasks in the footer, then the agents; **Enter** opens them |
 | **Alt+↑** | On an empty composer, pull the last queued message back to edit |
 | **Esc** | Interrupt the running turn; see below for the rest |

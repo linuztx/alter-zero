@@ -1016,3 +1016,60 @@ fn live_chatgpt_fast_mode_is_listed_and_a_priority_request_is_served() {
         assert!(!text.trim().is_empty(), "{label}: an answer came back");
     }
 }
+
+#[test]
+#[ignore = "hits the network; needs CHATGPT_CODEX_REFRESH_TOKEN + ALTER_ZERO_LIVE_TOKEN_STORE"]
+fn live_chatgpt_persistent_mode_is_listed_and_a_turn_in_it_sleeps() {
+    // Codex's persistent mode on the wire (`docs/llm/persistent-mode.md`): the
+    // listing names it per model, a model that lists it serves a request in
+    // it, and waits with the `sleep` tool the mode comes with rather than
+    // ending its turn.
+    alter_zero::llm::chatgpt::set_store_path(token_store());
+    let salt = salt();
+    let refresh = credential("CHATGPT_CODEX_REFRESH_TOKEN");
+    let probe = config("chatgpt_codex", "probe", Some(refresh.clone()), salt);
+    let listed = fetch_models(&probe, &CancelToken::new()).expect("the ChatGPT model listing");
+    let persistent: Vec<&str> = listed
+        .iter()
+        .filter(|m| {
+            m.reasoning
+                .as_ref()
+                .is_some_and(|r| r.can_persist == Some(true))
+        })
+        .map(|m| m.id.as_str())
+        .collect();
+    println!("{persistent:?} of {} models list it", listed.len());
+    assert!(
+        !persistent.is_empty(),
+        "no listed model names persistent mode"
+    );
+    let model = model_or("ALTER_ZERO_LIVE_CHATGPT_MODEL", persistent[0]);
+    let mut cfg = config("chatgpt_codex", &model, Some(refresh), salt);
+    cfg.persistent = true;
+    let backend = LlmBackend::configure(cfg, Some("Be terse.".to_string()), true);
+    let prompt = "Call the sleep tool for 2 seconds, then say the word ready.";
+    let context = vec![ContextMessage::new(ContextRole::User, prompt)];
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let handle = backend.spawn(prompt.to_string(), vec![], context, tx, CancelToken::new());
+    let (mut reply, mut calls) = (String::new(), Vec::new());
+    while let Some(event) = rx.blocking_recv() {
+        match event {
+            StreamEvent::Chunk(c) => reply.push_str(&c),
+            // What the cell says, and what the model reads beside it.
+            StreamEvent::ToolAnswered {
+                display, result, ..
+            } => calls.push((display, result)),
+            StreamEvent::Error(e) => panic!("backend error: {e}"),
+            StreamEvent::StreamDone => break,
+            _ => {}
+        }
+    }
+    handle.join().expect("backend thread joins");
+    println!("{model}: {calls:?}, then {:?}", reply.trim());
+    let [(cell, read)] = calls.as_slice() else {
+        panic!("one sleep: {calls:?}");
+    };
+    assert_eq!(cell, "Slept 2s");
+    assert!(read.starts_with("Slept 2s. It is now "), "{read}");
+    assert!(reply.to_lowercase().contains("ready"), "{reply}");
+}

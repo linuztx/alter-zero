@@ -424,6 +424,7 @@ Three fields are **mandatory** rather than conventional, and omitting any is a
   "stream": true,
   "tools": [ … ], "tool_choice": "auto", "parallel_tool_calls": true,
   "reasoning": {"effort": "medium", "summary": "auto"},
+  // effort "disabled" is /persistent, docs/llm/persistent-mode.md
   "service_tier": "priority",   // /fast — codex's fast mode, docs/llm/fast-mode.md
   "prompt_cache_key": "…"
 }
@@ -476,7 +477,10 @@ Tool specs are flattened out of their `function` object: `{"type":"function",
 demands each property be required.
 
 `Off` sends **no** `reasoning` field. This API has no `enabled: false`, and
-inventing one is a 400.
+inventing one is a 400. `"effort": "disabled"` is not a way to say it either:
+it is what codex's **persistent mode** is called on the wire
+(`docs/llm/persistent-mode.md`), for a model that works on until a long task
+is done.
 
 `service_tier` is codex's **fast mode** (`docs/llm/fast-mode.md`): the selected
 speed tier's id, present only when a tier's command (`/fast`, `/ultrafast`) selected one the model's record
@@ -492,6 +496,7 @@ identically whichever format is in flight.
 | event | becomes |
 | --- | --- |
 | `response.output_text.delta` | reply text |
+| `response.output_item.added` (a `message` item) | a new paragraph, when the reply has said something before it |
 | `response.reasoning_summary_text.delta`, `response.reasoning_text.delta` | reasoning |
 | `response.refusal.delta`, `response.refusal.done` | what the model said as it declined, which is no reply text (`docs/llm/unfinished-replies.md` *A model that declines*) |
 | `response.output_item.added` (a `function_call` item) | a `ToolCallFragment` naming the call |
@@ -508,6 +513,11 @@ exactly as the chat path surfaces its own, so the status line ticks while the
 call is produced, and for the live `write` preview; the finished item adds
 whatever of the call none of them carried, so each part is counted once
 (`responses::ToolStreams`, `docs/tools/write-streaming.md`).
+
+**One response can hold several messages**: an answer, then where the work
+stands, mostly from a model in persistent mode (`docs/llm/persistent-mode.md`).
+The reply is one text here, so each opens a paragraph of it. Their text used to
+run together: `doneThe rollout is still going on.`
 
 Usage is renamed but not reshaped: `input_tokens`/`output_tokens` rather than
 `prompt_tokens`/`completion_tokens`, with `input_tokens_details.cached_tokens`
@@ -544,7 +554,9 @@ already share, so no other provider's list is touched:
 | context | `context_window` × `effective_context_window_percent` (the field is absent live, so the 95% default is what applies) | the footer gauge, auto-compact |
 | vision | `input_modalities` contains `image` | `docs/tools/tools.md`'s image degradation |
 | reasoning | `supported_reasoning_levels` (`[{effort, description}]`) + `default_reasoning_level` | the Ctrl+T cycle and the `/effort` slider, which shows each level's `description` and starts a fresh pick at the default (`docs/slash-commands/effort.md`) |
+| `ultra` | that level among them, and `multi_agent_reasoning_effort` | what a request asks for in its place, beside the instruction to hand work to subagents (`docs/llm/ultra.md`) |
 | speed tiers | `service_tiers` (`[{id, name, description}]`, the `priority` one being codex's fast mode) | a command per tier — `/fast`, `/ultrafast` (`docs/llm/fast-mode.md`) |
+| persistent mode | a `persistent` entry in `supported_reasoning_levels`, and `model_messages.persistent_instructions` | `/persistent`, and never a rung of the cycle or the slider, and what the model is told in it (`docs/llm/persistent-mode.md`) |
 
 The envelope is `{"models": […]}`, not `{"data": […]}` — one extra field on
 the response struct, so a second parse function never has to exist.
@@ -555,11 +567,16 @@ gets: the gauge exists to keep a turn inside the limit the API enforces, not
 the nominal one.
 
 `supported_reasoning_levels` names the **exact** rungs a model takes, so
-Ctrl+T offers what the API will accept — including `ultra`, a rung above
+Ctrl+T offers what the record lists — including `ultra`, a rung above
 `max` that no other provider names and that `ReasoningEffort` gained for this.
 It is also the one listing that says what a level is **for**: each entry's
 `description` is kept beside the ladder, shown under the `/effort` slider
 and repeated by the toast that confirms a level (`docs/slash-commands/effort.md`).
+
+**`ultra` is the one rung the API refuses**, with a 400 that names `none` to
+`max` as what it takes. It is an instruction to hand work to subagents, beside
+a request that asks for another level (`docs/llm/ultra.md`).
+
 A record marked `visibility: "none"` is withheld; `"hide"` only means "not a
 headline model" and stays selectable.
 
@@ -628,6 +645,8 @@ Codex's own read, with the same minted bearer and account header
 | `src/llm/auth.rs` | `request_auth` — the one seam every outbound call resolves through |
 | `src/llm/responses.rs` | the Responses wire format, both directions (pure) |
 | `src/llm/service_tier.rs` | the speed tiers a record lists, each tier's command name, and the toggle its command runs (pure) — `docs/llm/fast-mode.md` |
+| `src/app/persistent.rs`, `src/persistent.rs`, `src/llm/sleep.rs` | persistent mode: its command, what the model is told, and the tool it waits with — `docs/llm/persistent-mode.md` |
+| `src/ultra.rs`, `src/mode_notes.rs`, `src/app/mode_notes.rs` | what the model is told at `ultra`, and when a conversation hears of either mode — `docs/llm/ultra.md` |
 | `src/llm/openai.rs` | `request_url`/`request_payload` (the wire branch), `drain_responses`, `pump_lines` |
 | `src/llm/models.rs` | the `{"models": …}` envelope and the three record sniffs |
 | `src/app/login.rs` | `SigninKind` and its method rows, `SubscriptionChoice::kinds`, the `KeyStep::SigninMethod` choice and its keys, `DeviceLogin::copy_target` |

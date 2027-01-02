@@ -21,14 +21,20 @@
 //! message runs a skill (`docs/input/slash-skills.md`).
 
 use std::sync::{Arc, Mutex, Weak};
+use std::task::Waker;
 
+use crate::app::QueuedMessage;
+use crate::persistent::TurnDeadline;
 use crate::stream::CancelToken;
+use crate::wake::{Armed, Wakes};
 
 #[derive(Debug, Default)]
 struct Pending {
-    messages: Vec<String>,
+    messages: Vec<QueuedMessage>,
     /// What the turn about to start opens on, a message each.
     opening: Vec<String>,
+    /// What keeps its deadline, in persistent mode.
+    deadline: Option<TurnDeadline>,
     // Only the running main turn owns its goal slot. An interrupted turn
     // cannot drain a new turn's update, and a finished one retains nothing.
     goal: Weak<GoalSlot>,
@@ -43,6 +49,11 @@ pub(crate) struct GoalSlot {
 }
 
 impl GoalSlot {
+    /// Whether an edit waits for the turn, which is still there to read it.
+    fn is_owed(&self) -> bool {
+        !self.cancel.is_cancelled() && self.note.lock().is_ok_and(|note| note.is_some())
+    }
+
     pub(crate) fn take(&self) -> Option<String> {
         self.note
             .lock()
@@ -65,6 +76,9 @@ impl GoalSlot {
 #[derive(Clone, Default, Debug)]
 pub struct SteerQueue {
     inner: Arc<Mutex<Pending>>,
+    /// The wakers of what waits for something to come in
+    /// ([`on_input`](SteerQueue::on_input)).
+    arrivals: Wakes,
 }
 
 impl SteerQueue {
@@ -87,17 +101,18 @@ impl SteerQueue {
         slot
     }
 
+    /// The running turn's goal slot, while there is a turn with one.
+    fn goal_slot(&self) -> Option<Arc<GoalSlot>> {
+        self.inner.lock().ok()?.goal.upgrade()
+    }
+
     pub(crate) fn steer_goal(&self, note: Option<String>) {
-        let slot = self
-            .inner
-            .lock()
-            .ok()
-            .and_then(|pending| pending.goal.upgrade());
-        if let Some(slot) = slot
+        if let Some(slot) = self.goal_slot()
             && let Ok(mut pending) = slot.note.lock()
         {
             *pending = note.filter(|_| !slot.cancel.is_cancelled());
         }
+        self.arrivals.ring();
     }
 
     /// Say which messages the turn about to start opens on, a message each.
@@ -127,18 +142,34 @@ impl SteerQueue {
         }
     }
 
-    /// Hand one message to the running turn — read at its next round boundary.
-    pub fn push(&self, text: &str) {
+    /// Hand the turn about to start what gives it more time as it runs on, if
+    /// it works to a deadline (`docs/llm/persistent-mode.md` *The time
+    /// budget*). Replaces whatever an earlier turn left.
+    pub(crate) fn set_deadline(&self, deadline: Option<TurnDeadline>) {
         if let Ok(mut pending) = self.inner.lock() {
-            pending.messages.push(text.to_string());
+            pending.deadline = deadline;
         }
+    }
+
+    /// What the turn that starts was handed, once.
+    #[must_use]
+    pub(crate) fn take_deadline(&self) -> Option<TurnDeadline> {
+        self.inner.lock().ok()?.deadline.take()
+    }
+
+    /// Hand one message to the running turn — read at its next round boundary.
+    pub fn push(&self, message: impl Into<QueuedMessage>) {
+        if let Ok(mut pending) = self.inner.lock() {
+            pending.messages.push(message.into());
+        }
+        self.arrivals.ring();
     }
 
     /// Drain every pending message, oldest first — what the agent loop calls
     /// once per round. Empty when nothing is waiting, which is the common case
     /// and costs one uncontended lock.
     #[must_use]
-    pub fn take(&self) -> Vec<String> {
+    pub fn take(&self) -> Vec<QueuedMessage> {
         self.inner
             .lock()
             .map(|mut pending| std::mem::take(&mut pending.messages))
@@ -149,16 +180,47 @@ impl SteerQueue {
     /// it into the composer. `None` once the round boundary has taken it — the
     /// model has it, so there is nothing left to edit.
     #[must_use]
-    pub fn take_last(&self) -> Option<String> {
+    pub fn take_last(&self) -> Option<QueuedMessage> {
         self.inner.lock().ok()?.messages.pop()
+    }
+
+    /// A message of the agent's has just reached the user: what waits here they
+    /// sent before they could read it ([`QueuedMessage::crossed`]).
+    pub(crate) fn cross(&self) {
+        if let Ok(mut pending) = self.inner.lock() {
+            for sent in &mut pending.messages {
+                sent.crossed = true;
+            }
+        }
+    }
+
+    /// Wake `waker` whenever something comes in for the running turn — a
+    /// message, an edit of its goal — until the guard drops: what ends a
+    /// persistent turn's `sleep` early (`docs/llm/persistent-mode.md`).
+    #[must_use = "the waker is disarmed as soon as the guard drops"]
+    pub fn on_input(&self, waker: &Waker) -> Armed {
+        self.arrivals.arm(waker)
+    }
+
+    /// Is anything waiting for the running turn's next round boundary — a
+    /// message, or an edit of its goal?
+    #[must_use]
+    pub fn has_input(&self) -> bool {
+        !self.is_empty() || self.goal_slot().is_some_and(|slot| slot.is_owed())
+    }
+
+    /// How many messages are waiting.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.inner
+            .lock()
+            .map_or(0, |pending| pending.messages.len())
     }
 
     /// Is nothing waiting?
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.inner
-            .lock()
-            .map_or(true, |pending| pending.messages.is_empty())
+        self.len() == 0
     }
 }
 
@@ -173,7 +235,7 @@ mod tests {
         queue.push("follow up");
         queue.steer_goal(Some("old".into()));
         queue.clone().steer_goal(Some("new".into()));
-        assert_eq!(queue.take_last().as_deref(), Some("follow up"));
+        assert_eq!(queue.take_last(), Some("follow up".into()));
         assert!(queue.is_empty());
         assert!(queue.take().is_empty());
         assert_eq!(slot.take().as_deref(), Some("new"));
@@ -242,11 +304,57 @@ mod tests {
         assert_eq!(queue.take_opening("/commit"), ["/commit"]);
     }
 
+    /// Whether `bell` was rung since it was last looked at.
+    fn rung(bell: &crate::wake::Bell) -> bool {
+        bell.wait(Some(std::time::Duration::ZERO))
+    }
+
+    #[test]
+    fn what_comes_in_for_the_turn_wakes_what_waits_on_it() {
+        // A persistent turn's `sleep` ends early for a message, or an edit of
+        // the goal it works on (docs/llm/persistent-mode.md).
+        let queue = SteerQueue::new();
+        let slot = queue.goal_turn(&CancelToken::new());
+        let bell = crate::wake::Bell::new();
+        let armed = queue.on_input(&bell.waker());
+        assert!(!queue.has_input());
+        assert!(!rung(&bell), "nothing has come in");
+
+        // The loop's clone pushes; the tool thread's waits.
+        queue.clone().push("also check Manila");
+        assert!(rung(&bell));
+        assert!(queue.has_input());
+        assert_eq!(queue.take().len(), 1);
+        assert!(!queue.has_input(), "the turn has read it");
+
+        queue.clone().steer_goal(Some("Ship by Friday".into()));
+        assert!(rung(&bell));
+        assert!(queue.has_input());
+        assert!(slot.take().is_some());
+        assert!(!queue.has_input());
+
+        drop(armed);
+        queue.push("later");
+        assert!(!rung(&bell), "a wait that is over hears no more");
+    }
+
+    #[test]
+    fn a_goal_edit_a_finished_turn_left_is_no_input() {
+        let queue = SteerQueue::new();
+        let cancel = CancelToken::new();
+        let slot = queue.goal_turn(&cancel);
+        queue.steer_goal(Some("abandoned".into()));
+        cancel.cancel();
+        assert!(!queue.has_input(), "an interrupted turn reads no edit");
+        drop(slot);
+        assert!(!queue.has_input());
+    }
+
     #[test]
     fn a_pushed_message_is_taken_once() {
         let queue = SteerQueue::default();
         queue.push("also check Manila");
-        assert_eq!(queue.take(), vec!["also check Manila".to_string()]);
+        assert_eq!(queue.take(), ["also check Manila".into()]);
         assert!(queue.take().is_empty(), "drained once");
     }
 
@@ -257,7 +365,7 @@ mod tests {
         queue.push("second");
         assert_eq!(
             queue.take(),
-            vec!["first".to_string(), "second".to_string()],
+            ["first".into(), "second".into()],
             "the round boundary reads them oldest first"
         );
     }
@@ -269,7 +377,7 @@ mod tests {
         queue.push("mid-turn note");
         assert_eq!(
             handed_to_the_backend.take(),
-            vec!["mid-turn note".to_string()],
+            ["mid-turn note".into()],
             "the boundary pushes and the agent thread drains one queue"
         );
     }
@@ -281,14 +389,10 @@ mod tests {
         queue.push("second");
         assert_eq!(
             queue.take_last(),
-            Some("second".to_string()),
+            Some("second".into()),
             "Alt+Up pulls the newest still-undelivered message back"
         );
-        assert_eq!(
-            queue.take(),
-            vec!["first".to_string()],
-            "the older one stays"
-        );
+        assert_eq!(queue.take(), ["first".into()], "the older one stays");
         assert_eq!(queue.take_last(), None, "nothing left to reclaim");
     }
 

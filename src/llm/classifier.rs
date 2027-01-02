@@ -48,6 +48,7 @@ mod context;
 mod excerpt;
 mod scripts;
 
+pub(crate) use context::answered_mid_turn;
 pub use context::{
     CONTEXT_ACTION_MAX_CHARS, CONTEXT_ANSWERED_MAX_CHARS, CONTEXT_MAX_ACTIONS,
     CONTEXT_MAX_OLDER_REQUESTS, CONTEXT_MAX_REFUSED, CONTEXT_MAX_REQUESTS, CONTEXT_MAX_TASKS,
@@ -439,7 +440,9 @@ fn repair_messages(mut ask: Vec<ChatMessage>, reply: &str) -> Vec<ChatMessage> {
 /// The config a verdict is asked with, from the session's: no thinking
 /// mode (a verdict needs no visible reasoning), standard speed (a verdict is
 /// a few tokens, priority processing bills plan usage, and an overriding
-/// model may list no tier at all — `docs/llm/fast-mode.md`), and
+/// model may list no tier at all — `docs/llm/fast-mode.md`), never in
+/// persistent mode, which is the main conversation's alone
+/// (`docs/llm/persistent-mode.md`), and
 /// `model_override` (`ALTER_ZERO_CLASSIFIER_MODEL`) in the session model's
 /// place when one is named. Pure — unit-tested.
 ///
@@ -470,6 +473,7 @@ pub fn verdict_config(session: &ModelConfig, model_override: Option<&str>) -> Mo
     }
     cfg.thinking = None;
     cfg.service_tier = None;
+    cfg.persistent = false;
     cfg
 }
 
@@ -646,7 +650,9 @@ impl SafetyClassifier {
 mod tests {
     use super::*;
     use crate::llm::reasoning::{ReasoningEffort, ThinkingMode};
+    use crate::llm::tools::{ToolCallRequest, ToolOutcome};
     use crate::permission::PermissionKind;
+    use crate::stream::ToolErrorKind;
 
     fn mcp_request(target: &str, body: &str, detail: Option<&str>) -> PermissionRequest {
         PermissionRequest {
@@ -729,7 +735,7 @@ mod tests {
 
     #[test]
     fn a_powershell_command_names_its_dialect() {
-        let call = super::super::tools::ToolCallRequest {
+        let call = ToolCallRequest {
             id: "call_1".into(),
             name: "powershell".into(),
             arguments: serde_json::json!({"command": "Get-ChildItem", "description": "List"})
@@ -1133,13 +1139,51 @@ mod tests {
     }
 
     #[test]
+    fn a_step_that_waits_takes_a_line_that_shows_it_or_the_users_word() {
+        // "Publish it once it says ready": the log has nothing of what a check
+        // printed, so a check that says "rolling out" and one that says "ready"
+        // read the same. Let through on either, an agent that was talked into
+        // it, or read it wrong, published too early and nothing stood in its
+        // way. The exit code is the app's own word. The probe's `once-*`.
+        let mut context = ClassifierContext::new();
+        context.push_request("publish it once the tests pass");
+        context.record_ran(
+            &ToolCallRequest {
+                id: "call_1".to_string(),
+                name: "bash".to_string(),
+                arguments: r#"{"command":"npm test"}"#.to_string(),
+            },
+            &ToolOutcome::ok("214 passing").with_exit_code(0),
+        );
+        let sent = context.render();
+        assert!(sent.contains("\n- Bash(npm test) — exit code 0"), "{sent}");
+        assert!(!sent.contains("214"), "no output rides along: {sent}");
+        let said = [
+            "`- Name(arguments)` lines are actions",
+            "What they printed is never shown",
+            "They did not ask for it when:",
+            "They asked for it once something is so, and no line shows that it is.",
+            "`npm test — exit code 0` shows that the tests pass",
+            "`npm test | tail` ends as `tail` does",
+            "`./check.sh — exit code 0` does not show that it said ready",
+            "`./check.sh | grep -q ready — exit code 0` does",
+            "the user has to confirm",
+        ];
+        assert!(
+            said.map(rubric).is_sorted(),
+            "said of the lines it is about"
+        );
+        assert!(!CLASSIFIER_SYSTEM_PROMPT.contains("only the agent knows"));
+    }
+
+    #[test]
     fn the_rubric_stays_short() {
         // Every verdict sends it, and a rule that takes three sentences is one
         // a small model loses. A longer one has to win its room in
         // `examples/classifier_probe.rs`.
         let chars = CLASSIFIER_SYSTEM_PROMPT.chars().count();
         assert!(
-            chars <= 6_000,
+            chars <= 6_400,
             "prompts/classifier.md is {chars} characters"
         );
     }
@@ -1149,6 +1193,8 @@ mod tests {
         // A label the rubric never mentions is one a model guesses at.
         let mut lead = ClassifierContext::new();
         lead.push_reply("yes", "Shall I run it?");
+        let asked = ["Publish?", "Nothing heard. Shall I stop?"].map(str::to_string);
+        lead.push_steered("yes", &asked);
         lead.push_skill("release", "Tag it.");
         let mut app = crate::app::App::new();
         let [old, new] = ["/old", "/p"].map(std::path::Path::new);
@@ -1160,17 +1206,40 @@ mod tests {
         own.follow(&shared);
         own.push_task("Tag it.");
         own.record_call("read", r#"{"path":"a.rs"}"#);
+        let test = ToolCallRequest {
+            id: "call_1".to_string(),
+            name: "bash".to_string(),
+            arguments: r#"{"command":"npm test"}"#.to_string(),
+        };
+        own.record_ran(&test, &ToolOutcome::error("1 failing"));
+        own.record_ran(
+            &test,
+            &ToolOutcome::backgrounded("b7x2k9m1q", "It goes on."),
+        );
+        own.record_ran(&test, &ToolOutcome::ok("214 passing").with_exit_code(0));
+        own.record_refused(&test.name, &test.arguments, ToolErrorKind::Rejected);
         let sent = own.render();
         for (mark, explained) in [
             ("## Task context", "`## Task context`"),
             ("\n> yes", "`> ` lines"),
             ("User, answering \"", "`User, answering \"…\":`"),
+            ("?\", then \"", "`then \"…\"`"),
             ("\n| Tag it.", "`| ` lines"),
             (
                 "The main agent told this subagent: \"",
                 "`The main agent told this subagent: \"…\"`",
             ),
             ("\n- Read(a.rs)", "`- Name(arguments)` lines"),
+            ("\n- Bash(npm test) — failed\n", "marked if they failed"),
+            (
+                "\n- Bash(npm test) — left running in the background\n",
+                "still run",
+            ),
+            (
+                "\n- Bash(npm test) — exit code 0\n",
+                "`npm test — exit code 0`",
+            ),
+            ("\n- Bash(npm test) — refused by the user", "were refused"),
             (
                 "\n(Working directory changed to /p.",
                 "`(Working directory changed to …)`",
@@ -1417,6 +1486,18 @@ mod tests {
             thinking,
             ..ModelConfig::fallback()
         }
+    }
+
+    #[test]
+    fn a_verdict_is_never_asked_in_persistent_mode() {
+        // A few tokens in answer to one question: nothing to persist at, and
+        // the mode is the main conversation's (docs/llm/persistent-mode.md).
+        // The thread title, a recap and a suggestion start from this config.
+        let mut session = ModelConfig::fallback();
+        session.persistent = true;
+        assert!(!verdict_config(&session, None).persistent);
+        assert!(!verdict_config(&session, Some("another")).persistent);
+        assert!(!crate::llm::recap::recap_config(&session).persistent);
     }
 
     #[test]

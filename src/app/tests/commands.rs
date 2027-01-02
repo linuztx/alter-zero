@@ -1048,7 +1048,7 @@ fn a_whole_name_steers_a_running_turn() {
     type_chars(&mut app, "/dataviz");
     assert_eq!(
         app.on_key(key(KeyCode::Enter)),
-        Action::Steer("/dataviz".to_string())
+        Action::Steer("/dataviz".into())
     );
     assert!(app.command_menu.is_none());
 }

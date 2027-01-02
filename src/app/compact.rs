@@ -105,13 +105,18 @@ impl App {
         }))
     }
 
-    /// Both kinds of compaction place the current goal after the summary.
-    /// Count that note in the new window and keep the marker's own index.
+    /// Both kinds of compaction place the current goal after the summary, and
+    /// one that lands inside a turn the instructions of the modes that turn
+    /// works in (`docs/llm/persistent-mode.md`); between turns the next one
+    /// opens on them. Count those notes in the new window and keep the
+    /// marker's own index.
     fn commit_compaction(&mut self, mut compaction: Compaction) -> Compaction {
+        let told = self.told_in_turn();
         let marker = self.history.len();
         self.history
             .push(HistoryItem::Compaction(compaction.clone()));
         self.record_compacted_goal(compaction.background);
+        self.restate_mode_notes(told);
         // The gauge drops by the estimate of what the summary replaced
         // (codex's recompute_token_usage) — what the provider counts beyond
         // the estimate, its framing and its own rendering of the tool

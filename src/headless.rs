@@ -12,6 +12,7 @@
 use std::time::Duration;
 
 use crate::app::{HistoryItem, Role};
+use crate::llm::send_message::SEND_MESSAGE_TOOL_DISPLAY;
 
 /// How a headless run reports (`--output-format`, `docs/cli/headless.md`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -192,8 +193,9 @@ pub fn combine_prompt(arg: Option<&str>, stdin: Option<&str>) -> Option<String> 
 // ===== the run's answer and how it ended =====
 
 /// Whether `item` can follow a turn's answer without being part of it — the
-/// turn's own summary, a compaction, a notice that settled at its end, a
-/// hook's cell, a thought — so the answer is still what came before it.
+/// turn's own summary, a compaction and what the app says again behind it, a
+/// notice that settled at its end, a hook's cell, a thought — so the answer is
+/// still what came before it.
 fn trails_an_answer(item: &HistoryItem) -> bool {
     match item {
         HistoryItem::Summary(_)
@@ -204,11 +206,11 @@ fn trails_an_answer(item: &HistoryItem) -> bool {
         | HistoryItem::Recap(_) => true,
         // A hook's cell with nothing for the model; one whose text the
         // model read is a turn of its own (a Stop hook's continuation).
-        HistoryItem::HookNote(note) => note.text.is_empty(),
-        HistoryItem::Message(_)
-        | HistoryItem::Tool(_)
-        | HistoryItem::TaskCall(_)
-        | HistoryItem::AgentGroup(_) => false,
+        HistoryItem::HookNote(note) => note.text.is_empty() || crate::context::restates(item),
+        // A turn can end on a tick on the task list, behind a message it sent
+        // (docs/llm/persistent-mode.md *Telling the user*).
+        HistoryItem::TaskCall(_) => true,
+        HistoryItem::Message(_) | HistoryItem::Tool(_) | HistoryItem::AgentGroup(_) => false,
     }
 }
 
@@ -219,6 +221,16 @@ fn within_an_answer(item: &HistoryItem) -> bool {
         HistoryItem::Reasoning(_) => true,
         HistoryItem::HookNote(note) => note.text.is_empty(),
         _ => false,
+    }
+}
+
+/// What the agent says in `item`: a reply, or a message it sent from the
+/// middle of its turn (`docs/llm/persistent-mode.md` *Telling the user*).
+fn said(item: &HistoryItem) -> Option<&str> {
+    match item {
+        HistoryItem::Message(message) if message.role == Role::Assistant => Some(&message.text),
+        HistoryItem::Tool(call) => call.sent_message(),
+        _ => None,
     }
 }
 
@@ -242,15 +254,13 @@ pub fn final_answer(run: &[HistoryItem]) -> Option<String> {
     }
     let mut parts = Vec::new();
     for item in rest.iter().rev() {
-        match item {
-            HistoryItem::Message(message) if message.role == Role::Assistant => {
-                let text = message.text.trim();
-                if !text.is_empty() {
-                    parts.push(text);
-                }
+        if let Some(text) = said(item) {
+            let text = text.trim();
+            if !text.is_empty() {
+                parts.push(text);
             }
-            item if within_an_answer(item) => {}
-            _ => break,
+        } else if !within_an_answer(item) {
+            break;
         }
     }
     if parts.is_empty() {
@@ -541,6 +551,8 @@ struct OpenTool {
     name: String,
     args: String,
     arguments: Option<String>,
+    /// Whether the log named it as it started.
+    logged: bool,
 }
 
 /// The longest a log line's call summary runs, in columns, before `…`.
@@ -601,9 +613,12 @@ impl Reporter {
             name: name.to_string(),
             args: args.to_string(),
             arguments: arguments.map(str::to_string),
+            // A message the agent sends is logged in its own words once it
+            // is sent, and as a call like the rest if it never is.
+            logged: self.verbose && name != SEND_MESSAGE_TOOL_DISPLAY,
         };
         let mut out = Vec::new();
-        if self.verbose {
+        if open.logged {
             // A call follows: whatever reply was held was narration.
             out.extend(self.flush_held());
             out.push(Emit::Stderr(tool_header(name, args)));
@@ -638,7 +653,8 @@ impl Reporter {
                 .then(|| self.open_tool.take())
                 .flatten();
             if self.verbose {
-                self.log_item(item, announced.is_some(), &mut out);
+                let logged = announced.as_ref().is_some_and(|open| open.logged);
+                self.log_item(item, logged, &mut out);
             }
             if self.format == OutputFormat::StreamJson {
                 self.stream_item(item, announced.map(|open| open.id), &mut out);
@@ -677,7 +693,11 @@ impl Reporter {
         let open = self.open_tool.take();
         let success = *end.outcome == RunOutcome::Success;
         if self.verbose {
-            if open.is_some() {
+            if let Some(open) = &open {
+                if !open.logged {
+                    out.extend(self.flush_held());
+                    out.push(Emit::Stderr(tool_header(&open.name, &open.args)));
+                }
                 out.push(Emit::Stderr(format!(
                     "  ⎿ {}",
                     INTERRUPTED_OUTPUT.to_lowercase()
@@ -748,25 +768,26 @@ impl Reporter {
     /// One settled item into the step log; `announced`: the call it
     /// resolves was named when it started.
     fn log_item(&mut self, item: &HistoryItem, announced: bool, out: &mut Vec<Emit>) {
-        match item {
-            HistoryItem::Message(message) if message.role == Role::Assistant => {
-                let text = message.text.trim();
-                if text.is_empty() {
-                    return;
-                }
-                if self.held_closed {
-                    out.extend(self.flush_held());
-                }
-                self.held.push(text.to_string());
+        if let Some(text) = said(item) {
+            let text = text.trim();
+            if text.is_empty() {
+                return;
             }
+            if self.held_closed {
+                out.extend(self.flush_held());
+            }
+            self.held.push(text.to_string());
+            return;
+        }
+        match item {
             item if within_an_answer(item) => {}
             item if trails_an_answer(item) => {
-                let line = trailing_line(item);
+                let lines = Self::item_lines(item, announced);
                 if self.held.is_empty() {
-                    out.extend(line.map(Emit::Stderr));
+                    out.extend(lines.into_iter().map(Emit::Stderr));
                 } else {
                     self.held_closed = true;
-                    self.after.extend(line);
+                    self.after.extend(lines);
                 }
             }
             item => {
@@ -780,7 +801,7 @@ impl Reporter {
         }
     }
 
-    /// The log lines of an item that is no reply and no trailing one.
+    /// The log lines of an item that is no reply.
     fn item_lines(item: &HistoryItem, announced: bool) -> Vec<String> {
         match item {
             HistoryItem::Tool(call) => {
@@ -859,6 +880,12 @@ impl Reporter {
                     Some(id) => id,
                     None => self.next_id(),
                 };
+                // Ahead of its call, as codex has the two: what the agent
+                // says is one kind of item, however it says it.
+                if let Some(text) = call.sent_message() {
+                    let said = self.next_id();
+                    out.push(Emit::Stdout(event(ItemBody::AgentMessage { text }, &said)));
+                }
                 let arguments = call.arguments.as_deref().and_then(raw_arguments);
                 out.push(Emit::Stdout(event(
                     ItemBody::ToolCall {
@@ -1600,6 +1627,7 @@ mod tests {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         })
     }
 
@@ -1635,6 +1663,32 @@ mod tests {
         })
     }
 
+    /// A message the agent sent from the middle of its turn
+    /// (`docs/llm/persistent-mode.md` *Telling the user*).
+    fn sent(text: &str) -> HistoryItem {
+        let mut item = tool("SendUserMessage", ToolStatus::Ok, text);
+        if let HistoryItem::Tool(call) = &mut item {
+            call.context_output = Some(r#"{"accepted":true}"#.to_string());
+        }
+        item
+    }
+
+    /// The task list kept up to date, which shows no cell.
+    fn listed() -> HistoryItem {
+        HistoryItem::TaskCall(crate::app::TaskCallRecord {
+            name: "TaskUpdate".to_string(),
+            args: "#1 → completed".to_string(),
+            arguments: r#"{"taskId":"1","status":"completed"}"#.to_string(),
+            output: "Updated task #1 status".to_string(),
+            ok: true,
+            call_id: None,
+            batch: None,
+            position: None,
+            timestamp: String::new(),
+            tasks: crate::tasks::TaskStore::default(),
+        })
+    }
+
     fn summary(secs: u64) -> HistoryItem {
         HistoryItem::Summary(TurnSummary {
             verb: "Worked",
@@ -1666,6 +1720,25 @@ mod tests {
             report: None,
             timestamp: String::new(),
         })
+    }
+
+    /// What the app says again behind a summary, so the model goes on by it.
+    fn restated() -> Vec<HistoryItem> {
+        let labels = [
+            crate::goal::GOAL_STATE_LABEL,
+            crate::mode_notes::Mode::Persistent.label(true),
+            crate::mode_notes::DEADLINE_LABEL,
+        ];
+        labels
+            .map(|label| {
+                HistoryItem::HookNote(HookNote {
+                    label: label.to_string(),
+                    text: "Go on by this.".to_string(),
+                    report: None,
+                    timestamp: String::new(),
+                })
+            })
+            .into()
     }
 
     fn shell_notice() -> HistoryItem {
@@ -1722,6 +1795,76 @@ mod tests {
             summary(9),
         ];
         assert_eq!(final_answer(&run).as_deref(), Some("All green."));
+    }
+
+    #[test]
+    fn a_message_the_agent_sent_is_read_as_a_reply() {
+        // Sent and worked on from, it is narration like a reply beside a
+        // call. With nothing between it and the last reply, it is the answer
+        // that reply goes on from.
+        let watched = [
+            user("watch the deploy"),
+            sent("3 of 5 regions are live."),
+            tool("Sleep", ToolStatus::Ok, "Slept 2m"),
+            reply("All five are live."),
+            summary(130),
+        ];
+        assert_eq!(
+            final_answer(&watched).as_deref(),
+            Some("All five are live.")
+        );
+        let told = [
+            user("what is left?"),
+            tool("bash", ToolStatus::Ok, "Exit code: 0"),
+            sent("Manila and Tokyo."),
+            reply("I'll stop here."),
+            summary(4),
+        ];
+        assert_eq!(
+            final_answer(&told).as_deref(),
+            Some("Manila and Tokyo.\n\nI'll stop here.")
+        );
+    }
+
+    #[test]
+    fn a_turn_that_ends_behind_a_message_it_sent_answers_with_it() {
+        // Its last word, with the reply left empty: a tick on the task list
+        // is nothing more to say (docs/llm/persistent-mode.md).
+        let mut run = vec![
+            user("release it"),
+            tool("bash", ToolStatus::Ok, "Exit code: 0"),
+            sent("2.1.0 is out."),
+            listed(),
+            summary(9),
+        ];
+        assert_eq!(final_answer(&run).as_deref(), Some("2.1.0 is out."));
+        run.insert(3, reply("Nothing else is left."));
+        assert_eq!(
+            final_answer(&run).as_deref(),
+            Some("2.1.0 is out.\n\nNothing else is left.")
+        );
+        // A reply behind the tick is the answer alone, as ever.
+        run.insert(5, reply("Done."));
+        assert_eq!(final_answer(&run).as_deref(), Some("Done."));
+    }
+
+    #[test]
+    fn a_summary_behind_the_answer_hides_none_of_it() {
+        // One can land at the turn's end, or behind a message it sent, and
+        // the app then says again what the model works by
+        // (docs/context/background-compaction.md).
+        for answer in [reply("2.1.0 is out."), sent("2.1.0 is out.")] {
+            for ends in [0, 4] {
+                let mut run = vec![user("release it"), answer.clone(), compaction()];
+                run.extend(restated());
+                run.insert(run.len() - ends, summary(9));
+                assert_eq!(
+                    final_answer(&run).as_deref(),
+                    Some("2.1.0 is out."),
+                    "{run:?}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -2002,6 +2145,54 @@ mod tests {
             ]
         );
         assert_eq!(stdout(&emits), vec!["Fixed the empty-input panic."]);
+    }
+
+    #[test]
+    fn a_message_the_agent_sent_is_logged_in_its_own_words() {
+        // Not as a call, cut to the first line of what it said.
+        let mut reporter = Reporter::new(OutputFormat::Text, true);
+        let mut emits = reporter.tool_started("SendUserMessage", "3 of 5 regions are live:", None);
+        let text = "3 of 5 regions are live:\n- Manila\n- Tokyo\n- Osaka";
+        emits.extend(reporter.settled(&[sent(text)]));
+        emits.extend(reporter.tool_started("Sleep", "2m", None));
+        emits.extend(reporter.settled(&[tool("Sleep", ToolStatus::Ok, "Slept 2m")]));
+        assert_eq!(stderr(&emits), vec![text, "● Sleep(2m)", "  ⎿ Slept 2m"]);
+
+        // One a hook blocked was said to nobody, and is a call that failed.
+        let mut reporter = Reporter::new(OutputFormat::Text, true);
+        let mut emits = reporter.tool_started("SendUserMessage", "Publish?", None);
+        let mut blocked = declined(
+            "SendUserMessage",
+            "Blocked by PreToolUse hook: not at night",
+        );
+        if let HistoryItem::Tool(call) = &mut blocked {
+            call.args = "Publish?".to_string();
+        }
+        emits.extend(reporter.settled(&[blocked]));
+        assert_eq!(
+            stderr(&emits),
+            vec![
+                "● SendUserMessage(Publish?)",
+                "  ⎿ Blocked by PreToolUse hook: not at night",
+            ]
+        );
+
+        // And one the run stopped under was not said either.
+        let mut reporter = Reporter::new(OutputFormat::Text, true);
+        let mut emits = reporter.settled(&[reply("Testing it.")]);
+        emits.extend(reporter.tool_started("SendUserMessage", "Publish?", None));
+        let outcome = RunOutcome::Interrupted(15);
+        emits.extend(reporter.finish(&end_info(&outcome, None)));
+        let log = stderr(&emits);
+        assert_eq!(
+            log[..3],
+            [
+                "Testing it.",
+                "● SendUserMessage(Publish?)",
+                "  ⎿ interrupted"
+            ],
+            "{log:?}"
+        );
     }
 
     #[test]
@@ -2430,6 +2621,26 @@ mod tests {
                 summary(1),
             ],
             vec![user("q"), reply("A"), thought(), reply("B"), summary(1)],
+            vec![user("q"), reply("A"), sent("M"), reply("B"), summary(1)],
+            vec![
+                user("q"),
+                reply("A"),
+                sent("M"),
+                tool("Sleep", ToolStatus::Ok, "Slept 2m"),
+                reply("B"),
+                summary(1),
+            ],
+            vec![user("q"), reply("A"), listed(), sent("M"), summary(1)],
+            vec![user("q"), sent("M"), listed(), summary(1)],
+            vec![user("q"), sent("M"), reply("A"), listed(), summary(1)],
+            vec![user("q"), sent("M"), listed(), reply("B"), summary(1)],
+            [vec![user("q"), reply("A"), compaction()], restated()].concat(),
+            [
+                vec![user("q"), sent("M"), compaction()],
+                restated(),
+                vec![reply("B"), summary(1)],
+            ]
+            .concat(),
             vec![
                 user("q"),
                 reply("A"),
@@ -2454,18 +2665,12 @@ mod tests {
                 logged.extend(stderr(&reporter.settled(std::slice::from_ref(item))));
             }
             let answer = final_answer(&run);
-            for item in &run {
-                if let HistoryItem::Message(m) = item
-                    && m.role == Role::Assistant
-                {
-                    let in_answer = answer.as_deref().is_some_and(|a| a.contains(&m.text));
-                    assert_eq!(
-                        logged.contains(&m.text),
-                        !in_answer,
-                        "{:?} in {run:?}: logged {logged:?}",
-                        m.text
-                    );
-                }
+            for text in run.iter().filter_map(said) {
+                let in_answer = answer
+                    .as_deref()
+                    .is_some_and(|answer| answer.contains(text));
+                let logged_it = logged.iter().any(|line| line == text);
+                assert_eq!(logged_it, !in_answer, "{text:?} in {run:?}: {logged:?}");
             }
         }
     }
@@ -2517,6 +2722,40 @@ mod tests {
             "{}",
             lines[3]
         );
+    }
+
+    #[test]
+    fn a_message_the_agent_sent_is_streamed_as_one_beside_its_call() {
+        // codex's pair: whoever shows what the agent says needs no list of
+        // tools to know it by.
+        let mut reporter = Reporter::new(OutputFormat::StreamJson, false);
+        let arguments = r#"{"message":"3 of 5 regions are live."}"#;
+        let mut emits = reporter.tool_started("SendUserMessage", "3 of 5", Some(arguments));
+        let call = with_arguments(sent("3 of 5 regions are live."), arguments);
+        emits.extend(reporter.settled(&[call]));
+        let events: Vec<serde_json::Value> = stdout(&emits).iter().map(|l| json(l)).collect();
+        let told: Vec<(&str, &str, &str)> = events
+            .iter()
+            .map(|event| {
+                let word = |at: &serde_json::Value| at.as_str().unwrap().to_string().leak() as &str;
+                (
+                    word(&event["type"]),
+                    word(&event["item"]["id"]),
+                    word(&event["item"]["type"]),
+                )
+            })
+            .collect();
+        assert_eq!(
+            told,
+            [
+                ("item.started", "item_0", "tool_call"),
+                ("item.completed", "item_1", "agent_message"),
+                ("item.completed", "item_0", "tool_call"),
+            ]
+        );
+        assert_eq!(events[1]["item"]["text"], "3 of 5 regions are live.");
+        assert_eq!(events[2]["item"]["name"], "send_message_to_user_async");
+        assert_eq!(events[2]["item"]["output"], r#"{"accepted":true}"#);
     }
 
     #[test]

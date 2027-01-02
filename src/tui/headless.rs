@@ -39,6 +39,7 @@ use alter_zero::stream::StreamEvent;
 use alter_zero::term::InlineViewport;
 
 use super::startup::{Halt, Startup, StartupSession};
+use super::turn::PERSISTENT_WAIT;
 use super::{Session, config};
 
 /// What a run with no model to answer it says, and why it refuses rather
@@ -356,6 +357,9 @@ pub(crate) async fn run(mut startup: Startup) -> i32 {
     let mut reporter = Reporter::new(format, options.verbose);
     let mut interrupted = session.settle_mcp(&mut signals).await;
     session.report_mcp_unavailable();
+    if interrupted.is_none() {
+        interrupted = session.settle_persistent(&mut signals).await;
+    }
     let run_start = session.app.history.len();
     let mut emitted = run_start;
     let start = session.run_start_info(resumed);
@@ -536,6 +540,26 @@ impl Session<'_> {
             tokio::select! {
                 Some(event) = self.mcp_rx.recv() => self.on_mcp_event(event),
                 Some(()) = self.draw_rx.recv() => {}
+                () = tokio::time::sleep(left) => break,
+                signal = signals.recv() => return Some(signal),
+            }
+        }
+        None
+    }
+
+    /// Wait for the listing, within the bound a turn on screen has, where the
+    /// prompt's turn opens on what it says of persistent mode
+    /// (`docs/llm/persistent-mode.md` *The first turn waits*). A signal
+    /// meanwhile ends the wait and the run.
+    async fn settle_persistent(&mut self, signals: &mut Signals) -> Option<i32> {
+        let deadline = Instant::now() + PERSISTENT_WAIT;
+        while self.awaits_persistent() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            tokio::select! {
+                Some(answer) = self.probe_rx.recv() => self.apply_capability_probe(answer),
                 () = tokio::time::sleep(left) => break,
                 signal = signals.recv() => return Some(signal),
             }

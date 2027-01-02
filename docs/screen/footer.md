@@ -158,7 +158,11 @@ left — a full row reads `◆ gpt-6.1-terra high fast (chatgpt-codex) · 1 shel
   tier** follows the mode — `gpt-5.5 medium fast`, `gpt-5.6-sol ultrafast` —
   wearing whatever name the tier has that its command selected (`/fast`,
   `/ultrafast`, `docs/llm/fast-mode.md`); standard shows nothing. A tier being
-  refused for now reads `fast paused`, dim, until requests go at it again.
+  refused for now reads `fast paused`, dim, until requests go at it again. In
+  persistent mode `persistent` stands in the thinking mode's place, since the
+  request then carries no level (`docs/llm/persistent-mode.md`). An agent's
+  session view has the level that agent runs at, which is neither that mode nor
+  a ChatGPT model's `ultra` (`docs/llm/ultra.md`).
 - The **provider** serving the model closes what the row says of it, dim in
   parentheses (*The provider*).
 - The running **background shell** count, ` · 1 shell` (`docs/tools/background.md`),

@@ -99,6 +99,23 @@ the agent's account of them. These don't count as asking:
 A limit you set, such as "don't push until I've reviewed it", holds until you
 lift it.
 
+**A step can wait for another.** "Publish it once the tests pass" lets the
+publish through after a test run that went well, and not after one that failed
+or is still going. The reviewer sees the exit code each command ended with and
+never what it printed, so a step that waits for some text takes more:
+
+- With "once check.sh says ready", a plain `./check.sh` is not enough. The agent
+  has to run a command that tests for the word, such as
+  `./check.sh | grep -q ready`. It is told so when it is blocked, and can go on
+  without you.
+- What no exit code can show, such as what a subagent thought of the release, is
+  yours to confirm. The agent asks you, and your "yes" lets it through. A "yes"
+  you gave before, to doing it once it is ready, doesn't.
+- A test run piped into another command, such as `npm test | tail`, ends the way
+  the last command does, so it doesn't count.
+
+For a step you want to decide yourself, say "ask me first".
+
 **A few things are refused whoever asks:** wiping your home directory or the
 system, sending credentials or private data somewhere you didn't name for it,
 loosening Alter Zero's own permission checks, and attacking systems that
@@ -128,8 +145,8 @@ What this costs: one extra request to your model for each reviewed call,
 usually taking a few seconds. GitHub Copilot counts these as the agent's own
 work, not as premium requests. The request goes to the provider you're already
 using and carries the command with any script it runs, your recent messages
-and the agent's recent actions, but no tool output. An `.env` file is never
-sent, and the values of your
+and the agent's recent actions with how each ended, but no tool output. An
+`.env` file is never sent, and the values of your
 [stored secrets](#give-the-agent-credentials-it-never-sees) are left out. To
 review with a different model from the same provider, set
 `ALTER_ZERO_CLASSIFIER_MODEL` to its id. The reviewer is only as good as the

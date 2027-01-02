@@ -948,9 +948,18 @@ impl App {
         //
         // An MCP prompt's text is part of what was submitted, not output: it
         // goes with the command it was loaded for (docs/extensions/mcp-prompts.md).
-        let loaded = self.history.len() > self.undo_floor
-            && matches!(self.history.last(), Some(HistoryItem::HookNote(note)) if note.is_prompt());
-        let submitted = self.history.iter().rev().nth(usize::from(loaded));
+        // So does the note of a mode switched while the turn waited to start
+        // (docs/llm/persistent-mode.md).
+        let floor = self.undo_floor.min(self.history.len());
+        let came_with = self.history[floor..]
+            .iter()
+            .rev()
+            .take_while(|item| {
+                crate::mode_notes::is_note(item)
+                    || matches!(item, HistoryItem::HookNote(note) if note.is_prompt())
+            })
+            .count();
+        let submitted = self.history.iter().rev().nth(came_with);
         let submission_is_intact =
             matches!(submitted, Some(HistoryItem::Message(m)) if m.role.is_user());
         if !compacting
@@ -971,9 +980,7 @@ impl App {
             && !self.steered_this_turn
         {
             self.status = None;
-            if loaded {
-                self.history.pop();
-            }
+            self.history.truncate(self.history.len() - came_with);
             let (text, pairs) = self.take_trailing_user_messages();
             // An /init turn's recorded message is the canned prompt, but the
             // user typed "/init" — restoring a page of text the composer never
@@ -1090,6 +1097,10 @@ impl App {
             }
         }
         if !messages.is_empty() {
+            // The notes put ahead of them about the modes they were sent in
+            // go with them (docs/llm/persistent-mode.md), and so are not
+            // among what is left.
+            self.withdraw_mode_notes(self.undo_floor);
             self.history_rewritten(self.history.len());
             // What the conversation was named after them goes with them
             // (docs/screen/thread-title.md *When it goes*).
@@ -1161,7 +1172,9 @@ impl App {
         // submission. Session-start notes and unrelated local notices stay.
         after.retain(|item| match item {
             HistoryItem::HookNote(note) => {
-                !(note.is_prompt() || goal_submission && note.label == "Goal")
+                !(note.is_prompt()
+                    || crate::mode_notes::is_note(item)
+                    || goal_submission && note.label == "Goal")
             }
             HistoryItem::Message(m) => !(goal_submission && m.role == Role::Local),
             _ => true,

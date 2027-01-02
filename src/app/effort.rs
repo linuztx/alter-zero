@@ -64,14 +64,16 @@ impl App {
     /// speed tier's toast repeats the backend's cost statement
     /// (`docs/llm/fast-mode.md`). The built-in lines are the page's to show: a
     /// key pressed five times in a row should not read out five sentences
-    /// of this app's own.
+    /// of this app's own. A ChatGPT model's `ultra`, which no key lands on,
+    /// always says what it does and costs (`docs/llm/ultra.md`).
     #[must_use]
     pub fn thinking_notice(&self, mode: ThinkingMode) -> String {
-        let described = self
-            .thinking
-            .as_ref()
-            .and_then(|state| state.support.descriptions.as_ref())
-            .and_then(|notes| notes.get(mode));
+        let described = self.thinking.as_ref().and_then(|state| {
+            let support = &state.support;
+            let notes = support.descriptions.as_ref();
+            let own = notes.and_then(|notes| notes.get(mode));
+            (own.is_some() || support.delegates(mode)).then(|| support.describe(mode))
+        });
         match described {
             Some(line) => format!("Thinking: {} — {line}", mode.label()),
             None => format!("Thinking: {}", mode.label()),
@@ -119,6 +121,7 @@ impl App {
         };
         let modes = state.support.modes();
         let default = state.support.default_mode();
+        let persistent = self.is_persistent();
         let at = |mode: ThinkingMode| modes.iter().position(|m| *m == mode);
         let knob = at(picker.mode).or_else(|| at(state.mode)).unwrap_or(0);
         modes
@@ -127,7 +130,7 @@ impl App {
             .map(|(i, &mode)| EffortStop {
                 mode,
                 selected: i == knob,
-                active: mode == state.mode,
+                active: !persistent && mode == state.mode,
                 default: mode == default,
             })
             .collect()
@@ -146,14 +149,23 @@ impl App {
     /// session's moves the pure state here and hands the loop
     /// [`Action::SetThinking`], which rebinds the next request, persists
     /// and toasts; the session's own mode is nothing to change, so the page
-    /// just closes.
+    /// just closes. In persistent mode, where the request carries no level,
+    /// either leaves the mode (`docs/llm/persistent-mode.md`), and the
+    /// session's own leaves only that ([`Action::SetPersistent`]).
     fn confirm_effort(&mut self) -> Action {
         let chosen = self.highlighted_effort();
         self.close_effort_picker();
+        // Nor does the mode, still held, come on over a level just chosen.
+        self.persistent_held = false;
         match (chosen, self.thinking.as_mut()) {
             (Some(mode), Some(state)) if state.mode != mode => {
-                state.mode = mode;
+                state.choose(mode);
+                state.persistent = false;
                 Action::SetThinking(mode)
+            }
+            (Some(_), Some(state)) if state.persistent => {
+                state.persistent = false;
+                Action::SetPersistent
             }
             _ => Action::CloseEffortPicker,
         }

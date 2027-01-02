@@ -283,6 +283,7 @@ fn a_pasted_attachment_draws_under_its_own_bubble() {
             timestamp: String::new(),
             images: vec![std::path::PathBuf::from(path)],
             queued: false,
+            answering: Vec::new(),
         })
     };
     assert!(
@@ -317,6 +318,7 @@ fn every_file_a_picture_is_drawn_from_is_listed_for_the_recheck() {
                 std::path::PathBuf::from("/alter-zero-tests/paths/2.png"),
             ],
             queued: false,
+            answering: Vec::new(),
         })
     };
     assert_eq!(
@@ -359,6 +361,7 @@ fn a_resumed_read_whose_file_is_gone_leaves_no_blank_rows() {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }),
     ];
     images::recheck_pictures(history.iter().flat_map(item_image_paths), |_| None);

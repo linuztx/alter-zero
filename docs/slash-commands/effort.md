@@ -8,7 +8,9 @@
 Ctrl+T cycles the thinking mode blind: one press, one step, a toast naming
 where it landed. `/effort` shows the whole ladder at once — every level the
 active model takes, laid out as a slider — says what the level under the
-knob is for, and marks the one the model's provider calls its default.
+knob is for, and marks the one the model's provider calls its default. It is
+the one way to a ChatGPT model's `ultra`, which Ctrl+T passes by
+(`docs/llm/ultra.md`).
 
 ```
 ────────────────────────────────────────────────────────────────────────────────
@@ -115,6 +117,11 @@ statement (`docs/llm/fast-mode.md`). Only the provider's: a key pressed five
 times in a row should not read out five sentences of this app's own, so a
 level the record left undescribed toasts `Thinking: high`, as before.
 
+One level says more than its record does. A ChatGPT model's `ultra` launches
+subagents, so the caption and the toast put `· highest usage` behind its line
+(`docs/llm/ultra.md`), and the toast has the built-in line where the record gave
+none, since no key lands on that level.
+
 `descriptions` is an `Option`, and its two empty answers differ:
 `Some(LevelDescriptions::NONE)` is a record that was read and described
 nothing (every provider but one), and `None` is a state restored from a
@@ -166,7 +173,8 @@ ladder's middle, then `On` for a model that takes no level. It preferred
 when no effort is sent started a step below that, and one that defaults to
 `minimal` three steps above. A mode the user has chosen is never moved by
 this — the rule decides only where a fresh `/model` pick starts, and where
-a mode the ladder no longer offers falls back to.
+a mode the ladder no longer offers falls back to. It is never a ChatGPT model's
+`ultra`, which starts no conversation (`docs/llm/ultra.md`).
 
 The default can be **`off`**: a model whose provider says it does not think
 unless the request asks starts without thinking, which is what the same
@@ -206,7 +214,10 @@ count. The slider's rows all read their columns off one `Track` (the stops,
 and the columns from one to the next), so they line up by construction:
 
 - **The header** — the family's (`picker_header`): `Thinking effort` in the
-  page title dress over a dim line naming the model.
+  page title dress over a dim line naming the model. In persistent mode, which
+  is not a stop on the track, that line reads `Persistent mode is on — any
+  level turns it off`, no stop is marked current, and Enter confirms even the
+  level the knob opened on (`docs/llm/persistent-mode.md`).
 - **The axis** — `faster` over the track's left end, `deeper` over its
   right, dim: left is a quicker reply, right a more thorough one. Left out
   on a track too short to seat both.

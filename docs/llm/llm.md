@@ -35,6 +35,9 @@ network calls are boundary code (like `main.rs`/`term.rs`), verified by hand.
 | `llm/reasoning.rs` | `ThinkingMode`/`ReasoningSupport` — the Ctrl+T thinking-mode cycle + its request body (`docs/llm/reasoning.md`) | **pure** |
 | `llm/service_tier.rs` | `ServiceTier`/`SpeedState` — the speed tiers a model offers, each one a palette command of its own (`/fast`, `/ultrafast`) that toggles it, riding the request as `service_tier` or `speed` (`docs/llm/fast-mode.md`) | **pure** |
 | `llm/fast_mode.rs` | fast mode on the Messages API: the models that have it, the field and the beta a request asks with, what a refused one means, and the `Lane` that pauses or ends it for every client of the session (`docs/llm/fast-mode.md`) | **pure** |
+| `llm/sleep.rs` | the `sleep` tool, offered while codex's persistent mode is on: its spec, how long it waits, what ends it early and what it answers (`docs/llm/persistent-mode.md`) | split |
+| `llm/current_time.rs` | the `current_time` tool, offered with it: its spec and its answer (`docs/llm/persistent-mode.md`) | pure |
+| `llm/send_message.rs` | the `send_message_to_user_async` tool, offered beside it: its spec, the message it puts on screen as a reply and what the model reads of that (`docs/llm/persistent-mode.md`) | **pure** |
 | `llm/openai.rs` | `OpenAiClient` — endpoint/payload build (pure) + the blocking SSE stream (boundary). The request is a typed `ChatRequest` written from the messages by reference; `build_payload` is the JSON-tree view the tests read | split |
 | `llm/body.rs` | how a request leaves the process (`docs/performance/memory.md`): `BodySource`, the trait each wire's owned request implements by writing its typed, borrowed form; `streamed_request`, which serializes it on its own thread into a bounded pipe of 64 KB chunks the transport pumps, with `Content-Length` from a counting pass — so a body carrying a picture is never held whole | **pure** |
 | `llm/models.rs` | `/v1/models` response → `Vec<ModelEntry>` (parse pure; fetch boundary; each entry carries its model's reasoning capability — `docs/llm/reasoning.md`; records decode one at a time off borrowed `RawValue` slices, never a whole-list tree — `docs/performance/memory.md`; the Ollama wire's `/api/tags` + `/api/show` walk lives here too, as does a Cline sign-in's: the ClinePass plan's published list, each model's facts borrowed from Cline's catalog — `docs/providers/cline.md`) | split |
@@ -335,7 +338,8 @@ the tag spelling and the configured id. Selection and storage use the
 configured id.
 
 The detail row identifies the highlighted model and shows the context
-window, reasoning support, image input and fast mode when listed. An
+window, reasoning support, image input, fast mode and persistent mode
+when listed. An
 explicit negative reads `No image input`. An absent field makes
 no claim. The facts use the same `ModelEntry` that Enter selects. They
 drop whole as the row narrows, keeping the page height steady while moving

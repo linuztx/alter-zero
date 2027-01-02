@@ -11,6 +11,32 @@
 
 use super::*;
 
+/// A message the user sent while a turn ran, on its way to that turn or to
+/// the next.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct QueuedMessage {
+    pub text: String,
+    /// What it answers ([`Message::answering`]). It travels with the message,
+    /// to the conversation and to the turn's own account of it
+    /// (`docs/tools/permissions.md` *The session so far*), so the two agree.
+    pub answering: Vec<String>,
+    /// Whether the user sent it before they could read the last message the
+    /// agent sent them (`docs/llm/persistent-mode.md` *Telling the user*): it
+    /// stands behind that one, and is no reply to it.
+    pub crossed: bool,
+}
+
+/// One that answers nothing.
+impl From<&str> for QueuedMessage {
+    fn from(text: &str) -> Self {
+        Self {
+            text: text.to_string(),
+            answering: Vec::new(),
+            crossed: false,
+        }
+    }
+}
+
 /// One queued turn awaiting its slot while a turn streams — codex's
 /// action-tagged queued message (`QueuedInputAction`). The queue is a
 /// `VecDeque<QueuedTurn>` drained FIFO, one entry per turn-end; the variant is
@@ -27,7 +53,7 @@ pub enum QueuedTurn {
     /// re-attaches them to the composer. See `docs/input/image-paste.md`.
     Messages {
         /// The batch's messages, oldest first.
-        texts: Vec<String>,
+        messages: Vec<QueuedMessage>,
         /// The attachments of those messages, oldest first.
         images: Vec<(String, PathBuf)>,
     },
@@ -62,7 +88,7 @@ impl App {
 
     /// Hand the composer draft to the **running** turn: it waits in
     /// [`steered`](App::steered) — shown above the box like a queued entry —
-    /// until the model's next round boundary takes it. Returns the text for
+    /// until the model's next round boundary takes it. Returns the message for
     /// the boundary to push onto the shared
     /// [`SteerQueue`](crate::steer::SteerQueue) the backend thread drains.
     ///
@@ -75,7 +101,7 @@ impl App {
     /// has to ask once.
     ///
     /// The text is recorded for ↑ recall, like a normal submit.
-    pub(super) fn steer_draft(&mut self) -> Option<String> {
+    pub(super) fn steer_draft(&mut self) -> Option<QueuedMessage> {
         if self.shell_mode || !self.images.is_empty() {
             self.queue_draft(/*new_batch*/ false);
             return None;
@@ -84,8 +110,33 @@ impl App {
         self.file_search = None; // the composer is consumed into the turn
         self.skill_picker = None;
         self.input_history.record(&text);
-        self.steered.push_back(text.clone());
-        Some(text)
+        let answering = self.answered_now();
+        let message = QueuedMessage {
+            text,
+            answering,
+            crossed: false,
+        };
+        self.steered.push_back(message.clone());
+        Some(message)
+    }
+
+    /// What a message sent now answers ([`Message::answering`]), by what is on
+    /// the screen: settled, still running or still being written. What waits
+    /// above the box was sent first, and has answered what it answers.
+    fn answered_now(&self) -> Vec<String> {
+        let follow_ups = self.queued.iter().flat_map(|turn| match turn {
+            QueuedTurn::Messages { messages, .. } => messages.as_slice(),
+            QueuedTurn::Shell(_) => &[],
+        });
+        crate::llm::classifier::answered_mid_turn(
+            &self.history,
+            self.tool_queue.iter(),
+            self.streaming_text(),
+            self.steered
+                .iter()
+                .chain(follow_ups)
+                .map(|sent| &sent.answering),
+        )
     }
 
     /// The running turn took `text` into its context
@@ -99,18 +150,18 @@ impl App {
     /// read is what the transcript owes the user.
     pub fn deliver_steered(&mut self, text: &str) -> bool {
         self.flush_streaming_segment();
-        let waiting = self.steered.iter().position(|pending| pending == text);
-        if let Some(index) = waiting {
-            self.steered.remove(index);
-        }
-        self.record_queued_message(text, Vec::new());
+        let waiting = self.steered.iter().position(|sent| sent.text == text);
+        let waiting = waiting.and_then(|index| self.steered.remove(index));
+        let was_waiting = waiting.is_some();
+        let answering = waiting.map(|sent| sent.answering).unwrap_or_default();
+        self.record_queued_message(text, answering, Vec::new());
         // The uploaded text counts into this turn's `↑` tally, exactly as a
         // turn-start message does (`docs/screen/status-indicator.md`).
         self.count_user_input(text);
         // This turn has read something now, so the Esc-interrupt undo must
         // stop treating the new history tail as an untouched submission.
         self.steered_this_turn = true;
-        waiting.is_some()
+        was_waiting
     }
 
     /// The turn ended without reaching another round boundary — the model
@@ -122,11 +173,32 @@ impl App {
         if self.steered.is_empty() {
             return;
         }
-        let texts: Vec<String> = self.steered.drain(..).collect();
+        let messages = self.steered.drain(..).collect();
         self.queued.push_front(QueuedTurn::Messages {
-            texts,
+            messages,
             images: Vec::new(),
         });
+    }
+
+    /// The agent has just sent the user a message: what is held for the next
+    /// turns they wrote before they could read it.
+    pub(super) fn cross_queued(&mut self) {
+        for turn in &mut self.queued {
+            if let QueuedTurn::Messages { messages, .. } = turn {
+                for sent in messages {
+                    sent.crossed = true;
+                }
+            }
+        }
+    }
+
+    /// What the turn `left` unread in the shared queue, which is where it is
+    /// known which of them crossed with a message of the agent's.
+    pub fn mark_crossed(&mut self, left: &[QueuedMessage]) {
+        // One the turn took as it ended can still stand ahead of them here.
+        for (kept, left) in self.steered.iter_mut().rev().zip(left.iter().rev()) {
+            kept.crossed = left.crossed;
+        }
     }
 
     /// Alt+Up over a steered message: put `text` back in the composer to edit,
@@ -135,7 +207,7 @@ impl App {
     /// only that side knows whether the turn has already read it — and hands
     /// the text here.
     pub fn recall_steered(&mut self, text: &str) {
-        if let Some(index) = self.steered.iter().rposition(|pending| pending == text) {
+        if let Some(index) = self.steered.iter().rposition(|sent| sent.text == text) {
             self.steered.remove(index);
         }
         self.recall_input(text);
@@ -149,7 +221,8 @@ impl App {
             // A text batch returns newline-joined (oldest first), its image
             // attachments re-attached so the placeholders in the restored
             // draft are backed again (docs/input/image-paste.md).
-            Some(QueuedTurn::Messages { texts, images }) => {
+            Some(QueuedTurn::Messages { messages, images }) => {
+                let texts: Vec<String> = messages.into_iter().map(|sent| sent.text).collect();
                 self.recall_input(&texts.join("\n"));
                 self.images = images;
             }
@@ -204,16 +277,27 @@ impl App {
         self.file_search = None; // the composer is consumed into the queue
         self.skill_picker = None;
         self.input_history.record(&text);
+        // One held for later than this turn answers nothing in it.
+        let answering = if new_batch {
+            Vec::new()
+        } else {
+            self.answered_now()
+        };
+        let message = QueuedMessage {
+            text,
+            answering,
+            crossed: false,
+        };
         match self.queued.back_mut() {
             Some(QueuedTurn::Messages {
-                texts,
+                messages,
                 images: batch_images,
             }) if !new_batch => {
-                texts.push(text);
+                messages.push(message);
                 batch_images.extend(images);
             }
             _ => self.queued.push_back(QueuedTurn::Messages {
-                texts: vec![text],
+                messages: vec![message],
                 images,
             }),
         }

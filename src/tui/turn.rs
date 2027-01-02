@@ -37,9 +37,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use alter_zero::app::{McpPromptRun, QueuedTurn, Role};
+use alter_zero::app::{McpPromptRun, QueuedTurn, Role, ThinkingState};
 use alter_zero::background::PendingNotice;
 use alter_zero::context;
 use alter_zero::goal::GOAL_CONTINUATION_LABEL;
@@ -62,13 +62,20 @@ use super::workers::{PromptLoad, spawn_prompt_load};
 pub(crate) struct TurnInput {
     pub(crate) texts: Vec<String>,
     pub(crate) images: Vec<(String, PathBuf)>,
-    /// Whether they waited out a turn that was still running when they were
-    /// sent ([`Message::queued`](alter_zero::app::Message::queued)).
-    pub(crate) queued: bool,
+    /// For those that waited out a turn that was still running when they were
+    /// sent ([`Message::queued`](alter_zero::app::Message::queued)), what each
+    /// answers ([`Message::answering`](alter_zero::app::Message::answering)).
+    pub(crate) queued: Option<Vec<Vec<String>>>,
 }
 
-/// Keep a prompt waiting for MCP in the ordinary in-flight slot. Esc,
-/// /clear and shutdown can discard it exactly as they stop a running turn.
+/// How long a turn waits at most for the listing to say what it opens on in
+/// persistent mode: many times what an answer takes, and past it the app's own
+/// instructions do, on a model known to have the mode
+/// (`docs/llm/persistent-mode.md` *The first turn waits*).
+pub(super) const PERSISTENT_WAIT: Duration = Duration::from_secs(5);
+
+/// Keep a prompt whose request has to wait in the ordinary in-flight slot.
+/// Esc, /clear and shutdown can discard it exactly as they stop a running turn.
 pub(super) enum InFlight {
     Running(CancelToken, JoinHandle<()>),
     /// An MCP prompt's command is recorded and its text is on the way
@@ -82,11 +89,14 @@ pub(super) enum InFlight {
         prompt: String,
         images: Vec<PathBuf>,
     },
-    WaitingForMcp {
+    /// The turn is under way and its request waits for something it is made
+    /// of ([`Session::request_waits`]). `since` is when that began to count,
+    /// which a review open in front of it does not.
+    Waiting {
         prompt: String,
         images: Vec<PathBuf>,
         synthetic: bool,
-        deadline: Option<Instant>,
+        since: Option<Instant>,
     },
 }
 
@@ -98,7 +108,7 @@ impl InFlight {
                 cancel.cancel();
                 Some(handle)
             }
-            Self::WaitingForMcp { .. } => None,
+            Self::Waiting { .. } => None,
         }
     }
 }
@@ -151,7 +161,7 @@ impl Session<'_> {
     /// text the turn is about ([`Session::on_prompt_load`]).
     pub(crate) fn run_mcp_prompt(&mut self, run: McpPromptRun) {
         let images = self.app.take_submission_images();
-        let (prompt, images, _) = self.open_turn(&[run.text], images, false);
+        let (prompt, images, _) = self.open_turn(&[run.text], images, None);
         self.app.begin_prompt_load(&run.command.server);
         self.prompt_round += 1;
         let cancel = CancelToken::new();
@@ -213,7 +223,7 @@ impl Session<'_> {
         &mut self,
         texts: &[String],
         images: Vec<(String, PathBuf)>,
-        queued: bool,
+        queued: Option<Vec<Vec<String>>>,
     ) -> (String, Vec<PathBuf>, Vec<SkillError>) {
         let width = self.term.screen().width;
         // Each path is recorded onto the message whose text carries its
@@ -232,12 +242,23 @@ impl Session<'_> {
         // overlay the inserts merely queue and the return's draw flushes them
         // (invariant 4).
         let committing = self.commits_allowed();
+        // What persistent mode is now, ahead of the message that starts a
+        // turn in it (docs/llm/persistent-mode.md). It shows nothing here:
+        // the toast and the footer said so. A turn that waits to learn what
+        // to say has it said as its request is derived.
+        if !self.awaits_persistent() {
+            self.app.sync_mode_notes();
+        }
+        let mut queued = queued.map(Vec::into_iter);
         for (text, attached) in texts.iter().zip(&mut per_text) {
             let attached = std::mem::take(attached);
-            if queued {
-                self.app.record_queued_message(text, attached);
-            } else {
-                self.app.record_user_message_with_images(text, attached);
+            match &mut queued {
+                Some(answering) => self.app.record_queued_message(
+                    text,
+                    answering.next().unwrap_or_default(),
+                    attached,
+                ),
+                None => self.app.record_user_message_with_images(text, attached),
             }
             // Render the recorded item just as a resize would. This keeps
             // the goal heading, attached images and spacer in one place.
@@ -311,7 +332,7 @@ impl Session<'_> {
         self.start_turn(TurnInput {
             texts: vec![prompt],
             images: Vec::new(),
-            queued: false,
+            queued: None,
         });
     }
 
@@ -428,6 +449,11 @@ impl Session<'_> {
             return;
         };
         self.refresh_project();
+        // What its modes say stands ahead of what the round is about, as it
+        // does of a message (docs/llm/persistent-mode.md).
+        if !self.awaits_persistent() {
+            self.app.sync_mode_notes();
+        }
         self.app
             .record_hook_note(GOAL_CONTINUATION_LABEL, &prompt, None);
         self.start_synthetic_turn(prompt);
@@ -473,9 +499,10 @@ impl Session<'_> {
         // Its hooks run on the files, as any turn's do.
         self.settle_tree();
         self.let_go_of_compaction();
-        let compact_backend = self
-            .models
-            .compact_backend(self.app.thinking.as_ref().map(|t| t.mode), false);
+        let compact_backend = self.models.compact_backend(
+            self.app.thinking.as_ref().map(ThinkingState::requested),
+            false,
+        );
         self.app.begin_compact(false);
         self.app.count_user_input(context::SUMMARIZATION_PROMPT);
         self.render.reset();
@@ -506,26 +533,43 @@ impl Session<'_> {
         self.inflight = Some(InFlight::Running(cancel, handle));
     }
 
-    /// A live server review holds the prompt until the user decides. A
-    /// connection started from /mcp can still be pending when Enter lands.
-    /// Leave startup servers and the headless startup wait alone.
-    fn begin_reply(&mut self, prompt: String, images: Vec<PathBuf>, synthetic: bool) {
-        if !self.headless
-            && (self.app.config_review.is_some()
-                || (self.app.settings().tools
-                    && self.models.is_real()
-                    && self.mcp.connecting_after_review()))
+    /// Whether the turn opening now goes into persistent mode before the
+    /// listing has answered what its model is told there, or whether it has the
+    /// mode (`docs/llm/persistent-mode.md` *The first turn waits*).
+    pub(super) fn awaits_persistent(&self) -> bool {
+        self.app.awaits_persistent() && self.models.probe_pending()
+    }
+
+    /// How long at most the turn's request waits, if there is something on
+    /// the way that it is made of: the tools of a server connecting since
+    /// /mcp, or what its model is told in persistent mode.
+    fn request_waits(&self) -> Option<Duration> {
+        if self.app.settings().tools && self.models.is_real() && self.mcp.connecting_after_review()
         {
+            Some(super::config::mcp_startup_timeout())
+        } else if self.awaits_persistent() {
+            Some(PERSISTENT_WAIT)
+        } else {
+            None
+        }
+    }
+
+    /// A live server review holds the prompt until the user decides. A
+    /// connection started from /mcp can still be pending when Enter lands,
+    /// and so can a listing asked by `/persistent`. Leave startup servers and
+    /// the headless startup wait alone.
+    fn begin_reply(&mut self, prompt: String, images: Vec<PathBuf>, synthetic: bool) {
+        if !self.headless && (self.app.config_review.is_some() || self.request_waits().is_some()) {
             if self.app.submitting_goal() && self.models.is_real() {
                 // Keep the objective off disk and reversible until its
                 // opening hooks have actually run (docs/slash-commands/goal.md).
                 self.goal_clearance = Some(alter_zero::llm::PromptClearance::default());
             }
-            self.inflight = Some(InFlight::WaitingForMcp {
+            self.inflight = Some(InFlight::Waiting {
                 prompt,
                 images,
                 synthetic,
-                deadline: None,
+                since: None,
             });
             return;
         }
@@ -538,26 +582,26 @@ impl Session<'_> {
     }
 
     /// The review can close on a key (including Ctrl+C without an answer),
-    /// and connections settle on the MCP channel. The status clock keeps
-    /// ticking while they do. Only connection time counts against the cap.
-    pub(super) fn resume_after_mcp(&mut self) {
-        let Some(InFlight::WaitingForMcp { deadline, .. }) = &mut self.inflight else {
-            return;
-        };
-        if self.app.config_review.is_some() {
+    /// connections settle on the MCP channel and a listing on the probe's. The
+    /// status clock keeps ticking while they do. Only what follows the review
+    /// counts against the cap.
+    pub(super) fn resume_waiting_turn(&mut self) {
+        if !matches!(self.inflight, Some(InFlight::Waiting { .. }))
+            || self.app.config_review.is_some()
+        {
             return;
         }
-        if self.app.settings().tools && self.models.is_real() && self.mcp.connecting_after_review()
+        if let Some(cap) = self.request_waits()
+            && let Some(InFlight::Waiting { since, .. }) = &mut self.inflight
         {
-            let until = deadline
-                .get_or_insert_with(|| Instant::now() + super::config::mcp_startup_timeout());
-            let remaining = until.saturating_duration_since(Instant::now());
+            let waited = since.get_or_insert_with(Instant::now).elapsed();
+            let remaining = cap.saturating_sub(waited);
             if !remaining.is_zero() {
                 self.frame.schedule_frame_in(remaining);
                 return;
             }
         }
-        if let Some(InFlight::WaitingForMcp {
+        if let Some(InFlight::Waiting {
             prompt,
             images,
             synthetic,
@@ -574,6 +618,11 @@ impl Session<'_> {
     /// only once the review and any first connection have settled, and an MCP
     /// prompt's text has arrived.
     fn spawn_reply(&mut self, prompt: String, images: Vec<PathBuf>, synthetic: bool) {
+        // A turn that opens on no message (a background notice, a goal's next
+        // round) still says what persistent mode is now, and so does one that
+        // waited to learn it or the mode was switched under meanwhile
+        // (docs/llm/persistent-mode.md).
+        self.app.sync_mode_notes();
         if !synthetic {
             // A goal set while the turn waited belongs in its request, not
             // the next turn's.
@@ -597,6 +646,7 @@ impl Session<'_> {
             &self.app.history,
         );
         self.derive_classifier_log();
+        self.app.hand_deadline(&self.steer);
         if synthetic {
             self.models.mark_synthetic_turn();
         } else {
@@ -689,7 +739,8 @@ impl Session<'_> {
         // (docs/input/queue.md). Taken from the shared handle first so the backend
         // can't read it after the fact, then off the strip and onto the front
         // of the follow-up queue, which `flush_next_queued` dispatches below.
-        let _ = self.steer.take();
+        let left = self.steer.take();
+        self.app.mark_crossed(&left);
         self.app.reclaim_steered();
         // The finished turn's handle is spent; whatever dispatches below takes
         // its place (and nothing dispatching leaves the loop idle).
@@ -724,11 +775,16 @@ impl Session<'_> {
             // The batch's Ctrl+V attachments dispatch with it — the whole
             // (placeholder, path) pairs, so start_turn can record each path on
             // the message carrying its placeholder (docs/input/image-paste.md).
-            Some(QueuedTurn::Messages { texts, images }) => {
+            Some(QueuedTurn::Messages { messages, images }) => {
+                self.app.note_crossed(&messages);
+                let (texts, answering) = messages
+                    .into_iter()
+                    .map(|sent| (sent.text, sent.answering))
+                    .unzip();
                 self.start_turn(TurnInput {
                     texts,
                     images,
-                    queued: true,
+                    queued: Some(answering),
                 });
                 true
             }

@@ -3,7 +3,7 @@
 //! See `docs/tools/background.md`.
 
 use super::*;
-use crate::background::Stopper;
+use crate::background::{Ended, Ending, Note, Stopper};
 use crate::llm::mcp::{McpTaskEnd, McpTaskOutcome, TASK_OUTPUT_TOOL};
 use crate::pty::report::tail_start;
 
@@ -73,6 +73,18 @@ pub struct BackgroundNotice {
 }
 
 impl BackgroundNotice {
+    /// How it ended, where the end is of what this conversation began: a
+    /// session that asks for input goes on, and a subagent's command is no
+    /// action of this one's.
+    #[must_use]
+    pub fn ending(&self) -> Option<Ending> {
+        (!self.waiting && self.origin.is_none()).then_some(Ending::Work {
+            kind: self.kind,
+            code: self.code,
+            stopper: self.stopper,
+        })
+    }
+
     /// Did the command succeed (exit code 0, and nobody stopped it)? Picks
     /// the notice bullet colour: green for success, red otherwise — amber for
     /// a session [`waiting`](Self::waiting) for input, which has not ended.
@@ -374,6 +386,19 @@ impl BgCompletion {
     #[must_use]
     pub fn context_text(&self) -> String {
         self.notice(String::new()).context_text()
+    }
+
+    /// The note the model is told this by.
+    #[must_use]
+    pub fn note_to_model(&self) -> Note {
+        let notice = self.notice(String::new());
+        Note {
+            text: notice.context_text(),
+            ended: notice.ending().map(|how| Ended {
+                what: notice.description,
+                how,
+            }),
+        }
     }
 
     /// The notice this completion is recorded as, stamped `timestamp`.
@@ -856,8 +881,9 @@ impl App {
     /// request — **or while a foreground agent group runs** (its wait reads
     /// the same latch, which wakes it, and hands the rest of the group over,
     /// `docs/agents/agent-tool.md`) **or while an `agentoutput` waits** on an agent
-    /// (the wait ends, the agent runs on — `docs/agents/agent-tools.md`), and an
-    /// `mcptaskoutput` on a server's task (`docs/extensions/mcp-tasks.md`). See
+    /// (the wait ends, the agent runs on — `docs/agents/agent-tools.md`), an
+    /// `mcptaskoutput` on a server's task (`docs/extensions/mcp-tasks.md`),
+    /// and a persistent turn's `sleep` (`docs/llm/persistent-mode.md`). See
     /// `docs/tools/background.md`.
     #[must_use]
     pub fn can_move_to_background(&self) -> bool {
@@ -881,6 +907,7 @@ impl App {
                             | crate::llm::tools::BASH_SESSION_TOOL_DISPLAY
                             | crate::llm::tools::AGENT_OUTPUT_DISPLAY
                             | crate::llm::mcp::TASK_OUTPUT_DISPLAY
+                            | crate::llm::sleep::SLEEP_TOOL_DISPLAY
                     ))
         })
     }

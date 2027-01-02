@@ -1,9 +1,10 @@
 # `/fast`, `/ultrafast`, … — speed tiers as commands
 
 > This is about **how fast** a model answers. What it *thinks* before
-> answering — the Ctrl+T reasoning effort — is `docs/llm/reasoning.md`, and
-> the sign-ins and wire formats the whole thing rides on are
-> `docs/providers/chatgpt.md` and `docs/providers/claude.md`.
+> answering — the Ctrl+T reasoning effort — is `docs/llm/reasoning.md`, how
+> long it goes on working is `docs/llm/persistent-mode.md`, and the sign-ins
+> and wire formats the whole thing rides on are `docs/providers/chatgpt.md` and
+> `docs/providers/claude.md`.
 
 A **speed tier** is a model's offer to answer faster for more. Two backends
 make one, each in its own words:
@@ -249,7 +250,7 @@ share carries it (*When a fast request is refused*).
 
 The loop's `Session::set_speed` does the four things Ctrl+T's `set_thinking`
 does: `ModelSession::rebind_speed` rebuilds the backend with the tier in its
-`ModelConfig`, `persist` writes the choice beside the model selection, the
+`ModelConfig`, `persist` writes the tier beside the model selection, the
 rollout records it (`docs/sessions/session-model.md`), and the toast is
 presented from the loop (so the boundary's expiry timer arms —
 `docs/screen/toast.md`). The toast repeats the tier's description —

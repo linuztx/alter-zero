@@ -176,7 +176,10 @@ alter-zero -p --resume 18ed75e5445e79da-3468 "Now write the changelog entry"
 
 `-c` fails with `No conversation found to continue in <dir>` when there is
 nothing to continue, so leave it off the first run. Unlike the app, print mode
-doesn't restore the working tree from checkpoints when it resumes.
+doesn't restore the working tree from checkpoints when it resumes. A
+conversation left in
+[persistent mode](connecting-models.md#keep-it-on-a-long-running-task) is still
+in it, so the run lasts until the work is done.
 
 A conversation that is still open in the app somewhere else can't be continued
 until that app lets it go: it quits, or moves on with `/clear` or `/resume`.

@@ -567,6 +567,16 @@ impl ProvidersFile {
         None
     }
 
+    /// Whether `id`'s model listing is the one that names codex's modes,
+    /// persistent mode (`docs/llm/persistent-mode.md`) and what `ultra` is
+    /// asked for at (`docs/llm/ultra.md`): the ChatGPT backend's alone, so no
+    /// other provider is ever asked about them.
+    #[must_use]
+    pub fn lists_codex_modes(&self, id: &str) -> bool {
+        self.get(id)
+            .is_some_and(|provider| provider.auth == AuthScheme::ChatGptCodex)
+    }
+
     /// Resolve a [`Selection`] into a [`ModelConfig`], or `None` when the
     /// selected provider isn't in the file.
     #[must_use]
@@ -621,6 +631,7 @@ impl ProvidersFile {
             context: sel.context,
             cache_key: sel.cache_key.clone(),
             service_tier: sel.service_tier.clone(),
+            persistent: false,
             extra_headers: provider
                 .extra_headers
                 .iter()
@@ -936,6 +947,12 @@ pub struct ModelConfig {
     pub cache_key: Option<String>,
     /// The selected speed tier's wire id (see [`Selection::service_tier`]).
     pub service_tier: Option<String>,
+    /// Whether the requests run in persistent mode
+    /// (`docs/llm/persistent-mode.md`): the Responses wire asks for it in the
+    /// thinking level's place, and the backend offers the `sleep` tool. The
+    /// session sets it on the main conversation's config alone, so it is no
+    /// part of a [`Selection`].
+    pub persistent: bool,
     pub extra_headers: Vec<(String, String)>,
     /// Provider kwargs merged into the request body (e.g. `venice_parameters`).
     pub extra_body: serde_json::Map<String, serde_json::Value>,
@@ -984,6 +1001,7 @@ impl ModelConfig {
             context: None,
             cache_key: None,
             service_tier: None,
+            persistent: false,
             extra_headers: Vec::new(),
             extra_body: serde_json::Map::new(),
             drop_params: Vec::new(),
@@ -1633,6 +1651,27 @@ api_base = "https://cloudcode-pa.googleapis.com"
             .collect();
         assert_eq!(cline_sign_ins, ["cline_pass"]);
         assert_eq!(file.get("cline").unwrap().auth, AuthScheme::ApiKey);
+    }
+
+    #[test]
+    fn only_a_chatgpt_sign_ins_listing_can_name_persistent_mode() {
+        // docs/llm/persistent-mode.md: what decides whether a ladder saved
+        // before the mode was read is worth asking about again.
+        let file = ProvidersFile::builtin();
+        let listing: Vec<String> = file
+            .ids()
+            .into_iter()
+            .filter(|id| file.lists_codex_modes(id))
+            .collect();
+        assert_eq!(listing, ["chatgpt_codex"]);
+        assert!(!file.lists_codex_modes("nowhere"));
+        // The sign-in decides, not the name a provider file gives it.
+        let own = ProvidersFile::parse(
+            "[providers.work]\nname = \"Work\"\nauth = \"chatgpt_codex\"\n\
+             kwargs = { api_base = \"https://example.test\" }\n",
+        )
+        .expect("a provider of the user's own");
+        assert!(own.lists_codex_modes("work"));
     }
 
     #[test]

@@ -119,6 +119,7 @@ use alter_zero::app::{
     ProviderChoice,
     ProviderList,
     ProviderLoad,
+    QueuedMessage,
     QueuedTurn,
     Reasoning,
     ResumeControl,

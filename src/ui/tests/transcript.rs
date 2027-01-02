@@ -396,6 +396,31 @@ fn a_rewind_keeps_the_rows_of_the_items_above_the_cut() {
 }
 
 #[test]
+fn a_rewind_drops_the_rows_of_the_note_its_message_came_with() {
+    // The instructions a mode opens a turn on go with its message
+    // (docs/llm/persistent-mode.md), so the cut is above that note, and what
+    // is said next stands where it stood.
+    let (mut app, users) = rewindable_fixture();
+    let support = crate::llm::ReasoningSupport {
+        can_persist: Some(true),
+        ..crate::llm::ReasoningSupport::default()
+    };
+    app.set_thinking(Some((support, crate::llm::ThinkingMode::Off)));
+    app.set_persistent(true);
+    app.sync_mode_notes();
+    app.record_user_message("watch the deploy");
+    let mut cache = TranscriptCache::new();
+    preview_message(&mut app, users);
+    let _ = cache.lines(&app, 80);
+
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(cache.lines(&app, 80), transcript_lines(&app, 80).as_slice());
+    app.input = TextArea::default();
+    app.record_user_message("watch the tests instead");
+    assert_eq!(cache.lines(&app, 80), transcript_lines(&app, 80).as_slice());
+}
+
+#[test]
 fn a_rewind_hands_its_rebuild_the_replies_it_kept() {
     // The rebuild is the first to ask after the cut. What it kept is still
     // on the page, and so are the rows the next preview opens on.
@@ -783,6 +808,7 @@ fn the_tool_view_renders_a_shell_cell_headerless_with_full_output() {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }),
         HistoryItem::Tool(t),
     ];
@@ -824,6 +850,7 @@ fn transcript_lines_keep_the_shell_cell_flush() {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }),
         HistoryItem::Tool(t),
     ];
@@ -1157,7 +1184,7 @@ fn the_transcript_shows_a_message_waiting_for_the_running_turn() {
     app.record_user_message("go");
     app.begin_stream();
     app.push_chunk("working");
-    app.steered.push_back("also check the tests".to_string());
+    app.steered.push_back("also check the tests".into());
     let mut cache = TranscriptCache::default();
     let text = cache
         .lines(&app, 40)
@@ -1188,7 +1215,7 @@ fn queueing_a_message_invalidates_the_transcript_cache() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(!before.contains("❯ later"));
-    app.steered.push_back("later".to_string());
+    app.steered.push_back("later".into());
     let after = cache
         .lines(&app, 40)
         .iter()

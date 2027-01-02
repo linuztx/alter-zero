@@ -59,9 +59,9 @@ never repainted; only the live region at the bottom is redrawn.
 - At most one band sits below the box — the `/` palette and its arguments,
   `@` files, `$` skills, `?` shortcuts — and displaces the footer.
   The Ctrl+R search line, the Esc-Esc hint, the `!` shell hint, the roster's
-  hints and the goal editor's hint take the footer's model row, its workspace
-  row staying under them. What sits below the box is reserved below it, so the
-  box and caret never move.
+  hints and the goal editor's hint take the footer's model row, over its
+  workspace row. What sits below the box is reserved below it, so the box and
+  caret never move.
 - A modal replaces the whole region, never the cells that raised it. The
   pagers take the alternate screen.
 - A new strip element or band joins exactly one shared sum (`ui::hang_rows`,
@@ -118,11 +118,10 @@ Reach for the role, then for the accessor a sibling already uses.
 - **Secondary text is the `dim` role.** `Modifier::DIM` appears once, on a
   removed diff row's text (`ui::file_cell`).
 - **Modifiers**: bold for a title, a bullet, the selected row's label, the
-  characters a filter matched, the task in progress, the working
-  directory's name, markdown's strong;
-  italic for a thought, a recap, a reply's quote and markdown's emphasis,
-  which stands upright in italic text so it still shows; underline for exactly a
-  link's clickable run; reverse for the Ctrl+R match
+  characters a filter matched, the task in progress, the cwd's name,
+  markdown's strong; italic for a thought, a recap, a reply's quote and
+  markdown's emphasis, which stands upright in italic text so it still shows;
+  underline for exactly a link's clickable run; reverse for the Ctrl+R match
   (`SEARCH_HIGHLIGHT`); strike for a completed task.
 - **A page title wears the title dress**: bold, washed `accent` → `link`
   across its width (`ui::header::page_title_line`), as the status verb does.
@@ -397,11 +396,11 @@ History is a sequence of **cells**, one blank row after each (a `!` command
 sits flush on its output), each opening on its bullet's two columns and
 wrapping under it (`INDENT`, `BULLET_WIDTH`).
 
-- **Messages** (`ui::message_lines`): the user's words as typed on the muted
-  bubble behind `❯`; the reply's markdown, once it says something, behind
-  `●`, a quote in it behind a dim `▎` bar (`docs/rendering/markdown.md`); a
-  system notice behind the accent `●`; a failure behind the red `●`; a `!`
-  command behind the red `!`.
+- **Messages** (`ui::message_lines`): the user's words on the muted bubble
+  behind `❯`; the reply's markdown, once it says something, or what a turn
+  sends as it works, behind `●`, a quote behind a dim `▎`
+  (`docs/rendering/markdown.md`); a system notice behind the accent `●`; a
+  failure behind the red `●`; a `!` command behind the red `!`.
 - **Goal cells** (`ui::message_lines`, `docs/slash-commands/goal.md`) use
   the system notice's accent `●` and a bold heading. `Goal set` and
   `Goal updated` hang the literal objective below it in the `⎿`
@@ -423,10 +422,10 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   do, with **Verbose output** off, the timer and **Hide thinking**'s block.
   `● Thinking…` → dim, bullet-less `Thought for 5s · 1.5k tokens`,
   `● Reading 2 files…` → `Read 2 files`, `● Loading prompt from Notes…` →
-  `Loaded prompt · 12 lines`, `● Recapping… (1s)` → `● Recap · 4s`, the
-  times dim. A slow `/cd` has one: `CD_LIVE`. A turn ends on `✻ Hatched for
-  12s · 11:14 PM` (`docs/rendering/thinking-stream.md`,
-  `docs/tools/tool-groups.md`).
+  `Loaded prompt · 12 lines`, `● Sleeping…` → `Slept 2 times`,
+  `● Recapping… (1s)` → `● Recap · 4s`, the times dim. A slow `/cd` has one:
+  `CD_LIVE`. A turn ends on `✻ Hatched for 12s · 11:14 PM`
+  (`docs/rendering/thinking-stream.md`, `docs/tools/tool-groups.md`).
 - **A resolution is said where it happened**: a red `⎿ User rejected write to
   hello.py`; a dim `⎿` note for an allow the user didn't give; a hook's block
   as a red cell naming the hook and its file; a background shell's or
@@ -474,16 +473,16 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   its hint in the model row. Enter saves, Ctrl+J starts a line, Esc or Ctrl+C
   cancels.
 - **The footer**: two rows, each led by its mark in its name's colour. The
-  model row: `◆` and the model in the accent, its thinking and speed modes in
-  purple (a paused speed dim), its provider dim in parentheses, `· N shells`,
-  and pinned right the context gauge: a bar of `▰` over `▱`, counts (`4.5k`,
-  whole from `10k`), the percent; dim, amber, then red. The workspace row: `▸`
-  in the link blue and the cwd's name bold in it, its folders, ` ⎇ ` and the
-  branch dim, as in the banner; pinned right the permission mode, warming with
-  its autonomy, behind `⏵⏵`. A mark is never cut, nor the mode: the provider
-  goes first, then the counts, the bar; the path and branch share a row
-  (`docs/screen/footer.md`). A goal's dim status goes before the mode; a
-  narrow row sheds its parentheses, then all of it.
+  model row: `◆` and the model in the accent, its thinking (or `persistent`)
+  and speed modes in purple (a paused speed dim), its provider dim in
+  parentheses, `· N shells`, and pinned right the context gauge: a bar of `▰`
+  over `▱`, counts (`4.5k`, whole from `10k`), the percent; dim, amber, then
+  red. The workspace row: `▸` in the link blue and the cwd's name bold in it,
+  its folders, ` ⎇ ` and the branch dim, as in the banner; pinned right the
+  permission mode, warming with its autonomy, behind `⏵⏵`. A mark is never cut,
+  nor the mode: the provider goes first, then the counts, the bar; the path and
+  branch share a row (`docs/screen/footer.md`). A goal's dim status goes before
+  the mode; a narrow row sheds its parentheses, then all of it.
 - A clipped command in a collapsed group makes room before its `…` for
   the clock and line count or the result (`docs/tools/tool-groups.md`).
 - A running tool's delayed Ctrl+B hint is dim, on its last preview row, left
@@ -514,23 +513,22 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **Toasts**: a switch reads `Label: value` (`Theme: {name}`); a copy
   `Copied {what} to clipboard`; a reason follows `: `, a next step ` — `.
 - **Names** in a notice are double-quoted (`Agent "…" finished · 4s`); a
-  slash command keeps its slash; a key is spelled as the hints on the same
-  surface spell it.
+  slash command keeps its slash; a key is spelled as in its surface's hints.
 - **Numbers** are humanized by the shared formatters: tokens
   `format_token_count()` (`1.5k`), durations `format_elapsed()` (`1m 30s`),
   limits `format_timeout()` (whole: `2m`), ages `model_view::age_text`
   (`updated 3m ago`); dates read `resets in 1d 23h · Tue 2:36 PM`. A clock
-  time is `CLOCK_TIME_FORMAT` (`3:58 PM`, no leading zero) over
+  time is `CLOCK_TIME_FORMAT` (`3:58 PM`) over
   `app::local_datetime`; a past one is dated once it is not today
   (`Dec 18 at 11:14 PM`). A count
   agrees with its noun (`1 line`); a share is a whole percent, `>99%` and
   `<1%` meaning nearly all or none (`meter::percent_text`); the status line
   leaves out a count still at 0.
 - The app names itself through `alter_zero::APP_NAME`, never a literal.
-  A command it suggests (a tip, the update card) names the program as it
-  was run, `App::program_name()` and `update::update_command()`, so a
-  session started as `az` or Windows' `az.exe` reads `az update` (`docs/cli/cli.md` *The
-  program's name*).
+  A command it suggests (a tip, the update card) names the program as it was
+  run, `App::program_name()` and `update::update_command()`, so a session
+  started as `az` (or `az.exe`) reads `az update` (`docs/cli/cli.md`
+  *The program's name*).
 
 ## Motion and frames
 

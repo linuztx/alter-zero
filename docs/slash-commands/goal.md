@@ -163,7 +163,9 @@ failed attempts without successful tool work, three empty replies or
 repeating the same answer three times without progress also stall work.
 Failed task calls and groups of unsuccessful foreground agents count
 as failures. A successful agent in a group or a background launch
-counts as progress.
+counts as progress. Waiting and telling the user something don't: a turn in
+persistent mode that does no more than that (`docs/llm/persistent-mode.md`)
+counts by what it answers, and by what it does once it is awake.
 The model can report a persistent blocker through `update_goal`. An edit
 or resume gives the agent another chance. Tools must be enabled in
 `/settings` to start or resume a goal. The offline demo handles explicit

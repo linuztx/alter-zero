@@ -678,6 +678,61 @@ fn empty_or_identical_tool_free_replies_eventually_stall() {
 }
 
 #[test]
+fn a_goal_that_only_waits_stalls_until_a_check_follows_the_wait() {
+    // A sleep moves nothing by itself (docs/llm/persistent-mode.md), nor does a
+    // look at the clock: what counts is what the model does once it is awake.
+    use crate::goal::GoalStatus;
+    for (checks, status) in [(false, GoalStatus::Blocked), (true, GoalStatus::Active)] {
+        let mut app = App::new();
+        enter(&mut app, "/goal see the deploy through");
+        for _ in 0..3 {
+            app.begin_stream();
+            app.start_tool(crate::llm::sleep::SLEEP_TOOL_DISPLAY, "10m", None);
+            app.end_tool("Slept 10m", true);
+            app.start_tool(
+                crate::llm::current_time::CURRENT_TIME_TOOL_DISPLAY,
+                "",
+                None,
+            );
+            app.end_tool("It is now Thursday 2026-12-31 14:05:12 +08:00.", true);
+            if checks {
+                app.start_tool("Bash", "./status.sh", None);
+                app.end_tool("rolling out", true);
+            }
+            app.push_chunk("Still rolling out.");
+            app.finish_stream();
+            app.end_turn(1);
+            app.take_goal_continuation(true);
+        }
+        assert_eq!(app.goal().unwrap().status, status, "checks: {checks}");
+    }
+}
+
+#[test]
+fn a_goal_that_only_tells_the_user_things_stalls() {
+    // What is said is no work, said in a reply or from the middle of a turn
+    // (docs/llm/persistent-mode.md *Telling the user*).
+    use crate::goal::GoalStatus;
+    let mut app = App::new();
+    enter(&mut app, "/goal see the deploy through");
+    for turn in 0..3 {
+        app.begin_stream();
+        let news = format!("Still rolling out, look {turn}");
+        app.start_tool(
+            crate::llm::send_message::SEND_MESSAGE_TOOL_DISPLAY,
+            &news,
+            None,
+        );
+        app.answer_tool(&news, r#"{"accepted":true}"#);
+        app.push_chunk("Waiting for it.");
+        app.finish_stream();
+        app.end_turn(1);
+        app.take_goal_continuation(true);
+    }
+    assert_eq!(app.goal().unwrap().status, GoalStatus::Blocked);
+}
+
+#[test]
 fn a_queue_goes_first_and_real_work_resets_the_stall_count() {
     let mut app = App::new();
     enter(&mut app, "/goal review all files");

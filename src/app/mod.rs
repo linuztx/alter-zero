@@ -20,6 +20,7 @@ use crate::ask::AskRequest;
 use crate::file_search::{FileMatch, at_token};
 use crate::llm::fast_mode::{News, Refusal};
 use crate::llm::mcp::McpQuestion;
+use crate::llm::reasoning::stays_persistent;
 use crate::llm::{ModelEntry, ReasoningSupport, ServiceTier, SpeedState, ThinkingMode};
 use crate::permission::{PermissionDecision, PermissionKind, PermissionMode, PermissionRequest};
 use crate::session::SessionSummary;
@@ -56,9 +57,11 @@ mod mascot;
 mod mascot_motion;
 mod mcp_menu;
 mod mcp_prompts;
+mod mode_notes;
 mod model_picker;
 mod open_elsewhere;
 mod permission;
+mod persistent;
 mod plugins_menu;
 mod prompt_suggestion;
 mod queue;
@@ -141,7 +144,7 @@ pub use self::open_elsewhere::{
     FORKED_NOTICE, OPEN_ELSEWHERE_TITLE, OpenElsewhere, STILL_OPEN_ELSEWHERE_NOTICE,
 };
 pub use self::permission::PermissionPrompt;
-pub use self::queue::QueuedTurn;
+pub use self::queue::{QueuedMessage, QueuedTurn};
 pub use self::reasoning::{LiveThought, Reasoning};
 pub use self::recap::{
     RECAP_AGENT_VIEW_NOTICE, RECAP_BUSY_NOTICE, RECAP_EMPTY_NOTICE, RECAP_OVERTAKEN_NOTICE,
@@ -269,7 +272,7 @@ pub struct App {
     /// [`deliver_steered`]: App::deliver_steered
     /// [`reclaim_steered`]: App::reclaim_steered
     /// [`StreamEvent::Steered`]: crate::stream::StreamEvent::Steered
-    pub steered: VecDeque<String>,
+    pub steered: VecDeque<QueuedMessage>,
     /// Has a steered message been **delivered** into this turn
     /// (`docs/input/queue.md`)? Reset by [`begin_stream`](App::begin_stream).
     ///
@@ -971,6 +974,10 @@ pub struct App {
     ///
     /// [`set_session_info`]: App::set_session_info
     pub thinking: Option<ThinkingState>,
+    /// Whether the conversation was left in persistent mode on a model whose
+    /// listing has yet to say whether it has it
+    /// ([`App::hold_persistent`], `docs/llm/persistent-mode.md`).
+    persistent_held: bool,
     /// The active model's **speed tiers** and the one selected — `None`
     /// when the model offers no tier (any but the ChatGPT backend's and
     /// Anthropic's fast ones today, and the dummy). Injected at the boundary
@@ -1390,9 +1397,28 @@ impl App {
     /// needs nothing here: its stops are derived per draw and its knob holds
     /// a mode, not a position (`docs/slash-commands/effort.md`). See `docs/llm/reasoning.md`.
     pub fn set_thinking(&mut self, thinking: Option<(ReasoningSupport, ThinkingMode)>) {
-        self.thinking = thinking.map(|(support, mode)| ThinkingState { support, mode });
+        let persistent = stays_persistent(self.wants_persistent(), thinking.as_ref());
+        self.persistent_held = false;
+        let before = self.thinking.as_ref().map(|state| state.lasting);
+        self.thinking = thinking.map(|(support, mode)| ThinkingState {
+            lasting: support.lasting(mode, before),
+            support,
+            mode,
+            persistent,
+        });
         if self.thinking.is_none() {
             self.effort_picker = None;
+        }
+    }
+
+    /// Put the level where the boundary restored it: a conversation taken up
+    /// again on the model the session already runs. A level the model does not
+    /// have changes nothing.
+    pub fn set_level(&mut self, mode: ThinkingMode) {
+        if let Some(state) = self.thinking.as_mut()
+            && state.support.modes().contains(&mode)
+        {
+            state.choose(mode);
         }
     }
 
@@ -1450,16 +1476,26 @@ impl App {
     }
 
     /// Ctrl+T: advance the thinking mode through the model's cycle and
-    /// hand the loop the new mode ([`Action::SetThinking`]) — or, on a model
-    /// with no reasoning, an explanatory transient toast.
+    /// hand the loop the new mode ([`Action::SetThinking`]) — or leave
+    /// persistent mode for the level behind it ([`Action::SetPersistent`],
+    /// `docs/llm/persistent-mode.md`), or, on a model with no reasoning, an
+    /// explanatory transient toast.
     fn cycle_thinking(&mut self) -> Action {
-        match self.thinking.as_mut() {
-            Some(state) => {
-                state.mode = state.support.next_mode(state.mode);
-                Action::SetThinking(state.mode)
-            }
-            None => Action::Toast(self.no_thinking_notice()),
+        let persistent = self.is_persistent();
+        let Some(state) = self.thinking.as_mut() else {
+            return Action::Toast(self.no_thinking_notice());
+        };
+        // Either way the mode is over, one still waiting to come on too: the
+        // user went for a level.
+        state.persistent = false;
+        self.persistent_held = false;
+        if persistent {
+            // The level behind it is the first stop: leaving the mode for
+            // that changes nothing else.
+            return Action::SetPersistent;
         }
+        state.choose(state.support.next_mode(state.mode));
+        Action::SetThinking(state.mode)
     }
 
     /// A tier's palette command (`/fast`, `/ultrafast`, …): toggle it
@@ -1531,6 +1567,7 @@ impl App {
             timestamp,
             images,
             queued: false,
+            answering: Vec::new(),
         }));
     }
 
@@ -1555,10 +1592,12 @@ impl App {
             .viewed_agent()
             .map_or(self.history.as_slice(), |run| run.history.as_slice());
         let latest = history.iter().rev().find_map(|item| match item {
-            HistoryItem::Message(m) if m.role == Role::Assistant => Some(&m.text),
+            HistoryItem::Message(m) if m.role == Role::Assistant => Some(m.text.as_str()),
+            // Sent from the middle of a turn, and on screen as a reply.
+            HistoryItem::Tool(call) => call.sent_message(),
             _ => None,
         })?;
-        (!latest.is_empty()).then(|| latest.clone())
+        (!latest.is_empty()).then(|| latest.to_string())
     }
 
     /// Inject the active backend's system prompt (from
@@ -1656,11 +1695,18 @@ impl App {
 
     /// [`record_user_message_with_images`](Self::record_user_message_with_images)
     /// for a message sent while a turn was still running, whether that turn
-    /// took it or the next one opens on it ([`Message::queued`]).
-    pub fn record_queued_message(&mut self, text: &str, images: Vec<PathBuf>) {
+    /// took it or the next one opens on it ([`Message::queued`]), and what it
+    /// answers ([`Message::answering`]).
+    pub fn record_queued_message(
+        &mut self,
+        text: &str,
+        answering: Vec<String>,
+        images: Vec<PathBuf>,
+    ) {
         self.record_user_message_with_images(text, images);
         if let Some(HistoryItem::Message(message)) = self.history.last_mut() {
             message.queued = true;
+            message.answering = answering;
         }
     }
 
@@ -1694,6 +1740,13 @@ impl App {
     fn clear_conversation(&mut self) {
         self.goals = goal::GoalState::default();
         self.goal_page = None;
+        // Persistent mode was the conversation's own, and so was a ChatGPT
+        // model's `ultra`; the boundary's `Clear` arm rebinds the backend to
+        // match (docs/llm/persistent-mode.md, docs/llm/ultra.md).
+        self.persistent_held = false;
+        if let Some(state) = self.thinking.as_mut() {
+            state.start_over();
+        }
         self.history.clear();
         self.history_rewritten(0);
         self.history_epoch += 1;

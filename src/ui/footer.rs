@@ -181,15 +181,15 @@ fn build_queued_lines(app: &App, width: u16) -> Vec<Line<'static>> {
     // What the *running* turn is about to read comes first — it is what
     // happens next. They share one undivided block: the model reads them
     // together at its next round boundary.
-    for text in &app.steered {
-        lines.extend(user_rows(text));
+    for message in &app.steered {
+        lines.extend(user_rows(&message.text));
     }
     for entry in &app.queued {
         divide(&mut lines);
         match entry {
-            QueuedTurn::Messages { texts, .. } => {
-                for msg in texts {
-                    lines.extend(user_rows(msg));
+            QueuedTurn::Messages { messages, .. } => {
+                for message in messages {
+                    lines.extend(user_rows(&message.text));
                 }
             }
             // A queued `!` command renders like the exec cell it becomes: the
@@ -351,10 +351,19 @@ pub fn footer_model_line(app: &App, width: u16) -> Line<'static> {
         None => {
             let mut model = vec![Span::styled(session.model.clone(), model_style)];
             if let Some(thinking) = &app.thinking {
-                model.push(Span::styled(
-                    format!(" {}", thinking.mode.label()),
-                    qualifier,
-                ));
+                // Persistent mode takes the level's place, as it does in the
+                // request. It is the main conversation's, as a ChatGPT
+                // model's `ultra` is, so an agent's row has the level that
+                // agent runs at (docs/llm/persistent-mode.md,
+                // docs/llm/ultra.md).
+                let mode = if app.agent_view.is_some() {
+                    thinking.requested().label()
+                } else if app.is_persistent() {
+                    FOOTER_PERSISTENT
+                } else {
+                    thinking.mode.label()
+                };
+                model.push(Span::styled(format!(" {mode}"), qualifier));
             }
             // The selected speed tier follows the thinking mode — `fast` —
             // and standard shows nothing. One being refused for now says so

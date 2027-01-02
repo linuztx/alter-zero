@@ -104,10 +104,12 @@ What a resumed conversation brings back:
   If you supply a new prompt on the command line, work stays paused
   and your prompt runs without that question. You can run `/goal resume`
   later. A fork gets an independent copy.
-- The model, thinking level and speed tier it was using, even if this
-  directory now uses another. `ALTER_ZERO_PROVIDER` or `ALTER_ZERO_MODEL` in
-  the environment win over it. If its provider is no longer signed in, you're
-  told to run `/login`, and the session continues on the current model.
+- The model, thinking level and speed tier it was using, and
+  [persistent mode](connecting-models.md#keep-it-on-a-long-running-task) if it
+  was on, even if this directory now uses another. `ALTER_ZERO_PROVIDER` or
+  `ALTER_ZERO_MODEL` in the environment win over it. If its provider is no
+  longer signed in, you're told to run `/login`, and the session continues on
+  the current model.
 - The [background shells](everyday-use.md#run-things-in-the-background) that
   finished, with how each ended and the last lines it printed. One still
   running when you quit is listed as `✘ stopped`, and nothing is started again.

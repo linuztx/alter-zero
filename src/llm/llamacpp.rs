@@ -286,6 +286,9 @@ impl<'a> Props<'a> {
             can_disable,
             default_effort: None,
             descriptions: Some(LevelDescriptions::NONE),
+            can_persist: None,
+            persistent_instructions: None,
+            ultra_effort: None,
         })
     }
 }

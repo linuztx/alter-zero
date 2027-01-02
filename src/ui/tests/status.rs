@@ -49,6 +49,7 @@ fn transcript_shows_no_stamp_on_assistant_tool_or_summary_items() {
             timestamp: STAMP.to_string(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }),
         HistoryItem::Tool(ToolCall {
             name: "Read".to_string(),

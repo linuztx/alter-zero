@@ -297,6 +297,14 @@ pub fn background_handoff_text(task: &crate::background::LaunchedTask) -> String
     )
 }
 
+/// The session that the result of a launch names, read back from any of the
+/// texts above: what auto mode's reviewer knows the command by when it ends
+/// (`docs/tools/permissions.md` *The session so far*).
+pub(crate) fn launch_text_session(told: &str) -> Option<&str> {
+    let (_, named) = told.split_once(" as session ")?;
+    named.split_once('.').map(|(id, _)| id)
+}
+
 const fn session_wait_tool() -> &'static str {
     if cfg!(windows) {
         tools::POWERSHELL_WAIT_TOOL
@@ -2639,6 +2647,23 @@ os.write(1, b"\n")'"#;
             "got {text}"
         );
         assert!(!text.contains("re-invoked"), "got {text}");
+    }
+
+    #[test]
+    fn every_launch_text_gives_its_session_back() {
+        let task = crate::background::LaunchedTask {
+            id: "b7x2k9m1q".to_string(),
+            output_path: std::path::PathBuf::from("/tmp/tasks/b0000000a.output"),
+        };
+        for text in [
+            background_launch_text(&task),
+            background_handoff_text(&task),
+            tty_background_launch_text(&task),
+            tty_handoff_text(&task),
+        ] {
+            assert_eq!(launch_text_session(&text), Some("b7x2k9m1q"), "{text}");
+        }
+        assert_eq!(launch_text_session("Exit code: 0"), None);
     }
 
     #[test]

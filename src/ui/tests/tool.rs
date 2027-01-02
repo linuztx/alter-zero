@@ -2,6 +2,7 @@
 //! (`docs/tools/tools.md`, `docs/tools/tool-streaming.md`).
 
 use super::*;
+use crate::llm::send_message::SEND_MESSAGE_TOOL_DISPLAY as SEND_MESSAGE;
 use crate::ui::theme::{
     CODE_TAB_WIDTH, EXPAND_HINT, FILE_PEEK_LINES, INLINE_DIFF_MARK_MIN_CONTRAST, TOOL_BULLET,
     TOOL_FOLD_ROWS, TOOL_HEADER_ELLIPSIS, TOOL_HEADER_MAX_COLS, TOOL_HEADER_MAX_LINES,
@@ -148,6 +149,68 @@ fn a_running_ask_cell_keeps_the_generic_header() {
         "got {:?}",
         plain(&lines[0])
     );
+}
+
+// --- a message sent from the middle of a turn (docs/llm/persistent-mode.md) ---
+
+#[test]
+fn a_message_sent_from_the_middle_of_a_turn_is_drawn_as_a_reply() {
+    // It is what the agent said, so it reads as everything it says does,
+    // markdown and all, here and under Ctrl+O. The call that carried it is no
+    // news.
+    let text = "**Publish to production?**\n\n- 42 tests pass\n- staging is healthy";
+    let sent = tool(
+        SEND_MESSAGE,
+        "**Publish to production?**",
+        ToolStatus::Ok,
+        text,
+    );
+    let reply = message_lines(Role::Assistant, text, 60);
+    assert_eq!(tool_lines(&sent, 60, &PathDisplay::VERBATIM), reply);
+    let full = tool_full_lines(&sent, 60, &PathDisplay::VERBATIM);
+    assert_eq!(full, reply);
+    assert_eq!(plain(&reply[0]), "● Publish to production?");
+}
+
+#[test]
+fn a_message_reads_as_it_will_stay_from_the_moment_it_is_sent() {
+    // A PostToolUse hook runs before the call settles
+    // (docs/extensions/hooks.md), and can take a while.
+    let text = "Publish to production?\n\nAll green.";
+    let mut app = App::new();
+    app.begin_stream();
+    app.start_tool(SEND_MESSAGE, "Publish to production?", None);
+    app.push_tool_screen(text, "");
+    let reply = message_lines(Role::Assistant, text, 60);
+    assert_eq!(crate::ui::live::preview_tool_lines(&app, 60), reply);
+    app.answer_tool(text, r#"{"accepted":true}"#);
+    let Some(HistoryItem::Tool(sent)) = app.history.last() else {
+        panic!("{:?}", app.history)
+    };
+    assert_eq!(tool_lines(sent, 60, &PathDisplay::VERBATIM), reply);
+}
+
+#[test]
+fn a_message_that_is_still_to_be_sent_or_never_was_is_a_call() {
+    for status in [ToolStatus::Waiting, ToolStatus::Running] {
+        let waiting = tool(SEND_MESSAGE, "**Publish?**", status, "");
+        let lines = tool_lines(&waiting, 60, &PathDisplay::VERBATIM);
+        assert_eq!(plain(&lines[0]), "● SendUserMessage(**Publish?**)");
+    }
+    let blocked = tool(
+        SEND_MESSAGE,
+        "**Publish?**",
+        ToolStatus::Failed,
+        "Blocked by PreToolUse hook: not at night",
+    );
+    for lines in [
+        tool_lines(&blocked, 60, &PathDisplay::VERBATIM),
+        tool_full_lines(&blocked, 60, &PathDisplay::VERBATIM),
+    ] {
+        assert_eq!(plain(&lines[0]), "● SendUserMessage(**Publish?**)");
+        assert_eq!(lines[0].spans[0].style.fg, Some(tool_fail_color()));
+        assert!(plain(&lines[1]).contains("not at night"), "{lines:?}");
+    }
 }
 
 // --- the auto mode classifier's provenance note (docs/tools/permissions.md) ---
@@ -2787,6 +2850,7 @@ fn resolving_nothing_commits_nothing() {
         timestamp: String::new(),
         images: Vec::new(),
         queued: false,
+        answering: Vec::new(),
     }));
     assert!(resolved_tools_commit_lines(&history, 0, 80, &PathDisplay::VERBATIM, true).is_empty());
 }

@@ -89,13 +89,22 @@ for the `/effort` page and the confirmation toast; every other provider's
 record describes nothing, and a built-in line stands in (`docs/slash-commands/effort.md`
 *What the providers say about a level*).
 
+Two of the levels a ChatGPT record can list are ways of working rather than
+depths. `persistent` keeps the model on a task for hours. It is kept beside the
+ladder (`ReasoningSupport::can_persist`), never on it, so Ctrl+T does not walk
+into it; `/persistent` switches it, and choosing a level leaves it
+(`docs/llm/persistent-mode.md`). `ultra` has the model hand work to subagents
+unasked. It stays on the ladder for `/effort` to choose, Ctrl+T passes it by, and
+it lasts as long as its conversation (`docs/llm/ultra.md`).
+
 ## The mode, the cycle, and the wire
 
 [`llm::reasoning::ThinkingMode`] is `Off`, `On`, or `Effort(level)` with the
 canonical ladder `minimal → low → medium → high → xhigh → max → ultra`
 (`ReasoningEffort`; `ultra` is named only by the ChatGPT backend's newest
-models — `docs/providers/chatgpt.md` — and, like every rung, is offered only where a
-model's own record listed it). `ReasoningSupport::modes()` builds the cycle — `Off`
+models, whose request asks for another level in its place — `docs/llm/ultra.md`
+— and, like every rung, is offered only where a model's own record listed it).
+`ReasoningSupport::modes()` builds the cycle — `Off`
 (when disableable) then the model's efforts, or `[Off, On]` for an
 effort-less reasoner — and `next_mode` steps it, wrapping; a stale persisted
 mode the model no longer offers steps to `default_mode()`: the
@@ -149,7 +158,8 @@ inert; the `/resume` picker keeps its own Tab/BackTab toolbar binding. The
 `?` shortcuts band lists `ctrl+t to cycle thinking` (`docs/input/shortcuts.md`).
 
 The pure `App::cycle_thinking` advances `App::thinking`
-(`ThinkingState { support, mode }`) and returns `Action::SetThinking(mode)`;
+(`ThinkingState`: the support and the mode, among others) and returns
+`Action::SetThinking(mode)`;
 the loop rebuilds the backend with the mode in its `ModelConfig`, persists,
 and presents the `Thinking: {mode}` toast (presented by the loop so the
 boundary's expiry timer arms — `docs/screen/toast.md`). Where the model's record
@@ -177,9 +187,9 @@ so a mode confirmed there goes through the same arm.
   worker thread (a dedicated channel — the `/model` picker's parallel fetches
   can't confuse it), the active model's record read out of the result. The
   probe seeds the state, rebinds the backend so the default mode rides the
-  next request, and persists — but **only onto the recorded selection**: an
-  env-overridden model never writes `config.json` (env always wins, never
-  sticks), so that combination just re-probes next run. A failed probe leaves
+  next request, and persists what it learned — but **only onto the recorded
+  selection**: an env-overridden model never writes `config.json` (env always
+  wins, never sticks), so that combination just re-probes next run. A failed probe leaves
   support unknown silently (background bookkeeping, not a user action). The
   same probe (and the same persisted blob's sibling `vision` field) now also
   reads the model's **image-input** support out of the record — the graceful
@@ -191,8 +201,22 @@ so a mode confirmed there goes through the same arm.
   and **keeps the mode the user chose** wherever the fresh ladder still
   offers it; a listing that does not name the model at all leaves what the
   session knew of it standing (`llm::reasoning::after_probe`,
-  `docs/slash-commands/effort.md` *An older file learns them once*).
-
+  `docs/slash-commands/effort.md` *An older file learns them once*). A ChatGPT
+  selection saved before persistent mode is owed it too, to learn whether its
+  model has the mode and what it asks for at `ultra`, and so is a `/model` pick
+  from a list kept before them (`ReasoningSupport::owes_codex_modes`).
+- **Persistent mode going on** — what the model is told in it is in the record
+  and in no file, so `/persistent`, or resuming a conversation in the mode, asks
+  for it on the same probe unless this session has read it
+  (`docs/llm/persistent-mode.md` *What the model is told*).
+- **An answer is for the last probe sent or for nobody.** A launch's probe can
+  still be out when the session moves to another model. What it then brings is
+  dropped, and does not end the wait for the probe the new model may have out:
+  each carries the round it was sent in (`ModelSession::settle_probe`).
+- **An answer that is no news changes nothing.** It is held against the
+  session's record and what the session holds: the record alone would miss what
+  a model is told in persistent mode, which no file keeps
+  (`ModelSession::apply_probe`).
 - **A local server** — asked at every launch and again after every turn,
   known or not, since what it runs is the user's to change
   (`docs/providers/local-models.md` *Facts that move*). A llama.cpp router
@@ -201,9 +225,12 @@ so a mode confirmed there goes through the same arm.
   the probe due, and it never replaces what was read before
   (`llm::reasoning::stands`, `docs/providers/llama-cpp.md`).
 
-`/clear` and `/resume` never touch the state (the model didn't change); a
-switch to a non-reasoning model clears it (`App::set_thinking(None)`), which
-blanks the footer mode.
+`/clear` never touches the level (the model didn't change), unless it is a
+ChatGPT model's `ultra`, which goes with its conversation (`docs/llm/ultra.md`).
+A resume brings back what its conversation was left on
+(`docs/sessions/session-model.md`). A
+switch to a non-reasoning model clears the state (`App::set_thinking(None)`),
+which blanks the footer mode.
 
 ## Testing
 
@@ -225,9 +252,11 @@ runs (`docs/llm/llm.md`'s testing notes).
   the safe `low/medium/high` ladder; one that lists its options — every
   effort-capable model in Venice's catalog, November 2026 — gets exactly
   those. OpenRouter models use their exact advertised list.
-- On a hosted provider the probe only covers the startup model; a model
-  switched to via `ALTER_ZERO_MODEL` mid-flight (impossible — env is read
-  once) needs no more than that.
+- On a hosted provider the probe covers the model a session starts or resumes
+  on. After a pick it runs only for persistent mode and `ultra`, where the row
+  is from a list kept before those were read: any other says what its model can
+  do. A model switched to via `ALTER_ZERO_MODEL` mid-flight (impossible — env is
+  read once) needs no more than that.
 - `ThinkingMode::On` sends nothing, so an effort-less reasoner's actual
   thinking depends on the model's own default (Venice's Claude models think
   by default; `off` is the reliable lever there via `disable_thinking`).

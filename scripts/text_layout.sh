@@ -289,14 +289,30 @@ scenario_first_run() {
 	quit_session
 }
 
+# What closes a turn, behind its `✻`, or bare in a build from before the mark.
+TURN_OVER="^(✻ )?[A-Z][a-z]+ for ([0-9]+m )?[0-9]+s"
+# wait_over TEXT — until the turn that said TEXT is over, which the line that
+# closes it says, under that. The last word of a reply is on the screen before
+# then, and a message sent in between waits in the queue: on a machine that is
+# slow just then, and on no other, so its code is not in the lists.
+wait_over() {
+	local said="$1" i
+	for i in $(seq 1 600); do
+		if screen | sed -n "/$said/,\$p" | grep -Eq -- "$TURN_OVER"; then
+			return 0
+		fi
+		sleep 0.2
+	done
+	screen | tail -12 >&2
+	die "the turn that said \"$said\" never ended"
+}
 # say_hello N — the shortest turn, a word and one back: the session's Nth.
 say_hello() {
 	type_text "hello"
 	press Enter
 	wait_screen "Stub reply $1" 60
+	wait_over "Stub reply $1"
 }
-# What closes a turn, behind its `✻`, or bare in a build from before the mark.
-TURN_OVER="^(✻ )?[A-Z][a-z]+ for ([0-9]+m )?[0-9]+s"
 # scenario_configured BINARY [FORMAT] — a configured session: a provider with
 # a key, spoken to in FORMAT, a model chosen from its listing, a turn taken, a
 # theme, a setting and a permission mode changed.
@@ -326,7 +342,6 @@ TOML
 	# builds can then be measured as a baseline.
 	wait_screen "^  (◆ )?layout-model( [a-z]+)?( \\(layout\\))?( {2,}| ·|$)" 30
 	say_hello 1
-	wait_screen "$TURN_OVER" 60
 	type_text "/theme"
 	press Enter
 	wait_screen "Select theme" 20
@@ -458,7 +473,7 @@ take_turns() {
 	wait_screen "❯ some work" 120
 	press Enter
 	wait_screen "Stub work done" 600
-	wait_screen "$TURN_OVER" 300
+	wait_over "Stub work done"
 	type_text "/"
 	wait_screen "/(clear|compact|archive|cd) " 120
 	press Escape

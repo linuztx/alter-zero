@@ -127,14 +127,19 @@ A fork runs like any agent, with these differences:
   an agent (the `run_agents` closure, as for every agent), the agent
   companions (as for every agent), and, through `fork_refusal`,
   `askuserquestion` (a fork can't stop to ask the user; it decides, or says
-  in its report what needs deciding) and the task tools (the checklist is
-  the lead's). Whatever its type's `tools:` leaves out is refused too, by
-  the allowlist check every agent's calls go through.
+  in its report what needs deciding), the task tools (the checklist is
+  the lead's), and persistent mode's `current_time`, `sleep` and
+  `send_message_to_user_async` (the mode is the lead's too, and a fork reports
+  back rather than waits or tells the user anything itself:
+  `docs/llm/persistent-mode.md`). Whatever
+  its type's `tools:` leaves out is refused too, by the allowlist check every
+  agent's calls go through.
 - **The lead's model and prompt.** The definition inherits (a forking type's
   `model:` is read as `inherit`), so the client is the lead's, with its
-  thinking level, speed tier and cache-affinity key. The system message is
-  the lead's own, the first of the inherited messages, with no subagent note:
-  the fork note says what the subagent note would.
+  thinking level, speed tier and cache-affinity key, and with persistent mode
+  off, whatever the lead's is. The system message is the lead's own, the
+  first of the inherited messages, with no subagent note: the fork note says
+  what the subagent note would.
 
 A follow-up through `agentsend` continues a fork over its own list with the
 same tools, because the continuation resolves the type again. Only a launch

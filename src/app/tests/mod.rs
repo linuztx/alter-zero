@@ -45,6 +45,7 @@ mod mcp_prompts;
 mod model_picker;
 mod open_elsewhere;
 mod permission;
+mod persistent;
 mod plugins_menu;
 mod prompt_suggestion;
 mod queue;
@@ -65,6 +66,7 @@ mod tool_group;
 mod tools;
 mod turn;
 mod types;
+mod ultra;
 mod usage;
 mod views;
 mod worktree;
@@ -138,7 +140,7 @@ pub(super) fn alt(code: KeyCode) -> KeyEvent {
 /// A queued text batch with no attachments — most queue tests' shape.
 pub(super) fn batch(texts: &[&str]) -> QueuedTurn {
     QueuedTurn::Messages {
-        texts: texts.iter().map(|s| (*s).to_string()).collect(),
+        messages: texts.iter().map(|&text| text.into()).collect(),
         images: Vec::new(),
     }
 }
@@ -349,6 +351,9 @@ pub(super) fn trio_support() -> ReasoningSupport {
         can_disable: true,
         default_effort: None,
         descriptions: None,
+        can_persist: None,
+        persistent_instructions: None,
+        ultra_effort: None,
     }
 }
 

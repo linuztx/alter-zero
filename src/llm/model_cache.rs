@@ -397,6 +397,10 @@ struct ReasoningOut<'a> {
     default_effort: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     descriptions: Option<BTreeMap<&'static str, &'a str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    can_persist: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ultra_effort: Option<&'static str>,
 }
 
 impl<'a> ReasoningOut<'a> {
@@ -409,6 +413,8 @@ impl<'a> ReasoningOut<'a> {
                 .descriptions
                 .as_ref()
                 .map(LevelDescriptions::labelled),
+            can_persist: support.can_persist,
+            ultra_effort: support.ultra_effort.map(ReasoningEffort::as_str),
         }
     }
 }
@@ -466,6 +472,13 @@ struct ReasoningIn {
     /// Absent in a file written before descriptions were kept: not known.
     #[serde(default)]
     descriptions: Option<BTreeMap<String, String>>,
+    /// Absent for every provider but the ChatGPT backend
+    /// (`docs/llm/persistent-mode.md`).
+    #[serde(default)]
+    can_persist: Option<bool>,
+    /// The same (`docs/llm/ultra.md`).
+    #[serde(default)]
+    ultra_effort: Option<String>,
 }
 
 /// What a ladder that does not say reads as — the thinking blob's default.
@@ -490,14 +503,23 @@ impl ReasoningIn {
                         .map(|(label, text)| (label.as_str(), text.as_str())),
                 )
             }),
+            can_persist: self.can_persist,
+            persistent_instructions: None,
+            ultra_effort: self
+                .ultra_effort
+                .as_deref()
+                .and_then(ReasoningEffort::parse),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
     use crate::llm::config::{AuthScheme, WireApi};
+    use crate::llm::reasoning::PersistentInstructions;
 
     const VERSION: &str = "1.2.3";
     const NOW: i64 = 1_763_100_000;
@@ -526,6 +548,9 @@ mod tests {
                 can_disable: false,
                 default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Medium)),
                 descriptions: None,
+                can_persist: None,
+                persistent_instructions: None,
+                ultra_effort: None,
             }),
             vision: Some(true),
             context: Some(400_000),
@@ -567,6 +592,9 @@ mod tests {
                     can_disable: true,
                     default_effort: None,
                     descriptions: None,
+                    can_persist: None,
+                    persistent_instructions: None,
+                    ultra_effort: None,
                 }),
                 vision: Some(false),
                 ..entry("venice/uncensored", "Venice Uncensored")
@@ -575,6 +603,72 @@ mod tests {
         let text = written(&kept);
         let read = CachedListing::read_from(text.as_bytes(), "openrouter");
         assert_eq!(read, Some(kept), "{text}");
+    }
+
+    #[test]
+    fn a_row_keeps_whether_its_model_lists_persistent_mode() {
+        // The `/model` list is read back from here, so a pick made without a
+        // fetch still knows (docs/llm/persistent-mode.md).
+        let row = |can_persist| ModelEntry {
+            reasoning: Some(ReasoningSupport {
+                efforts: vec![ReasoningEffort::Low, ReasoningEffort::High],
+                can_disable: true,
+                can_persist,
+                ..ReasoningSupport::default()
+            }),
+            ..entry("gpt-6.3-astra", "GPT-6.3 Astra")
+        };
+        for can_persist in [Some(true), Some(false), None] {
+            let kept = listing(vec![row(can_persist)]);
+            let text = written(&kept);
+            assert_eq!(
+                text.contains("can_persist"),
+                can_persist.is_some(),
+                "{text}"
+            );
+            let read = CachedListing::read_from(text.as_bytes(), "openrouter");
+            assert_eq!(read, Some(kept), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_row_keeps_the_level_ultra_is_asked_for_at() {
+        let kept = listing(vec![ModelEntry {
+            reasoning: Some(ReasoningSupport {
+                efforts: vec![ReasoningEffort::XHigh, ReasoningEffort::Ultra],
+                can_disable: true,
+                ultra_effort: Some(ReasoningEffort::XHigh),
+                ..ReasoningSupport::default()
+            }),
+            ..entry("gpt-6-astra", "GPT-6 Astra")
+        }]);
+        let text = written(&kept);
+        let read = CachedListing::read_from(text.as_bytes(), "openrouter");
+        assert_eq!(read, Some(kept), "{text}");
+    }
+
+    #[test]
+    fn a_row_leaves_out_what_its_model_is_told_in_persistent_mode() {
+        // Asked for when the mode goes on, so a list kept for weeks can't
+        // hand an old copy to a pick (docs/llm/persistent-mode.md).
+        let row = |persistent_instructions| ModelEntry {
+            reasoning: Some(ReasoningSupport {
+                efforts: vec![ReasoningEffort::Low, ReasoningEffort::High],
+                can_disable: true,
+                can_persist: Some(true),
+                persistent_instructions,
+                ..ReasoningSupport::default()
+            }),
+            ..entry("gpt-6.3-astra", "GPT-6.3 Astra")
+        };
+        let read = PersistentInstructions {
+            text: "Keep at it.".into(),
+            budget: None,
+        };
+        let text = written(&listing(vec![row(Some(Arc::new(read)))]));
+        assert!(!text.contains("Keep at it."), "{text}");
+        let read = CachedListing::read_from(text.as_bytes(), "openrouter");
+        assert_eq!(read, Some(listing(vec![row(None)])), "{text}");
     }
 
     #[test]
@@ -588,6 +682,9 @@ mod tests {
                 can_disable: true,
                 default_effort: Some(ThinkingMode::Off),
                 descriptions: None,
+                can_persist: None,
+                persistent_instructions: None,
+                ultra_effort: None,
             }),
             ..entry("anthropic/claude-opus-4.8", "Claude Opus 4.8")
         }]);
@@ -611,6 +708,9 @@ mod tests {
                 can_disable: true,
                 default_effort: Some(ThinkingMode::Effort(ReasoningEffort::Low)),
                 descriptions,
+                can_persist: None,
+                persistent_instructions: None,
+                ultra_effort: None,
             })
         };
         let described = LevelDescriptions::new([

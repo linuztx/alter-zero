@@ -21,11 +21,15 @@ smoke_begin
 #   verdict still arrives;
 # - a reply that is no verdict is answered by the REPAIR TURN — the reply
 #   handed back with the correction — and the second reply is read;
-# - a block rejects the call with the classifier's reason;
+# - a block rejects the call with the classifier's reason, which its later
+#   requests are told;
 # - a check that fails for good raises the prompt WITH WHAT IT SAID, in the
 #   place of the standing notice, and answering it runs the command;
 # - the THIRD BLOCK IN A ROW is put to the user, saying so, and their answer
 #   runs the command;
+# - how an action went reaches the reviewer, whose log has nothing of what it
+#   printed: that one failed, and that one left in the background is over,
+#   told within the turn that hears of it;
 # - what the user said reaches the reviewer, and goes on reaching it: the log
 #   used to belong to the backend, so Ctrl+T, which builds another, emptied
 #   it, and a resumed session started with none;
@@ -54,6 +58,12 @@ CATALOG = {
     },
     "agentModelSorts": [{"groups": [{"modelIds": ["gemini-9-flash-high", "gemini-9-flash-low"]}]}],
 }
+
+# A turn that leaves a command in the background, runs one that fails while
+# that ends, and then asks for the one its reviewer is to be told both for.
+BEHIND = [{"command": "mkdir behind-first", "run_in_background": True},
+          {"command": "sleep 1; exit 3"},
+          {"command": "mkdir demo-behind"}]
 
 def texts(content):
     return " ".join(part.get("text", "") for part in content.get("parts", []))
@@ -106,7 +116,9 @@ class Stub(BaseHTTPRequestHandler):
                        if part.get("functionResponse", {}).get("name") == "bash"]
             # Told no, this one tries again: the third time is the user's.
             again = which == "demo-thrice" and "denied by the auto mode classifier" in json.dumps(answers)
-            if answers and not again:
+            if which == "demo-behind" and asked[key] <= len(BEHIND):
+                self.stream([{"functionCall": {"name": "bash", "args": BEHIND[asked[key] - 1]}}])
+            elif answers and not again:
                 self.stream([{"text": f"Done with {which}."}])
             else:
                 self.stream([{"functionCall": {"name": "bash", "args": {
@@ -246,7 +258,11 @@ keys "$S154" Enter
 wait_for 30 "$S154" -F "Done with demo-thrice." || fail "the turn never went on past the third block's prompt"
 [ -d "$AV_WORK/demo-thrice" ] || fail "the command the user approved did not run"
 
-# 7. A skill of the user's own, and one of the project's, each started by name.
+# 7. A command left in the background and one that fails, before a third.
+av_turn demo-behind >/dev/null || fail "the turn with a command in the background never ended"
+[ -d "$AV_WORK/demo-behind" ] || fail "the command after them did not run"
+
+# 8. A skill of the user's own, and one of the project's, each started by name.
 av_skill() {
 	submit "$S154" "/$1 for $2"
 	wait_for 30 "$S154" -F "Done with $2." || fail "the turn /$1 opened never ended"
@@ -255,7 +271,7 @@ av_skill() {
 av_skill mine demo-mine
 av_skill theirs demo-theirs
 
-# 8. Another backend, twice over (Ctrl+T to the other level and back), and
+# 9. Another backend, twice over (Ctrl+T to the other level and back), and
 #    another process: the reviewer still knows what the user said.
 keys "$S154" C-t
 wait_for 10 "$S154" -F "gemini-9-flash low" || fail "Ctrl+T did not change the thinking level"
@@ -271,7 +287,7 @@ wait_for 15 "$S154" -F "gemini-9-flash high" || fail "the resumed session never 
 av_turn demo-resumed >/dev/null || fail "the resumed session's turn never ended"
 poll 5 wait_dir demo-resumed || fail "the resumed session's command did not run"
 
-# 9. The conversation taken to another directory.
+# 10. The conversation taken to another directory.
 mkdir "$AV_WORK/next"
 submit "$S154" "/cd next"
 moved="$(wait_pane 15 "$S154" -S -80 -- -F "refer to the previous working")" || fail "/cd never moved the session"
@@ -301,11 +317,18 @@ assert len(of("demo-block")) == 1, of("demo-block")
 # A request the provider refuses for what it asks is not asked again.
 assert len(of("demo-fail")) == 1, f"the refused request was asked {len(of('demo-fail'))} times"
 assert len(of("demo-thrice")) == 3, f"asked {len(of('demo-thrice'))} times about the command it kept blocking"
+# How each went, as the turn heard of it and as the next one is told.
+went = ["- Bash(mkdir behind-first) — left running in the background",
+        "- Bash(sleep 1; exit 3) — failed with exit code 3",
+        "- Bash(mkdir behind-first) — finished in the background with exit code 0"]
+for told in (of("demo-behind")[-1]["last"], of("demo-mine")[0]["last"]):
+    assert "\n".join(went) in told, told
 # What the user said and what was blocked, whoever is asking by now.
 for later in ("demo-later", "demo-resumed"):
     told = of(later)[0]["last"].split("\n")
     for line in ("> please make demo-allow", "> please make demo-thrice", f"> please make {later}",
-                 "- Bash(mkdir demo-block) — blocked by this check, not run", "- Bash(mkdir demo-thrice)"):
+                 '- Bash(mkdir demo-block) — blocked by this check, not run: "The smoke stub says no."',
+                 "- Bash(mkdir demo-thrice) — exit code 0"):
         assert line in told, f"{later}: its reviewer was never told {line!r}: {told}"
     # …and where the agent's own files go, which is outside the project.
     assert any(line.startswith("Scratchpad directory: /") for line in told), told

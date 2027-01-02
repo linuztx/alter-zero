@@ -142,7 +142,8 @@ reads it, exactly as shell notices are (`App::take_delivered_agent_notice` on
 `settle_bg_completions` — `docs/tools/background.md` *Where a notice lands*). One
 more rides the same path without reporting an end: `was resumed by user`
 (cyan), the lead's word that the user's message started a settled agent
-again (`docs/agents/agent-tools.md` *A resume is news when it starts*).
+again, or `is running again` where one of its own did, sent too late for the run
+that ended (`docs/agents/agent-tools.md` *A resume is news when it starts*).
 
 ## App state
 

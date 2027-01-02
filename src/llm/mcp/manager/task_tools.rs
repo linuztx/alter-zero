@@ -314,8 +314,9 @@ mod tests {
     use std::time::Instant;
 
     use super::super::fixture::{
-        Answer, Requests, board, completed, form, handed_over, job_state, keeping, keeping_with,
-        next_end, next_question, seen, spawn_server, started, started_hearing, until, working,
+        Answer, Requests, board, completed, form, handed_over, job_call, job_state, keeping,
+        keeping_with, next_end, next_question, run_in_turn, seen, spawn_server, started,
+        started_hearing, until, working,
     };
     use super::*;
     use crate::background::BackgroundRegistry;
@@ -601,7 +602,7 @@ mod tests {
             let id = handed_over(&manager, &board);
             next_end(&mut events);
             let post = || {
-                let note = "It is done.".to_string();
+                let note = "It is done.".into();
                 manager.post_task_notice(&id, || board.post_exit_notice(&id, note, true))
             };
             let posted = noted_first.then(post).flatten();
@@ -676,6 +677,57 @@ mod tests {
         );
         assert!(result.output.contains("Out of disk"), "{}", result.output);
         manager.shutdown();
+    }
+
+    /// The report takes back the note that says how the task ended, so that is
+    /// all auto mode's reviewer hears of it (`docs/tools/permissions.md`).
+    #[test]
+    fn auto_modes_reviewer_reads_off_a_report_how_the_task_stands() {
+        let error = json!({"code": -32000, "message": "Out of disk"});
+        for (last, how) in [
+            (None, " — still running"),
+            (Some(completed("All done.")), " — finished"),
+            (
+                Some(job_state("failed", json!({"error": error}))),
+                " — failed",
+            ),
+            (Some(job_state("cancelled", json!({}))), " — stopped"),
+            // By when it was made, what has its id is another one.
+            (
+                Some(job_state(
+                    "working",
+                    json!({"createdAt": "2026-12-27T08:30:00Z"}),
+                )),
+                " — ended, nobody knows how",
+            ),
+        ] {
+            let ends = last.is_some();
+            let states = std::iter::once(working("Half way")).chain(last);
+            let (entry, _) = keeping(states.collect());
+            let ((manager, mut events), board) = (started_hearing(entry), board());
+            let call = job_call();
+            let told = run_in_turn(&manager, &board, &CancelToken::new());
+            let id = told.background.clone().expect("it goes on");
+            if ends {
+                next_end(&mut events);
+            }
+            let look = ToolCallRequest {
+                id: "c2".to_string(),
+                name: TASK_OUTPUT_TOOL.to_string(),
+                arguments: json!({"task_id": id}).to_string(),
+            };
+            let report = output(&manager, &board, &id, Value::Null);
+            let mut log = crate::llm::classifier::ClassifierContext::new();
+            log.record_ran(&call, &told);
+            log.record_ran(&look, &report);
+            let log = log.render();
+            assert!(
+                log.ends_with(&format!("\n- McpTaskOutput(jobs - echo){how}")),
+                "{}: {log}",
+                report.output
+            );
+            manager.shutdown();
+        }
     }
 
     /// A picture joins the conversation once, and is not held after that.

@@ -101,6 +101,7 @@ fn finish_stream_records_the_assistant_message_in_history() {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }))
     );
 }
@@ -793,6 +794,7 @@ fn flush_streaming_segment_records_text_and_reopens_an_empty_buffer() {
             timestamp: String::new(),
             images: Vec::new(),
             queued: false,
+            answering: Vec::new(),
         }))
     );
 }
@@ -1052,6 +1054,150 @@ fn last_assistant_text_skips_trailing_non_assistant_items() {
     app.record_user_message("a follow-up");
     app.record_system_message("a notice");
     assert_eq!(app.last_assistant_text().as_deref(), Some("the answer"));
+}
+
+#[test]
+fn a_message_sent_from_the_middle_of_a_turn_is_the_last_one_to_copy() {
+    // It is on screen as a reply (docs/llm/persistent-mode.md *Telling the
+    // user*), whatever was done since.
+    use crate::llm::send_message::SEND_MESSAGE_TOOL_DISPLAY;
+    let mut app = App::new();
+    app.begin_stream();
+    app.push_chunk("Watching it.");
+    app.flush_streaming_segment();
+    app.start_tool(SEND_MESSAGE_TOOL_DISPLAY, "**Publish?**", None);
+    assert_eq!(app.last_assistant_text().as_deref(), Some("Watching it."));
+    assert_eq!(app.tool_queue()[0].sent_message(), None, "it is being sent");
+    // It is on screen from here, whatever a hook has to say about it first.
+    app.push_tool_screen("**Publish?**\n\nAll green.", "");
+    let running = &app.tool_queue()[0];
+    assert_eq!(running.status, ToolStatus::Running);
+    assert_eq!(
+        running.sent_message(),
+        Some("**Publish?**\n\nAll green."),
+        "{running:?}"
+    );
+    app.answer_tool("**Publish?**\n\nAll green.", r#"{"accepted":true}"#);
+    app.start_tool("Sleep", "10m", None);
+    app.end_tool("Slept 10m", true);
+    let sent = Some("**Publish?**\n\nAll green.");
+    assert_eq!(app.last_assistant_text().as_deref(), sent);
+    // One that was refused said nothing to anyone.
+    app.start_tool(SEND_MESSAGE_TOOL_DISPLAY, "", None);
+    app.end_tool("message must not be empty", false);
+    assert_eq!(app.last_assistant_text().as_deref(), sent);
+}
+
+#[test]
+fn esc_leaves_a_message_that_was_sent_as_it_was_read() {
+    // A `PostToolUse` hook is told of it before its call settles
+    // (docs/llm/persistent-mode.md *Telling the user*), and the user can stop
+    // the turn meanwhile, or send it on its way with an answer.
+    use crate::llm::send_message::SEND_MESSAGE_TOOL_DISPLAY;
+    let interrupted = |sent: bool| {
+        let mut app = App::new();
+        app.begin_stream();
+        app.start_tool(SEND_MESSAGE_TOOL_DISPLAY, "Publish?", None);
+        if sent {
+            app.push_tool_screen("Publish?", "");
+        }
+        match app.interrupt_turn(3) {
+            Some(InterruptedTurn::Kept { mut tools, .. }) => tools.remove(0),
+            other => panic!("{other:?}"),
+        }
+    };
+    let tool = interrupted(true);
+    assert_eq!(tool.sent_message(), Some("Publish?"), "{tool:?}");
+    assert_eq!(tool.context_text(), r#"{"accepted":true}"#);
+    assert_eq!(tool.run.error_kind, None, "{tool:?}");
+    // One that had yet to go out never did.
+    let tool = interrupted(false);
+    assert_eq!(tool.sent_message(), None);
+    assert_eq!(tool.output, INTERRUPT_TOOL_OUTPUT);
+}
+
+#[test]
+fn a_message_held_for_the_next_turn_crosses_with_the_last_ones_as_well() {
+    // One with a picture, or held back with Tab, never goes to the turn: the
+    // next opens on it, right behind a question its author had yet to see.
+    use crate::llm::send_message::SEND_MESSAGE_TOOL_DISPLAY;
+    let mut app = App::new();
+    app.begin_stream();
+    for text in ["yes, like that", "and the docs"] {
+        if text == "and the docs" {
+            app.start_tool(SEND_MESSAGE_TOOL_DISPLAY, "Publish?", None);
+            app.push_tool_screen("Publish?", "");
+            app.answer_tool("Publish?", r#"{"accepted":true}"#);
+        }
+        type_str(&mut app, text);
+        app.on_key(key(KeyCode::Tab));
+    }
+    let crossed: Vec<bool> = std::iter::from_fn(|| app.drain_next_batch())
+        .map(|turn| match turn {
+            QueuedTurn::Messages { messages, .. } => messages[0].crossed,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(crossed, [true, false]);
+}
+
+#[test]
+fn a_turn_says_which_of_what_it_opens_on_crossed_with_the_last_ones_message() {
+    // Stopped with a question just asked, the turn leaves what waited to the
+    // next, and the model would take what was sent before the question for the
+    // answer (docs/llm/persistent-mode.md *Telling the user*).
+    use crate::llm::send_message::{SEND_MESSAGE_TOOL_DISPLAY, SENT};
+    let opens_on = |before: &[&str], under: &[&str]| {
+        let mut app = App::new();
+        app.begin_stream();
+        let mut left = Vec::new();
+        for (texts, crossed) in [(before, true), (under, false)] {
+            for text in texts {
+                type_str(&mut app, text);
+                let Action::Steer(mut sent) = app.on_key(key(KeyCode::Enter)) else {
+                    panic!("{text:?} goes to the turn")
+                };
+                sent.crossed = crossed;
+                left.push(sent);
+            }
+            if crossed {
+                app.start_tool(SEND_MESSAGE_TOOL_DISPLAY, "Publish?", None);
+                app.push_tool_screen("Publish?", "");
+            }
+        }
+        match app.interrupt_turn(3) {
+            Some(InterruptedTurn::Kept { tools, .. }) => assert_eq!(tools[0].context_text(), SENT),
+            other => panic!("{other:?}"),
+        }
+        app.mark_crossed(&left);
+        app.reclaim_steered();
+        let Some(QueuedTurn::Messages { messages, .. }) = app.drain_next_batch() else {
+            panic!("they go out next")
+        };
+        let before = app.history.len();
+        app.note_crossed(&messages);
+        let notes: Vec<String> = app.history[before..]
+            .iter()
+            .map(|item| match item {
+                HistoryItem::HookNote(note) => note.text.clone(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        // Undone, it takes the note back with it.
+        app.record_queued_message("yes", Vec::new(), Vec::new());
+        app.begin_stream();
+        assert_eq!(app.interrupt_turn(0), Some(InterruptedTurn::Undone));
+        assert_eq!(app.history.len(), before);
+        notes
+    };
+    assert!(opens_on(&[], &["yes", "go on then"]).is_empty());
+    let one = opens_on(&["and the docs"], &["yes", "go on then"]);
+    assert_eq!(one.len(), 1, "{one:?}");
+    let said = "The user wrote their next message before they saw the last one you sent them.";
+    assert!(one[0].contains(said), "{one:?}");
+    let two = opens_on(&["and the docs", "and hurry"], &[]);
+    let said = "The user wrote their next 2 messages before they saw the last one you sent them.";
+    assert!(two[0].contains(said), "{two:?}");
 }
 
 #[test]

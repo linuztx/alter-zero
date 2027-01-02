@@ -120,7 +120,10 @@ overlay machinery.
     message submitted as an objective includes `"goal":true` to restore
     the `Goal set` cell. Older messages keep their original appearance. One
     sent while a turn was running includes `"queued":true`: it follows that
-    turn's reply without answering it (`docs/input/queue.md`).
+    turn's reply without answering it (`docs/input/queue.md`). Where it answers a
+    message the agent sent from the middle of the turn, `"answering"` holds that
+    and what the agent had said since, a line each
+    (`docs/llm/persistent-mode.md` *Telling the user*).
     A `"local"` notice, such as a `/goal` summary or confirmation, appears in the
     transcript and stays out of the model context and the picker's message
     preview and excerpt.
@@ -227,7 +230,9 @@ overlay machinery.
   newest `limit` non-blank lines of the user's and the assistant's messages,
   oldest first, each an `ExcerptLine { role, text, first }` — its whitespace
   runs flattened, and `first` where its message begins, so the row bullets it
-  as the transcript does. It reads a line at a time keeping only the newest
+  as the transcript does. A message the assistant sent from the middle of a turn
+  (`docs/llm/persistent-mode.md` *Telling the user*) is one of its own, out of a
+  `tool` record. It reads a line at a time keeping only the newest
   `limit` (a long message contributes only its own newest lines), steps over
   any other record without building it (`scan_head`'s peek) and over a line
   that isn't UTF-8; with `mid_file` the reader starts inside the file, so
@@ -860,7 +865,8 @@ Ctrl+O's two-line rows, in place of those:
   `relative_age` buckets (`now`, `59s ago`, `1m`, `59m`, `1h`, `23h`, `1d`)
   and `relative_age_long`'s spelled-out ones;
   `recent_lines` keeps the newest message lines oldest first (blank lines,
-  tools, errors, notices and the meta left out, whitespace flattened), marks
+  tools, errors, notices and the meta left out, whitespace flattened; a message
+  sent by a tool kept, and no other call that names it), marks
   where each message begins, steps over the fragment a mid-file read starts
   in and over a line that isn't UTF-8;
   `rollout_rel_path` zero-pads and swaps `:` for `-`, and `rollout_day_dir`

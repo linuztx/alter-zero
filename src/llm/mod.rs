@@ -32,6 +32,7 @@ pub mod cloud_code;
 pub mod compaction;
 pub mod config;
 pub mod copilot;
+pub mod current_time;
 mod device;
 pub mod exec;
 pub mod fast_mode;
@@ -56,9 +57,11 @@ pub mod recap;
 pub mod responses;
 pub mod retry;
 pub mod secret_exec;
+pub mod send_message;
 pub mod service_tier;
 pub mod settings;
 pub mod skill;
+pub mod sleep;
 pub mod subagent;
 pub mod task;
 pub mod thinking;
@@ -84,7 +87,9 @@ pub use message_text::MessageText;
 pub use models::ModelEntry;
 pub use reasoning::{ReasoningEffort, ReasoningSupport, ThinkingMode};
 pub use service_tier::{STANDARD_LABEL, ServiceTier, SpeedState};
-pub use settings::{ModelSelection, Settings, SpeedSettings, ThinkingSettings, env_outranks};
+pub use settings::{
+    ModelChoice, ModelSelection, Settings, SpeedSettings, ThinkingSettings, env_outranks,
+};
 pub use thread_title::PromptClearance;
 pub use tool_arguments::ToolArguments;
 

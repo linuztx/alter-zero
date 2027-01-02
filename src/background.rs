@@ -27,12 +27,14 @@ use std::path::PathBuf;
 #[cfg(unix)]
 use std::process::Command;
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::Waker;
 use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::agents::AgentStatus;
+use crate::app::BgKind;
 use crate::pty::keys::InputChunk;
 use crate::pty::session::{Finish, SessionIo};
 use crate::stream::CancelToken;
@@ -200,6 +202,61 @@ pub struct PendingNotice {
     /// so it takes back that run's completion and hands the earlier ones
     /// back to carry (`docs/agents/agent-tools.md` *One notice per answer*).
     pub run: Option<u64>,
+    /// What the note says is over, for auto mode's reviewer.
+    pub ended: Option<Ended>,
+}
+
+impl PendingNotice {
+    /// What the model calls what the note is about.
+    #[must_use]
+    pub fn about(&self) -> Option<&str> {
+        let about = [&self.shell, &self.agent, &self.resumed];
+        about.into_iter().find_map(Option::as_deref)
+    }
+}
+
+/// A note for the model, and what it says is over.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Note {
+    pub text: String,
+    pub ended: Option<Ended>,
+}
+
+impl From<String> for Note {
+    fn from(text: String) -> Self {
+        Self { text, ended: None }
+    }
+}
+
+impl From<&str> for Note {
+    fn from(text: &str) -> Self {
+        text.to_string().into()
+    }
+}
+
+/// What a note says is over, and how it went: the app's own word, which is all
+/// that auto mode's reviewer is told of the note
+/// (`docs/tools/permissions.md` *The session so far*).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ended {
+    /// What the notice calls it: a command nobody described, by its text.
+    pub what: String,
+    pub how: Ending,
+}
+
+/// How work ended that went on without the call that began it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ending {
+    /// A command, or a call an MCP server kept as a task.
+    Work {
+        kind: BgKind,
+        code: Option<i32>,
+        stopper: Option<Stopper>,
+    },
+    /// A subagent's run.
+    Agent(AgentStatus),
+    /// That run is over, and the user has started the subagent's next.
+    Resumed,
 }
 
 /// An exit no call reported — the monitor finalized it with nobody waiting,
@@ -803,6 +860,9 @@ pub struct BackgroundRegistry {
     /// The wakers of the waits that end on the Ctrl+B latch, woken when it
     /// is raised ([`on_background_request`](BackgroundRegistry::on_background_request)).
     requests: Wakes,
+    /// The wakers of the waits that end on a note going up on the board
+    /// ([`on_notice`](BackgroundRegistry::on_notice)).
+    notices: Wakes,
 }
 
 impl std::fmt::Debug for BackgroundRegistry {
@@ -834,6 +894,7 @@ impl BackgroundRegistry {
             secrets: None,
             agents: None,
             requests: Wakes::default(),
+            notices: Wakes::default(),
         }
     }
 
@@ -1681,31 +1742,60 @@ impl BackgroundRegistry {
         self.inner.lock().expect("registry lock").background_request = false;
     }
 
+    /// Wake `waker` whenever a note goes up on the board, until the guard
+    /// drops: what ends a persistent turn's `sleep` when something it left
+    /// running has news (`docs/llm/persistent-mode.md`).
+    #[must_use = "the waker is disarmed as soon as the guard drops"]
+    pub fn on_notice(&self, waker: &Waker) -> Armed {
+        self.notices.arm(waker)
+    }
+
+    /// Is a note waiting on the board for the next round
+    /// ([`take_pending_notices`](Self::take_pending_notices))?
+    #[must_use]
+    pub fn has_pending_notices(&self) -> bool {
+        let inner = self.inner.lock().expect("registry lock");
+        !inner.pending_notices.is_empty()
+    }
+
+    /// Put `notice` on the board of `inner`, let go of the registry, and wake
+    /// what waits for one: never under the lock, which a woken wait takes to
+    /// look at the board. Returns the note's [`seq`](PendingNotice::seq).
+    fn put_up(&self, mut inner: MutexGuard<'_, Inner>, notice: PendingNotice) -> u64 {
+        let seq = inner.push_notice(notice);
+        drop(inner);
+        self.notices.ring();
+        seq
+    }
+
     /// Post a model-facing note onto the notice board, tagged with nothing —
     /// no report can take it back. Returns the note's
     /// [`seq`](PendingNotice::seq).
     pub fn post_notice(&self, context: String, from_model: bool) -> u64 {
-        let mut inner = self.inner.lock().expect("registry lock");
-        inner.push_notice(PendingNotice {
+        let inner = self.inner.lock().expect("registry lock");
+        let notice = PendingNotice {
             context,
             from_model,
             ..PendingNotice::default()
-        })
+        };
+        self.put_up(inner, notice)
     }
 
     /// Post a subagent's completion note, tagged with its id and `run`, the
     /// run it ended — named by that run's settle
     /// ([`AgentRegistry::post_notice`](crate::agents::AgentRegistry::post_notice))
     /// or by the user's stop. Returns the note's [`seq`](PendingNotice::seq).
-    pub fn post_agent_notice(&self, context: String, agent: &str, run: Option<u64>) -> u64 {
-        let mut inner = self.inner.lock().expect("registry lock");
-        inner.push_notice(PendingNotice {
-            context,
+    pub fn post_agent_notice(&self, note: Note, agent: &str, run: Option<u64>) -> u64 {
+        let inner = self.inner.lock().expect("registry lock");
+        let notice = PendingNotice {
+            context: note.text,
+            ended: note.ended,
             from_model: true,
             agent: Some(agent.to_string()),
             run,
             ..PendingNotice::default()
-        })
+        };
+        self.put_up(inner, notice)
     }
 
     /// Post the note that the user started settled agent `agent` again
@@ -1716,14 +1806,16 @@ impl BackgroundRegistry {
     /// the one caller). Returns the note's [`seq`](PendingNotice::seq).
     ///
     /// [`AgentRegistry::post_resume_notice`]: crate::agents::AgentRegistry::post_resume_notice
-    pub fn post_agent_resume_notice(&self, context: String, agent: &str, run: u64) -> u64 {
-        let mut inner = self.inner.lock().expect("registry lock");
-        inner.push_notice(PendingNotice {
-            context,
+    pub fn post_agent_resume_notice(&self, note: Note, agent: &str, run: u64) -> u64 {
+        let inner = self.inner.lock().expect("registry lock");
+        let notice = PendingNotice {
+            context: note.text,
+            ended: note.ended,
             resumed: Some(agent.to_string()),
             run: Some(run),
             ..PendingNotice::default()
-        })
+        };
+        self.put_up(inner, notice)
     }
 
     /// Post the note of session `id`'s exit — the event loop, as it handles
@@ -1737,7 +1829,7 @@ impl BackgroundRegistry {
     /// A `from_model` note no agent reads starts a turn of its own, except
     /// where an agent stopped the session: whoever asked for that is not
     /// waiting to hear of it.
-    pub fn post_exit_notice(&self, id: &str, context: String, from_model: bool) -> Option<u64> {
+    pub fn post_exit_notice(&self, id: &str, note: Note, from_model: bool) -> Option<u64> {
         let mut guard = self.inner.lock().expect("registry lock");
         let inner = &mut *guard;
         let ended = inner.ended.iter_mut().rev().find(|(ended, _)| ended == id);
@@ -1760,7 +1852,8 @@ impl BackgroundRegistry {
             by_agent = ended.stopper == Some(Stopper::Agent);
         }
         let seq = inner.push_notice(PendingNotice {
-            context,
+            context: note.text,
+            ended: note.ended,
             from_model: from_model && !by_agent,
             shell: Some(id.to_string()),
             ..PendingNotice::default()
@@ -1768,6 +1861,8 @@ impl BackgroundRegistry {
         if let Some(exit) = inner.unread_exits.get_mut(id) {
             exit.note = ExitNote::Posted(seq);
         }
+        drop(guard);
+        self.notices.ring();
         Some(seq)
     }
 
@@ -1777,7 +1872,7 @@ impl BackgroundRegistry {
     /// Its number, or `None` when the model has looked at the session since
     /// the prompt was told of: it saw what the note would say.
     pub fn post_waiting_notice(&self, id: &str, context: String, from_model: bool) -> Option<u64> {
-        let mut inner = self.inner.lock().expect("registry lock");
+        let inner = self.inner.lock().expect("registry lock");
         if inner
             .tasks
             .get(id)
@@ -1785,12 +1880,13 @@ impl BackgroundRegistry {
         {
             return None;
         }
-        Some(inner.push_notice(PendingNotice {
+        let notice = PendingNotice {
             context,
             from_model,
             shell: Some(id.to_string()),
             ..PendingNotice::default()
-        }))
+        };
+        Some(self.put_up(inner, notice))
     }
 
     /// Session `id`'s note is going to the launching subagent's own queue
@@ -3338,6 +3434,7 @@ mod tests {
                     shell: None,
                     resumed: None,
                     run: None,
+                    ended: None,
                 },
                 PendingNotice {
                     seq: second,
@@ -3347,6 +3444,7 @@ mod tests {
                     shell: None,
                     resumed: None,
                     run: None,
+                    ended: None,
                 },
             ]
         );
@@ -3373,6 +3471,7 @@ mod tests {
                 shell: None,
                 resumed: Some("a1".into()),
                 run: Some(1),
+                ended: None,
             }]
         );
     }
@@ -3490,6 +3589,42 @@ mod tests {
         assert!(!bell.wait(Some(Duration::ZERO)), "not before the key");
         reg.request_background();
         assert!(bell.wait(Some(Duration::ZERO)));
+    }
+
+    #[test]
+    fn every_note_that_goes_up_wakes_what_waits_on_the_board() {
+        // What ends a persistent turn's `sleep` early
+        // (docs/llm/persistent-mode.md): each kind of note the next round
+        // delivers, whoever posts it.
+        let (reg, _rx) = registry();
+        let bell = crate::wake::Bell::new();
+        let _armed = reg.on_notice(&bell.waker());
+        let rung = || bell.wait(Some(Duration::ZERO));
+        assert!(!rung() && !reg.has_pending_notices(), "an empty board");
+        let post: [(&str, &dyn Fn()); 5] = [
+            ("a note", &|| {
+                reg.post_notice("done".into(), true);
+            }),
+            ("an agent's", &|| {
+                reg.post_agent_notice("done".into(), "agent-1", Some(1));
+            }),
+            ("a resumed agent's", &|| {
+                reg.post_agent_resume_notice("resumed".into(), "agent-1", 2);
+            }),
+            ("a shell's exit", &|| {
+                assert!(reg.post_exit_notice("b1", "exited".into(), true).is_some());
+            }),
+            ("a shell's question", &|| {
+                assert!(reg.post_waiting_notice("b2", "asks".into(), true).is_some());
+            }),
+        ];
+        for (whose, post) in post {
+            post();
+            assert!(rung(), "{whose} woke nobody");
+            assert!(reg.has_pending_notices(), "{whose}");
+            assert_eq!(reg.take_pending_notices().len(), 1, "{whose}");
+            assert!(!reg.has_pending_notices(), "{whose} was read");
+        }
     }
 
     #[cfg(unix)]

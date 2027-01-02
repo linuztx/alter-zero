@@ -158,6 +158,22 @@ fn send(ctx: &AgentToolContext<'_>, args: &AgentSendArgs) -> ToolOutcome {
     }
 }
 
+/// The agent that [`send`] says it handed a message to, read back from its
+/// result: what auto mode's reviewer knows that agent by
+/// (`docs/tools/permissions.md` *The session so far*).
+pub(crate) fn sent_to(told: &str) -> Option<&str> {
+    let named = ["Sent to agent ", "Agent "]
+        .iter()
+        .find_map(|opens| told.strip_prefix(opens))?;
+    named.split_once([':', ' ']).map(|(id, _)| id)
+}
+
+/// Whether that started it over, by the same result: one still at work reads the
+/// message in the run it is in.
+pub(crate) fn began_a_run(told: &str) -> bool {
+    told.starts_with("Agent ")
+}
+
 /// `agentoutput`: the agent's report at once, or — with a `wait` and the
 /// agent still running — once it settles, the wait passes, the lead is
 /// interrupted, or the user's Ctrl+B ends the wait. A wait **registers** with
@@ -806,6 +822,84 @@ mod tests {
             "off the board"
         );
         assert!(background.take_retracted(seq), "and its cell is not owed");
+    }
+
+    #[test]
+    fn auto_modes_reviewer_reads_off_a_report_how_the_agent_stands() {
+        // A report takes back the notice that says how the agent ended, so
+        // that is all the reviewer's log has of it (docs/tools/permissions.md).
+        use crate::llm::classifier::ClassifierContext;
+        type Settle = fn(&AgentRegistry, &str);
+        let what = "Go over it";
+        let settles: [(Settle, &str); 4] = [
+            (|_, _| {}, " — still running"),
+            (
+                |registry, id| registry.finish(id, Ok("Fine.".into()), Vec::new()),
+                " — finished",
+            ),
+            (
+                |registry, id| registry.finish(id, Err("HTTP 500".into()), Vec::new()),
+                " — failed",
+            ),
+            (
+                |registry, id| assert!(registry.stop(id, None).is_some()),
+                " — stopped",
+            ),
+        ];
+        for (settle, how) in settles {
+            let (registry, _rx) = registry();
+            let (id, _cancel) = registry.register_agent(GENERAL_PURPOSE, what, "p");
+            settle(&registry, &id);
+            let look = call(
+                tools::AGENT_OUTPUT_TOOL,
+                serde_json::json!({"agent_id": id}),
+            );
+            let (outcome, _, _) = run(&registry, &CancelToken::new(), None, &look);
+            let mut log = ClassifierContext::new();
+            log.record_agent(
+                &id,
+                what,
+                &crate::llm::backend::agent_launch_text(&id, what),
+            );
+            log.record_ran(&look, &outcome);
+            let log = log.render();
+            assert!(
+                log.ends_with(&format!("\n- AgentOutput({what}){how}")),
+                "{log}"
+            );
+        }
+    }
+
+    #[test]
+    fn auto_modes_reviewer_hears_that_an_agent_sent_more_is_at_work_again() {
+        // "Finished" would be its last word on it otherwise, and a step that
+        // waits for the agent would be let through while it works.
+        use crate::llm::classifier::ClassifierContext;
+        let what = "Go over it";
+        for settled in [true, false] {
+            let (registry, _rx) = registry();
+            let (id, _cancel) = registry.register_agent(GENERAL_PURPOSE, what, "p");
+            if settled {
+                registry.finish(&id, Ok("Fine.".into()), vec![ChatMessage::user("p")]);
+            }
+            let send = call(
+                tools::AGENT_SEND_TOOL,
+                serde_json::json!({"agent_id": id, "message": "And the docs"}),
+            );
+            let (outcome, _, _) = run(&registry, &CancelToken::new(), None, &send);
+            let mut log = ClassifierContext::new();
+            log.record_agent(&id, what, "Fine.");
+            log.record_ran(&send, &outcome);
+            let log = log.render();
+            assert!(
+                log.ends_with(&format!(
+                    "\n- AgentSend({what} ← And the docs)\n\
+                     - Agent({what}) — running again in the background"
+                )),
+                "{}: {log}",
+                outcome.output
+            );
+        }
     }
 
     /// A failed agent the user brought back with "continue with React" while

@@ -23,6 +23,7 @@ fn assistant(text: &str) -> HistoryItem {
         timestamp: String::new(),
         images: Vec::new(),
         queued: false,
+        answering: Vec::new(),
     })
 }
 
@@ -131,6 +132,8 @@ fn the_session_tools_join_a_group_as_the_steps_they_take() {
         ("BashWait", r#"{"session_id":"b1"}"#, GroupKind::SessionWait),
         ("BashKill", r#"{"session_id":"b1"}"#, GroupKind::SessionKill),
         ("BashList", "{}", GroupKind::SessionList),
+        // And a persistent turn's look at the clock.
+        ("CurrentTime", "{}", GroupKind::Clock),
         // The legacy tool is the step its call does now.
         (
             "BashSession",
@@ -164,6 +167,8 @@ fn every_other_call_keeps_its_own_cell() {
         ("Edit", "a.py"),
         ("Agent", "explore the repo"),
         ("AgentOutput", "a7k2m9x4q"),
+        // What the agent told the user, on screen as a reply.
+        ("SendUserMessage", "Publish to production?"),
         // A name that only looks like an MCP call's: no ` - ` between a
         // server and a tool.
         ("Deepwiki (MCP)", "{}"),
@@ -1592,6 +1597,34 @@ fn a_resource_read_joins_a_group_as_a_read_does() {
     for call in &calls {
         assert!(!group_counts([call], &[], &PathDisplay::VERBATIM).is_empty());
     }
+}
+
+#[test]
+fn a_sleep_joins_a_group_and_counts_every_time() {
+    // A persistent turn waits, looks, waits again: one line says so, not a
+    // cell per nap (docs/llm/persistent-mode.md).
+    let calls = [
+        resolved("Bash", "curl -s status", true),
+        resolved("Sleep", "2m", true),
+        resolved("Bash", "curl -s status", true),
+        resolved("Sleep", "2m", true),
+    ];
+    let paths = PathDisplay::VERBATIM;
+    assert_eq!(group_kind(&calls[1], &paths), Some(GroupKind::Sleep));
+    assert!(calls.iter().all(|call| is_group_member(call, &paths)));
+    let counts = group_counts(calls.iter(), &[], &paths);
+    assert_eq!((counts.commands, counts.sleeps), (2, 2));
+    assert!(!group_counts([&calls[1]], &[], &paths).is_empty());
+}
+
+#[test]
+fn a_sleep_that_never_slept_keeps_its_own_cell() {
+    // No length to sleep, or the turn interrupted: "slept 1 time" would not
+    // be true of either.
+    let mut refused = resolved("Sleep", "", false);
+    assert!(!is_group_member(&refused, &PathDisplay::VERBATIM));
+    refused.run.error_kind = Some(crate::stream::ToolErrorKind::ToolError);
+    assert!(!is_group_member(&refused, &PathDisplay::VERBATIM));
 }
 
 #[test]

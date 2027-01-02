@@ -496,7 +496,7 @@ impl App {
                     // attachment falls back to that queue too (steer_draft
                     // routes both). See docs/input/queue.md.
                     match self.steer_draft() {
-                        Some(text) => Action::Steer(text),
+                        Some(message) => Action::Steer(message),
                         None => Action::None,
                     }
                 } else if self.is_streaming() {

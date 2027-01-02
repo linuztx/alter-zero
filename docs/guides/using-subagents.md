@@ -21,6 +21,10 @@ The agent decides when to delegate, but you can ask:
 ❯ Fork an agent to apply the same fix to the other two parsers while you write the tests.
 ```
 
+On a ChatGPT model that lists the `ultra` thinking level, choosing it has the
+agent delegate wherever that saves time, without being asked. See
+[Set how hard it thinks](connecting-models.md#set-how-hard-it-thinks).
+
 Several subagents can run at once. Most start with only the instructions the
 main agent writes for them: they don't see your conversation or the project's
 `AGENTS.md`, so the main agent passes on what the job needs.

@@ -41,6 +41,8 @@ there" and fades it after a few seconds.
 | `/resume` run mid-turn | `/resume is disabled while a task is in progress` | info |
 | `/goal clear` with no goal | `No goal to clear` | info |
 | Start or resume a goal with Tools off | `Goals need tools. Turn on Tools in /settings` | info |
+| `/persistent` switched | `Persistent mode: on — Keep working on long-running tasks` or `Persistent mode: off`; `Persistent mode: on, from the next turn` or `off` while a turn runs (`docs/llm/persistent-mode.md`) | info |
+| `/persistent` with Tools off | `Persistent mode needs tools. Turn on Tools in /settings` | info |
 | Resume a goal whose budget ran out | `Goal token budget spent. Use /goal <objective> to start a new goal` | info |
 | `/init` run mid-turn | `/init is disabled while a task is in progress` | info |
 | `/compact` run mid-turn | `/compact is disabled while a task is in progress` | info |

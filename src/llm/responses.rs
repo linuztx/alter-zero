@@ -28,8 +28,9 @@ use std::borrow::Cow;
 
 use serde_json::{Value, json};
 
-use super::config::ModelConfig;
+use super::config::{AuthScheme, ModelConfig};
 use super::flatten_text;
+use super::reasoning::{ReasoningEffort, ThinkingMode, effort_label};
 use super::tool_search::{self, Load, NativeRender};
 use super::tools::ToolCallRequest;
 use super::{ChatMessage, ContentPart, MessageContent};
@@ -117,12 +118,21 @@ fn request<'a>(
     // server would reject. Except on xAI's API, whose off switch is the
     // effort `none` — offered only where a model's ladder lists it, so only
     // ever sent where it is accepted (`docs/providers/xai.md` *The wire*).
+    // Persistent mode is asked for in the level's place, with a word of its
+    // own (`docs/llm/persistent-mode.md` *The wire*).
     match cfg.thinking {
-        Some(super::reasoning::ThinkingMode::Off) if super::xai::serves(cfg) => {
+        _ if cfg.persistent => {
+            let effort = super::reasoning::PERSISTENT_EFFORT;
+            fields.insert(
+                "reasoning".to_string(),
+                json!({"effort": effort, "summary": "auto"}),
+            );
+        }
+        Some(ThinkingMode::Off) if super::xai::serves(cfg) => {
             fields.insert("reasoning".to_string(), json!({"effort": "none"}));
         }
         Some(mode) => {
-            if let Some(effort) = super::reasoning::effort_label(mode) {
+            if let Some(effort) = effort_label(accepted(cfg, mode)) {
                 fields.insert(
                     "reasoning".to_string(),
                     json!({"effort": effort, "summary": "auto"}),
@@ -142,6 +152,19 @@ fn request<'a>(
     }
     cfg.drop_refused(&mut fields);
     Request { fields, input }
+}
+
+/// The mode the server takes for the one chosen. The ChatGPT backend's API
+/// refuses `ultra`, whose request asks for the level the model's record names
+/// (`docs/llm/ultra.md`). Where a file from before that was read says nothing
+/// of it, `max` is what every model that lists `ultra` takes.
+fn accepted(cfg: &ModelConfig, mode: ThinkingMode) -> ThinkingMode {
+    match mode {
+        ThinkingMode::Effort(ReasoningEffort::Ultra) if cfg.auth == AuthScheme::ChatGptCodex => {
+            ThinkingMode::Effort(ReasoningEffort::Max)
+        }
+        mode => mode,
+    }
 }
 
 /// The request as owned data the serializer thread writes from
@@ -477,6 +500,9 @@ fn native_tools(tools: &[Value], native: &NativeRender) -> Vec<Value> {
 /// event-typed rather than delta-shaped: the frame names what happened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResponseEvent {
+    /// A message of the reply **opened**. A response may hold several, such as
+    /// an answer and where the work stands, and each is words of its own.
+    MessageOpened,
     /// Reply text to show.
     Text(String),
     /// Reasoning summary text (the model's own summary of its thinking).
@@ -560,17 +586,19 @@ pub fn parse_event(data: &str) -> ResponseEvent {
         },
         "response.output_item.added" => value
             .get("item")
-            .and_then(|item| match item.get("type").and_then(Value::as_str)? {
-                "function_call" => item.get("name").and_then(Value::as_str),
-                "tool_search_call" if is_client_run(item) => {
-                    Some(tool_search::TOOL_SEARCH_TOOL_NAME)
-                }
-                _ => None,
+            .and_then(|item| {
+                let name = match item.get("type").and_then(Value::as_str)? {
+                    "message" => return Some(ResponseEvent::MessageOpened),
+                    "function_call" => item.get("name").and_then(Value::as_str)?,
+                    "tool_search_call" if is_client_run(item) => tool_search::TOOL_SEARCH_TOOL_NAME,
+                    _ => return None,
+                };
+                Some(ResponseEvent::ToolOpened {
+                    slot: slot(),
+                    name: name.to_string(),
+                })
             })
-            .map_or(ResponseEvent::Ignored, |name| ResponseEvent::ToolOpened {
-                slot: slot(),
-                name: name.to_string(),
-            }),
+            .unwrap_or(ResponseEvent::Ignored),
         "response.output_item.done" => {
             value
                 .get("item")
@@ -1012,6 +1040,28 @@ mod tests {
                 .get("reasoning")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn ultra_goes_to_the_chatgpt_backend_as_max() {
+        // Its API answers the word with a 400, so a request still carrying it
+        // asks for `max`, which every model that lists it lists too
+        // (docs/llm/ultra.md). Any other server that lists the level is one
+        // that takes it.
+        use crate::llm::{AuthScheme, ReasoningEffort, ThinkingMode};
+        let sent = |auth, effort| {
+            let cfg = ModelConfig {
+                auth,
+                thinking: Some(ThinkingMode::Effort(effort)),
+                ..ModelConfig::fallback()
+            };
+            build_payload(&cfg, &[], &[user("hi")])["reasoning"]["effort"].clone()
+        };
+        let chatgpt = AuthScheme::ChatGptCodex;
+        assert_eq!(sent(chatgpt, ReasoningEffort::Ultra), "max");
+        assert_eq!(sent(chatgpt, ReasoningEffort::Max), "max");
+        assert_eq!(sent(chatgpt, ReasoningEffort::XHigh), "xhigh");
+        assert_eq!(sent(AuthScheme::ApiKey, ReasoningEffort::Ultra), "ultra");
     }
 
     #[test]
@@ -1600,6 +1650,16 @@ mod tests {
     }
 
     #[test]
+    fn a_message_says_when_it_opens() {
+        assert_eq!(
+            parse_event(
+                r#"{"type":"response.output_item.added","output_index":2,"item":{"type":"message","id":"m","role":"assistant","content":[]}}"#
+            ),
+            ResponseEvent::MessageOpened
+        );
+    }
+
+    #[test]
     fn both_reasoning_deltas_are_reasoning() {
         for kind in [
             "response.reasoning_summary_text.delta",
@@ -1828,7 +1888,7 @@ mod tests {
         for frame in [
             r#"{"type":"response.created","response":{}}"#,
             r#"{"type":"response.in_progress"}"#,
-            r#"{"type":"response.output_item.added","item":{"type":"message"}}"#,
+            r#"{"type":"response.output_item.added","item":{"type":"reasoning"}}"#,
             r#"{"type":"response.content_part.added"}"#,
             "not json",
             "",
@@ -1856,6 +1916,39 @@ mod tests {
         assert!(
             std::ptr::eq(image_url.as_ptr(), url.as_ptr()) && image_url.len() == url.len(),
             "the part points at the shared encoding"
+        );
+    }
+
+    #[test]
+    fn persistent_mode_rides_as_the_effort_this_api_calls_disabled() {
+        // codex's persistent mode on the wire (docs/llm/persistent-mode.md):
+        // the listing names it `persistent`, a request that says so is a 400,
+        // and the word it takes is `disabled`. It goes out in the level's
+        // place whatever level is set behind it, `Off` included.
+        use crate::llm::reasoning::{ReasoningEffort, ThinkingMode};
+        let mut cfg = ModelConfig::fallback();
+        let reasoning = |cfg: &ModelConfig| {
+            build_payload(cfg, &[], &[user("hi")])
+                .get("reasoning")
+                .cloned()
+        };
+        for level in [
+            None,
+            Some(ThinkingMode::Off),
+            Some(ThinkingMode::Effort(ReasoningEffort::High)),
+        ] {
+            cfg.thinking = level;
+            cfg.persistent = true;
+            assert_eq!(
+                reasoning(&cfg),
+                Some(json!({"effort": "disabled", "summary": "auto"})),
+                "{level:?}"
+            );
+        }
+        cfg.persistent = false;
+        assert_eq!(
+            reasoning(&cfg),
+            Some(json!({"effort": "high", "summary": "auto"}))
         );
     }
 

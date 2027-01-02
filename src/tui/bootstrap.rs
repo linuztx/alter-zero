@@ -1482,7 +1482,7 @@ impl<'t> Session<'t> {
     /// position), the herdr pane's state, the transcript worker's next jobs,
     /// and the detached-thread sweep.
     pub(crate) fn after_iteration(&mut self) {
-        self.resume_after_mcp();
+        self.resume_waiting_turn();
         // The context gauge (docs/context/token-estimate.md): whatever this iteration
         // added to the history — a message sent, a tool's output — shows on
         // the footer now, at its calibrated estimate on top of the last usage

@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::context::internal_context;
+
 /// Maximum length of the objective a model can supply to `create_goal`.
 /// A user can also paste longer instructions directly into the composer.
 pub const MAX_GOAL_CHARS: usize = 4_000;
@@ -126,23 +128,15 @@ fn quoted_objective(objective: &str) -> String {
 
 /// Follow-ups are instructions, not a fresh user submission.
 pub(crate) fn goal_update_context(instructions: &str) -> String {
-    format!(
-        r#"<alter_zero_internal_context source="goal_update">
-  {instructions}
-</alter_zero_internal_context>"#
-    )
+    internal_context("goal_update", &format!("  {instructions}"))
 }
 
 /// The opening submission always started active. Replay that fact, not the
 /// current status of a possibly edited, paused or replaced goal.
 pub(crate) fn user_goal_context(objective: &str) -> String {
     let quoted = quoted_objective(objective);
-    format!(
-        r#"<alter_zero_internal_context source="user_goal">
-  User set the goal: {quoted}
-  User set goal status: "active".
-</alter_zero_internal_context>"#
-    )
+    let set = format!("  User set the goal: {quoted}\n  User set goal status: \"active\".");
+    internal_context("user_goal", &set)
 }
 
 impl Goal {

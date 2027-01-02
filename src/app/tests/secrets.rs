@@ -490,6 +490,7 @@ fn enter_mid_turn_steers_the_placeholder_into_the_running_turn() {
     app.begin_stream();
     type_str(&mut app, &format!("sudo wants {VALUE}"));
     let sent = format!("sudo wants {MASKED}");
+    let sent = QueuedMessage::from(sent.as_str());
     assert_eq!(app.on_key(key(KeyCode::Enter)), Action::Steer(sent.clone()));
     assert_eq!(app.steered, [sent], "the row above the box shows it too");
     assert_eq!(app.take_masked_secrets(), ["ROOT_PASSWORD"]);

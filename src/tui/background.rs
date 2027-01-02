@@ -209,12 +209,12 @@ impl Session<'_> {
         // note would — and then the model has it: no note, no cell
         // (docs/tools/bash-tools.md *One notice per exit*). The registry answers
         // that under its own lock, atomically with the claim.
-        let note = completion.context_text();
+        let note = completion.note_to_model();
         let routed = match &completion.origin {
             Some(origin) => match self.agent_registry.route_shell_note(
                 &origin.agent_id,
                 &completion.id,
-                &note,
+                &note.text,
                 completion.waiting,
                 &self.registry,
             ) {
@@ -232,7 +232,7 @@ impl Session<'_> {
             None => {
                 let (id, from_model) = (&completion.id, completion.from_model);
                 let posted = if completion.waiting {
-                    self.registry.post_waiting_notice(id, note, from_model)
+                    self.registry.post_waiting_notice(id, note.text, from_model)
                 } else {
                     let post = || self.registry.post_exit_notice(id, note, from_model);
                     match completion.kind {

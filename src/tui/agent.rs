@@ -288,10 +288,10 @@ impl Session<'_> {
         // answer*).
         let mut seq = None;
         if let Some((false, run)) = settle {
-            let context = settled.as_ref().map(AgentNotice::context_text);
+            let note = settled.as_ref().map(AgentNotice::note_to_lead);
             match self
                 .agent_registry
-                .post_notice(id, run, &self.registry, context)
+                .post_notice(id, run, &self.registry, note)
             {
                 alter_zero::agents::NoticePost::Posted(posted) => seq = posted,
                 alter_zero::agents::NoticePost::Covered => {
@@ -341,12 +341,12 @@ impl Session<'_> {
     /// report never takes it back, so the lead may read that answer twice,
     /// but never under another run's number.
     fn hold_agent_note(&mut self, notice: AgentNotice, id: &str, run: Option<u64>) {
-        let context = notice.context_text();
+        let note = notice.note_to_lead();
         let posted = if notice.resumed {
             self.agent_registry
-                .post_resume_notice(id, &self.registry, context)
+                .post_resume_notice(id, &self.registry, note)
         } else {
-            Some(self.registry.post_agent_notice(context, id, run))
+            Some(self.registry.post_agent_notice(note, id, run))
         };
         if let Some(seq) = posted {
             self.app.defer_agent_notice(notice, Some(seq));

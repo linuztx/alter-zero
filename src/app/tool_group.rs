@@ -1,9 +1,9 @@
 //! Collapsed tool groups (`docs/tools/tool-groups.md`): Claude Code's non-verbose
 //! tool view, where a run of reads, searches, listings, shell commands, the
-//! steps that work a running program and MCP calls shows as one cell —
-//! `● Reading 2 files, listing 1 directory…` while it runs, `Ran 1 shell
-//! command, called Deepwiki, read 2 files (ctrl+o to expand)` once it is
-//! over — instead of a cell per call.
+//! steps that work a running program, a persistent turn's sleeps and MCP
+//! calls shows as one cell — `● Reading 2 files, listing 1 directory…` while
+//! it runs, `Ran 1 shell command, called Deepwiki, read 2 files (ctrl+o to
+//! expand)` once it is over — instead of a cell per call.
 //!
 //! The grouping is a property of the **history**, like the parallel MCP run
 //! (`docs/extensions/mcp.md`), so scrollback and every rebuild derive it from the same
@@ -54,6 +54,11 @@ pub enum GroupKind {
     SessionKill,
     /// A `bashlist` of the running sessions.
     SessionList,
+    /// A `sleep`: a persistent turn waiting between checks
+    /// (`docs/llm/persistent-mode.md`).
+    Sleep,
+    /// A `current_time`: such a turn reading the clock.
+    Clock,
     /// A call to an MCP server's tool — any server, any tool, the way any
     /// `bash` command joins (`docs/tools/tool-groups.md` *MCP calls*).
     Mcp,
@@ -88,15 +93,16 @@ impl From<ReadKind> for GroupKind {
 /// What a call adds to a group, however it resolved — `None` for a call that
 /// never joins one: anything but a `Read`, a `Bash` command (one that only
 /// reads by [`crate::read_only::read_kind`] is that read, any other a
-/// [`GroupKind::Command`]), a PowerShell launch (always a command), a session step (`bashsend`, `bashwait`,
-/// `bashkill`, `bashlist`, and the legacy `bash_session` as the step its call
-/// does now), a `Write`/`Edit` of a file in a session's scratchpad
+/// [`GroupKind::Command`]), a PowerShell launch (always a command), a
+/// session step (`bashsend`, `bashwait`, `bashkill`, `bashlist`, and the
+/// legacy `bash_session` as the step its call does now), a persistent turn's
+/// `sleep` or `current_time`, a `Write`/`Edit` of a file in a session's scratchpad
 /// ([`PathDisplay::in_scratchpad`]) or an MCP call (its display name's
 /// `{server} - {tool} (MCP)` shape, [`crate::mcp::is_mcp_display_name`]); a
-/// `!` command the user ran; a command
-/// started in the background, whose cell is the process it left running; and
-/// a read of an **image**, whose cell is the picture drawn under it
-/// (`docs/rendering/images.md`) — folded into a group's line it would draw nothing.
+/// `!` command the user ran; a command started in the background, whose cell
+/// is the process it left running; and a read of an **image**, whose cell is
+/// the picture drawn under it (`docs/rendering/images.md`) — folded into a
+/// group's line it would draw nothing.
 #[must_use]
 pub fn group_kind(tool: &ToolCall, paths: &PathDisplay) -> Option<GroupKind> {
     use crate::llm::tools::{
@@ -120,6 +126,8 @@ pub fn group_kind(tool: &ToolCall, paths: &PathDisplay) -> Option<GroupKind> {
         BASH_KILL_DISPLAY | POWERSHELL_KILL_DISPLAY => Some(GroupKind::SessionKill),
         BASH_LIST_DISPLAY | POWERSHELL_LIST_DISPLAY => Some(GroupKind::SessionList),
         BASH_SESSION_TOOL_DISPLAY => Some(legacy_step(tool)),
+        crate::llm::sleep::SLEEP_TOOL_DISPLAY => Some(GroupKind::Sleep),
+        crate::llm::current_time::CURRENT_TIME_TOOL_DISPLAY => Some(GroupKind::Clock),
         "Write" | "Edit" if paths.in_scratchpad(&tool.args) => Some(GroupKind::ScratchpadEdit),
         name if crate::mcp::is_mcp_display_name(name) => Some(GroupKind::Mcp),
         crate::llm::mcp::READ_RESOURCE_DISPLAY => Some(GroupKind::Resource),
@@ -316,7 +324,7 @@ fn backgrounds(tool: &ToolCall) -> bool {
 ///
 /// A scratchpad edit joins only once it **succeeded**: one that failed or was
 /// refused did not happen, so it keeps its red cell and the line's "made N
-/// edits" stays true.
+/// edits" stays true. A `sleep` the same way: one that failed never slept.
 ///
 /// [`ToolRun::error_kind`]: crate::stream::ToolRun::error_kind
 /// [`ToolErrorKind::ToolError`]: crate::stream::ToolErrorKind::ToolError
@@ -324,7 +332,9 @@ fn backgrounds(tool: &ToolCall) -> bool {
 pub fn is_group_member(tool: &ToolCall, paths: &PathDisplay) -> bool {
     match group_kind(tool, paths) {
         None => return false,
-        Some(GroupKind::ScratchpadEdit) => return tool.status == ToolStatus::Ok,
+        Some(GroupKind::ScratchpadEdit | GroupKind::Sleep) => {
+            return tool.status == ToolStatus::Ok;
+        }
         Some(_) => {}
     }
     match tool.status {
@@ -397,7 +407,7 @@ fn trailing_group_start(history: &[HistoryItem], paths: &PathDisplay) -> Option<
 }
 
 /// A group's clauses: how many searches, files read, listings, scratchpad
-/// edits, shell commands, session steps and MCP calls it holds.
+/// edits, shell commands, session steps, sleeps and MCP calls it holds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GroupCounts {
     /// Search commands — each one counts, the reference's "patterns".
@@ -429,6 +439,10 @@ pub struct GroupCounts {
     /// Listings of the running sessions — shown without a number, since a
     /// listing names no session.
     pub session_lists: usize,
+    /// Times a persistent turn slept.
+    pub sleeps: usize,
+    /// Times it read the clock, shown without a number.
+    pub clock_checks: usize,
     /// MCP calls — each one counts, however often it asked the same thing
     /// (`docs/tools/tool-groups.md` *MCP calls*).
     pub mcp_calls: usize,
@@ -460,6 +474,8 @@ impl GroupCounts {
             && self.waits == 0
             && self.kills == 0
             && self.session_lists == 0
+            && self.sleeps == 0
+            && self.clock_checks == 0
             && self.mcp_calls == 0
             && self.resources == 0
             && self.resource_lists == 0
@@ -538,6 +554,8 @@ pub fn group_counts<'a>(
                 }
             }
             GroupKind::SessionList => counts.session_lists += 1,
+            GroupKind::Sleep => counts.sleeps += 1,
+            GroupKind::Clock => counts.clock_checks += 1,
             GroupKind::Mcp => {
                 counts.mcp_calls += 1;
                 if let Some(server) = crate::mcp::display_server(&call.name)

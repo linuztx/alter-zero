@@ -70,13 +70,13 @@ pub enum Action {
     /// echoes `❯ !command`, calls [`App::begin_shell`], and spawns it. See
     /// `docs/input/shell-command.md`.
     RunShell(String),
-    /// Enter while a **model turn is running**: hand this text to that turn
+    /// Enter while a **model turn is running**: hand this message to that turn
     /// (`docs/input/queue.md`). `App::steer_draft` has already consumed the
-    /// composer and parked the text in [`App::steered`]; the boundary pushes
+    /// composer and parked it in [`App::steered`]; the boundary pushes
     /// it onto the shared [`SteerQueue`](crate::steer::SteerQueue) the
     /// backend drains at its next round boundary, so the model reads it
     /// **within** the turn instead of after it.
-    Steer(String),
+    Steer(QueuedMessage),
     /// Alt+Up with no follow-up turn left to edit, over a message handed to
     /// the turn already running: ask the boundary for it back. Only the shared
     /// queue knows whether the turn has read it yet — if it has not, the
@@ -251,6 +251,12 @@ pub enum Action {
     /// `Speed: {tier}` toast (arming its expiry — why this isn't a direct
     /// `show_toast`). See `docs/llm/fast-mode.md`.
     SetSpeed(Option<ServiceTier>),
+    /// `/persistent` switched persistent mode, or Ctrl+T or `/effort` left it
+    /// for the level behind it ([`App::is_persistent`] already says which).
+    /// The loop rebinds the *next* turn's backend, records the choice with
+    /// the conversation, and presents the toast
+    /// ([`App::persistent_notice`]). See `docs/llm/persistent-mode.md`.
+    SetPersistent,
     /// `/settings`: open the inline settings menu. Like `/model` it works
     /// mid-turn — it only replaces the composer. The loop has nothing to fetch;
     /// it just repaints (the rows derive from state it already has). See

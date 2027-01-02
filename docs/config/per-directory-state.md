@@ -49,7 +49,8 @@ like the entry itself, written with the file and on every `/model` pick,
 Ctrl+T cycle and probe answer), and `/resume`, `--resume` and `--continue`
 bring that model back without touching the entry. So two instances in one
 directory each keep, and each resume, their own model; the entry only ever
-moves on a `/model` pick.
+moves on a choice made here: a `/model` pick, or a level or a speed tier
+switched on the model it names.
 
 "A directory" is the one the run started in, exactly as the kernel reports
 it (`Session::started_in`, not the git root): `repo/` and `repo/src` are two
@@ -85,18 +86,26 @@ plus the model's `thinking` blob, `vision`, `context` and the `speed` blob
 being the marker for a model known to list none; on the Messages API only the
 choice is read back, the tiers being the app's own to say) — are the last
 selection made anywhere; each `projects` entry is a `ModelSelection`, the same
-six fields with the pair required. Five pure operations, each unit-tested:
+six fields with the pair required. Persistent mode is in neither: the
+`thinking` blob says only whether the model lists it, `can_persist`
+(`docs/llm/persistent-mode.md`). Five pure operations, each unit-tested:
 
 - `selection_for(dir)` — the directory's entry, else the last selection.
 - `adopt(dir)` — pin the last selection as `dir`'s entry when it has none;
   `true` when that changed the file (the boundary writes only then).
 - `record(dir, sel)` — a `/model` choice made in `dir`: its entry **and** the
   last selection.
-- `record_capabilities(dir, sel)` — what Ctrl+T or the startup probe learned
-  about the model `dir` records: replaces the entry only when it names that
-  same pair (so an env-overridden selection never writes back), and moves
-  the last selection with it only when *it* is that pair too — a new
-  directory then seeds without a probe.
+- `record_capabilities(dir, sel, chosen)` — a level or a speed tier the user
+  just switched (`ModelChoice`), or, for `None`, what a listing said of the
+  model: written to the entry only when it names that same pair (so an
+  env-overridden selection never writes back), and to the last selection only
+  when *it* is that pair too — a new directory then seeds without a probe. A
+  switch writes the thing switched and a listing the model's facts, each
+  leaving the rest as it was saved. `sel` is the session's whole state, and a
+  resumed conversation's level and speed are its own: a listing is asked about
+  a model right after a resume as well, and its answer once took them along
+  into the entry, so that one conversation left at `high` and fast had every new
+  session start there.
 - `last()` / `project(dir)` — the two halves, read back.
 
 At the boundary (`tui::config`, `tui::models`): `ModelSession::resolve`
@@ -105,7 +114,8 @@ everything downstream — the env-vs-saved precedence, `selection_is_saved`,
 the thinking/vision/context seeds, `persisted_selection` — reads that entry
 exactly as it used to read the flat file. `switch_to` writes through
 `save_selection` (`record`), `persist` through `save_capabilities`
-(`record_capabilities`); both are read-modify-writes. `ModelSession::project`
+(`record_capabilities`); both are read-modify-writes, so two sessions in one
+directory each save only what was switched in them. `ModelSession::project`
 is the key. A resumed conversation then overrides the entry with its own
 recorded model through `ModelSession::restore` — a switch minus the write,
 so the entry keeps meaning "what a new session here starts on"
