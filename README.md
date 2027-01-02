@@ -341,6 +341,7 @@ The essentials are always one keystroke away: `/` opens commands, and `?` in an 
 | `/donate` | Support the project with a crypto donation |
 | `/sponsor` | Sponsor the developer or get in touch |
 | `/discord` | Join the community on Discord |
+| `/announcements` | Read the author's news and answer a question: yes or no, a poll, a rating or a written reply |
 | `/secrets` | Store credentials the agent uses by placeholder, `<secret:NAME>`, without ever seeing the value |
 | `/quit` | Exit the app |
 | `/` and a skill's name | Run that skill: `/web-search what changed in the newest Postgres release?` |

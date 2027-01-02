@@ -195,7 +195,7 @@ with a note on stderr: a log with one stray byte is still worth reading.
    `--resume` resolved (fail fast, exit 1), the prompt read and combined.
 2. **Bootstrap**, headless: the same assembly as the TUI's, minus the screen.
    No `EventStream`; the startup review is never opened (see *Trust*); no
-   telemetry ping, update check or herdr report; nothing joins the ↑ input
+   telemetry ping, update check, announcements or herdr report; nothing joins the ↑ input
    history; a `--continue`/`--resume` load **does not restore the working
    tree** to the conversation's last checkpoint (see *Resume*). The
    built-in skills and agent types are brought up to date like any
@@ -499,7 +499,7 @@ is not a console interrupt and cannot run the shutdown path.
 
 ## Not in headless mode, on purpose
 
-- **No telemetry ping and no update check.** The ping's rule is that its
+- **No telemetry ping, no update check and no announcements.** The ping's rule is that its
   notice is shown before any send (`docs/distribution/telemetry.md`); a run with no screen
   shows nothing, and CI machines are where a phone-home is least welcome.
 - **No input history.** An automated prompt is not something the user typed;

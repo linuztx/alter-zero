@@ -119,7 +119,7 @@ Give an address only by copying it whole from this table, with its networks: coi
 
 ## Privacy
 
-What the user sends goes to the model provider they connected, and to whatever the tools you run send it to. Alter Zero itself sends one anonymous ping a day: a random install id, the version, the OS (with the Linux distribution) and its version, and the CPU architecture. The collector keeps the country it came from, never the IP address. No prompt, code, path, key or model is ever sent. `/settings` → Telemetry, `ALTER_ZERO_TELEMETRY=0` or `DO_NOT_TRACK=1` turns it off, and `ALTER_ZERO_UPDATE_CHECK=0` turns off the daily update check. `TELEMETRY.md` is the whole statement.
+What the user sends goes to the model provider they connected, and to whatever the tools you run send it to. Alter Zero itself sends one anonymous ping a day: a random install id, the version, the OS, its version and the CPU architecture, how it was installed, the terminal's name, whether it is in WSL, a container or over SSH, and the cores and memory, rounded. The collector keeps the country, never the IP address. No prompt, code, path, key or model is ever sent. `/settings` → Telemetry, `ALTER_ZERO_TELEMETRY=0` or `DO_NOT_TRACK=1` turns it off; `ALTER_ZERO_UPDATE_CHECK=0` the daily update check; `/settings` → Announcements or `ALTER_ZERO_ANNOUNCEMENTS=0` the author's news and questions, whose answers go only when the user sends one. `TELEMETRY.md` is the whole statement.
 
 ## Rules
 

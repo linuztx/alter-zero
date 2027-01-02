@@ -493,7 +493,7 @@ impl App {
     /// while a call waits on the user, either. The ↓ manager band and **every**
     /// composer-replacing picker (`/model`, `/login`, `/settings`, `/hooks`,
     /// `/skills`, `/mascot`, `/spinner`, `/theme`, `/donate`, `/sponsor`,
-    /// `/discord`, `/secrets`, `/export`, `/goal`, `/worktree`, `/effort`, `/context`, `/usage`) own every key
+    /// `/discord`, `/announcements`, `/secrets`, `/export`, `/goal`, `/worktree`, `/effort`, `/context`, `/usage`) own every key
     /// the same way, so the running cell they keep visible above themselves
     /// stays hintless while one is open (`docs/tools/background.md`, `docs/llm/llm.md`,
     /// `docs/extensions/skills.md`, `docs/screen/mascot.md`, `docs/screen/spinner.md`, `docs/rendering/theme.md`,
@@ -502,8 +502,17 @@ impl App {
     /// `docs/slash-commands/effort.md`, `docs/slash-commands/usage.md`).
     #[must_use]
     pub fn background_hint_elapsed(&self) -> Option<Duration> {
-        if self.permission.is_some()
-            || self.background_view.is_some()
+        if self.permission.is_some() || self.page_open() {
+            return None;
+        }
+        self.command_elapsed
+    }
+
+    /// Whether a page has the composer's place: every picker, menu,
+    /// confirmation and form, the modals apart ([`modal_open`](App::modal_open)).
+    #[must_use]
+    pub const fn page_open(&self) -> bool {
+        self.background_view.is_some()
             || self.model_picker.is_some()
             || self.key_onboarding.is_some()
             || self.settings_picker.is_some()
@@ -527,11 +536,9 @@ impl App {
             || self.plugins_menu.is_some()
             || self.config_review.is_some()
             || self.open_elsewhere.is_some()
-        {
-            return None;
-        }
-        self.command_elapsed
+            || self.announcements_page.is_some()
     }
+
     /// How long the current running command has executed — exactly what
     /// [`set_command_elapsed`](App::set_command_elapsed) injected, `None` when
     /// no command is running (the boundary injects `None` at every

@@ -1377,6 +1377,66 @@ pub(crate) fn update_check_forbidden_by_env() -> bool {
     alter_zero::update::enabled_by_env(value.as_deref()) == Some(false)
 }
 
+/// The announcements file — `{config_home}/announcements.json`, its own
+/// per-user file like `update.json` (`docs/distribution/announcements.md`).
+pub(crate) fn announcements_json_path() -> Option<PathBuf> {
+    config_home().map(|dir| dir.join(alter_zero::announcements::ANNOUNCEMENTS_FILE_NAME))
+}
+
+/// Read `announcements.json`. Best-effort like [`load_update_file`]: an
+/// absent, unreadable or corrupt file reads as the defaults (on, none yet).
+pub(crate) fn load_announcements_file(
+    path: Option<&Path>,
+) -> alter_zero::announcements::AnnouncementsFile {
+    path.and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|text| alter_zero::announcements::AnnouncementsFile::parse(&text))
+        .unwrap_or_default()
+}
+
+/// Change `announcements.json` through `edit`, as a **read-modify-write**
+/// over the file itself — [`update_update_file`]'s twin: every writer goes
+/// through here on the loop thread, a failed write is swallowed, and a
+/// `None` path edits nothing.
+pub(crate) fn update_announcements_file(
+    path: Option<&Path>,
+    edit: impl FnOnce(&mut alter_zero::announcements::AnnouncementsFile),
+) {
+    let before = load_announcements_file(path);
+    let mut file = before.clone();
+    edit(&mut file);
+    if let Some(path) = path
+        && file != before
+    {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(path, file.to_json());
+    }
+}
+
+/// Where announcements are read and answered: `ALTER_ZERO_ANNOUNCEMENTS_URL`
+/// when set and non-empty (a fork's collector, the smoke suite's stand-in),
+/// else the project's own.
+pub(crate) fn announcements_collector() -> String {
+    std::env::var(alter_zero::announcements::COLLECTOR_ENV)
+        .ok()
+        .map(|url| url.trim().trim_end_matches('/').to_string())
+        .filter(|url| !url.is_empty())
+        .unwrap_or_else(|| alter_zero::announcements::DEFAULT_COLLECTOR.to_string())
+}
+
+/// What the environment says about announcements for this run.
+fn announcements_env_override() -> Option<bool> {
+    let value = std::env::var(alter_zero::announcements::ANNOUNCEMENTS_ENV).ok();
+    alter_zero::announcements::enabled_by_env(value.as_deref())
+}
+
+/// Whether the environment **forbids** announcements this run — the update
+/// check's rule ([`update_check_forbidden_by_env`]).
+pub(crate) fn announcements_forbidden_by_env() -> bool {
+    announcements_env_override() == Some(false)
+}
+
 /// The spinner-tips file — `{config_home}/tips.json`, its own per-user file
 /// like `update.json`: the **Show tips** switch and where the walk through
 /// the catalog left off (`docs/screen/tips.md`).
@@ -1563,6 +1623,9 @@ pub(crate) fn apply_setting_overrides(mut settings: SessionSettings) -> SessionS
     // The Show tips row: `ALTER_ZERO_TIPS` seeds it for the run over the
     // value `tips.json` supplied, the `ALTER_ZERO_TOOLS` grammar — not a
     // privacy switch, so it never withdraws the row (`docs/screen/tips.md`).
+    if let Some(on) = announcements_env_override() {
+        settings.announcements = on;
+    }
     if let Some(on) = env_flag_set(alter_zero::tips::TIPS_ENV) {
         settings.tips = on;
     }

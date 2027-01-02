@@ -558,6 +558,38 @@ pub(crate) fn spawn_update_check(
     });
 }
 
+/// Ask the collector for the day's announcements on a detached thread
+/// (`docs/distribution/announcements.md`). [`spawn_update_check`]'s rules: a
+/// failure sends nothing, and the thread only reports.
+pub(crate) fn spawn_announcements_request(
+    collector: String,
+    tx: tokio::sync::mpsc::UnboundedSender<super::announcements::AnnouncementsReport>,
+) {
+    std::thread::spawn(move || {
+        if let Ok(live) =
+            alter_zero::announcements::fetch_feed(&collector, env!("CARGO_PKG_VERSION"))
+        {
+            let _ = tx.send(super::announcements::AnnouncementsReport::Feed(live));
+        }
+    });
+}
+
+/// Send one answer to an announcement on a detached thread, reporting either
+/// way: its page waits to hear.
+pub(crate) fn spawn_announcement_answer(
+    collector: String,
+    answer: alter_zero::announcements::Answer,
+    tx: tokio::sync::mpsc::UnboundedSender<super::announcements::AnnouncementsReport>,
+) {
+    std::thread::spawn(move || {
+        let result = alter_zero::announcements::send_answer(&collector, &answer);
+        let _ = tx.send(super::announcements::AnnouncementsReport::Answer {
+            announcement: answer.announcement,
+            result,
+        });
+    });
+}
+
 /// A background summary's outcome (`docs/context/background-compaction.md`): the job
 /// it answers, the summary or why there is none, how long it took to write,
 /// the compact hooks' reports for the cells above its `Context compacted`

@@ -636,6 +636,14 @@ pub(super) fn strip_lines(
         // stays visible while the user reads and types (docs/tools/task-tools.md).
         lines.extend(tasks);
         lines.push(Line::default());
+    } else {
+        // The same slot at rest, with no plan left over: what the author has
+        // to say or ask (docs/distribution/announcements.md).
+        let announcement = super::announcements_view::announcement_lines(app, width);
+        if !announcement.is_empty() {
+            lines.extend(announcement);
+            lines.push(Line::default());
+        }
     }
     // The queued messages, styled like sent user messages (❯ bullet, dark
     // background, wrapped), stacked below the status's gap and just above the
@@ -1048,6 +1056,17 @@ pub fn render_live_with_preview(
         );
         render_strip_above(strip, buf, app, stream_preview);
         render_discord_page(body, buf, app);
+        return;
+    }
+    // …and the announcements page, the same built-line body. See
+    // `docs/distribution/announcements.md`.
+    if app.announcements_page.is_some() {
+        let [strip, body] = view_split(
+            area,
+            super::announcements_view::announcements_page_rows(app, area.width, area.height),
+        );
+        render_strip_above(strip, buf, app, stream_preview);
+        super::announcements_view::render_announcements_page(body, buf, app);
         return;
     }
     // …and the `/secrets` page, the same built-line body — its values

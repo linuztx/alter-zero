@@ -305,9 +305,12 @@ pub fn hang_rows(app: &App, width: u16) -> u16 {
 /// connection is gone (`App::tip`), a wait and a checklist may hang
 /// together (a plan's rows and the network's state are both worth a row),
 /// and at rest — where the checklist becomes the standalone block — there is
-/// no turn to draw a tip or to wait on.
+/// no turn to draw a tip or to wait on. The announcement waits for that rest
+/// and for no tasks to be left over (`App::announcement_line`), so it has the
+/// slot to itself.
 pub(super) fn status_hang_rows(app: &App, width: u16) -> u16 {
     super::tasks::task_rows(app, width)
+        .saturating_add(super::announcements_view::announcement_rows(app, width))
         .saturating_add(super::tips::tip_rows(app, width))
         .saturating_add(super::offline::offline_rows(app, width))
         .saturating_add(super::compaction_row::compaction_rows(app, width))
@@ -1026,6 +1029,14 @@ pub fn cursor_visible(app: &App) -> bool {
             crate::app::PluginsPage::List | crate::app::PluginsPage::Add
         );
     }
+    // An announcement's choices are a menu; its reply is typed into
+    // (`docs/distribution/announcements.md`).
+    if let Some(page) = &app.announcements_page {
+        return page
+            .form
+            .as_ref()
+            .is_some_and(crate::app::AnnouncementForm::writing);
+    }
     // The `/secrets` list is a menu; its form is typed into
     // (`docs/slash-commands/secrets.md`).
     if let Some(page) = &app.secrets_page {
@@ -1097,6 +1108,23 @@ fn is_text_row(line: &ratatui::text::Line<'_>) -> bool {
 /// too short to paint even the hint.
 fn menu_marker_seat(lines: &[ratatui::text::Line<'_>], area: Rect) -> (u16, u16) {
     glyph_seat(lines, area, HOOKS_MARKER)
+}
+
+/// The seat of a page whose builder says where its field's caret is: there,
+/// or on the page's `❯` while nothing is typed into ([`menu_marker_seat`]).
+fn built_caret_seat(
+    lines: &[ratatui::text::Line<'_>],
+    caret: Option<(u16, u16)>,
+    area: Rect,
+) -> (u16, u16) {
+    let Some((col, row)) = caret else {
+        return menu_marker_seat(lines, area);
+    };
+    let rows = u16::try_from(lines.len()).unwrap_or(u16::MAX);
+    let [_, body] = view_split(area, rows);
+    let x = area.x + col.min(area.width.saturating_sub(1));
+    let row = anchored_view_row(rows, body, row);
+    (x, view_cursor_y(area, body, row))
 }
 
 /// [`menu_marker_seat`] for a page whose selection is some other span than
@@ -1359,19 +1387,19 @@ pub fn cursor_position(area: Rect, app: &App) -> (u16, u16) {
         let lines = super::usage_view::usage_view_lines(app, area.width, area.height);
         return menu_marker_seat(&lines, area);
     }
+    // The announcements page: its choices and its list seat on the `❯`, its
+    // reply on the caret the builder reports with the lines
+    // (docs/distribution/announcements.md).
+    if app.announcements_page.is_some() {
+        let build = super::announcements_view::announcements_build(app, area.width, area.height);
+        return built_caret_seat(&build.lines, build.cursor, area);
+    }
     // The `/secrets` page: its list seats on the highlighted `❯` like
     // `/donate`; its form puts the caret in the focused field's text, at the
     // seat the builder reports with the lines (docs/slash-commands/secrets.md).
     if app.secrets_page.is_some() {
         let build = super::secrets_view::secrets_build(app, area.width, area.height);
-        let Some((col, row)) = build.cursor else {
-            return menu_marker_seat(&build.lines, area);
-        };
-        let rows = u16::try_from(build.lines.len()).unwrap_or(u16::MAX);
-        let [_, body] = view_split(area, rows);
-        let x = area.x + col.min(area.width.saturating_sub(1));
-        let row = anchored_view_row(rows, body, row);
-        return (x, view_cursor_y(area, body, row));
+        return built_caret_seat(&build.lines, build.cursor, area);
     }
     // The `/mcp` manager seats on its `❯` too — except its auth page,
     // whose field — the `URL >` paste field, or the client form's focused

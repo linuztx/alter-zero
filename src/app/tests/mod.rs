@@ -15,6 +15,7 @@ use crate::llm::{ReasoningEffort, ServiceTier, SpeedState};
 use crate::skills::{SkillInvocation, SkillMetadata};
 
 mod agent;
+mod announcements;
 mod archive;
 mod ask;
 mod background;

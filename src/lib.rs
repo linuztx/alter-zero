@@ -6,6 +6,10 @@
 //! - [`agents`]      — the model's `Agent` tool: the subagent roster state and
 //!   the registry behind launching, stopping, and chatting with subagents
 //!   (pure state + boundary registry; see `docs/agents/agent-tool.md`).
+//! - [`announcements`] — the author's announcements and polls: the feed and
+//!   what this install reads of it, the `announcements.json` record of what
+//!   was seen and answered, an answer's payload, and the two sends the worker
+//!   threads call (see `docs/distribution/announcements.md`).
 //! - [`app`]         — conversation state and the pure key/stream update logic,
 //!   split one module per area (see `docs/architecture/module-layout.md`).
 //! - [`ask`]         — the `AskUserQuestion` tool: the question shapes, the
@@ -77,14 +81,14 @@
 //!   holds all day and seldom reads (see `docs/performance/memory.md`).
 //! - [`markdown`]    — the pure block parser for assistant replies: split prose
 //!   from fenced code blocks and detect ATX headings (see `docs/rendering/markdown.md`).
-//! - [`mcp`]         — MCP servers' pure model: the `mcp.json` config format,
-//!   the `mcp__server__tool` naming contract, the JSON-RPC/SSE protocol
-//!   shapes, and the `/mcp` manager's snapshot vocabulary (the I/O client is
-//!   [`llm::mcp`]; see `docs/extensions/mcp.md`).
 //! - [`machine`]     — what the daily ping says of the machine: how this copy
 //!   was installed, the terminal's name, WSL, a container or SSH, and the
 //!   core and memory bands (pure over the environment and the file texts the
 //!   boundary reads; see `docs/distribution/telemetry.md`).
+//! - [`mcp`]         — MCP servers' pure model: the `mcp.json` config format,
+//!   the `mcp__server__tool` naming contract, the JSON-RPC/SSE protocol
+//!   shapes, and the `/mcp` manager's snapshot vocabulary (the I/O client is
+//!   [`llm::mcp`]; see `docs/extensions/mcp.md`).
 //! - [`paste`]       — paste-burst detection and the large-paste/image
 //!   placeholder helpers.
 //! - [`permission`]  — tool permission requests: the pure prompt vocabulary
@@ -187,6 +191,7 @@
 pub const APP_NAME: &str = "Alter Zero";
 
 pub mod agents;
+pub mod announcements;
 pub mod app;
 pub mod ask;
 pub mod background;
@@ -214,12 +219,12 @@ pub mod images;
 pub mod json_text;
 pub mod links;
 pub mod llm;
+pub mod machine;
 pub mod markdown;
 pub mod mcp;
 pub mod paste;
 pub mod permission;
 pub mod plugins;
-pub mod machine;
 pub mod project_doc;
 pub mod prompt_suggestion;
 pub mod pty;

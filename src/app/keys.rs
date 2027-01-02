@@ -140,6 +140,11 @@ impl App {
         if self.view == View::Conversation && self.secrets_page.is_some() {
             return self.on_key_secrets_page(key);
         }
+        // …and the announcements page, whose reply is its own text too. See
+        // `docs/distribution/announcements.md`.
+        if self.view == View::Conversation && self.announcements_page.is_some() {
+            return self.on_key_announcements(key);
+        }
         // …and the inline `/skills` menu. See `docs/extensions/skills.md`.
         if self.view == View::Conversation && self.mcp_menu.is_some() {
             return self.on_key_mcp(key);
@@ -266,6 +271,9 @@ impl App {
             self.shortcuts_open = !self.shortcuts_open;
             return Action::None;
         }
+        // Read before the band below closes: the line offers its keys only
+        // while nothing hangs off the box (docs/distribution/announcements.md).
+        let announcement = self.announcement_takes_keys();
         if self.shortcuts_open {
             self.shortcuts_open = false;
             if key.code == KeyCode::Esc {
@@ -364,6 +372,9 @@ impl App {
                 self.open_backtrack_preview();
                 Action::ToggleToolView
             }
+            // …but the announcement over the box goes first: it says so
+            // (docs/distribution/announcements.md).
+            KeyCode::Esc if announcement => self.hide_announcement_line(),
             KeyCode::Esc if self.input.is_empty() && self.has_backtrack_target() => {
                 self.backtrack.primed = true;
                 Action::None
@@ -466,6 +477,9 @@ impl App {
                 self.skill_picker = None;
                 self.run_prompt_command()
             }
+            // Over an empty box Enter has nothing to send, and the line above
+            // it has something to open.
+            KeyCode::Enter if announcement => self.open_announcement_line(),
             KeyCode::Enter => {
                 if self.shell_mode && self.input.text().trim().is_empty() {
                     // A bare `!` runs nothing — post the help notice and stay

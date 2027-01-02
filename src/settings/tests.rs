@@ -475,6 +475,7 @@ fn an_unavailable_checkpoint_row_says_so_whatever_is_stored() {
             terminal_title: true,
             telemetry: true,
             update_check: true,
+            announcements: true,
         },
         ..SessionSettings::default()
     };
@@ -502,6 +503,7 @@ fn an_unavailable_setting_says_so_and_refuses_to_cycle() {
             terminal_title: true,
             telemetry: true,
             update_check: true,
+            announcements: true,
         },
         ..SessionSettings::default()
     };
@@ -534,13 +536,17 @@ fn checkpoints_are_active_only_when_both_the_knob_and_the_host_agree() {
 #[test]
 fn json_round_trips_every_changed_value() {
     // Every knob settings.json owns. The per-user rows live elsewhere
-    // (telemetry.json, update.json, tips.json — docs/config/per-directory-state.md)
+    // (telemetry.json, update.json, announcements.json, tips.json —
+    // docs/config/per-directory-state.md)
     // and their own tests pin that they never reach this file.
     let mut s = SessionSettings::default();
     for key in SettingKey::ALL.iter().filter(|k| {
         !matches!(
             k,
-            SettingKey::Telemetry | SettingKey::UpdateCheck | SettingKey::Tips
+            SettingKey::Telemetry
+                | SettingKey::UpdateCheck
+                | SettingKey::Announcements
+                | SettingKey::Tips
         )
     }) {
         s.cycle(*key);
@@ -634,6 +640,7 @@ fn availability_is_never_persisted() {
             terminal_title: true,
             telemetry: true,
             update_check: true,
+            announcements: true,
         },
         ..SessionSettings::default()
     };
@@ -664,6 +671,7 @@ fn skills_are_not_offered_with_tools_off() {
             terminal_title: true,
             telemetry: true,
             update_check: true,
+            announcements: true,
         },
         ..SessionSettings::default()
     };
@@ -918,6 +926,41 @@ fn the_update_check_never_reaches_settings_json() {
     assert_eq!(file, SessionSettings::default());
 }
 
+// ===== the Announcements row (docs/distribution/announcements.md) =====
+
+#[test]
+fn the_announcements_row_is_on_by_default_and_needs_a_config_home() {
+    let mut s = SessionSettings::default();
+    assert!(s.announcements && s.announcements_active());
+    assert!(s.cycle(SettingKey::Announcements));
+    assert!(!s.announcements && !s.announcements_active());
+    assert_eq!(s.value_text(SettingKey::Announcements, MANUAL), "off");
+    assert!(s.cycle(SettingKey::Announcements));
+    s.availability.announcements = false;
+    assert!(!s.is_available(SettingKey::Announcements, MANUAL));
+    assert!(!s.announcements_active());
+    assert!(
+        !s.cycle(SettingKey::Announcements),
+        "unavailable rows refuse"
+    );
+}
+
+#[test]
+fn the_announcements_switch_never_reaches_settings_json() {
+    let off = SessionSettings {
+        announcements: false,
+        ..SessionSettings::default()
+    };
+    assert_eq!(off.to_json().trim(), "{}", "not written");
+    assert!(
+        SessionSettings::parse(r#"{"announcements": false}"#).announcements,
+        "not read"
+    );
+    let mut file = SessionSettings::default();
+    file.copy_value(SettingKey::Announcements, &off);
+    assert!(file.announcements, "not this file's to record");
+}
+
 // ===== the Show tips row (docs/screen/tips.md) =====
 
 #[test]
@@ -948,9 +991,10 @@ fn the_show_tips_row_joins_the_per_user_rows_at_the_foot_of_the_menu() {
     // first unmoved beneath it.
     let all = SettingKey::ALL;
     assert_eq!(
-        &all[all.len() - 3..],
+        &all[all.len() - 4..],
         &[
             SettingKey::Tips,
+            SettingKey::Announcements,
             SettingKey::UpdateCheck,
             SettingKey::Telemetry
         ]
@@ -1444,6 +1488,7 @@ fn a_row_that_can_be_unavailable_says_why_and_no_other_does() {
             terminal_title: false,
             telemetry: false,
             update_check: false,
+            announcements: false,
         },
         ..SessionSettings::default()
     };
@@ -1473,6 +1518,7 @@ fn a_reason_names_what_would_make_the_row_available() {
         (SettingKey::PermissionMode, "ALTER_ZERO_PERMISSIONS"),
         (SettingKey::Telemetry, "DO_NOT_TRACK"),
         (SettingKey::UpdateCheck, "ALTER_ZERO_UPDATE_CHECK"),
+        (SettingKey::Announcements, "ALTER_ZERO_ANNOUNCEMENTS"),
     ] {
         let reason = key.unavailable_reason().expect("a reason");
         assert!(reason.contains(fix), "{key:?}: {reason}");
@@ -1806,20 +1852,27 @@ fn the_rows_are_listed_group_by_group() {
                 "Extensions",
                 vec!["Hooks", "Skills", "MCP", "Image generation", "Tool search"]
             ),
-            ("App", vec!["Show tips", "Update check", "Telemetry"]),
+            (
+                "App",
+                vec!["Show tips", "Announcements", "Update check", "Telemetry"]
+            ),
         ]
     );
 }
 
 #[test]
 fn the_app_group_is_the_rows_that_are_the_users_own() {
-    // The three kept per user (`tips.json`, `update.json`, `telemetry.json`)
+    // The four kept per user (`tips.json`, `announcements.json`,
+    // `update.json`, `telemetry.json`)
     // hold in every directory; every other row is this directory's
     // (docs/config/per-directory-state.md), and the page says which.
     for key in SettingKey::ALL {
         let own = matches!(
             key,
-            SettingKey::Tips | SettingKey::UpdateCheck | SettingKey::Telemetry
+            SettingKey::Tips
+                | SettingKey::Announcements
+                | SettingKey::UpdateCheck
+                | SettingKey::Telemetry
         );
         assert_eq!(key.per_user(), own, "{key:?}");
         assert_eq!(key.group() == SettingGroup::App, own, "{key:?}");

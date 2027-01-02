@@ -129,6 +129,8 @@ impl App {
             if matches!(page, GoalPage::Edit) {
                 self.insert_paste_at_cursor(pasted);
             }
+        } else if self.announcements_page.is_some() {
+            self.paste_into_announcement(pasted);
         } else if self.secrets_page.is_some() {
             self.paste_into_secrets_page(pasted);
         } else if self.mcp_menu.is_some() {

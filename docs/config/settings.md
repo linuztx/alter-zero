@@ -25,7 +25,7 @@ change.
     Animate mascot       ✔ on
     Thread title         ✔ on
     Terminal title         thread + project
-    (1/27)
+    (1/28)
 
   ↑/↓ to navigate · ←/→ or Enter/Space to change · Esc to close
 ──────────────────────────────────────────────────────────────────────────────────────────
@@ -65,8 +65,9 @@ menu never needs an edit mode.
 | **Max tool calls** | **`no limit`** / `5` / `10` / `20` / `50` / `100` | How many tool **calls** one turn may run before it stops (`llm::agent::run_agent`'s cap). **No limit is the default**, and `0` in `settings.json` — see below. |
 | **Ask timeout** | `5m` / **`10m`** / `20m` / `30m` / `1h` / `never` | How long an `AskUserQuestion` question waits on an **idle** user before it resolves unanswered and the agent keeps working on its own judgment (`docs/tools/ask.md`) — any key press or paste starts the wait over, and the modal's closing rule counts it down. `never` stops the clock. Seeded from `ALTER_ZERO_ASK_TIMEOUT_SECS` (seconds, `0` = never), whose odd values still read whole (`1m 30s`). Read where it is used: the draw tick reads it on every reading of the idle clock, so a new value applies to a wait already running and `never` stops it at once. |
 | **Show tips** | **`on`** / `off` | Whether a dim `⎿  Tip: …` row hangs off the status line once a turn has run three seconds — a key or command worth knowing, the next in the catalog each turn (`docs/screen/tips.md`; Claude Code's `spinnerTipsEnabled`). **Per user, not per directory**: persisted in `tips.json` beside the walk's position, never in `settings.json`. Seeded from `ALTER_ZERO_TIPS`, which — not being a privacy switch — never withdraws the row. Needs nothing from the host, so it is never unavailable. |
+| **Announcements** | **`on`** / `off` | Whether the author's news and questions show over the empty input box, asked for once a day (`docs/distribution/announcements.md`: one `GET` with no body, no install id and nothing about you). **Per user, not per directory**: persisted in `announcements.json`. Seeded from `ALTER_ZERO_ANNOUNCEMENTS`, whose `0` also makes the row unavailable. |
 | **Update check** | **`on`** / `off` | Whether the app asks the repository once a day whether a newer release is out and says so under the banner (`docs/distribution/update.md`: one `HEAD` of `/releases/latest`, answered by a redirect whose tag is the version — no body, no install id, nothing about you; the card names the release, `alter-zero update` and the off switch, once a day, never mid-reply). **Per user, not per directory**: persisted in `update.json`, never in `settings.json`. Seeded from `ALTER_ZERO_UPDATE_CHECK`; **unavailable** without a config home (nowhere to remember the day) **and whenever the variable forbids it** — the Telemetry rule, an environment that says no withdraws the row. `alter-zero update` on the command line is the user's own request and runs regardless. |
-| **Telemetry** | **`on`** / `off` | Whether the anonymous daily usage ping is sent (`docs/distribution/telemetry.md`: five fields — a payload version, a random install id, the app version, the OS and the architecture — never a prompt, path, model or key; the collector notes the country, never the address). **Per user, not per directory**: persisted in `telemetry.json`, never in `settings.json`. Seeded from `ALTER_ZERO_TELEMETRY`, outranked by `DO_NOT_TRACK=1`; **unavailable** without a config home (nowhere to keep the install id) **and whenever either variable forbids it** — alone among the rows, an environment that says no withdraws the row rather than merely seeding it, since an opt-out a keystroke could undo is not one (`docs/distribution/telemetry.md`). |
+| **Telemetry** | **`on`** / `off` | Whether the anonymous daily usage ping is sent (`docs/distribution/telemetry.md`: a random install id, the app version, the platform, how it was installed, the terminal and the machine's size — never a prompt, path, model or key; the collector notes the country, never the address). **Per user, not per directory**: persisted in `telemetry.json`, never in `settings.json`. Seeded from `ALTER_ZERO_TELEMETRY`, outranked by `DO_NOT_TRACK=1`; **unavailable** without a config home (nowhere to keep the install id) **and whenever either variable forbids it** — alone among the rows, an environment that says no withdraws the row rather than merely seeding it, since an opt-out a keystroke could undo is not one (`docs/distribution/telemetry.md`). |
 
 ### The ceiling counts calls, not rounds
 
@@ -250,7 +251,7 @@ then the family's five rows, and the page wraps its description whole:
     Verbose output       ◯ off
     Show images          ✔ on
     Image width            120
-    (1/27)
+    (1/28)
 
   Hide thinking
    on (default)   off
@@ -414,6 +415,11 @@ and returns an [`Action`] for the loop, which is where every knob is actually
     position (`docs/screen/tips.md`) — and needs nothing else: `App::tip` reads the
     row every frame, so the row under the status line goes (or comes) at the
     next draw, mid-turn included.
+  - **Announcements** writes its own file, `announcements.json`. Turning it on
+    shows what the file already holds and sends the day's request when none
+    has run (`Session::apply_announcements_setting`,
+    `docs/distribution/announcements.md`); turning it off takes the line away
+    at the next draw and sends nothing more.
   - **Update check** writes its own file too — `update.json` — and turning
     it on takes today's step at once: a newer release the file already knows
     of is announced, and the day's request is sent when none has run
@@ -472,11 +478,12 @@ An entry is a whole blob, never a layer over the seed (the diff format cannot
 tell a `true` left at its default from one deliberately chosen), and it is
 kept even once it equals the defaults — dropping it would let the seed back in.
 
-**Telemetry**, **Update check** and **Show tips** are the three rows that
-are not in this file at all. An opt-out that applied only to the directory you
+**Telemetry**, **Update check**, **Announcements** and **Show tips** are the
+four rows that are not in this file at all. An opt-out that applied only to the directory you
 happened to be in would be a surprise, so their values live in
-`telemetry.json`, `update.json` and `tips.json` (`docs/distribution/telemetry.md`,
-`docs/distribution/update.md`, `docs/screen/tips.md`) — each field is `#[serde(skip)]` on
+`telemetry.json`, `update.json`, `announcements.json` and `tips.json`
+(`docs/distribution/telemetry.md`, `docs/distribution/update.md`,
+`docs/distribution/announcements.md`, `docs/screen/tips.md`) — each field is `#[serde(skip)]` on
 `SessionSettings` and `copy_value` never moves it (the `PermissionMode`
 pattern); `apply_setting` writes each to its own file, and none of them
 ever moves into this directory's entry.

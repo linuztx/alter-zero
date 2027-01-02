@@ -311,6 +311,7 @@ mod probe {
             // launch, stays off: the day's ping and update check, the tips,
             // the mascot's moves.
             ("ALTER_ZERO_TELEMETRY".into(), "0".into()),
+            ("ALTER_ZERO_ANNOUNCEMENTS".into(), "0".into()),
             ("ALTER_ZERO_UPDATE_CHECK".into(), "0".into()),
             ("ALTER_ZERO_TIPS".into(), "0".into()),
             ("ALTER_ZERO_MASCOT_ANIMATION".into(), "0".into()),

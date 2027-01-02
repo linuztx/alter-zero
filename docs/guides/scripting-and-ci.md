@@ -225,8 +225,8 @@ install line, the environment and the flags:
     jq -r .result review.json
 ```
 
-The step fails if Alter Zero exits non-zero. No update check or telemetry is
-sent from print mode, and no startup review appears.
+The step fails if Alter Zero exits non-zero. No update check, telemetry or
+announcements request is sent from print mode, and no startup review appears.
 
 ## From cron
 
@@ -249,7 +249,8 @@ alter-zero -p "your prompt"
 
 ## What print mode leaves out
 
-No update check, telemetry, or status for herdr or herdr-core is sent,
+No update check, telemetry, announcements request, or status for herdr or
+herdr-core is sent,
 prompts aren't added to your input history, the startup review doesn't appear,
 and the agent can't ask you questions.
 

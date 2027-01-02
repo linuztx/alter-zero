@@ -2344,6 +2344,64 @@ pub(super) const OPEN_ELSEWHERE_HINTS: &[(&str, &str)] = &[
 
 pub(super) const OPEN_ELSEWHERE_HINT_SEPARATOR: &str = " · ";
 
+// --- announcements (docs/distribution/announcements.md). The line over the
+// empty box, dressed as a notice with its keys on the gutter; and the page,
+// whose numbered answers are `/archive`'s and whose reply is a field like
+// `/secrets`'. ---
+
+/// What the line's second row opens on: who says it, before what the keys do.
+pub(super) const ANNOUNCEMENT_LINE_ASKS: &str = "A question from the author";
+pub(super) const ANNOUNCEMENT_LINE_SAYS: &str = "News from the author";
+/// The keys the line takes over an empty box…
+pub(super) const ANNOUNCEMENT_LINE_ANSWER: &str = "Enter to answer";
+pub(super) const ANNOUNCEMENT_LINE_READ: &str = "Enter to read";
+pub(super) const ANNOUNCEMENT_LINE_HIDE: &str = "Esc to hide";
+/// …and the command that opens it over a draft.
+pub(super) const ANNOUNCEMENT_LINE_COMMAND_ANSWER: &str = "/announcements to answer";
+pub(super) const ANNOUNCEMENT_LINE_COMMAND_READ: &str = "/announcements to read";
+
+/// The page's line under the question: `From the author of Alter Zero · open
+/// until Jan 16`.
+pub(super) const ANNOUNCEMENT_FROM: &str = "From the author of ";
+pub(super) const ANNOUNCEMENT_UNTIL: &str = "open until ";
+
+/// What a rating's ends mean, dim under its chips.
+pub(super) const ANNOUNCEMENT_RATING_ENDS: &str = "1 is the lowest, 5 the highest";
+
+/// The empty reply: the answer itself, or a note beside one.
+pub(super) const ANNOUNCEMENT_REPLY_EMPTY: &str = "Write your reply";
+pub(super) const ANNOUNCEMENT_NOTE_EMPTY: &str = "Add a note, if you like";
+/// The most rows the reply takes before it scrolls.
+pub(super) const ANNOUNCEMENT_REPLY_MAX_ROWS: usize = 6;
+
+/// The dim line over the hint: what goes with an answer, that one went
+/// already, that it is on its way.
+pub(super) const ANNOUNCEMENT_SENT_WITH: &str =
+    "Sent with your app version, system and country, and nothing else about you";
+pub(super) const ANNOUNCEMENT_ANSWERED_NOTE: &str =
+    "You answered this — another answer takes its place";
+pub(super) const ANNOUNCEMENT_SENDING: &str = "Sending…";
+
+/// The page's hint, a clause a key.
+pub(super) const ANNOUNCEMENT_HINT_YES_NO: &str = "y/n answer";
+pub(super) const ANNOUNCEMENT_HINT_RATE: &str = "1-5 rate";
+pub(super) const ANNOUNCEMENT_HINT_MOVE: &str = "↑↓ navigate";
+pub(super) const ANNOUNCEMENT_HINT_MARK: &str = "space mark";
+pub(super) const ANNOUNCEMENT_HINT_NOTE: &str = "tab note";
+pub(super) const ANNOUNCEMENT_HINT_NEWLINE: &str = "ctrl+j newline";
+pub(super) const ANNOUNCEMENT_HINT_CHOICES: &str = "tab choices";
+pub(super) const ANNOUNCEMENT_HINT_SEND: &str = "enter send";
+pub(super) const ANNOUNCEMENT_HINT_CLOSE: &str = "esc close";
+pub(super) const ANNOUNCEMENT_HINT_BACK: &str = "esc back";
+
+/// The list behind `/announcements`.
+pub(super) const ANNOUNCEMENTS_TITLE: &str = "Announcements";
+pub(super) const ANNOUNCEMENTS_SUBTITLE: &str = "News and questions from the author of ";
+pub(super) const ANNOUNCEMENTS_HINT: &str = "↑↓ navigate  enter open  esc close";
+/// What became of a row, dim after its title.
+pub(super) const ANNOUNCEMENT_ANSWERED: &str = " · answered";
+pub(super) const ANNOUNCEMENT_READ: &str = " · read";
+
 // --- the /secrets page (docs/slash-commands/secrets.md). The list is the /skills page's —
 // the names in one column, the highlighted one described beside them — behind
 // a menu's `❯`, with no search line above it to have one; the form is the

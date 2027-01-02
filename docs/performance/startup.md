@@ -104,7 +104,7 @@ are: an `ALTER_ZERO_SKILLS_DIR` or `ALTER_ZERO_AGENTS_DIR` stands in for
 them, and a launch keeps neither up to date, which kept the sync out of the
 probe's numbers until it stopped setting them. What would leave the machine,
 and what changes from one launch to the next, is off: the daily ping, the
-update check, the tips and the mascot's moves.
+update check, the announcements, the tips and the mascot's moves.
 
 The probe answers whether a change helped. Where the time goes inside a
 launch was found with temporary `Instant` marks along `main`,

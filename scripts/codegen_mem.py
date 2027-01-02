@@ -145,7 +145,8 @@ def main():
         'ALTER_ZERO_MODEL': 'memory-fixture-model', 'FIXTURE_API_KEY': 'stand-in',
         'ALTER_ZERO_HISTORY_FILE': '/dev/null', 'ALTER_ZERO_CHECKPOINTS': '0',
         'ALTER_ZERO_PROJECT_CONFIG': '0', 'ALTER_ZERO_PROJECT_DOC_MAX_BYTES': '0',
-        'ALTER_ZERO_TELEMETRY': '0', 'ALTER_ZERO_UPDATE_CHECK': '0', 'ALTER_ZERO_TIPS': '0',
+        'ALTER_ZERO_TELEMETRY': '0', 'ALTER_ZERO_UPDATE_CHECK': '0',
+        'ALTER_ZERO_ANNOUNCEMENTS': '0', 'ALTER_ZERO_TIPS': '0',
         # The stand-in treats each user request as a new revision. A title
         # or suggestion request also ends on a user message and would advance
         # it twice.

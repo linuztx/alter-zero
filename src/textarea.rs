@@ -479,6 +479,19 @@ impl TextArea {
         }
     }
 
+    /// Is the cursor on the first **visual** row, where [`move_up`] has no
+    /// row to go to?
+    ///
+    /// [`move_up`]: TextArea::move_up
+    #[must_use]
+    pub fn on_first_row(&self) -> bool {
+        match self.drawn_rows() {
+            Some(rows) => row_of(&rows, self.cursor) == 0,
+            // Never drawn: the first logical line.
+            None => !self.text[..self.cursor].contains('\n'),
+        }
+    }
+
     /// The column a vertical move should aim for from the end of `before`, the
     /// row's text up to the caret: the remembered [`preferred_col`] if set,
     /// else the caret's own column.
@@ -1372,6 +1385,19 @@ mod tests {
         assert!(!at("ab\ncd", 2).on_last_row());
         assert!(at("ab\ncd", 3).on_last_row());
         assert!(at("", 0).on_last_row());
+    }
+
+    #[test]
+    fn on_first_row_is_the_visual_row_up_has_nowhere_to_go_from() {
+        let mut ta = at("hello world", 11);
+        assert!(ta.on_first_row(), "one line, and not wrapped yet");
+        let _ = ta.wrapped_rows(5);
+        assert!(!ta.on_first_row(), "it wraps after `hello`");
+        ta.move_up();
+        assert!(ta.on_first_row());
+        assert!(!at("ab\ncd", 3).on_first_row());
+        assert!(at("ab\ncd", 2).on_first_row());
+        assert!(at("", 0).on_first_row());
     }
 
     #[test]

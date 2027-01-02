@@ -151,7 +151,7 @@ the same thing in the same place on every one (`model_view`'s
   → Hide thinking        ✔ on                the window: `→` under the `❯`
     Verbose output       ◯ off
     …                                        (five rows; /model 7, /theme 10)
-    (1/27)                                   the counter, under the names
+    (1/28)                                   the counter, under the names
                                              gap
   Hide thinking                              the highlighted row's detail,
    on (default)   off                        beside the list where it fits
@@ -290,7 +290,8 @@ The compact pages so far: `/theme` (`docs/rendering/theme.md`), `/skills`
 (`docs/extensions/skills.md`), `/settings` (`docs/config/settings.md`), `/mascot`
 (`docs/screen/mascot.md`), `/spinner` (`docs/screen/spinner.md`), `/model` and `/login`'s
 lists (`docs/llm/llm.md`), `/logout` (`docs/providers/logout.md`),
-the `/secrets` list (`docs/slash-commands/secrets.md`), and
+the `/secrets` list (`docs/slash-commands/secrets.md`), an announcement
+(`docs/distribution/announcements.md`), and
 `/donate`, whose list is of boxes rather than rows, so it collapses before
 it windows — an accordion first, the addresses the highlight is not on
 folded to their label rows while the highlighted one keeps its box, then
@@ -326,7 +327,7 @@ scrollback would go stale or cost a rebuild a second.
 ## Scope — which views flow
 
 - **Flow + bottom anchor**: every content-driven framed view — the browsing
-  menus (`/mcp`, `/hooks`, the startup review, `/donate`, `/export`, `/archive`, the `/goal` replacement confirmation, `/effort`, `/context`, `/usage`, `/secrets`, `/plugins`, `/worktree`) *and* the windowed pickers (`/model`,
+  menus (`/mcp`, `/hooks`, the startup review, `/donate`, `/export`, `/archive`, `/announcements`, the `/goal` replacement confirmation, `/effort`, `/context`, `/usage`, `/secrets`, `/plugins`, `/worktree`) *and* the windowed pickers (`/model`,
   `/login`, `/logout`, `/settings`, `/skills`), all of them line builders now
   (`*_view_lines` / `key_onboarding_lines`, their heights the built line
   count). Their content is **static per state**: it changes only on a user

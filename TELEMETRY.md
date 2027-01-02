@@ -260,10 +260,13 @@ CREATE TABLE pings (
 );
 ```
 
+Answers to [announcements](#announcements) are in a table of their own, with no
+install id in it.
+
 There is no rate-limit table or request log. Cloudflare's rate limiter keeps
 separate counters keyed by the daily digest described above. A daily job
-deletes telemetry rows older than 400 days, so the database is a rolling
-window rather than a permanent history.
+deletes telemetry rows and answers older than 400 days, so the database is a
+rolling window rather than a permanent history.
 
 ## Check it for yourself
 
@@ -292,17 +295,18 @@ automated.
 
 Forks and self-hosters are the reason `ALTER_ZERO_TELEMETRY_URL` exists.
 [`telemetry/`](telemetry/) is a complete Cloudflare Worker over a D1 database
-with a dashboard of users per day, per country, per app version, per OS and
-per platform (`ubuntu 24.04`, `macos 15.3.1`);
+with a dashboard of users per day, per country, per app version, per
+platform (`ubuntu 24.04`, `macos 15.3.1`) and per kind of machine, and the
+pages announcements are written and read on;
 [`telemetry/README.md`](telemetry/README.md) deploys it in about five
 commands. Point your build at it with that variable, or change
 `telemetry::DEFAULT_ENDPOINT` in `src/telemetry.rs`.
 
 ## The update check
 
-Three other requests leave your machine on their own: this one, and
-[the automatic recap](#the-automatic-recap) and
-[the prompt suggestion](#the-prompt-suggestion) below. **Once a day**, after the
+Four other requests leave your machine on their own: this one, and
+[the announcements](#announcements), [the automatic recap](#the-automatic-recap)
+and [the prompt suggestion](#the-prompt-suggestion) below. **Once a day**, after the
 first frame, the app asks whether a newer release is out, so it can say so
 under the banner and point you at `alter-zero update` (or, for an npm
 install, at `npm install -g @linuztx/alter-zero@latest`). It is a separate
@@ -344,6 +348,61 @@ the newest version the last check found, and the last day the notice was
 shown. `ALTER_ZERO_UPDATE_URL` points the check at another repository — a
 fork of your own — and `scripts/smoke.sh` Phase 116 drives the whole thing
 against a local stand-in server, so you can watch the one request it makes.
+
+## Announcements
+
+**Once a day**, after the first frame, the app asks this project's collector
+whether the author has something to say: a release, or a question like "Would
+you use a plugin marketplace?". If there is one, a line over the empty input
+box says so, and you decide whether to open it. It is a separate feature from
+telemetry with a separate switch, described in
+[`docs/distribution/announcements.md`](docs/distribution/announcements.md).
+
+The whole request is
+
+```
+GET https://alter-zero-telemetry.linuztx.workers.dev/v1/announcements
+User-Agent: alter-zero/0.26.0
+```
+
+**No body, no install id, no query string**, and nothing is recorded. The
+collector holds reads to the same limit as pings, in the same way, and keeps no
+more of the address than it does there. What comes back is text, which is shown
+and never run.
+
+**An answer goes only when you press Enter on one.** This is all of it:
+
+```json
+{"v":1,"announcement":"0123456789abcdef","id":"9e721ec8c8a35a2b884cc1a479c7eaad","picks":[0],"text":"only if it's fast","version":"0.26.0","os":"linux","arch":"x86_64","distro":"ubuntu","os_version":"24.04"}
+```
+
+- `picks` is what you chose and `text` what you wrote, if you wrote anything.
+  A stored secret's value is replaced by its placeholder before it goes, as it
+  is in a message to the model.
+- The version and the system are the ping's, and the country is read from the
+  connection, as it is for the ping. The page says so above the key that sends
+  it.
+- **`id` is not your install id.** It is random, drawn for that one
+  announcement, and there so that changing your answer replaces it instead of
+  counting twice. Nothing ties an answer to your pings or to another answer.
+
+Write nothing in a reply that you wouldn't want its reader, this project's
+author, to read.
+
+Like the update check it is not covered by `DO_NOT_TRACK`, because asking
+measures nothing and answering is your own act. Its switches are its own:
+
+| how | scope |
+|---|---|
+| **`/settings` → Announcements** | permanent, for your user, in every directory |
+| **`ALTER_ZERO_ANNOUNCEMENTS=0`** | that run (`0`/`false`/`no`/`off`; `=1` turns it on for a run) |
+
+The variable withdraws the `/settings` row, as Telemetry's does. Without a
+config home nothing runs, and a `-p` run never asks. What is kept is
+`~/.alter-zero/announcements.json`: the switch, the last day it asked, what the
+last request brought, and which of them you hid or answered.
+`ALTER_ZERO_ANNOUNCEMENTS_URL` points it at a collector of your own, and
+`scripts/smoke.sh` Phase 225 watches every request it makes.
 
 ## The automatic recap
 

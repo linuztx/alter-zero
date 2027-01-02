@@ -176,6 +176,10 @@ pub enum SettingKey {
     /// Hang a tip off the status line while a turn runs (`docs/screen/tips.md`).
     /// Persists **per user** (`tips.json`), beside the walk's position.
     Tips,
+    /// Ask the collector once a day for what the author has to say or ask
+    /// (`docs/distribution/announcements.md`). Persists **per user**
+    /// (`announcements.json`), beside what was answered.
+    Announcements,
     /// Ask the repository once a day whether a newer release is out and say
     /// so under the banner (`docs/distribution/update.md`). Persists **per user**
     /// (`update.json`), like its neighbour.
@@ -213,6 +217,7 @@ impl SettingKey {
         Self::ImageGen,
         Self::ToolSearch,
         Self::Tips,
+        Self::Announcements,
         Self::UpdateCheck,
         Self::Telemetry,
     ];
@@ -242,7 +247,9 @@ impl SettingKey {
             Self::Hooks | Self::Skills | Self::Mcp | Self::ImageGen | Self::ToolSearch => {
                 SettingGroup::Extensions
             }
-            Self::Tips | Self::UpdateCheck | Self::Telemetry => SettingGroup::App,
+            Self::Tips | Self::Announcements | Self::UpdateCheck | Self::Telemetry => {
+                SettingGroup::App
+            }
         }
     }
 
@@ -282,6 +289,7 @@ impl SettingKey {
             Self::MaxToolCalls => "Max tool calls",
             Self::AskTimeout => "Ask timeout",
             Self::Tips => "Show tips",
+            Self::Announcements => "Announcements",
             Self::UpdateCheck => "Update check",
             Self::Telemetry => "Telemetry",
         }
@@ -356,6 +364,9 @@ impl SettingKey {
             Self::Tips => {
                 "Show a tip under the spinner once a turn has run a few seconds — a key or command worth knowing"
             }
+            Self::Announcements => {
+                "Show the author's news and questions over the empty box, asked for once a day — nothing about you is sent"
+            }
             Self::UpdateCheck => {
                 "Ask GitHub once a day whether a newer release is out and say so under the banner — one request that carries nothing about you"
             }
@@ -385,6 +396,9 @@ impl SettingKey {
             Self::Mcp => "no MCP server is configured (/mcp says where one goes)",
             Self::ToolSearch => "no MCP server has tools to search for (/mcp says where one goes)",
             Self::ImageGen => "it needs a ChatGPT sign-in (/login, then Sign in with an account)",
+            Self::Announcements => {
+                "ALTER_ZERO_ANNOUNCEMENTS turned them off, or there is no home directory"
+            }
             Self::UpdateCheck => {
                 "ALTER_ZERO_UPDATE_CHECK turned it off, or there is no home directory"
             }
@@ -454,6 +468,9 @@ pub struct SettingAvailability {
     /// (`docs/distribution/update.md`), and the environment did not forbid the check.
     /// Without one the row reports itself unavailable.
     pub update_check: bool,
+    /// The same for the announcements (`docs/distribution/announcements.md`):
+    /// what was read and answered has to be kept somewhere.
+    pub announcements: bool,
 }
 
 impl Default for SettingAvailability {
@@ -470,6 +487,7 @@ impl Default for SettingAvailability {
             terminal_title: true,
             telemetry: true,
             update_check: true,
+            announcements: true,
         }
     }
 }
@@ -610,6 +628,12 @@ pub struct SessionSettings {
     /// check, seeded from there by the boundary.
     #[serde(skip, default = "on")]
     pub update_check: bool,
+    /// Ask once a day for the author's announcements (default `true` —
+    /// opt-out, `docs/distribution/announcements.md`). **Never in
+    /// `settings.json`** either: kept in `announcements.json`, seeded from
+    /// there by the boundary.
+    #[serde(skip, default = "on")]
+    pub announcements: bool,
     /// Hang a tip off the status line while a turn runs (default `true` —
     /// Claude Code's `spinnerTipsEnabled`, `docs/screen/tips.md`). **Never in
     /// `settings.json`**: whether you want tips is yours, not a project's,
@@ -650,6 +674,7 @@ impl Default for SessionSettings {
             ask_timeout_secs: crate::ask::DEFAULT_ASK_TIMEOUT.as_secs(),
             telemetry: true,
             update_check: true,
+            announcements: true,
             tips: true,
             availability: SettingAvailability::default(),
         }
@@ -735,6 +760,13 @@ impl SessionSettings {
         self.update_check && self.availability.update_check
     }
 
+    /// Whether announcements are asked for and shown: the knob **and** a
+    /// config home to keep them in (`docs/distribution/announcements.md`).
+    #[must_use]
+    pub const fn announcements_active(&self) -> bool {
+        self.announcements && self.availability.announcements
+    }
+
     /// Whether the `skill` tool actually reaches the wire:
     /// [`skills_active`](Self::skills_active) **and** tools at all.
     ///
@@ -788,6 +820,7 @@ impl SessionSettings {
             SettingKey::Telemetry => self.availability.telemetry,
             // Nowhere to remember the day a check ran, or forbidden for the run.
             SettingKey::UpdateCheck => self.availability.update_check,
+            SettingKey::Announcements => self.availability.announcements,
             _ => true,
         }
     }
@@ -912,6 +945,7 @@ impl SessionSettings {
             SettingKey::ImageGen => &mut self.imagegen,
             SettingKey::Tips => &mut self.tips,
             SettingKey::UpdateCheck => &mut self.update_check,
+            SettingKey::Announcements => &mut self.announcements,
             SettingKey::Telemetry => &mut self.telemetry,
             SettingKey::ImageWidth
             | SettingKey::TerminalTitle
@@ -1012,6 +1046,8 @@ impl SessionSettings {
             SettingKey::Telemetry => {}
             // Nor this one — update.json (`docs/distribution/update.md`).
             SettingKey::UpdateCheck => {}
+            // …nor this one — announcements.json.
+            SettingKey::Announcements => {}
             // …nor this one — tips.json (`docs/screen/tips.md`).
             SettingKey::Tips => {}
         }

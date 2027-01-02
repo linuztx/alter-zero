@@ -382,6 +382,33 @@ written.
   table of links doesn't stretch and then snap back; a link with no label
   shows its address as it arrives.
 
+## Answer the author
+
+Now and then the person who makes Alter Zero has something to say or to ask:
+a release, a yes or no, a poll. A line over the empty input box says so.
+
+```
+● Would you use a plugin marketplace?
+  ⎿  A question from the author · Enter to answer · Esc to hide
+```
+
+- **Enter** opens it in the box's place. Press **y** or **n**, a digit, or
+  **↑/↓** to pick, **Tab** to add a note in your own words, and **Enter** to
+  send. Some questions take only a written reply.
+- **Esc** puts the line away for good. Typing leaves it alone: with something
+  in the box, Enter and Esc do what they always do. Once you send a message it
+  is gone until the next launch.
+- `/announcements` shows what is open at any time, including what you hid. An
+  answer can be changed there until the question closes.
+
+An answer goes with the app version, your operating system and the country you
+connect from. It isn't tied to your telemetry id or to any other answer.
+Nothing is sent until you press Enter on one.
+
+To stop them, set **Announcements** to `off` in `/settings`, which is kept for
+every directory, or start a run with `ALTER_ZERO_ANNOUNCEMENTS=0`.
+[`TELEMETRY.md`](../../TELEMETRY.md#announcements) shows both requests whole.
+
 ## Start over or stop
 
 - `/clear` empties the conversation and starts a new saved session. The old one

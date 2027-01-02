@@ -272,6 +272,14 @@ fn flow_page(app: &App, width: u16, term_height: u16) -> Option<FlowPage> {
             term_height,
         ));
     }
+    if app.announcements_page.is_some() {
+        // The announcements page changes only on a keystroke and as its
+        // answer comes back (`docs/distribution/announcements.md`).
+        return Some(FlowPage::framed(
+            super::announcements_view::announcements_view_lines(app, width, term_height),
+            term_height,
+        ));
+    }
     if app.secrets_page.is_some() {
         // The `/secrets` page changes only on a keystroke, so it signs its
         // rows like `/donate` — and its values are masked in those rows

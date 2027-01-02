@@ -362,6 +362,7 @@ def check_telemetry_is_on(version):
                 "ALTER_ZERO_AGENTS_DIR": str(root / "agents"),
                 "ALTER_ZERO_HISTORY_FILE": "/dev/null",
                 "ALTER_ZERO_UPDATE_CHECK": "0",
+                "ALTER_ZERO_ANNOUNCEMENTS": "0",
                 "ALTER_ZERO_STARTUP_DELAY_MS": "0",
                 "ALTER_ZERO_DISABLE_KEYBOARD_ENHANCEMENT": "1",
             })

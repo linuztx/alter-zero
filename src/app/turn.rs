@@ -440,6 +440,9 @@ impl App {
     /// start the live turn status (open on the next status verb, reset the
     /// tally).
     pub fn begin_stream(&mut self) {
+        // The line over the box was there to be taken, and a message was
+        // sent instead (docs/distribution/announcements.md).
+        self.pass_announcement();
         self.streaming = Some(String::new());
         self.begin_goal_turn();
         // What a recap would tell is moving on (docs/slash-commands/recap.md),

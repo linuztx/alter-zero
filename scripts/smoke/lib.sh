@@ -157,6 +157,9 @@ smoke_sanitize_env() {
 	export ALTER_ZERO_TELEMETRY=0
 	# …nor may one ask github.com for a newer release (docs/distribution/update.md).
 	export ALTER_ZERO_UPDATE_CHECK=0
+	# …nor the collector for the author's announcements, whose line would take
+	# two rows over the box (docs/distribution/announcements.md).
+	export ALTER_ZERO_ANNOUNCEMENTS=0
 	# The spinner tip (docs/screen/tips.md) hangs a row under the status line once a
 	# turn has run three seconds — a row every phase that holds a turn that
 	# long would find in the strip it asserts on. Off for the suite; the
@@ -328,7 +331,7 @@ smoke_begin() {
 	# banner mascot's animation, both titles, the prompt suggestions and the
 	# recap of an absence are off for hermeticity too, the permission mode is
 	# manual and the model's thinking is shown (the sanitizer's notes on them).
-	CFG_ENV="ALTER_ZERO_CONFIG_DIR=$SMOKE_CFG ALTER_ZERO_SESSIONS_DIR=$SMOKE_SESSIONS ALTER_ZERO_CHECKPOINTS=0 ALTER_ZERO_SKILLS_DIR=$SMOKE_SKILLS ALTER_ZERO_AGENTS_DIR=$SMOKE_AGENTS ALTER_ZERO_PROJECT_CONFIG=0 ALTER_ZERO_TELEMETRY=0 ALTER_ZERO_UPDATE_CHECK=0 ALTER_ZERO_TIPS=0 ALTER_ZERO_PERMISSION_MODE=manual ALTER_ZERO_VERBOSE=1 ALTER_ZERO_SHOW_THINKING=1 ALTER_ZERO_FIRST_VERB=$VERB_TURN1 ALTER_ZERO_MASCOT_ANIMATION=0 ALTER_ZERO_THREAD_TITLE=0 ALTER_ZERO_PROMPT_SUGGESTION=0 ALTER_ZERO_TERMINAL_TITLE=0 ALTER_ZERO_AUTO_RECAP_SECS=0"
+	CFG_ENV="ALTER_ZERO_CONFIG_DIR=$SMOKE_CFG ALTER_ZERO_SESSIONS_DIR=$SMOKE_SESSIONS ALTER_ZERO_CHECKPOINTS=0 ALTER_ZERO_SKILLS_DIR=$SMOKE_SKILLS ALTER_ZERO_AGENTS_DIR=$SMOKE_AGENTS ALTER_ZERO_PROJECT_CONFIG=0 ALTER_ZERO_TELEMETRY=0 ALTER_ZERO_UPDATE_CHECK=0 ALTER_ZERO_ANNOUNCEMENTS=0 ALTER_ZERO_TIPS=0 ALTER_ZERO_PERMISSION_MODE=manual ALTER_ZERO_VERBOSE=1 ALTER_ZERO_SHOW_THINKING=1 ALTER_ZERO_FIRST_VERB=$VERB_TURN1 ALTER_ZERO_MASCOT_ANIMATION=0 ALTER_ZERO_THREAD_TITLE=0 ALTER_ZERO_PROMPT_SUGGESTION=0 ALTER_ZERO_TERMINAL_TITLE=0 ALTER_ZERO_AUTO_RECAP_SECS=0"
 	# Persistence seeds the input history from a file on startup; /dev/null
 	# gives every launch an EMPTY history so the ↑/↓ and Ctrl+R assertions are
 	# unaffected by earlier submissions.

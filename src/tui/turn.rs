@@ -279,6 +279,8 @@ impl Session<'_> {
         self.telemetry_day_check();
         // …and the update check's (docs/distribution/update.md): the same once-a-day rule.
         self.update_day_check();
+        // …and the announcements' (docs/distribution/announcements.md).
+        self.announcements_day_check();
         (prompt, paths, broken)
     }
 

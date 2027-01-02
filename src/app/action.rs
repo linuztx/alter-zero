@@ -390,6 +390,19 @@ pub enum Action {
     /// the system clipboard. The loop does the I/O and raises the toast;
     /// the page stays open. See `docs/slash-commands/discord.md`.
     CopyDiscordInvite,
+    /// Esc on the announcement over the box: it is put away already; the
+    /// loop keeps that in `announcements.json` and says where it went. See
+    /// `docs/distribution/announcements.md`.
+    HideAnnouncement(String),
+    /// A notice was opened, which is all there is to do with one: the loop
+    /// keeps that it was read.
+    ReadAnnouncement(String),
+    /// Enter on an announcement with something to send: the loop sends it on
+    /// a worker and answers with [`App::announcement_sent`].
+    SendAnnouncementReply(AnnouncementReply),
+    /// The announcements page was dismissed: [`App::announcements_page`] is
+    /// already cleared; the loop repaints the collapsed region.
+    CloseAnnouncements,
     /// `/secrets`: the page is already open ([`App::secrets_page`]). Like
     /// `/skills` it works mid-turn — it only replaces the composer. The loop
     /// reloads `secrets.json`, so a secret another session added is listed,

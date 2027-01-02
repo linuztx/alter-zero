@@ -335,7 +335,7 @@ release before replacing the running copy and its short name in place
   third band in the live region). It lists a registry of `SlashCommand`s
   (`app::COMMANDS`: name + description + effect — currently `/clear`,
   `/copy`, `/export`, `/diff`, `/goal`, `/init`, `/compact`, `/context`, `/usage`, `/archive`, `/resume`, `/recap`, `/model`, `/effort`, `/fork`, `/worktree`, `/cd`, `/login`, `/logout`, `/settings`,
-  `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/secrets`, and `/quit`),
+  `/theme`, `/mascot`, `/spinner`, `/hooks`, `/skills`, `/mcp`, `/plugins`, `/donate`, `/sponsor`, `/discord`, `/announcements`, `/secrets`, and `/quit`),
   filtered by name-prefix as you type after the `/`; `/` alone matches everything.
   ↑/↓ move the highlight, and the list shows at most `MENU_MAX_COMMANDS` (5)
   commands at a time over a dim `(n/total)` counter in the names' column — which
@@ -980,6 +980,14 @@ release before replacing the running copy and its short name in place
   it from /resume` toast. A move that is refused or fails keeps the
   conversation on screen under an error toast. It lists right before
   `/resume`.
+- **The author can say or ask something** (`docs/distribution/announcements.md`).
+  Once a day, after the first frame, a worker asks the collector what is live;
+  one this install has not read shows as a line over the empty box of an idle
+  conversation. Enter opens it in the box's place: a notice, yes or no, a poll,
+  a rating or a written reply, most of which can take a note. The answer goes
+  on a worker with the app's version and platform under an id of its own, never
+  the install's. `/announcements` opens it at any time, and the **Announcements**
+  row in `/settings`, which is per user, turns the line and the request off.
 - **One conversation, one alter-zero** (`docs/sessions/session-lock.md`,
   codex's writer lock). The process that records a conversation holds an OS
   lock on a hidden file beside its rollout (`tui::session_lock`). It takes
@@ -2293,8 +2301,8 @@ a phase run on its own is as hermetic as one run by the suite):
   developer's real multiplexer — `docs/cli/herdr.md`) before its first
   launch, then spells out per launch the ones
   it wants —
-  exporting seven switches off for every phase besides (`ALTER_ZERO_TELEMETRY`,
-  `ALTER_ZERO_UPDATE_CHECK`, `ALTER_ZERO_TIPS`, whose row under a turn's
+  exporting eight switches off for every phase besides (`ALTER_ZERO_TELEMETRY`,
+  `ALTER_ZERO_UPDATE_CHECK`, `ALTER_ZERO_ANNOUNCEMENTS`, `ALTER_ZERO_TIPS`, whose row under a turn's
   status line would otherwise land in every strip a phase holds past three
   seconds, `ALTER_ZERO_MASCOT_ANIMATION`, whose blinks would put whatever
   pose the lot fell on in a capture of a fresh screen,

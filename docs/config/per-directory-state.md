@@ -259,12 +259,17 @@ Two consequences at the boundary:
 - **`update.json`** — the once-a-day update check's switch and record
   (`docs/distribution/update.md`): the same per-*user* rule for the same reason, with
   `SessionSettings::update_check` `#[serde(skip)]` beside `telemetry`.
+- **`announcements.json`** — the **Announcements** switch, and which of the
+  author's announcements this user has read, hidden or answered
+  (`docs/distribution/announcements.md`): per *user*, since one answered in one
+  directory has been answered, with `SessionSettings::announcements`
+  `#[serde(skip)]` beside `telemetry` too.
 - **`tips.json`** — the spinner tip's **Show tips** switch and where the walk
   through the catalog left off (`docs/screen/tips.md`): per *user* too — a switch
   turned off in one directory and back on in the next would read as the
   setting not working, and the walk should carry on wherever the next
   session starts — with `SessionSettings::tips` `#[serde(skip)]` beside the
-  other two.
+  others.
 - The **project-level `.alter-zero/`** layer (`docs/config/project-config.md`) is
   a different axis: files *inside* the project, behind the startup review
   (`docs/config/config-review.md`). Both files here live in the user's config home,

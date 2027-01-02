@@ -236,6 +236,10 @@ pub enum CommandEffect {
     /// Discord server, copyable. Works **mid-turn** like `/sponsor`. See
     /// `docs/slash-commands/discord.md`.
     Discord,
+    /// Open the `/announcements` page: what the author has to say or ask,
+    /// and the answers to it. Works **mid-turn** like `/donate`. See
+    /// `docs/distribution/announcements.md`.
+    Announcements,
     /// Open the `/secrets` page: the user's secrets — credentials the agent
     /// uses by placeholder without ever seeing the value — to add, edit and
     /// delete. Works **mid-turn** like `/skills`: it only replaces the
@@ -512,6 +516,11 @@ pub const COMMANDS: &[SlashCommand] = &[
         "discord",
         "Join the community on Discord",
         CommandEffect::Discord,
+    ),
+    SlashCommand::builtin(
+        "announcements",
+        "Read and answer the author's announcements",
+        CommandEffect::Announcements,
     ),
     SlashCommand::builtin(
         "secrets",
@@ -1166,6 +1175,7 @@ impl App {
                 self.open_discord_page();
                 Action::OpenDiscordPage
             }
+            CommandEffect::Announcements => self.run_announcements(),
             CommandEffect::Secrets => {
                 // /secrets works mid-turn like /skills: the page only
                 // replaces the composer, and a save reaches the next tool

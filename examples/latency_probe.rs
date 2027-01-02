@@ -885,6 +885,7 @@ fn launch(options: &Options, root: &Path, port: u16, args: &str) -> Terminal {
         ("ALTER_ZERO_HISTORY_FILE".into(), "/dev/null".into()),
         ("ALTER_ZERO_PROJECT_CONFIG".into(), "0".into()),
         ("ALTER_ZERO_TELEMETRY".into(), "0".into()),
+        ("ALTER_ZERO_ANNOUNCEMENTS".into(), "0".into()),
         ("ALTER_ZERO_UPDATE_CHECK".into(), "0".into()),
         ("ALTER_ZERO_TIPS".into(), "0".into()),
         ("ALTER_ZERO_CHECKPOINTS".into(), "0".into()),

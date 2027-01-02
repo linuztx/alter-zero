@@ -52,7 +52,7 @@ use and extending the agent. Every other folder here is design notes.
 | [config/](config/) | `/settings`, per-directory state, the project `.alter-zero/` layer, the trust review, `.agents/` |
 | [sessions/](sessions/) | Rollout files and `/resume`, `/fork`, `/archive`, rollout records, filesystem checkpoints, the per-session model, `/worktree`, `/cd` |
 | [cli/](cli/) | Flags, `--help`, `--continue`/`--resume`, `[PROMPT]`, headless `-p`, the `mcp` subcommand, running inside herdr or herdr-core |
-| [distribution/](distribution/) | Releases and install scripts, the `az` command, npm, AUR, Docker, the update check, telemetry |
+| [distribution/](distribution/) | Releases and install scripts, the `az` command, npm, AUR, Docker, the update check, telemetry, announcements |
 | [performance/](performance/) | Measured budgets: memory, idle CPU, the idle text layout, input latency, startup, binary size, build time |
 | [testing/](testing/) | The smoke suite, the dummy backend and what testing costs |
 
@@ -109,7 +109,8 @@ For a whole area:
 | `src/thread_title.rs`, `src/llm/thread_title.rs`, `src/app/thread_title.rs`, `src/tui/thread_title.rs`, `src/stream/dummy/title.rs` | [screen/thread-title](screen/thread-title.md) |
 | `src/terminal_title.rs`, `src/tui/terminal_title.rs` | [screen/terminal-title](screen/terminal-title.md) |
 | `src/herdr.rs`, `src/herdr/profile.rs`, `src/tui/herdr.rs` | [cli/herdr](cli/herdr.md) |
-| `src/update.rs`, `src/telemetry.rs` | [distribution/update](distribution/update.md), [distribution/telemetry](distribution/telemetry.md) |
+| `src/update.rs`, `src/telemetry.rs`, `src/machine.rs`, `telemetry/` | [distribution/update](distribution/update.md), [distribution/telemetry](distribution/telemetry.md) |
+| `src/announcements.rs`, `src/app/announcements.rs`, `src/ui/announcements_view.rs`, `src/tui/announcements.rs`, `telemetry/src/announcements.js` | [distribution/announcements](distribution/announcements.md) |
 | `.cargo/config.toml`, `build.rs`, `layout/`, `scripts/text_layout.sh`, `scripts/text_layout/` | [performance/text-layout](performance/text-layout.md), [extensions/builtin-updates](extensions/builtin-updates.md), [testing/test-time](testing/test-time.md) (the test threads) |
 | `providers.toml` | [llm/llm](llm/llm.md), [providers/user-providers](providers/user-providers.md) |
 | `prompts/` (persona, environment, classifier, compaction, the thread title, the recap, the prompt suggestion, the subagent and fork notes) | [context/environment](context/environment.md), [context/system-prompt](context/system-prompt.md), [tools/permissions](tools/permissions.md), [context/compact](context/compact.md), [screen/thread-title](screen/thread-title.md), [slash-commands/recap](slash-commands/recap.md), [input/prompt-suggestion](input/prompt-suggestion.md), [agents/agent-tool](agents/agent-tool.md), [agents/fork-agent](agents/fork-agent.md) |
@@ -156,6 +157,7 @@ For a whole area:
 | `/server:skill`, a skill an MCP server offers | [extensions/mcp-skills](extensions/mcp-skills.md), [input/slash-skills](input/slash-skills.md) |
 | `/plugins` | [extensions/plugins](extensions/plugins.md) |
 | `/donate`, `/sponsor`, `/discord` | [slash-commands/donate](slash-commands/donate.md), [slash-commands/sponsor](slash-commands/sponsor.md), [slash-commands/discord](slash-commands/discord.md) |
+| `/announcements` | [distribution/announcements](distribution/announcements.md) |
 | `/secrets` | [slash-commands/secrets](slash-commands/secrets.md) |
 
 ## Find the page for a key
@@ -182,6 +184,7 @@ For a whole area:
 | `r`, `f`, `n`, Esc, `q` on *This conversation is open in another app* | [sessions/session-lock](sessions/session-lock.md) |
 | Ctrl+O, Ctrl+E, Ctrl+A, Ctrl+T, Ctrl+P, Ctrl+N in the `/resume` picker | [sessions/resume](sessions/resume.md) |
 | ↑↓, Enter, **1**/**2**, Esc on *Archive this conversation?* | [sessions/archive](sessions/archive.md) |
+| Enter and Esc on the line over an empty box, **y**/**n**, digits and Tab on an announcement | [distribution/announcements](distribution/announcements.md) |
 
 ## All pages, A–Z
 
@@ -197,6 +200,7 @@ message — is the page of that name below.
 | [agent-tools](agents/agent-tools.md) | agents |
 | [agent-view-streaming](agents/agent-view-streaming.md) | agents |
 | [agents-dir](config/agents-dir.md) | config |
+| [announcements](distribution/announcements.md) | distribution |
 | [antigravity](providers/antigravity.md) | providers |
 | [archive](sessions/archive.md) | sessions |
 | [ask](tools/ask.md) | tools |

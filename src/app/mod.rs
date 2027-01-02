@@ -28,6 +28,7 @@ use crate::textarea::TextArea;
 
 mod action;
 mod agent;
+mod announcements;
 mod archive;
 mod ask;
 mod background;
@@ -89,6 +90,10 @@ pub use self::agent::{
     AGENT_STOPPED_OUTPUT, AgentGroup, AgentGroupEntry, AgentGroupLive, AgentNotice, AgentStop,
 };
 pub(crate) use self::agent::{file_tool_header, tool_header_text};
+pub use self::announcements::{
+    ANNOUNCEMENT_UNPICKED, ANNOUNCEMENT_UNWRITTEN, ANNOUNCEMENTS_NONE, ANNOUNCEMENTS_OFF,
+    AnnouncementForm, AnnouncementReply, AnnouncementsPage,
+};
 pub use self::archive::{ARCHIVE_EMPTY_NOTICE, ARCHIVED_NOTICE, ArchiveChoice, ArchiveConfirm};
 pub use self::ask::{AskAnswerState, AskInput, AskPrompt, AskRow, ask_row_number, ask_rows};
 pub(crate) use self::background::{BG_FINISHED_MAX, BG_OUTPUT_LINES};
@@ -857,6 +862,17 @@ pub struct App {
     /// Every usage frame since launch — the main session's and every
     /// subagent's — the `/context` page's **Since launch** row.
     usage_since_launch: crate::context_usage::UsageLedger,
+    /// The announcements for this install, newest first, injected by the
+    /// boundary ([`App::set_announcements`]). See
+    /// `docs/distribution/announcements.md`.
+    announcements: Vec<crate::announcements::Listed>,
+    /// Those a turn has started past since launch: the line over the box
+    /// leaves them be until the next one.
+    passed_announcements: Vec<String>,
+    /// The open announcements page; `None` when closed — the list of them
+    /// and the one being read or answered. See
+    /// `docs/distribution/announcements.md`.
+    pub announcements_page: Option<AnnouncementsPage>,
     /// The open `/secrets` page; `None` when closed — the list of the user's
     /// secrets and the form that adds or edits one, values masked
     /// throughout. See `docs/slash-commands/secrets.md`.

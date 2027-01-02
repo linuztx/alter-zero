@@ -30,6 +30,10 @@ there" and fades it after a few seconds.
 | `/archive` with nothing said yet | `Nothing to archive` | info |
 | `/archive` answered Yes | `Conversation archived — restore it from /resume` | info |
 | `/archive` refused, or its move failed | `Can't archive: {reason}` | error |
+| An announcement answered | `Answer sent — thank you` | info |
+| An announcement put away with Esc | `Announcement hidden — /announcements shows it again` | info |
+| `/announcements` with none live, or with them off | `No announcements right now`, `Announcements are off — turn them on in /settings` | info |
+| An announcement's answer failed with its page closed | `Answer failed: {reason}` | error |
 | `/model` switch succeeds | `Switched model to {id}` | info |
 | `/model` switch with no key | `Can't switch to {id}: run /login to set {ENV}` | error |
 | `/login` key saved | `Saved {ENV} — run /model to use {provider}` | info |

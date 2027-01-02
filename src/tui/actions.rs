@@ -338,6 +338,13 @@ impl Session<'_> {
                 // (docs/slash-commands/discord.md).
             }
             Action::CopyDiscordInvite => self.copy_discord_invite(),
+            Action::HideAnnouncement(id) => self.hide_announcement(&id),
+            Action::ReadAnnouncement(id) => self.mark_announcement_seen(&id),
+            Action::SendAnnouncementReply(reply) => self.send_announcement_reply(reply),
+            Action::CloseAnnouncements => {
+                // The `/discord` page's rule: the region collapses back to
+                // the composer on the next draw.
+            }
             // The pure open already happened; the boundary reloads the file
             // so a secret another session saved is listed (docs/slash-commands/secrets.md).
             Action::OpenSecretsPage => self.open_secrets_page(),

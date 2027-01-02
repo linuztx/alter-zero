@@ -457,6 +457,10 @@ impl<'t> Session<'t> {
         // The update check's report channel (docs/distribution/update.md), the same shape.
         let (update_tx, update_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
 
+        // The announcement workers' (docs/distribution/announcements.md), which
+        // bring the day's and say whether an answer went.
+        let (announcements_tx, announcements_rx) = tokio::sync::mpsc::unbounded_channel();
+
         // The `/settings` knobs (docs/config/settings.md), per working directory
         // (docs/config/per-directory-state.md): this directory's saved entry — else
         // the file's seed — with each `ALTER_ZERO_*` override applied on top.
@@ -474,6 +478,10 @@ impl<'t> Session<'t> {
         // Likewise the Update check row's: update.json's (docs/distribution/update.md).
         settings.update_check =
             config::load_update_file(config::update_json_path().as_deref()).enabled;
+        // …and the Announcements row's: announcements.json's
+        // (docs/distribution/announcements.md).
+        settings.announcements =
+            config::load_announcements_file(config::announcements_json_path().as_deref()).enabled;
         // …and the Show tips row's, with the walk's position beside it
         // (docs/screen/tips.md): tips.json's, per user. The cursor seeds `App` here,
         // so the session's first tip is the one after the last shown anywhere.
@@ -815,6 +823,9 @@ impl<'t> Session<'t> {
             update_rx,
             update_attempted: None,
             update_notice_pending: None,
+            announcements_tx,
+            announcements_rx,
+            announcements_attempted: None,
             builtin_offers: builtin_syncs
                 .iter()
                 .flat_map(|sync| sync.offered.iter().cloned())
@@ -953,6 +964,11 @@ impl<'t> Session<'t> {
             // under the banner at once, the request itself on a detached thread.
             session.start_update_check();
         }
+        // What the author has to say or ask (docs/distribution/announcements.md):
+        // what is known already shows over the box at once, and the day's
+        // request goes to a detached thread. A switch's session lists them
+        // too, its box being as empty as the first one's.
+        session.start_announcements();
         // The [PROMPT] shortcut (docs/cli/cli.md): the message given on the
         // command line becomes the first turn — after the loaded transcript
         // (if any) and the banner are queued, so its bubble lands under

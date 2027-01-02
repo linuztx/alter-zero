@@ -7,8 +7,8 @@ Read this before changing `src/ui/`, a page's keys in `src/app/`, or what
 
 Before building a page, cell or band:
 
-1. **Find its family and closest sibling** in *Every page* (cells and bands:
-   *The transcript*, *The live region*).
+1. **Find its closest sibling** in *Every page* (cells and bands: *The
+   transcript*, *The live region*).
 2. **Read the sibling** — builder, tests, `theme.rs` section, doc page — and
    build from the same helpers and consts. The page kit is
    `src/ui/model_view.rs` (named for the first picker; every page uses it),
@@ -25,11 +25,11 @@ Before building a page, cell or band:
 5. **Reuse; never fork.** Widen a helper or give it a parameter; never copy a
    builder to change three lines (*The kit*). Where a page says what a
    sibling says, alias its const so one edit moves both, as `ARCHIVE_HINT`
-   aliases `EXPORT_HINT`. A family's look changes in every member or in none.
+   aliases `EXPORT_HINT`. A family's look changes in every member or none.
 6. **New vocabulary is a decision.** A glyph, colour role, size, key or hint
    wording no sibling has gets its reason in the feature's doc page and its
    rule here, in the same commit. Where codex or Claude Code has the same
-   thing, match its words and look unless a rule here says otherwise.
+   thing, match its words and look unless a rule here differs.
 
 ## The screen
 
@@ -56,8 +56,8 @@ never repainted; only the live region at the bottom is redrawn.
 - A page replaces the box and nothing else: the strip keeps its rows above
   it, squeezed first (`layout::view_split`), so one opened mid-turn hides
   none of it.
-- At most one band sits below the box — the `/` palette and its arguments,
-  `@` files, `$` skills, `?` shortcuts — and displaces the footer.
+- At most one band sits below the box (the `/` palette and its arguments, `@`
+  files, `$` skills, `?` shortcuts) and displaces the footer.
   The Ctrl+R search line, the Esc-Esc hint, the `!` shell hint, the roster's
   hints and the goal editor's hint take the footer's model row, its workspace
   row staying under them. What sits below the box is reserved below it, so the
@@ -115,8 +115,8 @@ Reach for the role, then for the accessor a sibling already uses.
   (`docs/rendering/tool-pulse.md`); a message's text keeps its ink whatever
   its bullet says. A toast's failure is the softened `toast_error_color()`,
   a page's is `error_color()`.
-- **Secondary text is the `dim` role.** `Modifier::DIM` appears once, on a
-  removed diff row's text (`ui::file_cell`).
+- **Secondary text is the `dim` role**, never `Modifier::DIM` (but for a
+  removed diff row's text, `ui::file_cell`).
 - **Modifiers**: bold for a title, a bullet, the selected row's label, the
   characters a filter matched, the task in progress, the working
   directory's name, markdown's strong;
@@ -145,7 +145,7 @@ Each glyph means one thing everywhere; reuse its const, never retype it.
 | `⎇` | a git branch follows: `~/repo ⎇ main` | `FOOTER_BRANCH_SEPARATOR`, `RESUME_BRANCH_GLYPH` |
 | `⏵⏵` | a permission mode follows: `⏵⏵ auto` | `FOOTER_MODE_MARK` |
 | `—` | before a consequence or next step, spaced: `Checkpoints off — {reason}` | |
-| `✓` | the active model, the current level | `MODEL_ACTIVE_MARK` |
+| `✓` | the active model, the current level, the answer picked | `MODEL_ACTIVE_MARK` |
 | `✔` `◯` `✘` `–` | on and off, configured and not; `✔` done, `✘` failed or stopped; `–` unavailable | `LOGIN_CONFIGURED_MARK`, `LOGIN_UNCONFIGURED_MARK`, `PLUGINS_BROKEN_MARK`, `PLUGINS_UNAVAILABLE_MARK` |
 | `⚠` | caution: `⚠ not trusted` | `HOOKS_UNTRUSTED_BADGE` |
 | `↑` `↓` | rows a window hides (`↑ 3 more above`); in the status line, tokens in and out | `HOOKS_UP_MARKER`, `HOOKS_DOWN_MARKER` |
@@ -210,7 +210,7 @@ composer's place.
 
   → Hide thinking        ✔ on              the window: `→` under the `❯`
     Verbose output       ◯ off
-    (1/27)                                 the counter, under the names
+    (1/28)                                 the counter, under the names
 
   Hide thinking                            the highlighted row's detail
    on (default)   off
@@ -336,8 +336,8 @@ composer's place.
   flow without shedding; the ↓ manager's details shrink their output box
   first, and a page that ticks holds its height while it flows.
 - A page that opens on the first frame (the startup review, the
-  open-elsewhere notice, the goal resume prompt) never flows — a purge
-  rebuild then would wipe the terminal's own scrollback — so it sheds.
+  open-elsewhere notice, the goal resume prompt) sheds and never flows: a
+  purge rebuild then would wipe the terminal's own scrollback.
 
 ### Hints
 
@@ -349,7 +349,7 @@ clauses (`REVIEW_HINT_SEPARATOR`). Five dialects ship; write your sibling's.
 | dialect | shape | where |
 | --- | --- | --- |
 | spoken | dim `{Key} to {verb}` joined by ` · ` with `Enter`, `Esc`, `Tab` capitalised, `↑/↓` | `/model`, `/settings`, `/theme`, `/mascot`, `/spinner`, `/effort`, `/hooks`, `/mcp`, the goal editor, the startup review, the ↓ manager, `/login`'s forms, `/plugins` |
-| terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists, questions and waits, `/logout`, the boxed pages, `/secrets`, `/export`, `/archive`, the goal confirmations, `/worktree`, `/context`, `/usage` |
+| terse | dim `{key} {verb}` joined by two spaces; lower-case, `↑↓` | `/login`'s lists, questions and waits, `/logout`, the boxed pages, `/secrets`, `/export`, `/archive`, `/announcements`, the goal confirmations, `/worktree`, `/context`, `/usage` |
 | keyed | each key in the accent beside its dim label, joined by ` · ` | the modals (`Esc to cancel · Tab to amend`), `/resume`, `/diff`, the open-elsewhere notice, the `?` band, the banner |
 | pager | lower-case `{key} to {verb}` three spaces apart | Ctrl+O, Ctrl+D (`TOOL_VIEW_HINT_KEYS`) |
 | in-cell | parenthesised, lower-case, after what it acts on | `(ctrl+o to expand)`, `(↓ to manage)`, the status line's `esc to interrupt` |
@@ -451,8 +451,11 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   (`docs/screen/status-indicator.md`).
 - **A toast** (`App::toast`) is one row straight above the box, dim, or
   softened red for a failure, cleared by time. It confirms or refuses, never
-  asks or enters `history`; nothing is refused silently
+  asks or enters `history`
   (`docs/screen/toast.md`).
+- **An announcement** hangs over an idle box until a message is sent: an accent
+  `●` title, then `⎿` and the keys it takes while the box is empty
+  (`docs/distribution/announcements.md`).
 - **The empty box** shows the suggested message, dim, wrapped:
   Tab takes it, typing hides it (`docs/input/prompt-suggestion.md`).
 - **A band**: rows on `→ ` or its blank (`MENU_MARKER`, `MENU_INDENT`), the
@@ -514,8 +517,7 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
 - **Toasts**: a switch reads `Label: value` (`Theme: {name}`); a copy
   `Copied {what} to clipboard`; a reason follows `: `, a next step ` — `.
 - **Names** in a notice are double-quoted (`Agent "…" finished · 4s`); a
-  slash command keeps its slash; a key is spelled as the hints on the same
-  surface spell it.
+  slash command keeps its slash; a key is spelled as its surface's hints do.
 - **Numbers** are humanized by the shared formatters: tokens
   `format_token_count()` (`1.5k`), durations `format_elapsed()` (`1m 30s`),
   limits `format_timeout()` (whole: `2m`), ages `model_view::age_text`
@@ -528,20 +530,19 @@ wrapping under it (`INDENT`, `BULLET_WIDTH`).
   leaves out a count still at 0.
 - The app names itself through `alter_zero::APP_NAME`, never a literal.
   A command it suggests (a tip, the update card) names the program as it
-  was run, `App::program_name()` and `update::update_command()`, so a
-  session started as `az` or Windows' `az.exe` reads `az update` (`docs/cli/cli.md` *The
-  program's name*).
+  was run, `App::program_name()` and `update::update_command()`
+  (`docs/cli/cli.md` *The program's name*).
 
 ## Motion and frames
 
 - Nothing draws unasked: a state change calls `frame.schedule_frame()`,
-  and what moves by the clock alone (a spinner, a blink, an age, a preview)
-  books its next frame through `ui::animation_frame_in()`, so a still screen
-  books none (`docs/performance/idle-cpu.md`).
+  and what moves by the clock alone books its next frame through
+  `ui::animation_frame_in()`, so a still screen books none
+  (`docs/performance/idle-cpu.md`).
 - Nothing animates under an overlay, in a committed copy or on an unseeded
   `App`.
-- What moves at 32 ms is keyed on content, never rows (`FlowSign::Frozen`),
-  and chrome reacts to *that* a key was taken, never to *which*.
+- What moves at 32 ms is keyed on content, never rows (`FlowSign::Frozen`);
+  chrome reacts to *that* a key was taken, never *which*.
 
 ## Every page
 
@@ -549,6 +550,7 @@ A new page adds its row.
 
 | module | page | family, built from | hint | doc |
 | --- | --- | --- | --- | --- |
+| `announcements_view` | `/announcements` | question, `archive_view`, `secrets_view`; sheds | terse | `docs/distribution/announcements.md` |
 | `archive_view` | `/archive` | confirmation, `export_view` | terse | `docs/sessions/archive.md` |
 | `ask_view` | ask modal | modal, `permission_view` | keyed | `docs/tools/ask.md` |
 | `background_view` | ↓ manager | menu (the first) | spoken | `docs/tools/background.md` |
@@ -581,13 +583,13 @@ A new page adds its row.
 | `usage_view` | `/usage` | info, `context_usage_view` | terse | `docs/slash-commands/usage.md` |
 | `worktree_view` | `/worktree` | menu, confirmation, `export_view` | terse | `docs/sessions/worktree.md` |
 
-Outside the `*_view` modules: the bands (`ui::menu`), the footer and toast
-(`ui::footer`), the status line (`ui::status`), the checklist (`ui::tasks`)
-and the Ctrl+O transcript (`ui::transcript`).
+Elsewhere: the bands (`ui::menu`), the footer and toast (`ui::footer`), the
+status line (`ui::status`), the checklist (`ui::tasks`) and the Ctrl+O
+transcript (`ui::transcript`).
 
 ## Known drift (do not copy)
 
-Code that breaks a rule above: fix it when you touch it, never cite it.
+Code that breaks a rule above: fix it when you touch it.
 
 - Hints: `/skills` joins terse words with ` · ` and capitalised keys; the
   permission prompt (`ctrl+e` after `Esc` and `Tab`) and the open-elsewhere
@@ -604,25 +606,21 @@ Code that breaks a rule above: fix it when you touch it, never cite it.
 - Literals that belong in `theme.rs`: words in `/worktree`, `/resume`, the ask
   modal, `/diff`, `/hooks`' field labels and the permission mode toasts
   (`src/tui/permission.rs`). Colour outside the palette: `wrap::legible_on`
-  walks to `Color::Rgb` white or black, and `OPEN_ELSEWHERE_MARK` is a colour
-  emoji no theme colours.
-- `/resume` gives Ctrl+O (density) and Ctrl+T (a preview) meanings of its own.
+  walks to `Color::Rgb` white or black, and `OPEN_ELSEWHERE_MARK` is an emoji.
+- `/resume` gives Ctrl+O and Ctrl+T meanings of its own.
 - Six copies of the frame's block-join loop wait for
   `model_view::framed_page`, four keyed-hint builders for a helper.
 - Terse hints without `model_view::terse_hint_row` cut on a `…`.
 - `HOOKS_EMPTY` and the pagers' empty lines (`TOOL_VIEW_EMPTY`) end on a period.
-- `/diff` marks its selected file with the quote's `▎` (`DIFF_SELECTED`),
-  where a highlighted row takes `❯` or `→`.
+- `/diff` marks its selected file with the quote's `▎` (`DIFF_SELECTED`).
 
 ## Keeping this page true
 
-Update it in the same commit as the code. `ui::tests::tui_design`
-checks each `*_view` row in *Every page*, each `Palette` role in *Colour*,
-cited names and the 40 KiB limit. Keep rules here and reasons on the
-feature's page.
+Update it in the commit that changes the code. `ui::tests::tui_design` checks
+*Every page*, *Colour*, cited names and the 40 KiB limit. Rules go here,
+reasons on the feature's page.
 
-Testing what a user sees: build on plain lines and a `Buffer`, read back
-with `plain()` and `row()` (`src/ui/tests/mod.rs`); a page's states live in
+Test what a user sees on plain lines and a `Buffer`, read back with `plain()` and `row()` (`src/ui/tests/mod.rs`); a page's states live in
 `src/ui/tests/`, its keys in `src/app/tests/`. Every state of a framed page
 passes `assert_frame_hugs_content()`, its title `wears_the_title_dress()`
 (painted, `painted_title_wears_the_dress()`); a shedding page walks every

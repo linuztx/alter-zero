@@ -52,6 +52,7 @@
 //! | [`settings`] | Applying a `/settings` knob the menu cycled (`docs/config/settings.md`). |
 //! | [`telemetry`] | The once-a-day anonymous usage ping (once more on the day of an update): the install id, the notice, the send, the recorded day and version (`docs/distribution/telemetry.md`). |
 //! | [`update`] | The once-a-day update check: the request, the card under the banner, the recorded day (`docs/distribution/update.md`). |
+//! | [`announcements`] | What the author has to say or ask: the once-a-day request, `announcements.json`, and sending an answer (`docs/distribution/announcements.md`). |
 //! | [`update_cli`] | The `alter-zero update` subcommand: the check, then the one-line installer over this binary (`docs/distribution/update.md`). |
 //! | [`herdr`] | Telling the herdr pane this session runs in what it is doing: the loop-bottom sync into the library's tracker and worker, and the failed-turn hold (`docs/cli/herdr.md`). |
 //! | [`history_store`] | The cross-session input history (`docs/input/history-persistence.md`). |
@@ -92,6 +93,7 @@ use self::workers::{
 
 pub(crate) mod actions;
 pub(crate) mod agent;
+pub(crate) mod announcements;
 pub(crate) mod ask;
 pub(crate) mod background;
 pub(crate) mod bootstrap;
@@ -392,6 +394,13 @@ pub(crate) struct Session<'t> {
     /// not land in the middle of a reply, so it waits here for the loop
     /// bottom to find the session idle (`Session::flush_pending_update_notice`).
     update_notice_pending: Option<String>,
+    /// The announcement workers' reports (`docs/distribution/announcements.md`):
+    /// what the day's request brought and whether an answer went, which the
+    /// **loop** then records in `announcements.json`.
+    announcements_tx: tokio::sync::mpsc::UnboundedSender<announcements::AnnouncementsReport>,
+    announcements_rx: tokio::sync::mpsc::UnboundedReceiver<announcements::AnnouncementsReport>,
+    /// The UTC day this **session** last listed them for.
+    announcements_attempted: Option<String>,
     /// The release copies written beside edited built-ins this launch
     /// (`docs/extensions/builtin-updates.md`), until their card is committed — after
     /// the first frame, at a loop bottom with no overlay up and nothing

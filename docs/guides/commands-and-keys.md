@@ -56,6 +56,7 @@ come last.
 | `/donate` | Support the project with a crypto donation | |
 | `/sponsor` | Sponsor the developer or get in touch | |
 | `/discord` | Join the community on Discord | |
+| `/announcements` | Read the author's news and answer a question | [Everyday use](everyday-use.md#answer-the-author) |
 | `/secrets` | Store credentials the agent uses but never sees | [Permissions and safety](permissions-and-safety.md#give-the-agent-credentials-it-never-sees) |
 | `/quit` | Exit the app | |
 | `/server:prompt` | Run a prompt one of your MCP servers offers, tagged `[MCP]` in the list. Not while a turn runs | [MCP servers](using-mcp-servers.md#run-a-servers-prompts) |
@@ -221,6 +222,7 @@ Some pages add their own:
 | `/login` | A digit picks its numbered row; **Esc** steps back one screen; **c** copies a sign-in's link or code |
 | `/logout` | **1** returns to the list, **2** confirms sign-out |
 | `/archive` | **1** keeps the conversation, **2** archives it |
+| `/announcements` | **y**/**n**, a digit or **↑/↓** picks, **Space** marks where several go, **Tab** turns to the note and back, **Enter** sends, **Esc** closes |
 | `/worktree` | A digit picks its numbered row; **Esc** steps back one screen, and cancels a worktree being made |
 
 ## A conversation open in another app

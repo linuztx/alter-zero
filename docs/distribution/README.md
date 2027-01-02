@@ -2,7 +2,8 @@
 
 How a release is cut and reaches users, and what an install reports back: the
 release pipeline and the install scripts, the `az` command they add, the npm,
-AUR and Docker packages, the daily update check, and telemetry. These are the
+AUR and Docker packages, the daily update check, telemetry, and the announcements the author sends
+every install. These are the
 user's calls to run — see [AGENTS.md](../../AGENTS.md) *Don't*.
 
 | Page | What it covers | Code |

@@ -14,6 +14,15 @@ release heading when a version is cut.
 
 ### Added
 
+- **News and questions from the author.** Now and then a line over the empty
+  input box says there is something to read or to answer: yes or no, a poll, a
+  rating, or a reply in your own words. **Enter** opens it, **Esc** puts it
+  away, and typing ignores it. `/announcements` shows what is open at any time.
+  An answer carries the app version, your system and your country, and nothing
+  that ties it to you. Turn them off with **Announcements** in `/settings` or
+  `ALTER_ZERO_ANNOUNCEMENTS=0`.
+  [Answer the author](docs/guides/everyday-use.md#answer-the-author)
+
 - **`/fast` on Claude models.** Claude Opus 5.5, Fable 5.2 and Mythos 5.2 can
   answer up to 2.5 times as fast for twice the token price, with an API key or
   the Console sign-in alike. Claude Opus 5 can too, if Anthropic has given your
@@ -24,6 +33,14 @@ release heading when a version is cut.
   request, on ChatGPT models too.
   [Use a faster speed tier](docs/guides/connecting-models.md#use-a-faster-speed-tier)
 
+### Changed
+
+- **The daily ping says what it runs on.** It now also carries how Alter Zero
+  was installed, the terminal's name, whether it is in WSL, in a container or
+  over SSH, and the cores and memory rounded to a power of two. The notice under
+  the banner is shown once more before the first ping that does.
+  [What is sent](TELEMETRY.md#what-is-sent)
+
 ### Fixed
 
 - **A resumed conversation keeps its speed.** A `/fast` switch was left out of
@@ -33,14 +50,6 @@ release heading when a version is cut.
   [Resume a conversation](docs/guides/saving-and-resuming.md#resume-a-conversation)
 
 - **A rewind is immediate, however long the conversation.** **Esc Esc**
-### Changed
-
-- **The daily ping says what it runs on.** It now also carries how Alter Zero
-  was installed, the terminal's name, whether it is in WSL, in a container or
-  over SSH, and the cores and memory rounded to a power of two. The notice under
-  the banner is shown once more before the first ping that does.
-  [What is sent](TELEMETRY.md#what-is-sent)
-
   **Enter** wrote the whole conversation to the terminal again before the
   screen came back: over ssh to a small VPS, seconds in which no key was read.
   The screen is painted first now, and your scrollback fills in behind it, as

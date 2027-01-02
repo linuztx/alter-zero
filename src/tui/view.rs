@@ -907,6 +907,10 @@ fn live_region_height(app: &App, screen: ratatui::layout::Rect) -> u16 {
     if let Some(height) = ui::hooks_menu_height(app, screen.width, screen.height) {
         return height;
     }
+    // The announcements page, likewise (docs/distribution/announcements.md).
+    if let Some(height) = ui::announcements_page_height(app, screen.width, screen.height) {
+        return height;
+    }
     // The `/secrets` page, likewise (docs/slash-commands/secrets.md).
     if let Some(height) = ui::secrets_picker_height(app, screen.width, screen.height) {
         return height;

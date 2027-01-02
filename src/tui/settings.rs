@@ -246,6 +246,8 @@ impl Session<'_> {
             // The same two conditions for the update check (`docs/distribution/update.md`).
             update_check: config::update_json_path().is_some()
                 && !config::update_check_forbidden_by_env(),
+            announcements: config::announcements_json_path().is_some()
+                && !config::announcements_forbidden_by_env(),
         });
     }
 
@@ -414,6 +416,8 @@ impl Session<'_> {
             // Its twin: update.json, and turning it on runs today's check if
             // none has (docs/distribution/update.md).
             SettingKey::UpdateCheck => self.apply_update_setting(),
+            // …and announcements.json (docs/distribution/announcements.md).
+            SettingKey::Announcements => self.apply_announcements_setting(),
             // Per user too: tips.json, beside the walk's position. Nothing to
             // redraw by hand — the next frame reads the row (docs/screen/tips.md).
             SettingKey::Tips => {
@@ -426,12 +430,12 @@ impl Session<'_> {
         // itself, moving across only the key the user cycled — so an
         // `ALTER_ZERO_*` override merged in at startup never sticks, and two
         // sessions in two directories never clobber each other
-        // (`docs/config/settings.md`, `docs/config/per-directory-state.md`). The Telemetry
-        // and Show tips rows were written above, to their own files: a
-        // user's choice, not a directory's.
+        // (`docs/config/settings.md`, `docs/config/per-directory-state.md`). The
+        // per-user rows were written above, to their own files: a user's
+        // choice, not a directory's.
         // A row that went unavailable under the cycle is not written, like
         // any unavailable row (`docs/config/settings.md`).
-        if !refused && !matches!(key, SettingKey::Telemetry | SettingKey::Tips) {
+        if !refused && !key.per_user() {
             config::save_setting(
                 self.settings_path.as_deref(),
                 &self.started_in.display().to_string(),
