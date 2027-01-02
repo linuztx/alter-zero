@@ -35,6 +35,12 @@ release heading when a version is cut.
 
 ### Fixed
 
+- **`ALTER_ZERO_API_KEY` is no longer sent to local servers.** With that shared
+  key set, opening `/model` sent it to the default addresses of Ollama and LM
+  Studio on your machine, whether or not you ran them, and listed both as
+  unavailable. It is now tried for hosted providers only. If your own server
+  relied on it, enter the key in `/login` under **Sign in with a local model**.
+
 - **A local server's context window stays current.** The window of a model in
   LM Studio, or any local server without a key, was read once and then
   remembered, so after you raised it the conversation was still compacted at

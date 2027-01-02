@@ -56,6 +56,13 @@ is also which providers `/model` fetches from. A server counted configured
 without being pointed at would paint `LM Studio unavailable` in red on every
 `/model` open for everyone who does not run one.
 
+**The shared `ALTER_ZERO_API_KEY` is not a local server's key**
+(`tui::config::takes_shared_key`). It stands in for a hosted provider's, and it
+once stood in for these too: setting it configured every local server at once,
+and the next `/model` sent it as a bearer to ports 1234, 11434 and 9931 of the
+machine, to whatever was listening there. A local server is sent the key in its
+own variable or none, a server in your own `providers.toml` included.
+
 ## The server page
 
 ```

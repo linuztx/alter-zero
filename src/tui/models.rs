@@ -2070,14 +2070,15 @@ impl ModelSession {
     }
 
     /// The providers `choice`'s credential signs in: every provider reading
-    /// its variable, or, for the shared key, those without a key of their
-    /// own. What a sign-out retires and what "in use" is checked against,
+    /// its variable, or, for the shared key, those that take it and have no
+    /// key of their own. What a sign-out retires and what "in use" is checked against,
     /// so the row and the sign-out never disagree.
     fn signed_in_by(&self, choice: &LogoutChoice) -> Vec<String> {
         if choice.env_var == "ALTER_ZERO_API_KEY" {
             self.providers
                 .ids()
                 .into_iter()
+                .filter(|id| config::takes_shared_key(&self.providers, id))
                 .filter(|id| {
                     let key = self.key_env(id);
                     key == choice.env_var

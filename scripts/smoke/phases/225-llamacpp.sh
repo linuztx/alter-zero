@@ -24,7 +24,8 @@ smoke_begin
 #       rest under another `--ctx-size`, it is gauged at that, and keeps the
 #       levels the router no longer tells;
 #   (g) a prompt longer than the window ends the turn on the `--ctx-size` to
-#       restart the server with;
+#       restart the server with. The shared ALTER_ZERO_API_KEY, meant for a
+#       hosted provider, is never sent to it;
 #   (h) a server restarted with another template, then without its projector
 #       and with it again, changes the requests that follow: a level it no
 #       longer takes is not sent, nor a picture while it can see none.
@@ -110,8 +111,9 @@ class Stub(BaseHTTPRequestHandler):
         self.reply(status, {"error": {"code": status, "message": message, "type": kind, **more}})
 
     def note(self, extra=""):
+        key = self.headers.get("authorization", "none").removeprefix("Bearer ")
         with open(log, "a") as f:
-            f.write(f"{mode} {self.command} {self.path}{extra}\n")
+            f.write(f"{mode} {self.command} {self.path}{extra} key={key}\n")
 
     def keyless(self):
         return mode == "key" and self.headers.get("authorization") != KEY
@@ -290,12 +292,15 @@ expect_has "$rested" -F "Q4_K_M high" "the levels read while the model ran were 
 tmux kill-session -t "$S225R" 2>/dev/null
 
 # ---- (g) a prompt longer than the window says what to restart with ----
+# A config home of its own: the one above holds the key (e) saved.
 S225F="${S}_llamacpp_full"
-launch "$S225F" 100 34 "env ALTER_ZERO_PROVIDER=llamacpp ALTER_ZERO_MODEL=Qwen3.5-2B-Q4_K_M LLAMACPP_HOST=127.0.0.1:$C_FULL $C_APP"
+launch "$S225F" 100 34 "env $CFG_ENV ALTER_ZERO_CONFIG_DIR=$SMOKE_TMP/llamacpp-keyless ALTER_ZERO_API_KEY=sk-for-a-cloud ALTER_ZERO_PROVIDER=llamacpp ALTER_ZERO_MODEL=Qwen3.5-2B-Q4_K_M LLAMACPP_HOST=127.0.0.1:$C_FULL NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 $BIN_ABS"
 submit "$S225F" "$USER_MSG"
 full="$(wait_pane 15 "$S225F" -F "context window of 32768 tokens")" || fail "the overflow was not explained"
 dump "a prompt longer than the window" "$full"
 expect_has "$full" -F -e "--ctx-size 65536" "the advice does not name a size to restart with"
+grep '^full POST' "$C_LOG" | grep -q "key=none$" || fail "the full server was not sent a chat without a key"
+! grep '^full ' "$C_LOG" | grep -qF "key=sk-for-a-cloud" || fail "the shared key was sent to a local server"
 tmux kill-session -t "$S225F" 2>/dev/null
 
 # ---- (h) a server restarted with other abilities changes the next requests ----

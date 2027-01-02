@@ -190,7 +190,7 @@ directory's entry being only what a *new* session starts on
 | `ALTER_ZERO_DUMMY` | truthy (`1`/`true`/`yes`) forces the dummy backend | unset |
 | `ALTER_ZERO_PROVIDER` | active provider id | saved selection, then first in the file |
 | `ALTER_ZERO_MODEL` | active model id | saved selection, then unset → dummy |
-| `ALTER_ZERO_API_KEY` | generic API key (fallback) | unset |
+| `ALTER_ZERO_API_KEY` | generic API key, the fallback of every provider but a local server (`docs/providers/local-models.md`) | unset |
 | `<PROVIDER>_API_KEY` | per-provider key, e.g. `OPENROUTER_API_KEY` | unset |
 | `ALTER_ZERO_CONFIG_DIR` | the config home (holds `.env` + `config.json`, and the user's own `providers.toml`) | `~/.alter-zero` |
 | `ALTER_ZERO_PROVIDERS_FILE` | a provider file that stands **alone** — only its providers, none of the built-ins (`docs/providers/user-providers.md`) | the built-ins + `{config_home}/providers.toml` |

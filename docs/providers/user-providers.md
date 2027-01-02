@@ -147,7 +147,8 @@ is for.
 
 ## Servers that take no key
 
-`auth = "optional_key"`: a stored key rides as a bearer, and none is fine. Such
+`auth = "optional_key"`: a key stored under the block's own variable rides as a
+bearer, never the shared `ALTER_ZERO_API_KEY`, and none is fine. Such
 a provider is a **local server**, listed under `/login` → **Sign in with a
 local model** beside the shipped Ollama, LM Studio and llama.cpp rather than under API keys,
 and its page tests the connection before saving anything

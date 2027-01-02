@@ -160,7 +160,8 @@ pub(crate) fn resolve_env(env_file: &EnvFile, name: &str) -> Option<String> {
 /// Resolve a provider's API key: its own env var (process env then `.env`),
 /// else the name that variable had before a rename (a token stored under
 /// `OPENAI_CHATGPT_REFRESH_TOKEN` still signs in — `docs/providers/chatgpt.md`), else
-/// the generic `ALTER_ZERO_API_KEY`. Empty values count as unset.
+/// the generic `ALTER_ZERO_API_KEY`, where the provider [takes
+/// it](takes_shared_key). Empty values count as unset.
 pub(crate) fn resolve_api_key(
     providers: &ProvidersFile,
     env_file: &EnvFile,
@@ -172,7 +173,22 @@ pub(crate) fn resolve_api_key(
             alter_zero::llm::chatgpt::legacy_key_env(&key_env)
                 .and_then(|legacy| resolve_env(env_file, legacy))
         })
-        .or_else(|| resolve_env(env_file, "ALTER_ZERO_API_KEY"))
+        .or_else(|| {
+            takes_shared_key(providers, provider)
+                .then(|| resolve_env(env_file, "ALTER_ZERO_API_KEY"))
+                .flatten()
+        })
+}
+
+/// Does the generic `ALTER_ZERO_API_KEY` stand in for a key this provider
+/// has none of? Not where a key is optional: that is a server on this machine
+/// or the network, the shared key is a hosted provider's, and one that
+/// resolved would both configure a server nobody set up and hand the key to
+/// whatever listens on its port (`docs/providers/local-models.md`).
+pub(crate) fn takes_shared_key(providers: &ProvidersFile, provider: &str) -> bool {
+    providers
+        .get(provider)
+        .is_none_or(|provider| !provider.auth.key_optional())
 }
 
 /// Build the resolved [`ModelConfig`] for a provider/model (with the resolved
@@ -1795,10 +1811,30 @@ pub(crate) fn mcp_tool_timeout() -> std::time::Duration {
 #[cfg(test)]
 mod tests {
     use super::{
-        forget_model_listings, load_model_listing, providers_reading, store_model_listing,
+        forget_model_listings, is_configured, load_model_listing, providers_reading,
+        resolve_api_key, store_model_listing,
     };
     use alter_zero::llm::model_cache::CachedListing;
-    use alter_zero::llm::{ModelEntry, ProvidersFile};
+    use alter_zero::llm::{EnvFile, ModelEntry, ProvidersFile};
+
+    #[test]
+    fn the_shared_key_never_goes_to_a_server_that_needs_none() {
+        // `ALTER_ZERO_API_KEY` is somebody's cloud key. Counted as a local
+        // server's, it configured one nobody had set up, and opening /model
+        // sent it to whatever was listening on that server's default port.
+        let shipped = ProvidersFile::builtin();
+        let shared = EnvFile::parse("ALTER_ZERO_API_KEY=sk-cloud\n");
+        let key = |store: &EnvFile, id: &str| resolve_api_key(&shipped, store, id);
+        assert_eq!(key(&shared, "openrouter").as_deref(), Some("sk-cloud"));
+        for id in ["llamacpp", "lmstudio", "ollama"] {
+            assert_eq!(key(&shared, id), None, "{id}");
+            assert!(!is_configured(&shipped, &shared, id), "{id}");
+        }
+        // A local server's own key is its own.
+        let own = EnvFile::parse("ALTER_ZERO_API_KEY=sk-cloud\nLLAMACPP_API_KEY=sk-llama\n");
+        assert_eq!(key(&own, "llamacpp").as_deref(), Some("sk-llama"));
+        assert!(is_configured(&shipped, &own, "llamacpp"));
+    }
 
     #[test]
     fn a_saved_variable_names_every_provider_it_configures() {
